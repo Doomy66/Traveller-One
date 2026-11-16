@@ -20,6 +20,8 @@ export interface StarMapOptions {
 
 export interface StarMap {
   dispose(): void;
+  /** Choose a destination (as a click on it would), centring the map on it if asked. */
+  select(target: World | null, centre?: boolean): void;
   /** The ship moved: recentre and redraw. */
   setHere(here: World): void;
 }
@@ -83,6 +85,9 @@ export function plotCourse(u: Universe, a: World, b: World, jump: number): World
   return null;
 }
 
+/** Where the map was looking when last closed, so a redraw does not lose it. */
+let lastView: { at: string; cx: number; cy: number; scale: number } | null = null;
+
 export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts: StarMapOptions): StarMap {
   const canvas = document.createElement("canvas");
   host.append(canvas);
@@ -99,9 +104,11 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   let raf = 0;
   let w = 0, h = 0;
 
-  // View: the map point at the centre of the screen and pixels per hex radius.
+  // View: the map point at the centre of the screen and pixels per hex radius;
+  // kept from the last time the map was shown from the same place.
   let [cx, cy] = placeOf(here);
   let scale = 30;
+  if (lastView && lastView.at === here.at) ({ cx, cy, scale } = lastView);
   const toScreen = (x: number, y: number): [number, number] => [w / 2 + (x - cx) * scale, h / 2 + (y - cy) * scale];
   const places = new Map(u.worlds.map((world) => [world, placeOf(world)]));
   const screenOf = (world: World) => { const [x, y] = places.get(world)!; return toScreen(x, y); };
@@ -327,7 +334,14 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   }, { passive: false });
 
   return {
-    dispose() { cancelAnimationFrame(raf); ro.disconnect(); canvas.remove(); },
+    dispose() { lastView = { at: here.at, cx, cy, scale }; cancelAnimationFrame(raf); ro.disconnect(); canvas.remove(); },
+    select(s, centre = false) {
+      target = s && s !== here ? s : null;
+      course = target ? plotCourse(u, here, target, opts.jump) : null;
+      if (target && centre) [cx, cy] = places.get(target)!;
+      dirty = true;
+      opts.onSelect(target, course);
+    },
     setHere(next) {
       here = next;
       [cx, cy] = placeOf(here);

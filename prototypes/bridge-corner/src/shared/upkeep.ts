@@ -15,7 +15,7 @@
  * Rolls are seeded by the game and the period, so reloading changes nothing.
  */
 import { seededRandom } from "@chargen/engine/dice";
-import { addDays, later, now, writeGame, type GameState } from "./game";
+import { addDays, addTask, now, writeGame, type GameState } from "./game";
 import { dayOf } from "./universe";
 import { SHIP } from "./ship";
 import { skillOf, type CrewMember } from "./crew";
@@ -64,6 +64,8 @@ export interface MaintState {
   canPay: boolean;
   /** When the annual overhaul at a shipyard falls due, and periods it is overdue. */
   overhaulDue: string;
+  /** Days until the overhaul is due (negative once it is late). */
+  overhaulDays: number;
   overhaulLate: number;
   /** The DM on the Poor Maintenance roll next period: periods skipped, overhaul periods overdue. */
   risk: number;
@@ -78,7 +80,7 @@ export function maintState(g0: GameState): MaintState {
   const late = dayOf(g.date) - dayOf(overhaulDue);
   const overhaulLate = late > 0 ? Math.floor(late / PERIOD_DAYS) + 1 : 0;
   return { months, owed, due: g.ship.maintDue, days, canPay: owed > 0 && g.ship.credits >= owed,
-    overhaulDue, overhaulLate, risk: months + overhaulLate };
+    overhaulDue, overhaulDays: -late, overhaulLate, risk: months + overhaulLate };
 }
 
 /** Pay the maintenance owed: the next falls due a period on. */
@@ -174,8 +176,9 @@ function sparesFor(effect: number): number {
 }
 
 /**
- * Try to repair a fault: an Average (8+) check, 1D hours. On a success it
- * takes spare parts by the Effect; without enough aboard the fault stays.
+ * Set to repairing a fault: an Average (8+) check, 1D hours, as a task (the
+ * outcome is rolled now and known when it ends). On a success it takes spare
+ * parts by the Effect; without enough aboard the fault stays.
  */
 export function repair(g: GameState, crew: readonly CrewMember[], faultId: string, attempt: number): { g: GameState; text: string } {
   const f = (g.ship.faults ?? []).find((x) => x.id === faultId);
@@ -183,22 +186,19 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   const r = repairerFor(crew, f.kind);
   const d = dice(g.ship.crewSeed, faultId, "repair", attempt);
   const hours = d(1);
-  const edu = r.who?.dm.EDU ?? 0;
-  const effect = d(2) + r.skill + edu - 8;
-  const after = later(g, hours);
+  const effect = d(2) + r.skill + (r.who?.dm.EDU ?? 0) - 8;
   const name = r.who?.name ?? "Nobody";
+  const label = `Repairing the ${FAULT_NAME[f.kind]}`;
+  const text = `${name} is on it: ${hours} hour${hours === 1 ? "" : "s"}. The bridge HUD can fast-forward; the outcome goes in the log.`;
   if (effect < 0) {
-    return { g: { ...after, ship: { ...after.ship, log: logged(after, `${name} spent ${hours} h on the ${FAULT_NAME[f.kind]} and could not fix it.`) } },
-      text: `${name} spent ${hours} hours and could not fix it (${r.label} check failed by ${-effect}).` };
+    return { g: addTask(g, { label, hours, repairing: faultId, log: `${g.date} ${name} spent ${hours} h on the ${FAULT_NAME[f.kind]} and could not fix it (${r.label} check failed by ${-effect}).` }), text };
   }
   const need = sparesFor(effect);
   if (need > g.ship.spares) {
-    return { g: after, text: `${name} found the fault in ${hours} hours, but the repair needs ${need} t of spare parts and the ship has ${g.ship.spares} t.` };
+    return { g: addTask(g, { label, hours, repairing: faultId, log: `${g.date} ${name} found the fault in the ${FAULT_NAME[f.kind]}, but mending it needs ${need} t of spare parts and the ship had ${g.ship.spares} t.` }), text };
   }
-  const faults = (g.ship.faults ?? []).filter((x) => x.id !== faultId);
-  return { g: { ...after, ship: { ...after.ship, faults, spares: round1(g.ship.spares - need),
-    log: logged(after, `${name} repaired the ${FAULT_NAME[f.kind]} in ${hours} h, using ${need} t of spares.`) } },
-    text: `Repaired in ${hours} hours, using ${need} t of spare parts.` };
+  return { g: addTask(g, { label, hours, repairing: faultId, fixFault: faultId, spares: -need,
+    log: `${g.date} ${name} repaired the ${FAULT_NAME[f.kind]} in ${hours} h, using ${need} t of spares.` }), text };
 }
 
 /** Hull points lost. */
@@ -215,11 +215,9 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
   const d = dice(g.ship.crewSeed, g.date, "hull", attempt);
   let fixed = 0;
   for (let i = 0; i < points; i++) if (d(2) + r.skill + Math.max(r.who?.dm.INT ?? 0, r.who?.dm.EDU ?? 0) >= 6) fixed++;
-  const after = later(g, points);
-  const condition = Math.min(1, g.ship.condition + fixed / SHIP.hullPoints);
-  return { g: { ...after, ship: { ...after.ship, condition, spares: round1(g.ship.spares - fixed),
-    log: logged(after, `${r.who?.name ?? "Nobody"} patched ${fixed} of ${points} hull points in ${points} h.`) } },
-    text: `${fixed} of ${points} hull points repaired in ${points} hours.` };
+  return { g: addTask(g, { label: "Patching the hull", hours: points, condition: fixed / SHIP.hullPoints, spares: -fixed,
+    log: `${g.date} ${r.who?.name ?? "Nobody"} patched ${fixed} of ${points} hull points in ${points} h.` }),
+    text: `${r.who?.name ?? "Nobody"} is patching the hull: ${points} hour${points === 1 ? "" : "s"}.` };
 }
 
 /** Buy spare parts at a starport: they go in the hold. */

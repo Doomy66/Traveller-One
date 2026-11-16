@@ -39,6 +39,8 @@ export interface Ship {
   /** Power the plant puts out. */
   power: number;
   fuelCapacity: number;
+  /** Tons an hour the power plant burns, running (its fuel lasts the weeks the design says). */
+  plantFuelPerHour: number;
   cargoCapacity: number;
   /** Can skim a gas giant. */
   fuelScoops: boolean;
@@ -80,6 +82,7 @@ function shipFrom(text: string, name: string): Ship {
     tl: s.tl,
     power: s.powerAvailable,
     fuelCapacity: s.fuel.total,
+    plantFuelPerHour: design.powerPlant.weeks > 0 ? s.fuel.powerPlant / (design.powerPlant.weeks * 7 * 24) : 0,
     cargoCapacity: s.cargoTons,
     fuelScoops: (design.systems ?? []).some((x) => "fuelScoops" in x),
     processorTons: (design.systems ?? []).reduce(

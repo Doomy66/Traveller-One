@@ -1,5 +1,5 @@
 import * as B from "@babylonjs/core";
-import type { StationId } from "../shared/stations";
+import { station, type StationId } from "../shared/stations";
 import { SCREENS } from "./screens";
 import type { Indicator } from "../shared/game";
 
@@ -94,6 +94,7 @@ export function buildConsoles(scene: B.Scene): Console[] {
     const c = chair.createInstance(`chair-${s.id}`);
     c.position.set(s.x + s.faceX * 0.82, 0, s.z + s.faceZ * 0.82);
     c.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
+    chairBadge(scene, c, s.id);
   }
   // The captain's chair, where the view is from.
   const captain = chair.createInstance("chair-captain");
@@ -195,6 +196,114 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
   screen.computeWorldMatrix(true);
   return { id: s.id, root, meshes, focus: screen.getAbsolutePosition().clone(), led, indicator: null };
 }
+
+/**
+ * The station's badge on the back of its chair, facing the captain: an icon
+ * and the name, in the station's colour.
+ */
+function chairBadge(scene: B.Scene, chair: B.AbstractMesh, id: StationId): void {
+  const st = station(id);
+  const size = 256;
+  const tex = new B.DynamicTexture(`badge-${id}`, { width: size, height: size }, scene, true);
+  tex.hasAlpha = true;
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+  ctx.clearRect(0, 0, size, size);
+  // A dark rounded plate with a coloured rim.
+  ctx.fillStyle = "rgba(8, 10, 14, 0.92)";
+  ctx.strokeStyle = st.colour;
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.roundRect(8, 8, size - 16, size - 16, 28);
+  ctx.fill();
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(size / 2, 96);
+  ctx.scale(0.95, 0.95);
+  ctx.strokeStyle = st.colour;
+  ctx.fillStyle = st.colour;
+  ctx.lineWidth = 9;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ICONS[id](ctx);
+  ctx.restore();
+  ctx.fillStyle = st.colour;
+  ctx.font = "bold 50px 'Segoe UI', sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(SHORT[id], size / 2, 204);
+  tex.update();
+
+  const mat = new B.StandardMaterial(`badgeMat-${id}`, scene);
+  mat.diffuseTexture = tex;
+  mat.emissiveTexture = tex;
+  mat.emissiveColor = new B.Color3(0.55, 0.55, 0.55);
+  mat.useAlphaFromDiffuseTexture = true;
+  mat.specularColor = B.Color3.Black();
+  // Laid on the back of the backrest, which is tilted back: the same frame as that part of the chair.
+  const frame = new B.TransformNode(`badgeFrame-${id}`, scene);
+  frame.parent = chair;
+  frame.position.set(0, 0.88, -0.27);
+  frame.rotation.x = -0.16;
+  const plane = B.MeshBuilder.CreatePlane(`badge-${id}`, { size: 0.4 }, scene);
+  plane.parent = frame;
+  plane.position.set(0, 0.06, -0.056);
+  plane.material = mat;
+  plane.isPickable = false;
+}
+
+/** The badges' names: short enough to read across the bridge. */
+const SHORT: Record<StationId, string> = {
+  piloting: "PILOT", astrogation: "ASTRO", comms: "COMMS", gunnery: "GUNS", engineering: "ENG", office: "OFFICE",
+};
+
+/** Line icons for the badges, drawn round (0, 0) within about 60 px. */
+const ICONS: Record<StationId, (c: CanvasRenderingContext2D) => void> = {
+  // A ship's nose and wings, heading up.
+  piloting: (c) => {
+    c.beginPath(); c.moveTo(0, -58); c.lineTo(46, 46); c.lineTo(0, 22); c.lineTo(-46, 46); c.closePath(); c.stroke();
+  },
+  // A star to steer by, in a ring.
+  astrogation: (c) => {
+    c.beginPath(); c.arc(0, 0, 54, 0, Math.PI * 2); c.stroke();
+    c.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const r = i % 2 ? 12 : 44, a = (i * Math.PI) / 4 - Math.PI / 2;
+      c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    c.closePath(); c.fill();
+  },
+  // A mast with signals going out.
+  comms: (c) => {
+    c.beginPath(); c.moveTo(0, -6); c.lineTo(-24, 56); c.moveTo(0, -6); c.lineTo(24, 56); c.moveTo(-14, 30); c.lineTo(14, 30); c.stroke();
+    c.beginPath(); c.arc(0, -12, 7, 0, Math.PI * 2); c.fill();
+    for (const r of [24, 44]) {
+      c.beginPath(); c.arc(0, -12, r, -Math.PI * 0.8, -Math.PI * 0.2); c.stroke();
+    }
+  },
+  // Cross-hairs.
+  gunnery: (c) => {
+    c.beginPath(); c.arc(0, 0, 40, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.moveTo(0, -60); c.lineTo(0, -18); c.moveTo(0, 18); c.lineTo(0, 60);
+    c.moveTo(-60, 0); c.lineTo(-18, 0); c.moveTo(18, 0); c.lineTo(60, 0); c.stroke();
+    c.beginPath(); c.arc(0, 0, 6, 0, Math.PI * 2); c.fill();
+  },
+  // A gear.
+  engineering: (c) => {
+    for (let i = 0; i < 8; i++) {
+      c.save(); c.rotate((i * Math.PI) / 4); c.fillRect(-9, -58, 18, 22); c.restore();
+    }
+    c.beginPath(); c.arc(0, 0, 38, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.arc(0, 0, 13, 0, Math.PI * 2); c.stroke();
+  },
+  // A clipboard with lines.
+  office: (c) => {
+    c.beginPath(); c.roundRect(-40, -50, 80, 108, 8); c.stroke();
+    c.fillRect(-16, -60, 32, 16);
+    c.beginPath();
+    for (const y of [-18, 6, 30]) { c.moveTo(-24, y); c.lineTo(24, y); }
+    c.stroke();
+  },
+};
 
 /** Every chair source mesh, for shadows. */
 export const chairs: B.Mesh[] = [];

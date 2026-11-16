@@ -12,7 +12,7 @@ import { addTask, tasksLeft } from "../shared/game";
 import { jumpTargets, plotJump, makeJump } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, asPost, levelFor, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, atPost, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, dump, dumpCost, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { GOODS, FREIGHT_RATE } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
@@ -83,7 +83,18 @@ function switchTo(id: StationId): void {
   else window.traveller?.stationShown(id);
 }
 
+/**
+ * Show a station. Redrawing the one already shown (after a purchase, a tick
+ * of the clock) keeps where each of its panels was scrolled to.
+ */
 function show(id: Tab | null): void {
+  const scrollers = "section, aside";
+  const kept = id === current ? [...content.querySelectorAll<HTMLElement>(scrollers)].map((e) => e.scrollTop) : [];
+  showStation(id);
+  if (kept.length) [...content.querySelectorAll<HTMLElement>(scrollers)].forEach((e, i) => { if (kept[i]) e.scrollTop = kept[i]!; });
+}
+
+function showStation(id: Tab | null): void {
   current = id;
   tickPanel = null;
   unmount?.();
@@ -189,6 +200,9 @@ function refuel(w: World): string {
 
 // ---- Astrogation ---------------------------------------------------------
 
+/** The destination chosen at Astrogation, kept across the redraws a plot or a tick of the clock cause. */
+let astroTarget: string | null = null;
+
 function astrogation(): () => void {
   const u = universe!, here = hereOf(u, game!);
   const view = document.createElement("section");
@@ -204,7 +218,8 @@ function astrogation(): () => void {
   let aim = g0.ship.plot?.target ?? "main";
 
   const render = (target: World | null, course: World[] | null) => {
-    let plot = `<p class="note">Click a system to plot a course. Drag to pan, wheel to zoom.</p>`;
+    astroTarget = target?.at ?? null;
+    let plot = `<p class="note">Click a system, or find one by name, to plot a course. Drag to pan, wheel to zoom.</p>`;
     if (target) {
       const d = parsecs(here, target);
       if (!course) {
@@ -215,6 +230,7 @@ function astrogation(): () => void {
         const need = fuelPerJump(next.pc);
         const plotted = g0.ship.plot && g0.ship.plot.to === next.to.at && g0.ship.plot.target === aim ? g0.ship.plot : null;
         const enough = game!.ship.fuel >= need;
+        const plotting = (game!.ship.busy?.tasks ?? []).find((t) => t.plot);
         plot = `
           <dl><dt>Distance</dt><dd>${d} pc</dd>
             <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd>
@@ -227,6 +243,9 @@ function astrogation(): () => void {
           ${plotted ? `<p class="roll ${plotted.ok ? "ok" : "bad"}">${esc(plotted.check)}</p>` : ""}
           ${!enough
             ? `<button type="button" class="act" disabled>Not enough fuel: need ${need} t</button>`
+            : plotting
+              ? `<button type="button" class="act" disabled>${esc(plotting.label)}…</button>
+                 <p class="note">Under way: ${esc(busyText(game!))}. The bridge HUD can fast-forward it.</p>`
             : !plotted || !plotted.ok
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
                  <p class="note">Easy (4+) Astrogation, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM -${next.pc}. Takes 10 to 60 minutes.</p>`
@@ -254,8 +273,23 @@ function astrogation(): () => void {
         <dt>Credits</dt><dd>Cr${game!.ship.credits.toLocaleString()}</dd></dl>
       <p class="note">Refuel at Piloting: docked or landed at a starport, or in orbit round a gas giant.</p>
       ${target ? `<h3>Destination</h3>${worldInfo(u, target)}` : ""}
-      <h3>Course</h3>${plot}
+      <h3>Course</h3>
+      <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
+      <datalist id="worlds">${[...u.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("")}</datalist>
+      ${plot}
       <p class="note">${esc(u.name)}, read from ${esc(file)}. No hex grid is drawn; jumps are still counted in hexes.</p>`;
+    const find = side.querySelector<HTMLInputElement>("#find")!;
+    const go = () => {
+      const q = find.value.trim().toLowerCase();
+      if (!q) return;
+      const w = u.worlds.find((x) => x.name.toLowerCase() === q || x.at === q)
+        ?? u.worlds.find((x) => x.name.toLowerCase().startsWith(q))
+        ?? u.worlds.find((x) => x.name.toLowerCase().includes(q));
+      if (w) map.select(w, true);
+      else { find.setCustomValidity("No system by that name"); find.reportValidity(); }
+    };
+    find.addEventListener("change", go);
+    find.addEventListener("keydown", (e) => { find.setCustomValidity(""); if (e.key === "Enter") go(); });
     side.querySelector<HTMLSelectElement>("#aim")?.addEventListener("change", (e) => {
       aim = (e.target as HTMLSelectElement).value;
       render(target, course);
@@ -263,7 +297,10 @@ function astrogation(): () => void {
     side.querySelector<HTMLButtonElement>("#plot")?.addEventListener("click", () => {
       const next = course![1]!, g = game!;
       const p = plotJump(parsecs(here, next), crew);
-      writeGame({ ...later(g, p.minutes / 60), ship: { ...g.ship, plot: { to: next.at, target: aim, ok: p.ok, check: p.text } } });
+      const plot = { to: next.at, target: aim, ok: p.ok, check: p.text };
+      // On the way somewhere it is done on the way; otherwise it takes its 10 to 60 minutes, in real time.
+      writeGame(g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
+        : addTask(g, { label: `Plotting the jump to ${next.name}`, hours: p.minutes / 60, plot, log: `${g.date} ${p.who} plotted the jump to ${next.name}: ${p.ok ? "a good plot" : "the plot is bad"}.` }));
     });
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", () => {
       const next = course![1]!, g = game!;
@@ -282,8 +319,10 @@ function astrogation(): () => void {
       writeGame({ ...g, ship });
     });
   };
-  render(null, null);
   const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render });
+  // The destination chosen before the redraw, if the ship has not moved off since.
+  const kept = astroTarget ? u.byHex.get(astroTarget) ?? null : null;
+  if (kept && kept !== here) map.select(kept); else render(null, null);
   return () => map.dispose();
 }
 
@@ -457,6 +496,82 @@ function groupLots(lots: readonly { id: string; tons: number; fee: number }[]) {
   return out.sort((a, b) => b.tons - a.tons);
 }
 
+/** The chart's size, in its own units (it scales to the panel's width). */
+const LEDGER_W = 720, LEDGER_H = 180, LEDGER_PAD = { l: 64, r: 12, t: 10, b: 22 };
+
+/** The ship's balance over time: a step line, with what it has gained or lost. */
+function ledgerHtml(g: GameState): string {
+  const pts = g.ship.ledger ?? [];
+  const cr = (n: number) => `${n < 0 ? "-" : ""}Cr${Math.abs(Math.round(n)).toLocaleString()}`;
+  if (pts.length < 2) return `<p>Balance <b>${cr(g.ship.credits)}</b>.</p><p class="note">The graph starts with the next change to the account.</p>`;
+  const nowH = Math.max(pts[pts.length - 1]!.h, dayOf(g.date) * 24 + g.hour);
+  const at = (h: number) => { let c = pts[0]!.credits; for (const p of pts) { if (p.h > h) break; c = p.credits; } return c; };
+  const change = (days: number) => g.ship.credits - at(nowH - days * 24);
+  const diff = (n: number) => `<span class="${n >= 0 ? "gain" : "loss"}">${n >= 0 ? "+" : ""}${cr(n)}</span>`;
+  const h0 = pts[0]!.h, span = Math.max(1, nowH - h0);
+  const lo = Math.min(0, ...pts.map((p) => p.credits)), hi = Math.max(...pts.map((p) => p.credits), 1);
+  const { l, r, t, b } = LEDGER_PAD;
+  const x = (h: number) => l + ((h - h0) / span) * (LEDGER_W - l - r);
+  const y = (c: number) => t + (1 - (c - lo) / (hi - lo)) * (LEDGER_H - t - b);
+  let d = `M${x(h0).toFixed(1)},${y(pts[0]!.credits).toFixed(1)}`;
+  for (const p of pts.slice(1)) d += `H${x(p.h).toFixed(1)}V${y(p.credits).toFixed(1)}`;
+  d += `H${x(nowH).toFixed(1)}`;
+  // Three gridlines: the bottom, middle and top of the range, in round numbers.
+  const ticks = [lo, (lo + hi) / 2, hi];
+  return `
+    <p>Balance <b>${cr(g.ship.credits)}</b> · last 4 weeks ${diff(change(28))} · since ${esc(pts[0]!.date)} ${diff(g.ship.credits - pts[0]!.credits)}</p>
+    <div class="ledger">
+      <svg viewBox="0 0 ${LEDGER_W} ${LEDGER_H}" role="img" aria-label="The ship's balance since ${esc(pts[0]!.date)}">
+        ${ticks.map((v) => `<line class="grid" x1="${l}" x2="${LEDGER_W - r}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>
+          <text class="axis" x="${l - 6}" y="${y(v).toFixed(1)}" text-anchor="end" dominant-baseline="middle">${cr(v)}</text>`).join("")}
+        ${lo < 0 ? `<line class="zero" x1="${l}" x2="${LEDGER_W - r}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}"/>` : ""}
+        <text class="axis" x="${l}" y="${LEDGER_H - 4}">${esc(pts[0]!.date)}</text>
+        <text class="axis" x="${LEDGER_W - r}" y="${LEDGER_H - 4}" text-anchor="end">${esc(g.date)}</text>
+        <path class="line" d="${d}"/>
+        <line class="cross" y1="${t}" y2="${LEDGER_H - b}" x1="0" x2="0" visibility="hidden"/>
+        <circle class="dot" r="4" visibility="hidden"/>
+        <rect class="hit" x="${l}" y="0" width="${LEDGER_W - l - r}" height="${LEDGER_H}" data-h0="${h0}" data-span="${span}"/>
+      </svg>
+      <div class="tip" hidden></div>
+    </div>`;
+}
+
+/** The ledger's hover: a crosshair on the nearest change, with its date and the balance. */
+function wireLedger(root: HTMLElement, g: GameState): void {
+  const svg = root.querySelector<SVGSVGElement>(".ledger svg");
+  if (!svg) return;
+  const pts = g.ship.ledger ?? [];
+  const hit = svg.querySelector<SVGRectElement>(".hit")!, cross = svg.querySelector<SVGLineElement>(".cross")!;
+  const dot = svg.querySelector<SVGCircleElement>(".dot")!, tip = root.querySelector<HTMLElement>(".ledger .tip")!;
+  const path = svg.querySelector<SVGPathElement>(".line")!;
+  const h0 = Number(hit.dataset.h0), span = Number(hit.dataset.span);
+  const { l, r } = LEDGER_PAD;
+  hit.addEventListener("pointermove", (e) => {
+    const box = svg.getBoundingClientRect();
+    const sx = ((e.clientX - box.left) / box.width) * LEDGER_W;
+    const h = h0 + ((sx - l) / (LEDGER_W - l - r)) * span;
+    let p = pts[0]!;
+    for (const q of pts) { if (q.h > h) break; p = q; }
+    const px = l + ((p.h - h0) / span) * (LEDGER_W - l - r);
+    // The line's height at that point, read off the path: the step it is on.
+    const len = path.getTotalLength();
+    let lo = 0, hi = len, pt = path.getPointAtLength(0);
+    for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; pt = path.getPointAtLength(mid); if (pt.x < px + 0.5) lo = mid; else hi = mid; }
+    for (const el of [cross, dot]) el.setAttribute("visibility", "visible");
+    cross.setAttribute("x1", px.toFixed(1)); cross.setAttribute("x2", px.toFixed(1));
+    dot.setAttribute("cx", px.toFixed(1)); dot.setAttribute("cy", pt.y.toFixed(1));
+    tip.hidden = false;
+    tip.innerHTML = `${esc(p.date)} ${String(Math.floor(p.hour)).padStart(2, "0")}:00<br><b>Cr${p.credits.toLocaleString()}</b>`;
+    const left = (px / LEDGER_W) * box.width;
+    tip.style.left = `${Math.min(box.width - 140, Math.max(0, left + 10))}px`;
+    tip.style.top = `${(pt.y / LEDGER_H) * box.height - 40}px`;
+  });
+  hit.addEventListener("pointerleave", () => { for (const el of [cross, dot]) el.setAttribute("visibility", "hidden"); tip.hidden = true; });
+}
+
+/** The market's order at the world and period it was first seen. */
+let marketOrder: { key: string; d66s: number[] } = { key: "", d66s: [] };
+
 function comms(): () => void {
   const g = game!, u = universe!, here = hereOf(u, g);
   const period = periodOf(g.date);
@@ -471,7 +586,8 @@ function comms(): () => void {
   const jumpsText = (p: Prospect) => `${p.jumps} jump${p.jumps === 1 ? "" : "s"}`;
   /** "Cr41,000 at Jewell (1 jump), +Cr9,000 a ton" and the next best, quietly. */
   const hint = (list: Prospect[]) => list.length
-    ? `<span class="best">${cr(list[0]!.price)} at <b>${esc(list[0]!.world.name)}</b> (${jumpsText(list[0]!)}), <span class="gain">+${cr(list[0]!.profit)}/t</span></span>`
+    ? `<span class="best">${cr(list[0]!.price)} at <b>${esc(list[0]!.world.name)}</b> (${jumpsText(list[0]!)}), <span class="gain">+${cr(list[0]!.profit)}/t</span>
+        <span class="${list[0]!.chance < 0.6 ? "soon" : "m"}" title="The price there is a 3D roll: this is how often it covers what was paid">${Math.round(list[0]!.chance * 100)}% chance of a profit</span></span>`
       + (list.length > 1 ? `<span class="more">${list.slice(1).map((p) => `${cr(p.price)} at ${esc(p.world.name)} (${jumpsText(p)})`).join(" · ")}</span>` : "")
     : `<span class="m">no profit expected within reach</span>`;
 
@@ -486,19 +602,24 @@ function comms(): () => void {
       const can = Math.max(0, Math.min(o.tons, free, Math.floor(g.ship.credits / price)));
       return { ...o, pct, price, best, can };
     }).sort((x, y) => (y.best[0]?.profit ?? -1) * Math.max(y.can, 0.01) - (x.best[0]?.profit ?? -1) * Math.max(x.can, 0.01));
+    // The order is set when the market is first seen this period, so buying does not reshuffle it.
+    const orderKey = `${here.at}|${period}`;
+    if (marketOrder.key !== orderKey) marketOrder = { key: orderKey, d66s: offers.map((o) => o.good.d66) };
+    const rank = (d: number) => { const i = marketOrder.d66s.indexOf(d); return i < 0 ? 999 : i; };
+    offers.sort((x, y) => rank(x.good.d66) - rank(y.good.d66));
     marketHtml = `
       <h3 style="margin-top:0">Market at ${esc(here.name)}</h3>
       <table class="trade"><tr><th>Goods</th><th class="num">Tons</th><th class="num">Asking / t</th><th>Expected to sell for, nearby</th><th></th></tr>
-        ${offers.map((o) => `<tr>
+        ${offers.map((o) => `<tr class="${o.tons ? "" : "sold"}">
           <td>${esc(o.good.name)}<span class="m">base ${cr(o.good.base)}</span></td>
-          <td class="num">${o.tons}</td>
+          <td class="num">${o.tons || "sold out"}</td>
           <td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td>
           <td>${hint(o.best)}</td>
           <td class="num"><input type="number" class="tons" min="1" max="${Math.max(1, o.can)}" value="${Math.max(1, o.can)}" data-d66="${o.good.d66}" ${o.can < 1 ? "disabled" : ""}>
-            <button type="button" class="small" data-buy="${o.good.d66}" ${o.can < 1 ? `disabled title="${free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>Buy</button>
+            <button type="button" class="small" data-buy="${o.good.d66}" ${o.can < 1 ? `disabled title="${!o.tons ? "Sold out" : free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>Buy</button>
             ${o.can >= 1 && o.best[0] ? `<span class="m">up to +${cr(o.best[0].profit * o.can)}</span>` : ""}</td></tr>`).join("")}
       </table>
-      <p class="note">Prices are ${esc(dealer.name)}'s, this period (${PERIOD_DAYS} days). "Expected" is the average price ${esc(ours.name)} would get at that world's starport; the real offer is rolled when you get there. Ordered by the profit you could make with the hold space and credits you have.</p>`;
+      <p class="note">Prices are ${esc(dealer.name)}'s, this period (${PERIOD_DAYS} days). "Expected" is the average price ${esc(ours.name)} would get at that world's starport; the real offer is rolled when you get there, and swings a long way either side (the chance says how often it covers the cost). A poor offer can be waited out: prices change every period. Ordered by the profit you could make with the hold space and credits you have.</p>`;
   } else {
     marketHtml = `<h3 style="margin-top:0">Market</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to trade." : `${esc(here.name)} has no starport to trade at.`}</p>`;
   }
@@ -519,7 +640,8 @@ function comms(): () => void {
     const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : "Freight";
     const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
     return `<tr><td>${what}<span class="m">for ${esc(to)}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.fee)}<span class="m">on delivery</span></td>
-      <td>${l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? ": late, pays less" : ""}</span>` : "Flat fee, no deadline"}</td><td></td></tr>`;
+      <td>${l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? ": late, pays less" : ""}</span>` : "Flat fee, no deadline"}</td>
+      <td class="num"><button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button></td></tr>`;
   }).join("");
   const holdHtml = `
     <h3>Hold · ${used} of ${SHIP.cargoCapacity} t</h3>
@@ -534,13 +656,15 @@ function comms(): () => void {
       <h3>Freight and mail</h3>
       ${routes.length ? routes.map((r, k) => `<div class="route">
         <p class="world"><b>${esc(r.to.name)}</b> <span class="m">${r.parsecs} pc · ${r.label} · ${cr(FREIGHT_RATE[Math.min(6, r.parsecs)]!)}/t</span></p>
-        ${r.lots.length || r.mail ? `<div class="lots">${groupLots(r.lots).map((gl) => `<label><input type="number" class="tons" min="0" max="${gl.ids.length}" value="0" data-route="${k}" data-ids="${gl.ids.join(",")}">
-            of ${gl.ids.length} × ${gl.tons} t lot${gl.ids.length === 1 ? "" : "s"}, ${cr(gl.fee)} each</label>`).join("")}
+        ${r.lots.length || r.mail ? `<div class="lots">${groupLots(r.lots).map((gl) => { const fits = Math.min(gl.ids.length, Math.floor(free / gl.tons)); return `<label class="${fits ? "" : "m"}"><input type="number" class="tons" min="0" max="${fits}" value="0" data-route="${k}" data-tons="${gl.tons}" data-ids="${gl.ids.join(",")}" ${fits ? "" : `disabled title="No room in the hold"`}>
+            of ${gl.ids.length} × ${gl.tons} t lot${gl.ids.length === 1 ? "" : "s"}, ${cr(gl.fee)} each</label>`; }).join("")}
           ${r.lots.some((l) => l.tons > SHIP.cargoCapacity) ? `<span class="m">${r.lots.filter((l) => l.tons > SHIP.cargoCapacity).length} lots too big for the hold</span>` : ""}
-          ${r.mail ? `<label class="mail"><input type="checkbox" data-route="${k}" value="mail"> Mail, ${r.mail.containers} × 5 t · ${cr(r.mail.fee)}</label>` : ""}</div>
-          <button type="button" class="small" data-load="${k}">Load selected</button>` : `<p class="note">Nothing for ${esc(r.to.name)} this period.</p>`}
+          ${r.mail ? `<label class="mail ${r.mail.containers * 5 > free ? "m" : ""}"><input type="checkbox" data-route="${k}" value="mail" data-tons="${r.mail.containers * 5}" ${r.mail.containers * 5 > free ? `disabled title="No room in the hold"` : ""}> Mail, ${r.mail.containers} × 5 t · ${cr(r.mail.fee)}</label>` : ""}</div>
+          <button type="button" class="small" data-load="${k}" disabled>Load selected</button> <span class="m" data-room="${k}">${free} t free in the hold</span>` : `<p class="note">Nothing for ${esc(r.to.name)} this period.</p>`}
       </div>`).join("") : `<p class="note">No starport within Jump-${SHIP.jump}.</p>`}
-      <p class="note">Freight comes in lots that must be carried whole: choose how many of each size to take. It is due within ${FREIGHT_DAYS} days and is delivered and paid for when you dock or land at its destination. Mail must all be taken, or none.</p>`;
+      <p class="note">Freight comes in lots that must be carried whole: choose how many of each size to take. It is due within ${FREIGHT_DAYS} days and is delivered and paid for when you dock or land at its destination. Mail must all be taken, or none.</p>
+      ${g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > dayOf(g.date) ? `<p class="loss">No mail until ${g.ship.noMailUntil}: the ship dumped the mail.</p>` : ""}
+      ${(g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > dayOf(g.date)) ? `<p class="loss">No freight from ${esc(here.name)} until ${(g.ship.shunned ?? []).find((s) => s.at === here.at)!.until}: the ship dumped a shipper's cargo.</p>` : ""}`;
   }
 
   const b = body(`<p class="trade-msg" id="trade-msg" hidden></p>${marketHtml}${holdHtml}${freightHtml}`);
@@ -548,10 +672,25 @@ function comms(): () => void {
   const act = (f: () => GameState) => {
     try { writeGame(f()); } catch (err) { msg.hidden = false; msg.textContent = err instanceof Error ? err.message : String(err); b.scrollTop = 0; }
   };
+  // The tons chosen for each destination against the room in the hold.
+  b.addEventListener("input", (e) => {
+    const k = (e.target as HTMLElement).dataset.route;
+    if (k === undefined) return;
+    const chosen = [...b.querySelectorAll<HTMLInputElement>(`input[data-route="${k}"]`)]
+      .reduce((s, x) => s + (x.type === "checkbox" ? (x.checked ? Number(x.dataset.tons) : 0) : Math.max(0, Math.floor(Number(x.value) || 0)) * Number(x.dataset.tons)), 0);
+    const btn = b.querySelector<HTMLButtonElement>(`button[data-load="${k}"]`)!;
+    const room = b.querySelector<HTMLElement>(`[data-room="${k}"]`)!;
+    btn.disabled = chosen === 0 || chosen > free;
+    room.textContent = chosen ? `${chosen} of ${free} t free` : `${free} t free in the hold`;
+    room.className = chosen > free ? "loss" : "m";
+  });
   b.addEventListener("click", (e) => {
     const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
     if (!el || el.disabled) return;
-    if (el.dataset.buy) {
+    if (el.dataset.dump) {
+      const l = game!.ship.hold[Number(el.dataset.dump)];
+      if (l && confirm(`Dump ${l.kind === "mail" ? "the mail" : `${l.tons} t of freight`}?\n\n${dumpCost(l).text}`)) act(() => dump(game!, u, Number(el.dataset.dump)));
+    } else if (el.dataset.buy) {
       const n = Number(b.querySelector<HTMLInputElement>(`input.tons[data-d66="${el.dataset.buy}"]`)?.value ?? 0);
       if (n > 0) act(() => buy(game!, here, crew, Number(el.dataset.buy), Math.floor(n)));
     } else if (el.dataset.sell) {
@@ -636,7 +775,9 @@ function office(): () => void {
        ${ps.canPay ? "" : `<p class="note">The account is Cr${(ps.owed - g.ship.credits).toLocaleString()} short.</p>`}`
     : `<p class="pay">Next pay day ${ps.due}, in ${ps.days} day${ps.days === 1 ? "" : "s"}: Cr${pay.toLocaleString()}.</p>`;
   const b = body(`
-    <h3 style="margin-top:0">Salaries</h3>
+    <h3 style="margin-top:0">Account</h3>
+    ${ledgerHtml(g)}
+    <h3>Salaries</h3>
     ${payHtml}
     <p class="note">Salaries fall due every four weeks. Automatic payment is ${readSettings().autoPaySalaries ? "on" : "off"}; it will be a choice on the settings page.</p>
     <h3>Crew</h3>
@@ -767,6 +908,7 @@ function office(): () => void {
     const row = el.closest("tr[data-i]") as HTMLElement | null;
     if (row) showMember(crew[Number(row.dataset.i)]!);
   });
+  wireLedger(b, g);
   content.append(b, side);
   if (crew[0]) showMember(crew[0]);
   return () => {};
@@ -792,9 +934,8 @@ function wireFuel(root: HTMLElement, opts: readonly FuelOption[]): void {
     btn.addEventListener("click", () => {
       const o = opts[Number(btn.dataset.fuel)];
       if (!o || o.blocked) return;
-      const label = o.unrefined < 0 ? "Refining fuel" : o.cost ? "Refuelling" : "Skimming fuel";
       const g1 = { ...game!, ship: { ...game!.ship, credits: game!.ship.credits - o.cost } };
-      writeGame(addTask(g1, { label, hours: o.hours(), fuel: o.fuel, unrefined: o.unrefined }));
+      writeGame(addTask(g1, { label: o.task, hours: o.hours(), fuel: o.fuel, unrefined: o.unrefined }));
     });
   }
 }
@@ -813,8 +954,9 @@ function engineering(): () => void {
   const lost = hullLost(g);
   const used = cargoTons(g), free = SHIP.cargoCapacity - used;
   const pay = crew.reduce((t, m) => t + m.salary, 0);
-
-  // Refuelling, wherever the ship is: the same as at Piloting.
+  const moving = !!(g.ship.trip || g.ship.jump);
+  /** Whether a fault (or the hull) is being worked on now. */
+  const working = (id: string) => (g.ship.busy?.tasks ?? []).some((t) => (id === "hull" ? t.label === "Patching the hull" : t.repairing === id));
   const { system, names } = systemOfWorld(u, here, g.date);
   const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
   const at = bodyAt(g.ship.loc, bodies);
@@ -849,16 +991,18 @@ function engineering(): () => void {
     ${faults.length || lost ? `<table class="faults">
       ${faults.map((f) => { const r = repairerFor(crew, f.kind); return `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}</span></td>
         <td>${esc(r.who?.name ?? "Nobody")}: ${r.label} ${r.skill < 0 ? "untrained" : r.skill}, ${Math.round(chance(r.skill + (r.who?.dm.EDU ?? 0)) * 100)}% a try</td>
-        <td class="num"><button type="button" class="small" data-repair="${f.id}">Repair</button></td></tr>`; }).join("")}
+        <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : ""}>Repair</button></td></tr>`; }).join("")}
       ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>Routine (6+) Mechanic, 1 t of spares and an hour each</td>
-        <td class="num"><button type="button" class="small" id="repairhull" ${g.ship.spares >= 1 ? "" : "disabled"}>Patch the hull</button></td></tr>` : ""}
+        <td class="num"><button type="button" class="small" id="repairhull" ${g.ship.spares >= 1 && !moving && !working("hull") ? "" : "disabled"}>Patch the hull</button></td></tr>` : ""}
       </table>
       <p class="note">A repair is an Average (8+) check taking 1D hours; it needs up to a ton of spare parts (fewer the better the check).</p>
       ` : `<p class="note">No faults reported.</p>`}
     ${repairNote ? `<p class="m">${esc(repairNote)}</p>` : ""}
     <h3>Maintenance</h3>
     ${maintHtml}${riskHtml}
-    <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate ? ` <span class="loss">(${ms.overhaulLate} period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>` : ""}.
+    <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate
+        ? ` <span class="loss">(${ms.overhaulLate} period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>`
+        : ` <span class="${ms.overhaulDays <= 28 ? "soon" : ""}">(${ms.overhaulDays === 0 ? "today" : `in ${ms.overhaulDays} day${ms.overhaulDays === 1 ? "" : "s"}`})</span>`}.
       ${yard ? `<button type="button" class="small" id="overhaul">Overhaul here · ${cr(ms.owed || SHIP.maintenance)}</button>` : ""}</p>
     <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
     <h3>Spare parts</h3>

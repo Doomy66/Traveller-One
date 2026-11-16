@@ -122,8 +122,9 @@ export function marketOf(w: World, period: number, bought: Record<string, number
       const roll = q.roll(good.tons.dice) + (pop <= 3 ? -3 : pop >= 9 ? 3 : 0);
       tons += Math.max(0, roll) * good.tons.times;
     }
-    tons -= bought[`${w.at}|${period}|bought|${d66}`] ?? 0;
-    if (tons > 0) out.push({ good, tons });
+    const taken = bought[`${w.at}|${period}|bought|${d66}`] ?? 0;
+    // Sold out to the ship, it stays on the list with none left.
+    if (tons > taken || taken) out.push({ good, tons: Math.max(0, tons - taken) });
   }
   return out.sort((a, b) => a.good.d66 - b.good.d66);
 }
@@ -173,6 +174,15 @@ export function salePct(w: World, period: number, good: Good, dealer: Dealer): n
   return pctFor(SALE_PCT, r + dealer.dm + dmFor(good.sell, codes) - dmFor(good.buy, codes) - SUPPLIER_BROKER);
 }
 
+/** The chance (0 to 1) a buyer at a world offers at least `paid` a ton for a good, with this dealer. */
+export function saleChance(w: World, good: Good, dealer: Dealer, paid: number): number {
+  const codes = codesOf(w);
+  const dm = dealer.dm + dmFor(good.sell, codes) - dmFor(good.buy, codes) - SUPPLIER_BROKER;
+  let n = 0;
+  for (let t = 3; t <= 18; t++) if (good.base * pctFor(SALE_PCT, t + dm) / 100 * (1 - dealer.cut) >= paid) n += THREE_D[t]!;
+  return n / 216;
+}
+
 /** What a buyer at a world should offer on average, % of base, with the crew's broker. */
 export function expectedSalePct(w: World, good: Good, dealer: Dealer): number {
   const codes = codesOf(w);
@@ -187,6 +197,8 @@ export interface Prospect {
   price: number;
   /** Expected profit on what was paid, Cr per ton. */
   profit: number;
+  /** The chance the offer there at least covers what was paid (the 3D roll swings it a long way). */
+  chance: number;
 }
 
 /**
@@ -202,7 +214,7 @@ export function prospects(u: Universe, here: World, good: Good, paid: number, de
     .map(({ w, pc }) => {
       // An average, so to the nearest Cr10: no false precision.
       const price = Math.round(good.base * expectedSalePct(w, good, dealer) / 1000) * 10;
-      return { world: w, parsecs: pc, jumps: Math.ceil(pc / reach), price, profit: price - paid };
+      return { world: w, parsecs: pc, jumps: Math.ceil(pc / reach), price, profit: price - paid, chance: saleChance(w, good, dealer, paid) };
     })
     .filter((p) => p.profit > 0)
     .sort((a, b) => b.profit - a.profit || a.parsecs - b.parsecs);
@@ -226,7 +238,7 @@ function prune(market: Record<string, number>, period: number): Record<string, n
 export function buy(g: GameState, w: World, crew: readonly CrewMember[], d66: number, tons: number): GameState {
   const period = periodOf(g.date);
   const offer = marketOf(w, period, g.ship.market).find((o) => o.good.d66 === d66);
-  if (!offer) throw new Error("The supplier has none left.");
+  if (!offer || offer.tons <= 0) throw new Error("The supplier has none left.");
   if (tons > offer.tons) throw new Error(`The supplier has only ${offer.tons} tons.`);
   if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`);
   const dealer = dealerAt(g, w, crew);
@@ -309,6 +321,9 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
   const charDM = b.member ? Math.max(b.member.dm.EDU, b.member.dm.SOC) : 0;
   const soc = Math.max(0, ...crew.map((m) => m.dm.SOC));
   const hereDM = freightWorldDM(here.profile.population, here.profile.starport, here.profile.tech, here.zone);
+  const today = dayOf(g.date);
+  const shunned = (g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > today);
+  const noMail = !!g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > today;
   return u.worlds
     .filter((w) => w !== here && canTrade(w))
     .map((w) => ({ w, pc: parsecs(here, w) }))
@@ -334,8 +349,8 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       const m = d.roll(2) + mailTrafficDM(traffic + effect) + (SHIP.armed ? 2 : 0) + (here.profile.tech <= 5 ? -4 : 0) + soc;
       const mailId = `${here.at}>${w.at}|${period}|mail`;
       const containers = d.roll(1);
-      const mail = m >= MAIL.target && !taken[`taken|${mailId}`] ? { id: mailId, containers, fee: containers * MAIL.fee } : undefined;
-      return { to: w, parsecs: pc, btn, label: routeLabel(btn), lots: lots.sort((x, y) => y.tons - x.tons), ...(mail ? { mail } : {}) };
+      const mail = m >= MAIL.target && !taken[`taken|${mailId}`] && !noMail ? { id: mailId, containers, fee: containers * MAIL.fee } : undefined;
+      return { to: w, parsecs: pc, btn, label: routeLabel(btn), lots: shunned ? [] : lots.sort((x, y) => y.tons - x.tons), ...(mail ? { mail } : {}) };
     });
 }
 
@@ -356,6 +371,40 @@ export function loadFreight(g: GameState, here: World, route: Route, lotIds: str
   }
   return { ...g, ship: { ...g.ship, market, hold: [...g.ship.hold, ...added],
     log: logged(g, `Loaded ${tons} t for ${route.to.name}${mail && route.mail ? ", with the mail" : ""}.`) } };
+}
+
+/** How long a let-down shipper (three months), or the post office (a year), remembers. */
+export const SHIPPER_GRUDGE_DAYS = 91;
+export const MAIL_GRUDGE_DAYS = 365;
+
+/**
+ * What dumping a freight lot or the mail costs (a house rule: the book does
+ * not say). Freight: the shipper is owed the freight fee back as
+ * compensation, and ships nothing more with you from that world for three months.
+ * Mail: no fee to pay, but the post office trusts the ship with no mail
+ * anywhere for a year.
+ */
+export function dumpCost(l: Lot): { owed: number; text: string } {
+  if (l.kind === "freight") {
+    const owed = l.fee;
+    return { owed, text: `No fee is paid, the shipper is owed the fee in compensation, Cr${owed.toLocaleString()}, and will ship nothing more with you from where it was loaded for three months.` };
+  }
+  if (l.kind === "mail") return { owed: 0, text: "No fee is paid, and the post office will trust the ship with no mail anywhere for a year." };
+  return { owed: 0, text: "" };
+}
+
+/** Jettison a freight lot or the mail: no fee, and what dumpCost says. Throws if it cannot be paid for. */
+export function dump(g: GameState, u: Universe, index: number): GameState {
+  const l = g.ship.hold[index];
+  if (!l || l.kind === "goods") return g;
+  const c = dumpCost(l);
+  if (c.owed > g.ship.credits) throw new Error(`Dumping it means paying the shipper Cr${c.owed.toLocaleString()}; the ship has Cr${g.ship.credits.toLocaleString()}.`);
+  const until = addDays(g.date, l.kind === "freight" ? SHIPPER_GRUDGE_DAYS : MAIL_GRUDGE_DAYS);
+  const from = u.byHex.get(l.from)?.name ?? l.from, to = u.byHex.get(l.to)?.name ?? l.to;
+  const what = l.kind === "mail" ? `the mail for ${to}` : `${l.tons} t of freight from ${from} for ${to}`;
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - c.owed, hold: g.ship.hold.filter((_, i) => i !== index),
+    ...(l.kind === "freight" ? { shunned: [...(g.ship.shunned ?? []).filter((s) => s.at !== l.from), { at: l.from, until }] } : { noMailUntil: until }),
+    log: logged(g, `Dumped ${what}${c.owed ? `, paying the shipper Cr${c.owed.toLocaleString()}` : ""}.`) } };
 }
 
 /**

@@ -197,6 +197,9 @@ table.trade .best { display: block; }
 table.trade .more { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; }
 .gain { color: #7ddc8a; }
 .loss { color: #ff8a7a; }
+.soon { color: #ffc861; }
+table.trade tr.sold td { opacity: 0.45; }
+input.find { width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 6px 8px; background: #0b1118; color: inherit; border: 1px solid #2a3a4a; border-radius: 4px; font: inherit; }
 input.tons { width: 54px; background: #07111c; color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 2px 4px; margin-right: 4px; }
 .route { border-top: 1px solid var(--line); padding: 6px 0; }
 .route .m { display: inline; }
@@ -216,3 +219,15 @@ dl.status dt { color: var(--dim); }
 dl.status dd { margin: 0; }
 table.faults { width: 100%; }
 table.faults .m { display: block; color: var(--dim); font-size: 11px; }
+
+/* The ship's balance over time, in the ship's office. */
+.ledger { position: relative; margin: 4px 0 12px; }
+.ledger svg { width: 100%; height: auto; display: block; }
+.ledger .grid { stroke: #ffffff14; stroke-width: 1; }
+.ledger .zero { stroke: #ffffff40; stroke-width: 1; stroke-dasharray: 3 3; }
+.ledger .axis { fill: #8ea0b3; font-size: 11px; font-family: inherit; }
+.ledger .line { fill: none; stroke: #5fb8ff; stroke-width: 2; stroke-linejoin: round; }
+.ledger .cross { stroke: #ffffff55; stroke-width: 1; }
+.ledger .dot { fill: #5fb8ff; stroke: #05080c; stroke-width: 2; }
+.ledger .hit { fill: transparent; cursor: crosshair; }
+.ledger .tip { position: absolute; pointer-events: none; background: #0d141c; border: 1px solid #2a3a4a; border-radius: 4px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }

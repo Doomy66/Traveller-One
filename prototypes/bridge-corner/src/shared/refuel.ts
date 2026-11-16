@@ -3,12 +3,14 @@
  * (Mongoose 2022: CRB pp154, 156-157, 185, 257).
  *
  * - At a starport (docked at the highport, or landed): refined fuel at
- *   Cr500 a ton at class A and B, unrefined at Cr100 at C and D (and at the
- *   lesser spaceports F and G); none at E, H or X. Refuelling takes 1D hours.
+ *   Cr500 a ton at class A and B, and unrefined at Cr100 there and at C and D
+ *   (and at the lesser spaceports F and G); none at E, H or X. Refuelling
+ *   takes 1D hours.
  * - At a gas giant, with fuel scoops: skimmed for nothing, 1D hours, and
  *   unrefined.
  * - A fuel processor refines 20 tons a day for each ton of processor, so a
- *   ship with one can refine what it skims or buys unrefined.
+ *   ship with one can refine what it skims or buys unrefined as it comes
+ *   aboard: as long as the slower of the two.
  * - Unrefined fuel in the tanks is DM-2 on the jump roll (jumping.ts).
  *
  * Each runs as a task (game.ts): the ship is busy until it is done, and the
@@ -24,8 +26,9 @@ import type { GameState } from "./game";
 import { d6 } from "./rules";
 
 export interface FuelOption {
-  /** What the button says. */
+  /** What the button says, and what the HUD calls it while it runs. */
   label: string;
+  task: string;
   /** "1D hours", "about 14 hours". */
   timeText: string;
   /** Roll how long it takes, when it starts. */
@@ -46,6 +49,12 @@ function portFuel(cls: string): "refined" | "unrefined" | null {
   return null;
 }
 
+/** The grades a port sells: A and B both, C, D, F and G unrefined only. */
+function gradesAt(cls: string): ("refined" | "unrefined")[] {
+  const best = portFuel(cls);
+  return best === "refined" ? ["refined", "unrefined"] : best ? ["unrefined"] : [];
+}
+
 /** Hours for the ship's processor to refine so many tons. */
 function refineHours(tons: number): number {
   return (tons / (20 * SHIP.processorTons)) * 24;
@@ -64,24 +73,33 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
   const out: FuelOption[] = [];
   const port = loc.mode === "docked" ? main && portOf(main) : loc.mode === "landed" ? portOf(at) : null;
   if (port && room > 0.5) {
-    const kind = portFuel(port);
-    if (kind) {
+    for (const kind of gradesAt(port)) {
       const cost = Math.round(room * PRICE[kind]);
+      const broke = cost > g.ship.credits ? { blocked: `Not enough credits: Cr${g.ship.credits.toLocaleString()}` } : {};
       out.push({
-        label: `Buy ${Math.round(room)} t ${kind} fuel, Cr${cost.toLocaleString()}`, timeText: "1D hours", hours: d6,
-        cost, fuel: room, unrefined: kind === "unrefined" ? room : 0,
-        ...(cost > g.ship.credits ? { blocked: `Not enough credits: Cr${g.ship.credits.toLocaleString()}` } : {}),
+        label: `Buy ${Math.round(room)} t ${kind} fuel, Cr${cost.toLocaleString()}`, task: "Refuelling", timeText: "1D hours", hours: d6,
+        cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke,
       });
+      // Unrefined, put through the processor as it is pumped aboard.
+      if (kind === "unrefined" && SHIP.processorTons > 0) {
+        const h = refineHours(room);
+        out.push({
+          label: `Buy ${Math.round(room)} t unrefined and refine it coming aboard, Cr${cost.toLocaleString()}`, task: "Refuelling and refining",
+          timeText: `1D hours or ${about(h)}, whichever is longer`, hours: () => Math.max(d6(), h),
+          cost, fuel: room, unrefined: 0, ...broke,
+        });
+      }
     }
   }
   if (loc.mode === "orbit" && at.kind === "giant" && room > 0.5) {
     if (!SHIP.fuelScoops) {
-      out.push({ label: "Skim fuel", timeText: "", hours: () => 0, cost: 0, fuel: 0, unrefined: 0, blocked: "No fuel scoops" });
+      out.push({ label: "Skim fuel", task: "", timeText: "", hours: () => 0, cost: 0, fuel: 0, unrefined: 0, blocked: "No fuel scoops" });
     } else {
-      out.push({ label: `Skim ${Math.round(room)} t unrefined fuel`, timeText: "1D hours", hours: d6, cost: 0, fuel: room, unrefined: room });
+      out.push({ label: `Skim ${Math.round(room)} t unrefined fuel`, task: "Skimming fuel", timeText: "1D hours", hours: d6, cost: 0, fuel: room, unrefined: room });
       if (SHIP.processorTons > 0) {
         const h = refineHours(room);
-        out.push({ label: `Skim and refine ${Math.round(room)} t`, timeText: `1D hours, then ${about(h)}`, hours: () => d6() + h, cost: 0, fuel: room, unrefined: 0 });
+        out.push({ label: `Skim ${Math.round(room)} t and refine it coming aboard`, task: "Skimming and refining",
+          timeText: `1D hours or ${about(h)}, whichever is longer`, hours: () => Math.max(d6(), h), cost: 0, fuel: room, unrefined: 0 });
       }
     }
   }
@@ -90,7 +108,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
   const raw = Math.max(0, (g.ship.unrefined ?? 0) - refining);
   if (SHIP.processorTons > 0 && raw > 0.5) {
     const h = refineHours(raw);
-    out.push({ label: `Refine ${Math.round(raw)} t unrefined fuel`, timeText: about(h), hours: () => h, cost: 0, fuel: 0, unrefined: -raw });
+    out.push({ label: `Refine ${Math.round(raw)} t unrefined fuel`, task: "Refining fuel", timeText: about(h), hours: () => h, cost: 0, fuel: 0, unrefined: -raw });
   }
   return out;
 }

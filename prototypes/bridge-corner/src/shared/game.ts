@@ -6,7 +6,7 @@
  * The date is PlanetHex's imperial date, the one its systems are laid out
  * for; the hour is the game's own, so bodies move as the hours pass.
  */
-import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR } from "@planethex/traveller";
+import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR, dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
 import type { Universe } from "./universe";
 import { SHIP } from "./ship";
 import { progress, type Location, type Trip } from "./travel";
@@ -78,6 +78,14 @@ export interface Task {
   /** What it adds to the tanks when done (fuel, and how much of that is unrefined). */
   fuel?: number;
   unrefined?: number;
+  /** Other results, when done: a plotted jump, a fault fixed, spare parts used, hull mended, a line for the log. */
+  plot?: ShipState["plot"];
+  fixFault?: string;
+  /** The fault being worked on, whatever comes of it. */
+  repairing?: string;
+  spares?: number;
+  condition?: number;
+  log?: string;
 }
 
 export interface Busy {
@@ -168,6 +176,12 @@ export interface ShipState {
   market?: Record<string, number>;
   /** The latest dealings and deliveries, newest first. */
   log?: string[];
+  /** Shippers the ship has let down (freight dumped): no freight from those worlds until the date. */
+  shunned?: { at: string; until: string }[];
+  /** Mail dumped: the post office trusts the ship with none until this date. */
+  noMailUntil?: string;
+  /** The account over time: a point each time the balance changes (h: hours since the epoch). */
+  ledger?: { h: number; date: string; hour: number; credits: number }[];
   /** 0 to 1: how much of the hull is undamaged. */
   condition: number;
   /** When maintenance next falls due (every four weeks, upkeep.ts). */
@@ -229,13 +243,25 @@ export function readGame(): GameState | null {
   }
 }
 
-export function writeGame(state: GameState): void {
+export function writeGame(state0: GameState): void {
+  const state = withLedger(state0);
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
     // No storage: the state lives only in this window.
   }
   for (const f of listeners) f(state);
+}
+
+/** Note the balance in the ledger when it has changed (the last 600 changes are kept). */
+function withLedger(g: GameState): GameState {
+  const ledger = g.ship.ledger ?? [];
+  const last = ledger[ledger.length - 1];
+  if (last && last.credits === g.ship.credits) return g;
+  const h = dayFromEpoch(dateOrEpoch(g.date)) * 24 + g.hour;
+  // Two changes in the same hour: keep the later.
+  const kept = last && last.h >= h ? ledger.slice(0, -1) : ledger;
+  return { ...g, ship: { ...g.ship, ledger: [...kept, { h, date: g.date, hour: g.hour, credits: g.ship.credits }].slice(-600) } };
 }
 
 const listeners = new Set<(s: GameState) => void>();
@@ -265,11 +291,13 @@ export function addDays(date: string, days: number): string {
   return formatImperialDate({ day, year });
 }
 
-/** The state some hours later. */
+/** The state some hours later: the clock on, and the power plant's fuel burnt meanwhile (unrefined first). */
 export function later(g: GameState, hours: number): GameState {
   const total = g.hour + hours;
   const days = Math.floor(total / 24);
-  return { ...g, date: addDays(g.date, days), hour: total - days * 24 };
+  const burnt = Math.min(g.ship.fuel, Math.max(0, hours) * SHIP.plantFuelPerHour);
+  return { ...g, date: addDays(g.date, days), hour: total - days * 24,
+    ship: { ...g.ship, fuel: g.ship.fuel - burnt, unrefined: Math.max(0, (g.ship.unrefined ?? 0) - burnt) } };
 }
 
 /** The state as it is now: part-way through a trip, the clock has moved on part-way. */
@@ -300,12 +328,24 @@ export function settled(g: GameState): GameState | null {
     const h = busyHours(b);
     const done = b.tasks.filter((k) => k.startH + k.hours <= h);
     if (!done.length) return null;
-    const fuel = g.ship.fuel + done.reduce((s, k) => s + (k.fuel ?? 0), 0);
-    const unrefined = Math.max(0, (g.ship.unrefined ?? 0) + done.reduce((s, k) => s + (k.unrefined ?? 0), 0));
+    const sum = (f: (k: Task) => number | undefined) => done.reduce((s, k) => s + (f(k) ?? 0), 0);
     const rest = b.tasks.filter((k) => !done.includes(k));
-    if (rest.length) return { ...g, ship: { ...g.ship, fuel, unrefined, busy: { ...b, tasks: rest } } };
-    const { busy: _done, ...ship } = g.ship;
-    return { ...later(g, Math.max(...b.tasks.map((k) => k.startH + k.hours))), ship: { ...ship, fuel, unrefined } };
+    // When the last is done the clock moves on, burning the plant's fuel; the results land after that.
+    const at = rest.length ? g : later(g, Math.max(...b.tasks.map((k) => k.startH + k.hours)));
+    const fixed = new Set(done.map((k) => k.fixFault).filter(Boolean));
+    const plot = [...done].reverse().find((k) => k.plot)?.plot;
+    const results: Partial<ShipState> = {
+      fuel: Math.min(SHIP.fuelCapacity, at.ship.fuel + sum((k) => k.fuel)),
+      unrefined: Math.max(0, (at.ship.unrefined ?? 0) + sum((k) => k.unrefined)),
+      spares: Math.max(0, Math.round((g.ship.spares + sum((k) => k.spares)) * 10) / 10),
+      condition: Math.min(1, g.ship.condition + sum((k) => k.condition)),
+      faults: (g.ship.faults ?? []).filter((f) => !fixed.has(f.id)),
+      log: [...done.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 12),
+      ...(plot ? { plot } : {}),
+    };
+    if (rest.length) return { ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } };
+    const { busy: _done, ...ship } = at.ship;
+    return { ...at, ship: { ...ship, ...results } };
   }
   const t = g.ship.trip;
   if (!t || progress(t) < 1) return null;

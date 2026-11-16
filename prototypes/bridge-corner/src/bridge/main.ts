@@ -419,8 +419,8 @@ async function main(): Promise<void> {
           <div class="trip">ETA ${whenOf(later(g, t.hours))} · <b>${hms(t.hours * (1 - p))}</b> to go
             <button type="button" id="ff" title="Fast-forward to arrival">&#x23E9;</button></div>`;
       }
-      // What the ship is busy with where it is, soonest done first, each with a fast-forward to its end.
-      if (g.ship.busy && !t && !j) {
+      // Everything the ship is busy with, soonest done first, each with a fast-forward to its end.
+      if (g.ship.busy) {
         body += tasksLeft(g.ship.busy).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
           <button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button></div>`).join("");
       }
@@ -436,14 +436,23 @@ async function main(): Promise<void> {
         body += `<div class="pay">Maintenance due <b>Cr${ms.owed.toLocaleString()}</b>
           <button type="button" id="paymaint" ${ms.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
       }
-      where.innerHTML = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${body}`;
+      // Redrawn several times a second, so only when it has changed; the buttons are handled on
+      // pointer-down by one listener on the panel (below), so a redraw mid-click cannot lose them.
+      const html = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${body}`;
+      if (html !== shownHud) { where.innerHTML = html; shownHud = html; }
       where.hidden = false;
-      where.querySelector<HTMLButtonElement>("#pay")?.addEventListener("click", () => payCrew(latest, payroll));
-      for (const btn of where.querySelectorAll<HTMLButtonElement>("button.ffk")) {
-        btn.addEventListener("click", () => writeGame(fastForwardTo(latest, Number(btn.dataset.end))));
-      }
-      where.querySelector<HTMLButtonElement>("#paymaint")?.addEventListener("click", () => { const next = payMaintenance(latest); if (next) writeGame(next); });
-      where.querySelector<HTMLButtonElement>("#ff")?.addEventListener("click", () => {
+    };
+    let shownHud = "";
+    where.addEventListener("pointerdown", (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
+      if (!btn || btn.disabled || e.button !== 0) return;
+      e.preventDefault();
+      if (btn.id === "pay") payCrew(latest, readPayroll(latest.ship.crewSeed));
+      else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
+      else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
+      else if (btn.id === "ff") fastForward();
+    });
+    const fastForward = () => {
         // Play the rest over a few seconds: the clock still moves on by all of it.
         const g2 = latest, t2 = g2.ship.trip, j2 = g2.ship.jump;
         if (j2) {
@@ -459,7 +468,6 @@ async function main(): Promise<void> {
         if (p0 >= 0.999) return;
         const realMs = 4000 / (1 - p0);
         writeGame({ ...g2, ship: { ...g2.ship, trip: { ...t2, realMs, realStart: Date.now() - p0 * realMs } } });
-      });
     };
     // Each console's LED bar, from the ship's state.
     const showLeds = (g: GameState) => { for (const c of consoles) showIndicator(c, indicatorFor(c.id, g)); };
