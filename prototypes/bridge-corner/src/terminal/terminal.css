@@ -142,3 +142,8 @@ dd .m { font-family: "Segoe UI", system-ui, sans-serif; color: var(--dim); margi
 }
 .act:hover { background: rgba(95,212,255,0.2); }
 .view canvas { touch-action: none; }
+
+.aim { width: 100%; margin: 4px 0 8px; padding: 6px 8px; background: #050c15; color: var(--text); border: 1px solid var(--line); border-radius: 3px; font: 13px "Segoe UI", system-ui, sans-serif; }
+.roll { margin: 6px 0; font: 12px Consolas, "Cascadia Mono", monospace; color: var(--dim); }
+.roll.ok { color: #7dffb0; }
+.roll.bad { color: #ff8a6b; }

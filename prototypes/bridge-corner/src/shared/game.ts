@@ -12,6 +12,7 @@ import { SHIP } from "./ship";
 import { progress, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
 import { readSettings } from "./settings";
+import { dice } from "./rules";
 
 export { SHIP };
 
@@ -31,8 +32,10 @@ export interface GameState {
  * seed). The bridge HUD can fast-forward to emerging.
  */
 export interface Jump {
-  /** The hex it emerges at. */
+  /** The hex it was plotted for. */
   to: string;
+  /** Where it really comes out, decided by the rolls when it set out (see rules.ts). */
+  arrival: { at: string; loc: Location; outcome: string; summary: string; checks: string[] };
   hours: number;
   /** When it plays from and for how long; a fast-forward moves these. */
   realStart: number;
@@ -44,11 +47,11 @@ export interface Jump {
 }
 
 /** A jump set out on now: a week (148 hours plus up to a day, as the rules have it). */
-export function startJump(to: string): Jump {
-  const hours = 148 + Math.floor(Math.random() * 6) * 6;
+export function startJump(to: string, arrival: Jump["arrival"], hours = 148 + dice(6)): Jump {
   const now0 = Date.now();
   return {
     to,
+    arrival,
     hours,
     realStart: now0,
     began: now0,
@@ -76,6 +79,10 @@ export interface ShipState {
   trip?: Trip;
   /** In jump space, if it is; `at` is still the system it left until it emerges. */
   jump?: Jump;
+  /** The jump the astrogator has plotted, and whether the plot is good. */
+  plot?: { to: string; target: string; ok: boolean; check: string };
+  /** How the last jump went, shown on emerging. */
+  lastJump?: { outcome: string; summary: string; checks: string[] };
   /** Credits in the ship's account. */
   credits: number;
   /** Tons of fuel in the tanks. */
@@ -178,9 +185,13 @@ export function settled(g: GameState): GameState | null {
   const j = g.ship.jump;
   if (j) {
     if (jumpProgress(j) < 1) return null;
-    // Out of jump space: in the new system, clear of its shadows near the main world.
+    // Out of jump space, wherever the rolls put the ship.
     const { jump: _done, ...ship } = g.ship;
-    return { ...later(g, j.hours), at: j.to, ship: { ...ship, loc: { mode: "clear", body: "main" } } };
+    const a = j.arrival;
+    return {
+      ...later(g, j.hours), at: a.at,
+      ship: { ...ship, loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks } },
+    };
   }
   const t = g.ship.trip;
   if (!t || progress(t) < 1) return null;

@@ -18,13 +18,17 @@ import { bodyByKey, type Body } from "./bodies";
 /**
  * docked: at the highport. landed: at a world's or moon's starport.
  * orbit: in orbit round a body. clear: out past the jump shadows near a body.
+ * space: somewhere in open space (after an inaccurate jump), at x, y.
  */
-export type Mode = "docked" | "landed" | "orbit" | "clear";
+export type Mode = "docked" | "landed" | "orbit" | "clear" | "space";
 
 export interface Location {
   mode: Mode;
-  /** A body key (see bodies.ts), or "main" for the main world. */
+  /** A body key (see bodies.ts), or "main" for the main world; for space, the body it was aiming for. */
   body: string;
+  /** For space: where, AU, star at the origin. */
+  x?: number;
+  y?: number;
 }
 
 /** A trip shorter than this goes nowhere on the map: docking, landing and the like. */
@@ -96,6 +100,7 @@ export function bodyAt(loc: Location, bodies: readonly Body[]): Body {
 
 /** Where the ship is, AU. */
 export function positionOf(loc: Location, system: StarSystem, bodies: readonly Body[]): { x: number; y: number } {
+  if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) return { x: loc.x, y: loc.y };
   const at = bodyAt(loc, bodies);
   // The highport is in orbit round the main world: docked is where orbiting is.
   const body = at.kind === "highport" && at.parent ? at.parent : at;
@@ -119,14 +124,32 @@ export function tripHours(from: Location, to: Location, system: StarSystem, bodi
   return hours;
 }
 
+/** The body nearest a point, and how far away, km. */
+export function nearestBody(x: number, y: number, bodies: readonly Body[]): { body: Body; km: number } {
+  let best = bodies[0]!, d = Infinity;
+  for (const b of bodies) {
+    if (b.kind === "highport") continue;
+    const k = Math.hypot(b.x - x, b.y - y);
+    if (k < d) { d = k; best = b; }
+  }
+  return { body: best, km: d * AU_KM };
+}
+
+const kmWords = (km: number) => km >= AU_KM * 0.1 ? `${(km / AU_KM).toFixed(2)} AU` : km >= 1e6 ? `${(km / 1e6).toFixed(1)}M km` : `${Math.round(km).toLocaleString()} km`;
+
 /** "Docked at Regina Highport", "In orbit round Regina-8", and so on. */
 export function describe(loc: Location, bodies: readonly Body[]): string {
+  if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) {
+    const n = nearestBody(loc.x, loc.y, bodies);
+    return `In open space, ${kmWords(n.km)} from ${n.body.name}`;
+  }
   const name = bodyAt(loc, bodies).name;
   switch (loc.mode) {
     case "docked": return `Docked at ${name}`;
     case "landed": return `Landed at ${name} starport`;
     case "orbit": return `In orbit round ${name}`;
     case "clear": return `Clear of the jump shadows near ${name}`;
+    default: return name;
   }
 }
 
@@ -201,6 +224,7 @@ export function destination(to: Location, bodies: readonly Body[]): string {
     case "landed": return `${b.name} starport`;
     case "orbit": return `orbit round ${b.name}`;
     case "clear": return `deep space, clear of ${round.name}'s jump shadow`;
+    default: return "open space";
   }
 }
 

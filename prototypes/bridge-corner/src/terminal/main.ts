@@ -4,6 +4,7 @@ import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, 
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, progress, tripPosition, type Location } from "../shared/travel";
 import { bodiesOf, portOf } from "../shared/bodies";
 import { refuelHere } from "../shared/refuel";
+import { jumpTargets, plotJump, makeJump } from "../shared/jumping";
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap } from "./starmap";
@@ -135,7 +136,10 @@ function astrogation(): () => void {
   content.append(view, side);
 
   const fuelPerJump = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
-  const isClear = game!.ship.loc.mode === "clear" && !game!.ship.trip;
+  const g0 = game!;
+  const isClear = (g0.ship.loc.mode === "clear" || g0.ship.loc.mode === "space") && !g0.ship.trip;
+  // Where in the destination system the jump is aimed: the main world unless chosen otherwise.
+  let aim = g0.ship.plot?.target ?? "main";
 
   const render = (target: World | null, course: World[] | null) => {
     let plot = `<p class="note">Click a system to plot a course. Drag to pan, wheel to zoom.</p>`;
@@ -147,24 +151,35 @@ function astrogation(): () => void {
         const legs = course.slice(1).map((s, i) => ({ to: s, pc: parsecs(course[i]!, s) }));
         const next = legs[0]!;
         const need = fuelPerJump(next.pc);
+        const plotted = g0.ship.plot && g0.ship.plot.to === next.to.at && g0.ship.plot.target === aim ? g0.ship.plot : null;
         const enough = game!.ship.fuel >= need;
         plot = `
           <dl><dt>Distance</dt><dd>${d} pc</dd>
             <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd>
             <dt>Next jump</dt><dd>J-${next.pc} to ${esc(next.to.name)}, ${need} t fuel</dd></dl>
           ${legs.length > 1 ? `<ol class="legs">${legs.map((l) => `<li>${esc(l.to.name)} <span class="m">J-${l.pc} · refuel: ${refuel(l.to)}</span></li>`).join("")}</ol>` : ""}
+          <h3>Arrive at</h3>
+          <select id="aim" class="aim">${jumpTargets(u, next.to, g0.date).map((b) =>
+            `<option value="${b.main ? "main" : b.key}" ${((b.main ? "main" : b.key) === aim) ? "selected" : ""}>${esc(b.name)}${b.main ? " (main world)" : b.kind === "giant" ? " (gas giant)" : b.kind === "moon" ? " (moon)" : ""}</option>`).join("")}
+          </select>
+          ${plotted ? `<p class="roll ${plotted.ok ? "ok" : "bad"}">${esc(plotted.check)}</p>` : ""}
           ${!enough
             ? `<button type="button" class="act" disabled>Not enough fuel: need ${need} t</button>`
-            : !isClear
-              ? `<button type="button" class="act" disabled>Inside the jump shadow</button>
-                 <p class="note">Travel clear of the jump shadows first, at Piloting.</p>`
-              : `<button type="button" class="act" id="jump">Jump to ${esc(next.to.name)}</button>`}
-          <p class="note">A jump takes a week. In this prototype it happens at once and the date moves on.</p>`;
+            : !plotted || !plotted.ok
+              ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
+                 <p class="note">Easy (4+) Astrogation, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM -${next.pc}. Takes 10 to 60 minutes.</p>`
+              : !isClear
+                ? `<button type="button" class="act" disabled>Inside the jump shadow</button>
+                   <p class="note">Plotted. Travel clear of the jump shadows first, at Piloting.</p>`
+                : `<button type="button" class="act" id="jump">Jump to ${esc(next.to.name)}</button>
+                   <p class="note">The engineer diverts power (Engineer (J-drive) 8+), then the jump roll: 8+ arrives on the edge of the target's jump shadow, less somewhere in the inner system, 0 or less misjumps.</p>`}`;
       }
     }
     const file = u.path.split(/[\\/]/).pop() ?? "";
     side.innerHTML = `
       <h2>Astrogation</h2>
+      ${g0.ship.lastJump ? `<h3>Last jump</h3><p class="world"><b>${esc(g0.ship.lastJump.summary)}</b></p>
+        ${g0.ship.lastJump.checks.map((c) => `<p class="roll">${esc(c)}</p>`).join("")}` : ""}
       <h3>Current system</h3>${worldInfo(u, here)}
       <h3>Fuel</h3>
       <dl><dt>In tanks</dt><dd>${Math.round(game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>In this system</dt><dd>${refuel(here)}</dd>
@@ -173,12 +188,22 @@ function astrogation(): () => void {
       ${target ? `<h3>Destination</h3>${worldInfo(u, target)}` : ""}
       <h3>Course</h3>${plot}
       <p class="note">${esc(u.name)}, read from ${esc(file)}. No hex grid is drawn; jumps are still counted in hexes.</p>`;
+    side.querySelector<HTMLSelectElement>("#aim")?.addEventListener("change", (e) => {
+      aim = (e.target as HTMLSelectElement).value;
+      render(target, course);
+    });
+    side.querySelector<HTMLButtonElement>("#plot")?.addEventListener("click", () => {
+      const next = course![1]!, g = game!;
+      const p = plotJump(parsecs(here, next));
+      writeGame({ ...later(g, p.minutes / 60), ship: { ...g.ship, plot: { to: next.at, target: aim, ok: p.ok, check: p.text } } });
+    });
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", () => {
-      const next = course![1]!;
-      // Into jump space: a week, shown on the bridge for a few seconds; the
-      // ship comes out clear of the new system's shadows.
-      const ship = { ...game!.ship, fuel: game!.ship.fuel - fuelPerJump(parsecs(here, next)), jump: startJump(next.at) };
-      writeGame({ ...game!, ship });
+      const next = course![1]!, g = game!;
+      // The rolls are made now; where the ship comes out is decided, and seen a week later.
+      const j = makeJump(u, here, next, aim, g.date, false);
+      const { plot: _used, ...rest } = g.ship;
+      const ship = { ...rest, fuel: g.ship.fuel - fuelPerJump(parsecs(here, next)), jump: startJump(next.at, j.arrival, j.hours) };
+      writeGame({ ...g, ship });
     });
   };
   render(null, null);
@@ -275,7 +300,7 @@ function piloting(): () => void {
     <p class="note">The bridge HUD can fast-forward to arrival.</p>` : [
     loc.mode === "landed" ? go({ mode: "orbit", body: at.key }, "Lift off to orbit") : "",
     loc.mode === "docked" ? go({ mode: "orbit", body: round.key }, `Undock to orbit round ${esc(round.name)}`) : "",
-    loc.mode !== "clear" ? go({ mode: "clear", body: round.key }, "Travel clear of the jump shadows") : "",
+    loc.mode !== "clear" && loc.mode !== "space" ? go({ mode: "clear", body: round.key }, "Travel clear of the jump shadows") : "",
     refuel && g.ship.fuel < SHIP.fuelCapacity - 0.5
       ? refuel.blocked
         ? `<button type="button" class="act" disabled>${esc(refuel.label)}: ${esc(refuel.blocked)}</button>`
@@ -301,7 +326,7 @@ function piloting(): () => void {
       <h3>Ship</h3>
       ${trip ? "" : `<p class="world"><b>${esc(describe(loc, bodies))}</b></p>`}
       <dl>
-        <dt>Shadows</dt><dd>${loc.mode === "clear" ? "clear of them all: Astrogation can jump" : `inside ${shadowNames}; clear ${kmLabel(clear.km)} out, any way`}</dd>
+        <dt>Shadows</dt><dd>${loc.mode === "clear" || loc.mode === "space" ? "clear of them all: Astrogation can jump" : `inside ${shadowNames}; clear ${kmLabel(clear.km)} out, any way`}</dd>
         <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t</dd>
         <dt>Credits</dt><dd>Cr${g.ship.credits.toLocaleString()}</dd>
       </dl>
