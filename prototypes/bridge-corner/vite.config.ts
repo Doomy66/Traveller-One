@@ -14,6 +14,8 @@ const { universePath } = require("./electron/universe-path.cjs") as { universePa
 const PLANETHEX = resolve(import.meta.dirname, "../../../PlanetHex/src");
 /** Traveller-Ship-Design's engine and catalogue, the same way. */
 const SHIPDESIGN = resolve(import.meta.dirname, "../../../Traveller-Ship-Design/src");
+/** Traveller-Char-Gen's engine, for the crew. */
+const CHARGEN = resolve(import.meta.dirname, "../../../Traveller-Char-Gen/src");
 
 /**
  * Serves the universe file at /universe in development, for the browser-only
@@ -44,8 +46,8 @@ function universe(): Plugin {
 export default defineConfig({
   base: "./",
   plugins: [universe()],
-  resolve: { alias: { "@planethex": PLANETHEX, "@shipdesign": SHIPDESIGN } },
-  server: { port: 5180, strictPort: true, fs: { allow: [import.meta.dirname, PLANETHEX, SHIPDESIGN] } },
+  resolve: { alias: { "@planethex": PLANETHEX, "@shipdesign": SHIPDESIGN, "@chargen": CHARGEN } },
+  server: { port: 5180, strictPort: true, fs: { allow: [import.meta.dirname, PLANETHEX, SHIPDESIGN, CHARGEN] } },
   build: {
     target: "es2022",
     chunkSizeWarningLimit: 8000,

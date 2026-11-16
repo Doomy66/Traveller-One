@@ -38,6 +38,10 @@ header {
 
 .ship b { color: var(--text); font-weight: 600; }
 #where { margin-left: 18px; color: var(--accent); letter-spacing: 0.08em; }
+#paydue { margin-left: 14px; color: #ffc96b; letter-spacing: 0.08em; }
+#paydue button { margin-left: 6px; padding: 2px 9px; background: transparent; color: #ffc96b; border: 1px solid #ffc96b; border-radius: 3px; font: 600 11px "Segoe UI", system-ui, sans-serif; letter-spacing: 0.08em; cursor: pointer; }
+#paydue button:hover:not([disabled]) { background: rgba(255, 201, 107, 0.15); }
+#paydue button[disabled] { opacity: 0.5; cursor: default; }
 
 nav { display: flex; gap: 4px; flex: 1; }
 
@@ -147,3 +151,33 @@ dd .m { font-family: "Segoe UI", system-ui, sans-serif; color: var(--dim); margi
 .roll { margin: 6px 0; font: 12px Consolas, "Cascadia Mono", monospace; color: var(--dim); }
 .roll.ok { color: #7dffb0; }
 .roll.bad { color: #ff8a6b; }
+
+table.crew tr[data-i] { cursor: pointer; }
+table.crew tr[data-i]:hover td { background: rgba(95, 212, 255, 0.06); }
+table.crew .uwp { font-family: Consolas, "Cascadia Mono", monospace; color: var(--accent); }
+
+th.num { text-align: right; }
+button.small { padding: 3px 9px; background: transparent; color: var(--accent); border: 1px solid var(--line); border-radius: 3px; font: 600 11px "Segoe UI", system-ui, sans-serif; letter-spacing: 0.08em; cursor: pointer; }
+button.small:hover:not([disabled]) { border-color: var(--accent); }
+button.small[disabled] { color: var(--dim); cursor: default; opacity: 0.5; }
+.applicant { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 10px; }
+.applicant .m { margin: 3px 0; color: var(--dim); font-size: 12px; }
+.applicant .act { margin-top: 6px; }
+
+details.record { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+details.record summary { cursor: pointer; color: var(--accent); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
+details.record pre { white-space: pre-wrap; font: 12px/1.5 Consolas, "Cascadia Mono", monospace; color: var(--text); margin: 8px 0; }
+details.record h4 { margin: 10px 0 4px; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+ol.history { margin: 0; padding-left: 18px; font-size: 12px; }
+ol.history li { margin: 3px 0; }
+ol.history .m { color: var(--dim); margin-right: 6px; }
+
+p.pay.due { color: #ffc96b; }
+p.pay .act { margin-left: 12px; }
+
+fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 0 0 14px; padding: 8px 14px 10px; max-width: 640px; }
+legend { color: var(--dim); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; padding: 0 6px; }
+label.opt { display: block; padding: 5px 0; cursor: pointer; }
+label.opt input { accent-color: var(--accent); margin-right: 6px; }
+label.opt .m { display: block; margin-left: 24px; color: var(--dim); font-size: 12px; }
+nav button.settings { margin-left: auto; }

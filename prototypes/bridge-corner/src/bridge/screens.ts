@@ -142,4 +142,19 @@ const engineering: ScreenPainter = (ctx, w, h, t) => {
   });
 };
 
-export const SCREENS: Record<StationId, ScreenPainter> = { astrogation, piloting, comms, gunnery, engineering };
+// The ship's office has no console on the bridge, so no screen.
+const office: ScreenPainter = (ctx, w, h, t) => {
+  const c = "#d6dde6";
+  frame(ctx, w, h, c, "Ship's office");
+  ctx.fillStyle = c;
+  ctx.font = "22px Consolas, monospace";
+  const rows = ["CREW ROSTER", "PAYROLL", "MAINTENANCE", "CARGO MANIFEST", "LOG"];
+  rows.forEach((r, i) => {
+    ctx.globalAlpha = i === Math.floor(t / 2) % rows.length ? 1 : 0.45;
+    ctx.fillText(r, 40, 120 + i * 62);
+    ctx.fillRect(400, 104 + i * 62, (w - 460) * (0.3 + 0.6 * Math.abs(Math.sin(i * 1.7 + t * 0.2))), 14);
+  });
+  ctx.globalAlpha = 1;
+};
+
+export const SCREENS: Partial<Record<StationId, ScreenPainter>> = { astrogation, piloting, comms, gunnery, engineering, office };

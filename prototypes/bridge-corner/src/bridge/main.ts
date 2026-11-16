@@ -5,6 +5,7 @@ import { buildSpace } from "./space";
 import { buildConsoles, chairs, showIndicator, type Console } from "./consoles";
 import { buildCanopy } from "./canopy";
 import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf } from "../shared/universe";
+import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, type GameState } from "../shared/game";
 import { lookOf, type WorldLook } from "./world";
 import { bodiesOf, type Body } from "../shared/bodies";
@@ -15,6 +16,7 @@ import { BODY_BEARING } from "./space";
 import { buildStreaks } from "./streaks";
 import { nearStars, skySeed } from "../shared/sky";
 import { buildJumpSpace, JUMP_STYLES } from "./jumpspace";
+import { readSettings, writeSettings, SETTINGS_KEY, type Quality } from "../shared/settings";
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
 const hud = document.getElementById("hud")!;
@@ -25,7 +27,6 @@ const loading = document.getElementById("loading")!;
 const where = document.getElementById("where")!;
 const target = document.getElementById("target")!;
 
-type Quality = "high" | "medium" | "low";
 
 async function main(): Promise<void> {
   const engine = new B.Engine(canvas, true, { stencil: true, antialias: true, powerPreference: "high-performance" }, true);
@@ -144,7 +145,11 @@ async function main(): Promise<void> {
     pipeline.grainEnabled = !lo;
     engine.setHardwareScalingLevel(lo ? 1.5 / window.devicePixelRatio : 1 / window.devicePixelRatio);
   };
-  applyQuality("high");
+  applyQuality(readSettings().quality);
+  // Changed on the terminal's Settings tab.
+  window.addEventListener("storage", (e) => {
+    if (e.key === SETTINGS_KEY && readSettings().quality !== quality) applyQuality(readSettings().quality);
+  });
 
   look = setupLook(scene, camera, consoles);
   setupStations(scene, consoles);
@@ -167,7 +172,10 @@ async function main(): Promise<void> {
   });
 
   window.addEventListener("keydown", (e) => {
-    if (e.key === "q" || e.key === "Q") applyQuality(quality === "high" ? "medium" : quality === "medium" ? "low" : "high");
+    if (e.key === "q" || e.key === "Q") {
+      applyQuality(quality === "high" ? "medium" : quality === "medium" ? "low" : "high");
+      writeSettings({ ...readSettings(), quality });
+    }
     if (e.key === "h" || e.key === "H") { hudOn = !hudOn; hud.hidden = !hudOn; }
     if (e.key === "Escape") closeOverlay();
     const st = STATIONS.find((s) => s.key === e.key);
@@ -408,8 +416,16 @@ async function main(): Promise<void> {
           <div class="trip">ETA ${whenOf(later(g, t.hours))} · <b>${hms(t.hours * (1 - p))}</b> to go
             <button type="button" id="ff" title="Fast-forward to arrival">&#x23E9;</button></div>`;
       }
+      // Pay owed to the crew, with a button to pay it.
+      const payroll = readPayroll(g.ship.crewSeed);
+      const ps = payState(g, payroll);
+      if (ps.months) {
+        body += `<div class="pay">Pay due <b>${owedText(ps)}</b>
+          <button type="button" id="pay" ${ps.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
+      }
       where.innerHTML = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${body}`;
       where.hidden = false;
+      where.querySelector<HTMLButtonElement>("#pay")?.addEventListener("click", () => payCrew(latest, payroll));
       where.querySelector<HTMLButtonElement>("#ff")?.addEventListener("click", () => {
         // Play the rest over a few seconds: the clock still moves on by all of it.
         const g2 = latest, t2 = g2.ship.trip, j2 = g2.ship.jump;
@@ -554,14 +570,26 @@ function setupStations(scene: B.Scene, consoles: Console[]): void {
 
 let secondScreen: Promise<boolean> | null = null;
 
+// At the start: the terminal window on a second monitor, if there is one and the settings want a window.
+if (window.traveller && readSettings().terminal !== "popup") {
+  secondScreen = window.traveller.hasSecondScreen();
+  void secondScreen.then((two) => { if (two) window.traveller!.openTerminal(null); });
+}
+
 async function openStation(id: StationId): Promise<void> {
   look?.at(id);
-  secondScreen ??= window.traveller?.hasSecondScreen() ?? Promise.resolve(false);
-  if (await secondScreen) {
-    window.traveller!.openTerminal(id);
-    return;
+  // Where the settings want the terminal: its own window (on a second monitor, or
+  // always), or a pop-up over the bridge.
+  const mode = readSettings().terminal;
+  if (window.traveller && mode !== "popup") {
+    secondScreen ??= window.traveller.hasSecondScreen();
+    if (mode === "window" || await secondScreen) {
+      window.traveller.openTerminal(id, mode === "window");
+      return;
+    }
   }
-  // One monitor: the terminal takes over the main screen.
+  window.traveller?.closeTerminal();
+  // The pop-up: the terminal takes over the main screen.
   overlayFrame.src = `terminal.html?station=${id}&embedded=1`;
   overlay.hidden = false;
 }

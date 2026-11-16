@@ -85,6 +85,14 @@ export interface ShipState {
   lastJump?: { outcome: string; summary: string; checks: string[] };
   /** Credits in the ship's account. */
   credits: number;
+  /** Each crew member's holding in the ship from their pooled benefits (funds.ts), by member. */
+  pooled?: Record<string, { units: number; paidIn: number; shares: number }>;
+  /** The ship's own units of the pot (funds.ts): what the account held when pooling began. */
+  fundUnits?: number;
+  /** The next pay day (imperial date): salaries fall due every four weeks (payroll.ts). */
+  payDue: string;
+  /** The seed the crew were rolled from (Char-Gen), so they are always the same people. */
+  crewSeed: number;
   /** Tons of fuel in the tanks. */
   fuel: number;
   /** Tons of cargo aboard. */
@@ -111,6 +119,8 @@ function freshShip(loc: Location = { mode: "orbit", body: "main" }): ShipState {
   return {
     loc,
     credits: 100_000,
+    payDue: "",
+    crewSeed: Math.floor(Math.random() * 2 ** 31),
     fuel: SHIP.fuelCapacity,
     cargo: 18,
     condition: 1,
@@ -127,6 +137,10 @@ export function readGame(): GameState | null {
     const fresh = freshShip();
     const held = (s.ship ?? {}) as Partial<ShipState> & { place?: string };
     const ship: ShipState = { ...fresh, ...held, power: { ...fresh.power, ...(held.power ?? {}) } };
+    // Saves from before the crew were paid: the first pay day four weeks on.
+    if (typeof held.payDue !== "string" || !held.payDue) ship.payDue = addDays(s.date, 28);
+    // Saves from before the crew came from Char-Gen.
+    if (typeof held.crewSeed !== "number") ship.crewSeed = 1105;
     // Saves from before locations had only "orbit" or "jumpPoint".
     if (!held.loc) ship.loc = held.place === "jumpPoint" ? { mode: "clear", body: "main" } : { mode: "orbit", body: "main" };
     delete (ship as { place?: string }).place;
@@ -228,7 +242,8 @@ export function startState(u: Universe): GameState {
   const start = u.byHex.get("1910") ?? u.worlds.find((w) => w.profile.starport === "A") ?? u.worlds[0]!;
   // A new game starts docked at the highport where there is one.
   const loc: Location = starportOf(start.uwp, start.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
-  const state = { at: start.at, date: u.date, hour: 0, ship: freshShip(loc) };
+  // The crew are paid four weeks after the game begins, and every four weeks after.
+  const state = { at: start.at, date: u.date, hour: 0, ship: { ...freshShip(loc), payDue: addDays(u.date, 28) } };
   writeGame(state);
   return state;
 }
@@ -252,6 +267,9 @@ export function indicatorFor(station: string, g: GameState): Indicator {
       return { value: s.power.manoeuvre / 100, text: `Manoeuvre drive power ${s.power.manoeuvre}%` };
     case "gunnery":
       return { value: s.power.sensors / 100, text: `Sensor power ${s.power.sensors}%` };
+    case "office":
+      // Funds: a full bar at Cr200,000 or more in the account.
+      return { value: s.credits / 200_000, text: `Credits Cr${s.credits.toLocaleString()}` };
     default:
       return { value: 0, text: "" };
   }

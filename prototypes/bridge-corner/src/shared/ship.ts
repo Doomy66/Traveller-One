@@ -27,6 +27,8 @@ export interface Ship {
   processorTons: number;
   /** Streamlined hulls can land on worlds with an atmosphere. */
   streamlined: boolean;
+  /** The crew the design calls for, by Ship-Design role. */
+  crew: { role: string; label: string; count: number }[];
 }
 
 function thrustOf(d: Design): number {
@@ -56,6 +58,7 @@ function shipFrom(text: string, name: string): Ship {
     processorTons: (design.systems ?? []).reduce(
       (t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
     streamlined: design.hull.configuration === "streamlined",
+    crew: s.crew.map((c) => ({ role: c.role, label: c.label, count: c.count })),
   };
 }
 

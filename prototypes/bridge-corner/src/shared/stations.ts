@@ -1,4 +1,4 @@
-export type StationId = "astrogation" | "piloting" | "comms" | "gunnery" | "engineering";
+export type StationId = "astrogation" | "piloting" | "comms" | "gunnery" | "engineering" | "office";
 
 export interface Station {
   id: StationId;
@@ -13,6 +13,8 @@ export const STATIONS: Station[] = [
   { id: "comms", label: "Comms", key: "3", colour: "#ffc96b" },
   { id: "gunnery", label: "Gunnery", key: "4", colour: "#ff6b6b" },
   { id: "engineering", label: "Engineering", key: "5", colour: "#c99bff" },
+  // Not a console on the bridge: the crew roster and the ship's business.
+  { id: "office", label: "Ship's office", key: "6", colour: "#d6dde6" },
 ];
 
 export function station(id: StationId): Station {
@@ -24,7 +26,10 @@ export interface TravellerBridge {
   hasSecondScreen(): Promise<boolean>;
   /** The PlanetHex .sector or .subsector document the game is played in. */
   readUniverse(): Promise<{ path: string; text: string }>;
-  openTerminal(station: StationId): void;
+  /** Open a station in the terminal window; `anyScreen` opens the window on the main monitor if there is no second. */
+  openTerminal(station: StationId | null, anyScreen?: boolean): void;
+  /** Close the terminal window, if it is open. */
+  closeTerminal(): void;
   onStation(callback: (station: StationId) => void): void;
   /** Tell the bridge the terminal switched to this station by itself. */
   stationShown(station: StationId): void;

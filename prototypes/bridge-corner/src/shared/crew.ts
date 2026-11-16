@@ -1,16 +1,212 @@
 /**
- * Who does what aboard. Placeholders until the crew comes from
- * Traveller-Char-Gen: one astrogator and one engineer with modest skills.
+ * The crew, from Traveller-Char-Gen.
+ *
+ * The posts are the ship design's own (Traveller-Ship-Design's crew sheet for
+ * the Far Trader), mapped to Char-Gen's crew posts the way Char-Gen maps them
+ * when it imports a .ship file. Each post is filled by Char-Gen's crew roller:
+ * full lifepath NPCs rolled until one has the post's skill (CharSpec 12).
+ * Seeded, so a game's crew is always the same people; kept in localStorage so
+ * they are rolled once.
  */
+import { rollCrewMember, crewLevel } from "@chargen/engine/crew";
+import { DEFAULT_SETTINGS } from "@chargen/engine/context";
+import { npcSpecies } from "@chargen/engine/npc";
+import { seededRandom } from "@chargen/engine/dice";
+import { upp, skillList, dm, type Traveller } from "@chargen/engine/character";
+import { toText } from "@chargen/engine/export";
+import { findPosition, crewSalary } from "@chargen/rules/crew";
+import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
+import { SHIP } from "./ship";
+import { CREW_KEY } from "./payroll";
+
+/** Ship-Design's crew roles as Char-Gen's posts (Char-Gen's ui/ship-import.ts has the same table). */
+const DESIGNER_POSTS: Readonly<Record<string, string>> = {
+  captain: "captain", pilot: "pilot", astrogator: "astrogator", engineer: "engineer",
+  maintenance: "maintenance", gunner: "gunner", steward: "steward", administrator: "administrator",
+  sensorOperator: "sensor-operator", medic: "medic", officer: "officer",
+};
+
+/** One crew member, as much of the Char-Gen character as the game uses. */
 export interface CrewMember {
+  post: string;
+  postName: string;
   name: string;
-  /** Skill levels by name, as Char-Gen writes them. */
-  skills: Record<string, number>;
+  species: string;
+  gender: string;
+  age: number;
+  upp: string;
+  /** Their level in the post's skill. */
+  level: number;
+  /** Cr a month. */
+  salary: number;
+  skills: Traveller["skills"];
   /** Characteristic DMs. */
-  dm: { EDU: number; INT: number };
+  dm: Record<"STR" | "DEX" | "END" | "INT" | "EDU" | "SOC", number>;
+  /** "Merchant (free trader) 3 terms; Scout 1 term" */
+  careers: string;
+  /** "Astrogation 2, Pilot (spacecraft) 1, ..." */
+  skillText: string;
+  /** What they mustered out with (Char-Gen's benefits). */
+  benefits: Benefits;
+  /** Char-Gen's full character sheet as text: characteristics, careers, skills, money, gear, people, traits. */
+  sheet: string;
+  /** Their life, term by term, as Char-Gen recorded it. */
+  history: { age: number; text: string }[];
 }
 
-export const CREW: { astrogator: CrewMember; engineer: CrewMember } = {
-  astrogator: { name: "Astrogator (placeholder)", skills: { Astrogation: 1 }, dm: { EDU: 1, INT: 0 } },
-  engineer: { name: "Engineer (placeholder)", skills: { "Engineer (J-drive)": 1 }, dm: { EDU: 0, INT: 0 } },
-};
+/** Mustering-out benefits, as Char-Gen records them. */
+export interface Benefits {
+  shipShares: number;
+  cash: number;
+  /** Cr a year. */
+  pension: number;
+  tas: boolean;
+  /** Weapons, armour, equipment, implants... */
+  possessions: string[];
+  /** Ships, with how much of the mortgage is paid. */
+  ships: string[];
+}
+
+// v3: crew records carry their benefits, full sheet and history.
+const KEY = CREW_KEY;
+
+export function readCrew(seed: number): CrewMember[] | null {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return null;
+    const held = JSON.parse(raw) as { seed: number; crew: CrewMember[] };
+    return held.seed === seed ? held.crew : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Roll the ship's crew with Char-Gen. Takes a moment: every post is a lifepath or several. */
+export async function rollCrew(seed: number, onProgress?: (done: number, of: number, post: string) => void): Promise<CrewMember[]> {
+  const random = seededRandom(seed);
+  const nextSeed = () => Math.floor(random() * 2 ** 31);
+  const posts = SHIP.crew.flatMap((c) => Array.from({ length: c.count }, () => DESIGNER_POSTS[c.role]).filter((p): p is string => !!p));
+  const crew: CrewMember[] = [];
+  for (const [i, id] of posts.entries()) {
+    onProgress?.(i, posts.length, id);
+    // Engineers as Char-Gen rolls them by default: any of j-drive, m-drive or power.
+    const post = findPosition(id);
+    const m = await rollCrewMember(post, 1, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
+    crew.push(summarise(m.t, post.id, post.name, m.level));
+  }
+  writeCrew(seed, crew);
+  return crew;
+}
+
+/**
+ * A character saved from Traveller-Char-Gen (its .traveller file), to take a
+ * post. Throws, saying why, if the file is not one.
+ */
+export function fromSaved(text: string, postId: string): CrewMember {
+  let s: { format?: string; traveller?: Traveller; post?: { name?: string } };
+  try { s = JSON.parse(text); } catch { throw new Error("That file is not a saved character."); }
+  if (s.format !== "traveller-char-gen") throw new Error("That file was not saved by Traveller-Char-Gen.");
+  const t = s.traveller;
+  if (!t) throw new Error("That save has no finished character in it.");
+  if (s.post?.name?.trim()) t.name = s.post.name.trim();
+  const p = findPosition(postId);
+  return summarise(t, p.id, p.name, Math.max(0, crewLevel(t, p)));
+}
+
+export function writeCrew(seed: number, crew: CrewMember[]): void {
+  try { localStorage.setItem(KEY, JSON.stringify({ seed, crew })); } catch { /* no storage */ }
+}
+
+/**
+ * People looking for a berth at this port, for one post: Char-Gen NPCs rolled
+ * for it, seeded by the port and the day, so the same port on the same day
+ * has the same applicants.
+ */
+export async function rollApplicants(post: string, seed: number, count = 4): Promise<CrewMember[]> {
+  const random = seededRandom(seed);
+  const nextSeed = () => Math.floor(random() * 2 ** 31);
+  const p = findPosition(post);
+  const out: CrewMember[] = [];
+  for (let i = 0; i < count; i++) {
+    const m = await rollCrewMember(p, 1, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
+    out.push(summarise(m.t, p.id, p.name, m.level));
+  }
+  return out;
+}
+
+/**
+ * Who is looking for a berth at a port today, for one post, once the list has
+ * been changed by hiring: the one hired gone, the one let go added. Kept for
+ * the week; a new week at the port brings a fresh list.
+ */
+const POOL_KEY = "traveller1.applicants";
+
+/** The week a date falls in, counted from 001-1105: a port's applicants change weekly. */
+export function weekOf(date: string): number {
+  const d = parseImperialDate(date);
+  return d ? Math.floor(dayFromEpoch(d) / 7) : 0;
+}
+
+/** "1910|w1|engineer": a port, a week and a post. */
+export function poolKey(at: string, date: string, post: string): string {
+  return `${at}|w${weekOf(date)}|${post}`;
+}
+
+export function readPool(key: string): CrewMember[] | null {
+  try {
+    const all = JSON.parse(localStorage.getItem(POOL_KEY) ?? "{}") as Record<string, CrewMember[]>;
+    return all[key] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function writePool(key: string, list: CrewMember[]): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(POOL_KEY) ?? "{}") as Record<string, CrewMember[]>;
+    // Only this week's lists are worth keeping.
+    const week = key.split("|")[1];
+    const kept = Object.fromEntries(Object.entries(all).filter(([k]) => k.split("|")[1] === week));
+    localStorage.setItem(POOL_KEY, JSON.stringify({ ...kept, [key]: list }));
+  } catch { /* no storage */ }
+}
+
+function summarise(t: Traveller, post: string, postName: string, level: number): CrewMember {
+  const stats = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
+  return {
+    post, postName, level,
+    name: t.name, species: t.speciesId, gender: t.gender, age: t.age, upp: upp(t),
+    salary: crewSalary(findPosition(post), Math.max(1, level)),
+    skills: t.skills,
+    dm: Object.fromEntries(stats.map((s) => [s, dm(t, s)])) as CrewMember["dm"],
+    careers: t.careers.map((c) => `${c.careerId}${c.assignmentId ? ` (${c.assignmentId})` : ""} ${c.terms} term${c.terms === 1 ? "" : "s"}`).join("; "),
+    skillText: skillList(t).map((s) => `${s.name} ${s.level}`).join(", "),
+    benefits: {
+      shipShares: t.shipShares,
+      cash: t.cash,
+      pension: t.pension,
+      tas: t.tasMember,
+      possessions: t.possessions.map((p) => p.detail ? `${p.name} (${p.detail})` : p.name),
+      ships: t.ships.map((s) => s.paidPercent >= 100 ? `${s.name} (owned outright)` : `${s.name} (${s.paidPercent}% of the mortgage paid)`),
+    },
+    sheet: toText(t),
+    history: t.history.filter((h) => h.kind !== "roll").map((h) => ({ age: h.age, text: h.text })),
+  };
+}
+
+/** A crew member's level in a skill (a speciality if named, else their best), or -3 if untrained. */
+export function skillOf(m: CrewMember | undefined, name: string, spec?: string): number {
+  const s = m?.skills[name];
+  if (!s) return -3;
+  if (spec !== undefined) return s.specs[spec] ?? s.level;
+  return Math.max(s.level, ...Object.values(s.specs));
+}
+
+/** Who holds a post (the first of them). */
+export function atPost(crew: readonly CrewMember[], ...posts: string[]): CrewMember | undefined {
+  for (const p of posts) {
+    const m = crew.find((c) => c.post === p);
+    if (m) return m;
+  }
+  return undefined;
+}

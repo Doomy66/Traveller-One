@@ -35,22 +35,24 @@ function secondDisplay() {
   return screen.getAllDisplays().find((d) => d.id !== primary.id);
 }
 
-/** Open the terminal window on the second monitor, optionally at a station. */
+/** Open the terminal window on a monitor, optionally at a station; on the bridge's own monitor, a window beside it rather than over it all. */
 function openTerminalWindow(display, station) {
-  terminal = makeWindow(display, "terminal.html", "Traveller 1 - Terminal", station ? { station } : {});
+  const own = display.id === screen.getPrimaryDisplay().id;
+  terminal = makeWindow(display, "terminal.html", "Traveller 1 - Terminal", station ? { station } : {}, !own);
   terminal.on("closed", () => { terminal = null; });
 }
 
-function makeWindow(display, page, title, query) {
-  const { x, y, width, height } = display.workArea;
+function makeWindow(display, page, title, query, maximize = true) {
+  const a = display.workArea;
+  const width = maximize ? a.width : Math.min(1280, a.width), height = maximize ? a.height : Math.min(820, a.height);
   const win = new BrowserWindow({
-    x, y, width, height, title,
+    x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height, title,
     backgroundColor: "#000000",
     autoHideMenuBar: true,
     webPreferences: { preload, contextIsolation: true, sandbox: true },
   });
   win.setMenu(null);
-  win.maximize();
+  if (maximize) win.maximize();
   win.webContents.on("before-input-event", (_e, input) => {
     if (input.type === "keyDown" && input.key === "F11") win.setFullScreen(!win.isFullScreen());
     if (input.type === "keyDown" && input.key === "F12") win.webContents.toggleDevTools();
@@ -61,8 +63,7 @@ function makeWindow(display, page, title, query) {
 
 app.whenReady().then(() => {
   bridge = makeWindow(screen.getPrimaryDisplay(), "index.html", "Traveller 1 - Bridge");
-  const second = secondDisplay();
-  if (second) openTerminalWindow(second);
+  // The bridge opens the terminal window on a second monitor itself, if the settings want one there.
 
   bridge.on("closed", () => { bridge = null; terminal?.close(); app.quit(); });
 
@@ -104,16 +105,21 @@ ipcMain.handle("has-second-screen", () => secondDisplay() !== undefined);
 
 // Open a station on the second monitor. If the player closed the terminal
 // window, open it again there; with one monitor the bridge shows it instead.
-ipcMain.on("open-terminal", (_e, station) => {
+ipcMain.on("open-terminal", (_e, station, anyScreen) => {
   if (terminal) {
-    terminal.webContents.send("station", station);
+    if (station) terminal.webContents.send("station", station);
     terminal.show();
+    terminal.focus();
     return;
   }
   const second = secondDisplay();
   if (second) openTerminalWindow(second, station);
-  else bridge?.webContents.send("station", station);
+  else if (anyScreen) openTerminalWindow(screen.getPrimaryDisplay(), station);
+  else if (station) bridge?.webContents.send("station", station);
 });
+
+// The settings want the terminal as a pop-up over the bridge: no window.
+ipcMain.on("close-terminal", () => { terminal?.close(); });
 
 // The terminal changed station from its own tabs or keys: turn the bridge view to that console.
 ipcMain.on("station-shown", (_e, station) => {

@@ -1,0 +1,77 @@
+/**
+ * Paying the crew. Salaries fall due every four weeks (the rules' "month" for
+ * a ship's running costs), counted from the day the game began. Unpaid months
+ * add up until someone pays them, from the Ship's office or the bridge HUD;
+ * with the auto-pay setting on, they are paid as they fall due if the account
+ * can cover them.
+ *
+ * Kept apart from crew.ts so the bridge can read the payroll without loading
+ * Char-Gen.
+ */
+import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
+import { addDays, now, writeGame, type GameState } from "./game";
+import { readSettings } from "./settings";
+
+/** Days between pay days. */
+export const PAY_DAYS = 28;
+
+/** Where the crew are kept (crew.ts writes it). */
+export const CREW_KEY = "traveller1.crew.v3";
+
+/** The crew's salaries a month, Cr, from the stored crew; 0 if none are stored for this game. */
+export function readPayroll(seed: number): number {
+  try {
+    const raw = localStorage.getItem(CREW_KEY);
+    if (!raw) return 0;
+    const held = JSON.parse(raw) as { seed: number; crew: { salary: number }[] };
+    return held.seed === seed ? held.crew.reduce((s, m) => s + (m.salary || 0), 0) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function dayNumber(date: string): number {
+  const d = parseImperialDate(date);
+  return d ? dayFromEpoch(d) : 0;
+}
+
+export interface PayState {
+  /** How many pay days have passed unpaid. */
+  months: number;
+  /** What is owed now, Cr. */
+  owed: number;
+  /** The earliest unpaid pay day (if any are owed), else the next one. */
+  due: string;
+  /** Days until the next pay day (negative: days overdue). */
+  days: number;
+  /** The ship's account can cover what is owed. */
+  canPay: boolean;
+}
+
+/** Where the crew's pay stands, as of now (part-way through a trip or jump, the clock has moved on). */
+export function payState(g0: GameState, payroll: number): PayState {
+  const g = now(g0);
+  const due = g.ship.payDue;
+  const days = dayNumber(due) - dayNumber(g.date);
+  const months = days > 0 ? 0 : Math.floor(-days / PAY_DAYS) + 1;
+  const owed = months * payroll;
+  return { months, owed, due, days, canPay: owed > 0 && g.ship.credits >= owed };
+}
+
+/** Pay everything owed: the credits go out and the next pay day moves on. Returns false if it could not. */
+export function payCrew(g: GameState, payroll: number): boolean {
+  const p = payState(g, payroll);
+  if (!p.canPay) return false;
+  writeGame({ ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, payDue: addDays(g.ship.payDue, p.months * PAY_DAYS) } });
+  return true;
+}
+
+/** With the auto-pay setting on, pay what is owed (if the account can). */
+export function autoPay(g: GameState, payroll: number): boolean {
+  return readSettings().autoPaySalaries && payCrew(g, payroll);
+}
+
+/** "Pay due: Cr12,000" or "Pay due: Cr24,000 (2 months)" */
+export function owedText(p: PayState): string {
+  return `Cr${p.owed.toLocaleString()}${p.months > 1 ? ` (${p.months} months)` : ""}`;
+}

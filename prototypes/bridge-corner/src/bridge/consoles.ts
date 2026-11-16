@@ -65,14 +65,16 @@ const R = Math.SQRT1_2;
 /**
  * Three desks hugging the canopy, five positions:
  * forward, Piloting and Astrogation side by side; on the port chamfer, Comms
- * and Engineering; on the starboard chamfer, Gunnery.
+ * and Engineering; on the starboard chamfer, Gunnery and the Ship's office.
  */
 const SPECS: ConsoleSpec[] = [
   { id: "piloting", x: 2.42, z: 3.95, faceX: 0, faceZ: -1, width: 1.56, ledSide: -1 },
   { id: "astrogation", x: 3.98, z: 3.95, faceX: 0, faceZ: -1, width: 1.56, ledSide: 1 },
   { id: "comms", x: -0.66, z: 3.0, faceX: R, faceZ: -R, width: 1.12, ledSide: -1 },
   { id: "engineering", x: 0.13, z: 3.79, faceX: R, faceZ: -R, width: 1.12, ledSide: -1 },
-  { id: "gunnery", x: 6.63, z: 3.43, faceX: -R, faceZ: -R, width: 1.5, ledSide: 1 },
+  // The starboard desk seats two, like the port one: Gunnery forward, the Ship's office aft.
+  { id: "gunnery", x: 6.23, z: 3.83, faceX: -R, faceZ: -R, width: 1.12, ledSide: 1 },
+  { id: "office", x: 7.03, z: 3.03, faceX: -R, faceZ: -R, width: 1.12, ledSide: 1 },
 ];
 
 export function buildConsoles(scene: B.Scene): Console[] {
@@ -110,7 +112,7 @@ export function buildConsoles(scene: B.Scene): Console[] {
       const tex = c.root.metadata.screen as B.DynamicTexture;
       const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
       const { width, height } = tex.getSize();
-      SCREENS[c.id](ctx, width, height, t);
+      SCREENS[c.id]?.(ctx, width, height, t);
       tex.update();
     }
   });

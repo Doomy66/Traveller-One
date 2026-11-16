@@ -13,7 +13,8 @@
     "types": ["vite/client"],
     "paths": {
       "@planethex/*": ["../../../PlanetHex/src/*"],
-      "@shipdesign/*": ["../../../Traveller-Ship-Design/src/*"]
+      "@shipdesign/*": ["../../../Traveller-Ship-Design/src/*"],
+      "@chargen/*": ["../../../Traveller-Char-Gen/src/*"]
     }
   },
   "include": ["src", "vite.config.ts"]

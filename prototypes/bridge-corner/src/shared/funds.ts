@@ -1,0 +1,110 @@
+/**
+ * The crew's mustering-out benefits pooled into the ship.
+ *
+ * Pooled credits: the ship's account is a pot held in units. A crew member's
+ * mustering-out cash buys units at what a unit is worth when they join (the
+ * account divided by the units); the ship's own funds hold the units the
+ * account started with. When they leave they cash their units in at what a
+ * unit is worth then, so they take their share of any profit or loss with
+ * them.
+ *
+ * Pooled ship shares count towards the ship (against its mortgage, once it
+ * has one) while their owner is aboard, and go with them when they leave.
+ *
+ * Turning a setting off cashes everyone out; turning it on buys them in, the
+ * same as leaving and joining.
+ */
+import type { GameState } from "./game";
+import type { CrewMember } from "./crew";
+import { readSettings } from "./settings";
+
+/** A crew member's holding in the ship. */
+export interface Holding {
+  /** Units of the pot. */
+  units: number;
+  /** What they paid in, Cr. */
+  paidIn: number;
+  /** Ship shares pooled. */
+  shares: number;
+}
+
+/** Who a crew member is, for their holding. */
+export function memberKey(m: CrewMember): string {
+  return `${m.name}|${m.upp}|${m.age}|${m.post}`;
+}
+
+/** All the units: the ship's own and the crew's. */
+function totalUnits(g: GameState): number {
+  const crew = Object.values(g.ship.pooled ?? {}).reduce((s, h) => s + h.units, 0);
+  return (g.ship.fundUnits ?? 0) + crew;
+}
+
+/** What a unit of the pot is worth now, Cr. */
+export function unitValue(g: GameState): number {
+  const n = totalUnits(g);
+  return n > 0 ? Math.max(0, g.ship.credits) / n : 1;
+}
+
+/** A member's holding, if they have one. */
+export function holdingOf(g: GameState, m: CrewMember): Holding | undefined {
+  return g.ship.pooled?.[memberKey(m)];
+}
+
+/** What a holding would cash in for now, Cr. */
+export function worth(g: GameState, h: Holding | undefined): number {
+  return h ? Math.round(h.units * unitValue(g)) : 0;
+}
+
+/** Ship shares pooled by the crew. */
+export function pooledShares(g: GameState): number {
+  return Object.values(g.ship.pooled ?? {}).reduce((s, h) => s + h.shares, 0);
+}
+
+/** The crew's part of the pot, 0 to 1. */
+export function crewPart(g: GameState): number {
+  const n = totalUnits(g);
+  return n > 0 ? Object.values(g.ship.pooled ?? {}).reduce((s, h) => s + h.units, 0) / n : 0;
+}
+
+/**
+ * Bring the pooled funds into line with the crew and the settings: those who
+ * have left (or whose pooling was turned off) cash out, those who have joined
+ * (or whose pooling was turned on) buy in. Returns the new state, or null if
+ * nothing changed.
+ */
+export function syncPooled(g: GameState, crew: readonly CrewMember[]): GameState | null {
+  const s = readSettings();
+  const old = g.ship.pooled ?? {};
+  // The ship's own units: what the account held when pooling began, a unit to the credit.
+  const ownUnits = g.ship.fundUnits ?? Math.max(0, g.ship.credits);
+  const value = (() => {
+    const n = ownUnits + Object.values(old).reduce((t, h) => t + h.units, 0);
+    return n > 0 ? Math.max(0, g.ship.credits) / n : 1;
+  })();
+  // Buying in when the pot is empty or nearly so would hand out units for next to nothing.
+  const buyAt = Math.max(value, 0.01);
+  let credits = g.ship.credits;
+  let changed = false;
+  const next: Record<string, Holding> = {};
+  const aboard = new Map(crew.map((m) => [memberKey(m), m]));
+
+  for (const [key, h] of Object.entries(old)) {
+    const m = aboard.get(key);
+    const keepCash = !!m && s.poolCredits && h.units > 0;
+    const keepShares = !!m && s.poolShipShares && h.shares > 0;
+    if (!keepCash && h.units > 0) { credits -= Math.round(h.units * value); changed = true; }
+    if (!keepShares && h.shares > 0) changed = true;
+    const kept: Holding = { units: keepCash ? h.units : 0, paidIn: keepCash ? h.paidIn : 0, shares: keepShares ? h.shares : 0 };
+    if (kept.units || kept.shares) next[key] = kept;
+  }
+  for (const m of crew) {
+    const key = memberKey(m);
+    const h = next[key] ?? { units: 0, paidIn: 0, shares: 0 };
+    const cash = m.benefits?.cash ?? 0, shares = m.benefits?.shipShares ?? 0;
+    if (s.poolCredits && !h.units && cash > 0) { h.units = cash / buyAt; h.paidIn = cash; credits += cash; changed = true; }
+    if (s.poolShipShares && !h.shares && shares > 0) { h.shares = shares; changed = true; }
+    if (h.units || h.shares) next[key] = h;
+  }
+  if (!changed) return null;
+  return { ...g, ship: { ...g.ship, pooled: next, fundUnits: ownUnits, credits } };
+}

@@ -16,7 +16,7 @@ import * as B from "@babylonjs/core";
  * The ship faces forward (+z) throughout. Entering and leaving, there is a
  * flash; in between, the bridge is lit only by what is outside.
  */
-export const JUMP_STYLES = ["Vortex", "Ink", "Membrane"] as const;
+export { JUMP_STYLES } from "../shared/settings";
 
 export interface JumpSpace {
   /**

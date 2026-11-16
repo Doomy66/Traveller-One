@@ -1,15 +1,31 @@
 /**
- * The player's settings. There is no settings menu yet (it is on the to-do
- * list); until there is, these are the defaults, kept where the menu will
- * read and write them.
+ * The player's settings, set on the terminal's Settings tab. Kept in
+ * localStorage, so both windows see a change at once (the storage event).
  */
+/** The jump-space styles, as the bridge draws them (jumpspace.ts). */
+export const JUMP_STYLES = ["Vortex", "Ink", "Membrane"] as const;
+
+export type Quality = "high" | "medium" | "low";
+/** Where a station opens: its own window on a second monitor else a pop-up, always a window, or always a pop-up. */
+export type TerminalMode = "auto" | "window" | "popup";
+
 export interface Settings {
+  /** The bridge's graphics quality (Q on the bridge cycles it). */
+  quality: Quality;
+  terminal: TerminalMode;
   /** Which jump-space style a jump shows: 0 Vortex, 1 Ink, 2 Membrane, or -1 for a random one each jump. */
   jumpStyle: number;
+  /** Pay the crew's salaries automatically when they fall due (if the account can cover them). */
+  autoPaySalaries: boolean;
+  /** The crew's mustering-out ship shares count towards the ship while they are aboard. */
+  poolShipShares: boolean;
+  /** The crew's mustering-out cash buys them a share of the ship's account; they cash it in, profit or loss, when they leave. */
+  poolCredits: boolean;
 }
 
-const KEY = "traveller1.settings";
-const DEFAULTS: Settings = { jumpStyle: 1 };
+export const SETTINGS_KEY = "traveller1.settings";
+const KEY = SETTINGS_KEY;
+const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, poolShipShares: false, poolCredits: false };
 
 export function readSettings(): Settings {
   try {
