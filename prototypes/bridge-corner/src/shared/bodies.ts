@@ -1,0 +1,121 @@
+/**
+ * Everything in a system the ship can go to, at this moment: PlanetHex's
+ * orbits (worlds, gas giants, belts), the gas giants' moons, and the main
+ * world's highport where it has one.
+ *
+ * PlanetHex gives each giant's moons and their profiles but not where they
+ * orbit, so the game spaces them out from the giant at a few giant-diameters
+ * each and turns them with the clock, closer ones faster. The highport sits
+ * in synchronous orbit, about 6.6 world radii out, turning with the world.
+ */
+import type { StarSystem, SystemNames, Orbit, Moon } from "@planethex/gen/system";
+import { AU_KM, jumpShadowKm } from "@planethex/gen/jump";
+import { positionAu, ordinalOf, worldName, beltName, worldIn, worldSettings, moonKey } from "@planethex/gen/system";
+import { planetDetail } from "@planethex/gen/detail";
+
+export type BodyKind = "world" | "giant" | "belt" | "moon" | "highport";
+
+export interface Body {
+  /** Stable within the system: "o3" for an orbit, "o7m2" for a moon, "highport". */
+  key: string;
+  kind: BodyKind;
+  /** The orbit round the star: the body's own, or its planet's for a moon or the highport. */
+  orbit: Orbit;
+  name: string;
+  /** Position at this moment, AU, star at the origin. */
+  x: number;
+  y: number;
+  /** Its own jump shadow's reach (100 diameters), km, or 0 for a belt or a station. */
+  shadowKm: number;
+  /** Its diameter, km, or 0 for a belt or a station. */
+  diameterKm: number;
+  /** The main world (or the main belt). */
+  main: boolean;
+  /** For worlds and moons: PlanetHex's seed and profile. */
+  seed?: string;
+  uwp?: string;
+  /** For a moon or the highport: what it orbits, and how far out, km. */
+  parent?: Body;
+  orbitKm?: number;
+  moon?: Moon;
+}
+
+/** A number from 0 to 1 from a string, the same every time. */
+export function unit(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+
+export function bodiesOf(system: StarSystem, names: SystemNames, highport = false): Body[] {
+  const planets: Body[] = system.orbits
+    .filter((o) => o.content.kind !== "empty")
+    .map((o) => {
+      const p = positionAu(system, o.index);
+      const ord = ordinalOf(system, o.index);
+      const c = o.content;
+      const name = names.worlds.get(o.index)
+        ?? (ord.kind === "belt" ? beltName(names.system, ord.n) : worldName(names.system, ord.n));
+      const held = worldIn(c);
+      const diameter = c.kind === "giant" ? c.diameterKm
+        : c.kind === "world" && held ? planetDetail(held.seed, held.uwp, worldSettings(system, o.index)).diameterKm ?? 0 : 0;
+      const kind: BodyKind = c.kind === "giant" ? "giant" : c.kind === "belt" ? "belt" : "world";
+      return {
+        key: `o${o.index}`, kind, orbit: o, name, x: p.x, y: p.y, diameterKm: diameter,
+        shadowKm: diameter > 0 ? jumpShadowKm(diameter) : 0,
+        main: held?.main ?? false,
+        ...(held ? { seed: held.seed, uwp: held.uwp } : {}),
+      };
+    });
+
+  const extras: Body[] = [];
+  for (const giant of planets) {
+    const c = giant.orbit.content;
+    if (c.kind !== "giant") continue;
+    c.moons.forEach((moon, k) => {
+      const spread = unit(`${moon.seed}:orbit`);
+      const orbitKm = giant.diameterKm * (2 + 2.2 * k + 1.2 * spread);
+      // Io is 421,700 km out from Jupiter, about three Jupiter-diameters, and goes round in 1.77 days.
+      const periodDays = 1.77 * Math.pow(orbitKm / (giant.diameterKm * 3), 1.5);
+      const a = unit(`${moon.seed}:where`) * Math.PI * 2 + (system.atDay / periodDays) * Math.PI * 2;
+      const d = planetDetail(moon.seed, moon.uwp, worldSettings(system, giant.orbit.index)).diameterKm ?? 0;
+      const letter = String.fromCharCode(97 + k);
+      extras.push({
+        key: `${giant.key}m${moon.index}`, kind: "moon", orbit: giant.orbit, parent: giant, orbitKm, moon,
+        seed: moon.seed, uwp: moon.uwp, main: false,
+        name: names.moons.get(moonKey(giant.orbit.index, moon.index)) ?? `${giant.name}${letter}`,
+        x: giant.x + (Math.cos(a) * orbitKm) / AU_KM, y: giant.y + (Math.sin(a) * orbitKm) / AU_KM,
+        diameterKm: d, shadowKm: d > 0 ? jumpShadowKm(d) : 0,
+      });
+    });
+  }
+
+  const main = planets.find((b) => b.main);
+  if (highport && main && main.kind === "world") {
+    const m = system.mainWorld;
+    const detail = planetDetail(m.seed, m.uwp, worldSettings(system));
+    const orbitKm = (main.diameterKm / 2) * 6.6;
+    const a = ((system.atDay * 24) / detail.rotationHours) * Math.PI * 2 + unit(`${m.seed}:highport`) * Math.PI * 2;
+    extras.push({
+      key: "highport", kind: "highport", orbit: main.orbit, parent: main, orbitKm, main: false, name: `${main.name} Highport`,
+      x: main.x + (Math.cos(a) * orbitKm) / AU_KM, y: main.y + (Math.sin(a) * orbitKm) / AU_KM,
+      diameterKm: 0, shadowKm: 0,
+    });
+  }
+  return [...planets, ...extras];
+}
+
+/** A body by key; "main" means the main world. */
+export function bodyByKey(bodies: readonly Body[], key: string): Body | undefined {
+  return key === "main" ? bodies.find((b) => b.main) : bodies.find((b) => b.key === key);
+}
+
+/**
+ * Whether a world or moon has somewhere to land: its profile's port letter is
+ * a starport (A to E) or a spaceport (F to H). The main world's is its starport.
+ */
+export function portOf(b: Body): string | null {
+  if ((b.kind !== "world" && b.kind !== "moon") || !b.uwp) return null;
+  const p = b.uwp.charAt(0).toUpperCase();
+  return "ABCDEFGH".includes(p) ? p : null;
+}

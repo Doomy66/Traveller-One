@@ -13,10 +13,25 @@ export interface Space {
   excludeFromGlow: B.Mesh[];
   /** Show a world, and light the scene with its star. */
   setWorld(look: WorldLook): void;
-  /** In orbit the world fills the view; from the jump point it is small and far off. */
-  setPlace(far: boolean): void;
+  /** How big the body looks for how near it is: 1 in orbit, falling away with distance. */
+  setNear(share: number): void;
   /** Turn the world to the game clock, in hours since the epoch. */
   setTime(hours: number): void;
+  /** Light the downport on the face of the world towards the ship. */
+  setPort(on: boolean): void;
+  /** On the ground at a starport: ground, sky and port lights instead of the world in space. */
+  setLanded(look: WorldLook | null): void;
+  /**
+   * Which way the ship is facing, as a turn of everything outside about the
+   * vertical: the sky, the stars and the sun swing round as the ship turns.
+   */
+  setHeading(radians: number): void;
+  /** Swing the body round the ship from where it sits in orbit (ahead to starboard). */
+  setBodyAngle(radians: number): void;
+  /** Light this mesh with the outside sun (planets, the station, the ground), not the bridge's. */
+  addOutside(mesh: B.AbstractMesh): void;
+  /** Whether the quality setting allows sun shadows at all. */
+  setShadowsAllowed(on: boolean): void;
 }
 
 /** A small seeded random generator so the sky is the same every run. */
@@ -36,26 +51,82 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   const sunDir = new B.Vector3(0.74, -0.52, -0.42).normalize();
   const sky = buildSky(scene, sunDir);
   const stars = await buildStars(scene);
+  // Two suns along the same line. "sun" lights the bridge and casts its
+  // shadows; "sunOutside" lights what is outside (worlds, the station, the
+  // ground). The bridge's sun only comes in through the canopy, so it fades
+  // as the ship turns its back on it (the back of the bridge is solid), and
+  // its shadows go with it.
   const sun = new B.DirectionalLight("sun", sunDir, scene);
   sun.intensity = 4.2;
+  const sunOutside = new B.DirectionalLight("sunOutside", sunDir.clone(), scene);
+  sunOutside.intensity = 4.2;
+  sunOutside.diffuse = new B.Color3(1.0, 0.95, 0.86);
+  sunOutside.specular = sunOutside.diffuse;
   sun.diffuse = new B.Color3(1.0, 0.95, 0.86);
   sun.specular = sun.diffuse;
   sun.position = sunDir.scale(-30).add(new B.Vector3(3.2, 1, 1.6));
 
   const sunDisc = buildSunDisc(scene, sunDir);
   const world = buildPlanet(scene);
+  // Everything far away turns together when the ship turns.
+  const outside = new B.TransformNode("outside", scene);
+  for (const m of [sky, sunDisc, ...stars]) m.parent = outside;
+  let shadowsAllowed = true;
+  let lastTheta = NaN;
+  const turnSun = (theta: number) => {
+    if (theta === lastTheta) return;
+    lastTheta = theta;
+    const dir = B.Vector3.TransformNormal(sunDir, B.Matrix.RotationY(theta));
+    sun.direction.copyFrom(dir);
+    sun.position.copyFrom(dir.scale(-30).add(new B.Vector3(3.2, 1, 1.6)));
+    sunOutside.direction.copyFrom(dir);
+    // Light travelling aft (dir.z < 0) has come in through the canopy; light
+    // travelling forward is from astern, against the solid back of the bridge.
+    const inside = Math.max(0, Math.min(1, (-dir.z + 0.15) / 0.5));
+    sun.intensity = 4.2 * inside;
+    sun.shadowEnabled = shadowsAllowed && inside > 0.05;
+  };
+  const outsideMeshes: B.AbstractMesh[] = [];
+  sunOutside.includedOnlyMeshes = outsideMeshes;
+  const addOutside = (m: B.AbstractMesh) => {
+    outsideMeshes.push(m);
+    sun.excludedMeshes.push(m);
+    // Refresh the lights' mesh lists.
+    sunOutside.includedOnlyMeshes = outsideMeshes;
+    sun.excludedMeshes = sun.excludedMeshes;
+  };
+  for (const m of [world.mesh, ...world.mesh.getChildMeshes()]) addOutside(m);
   const setWorld = (look: WorldLook) => {
     world.show(look);
     // The sunlight takes the colour of this system's star.
     const c = starColour(look.primary);
     sun.diffuse = c;
     sun.specular = c;
+    sunOutside.diffuse = c;
+    sunOutside.specular = c;
   };
+  const port = buildDownport(scene, world.mesh);
+  const landed = buildLanded(scene, sunDir);
+  for (const m of landed.meshes) addOutside(m);
   return {
-    sun, sky, planet: world.mesh, excludeFromGlow: [sky, sunDisc, ...stars], setWorld,
-    setPlace: world.setPlace, setTime: world.setTime,
+    sun, sky, planet: world.mesh, excludeFromGlow: [sky, sunDisc, ...stars, landed.dome], setWorld,
+    setNear: world.setNear, setTime: world.setTime,
+    setPort: port.setOn,
+    setLanded(look) {
+      landed.show(look);
+      for (const s of stars) s.setEnabled(!look || look.atmosphere < 2);
+    },
+    setHeading(theta) { outside.rotation.y = theta; turnSun(theta); },
+    setBodyAngle: world.setAngle,
+    addOutside,
+    setShadowsAllowed(on) { shadowsAllowed = on; lastTheta = NaN; turnSun(outside.rotation.y); },
   };
 }
+
+/** Where a body sits when the ship is in orbit round it: ahead and a little to starboard, slightly below. */
+export const BODY_AT = new B.Vector3(2200, -120, 4300);
+/** Its bearing from dead ahead, radians (positive to starboard). */
+export const BODY_BEARING = Math.atan2(BODY_AT.x, BODY_AT.z);
 
 /** Sharp point stars in three magnitudes; the brightest are bright enough to bloom. */
 async function buildStars(scene: B.Scene): Promise<B.Mesh[]> {
@@ -169,15 +240,16 @@ function buildSunDisc(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
 
 /**
  * The world sphere and an atmosphere rim. Hidden until a world is shown.
- * show() swaps in a new world; setPlace() moves it far off when the ship is
- * out at the jump point; setTime() turns it to the game clock.
+ * show() swaps in a new world; setNear() shrinks it with distance as the ship
+ * moves away; setTime() turns it to the game clock.
  */
 function buildPlanet(scene: B.Scene): {
-  mesh: B.Mesh; show(look: WorldLook): void; setPlace(far: boolean): void; setTime(hours: number): void;
+  mesh: B.Mesh; show(look: WorldLook): void; setNear(share: number): void; setTime(hours: number): void;
+  setAngle(radians: number): void;
 } {
   const BASE = 2600;
   const planet = B.MeshBuilder.CreateSphere("planet", { diameter: BASE, segments: 96 }, scene);
-  planet.position = new B.Vector3(2200, -380, 4300);
+  planet.position = new B.Vector3(2200, -120, 4300); // BODY_AT
   const pm = new B.PBRMaterial("planetMat", scene);
   // The sun is bright enough to light the bridge; a world's albedo under it
   // would burn out to white, so its direct light is turned down.
@@ -213,10 +285,18 @@ function buildPlanet(scene: B.Scene): {
   atmo.isPickable = false;
 
   let shown: WorldLook | null = null;
-  let far = false;
-  const size = () => { if (shown) planet.scaling.setAll(shown.scale * (far ? 0.08 : 1)); };
+  let near = 1;
+  const size = () => {
+    if (!shown) return;
+    planet.scaling.setAll(shown.scale * near);
+    // Too small to see is not drawn at all.
+    planet.setEnabled(!shown.belt && shown.scale * near > 0.002);
+  };
   return {
     mesh: planet,
+    setAngle(theta) {
+      axis.position.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(2200, -120, 4300), B.Matrix.RotationY(theta)));
+    },
     show(look) {
       const old = shown;
       shown = look;
@@ -227,10 +307,158 @@ function buildPlanet(scene: B.Scene): {
       planet.setEnabled(!look.belt);
       if (old && old !== look) old.surface.dispose();
     },
-    setPlace(isFar) { far = isFar; size(); },
+    setNear(share) { near = share; size(); },
     setTime(hours) {
       // A whole turn per local day.
       if (shown) planet.rotation.y = ((hours / shown.rotationHours) % 1) * Math.PI * 2;
+    },
+  };
+}
+
+/**
+ * The downport: a cluster of lights on the face of the world nearest the ship.
+ * A highport keeps station over its downport, so from the highport the port
+ * is always straight below; it is drawn there, on the world's surface.
+ */
+function buildDownport(scene: B.Scene, planet: B.Mesh): { setOn(on: boolean): void } {
+  const glowMat = new B.StandardMaterial("downportMat", scene);
+  glowMat.emissiveColor = new B.Color3(1, 0.82, 0.5);
+  glowMat.disableLighting = true;
+  const group = new B.TransformNode("downport", scene);
+  const dots: B.Mesh[] = [];
+  const rnd = (() => { let s = 5; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+  for (let i = 0; i < 18; i++) {
+    const d = B.MeshBuilder.CreateSphere("downportLight", { diameter: i === 0 ? 7 : 3 + rnd() * 2, segments: 6 }, scene);
+    d.material = glowMat;
+    d.parent = group;
+    d.isPickable = false;
+    const a = rnd() * Math.PI * 2, r = i === 0 ? 0 : 6 + rnd() * 22;
+    d.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
+    dots.push(d);
+  }
+  group.setEnabled(false);
+  let on = false;
+  const cam = () => scene.activeCamera!.position;
+  scene.onBeforeRenderObservable.add(() => {
+    if (!on || !planet.isEnabled()) { group.setEnabled(false); return; }
+    group.setEnabled(true);
+    const centre = planet.getAbsolutePosition();
+    const radius = planet.getBoundingInfo().boundingSphere.radiusWorld;
+    const toCam = cam().subtract(centre).normalize();
+    group.position.copyFrom(centre.add(toCam.scale(radius * 1.002)));
+    group.lookAt(centre);
+    // Scale the cluster with how big the world looks.
+    group.scaling.setAll(Math.max(0.2, radius / 1300));
+    const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 300);
+    glowMat.emissiveColor.set(1 * pulse, 0.82 * pulse, 0.5 * pulse);
+  });
+  return { setOn(v) { on = v; } };
+}
+
+/**
+ * On the ground at a starport: the ground stretching away in the world's
+ * colours, a sky to match its air (none, thin, or a full blue dome), and the
+ * port round the ship: pads, buildings and lights.
+ */
+function buildLanded(scene: B.Scene, sunDir: B.Vector3): { dome: B.Mesh; meshes: B.AbstractMesh[]; show(look: WorldLook | null): void } {
+  const root = new B.TransformNode("landed", scene);
+  const groundMat = new B.PBRMaterial("landedGround", scene);
+  groundMat.metallic = 0;
+  groundMat.roughness = 0.95;
+  groundMat.environmentIntensity = 0.2;
+  const ground = B.MeshBuilder.CreateGround("landedGroundMesh", { width: 16000, height: 16000, subdivisions: 2 }, scene);
+  ground.position.y = -6;
+  ground.material = groundMat;
+  ground.parent = root;
+  ground.isPickable = false;
+  ground.receiveShadows = true;
+
+  // The pad and the port's buildings, in front of the canopy.
+  const concrete = new B.PBRMaterial("landedPad", scene);
+  concrete.albedoColor = new B.Color3(0.32, 0.33, 0.35);
+  concrete.metallic = 0;
+  concrete.roughness = 0.85;
+  const pad = B.MeshBuilder.CreateCylinder("landedPadMesh", { diameter: 160, height: 1, tessellation: 64 }, scene);
+  pad.position.set(3, -5.6, 30);
+  pad.material = concrete;
+  pad.parent = root;
+  const lamp = new B.StandardMaterial("landedLamp", scene);
+  lamp.emissiveColor = new B.Color3(1, 0.75, 0.35);
+  lamp.disableLighting = true;
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    const l = B.MeshBuilder.CreateSphere("landedPadLight", { diameter: 0.8, segments: 6 }, scene);
+    l.material = lamp;
+    l.position.set(3 + Math.cos(a) * 78, -4.9, 30 + Math.sin(a) * 78);
+    l.parent = root;
+  }
+  const hull = new B.PBRMaterial("landedBuilding", scene);
+  hull.albedoColor = new B.Color3(0.42, 0.44, 0.47);
+  hull.metallic = 0.5;
+  hull.roughness = 0.5;
+  const windows = new B.StandardMaterial("landedWindows", scene);
+  windows.emissiveColor = new B.Color3(0.9, 0.85, 0.65);
+  windows.disableLighting = true;
+  const rnd = (() => { let s = 31; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+  for (let i = 0; i < 16; i++) {
+    const side = i % 2 ? 1 : -1;
+    const w = 20 + rnd() * 40, h = 10 + rnd() * 50, d = 20 + rnd() * 40;
+    const b = B.MeshBuilder.CreateBox("landedBuildingMesh", { width: w, height: h, depth: d }, scene);
+    b.position.set(3 + side * (140 + rnd() * 500), -6 + h / 2, 200 + rnd() * 900);
+    b.material = hull;
+    b.parent = root;
+    const strip = B.MeshBuilder.CreateBox("landedWindowStrip", { width: w * 1.01, height: 1.2, depth: d * 1.01 }, scene);
+    strip.position.copyFrom(b.position);
+    strip.position.y = -6 + h * (0.4 + rnd() * 0.4);
+    strip.material = windows;
+    strip.parent = root;
+  }
+
+  // The sky: a dome over everything outside, blue for good air, thin and dark for thin air.
+  const dome = B.MeshBuilder.CreateSphere("landedSky", { diameter: 15000, segments: 32, sideOrientation: B.Mesh.BACKSIDE }, scene);
+  const skyTex = new B.DynamicTexture("landedSkyTex", { width: 16, height: 256 }, scene, false);
+  const skyMat = new B.StandardMaterial("landedSkyMat", scene);
+  skyMat.emissiveTexture = skyTex;
+  skyMat.emissiveColor = B.Color3.Black();
+  skyMat.disableLighting = true;
+  skyMat.backFaceCulling = false;
+  skyMat.opacityTexture = skyTex;
+  skyTex.hasAlpha = true;
+  skyTex.update(); // drawn once now, so the scene can count it ready
+  dome.material = skyMat;
+  dome.parent = root;
+  dome.infiniteDistance = true;
+  dome.isPickable = false;
+  dome.applyFog = false;
+  void sunDir;
+
+  root.setEnabled(false);
+  return {
+    dome,
+    meshes: root.getChildMeshes(),
+    show(look) {
+      root.setEnabled(look !== null);
+      if (!look) return;
+      groundMat.albedoColor = look.ground;
+      // Sky by atmosphere code: 0-1 none, 2-3 very thin, 4-5 thin, 6-9 standard to dense, A+ exotic.
+      const a = look.atmosphere;
+      const ctx = skyTex.getContext() as unknown as CanvasRenderingContext2D;
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      const [zen, hor, alpha] =
+        a <= 1 ? ["0,0,0", "0,0,0", 0]
+        : a <= 3 ? ["20,30,60", "90,110,150", 0.55]
+        : a <= 5 ? ["40,80,150", "150,180,215", 0.8]
+        : a <= 9 ? ["46,100,190", "160,192,228", 1]
+        : ["140,110,60", "210,180,120", 1];
+      ctx.clearRect(0, 0, 16, 256);
+      g.addColorStop(0, `rgba(${zen},${alpha})`);
+      g.addColorStop(0.5, `rgba(${hor},${alpha})`);
+      g.addColorStop(1, `rgba(${hor},${alpha})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 16, 256);
+      skyTex.update();
+      skyTex.level = 0.75;
+      dome.setEnabled(alpha > 0);
     },
   };
 }

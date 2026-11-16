@@ -21,6 +21,12 @@ export interface Ship {
   thrust: number;
   fuelCapacity: number;
   cargoCapacity: number;
+  /** Can skim a gas giant. */
+  fuelScoops: boolean;
+  /** Tons of fuel processor: each refines 20 tons of skimmed fuel a day. */
+  processorTons: number;
+  /** Streamlined hulls can land on worlds with an atmosphere. */
+  streamlined: boolean;
 }
 
 function thrustOf(d: Design): number {
@@ -46,6 +52,10 @@ function shipFrom(text: string, name: string): Ship {
     thrust: thrustOf(design),
     fuelCapacity: s.fuel.total,
     cargoCapacity: s.cargoTons,
+    fuelScoops: (design.systems ?? []).some((x) => "fuelScoops" in x),
+    processorTons: (design.systems ?? []).reduce(
+      (t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
+    streamlined: design.hull.configuration === "streamlined",
   };
 }
 

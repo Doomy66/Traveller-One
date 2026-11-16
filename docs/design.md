@@ -205,3 +205,22 @@ Fourth pass: travel, time and the ship's own figures.
 - Piloting shows gas giants' moons (PlanetHex's, with their profiles) and the main world's starport: class, fuel, shipyard, repairs and bases, and a highport where there is one. PlanetHex says nothing of where moons orbit or whether a port has a highport, so the game places moons a few giant-diameters out, turning with the clock, and gives every class A port a highport and rolls the rest from the world's seed with the Mongoose 2e chances (B 8+, C 10+, D 12+ on 2D). The ship docks at the highport when there is one. Moons and the highport appear once zoomed in far enough to tell them apart.
 - The bridge has a HUD at top right: the current system, where the ship is in it, and the imperial date and time.
 - The clouds are painted into the world's texture instead of a separate shell, which flickered against the surface at that distance.
+
+Fifth pass: getting about a system.
+
+- The ship is always somewhere definite: docked at the highport, landed at a starport, in orbit round any planet or moon, or clear of the jump shadows near one. A new game starts docked at Regina Highport.
+- Piloting can send the ship to any body: into orbit, to land at its starport (worlds and moons with a port, A to H, and a streamlined hull where there is air), or to dock at the highport; and from where it is, lift off, undock, or travel clear of the shadows. Travel times are PlanetHex's at the ship's Thrust, plus an hour to land or lift off and half an hour to dock or undock.
+- Manoeuvres happen in real time: the clock runs, the ship moves along its course on the Piloting map, and through the canopy the old moving starfield streams past, faster to turnover and slower as the ship brakes, with the ship pointing the same way throughout. The world behind shrinks and the one ahead grows. The bridge HUD shows the destination, speed, ETA and time to go, and a fast-forward icon plays the rest of the trip in a few seconds (the clock still moves on by all of it).
+- The ship faces its destination: setting out, it turns (the sky, stars and sun swing round and the world left behind goes out of view astern); under way it keeps facing forward through turnover, with a marker on the canopy over the destination and its distance; arriving, a short turn brings the body to where it sits in orbit.
+- Sunlight inside the bridge comes only through the canopy: as the ship turns its back on the sun, the bridge's sunlight and its shadows fade out (they had flickered with the sun astern), while worlds and the station keep their own light from the true sun. The streaming starfield shows only at speed, thinly, and never in the cone dead ahead where the destination is.
+- Docking, undocking, landing and lifting off move the ship nowhere on the map, so they play out in about twenty seconds (the clock still moves on by the full time) and the HUD names them. Real trips say where they are going: a starport, orbit round a body, the highport, or deep space clear of a jump shadow. Heading out to deep space the ship burns all the way rather than braking, and the world it leaves stays astern. The starfield follows the real speed on a log scale, so acceleration shows from the first moment.
+- Astrogation only jumps from clear of the shadows, and arrives clear of the new system's.
+- Refuelling: at a starport, docked or landed, fuel is bought (refined Cr500 a ton at A and B, unrefined Cr100 at C, D, F and G); in orbit round a gas giant it is skimmed for nothing if the ship has fuel scoops and a fuel processor (the Far Trader has both), taking a few hours plus a day per 20 tons per ton of processor. The ship has a credit balance, starting at Cr100,000.
+- The bridge view follows the ship: the world or moon from PlanetHex, a banded gas giant, the highport alongside when docked (built in code: a spinning ring, spokes, lit windows, solar wings, blinking navigation lights), the downport's lights on the world below when docked or in orbit, and on the ground a sky to match the air, the land's colour, the pad and the port's buildings. The landed view is rough.
+
+## To do
+
+- Refuelling from a world's oceans or ice (water is fuel once processed): how it should work, and how the world's hydrographics limit it.
+- A proper landed view: terrain, time of day, weather.
+- Ship-to-ship traffic and contacts on sensors.
+

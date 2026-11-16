@@ -4,9 +4,15 @@ import { buildRoom } from "./room";
 import { buildSpace } from "./space";
 import { buildConsoles, chairs, showIndicator, type Console } from "./consoles";
 import { buildCanopy } from "./canopy";
-import { loadUniverse, subsectorOfWorld, dayOf } from "../shared/universe";
-import { onGame, startState, indicatorFor, writeGame, whenOf, type GameState } from "../shared/game";
-import { lookOf } from "./world";
+import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf } from "../shared/universe";
+import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, type GameState } from "../shared/game";
+import { lookOf, type WorldLook } from "./world";
+import { bodiesOf, type Body } from "../shared/bodies";
+import { starportOf } from "../shared/starport";
+import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, type Location } from "../shared/travel";
+import { buildHighport } from "./highport";
+import { BODY_BEARING } from "./space";
+import { buildStreaks } from "./streaks";
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
 const hud = document.getElementById("hud")!;
@@ -15,6 +21,7 @@ const overlay = document.getElementById("overlay")!;
 const overlayFrame = document.getElementById("overlay-frame") as HTMLIFrameElement;
 const loading = document.getElementById("loading")!;
 const where = document.getElementById("where")!;
+const target = document.getElementById("target")!;
 
 type Quality = "high" | "medium" | "low";
 
@@ -116,7 +123,7 @@ async function main(): Promise<void> {
     const hi = q === "high", lo = q === "low";
     shadows.mapSize = hi ? 2048 : 1024;
     shadows.filteringQuality = hi ? B.ShadowGenerator.QUALITY_MEDIUM : B.ShadowGenerator.QUALITY_LOW;
-    space.sun.shadowEnabled = !lo;
+    space.setShadowsAllowed(!lo);
     if (hi !== ssaoOn) {
       if (hi) scene.postProcessRenderPipelineManager.attachCamerasToRenderPipeline("ssao", camera);
       else scene.postProcessRenderPipelineManager.detachCamerasFromRenderPipeline("ssao", camera);
@@ -175,30 +182,180 @@ async function main(): Promise<void> {
   // the ship jumps (from either window).
   loadUniverse().then(async (u) => {
     stage(`universe read: ${u.name}, ${u.worlds.length} worlds`);
-    // The world is rebuilt only when the ship arrives somewhere new; travel in
-    // the system and the passing hours just move and turn it.
-    let shownAt = "", wanted = "";
-    const showWorld = async (g: GameState) => {
-      if (g.at === shownAt || g.at === wanted) return;
-      wanted = g.at;
-      const w = u.byHex.get(g.at);
-      if (!w) return;
-      const look = await lookOf(scene, u, w, g.date);
-      if (wanted !== g.at) { look.surface.dispose(); return; }
-      shownAt = g.at;
-      space.setWorld(look);
-      apply(latest);
-      stage(`world shown: ${w.name} ${w.uwp}`);
+    const highport = buildHighport(scene);
+    for (const m of highport.root.getChildMeshes()) space.addOutside(m);
+    const streaks = buildStreaks(scene);
+
+    // The system as it was when the state last changed (a trip is played
+    // against the system as it was when it set out).
+    let sys: { key: string; system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
+    const systemFor = (g: GameState) => {
+      const key = `${g.at}|${g.date}|${g.hour}`;
+      if (sys?.key === key) return sys;
+      const w = u.byHex.get(g.at)!;
+      const { system, names } = systemOfWorld(u, w, g.date, g.hour);
+      sys = { key, system, bodies: bodiesOf(system, names, starportOf(w.uwp, w.seed).highport) };
+      clearKm.clear();
+      return sys;
     };
-    // The bridge HUD: which system, where in it, and when.
+    // How far out "clear of the shadows" is from each body, worked out once.
+    const clearKm = new Map<string, number>();
+    const offsetOf = (loc: Location, s: NonNullable<typeof sys>) => {
+      if (loc.mode !== "clear") return 0;
+      const b = round(bodyAt(loc, s.bodies));
+      if (!clearKm.has(b.key)) clearKm.set(b.key, clearOf(s.system, s.bodies, b).km);
+      return clearKm.get(b.key)!;
+    };
+    // The highport is in orbit round the main world: that is what is seen.
+    const round = (b: Body) => (b.kind === "highport" && b.parent ? b.parent : b);
+
+    /** Which body is outside the window, and how far off it is. */
+    const viewOf = (g: GameState) => {
+      const s = systemFor(g);
+      const t = g.ship.trip;
+      if (t) {
+        const f = tripAlong(t, progress(t));
+        // Heading out to deep space there is nothing ahead: the world stays astern, shrinking.
+        return f < 0.5 || t.to.mode === "clear"
+          ? { body: round(bodyAt(t.from, s.bodies)), km: f * t.km + offsetOf(t.from, s), s }
+          : { body: round(bodyAt(t.to, s.bodies)), km: (1 - f) * t.km + offsetOf(t.to, s), s };
+      }
+      return { body: round(bodyAt(g.ship.loc, s.bodies)), km: offsetOf(g.ship.loc, s), s };
+    };
+
+    // Looks are built once per body and kept while in the system.
+    const looks = new Map<string, Promise<WorldLook>>();
+    let lookFor = "", shownBody = "";
+    const showBody = (g: GameState, body: Body, s: NonNullable<typeof sys>) => {
+      const key = `${g.at}|${body.key}`;
+      if (key === lookFor) return;
+      lookFor = key;
+      if (!looks.has(key)) looks.set(key, lookOf(scene, s.system, body));
+      void looks.get(key)!.then((look) => {
+        if (lookFor !== key) return;
+        space.setWorld(look);
+        shownBody = key;
+        stage(`showing ${body.name} ${body.uwp ?? ""}`);
+      }).catch((err) => console.warn("[bridge] look", err));
+    };
+    let shownAt = "";
+    let landedShown = false, landedKey = "";
+    // Which way the ship faces. Setting out, it turns to face where it is going
+    // (the world it leaves swings away behind); under way it keeps facing
+    // forward, speeding up and slowing down; arriving, a last short turn puts
+    // the body where it sits in orbit. The sky and sun turn with it.
+    let heading = 0, tripStartHeading = 0, tripKey = "";
+    const TURN_MS = 3000;
+    const ease = (x: number) => x * x * (3 - 2 * x);
+
+    // Every frame: the body and its distance, the streaks, the station.
+    scene.onBeforeRenderObservable.add(() => {
+      const g = latest;
+      if (g.at !== shownAt) {
+        shownAt = g.at;
+        for (const l of looks.values()) void l.then((x) => x.surface.dispose()).catch(() => {});
+        looks.clear();
+      }
+      const v = viewOf(g);
+      showBody(g, v.body, v.s);
+      {
+        const tr = g.ship.trip;
+        let bodyAngle = 0;
+        if (tr) {
+          const key = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}|${tr.hours}`;
+          if (key !== tripKey) { tripKey = key; tripStartHeading = heading; }
+          const pp = progress(tr), elapsed = pp * tr.realMs, remaining = tr.realMs - elapsed;
+          const turnIn = ease(Math.min(1, elapsed / TURN_MS));
+          const turnOut = ease(1 - Math.min(1, remaining / TURN_MS));
+          heading = tripStartHeading + (Math.PI - BODY_BEARING) * turnIn + BODY_BEARING * turnOut;
+          bodyAngle = tripAlong(tr, pp) < 0.5 || tr.to.mode === "clear" ? heading - tripStartHeading : heading - (tripStartHeading + Math.PI);
+        } else if (tripKey) {
+          heading = tripStartHeading + Math.PI;
+          tripKey = "";
+        }
+        space.setHeading(heading);
+        space.setBodyAngle(bodyAngle);
+        highport.setAngle(bodyAngle);
+
+        // Under way to somewhere still too small to make out: a marker over it, with its distance.
+        const toBody = tr ? round(bodyAt(tr.to, v.s.bodies)) : null;
+        if (tr && toBody && tr.to.mode !== "clear" && tripAlong(tr, progress(tr)) >= 0.5) {
+          const centre = space.planet.parent ? (space.planet.parent as B.TransformNode).getAbsolutePosition() : space.planet.getAbsolutePosition();
+          const eng = scene.getEngine();
+          const sp = B.Vector3.Project(centre, B.Matrix.Identity(), scene.getTransformMatrix(),
+            camera.viewport.toGlobal(eng.getRenderWidth(), eng.getRenderHeight()));
+          const ahead = B.Vector3.Dot(centre.subtract(camera.position), camera.getDirection(B.Axis.Z)) > 0;
+          const sx = sp.x / (eng.getRenderWidth() / canvas.clientWidth), sy = sp.y / (eng.getRenderHeight() / canvas.clientHeight);
+          if (ahead && sx > 0 && sy > 0 && sx < canvas.clientWidth && sy < canvas.clientHeight) {
+            target.style.left = `${sx}px`;
+            target.style.top = `${sy}px`;
+            target.querySelector(".name")!.textContent = `${destination(tr.to, v.s.bodies)} · ${kmText(v.km)}`;
+            target.hidden = false;
+          } else target.hidden = true;
+        } else target.hidden = true;
+      }
+      const d0 = Math.max(v.body.diameterKm * 1.5, 15000);
+      space.setNear(shownBody === `${g.at}|${v.body.key}` ? d0 / (d0 + v.km) : 0);
+      const t = g.ship.trip;
+      const p = t ? progress(t) : 0;
+      // The starfield follows the real speed, on a log scale: moving at once,
+      // still building at hundreds of km/s.
+      const kms = t ? speedKms(t, p) : 0;
+      streaks.setSpeed(kms <= 0 ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)));
+      const f = t ? tripAlong(t, p) : 0;
+      const docked = t ? (t.from.mode === "docked" && f < 0.002) || (t.to.mode === "docked" && f > 0.998) : g.ship.loc.mode === "docked";
+      highport.setVisible(docked);
+      // The downport, seen from the highport or from orbit round the main world.
+      const atMain = v.body.main && !t && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "orbit");
+      space.setPort(atMain && /^[A-E]/.test(v.body.uwp ?? ""));
+      // Landed: the ground and sky instead of the world from space.
+      const isLanded = !t && g.ship.loc.mode === "landed";
+      if (isLanded !== landedShown || (isLanded && landedKey !== shownBody)) {
+        landedShown = isLanded;
+        landedKey = shownBody;
+        const key = `${g.at}|${v.body.key}`;
+        if (isLanded && looks.has(key)) void looks.get(key)!.then((lk) => space.setLanded(lk));
+        else space.setLanded(null);
+      }
+      if (isLanded) space.setNear(0);
+      space.setTime((dayOf(now(g).date) * 24) + now(g).hour);
+    });
+
+    // The bridge HUD: which system, where in it, and when; under way, the
+    // destination, speed, ETA and time to go, with a fast-forward.
+    const kmText = (km: number) => km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km` : `${Math.round(km).toLocaleString()} km`;
+    const hms = (hours: number) => {
+      const sec = Math.max(0, Math.round(hours * 3600));
+      const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
+      return `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}`;
+    };
     const showWhere = (g: GameState) => {
       const w = u.byHex.get(g.at);
       if (!w) return;
-      const place = g.ship.place === "jumpPoint" ? "Clear of the jump shadow" : `In orbit at ${w.name}`;
-      where.innerHTML =
-        `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>` +
-        `<div>${place}</div><div class="when">${whenOf(g)}</div>`;
+      const s = systemFor(g);
+      const t = g.ship.trip;
+      let body = `<div>${describe(g.ship.loc, s.bodies)}</div><div class="when">${whenOf(g)}</div>`;
+      if (t) {
+        const p = progress(t);
+        const kms = speedKms(t, p);
+        const local = manoeuvre(t, s.bodies);
+        body = `<div>${local ?? `Under way to ${destination(t.to, s.bodies)}`}</div>
+          <div class="when">${whenOf(g)}</div>
+          <div class="trip">${local ? "manoeuvring thrusters" : `${kms < 10 ? kms.toFixed(2) : kms.toFixed(1)} km/s · ${phaseOf(t, p)}`}</div>
+          <div class="trip">ETA ${whenOf(later(g, t.hours))} · <b>${hms(t.hours * (1 - p))}</b> to go
+            <button type="button" id="ff" title="Fast-forward to arrival">&#x23E9;</button></div>`;
+      }
+      where.innerHTML = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${body}`;
       where.hidden = false;
+      where.querySelector<HTMLButtonElement>("#ff")?.addEventListener("click", () => {
+        // Play the rest of the trip over a few seconds: the clock still moves on by all of it.
+        const g2 = latest, t2 = g2.ship.trip;
+        if (!t2) return;
+        const p0 = progress(t2);
+        if (p0 >= 0.999) return;
+        const realMs = 4000 / (1 - p0);
+        writeGame({ ...g2, ship: { ...g2.ship, trip: { ...t2, realMs, realStart: Date.now() - p0 * realMs } } });
+      });
     };
     // Each console's LED bar, from the ship's state.
     const showLeds = (g: GameState) => { for (const c of consoles) showIndicator(c, indicatorFor(c.id, g)); };
@@ -207,12 +364,10 @@ async function main(): Promise<void> {
       latest = g;
       showLeds(g);
       showWhere(g);
-      space.setPlace(g.ship.place === "jumpPoint");
-      space.setTime(dayOf(g.date) * 24 + g.hour);
     };
     apply(latest);
-    await showWorld(latest);
-    onGame((g) => { apply(g); void showWorld(g); });
+    onGame(apply);
+    watchTrips(() => latest, showWhere);
     // Test hook: change the game state as if a terminal had (capture script).
     (window as unknown as { __setGame: (g: GameState) => void }).__setGame = writeGame;
   }).catch((err) => console.error("[bridge] universe", err));

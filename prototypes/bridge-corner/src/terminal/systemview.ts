@@ -12,43 +12,17 @@
  * Wheel: zoom about the pointer. Drag: pan. Right-drag (or Shift-drag):
  * rotate and tilt. Double-click a body: centre on it. Click: select.
  */
-import type { StarSystem, SystemNames, Orbit, Moon } from "@planethex/gen/system";
-import type { JumpPoint } from "../shared/travel";
-import { AU_KM, kmLabel, jumpShadowKm } from "@planethex/gen/jump";
-import { positionAu, starShadowAu, ordinalOf, worldName, beltName, worldIn, worldSettings, moonKey } from "@planethex/gen/system";
-import { planetDetail } from "@planethex/gen/detail";
+import type { StarSystem } from "@planethex/gen/system";
+import { AU_KM, kmLabel } from "@planethex/gen/jump";
+import { starShadowAu } from "@planethex/gen/system";
 import { diameterKm } from "@planethex/gen/star";
+import type { Body, BodyKind } from "../shared/bodies";
 
-export type BodyKind = "world" | "giant" | "belt" | "moon" | "highport";
-
-export interface Body {
-  kind: BodyKind;
-  /** The orbit round the star: the body's own, or its planet's for a moon or the highport. */
-  orbit: Orbit;
-  name: string;
-  /** Position at this moment, AU, star at the origin. */
-  x: number;
-  y: number;
-  /** Its own jump shadow's reach (100 diameters), km, or 0 for a belt or a station. */
-  shadowKm: number;
-  /** Its diameter, km, or 0 for a belt or a station. */
-  diameterKm: number;
-  /** The main world (or the main belt). */
-  main: boolean;
-  uwp?: string;
-  /** For a moon or the highport: what it orbits, and how far out, km. */
-  parent?: Body;
-  orbitKm?: number;
-  moon?: Moon;
-}
+export type { Body };
 
 export interface SystemViewOptions {
-  /** The main world's orbit, where the ship is when in orbit. */
-  mainOrbit: number;
-  /** The nearest place clear of the shadows the ship is in, where it goes to jump. */
-  clear: JumpPoint;
-  /** Where the ship is. */
-  place: "orbit" | "jumpPoint";
+  /** Where the ship is, AU, asked every frame so a trip under way moves it. */
+  ship: () => { x: number; y: number };
   onSelect: (body: Body | null) => void;
 }
 
@@ -58,79 +32,6 @@ const COLOUR: Record<BodyKind | "main", string> = {
 const SHADOW_FILL = "rgba(255,120,90,0.07)";
 const SHADOW_EDGE = "rgba(255,120,90,0.5)";
 
-/** A number from 0 to 1 from a string, the same every time. */
-function unit(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return (h >>> 0) / 4294967296;
-}
-
-/**
- * The bodies of the system at this moment: PlanetHex's orbits, the gas giants'
- * moons, and the main world's highport where it has one.
- *
- * PlanetHex gives each giant's moons and their profiles but not where they
- * orbit, so the game spaces them out from the giant at a few giant-diameters
- * each and turns them with the clock, closer ones faster. The highport sits
- * in synchronous orbit, about 6.6 world radii out, turning with the world.
- */
-export function bodiesOf(system: StarSystem, names: SystemNames, highport = false): Body[] {
-  const planets: Body[] = system.orbits
-    .filter((o) => o.content.kind !== "empty")
-    .map((o) => {
-      const p = positionAu(system, o.index);
-      const ord = ordinalOf(system, o.index);
-      const c = o.content;
-      const name = names.worlds.get(o.index)
-        ?? (ord.kind === "belt" ? beltName(names.system, ord.n) : worldName(names.system, ord.n));
-      const held = worldIn(c);
-      const diameter = c.kind === "giant" ? c.diameterKm
-        : c.kind === "world" && held ? planetDetail(held.seed, held.uwp, worldSettings(system, o.index)).diameterKm ?? 0 : 0;
-      const kind: BodyKind = c.kind === "giant" ? "giant" : c.kind === "belt" ? "belt" : "world";
-      return {
-        kind, orbit: o, name, x: p.x, y: p.y, diameterKm: diameter,
-        shadowKm: diameter > 0 ? jumpShadowKm(diameter) : 0,
-        main: held?.main ?? false,
-        ...(held ? { uwp: held.uwp } : {}),
-      };
-    });
-
-  const extras: Body[] = [];
-  for (const giant of planets) {
-    const c = giant.orbit.content;
-    if (c.kind !== "giant") continue;
-    c.moons.forEach((moon, k) => {
-      const spread = unit(`${moon.seed}:orbit`);
-      const orbitKm = giant.diameterKm * (2 + 2.2 * k + 1.2 * spread);
-      // Io is 421,700 km out from Jupiter, about three Jupiter-diameters, and goes round in 1.77 days.
-      const periodDays = 1.77 * Math.pow(orbitKm / (giant.diameterKm * 3), 1.5);
-      const a = unit(`${moon.seed}:where`) * Math.PI * 2 + (system.atDay / periodDays) * Math.PI * 2;
-      const d = planetDetail(moon.seed, moon.uwp, worldSettings(system, giant.orbit.index)).diameterKm ?? 0;
-      const letter = String.fromCharCode(97 + k);
-      extras.push({
-        kind: "moon", orbit: giant.orbit, parent: giant, orbitKm, moon, uwp: moon.uwp, main: false,
-        name: names.moons.get(moonKey(giant.orbit.index, moon.index)) ?? `${giant.name}${letter}`,
-        x: giant.x + (Math.cos(a) * orbitKm) / AU_KM, y: giant.y + (Math.sin(a) * orbitKm) / AU_KM,
-        diameterKm: d, shadowKm: d > 0 ? jumpShadowKm(d) : 0,
-      });
-    });
-  }
-
-  const main = planets.find((b) => b.main);
-  if (highport && main && main.kind === "world") {
-    const m = system.mainWorld;
-    const detail = planetDetail(m.seed, m.uwp, worldSettings(system));
-    const orbitKm = (main.diameterKm / 2) * 6.6;
-    const a = ((system.atDay * 24) / detail.rotationHours) * Math.PI * 2 + unit(`${m.seed}:highport`) * Math.PI * 2;
-    extras.push({
-      kind: "highport", orbit: main.orbit, parent: main, orbitKm, main: false, name: `${main.name} Highport`,
-      x: main.x + (Math.cos(a) * orbitKm) / AU_KM, y: main.y + (Math.sin(a) * orbitKm) / AU_KM,
-      diameterKm: 0, shadowKm: 0,
-    });
-  }
-  return [...planets, ...extras];
-}
-
 export function mountSystemView(
   host: HTMLElement, system: StarSystem, bodies: Body[], opts: SystemViewOptions,
 ): () => void {
@@ -138,10 +39,7 @@ export function mountSystemView(
   host.append(canvas);
   const ctx = canvas.getContext("2d")!;
   const main = bodies.find((b) => b.main);
-  const port = bodies.find((b) => b.kind === "highport");
-  const clear = opts.clear;
-  // In orbit the ship is at the highport where there is one, else at the world.
-  const ship = opts.place === "jumpPoint" || !main ? { x: clear.x, y: clear.y } : port ?? main;
+  let ship = opts.ship();
   let selected: Body | null = null;
   let hover: Body | null = null;
   let raf = 0;
@@ -221,6 +119,7 @@ export function mountSystemView(
     view.tilt += (goal.tilt - view.tilt) * k;
 
     ctx.clearRect(0, 0, w, h);
+    ship = opts.ship();
 
     // The star's jump shadow.
     const starShadow = starShadowAu(system);
@@ -389,7 +288,13 @@ export function mountSystemView(
     if (moons.length) return Math.max(...moons.map((m) => (m.orbitKm ?? 0) * 2.6));
     return Math.max(b.shadowKm * 2.4, b.kind === "moon" || b.kind === "highport" ? 20000 : 50000);
   };
-  const focusShip = () => { if (main) focus(main.x, main.y, reach(main)); };
+  const focusShip = () => {
+    // The body the ship is at (the nearest), framed to show its shadow and the ship.
+    const near = bodies.reduce((a, b) => (Math.hypot(b.x - ship.x, b.y - ship.y) < Math.hypot(a.x - ship.x, a.y - ship.y) ? b : a), main ?? bodies[0]!);
+    const at = near.kind === "highport" && near.parent ? near.parent : near;
+    const off = Math.hypot(ship.x - at.x, ship.y - at.y) * AU_KM;
+    focus(at.x, at.y, Math.max(reach(at), off * 2.6));
+  };
 
   let drag: { x: number; y: number; moved: number; rotate: boolean } | null = null;
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());

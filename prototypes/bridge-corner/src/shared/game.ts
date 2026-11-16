@@ -9,6 +9,8 @@
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR } from "@planethex/traveller";
 import type { Universe } from "./universe";
 import { SHIP } from "./ship";
+import { progress, type Location, type Trip } from "./travel";
+import { starportOf } from "./starport";
 
 export { SHIP };
 
@@ -22,15 +24,14 @@ export interface GameState {
   ship: ShipState;
 }
 
-/**
- * Where in the system the ship is: in orbit at the main world, or out past
- * every jump shadow where it can jump. A jump arrives at the jump point.
- */
-export type Place = "orbit" | "jumpPoint";
-
 /** The ship's running figures. */
 export interface ShipState {
-  place: Place;
+  /** Where it is in the system: docked, landed, in orbit or clear of the shadows, at which body. */
+  loc: Location;
+  /** A manoeuvre under way, if there is one; loc is where it set out from. */
+  trip?: Trip;
+  /** Credits in the ship's account. */
+  credits: number;
   /** Tons of fuel in the tanks. */
   fuel: number;
   /** Tons of cargo aboard. */
@@ -53,9 +54,10 @@ export const POWER_SYSTEMS: { id: PowerSystem; label: string }[] = [
 
 const KEY = "traveller1.game";
 
-function freshShip(): ShipState {
+function freshShip(loc: Location = { mode: "orbit", body: "main" }): ShipState {
   return {
-    place: "orbit",
+    loc,
+    credits: 100_000,
     fuel: SHIP.fuelCapacity,
     cargo: 18,
     condition: 1,
@@ -70,7 +72,11 @@ export function readGame(): GameState | null {
     const s = JSON.parse(raw) as Partial<GameState>;
     if (typeof s.at !== "string" || typeof s.date !== "string") return null;
     const fresh = freshShip();
-    const ship = { ...fresh, ...(s.ship ?? {}), power: { ...fresh.power, ...(s.ship?.power ?? {}) } };
+    const held = (s.ship ?? {}) as Partial<ShipState> & { place?: string };
+    const ship: ShipState = { ...fresh, ...held, power: { ...fresh.power, ...(held.power ?? {}) } };
+    // Saves from before locations had only "orbit" or "jumpPoint".
+    if (!held.loc) ship.loc = held.place === "jumpPoint" ? { mode: "clear", body: "main" } : { mode: "orbit", body: "main" };
+    delete (ship as { place?: string }).place;
     return { at: s.at, date: s.date, hour: typeof s.hour === "number" ? s.hour : 0, ship };
   } catch {
     return null;
@@ -115,8 +121,38 @@ export function later(g: GameState, hours: number): GameState {
   return { ...g, date: addDays(g.date, days), hour: total - days * 24 };
 }
 
+/** The state as it is now: part-way through a trip, the clock has moved on part-way. */
+export function now(g: GameState): GameState {
+  const t = g.ship.trip;
+  return t ? later(g, t.hours * progress(t)) : g;
+}
+
+/** A trip that has finished playing, settled: the ship at its destination and the clock moved on. */
+export function settled(g: GameState): GameState | null {
+  const t = g.ship.trip;
+  if (!t || progress(t) < 1) return null;
+  const { trip: _done, ...ship } = g.ship;
+  return { ...later(g, t.hours), ship: { ...ship, loc: t.to } };
+}
+
+/**
+ * While a trip is under way: call `tick` a few times a second, and settle the
+ * trip when it ends. Both windows run this; whichever gets there first writes
+ * the settled state, and it is the same either way.
+ */
+export function watchTrips(get: () => GameState | null, tick: (g: GameState) => void): void {
+  setInterval(() => {
+    const g = get();
+    if (!g?.ship.trip) return;
+    const done = settled(g);
+    if (done) writeGame(done);
+    else tick(g);
+  }, 200);
+}
+
 /** "001-1105 14:30" */
-export function whenOf(g: GameState): string {
+export function whenOf(g0: GameState): string {
+  const g = now(g0);
   const h = Math.floor(g.hour), m = Math.floor((g.hour - h) * 60);
   return `${g.date} ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
@@ -126,7 +162,9 @@ export function startState(u: Universe): GameState {
   const saved = readGame();
   if (saved && u.byHex.has(saved.at)) return saved;
   const start = u.byHex.get("1910") ?? u.worlds.find((w) => w.profile.starport === "A") ?? u.worlds[0]!;
-  const state = { at: start.at, date: u.date, hour: 0, ship: freshShip() };
+  // A new game starts docked at the highport where there is one.
+  const loc: Location = starportOf(start.uwp, start.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
+  const state = { at: start.at, date: u.date, hour: 0, ship: freshShip(loc) };
   writeGame(state);
   return state;
 }

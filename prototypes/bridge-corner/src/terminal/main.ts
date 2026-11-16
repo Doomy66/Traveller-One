@@ -1,16 +1,19 @@
 import { STATIONS, station, type StationId } from "../shared/stations";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, type Universe, type World } from "../shared/universe";
-import { writeGame, onGame, later, whenOf, startState, SHIP, POWER_SYSTEMS, type GameState, type PowerSystem } from "../shared/game";
-import { jumpPointOf } from "../shared/travel";
+import { writeGame, onGame, later, whenOf, watchTrips, startState, SHIP, POWER_SYSTEMS, type GameState, type PowerSystem } from "../shared/game";
+import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, progress, tripPosition, type Location } from "../shared/travel";
+import { bodiesOf, portOf } from "../shared/bodies";
+import { refuelHere } from "../shared/refuel";
+import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap } from "./starmap";
-import { mountSystemView, bodiesOf, type Body } from "./systemview";
+import { mountSystemView, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
 import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starsLabel } from "@planethex/gen/star";
 import { AU_KM, kmLabel } from "@planethex/gen/jump";
-import { hoursToStop, travelLabel } from "@planethex/gen/travel";
+import { travelLabel } from "@planethex/gen/travel";
 
 /**
  * The terminal: one station at a time. On a second monitor it is its own
@@ -24,6 +27,8 @@ const closeBtn = document.getElementById("close") as HTMLButtonElement;
 const where = document.getElementById("where")!;
 
 let unmount: (() => void) | null = null;
+/** Called a few times a second while a trip is under way, to update the panel's countdown. */
+let tickPanel: (() => void) | null = null;
 let current: StationId | null = null;
 
 for (const s of STATIONS) {
@@ -45,6 +50,7 @@ function switchTo(id: StationId): void {
 
 function show(id: StationId | null): void {
   current = id;
+  tickPanel = null;
   unmount?.();
   unmount = null;
   content.className = "";
@@ -117,8 +123,7 @@ function astrogation(): () => void {
   content.append(view, side);
 
   const fuelPerJump = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
-  const inOrbit = game!.ship.place === "orbit";
-  const canRefuel = inOrbit && refuel(here) !== "none" && game!.ship.fuel < SHIP.fuelCapacity;
+  const isClear = game!.ship.loc.mode === "clear" && !game!.ship.trip;
 
   const render = (target: World | null, course: World[] | null) => {
     let plot = `<p class="note">Click a system to plot a course. Drag to pan, wheel to zoom.</p>`;
@@ -138,9 +143,9 @@ function astrogation(): () => void {
           ${legs.length > 1 ? `<ol class="legs">${legs.map((l) => `<li>${esc(l.to.name)} <span class="m">J-${l.pc} · refuel: ${refuel(l.to)}</span></li>`).join("")}</ol>` : ""}
           ${!enough
             ? `<button type="button" class="act" disabled>Not enough fuel: need ${need} t</button>`
-            : inOrbit
+            : !isClear
               ? `<button type="button" class="act" disabled>Inside the jump shadow</button>
-                 <p class="note">Travel clear of the jump shadow first, at Piloting.</p>`
+                 <p class="note">Travel clear of the jump shadows first, at Piloting.</p>`
               : `<button type="button" class="act" id="jump">Jump to ${esc(next.to.name)}</button>`}
           <p class="note">A jump takes a week. In this prototype it happens at once and the date moves on.</p>`;
       }
@@ -150,20 +155,17 @@ function astrogation(): () => void {
       <h2>Astrogation</h2>
       <h3>Current system</h3>${worldInfo(u, here)}
       <h3>Fuel</h3>
-      <dl><dt>In tanks</dt><dd>${Math.round(game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>Refuel here</dt><dd>${refuel(here)}${inOrbit ? "" : " (from orbit)"}</dd></dl>
-      ${canRefuel ? `<button type="button" class="act" id="refuel">Refuel to ${SHIP.fuelCapacity} t</button>` : ""}
+      <dl><dt>In tanks</dt><dd>${Math.round(game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>In this system</dt><dd>${refuel(here)}</dd>
+        <dt>Credits</dt><dd>Cr${game!.ship.credits.toLocaleString()}</dd></dl>
+      <p class="note">Refuel at Piloting: docked or landed at a starport, or in orbit round a gas giant.</p>
       ${target ? `<h3>Destination</h3>${worldInfo(u, target)}` : ""}
       <h3>Course</h3>${plot}
       <p class="note">${esc(u.name)}, read from ${esc(file)}. No hex grid is drawn; jumps are still counted in hexes.</p>`;
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", () => {
       const next = course![1]!;
       // A week in jump space; the ship comes out clear of the new system's shadows.
-      const ship = { ...game!.ship, fuel: game!.ship.fuel - fuelPerJump(parsecs(here, next)), place: "jumpPoint" as const };
+      const ship = { ...game!.ship, fuel: game!.ship.fuel - fuelPerJump(parsecs(here, next)), loc: { mode: "clear" as const, body: "main" } };
       writeGame({ ...later(game!, 7 * 24), at: next.at, ship });
-    });
-    side.querySelector<HTMLButtonElement>("#refuel")?.addEventListener("click", () => {
-      // A day to take on fuel, at the port or skimming a gas giant.
-      writeGame({ ...later(game!, 24), ship: { ...game!.ship, fuel: SHIP.fuelCapacity } });
     });
   };
   render(null, null);
@@ -184,26 +186,45 @@ function piloting(): () => void {
 
   const port = starportOf(here.uwp, here.seed);
   const bodies = bodiesOf(system, names, port.highport);
-  const main = bodies.find((b) => b.main) ?? bodies.find((b) => b.orbit.index === system.mainWorld.orbitIndex)!;
+  const main = bodies.find((b) => b.main);
   const highport = bodies.find((b) => b.kind === "highport");
-  const jp = jumpPointOf(system);
-  const place = game!.ship.place;
-  // Where the ship is now, AU: docked at the highport (or in orbit at the
-  // world where there is none), or just clear of the world's shadow.
-  const shipAt = place === "jumpPoint" ? { x: jp.x, y: jp.y } : highport ?? main;
+  const g = game!;
+  const loc = g.ship.loc;
+  const at = bodyAt(loc, bodies);
+  // The body the ship is round: the main world when docked at its highport.
+  const round = loc.mode === "docked" && at.parent ? at.parent : at;
+  const trip = g.ship.trip;
+  const shipAt = positionOf(loc, system, bodies);
+  // Where the ship is drawn: moving along the trip while one is under way.
+  const shipNow = () => (trip ? tripPosition(trip, progress(trip), system, bodies) : shipAt);
   const kmFromShip = (b: Body) => Math.hypot(b.x - shipAt.x, b.y - shipAt.y) * AU_KM;
   const thrust = `${SHIP.thrust} G`;
-  // Whose jump shadows the ship is in: only those have to be cleared.
-  const bodyName = (orbit: number) => bodies.find((b) => b.orbit.index === orbit)?.name ?? "";
-  const shadowNames = jp.inside.map((i) =>
-    i.kind === "star" ? "the star's shadow" : `${esc(bodyName(i.orbit))}'s shadow`).join(", ") || "no shadow";
+
+  /** A button that takes the ship somewhere, with how long it takes. */
+  const go = (to: Location, label: string) => {
+    if (samePlace(loc, to, bodies)) return "";
+    if (trip) return `<button type="button" class="act" disabled>${label}</button>`;
+    const hours = tripHours(loc, to, system, bodies);
+    return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}">${label} · ${travelLabel(hours)}</button>`;
+  };
+  const canLand = (b: Body) => {
+    if (!portOf(b)) return false;
+    const atm = parseUwp(b.uwp ?? "")?.atmosphere ?? 0;
+    return atm === 0 || SHIP.streamlined;
+  };
 
   const KIND: Record<string, string> = { world: "World", belt: "Asteroid belt", moon: "Moon", highport: "Orbital starport" };
   const bodyInfo = (b: Body): string => {
     const c = b.orbit.content;
-    const dist = b === shipAt ? 0 : kmFromShip(b);
+    const dist = kmFromShip(b);
     const kind = b.kind === "giant" && c.kind === "giant" ? (c.large ? "Large gas giant" : "Small gas giant") : KIND[b.kind] ?? b.kind;
     const moons = bodies.filter((m) => m.parent === b && m.kind === "moon");
+    const p = portOf(b);
+    const actions = [
+      b.kind !== "highport" ? go({ mode: "orbit", body: b.key }, `Orbit ${esc(b.name)}`) : "",
+      canLand(b) ? go({ mode: "landed", body: b.key }, `Land at ${esc(b.name)} starport`) : "",
+      (b.kind === "highport" || (b.main && highport)) ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport!.name)}`) : "",
+    ].join("");
     return `
       <p class="world"><b>${esc(b.name)}</b>${b.uwp ? ` <span class="uwp">${b.uwp}</span>` : ""}</p>
       <dl>
@@ -212,11 +233,12 @@ function piloting(): () => void {
           ? `<dt>Orbit</dt><dd>${kmLabel(b.orbitKm ?? 0)} from ${esc(b.parent.name)}</dd>`
           : `<dt>Orbit</dt><dd>${b.orbit.au.toFixed(2)} AU, year ${Math.round(periodDaysOf(system, b.orbit.au))} days</dd>`}
         ${b.diameterKm ? `<dt>Diameter</dt><dd>${kmLabel(b.diameterKm)}</dd>` : ""}
-        <dt>From ship</dt><dd>${dist === 0 ? "here" : kmLabel(dist)}</dd>
-        <dt>Travel</dt><dd>${dist === 0 ? "—" : `${travelLabel(hoursToStop(dist, SHIP.thrust))} at ${thrust}, arriving at rest`}</dd>
+        ${p ? `<dt>Port</dt><dd>${p}${canLand(b) ? "" : " <span class=\"m\">needs a streamlined hull</span>"}</dd>` : ""}
+        <dt>From ship</dt><dd>${dist < 1 ? "here" : kmLabel(dist)}</dd>
         ${moons.length ? `<dt>Moons</dt><dd>${moons.map((m) => esc(m.name)).join(", ")}</dd>` : ""}
         ${b.kind === "giant" ? `<dt>Fuel</dt><dd>can be skimmed</dd>` : ""}
-      </dl>`;
+      </dl>
+      ${actions}`;
   };
 
   const portInfo = `
@@ -229,12 +251,28 @@ function piloting(): () => void {
       ${here.bases ? `<dt>Bases</dt><dd>${esc(here.bases)}</dd>` : ""}
     </dl>`;
 
-  const travel = place === "orbit"
-    ? `<dl><dt>Inside</dt><dd>${shadowNames}</dd><dt>Clear of it</dt><dd>${kmLabel(jp.km)} out, any direction</dd><dt>At ${thrust}</dt><dd>${travelLabel(jp.hoursOut)}, burning all the way</dd></dl>
-       <button type="button" class="act" id="travel">Travel clear of the jump shadow</button>`
-    : `<dl><dt>Back to orbit</dt><dd>${kmLabel(jp.km)}</dd><dt>At ${thrust}</dt><dd>${travelLabel(jp.hoursBack)}, arriving at rest</dd></dl>
-       <p class="note">Clear of every jump shadow: Astrogation can jump from here.</p>
-       <button type="button" class="act" id="travel">Return to ${highport ? esc(highport.name) : `orbit at ${esc(main.name)}`}</button>`;
+  // What can be done from where the ship is now.
+  const clear = clearOf(system, bodies, round);
+  const shadowNames = [clear.insideStar ? "the star's" : "", ...clear.inside.map((b) => `${esc(b.name)}'s`)]
+    .filter(Boolean).join(", ") || "none";
+  const refuel = refuelHere(g, loc, at, main);
+  const hereActions = trip ? `
+    <p class="world"><b>${esc(manoeuvre(trip, bodies) ?? `Under way to ${destination(trip.to, bodies)}`)}</b></p>
+    <dl><dt>Arrives</dt><dd>${whenOf(later(g, trip.hours))}</dd><dt>To go</dt><dd id="eta"></dd></dl>
+    <p class="note">The bridge HUD can fast-forward to arrival.</p>` : [
+    loc.mode === "landed" ? go({ mode: "orbit", body: at.key }, "Lift off to orbit") : "",
+    loc.mode === "docked" ? go({ mode: "orbit", body: round.key }, `Undock to orbit round ${esc(round.name)}`) : "",
+    loc.mode !== "clear" ? go({ mode: "clear", body: round.key }, "Travel clear of the jump shadows") : "",
+    refuel && g.ship.fuel < SHIP.fuelCapacity - 0.5
+      ? refuel.blocked
+        ? `<button type="button" class="act" disabled>${esc(refuel.label)}: ${esc(refuel.blocked)}</button>`
+        : `<button type="button" class="act" id="refuel">${esc(refuel.label)} · ${travelLabel(refuel.hours)}</button>`
+      : "",
+  ].join("");
+  const showEta = () => {
+    const el = side.querySelector("#eta");
+    if (el && trip) el.textContent = travelLabel(trip.hours * (1 - progress(trip)));
+  };
 
   const render = (sel: Body | null) => {
     side.innerHTML = `
@@ -245,25 +283,40 @@ function piloting(): () => void {
         <dt>Bodies</dt><dd>${system.orbits.filter((o) => o.content.kind !== "empty").length} in ${system.orbits.length} orbits</dd>
         <dt>Gas giants</dt><dd>${system.placed.gasGiants}, ${bodies.filter((m) => m.kind === "moon").length} moons</dd>
         <dt>Belts</dt><dd>${system.placed.belts}</dd>
-        <dt>Ship</dt><dd>${place === "jumpPoint" ? "clear of the jump shadow" : highport ? `docked at ${esc(highport.name)}` : `in orbit at ${esc(main.name)}`}</dd>
         <dt>Thrust</dt><dd>${thrust} <span class="m">${esc(SHIP.type)} manoeuvre drive</span></dd>
       </dl>
-      <h3>Starport</h3>${portInfo}
-      <h3>${place === "orbit" ? "To jump" : "Clear to jump"}</h3>${travel}
-      <h3>${sel ? "Selected" : "Select a body"}</h3>
-      ${sel ? bodyInfo(sel) : `<p class="note">Click a world, gas giant, moon or the highport for its distance and travel time. Moons and the highport show once zoomed in.</p>`}
-      <p class="note">System generated by PlanetHex from ${esc(here.name)}'s seed and published profile, as at ${whenOf(game!)}. Moon orbits and the highport are placed by the game.</p>`;
-    side.querySelector<HTMLButtonElement>("#travel")?.addEventListener("click", () => {
-      const g = game!;
-      const hours = place === "orbit" ? jp.hoursOut : jp.hoursBack;
-      writeGame({ ...later(g, hours), ship: { ...g.ship, place: place === "orbit" ? "jumpPoint" : "orbit" } });
+      <h3>Ship</h3>
+      ${trip ? "" : `<p class="world"><b>${esc(describe(loc, bodies))}</b></p>`}
+      <dl>
+        <dt>Shadows</dt><dd>${loc.mode === "clear" ? "clear of them all: Astrogation can jump" : `inside ${shadowNames}; clear ${kmLabel(clear.km)} out, any way`}</dd>
+        <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t</dd>
+        <dt>Credits</dt><dd>Cr${g.ship.credits.toLocaleString()}</dd>
+      </dl>
+      ${hereActions}
+      <h3>Starport at ${esc(here.name)}</h3>${portInfo}
+      <h3>${sel ? "Selected" : "Go somewhere"}</h3>
+      ${sel ? bodyInfo(sel) : `<p class="note">Click a world, gas giant, moon or the highport to go there: into orbit, to land at its starport, or to dock. Moons and the highport show once zoomed in.</p>`}
+      <p class="note">System generated by PlanetHex from ${esc(here.name)}'s seed and published profile, as at ${whenOf(g)}. Moon orbits and the highport are placed by the game.</p>`;
+    for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-mode]")) {
+      btn.addEventListener("click", () => {
+        const to: Location = { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body! };
+        // Set out: the trip plays in real time, and settles at the destination when it ends.
+        writeGame({ ...g, ship: { ...g.ship, trip: startTrip(loc, to, system, bodies) } });
+      });
+    }
+    side.querySelector<HTMLButtonElement>("#refuel")?.addEventListener("click", () => {
+      if (!refuel || refuel.blocked) return;
+      writeGame({
+        ...later(g, refuel.hours),
+        ship: { ...g.ship, fuel: SHIP.fuelCapacity, credits: g.ship.credits - refuel.cost },
+      });
     });
   };
 
   render(null);
-  return mountSystemView(view, system, bodies, {
-    mainOrbit: system.mainWorld.orbitIndex, clear: jp, place, onSelect: render,
-  });
+  showEta();
+  tickPanel = showEta;
+  return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render });
 }
 
 // ---- The other stations: enough to show the layout ------------------------
@@ -349,7 +402,7 @@ show(initial && STATIONS.some((s) => s.id === initial) ? initial : null);
 
 const showWhere = () => {
   const w = hereOf(universe!, game!);
-  where.textContent = `${w.name} ${w.at} · ${subsectorOfWorld(universe!, w)} · ${whenOf(game!)}`;
+  where.textContent = `${w.name} ${w.at} · ${subsectorOfWorld(universe!, w)} · ${whenOf(game!)} · Cr${game!.ship.credits.toLocaleString()}`;
 };
 
 loadUniverse().then((u) => {
@@ -357,6 +410,8 @@ loadUniverse().then((u) => {
   game = startState(u);
   showWhere();
   show(current);
+  // While under way: the clock in the header, and the panel's countdown.
+  watchTrips(() => game, () => { showWhere(); tickPanel?.(); });
   // A jump or refuel, from either window: redraw the station. A power slider
   // moving only changes the bridge's LEDs, so the panel is left alone while
   // it is being dragged.
