@@ -1,0 +1,24 @@
+{
+  "name": "traveller-one-bridge-corner",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Prototype: one corner of a small-ship bridge in Electron + Babylon.js, with a terminal on the second monitor.",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "web": "vite",
+    "build": "tsc --noEmit && vite build",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@babylonjs/core": "9.33.1",
+    "@babylonjs/loaders": "9.33.1"
+  },
+  "devDependencies": {
+    "electron": "44.10.1",
+    "typescript": "5.9.3",
+    "vite": "8.3.5"
+  }
+}

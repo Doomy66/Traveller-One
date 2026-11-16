@@ -1,0 +1,11 @@
+// The only bridge between the pages and Electron. In a plain browser
+// window.traveller is undefined and the pages fall back to one screen.
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("traveller", {
+  hasSecondScreen: () => ipcRenderer.invoke("has-second-screen"),
+  openTerminal: (station) => ipcRenderer.send("open-terminal", station),
+  onStation: (callback) => ipcRenderer.on("station", (_e, station) => callback(station)),
+  stationShown: (station) => ipcRenderer.send("station-shown", station),
+  onLookAt: (callback) => ipcRenderer.on("look-at", (_e, station) => callback(station)),
+});

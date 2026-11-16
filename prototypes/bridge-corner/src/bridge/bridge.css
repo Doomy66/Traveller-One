@@ -1,0 +1,72 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #cfe8ff;
+  font: 13px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+#view {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  outline: none;
+  touch-action: none;
+}
+
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: #5fd4ff;
+  background: #000;
+}
+
+#hud {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  padding: 8px 12px;
+  background: rgba(0, 10, 20, 0.6);
+  border: 1px solid rgba(95, 212, 255, 0.3);
+  border-radius: 4px;
+  font: 12px/1.5 Consolas, "Cascadia Mono", monospace;
+  white-space: pre;
+  pointer-events: none;
+}
+
+#label {
+  position: fixed;
+  padding: 4px 10px;
+  background: rgba(0, 10, 20, 0.75);
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font: 600 12px/1.4 "Segoe UI", system-ui, sans-serif;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  pointer-events: none;
+  transform: translate(14px, 14px);
+}
+
+#overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: grid;
+  place-items: center;
+}
+
+#overlay[hidden] { display: none; }
+
+#overlay-frame {
+  width: min(1600px, 96vw);
+  height: min(940px, 94vh);
+  border: 1px solid rgba(95, 212, 255, 0.4);
+  border-radius: 6px;
+  background: #02060c;
+}

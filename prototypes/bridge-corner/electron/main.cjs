@@ -1,0 +1,115 @@
+// Electron main process: the bridge on the primary monitor, the terminal on
+// the second one if there is one. With one monitor the bridge shows the
+// terminal over itself instead (handled in the page).
+const { app, BrowserWindow, screen, ipcMain } = require("electron");
+const path = require("node:path");
+
+// Laptops with an NVIDIA GPU and an Intel iGPU otherwise often render on the iGPU.
+app.commandLine.appendSwitch("force_high_performance_gpu");
+
+// TRAVELLER_UNCAPPED=1 lifts the 60 fps cap to measure how much headroom the GPU has.
+if (process.env.TRAVELLER_UNCAPPED) {
+  app.commandLine.appendSwitch("disable-frame-rate-limit");
+  app.commandLine.appendSwitch("disable-gpu-vsync");
+}
+
+const DEV_URL = process.env.VITE_DEV_URL;
+const preload = path.join(__dirname, "preload.cjs");
+
+/** @type {BrowserWindow | null} */ let bridge = null;
+/** @type {BrowserWindow | null} */ let terminal = null;
+
+function load(win, page, query = {}) {
+  if (DEV_URL) {
+    const url = new URL(page, DEV_URL);
+    for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+    win.loadURL(url.href);
+  } else win.loadFile(path.join(__dirname, "..", "dist", page), { query });
+}
+
+/** The first display that isn't the primary one, if there is one now. */
+function secondDisplay() {
+  const primary = screen.getPrimaryDisplay();
+  return screen.getAllDisplays().find((d) => d.id !== primary.id);
+}
+
+/** Open the terminal window on the second monitor, optionally at a station. */
+function openTerminalWindow(display, station) {
+  terminal = makeWindow(display, "terminal.html", "Traveller 1 - Terminal", station ? { station } : {});
+  terminal.on("closed", () => { terminal = null; });
+}
+
+function makeWindow(display, page, title, query) {
+  const { x, y, width, height } = display.workArea;
+  const win = new BrowserWindow({
+    x, y, width, height, title,
+    backgroundColor: "#000000",
+    autoHideMenuBar: true,
+    webPreferences: { preload, contextIsolation: true, sandbox: true },
+  });
+  win.setMenu(null);
+  win.maximize();
+  win.webContents.on("before-input-event", (_e, input) => {
+    if (input.type === "keyDown" && input.key === "F11") win.setFullScreen(!win.isFullScreen());
+    if (input.type === "keyDown" && input.key === "F12") win.webContents.toggleDevTools();
+  });
+  load(win, page, query);
+  return win;
+}
+
+app.whenReady().then(() => {
+  bridge = makeWindow(screen.getPrimaryDisplay(), "index.html", "Traveller 1 - Bridge");
+  const second = secondDisplay();
+  if (second) openTerminalWindow(second);
+
+  bridge.on("closed", () => { bridge = null; terminal?.close(); app.quit(); });
+
+  // Test hook: TRAVELLER_CAPTURE=<folder> saves screenshots of both windows
+  // after TRAVELLER_CAPTURE_DELAY seconds, runs TRAVELLER_EVAL in the bridge
+  // first if set, then quits.
+  const out = process.env.TRAVELLER_CAPTURE;
+  if (out) {
+    const fs = require("node:fs");
+    const delay = Number(process.env.TRAVELLER_CAPTURE_DELAY ?? 12) * 1000;
+    const log = [];
+    bridge.webContents.on("console-message", (e) => log.push(`[${e.level}] ${e.message}`));
+    bridge.webContents.on("render-process-gone", (_e, d) => log.push(`[gone] ${JSON.stringify(d)}`));
+    setTimeout(async () => {
+      fs.mkdirSync(out, { recursive: true });
+      try {
+        if (process.env.TRAVELLER_EVAL) await bridge.webContents.executeJavaScript(process.env.TRAVELLER_EVAL);
+      } catch (err) {
+        log.push(`[eval failed] ${err}`);
+      }
+      await new Promise((r) => setTimeout(r, 1500));
+      fs.writeFileSync(path.join(out, "bridge.png"), (await bridge.webContents.capturePage()).toPNG());
+      if (terminal) fs.writeFileSync(path.join(out, "terminal.png"), (await terminal.webContents.capturePage()).toPNG());
+      const hud = await bridge.webContents.executeJavaScript("document.getElementById('hud')?.textContent ?? ''");
+      fs.writeFileSync(path.join(out, "hud.txt"), hud);
+      fs.writeFileSync(path.join(out, "console.txt"), log.join("\n"));
+      app.quit();
+    }, delay);
+  }
+});
+
+ipcMain.handle("has-second-screen", () => secondDisplay() !== undefined);
+
+// Open a station on the second monitor. If the player closed the terminal
+// window, open it again there; with one monitor the bridge shows it instead.
+ipcMain.on("open-terminal", (_e, station) => {
+  if (terminal) {
+    terminal.webContents.send("station", station);
+    terminal.show();
+    return;
+  }
+  const second = secondDisplay();
+  if (second) openTerminalWindow(second, station);
+  else bridge?.webContents.send("station", station);
+});
+
+// The terminal changed station from its own tabs or keys: turn the bridge view to that console.
+ipcMain.on("station-shown", (_e, station) => {
+  bridge?.webContents.send("look-at", station);
+});
+
+app.on("window-all-closed", () => app.quit());
