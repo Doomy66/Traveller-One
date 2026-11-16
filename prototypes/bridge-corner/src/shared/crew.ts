@@ -14,7 +14,7 @@ import { npcSpecies } from "@chargen/engine/npc";
 import { seededRandom } from "@chargen/engine/dice";
 import { upp, skillList, dm, type Traveller } from "@chargen/engine/character";
 import { toText } from "@chargen/engine/export";
-import { findPosition, crewSalary } from "@chargen/rules/crew";
+import { findPosition, crewSalary, skillGroups } from "@chargen/rules/crew";
 import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
@@ -116,10 +116,37 @@ export async function fitCrew(existing: readonly CrewMember[], seed: number,
   return crew;
 }
 
-/** Whether the crew fill exactly the posts the ship's design calls for. */
-export function crewFits(crew: readonly CrewMember[]): boolean {
-  const want = postsOfShip().sort().join(",");
-  return crew.map((m) => m.post).sort().join(",") === want;
+/**
+ * The ship's posts and who holds them: each post the design calls for, with
+ * the crew member in it or none (vacant), and the crew the design has no post
+ * for (after a change of ship), to be given another post or let go.
+ */
+export function rosterOf(crew: readonly CrewMember[]): { slots: { post: string; postName: string; member: number | null }[]; spare: number[] } {
+  const used = new Set<number>();
+  const slots = postsOfShip().map((post) => {
+    const i = crew.findIndex((m, k) => m.post === post && !used.has(k));
+    if (i >= 0) used.add(i);
+    return { post, postName: findPosition(post).name, member: i >= 0 ? i : null };
+  });
+  return { slots, spare: crew.map((_, k) => k).filter((k) => !used.has(k)) };
+}
+
+/** A crew member's level for a post, from their skills: the best of its skills (the lower of two jobs'). */
+export function levelFor(m: CrewMember, postId: string): number {
+  return Math.min(...skillGroups(findPosition(postId)).map((g) => Math.max(...g.map((s) => skillOf(m, s.skill, s.spec)))));
+}
+
+/** A crew member moved to another post, at their level and pay for it. */
+export function asPost(m: CrewMember, postId: string): CrewMember {
+  const p = findPosition(postId);
+  const level = Math.max(0, levelFor(m, postId));
+  return { ...m, post: p.id, postName: p.name, level, salary: crewSalary(p, Math.max(1, level)) };
+}
+
+/** The same person twice (a bug once filled a new post with a copy of someone aboard): keep one. */
+export function withoutCopies(crew: readonly CrewMember[]): CrewMember[] {
+  const id = (m: CrewMember) => `${m.name}|${m.upp}|${m.age}`;
+  return crew.filter((m, i) => crew.findIndex((x) => id(x) === id(m)) === i);
 }
 
 /**

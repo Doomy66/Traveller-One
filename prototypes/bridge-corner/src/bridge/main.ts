@@ -7,6 +7,8 @@ import { buildCanopy } from "./canopy";
 import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, UNIVERSE_REV_KEY } from "../shared/universe";
 import { SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
+import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
+import { tasksLeft, fastForwardTo } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, type GameState } from "../shared/game";
 import { lookOf, type WorldLook } from "./world";
 import { bodiesOf, type Body } from "../shared/bodies";
@@ -417,6 +419,11 @@ async function main(): Promise<void> {
           <div class="trip">ETA ${whenOf(later(g, t.hours))} · <b>${hms(t.hours * (1 - p))}</b> to go
             <button type="button" id="ff" title="Fast-forward to arrival">&#x23E9;</button></div>`;
       }
+      // What the ship is busy with where it is, soonest done first, each with a fast-forward to its end.
+      if (g.ship.busy && !t && !j) {
+        body += tasksLeft(g.ship.busy).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
+          <button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button></div>`).join("");
+      }
       // Pay owed to the crew, with a button to pay it.
       const payroll = readPayroll(g.ship.crewSeed);
       const ps = payState(g, payroll);
@@ -424,9 +431,18 @@ async function main(): Promise<void> {
         body += `<div class="pay">Pay due <b>${owedText(ps)}</b>
           <button type="button" id="pay" ${ps.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
       }
+      const ms = maintState(g);
+      if (ms.months) {
+        body += `<div class="pay">Maintenance due <b>Cr${ms.owed.toLocaleString()}</b>
+          <button type="button" id="paymaint" ${ms.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
+      }
       where.innerHTML = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${body}`;
       where.hidden = false;
       where.querySelector<HTMLButtonElement>("#pay")?.addEventListener("click", () => payCrew(latest, payroll));
+      for (const btn of where.querySelectorAll<HTMLButtonElement>("button.ffk")) {
+        btn.addEventListener("click", () => writeGame(fastForwardTo(latest, Number(btn.dataset.end))));
+      }
+      where.querySelector<HTMLButtonElement>("#paymaint")?.addEventListener("click", () => { const next = payMaintenance(latest); if (next) writeGame(next); });
       where.querySelector<HTMLButtonElement>("#ff")?.addEventListener("click", () => {
         // Play the rest over a few seconds: the clock still moves on by all of it.
         const g2 = latest, t2 = g2.ship.trip, j2 = g2.ship.jump;
@@ -450,6 +466,7 @@ async function main(): Promise<void> {
     let latest = startState(u);
     const apply = (g: GameState) => {
       latest = g;
+      applyFaults(g);
       showLeds(g);
       showWhere(g);
     };

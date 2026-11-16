@@ -113,12 +113,12 @@ Each console has an upright LED bar running up its outer edge and round onto its
 | --- | --- |
 | Astrogation | Fuel in the tanks. |
 | Comms | Cargo hold in use. |
-| Engineering | How much of the ship is undamaged. |
-| Piloting | Power to the manoeuvre drive, set at Engineering. |
-| Gunnery | Power to the sensors, set at Engineering. |
+| Engineering | Upkeep: full when maintenance is paid up and nothing is broken, a quarter less for each period skipped or fault. |
+| Piloting | Hull points left. |
+| Gunnery | Weapons ready (half for a faulty weapon; empty on an unarmed ship). |
 | Ship's office | Credits in the account (full at Cr200,000). |
 
-Every bar uses the same colours: green when full, through yellow and amber, to red when very low. Hovering over a console shows the figure. Piloting and Gunnery are placeholders until those stations have more to report: distance to the jump point, weapons readiness, or contacts on sensors.
+Every bar uses the same colours: green when full, through yellow and amber, to red when very low. Hovering over a console shows the figure. Gunnery will have more to report once there is combat and contacts on sensors.
 
 ## Terminals
 
@@ -190,7 +190,7 @@ Third pass: real data from PlanetHex.
 - Astrogation shows the whole sector without hexes: stars coloured by spectral class, polities as soft territory, X-boat routes, the Jump-2 range as a disc. Clicking a system plots the fewest-jumps course, with fuel for each jump and where to refuel. The Jump button moves the ship and the date on a week.
 - Piloting shows the current system as PlanetHex generates it: star, orbits, worlds, belts, gas giants with their moons, where each body is on today's date, the habitable zone and the star's jump shadow. Clicking a body gives its distance and travel time at the ship's thrust, and the panel gives how far the ship must run to clear every jump shadow.
 - The world outside the window is the current main world, drawn from PlanetHex's equirectangular plate, with its cloud cover and an atmosphere rim to match the profile. It changes when the ship jumps.
-- Fuel, cargo, condition and power are tracked, and each console's LED bar shows one of them.
+- Fuel, cargo, condition, maintenance and faults are tracked, and each console's LED bar shows one of them.
 - The prototype uses PlanetHex's source directly from its checkout beside this repository. The real game still has to settle how the repositories share code.
 
 Fourth pass: travel, time and the ship's own figures.
@@ -222,6 +222,11 @@ Fifth pass: getting about a system.
 ## To do
 
 
+- Passengers (high, middle, basic and low passage, CRB pp238-240), with Far Trader's passenger numbers on the route.
+- One crew member in several posts, and several crew in one post.
+- The black market and smuggling: illegal goods, local bans by Law Level, and the Law Level checks.
+- Running costs: the mortgage (ship shares off the price first), maintenance, life support and berthing, each period.
+- Trade lanes from Far Trader's numbers on the star map, and NPC traders on them.
 - Refuelling from a world's oceans or ice (water is fuel once processed): how it should work, and how the world's hydrographics limit it.
 - A proper landed view: terrain, time of day, weather.
 - Ship-to-ship traffic and contacts on sensors.
@@ -234,9 +239,29 @@ Sixth pass: the crew from Traveller-Char-Gen.
 - Crew can be replaced at a starport (docked at the highport or landed): Replace lists four applicants for the post at that port, rolled by Char-Gen. Each port has a fresh list for each post every week (weeks counted from 001-1105); whoever is hired leaves it and the crew member let go joins it, looking for a berth, or loads a character saved from Char-Gen (a .traveller file); whoever is hired takes the post at their own skill and pay.
 - Every crew member and applicant shows their mustering-out benefits (ship shares, cash, pension, TAS membership, ships with the mortgage share paid, weapons and gear), and the office totals the crew's ship shares, to count against the ship's mortgage once the game has one. Char-Gen's full record (characteristics, careers, skills, finances, people, traits) and their history, term by term, sit under a Full record expander.
 - Two settings (off by default) pool the crew's mustering-out benefits into the ship. Pooling credits treats the ship's account as a pot held in units: the account's funds when pooling begins are the ship's own units, and a crew member's mustering-out cash buys units at what a unit is worth when they join. When they leave they cash their units in at what a unit is worth then, so they take their part of any profit or loss with them. Pooling ship shares counts each member's shares towards the ship (against the mortgage, once there is one) while they are aboard; they take them when they leave. The office shows the crew's part of the account, what a unit is worth, and each member's holding (paid in, now worth). Turning a setting off cashes everyone out; turning it on buys them in.
-- The Settings tab's Game section can change anything, mid-game too (it is a game, not the law): the ship's name; its design, from the designer's 40 (its four High Guard ships and its catalogue) or a .ship file saved from Traveller-Ship-Design, which reloads both windows and fits the crew to the new design's posts (whoever still has a post stays, Char-Gen fills the rest, and fuel and cargo are trimmed to the new tanks and hold); the imperial date and time; where the ship is, by subsector, system and place (docked, landed, in orbit or clear of the shadows), which ends any manoeuvre, jump or plotted course; the credits; and the universe itself, a PlanetHex .sector or .subsector file loaded from disk and kept in IndexedDB for both windows (the ship stays in the same hex if the new file has a world there, else moves to its first class A port), with a button to go back to the default file.
+- The Settings tab's Game section can change anything, mid-game too (it is a game, not the law): the ship's name; its design, from the designer's 40 (its four High Guard ships and its catalogue) or a .ship file saved from Traveller-Ship-Design, which reloads both windows (fuel is trimmed to the new tanks). Nobody is rolled for the new design: its posts that nobody holds show as vacant in the Ship's office, each with a Hire button at a starport, and crew the design has no post for are listed apart, to be given a vacant post (at their skill and pay for it) or let go at a starport, where they join the port's applicants; the imperial date and time; where the ship is, by subsector, system and place (docked, landed, in orbit or clear of the shadows), which ends any manoeuvre, jump or plotted course; the credits; and the universe itself, a PlanetHex .sector or .subsector file loaded from disk and kept in IndexedDB for both windows (the ship stays in the same hex if the new file has a world there, else moves to its first class A port), with a button to go back to the default file.
 - The terminal has a Settings tab (key 0) for graphics quality (High, Medium, Low; Q on the bridge still cycles it and saves the choice), the jump-space style (Vortex, Ink, Membrane, or a different one each jump), where the terminal opens (automatic: its own window on a second monitor, a pop-up over the bridge otherwise; always its own window, beside the bridge on one monitor; or always a pop-up, which closes the terminal window), paying salaries automatically, and pooling ship shares and credits. Changes take effect at once in both windows; the terminal choice applies the next time a station is opened from the bridge.
 - Salaries fall due every four weeks, counted from the day the game began. When pay is due, the terminal header and the bridge HUD show what is owed with a Pay button, and the office shows it with the days overdue (or, when nothing is owed, the next pay day). Unpaid months add up. Pay is refused if the account cannot cover it. An auto-pay setting (off by default) pays as salaries fall due.
 - The jump checks use the real crew: the astrogator's Astrogation and EDU to plot, the engineer's Engineer (j-drive) and EDU to divert power.
 - Still to come: choosing who sits where, and what happens when the crew go unpaid.
 
+
+Seventh pass: trade.
+
+- Mongoose 2022 rules for everything the player sees (CRB pp238-245), as data with page numbers (`src/shared/trade/tables.ts`), and GURPS Far Trader's trade numbers underneath (`fartrader.ts`, PyRoute's formulas): a World Trade Number per world and a Bilateral Trade Number per pair, named the way Traveller Map's trade overlay names routes. A route's BTN is the referee's DM to freight traffic (BTN 8 as the book; busier routes up to +2, quiet ones down to -2).
+- Every roll is seeded by the world, the four-week period and what it is for, so a market is the same all period and a new period brings a new one; reloading or asking again changes nothing.
+- The Comms station is the trading desk, at a starport (docked at the highport or landed). The market lists what the supplier has (every Common good, the Trade goods the world's codes produce, a random extra roll per Population digit; less on small worlds, more on big ones), at the supplier's price for the period. Illegal goods and Exotics are left out until there is a black market.
+- So the player does not have to keep a spreadsheet, each good shows the expected sale price at the worlds within two jumps (three if nothing nearer pays) where it would make a profit, the best first and the next few quietly, and the market is ordered by the profit the ship could make with its hold space and credits. Goods in the hold show what they are offered here and where they would sell better.
+- The crew's best Broker deals; a local broker can be hired at each world for the period (Broker 2D/3, +2, 10% of every deal), and the panel says whether they beat the crew's.
+- Freight and mail for each world within one jump: lots grouped by size, those too big for the hold left out; mail all or none. Freight is due in 21 days. Both are delivered and paid for automatically on docking or landing at the destination, with the book's cut for late freight. A log keeps the latest dealings.
+- The hold holds lots (goods, freight, mail) in place of a single tonnage; the Comms LED bar shows how full it is.
+- The Core Rulebook's salary table (p154) pays a gunner Cr1,000; Char-Gen pays Cr2,000, from High Guard (p24). The game uses Char-Gen's.
+
+Eighth pass: Engineering, the status and maintenance desk.
+
+- The power sliders are gone (Mongoose has no such mechanic; they only moved two LED bars). Engineering shows the ship's state from its design: hull and hull points, Thrust, Jump, power, fuel, hold and spare parts.
+- Fuel can be bought there as well as at Piloting (CRB pp154, 156-157, 185, 257): refined at Cr500 a ton at class A and B starports, unrefined at Cr100 at C and D, 1D hours; skimmed unrefined from a gas giant with fuel scoops, 1D hours (no processor needed). A fuel processor refines 20 tons a day per ton of processor, so it can refine what was skimmed or bought unrefined. The tanks keep track of how much is unrefined: it is burnt first, and any aboard is DM-2 on the jump roll. Each period of maintenance skipped is DM-1 on it too, and jumping inside the 100-diameter limit is DM-4, as the book has it.
+- Refuelling, refining and a broker's deal (buying or selling goods: a Broker check, 1D hours, CRB p66) are tasks the ship is busy with where it is, in real time like travel, several at once. The bridge HUD lists them, soonest done first, each with a fast-forward to its end; fuel is in the tanks when its task ends, and the clock moves on when the last one does. The ship cannot leave or jump while busy. Loading freight takes no time (the book gives none).
+- Maintenance by the rules (CRB p154): the design's figure every four weeks, falling due like the salaries, with a Pay button on Engineering, in the terminal header and on the bridge HUD, and an auto-pay setting. While it is skipped, every later period rolls 2D + the periods skipped; on 8+ the Poor Maintenance table breaks something: a fuel leak, the manoeuvre drive (Thrust -1), the jump drive (no jumps until repaired), a weapon, or the power plant (hull damage too). Once a year the maintenance should be done at a shipyard (class A or B): Overhaul there; each period it is overdue counts as one skipped.
+- Repairs (CRB p159): an Average (8+) Engineer check with the matching speciality (Mechanic for weapons), 1D hours, and spare parts by its Effect, up to a ton; hull points take a Routine (6+) Mechanic check and a ton of spares each. Spare parts cost Cr100,000 a ton at any starport and travel in the hold.
+- The side panel shows the engineer's chance on the jump-drive check and the last jump's rolls. Running costs per period are totalled (salaries and maintenance so far).

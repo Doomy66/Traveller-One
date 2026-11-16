@@ -1,14 +1,18 @@
 /**
- * Where the ship can take on fuel, and what it costs.
+ * Where the ship can take on fuel, what it costs and how long it takes
+ * (Mongoose 2022: CRB pp154, 156-157, 185, 257).
  *
- * At a starport (docked at the highport, or landed): bought by the ton,
- * refined at Cr500, unrefined at Cr100 (Mongoose 2e). Class A and B sell
- * refined, C and D unrefined; of the lesser spaceports, F and G sell
- * unrefined and H none.
+ * - At a starport (docked at the highport, or landed): refined fuel at
+ *   Cr500 a ton at class A and B, unrefined at Cr100 at C and D (and at the
+ *   lesser spaceports F and G); none at E, H or X. Refuelling takes 1D hours.
+ * - At a gas giant, with fuel scoops: skimmed for nothing, 1D hours, and
+ *   unrefined.
+ * - A fuel processor refines 20 tons a day for each ton of processor, so a
+ *   ship with one can refine what it skims or buys unrefined.
+ * - Unrefined fuel in the tanks is DM-2 on the jump roll (jumping.ts).
  *
- * At a gas giant: skimmed for nothing, if the ship has fuel scoops and a fuel
- * processor to refine what it scoops. Skimming takes a few hours; refining
- * takes a day for every 20 tons per ton of processor.
+ * Each runs as a task (game.ts): the ship is busy until it is done, and the
+ * fuel is in the tanks at the end.
  *
  * Not yet: water from a world's oceans or ice (on the to-do list).
  */
@@ -17,19 +21,24 @@ import type { Body } from "./bodies";
 import { portOf } from "./bodies";
 import type { Location } from "./travel";
 import type { GameState } from "./game";
+import { d6 } from "./rules";
 
-export interface Refuel {
+export interface FuelOption {
   /** What the button says. */
   label: string;
-  tons: number;
+  /** "1D hours", "about 14 hours". */
+  timeText: string;
+  /** Roll how long it takes, when it starts. */
+  hours: () => number;
   cost: number;
-  hours: number;
+  /** What it adds to the tanks: fuel, and how much of it unrefined (negative: refined away). */
+  fuel: number;
+  unrefined: number;
   /** Why it cannot be done, if it cannot. */
   blocked?: string;
 }
 
 const PRICE = { refined: 500, unrefined: 100 } as const;
-const SKIM_HOURS = 4;
 
 function portFuel(cls: string): "refined" | "unrefined" | null {
   if (cls === "A" || cls === "B") return "refined";
@@ -37,25 +46,54 @@ function portFuel(cls: string): "refined" | "unrefined" | null {
   return null;
 }
 
-/** What refuelling here would be, or null where there is no fuel to be had. */
-export function refuelHere(g: GameState, loc: Location, at: Body, main: Body | undefined): Refuel | null {
-  const tons = Math.max(0, SHIP.fuelCapacity - g.ship.fuel);
-  // A starport: the highport sells the main world's port's fuel.
-  const port = loc.mode === "docked" ? main && portOf(main) : loc.mode === "landed" ? portOf(at) : null;
-  if (port) {
-    const kind = portFuel(port);
-    if (!kind) return null;
-    const cost = Math.round(tons * PRICE[kind]);
-    return {
-      label: `Buy ${Math.round(tons)} t ${kind} fuel, Cr${cost.toLocaleString()}`, tons, cost, hours: 2,
-      ...(cost > g.ship.credits ? { blocked: `Not enough credits: Cr${g.ship.credits.toLocaleString()}` } : {}),
-    };
-  }
-  if (loc.mode === "orbit" && at.kind === "giant") {
-    if (!SHIP.fuelScoops) return { label: "Skim fuel", tons, cost: 0, hours: 0, blocked: "No fuel scoops" };
-    if (SHIP.processorTons <= 0) return { label: "Skim fuel", tons, cost: 0, hours: 0, blocked: "No fuel processor to refine it" };
-    const hours = SKIM_HOURS + (tons / (20 * SHIP.processorTons)) * 24;
-    return { label: `Skim and refine ${Math.round(tons)} t fuel`, tons, cost: 0, hours };
-  }
-  return null;
+/** Hours for the ship's processor to refine so many tons. */
+function refineHours(tons: number): number {
+  return (tons / (20 * SHIP.processorTons)) * 24;
 }
+
+const about = (h: number) => (h < 1.5 ? "about an hour" : h < 48 ? `about ${Math.round(h)} hours` : `about ${Math.round(h / 24)} days`);
+
+/** Fuel already on its way into the tanks from tasks under way. */
+function pending(g: GameState): number {
+  return (g.ship.busy?.tasks ?? []).reduce((s, t) => s + (t.fuel ?? 0), 0);
+}
+
+/** What can be done about fuel here and now. */
+export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined): FuelOption[] {
+  const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - pending(g)) * 10) / 10);
+  const out: FuelOption[] = [];
+  const port = loc.mode === "docked" ? main && portOf(main) : loc.mode === "landed" ? portOf(at) : null;
+  if (port && room > 0.5) {
+    const kind = portFuel(port);
+    if (kind) {
+      const cost = Math.round(room * PRICE[kind]);
+      out.push({
+        label: `Buy ${Math.round(room)} t ${kind} fuel, Cr${cost.toLocaleString()}`, timeText: "1D hours", hours: d6,
+        cost, fuel: room, unrefined: kind === "unrefined" ? room : 0,
+        ...(cost > g.ship.credits ? { blocked: `Not enough credits: Cr${g.ship.credits.toLocaleString()}` } : {}),
+      });
+    }
+  }
+  if (loc.mode === "orbit" && at.kind === "giant" && room > 0.5) {
+    if (!SHIP.fuelScoops) {
+      out.push({ label: "Skim fuel", timeText: "", hours: () => 0, cost: 0, fuel: 0, unrefined: 0, blocked: "No fuel scoops" });
+    } else {
+      out.push({ label: `Skim ${Math.round(room)} t unrefined fuel`, timeText: "1D hours", hours: d6, cost: 0, fuel: room, unrefined: room });
+      if (SHIP.processorTons > 0) {
+        const h = refineHours(room);
+        out.push({ label: `Skim and refine ${Math.round(room)} t`, timeText: `1D hours, then ${about(h)}`, hours: () => d6() + h, cost: 0, fuel: room, unrefined: 0 });
+      }
+    }
+  }
+  // Refining what is already in the tanks (less what is already being refined).
+  const refining = -(g.ship.busy?.tasks ?? []).reduce((s, t) => s + Math.min(0, t.unrefined ?? 0), 0);
+  const raw = Math.max(0, (g.ship.unrefined ?? 0) - refining);
+  if (SHIP.processorTons > 0 && raw > 0.5) {
+    const h = refineHours(raw);
+    out.push({ label: `Refine ${Math.round(raw)} t unrefined fuel`, timeText: about(h), hours: () => h, cost: 0, fuel: 0, unrefined: -raw });
+  }
+  return out;
+}
+
+/** Where the ship can refuel in a system, in a few words (for Astrogation's route). */
+export { portFuel };

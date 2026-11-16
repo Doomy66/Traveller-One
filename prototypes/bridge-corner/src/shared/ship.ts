@@ -24,14 +24,28 @@ export interface Ship {
   tons: number;
   /** Jump rating, parsecs. */
   jump: number;
-  /** Manoeuvre drive Thrust, in G. */
+  /** Manoeuvre drive Thrust, in G, as it works now (less for a damaged drive: upkeep.ts). */
   thrust: number;
+  /** Thrust as designed. */
+  baseThrust: number;
+  /** Hull points. */
+  hullPoints: number;
+  /** MCr, as bought. */
+  cost: number;
+  /** Cr every four-week Maintenance Period. */
+  maintenance: number;
+  /** Tech level. */
+  tl: number;
+  /** Power the plant puts out. */
+  power: number;
   fuelCapacity: number;
   cargoCapacity: number;
   /** Can skim a gas giant. */
   fuelScoops: boolean;
   /** Tons of fuel processor: each refines 20 tons of skimmed fuel a day. */
   processorTons: number;
+  /** Carries weapons (a DM on being trusted with mail). */
+  armed: boolean;
   /** Streamlined hulls can land on worlds with an atmosphere. */
   streamlined: boolean;
   /** The crew the design calls for, by Ship-Design role. */
@@ -59,12 +73,19 @@ function shipFrom(text: string, name: string): Ship {
     tons: s.hullTons,
     jump: jumpOf(design),
     thrust: thrustOf(design),
+    baseThrust: thrustOf(design),
+    hullPoints: s.hullPoints,
+    cost: s.purchaseCost,
+    maintenance: s.maintenanceCost,
+    tl: s.tl,
+    power: s.powerAvailable,
     fuelCapacity: s.fuel.total,
     cargoCapacity: s.cargoTons,
     fuelScoops: (design.systems ?? []).some((x) => "fuelScoops" in x),
     processorTons: (design.systems ?? []).reduce(
       (t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
     streamlined: design.hull.configuration === "streamlined",
+    armed: (design.weapons ?? []).length > 0,
     crew: s.crew.map((c) => ({ role: c.role, label: c.label, count: c.count })),
   };
 }

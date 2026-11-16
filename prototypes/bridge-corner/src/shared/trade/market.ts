@@ -1,0 +1,383 @@
+/**
+ * Trade under the Mongoose 2022 rules (CRB pp238-245), made so the player
+ * does not have to keep a spreadsheet:
+ *
+ * - Every roll is seeded by the world, the four-week period and what it is
+ *   for, so a market is the same all period (no re-rolling a price by asking
+ *   again) and a new period brings a new one, as the book's "wait a month" has
+ *   it.
+ * - The crew's best broker deals (or a hired local broker: skill 2D/3, DM+2,
+ *   10% of the gross).
+ * - For every good, the expected sale price at the worlds within two jumps
+ *   (three if nothing nearer pays) where it would turn a profit, from the
+ *   average of the price roll there.
+ * - Freight and mail are offered for each world within one jump, with Far
+ *   Trader's route numbers as the referee's DM; they are delivered and paid
+ *   for automatically on arrival at the destination's starport.
+ */
+import { seededRandom } from "@chargen/engine/dice";
+import { parsecs, dayOf, type Universe, type World } from "../universe";
+import { addDays, addTask, type GameState, type Lot } from "../game";
+import { d6 } from "../rules";
+import { SHIP } from "../ship";
+import { skillOf, type CrewMember } from "../crew";
+import {
+  GOODS, PURCHASE_PCT, SALE_PCT, pctFor, FREIGHT_RATE, freightLotDice, LOTS, freightWorldDM, mailTrafficDM, MAIL,
+  SUPPLIER_BROKER, LOCAL_BROKER, type Code, type Good, type LotSize,
+} from "./tables";
+import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
+
+// ---- Dice, seeded -------------------------------------------------------------
+
+/** The four-week period a date falls in: markets and freight change each period. */
+export function periodOf(date: string): number {
+  return Math.floor(dayOf(date) / 28);
+}
+
+function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** Dice for one purpose: the same parts give the same rolls. */
+function dice(...parts: (string | number)[]) {
+  const r = seededRandom(hash(parts.join("|")));
+  const d6 = () => Math.floor(r() * 6) + 1;
+  return { d6, roll: (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0) };
+}
+
+/** How often each total comes up on 3D: 3 to 18. */
+const THREE_D: number[] = (() => {
+  const f = Array(19).fill(0) as number[];
+  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) for (let c = 1; c <= 6; c++) f[a + b + c]!++;
+  return f;
+})();
+
+/** The average % of base price a 3D roll plus a DM gives on a price table. */
+function expectedPct(table: readonly number[], dm: number): number {
+  let sum = 0;
+  for (let t = 3; t <= 18; t++) sum += THREE_D[t]! * pctFor(table, t + dm);
+  return sum / 216;
+}
+
+// ---- Worlds and goods ------------------------------------------------------------
+
+/** A world's trade codes, with its travel zone as the goods table uses it. */
+export function codesOf(w: World): Set<Code> {
+  const s = new Set(w.trade.map((t) => t.code as Code));
+  if (w.zone === "A") s.add("Amber");
+  if (w.zone === "R") s.add("Red");
+  return s;
+}
+
+/** The largest DM from a list that applies to a world (0 if none does). */
+function dmFor(list: Good["buy"], codes: Set<Code>): number {
+  const v = Object.entries(list).filter(([c]) => codes.has(c as Code)).map(([, d]) => d);
+  return v.length ? Math.max(...v) : 0;
+}
+
+/** Whether a world has a starport to trade at. */
+export function canTrade(w: World): boolean {
+  return "ABCDE".includes(w.profile.starport);
+}
+
+/** Where the ship can trade now: docked at the highport or landed at a starport. */
+export function atMarket(g: GameState): boolean {
+  return !g.ship.trip && !g.ship.jump && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
+}
+
+export interface Offer {
+  good: Good;
+  /** Tons the supplier has left this period. */
+  tons: number;
+}
+
+/**
+ * What a world's supplier has this period (CRB p242): every Common good, every
+ * Trade good its trade codes produce, and as many random rolls on the table
+ * again as its Population digit. Less on small worlds, more on big ones.
+ */
+export function marketOf(w: World, period: number, bought: Record<string, number> = {}): Offer[] {
+  const pop = w.profile.population;
+  const codes = codesOf(w);
+  const count = new Map<number, number>();
+  for (const g of GOODS) {
+    if (g.illegal) continue;
+    if (g.available === "all" || g.available.some((c) => codes.has(c))) count.set(g.d66, 1);
+  }
+  const d = dice(w.at, period, "extras");
+  for (let i = 0; i < pop; i++) {
+    // Illegal goods and Exotics come up only on a black market: roll again.
+    let d66 = 0;
+    for (let tries = 0; tries < 20; tries++) { d66 = d.d6() * 10 + d.d6(); if (d66 < 61) break; }
+    if (d66 < 61) count.set(d66, (count.get(d66) ?? 0) + 1);
+  }
+  const out: Offer[] = [];
+  for (const [d66, n] of count) {
+    const good = GOODS.find((g) => g.d66 === d66)!;
+    const q = dice(w.at, period, "tons", d66);
+    let tons = 0;
+    for (let k = 0; k < n; k++) {
+      const roll = q.roll(good.tons.dice) + (pop <= 3 ? -3 : pop >= 9 ? 3 : 0);
+      tons += Math.max(0, roll) * good.tons.times;
+    }
+    tons -= bought[`${w.at}|${period}|bought|${d66}`] ?? 0;
+    if (tons > 0) out.push({ good, tons });
+  }
+  return out.sort((a, b) => a.good.d66 - b.good.d66);
+}
+
+// ---- Who deals -------------------------------------------------------------------
+
+export interface Dealer {
+  /** Who: a crew member's name, or "a local broker". */
+  name: string;
+  /** What goes on the price roll for them: Broker skill, plus DM+2 for a local broker. */
+  dm: number;
+  /** Their cut of the gross: 10% for a local broker. */
+  cut: number;
+}
+
+/** The crew member best at Broker: the ship's own dealer. */
+export function crewBroker(crew: readonly CrewMember[]): Dealer & { member?: CrewMember } {
+  let best: CrewMember | undefined, lv = -3;
+  for (const m of crew) { const s = skillOf(m, "Broker"); if (s > lv) { lv = s; best = m; } }
+  return { name: best?.name ?? "nobody", dm: lv, cut: 0, member: best };
+}
+
+/** The local broker for hire at a world this period: skill 2D/3. */
+export function localBroker(w: World, period: number): Dealer & { skill: number } {
+  const skill = Math.floor(dice(w.at, period, "broker").roll(2) / 3);
+  return { name: `a local broker (Broker ${skill})`, dm: skill + LOCAL_BROKER.dm, cut: LOCAL_BROKER.cut, skill };
+}
+
+/** Who deals for the ship at this world now: the local broker if one is hired, else the crew's. */
+export function dealerAt(g: GameState, w: World, crew: readonly CrewMember[]): Dealer {
+  return g.ship.market?.[`${w.at}|${periodOf(g.date)}|broker`] ? localBroker(w, periodOf(g.date)) : crewBroker(crew);
+}
+
+// ---- Prices ----------------------------------------------------------------------
+
+/** What the supplier asks, % of base: 3D + dealer + Purchase DM - Sale DM - the supplier's Broker 2. */
+export function purchasePct(w: World, period: number, good: Good, dealer: Dealer): number {
+  const codes = codesOf(w);
+  const r = dice(w.at, period, "buy", good.d66).roll(3);
+  return pctFor(PURCHASE_PCT, r + dealer.dm + dmFor(good.buy, codes) - dmFor(good.sell, codes) - SUPPLIER_BROKER);
+}
+
+/** What a buyer offers, % of base: 3D + dealer + Sale DM - Purchase DM - the buyer's Broker 2. */
+export function salePct(w: World, period: number, good: Good, dealer: Dealer): number {
+  const codes = codesOf(w);
+  const r = dice(w.at, period, "sell", good.d66).roll(3);
+  return pctFor(SALE_PCT, r + dealer.dm + dmFor(good.sell, codes) - dmFor(good.buy, codes) - SUPPLIER_BROKER);
+}
+
+/** What a buyer at a world should offer on average, % of base, with the crew's broker. */
+export function expectedSalePct(w: World, good: Good, dealer: Dealer): number {
+  const codes = codesOf(w);
+  return expectedPct(SALE_PCT, dealer.dm + dmFor(good.sell, codes) - dmFor(good.buy, codes) - SUPPLIER_BROKER);
+}
+
+export interface Prospect {
+  world: World;
+  parsecs: number;
+  jumps: number;
+  /** Expected sale, Cr per ton. */
+  price: number;
+  /** Expected profit on what was paid, Cr per ton. */
+  profit: number;
+}
+
+/**
+ * Where a good bought at `paid` Cr a ton should sell at a profit: the worlds
+ * within two jumps of the ship's drive (three if none nearer pays), best first.
+ */
+export function prospects(u: Universe, here: World, good: Good, paid: number, dealer: Dealer, max = 4): Prospect[] {
+  const reach = Math.max(1, SHIP.jump);
+  const within = (jumps: number) => u.worlds
+    .filter((w) => w !== here && canTrade(w))
+    .map((w) => ({ w, pc: parsecs(here, w) }))
+    .filter(({ pc }) => pc <= reach * jumps)
+    .map(({ w, pc }) => {
+      // An average, so to the nearest Cr10: no false precision.
+      const price = Math.round(good.base * expectedSalePct(w, good, dealer) / 1000) * 10;
+      return { world: w, parsecs: pc, jumps: Math.ceil(pc / reach), price, profit: price - paid };
+    })
+    .filter((p) => p.profit > 0)
+    .sort((a, b) => b.profit - a.profit || a.parsecs - b.parsecs);
+  const near = within(2);
+  return (near.length ? near : within(3)).slice(0, max);
+}
+
+// ---- Buying and selling ---------------------------------------------------------
+
+/** Tons in the hold. */
+export function cargoTons(g: GameState): number {
+  return g.ship.hold.reduce((s, l) => s + l.tons, 0) + (g.ship.spares ?? 0);
+}
+
+/** Keep only this period's market records. */
+function prune(market: Record<string, number>, period: number): Record<string, number> {
+  return Object.fromEntries(Object.entries(market).filter(([k]) => k.includes(`|${period}|`)));
+}
+
+/** Buy tons of a good here at the supplier's price. Throws, saying why, if it cannot. */
+export function buy(g: GameState, w: World, crew: readonly CrewMember[], d66: number, tons: number): GameState {
+  const period = periodOf(g.date);
+  const offer = marketOf(w, period, g.ship.market).find((o) => o.good.d66 === d66);
+  if (!offer) throw new Error("The supplier has none left.");
+  if (tons > offer.tons) throw new Error(`The supplier has only ${offer.tons} tons.`);
+  if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`);
+  const dealer = dealerAt(g, w, crew);
+  const perTon = Math.round(offer.good.base * purchasePct(w, period, offer.good, dealer) / 100);
+  const cost = Math.round(perTon * tons * (1 + dealer.cut));
+  if (cost > g.ship.credits) throw new Error(`That costs Cr${cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
+  const market = prune(g.ship.market ?? {}, period);
+  const key = `${w.at}|${period}|bought|${d66}`;
+  market[key] = (market[key] ?? 0) + tons;
+  const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date };
+  // Negotiating the deal is a Broker check, 1D hours (CRB p66).
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, market, hold: [...g.ship.hold, lot],
+    log: logged(g, `Bought ${tons} t of ${offer.good.name} at ${w.name} for Cr${cost.toLocaleString()}.`) } },
+    { label: `Buying ${offer.good.name}`, hours: d6() });
+}
+
+/** What a lot of goods would fetch here now: Cr, after any broker's cut. */
+export function saleValue(g: GameState, w: World, crew: readonly CrewMember[], lot: Lot): { perTon: number; total: number; pct: number } {
+  if (lot.kind !== "goods") return { perTon: 0, total: 0, pct: 0 };
+  const good = GOODS.find((x) => x.d66 === lot.d66)!;
+  const dealer = dealerAt(g, w, crew);
+  const pct = salePct(w, periodOf(g.date), good, dealer);
+  const perTon = Math.round(good.base * pct / 100);
+  return { perTon, total: Math.round(perTon * lot.tons * (1 - dealer.cut)), pct };
+}
+
+/** Sell a lot of goods here. */
+export function sell(g: GameState, w: World, crew: readonly CrewMember[], index: number): GameState {
+  const lot = g.ship.hold[index];
+  if (!lot || lot.kind !== "goods") return g;
+  const v = saleValue(g, w, crew, lot);
+  const gain = v.total - lot.paid * lot.tons;
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index),
+    log: logged(g, `Sold ${lot.tons} t of ${lot.name} at ${w.name} for Cr${v.total.toLocaleString()} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } },
+    { label: `Selling ${lot.name}`, hours: d6() });
+}
+
+/** Hire (or let go) the local broker at this world for the period. */
+export function setLocalBroker(g: GameState, w: World, on: boolean): GameState {
+  const period = periodOf(g.date);
+  const market = prune(g.ship.market ?? {}, period);
+  if (on) market[`${w.at}|${period}|broker`] = 1; else delete market[`${w.at}|${period}|broker`];
+  return { ...g, ship: { ...g.ship, market } };
+}
+
+function logged(g: GameState, line: string): string[] {
+  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 12);
+}
+
+// ---- Freight and mail ------------------------------------------------------------
+
+export interface FreightLot {
+  id: string;
+  size: LotSize;
+  tons: number;
+  fee: number;
+}
+
+export interface Route {
+  to: World;
+  parsecs: number;
+  btn: number;
+  label: string;
+  lots: FreightLot[];
+  /** Mail on offer: containers and the fee for all of them, if any. */
+  mail?: { id: string; containers: number; fee: number };
+}
+
+/** Days allowed to deliver freight: a week in jump, and two more to reach port. */
+export const FREIGHT_DAYS = 21;
+
+/**
+ * Freight and mail from here to each world within one jump, this period
+ * (CRB pp240-241). Lots already taken are gone.
+ */
+export function routesFrom(u: Universe, here: World, g: GameState, crew: readonly CrewMember[]): Route[] {
+  const period = periodOf(g.date);
+  const taken = g.ship.market ?? {};
+  const b = crewBroker(crew);
+  const charDM = b.member ? Math.max(b.member.dm.EDU, b.member.dm.SOC) : 0;
+  const soc = Math.max(0, ...crew.map((m) => m.dm.SOC));
+  const hereDM = freightWorldDM(here.profile.population, here.profile.starport, here.profile.tech, here.zone);
+  return u.worlds
+    .filter((w) => w !== here && canTrade(w))
+    .map((w) => ({ w, pc: parsecs(here, w) }))
+    .filter(({ pc }) => pc <= Math.max(1, SHIP.jump))
+    .sort((a, c) => a.pc - c.pc || a.w.name.localeCompare(c.w.name))
+    .map(({ w, pc }) => {
+      const d = dice(here.at, w.at, period, "freight");
+      const btn = btnOf(here, w, pc);
+      // The broker's Average (8+) check, its Effect a DM to the traffic.
+      const effect = d.roll(2) + b.dm + charDM - 8;
+      const traffic = hereDM + freightWorldDM(w.profile.population, w.profile.starport, w.profile.tech, w.zone) - (pc - 1) + routeTrafficDM(btn);
+      const lots: FreightLot[] = [];
+      for (const size of ["major", "minor", "incidental"] as LotSize[]) {
+        const s = LOTS[size];
+        const n = d.roll(freightLotDice(d.roll(2) + effect + s.dm + traffic));
+        for (let i = 0; i < n; i++) {
+          const tons = d.roll(s.dice) * s.times;
+          const id = `${here.at}>${w.at}|${period}|${size}|${i}`;
+          if (!taken[`taken|${id}`]) lots.push({ id, size, tons, fee: FREIGHT_RATE[Math.min(6, pc)]! * tons });
+        }
+      }
+      // Mail: 2D + the traffic DM banded + armed + low tech + SOC, on 12+.
+      const m = d.roll(2) + mailTrafficDM(traffic + effect) + (SHIP.armed ? 2 : 0) + (here.profile.tech <= 5 ? -4 : 0) + soc;
+      const mailId = `${here.at}>${w.at}|${period}|mail`;
+      const containers = d.roll(1);
+      const mail = m >= MAIL.target && !taken[`taken|${mailId}`] ? { id: mailId, containers, fee: containers * MAIL.fee } : undefined;
+      return { to: w, parsecs: pc, btn, label: routeLabel(btn), lots: lots.sort((x, y) => y.tons - x.tons), ...(mail ? { mail } : {}) };
+    });
+}
+
+/** Load freight lots and/or mail for a destination. Throws if the hold cannot take them. */
+export function loadFreight(g: GameState, here: World, route: Route, lotIds: string[], mail: boolean): GameState {
+  const lots = route.lots.filter((l) => lotIds.includes(l.id));
+  const mailTons = mail && route.mail ? route.mail.containers * MAIL.tonsPerContainer : 0;
+  const tons = lots.reduce((s, l) => s + l.tons, 0) + mailTons;
+  if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`That is ${tons} tons; the hold has room for ${SHIP.cargoCapacity - cargoTons(g)}.`);
+  const period = periodOf(g.date);
+  const market = prune(g.ship.market ?? {}, period);
+  const due = addDays(g.date, FREIGHT_DAYS);
+  const added: Lot[] = lots.map((l) => ({ kind: "freight", id: l.id, tons: l.tons, from: here.at, to: route.to.at, fee: l.fee, due }));
+  for (const l of lots) market[`taken|${l.id}`] = 1;
+  if (mail && route.mail) {
+    added.push({ kind: "mail", id: route.mail.id, tons: mailTons, containers: route.mail.containers, from: here.at, to: route.to.at, fee: route.mail.fee });
+    market[`taken|${route.mail.id}`] = 1;
+  }
+  return { ...g, ship: { ...g.ship, market, hold: [...g.ship.hold, ...added],
+    log: logged(g, `Loaded ${tons} t for ${route.to.name}${mail && route.mail ? ", with the mail" : ""}.`) } };
+}
+
+/**
+ * Freight and mail for this world, delivered and paid for (late freight pays
+ * less: 1D+4 x 10% off). Returns null if there is nothing to deliver here.
+ */
+export function deliver(g: GameState, u: Universe): GameState | null {
+  if (!atMarket(g)) return null;
+  const here = u.byHex.get(g.at);
+  if (!here) return null;
+  const due = g.ship.hold.filter((l) => l.kind !== "goods" && l.to === g.at);
+  if (!due.length) return null;
+  let credits = g.ship.credits;
+  let log = g.ship.log ?? [];
+  for (const l of due) {
+    if (l.kind === "goods") continue;
+    let fee = l.fee;
+    const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
+    if (late) fee = Math.round(fee * Math.max(0, 1 - (dice(l.id, "late").roll(1) + 4) / 10));
+    credits += fee;
+    const what = l.kind === "mail" ? `${l.containers} mail container${l.containers === 1 ? "" : "s"}` : `${l.tons} t of freight`;
+    log = [`${g.date} Delivered ${what} at ${here.name}: Cr${fee.toLocaleString()}${late ? " (late)" : ""}.`, ...log].slice(0, 12);
+  }
+  return { ...g, ship: { ...g.ship, credits, log, hold: g.ship.hold.filter((l) => !due.includes(l)) } };
+}

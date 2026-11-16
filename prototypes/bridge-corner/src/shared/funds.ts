@@ -28,9 +28,9 @@ export interface Holding {
   shares: number;
 }
 
-/** Who a crew member is, for their holding. */
+/** Who a crew member is, for their holding: the person, whatever post they hold. */
 export function memberKey(m: CrewMember): string {
-  return `${m.name}|${m.upp}|${m.age}|${m.post}`;
+  return `${m.name}|${m.upp}|${m.age}`;
 }
 
 /** All the units: the ship's own and the crew's. */

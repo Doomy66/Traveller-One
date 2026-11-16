@@ -189,3 +189,30 @@ label.row select { max-width: 420px; }
 fieldset .m { color: var(--dim); font-size: 12px; margin: 6px 0; }
 fieldset .act { margin-top: 8px; }
 fieldset button.small { margin: 4px 6px 4px 0; }
+
+table.trade { width: 100%; }
+table.trade td { vertical-align: top; }
+table.trade .m, .route .m { display: block; color: var(--dim); font-size: 11px; }
+table.trade .best { display: block; }
+table.trade .more { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; }
+.gain { color: #7ddc8a; }
+.loss { color: #ff8a7a; }
+input.tons { width: 54px; background: #07111c; color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 2px 4px; margin-right: 4px; }
+.route { border-top: 1px solid var(--line); padding: 6px 0; }
+.route .m { display: inline; }
+.route .lots label { display: inline-block; margin: 2px 14px 2px 0; cursor: pointer; }
+.route .lots label.mail { color: var(--accent); }
+.trade-msg { border: 1px solid #ff8a7a; color: #ff8a7a; border-radius: 3px; padding: 6px 10px; }
+ol.log { padding-left: 16px; font-size: 12px; color: var(--dim); }
+ol.log li { margin-bottom: 4px; }
+
+table.crew tr.vacant td { color: var(--dim); }
+table.crew tr.spare td { color: #ffc96b; }
+table.crew td.spare-head { color: #ffc96b; font-size: 12px; padding-top: 10px; }
+table.crew select.assign { background: #07111c; color: var(--text); border: 1px solid var(--line); border-radius: 3px; margin-right: 4px; font-size: 12px; }
+
+dl.status { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
+dl.status dt { color: var(--dim); }
+dl.status dd { margin: 0; }
+table.faults { width: 100%; }
+table.faults .m { display: block; color: var(--dim); font-size: 11px; }

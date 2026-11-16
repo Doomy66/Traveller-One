@@ -3,13 +3,18 @@ import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, store
 import { DESIGNS, readShipChoice, writeShipChoice, SHIP_KEY } from "../shared/ship";
 import { subsectorLetter } from "@planethex/location";
 import { parseImperialDate } from "@planethex/traveller";
-import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, SHIP, POWER_SYSTEMS, type GameState, type PowerSystem } from "../shared/game";
+import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, SHIP, type GameState } from "../shared/game";
+import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE } from "../shared/upkeep";
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, progress, tripPosition, type Location } from "../shared/travel";
 import { bodiesOf, portOf } from "../shared/bodies";
-import { refuelHere } from "../shared/refuel";
+import { fuelOptions, type FuelOption } from "../shared/refuel";
+import { addTask, tasksLeft } from "../shared/game";
 import { jumpTargets, plotJump, makeJump } from "../shared/jumping";
-import { readCrew, rollCrew, fitCrew, crewFits, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, atPost, skillOf, type CrewMember } from "../shared/crew";
+import { readCrew, rollCrew, rosterOf, asPost, levelFor, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, atPost, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { GOODS, FREIGHT_RATE } from "../shared/trade/tables";
+import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
 import { syncPooled, holdingOf, worth, pooledShares, crewPart, unitValue } from "../shared/funds";
@@ -228,7 +233,12 @@ function astrogation(): () => void {
               : !isClear
                 ? `<button type="button" class="act" disabled>Inside the jump shadow</button>
                    <p class="note">Plotted. Travel clear of the jump shadows first, at Piloting.</p>`
-                : `<button type="button" class="act" id="jump">Jump to ${esc(next.to.name)}</button>
+                : game!.ship.busy
+                  ? `<button type="button" class="act" disabled>Busy: ${esc(busyText(game!))}</button>`
+                : !jumpDriveWorks(game!)
+                  ? `<button type="button" class="act" disabled>Jump drive disabled</button>
+                     <p class="note">Poor maintenance broke it. Repair it at Engineering.</p>`
+                  : `<button type="button" class="act" id="jump">Jump to ${esc(next.to.name)}</button>
                    <p class="note">The engineer diverts power (Engineer (J-drive) 8+), then the jump roll: 8+ arrives on the edge of the target's jump shadow, less somewhere in the inner system, 0 or less misjumps.</p>`}`;
       }
     }
@@ -258,9 +268,17 @@ function astrogation(): () => void {
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", () => {
       const next = course![1]!, g = game!;
       // The rolls are made now; where the ship comes out is decided, and seen a week later.
-      const j = makeJump(u, here, next, aim, g.date, false, crew);
+      // Unrefined fuel and skipped maintenance count against the jump (CRB p157).
+      const unrefined = g.ship.unrefined ?? 0;
+      const behind = maintState(g).months;
+      const j = makeJump(u, here, next, aim, g.date, false, crew, [
+        ...(unrefined > 0.5 ? [{ label: "unrefined fuel", dm: -2 }] : []),
+        ...(behind ? [{ label: "maintenance behind", dm: -behind }] : []),
+      ]);
       const { plot: _used, ...rest } = g.ship;
-      const ship = { ...rest, fuel: g.ship.fuel - fuelPerJump(parsecs(here, next)), jump: startJump(next.at, j.arrival, j.hours) };
+      const used = fuelPerJump(parsecs(here, next));
+      // The unrefined fuel is burnt first.
+      const ship = { ...rest, fuel: g.ship.fuel - used, unrefined: Math.max(0, unrefined - used), jump: startJump(next.at, j.arrival, j.hours) };
       writeGame({ ...g, ship });
     });
   };
@@ -300,6 +318,7 @@ function piloting(): () => void {
   const go = (to: Location, label: string) => {
     if (samePlace(loc, to, bodies)) return "";
     if (trip) return `<button type="button" class="act" disabled>${label}</button>`;
+    if (g.ship.busy) return `<button type="button" class="act" disabled title="Busy: ${esc(busyText(g))}">${label}</button>`;
     const hours = tripHours(loc, to, system, bodies);
     return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}">${label} · ${travelLabel(hours)}</button>`;
   };
@@ -351,7 +370,7 @@ function piloting(): () => void {
   const clear = clearOf(system, bodies, round);
   const shadowNames = [clear.insideStar ? "the star's" : "", ...clear.inside.map((b) => `${esc(b.name)}'s`)]
     .filter(Boolean).join(", ") || "none";
-  const refuel = refuelHere(g, loc, at, main);
+  const fuel = trip ? [] : fuelOptions(g, loc, at, main);
   const hereActions = trip ? `
     <p class="world"><b>${esc(manoeuvre(trip, bodies) ?? `Under way to ${destination(trip.to, bodies)}`)}</b></p>
     <dl><dt>Arrives</dt><dd>${whenOf(later(g, trip.hours))}</dd><dt>To go</dt><dd id="eta"></dd></dl>
@@ -359,11 +378,8 @@ function piloting(): () => void {
     loc.mode === "landed" ? go({ mode: "orbit", body: at.key }, "Lift off to orbit") : "",
     loc.mode === "docked" ? go({ mode: "orbit", body: round.key }, `Undock to orbit round ${esc(round.name)}`) : "",
     loc.mode !== "clear" && loc.mode !== "space" ? go({ mode: "clear", body: round.key }, "Travel clear of the jump shadows") : "",
-    refuel && g.ship.fuel < SHIP.fuelCapacity - 0.5
-      ? refuel.blocked
-        ? `<button type="button" class="act" disabled>${esc(refuel.label)}: ${esc(refuel.blocked)}</button>`
-        : `<button type="button" class="act" id="refuel">${esc(refuel.label)} · ${travelLabel(refuel.hours)}</button>`
-      : "",
+    g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. The ship cannot leave until it is done; the bridge HUD can fast-forward.</p>` : "",
+    fuelButtons(fuel),
   ].join("");
   const showEta = () => {
     const el = side.querySelector("#eta");
@@ -401,13 +417,7 @@ function piloting(): () => void {
         writeGame({ ...g, ship: { ...g.ship, trip: startTrip(loc, to, system, bodies) } });
       });
     }
-    side.querySelector<HTMLButtonElement>("#refuel")?.addEventListener("click", () => {
-      if (!refuel || refuel.blocked) return;
-      writeGame({
-        ...later(g, refuel.hours),
-        ship: { ...g.ship, fuel: SHIP.fuelCapacity, credits: g.ship.credits - refuel.cost },
-      });
-    });
+    wireFuel(side, fuel);
   };
 
   render(null);
@@ -432,25 +442,142 @@ function body(html: string): HTMLElement {
   return b;
 }
 
+/**
+ * Freight lots of the same tonnage, together, biggest first. (The book rolls
+ * them as major, minor and incidental lots; only the tons matter to the
+ * player.) Lots too big for the hold are left out.
+ */
+function groupLots(lots: readonly { id: string; tons: number; fee: number }[]) {
+  const out: { tons: number; fee: number; ids: string[] }[] = [];
+  for (const l of lots) {
+    if (l.tons > SHIP.cargoCapacity) continue;
+    const g = out.find((x) => x.tons === l.tons);
+    if (g) g.ids.push(l.id); else out.push({ tons: l.tons, fee: l.fee, ids: [l.id] });
+  }
+  return out.sort((a, b) => b.tons - a.tons);
+}
+
 function comms(): () => void {
-  content.append(
-    body(`
-      <h3 style="margin-top:0">Broker · speculative trade</h3>
-      <table><tr><th>Goods</th><th>Tons</th><th>Price / t</th></tr>
-        <tr><td>Common electronics</td><td class="num">12</td><td class="num">Cr 4,100</td></tr>
-        <tr><td>Advanced machine parts</td><td class="num">8</td><td class="num">Cr 72,500</td></tr>
-        <tr><td>Wood</td><td class="num">30</td><td class="num">Cr 950</td></tr></table>
-      <h3>Freight and passengers</h3>
-      <table><tr><th>Lot</th><th>To</th><th>Tons</th><th>Pays</th></tr>
-        <tr><td>Major lot</td><td>0605</td><td class="num">30</td><td class="num">Cr 30,000</td></tr>
-        <tr><td>Minor lot</td><td>0503</td><td class="num">5</td><td class="num">Cr 5,000</td></tr>
-        <tr><td>3 middle passengers</td><td>0605</td><td class="num"></td><td class="num">Cr 24,000</td></tr></table>`),
-    sidePanel("Comms", `
-      ${atStation("comms")}
-      <h3>Cargo hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${game!.ship.cargo} t</dd></dl>
-      <h3>Channels</h3><p>Highport traffic control<br>Starport broker<br>X-boat mail office</p>
-      <p class="note">Placeholder figures, not rolled.</p>`),
-  );
+  const g = game!, u = universe!, here = hereOf(u, g);
+  const period = periodOf(g.date);
+  const trading = atMarket(g) && canTrade(here);
+  const dealer = dealerAt(g, here, crew);
+  const ours = crewBroker(crew);
+  const local = localBroker(here, period);
+  const hired = !!g.ship.market?.[`${here.at}|${period}|broker`];
+  const used = cargoTons(g);
+  const free = SHIP.cargoCapacity - used;
+  const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
+  const jumpsText = (p: Prospect) => `${p.jumps} jump${p.jumps === 1 ? "" : "s"}`;
+  /** "Cr41,000 at Jewell (1 jump), +Cr9,000 a ton" and the next best, quietly. */
+  const hint = (list: Prospect[]) => list.length
+    ? `<span class="best">${cr(list[0]!.price)} at <b>${esc(list[0]!.world.name)}</b> (${jumpsText(list[0]!)}), <span class="gain">+${cr(list[0]!.profit)}/t</span></span>`
+      + (list.length > 1 ? `<span class="more">${list.slice(1).map((p) => `${cr(p.price)} at ${esc(p.world.name)} (${jumpsText(p)})`).join(" · ")}</span>` : "")
+    : `<span class="m">no profit expected within reach</span>`;
+
+  // The market: what the supplier has, what it asks, and where it would sell at a profit.
+  let marketHtml = "";
+  if (trading) {
+    const offers = marketOf(here, period, g.ship.market).map((o) => {
+      const pct = purchasePct(here, period, o.good, dealer);
+      const price = Math.round(o.good.base * pct / 100 * (1 + dealer.cut));
+      const best = prospects(u, here, o.good, price, ours);
+      // What the ship could take: what the supplier has, the hold has room for and the account can pay for.
+      const can = Math.max(0, Math.min(o.tons, free, Math.floor(g.ship.credits / price)));
+      return { ...o, pct, price, best, can };
+    }).sort((x, y) => (y.best[0]?.profit ?? -1) * Math.max(y.can, 0.01) - (x.best[0]?.profit ?? -1) * Math.max(x.can, 0.01));
+    marketHtml = `
+      <h3 style="margin-top:0">Market at ${esc(here.name)}</h3>
+      <table class="trade"><tr><th>Goods</th><th class="num">Tons</th><th class="num">Asking / t</th><th>Expected to sell for, nearby</th><th></th></tr>
+        ${offers.map((o) => `<tr>
+          <td>${esc(o.good.name)}<span class="m">base ${cr(o.good.base)}</span></td>
+          <td class="num">${o.tons}</td>
+          <td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td>
+          <td>${hint(o.best)}</td>
+          <td class="num"><input type="number" class="tons" min="1" max="${Math.max(1, o.can)}" value="${Math.max(1, o.can)}" data-d66="${o.good.d66}" ${o.can < 1 ? "disabled" : ""}>
+            <button type="button" class="small" data-buy="${o.good.d66}" ${o.can < 1 ? `disabled title="${free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>Buy</button>
+            ${o.can >= 1 && o.best[0] ? `<span class="m">up to +${cr(o.best[0].profit * o.can)}</span>` : ""}</td></tr>`).join("")}
+      </table>
+      <p class="note">Prices are ${esc(dealer.name)}'s, this period (${PERIOD_DAYS} days). "Expected" is the average price ${esc(ours.name)} would get at that world's starport; the real offer is rolled when you get there. Ordered by the profit you could make with the hold space and credits you have.</p>`;
+  } else {
+    marketHtml = `<h3 style="margin-top:0">Market</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to trade." : `${esc(here.name)} has no starport to trade at.`}</p>`;
+  }
+
+  // The hold: goods (with what they fetch here and nearby), freight and mail.
+  const holdRows = g.ship.hold.map((l, i) => {
+    if (l.kind === "goods") {
+      const good = GOODS.find((x) => x.d66 === l.d66)!;
+      const v = trading ? saleValue(g, here, crew, l) : null;
+      const gain = v ? v.total - l.paid * l.tons : 0;
+      const best = prospects(u, here, good, l.paid, ours);
+      return `<tr><td>${esc(l.name)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
+        <td class="num">${cr(l.paid)}</td>
+        <td>${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%): <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "-"}${cr(Math.abs(gain))}</span> in all<br>` : ""}${hint(best)}</td>
+        <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}</td></tr>`;
+    }
+    const to = u.byHex.get(l.to)?.name ?? l.to;
+    const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : "Freight";
+    const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
+    return `<tr><td>${what}<span class="m">for ${esc(to)}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.fee)}<span class="m">on delivery</span></td>
+      <td>${l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? ": late, pays less" : ""}</span>` : "Flat fee, no deadline"}</td><td></td></tr>`;
+  }).join("");
+  const holdHtml = `
+    <h3>Hold · ${used} of ${SHIP.cargoCapacity} t</h3>
+    ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">Empty.</p>`}`;
+
+  // Freight and mail to each world within a jump.
+  let freightHtml = "";
+  let routes: Route[] = [];
+  if (trading) {
+    routes = routesFrom(u, here, g, crew);
+    freightHtml = `
+      <h3>Freight and mail</h3>
+      ${routes.length ? routes.map((r, k) => `<div class="route">
+        <p class="world"><b>${esc(r.to.name)}</b> <span class="m">${r.parsecs} pc · ${r.label} · ${cr(FREIGHT_RATE[Math.min(6, r.parsecs)]!)}/t</span></p>
+        ${r.lots.length || r.mail ? `<div class="lots">${groupLots(r.lots).map((gl) => `<label><input type="number" class="tons" min="0" max="${gl.ids.length}" value="0" data-route="${k}" data-ids="${gl.ids.join(",")}">
+            of ${gl.ids.length} × ${gl.tons} t lot${gl.ids.length === 1 ? "" : "s"}, ${cr(gl.fee)} each</label>`).join("")}
+          ${r.lots.some((l) => l.tons > SHIP.cargoCapacity) ? `<span class="m">${r.lots.filter((l) => l.tons > SHIP.cargoCapacity).length} lots too big for the hold</span>` : ""}
+          ${r.mail ? `<label class="mail"><input type="checkbox" data-route="${k}" value="mail"> Mail, ${r.mail.containers} × 5 t · ${cr(r.mail.fee)}</label>` : ""}</div>
+          <button type="button" class="small" data-load="${k}">Load selected</button>` : `<p class="note">Nothing for ${esc(r.to.name)} this period.</p>`}
+      </div>`).join("") : `<p class="note">No starport within Jump-${SHIP.jump}.</p>`}
+      <p class="note">Freight comes in lots that must be carried whole: choose how many of each size to take. It is due within ${FREIGHT_DAYS} days and is delivered and paid for when you dock or land at its destination. Mail must all be taken, or none.</p>`;
+  }
+
+  const b = body(`<p class="trade-msg" id="trade-msg" hidden></p>${marketHtml}${holdHtml}${freightHtml}`);
+  const msg = b.querySelector<HTMLElement>("#trade-msg")!;
+  const act = (f: () => GameState) => {
+    try { writeGame(f()); } catch (err) { msg.hidden = false; msg.textContent = err instanceof Error ? err.message : String(err); b.scrollTop = 0; }
+  };
+  b.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
+    if (!el || el.disabled) return;
+    if (el.dataset.buy) {
+      const n = Number(b.querySelector<HTMLInputElement>(`input.tons[data-d66="${el.dataset.buy}"]`)?.value ?? 0);
+      if (n > 0) act(() => buy(game!, here, crew, Number(el.dataset.buy), Math.floor(n)));
+    } else if (el.dataset.sell) {
+      act(() => sell(game!, here, crew, Number(el.dataset.sell)));
+    } else if (el.dataset.load) {
+      const k = Number(el.dataset.load);
+      // So many lots of each size: the first that many of the group.
+      const ids = [...b.querySelectorAll<HTMLInputElement>(`input.tons[data-route="${k}"]`)]
+        .flatMap((x) => (x.dataset.ids ?? "").split(",").slice(0, Math.max(0, Math.floor(Number(x.value) || 0))));
+      const mail = !!b.querySelector<HTMLInputElement>(`input[type=checkbox][data-route="${k}"][value=mail]:checked`);
+      if (ids.length || mail) act(() => loadFreight(game!, here, routes[k]!, ids, mail));
+    }
+  });
+
+  const side = sidePanel("Comms", `
+    ${atStation("comms")}
+    <h3>Dealing</h3>
+    <p>${esc(dealer.name)} deals for the ship (${dealer.dm >= 0 ? "+" : ""}${dealer.dm} on the price roll${dealer.cut ? `, takes ${dealer.cut * 100}%` : ""}).</p>
+    ${trading ? `<label class="opt"><input type="checkbox" id="hire-broker" ${hired ? "checked" : ""}> Hire a local broker
+      <span class="m">Broker ${local.skill}, +2 for local knowledge (${local.dm >= 0 ? "+" : ""}${local.dm} in all), takes 10% of every deal at ${esc(here.name)} this period. ${local.dm > ours.dm ? "Better than the crew's." : "No better than the crew's."}</span></label>` : ""}
+    <h3>Hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${used} t</dd><dt>Credits</dt><dd>${cr(g.ship.credits)}</dd></dl>
+    <h3>Log</h3>${g.ship.log?.length ? `<ol class="log">${g.ship.log.map((l) => `<li>${esc(l)}</li>`).join("")}</ol>` : `<p class="note">Nothing yet.</p>`}`);
+  side.querySelector<HTMLInputElement>("#hire-broker")?.addEventListener("change", (e) => {
+    writeGame(setLocalBroker(game!, here, (e.target as HTMLInputElement).checked));
+  });
+  content.append(b, side);
   return () => {};
 }
 
@@ -499,6 +626,9 @@ function office(): () => void {
   };
   // Hiring needs a port: docked at the highport or down at a starport.
   const atPort = g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed";
+  const portOnly = atPort ? "" : "disabled title=\"Only at a starport: docked at the highport or landed\"";
+  const roster = rosterOf(crew);
+  const vacantPosts = roster.slots.filter((s) => s.member === null);
   const ps = payState(g, pay);
   const payHtml = ps.months
     ? `<p class="pay due">Pay due${ps.days < 0 ? ` since ${ps.due} (${-ps.days} day${ps.days === -1 ? "" : "s"} overdue)` : " today"}: <b>${owedText(ps)}</b>
@@ -511,9 +641,25 @@ function office(): () => void {
     <p class="note">Salaries fall due every four weeks. Automatic payment is ${readSettings().autoPaySalaries ? "on" : "off"}; it will be a choice on the settings page.</p>
     <h3>Crew</h3>
     <table class="crew"><tr><th>Post</th><th>Name</th><th>Species</th><th class="num">Age</th><th>UPP</th><th class="num">Post skill</th><th class="num">Cr / month</th><th></th></tr>
-      ${crew.map((m, i) => `<tr data-i="${i}"><td>${esc(m.postName)}</td><td>${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
-        <td><span class="uwp">${m.upp}</span></td><td class="num">${m.level}</td><td class="num">${m.salary.toLocaleString()}</td>
-        <td class="num"><button type="button" class="small" data-replace="${i}" ${atPort ? "" : "disabled title=\"Only at a starport: docked at the highport or landed\""}>Replace</button></td></tr>`).join("")}
+      ${roster.slots.map((s, k) => {
+        if (s.member === null) {
+          return `<tr class="vacant"><td>${esc(s.postName)}</td><td colspan="5"><i>Vacant</i></td><td></td>
+            <td class="num"><button type="button" class="small" data-fill="${k}" ${portOnly}>Hire</button></td></tr>`;
+        }
+        const i = s.member, m = crew[i]!;
+        return `<tr data-i="${i}"><td>${esc(m.postName)}</td><td>${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+          <td><span class="uwp">${m.upp}</span></td><td class="num">${m.level}</td><td class="num">${m.salary.toLocaleString()}</td>
+          <td class="num"><button type="button" class="small" data-replace="${i}" ${portOnly}>Replace</button></td></tr>`;
+      }).join("")}
+      ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No post on the ${esc(SHIP.type)}: give them a vacant post, or let them go at a starport</td></tr>` : ""}
+      ${roster.spare.map((i) => {
+        const m = crew[i]!;
+        const options = vacantPosts.map((v) => { const lv = levelFor(m, v.post); return `<option value="${v.post}">${esc(v.postName)} (${lv < 0 ? "untrained" : `skill ${lv}`})</option>`; }).join("");
+        return `<tr data-i="${i}" class="spare"><td><i>was ${esc(m.postName)}</i></td><td>${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+          <td><span class="uwp">${m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
+          <td class="num">${options ? `<select class="assign" data-assign="${i}">${options}</select><button type="button" class="small" data-assignbtn="${i}">Assign</button>` : ""}
+            <button type="button" class="small" data-letgo="${i}" ${portOnly}>Let go</button></td></tr>`;
+      }).join("")}
       <tr><td colspan="6"><b>Payroll</b></td><td class="num"><b>${pay.toLocaleString()}</b></td><td></td></tr></table>
     <h3>Ship shares and pooled funds</h3>
     <p>The crew mustered out with <b>${shares}</b> ship share${shares === 1 ? "" : "s"} between them.
@@ -533,21 +679,17 @@ function office(): () => void {
       <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} a month</dd></dl>
       ${fullRecord(m)}`;
   };
-  // Applicants for a post at this port today, from Char-Gen; hire one in place of the crew member.
-  const showApplicants = async (i: number) => {
-    const m = crew[i]!;
-    side.innerHTML = `<h2>Ship's office</h2><p class="note">Looking for a ${esc(m.postName.toLowerCase())} at the port...</p>`;
-    // This week's list at this port: as rolled (seeded by port, week and post), or as hiring has left it.
-    const key = poolKey(g.at, g.date, m.post);
-    const postHash = [...m.post].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 997;
-    const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + Number(g.at) * 31 + weekOf(g.date) * 7 + postHash * 13)) * 2 ** 31);
-    const list = readPool(key) ?? await rollApplicants(m.post, seed);
+  // Applicants for a post at this port this week, from Char-Gen: hire one in place of a crew member (i), or into a vacant post.
+  const showApplicants = async (post: string, postName: string, i: number | null) => {
+    const m = i === null ? null : crew[i]!;
+    side.innerHTML = `<h2>Ship's office</h2><p class="note">Looking for a ${esc(postName.toLowerCase())} at the port...</p>`;
+    const { key, list } = await applicantsFor(post);
     // Letting them go cashes in what they pooled, at what it is worth now.
-    const h = holdingOf(g, m);
+    const h = m ? holdingOf(g, m) : undefined;
     const outText = h ? [h.units ? `Cr${worth(g, h).toLocaleString()} (they paid in Cr${h.paidIn.toLocaleString()})` : "", h.shares ? `${h.shares} ship share${h.shares === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ") : "";
     side.innerHTML = `<h2>Ship's office</h2>
-      <p class="world"><b>Replace ${esc(m.name)}</b></p>
-      <p class="where">${esc(m.postName)} · now Cr${m.salary.toLocaleString()} a month · post skill ${m.level}</p>
+      ${m ? `<p class="world"><b>Replace ${esc(m.name)}</b></p>
+      <p class="where">${esc(m.postName)} · now Cr${m.salary.toLocaleString()} a month · post skill ${m.level}</p>` : `<p class="world"><b>Hire a ${esc(postName.toLowerCase())}</b></p><p class="where">The post is vacant.</p>`}
       ${outText ? `<p class="m">Leaving, they take their part of the pot: ${outText}.</p>` : ""}
       <h3>Applicants at ${esc(hereOf(universe!, g).name)}</h3>
       ${list.length ? "" : `<p class="note">Nobody is looking for a berth.</p>`}
@@ -563,11 +705,11 @@ function office(): () => void {
       <button type="button" class="act" id="load">Load a saved character...</button>
       <input type="file" id="loadfile" accept=".traveller,.json,application/json" hidden>
       <p class="note">A .traveller file saved from Traveller-Char-Gen.</p>
-      <button type="button" class="act" id="keep">Keep ${esc(m.name)}</button>`;
+      <button type="button" class="act" id="keep">${m ? `Keep ${esc(m.name)}` : "Leave it vacant"}</button>`;
     const hire = (who: CrewMember) => {
       // The one hired leaves the list; the one let go stays at the port, looking for a berth.
-      writePool(key, [...list.filter((c) => c !== who), m]);
-      crew = crew.map((x, j) => (j === i ? who : x));
+      writePool(key, [...list.filter((c) => c !== who), ...(m ? [m] : [])]);
+      crew = i === null ? [...crew, who] : crew.map((x, j) => (j === i ? who : x));
       writeCrew(g.ship.crewSeed, crew);
       poolFunds();
       show("office");
@@ -578,7 +720,7 @@ function office(): () => void {
       const f = file.files?.[0];
       if (!f) return;
       try {
-        hire(fromSaved(await f.text(), m.post));
+        hire(fromSaved(await f.text(), post));
       } catch (err) {
         alert(err instanceof Error ? err.message : String(err));
       }
@@ -586,13 +728,42 @@ function office(): () => void {
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-hire]")) {
       btn.addEventListener("click", () => hire(list[Number(btn.dataset.hire)]!));
     }
-    side.querySelector<HTMLButtonElement>("#keep")?.addEventListener("click", () => showMember(m));
+    side.querySelector<HTMLButtonElement>("#keep")?.addEventListener("click", () => (m ? showMember(m) : show("office")));
+  };
+  /** This week's applicants at this port for a post: as rolled (seeded by port, week and post), or as hiring has left them. */
+  const applicantsFor = async (post: string) => {
+    const key = poolKey(g.at, g.date, post);
+    const postHash = [...post].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 997;
+    const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + Number(g.at) * 31 + weekOf(g.date) * 7 + postHash * 13)) * 2 ** 31);
+    return { key, list: readPool(key) ?? await rollApplicants(post, seed) };
   };
   b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => payCrew(game!, pay));
   b.addEventListener("click", (e) => {
     const el = e.target as HTMLElement;
-    const rep = el.closest("button[data-replace]") as HTMLButtonElement | null;
-    if (rep) { if (!rep.disabled) void showApplicants(Number(rep.dataset.replace)); return; }
+    const btn = el.closest("button") as HTMLButtonElement | null;
+    if (btn?.disabled) return;
+    if (btn?.dataset.replace) { const i = Number(btn.dataset.replace); void showApplicants(crew[i]!.post, crew[i]!.postName, i); return; }
+    if (btn?.dataset.fill) { const s = roster.slots[Number(btn.dataset.fill)]!; void showApplicants(s.post, s.postName, null); return; }
+    if (btn?.dataset.assignbtn) {
+      // A crew member without a post takes a vacant one, at their skill and pay for it.
+      const i = Number(btn.dataset.assignbtn);
+      const post = b.querySelector<HTMLSelectElement>(`select[data-assign="${i}"]`)?.value;
+      if (post) { crew = crew.map((x, j) => (j === i ? asPost(x, post) : x)); writeCrew(g.ship.crewSeed, crew); show("office"); }
+      return;
+    }
+    if (btn?.dataset.letgo) {
+      // Let go at the port: they take their pooled funds and look for a berth here.
+      const i = Number(btn.dataset.letgo), m = crew[i]!;
+      void applicantsFor(m.post).then(({ key, list }) => {
+        writePool(key, [...list, m]);
+        crew = crew.filter((_, j) => j !== i);
+        writeCrew(g.ship.crewSeed, crew);
+        poolFunds();
+        show("office");
+      });
+      return;
+    }
+    if (el.closest("select")) return;
     const row = el.closest("tr[data-i]") as HTMLElement | null;
     if (row) showMember(crew[Number(row.dataset.i)]!);
   });
@@ -601,23 +772,136 @@ function office(): () => void {
   return () => {};
 }
 
+/** What the ship is busy with, soonest done first: "refuelling (1:20 to go), dealing (0:40)". */
+function busyText(g: GameState): string {
+  const b = g.ship.busy;
+  if (!b) return "";
+  return tasksLeft(b).map((t) => `${t.label.toLowerCase()} (${travelLabel(t.left)} to go)`).join(", ");
+}
+
+/** Buttons for what can be done about fuel. */
+function fuelButtons(opts: readonly FuelOption[]): string {
+  return opts.map((o, i) => o.blocked
+    ? `<button type="button" class="act" disabled>${esc(o.label)}: ${esc(o.blocked)}</button>`
+    : `<button type="button" class="act" data-fuel="${i}">${esc(o.label)} · ${esc(o.timeText)}</button>`).join("");
+}
+
+/** Start a fuel option: paid for now, the fuel in the tanks when the task ends. */
+function wireFuel(root: HTMLElement, opts: readonly FuelOption[]): void {
+  for (const btn of root.querySelectorAll<HTMLButtonElement>("button[data-fuel]")) {
+    btn.addEventListener("click", () => {
+      const o = opts[Number(btn.dataset.fuel)];
+      if (!o || o.blocked) return;
+      const label = o.unrefined < 0 ? "Refining fuel" : o.cost ? "Refuelling" : "Skimming fuel";
+      const g1 = { ...game!, ship: { ...game!.ship, credits: game!.ship.credits - o.cost } };
+      writeGame(addTask(g1, { label, hours: o.hours(), fuel: o.fuel, unrefined: o.unrefined }));
+    });
+  }
+}
+
+/** The last repair's outcome, kept across the redraw the repair causes. */
+let repairNote = "";
+
+/** Engineering: the ship's status and maintenance desk. */
 function engineering(): () => void {
-  const power = game!.ship.power;
-  const b = body(`<h3 style="margin-top:0">Power allocation</h3><div class="bars">${POWER_SYSTEMS
-    .map((p) => `<label class="bar"><span>${p.label}</span><input type="range" min="0" max="100" value="${power[p.id]}" data-id="${p.id}"><span class="v">${power[p.id]}%</span></label>`)
-    .join("")}</div>
-    <p class="note">Manoeuvre drive power shows on the Piloting console's LED bar, sensor power on Gunnery's.</p>`);
-  b.addEventListener("input", (e) => {
-    const input = e.target as HTMLInputElement;
-    input.parentElement!.querySelector(".v")!.textContent = `${input.value}%`;
-    const id = input.dataset.id as PowerSystem;
-    writeGame({ ...game!, ship: { ...game!.ship, power: { ...game!.ship.power, [id]: Number(input.value) } } });
+  const g = game!, u = universe!, here = hereOf(u, g);
+  const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
+  const ms = maintState(g);
+  const atPort = atMarket(g) && canTrade(here);
+  const yard = atPort && hasShipyard(here.profile.starport);
+  const faults = g.ship.faults ?? [];
+  const lost = hullLost(g);
+  const used = cargoTons(g), free = SHIP.cargoCapacity - used;
+  const pay = crew.reduce((t, m) => t + m.salary, 0);
+
+  // Refuelling, wherever the ship is: the same as at Piloting.
+  const { system, names } = systemOfWorld(u, here, g.date);
+  const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+  const at = bodyAt(g.ship.loc, bodies);
+  const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main));
+  const unref = g.ship.unrefined ?? 0;
+  const fuelHtml = `${unref > 0.5 ? `<p class="loss">${Math.round(unref)} t of the fuel is unrefined: DM-2 on the jump roll until it is used or refined.</p>` : ""}
+    ${(g.ship.busy?.tasks ?? []).length ? `<p class="note">Busy: ${esc(busyText(g))}.</p>` : ""}
+    ${fuel.length ? fuelButtons(fuel) : (g.ship.busy?.tasks ?? []).some((t) => (t.fuel ?? 0) > 0) ? ""
+      : g.ship.fuel >= SHIP.fuelCapacity - 0.5 ? `<p class="note">The tanks are full.</p>`
+      : `<p class="note">No fuel here. Class A and B starports sell refined fuel, C and D unrefined; a gas giant can be skimmed with fuel scoops.</p>`}`;
+
+  const maintHtml = ms.months
+    ? `<p class="pay due">Maintenance ${ms.months === 1 ? "due" : `skipped ${ms.months} periods`}${ms.days < 0 ? ` since ${ms.due}` : " today"}: <b>${cr(ms.owed)}</b>
+        <button type="button" class="act" id="paymaint" ${ms.canPay ? "" : "disabled"}>Pay for maintenance</button></p>`
+    : `<p class="pay">Next maintenance ${ms.due}, in ${ms.days} day${ms.days === 1 ? "" : "s"}: ${cr(SHIP.maintenance)}.</p>`;
+  const riskHtml = ms.risk
+    ? `<p class="loss">While maintenance is skipped, every period rolls 2D + ${ms.risk}: on 8+ something breaks (${Math.round(chance(ms.risk) * 100)}% next period).</p>`
+    : "";
+
+  const b = body(`
+    <h3 style="margin-top:0">${esc(SHIP.type)} · ${esc(SHIP.name)}</h3>
+    <dl class="status">
+      <dt>Hull</dt><dd>${SHIP.tons.toLocaleString()} t, TL${SHIP.tl}${SHIP.streamlined ? ", streamlined" : ""} · ${SHIP.hullPoints - lost} of ${SHIP.hullPoints} hull points</dd>
+      <dt>Manoeuvre drive</dt><dd>Thrust ${SHIP.thrust}${SHIP.thrust < SHIP.baseThrust ? ` <span class="loss">(of ${SHIP.baseThrust}: damaged)</span>` : ""}</dd>
+      <dt>Jump drive</dt><dd>Jump-${SHIP.jump}${jumpDriveWorks(g) ? "" : ` <span class="loss">disabled</span>`}</dd>
+      <dt>Power plant</dt><dd>${SHIP.power} Power${faults.some((f) => f.kind === "power") ? ` <span class="loss">(damaged: -25%)</span>` : ""}</dd>
+      <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t${SHIP.fuelScoops ? ", fuel scoops" : ""}${SHIP.processorTons ? `, ${SHIP.processorTons} t processor` : ""}</dd>
+      <dt>Hold</dt><dd>${used} of ${SHIP.cargoCapacity} t, ${g.ship.spares} t of it spare parts</dd>
+    </dl>
+    <h3>Fuel</h3>${fuelHtml}
+    <h3>Faults</h3>
+    ${faults.length || lost ? `<table class="faults">
+      ${faults.map((f) => { const r = repairerFor(crew, f.kind); return `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}</span></td>
+        <td>${esc(r.who?.name ?? "Nobody")}: ${r.label} ${r.skill < 0 ? "untrained" : r.skill}, ${Math.round(chance(r.skill + (r.who?.dm.EDU ?? 0)) * 100)}% a try</td>
+        <td class="num"><button type="button" class="small" data-repair="${f.id}">Repair</button></td></tr>`; }).join("")}
+      ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>Routine (6+) Mechanic, 1 t of spares and an hour each</td>
+        <td class="num"><button type="button" class="small" id="repairhull" ${g.ship.spares >= 1 ? "" : "disabled"}>Patch the hull</button></td></tr>` : ""}
+      </table>
+      <p class="note">A repair is an Average (8+) check taking 1D hours; it needs up to a ton of spare parts (fewer the better the check).</p>
+      ` : `<p class="note">No faults reported.</p>`}
+    ${repairNote ? `<p class="m">${esc(repairNote)}</p>` : ""}
+    <h3>Maintenance</h3>
+    ${maintHtml}${riskHtml}
+    <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate ? ` <span class="loss">(${ms.overhaulLate} period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>` : ""}.
+      ${yard ? `<button type="button" class="small" id="overhaul">Overhaul here · ${cr(ms.owed || SHIP.maintenance)}</button>` : ""}</p>
+    <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
+    <h3>Spare parts</h3>
+    ${atPort ? `<p><input type="number" class="tons" id="sparetons" min="0.2" step="0.2" value="1" max="${free}"> t at ${cr(SPARES_PRICE)} a ton
+      <button type="button" class="small" id="buyspares" ${free >= 0.2 ? "" : "disabled"}>Buy</button></p>` : `<p class="note">Sold at starports.</p>`}
+    <h3>Running costs, every four weeks</h3>
+    <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(SHIP.maintenance)}</dd><dt>Total</dt><dd><b>${cr(pay + SHIP.maintenance)}</b></dd></dl>
+    <p class="note">Mortgage, life support and berthing are still to come.</p>`);
+
+  repairNote = "";
+  let attempt = 0;
+  const msg = (t: string) => { repairNote = t; };
+  wireFuel(b, fuel);
+  b.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
+    if (!el || el.disabled) return;
+    if (el.dataset.fuel) {
+      return; // wireFuel handles it
+    } else if (el.id === "paymaint") {
+      const next = payMaintenance(game!); if (next) writeGame(next);
+    } else if (el.id === "overhaul") {
+      const next = overhaul(game!); if (next) writeGame(next);
+    } else if (el.id === "buyspares") {
+      const t = Math.round(Number(b.querySelector<HTMLInputElement>("#sparetons")!.value) * 10) / 10;
+      const next = buySpares(game!, t, free); if (next) writeGame(next);
+    } else if (el.dataset.repair) {
+      const r = repair(game!, crew, el.dataset.repair, ++attempt + Math.floor(game!.hour * 60));
+      msg(r.text); writeGame(r.g);
+    } else if (el.id === "repairhull") {
+      const r = repairHull(game!, crew, ++attempt + Math.floor(game!.hour * 60));
+      msg(r.text); writeGame(r.g);
+    }
   });
+
+  // The jump-drive check, before each jump.
+  const e = atPost(crew, "engineer", "astrogator-engineer");
+  const jdm = skillOf(e, "Engineer", "j-drive") + (e?.dm.EDU ?? 0);
+  const last = g.ship.lastJump;
   content.append(b, sidePanel("Engineering", `
     ${atStation("engineering")}
-    <h3>Condition</h3><dl><dt>Undamaged</dt><dd>${Math.round(game!.ship.condition * 100)}%</dd></dl>
-    <p>No damage reported.</p>
-    <h3>Maintenance</h3><dl><dt>Last overhaul</dt><dd>9 months</dd><dt>Monthly</dt><dd>Cr 4,370</dd></dl>`));
+    <h3>Jump drive</h3>
+    <p>Before each jump the engineer diverts power: Average (8+) Engineer (j-drive), EDU. ${esc(e?.name ?? "Nobody")} makes it ${Math.round(chance(jdm) * 100)}% of the time, and the Effect goes on the jump roll.</p>
+    ${last ? `<h3>Last jump</h3><p>${esc(last.summary)}</p><ol class="log">${last.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>` : ""}`));
   return () => {};
 }
 
@@ -801,6 +1085,7 @@ function settingsPanel(): () => void {
     <h3>Ship's business</h3>
     <fieldset>
       ${check("autoPaySalaries", "Pay salaries automatically", "when they fall due, if the account can cover them")}
+      ${check("autoPayMaintenance", "Pay maintenance automatically", "every four weeks, if the account can cover it")}
       ${check("poolShipShares", "Pool ship shares", "the crew's mustering-out ship shares count towards the ship while they are aboard; they take them when they leave")}
       ${check("poolCredits", "Pool credits", "the crew's mustering-out cash buys them a part of the ship's account; they take that part, profit or loss, when they leave")}
     </fieldset>`);
@@ -848,6 +1133,24 @@ const showWhere = () => {
   showPay();
 };
 
+/** Days in a trading period: markets and freight change every four weeks. */
+const PERIOD_DAYS = 28;
+
+/** Maintenance: paid automatically if the setting says so, else the Poor Maintenance rolls for periods skipped. */
+const upkeep = () => {
+  if (!game || game.ship.jump) return;
+  if (autoPayMaintenance(game)) return;
+  const next = rollPoorMaintenance(game);
+  if (next) { game = next; writeGame(next); }
+};
+
+/** Freight and mail for this world: delivered and paid for on arrival at its starport. */
+const deliverHere = () => {
+  if (!game || !universe) return;
+  const next = deliver(game, universe);
+  if (next) { game = next; writeGame(next); }
+};
+
 /** Bring the crew's pooled benefits into line with who is aboard and the settings. */
 const poolFunds = () => {
   if (!game || !crew.length) return;
@@ -861,13 +1164,19 @@ const showPay = () => {
   const pay = crew.reduce((s, m) => s + m.salary, 0);
   if (autoPay(game!, pay)) return; // the write comes back through onGame
   const p = payState(game!, pay);
-  payBadge.hidden = !p.months;
-  if (!p.months) return;
-  const text = `PAY DUE ${owedText(p)}`;
-  if (payBadge.dataset.text === `${text}${p.canPay}`) return;
-  payBadge.dataset.text = `${text}${p.canPay}`;
-  payBadge.innerHTML = `${text} <button type="button" ${p.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button>`;
-  payBadge.querySelector("button")!.addEventListener("click", () => payCrew(game!, pay));
+  const m = maintState(game!);
+  payBadge.hidden = !p.months && !m.months;
+  if (payBadge.hidden) return;
+  const key = `${p.owed}${p.canPay}${m.owed}${m.canPay}`;
+  if (payBadge.dataset.text === key) return;
+  payBadge.dataset.text = key;
+  const no = "disabled title=\"Not enough credits\"";
+  payBadge.innerHTML = [
+    p.months ? `PAY DUE ${owedText(p)} <button type="button" id="hdr-pay" ${p.canPay ? "" : no}>Pay</button>` : "",
+    m.months ? `MAINTENANCE DUE Cr${m.owed.toLocaleString()} <button type="button" id="hdr-maint" ${m.canPay ? "" : no}>Pay</button>` : "",
+  ].filter(Boolean).join(" · ");
+  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => payCrew(game!, pay));
+  payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => { const next = payMaintenance(game!); if (next) writeGame(next); });
 };
 
 loadUniverse().then(async (u) => {
@@ -880,33 +1189,36 @@ loadUniverse().then(async (u) => {
     content.className = "standby";
     content.textContent = "Hiring the crew...";
     crew = await rollCrew(game.ship.crewSeed);
-  } else if (!crewFits(crew)) {
-    // Another ship design: keep whoever still has a post, hire for the rest.
-    content.className = "standby";
-    content.textContent = "Crewing the new ship...";
-    crew = await fitCrew(crew, game.ship.crewSeed);
+  } else {
+    // Another ship design leaves posts vacant or crew without one: the office
+    // deals with that, one person at a time. Nobody is rolled for it here.
+    const once = withoutCopies(crew);
+    if (once.length !== crew.length) { crew = once; writeCrew(game.ship.crewSeed, crew); }
   }
-  // Another ship design may hold less fuel or cargo.
-  if (game.ship.fuel > SHIP.fuelCapacity || game.ship.cargo > SHIP.cargoCapacity) {
-    game = { ...game, ship: { ...game.ship, fuel: Math.min(game.ship.fuel, SHIP.fuelCapacity), cargo: Math.min(game.ship.cargo, SHIP.cargoCapacity) } };
+  // Another ship design may hold less fuel.
+  if (game.ship.fuel > SHIP.fuelCapacity) {
+    game = { ...game, ship: { ...game.ship, fuel: SHIP.fuelCapacity } };
     writeGame(game);
   }
   poolFunds();
+  applyFaults(game);
+  deliverHere();
+  upkeep();
   show(current);
   showPay();
   // A pooling setting changed (from the settings page, when there is one): put in or pay back.
   window.addEventListener("storage", (e) => { if (e.key === SETTINGS_KEY) { poolFunds(); show(current); } });
   // While under way: the clock in the header, and the panel's countdown.
   watchTrips(() => game, () => { showWhere(); tickPanel?.(); });
-  // A jump or refuel, from either window: redraw the station. A power slider
-  // moving only changes the bridge's LEDs, so the panel is left alone while
-  // it is being dragged.
+  // A jump, a trade or a repair, from either window: redraw the station.
   onGame((g) => {
     const before = game!;
     game = g;
+    applyFaults(g);
+    deliverHere();
+    upkeep();
     showWhere();
-    const { power: _p, ...a } = before.ship, { power: _q, ...b } = g.ship;
-    if (before.at !== g.at || before.date !== g.date || before.hour !== g.hour || JSON.stringify(a) !== JSON.stringify(b)) show(current);
+    if (before.at !== g.at || before.date !== g.date || before.hour !== g.hour || JSON.stringify(before.ship) !== JSON.stringify(g.ship)) show(current);
   });
 }).catch((err) => {
   content.className = "standby";

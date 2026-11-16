@@ -13,6 +13,7 @@ import { progress, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
 import { readSettings } from "./settings";
 import { dice } from "./rules";
+import type { Fault } from "./upkeep";
 
 export { SHIP };
 
@@ -62,6 +63,62 @@ export function startJump(to: string, arrival: Jump["arrival"], hours = 148 + di
   };
 }
 
+/**
+ * What the ship is busy with where it is: refuelling, refining, a broker's
+ * deal. Several can run at once. They run in real time like travel, on one
+ * clock (hours since the ship got busy), and the bridge HUD lists them,
+ * shortest first, each with a fast-forward to its end. When the last ends,
+ * the game clock moves on by the time they took.
+ */
+export interface Task {
+  label: string;
+  /** Busy-clock hours at which it started, and how long it takes. */
+  startH: number;
+  hours: number;
+  /** What it adds to the tanks when done (fuel, and how much of that is unrefined). */
+  fuel?: number;
+  unrefined?: number;
+}
+
+export interface Busy {
+  /** The busy clock: originH hours at originReal (ms), running at `rate` game hours per real hour... */
+  originReal: number;
+  originH: number;
+  rate: number;
+  /** ...until it reaches ffUntil (a fast-forward), then back to real time. */
+  ffUntil?: number;
+  tasks: Task[];
+}
+
+/** Hours on the busy clock now. */
+export function busyHours(b: Busy, at = Date.now()): number {
+  const h = b.originH + ((at - b.originReal) / 3_600_000) * b.rate;
+  if (b.ffUntil === undefined || h <= b.ffUntil) return h;
+  const reached = b.originReal + ((b.ffUntil - b.originH) / b.rate) * 3_600_000;
+  return b.ffUntil + (at - reached) / 3_600_000;
+}
+
+/** Start something the ship is busy with, alongside anything already running. */
+export function addTask(g: GameState, task: Omit<Task, "startH">): GameState {
+  const b = g.ship.busy ?? { originReal: Date.now(), originH: 0, rate: 1, tasks: [] };
+  return { ...g, ship: { ...g.ship, busy: { ...b, tasks: [...b.tasks, { ...task, startH: busyHours(b) }] } } };
+}
+
+/** The tasks, soonest done first, with the busy-clock hours left on each. */
+export function tasksLeft(b: Busy, at = Date.now()): (Task & { left: number; end: number })[] {
+  const h = busyHours(b, at);
+  return b.tasks.map((t) => ({ ...t, end: t.startH + t.hours, left: Math.max(0, t.startH + t.hours - h) })).sort((x, y) => x.end - y.end);
+}
+
+/** Fast-forward to a task's end: about four seconds of real time, then real time again. */
+export function fastForwardTo(g: GameState, end: number): GameState {
+  const b = g.ship.busy;
+  if (!b) return g;
+  const h = busyHours(b);
+  if (end <= h + 0.001) return g;
+  return { ...g, ship: { ...g.ship, busy: { ...b, originReal: Date.now(), originH: h, rate: ((end - h) * 3_600_000) / 4000, ffUntil: end } } };
+}
+
 /** Real milliseconds left until the ship emerges. */
 export function jumpRemainingMs(j: Jump, at = Date.now()): number {
   return Math.max(0, j.realStart + j.realMs - at);
@@ -70,6 +127,12 @@ export function jumpRemainingMs(j: Jump, at = Date.now()): number {
 export function jumpProgress(j: Jump, at = Date.now()): number {
   return Math.max(0, Math.min(1, (at - j.realStart) / j.realMs));
 }
+
+/** A lot in the hold. */
+export type Lot =
+  | { kind: "goods"; d66: number; name: string; tons: number; /** Cr per ton, broker's cut included. */ paid: number; from: string; bought: string }
+  | { kind: "freight"; id: string; tons: number; from: string; to: string; fee: number; due: string }
+  | { kind: "mail"; id: string; tons: number; containers: number; from: string; to: string; fee: number };
 
 /** The ship's running figures. */
 export interface ShipState {
@@ -95,23 +158,29 @@ export interface ShipState {
   crewSeed: number;
   /** Tons of fuel in the tanks. */
   fuel: number;
-  /** Tons of cargo aboard. */
-  cargo: number;
-  /** 0 to 1: how much of the ship is undamaged. */
+  /** How much of it is unrefined (DM-2 on the jump roll while there is any). */
+  unrefined?: number;
+  /** Busy where it is: refuelling, refining, dealing. */
+  busy?: Busy;
+  /** What is in the hold: speculative goods, freight and mail (trade/market.ts). */
+  hold: Lot[];
+  /** This period's dealings: tons bought from each market, freight taken, brokers hired (trade/market.ts). */
+  market?: Record<string, number>;
+  /** The latest dealings and deliveries, newest first. */
+  log?: string[];
+  /** 0 to 1: how much of the hull is undamaged. */
   condition: number;
-  /** Power allocation by system, percent, set at Engineering. */
-  power: Record<PowerSystem, number>;
+  /** When maintenance next falls due (every four weeks, upkeep.ts). */
+  maintDue: string;
+  /** Poor Maintenance rolls already made for the periods now skipped. */
+  maintRolled?: number;
+  /** The last annual overhaul at a shipyard. */
+  lastOverhaul: string;
+  /** What is broken (upkeep.ts). */
+  faults?: Fault[];
+  /** Tons of spare parts aboard, in the hold. */
+  spares: number;
 }
-
-export type PowerSystem = "plant" | "manoeuvre" | "jump" | "sensors" | "life";
-
-export const POWER_SYSTEMS: { id: PowerSystem; label: string }[] = [
-  { id: "plant", label: "Power plant" },
-  { id: "manoeuvre", label: "Manoeuvre drive" },
-  { id: "jump", label: "Jump drive" },
-  { id: "sensors", label: "Sensors" },
-  { id: "life", label: "Life support" },
-];
 
 const KEY = "traveller1.game";
 
@@ -122,9 +191,11 @@ function freshShip(loc: Location = { mode: "orbit", body: "main" }): ShipState {
     payDue: "",
     crewSeed: Math.floor(Math.random() * 2 ** 31),
     fuel: SHIP.fuelCapacity,
-    cargo: 18,
+    hold: [],
     condition: 1,
-    power: { plant: 82, manoeuvre: 35, jump: 5, sensors: 60, life: 90 },
+    maintDue: "",
+    lastOverhaul: "",
+    spares: 0,
   };
 }
 
@@ -136,7 +207,15 @@ export function readGame(): GameState | null {
     if (typeof s.at !== "string" || typeof s.date !== "string") return null;
     const fresh = freshShip();
     const held = (s.ship ?? {}) as Partial<ShipState> & { place?: string };
-    const ship: ShipState = { ...fresh, ...held, power: { ...fresh.power, ...(held.power ?? {}) } };
+    const ship: ShipState = { ...fresh, ...held };
+    // Saves from before Engineering was the status desk: no power sliders; maintenance from now.
+    delete (ship as { power?: unknown }).power;
+    if (!ship.maintDue) ship.maintDue = addDays(s.date, 28);
+    if (!ship.lastOverhaul) ship.lastOverhaul = s.date;
+    if (typeof ship.spares !== "number") ship.spares = 0;
+    // Saves from before there was a hold (a number of tons, never anything in particular).
+    if (!Array.isArray(held.hold)) ship.hold = [];
+    delete (ship as { cargo?: number }).cargo;
     // Saves from before the crew were paid: the first pay day four weeks on.
     if (typeof held.payDue !== "string" || !held.payDue) ship.payDue = addDays(s.date, 28);
     // Saves from before the crew came from Char-Gen.
@@ -173,6 +252,11 @@ export function onGame(f: (s: GameState) => void): void {
   }
 }
 
+function dayOfDate(date: string): number {
+  const d = parseImperialDate(date);
+  return d ? d.year * DAYS_IN_YEAR + d.day : 0;
+}
+
 /** The date some days later. */
 export function addDays(date: string, days: number): string {
   const d = parseImperialDate(date) ?? { day: 1, year: 1105 };
@@ -190,8 +274,11 @@ export function later(g: GameState, hours: number): GameState {
 
 /** The state as it is now: part-way through a trip, the clock has moved on part-way. */
 export function now(g: GameState): GameState {
-  const t = g.ship.trip, j = g.ship.jump;
-  return t ? later(g, t.hours * progress(t)) : j ? later(g, j.hours * jumpProgress(j)) : g;
+  const t = g.ship.trip, j = g.ship.jump, b = g.ship.busy;
+  if (t) return later(g, t.hours * progress(t));
+  if (j) return later(g, j.hours * jumpProgress(j));
+  if (b) return later(g, Math.min(busyHours(b), Math.max(0, ...b.tasks.map((k) => k.startH + k.hours))));
+  return g;
 }
 
 /** A trip that has finished playing, settled: the ship at its destination and the clock moved on. */
@@ -207,6 +294,19 @@ export function settled(g: GameState): GameState | null {
       ship: { ...ship, loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks } },
     };
   }
+  const b = g.ship.busy;
+  if (b) {
+    // Tasks that have ended: their fuel goes in the tanks. When the last ends, the clock moves on.
+    const h = busyHours(b);
+    const done = b.tasks.filter((k) => k.startH + k.hours <= h);
+    if (!done.length) return null;
+    const fuel = g.ship.fuel + done.reduce((s, k) => s + (k.fuel ?? 0), 0);
+    const unrefined = Math.max(0, (g.ship.unrefined ?? 0) + done.reduce((s, k) => s + (k.unrefined ?? 0), 0));
+    const rest = b.tasks.filter((k) => !done.includes(k));
+    if (rest.length) return { ...g, ship: { ...g.ship, fuel, unrefined, busy: { ...b, tasks: rest } } };
+    const { busy: _done, ...ship } = g.ship;
+    return { ...later(g, Math.max(...b.tasks.map((k) => k.startH + k.hours))), ship: { ...ship, fuel, unrefined } };
+  }
   const t = g.ship.trip;
   if (!t || progress(t) < 1) return null;
   const { trip: _done, ...ship } = g.ship;
@@ -221,7 +321,7 @@ export function settled(g: GameState): GameState | null {
 export function watchTrips(get: () => GameState | null, tick: (g: GameState) => void): void {
   setInterval(() => {
     const g = get();
-    if (!g?.ship.trip && !g?.ship.jump) return;
+    if (!g?.ship.trip && !g?.ship.jump && !g?.ship.busy) return;
     const done = settled(g);
     if (done) writeGame(done);
     else tick(g);
@@ -243,7 +343,7 @@ export function startState(u: Universe): GameState {
   // A new game starts docked at the highport where there is one.
   const loc: Location = starportOf(start.uwp, start.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
   // The crew are paid four weeks after the game begins, and every four weeks after.
-  const state = { at: start.at, date: u.date, hour: 0, ship: { ...freshShip(loc), payDue: addDays(u.date, 28) } };
+  const state = { at: start.at, date: u.date, hour: 0, ship: { ...freshShip(loc), payDue: addDays(u.date, 28), maintDue: addDays(u.date, 28), lastOverhaul: u.date } };
   writeGame(state);
   return state;
 }
@@ -260,13 +360,23 @@ export function indicatorFor(station: string, g: GameState): Indicator {
     case "astrogation":
       return { value: s.fuel / SHIP.fuelCapacity, text: `Fuel ${Math.round(s.fuel)} of ${SHIP.fuelCapacity} t` };
     case "comms":
-      return { value: s.cargo / SHIP.cargoCapacity, text: `Cargo ${s.cargo} of ${SHIP.cargoCapacity} t` };
-    case "engineering":
-      return { value: s.condition, text: `Undamaged ${Math.round(s.condition * 100)}%` };
+    {
+      const tons = s.hold.reduce((t, l) => t + l.tons, 0) + s.spares;
+      return { value: tons / SHIP.cargoCapacity, text: `Cargo ${tons} of ${SHIP.cargoCapacity} t` };
+    }
+    case "engineering": {
+      // Maintenance: full when paid up and nothing broken; down a quarter for each period skipped or fault.
+      const days = dayOfDate(s.maintDue) - dayOfDate(g.date);
+      const skipped = days > 0 ? 0 : Math.floor(-days / 28) + 1;
+      const faults = s.faults?.length ?? 0;
+      return { value: 1 - 0.25 * (skipped + faults), text: faults ? `${faults} fault${faults === 1 ? "" : "s"}` : skipped ? `Maintenance ${skipped} period${skipped === 1 ? "" : "s"} skipped` : "Maintenance up to date" };
+    }
     case "piloting":
-      return { value: s.power.manoeuvre / 100, text: `Manoeuvre drive power ${s.power.manoeuvre}%` };
+      return { value: s.condition, text: `Hull ${Math.round(s.condition * 100)}%` };
     case "gunnery":
-      return { value: s.power.sensors / 100, text: `Sensor power ${s.power.sensors}%` };
+      return SHIP.armed
+        ? { value: s.faults?.some((f) => f.kind === "weapon") ? 0.5 : 1, text: s.faults?.some((f) => f.kind === "weapon") ? "A weapon is faulty" : "Weapons ready" }
+        : { value: 0, text: "No weapons" };
     case "office":
       // Funds: a full bar at Cr200,000 or more in the account.
       return { value: s.credits / 200_000, text: `Credits Cr${s.credits.toLocaleString()}` };

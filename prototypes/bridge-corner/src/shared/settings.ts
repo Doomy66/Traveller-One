@@ -17,6 +17,8 @@ export interface Settings {
   jumpStyle: number;
   /** Pay the crew's salaries automatically when they fall due (if the account can cover them). */
   autoPaySalaries: boolean;
+  /** Pay maintenance automatically when it falls due (if the account can cover it). */
+  autoPayMaintenance: boolean;
   /** The crew's mustering-out ship shares count towards the ship while they are aboard. */
   poolShipShares: boolean;
   /** The crew's mustering-out cash buys them a share of the ship's account; they cash it in, profit or loss, when they leave. */
@@ -25,7 +27,7 @@ export interface Settings {
 
 export const SETTINGS_KEY = "traveller1.settings";
 const KEY = SETTINGS_KEY;
-const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, poolShipShares: false, poolCredits: false };
+const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, poolShipShares: false, poolCredits: false };
 
 export function readSettings(): Settings {
   try {

@@ -42,7 +42,7 @@ function best(crew: readonly CrewMember[], skill: string, spec?: string): CrewMe
  * decide where it will emerge, a week later.
  */
 export function makeJump(u: Universe, from: World, to: World, targetKey: string, date: string, insideShadow: boolean,
-  crew: readonly CrewMember[]): { hours: number; arrival: Jump["arrival"] } {
+  crew: readonly CrewMember[], extra: { label: string; dm: number }[] = []): { hours: number; arrival: Jump["arrival"] } {
   const e = atPost(crew, "engineer", "astrogator-engineer") ?? best(crew, "Engineer", "j-drive");
   const power = check(`Engineer (j-drive) (${e?.name ?? "nobody"})`, 8, [
     { label: "skill", dm: skillOf(e, "Engineer", "j-drive") },
@@ -50,7 +50,8 @@ export function makeJump(u: Universe, from: World, to: World, targetKey: string,
   ]);
   const jump = check("Jump", 8, [
     { label: "power Effect", dm: power.effect },
-    ...(insideShadow ? [{ label: "inside 100 diameters", dm: -8 }] : []),
+    ...(insideShadow ? [{ label: "inside 100 diameters", dm: -4 }] : []),
+    ...extra,
   ]);
   const outcome = jumpOutcome(jump.total);
   const hours = 148 + dice(6);
