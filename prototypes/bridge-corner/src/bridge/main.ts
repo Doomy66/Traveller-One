@@ -4,7 +4,8 @@ import { buildRoom } from "./room";
 import { buildSpace } from "./space";
 import { buildConsoles, chairs, showIndicator, type Console } from "./consoles";
 import { buildCanopy } from "./canopy";
-import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf } from "../shared/universe";
+import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, UNIVERSE_REV_KEY } from "../shared/universe";
+import { SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, type GameState } from "../shared/game";
 import { lookOf, type WorldLook } from "./world";
@@ -569,6 +570,9 @@ function setupStations(scene: B.Scene, consoles: Console[]): void {
 }
 
 let secondScreen: Promise<boolean> | null = null;
+
+// A new ship or universe, chosen on the terminal's Settings tab: start again from it.
+window.addEventListener("storage", (e) => { if (e.key === SHIP_KEY || e.key === UNIVERSE_REV_KEY) location.reload(); });
 
 // At the start: the terminal window on a second monitor, if there is one and the settings want a window.
 if (window.traveller && readSettings().terminal !== "popup") {

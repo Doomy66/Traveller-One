@@ -47,11 +47,59 @@ export function loadUniverse(): Promise<Universe> {
 }
 
 async function read(): Promise<{ path: string; text: string }> {
+  // A file loaded on the Settings tab comes first.
+  const stored = await storedUniverse().catch(() => null);
+  if (stored) return stored;
   if (window.traveller) return window.traveller.readUniverse();
   // Browser-only mode: the dev server hands the file over.
   const res = await fetch("/universe");
   if (!res.ok) throw new Error(`No universe file: ${await res.text()}`);
   return { path: decodeURIComponent(res.headers.get("X-Universe-Path") ?? "universe"), text: await res.text() };
+}
+
+// ---- A universe file loaded on the Settings tab -------------------------------
+// Kept in IndexedDB (a sector file is half a megabyte, too much for
+// localStorage); both windows read it from there. Changing it bumps a key in
+// localStorage so the other window knows to reload.
+
+export const UNIVERSE_REV_KEY = "traveller1.universe.rev";
+const DB = "traveller1", STORE = "files", FILE = "universe";
+
+function db(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+async function tx<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const r = f(d.transaction(STORE, mode).objectStore(STORE));
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+/** The universe file loaded on the Settings tab, if there is one. */
+export async function storedUniverse(): Promise<{ path: string; text: string } | null> {
+  return (await tx("readonly", (s) => s.get(FILE) as IDBRequest<{ path: string; text: string } | undefined>)) ?? null;
+}
+
+/** Keep a universe file to play in (checked first: throws if it is not a sector or subsector). */
+export async function storeUniverse(path: string, text: string): Promise<Universe> {
+  const u = fromText(text, path);
+  await tx("readwrite", (s) => s.put({ path, text }, FILE));
+  localStorage.setItem(UNIVERSE_REV_KEY, String(Date.now()));
+  return u;
+}
+
+/** Go back to the default universe file. */
+export async function clearStoredUniverse(): Promise<void> {
+  await tx("readwrite", (s) => s.delete(FILE));
+  localStorage.setItem(UNIVERSE_REV_KEY, String(Date.now()));
 }
 
 export function fromText(text: string, path: string): Universe {

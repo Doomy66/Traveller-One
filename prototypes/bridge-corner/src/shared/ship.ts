@@ -1,11 +1,18 @@
 /**
- * The player's ship, from Traveller-Ship-Design: the catalogue's Far Trader,
+ * The player's ship, from Traveller-Ship-Design: a design from its catalogue
+ * (the Far Trader to start with) or a .ship file saved from the designer,
  * read and worked out by that repository's own engine. Thrust, jump, fuel and
  * cargo all come from the design's sheet, so another design gives another
- * ship.
+ * ship. Chosen on the terminal's Settings tab; kept in localStorage, and both
+ * windows reload when it changes.
  */
 import farTrader from "@shipdesign/catalogue/Far-Trader.ship?raw";
-import { parse } from "@shipdesign/io/save";
+import { parse, serialise } from "@shipdesign/io/save";
+import { CATALOGUE } from "@shipdesign/catalogue/index";
+import { FREE_TRADER } from "@shipdesign/fixtures/freeTrader";
+import { SCOUT_COURIER } from "@shipdesign/fixtures/scoutCourier";
+import { PATROL_CORVETTE } from "@shipdesign/fixtures/patrolCorvette";
+import { DESTROYER_ESCORT } from "@shipdesign/fixtures/destroyerEscort";
 import { sheet } from "@shipdesign/engine/sheet";
 import type { Design } from "@shipdesign/engine/design";
 
@@ -62,4 +69,51 @@ function shipFrom(text: string, name: string): Ship {
   };
 }
 
-export const SHIP: Ship = shipFrom(farTrader, "Kestrel's Margin");
+/** A design's text as read back and saved again, so two copies of one design compare equal. */
+function normal(text: string): string {
+  const d = parse(text);
+  return d ? serialise(d) : text;
+}
+
+/** Every design the designer comes with: its four High Guard fixtures and its catalogue, smallest first. */
+export const DESIGNS: readonly { name: string; tons: number; text: string }[] = [
+  ...[FREE_TRADER, SCOUT_COURIER, PATROL_CORVETTE, DESTROYER_ESCORT].map((d) => ({ name: d.name, tons: d.hull.tons, text: normal(serialise(d)) })),
+  ...CATALOGUE.map((e) => ({ name: e.design.name, tons: e.design.hull.tons, text: normal(serialise(e.design)) })),
+].sort((a, b) => a.tons - b.tons || a.name.localeCompare(b.name));
+
+export const SHIP_KEY = "traveller1.ship";
+const DEFAULT_NAME = "Kestrel's Margin";
+
+/** The ship as chosen: its name and its design (a .ship file's text). */
+export interface ShipChoice {
+  name: string;
+  design: string;
+}
+
+export function readShipChoice(): ShipChoice {
+  try {
+    const raw = localStorage.getItem(SHIP_KEY);
+    if (raw) {
+      const c = JSON.parse(raw) as Partial<ShipChoice>;
+      if (typeof c.design === "string" && parse(c.design)) return { name: c.name?.trim() || DEFAULT_NAME, design: normal(c.design) };
+    }
+  } catch { /* fall through */ }
+  // As the designer saves it, so it matches its entry in DESIGNS.
+  return { name: DEFAULT_NAME, design: normal(farTrader) };
+}
+
+/**
+ * Choose the ship: a new design (a .ship file's text, checked here; throws if
+ * it is not one) and/or a new name. The pages reload to build it.
+ */
+export function writeShipChoice(c: Partial<ShipChoice>): void {
+  const next = { ...readShipChoice(), ...c };
+  shipFrom(next.design, next.name);
+  localStorage.setItem(SHIP_KEY, JSON.stringify(next));
+}
+
+/** The ship, built once per page from the choice. */
+export const SHIP: Ship = (() => {
+  const c = readShipChoice();
+  try { return shipFrom(c.design, c.name); } catch { return shipFrom(farTrader, c.name); }
+})();

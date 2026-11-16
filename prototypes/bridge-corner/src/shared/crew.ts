@@ -81,13 +81,31 @@ export function readCrew(seed: number): CrewMember[] | null {
   }
 }
 
+/** The Char-Gen posts the ship's design calls for, one per person. */
+function postsOfShip(): string[] {
+  return SHIP.crew.flatMap((c) => Array.from({ length: c.count }, () => DESIGNER_POSTS[c.role]).filter((p): p is string => !!p));
+}
+
 /** Roll the ship's crew with Char-Gen. Takes a moment: every post is a lifepath or several. */
 export async function rollCrew(seed: number, onProgress?: (done: number, of: number, post: string) => void): Promise<CrewMember[]> {
+  return fitCrew([], seed, onProgress);
+}
+
+/**
+ * The crew for the ship's design as it is now: those already aboard keep any
+ * post the design still calls for; posts nobody holds are filled by Char-Gen;
+ * anyone whose post the design no longer has leaves.
+ */
+export async function fitCrew(existing: readonly CrewMember[], seed: number,
+  onProgress?: (done: number, of: number, post: string) => void): Promise<CrewMember[]> {
   const random = seededRandom(seed);
   const nextSeed = () => Math.floor(random() * 2 ** 31);
-  const posts = SHIP.crew.flatMap((c) => Array.from({ length: c.count }, () => DESIGNER_POSTS[c.role]).filter((p): p is string => !!p));
+  const posts = postsOfShip();
+  const left = [...existing];
   const crew: CrewMember[] = [];
   for (const [i, id] of posts.entries()) {
+    const k = left.findIndex((m) => m.post === id);
+    if (k >= 0) { crew.push(left.splice(k, 1)[0]!); continue; }
     onProgress?.(i, posts.length, id);
     // Engineers as Char-Gen rolls them by default: any of j-drive, m-drive or power.
     const post = findPosition(id);
@@ -96,6 +114,12 @@ export async function rollCrew(seed: number, onProgress?: (done: number, of: num
   }
   writeCrew(seed, crew);
   return crew;
+}
+
+/** Whether the crew fill exactly the posts the ship's design calls for. */
+export function crewFits(crew: readonly CrewMember[]): boolean {
+  const want = postsOfShip().sort().join(",");
+  return crew.map((m) => m.post).sort().join(",") === want;
 }
 
 /**

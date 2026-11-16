@@ -1,11 +1,14 @@
 import { STATIONS, station, type StationId } from "../shared/stations";
-import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, type Universe, type World } from "../shared/universe";
+import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, storeUniverse, clearStoredUniverse, storedUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
+import { DESIGNS, readShipChoice, writeShipChoice, SHIP_KEY } from "../shared/ship";
+import { subsectorLetter } from "@planethex/location";
+import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, SHIP, POWER_SYSTEMS, type GameState, type PowerSystem } from "../shared/game";
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, progress, tripPosition, type Location } from "../shared/travel";
 import { bodiesOf, portOf } from "../shared/bodies";
 import { refuelHere } from "../shared/refuel";
 import { jumpTargets, plotJump, makeJump } from "../shared/jumping";
-import { readCrew, rollCrew, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, atPost, skillOf, type CrewMember } from "../shared/crew";
+import { readCrew, rollCrew, fitCrew, crewFits, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, atPost, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
@@ -31,6 +34,9 @@ const tabs = document.getElementById("tabs")!;
 const content = document.getElementById("content")!;
 const closeBtn = document.getElementById("close") as HTMLButtonElement;
 const where = document.getElementById("where")!;
+document.getElementById("shipname")!.innerHTML = `${esc(SHIP.type.toUpperCase())} <b>${esc(SHIP.name.toUpperCase())}</b>`;
+// A new ship or universe, chosen in either window: start again from it.
+window.addEventListener("storage", (e) => { if (e.key === SHIP_KEY || e.key === UNIVERSE_REV_KEY) location.reload(); });
 /** In the header, from every station: pay owed, with a button to pay it. */
 const payBadge = document.createElement("span");
 payBadge.id = "paydue";
@@ -143,8 +149,10 @@ function hereOf(u: Universe, g: GameState): World {
   return u.byHex.get(g.at)!;
 }
 
-const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
-const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ENTITIES[c]!);
+// A function, not a const, so the header can use it before this line runs.
+function esc(t: string): string {
+  return t.replace(/[&<>"]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;"));
+}
 
 /** A world's profile read out position by position, by PlanetHex. */
 function worldInfo(u: Universe, w: World): string {
@@ -615,6 +623,158 @@ function engineering(): () => void {
 
 // ---- Settings ---------------------------------------------------------------
 
+/** Every place in a system the ship can be put: in orbit, landed, docked, clear of the shadows. */
+function placesIn(u: Universe, w: World, date: string): { label: string; loc: Location; key: string }[] {
+  const { system, names } = systemOfWorld(u, w, date);
+  const bodies = bodiesOf(system, names, starportOf(w.uwp, w.seed).highport);
+  const out: { label: string; loc: Location; key: string }[] = [];
+  const add = (loc: Location) => out.push({ label: describe(loc, bodies), loc, key: `${loc.mode}|${bodyAt(loc, bodies).key}` });
+  for (const b of bodies) {
+    if (b.kind === "highport") { add({ mode: "docked", body: b.key }); continue; }
+    if (b.kind === "belt" && !b.main) continue;
+    if (portOf(b)) add({ mode: "landed", body: b.key });
+    add({ mode: "orbit", body: b.key });
+  }
+  add({ mode: "clear", body: "main" });
+  return out;
+}
+
+/** "landed|o3": a location as placesIn keys it, whatever body key it was saved with. */
+function placeKey(u: Universe, w: World, g: GameState): string {
+  const { system, names } = systemOfWorld(u, w, g.date);
+  const bodies = bodiesOf(system, names, starportOf(w.uwp, w.seed).highport);
+  return `${g.ship.loc.mode}|${bodyAt(g.ship.loc, bodies).key}`;
+}
+
+/** The Settings tab's Game section: the ship, the date, where, the funds. Anything can be changed, mid-game too. */
+function gameSettings(): string {
+  const g = game!, u = universe!;
+  const here = hereOf(u, g);
+  const choice = readShipChoice();
+  const known = DESIGNS.findIndex((d) => d.text === choice.design);
+  const letters = [...u.subsectorNames.keys()].sort();
+  const h = Math.floor(g.hour), m = Math.floor((g.hour - h) * 60);
+  return `
+    <h3 style="margin-top:0">Game</h3>
+    <fieldset><legend>Ship</legend>
+      <label class="row">Name <input type="text" id="g-name" value="${esc(SHIP.name)}" maxlength="40"></label>
+      <label class="row">Design <select id="g-design">
+        ${known < 0 ? `<option value="-1" selected>${esc(SHIP.type)} (from a file)</option>` : ""}
+        ${DESIGNS.map((d, i) => `<option value="${i}" ${i === known ? "selected" : ""}>${esc(d.name)} · ${d.tons.toLocaleString()} t</option>`).join("")}
+      </select></label>
+      <button type="button" class="small" id="g-loadship">Load a .ship file...</button>
+      <input type="file" id="g-shipfile" accept=".ship,.json,application/json" hidden>
+      <p class="m">${esc(SHIP.type)}: ${SHIP.tons.toLocaleString()} t, Thrust ${SHIP.thrust}, Jump-${SHIP.jump}, fuel ${SHIP.fuelCapacity} t, cargo ${SHIP.cargoCapacity} t${SHIP.streamlined ? ", streamlined" : ""}${SHIP.fuelScoops ? ", fuel scoops" : ""}. Another design reloads both windows; the crew are fitted to its posts (those whose post it still has stay, Char-Gen fills the rest).</p>
+    </fieldset>
+    <fieldset><legend>Date and time</legend>
+      <label class="row">Imperial date <input type="text" id="g-date" value="${g.date}" size="9"></label>
+      <label class="row">Time <input type="time" id="g-time" value="${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}"></label>
+      <p class="m" id="g-dateerr"></p>
+    </fieldset>
+    <fieldset><legend>Where</legend>
+      <p class="m">Universe: <b>${esc(u.name)}</b> · ${esc(u.path)}</p>
+      <button type="button" class="small" id="g-loaduni">Load a PlanetHex file...</button>
+      <input type="file" id="g-unifile" accept=".sector,.subsector,.json" hidden>
+      <button type="button" class="small" id="g-defaultuni" hidden>Use the default file</button>
+      <label class="row">Subsector <select id="g-sub">${letters.map((l) => `<option value="${l}" ${l === subsectorLetter(here.hex) ? "selected" : ""}>${l} · ${esc(u.subsectorNames.get(l) ?? "")}</option>`).join("")}</select></label>
+      <label class="row">System <select id="g-sys"></select></label>
+      <label class="row">Place <select id="g-place"></select></label>
+      <button type="button" class="act" id="g-move">Move the ship there</button>
+      <p class="m">Moving ends any manoeuvre, jump or plotted course.</p>
+    </fieldset>
+    <fieldset><legend>Funds</legend>
+      <label class="row">Credits <input type="number" id="g-credits" value="${Math.round(g.ship.credits)}" step="1000"></label>
+    </fieldset>`;
+}
+
+function wireGameSettings(b: HTMLElement): void {
+  const u = universe!;
+  const $ = <T extends HTMLElement>(id: string) => b.querySelector<T>(`#${id}`)!;
+  // Ship: name and design.
+  $<HTMLInputElement>("g-name").addEventListener("change", (e) => {
+    const name = (e.target as HTMLInputElement).value.trim();
+    if (name) { writeShipChoice({ name }); location.reload(); }
+  });
+  $<HTMLSelectElement>("g-design").addEventListener("change", (e) => {
+    const i = Number((e.target as HTMLSelectElement).value);
+    if (i >= 0) { writeShipChoice({ design: DESIGNS[i]!.text }); location.reload(); }
+  });
+  const shipFile = $<HTMLInputElement>("g-shipfile");
+  $("g-loadship").addEventListener("click", () => shipFile.click());
+  shipFile.addEventListener("change", async () => {
+    const f = shipFile.files?.[0];
+    if (!f) return;
+    try { writeShipChoice({ design: await f.text() }); location.reload(); } catch (err) { alert(err instanceof Error ? err.message : String(err)); }
+  });
+  // Date and time.
+  const setWhen = () => {
+    const date = $<HTMLInputElement>("g-date").value.trim();
+    const [hh, mm] = $<HTMLInputElement>("g-time").value.split(":").map(Number);
+    if (!parseImperialDate(date)) { $("g-dateerr").textContent = "A date is three digits for the day (001 to 365), a dash and the year: 007-1105."; return; }
+    $("g-dateerr").textContent = "";
+    writeGame({ ...game!, date, hour: (hh ?? 0) + (mm ?? 0) / 60 });
+  };
+  $("g-date").addEventListener("change", setWhen);
+  $("g-time").addEventListener("change", setWhen);
+  // Where: subsector, system, place.
+  const sub = $<HTMLSelectElement>("g-sub"), sys = $<HTMLSelectElement>("g-sys"), place = $<HTMLSelectElement>("g-place");
+  let places: { label: string; loc: Location; key: string }[] = [];
+  const fillPlaces = () => {
+    const w = u.byHex.get(sys.value);
+    places = w ? placesIn(u, w, game!.date) : [];
+    const atNow = w && w.at === game!.at ? placeKey(u, w, game!) : "";
+    place.innerHTML = places.map((p, i) => `<option value="${i}" ${p.key === atNow ? "selected" : ""}>${esc(p.label)}</option>`).join("");
+  };
+  const fillSystems = () => {
+    const ws = u.worlds.filter((w) => subsectorLetter(w.hex) === sub.value).sort((a, c) => a.at.localeCompare(c.at));
+    sys.innerHTML = ws.map((w) => `<option value="${w.at}" ${w.at === game!.at ? "selected" : ""}>${w.at} ${esc(w.name)} · ${w.uwp}</option>`).join("");
+    fillPlaces();
+  };
+  sub.addEventListener("change", fillSystems);
+  sys.addEventListener("change", fillPlaces);
+  fillSystems();
+  $("g-move").addEventListener("click", () => {
+    const p = places[Number(place.value)], w = u.byHex.get(sys.value);
+    if (!p || !w) return;
+    const { trip: _t, jump: _j, plot: _p, ...ship } = game!.ship;
+    writeGame({ ...game!, at: w.at, ship: { ...ship, loc: p.loc } });
+  });
+  // Universe: a PlanetHex file, kept for both windows.
+  const uniFile = $<HTMLInputElement>("g-unifile");
+  $("g-loaduni").addEventListener("click", () => uniFile.click());
+  void storedUniverse().then((s) => { $("g-defaultuni").hidden = !s; }).catch(() => {});
+  uniFile.addEventListener("change", async () => {
+    const f = uniFile.files?.[0];
+    if (!f) return;
+    try {
+      const text = await f.text();
+      moveInto(fromText(text, f.name));
+      await storeUniverse(f.name, text);
+      location.reload();
+    } catch (err) { alert(err instanceof Error ? err.message : String(err)); }
+  });
+  $("g-defaultuni").addEventListener("click", async () => {
+    await clearStoredUniverse();
+    location.reload();
+  });
+  // Funds.
+  $<HTMLInputElement>("g-credits").addEventListener("change", (e) => {
+    const v = Number((e.target as HTMLInputElement).value);
+    if (Number.isFinite(v)) writeGame({ ...game!, ship: { ...game!.ship, credits: Math.round(v) } });
+  });
+}
+
+/** Put the ship somewhere in a new universe: the same hex if it has a world there, else its first class A port. */
+function moveInto(nu: Universe): void {
+  const g = game!;
+  if (nu.byHex.has(g.at)) return;
+  const w = nu.worlds.find((x) => x.profile.starport === "A") ?? nu.worlds[0];
+  if (!w) throw new Error("That file has no worlds in it.");
+  const { trip: _t, jump: _j, plot: _p, ...ship } = g.ship;
+  const loc: Location = starportOf(w.uwp, w.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
+  writeGame({ ...g, at: w.at, ship: { ...ship, loc } });
+}
+
 function settingsPanel(): () => void {
   const s = readSettings();
   const radio = (key: keyof Settings, value: string | number, label: string, note = "") =>
@@ -622,7 +782,8 @@ function settingsPanel(): () => void {
   const check = (key: keyof Settings, label: string, note: string) =>
     `<label class="opt"><input type="checkbox" name="${key}" ${s[key] ? "checked" : ""}> ${label}<span class="m">${note}</span></label>`;
   const b = body(`
-    <h3 style="margin-top:0">Bridge</h3>
+    ${universe && game ? gameSettings() : ""}
+    <h3>Bridge</h3>
     <fieldset><legend>Graphics quality</legend>
       ${radio("quality", "high", "High", "shadows, ambient occlusion, glow, anti-aliasing")}
       ${radio("quality", "medium", "Medium", "lighter shadows, no ambient occlusion")}
@@ -643,8 +804,10 @@ function settingsPanel(): () => void {
       ${check("poolShipShares", "Pool ship shares", "the crew's mustering-out ship shares count towards the ship while they are aboard; they take them when they leave")}
       ${check("poolCredits", "Pool credits", "the crew's mustering-out cash buys them a part of the ship's account; they take that part, profit or loss, when they leave")}
     </fieldset>`);
+  if (universe && game) wireGameSettings(b);
   b.addEventListener("change", (e) => {
     const input = e.target as HTMLInputElement;
+    if (!input.name) return; // the Game section handles its own
     const key = input.name as keyof Settings;
     const now0 = readSettings();
     const value = input.type === "checkbox" ? input.checked : typeof now0[key] === "number" ? Number(input.value) : input.value;
@@ -717,6 +880,16 @@ loadUniverse().then(async (u) => {
     content.className = "standby";
     content.textContent = "Hiring the crew...";
     crew = await rollCrew(game.ship.crewSeed);
+  } else if (!crewFits(crew)) {
+    // Another ship design: keep whoever still has a post, hire for the rest.
+    content.className = "standby";
+    content.textContent = "Crewing the new ship...";
+    crew = await fitCrew(crew, game.ship.crewSeed);
+  }
+  // Another ship design may hold less fuel or cargo.
+  if (game.ship.fuel > SHIP.fuelCapacity || game.ship.cargo > SHIP.cargoCapacity) {
+    game = { ...game, ship: { ...game.ship, fuel: Math.min(game.ship.fuel, SHIP.fuelCapacity), cargo: Math.min(game.ship.cargo, SHIP.cargoCapacity) } };
+    writeGame(game);
   }
   poolFunds();
   show(current);
