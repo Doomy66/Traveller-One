@@ -11,6 +11,7 @@ import type { Universe } from "./universe";
 import { SHIP } from "./ship";
 import { progress, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
+import { readSettings } from "./settings";
 
 export { SHIP };
 
@@ -24,12 +25,57 @@ export interface GameState {
   ship: ShipState;
 }
 
+/**
+ * A jump: about a week in jump space, in real time like any other travel, with
+ * jump space on the bridge the whole way (one of its styles, varied by its
+ * seed). The bridge HUD can fast-forward to emerging.
+ */
+export interface Jump {
+  /** The hex it emerges at. */
+  to: string;
+  hours: number;
+  /** When it plays from and for how long; a fast-forward moves these. */
+  realStart: number;
+  realMs: number;
+  /** When it really began, for the animation's own clock, which a fast-forward does not move. */
+  began: number;
+  style: number;
+  seed: number;
+}
+
+/** A jump set out on now: a week (148 hours plus up to a day, as the rules have it). */
+export function startJump(to: string): Jump {
+  const hours = 148 + Math.floor(Math.random() * 6) * 6;
+  const now0 = Date.now();
+  return {
+    to,
+    hours,
+    realStart: now0,
+    began: now0,
+    realMs: hours * 3600 * 1000,
+    // The style the settings choose (Ink by default), or a random one.
+    style: readSettings().jumpStyle >= 0 ? readSettings().jumpStyle : Math.floor(Math.random() * 3),
+    seed: Math.random() * 1000,
+  };
+}
+
+/** Real milliseconds left until the ship emerges. */
+export function jumpRemainingMs(j: Jump, at = Date.now()): number {
+  return Math.max(0, j.realStart + j.realMs - at);
+}
+
+export function jumpProgress(j: Jump, at = Date.now()): number {
+  return Math.max(0, Math.min(1, (at - j.realStart) / j.realMs));
+}
+
 /** The ship's running figures. */
 export interface ShipState {
   /** Where it is in the system: docked, landed, in orbit or clear of the shadows, at which body. */
   loc: Location;
   /** A manoeuvre under way, if there is one; loc is where it set out from. */
   trip?: Trip;
+  /** In jump space, if it is; `at` is still the system it left until it emerges. */
+  jump?: Jump;
   /** Credits in the ship's account. */
   credits: number;
   /** Tons of fuel in the tanks. */
@@ -123,12 +169,19 @@ export function later(g: GameState, hours: number): GameState {
 
 /** The state as it is now: part-way through a trip, the clock has moved on part-way. */
 export function now(g: GameState): GameState {
-  const t = g.ship.trip;
-  return t ? later(g, t.hours * progress(t)) : g;
+  const t = g.ship.trip, j = g.ship.jump;
+  return t ? later(g, t.hours * progress(t)) : j ? later(g, j.hours * jumpProgress(j)) : g;
 }
 
 /** A trip that has finished playing, settled: the ship at its destination and the clock moved on. */
 export function settled(g: GameState): GameState | null {
+  const j = g.ship.jump;
+  if (j) {
+    if (jumpProgress(j) < 1) return null;
+    // Out of jump space: in the new system, clear of its shadows near the main world.
+    const { jump: _done, ...ship } = g.ship;
+    return { ...later(g, j.hours), at: j.to, ship: { ...ship, loc: { mode: "clear", body: "main" } } };
+  }
   const t = g.ship.trip;
   if (!t || progress(t) < 1) return null;
   const { trip: _done, ...ship } = g.ship;
@@ -143,7 +196,7 @@ export function settled(g: GameState): GameState | null {
 export function watchTrips(get: () => GameState | null, tick: (g: GameState) => void): void {
   setInterval(() => {
     const g = get();
-    if (!g?.ship.trip) return;
+    if (!g?.ship.trip && !g?.ship.jump) return;
     const done = settled(g);
     if (done) writeGame(done);
     else tick(g);

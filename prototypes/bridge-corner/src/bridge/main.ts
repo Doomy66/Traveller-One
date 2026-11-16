@@ -5,7 +5,7 @@ import { buildSpace } from "./space";
 import { buildConsoles, chairs, showIndicator, type Console } from "./consoles";
 import { buildCanopy } from "./canopy";
 import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf } from "../shared/universe";
-import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, type GameState } from "../shared/game";
+import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, type GameState } from "../shared/game";
 import { lookOf, type WorldLook } from "./world";
 import { bodiesOf, type Body } from "../shared/bodies";
 import { starportOf } from "../shared/starport";
@@ -14,6 +14,7 @@ import { buildHighport } from "./highport";
 import { BODY_BEARING } from "./space";
 import { buildStreaks } from "./streaks";
 import { nearStars, skySeed } from "../shared/sky";
+import { buildJumpSpace, JUMP_STYLES } from "./jumpspace";
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
 const hud = document.getElementById("hud")!;
@@ -189,6 +190,22 @@ async function main(): Promise<void> {
   // the ship jumps (from either window).
   loadUniverse().then(async (u) => {
     stage(`universe read: ${u.name}, ${u.worlds.length} worlds`);
+    const jumpSpace = buildJumpSpace(scene);
+    glow.addExcludedMesh(jumpSpace.mesh);
+    // In jump space the bridge is lit only by what is outside: a light just
+    // beyond the canopy, coloured and pulsing with it.
+    const jumpLight = new B.PointLight("jumpLight", new B.Vector3(3.2, 2.4, 5.6), scene);
+    jumpLight.range = 24;
+    jumpLight.intensity = 0;
+    jumpLight.excludedMeshes.push(canopy.glass);
+    // A preview of each style without jumping: J on the bridge, in turn.
+    let preview: { style: number; seed: number; start: number; ms: number } | null = null;
+    let previewNext = 0;
+    window.addEventListener("keydown", (e) => {
+      if (e.key !== "j" && e.key !== "J") return;
+      preview = { style: previewNext, seed: Math.random() * 1000, start: performance.now(), ms: 15000 };
+      previewNext = (previewNext + 1) % JUMP_STYLES.length;
+    });
     const highport = buildHighport(scene);
     for (const m of highport.root.getChildMeshes()) space.addOutside(m);
     const streaks = buildStreaks(scene);
@@ -266,6 +283,29 @@ async function main(): Promise<void> {
         for (const l of looks.values()) void l.then((x) => x.surface.dispose()).catch(() => {});
         looks.clear();
       }
+      // Jump space, real or a preview: nothing else outside.
+      const j = g.ship.jump;
+      if (preview && performance.now() - preview.start > preview.ms) preview = null;
+      if (j || preview) {
+        const style = j ? j.style : preview!.style, seed = j ? j.seed : preview!.seed;
+        const elapsed = j ? (Date.now() - (j.began ?? j.realStart)) / 1000 : (performance.now() - preview!.start) / 1000;
+        const remaining = j ? jumpRemainingMs(j) / 1000 : (preview!.start + preview!.ms - performance.now()) / 1000;
+        jumpSpace.show(true, style, seed, elapsed, remaining);
+        space.setInJump(true);
+        space.setNear(0);
+        space.setPort(false);
+        space.setLanded(null);
+        landedShown = false;
+        highport.setVisible(false);
+        streaks.setSpeed(0);
+        jumpLight.diffuse = jumpSpace.glow();
+        jumpLight.intensity = 14;
+        target.hidden = true;
+        return;
+      }
+      jumpSpace.show(false, 0, 0, 0, 0);
+      space.setInJump(false);
+      jumpLight.intensity = 0;
       const v = viewOf(g);
       showBody(g, v.body, v.s);
       {
@@ -345,6 +385,14 @@ async function main(): Promise<void> {
       const s = systemFor(g);
       const t = g.ship.trip;
       let body = `<div>${describe(g.ship.loc, s.bodies)}</div><div class="when">${whenOf(g)}</div>`;
+      const j = g.ship.jump;
+      if (j) {
+        const to = u.byHex.get(j.to);
+        body = `<div>In jump space · to ${to?.name ?? j.to}</div><div class="when">${whenOf(g)}</div>
+          <div class="trip">${JUMP_STYLES[j.style]} · ETA ${whenOf(later(g, j.hours))}</div>
+          <div class="trip">emerging in <b>${hms(j.hours * (1 - jumpProgress(j)))}</b>
+            <button type="button" id="ff" title="Fast-forward to emerging">&#x23E9;</button></div>`;
+      }
       if (t) {
         const p = progress(t);
         const kms = speedKms(t, p);
@@ -358,8 +406,16 @@ async function main(): Promise<void> {
       where.innerHTML = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${body}`;
       where.hidden = false;
       where.querySelector<HTMLButtonElement>("#ff")?.addEventListener("click", () => {
-        // Play the rest of the trip over a few seconds: the clock still moves on by all of it.
-        const g2 = latest, t2 = g2.ship.trip;
+        // Play the rest over a few seconds: the clock still moves on by all of it.
+        const g2 = latest, t2 = g2.ship.trip, j2 = g2.ship.jump;
+        if (j2) {
+          // Jump space carries on to the end: the rest of it in about fifteen seconds.
+          const p0 = jumpProgress(j2);
+          if (p0 >= 0.999 || jumpRemainingMs(j2) < 16000) return;
+          const realMs = 15000 / (1 - p0);
+          writeGame({ ...g2, ship: { ...g2.ship, jump: { ...j2, realMs, realStart: Date.now() - p0 * realMs } } });
+          return;
+        }
         if (!t2) return;
         const p0 = progress(t2);
         if (p0 >= 0.999) return;

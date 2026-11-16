@@ -1,6 +1,6 @@
 import { STATIONS, station, type StationId } from "../shared/stations";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, type Universe, type World } from "../shared/universe";
-import { writeGame, onGame, later, whenOf, watchTrips, startState, SHIP, POWER_SYSTEMS, type GameState, type PowerSystem } from "../shared/game";
+import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, SHIP, POWER_SYSTEMS, type GameState, type PowerSystem } from "../shared/game";
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, progress, tripPosition, type Location } from "../shared/travel";
 import { bodiesOf, portOf } from "../shared/bodies";
 import { refuelHere } from "../shared/refuel";
@@ -64,6 +64,18 @@ function show(id: StationId | null): void {
     return;
   }
   content.style.setProperty("--c", station(id).colour);
+  if (game?.ship.jump && universe) {
+    // Nothing to do at any station in jump space but wait.
+    content.className = "standby";
+    const to = universe.byHex.get(game.ship.jump.to);
+    content.innerHTML = `<div>In jump space · emerging at ${esc(to?.name ?? game.ship.jump.to)}<br><span id="jumpleft"></span></div>`;
+    tickPanel = () => {
+      const el = content.querySelector("#jumpleft"), j = game?.ship.jump;
+      if (el && j) el.textContent = `${Math.round(j.hours * (1 - jumpProgress(j)))} hours to go`;
+    };
+    tickPanel();
+    return;
+  }
   if (!universe || !game) {
     content.className = "standby";
     content.textContent = "Reading the universe...";
@@ -163,9 +175,10 @@ function astrogation(): () => void {
       <p class="note">${esc(u.name)}, read from ${esc(file)}. No hex grid is drawn; jumps are still counted in hexes.</p>`;
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", () => {
       const next = course![1]!;
-      // A week in jump space; the ship comes out clear of the new system's shadows.
-      const ship = { ...game!.ship, fuel: game!.ship.fuel - fuelPerJump(parsecs(here, next)), loc: { mode: "clear" as const, body: "main" } };
-      writeGame({ ...later(game!, 7 * 24), at: next.at, ship });
+      // Into jump space: a week, shown on the bridge for a few seconds; the
+      // ship comes out clear of the new system's shadows.
+      const ship = { ...game!.ship, fuel: game!.ship.fuel - fuelPerJump(parsecs(here, next)), jump: startJump(next.at) };
+      writeGame({ ...game!, ship });
     });
   };
   render(null, null);

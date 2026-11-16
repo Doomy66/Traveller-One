@@ -39,6 +39,8 @@ export interface Space {
    * from the map in their true directions.
    */
   setSky(seed: string, near: NearStar[]): void;
+  /** In jump space: no sky, no stars, no sun, no world. */
+  setInJump(on: boolean): void;
 }
 
 /** A small seeded random generator so the sky is the same every run. */
@@ -92,6 +94,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sunDisc.position.copyFrom(B.Vector3.TransformCoordinates(sunDiscBase, B.Matrix.RotationY(theta)));
   };
   let shadowsAllowed = true;
+  let inJump = false;
   let lastTheta = NaN;
   const turnSun = (theta: number) => {
     if (theta === lastTheta) return;
@@ -140,6 +143,13 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     setBodyAngle: world.setAngle,
     addOutside,
     setShadowsAllowed(on) { shadowsAllowed = on; lastTheta = NaN; turnSun(heading); },
+    setInJump(on) {
+      if (on === inJump) return;
+      inJump = on;
+      for (const m of [sky, sunDisc, ...stars]) m.setEnabled(!on);
+      sunOutside.setEnabled(!on);
+      sun.setEnabled(!on);
+    },
     setSky(seed, near) {
       skyPainter.paint(seed, near);
       starField.reseed(seed);
