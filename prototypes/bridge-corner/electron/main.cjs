@@ -3,6 +3,8 @@
 // terminal over itself instead (handled in the page).
 const { app, BrowserWindow, screen, ipcMain } = require("electron");
 const path = require("node:path");
+const fs = require("node:fs/promises");
+const { universePath } = require("./universe-path.cjs");
 
 // Laptops with an NVIDIA GPU and an Intel iGPU otherwise often render on the iGPU.
 app.commandLine.appendSwitch("force_high_performance_gpu");
@@ -90,6 +92,12 @@ app.whenReady().then(() => {
       app.quit();
     }, delay);
   }
+});
+
+// The PlanetHex document the game is played in.
+ipcMain.handle("read-universe", async () => {
+  const file = universePath();
+  return { path: file, text: await fs.readFile(file, "utf8") };
 });
 
 ipcMain.handle("has-second-screen", () => secondDisplay() !== undefined);

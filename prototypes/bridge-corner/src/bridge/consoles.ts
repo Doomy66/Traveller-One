@@ -1,6 +1,7 @@
 import * as B from "@babylonjs/core";
-import { station, type StationId } from "../shared/stations";
+import type { StationId } from "../shared/stations";
 import { SCREENS } from "./screens";
+import type { Indicator } from "../shared/game";
 
 /** A crew position: a console section with a live screen and a chair. Clicking it opens its terminal. */
 export interface Console {
@@ -9,6 +10,41 @@ export interface Console {
   meshes: B.Mesh[];
   /** The middle of the screen, world; the view turns to it when the station opens. */
   focus: B.Vector3;
+  /** The LED bar up the console's outer edge, and what it last showed. */
+  led: B.DynamicTexture;
+  indicator: Indicator | null;
+}
+
+const LED_SEGMENTS = 20;
+
+/**
+ * The bar's colour for a level: green when full, through yellow and amber,
+ * to red when very low. The same scale on every console.
+ */
+export function levelColour(value: number): string {
+  const v = Math.max(0, Math.min(1, value));
+  // Red below 15%, green from 90%, the hue sliding between.
+  const hue = 120 * Math.max(0, Math.min(1, (v - 0.15) / 0.75));
+  return `hsl(${hue.toFixed(0)}, 100%, ${v < 0.15 ? 55 : 50}%)`;
+}
+
+/** Light the console's LED bar from the bottom up: one segment per 5%. */
+export function showIndicator(c: Console, ind: Indicator): void {
+  c.indicator = ind;
+  const ctx = c.led.getContext() as unknown as CanvasRenderingContext2D;
+  const { width: w, height: h } = c.led.getSize();
+  const lit = Math.round(Math.max(0, Math.min(1, ind.value)) * LED_SEGMENTS);
+  const colour = levelColour(ind.value);
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, w, h);
+  const gap = 6, seg = (h - gap * (LED_SEGMENTS + 1)) / LED_SEGMENTS;
+  ctx.fillStyle = colour;
+  for (let i = 0; i < LED_SEGMENTS; i++) {
+    ctx.globalAlpha = i < lit ? 1 : 0.1;
+    ctx.fillRect(5, h - gap - seg - i * (seg + gap), w - 10, seg);
+  }
+  ctx.globalAlpha = 1;
+  c.led.update();
 }
 
 interface ConsoleSpec {
@@ -20,6 +56,8 @@ interface ConsoleSpec {
   faceX: number;
   faceZ: number;
   width: number;
+  /** Which end carries the LED bar, in the console's frame: -1 the operator's left, 1 their right. The outer end, which the chair doesn't hide. */
+  ledSide: -1 | 1;
 }
 
 const R = Math.SQRT1_2;
@@ -30,11 +68,11 @@ const R = Math.SQRT1_2;
  * and Engineering; on the starboard chamfer, Gunnery.
  */
 const SPECS: ConsoleSpec[] = [
-  { id: "piloting", x: 2.42, z: 3.95, faceX: 0, faceZ: -1, width: 1.56 },
-  { id: "astrogation", x: 3.98, z: 3.95, faceX: 0, faceZ: -1, width: 1.56 },
-  { id: "comms", x: -0.66, z: 3.0, faceX: R, faceZ: -R, width: 1.12 },
-  { id: "engineering", x: 0.13, z: 3.79, faceX: R, faceZ: -R, width: 1.12 },
-  { id: "gunnery", x: 6.63, z: 3.43, faceX: -R, faceZ: -R, width: 1.5 },
+  { id: "piloting", x: 2.42, z: 3.95, faceX: 0, faceZ: -1, width: 1.56, ledSide: -1 },
+  { id: "astrogation", x: 3.98, z: 3.95, faceX: 0, faceZ: -1, width: 1.56, ledSide: 1 },
+  { id: "comms", x: -0.66, z: 3.0, faceX: R, faceZ: -R, width: 1.12, ledSide: -1 },
+  { id: "engineering", x: 0.13, z: 3.79, faceX: R, faceZ: -R, width: 1.12, ledSide: -1 },
+  { id: "gunnery", x: 6.63, z: 3.43, faceX: -R, faceZ: -R, width: 1.5, ledSide: 1 },
 ];
 
 export function buildConsoles(scene: B.Scene): Console[] {
@@ -80,7 +118,6 @@ export function buildConsoles(scene: B.Scene): Console[] {
 }
 
 function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.Material): Console {
-  const st = station(s.id);
   const root = new B.TransformNode(`console-${s.id}`, scene);
   root.position.set(s.x, 0, s.z);
   // Local -z is the operator's side; turn it to face (faceX, faceZ).
@@ -130,18 +167,31 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
   screen.position.set(0, 0.032, 0.02);
   screen.rotation.x = Math.PI / 2;
 
-  // A light strip down the front edge in the station's colour.
-  const stripMat = new B.StandardMaterial(`strip-${s.id}`, scene);
-  stripMat.emissiveColor = B.Color3.FromHexString(st.colour).scale(1.8);
-  stripMat.disableLighting = true;
-  const strip = add(B.MeshBuilder.CreateBox("strip", { width: w * 0.9, height: 0.012, depth: 0.012 }, scene), stripMat);
-  strip.position.set(0, 0.62, -0.1);
+  // The LED bar runs up the outer edge of the pedestal, round the corner onto
+  // the console's end, where the chair in front of it doesn't hide it.
+  const led = new B.DynamicTexture(`led-${s.id}`, { width: 32, height: 512 }, scene, true);
+  const ledMat = new B.StandardMaterial(`ledMat-${s.id}`, scene);
+  led.level = 1.5; // bright enough to glow, not so bright the colour burns out to white
+  // Dark until the ship's state arrives (and so the scene can count it ready).
+  const lctx = led.getContext() as unknown as CanvasRenderingContext2D;
+  lctx.fillStyle = "#000";
+  lctx.fillRect(0, 0, 32, 512);
+  led.update();
+  ledMat.emissiveTexture = led;
+  ledMat.emissiveColor = B.Color3.Black();
+  ledMat.disableLighting = true;
+  const edge = s.ledSide * (w / 2);
+  const front = add(B.MeshBuilder.CreatePlane("led", { width: 0.06, height: 0.56 }, scene), ledMat);
+  front.position.set(edge - s.ledSide * 0.05, 0.35, -0.095);
+  const end = add(B.MeshBuilder.CreatePlane("led", { width: 0.06, height: 0.56 }, scene), ledMat);
+  end.position.set(edge + s.ledSide * 0.005, 0.35, -0.04);
+  end.rotation.y = -s.ledSide * Math.PI / 2;
 
   root.metadata = { screen: tex };
   root.computeWorldMatrix(true);
   desk.computeWorldMatrix(true);
   screen.computeWorldMatrix(true);
-  return { id: s.id, root, meshes, focus: screen.getAbsolutePosition().clone() };
+  return { id: s.id, root, meshes, focus: screen.getAbsolutePosition().clone(), led, indicator: null };
 }
 
 /** Every chair source mesh, for shadows. */

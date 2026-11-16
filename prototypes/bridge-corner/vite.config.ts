@@ -1,11 +1,51 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { universePath } = require("./electron/universe-path.cjs") as { universePath(): string };
+
+/**
+ * PlanetHex's engine, used straight from its own checkout beside this one
+ * (D:\GitHub\PlanetHex). A prototype shortcut: the real game will settle how
+ * it shares code with the other repositories.
+ */
+const PLANETHEX = resolve(import.meta.dirname, "../../../PlanetHex/src");
+/** Traveller-Ship-Design's engine and catalogue, the same way. */
+const SHIPDESIGN = resolve(import.meta.dirname, "../../../Traveller-Ship-Design/src");
+
+/**
+ * Serves the universe file at /universe in development, for the browser-only
+ * mode (npm run web). Electron reads it through the main process instead.
+ */
+function universe(): Plugin {
+  return {
+    name: "traveller-universe",
+    configureServer(server) {
+      server.middlewares.use("/universe", async (_req, res) => {
+        try {
+          const file = universePath();
+          const text = await readFile(file, "utf8");
+          res.setHeader("Content-Type", "application/json");
+          res.setHeader("X-Universe-Path", encodeURIComponent(file));
+          res.end(text);
+        } catch (err) {
+          res.statusCode = 404;
+          res.end(String(err));
+        }
+      });
+    },
+  };
+}
 
 // Two pages: the bridge (main monitor) and the terminal (second monitor).
 // base is relative so Electron can load the built files from disk.
 export default defineConfig({
   base: "./",
-  server: { port: 5180, strictPort: true },
+  plugins: [universe()],
+  resolve: { alias: { "@planethex": PLANETHEX, "@shipdesign": SHIPDESIGN } },
+  server: { port: 5180, strictPort: true, fs: { allow: [import.meta.dirname, PLANETHEX, SHIPDESIGN] } },
   build: {
     target: "es2022",
     chunkSizeWarningLimit: 8000,

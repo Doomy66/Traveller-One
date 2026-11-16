@@ -22,6 +22,8 @@ export function station(id: StationId): Station {
 /** Exposed by electron/preload.cjs; undefined in a plain browser. */
 export interface TravellerBridge {
   hasSecondScreen(): Promise<boolean>;
+  /** The PlanetHex .sector or .subsector document the game is played in. */
+  readUniverse(): Promise<{ path: string; text: string }>;
   openTerminal(station: StationId): void;
   onStation(callback: (station: StationId) => void): void;
   /** Tell the bridge the terminal switched to this station by itself. */

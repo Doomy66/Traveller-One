@@ -37,7 +37,7 @@ Nothing in the three repositories covers trade and freight, combat, the game loo
 ## Licensing
 
 - Traveller 1 is made under Mongoose Publishing's Fair Use Policy, like the other repositories, and carries the same notice.
-- Mongoose's setting data does not ship with the game. PlanetHex fetches the Spinward Marches from The Traveller Map at runtime, and Traveller 1 has to do the same: download it when needed and cache it locally.
+- Mongoose's setting data does not ship with the game. Traveller 1 reads its universe from a PlanetHex document on the player's disk: a `.sector` or `.subsector` file the player has saved from PlanetHex, which imports published sectors from The Traveller Map. The file is never committed to this repository.
 - The code contains no rulebook text or art.
 - The Starship Symbols used by the floor plans are CC BY-NC 4.0 and need credit.
 
@@ -94,6 +94,30 @@ Nobody on the project makes art. Every graphic comes from free public assets or 
 - Assets from different sources won't match in style. Each area (bridge, ships, characters) should come from one source or kit.
 - The project is non-commercial, so CC BY-NC assets are allowed, with credit.
 - Most high-quality free content (Fab giveaways, Megascans, MetaHumans) is delivered as Unreal files. Using it in another engine means converting it.
+
+## Universe data
+
+The universe is a PlanetHex document: a whole sector (such as the imported Spinward Marches) or a single subsector, generated or imported. PlanetHex builds everything below it the same way its own app does:
+
+- The subsector worlds come from the document: name, UWP, bases, zone, stars, PBG, allegiance, borders and X-boat routes.
+- Each system is generated from its hex's seed, with the published profile, PBG and stars laid on top. A system somebody has worked on in PlanetHex is used as saved.
+- Each world's surface, clouds and climate come from its seed and profile.
+
+The prototype reads `Spinward Marches.sector` from the PlanetHex saves folder by default; `TRAVELLER_UNIVERSE` points it at another file.
+
+## Console indicators
+
+Each console has an upright LED bar running up its outer edge and round onto its end, where the chair in front of it doesn't hide it. The state of the ship can be read from the captain's chair without a HUD:
+
+| Console | Bar shows |
+| --- | --- |
+| Astrogation | Fuel in the tanks. |
+| Comms | Cargo hold in use. |
+| Engineering | How much of the ship is undamaged. |
+| Piloting | Power to the manoeuvre drive, set at Engineering. |
+| Gunnery | Power to the sensors, set at Engineering. |
+
+Every bar uses the same colours: green when full, through yellow and amber, to red when very low. Hovering over a console shows the figure. Piloting and Gunnery are placeholders until those stations have more to report: distance to the jump point, weapons readiness, or contacts on sensors.
 
 ## Terminals
 
@@ -161,3 +185,22 @@ Second pass, after the first look:
 - Every position has an empty chair. Whether crew sit in them is still open.
 - Changing station on the terminal turns the bridge view to that console.
 - Frame rate after these changes is not yet measured: during testing the GPU was clocked down to 300 MHz and shared with a second copy of the prototype.
+
+Third pass: real data from PlanetHex.
+
+- The universe is read from the player's PlanetHex `Spinward Marches.sector` file, through PlanetHex's own code (439 worlds, routes and borders, read in about 40 ms).
+- Astrogation shows the whole sector without hexes: stars coloured by spectral class, polities as soft territory, X-boat routes, the Jump-2 range as a disc. Clicking a system plots the fewest-jumps course, with fuel for each jump and where to refuel. The Jump button moves the ship and the date on a week.
+- Piloting shows the current system as PlanetHex generates it: star, orbits, worlds, belts, gas giants with their moons, where each body is on today's date, the habitable zone and the star's jump shadow. Clicking a body gives its distance and travel time at the ship's thrust, and the panel gives how far the ship must run to clear every jump shadow.
+- The world outside the window is the current main world, drawn from PlanetHex's equirectangular plate, with its cloud cover and an atmosphere rim to match the profile. It changes when the ship jumps.
+- Fuel, cargo, condition and power are tracked, and each console's LED bar shows one of them.
+- The prototype uses PlanetHex's source directly from its checkout beside this repository. The real game still has to settle how the repositories share code.
+
+Fourth pass: travel, time and the ship's own figures.
+
+- The ship is the Far Trader from the Traveller-Ship-Design catalogue, worked out by that repository's engine. Its Thrust, jump rating, fuel tankage and cargo space come from the design's sheet, so travel times use its manoeuvre drive.
+- Time runs in hours as well as days. Systems are placed by PlanetHex's imperial date, with the hour added as a fraction of a day, so bodies are where PlanetHex puts them at that moment. The world outside turns with the clock, a whole turn per local day.
+- The ship is either in orbit at the main world or out at the jump point. Piloting finds the nearest point clear of the jump shadows the ship is actually in (the world's own; the star's or a gas giant's only when the world is inside those too), names them, and has a button to travel there (burning all the way) or back to orbit (arriving at rest); the clock moves on by the travel time.
+- Astrogation will only jump from clear of the jump shadow. A jump takes a week and arrives at the new system's jump point; refuelling is done from orbit and takes a day.
+- The Piloting map is to scale, and can be zoomed (wheel), panned (drag), rotated and tilted (right-drag); S centres on the ship, A shows the whole system, double-clicking a body centres on it. Every world and gas giant has its jump shadow drawn to scale, and it appears only once it is bigger than the body's own dot. There is no single jump point: anywhere outside the shadows the ship is in will do, so only the shadows are shown.
+- The bridge has a HUD at top right: the current system, where the ship is in it, and the imperial date and time.
+- The clouds are painted into the world's texture instead of a separate shell, which flickered against the surface at that distance.

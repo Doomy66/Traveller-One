@@ -2,8 +2,11 @@ import * as B from "@babylonjs/core";
 import { STATIONS, station, type StationId } from "../shared/stations";
 import { buildRoom } from "./room";
 import { buildSpace } from "./space";
-import { buildConsoles, chairs, type Console } from "./consoles";
+import { buildConsoles, chairs, showIndicator, type Console } from "./consoles";
 import { buildCanopy } from "./canopy";
+import { loadUniverse, subsectorOfWorld, dayOf } from "../shared/universe";
+import { onGame, startState, indicatorFor, writeGame, whenOf, type GameState } from "../shared/game";
+import { lookOf } from "./world";
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
 const hud = document.getElementById("hud")!;
@@ -11,6 +14,7 @@ const label = document.getElementById("label")!;
 const overlay = document.getElementById("overlay")!;
 const overlayFrame = document.getElementById("overlay-frame") as HTMLIFrameElement;
 const loading = document.getElementById("loading")!;
+const where = document.getElementById("where")!;
 
 type Quality = "high" | "medium" | "low";
 
@@ -128,7 +132,7 @@ async function main(): Promise<void> {
   applyQuality("high");
 
   look = setupLook(scene, camera, consoles);
-  setupStations(scene, consoles.flatMap((c) => c.meshes));
+  setupStations(scene, consoles);
 
   // HUD: frame rate, renderer and which GPU is drawing.
   const gl = (engine as B.Engine)._gl as WebGL2RenderingContext | undefined;
@@ -166,6 +170,52 @@ async function main(): Promise<void> {
   await scene.whenReadyAsync();
   clearInterval(notReady);
   stage("scene ready");
+
+  // The world outside: wherever the ship is, made by PlanetHex. Rebuilt when
+  // the ship jumps (from either window).
+  loadUniverse().then(async (u) => {
+    stage(`universe read: ${u.name}, ${u.worlds.length} worlds`);
+    // The world is rebuilt only when the ship arrives somewhere new; travel in
+    // the system and the passing hours just move and turn it.
+    let shownAt = "", wanted = "";
+    const showWorld = async (g: GameState) => {
+      if (g.at === shownAt || g.at === wanted) return;
+      wanted = g.at;
+      const w = u.byHex.get(g.at);
+      if (!w) return;
+      const look = await lookOf(scene, u, w, g.date);
+      if (wanted !== g.at) { look.surface.dispose(); return; }
+      shownAt = g.at;
+      space.setWorld(look);
+      apply(latest);
+      stage(`world shown: ${w.name} ${w.uwp}`);
+    };
+    // The bridge HUD: which system, where in it, and when.
+    const showWhere = (g: GameState) => {
+      const w = u.byHex.get(g.at);
+      if (!w) return;
+      const place = g.ship.place === "jumpPoint" ? "Clear of the jump shadow" : `In orbit at ${w.name}`;
+      where.innerHTML =
+        `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>` +
+        `<div>${place}</div><div class="when">${whenOf(g)}</div>`;
+      where.hidden = false;
+    };
+    // Each console's LED bar, from the ship's state.
+    const showLeds = (g: GameState) => { for (const c of consoles) showIndicator(c, indicatorFor(c.id, g)); };
+    let latest = startState(u);
+    const apply = (g: GameState) => {
+      latest = g;
+      showLeds(g);
+      showWhere(g);
+      space.setPlace(g.ship.place === "jumpPoint");
+      space.setTime(dayOf(g.date) * 24 + g.hour);
+    };
+    apply(latest);
+    await showWorld(latest);
+    onGame((g) => { apply(g); void showWorld(g); });
+    // Test hook: change the game state as if a terminal had (capture script).
+    (window as unknown as { __setGame: (g: GameState) => void }).__setGame = writeGame;
+  }).catch((err) => console.error("[bridge] universe", err));
   loading.remove();
   hud.hidden = false;
   window.addEventListener("resize", () => engine.resize());
@@ -228,7 +278,8 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 /** Hovering a console names it; clicking without dragging opens its terminal. */
-function setupStations(scene: B.Scene, meshes: B.Mesh[]): void {
+function setupStations(scene: B.Scene, consoles: Console[]): void {
+  const meshes = consoles.flatMap((c) => c.meshes);
   const highlight = new B.HighlightLayer("hover", scene, { mainTextureRatio: 0.5 });
   highlight.innerGlow = false;
   highlight.blurHorizontalSize = 0.6;
@@ -249,7 +300,8 @@ function setupStations(scene: B.Scene, meshes: B.Mesh[]): void {
     canvas.style.cursor = id ? "pointer" : "default";
     if (id) {
       const st = station(id);
-      label.textContent = `${st.label}  ·  ${st.key}`;
+      const ind = consoles.find((c) => c.id === id)?.indicator;
+      label.textContent = `${st.label}  ·  ${st.key}${ind ? `  ·  ${ind.text}` : ""}`;
       label.style.color = st.colour;
       label.style.left = `${x}px`;
       label.style.top = `${y}px`;

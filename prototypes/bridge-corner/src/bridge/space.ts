@@ -1,15 +1,22 @@
 import * as B from "@babylonjs/core";
+import { starColour, type WorldLook } from "./world";
 
 /**
- * Everything outside the windows: stars, a nebula haze, the sun and a planet.
- * All of it is drawn by code. In the game the planet would come from PlanetHex
- * and the sky from the real star positions.
+ * Everything outside the windows: stars, a nebula haze, the sun and the world
+ * the ship is at. The stars and haze are drawn by code; the world comes from
+ * PlanetHex (world.ts) and is swapped in when the ship arrives somewhere.
  */
 export interface Space {
   sun: B.DirectionalLight;
   sky: B.Mesh;
   planet: B.Mesh;
   excludeFromGlow: B.Mesh[];
+  /** Show a world, and light the scene with its star. */
+  setWorld(look: WorldLook): void;
+  /** In orbit the world fills the view; from the jump point it is small and far off. */
+  setPlace(far: boolean): void;
+  /** Turn the world to the game clock, in hours since the epoch. */
+  setTime(hours: number): void;
 }
 
 /** A small seeded random generator so the sky is the same every run. */
@@ -24,7 +31,9 @@ function mulberry32(seed: number): () => number {
 }
 
 export async function buildSpace(scene: B.Scene): Promise<Space> {
-  const sunDir = new B.Vector3(-0.55, -0.42, -0.72).normalize();
+  // The sun is up and to port, a little ahead, so its light comes in through
+  // the port side of the canopy and the world ahead to starboard is mostly lit.
+  const sunDir = new B.Vector3(0.74, -0.52, -0.42).normalize();
   const sky = buildSky(scene, sunDir);
   const stars = await buildStars(scene);
   const sun = new B.DirectionalLight("sun", sunDir, scene);
@@ -34,8 +43,18 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   sun.position = sunDir.scale(-30).add(new B.Vector3(3.2, 1, 1.6));
 
   const sunDisc = buildSunDisc(scene, sunDir);
-  const planet = buildPlanet(scene);
-  return { sun, sky, planet, excludeFromGlow: [sky, sunDisc, ...stars] };
+  const world = buildPlanet(scene);
+  const setWorld = (look: WorldLook) => {
+    world.show(look);
+    // The sunlight takes the colour of this system's star.
+    const c = starColour(look.primary);
+    sun.diffuse = c;
+    sun.specular = c;
+  };
+  return {
+    sun, sky, planet: world.mesh, excludeFromGlow: [sky, sunDisc, ...stars], setWorld,
+    setPlace: world.setPlace, setTime: world.setTime,
+  };
 }
 
 /** Sharp point stars in three magnitudes; the brightest are bright enough to bloom. */
@@ -148,76 +167,39 @@ function buildSunDisc(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
   return disc;
 }
 
-/** A placeholder world: value-noise continents, oceans, ice and cloud. */
-function buildPlanet(scene: B.Scene): B.Mesh {
-  const w = 1024, h = 512;
-  const surface = new B.DynamicTexture("planetTex", { width: w, height: h }, scene, true);
-  const clouds = new B.DynamicTexture("cloudTex", { width: w, height: h }, scene, true);
-  const sctx = surface.getContext() as unknown as CanvasRenderingContext2D;
-  const cctx = clouds.getContext() as unknown as CanvasRenderingContext2D;
-  const simg = sctx.createImageData(w, h);
-  const cimg = cctx.createImageData(w, h);
-  const noise = makeNoise3(77);
-
-  for (let y = 0; y < h; y++) {
-    const lat = (y / h - 0.5) * Math.PI;
-    const cl = Math.cos(lat), sl = Math.sin(lat);
-    for (let x = 0; x < w; x++) {
-      const lon = (x / w) * Math.PI * 2;
-      const px = cl * Math.cos(lon), py = sl, pz = cl * Math.sin(lon);
-      const e = fbm(noise, px * 1.6, py * 1.6, pz * 1.6, 5);
-      const c = fbm(noise, px * 3 + 9, py * 5 + 9, pz * 3 + 9, 4);
-      const ice = Math.abs(sl) > 0.82 + e * 0.15;
-      let r: number, g: number, b: number;
-      if (ice) [r, g, b] = [225, 232, 240];
-      else if (e < 0.02) {
-        const d = Math.min(1, -e * 3);
-        [r, g, b] = [8 + 14 * (1 - d), 34 + 40 * (1 - d), 70 + 60 * (1 - d)];
-      } else {
-        const dry = Math.max(0, Math.min(1, 1 - Math.abs(sl) * 2.2 + e));
-        const hi = Math.min(1, e * 2.4);
-        [r, g, b] = [52 + 110 * dry + 70 * hi, 76 + 40 * dry + 60 * hi, 40 + 30 * dry + 70 * hi];
-      }
-      const i = (y * w + x) * 4;
-      simg.data[i] = r; simg.data[i + 1] = g; simg.data[i + 2] = b; simg.data[i + 3] = 255;
-      const cv = Math.max(0, Math.min(1, (c - 0.1) * 2.6));
-      cimg.data[i] = 255; cimg.data[i + 1] = 255; cimg.data[i + 2] = 255; cimg.data[i + 3] = cv * 235;
-    }
-  }
-  sctx.putImageData(simg, 0, 0);
-  cctx.putImageData(cimg, 0, 0);
-  surface.update();
-  clouds.hasAlpha = true;
-  clouds.update();
-
-  const planet = B.MeshBuilder.CreateSphere("planet", { diameter: 2600, segments: 96 }, scene);
-  planet.position = new B.Vector3(-2300, -900, 3900);
+/**
+ * The world sphere and an atmosphere rim. Hidden until a world is shown.
+ * show() swaps in a new world; setPlace() moves it far off when the ship is
+ * out at the jump point; setTime() turns it to the game clock.
+ */
+function buildPlanet(scene: B.Scene): {
+  mesh: B.Mesh; show(look: WorldLook): void; setPlace(far: boolean): void; setTime(hours: number): void;
+} {
+  const BASE = 2600;
+  const planet = B.MeshBuilder.CreateSphere("planet", { diameter: BASE, segments: 96 }, scene);
+  planet.position = new B.Vector3(2200, -380, 4300);
   const pm = new B.PBRMaterial("planetMat", scene);
-  pm.albedoTexture = surface;
+  // The sun is bright enough to light the bridge; a world's albedo under it
+  // would burn out to white, so its direct light is turned down.
+  pm.directIntensity = 0.32;
   pm.metallic = 0;
   pm.roughness = 0.75;
   pm.environmentIntensity = 0;
   planet.material = pm;
   planet.isPickable = false;
-  planet.rotation.z = 0.35;
+  planet.setEnabled(false);
+  // Axial tilt, so the terminator crosses at an angle; the spin is about it.
+  const axis = new B.TransformNode("planetAxis", scene);
+  axis.position.copyFrom(planet.position);
+  axis.rotation.z = 0.35;
+  planet.parent = axis;
+  planet.position.setAll(0);
 
-  const cloudShell = B.MeshBuilder.CreateSphere("clouds", { diameter: 2626, segments: 96 }, scene);
-  cloudShell.parent = planet;
-  const cm = new B.PBRMaterial("cloudMat", scene);
-  cm.albedoTexture = clouds;
-  cm.useAlphaFromAlbedoTexture = true;
-  cm.transparencyMode = B.PBRMaterial.PBRMATERIAL_ALPHABLEND;
-  cm.metallic = 0;
-  cm.roughness = 1;
-  cm.environmentIntensity = 0;
-  cloudShell.material = cm;
-  cloudShell.isPickable = false;
-
-  const atmo = B.MeshBuilder.CreateSphere("atmosphere", { diameter: 2700, segments: 64 }, scene);
+  const atmo = B.MeshBuilder.CreateSphere("atmosphere", { diameter: BASE * 1.04, segments: 64 }, scene);
   atmo.parent = planet;
   const am = new B.StandardMaterial("atmoMat", scene);
   am.disableLighting = true;
-  // A rim of blue at the limb, nothing over the face: additive, black adds nothing.
+  // A rim at the limb, nothing over the face: additive, and black adds nothing.
   am.emissiveColor = B.Color3.Black();
   am.emissiveFresnelParameters = new B.FresnelParameters();
   am.emissiveFresnelParameters.leftColor = new B.Color3(0.35, 0.6, 1.0);
@@ -225,50 +207,30 @@ function buildPlanet(scene: B.Scene): B.Mesh {
   am.emissiveFresnelParameters.power = 4;
   am.alpha = 0.99; // forces the blended path so ALPHA_ADD applies
   am.alphaMode = B.Constants.ALPHA_ADD;
+  // Never let the rim's depth fight the surface under it.
+  am.disableDepthWrite = true;
   atmo.material = am;
   atmo.isPickable = false;
 
-  scene.onBeforeRenderObservable.add(() => {
-    const dt = scene.getEngine().getDeltaTime() / 1000;
-    planet.rotation.y += dt * 0.004;
-    cloudShell.rotation.y += dt * 0.0015;
-  });
-  return planet;
-}
-
-type Noise3 = (x: number, y: number, z: number) => number;
-
-/** Seeded 3D value noise, so the texture has no seam at the date line. */
-function makeNoise3(seed: number): Noise3 {
-  const rnd = mulberry32(seed);
-  const perm = new Uint8Array(512);
-  const vals = new Float32Array(256);
-  for (let i = 0; i < 256; i++) { perm[i] = i; vals[i] = rnd() * 2 - 1; }
-  for (let i = 255; i > 0; i--) {
-    const j = Math.floor(rnd() * (i + 1));
-    [perm[i], perm[j]] = [perm[j]!, perm[i]!];
-  }
-  for (let i = 0; i < 256; i++) perm[i + 256] = perm[i]!;
-  const v = (x: number, y: number, z: number) => vals[perm[(x & 255) + perm[(y & 255) + perm[z & 255]!]!]!]!;
-  const s = (t: number) => t * t * (3 - 2 * t);
-  return (x, y, z) => {
-    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
-    const xf = s(x - xi), yf = s(y - yi), zf = s(z - zi);
-    const l = (a: number, b: number, t: number) => a + (b - a) * t;
-    return l(
-      l(l(v(xi, yi, zi), v(xi + 1, yi, zi), xf), l(v(xi, yi + 1, zi), v(xi + 1, yi + 1, zi), xf), yf),
-      l(l(v(xi, yi, zi + 1), v(xi + 1, yi, zi + 1), xf), l(v(xi, yi + 1, zi + 1), v(xi + 1, yi + 1, zi + 1), xf), yf),
-      zf,
-    );
+  let shown: WorldLook | null = null;
+  let far = false;
+  const size = () => { if (shown) planet.scaling.setAll(shown.scale * (far ? 0.08 : 1)); };
+  return {
+    mesh: planet,
+    show(look) {
+      const old = shown;
+      shown = look;
+      pm.albedoTexture = look.surface;
+      atmo.setEnabled(look.rim !== null);
+      if (look.rim) am.emissiveFresnelParameters!.leftColor = look.rim;
+      size();
+      planet.setEnabled(!look.belt);
+      if (old && old !== look) old.surface.dispose();
+    },
+    setPlace(isFar) { far = isFar; size(); },
+    setTime(hours) {
+      // A whole turn per local day.
+      if (shown) planet.rotation.y = ((hours / shown.rotationHours) % 1) * Math.PI * 2;
+    },
   };
-}
-
-function fbm(n: Noise3, x: number, y: number, z: number, octaves: number): number {
-  let sum = 0, amp = 0.5, f = 1;
-  for (let o = 0; o < octaves; o++) {
-    sum += n(x * f, y * f, z * f) * amp;
-    f *= 2.03;
-    amp *= 0.5;
-  }
-  return sum;
 }

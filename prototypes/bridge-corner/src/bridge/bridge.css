@@ -70,3 +70,21 @@ html, body {
   border-radius: 6px;
   background: #02060c;
 }
+
+/* Where and when: always on, top right. */
+#where {
+  position: fixed;
+  top: 12px;
+  right: 14px;
+  padding: 8px 14px 9px;
+  background: rgba(0, 10, 20, 0.55);
+  border: 1px solid rgba(95, 212, 255, 0.28);
+  border-radius: 4px;
+  color: #cfe8ff;
+  font: 13px/1.5 "Segoe UI", system-ui, sans-serif;
+  text-align: right;
+  pointer-events: none;
+}
+#where .sys { font-size: 16px; font-weight: 600; letter-spacing: 0.04em; }
+#where .sys span { font-size: 12px; font-weight: 400; color: #6f8aa3; margin-left: 6px; }
+#where .when { font-family: Consolas, "Cascadia Mono", monospace; color: #5fd4ff; }

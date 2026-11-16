@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("traveller", {
   hasSecondScreen: () => ipcRenderer.invoke("has-second-screen"),
+  readUniverse: () => ipcRenderer.invoke("read-universe"),
   openTerminal: (station) => ipcRenderer.send("open-terminal", station),
   onStation: (callback) => ipcRenderer.on("station", (_e, station) => callback(station)),
   stationShown: (station) => ipcRenderer.send("station-shown", station),

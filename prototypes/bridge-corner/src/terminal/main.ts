@@ -1,5 +1,15 @@
 import { STATIONS, station, type StationId } from "../shared/stations";
-import { hexDistance, hexLabel, makeSubsector, mountStarMap, type System } from "./starmap";
+import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, type Universe, type World } from "../shared/universe";
+import { writeGame, onGame, later, whenOf, startState, SHIP, POWER_SYSTEMS, type GameState, type PowerSystem } from "../shared/game";
+import { jumpPointOf } from "../shared/travel";
+import { mountStarMap } from "./starmap";
+import { mountSystemView, bodiesOf, type Body } from "./systemview";
+import { planetDetail } from "@planethex/gen/detail";
+import { uwpBreakdown } from "@planethex/gen/describe";
+import { worldSettings, worldIn, periodDaysOf } from "@planethex/gen/system";
+import { starsLabel } from "@planethex/gen/star";
+import { AU_KM, kmLabel } from "@planethex/gen/jump";
+import { hoursToStop, travelLabel } from "@planethex/gen/travel";
 
 /**
  * The terminal: one station at a time. On a second monitor it is its own
@@ -10,8 +20,10 @@ const embedded = params.get("embedded") === "1";
 const tabs = document.getElementById("tabs")!;
 const content = document.getElementById("content")!;
 const closeBtn = document.getElementById("close") as HTMLButtonElement;
+const where = document.getElementById("where")!;
 
 let unmount: (() => void) | null = null;
+let current: StationId | null = null;
 
 for (const s of STATIONS) {
   const b = document.createElement("button");
@@ -31,6 +43,7 @@ function switchTo(id: StationId): void {
 }
 
 function show(id: StationId | null): void {
+  current = id;
   unmount?.();
   unmount = null;
   content.className = "";
@@ -44,51 +57,192 @@ function show(id: StationId | null): void {
     return;
   }
   content.style.setProperty("--c", station(id).colour);
+  if (!universe || !game) {
+    content.className = "standby";
+    content.textContent = "Reading the universe...";
+    return;
+  }
   unmount = PANELS[id]();
+}
+
+// ---- The universe and where the ship is ----------------------------------
+
+let universe: Universe | null = null;
+let game: GameState | null = null;
+
+function hereOf(u: Universe, g: GameState): World {
+  return u.byHex.get(g.at)!;
+}
+
+const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ENTITIES[c]!);
+
+/** A world's profile read out position by position, by PlanetHex. */
+function worldInfo(u: Universe, w: World): string {
+  const { system } = systemOfWorld(u, w, game!.date, game!.hour);
+  const detail = planetDetail(w.seed, w.uwp, worldSettings(system));
+  const rows = uwpBreakdown(w.uwp, detail) ?? [];
+  const allegiance = u.allegianceNames.get(w.allegiance) ?? w.allegiance;
+  const zone = w.zone === "A" ? "Amber" : w.zone === "R" ? "Red" : "";
+  return `
+    <p class="world"><b>${esc(w.name)}</b> <span class="uwp">${w.uwp}</span>
+      ${zone ? `<span class="zone ${w.zone}">${zone} zone</span>` : ""}</p>
+    <p class="where">${w.at} · ${esc(subsectorOfWorld(u, w))} · ${esc(allegiance)}</p>
+    <dl>
+      ${rows.map((r) => `<dt>${r.label}</dt><dd>${r.digit} <span class="m">${esc(r.meaning)}</span></dd>`).join("")}
+      <dt>Trade</dt><dd>${w.trade.map((t) => `<span title="${esc(t.label)}">${t.code}</span>`).join(" ") || "—"}</dd>
+      <dt>Stars</dt><dd>${starsLabel(w.stars)}</dd>
+      <dt>Gas giants</dt><dd>${w.pbg.gasGiants}</dd>
+      ${w.bases ? `<dt>Bases</dt><dd>${w.bases}</dd>` : ""}
+    </dl>`;
+}
+
+/** Where a ship can refuel: a gas giant to skim, or a port that sells fuel. */
+function refuel(w: World): string {
+  const port = w.profile.starport;
+  const sells = port === "A" || port === "B" ? "refined fuel at the port" : port === "C" || port === "D" ? "unrefined fuel at the port" : "";
+  const skim = w.pbg.gasGiants > 0 ? "gas giant to skim" : "";
+  return [sells, skim].filter(Boolean).join(", ") || "none";
 }
 
 // ---- Astrogation ---------------------------------------------------------
 
-const systems = makeSubsector();
-const here = systems.reduce((best, s) => (Math.abs(s.col - 4.5) + Math.abs(s.row - 5.5) < Math.abs(best.col - 4.5) + Math.abs(best.row - 5.5) ? s : best));
-const SHIP = { jump: 2, hullTons: 200, fuelTons: 41 };
-
 function astrogation(): () => void {
+  const u = universe!, here = hereOf(u, game!);
   const view = document.createElement("section");
   view.className = "view";
   const side = document.createElement("aside");
   side.className = "side";
   content.append(view, side);
 
-  const render = (target: System | null) => {
-    const info = (s: System) => `
-      <dl>
-        <dt>Location</dt><dd>${hexLabel(s)}</dd>
-        <dt>Profile</dt><dd>${s.uwp}</dd>
-        <dt>Starport</dt><dd>${s.port}</dd>
-        <dt>Gas giant</dt><dd>${s.gasGiant ? "yes" : "no"}</dd>
-        <dt>Zone</dt><dd>${s.zone === "A" ? "Amber" : s.zone === "R" ? "Red" : "none"}</dd>
-      </dl>`;
-    let plot = `<p class="note">Click a system to plot a jump.</p>`;
+  const fuelPerJump = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
+  const inOrbit = game!.ship.place === "orbit";
+  const canRefuel = inOrbit && refuel(here) !== "none" && game!.ship.fuel < SHIP.fuelCapacity;
+
+  const render = (target: World | null, course: World[] | null) => {
+    let plot = `<p class="note">Click a system to plot a course. Drag to pan, wheel to zoom.</p>`;
     if (target) {
-      const d = hexDistance(here, target);
-      const jumps = Math.ceil(d / SHIP.jump);
-      const fuel = Math.round(0.1 * SHIP.hullTons * Math.min(d, SHIP.jump));
-      plot = d <= SHIP.jump
-        ? `<dl><dt>Distance</dt><dd>${d} pc</dd><dt>Jump</dt><dd>J-${d}, about a week</dd><dt>Fuel</dt><dd>${fuel} t of ${SHIP.fuelTons} t</dd></dl>`
-        : `<dl><dt>Distance</dt><dd>${d} pc</dd><dt>Route</dt><dd>${jumps} jumps, about ${jumps} weeks</dd></dl>
-           <p class="note">Beyond Jump-${SHIP.jump}. Refuel on the way.</p>`;
+      const d = parsecs(here, target);
+      if (!course) {
+        plot = `<dl><dt>Distance</dt><dd>${d} pc</dd></dl><p class="note">No course: there is a gap wider than Jump-${SHIP.jump} on the way.</p>`;
+      } else {
+        const legs = course.slice(1).map((s, i) => ({ to: s, pc: parsecs(course[i]!, s) }));
+        const next = legs[0]!;
+        const need = fuelPerJump(next.pc);
+        const enough = game!.ship.fuel >= need;
+        plot = `
+          <dl><dt>Distance</dt><dd>${d} pc</dd>
+            <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd>
+            <dt>Next jump</dt><dd>J-${next.pc} to ${esc(next.to.name)}, ${need} t fuel</dd></dl>
+          ${legs.length > 1 ? `<ol class="legs">${legs.map((l) => `<li>${esc(l.to.name)} <span class="m">J-${l.pc} · refuel: ${refuel(l.to)}</span></li>`).join("")}</ol>` : ""}
+          ${!enough
+            ? `<button type="button" class="act" disabled>Not enough fuel: need ${need} t</button>`
+            : inOrbit
+              ? `<button type="button" class="act" disabled>Inside the jump shadow</button>
+                 <p class="note">Travel clear of the jump shadow first, at Piloting.</p>`
+              : `<button type="button" class="act" id="jump">Jump to ${esc(next.to.name)}</button>`}
+          <p class="note">A jump takes a week. In this prototype it happens at once and the date moves on.</p>`;
+      }
     }
+    const file = u.path.split(/[\\/]/).pop() ?? "";
     side.innerHTML = `
       <h2>Astrogation</h2>
-      <h3>Current system</h3>
-      <p><b>${here.name}</b></p>${info(here)}
-      ${target ? `<h3>Destination</h3><p><b>${target.name}</b></p>${info(target)}` : ""}
-      <h3>Plot</h3>${plot}
-      <p class="note">No hex grid is drawn. The systems still sit on the subsector's hexes, and jump range is counted in hexes.</p>`;
+      <h3>Current system</h3>${worldInfo(u, here)}
+      <h3>Fuel</h3>
+      <dl><dt>In tanks</dt><dd>${Math.round(game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>Refuel here</dt><dd>${refuel(here)}${inOrbit ? "" : " (from orbit)"}</dd></dl>
+      ${canRefuel ? `<button type="button" class="act" id="refuel">Refuel to ${SHIP.fuelCapacity} t</button>` : ""}
+      ${target ? `<h3>Destination</h3>${worldInfo(u, target)}` : ""}
+      <h3>Course</h3>${plot}
+      <p class="note">${esc(u.name)}, read from ${esc(file)}. No hex grid is drawn; jumps are still counted in hexes.</p>`;
+    side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", () => {
+      const next = course![1]!;
+      // A week in jump space; the ship comes out clear of the new system's shadows.
+      const ship = { ...game!.ship, fuel: game!.ship.fuel - fuelPerJump(parsecs(here, next)), place: "jumpPoint" as const };
+      writeGame({ ...later(game!, 7 * 24), at: next.at, ship });
+    });
+    side.querySelector<HTMLButtonElement>("#refuel")?.addEventListener("click", () => {
+      // A day to take on fuel, at the port or skimming a gas giant.
+      writeGame({ ...later(game!, 24), ship: { ...game!.ship, fuel: SHIP.fuelCapacity } });
+    });
   };
+  render(null, null);
+  const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render });
+  return () => map.dispose();
+}
+
+// ---- Piloting --------------------------------------------------------------
+
+function piloting(): () => void {
+  const u = universe!, here = hereOf(u, game!);
+  const { system, names } = systemOfWorld(u, here, game!.date, game!.hour);
+  const view = document.createElement("section");
+  view.className = "view";
+  const side = document.createElement("aside");
+  side.className = "side";
+  content.append(view, side);
+
+  const main = bodiesOf(system, names).find((b) => b.orbit.index === system.mainWorld.orbitIndex)!;
+  const jp = jumpPointOf(system);
+  const place = game!.ship.place;
+  // Where the ship is now, AU: at the main world, or just clear of its shadow.
+  const ship = place === "jumpPoint" ? { x: jp.x, y: jp.y } : { x: main.x, y: main.y };
+  const kmFromShip = (b: Body) => Math.hypot(b.x - ship.x, b.y - ship.y) * AU_KM;
+  const thrust = `${SHIP.thrust} G`;
+  // Whose jump shadows the ship is in: only those have to be cleared.
+  const bodyName = (orbit: number) => bodiesOf(system, names).find((b) => b.orbit.index === orbit)?.name ?? "";
+  const shadowNames = jp.inside.map((i) =>
+    i.kind === "star" ? "the star's shadow" : `${esc(bodyName(i.orbit))}'s shadow`).join(", ") || "no shadow";
+
+  const bodyInfo = (b: Body): string => {
+    const c = b.orbit.content;
+    const held = worldIn(c);
+    const dist = place === "orbit" && b === main ? 0 : kmFromShip(b);
+    const kind = c.kind === "giant" ? (c.large ? "Large gas giant" : "Small gas giant") : c.kind === "belt" ? "Asteroid belt" : "World";
+    return `
+      <p class="world"><b>${esc(b.name)}</b>${held ? ` <span class="uwp">${held.uwp}</span>` : ""}</p>
+      <dl>
+        <dt>Type</dt><dd>${kind}</dd>
+        <dt>Orbit</dt><dd>${b.orbit.au.toFixed(2)} AU, year ${Math.round(periodDaysOf(system, b.orbit.au))} days</dd>
+        <dt>From ship</dt><dd>${dist === 0 ? "here" : kmLabel(dist)}</dd>
+        <dt>Travel</dt><dd>${dist === 0 ? "—" : `${travelLabel(hoursToStop(dist, SHIP.thrust))} at ${thrust}, arriving at rest`}</dd>
+        ${c.kind === "giant" ? `<dt>Diameter</dt><dd>${kmLabel(c.diameterKm)}</dd><dt>Moons</dt><dd>${c.moons.length}</dd><dt>Fuel</dt><dd>can be skimmed</dd>` : ""}
+      </dl>`;
+  };
+
+  const travel = place === "orbit"
+    ? `<dl><dt>Inside</dt><dd>${shadowNames}</dd><dt>Clear of it</dt><dd>${kmLabel(jp.km)} out, any direction</dd><dt>At ${thrust}</dt><dd>${travelLabel(jp.hoursOut)}, burning all the way</dd></dl>
+       <button type="button" class="act" id="travel">Travel clear of the jump shadow</button>`
+    : `<dl><dt>Back to orbit</dt><dd>${kmLabel(jp.km)}</dd><dt>At ${thrust}</dt><dd>${travelLabel(jp.hoursBack)}, arriving at rest</dd></dl>
+       <p class="note">Clear of every jump shadow: Astrogation can jump from here.</p>
+       <button type="button" class="act" id="travel">Return to orbit at ${esc(main.name)}</button>`;
+
+  const render = (sel: Body | null) => {
+    side.innerHTML = `
+      <h2>Piloting</h2>
+      <h3>System</h3>
+      <p class="world"><b>${esc(names.system)}</b> <span class="uwp">${starsLabel(system.stars)}</span></p>
+      <dl>
+        <dt>Bodies</dt><dd>${system.orbits.filter((o) => o.content.kind !== "empty").length} in ${system.orbits.length} orbits</dd>
+        <dt>Gas giants</dt><dd>${system.placed.gasGiants}</dd>
+        <dt>Belts</dt><dd>${system.placed.belts}</dd>
+        <dt>Ship</dt><dd>${place === "jumpPoint" ? "clear of the jump shadow" : `in orbit at ${esc(main.name)}`}</dd>
+        <dt>Thrust</dt><dd>${thrust} <span class="m">${esc(SHIP.type)} manoeuvre drive</span></dd>
+      </dl>
+      <h3>${place === "orbit" ? "To jump" : "Clear to jump"}</h3>${travel}
+      <h3>${sel ? "Selected" : "Select a body"}</h3>
+      ${sel ? bodyInfo(sel) : `<p class="note">Click a world or gas giant on the plot for its distance and travel time.</p>`}
+      <p class="note">System generated by PlanetHex from ${esc(here.name)}'s seed and published profile. Bodies are where they are at ${whenOf(game!)}.</p>`;
+    side.querySelector<HTMLButtonElement>("#travel")?.addEventListener("click", () => {
+      const g = game!;
+      const hours = place === "orbit" ? jp.hoursOut : jp.hoursBack;
+      writeGame({ ...later(g, hours), ship: { ...g.ship, place: place === "orbit" ? "jumpPoint" : "orbit" } });
+    });
+  };
+
   render(null);
-  return mountStarMap(view, systems, here, { jump: SHIP.jump, hullTons: SHIP.hullTons, onSelect: (t) => render(t) });
+  return mountSystemView(view, system, names, {
+    mainOrbit: system.mainWorld.orbitIndex, clear: jp, place, onSelect: render,
+  });
 }
 
 // ---- The other stations: enough to show the layout ------------------------
@@ -107,40 +261,6 @@ function body(html: string): HTMLElement {
   return b;
 }
 
-function piloting(): () => void {
-  const view = document.createElement("section");
-  view.className = "view";
-  const canvas = document.createElement("canvas");
-  view.append(canvas);
-  content.append(view, sidePanel("Piloting", `
-    <dl><dt>Thrust</dt><dd>1 G</dd><dt>Heading</dt><dd>Highport</dd><dt>ETA</dt><dd>6 h 12 m</dd></dl>
-    <h3>Sensors</h3><dl><dt>Contacts</dt><dd>3</dd><dt>Nearest</dt><dd>Customs cutter, 4,200 km</dd></dl>
-    <p class="note">System view placeholder. In the game the orbits come from PlanetHex.</p>`));
-  const ctx = canvas.getContext("2d")!;
-  let raf = 0;
-  const draw = (now: number) => {
-    const r = view.getBoundingClientRect();
-    const dpr = devicePixelRatio;
-    if (canvas.width !== r.width * dpr) { canvas.width = r.width * dpr; canvas.height = r.height * dpr; }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, r.width, r.height);
-    const cx = r.width / 2, cy = r.height / 2, t = now / 1000;
-    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 40);
-    g.addColorStop(0, "#fff6d8"); g.addColorStop(1, "rgba(255,200,120,0)");
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, 40, 0, 7); ctx.fill();
-    [70, 120, 190, 270, 360].forEach((orbit, i) => {
-      ctx.strokeStyle = "rgba(125,255,176,0.18)";
-      ctx.beginPath(); ctx.arc(cx, cy, orbit, 0, 7); ctx.stroke();
-      const a = t * (0.3 / (i + 1)) + i * 1.7;
-      ctx.fillStyle = i === 2 ? "#7dffb0" : "#9fb4c8";
-      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * orbit, cy + Math.sin(a) * orbit, i === 3 ? 7 : 4, 0, 7); ctx.fill();
-    });
-    raf = requestAnimationFrame(draw);
-  };
-  raf = requestAnimationFrame(draw);
-  return () => cancelAnimationFrame(raf);
-}
-
 function comms(): () => void {
   content.append(
     body(`
@@ -155,7 +275,7 @@ function comms(): () => void {
         <tr><td>Minor lot</td><td>0503</td><td class="num">5</td><td class="num">Cr 5,000</td></tr>
         <tr><td>3 middle passengers</td><td>0605</td><td class="num"></td><td class="num">Cr 24,000</td></tr></table>`),
     sidePanel("Comms", `
-      <h3>Cargo hold</h3><dl><dt>Capacity</dt><dd>61 t</dd><dt>Loaded</dt><dd>18 t</dd></dl>
+      <h3>Cargo hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${game!.ship.cargo} t</dd></dl>
       <h3>Channels</h3><p>Highport traffic control<br>Starport broker<br>X-boat mail office</p>
       <p class="note">Placeholder figures, not rolled.</p>`),
   );
@@ -169,16 +289,20 @@ function gunnery(): () => void {
 }
 
 function engineering(): () => void {
-  const sys = [["Power plant", 82], ["Manoeuvre drive", 35], ["Jump drive", 5], ["Sensors", 60], ["Life support", 90]] as const;
-  const b = body(`<h3 style="margin-top:0">Power allocation</h3><div class="bars">${sys
-    .map(([n, v], i) => `<label class="bar"><span>${n}</span><input type="range" min="0" max="100" value="${v}" data-i="${i}"><span class="v">${v}%</span></label>`)
-    .join("")}</div>`);
+  const power = game!.ship.power;
+  const b = body(`<h3 style="margin-top:0">Power allocation</h3><div class="bars">${POWER_SYSTEMS
+    .map((p) => `<label class="bar"><span>${p.label}</span><input type="range" min="0" max="100" value="${power[p.id]}" data-id="${p.id}"><span class="v">${power[p.id]}%</span></label>`)
+    .join("")}</div>
+    <p class="note">Manoeuvre drive power shows on the Piloting console's LED bar, sensor power on Gunnery's.</p>`);
   b.addEventListener("input", (e) => {
     const input = e.target as HTMLInputElement;
     input.parentElement!.querySelector(".v")!.textContent = `${input.value}%`;
+    const id = input.dataset.id as PowerSystem;
+    writeGame({ ...game!, ship: { ...game!.ship, power: { ...game!.ship.power, [id]: Number(input.value) } } });
   });
   content.append(b, sidePanel("Engineering", `
-    <h3>Damage</h3><p>No damage reported.</p>
+    <h3>Condition</h3><dl><dt>Undamaged</dt><dd>${Math.round(game!.ship.condition * 100)}%</dd></dl>
+    <p>No damage reported.</p>
     <h3>Maintenance</h3><dl><dt>Last overhaul</dt><dd>9 months</dd><dt>Monthly</dt><dd>Cr 4,370</dd></dl>`));
   return () => {};
 }
@@ -201,3 +325,29 @@ window.traveller?.onStation((id) => show(id));
 
 const initial = params.get("station") as StationId | null;
 show(initial && STATIONS.some((s) => s.id === initial) ? initial : null);
+
+const showWhere = () => {
+  const w = hereOf(universe!, game!);
+  where.textContent = `${w.name} ${w.at} · ${subsectorOfWorld(universe!, w)} · ${whenOf(game!)}`;
+};
+
+loadUniverse().then((u) => {
+  universe = u;
+  game = startState(u);
+  showWhere();
+  show(current);
+  // A jump or refuel, from either window: redraw the station. A power slider
+  // moving only changes the bridge's LEDs, so the panel is left alone while
+  // it is being dragged.
+  onGame((g) => {
+    const before = game!;
+    game = g;
+    showWhere();
+    const { power: _p, ...a } = before.ship, { power: _q, ...b } = g.ship;
+    if (before.at !== g.at || before.date !== g.date || before.hour !== g.hour || JSON.stringify(a) !== JSON.stringify(b)) show(current);
+  });
+}).catch((err) => {
+  content.className = "standby";
+  content.textContent = `Could not read the universe: ${err instanceof Error ? err.message : String(err)}`;
+  console.error(err);
+});
