@@ -13,6 +13,7 @@ import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong,
 import { buildHighport } from "./highport";
 import { BODY_BEARING } from "./space";
 import { buildStreaks } from "./streaks";
+import { nearStars, skySeed } from "../shared/sky";
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
 const hud = document.getElementById("hud")!;
@@ -63,8 +64,14 @@ async function main(): Promise<void> {
     l.diffuse = B.Color3.FromHexString(c);
     l.intensity = i;
     l.range = 9;
+    // The canopy glass is near-perfectly smooth: lit by the lamps it shows each
+    // one as a sharp highlight (twice, glass being drawn both sides), which read
+    // as fixed stars on the window. It takes only its faint reflection of the
+    // surroundings.
+    l.excludedMeshes.push(canopy.glass);
     lights.push(l);
   }
+  space.sun.excludedMeshes.push(canopy.glass);
 
   // Shadows from the sun through the windows. Glass and space cast none.
   const shadows = new B.ShadowGenerator(2048, space.sun);
@@ -253,6 +260,9 @@ async function main(): Promise<void> {
       const g = latest;
       if (g.at !== shownAt) {
         shownAt = g.at;
+        // A new system: its own sky, drawn once and kept while here.
+        const here = u.byHex.get(g.at);
+        if (here) space.setSky(skySeed(u, here), nearStars(u, here));
         for (const l of looks.values()) void l.then((x) => x.surface.dispose()).catch(() => {});
         looks.clear();
       }

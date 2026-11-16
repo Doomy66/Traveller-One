@@ -1,5 +1,6 @@
 import * as B from "@babylonjs/core";
 import { starColour, type WorldLook } from "./world";
+import type { NearStar } from "../shared/sky";
 
 /**
  * Everything outside the windows: stars, a nebula haze, the sun and the world
@@ -32,6 +33,12 @@ export interface Space {
   addOutside(mesh: B.AbstractMesh): void;
   /** Whether the quality setting allows sun shadows at all. */
   setShadowsAllowed(on: boolean): void;
+  /**
+   * Draw this system's sky, once on arriving: the galactic band (the same in
+   * every system), random stars seeded by the system, and the nearby systems
+   * from the map in their true directions.
+   */
+  setSky(seed: string, near: NearStar[]): void;
 }
 
 /** A small seeded random generator so the sky is the same every run. */
@@ -49,8 +56,10 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   // The sun is up and to port, a little ahead, so its light comes in through
   // the port side of the canopy and the world ahead to starboard is mostly lit.
   const sunDir = new B.Vector3(0.74, -0.52, -0.42).normalize();
-  const sky = buildSky(scene, sunDir);
-  const stars = await buildStars(scene);
+  const skyPainter = buildSky(scene, sunDir);
+  const sky = skyPainter.mesh;
+  const starField = await buildStars(scene);
+  const stars = starField.meshes;
   // Two suns along the same line. "sun" lights the bridge and casts its
   // shadows; "sunOutside" lights what is outside (worlds, the station, the
   // ground). The bridge's sun only comes in through the canopy, so it fades
@@ -68,9 +77,20 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
 
   const sunDisc = buildSunDisc(scene, sunDir);
   const world = buildPlanet(scene);
-  // Everything far away turns together when the ship turns.
-  const outside = new B.TransformNode("outside", scene);
-  for (const m of [sky, sunDisc, ...stars]) m.parent = outside;
+  // Everything far away turns together when the ship turns. Each is turned
+  // itself rather than hung off a parent: the sky and stars are drawn at
+  // "infinite distance", pinned round the camera, and a parent spoils that
+  // (the brightest stars stuck to the view whichever way it looked).
+  const skyBase = sky.rotation.clone();
+  const sunDiscBase = sunDisc.position.clone();
+  let heading = 0;
+  const turnFar = (theta: number) => {
+    heading = theta;
+    // The sky sphere has its own tilt; turn it about the world's vertical.
+    sky.rotationQuaternion = B.Quaternion.RotationAxis(B.Axis.Y, theta).multiply(B.Quaternion.FromEulerVector(skyBase));
+    for (const m of stars) m.rotation.y = theta;
+    sunDisc.position.copyFrom(B.Vector3.TransformCoordinates(sunDiscBase, B.Matrix.RotationY(theta)));
+  };
   let shadowsAllowed = true;
   let lastTheta = NaN;
   const turnSun = (theta: number) => {
@@ -116,10 +136,14 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
       landed.show(look);
       for (const s of stars) s.setEnabled(!look || look.atmosphere < 2);
     },
-    setHeading(theta) { outside.rotation.y = theta; turnSun(theta); },
+    setHeading(theta) { if (theta !== heading) turnFar(theta); turnSun(theta); },
     setBodyAngle: world.setAngle,
     addOutside,
-    setShadowsAllowed(on) { shadowsAllowed = on; lastTheta = NaN; turnSun(outside.rotation.y); },
+    setShadowsAllowed(on) { shadowsAllowed = on; lastTheta = NaN; turnSun(heading); },
+    setSky(seed, near) {
+      skyPainter.paint(seed, near);
+      starField.reseed(seed);
+    },
   };
 }
 
@@ -128,25 +152,38 @@ export const BODY_AT = new B.Vector3(2200, -120, 4300);
 /** Its bearing from dead ahead, radians (positive to starboard). */
 export const BODY_BEARING = Math.atan2(BODY_AT.x, BODY_AT.z);
 
-/** Sharp point stars in three magnitudes; the brightest are bright enough to bloom. */
-async function buildStars(scene: B.Scene): Promise<B.Mesh[]> {
-  const rnd = mulberry32(2024);
+/** A number from a string, for seeding. */
+function hashSeed(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/**
+ * Sharp point stars in three magnitudes; the brightest are bright enough to
+ * bloom. Random, not on the map, spread evenly over the whole sky, and drawn
+ * afresh for each system (reseed) so every system has its own sky.
+ */
+async function buildStars(scene: B.Scene): Promise<{ meshes: B.Mesh[]; reseed(seed: string): void }> {
   const layers = [
     { count: 6000, size: 1.5, lo: 0.25, hi: 1.0 },
     { count: 500, size: 2.5, lo: 0.9, hi: 2.2 },
     { count: 50, size: 3.5, lo: 2.0, hi: 4.0 },
   ];
+  const place = (rnd: () => number, l: (typeof layers)[number], p: B.CloudPoint) => {
+    const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u);
+    p.position = new B.Vector3(r * Math.cos(th), u, r * Math.sin(th)).scaleInPlace(7000);
+    const b = l.lo + Math.pow(rnd(), 3) * (l.hi - l.lo);
+    const t = rnd();
+    const [cr, cg, cb] = t < 0.15 ? [1, 0.8, 0.62] : t < 0.3 ? [0.72, 0.82, 1] : [0.96, 0.97, 1];
+    p.color = new B.Color4(cr * b, cg * b, cb * b, 1);
+  };
   const meshes: B.Mesh[] = [];
-  for (const l of layers) {
-    const pcs = new B.PointsCloudSystem(`stars${l.size}`, l.size, scene);
-    pcs.addPoints(l.count, (p: B.CloudPoint) => {
-      const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = Math.sqrt(1 - u * u);
-      p.position = new B.Vector3(r * Math.cos(th), u, r * Math.sin(th)).scaleInPlace(7000);
-      const b = l.lo + Math.pow(rnd(), 3) * (l.hi - l.lo);
-      const t = rnd();
-      const [cr, cg, cb] = t < 0.15 ? [1, 0.8, 0.62] : t < 0.3 ? [0.72, 0.82, 1] : [0.96, 0.97, 1];
-      p.color = new B.Color4(cr * b, cg * b, cb * b, 1);
-    });
+  const systems: B.PointsCloudSystem[] = [];
+  for (const [k, l] of layers.entries()) {
+    const rnd = mulberry32(2024 + k);
+    const pcs = new B.PointsCloudSystem(`stars${l.size}`, l.size, scene, { updatable: true });
+    pcs.addPoints(l.count, (p: B.CloudPoint) => place(rnd, l, p));
     const mesh = await pcs.buildMeshAsync();
     mesh.infiniteDistance = true;
     mesh.isPickable = false;
@@ -154,42 +191,78 @@ async function buildStars(scene: B.Scene): Promise<B.Mesh[]> {
     mat.disableLighting = true;
     mat.emissiveColor = B.Color3.White();
     meshes.push(mesh);
+    systems.push(pcs);
   }
-  return meshes;
+  return {
+    meshes,
+    reseed(seed) {
+      systems.forEach((pcs, k) => {
+        const rnd = mulberry32(hashSeed(`${seed}:${k}`));
+        for (const p of pcs.particles) place(rnd, layers[k]!, p);
+        pcs.setParticles();
+      });
+    },
+  };
 }
 
-function buildSky(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
+/**
+ * The sky sphere: the galactic band and the faint unresolved stars, painted
+ * into one texture that wraps the whole sky. Repainted on arriving in a system
+ * (paint), with that system's nearby stars drawn in along the band.
+ */
+function buildSky(scene: B.Scene, sunDir: B.Vector3): { mesh: B.Mesh; paint(seed: string, near: NearStar[]): void } {
   const w = 4096, h = 2048;
   const tex = new B.DynamicTexture("skyTex", { width: w, height: h }, scene, true);
   const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
-  const rnd = mulberry32(1910);
+  // Where the band runs, across the texture: a gentle wave round the sky.
+  const bandY = (x: number) => h * 0.5 + Math.sin((x / w) * Math.PI * 2) * h * 0.12;
 
-  ctx.fillStyle = "#000003";
-  ctx.fillRect(0, 0, w, h);
+  const paint = (seed: string, near: NearStar[]) => {
+    ctx.fillStyle = "#000003";
+    ctx.fillRect(0, 0, w, h);
 
-  // A faint galactic band with some colour in it.
-  for (let i = 0; i < 260; i++) {
-    const x = rnd() * w;
-    const y = h * 0.5 + Math.sin((x / w) * Math.PI * 2) * h * 0.12 + (rnd() - 0.5) * h * 0.16;
-    const r = 60 + rnd() * 260;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    const hue = rnd() < 0.5 ? "70,90,160" : rnd() < 0.5 ? "150,70,140" : "60,130,150";
-    g.addColorStop(0, `rgba(${hue},${0.035 + rnd() * 0.05})`);
-    g.addColorStop(1, `rgba(${hue},0)`);
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  }
+    // The galactic band, the same from every system: it is the galaxy, not the system.
+    const band = mulberry32(1910);
+    for (let i = 0; i < 260; i++) {
+      const x = band() * w;
+      const y = bandY(x) + (band() - 0.5) * h * 0.16;
+      const r = 60 + band() * 260;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      const hue = band() < 0.5 ? "70,90,160" : band() < 0.5 ? "150,70,140" : "60,130,150";
+      g.addColorStop(0, `rgba(${hue},${0.035 + band() * 0.05})`);
+      g.addColorStop(1, `rgba(${hue},0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
 
-  // Unresolved background stars as a faint dust, denser near the band. The
-  // stars you can pick out are points (buildStars), which stay sharp.
-  for (let i = 0; i < 30000; i++) {
-    const x = rnd() * w;
-    const band = h * 0.5 + Math.sin((x / w) * Math.PI * 2) * h * 0.12;
-    const y = rnd() < 0.6 ? band + (rnd() + rnd() + rnd() - 1.5) * h * 0.1 : rnd() * h;
-    ctx.fillStyle = `rgba(220,228,255,${0.05 + rnd() * 0.18})`;
-    ctx.fillRect(x, y, 1, 1);
-  }
-  tex.update();
+    // Unresolved stars as a faint dust, denser in the band; this system's own.
+    const rnd = mulberry32(hashSeed(`${seed}:dust`));
+    for (let i = 0; i < 30000; i++) {
+      const x = rnd() * w;
+      const y = rnd() < 0.6 ? bandY(x) + (rnd() + rnd() + rnd() - 1.5) * h * 0.1 : rnd() * h;
+      ctx.fillStyle = `rgba(220,228,255,${0.05 + rnd() * 0.18})`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+
+    // The nearby systems from the map: along the band, by their direction and
+    // their small height off the plane, bright for near or luminous ones.
+    for (const n of near) {
+      const x = ((n.lon / (Math.PI * 2)) + 0.5) * w;
+      const y = bandY(x) - (n.lat / Math.PI) * h;
+      const [r, g, b] = n.colour.map((c) => Math.round(c * 255));
+      const halo = 4 + n.bright * 18;
+      const glow = ctx.createRadialGradient(x, y, 0, x, y, halo);
+      glow.addColorStop(0, `rgba(${r},${g},${b},${0.55 + n.bright * 0.45})`);
+      glow.addColorStop(0.25, `rgba(${r},${g},${b},${0.15 + n.bright * 0.25})`);
+      glow.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - halo, y - halo, halo * 2, halo * 2);
+      ctx.fillStyle = `rgb(${Math.min(255, r + 40)},${Math.min(255, g + 40)},${Math.min(255, b + 40)})`;
+      ctx.beginPath(); ctx.arc(x, y, 1 + n.bright * 1.6, 0, Math.PI * 2); ctx.fill();
+    }
+    tex.update();
+  };
+  paint("start", []);
 
   const sky = B.MeshBuilder.CreateSphere("sky", { diameter: 16000, segments: 32, sideOrientation: B.Mesh.BACKSIDE }, scene);
   const mat = new B.StandardMaterial("skyMat", scene);
@@ -205,7 +278,7 @@ function buildSky(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
   sky.applyFog = false;
   // Tilt the band so it crosses the window at an angle.
   sky.rotation.set(0.5, 0.3 + Math.atan2(sunDir.x, sunDir.z) * 0, 0.4);
-  return sky;
+  return { mesh: sky, paint };
 }
 
 function buildSunDisc(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
