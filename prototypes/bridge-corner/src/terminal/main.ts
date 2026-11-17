@@ -9,7 +9,7 @@ import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyA
 import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing } from "../shared/shipyard";
-import { maintenanceCost } from "../shared/upkeep";
+import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
@@ -17,7 +17,7 @@ import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockU
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
@@ -1181,7 +1181,7 @@ function engineering(): () => void {
   const maintHtml = ms.months
     ? `<p class="pay due">Maintenance ${ms.months === 1 ? "due" : `skipped ${ms.months} periods`}${ms.days < 0 ? ` since ${ms.due}` : " today"}: <b>${cr(ms.owed)}</b>
         <button type="button" class="act" id="paymaint" ${ms.canPay ? "" : "disabled"}>Pay for maintenance</button></p>`
-    : `<p class="pay">Next maintenance ${ms.due}, in ${ms.days} day${ms.days === 1 ? "" : "s"}: ${cr(maintenanceCost(g))}.</p>`;
+    : `<p class="pay">Next maintenance ${ms.due}, in ${ms.days} day${ms.days === 1 ? "" : "s"}: ${cr(upkeepCost(g))} <span class="m">maintenance ${cr(maintenanceCost(g))} and life support ${cr(lifeSupportCost(g))}</span>.</p>`;
   const riskHtml = ms.risk
     ? `<p class="loss">While maintenance is skipped, every period rolls 2D + ${ms.risk}: on 8+ something breaks (${Math.round(chance(ms.risk) * 100)}% next period).</p>`
     : "";
@@ -1214,15 +1214,18 @@ function engineering(): () => void {
     <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate
         ? ` <span class="loss">(${ms.overhaulLate} period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>`
         : ` <span class="${ms.overhaulDays <= 28 ? "soon" : ""}">(${ms.overhaulDays === 0 ? "today" : `in ${ms.overhaulDays} day${ms.overhaulDays === 1 ? "" : "s"}`})</span>`}.
-      ${yard ? `<button type="button" class="small" id="overhaul">Overhaul here · ${cr((ms.owed || maintenanceCost(g)) * sur)}</button>` : ""}</p>
+      ${yard ? `<button type="button" class="small" id="overhaul">Overhaul here · ${cr((ms.owed || upkeepCost(g)) * sur)}</button>` : ""}</p>
     ${sur > 1 ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: services at this starport cost 10% more.</p>` : ""}
     <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
     <h3>Spare parts</h3>
     ${atPort ? `<p><input type="number" class="tons" id="sparetons" min="0.2" step="0.2" value="1" max="${free}"> t at ${cr(SPARES_PRICE * sur)} a ton
       <button type="button" class="small" id="buyspares" ${free >= 0.2 ? "" : "disabled"}>Buy</button></p>` : `<p class="note">Sold at starports.</p>`}
     <h3>Running costs, every four weeks</h3>
-    <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd><dt>Total</dt><dd><b>${cr(pay + maintenanceCost(g))}</b></dd></dl>
-    <p class="note">Mortgage, life support and berthing are still to come.</p>`);
+    <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
+      <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 a crew member</span></dd>
+      <dt>Mortgage</dt><dd>${cr((mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</dd>
+      <dt>Total</dt><dd><b>${cr(pay + upkeepCost(g) + (mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</b></dd></dl>
+    <p class="note">Maintenance and life support are one bill. Berthing is charged on arriving at a starport (see the log).</p>`);
 
   repairNote = "";
   let attempt = 0;
@@ -1535,6 +1538,9 @@ const upkeep = () => {
 /** Freight and mail for this world: delivered and paid for on arrival at its starport. */
 const deliverHere = () => {
   if (!game || !universe) return;
+  // Berthing first, on arriving at a starport (and the stay ended on leaving).
+  const berthed = berth(game, universe);
+  if (berthed) { game = berthed; writeGame(berthed); }
   const next = deliver(game, universe);
   if (next) { game = next; writeGame(next); }
 };

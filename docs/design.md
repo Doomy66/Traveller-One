@@ -48,7 +48,7 @@ Nothing in the three repositories covers trade and freight, combat, the game loo
 - The main monitor shows the bridge in 3D. The player sits on the bridge and can see out of the windows.
 - Opening a terminal puts its interface on the second monitor, one terminal at a time. If switching between terminals proves tedious in play, we'll revisit this.
 - With one monitor, the open terminal takes over the main screen. A split screen would not leave enough room for the data.
-- Later: a setting to choose between the two even with two monitors, a separate window on the second monitor or the pop-up over the bridge. The pop-up is a valid way to play, not only a fallback.
+- A setting chooses between the two even with two monitors: a separate window on the second monitor or the pop-up over the bridge (Settings, The terminal). The pop-up is a valid way to play, not only a fallback.
 - If the player closes the terminal window, opening a station opens it again on the second monitor.
 - The player opens a terminal by clicking its console on the bridge or with a hotkey or menu.
 
@@ -223,16 +223,27 @@ Fifth pass: getting about a system.
 
 ## To do
 
+Small to medium, the rules already clear:
 
-- Check the gas-giant skim's brightness on darker giants: Regina-6 is very pale and the cloud deck looked a little bright on it (bridge/skim.ts, deck emissive 0.17). Darken it, or scale it by the giant's own brightness, if others look too bright too.
 - Passengers (high, middle, basic and low passage, CRB pp238-240), with Far Trader's passenger numbers on the route.
+- A pause switch: the clock always runs.
+- The quirks still listed only: black-listed (impounded in some systems), tainted cargo bay, damaged sensors, damaged thrusters (needs Pilot checks), famous trader.
+- Choosing who sits where by hand, over the game's choice.
 - One crew member in several posts, and several crew in one post.
-- The black market and smuggling: illegal goods, local bans by Law Level, and the Law Level checks.
-- Running costs: the mortgage (ship shares off the price first), maintenance, life support and berthing, each period.
-- Trade lanes from Far Trader's numbers on the star map, and NPC traders on them.
+
+Needs a decision first:
+
+- What happens when the crew go unpaid.
 - Refuelling from a world's oceans or ice (water is fuel once processed): how it should work, and how the world's hydrographics limit it.
-- A proper landed view: terrain, time of day, weather.
+- The black market and smuggling: illegal goods, Exotics, local bans by Law Level, and the Law Level checks.
+- Berthing: charged once per stay for now; the book's period for it to be checked.
+
+Big pieces:
+
+- Trade lanes from Far Trader's numbers on the star map, and NPC traders on them.
 - Ship-to-ship traffic and contacts on sensors.
+- A proper landed view: terrain, time of day, weather.
+- Figures for the other species (Aslan, Vargr and the rest are drawn as humans).
 
 Sixth pass: the crew from Traveller-Char-Gen.
 
@@ -246,7 +257,7 @@ Sixth pass: the crew from Traveller-Char-Gen.
 - The terminal has a Settings tab (key 0) for graphics quality (High, Medium, Low; Q on the bridge still cycles it and saves the choice), the jump-space style (Vortex, Ink, Membrane, or a different one each jump), where the terminal opens (automatic: its own window on a second monitor, a pop-up over the bridge otherwise; always its own window, beside the bridge on one monitor; or always a pop-up, which closes the terminal window), paying salaries automatically, and pooling ship shares and credits. Changes take effect at once in both windows; the terminal choice applies the next time a station is opened from the bridge.
 - Salaries fall due every four weeks, counted from the day the game began. When pay is due, the terminal header and the bridge HUD show what is owed with a Pay button, and the office shows it with the days overdue (or, when nothing is owed, the next pay day). Unpaid months add up. Pay is refused if the account cannot cover it. An auto-pay setting (off by default) pays as salaries fall due.
 - The jump checks use the real crew: the astrogator's Astrogation and EDU to plot, the engineer's Engineer (j-drive) and EDU to divert power.
-- Still to come: choosing who sits where, and what happens when the crew go unpaid.
+- Who sits where is chosen by the game: at each console, the best of its post's holders at its work (skill plus characteristic DM). Still to come: choosing by hand, and what happens when the crew go unpaid.
 
 
 Seventh pass: trade.
@@ -280,3 +291,16 @@ Eighth pass: Engineering, the status and maintenance desk.
 - Maintenance by the rules (CRB p154): the design's figure every four weeks, falling due like the salaries, with a Pay button on Engineering, in the terminal header and on the bridge HUD, and an auto-pay setting. While it is skipped, every later period rolls 2D + the periods skipped; on 8+ the Poor Maintenance table breaks something: a fuel leak, the manoeuvre drive (Thrust -1), the jump drive (no jumps until repaired), a weapon, or the power plant (hull damage too). Once a year the maintenance should be done at a shipyard (class A or B): Overhaul there; each period it is overdue counts as one skipped.
 - Repairs (CRB p159): an Average (8+) Engineer check with the matching speciality (Mechanic for weapons), 1D hours, and spare parts by its Effect, up to a ton; hull points take a Routine (6+) Mechanic check and a ton of spares each. Spare parts cost Cr100,000 a ton at any starport and travel in the hold.
 - The side panel shows the engineer's chance on the jump-drive check and the last jump's rolls. Running costs per period are totalled (salaries and maintenance so far).
+
+Ninth pass: the crew, the books and getting about.
+
+- Piloting can change course or turn back part-way through a trip; the time allows for the speed the ship already has. A running jump plot can be cancelled or replaced, and a jump aimed at a gas giant or moon names it in the task, the Jump button and the HUD.
+- The bridge builds each body's look ahead of need: where a trip or jump is going first, then the rest of the system.
+- The checks and the bridge chairs go to whoever rolls best for them, skill plus characteristic DM; the crew list and records show each post's characteristic DM, and records show the post's skills first, highlighted.
+- "Show crew avatars" (Settings, on by default) switches both the figures in the bridge chairs and the pictures in the ship's office.
+- A ship from mustering out counts as ship shares: its price times the part of its mortgage paid, a share to each MCr1.
+- Trade goods have a guide (the i by the name): where the good comes from, the book's purchase and sale DMs, the best worlds within two jumps to buy and sell with the reason, and how the DMs work.
+- The account graph and balance count cargo at what was paid for it.
+- Life support (Cr1,000 a crew member) falls due with the maintenance, as one bill. Berthing is charged on arriving at a starport, docked or landed: 1D x Cr1,000 at class A, Cr500 at B, Cr100 at C, Cr10 at D, nothing at E or X; once per stay for now.
+- The gas-giant skim's cloud deck glows in proportion to the giant's own brightness: dimmer over a pale giant, brighter over a dark one.
+- The save game lives in %APPDATA%\TravellerOne (the app's own name); the first start copied it from the folder Electron had named after the package.

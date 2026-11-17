@@ -161,6 +161,8 @@ export interface ShipState {
   lastJump?: { outcome: string; summary: string; checks: string[] };
   /** Credits in the ship's account. */
   credits: number;
+  /** The starport the ship has paid berthing at, while it stays (market.ts berth()). */
+  berth?: string;
   /** Each crew member's holding in the ship from their pooled benefits (funds.ts), by member. */
   pooled?: Record<string, { units: number; paidIn: number; shares: number }>;
   /** The ship's own units of the pot (funds.ts): what the account held when pooling began. */

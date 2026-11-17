@@ -251,6 +251,11 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim 
       const bands = bandColours(surface);
       const avg = bands.reduce((s, c) => s.add(c), new B.Color3(0, 0, 0)).scale(1 / bands.length);
       hazeMat.emissiveColor = B.Color3.Lerp(avg, new B.Color3(1, 1, 1), 0.25);
+      // The deck's glow scaled by how bright the giant is, so it looks as bright as the giant does:
+      // dimmer over a pale one (Regina-6 read a little bright at 0.17), brighter over a dark one.
+      const lum = 0.2126 * avg.r + 0.7152 * avg.g + 0.0722 * avg.b;
+      const k = Math.max(0.11, Math.min(0.26, (0.17 * 0.6) / Math.max(lum, 0.2)));
+      deckMat.emissiveColor = new B.Color3(k, k, k);
       // Cloud in the giant's colours: a pale band and a darker one, each a little brightened.
       const light = vivid(B.Color3.Lerp(bands[1]!, new B.Color3(1, 1, 1), 0.2)), dark = vivid(B.Color3.Lerp(bands[5]!, avg, 0.2));
       for (const ps of [puffs, wisps]) {

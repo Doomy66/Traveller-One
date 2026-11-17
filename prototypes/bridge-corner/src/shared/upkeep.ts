@@ -3,7 +3,8 @@
  *
  * - Maintenance costs the design's figure (0.1% of its price a year, a
  *   twelfth of it) every four-week Maintenance Period, falling due like the
- *   salaries. Unpaid periods add up.
+ *   salaries, with the life support (Cr1,000 a crew member) in the same bill.
+ *   Unpaid periods add up.
  * - With maintenance skipped, every later period rolls 2D + the periods
  *   skipped; on 8+ something breaks (the Poor Maintenance table). Once a year
  *   the maintenance should be done at a shipyard (a class A or B starport);
@@ -21,6 +22,7 @@ import { SHIP } from "./ship";
 import { skillOf, type CrewMember } from "./crew";
 import { readSettings } from "./settings";
 import { spanD } from "./rules";
+import { storedCrew } from "./looks";
 
 export const PERIOD_DAYS = 28;
 
@@ -29,6 +31,19 @@ export function maintenanceCost(g: GameState): number {
   const q = g.ship.quirks ?? [];
   return Math.round(SHIP.maintenance * (q.includes("wellMaintained") ? 0.5 : 1) * (q.includes("doubleMaint") ? 2 : 1));
 }
+/** Life support, Cr per person aboard each four weeks (CRB). */
+export const LIFE_SUPPORT = 1_000;
+
+/** A period's life support: Cr1,000 for each of the crew. */
+export function lifeSupportCost(g: GameState): number {
+  return storedCrew(g.ship.crewSeed).length * LIFE_SUPPORT;
+}
+
+/** What falls due each period with the maintenance: the maintenance itself and the life support. */
+export function upkeepCost(g: GameState): number {
+  return maintenanceCost(g) + lifeSupportCost(g);
+}
+
 /** Spare parts, Cr per ton (CRB p159). */
 export const SPARES_PRICE = 100_000;
 
@@ -90,7 +105,7 @@ export function maintState(g0: GameState): MaintState {
   const g = now(g0);
   const days = dayOf(g.ship.maintDue) - dayOf(g.date);
   const months = days > 0 ? 0 : Math.floor(-days / PERIOD_DAYS) + 1;
-  const owed = months * maintenanceCost(g);
+  const owed = months * upkeepCost(g);
   const overhaulDue = addDays(g.ship.lastOverhaul, 365);
   const late = dayOf(g.date) - dayOf(overhaulDue);
   const overhaulLate = late > 0 ? Math.floor(late / PERIOD_DAYS) + 1 : 0;
@@ -108,7 +123,7 @@ export function payMaintenance(g: GameState): GameState | null {
 /** At a shipyard: this period's maintenance done there, which counts as the annual overhaul. */
 export function overhaul(g: GameState, surcharge = 1): GameState | null {
   const m = maintState(g);
-  const cost = Math.round((m.owed || maintenanceCost(g)) * surcharge);
+  const cost = Math.round((m.owed || upkeepCost(g)) * surcharge);
   if (g.ship.credits < cost) return null;
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, lastOverhaul: g.date,
     maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), maintRolled: 0 } };

@@ -16,7 +16,10 @@
  *   for automatically on arrival at the destination's starport.
  */
 import { seededRandom } from "@chargen/engine/dice";
-import { parsecs, dayOf, type Universe, type World } from "../universe";
+import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "../universe";
+import { bodiesOf, portOf } from "../bodies";
+import { bodyAt } from "../travel";
+import { starportOf } from "../starport";
 import { addDays, addTask, type GameState, type Lot } from "../game";
 import { spanD } from "../rules";
 import { SHIP } from "../ship";
@@ -484,6 +487,33 @@ export function dump(g: GameState, u: Universe, index: number): GameState {
  * Freight and mail for this world, delivered and paid for (late freight pays
  * less: 1D+4 x 10% off). Returns null if there is nothing to deliver here.
  */
+/** Berthing at a starport, Cr per 1D, by class (CRB): E and X charge nothing. */
+const BERTHING: Readonly<Record<string, number>> = { A: 1_000, B: 500, C: 100, D: 10 };
+
+/**
+ * Berthing: charged once on arriving at a starport (docked at the highport or
+ * landed), 1D times the class's rate, and kept paid while the ship stays;
+ * leaving (a trip, orbit, a jump) ends the stay.
+ */
+export function berth(g: GameState, u: Universe): GameState | null {
+  if (!atMarket(g)) return g.ship.berth ? { ...g, ship: { ...g.ship, berth: undefined } } : null;
+  if (g.ship.berth === g.at) return null;
+  const here = u.byHex.get(g.at);
+  if (!here) return null;
+  // Docked: the main world's port; landed: the port of the body it is on (a moon's may differ).
+  let cls = here.uwp.charAt(0).toUpperCase(), name = here.name;
+  if (g.ship.loc.mode === "landed") {
+    const { system, names } = systemOfWorld(u, here, g.date);
+    const b = bodyAt(g.ship.loc, bodiesOf(system, names, starportOf(here.uwp, here.seed).highport));
+    cls = portOf(b) ?? cls;
+    name = b.name;
+  }
+  const rate = BERTHING[cls] ?? 0;
+  const cost = rate * dice(g.at, g.date, g.hour.toFixed(2), "berth").roll(1);
+  const log = cost ? [`${g.date} Berthing at ${name} (class ${cls}): Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 12) : g.ship.log;
+  return { ...g, ship: { ...g.ship, berth: g.at, credits: g.ship.credits - cost, log } };
+}
+
 export function deliver(g: GameState, u: Universe): GameState | null {
   if (!atMarket(g)) return null;
   const here = u.byHex.get(g.at);
