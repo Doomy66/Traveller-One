@@ -262,6 +262,7 @@ img.portrait { display: block; width: 160px; height: 200px; object-fit: cover; b
 .who-head { display: grid; grid-template-columns: 120px 1fr; gap: 14px; align-items: start; }
 .who-head img.portrait { width: 120px; height: 150px; margin: 0; }
 .who-head .world { margin-top: 0; }
+.who-head.no-pic { grid-template-columns: 1fr; }
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
 .chip { font-size: 12px; padding: 2px 7px; border-radius: 3px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
 .chip.post { color: var(--text); border-color: var(--accent); background: rgba(95, 212, 255, 0.12); font-weight: 600; }

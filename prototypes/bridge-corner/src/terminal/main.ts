@@ -13,7 +13,7 @@ import { maintenanceCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
-import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks } from "../shared/game";
+import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
@@ -93,7 +93,11 @@ function switchTo(id: StationId): void {
  * Show a station. Redrawing the one already shown (after a purchase, a tick
  * of the clock) keeps where each of its panels was scrolled to.
  */
+/** Whether the station being shown was just opened (not redrawn in place). */
+let freshShow = true;
+
 function show(id: Tab | null): void {
+  freshShow = id !== current;
   const scrollers = "section, aside";
   const kept = id === current ? [...content.querySelectorAll<HTMLElement>(scrollers)].map((e) => e.scrollTop) : [];
   showStation(id);
@@ -176,7 +180,7 @@ function atStation(id: StationId): string {
   if (!m) return `<h3>At the console</h3><p class="note">Nobody aboard holds this post.</p>`;
   const lv = skillOf(m, p.skill, p.spec);
   return `<h3>At the console</h3><p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
-    <dl><dt>${esc(p.label)}</dt><dd>${lv < 0 ? "untrained" : lv}</dd><dt>Post</dt><dd>${esc(m.postName)}</dd></dl>`;
+    <dl><dt>${esc(p.label)}</dt><dd>${lv < 0 ? "untrained" : lv}${postStat(m, m.post) ? ` <span class="m">${postStat(m, m.post)}</span>` : ""}</dd><dt>Post</dt><dd>${esc(m.postName)}</dd></dl>`;
 }
 
 function hereOf(u: Universe, g: GameState): World {
@@ -301,21 +305,22 @@ function astrogation(): () => void {
       }
     }
     const file = u.path.split(/[\\/]/).pop() ?? "";
+    // With a destination picked, it and the course come first, the current system below them.
+    const currentHtml = `<h3>Current system</h3>${worldInfo(u, here)}
+      <h3>Fuel</h3>
+      <dl><dt>In tanks</dt><dd>${Math.round(game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>In this system</dt><dd>${refuel(here)}</dd>
+        <dt>Credits</dt><dd>Cr${game!.ship.credits.toLocaleString()}</dd></dl>
+      <p class="note">Refuel at Piloting: docked or landed at a starport, or in orbit round a gas giant.</p>`;
+    const courseHtml = `<h3>Course</h3>
+      <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
+      <datalist id="worlds">${[...u.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("")}</datalist>
+      ${plot}`;
     side.innerHTML = `
       <h2>Astrogation</h2>
       ${atStation("astrogation")}
       ${g0.ship.lastJump ? `<h3>Last jump</h3><p class="world"><b>${esc(g0.ship.lastJump.summary)}</b></p>
         ${g0.ship.lastJump.checks.map((c) => `<p class="roll">${esc(c)}</p>`).join("")}` : ""}
-      <h3>Current system</h3>${worldInfo(u, here)}
-      <h3>Fuel</h3>
-      <dl><dt>In tanks</dt><dd>${Math.round(game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>In this system</dt><dd>${refuel(here)}</dd>
-        <dt>Credits</dt><dd>Cr${game!.ship.credits.toLocaleString()}</dd></dl>
-      <p class="note">Refuel at Piloting: docked or landed at a starport, or in orbit round a gas giant.</p>
-      ${target ? `<h3>Destination</h3>${worldInfo(u, target)}` : ""}
-      <h3>Course</h3>
-      <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
-      <datalist id="worlds">${[...u.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("")}</datalist>
-      ${plot}
+      ${target ? `<h3>Destination</h3>${worldInfo(u, target)}${courseHtml}${currentHtml}` : `${currentHtml}${courseHtml}`}
       <p class="note">${esc(u.name)}, read from ${esc(file)}. No hex grid is drawn; jumps are still counted in hexes.</p>`;
     const find = side.querySelector<HTMLInputElement>("#find")!;
     const go = () => {
@@ -341,7 +346,7 @@ function astrogation(): () => void {
       // A plot already under way (to somewhere else) is dropped for this one.
       const next = course![1]!, g = cancelTasks(game!, (t) => !!t.plot);
       const p = plotJump(parsecs(here, next), crew);
-      const plot = { to: next.at, target: aim, ok: p.ok, check: p.text };
+      const plot = { to: next.at, dest: target?.at, target: aim, ok: p.ok, check: p.text };
       const a = aimName(next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
       // On the way somewhere it is done on the way; otherwise it takes up to an hour (1D x 10 minutes), in real time.
       writeGame(g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
@@ -369,8 +374,12 @@ function astrogation(): () => void {
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
   const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(game!) });
-  // The destination chosen before the redraw, if the ship has not moved off since.
-  const kept = astroTarget ? u.byHex.get(astroTarget) ?? null : null;
+  // Opened afresh with a plot made or under way, the system it was plotted for; redrawn in place,
+  // the destination chosen before the redraw (if the ship has not moved off since).
+  const plotNow = (game!.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot ?? game!.ship.plot;
+  const plotHex = plotNow ? plotNow.dest ?? plotNow.to : null;
+  const keptHex = (freshShow ? plotHex : null) ?? astroTarget ?? plotHex;
+  const kept = keptHex ? u.byHex.get(keptHex) ?? null : null;
   if (kept && kept !== here) map.select(kept); else render(null, null);
   return () => map.dispose();
 }
@@ -584,12 +593,15 @@ const LEDGER_W = 720, LEDGER_H = 180, LEDGER_PAD = { l: 64, r: 12, t: 10, b: 22 
 
 /** The ship's balance over time: a step line, with what it has gained or lost. */
 function ledgerHtml(g: GameState): string {
-  const pts = g.ship.ledger ?? [];
+  // The balance is the cash plus the goods in the hold at what was paid for them.
+  const pts = (g.ship.ledger ?? []).map((p) => ({ ...p, credits: p.credits + (p.goods ?? 0) }));
   const cr = (n: number) => `${n < 0 ? "-" : ""}Cr${Math.abs(Math.round(n)).toLocaleString()}`;
-  if (pts.length < 2) return `<p>Balance <b>${cr(g.ship.credits)}</b>.</p><p class="note">The graph starts with the next change to the account.</p>`;
+  const goods = cargoAtCost(g), total = g.ship.credits + goods;
+  const split = goods ? ` <span class="m">cash ${cr(g.ship.credits)} + cargo ${cr(goods)} at cost</span>` : "";
+  if (pts.length < 2) return `<p>Balance <b>${cr(total)}</b>${split}.</p><p class="note">The graph starts with the next change to the account.</p>`;
   const nowH = Math.max(pts[pts.length - 1]!.h, dayOf(g.date) * 24 + g.hour);
   const at = (h: number) => { let c = pts[0]!.credits; for (const p of pts) { if (p.h > h) break; c = p.credits; } return c; };
-  const change = (days: number) => g.ship.credits - at(nowH - days * 24);
+  const change = (days: number) => total - at(nowH - days * 24);
   const diff = (n: number) => `<span class="${n >= 0 ? "gain" : "loss"}">${n >= 0 ? "+" : ""}${cr(n)}</span>`;
   const h0 = pts[0]!.h, span = Math.max(1, nowH - h0);
   const lo = Math.min(0, ...pts.map((p) => p.credits)), hi = Math.max(...pts.map((p) => p.credits), 1);
@@ -602,8 +614,8 @@ function ledgerHtml(g: GameState): string {
   // Three gridlines: the bottom, middle and top of the range, in round numbers.
   const ticks = [lo, (lo + hi) / 2, hi];
   return `
-    <p>Balance <b>${cr(g.ship.credits)}</b> · last 4 weeks ${diff(change(28))} · since ${esc(pts[0]!.date)} ${diff(g.ship.credits - pts[0]!.credits)}</p>
-    <p class="note">The graph covers everything recorded: every change to the account since ${esc(pts[0]!.date)}${pts.length >= 600 ? " (the last 600 changes)" : ""}.</p>
+    <p>Balance <b>${cr(total)}</b>${split} · last 4 weeks ${diff(change(28))} · since ${esc(pts[0]!.date)} ${diff(total - pts[0]!.credits)}</p>
+    <p class="note">The graph covers everything recorded: every change to the account (cash, and cargo at what it cost) since ${esc(pts[0]!.date)}${pts.length >= 600 ? " (the last 600 changes)" : ""}.</p>
     <div class="ledger">
       <svg viewBox="0 0 ${LEDGER_W} ${LEDGER_H}" role="img" aria-label="The ship's balance since ${esc(pts[0]!.date)}">
         ${ticks.map((v) => `<line class="grid" x1="${l}" x2="${LEDGER_W - r}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>
@@ -624,7 +636,7 @@ function ledgerHtml(g: GameState): string {
 function wireLedger(root: HTMLElement, g: GameState): void {
   const svg = root.querySelector<SVGSVGElement>(".ledger svg");
   if (!svg) return;
-  const pts = g.ship.ledger ?? [];
+  const pts = (g.ship.ledger ?? []).map((p) => ({ ...p, credits: p.credits + (p.goods ?? 0) }));
   const hit = svg.querySelector<SVGRectElement>(".hit")!, cross = svg.querySelector<SVGLineElement>(".cross")!;
   const dot = svg.querySelector<SVGCircleElement>(".dot")!, tip = root.querySelector<HTMLElement>(".ledger .tip")!;
   const path = svg.querySelector<SVGPathElement>(".line")!;
@@ -915,6 +927,8 @@ function office(): () => void {
   const pay = crew.reduce((s, m) => s + m.salary, 0);
   const shares = crew.reduce((s, m) => s + shareCount(m), 0);
   const settings = readSettings();
+  // Crew avatars (Settings): pictures in the crew list and record, or none.
+  const avatars = settings.showAvatars;
   /** "paid in Cr10,000, now worth Cr11,200; 2 ship shares" */
   const holdingText = (m: CrewMember) => {
     const h = holdingOf(g, m);
@@ -949,7 +963,7 @@ function office(): () => void {
             <td class="num"><button type="button" class="small" data-fill="${k}" ${portOnly}>Hire</button></td></tr>`;
         }
         const i = s.member, m = crew[i]!;
-        return `<tr data-i="${i}"><td>${esc(m.postName)}</td><td class="who"><img class="face" data-face="${i}" alt="">${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}"><td>${esc(m.postName)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num">${m.level}${postStat(m, m.post) ? ` <span class="m">${postStat(m, m.post)}</span>` : ""}</td><td class="num">${m.salary.toLocaleString()}</td>
           <td class="num"><button type="button" class="small" data-replace="${i}" ${portOnly}>Replace</button></td></tr>`;
       }).join("")}
@@ -957,7 +971,7 @@ function office(): () => void {
       ${roster.spare.map((i) => {
         const m = crew[i]!;
         const options = vacantPosts.map((v) => { const lv = levelFor(m, v.post); return `<option value="${v.post}">${esc(v.postName)} (${lv < 0 ? "untrained" : `skill ${lv}`})</option>`; }).join("");
-        return `<tr data-i="${i}" class="spare"><td><i>was ${esc(m.postName)}</i></td><td class="who"><img class="face" data-face="${i}" alt="">${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}" class="spare"><td><i>was ${esc(m.postName)}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
           <td class="num">${options ? `<select class="assign" data-assign="${i}">${options}</select><button type="button" class="small" data-assignbtn="${i}">Assign</button>` : ""}
             <button type="button" class="small" data-letgo="${i}" ${portOnly}>Let go</button></td></tr>`;
@@ -979,13 +993,13 @@ function office(): () => void {
   };
   const showMember = (m: CrewMember) => {
     side.innerHTML = `<h2>Ship's office</h2>
-      <div class="who-head">
-        <img class="portrait" alt="${esc(m.name)}">
+      <div class="who-head${avatars ? "" : " no-pic"}">
+        ${avatars ? `<img class="portrait" alt="${esc(m.name)}">` : ""}
         <div>
           <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
           <p class="where">${esc(m.postName)}<br>${esc(m.species)} · ${esc(m.gender)} · age ${m.age}</p>
           <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} a month</dd></dl>
-          ${m.species !== "human" ? `<p class="note">Shown as a human: there is no ${esc(m.species)} figure yet.</p>` : ""}
+          ${avatars && m.species !== "human" ? `<p class="note">Shown as a human: there is no ${esc(m.species)} figure yet.</p>` : ""}
         </div>
       </div>
       <h3>Skills</h3>${skillsHtml(m, m.post)}
@@ -993,8 +1007,8 @@ function office(): () => void {
       <h3>Mustering-out benefits</h3><p>${esc(benefitText(m))}</p>
       ${holdingText(m) ? `<p class="m">Pooled into the ship: ${holdingText(m)}.</p>` : ""}
       ${fullRecord(m)}`;
-    const img = side.querySelector<HTMLImageElement>("img.portrait")!;
-    void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
+    const img = side.querySelector<HTMLImageElement>("img.portrait");
+    if (img) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
   };
   // Applicants for a post at this port this week, from Char-Gen: hire one in place of a crew member (i), or into a vacant post.
   const showApplicants = async (post: string, postName: string, i: number | null) => {
@@ -1433,7 +1447,7 @@ function settingsPanel(): () => void {
       ${radio("quality", "low", "Low", "no shadows or glow, lower resolution")}
     </fieldset>
     <fieldset><legend>Crew</legend>
-      ${check("showAvatars", "Show the crew on the bridge", "the crew drawn in their chairs; off, the chairs stand empty, which is lighter on the graphics card")}
+      ${check("showAvatars", "Show crew avatars", "on: the crew as figures in their bridge chairs, and their pictures in the ship's office; off: empty chairs and no pictures, lighter on the graphics card")}
     </fieldset>
     <fieldset><legend>Jump space</legend>
       ${JUMP_STYLES.map((name, i) => radio("jumpStyle", i, name)).join("")}

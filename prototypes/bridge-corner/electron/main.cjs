@@ -6,6 +6,26 @@ const path = require("node:path");
 const fs = require("node:fs/promises");
 const { universePath } = require("./universe-path.cjs");
 
+// The app's data, the save game included (the windows' localStorage), lives in
+// %APPDATA%\TravellerOne. Before, Electron named the folder after the package
+// (traveller-one-bridge-corner): the first start without the new folder copies
+// the save across from there, and leaves the old folder as it was.
+app.setName("TravellerOne");
+{
+  const appData = app.getPath("appData");
+  const data = path.join(appData, "TravellerOne");
+  const old = path.join(appData, "traveller-one-bridge-corner");
+  const fsSync = require("node:fs");
+  if (!fsSync.existsSync(data) && fsSync.existsSync(old)) {
+    for (const part of ["Local Storage", "IndexedDB", "Preferences", "Local State"]) {
+      const from = path.join(old, part);
+      if (fsSync.existsSync(from)) fsSync.cpSync(from, path.join(data, part), { recursive: true });
+    }
+    console.log(`[save] copied the save from ${old} to ${data}`);
+  }
+  app.setPath("userData", data);
+}
+
 // Laptops with an NVIDIA GPU and an Intel iGPU otherwise often render on the iGPU.
 app.commandLine.appendSwitch("force_high_performance_gpu");
 

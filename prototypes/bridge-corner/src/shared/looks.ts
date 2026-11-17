@@ -19,6 +19,9 @@ export interface Person {
   gender: string;
   species: string;
   post: string;
+  /** Their skills and characteristic DMs, when known (crew.ts records them), for choosing who sits where. */
+  skills?: Record<string, { level: number; specs: Record<string, number> }>;
+  dm?: Partial<Record<"STR" | "DEX" | "END" | "INT" | "EDU" | "SOC", number>>;
 }
 
 export interface Look {
@@ -104,14 +107,40 @@ export const STATION_POSTS: Readonly<Record<StationId, readonly string[]>> = {
 /** The order chairs are filled in, so the flight posts get their own people first. */
 const FILL_ORDER: StationId[] = ["piloting", "astrogation", "engineering", "gunnery", "comms", "office"];
 
-/** Which crew member (by index) sits at each station, if anyone. */
+/** The roll each console's work takes: its skill and the characteristic DMs that go with it (the best of them counts). */
+const STATION_ROLL: Readonly<Record<StationId, { skill: string; spec?: string; stats: readonly ("DEX" | "EDU" | "SOC" | "INT")[] }>> = {
+  piloting: { skill: "Pilot", spec: "spacecraft", stats: ["DEX"] },
+  astrogation: { skill: "Astrogation", stats: ["EDU"] },
+  engineering: { skill: "Engineer", spec: "j-drive", stats: ["EDU"] },
+  gunnery: { skill: "Gunner", spec: "turret", stats: ["DEX"] },
+  comms: { skill: "Broker", stats: ["EDU", "SOC"] },
+  office: { skill: "Admin", stats: ["EDU"] },
+};
+
+/** How well someone does a console's work: skill (-3 untrained) plus the characteristic DM. */
+function rollFor(m: Person, st: StationId): number {
+  const r = STATION_ROLL[st];
+  const s = m.skills?.[r.skill];
+  const level = !s ? -3 : r.spec !== undefined ? (s.specs[r.spec] ?? s.level) : Math.max(s.level, ...Object.values(s.specs));
+  return level + Math.max(...r.stats.map((k) => m.dm?.[k] ?? 0));
+}
+
+/**
+ * Which crew member (by index) sits at each station, if anyone: of those in
+ * the station's first post that anyone holds, the best at its work (so a
+ * second, better engineer takes the engineering chair).
+ */
 export function seatsFor<P extends Person>(crew: readonly P[]): Partial<Record<StationId, number>> {
   const taken = new Set<number>();
   const out: Partial<Record<StationId, number>> = {};
   for (const st of FILL_ORDER) {
     for (const post of STATION_POSTS[st]) {
-      const i = crew.findIndex((m, k) => m.post === post && !taken.has(k));
-      if (i >= 0) { out[st] = i; taken.add(i); break; }
+      const free = crew.map((m, k) => ({ m, k })).filter(({ m, k }) => m.post === post && !taken.has(k));
+      if (!free.length) continue;
+      const best = free.reduce((a, b) => (rollFor(b.m, st) > rollFor(a.m, st) ? b : a));
+      out[st] = best.k;
+      taken.add(best.k);
+      break;
     }
   }
   return out;

@@ -155,7 +155,8 @@ export interface ShipState {
   /** In jump space, if it is; `at` is still the system it left until it emerges. */
   jump?: Jump;
   /** The jump the astrogator has plotted, and whether the plot is good. */
-  plot?: { to: string; target: string; ok: boolean; check: string };
+  /** to: the next jump's hex; dest: the system the course was plotted for (further, on a course of several jumps). */
+  plot?: { to: string; dest?: string; target: string; ok: boolean; check: string };
   /** How the last jump went, shown on emerging. */
   lastJump?: { outcome: string; summary: string; checks: string[] };
   /** Credits in the ship's account. */
@@ -201,7 +202,8 @@ export interface ShipState {
   /** Mail dumped: the post office trusts the ship with none until this date. */
   noMailUntil?: string;
   /** The account over time: a point each time the balance changes (h: hours since the epoch). */
-  ledger?: { h: number; date: string; hour: number; credits: number }[];
+  /** The account over time: the cash, and the goods in the hold at what was paid for them (absent on older points: none counted). */
+  ledger?: { h: number; date: string; hour: number; credits: number; goods?: number }[];
   /** 0 to 1: how much of the hull is undamaged. */
   condition: number;
   /** When maintenance next falls due (every four weeks, upkeep.ts). */
@@ -295,14 +297,20 @@ export function writeGame(state0: GameState): void {
 }
 
 /** Note the balance in the ledger when it has changed (the last 600 changes are kept). */
+/** The goods in the hold at what was paid for them, Cr. */
+export function cargoAtCost(g: GameState): number {
+  return g.ship.hold.reduce((s, l) => s + (l.kind === "goods" ? l.paid * l.tons : 0), 0);
+}
+
 function withLedger(g: GameState): GameState {
   const ledger = g.ship.ledger ?? [];
   const last = ledger[ledger.length - 1];
-  if (last && last.credits === g.ship.credits) return g;
+  const goods = cargoAtCost(g);
+  if (last && last.credits === g.ship.credits && (last.goods ?? 0) === goods) return g;
   const h = dayFromEpoch(dateOrEpoch(g.date)) * 24 + g.hour;
   // Two changes in the same hour: keep the later.
   const kept = last && last.h >= h ? ledger.slice(0, -1) : ledger;
-  return { ...g, ship: { ...g.ship, ledger: [...kept, { h, date: g.date, hour: g.hour, credits: g.ship.credits }].slice(-600) } };
+  return { ...g, ship: { ...g.ship, ledger: [...kept, { h, date: g.date, hour: g.hour, credits: g.ship.credits, ...(goods ? { goods } : {}) }].slice(-600) } };
 }
 
 const listeners = new Set<(s: GameState) => void>();
