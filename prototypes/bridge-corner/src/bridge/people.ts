@@ -41,7 +41,8 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
     const inChair = B.Vector3.TransformCoordinates(pelvis, chair.getWorldMatrix().clone().invert());
     holder.position.addInPlace(PELVIS_AT.subtract(inChair));
     holder.setEnabled(visible);
-    if (!visible) fig.pose.pause();
+    // Held still in the seated pose: animating five skinned figures every frame cost frame rate.
+    fig.pose.pause();
     return { fig, seat: holder };
   };
 
@@ -49,7 +50,7 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
     meshes: () => [...seated.values()].flatMap((s) => s.fig.meshes),
     setVisible(on) {
       visible = on;
-      for (const s of seated.values()) { s.seat.setEnabled(on); if (on) s.fig.pose.play(true); else s.fig.pose.pause(); }
+      for (const s of seated.values()) s.seat.setEnabled(on);
     },
     setCrew(crew) {
       // One change at a time, in order.

@@ -200,6 +200,18 @@ async function main(): Promise<void> {
       `Drag to look · click a console or press 1-5 · Esc closes · F11 full screen`;
   });
 
+  // Developing: every 10 s, the frame rate and what the frame is spent on, to the dev server's console (electron/main.cjs).
+  if (import.meta.env.DEV) {
+    const inst = new B.SceneInstrumentation(scene);
+    inst.captureFrameTime = true;
+    inst.captureRenderTime = true;
+    const einst = new B.EngineInstrumentation(engine);
+    einst.captureGPUFrameTime = true;
+    setInterval(() => {
+      const gpu = einst.gpuFrameTimeCounter.average ? `${(einst.gpuFrameTimeCounter.average * 1e-6).toFixed(1)} ms GPU` : "GPU time n/a";
+      console.log(`[perf] ${engine.getFps().toFixed(0)} fps · frame ${inst.frameTimeCounter.average.toFixed(1)} ms · render ${inst.renderTimeCounter.average.toFixed(1)} ms · ${gpu} · ${inst.drawCallsCounter.current} draws · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()} · quality ${quality} · crew ${crewMode} · ${document.hidden ? "hidden" : "shown"}`);
+    }, 10_000);
+  }
   window.addEventListener("keydown", (e) => {
     if (e.key === "q" || e.key === "Q") {
       applyQuality(quality === "high" ? "medium" : quality === "medium" ? "low" : "high");
@@ -519,10 +531,8 @@ async function main(): Promise<void> {
     apply(latest);
     onGame(apply);
     // The crew in their chairs, and again whenever the terminal changes them.
-    people.onChange = (added, removed) => {
-      for (const m of removed) shadows.removeShadowCaster(m, false);
-      for (const m of added) if (m instanceof B.Mesh) shadows.addShadowCaster(m, false);
-    };
+    // The crew take shadows but cast none: the chairs hide most of them, and
+    // skinned figures in the shadow map cost frame rate for little to see.
     let crewSeed = latest.ship.crewSeed;
     void people.setCrew(storedCrew(crewSeed));
     onGame((g) => { if (g.ship.crewSeed !== crewSeed) { crewSeed = g.ship.crewSeed; void people.setCrew(storedCrew(crewSeed)); } });

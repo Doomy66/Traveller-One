@@ -66,6 +66,10 @@ app.whenReady().then(() => {
   // The bridge opens the terminal window on a second monitor itself, if the settings want one there.
 
   bridge.on("closed", () => { bridge = null; terminal?.close(); app.quit(); });
+  // Developing: the bridge's frame-rate reports ("[perf] ...") printed where the dev server runs.
+  if (DEV_URL) {
+    bridge.webContents.on("console-message", (e) => { if (String(e.message).startsWith("[perf]")) console.log(e.message); });
+  }
 
   // Test hook: TRAVELLER_CAPTURE=<folder> saves screenshots of both windows
   // after TRAVELLER_CAPTURE_DELAY seconds, runs TRAVELLER_EVAL in the bridge
