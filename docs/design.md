@@ -1,4 +1,4 @@
-# Traveller 1 design
+# TravellerOne design
 
 Status: gathering requirements. No technology has been chosen.
 
@@ -6,7 +6,7 @@ This document records what has been decided so far and what is still open. Later
 
 ## Summary
 
-Traveller 1 is a single-player Traveller game. The player sits on the bridge of a starship, shown in 3D, and runs the ship through terminals. It combines trading, an RPG story with a crew, and combat.
+TravellerOne is a single-player Traveller game. The player sits on the bridge of a starship, shown in 3D, and runs the ship through terminals. It combines trading, an RPG story with a crew, and combat.
 
 It is an unofficial, non-commercial fan work using the Mongoose Traveller 2nd Edition (2022 update) rules. It starts in the Spinward Marches.
 
@@ -22,11 +22,11 @@ It is an unofficial, non-commercial fan work using the Mongoose Traveller 2nd Ed
 
 ## Building on existing repositories
 
-Traveller 1 reuses three existing repositories in `D:\GitHub`. All three are TypeScript and Vite browser apps. Each keeps its rules engine separate from its interface, and generates everything from seeds.
+TravellerOne reuses three existing repositories in `D:\GitHub`. All three are TypeScript and Vite browser apps. Each keeps its rules engine separate from its interface, and generates everything from seeds.
 
-| Repository | Supplies | Gaps for Traveller 1 |
+| Repository | Supplies | Gaps for TravellerOne |
 | --- | --- | --- |
-| PlanetHex | Sectors, subsectors, star systems and planet surfaces. Imports the Spinward Marches from The Traveller Map, with borders and X-boat routes. Jump and travel calculations, trade codes. | Its star map is a 2D hex map. Traveller 1 needs its own map style (see below). |
+| PlanetHex | Sectors, subsectors, star systems and planet surfaces. Imports the Spinward Marches from The Traveller Map, with borders and X-boat routes. Jump and travel calculations, trade codes. | Its star map is a 2D hex map. TravellerOne needs its own map style (see below). |
 | Traveller-Ship-Design | The ships. All catalogue designs (36, plus the 4 High Guard ships in its fixtures) are offered to the player. Full High Guard sheet: hull, armour, drives, fuel, weapons, sensors, crew, cost, maintenance. Multi-deck floor plans. | Only 3 catalogue ships have floor plans. No 3D models of ship exteriors. |
 | Traveller-Char-Gen | Character creation for every crew member. Full Core Rulebook lifepath, NPCs, crews rolled for any Ship Designer ship with salaries. Its engine asks an "Answerer" for each decision, so the game can provide its own interface for it. | None found yet. |
 
@@ -36,8 +36,8 @@ Nothing in the three repositories covers trade and freight, combat, the game loo
 
 ## Licensing
 
-- Traveller 1 is made under Mongoose Publishing's Fair Use Policy, like the other repositories, and carries the same notice.
-- Mongoose's setting data does not ship with the game. Traveller 1 reads its universe from a PlanetHex document on the player's disk: a `.sector` or `.subsector` file the player has saved from PlanetHex, which imports published sectors from The Traveller Map. The file is never committed to this repository.
+- TravellerOne is made under Mongoose Publishing's Fair Use Policy, like the other repositories, and carries the same notice.
+- Mongoose's setting data does not ship with the game. TravellerOne reads its universe from a PlanetHex document on the player's disk: a `.sector` or `.subsector` file the player has saved from PlanetHex, which imports published sectors from The Traveller Map. The file is never committed to this repository.
 - The code contains no rulebook text or art.
 - The Starship Symbols used by the floor plans are CC BY-NC 4.0 and need credit.
 
@@ -228,7 +228,7 @@ Small to medium, the rules already clear:
 - Passenger events: Steward checks on the way, complaints, a reputation at ports.
 - Damaged sensors (a quirk): waits for sensors and contacts.
 - Choosing who sits where by hand, over the game's choice.
-- One crew member in several posts, and several crew in one post.
+- Unpaid crew walking off at port (the DM-1 or -2 on their checks is in).
 
 Needs a decision first:
 
@@ -319,3 +319,11 @@ Quirks with effects, and Pilot checks (house rules; the Spacecraft Quirks table 
 - Tainted cargo bay: food, drink, live animals and medical goods (Common Consumables, Biochemicals, Live Animals, Luxury Consumables, Medical Supplies, Pharmaceuticals, Spices) lose 1D x 10% of their value when sold; the market marks them.
 - Famous trader: DM+1 to passenger and freight traffic, and to deals at worlds the ship has bought or sold at before.
 - Damaged thrusters: DM-1 to Pilot checks. Landing at a starport and skimming a gas giant are Routine (6+) Pilot (spacecraft) checks with DEX by the best pilot aboard, also DM-1 for each manoeuvre-drive fault; a failure costs an hour and a hull point, and is logged.
+
+Roles, saved games and the rest:
+
+- Roles: the ship design's crew roles are kept and locked (they can't be removed); more can be added from the standard list (Char-Gen's crew positions, combined ones such as Pilot/Astrogator included) and removed again. One crew member can fill several roles, each a different one; filling more than one of the design's own roles shows a warning, as the crew rules expect one person to each. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Checks and the bridge chairs use every role a person holds; pay follows their main role.
+- Unpaid crew (house rule): a month's pay owed is DM-1 on every check the crew make for the ship, two or more DM-2 (deals with a hired local broker excepted).
+- Comms has three panels: Market (with the hold), Freight, mail and passengers, and Shipyard. The market has a Local view (the best buyers within two jumps) and a Route view (the buyers at the starports on the way to the destination plotted or picked in Astrogation).
+- Settings: Save game and Load game (Windows' own dialogs, Documents\TravellerOne by default; a .travellerone file holds the game, crew, applicants and ship design; the game in play autosaves as before), and Start a new game.
+- Only one copy of the game runs at a time; starting it again brings the running one forward. A desktop shortcut runs TravellerOne.cmd (the Vite server and both windows).

@@ -21,13 +21,14 @@ export function jumpTargets(u: Universe, w: World, date: string): Body[] {
 }
 
 /** The astrogator plots the jump: Easy (4+) Astrogation, EDU, -1 per parsec. 1D x 10 minutes, as a span: up to an hour. */
-export function plotJump(parsecsToGo: number, crew: readonly CrewMember[]): { ok: boolean; text: string; minutes: number; who: string } {
+export function plotJump(parsecsToGo: number, crew: readonly CrewMember[], crewDM = 0): { ok: boolean; text: string; minutes: number; who: string } {
   // The best of the astrogators (skill and EDU), or whoever can best stand in.
   const a = bestFor(crew, ["astrogator", "pilot-astrogator", "astrogator-engineer"], "Astrogation", undefined, "EDU");
   const c = check(`Astrogation (${a?.name ?? "nobody"})`, 4, [
     { label: "skill", dm: skillOf(a, "Astrogation") },
     { label: "EDU", dm: a?.dm.EDU ?? 0 },
     { label: "parsecs", dm: -parsecsToGo },
+    { label: "crew unpaid", dm: crewDM },
   ]);
   return { ok: c.success, text: describeCheck(c), minutes: spanD(1) * 10, who: a?.name ?? "nobody" };
 }
@@ -42,11 +43,12 @@ export function jumpEngineer(crew: readonly CrewMember[]): CrewMember | undefine
  * decide where it will emerge, a week later.
  */
 export function makeJump(u: Universe, from: World, to: World, targetKey: string, date: string, insideShadow: boolean,
-  crew: readonly CrewMember[], extra: { label: string; dm: number }[] = []): { hours: number; arrival: Jump["arrival"] } {
+  crew: readonly CrewMember[], extra: { label: string; dm: number }[] = [], crewDM = 0): { hours: number; arrival: Jump["arrival"] } {
   const e = jumpEngineer(crew);
   const power = check(`Engineer (j-drive) (${e?.name ?? "nobody"})`, 8, [
     { label: "skill", dm: skillOf(e, "Engineer", "j-drive") },
     { label: "EDU", dm: e?.dm.EDU ?? 0 },
+    { label: "crew unpaid", dm: crewDM },
   ]);
   const jump = check("Jump", 8, [
     { label: "power Effect", dm: power.effect },

@@ -9,6 +9,7 @@ import { bestFor, type CrewMember } from "./crew";
 import { skillOf } from "./crew";
 import type { GameState } from "./game";
 import { check, describeCheck } from "./rules";
+import { moraleDM } from "./payroll";
 
 export const PILOT_POSTS = ["pilot", "captain-pilot", "pilot-astrogator", "small-craft-pilot"];
 
@@ -26,6 +27,7 @@ export function pilotCheck(g: GameState, crew: readonly CrewMember[]): PilotResu
     { label: "DEX", dm: p?.dm.DEX ?? 0 },
     { label: "damaged thrusters", dm: (g.ship.quirks ?? []).includes("thrusters") ? -1 : 0 },
     { label: "manoeuvre drive damaged", dm: -faults },
+    { label: "crew unpaid", dm: moraleDM(g) },
   ]);
   return { ok: c.success, text: describeCheck(c) };
 }

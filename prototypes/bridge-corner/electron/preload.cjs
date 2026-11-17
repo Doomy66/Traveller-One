@@ -10,4 +10,7 @@ contextBridge.exposeInMainWorld("traveller", {
   onStation: (callback) => ipcRenderer.on("station", (_e, station) => callback(station)),
   stationShown: (station) => ipcRenderer.send("station-shown", station),
   onLookAt: (callback) => ipcRenderer.on("look-at", (_e, station) => callback(station)),
+  // Save and load games as files, through the system's own dialogs: resolves to the file's path (and text), or null if cancelled.
+  saveGame: (text, name) => ipcRenderer.invoke("save-game", text, name),
+  loadGame: () => ipcRenderer.invoke("load-game"),
 });

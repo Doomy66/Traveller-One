@@ -1,6 +1,6 @@
 # Bridge corner prototype
 
-A test of Electron + Babylon.js for Traveller 1: one small-ship bridge in 3D on
+A test of Electron + Babylon.js for TravellerOne: one small-ship bridge in 3D on
 the main monitor, and a terminal on the second monitor. Built to answer two
 questions: does it look good enough, and does it run on a 4 GB laptop GPU?
 

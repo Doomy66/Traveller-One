@@ -71,6 +71,20 @@ export function autoPay(g: GameState, payroll: number): boolean {
   return readSettings().autoPaySalaries && payCrew(g, payroll);
 }
 
+/**
+ * Unpaid crew (house rule): with a month's pay owed they are unhappy, DM-1 on
+ * every check they make for the ship; with two or more, DM-2, and each one may
+ * walk off at the next starport (crewLeaves).
+ */
+export function moraleDM(g: GameState): number {
+  return -Math.min(2, payState(g, readPayroll(g.ship.crewSeed)).months);
+}
+
+/** Two or more months owed: on arriving at a starport each crew member leaves on 2D + months owed of 12+. */
+export function crewLeaves(roll2d: number, months: number): boolean {
+  return months >= 2 && roll2d + months >= 12;
+}
+
 /** "Pay due: Cr12,000" or "Pay due: Cr24,000 (2 months)" */
 export function owedText(p: PayState): string {
   return `Cr${p.owed.toLocaleString()}${p.months > 1 ? ` (${p.months} months)` : ""}`;

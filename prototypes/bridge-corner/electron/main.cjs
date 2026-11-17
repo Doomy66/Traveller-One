@@ -1,7 +1,7 @@
 // Electron main process: the bridge on the primary monitor, the terminal on
 // the second one if there is one. With one monitor the bridge shows the
 // terminal over itself instead (handled in the page).
-const { app, BrowserWindow, screen, ipcMain } = require("electron");
+const { app, BrowserWindow, screen, ipcMain, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { universePath } = require("./universe-path.cjs");
@@ -25,6 +25,14 @@ app.setName("TravellerOne");
   }
   app.setPath("userData", data);
 }
+
+// One copy of the game at a time: a second would share the save. Starting it again brings the running one forward.
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on("second-instance", () => {
+  if (!bridge) return;
+  if (bridge.isMinimized()) bridge.restore();
+  bridge.focus();
+});
 
 // Laptops with an NVIDIA GPU and an Intel iGPU otherwise often render on the iGPU.
 app.commandLine.appendSwitch("force_high_performance_gpu");
@@ -58,7 +66,7 @@ function secondDisplay() {
 /** Open the terminal window on a monitor, optionally at a station; on the bridge's own monitor, a window beside it rather than over it all. */
 function openTerminalWindow(display, station) {
   const own = display.id === screen.getPrimaryDisplay().id;
-  terminal = makeWindow(display, "terminal.html", "Traveller 1 - Terminal", station ? { station } : {}, !own);
+  terminal = makeWindow(display, "terminal.html", "TravellerOne - Terminal", station ? { station } : {}, !own);
   if (DEV_URL) terminal.webContents.on("console-message", (e) => { const m = String(e.message); if (m.startsWith("[dbg]") || e.level === "error") console.log(`terminal: ${m}`); });
   terminal.on("closed", () => { terminal = null; });
 }
@@ -88,7 +96,7 @@ function makeWindow(display, page, title, query, maximize = true) {
 }
 
 app.whenReady().then(() => {
-  bridge = makeWindow(screen.getPrimaryDisplay(), "index.html", "Traveller 1 - Bridge");
+  bridge = makeWindow(screen.getPrimaryDisplay(), "index.html", "TravellerOne - Bridge");
   // The bridge opens the terminal window on a second monitor itself, if the settings want one there.
 
   bridge.on("closed", () => { bridge = null; terminal?.close(); app.quit(); });
@@ -132,6 +140,25 @@ ipcMain.handle("read-universe", async () => {
 });
 
 ipcMain.handle("has-second-screen", () => secondDisplay() !== undefined);
+
+// Saved games: files the player keeps, in Documents\TravellerOne unless they choose elsewhere.
+const savesFolder = () => path.join(app.getPath("documents"), "TravellerOne");
+const SAVE_FILTERS = [{ name: "TravellerOne saved game", extensions: ["travellerone"] }, { name: "All files", extensions: ["*"] }];
+ipcMain.handle("save-game", async (e, text, name) => {
+  await fs.mkdir(savesFolder(), { recursive: true });
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showSaveDialog(win, { title: "Save game", defaultPath: path.join(savesFolder(), name), filters: SAVE_FILTERS });
+  if (r.canceled || !r.filePath) return null;
+  await fs.writeFile(r.filePath, text, "utf8");
+  return r.filePath;
+});
+ipcMain.handle("load-game", async (e) => {
+  await fs.mkdir(savesFolder(), { recursive: true });
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showOpenDialog(win, { title: "Load game", defaultPath: savesFolder(), filters: SAVE_FILTERS, properties: ["openFile"] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return { path: r.filePaths[0], text: await fs.readFile(r.filePaths[0], "utf8") };
+});
 
 // Open a station on the second monitor. If the player closed the terminal
 // window, open it again there; with one monitor the bridge shows it instead.

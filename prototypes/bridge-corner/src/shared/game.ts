@@ -178,6 +178,8 @@ export interface ShipState {
   credits: number;
   /** Passengers aboard, in groups as they boarded (trade/passengers.ts). */
   passengers?: Passenger[];
+  /** Roles added to the ship's own (the design's), from the standard list: post ids. */
+  extraRoles?: string[];
   /** Worlds the ship has bought or sold goods at: a Famous trader deals better where it is known. */
   tradedAt?: string[];
   /** Held by a port's authorities (a Black-listed ship): where, and the fine that buys release. */
@@ -313,6 +315,8 @@ export function clockUp(g: GameState): GameState {
 }
 
 export function writeGame(state0: GameState): void {
+  // A new game was started after this window loaded: it is about to reload, and must not write the old game back.
+  try { if (Number(localStorage.getItem(NEW_GAME_KEY) ?? 0) > LOADED_AT) return; } catch { /* no storage */ }
   syncPause(state0.ship.pausedAt);
   const state = withLedger(clockUp(state0));
   try {
@@ -567,6 +571,56 @@ export function whenOf(g0: GameState): string {
   const g = now(g0);
   const h = Math.floor(g.hour), m = Math.floor((g.hour - h) * 60);
   return `${g.date} ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+/** Set when a new game is started, so the other window reloads too. */
+export const NEW_GAME_KEY = "traveller1.newGame";
+/** When this window loaded: a new game started after it means this window's state is the old game's. */
+const LOADED_AT = Date.now();
+
+/**
+ * Start a new game: the save, the crew, the ports' applicants and the ship's
+ * design and name go; the settings and the universe stay. Both windows reload,
+ * and the next start makes a new game at Regina with a newly rolled crew.
+ */
+export function newGame(): void {
+  for (const k of SAVED_KEYS) {
+    try { localStorage.removeItem(k); } catch { /* no storage */ }
+  }
+  try { localStorage.setItem(NEW_GAME_KEY, String(Date.now())); } catch { /* no storage */ }
+}
+
+/** What a saved-game file holds: the game itself, and the crew, applicants and ship design that go with it. */
+const SAVED_KEYS = [KEY, "traveller1.crew.v3", "traveller1.applicants", "traveller1.ship"];
+const SAVE_FORMAT = "travellerone-save";
+
+/** The game as a file's text, to save. Autosaving carries on as before. */
+export function saveGameText(): string {
+  const data: Record<string, string> = {};
+  for (const k of SAVED_KEYS) {
+    const v = localStorage.getItem(k);
+    if (v !== null) data[k] = v;
+  }
+  return JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: new Date().toISOString(), data }, null, 1);
+}
+
+/**
+ * Load a saved game's text in place of the game being played (which is lost
+ * unless it was saved), and have both windows reload into it. From then on it
+ * autosaves as usual. Throws, saying why, if the text is not a saved game.
+ */
+export function loadGameText(text: string): void {
+  let s: { format?: string; data?: Record<string, string> };
+  try { s = JSON.parse(text); } catch { throw new Error("That file is not a saved game."); }
+  if (s.format !== SAVE_FORMAT || !s.data || typeof s.data[KEY] !== "string") throw new Error("That file is not a TravellerOne saved game.");
+  for (const k of SAVED_KEYS) {
+    try {
+      const v = s.data[k];
+      if (typeof v === "string") localStorage.setItem(k, v);
+      else localStorage.removeItem(k);
+    } catch { /* no storage */ }
+  }
+  try { localStorage.setItem(NEW_GAME_KEY, String(Date.now())); } catch { /* no storage */ }
 }
 
 /** The saved state, or a new game at Regina (else the first class A port). */

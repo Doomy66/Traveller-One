@@ -18,7 +18,7 @@ import { SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
 import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame } from "../shared/game";
-import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, type GameState } from "../shared/game";
+import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
 import { lookOf, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
 import { starportOf } from "../shared/starport";
@@ -744,7 +744,7 @@ function setupStations(scene: B.Scene, consoles: Console[]): void {
 let secondScreen: Promise<boolean> | null = null;
 
 // A new ship or universe, chosen on the terminal's Settings tab: start again from it.
-window.addEventListener("storage", (e) => { if (e.key === SHIP_KEY || e.key === UNIVERSE_REV_KEY) location.reload(); });
+window.addEventListener("storage", (e) => { if (e.key === SHIP_KEY || e.key === UNIVERSE_REV_KEY || e.key === NEW_GAME_KEY) location.reload(); });
 
 // At the start: the terminal window on a second monitor, if there is one and the settings want a window.
 if (window.traveller && readSettings().terminal !== "popup") {

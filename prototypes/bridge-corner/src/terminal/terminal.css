@@ -286,3 +286,21 @@ table.trade .guide p.m { display: block; }
 /* Pause (P), in the header beside the date. */
 button.pause { margin-left: 10px; padding: 0 7px; background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; font-size: 11px; line-height: 18px; cursor: pointer; vertical-align: 1px; }
 button.pause.on { color: #ffc96b; border-color: #ffc96b; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+
+/* Comms: its three panels (market, freight, shipyard) as tabs along the top. */
+nav.subtabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--line); }
+nav.subtabs button { background: transparent; border: 1px solid transparent; border-bottom: none; color: var(--dim); padding: 6px 14px;
+  font: 600 12px "Segoe UI", system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; border-radius: 4px 4px 0 0; margin-bottom: -1px; }
+nav.subtabs button:hover { color: var(--text); }
+nav.subtabs button.on { color: var(--accent); border-color: var(--line); background: var(--panel); }
+
+/* The market's Local / Route switch. */
+.modes { display: inline-flex; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.modes button { background: transparent; border: none; color: var(--dim); padding: 4px 12px; font: 600 12px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+.modes button + button { border-left: 1px solid var(--line); }
+.modes button.on { background: rgba(95, 212, 255, 0.15); color: var(--accent); }
+
+/* The Ship's office roles: the design's own are locked; buttons sit in a row. */
+table.crew .lock { font-size: 11px; margin-left: 4px; }
+table.crew td.num .small, table.crew td.num select.assign { margin-left: 4px; }
+table.crew td.who .m { display: block; color: var(--dim); font-size: 11px; }

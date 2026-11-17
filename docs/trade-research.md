@@ -1,6 +1,6 @@
-# Trade rules research for Traveller 1
+# Trade rules research for TravellerOne
 
-Research for the trading layer of Traveller 1 (Mongoose Traveller 2nd edition, 2022 update, Spinward Marches). Rules are described in my own words with page references. The book's tables are not reproduced; where a number is load-bearing for code, it is given as an anchor value with its page so it can be checked.
+Research for the trading layer of TravellerOne (Mongoose Traveller 2nd edition, 2022 update, Spinward Marches). Rules are described in my own words with page references. The book's tables are not reproduced; where a number is load-bearing for code, it is given as an anchor value with its page so it can be checked.
 
 ## 1. Sources found
 
@@ -220,7 +220,7 @@ Full holds of freight on two 1-parsec jumps pay about Cr164,000. Six spare state
 | **MgT2 Traveller Companion** (2018, 2024 update) | No trade chapter. Has chapters on Starports and Spaceports (p125), Legalities and Lawbreaking (p134, relevant to smuggling), and Transponders, Registry and Mortgages (p158). These are from the wiki's contents list; not read. | Worth a look later for smuggling and mortgage details. Not on disk. |
 | **Fan tools** | **autojimmy** (GPLv3, Python, github.com/cthulhustig/autojimmy): MgT 1e/2e/2022 speculative trade and smuggling, dice helpers, best/worst/average route-profit estimates and jump-route costing. **space-trader-foundryvtt** (github.com/drl2): Foundry module for MgT2 2022 trade; speculative trade unfinished. **PyRoute** (MIT, github.com/makhidkarun/traveller_pyroute): WTN/BTN routes and CT/T5 origin-based prices from Traveller Map sector files. | PyRoute's MIT licence makes it the safest source to port. autojimmy is GPLv3, so read it for ideas but do not copy code into a project under another licence. |
 
-## 4. Recommendation for Traveller 1
+## 4. Recommendation for TravellerOne
 
 Use **Mongoose 2e 2022 as the player-facing procedure** and make it deterministic and data-driven. Optionally add a **Far Trader WTN/BTN layer underneath** to supply the "referee modifiers" the core book leaves open.
 

@@ -35,6 +35,10 @@ export interface TravellerBridge {
   stationShown(station: StationId): void;
   /** On the bridge: the terminal switched station; turn to face it. */
   onLookAt(callback: (station: StationId) => void): void;
+  /** Save a game's text to a file the player picks (Documents\TravellerOne by default); the path, or null if cancelled. */
+  saveGame(text: string, name: string): Promise<string | null>;
+  /** A saved game the player picks, or null if cancelled. */
+  loadGame(): Promise<{ path: string; text: string } | null>;
 }
 
 declare global {

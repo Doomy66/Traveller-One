@@ -18,7 +18,9 @@ export interface Person {
   age: number;
   gender: string;
   species: string;
+  /** Their main role ("" for none), and any others they hold as well. */
   post: string;
+  posts?: string[];
   /** Their skills and characteristic DMs, when known (crew.ts records them), for choosing who sits where. */
   skills?: Record<string, { level: number; specs: Record<string, number> }>;
   dm?: Partial<Record<"STR" | "DEX" | "END" | "INT" | "EDU" | "SOC", number>>;
@@ -104,6 +106,12 @@ export const STATION_POSTS: Readonly<Record<StationId, readonly string[]>> = {
   office: ["captain", "administrator", "officer", "medic", "steward", "scientist", "maintenance"],
 };
 
+/** Every role someone holds: their main one first, then the others; none if they hold none. */
+export function rolesOf(p: { post: string; posts?: readonly string[] }): string[] {
+  const rest = (p.posts ?? []).filter((x) => x && x !== p.post);
+  return p.post ? [p.post, ...rest] : rest;
+}
+
 /** The order chairs are filled in, so the flight posts get their own people first. */
 const FILL_ORDER: StationId[] = ["piloting", "astrogation", "engineering", "gunnery", "comms", "office"];
 
@@ -135,7 +143,7 @@ export function seatsFor<P extends Person>(crew: readonly P[]): Partial<Record<S
   const out: Partial<Record<StationId, number>> = {};
   for (const st of FILL_ORDER) {
     for (const post of STATION_POSTS[st]) {
-      const free = crew.map((m, k) => ({ m, k })).filter(({ m, k }) => m.post === post && !taken.has(k));
+      const free = crew.map((m, k) => ({ m, k })).filter(({ m, k }) => rolesOf(m).includes(post) && !taken.has(k));
       if (!free.length) continue;
       const best = free.reduce((a, b) => (rollFor(b.m, st) > rollFor(a.m, st) ? b : a));
       out[st] = best.k;

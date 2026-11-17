@@ -3,7 +3,7 @@ import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, store
 import { DESIGNS, readShipChoice, writeShipChoice, SHIP_KEY } from "../shared/ship";
 import { subsectorLetter } from "@planethex/location";
 import { parseImperialDate } from "@planethex/traveller";
-import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, SHIP, type GameState } from "../shared/game";
+import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE } from "../shared/upkeep";
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, LOCAL_KM, type Location } from "../shared/travel";
 import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
@@ -15,9 +15,9 @@ import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
 import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
-import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
-import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, board, payFine, PERISHABLE, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
+import { payState, payCrew, autoPay, owedText, moraleDM } from "../shared/payroll";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, board, payFine, PERISHABLE, expectedSalePct, saleChance, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck } from "../shared/piloting";
 import { PASSAGES, PASSAGE_NAME, berthsOf, type Passage } from "../shared/trade/passengers";
 import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
@@ -28,7 +28,7 @@ import { syncPooled, holdingOf, worth, pooledShares, crewPart, unitValue } from 
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
-import { fuelPlanFor } from "../shared/route";
+import { fuelPlanFor, plotFuelledCourse } from "../shared/route";
 import { mountSystemView, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
@@ -185,7 +185,7 @@ function atStation(id: StationId): string {
   if (!m) return `<h3>At the console</h3><p class="note">Nobody aboard holds this post.</p>`;
   const lv = skillOf(m, p.skill, p.spec);
   return `<h3>At the console</h3><p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
-    <dl><dt>${esc(p.label)}</dt><dd>${lv < 0 ? "untrained" : lv}${postStat(m, m.post) ? ` <span class="m">${postStat(m, m.post)}</span>` : ""}</dd><dt>Post</dt><dd>${esc(m.postName)}</dd></dl>`;
+    <dl><dt>${esc(p.label)}</dt><dd>${lv < 0 ? "untrained" : lv}${postStat(m, m.post) ? ` <span class="m">${postStat(m, m.post)}</span>` : ""}</dd><dt>Post</dt><dd>${esc(rolesText(m))}</dd></dl>`;
 }
 
 function hereOf(u: Universe, g: GameState): World {
@@ -350,7 +350,7 @@ function astrogation(): () => void {
     side.querySelector<HTMLButtonElement>("#plot")?.addEventListener("click", () => {
       // A plot already under way (to somewhere else) is dropped for this one.
       const next = course![1]!, g = cancelTasks(game!, (t) => !!t.plot);
-      const p = plotJump(parsecs(here, next), crew);
+      const p = plotJump(parsecs(here, next), crew, moraleDM(game!));
       const plot = { to: next.at, dest: target?.at, target: aim, ok: p.ok, check: p.text };
       const a = aimName(next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
       // On the way somewhere it is done on the way; otherwise it takes up to an hour (1D x 10 minutes), in real time.
@@ -371,7 +371,7 @@ function astrogation(): () => void {
       const j = makeJump(u, here, next, aim, gNow.date, false, crew, [
         ...(pure ? [] : [{ label: unrefined >= used ? "unrefined fuel" : "unrefined fuel in the mix", dm: -2 }]),
         ...(behind ? [{ label: "maintenance behind", dm: -behind }] : []),
-      ]);
+      ], moraleDM(gNow));
       const { plot: _used, ...rest } = gNow.ship;
       const ship = { ...rest, fuel: gNow.ship.fuel - used, unrefined: pure ? unrefined : Math.max(0, unrefined - used), jump: { ...startJump(next.at, j.arrival, j.hours), aim: aimName(next, aim, gNow.date) || undefined } };
       writeGame({ ...gNow, ship });
@@ -681,6 +681,13 @@ function wireLedger(root: HTMLElement, g: GameState): void {
   hit.addEventListener("pointerleave", () => { for (const el of [cross, dot]) el.setAttribute("visibility", "hidden"); tip.hidden = true; });
 }
 
+/** Which of the Comms panels is shown: kept while the station is redrawn or revisited. */
+type CommsPanel = "market" | "freight" | "yard";
+let commsPanel: CommsPanel = "market";
+
+/** The market's view: Local (the best buyers within two jumps) or Route (those on the way to the route's end). */
+let marketMode: "local" | "route" = "local";
+
 /** The goods guides left open on the trade page ("table heading|d66"). */
 const openGuides = new Set<string>();
 
@@ -733,23 +740,49 @@ function comms(): () => void {
   const tainted = (g.ship.quirks ?? []).includes("tainted");
   // The market: what the supplier has, what it asks, and where it would sell at a profit.
   let marketHtml = "";
+  // The route: the course plotted (or being plotted) in Astrogation, else the system picked there; the
+  // systems on the way to it, where the Route view looks for buyers.
+  const plotNow = (g.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot ?? g.ship.plot;
+  const routeHex = plotNow ? plotNow.dest ?? plotNow.to : astroTarget;
+  const routeDest = routeHex ? u.byHex.get(routeHex) ?? null : null;
+  const routePath = routeDest && routeDest !== here ? plotFuelledCourse(u, here, routeDest, SHIP.jump, fuelPlanFor(g)) : null;
+  const routeStops = (routePath ?? []).slice(1);
+  /** What a good bought at `paid` should fetch at each starport on the route, the profitable ones, best first. */
+  const onRoute = (good: (typeof GOODS)[number], paid: number): Prospect[] => routeStops
+    .map((w, i) => ({ w, jumps: i + 1 }))
+    .filter(({ w }) => canTrade(w))
+    .map(({ w, jumps }) => {
+      const price = Math.round(good.base * expectedSalePct(w, good, ours) / 1000) * 10;
+      return { world: w, parsecs: parsecs(here, w), jumps, price, profit: price - paid, chance: saleChance(w, good, ours, paid) };
+    })
+    .filter((p) => p.profit > 0)
+    .sort((a, b) => b.profit - a.profit || a.jumps - b.jumps);
+  const routeMode = marketMode === "route";
+  const modeBar = `<div class="modes"><button type="button" data-mode-market="local" class="${routeMode ? "" : "on"}">Local</button><button type="button" data-mode-market="route" class="${routeMode ? "on" : ""}">Route${routeDest && routeDest !== here ? ` to ${esc(routeDest.name)}` : ""}</button></div>`;
   if (trading) {
     const offers = marketOf(here, period, g.ship.market).map((o) => {
       const pct = purchasePct(here, period, o.good, dealer);
       const price = Math.round(o.good.base * pct / 100 * (1 + dealer.cut));
-      const best = prospects(u, here, o.good, price, ours);
+      // Local: the best buyers within two jumps; Route: the best on the way to the route's end.
+      const best = routeMode ? onRoute(o.good, price) : prospects(u, here, o.good, price, ours);
       // What the ship could take: what the supplier has, the hold has room for and the account can pay for.
       const can = Math.max(0, Math.min(o.tons, free, Math.floor(g.ship.credits / price)));
       return { ...o, pct, price, best, can };
     }).sort((x, y) => (y.best[0]?.profit ?? -1) * Math.max(y.can, 0.01) - (x.best[0]?.profit ?? -1) * Math.max(x.can, 0.01));
-    // The order is set when the market is first seen this period, so buying does not reshuffle it.
-    const orderKey = `${here.at}|${period}`;
+    // The order is set when the market is first seen this period (each view its own), so buying does not reshuffle it.
+    const orderKey = `${here.at}|${period}|${routeMode ? `route|${routeHex}` : "local"}`;
     if (marketOrder.key !== orderKey) marketOrder = { key: orderKey, d66s: offers.map((o) => o.good.d66) };
     const rank = (d: number) => { const i = marketOrder.d66s.indexOf(d); return i < 0 ? 999 : i; };
     offers.sort((x, y) => rank(x.good.d66) - rank(y.good.d66));
+    const routeNote = routeMode
+      ? routePath
+        ? `<p class="note">On the way to ${esc(routeDest!.name)}: ${routeStops.map((w) => esc(w.name)).join(" → ")}. Each good shows what it should fetch at the starports on the way, the best first.</p>`
+        : `<p class="loss">${routeDest && routeDest !== here ? `No course to ${esc(routeDest.name)} that the fuel allows.` : "No route: plot a course, or pick a destination, in Astrogation."}</p>`
+      : "";
     marketHtml = `
       <h3 style="margin-top:0">Market at ${esc(here.name)}</h3>
-      <table class="trade"><tr><th>Goods</th><th class="num">Tons</th><th class="num">Asking / t</th><th>Expected to sell for, nearby</th><th></th></tr>
+      ${modeBar}${routeNote}
+      <table class="trade"><tr><th>Goods</th><th class="num">Tons</th><th class="num">Asking / t</th><th>${routeMode ? "Expected to sell for, on the route" : "Expected to sell for, nearby"}</th><th></th></tr>
         ${offers.map((o) => `<tr class="${o.tons ? "" : "sold"}">
           <td>${esc(o.good.name)} ${infoBtn(o.good)}${tainted && PERISHABLE.has(o.good.d66) ? ` <span class="loss" title="The tainted cargo bay spoils it: 1D x 10% of its value lost by the time it is sold">⚠ spoils</span>` : ""}<span class="m">base ${cr(o.good.base)}</span></td>
           <td class="num">${o.tons || "sold out"}</td>
@@ -798,8 +831,7 @@ function comms(): () => void {
   const holdHtml = `
     <h3>Hold · ${used} of ${SHIP.cargoCapacity} t</h3>
     ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">Empty.</p>`}
-    ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of high passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}
-    ${paxHtml}`;
+    ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of high passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
 
   // Freight and mail to each world within a jump.
   let freightHtml = "";
@@ -808,7 +840,7 @@ function comms(): () => void {
     // Flagged by the bank: Imperial A and B starports' shippers and post office won't deal with the ship.
     routes = contractsRefused(g, here) ? [] : routesFrom(u, here, g, crew);
     freightHtml = `
-      <h3>Freight, mail and passengers</h3>
+      <h3 style="margin-top:0">Freight, mail and passengers</h3>
       ${contractsRefused(g, here) ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: no freight or mail contracts at Imperial class A and B starports until it is paid up.</p>` : ""}
       ${routes.length ? routes.map((r, k) => `<div class="route">
         <p class="world"><b>${esc(r.to.name)}</b> <span class="m">${r.jumps === 1 ? `1 jump, ${r.parsecs} pc` : `${r.jumps} jumps (${r.legs.join(" + ")} pc)`} · ${r.label} · ${cr(r.rate)}/t · due in ${FREIGHT_DAYS * r.jumps} days</span></p>
@@ -834,7 +866,7 @@ function comms(): () => void {
     const quirkText = (l: Listing) => l.quirks.length ? l.quirks.map((q) => { const x = Object.values(QUIRKS).find((y) => y.id === q)!; return `<span title="${esc(x.effect)}">${esc(x.name)}</span>`; }).join(", ") : "none";
     const shipText = (l: Listing) => `${esc(l.ship.type)}<span class="m">${l.ship.tons} t · J-${l.ship.jump} · ${l.ship.thrust} G · ${l.ship.cargoCapacity} t hold</span>`;
     yardHtml = `
-      <h3>Shipyard at ${esc(here.name)} <span class="m">class ${yard.cls}</span></h3>
+      <h3 style="margin-top:0">Shipyard at ${esc(here.name)} <span class="m">class ${yard.cls}</span></h3>
       <p>The ${esc(SHIP.type)} would fetch ${cr(ti.value)}${ti.owed ? `, less ${cr(ti.owed)} still owed on its mortgage` : ""}: <b class="${ti.net >= 0 ? "gain" : "loss"}">${ti.net >= 0 ? "" : "-"}${cr(Math.abs(ti.net))}</b> to the account. The new ship comes with a mortgage of its own.</p>
       ${yard.used.length ? `<table class="trade"><tr><th>Used</th><th class="num">Age</th><th class="num">Hull</th><th>Faults</th><th>Quirks</th><th class="num">Price</th><th></th></tr>
         ${yard.used.map((l, k) => `<tr><td>${shipText(l)}</td><td class="num">${l.age} yr</td><td class="num">${Math.round(l.condition * 100)}%</td>
@@ -847,7 +879,21 @@ function comms(): () => void {
       <p class="note">Core Rulebook p188: class A yards build any ship; older ships come with a discount by age and quirks (hover a quirk for what it does). What is for sale changes every four weeks. Class A has a few well-kept ships, class B older ones needing repair.</p>`;
   }
 
-  const b = body(`<p class="trade-msg" id="trade-msg" hidden></p>${marketHtml}${holdHtml}${freightHtml}${yardHtml}`);
+  // Three panels: the market (and the hold), freight, mail and passengers, and the shipyard.
+  const panels: { id: CommsPanel; label: string; html: string }[] = [
+    { id: "market", label: "Market", html: `${marketHtml}${holdHtml}` },
+    { id: "freight", label: "Freight, mail and passengers", html: `${freightHtml || `<h3 style="margin-top:0">Freight, mail and passengers</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport for freight, mail and passengers." : `${esc(here.name)} has no starport.`}</p>`}${paxHtml}${holdHtml}` },
+    { id: "yard", label: "Shipyard", html: yardHtml || `<h3 style="margin-top:0">Shipyard</h3><p class="note">${atMarket(g) ? `${esc(here.name)} has no shipyard: class A and B starports have one.` : "Dock at the highport or land at a class A or B starport to visit its shipyard."}</p>` },
+  ];
+  const shown = panels.find((x) => x.id === commsPanel) ?? panels[0]!;
+  const b = body(`<nav class="subtabs">${panels.map((x) => `<button type="button" data-panel="${x.id}" class="${x.id === shown.id ? "on" : ""}">${x.label}</button>`).join("")}</nav>
+    <p class="trade-msg" id="trade-msg" hidden></p>${shown.html}`);
+  for (const t of b.querySelectorAll<HTMLButtonElement>("button[data-mode-market]")) {
+    t.addEventListener("click", () => { marketMode = t.dataset.modeMarket as "local" | "route"; show("comms"); });
+  }
+  for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button")) {
+    t.addEventListener("click", () => { commsPanel = t.dataset.panel as CommsPanel; show("comms"); });
+  }
   // A good's guide opens in a row under it (and stays open through a redraw).
   const toggleGuide = (btn: HTMLButtonElement, open: boolean) => {
     const row = btn.closest("tr")!, next = row.nextElementSibling;
@@ -980,8 +1026,17 @@ function office(): () => void {
   // Hiring needs a port: docked at the highport or down at a starport.
   const atPort = g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed";
   const portOnly = atPort ? "" : "disabled title=\"Only at a starport: docked at the highport or landed\"";
-  const roster = rosterOf(crew);
-  const vacantPosts = roster.slots.filter((s) => s.member === null);
+  const extraRoles = g.ship.extraRoles ?? [];
+  const roster = rosterOf(crew, extraRoles);
+  const spareSet = new Set(roster.spare);
+  /** A choice of crew to put in a role: everyone but whoever fills it and anyone already in that role. */
+  const crewChoice = (k: number) => {
+    const s = roster.slots[k]!;
+    const opts = crew.map((m, i) => ({ m, i })).filter(({ m, i }) => i !== s.member && !rolesOf(m).includes(s.post))
+      .map(({ m, i }) => { const lv = levelFor(m, s.post); return `<option value="${i}">${esc(m.name)} (${lv < 0 ? "untrained" : `skill ${lv}`}${spareSet.has(i) ? ", no role" : `, ${esc(rolesText(m))}`})</option>`; }).join("");
+    return opts ? `<select class="assign" data-slotpick="${k}"><option value="" selected></option>${opts}</select><button type="button" class="small" data-slotassign="${k}" disabled title="Pick someone first">Assign</button>` : "";
+  };
+  const roleCell = (s: (typeof roster.slots)[number]) => `${esc(s.postName)}${s.locked ? ` <span class="m lock" title="The ship design's own role: it can't be removed">&#x1F512;</span>` : ""}`;
   const ps = payState(g, pay);
   const payHtml = ps.months
     ? `<p class="pay due">Pay due${ps.days < 0 ? ` since ${ps.due} (${-ps.days} day${ps.days === -1 ? "" : "s"} overdue)` : " today"}: <b>${owedText(ps)}</b>
@@ -999,25 +1054,31 @@ function office(): () => void {
     <h3>Crew</h3>
     <table class="crew"><tr><th>Post</th><th>Name</th><th>Species</th><th class="num">Age</th><th>UPP</th><th class="num">Post skill</th><th class="num">Cr / month</th><th></th></tr>
       ${roster.slots.map((s, k) => {
+        const remove = s.locked ? "" : `<button type="button" class="small" data-removerole="${s.extra}" title="Remove this added role">Remove role</button>`;
         if (s.member === null) {
-          return `<tr class="vacant"><td>${esc(s.postName)}</td><td colspan="5"><i>Vacant</i></td><td></td>
-            <td class="num"><button type="button" class="small" data-fill="${k}" ${portOnly}>Hire</button></td></tr>`;
+          return `<tr class="vacant"><td>${roleCell(s)}</td><td colspan="5"><i>Vacant</i></td><td></td>
+            <td class="num">${crewChoice(k)}<button type="button" class="small" data-fill="${k}" ${portOnly}>Hire</button>${remove}</td></tr>`;
         }
-        const i = s.member, m = crew[i]!;
-        return `<tr data-i="${i}"><td>${esc(m.postName)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
-          <td><span class="uwp">${m.upp}</span></td><td class="num">${m.level}${postStat(m, m.post) ? ` <span class="m">${postStat(m, m.post)}</span>` : ""}</td><td class="num">${m.salary.toLocaleString()}</td>
-          <td class="num"><button type="button" class="small" data-replace="${i}" ${portOnly}>Replace</button></td></tr>`;
+        const i = s.member, m = crew[i]!, lv = levelFor(m, s.post);
+        // The design's crew list expects a person to each of its roles: a gentle warning when one fills several.
+        const lockedHeld = roster.slots.filter((y) => y.locked && y.member === i).length;
+        const warn = s.locked && lockedHeld > 1 ? ` <span class="soon" title="${esc(m.name)} fills ${lockedHeld} of the ${esc(SHIP.type)} design's own roles; the crew rules expect one person to each">⚠ ${lockedHeld} design roles</span>` : "";
+        const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
+        return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+          <td><span class="uwp">${m.upp}</span></td><td class="num">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
+          <td class="num">${crewChoice(k)}<button type="button" class="small" data-unassign="${k}" title="Take ${esc(m.name)} off this role">Unassign</button><button type="button" class="small" data-replace="${k}" ${portOnly}>Replace</button>${remove}</td></tr>`;
       }).join("")}
-      ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No post on the ${esc(SHIP.type)}: give them a vacant post, or let them go at a starport</td></tr>` : ""}
+      ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No role: assign them to one above, or let them go at a starport</td></tr>` : ""}
       ${roster.spare.map((i) => {
         const m = crew[i]!;
-        const options = vacantPosts.map((v) => { const lv = levelFor(m, v.post); return `<option value="${v.post}">${esc(v.postName)} (${lv < 0 ? "untrained" : `skill ${lv}`})</option>`; }).join("");
-        return `<tr data-i="${i}" class="spare"><td><i>was ${esc(m.postName)}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}" class="spare"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
-          <td class="num">${options ? `<select class="assign" data-assign="${i}">${options}</select><button type="button" class="small" data-assignbtn="${i}">Assign</button>` : ""}
-            <button type="button" class="small" data-letgo="${i}" ${portOnly}>Let go</button></td></tr>`;
+          <td class="num"><button type="button" class="small" data-letgo="${i}" ${portOnly}>Let go</button></td></tr>`;
       }).join("")}
       <tr><td colspan="6"><b>Payroll</b></td><td class="num"><b>${pay.toLocaleString()}</b></td><td></td></tr></table>
+    <p><select id="addrole">${standardRoles().map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select>
+      <button type="button" class="small" id="addrolebtn">Add a role</button></p>
+    <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p>
     <h3>Ship shares and pooled funds</h3>
     <p>The crew mustered out with <b>${shares}</b> ship share${shares === 1 ? "" : "s"} between them.
       ${settings.poolShipShares ? `<b>${pooledShares(g)}</b> are pooled into the ship, counting against its mortgage while their owners are aboard. A ship someone owns a part of counts as shares: its price times the part paid off, a share to each MCr1.` : "They keep them: pooling ship shares is off."}</p>
@@ -1032,18 +1093,19 @@ function office(): () => void {
     return `<p class="chips">${skillChips(m, postId).map((c) =>
       `<span class="chip${c.post ? " post" : ""}">${esc(c.text)}${c.post && stat ? ` <span class="dm">${stat}</span>` : ""}</span>`).join("")}</p>`;
   };
-  const showMember = (m: CrewMember) => {
+  /** A crew member's record; the skills highlighted are those of the role they were picked in (else their main one). */
+  const showMember = (m: CrewMember, role = m.post) => {
     side.innerHTML = `<h2>Ship's office</h2>
       <div class="who-head${avatars ? "" : " no-pic"}">
         ${avatars ? `<img class="portrait" alt="${esc(m.name)}">` : ""}
         <div>
           <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
-          <p class="where">${esc(m.postName)}<br>${esc(m.species)} · ${esc(m.gender)} · age ${m.age}</p>
+          <p class="where">${esc(rolesText(m))}<br>${esc(m.species)} · ${esc(m.gender)} · age ${m.age}</p>
           <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} a month</dd></dl>
           ${avatars && m.species !== "human" ? `<p class="note">Shown as a human: there is no ${esc(m.species)} figure yet.</p>` : ""}
         </div>
       </div>
-      <h3>Skills</h3>${skillsHtml(m, m.post)}
+      <h3>Skills${role ? ` <span class="m">for ${esc((() => { try { return standardRoles().find((r) => r.id === role)?.name ?? role; } catch { return role; } })())}</span>` : ""}</h3>${skillsHtml(m, role)}
       <h3>Careers</h3><p>${esc(m.careers)}</p>
       <h3>Mustering-out benefits</h3><p>${esc(benefitText(m))}</p>
       ${holdingText(m) ? `<p class="m">Pooled into the ship: ${holdingText(m)}.</p>` : ""}
@@ -1061,7 +1123,7 @@ function office(): () => void {
     const outText = h ? [h.units ? `Cr${worth(g, h).toLocaleString()} (they paid in Cr${h.paidIn.toLocaleString()})` : "", h.shares ? `${h.shares} ship share${h.shares === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ") : "";
     side.innerHTML = `<h2>Ship's office</h2>
       ${m ? `<p class="world"><b>Replace ${esc(m.name)}</b></p>
-      <p class="where">${esc(m.postName)} · now Cr${m.salary.toLocaleString()} a month · post skill ${m.level}${postStat(m, m.post) ? `, ${postStat(m, m.post)}` : ""}</p>` : `<p class="world"><b>Hire a ${esc(postName.toLowerCase())}</b></p><p class="where">The post is vacant.</p>`}
+      <p class="where">${esc(postName)} · now Cr${m.salary.toLocaleString()} a month · skill ${Math.max(0, levelFor(m, post))}${postStat(m, post) ? `, ${postStat(m, post)}` : ""}${rolesOf(m).length > 1 ? ` · keeps ${esc(rolesText(takeRole(m, post)))}` : ""}</p>` : `<p class="world"><b>Hire a ${esc(postName.toLowerCase())}</b></p><p class="where">The role is vacant.</p>`}
       ${outText ? `<p class="m">Leaving, they take their part of the pot: ${outText}.</p>` : ""}
       <h3>Applicants at ${esc(hereOf(universe!, g).name)}</h3>
       ${list.length ? "" : `<p class="note">Nobody is looking for a berth.</p>`}
@@ -1079,9 +1141,11 @@ function office(): () => void {
       <p class="note">A .traveller file saved from Traveller-Char-Gen.</p>
       <button type="button" class="act" id="keep">${m ? `Keep ${esc(m.name)}` : "Leave it vacant"}</button>`;
     const hire = (who: CrewMember) => {
-      // The one hired leaves the list; the one let go stays at the port, looking for a berth.
-      writePool(key, [...list.filter((c) => c !== who), ...(m ? [m] : [])]);
-      crew = i === null ? [...crew, who] : crew.map((x, j) => (j === i ? who : x));
+      // The one hired leaves the list. Replacing someone: if this was their only role they leave, and stay at the
+      // port looking for a berth; if they have others, they keep those and only lose this one.
+      const keeps = m && rolesOf(m).length > 1;
+      writePool(key, [...list.filter((c) => c !== who), ...(m && !keeps ? [m] : [])]);
+      crew = i === null ? [...crew, who] : keeps ? [...crew.map((x, j) => (j === i ? takeRole(x, post) : x)), who] : crew.map((x, j) => (j === i ? who : x));
       writeCrew(g.ship.crewSeed, crew);
       poolFunds();
       show("office");
@@ -1110,22 +1174,55 @@ function office(): () => void {
     return { key, list: readPool(key) ?? await rollApplicants(post, seed) };
   };
   b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => payCrew(game!, pay));
+  // Assign stays off until someone is picked.
+  b.addEventListener("change", (e) => {
+    const sel = (e.target as HTMLElement).closest<HTMLSelectElement>("select[data-slotpick]");
+    if (!sel) return;
+    const btn = b.querySelector<HTMLButtonElement>(`button[data-slotassign="${sel.dataset.slotpick}"]`);
+    if (btn) { btn.disabled = sel.value === ""; btn.title = sel.value === "" ? "Pick someone first" : ""; }
+  });
   b.addEventListener("click", (e) => {
     const el = e.target as HTMLElement;
     const btn = el.closest("button") as HTMLButtonElement | null;
     if (btn?.disabled) return;
-    if (btn?.dataset.replace) { const i = Number(btn.dataset.replace); void showApplicants(crew[i]!.post, crew[i]!.postName, i); return; }
+    if (btn?.dataset.replace) { const s = roster.slots[Number(btn.dataset.replace)]!; void showApplicants(s.post, s.postName, s.member); return; }
     if (btn?.dataset.fill) { const s = roster.slots[Number(btn.dataset.fill)]!; void showApplicants(s.post, s.postName, null); return; }
-    if (btn?.dataset.assignbtn) {
-      // A crew member without a post takes a vacant one, at their skill and pay for it.
-      const i = Number(btn.dataset.assignbtn);
-      const post = b.querySelector<HTMLSelectElement>(`select[data-assign="${i}"]`)?.value;
-      if (post) { crew = crew.map((x, j) => (j === i ? asPost(x, post) : x)); writeCrew(g.ship.crewSeed, crew); show("office"); }
+    if (btn?.dataset.slotassign !== undefined) {
+      // Someone else takes the role: whoever filled it loses it (and may be left with none); someone with no role
+      // takes it as their main one, at their level and pay for it; anyone else takes it as well as their own.
+      const k = Number(btn.dataset.slotassign), s = roster.slots[k]!;
+      const v = b.querySelector<HTMLSelectElement>(`select[data-slotpick="${k}"]`)?.value ?? "";
+      if (v === "") return;
+      const i = Number(v);
+      crew = crew.map((x, j) => j === s.member ? takeRole(x, s.post) : j === i ? giveRole(x, s.post, spareSet.has(i)) : x);
+      writeCrew(g.ship.crewSeed, crew);
+      show("office");
+      return;
+    }
+    if (btn?.dataset.unassign !== undefined) {
+      const s = roster.slots[Number(btn.dataset.unassign)]!;
+      if (s.member !== null) { crew = crew.map((x, j) => (j === s.member ? takeRole(x, s.post) : x)); writeCrew(g.ship.crewSeed, crew); show("office"); }
+      return;
+    }
+    if (btn?.dataset.removerole !== undefined) {
+      // An added role goes; whoever filled it loses it.
+      const x = Number(btn.dataset.removerole), s = roster.slots.find((y) => y.extra === x)!;
+      if (s.member !== null) { crew = crew.map((m, j) => (j === s.member ? takeRole(m, s.post) : m)); writeCrew(g.ship.crewSeed, crew); }
+      writeGame({ ...game!, ship: { ...game!.ship, extraRoles: extraRoles.filter((_, j) => j !== x) } });
+      show("office");
+      return;
+    }
+    if (btn?.id === "addrolebtn") {
+      const id = b.querySelector<HTMLSelectElement>("#addrole")!.value;
+      writeGame({ ...game!, ship: { ...game!.ship, extraRoles: [...extraRoles, id] } });
+      show("office");
       return;
     }
     if (btn?.dataset.letgo) {
       // Let go at the port: they take their pooled funds and look for a berth here.
       const i = Number(btn.dataset.letgo), m = crew[i]!;
+      // Someone with no role just leaves; anyone else looks for a berth here in their old line of work.
+      if (!m.post) { crew = crew.filter((_, j) => j !== i); writeCrew(g.ship.crewSeed, crew); poolFunds(); show("office"); return; }
       void applicantsFor(m.post).then(({ key, list }) => {
         writePool(key, [...list, m]);
         crew = crew.filter((_, j) => j !== i);
@@ -1137,7 +1234,7 @@ function office(): () => void {
     }
     if (el.closest("select")) return;
     const row = el.closest("tr[data-i]") as HTMLElement | null;
-    if (row) showMember(crew[Number(row.dataset.i)]!);
+    if (row) showMember(crew[Number(row.dataset.i)]!, row.dataset.post);
   });
   b.querySelector<HTMLButtonElement>("#paymortgage")?.addEventListener("click", () => { const next = payMortgage(game!); if (next) writeGame(next); });
   b.querySelector<HTMLButtonElement>("#refinance")?.addEventListener("click", () => {
@@ -1351,7 +1448,7 @@ function gameSettings(): string {
       </select></label>
       <button type="button" class="small" id="g-loadship">Load a .ship file...</button>
       <input type="file" id="g-shipfile" accept=".ship,.json,application/json" hidden>
-      <p class="m">${esc(SHIP.type)}: ${SHIP.tons.toLocaleString()} t, Thrust ${SHIP.thrust}, Jump-${SHIP.jump}, fuel ${SHIP.fuelCapacity} t, cargo ${SHIP.cargoCapacity} t${SHIP.streamlined ? ", streamlined" : ""}${SHIP.fuelScoops ? ", fuel scoops" : ""}. Another design reloads both windows; the crew are fitted to its posts (those whose post it still has stay, Char-Gen fills the rest).</p>
+      <p class="m">${esc(SHIP.type)}: ${SHIP.tons.toLocaleString()} t, Thrust ${SHIP.thrust}, Jump-${SHIP.jump}, fuel ${SHIP.fuelCapacity} t, cargo ${SHIP.cargoCapacity} t${SHIP.streamlined ? ", streamlined" : ""}${SHIP.fuelScoops ? ", fuel scoops" : ""}. Another design reloads both windows. Nobody is hired for it: crew whose post it still has keep it, its other posts show as vacant in the Ship's office (Hire, at a starport), and crew it has no post for wait there for another post or to be let go.</p>
     </fieldset>
     <fieldset><legend>Date and time</legend>
       <label class="row">Imperial date <input type="text" id="g-date" value="${g.date}" size="9"></label>
@@ -1373,12 +1470,74 @@ function gameSettings(): string {
       <label class="row">Credits <input type="number" id="g-credits" value="${Math.round(g.ship.credits)}" step="1000"></label>
       <label class="row">Mortgage repaid <input type="number" id="g-repaid" value="${Math.round(g.ship.mortgageRepaid ?? 0)}" min="0" step="10000"></label>
       <p class="m">Of ${`Cr${mortgageState(g).total.toLocaleString()}`} owed in all on the ${esc(SHIP.type)} (its price, less the ship shares aboard, twice over). Set it to what the ship has already paid off.</p>
+    </fieldset>
+    <fieldset><legend>Saved games</legend>
+      <button type="button" class="act" id="g-save">Save game…</button>
+      <button type="button" class="act" id="g-load">Load game…</button>
+      <input type="file" id="g-loadfile" accept=".travellerone,.json,application/json" hidden>
+      <p class="m">Save keeps a copy of this game in a file (Documents\\TravellerOne by default). Load replaces the game being played with a saved one. Either way the game in play keeps autosaving as before.</p>
+      <p class="m" id="g-savemsg" hidden></p>
+    </fieldset>
+    <fieldset><legend>New game</legend>
+      <button type="button" class="act" id="g-new">Start a new game</button>
+      <p class="m">The ship, its crew, the money and the voyage so far are lost: a new game begins at Regina in a Far Trader with a newly rolled crew. Settings and the universe file are kept.</p>
     </fieldset>`;
 }
 
 function wireGameSettings(b: HTMLElement): void {
   const u = universe!;
   const $ = <T extends HTMLElement>(id: string) => b.querySelector<T>(`#${id}`)!;
+  // Saved games: the game's text to a file, or a file's in place of this game (game.ts).
+  const saveMsg = $<HTMLElement>("g-savemsg");
+  const say = (t: string) => { saveMsg.hidden = false; saveMsg.textContent = t; };
+  $<HTMLButtonElement>("g-save").addEventListener("click", async () => {
+    const text = saveGameText();
+    const name = `${SHIP.name} ${game!.date}.travellerone`.replace(/[\\/:*?"<>|]/g, "-");
+    // In a plain browser, or an app started before saving was added: download it instead.
+    const download = () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      say(`Saved as ${name} (downloaded).`);
+    };
+    try {
+      if (!window.traveller?.saveGame) { download(); return; }
+      const at = await window.traveller.saveGame(text, name);
+      if (at) say(`Saved to ${at}.`);
+    } catch (err) {
+      if (/No handler registered/.test(String(err))) download();
+      else say(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  const load = (text: string, from: string) => {
+    if (!confirm(`Load the game saved in ${from}?
+
+The game being played now is replaced. Save it first if you want to keep it.`)) return;
+    try { loadGameText(text); location.reload(); } catch (err) { say(err instanceof Error ? err.message : String(err)); }
+  };
+  const file = $<HTMLInputElement>("g-loadfile");
+  file.addEventListener("change", async () => { const f = file.files?.[0]; if (f) load(await f.text(), f.name); file.value = ""; });
+  $<HTMLButtonElement>("g-load").addEventListener("click", async () => {
+    if (!window.traveller?.loadGame) { file.click(); return; }
+    try {
+      const r = await window.traveller.loadGame();
+      if (r) load(r.text, r.path);
+    } catch (err) {
+      // An app started before loading was added: the browser's own file picker instead.
+      if (/No handler registered/.test(String(err))) file.click();
+      else say(`Could not load: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  // A new game: everything about this one goes (game.ts newGame), and both windows start afresh.
+  $<HTMLButtonElement>("g-new").addEventListener("click", () => {
+    if (!confirm(`Start a new game?
+
+${SHIP.name}, its crew, its money and everything done so far will be lost. This cannot be undone.`)) return;
+    newGame();
+    location.reload();
+  });
   // Ship: name and design.
   $<HTMLInputElement>("g-name").addEventListener("change", (e) => {
     const name = (e.target as HTMLInputElement).value.trim();
@@ -1631,8 +1790,10 @@ loadUniverse().then(async (u) => {
   game = startState(u);
   showWhere();
   // The crew: rolled once by Char-Gen from the game's seed, then kept.
-  crew = readCrew(game.ship.crewSeed) ?? [];
-  if (!crew.length) {
+  // Only a new game, with no crew stored at all, is crewed by Char-Gen: a crew that has been let go stays gone.
+  const stored = readCrew(game.ship.crewSeed);
+  crew = stored ?? [];
+  if (!stored) {
     content.className = "standby";
     content.textContent = "Hiring the crew...";
     crew = await rollCrew(game.ship.crewSeed);

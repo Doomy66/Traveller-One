@@ -14,11 +14,13 @@ import { npcSpecies } from "@chargen/engine/npc";
 import { seededRandom } from "@chargen/engine/dice";
 import { upp, skillList, dm, type Traveller } from "@chargen/engine/character";
 import { toText } from "@chargen/engine/export";
-import { findPosition, crewSalary, skillGroups } from "@chargen/rules/crew";
+import { findPosition, crewSalary, skillGroups, CREW_POSITIONS } from "@chargen/rules/crew";
 import { SHIPS } from "@chargen/rules/equipment";
 import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
+import { rolesOf } from "./looks";
+export { rolesOf };
 
 /** Ship-Design's crew roles as Char-Gen's posts (Char-Gen's ui/ship-import.ts has the same table). */
 const DESIGNER_POSTS: Readonly<Record<string, string>> = {
@@ -29,8 +31,11 @@ const DESIGNER_POSTS: Readonly<Record<string, string>> = {
 
 /** One crew member, as much of the Char-Gen character as the game uses. */
 export interface CrewMember {
+  /** Their main role, "" if they hold none (crew can be aboard without one). */
   post: string;
   postName: string;
+  /** Other roles they hold as well (one person can do several jobs). */
+  posts?: string[];
   name: string;
   species: string;
   gender: string;
@@ -117,19 +122,70 @@ export async function fitCrew(existing: readonly CrewMember[], seed: number,
   return crew;
 }
 
+/** A role on the ship: the design's own (locked: it can't be taken away), or one added from the standard list. */
+export interface RoleSlot {
+  post: string;
+  postName: string;
+  /** Who fills it (an index into the crew), or null if it is vacant. */
+  member: number | null;
+  locked: boolean;
+  /** For an added role: its place in the ship's list of added roles. */
+  extra?: number;
+}
+
 /**
- * The ship's posts and who holds them: each post the design calls for, with
- * the crew member in it or none (vacant), and the crew the design has no post
- * for (after a change of ship), to be given another post or let go.
+ * The ship's roles and who fills them: the design's (locked), then any added,
+ * each filled by a crew member who holds that role (one person can fill
+ * several, each of a different role) or vacant; and the crew who fill none
+ * (hired without a role, or whose role the ship no longer has).
  */
-export function rosterOf(crew: readonly CrewMember[]): { slots: { post: string; postName: string; member: number | null }[]; spare: number[] } {
-  const used = new Set<number>();
-  const slots = postsOfShip().map((post) => {
-    const i = crew.findIndex((m, k) => m.post === post && !used.has(k));
-    if (i >= 0) used.add(i);
-    return { post, postName: findPosition(post).name, member: i >= 0 ? i : null };
-  });
-  return { slots, spare: crew.map((_, k) => k).filter((k) => !used.has(k)) };
+export function rosterOf(crew: readonly CrewMember[], extra: readonly string[] = []): { slots: RoleSlot[]; spare: number[] } {
+  const usedFor = new Map<string, Set<number>>();
+  const filled = new Set<number>();
+  const fill = (post: string) => {
+    const used = usedFor.get(post) ?? new Set<number>();
+    usedFor.set(post, used);
+    const i = crew.findIndex((m, k) => rolesOf(m).includes(post) && !used.has(k));
+    if (i >= 0) { used.add(i); filled.add(i); }
+    return i >= 0 ? i : null;
+  };
+  const name = (post: string) => { try { return findPosition(post).name; } catch { return post; } };
+  const slots: RoleSlot[] = [
+    ...postsOfShip().map((post) => ({ post, postName: name(post), member: fill(post), locked: true })),
+    ...extra.map((post, x) => ({ post, postName: name(post), member: fill(post), locked: false, extra: x })),
+  ];
+  return { slots, spare: crew.map((_, k) => k).filter((k) => !filled.has(k)) };
+}
+
+/** The standard roles (Char-Gen's crew positions) that can be added to a ship. */
+export function standardRoles(): { id: string; name: string }[] {
+  return CREW_POSITIONS.map((p) => ({ id: p.id, name: p.name }));
+}
+
+/**
+ * Give a crew member a role as well as any they hold. Someone with no role
+ * (or only a role the ship no longer has, when `replace`) takes it as their
+ * main one, at their level and pay for it.
+ */
+export function giveRole(m: CrewMember, postId: string, replace = false): CrewMember {
+  const held = rolesOf(m);
+  if (held.includes(postId)) return m;
+  if (replace || !held.length) return { ...asPost(m, postId), posts: [] };
+  return { ...m, posts: [...(m.posts ?? []).filter((x) => x !== m.post), postId] };
+}
+
+/** Take a role away from a crew member: another of theirs becomes their main one; with none left, they hold no role. */
+export function takeRole(m: CrewMember, postId: string): CrewMember {
+  const rest = rolesOf(m).filter((x) => x !== postId);
+  if (m.post !== postId) return { ...m, posts: rest.filter((x) => x !== m.post) };
+  if (!rest.length) return { ...m, post: "", postName: "No role", posts: [] };
+  return { ...m, post: rest[0]!, postName: (() => { try { return findPosition(rest[0]!).name; } catch { return rest[0]!; } })(), posts: rest.slice(1) };
+}
+
+/** "Pilot / Astrogator", or "No role". */
+export function rolesText(m: CrewMember): string {
+  const r = rolesOf(m);
+  return r.length ? r.map((p) => { try { return findPosition(p).name; } catch { return p; } }).join(" / ") : "No role";
 }
 
 /** A crew member's level for a post, from their skills: the best of its skills (the lower of two jobs'). */
@@ -323,6 +379,6 @@ export function skillOf(m: CrewMember | undefined, name: string, spec?: string):
 export function bestFor(crew: readonly CrewMember[], posts: readonly string[], skill: string, spec: string | undefined,
   stat: keyof CrewMember["dm"]): CrewMember | undefined {
   const score = (m: CrewMember) => skillOf(m, skill, spec) + (m.dm[stat] ?? 0);
-  const at = crew.filter((m) => posts.includes(m.post));
+  const at = crew.filter((m) => rolesOf(m).some((p) => posts.includes(p)));
   return [...(at.length ? at : crew)].sort((a, b) => score(b) - score(a))[0];
 }

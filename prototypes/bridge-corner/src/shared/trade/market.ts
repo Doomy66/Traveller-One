@@ -24,6 +24,7 @@ import { addDays, addTask, cancelTasks, type GameState, type Lot } from "../game
 import { spanD } from "../rules";
 import { SHIP } from "../ship";
 import { skillOf, readCrew, type CrewMember } from "../crew";
+import { moraleDM } from "../payroll";
 import {
   PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, PASSENGER_LIFE_SUPPORT, aboard, berthsOf, fareFor, findingEffect, passengerWorldDM,
   revive, stewardSkill, trafficFor, basicInHold, BASIC_HOLD_TONS, type Passage,
@@ -166,7 +167,9 @@ export function dealerAt(g: GameState, w: World, crew: readonly CrewMember[]): D
   const d = g.ship.market?.[`${w.at}|${periodOf(g.date)}|broker`] ? localBroker(w, periodOf(g.date)) : crewBroker(crew);
   const q = g.ship.quirks ?? [];
   // A black-listed ship (an older ship's quirk) deals at DM-1; a famous trader at DM+1 where it has traded before.
-  return { ...d, dm: d.dm - (q.includes("blacklisted") ? 1 : 0) + (q.includes("famous") && (g.ship.tradedAt ?? []).includes(w.at) ? 1 : 0) };
+  // Unpaid crew deal badly; a hired local broker doesn't care.
+  const unhappy = g.ship.market?.[`${w.at}|${periodOf(g.date)}|broker`] ? 0 : moraleDM(g);
+  return { ...d, dm: d.dm + unhappy - (q.includes("blacklisted") ? 1 : 0) + (q.includes("famous") && (g.ship.tradedAt ?? []).includes(w.at) ? 1 : 0) };
 }
 
 /** A Famous trader (an older ship's quirk): shippers and passengers seek it out, DM+1 to their traffic. */
@@ -434,7 +437,7 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       const d = dice(here.at, w.at, period, "freight");
       const btn = btnOf(here, w, pc);
       // The broker's Average (8+) check, its Effect a DM to the traffic.
-      const effect = d.roll(2) + b.dm + charDM - 8;
+      const effect = d.roll(2) + b.dm + charDM + moraleDM(g) - 8;
       const traffic = hereDM + freightWorldDM(w.profile.population, w.profile.starport, w.profile.tech, w.zone) - (pc - 1) + routeTrafficDM(btn) + fame(g);
       // The book's major, minor and incidental lots, rolled as it says, then simply added up:
       // the ship takes as many tons as it wants of the total.
@@ -455,7 +458,7 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       const mail = m >= MAIL.target && !taken[`taken|${mailId}`] && !noMail ? { id: mailId, containers, fee: containers * MAIL.fee } : undefined;
       // Passengers: a traffic roll for each passage, with the book's DMs and the route's.
       const pd = dice(here.at, w.at, period, "passengers");
-      const pTraffic = findingEffect(crew, pd.roll(2)) + Math.max(0, stewardSkill(crew))
+      const pTraffic = findingEffect(crew, pd.roll(2)) + moraleDM(g) + Math.max(0, stewardSkill(crew))
         + passengerWorldDM(here.profile.population, here.profile.starport, here.zone)
         + passengerWorldDM(w.profile.population, w.profile.starport, w.zone) - (pc - 1) + routeTrafficDM(btn) + fame(g);
       const wanting = trafficFor(pTraffic, (n) => pd.roll(n));

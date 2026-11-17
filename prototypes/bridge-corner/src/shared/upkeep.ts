@@ -24,6 +24,7 @@ import { skillOf, type CrewMember } from "./crew";
 import { readSettings } from "./settings";
 import { spanD } from "./rules";
 import { storedCrew } from "./looks";
+import { moraleDM } from "./payroll";
 
 export const PERIOD_DAYS = 28;
 
@@ -224,7 +225,7 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   // 1D hours, as a span of time (rules.ts spanD), seeded like the roll.
   const hours = spanD(1, rng(g.ship.crewSeed, faultId, "repair-time", attempt));
   // An older ship's quirk can make it awkward to repair (shipyard.ts).
-  const effect = d(2) + r.skill + (r.who?.dm.EDU ?? 0) + ((g.ship.quirks ?? []).includes("repairs") ? -1 : 0) - 8;
+  const effect = d(2) + r.skill + (r.who?.dm.EDU ?? 0) + ((g.ship.quirks ?? []).includes("repairs") ? -1 : 0) + moraleDM(g) - 8;
   const name = r.who?.name ?? "Nobody";
   const label = `Repairing the ${FAULT_NAME[f.kind]}`;
   const text = `${name} is on it: ${hours} hour${hours === 1 ? "" : "s"}. The bridge HUD can fast-forward; the outcome goes in the log.`;
@@ -252,7 +253,7 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
   const r = repairerFor(crew, "hull");
   const d = dice(g.ship.crewSeed, g.date, "hull", attempt);
   let fixed = 0;
-  for (let i = 0; i < points; i++) if (d(2) + r.skill + Math.max(r.who?.dm.INT ?? 0, r.who?.dm.EDU ?? 0) >= 6) fixed++;
+  for (let i = 0; i < points; i++) if (d(2) + r.skill + Math.max(r.who?.dm.INT ?? 0, r.who?.dm.EDU ?? 0) + moraleDM(g) >= 6) fixed++;
   return { g: addTask(g, { label: "Patching the hull", hours: points, condition: fixed / SHIP.hullPoints, spares: -fixed,
     log: `${g.date} ${r.who?.name ?? "Nobody"} patched ${fixed} of ${points} hull points in ${points} h.` }),
     text: `${r.who?.name ?? "Nobody"} is patching the hull: ${points} hour${points === 1 ? "" : "s"}.` };
