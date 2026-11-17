@@ -48,3 +48,15 @@ export type JumpOutcome = "accurate" | "inaccurate" | "misjump";
 export function jumpOutcome(total: number): JumpOutcome {
   return total <= 0 ? "misjump" : total >= 8 ? "accurate" : "inaccurate";
 }
+
+/**
+ * A time the rules give in dice ("1D hours", "6D hours") as a span rather
+ * than whole steps: each die a random time between 0 and 6, added up. So 2D
+ * hours is two random times of up to six hours, anywhere from minutes to
+ * twelve hours, most often about six.
+ */
+export function spanD(n: number, random: () => number = Math.random): number {
+  let t = 0;
+  for (let i = 0; i < n; i++) t += random() * 6;
+  return t;
+}

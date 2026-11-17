@@ -18,7 +18,7 @@
 import { seededRandom } from "@chargen/engine/dice";
 import { parsecs, dayOf, type Universe, type World } from "../universe";
 import { addDays, addTask, type GameState, type Lot } from "../game";
-import { d6 } from "../rules";
+import { spanD } from "../rules";
 import { SHIP } from "../ship";
 import { skillOf, type CrewMember } from "../crew";
 import {
@@ -252,7 +252,7 @@ export function buy(g: GameState, w: World, crew: readonly CrewMember[], d66: nu
   // Negotiating the deal is a Broker check, 1D hours (CRB p66).
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, market, hold: [...g.ship.hold, lot],
     log: logged(g, `Bought ${tons} t of ${offer.good.name} at ${w.name} for Cr${cost.toLocaleString()}.`) } },
-    { label: `Buying ${offer.good.name}`, hours: d6() });
+    { label: `Buying ${offer.good.name}`, hours: spanD(1) });
 }
 
 /** What a lot of goods would fetch here now: Cr, after any broker's cut. */
@@ -273,7 +273,7 @@ export function sell(g: GameState, w: World, crew: readonly CrewMember[], index:
   const gain = v.total - lot.paid * lot.tons;
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index),
     log: logged(g, `Sold ${lot.tons} t of ${lot.name} at ${w.name} for Cr${v.total.toLocaleString()} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } },
-    { label: `Selling ${lot.name}`, hours: d6() });
+    { label: `Selling ${lot.name}`, hours: spanD(1) });
 }
 
 /** Hire (or let go) the local broker at this world for the period. */

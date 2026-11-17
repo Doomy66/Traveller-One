@@ -20,6 +20,7 @@ import { dayOf } from "./universe";
 import { SHIP } from "./ship";
 import { skillOf, type CrewMember } from "./crew";
 import { readSettings } from "./settings";
+import { spanD } from "./rules";
 
 export const PERIOD_DAYS = 28;
 /** Spare parts, Cr per ton (CRB p159). */
@@ -43,6 +44,14 @@ const FAULT_TEXT: Record<FaultKind, string> = {
 
 /** What broke, in a few words, for the log. */
 const FAULT_NAME: Record<FaultKind, string> = { mdrive: "manoeuvre drive", jdrive: "jump drive", weapon: "faulty weapon", power: "power plant" };
+
+/** A seeded random number from 0 to 1, by the same parts as dice(). */
+function rng(...parts: (string | number)[]): () => number {
+  let h = 2166136261;
+  const t = parts.join("|");
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
+  return seededRandom(h >>> 0);
+}
 
 function dice(...parts: (string | number)[]) {
   let h = 2166136261;
@@ -185,7 +194,8 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   if (!f) return { g, text: "" };
   const r = repairerFor(crew, f.kind);
   const d = dice(g.ship.crewSeed, faultId, "repair", attempt);
-  const hours = d(1);
+  // 1D hours, as a span of time (rules.ts spanD), seeded like the roll.
+  const hours = spanD(1, rng(g.ship.crewSeed, faultId, "repair-time", attempt));
   const effect = d(2) + r.skill + (r.who?.dm.EDU ?? 0) - 8;
   const name = r.who?.name ?? "Nobody";
   const label = `Repairing the ${FAULT_NAME[f.kind]}`;

@@ -255,7 +255,7 @@ function astrogation(): () => void {
                  <p class="note">Under way: ${esc(busyText(game!))}. The bridge HUD can fast-forward it.</p>`
             : !plotted || !plotted.ok
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
-                 <p class="note">Easy (4+) Astrogation, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM -${next.pc}. Takes 10 to 60 minutes.</p>`
+                 <p class="note">Easy (4+) Astrogation, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM -${next.pc}. Takes up to an hour (1D x 10 minutes).</p>`
               : !isClear
                 ? `<button type="button" class="act" disabled>Inside the jump shadow</button>
                    <p class="note">Plotted. Travel clear of the jump shadows first, at Piloting.</p>`
@@ -305,7 +305,7 @@ function astrogation(): () => void {
       const next = course![1]!, g = game!;
       const p = plotJump(parsecs(here, next), crew);
       const plot = { to: next.at, target: aim, ok: p.ok, check: p.text };
-      // On the way somewhere it is done on the way; otherwise it takes its 10 to 60 minutes, in real time.
+      // On the way somewhere it is done on the way; otherwise it takes up to an hour (1D x 10 minutes), in real time.
       writeGame(g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
         : addTask(g, { label: `Plotting the jump to ${next.name}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${g.date} ${p.who} plotted the jump to ${next.name}: ${p.ok ? "a good plot" : "the plot is bad"}.` }));
     });
@@ -1021,7 +1021,7 @@ function engineering(): () => void {
       ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>Routine (6+) Mechanic, 1 t of spares and an hour each</td>
         <td class="num"><button type="button" class="small" id="repairhull" ${g.ship.spares >= 1 && !moving && !working("hull") ? "" : "disabled"}>Patch the hull</button></td></tr>` : ""}
       </table>
-      <p class="note">A repair is an Average (8+) check taking 1D hours; it needs up to a ton of spare parts (fewer the better the check).</p>
+      <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check).</p>
       ` : `<p class="note">No faults reported.</p>`}
     ${repairNote ? `<p class="m">${esc(repairNote)}</p>` : ""}
     <h3>Maintenance</h3>

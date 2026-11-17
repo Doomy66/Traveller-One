@@ -44,6 +44,43 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
+/** Dot size by starport class: a clear step between each, A the biggest, X a pinprick. */
+const PORT_SIZE: Record<string, number> = { A: 5.2, B: 4.2, C: 3.3, D: 2.6, E: 2.1, X: 1.5 };
+/** The class letter's colour on the map: A and B (shipyards, refined fuel) stand out. */
+const PORT_INK: Record<string, string> = { A: "#7dffb0", B: "#5fd4ff", C: "#cfe8ff", D: "#9fb3c8", E: "#7f8fa3", X: "#ff8a7a" };
+
+/** What the dots' colours show: the star, the population, or the world's trade. */
+export type MapView = "star" | "population" | "trade";
+const VIEW_KEY = "traveller1.starmapView";
+const VIEW_NAMES: Record<MapView, string> = { star: "Star type", population: "Population", trade: "Trade" };
+
+/** Population digit 0 to A as one orange, dark (few) to pale (billions): not blue, which the Imperium's wash is. */
+const POP_RAMP = ["#4a2410", "#5e2d12", "#783915", "#93461a", "#ae531f", "#c96227", "#dc7637", "#e8904f", "#f0ab72", "#f6c79c", "#fbe3c9"];
+const POP_TEXT = ["none", "tens", "hundreds", "thousands", "tens of thousands", "hundreds of thousands", "millions", "tens of millions", "hundreds of millions", "billions", "tens of billions"];
+
+/** A world's main trade role, first that applies, each with a fixed colour (checked for colour-blind readers). */
+const TRADE: { code: string; name: string; colour: string }[] = [
+  { code: "In", name: "Industrial", colour: "#d95926" },
+  { code: "Ag", name: "Agricultural", colour: "#0ca30c" },
+  { code: "Ri", name: "Rich", colour: "#c98500" },
+  { code: "Hi", name: "High population", colour: "#3987e5" },
+  { code: "Ni", name: "Non-industrial", colour: "#199e70" },
+  { code: "Po", name: "Poor", colour: "#d55181" },
+];
+const TRADE_OTHER = "#7f8fa3";
+
+function tradeOf(w: World): { name: string; colour: string } {
+  const codes = new Set(w.trade.map((t) => t.code));
+  return TRADE.find((t) => codes.has(t.code)) ?? { name: "None of these", colour: TRADE_OTHER };
+}
+
+/** The dot's colour for a world in a view. */
+function colourIn(view: MapView, w: World): string {
+  if (view === "population") return POP_RAMP[Math.max(0, Math.min(10, w.profile.population))]!;
+  if (view === "trade") return tradeOf(w).colour;
+  return SPECTRAL[w.stars.primary.spectral] ?? "#ffffff";
+}
+
 /** Star colour by spectral class. */
 const SPECTRAL: Record<string, string> = {
   O: "#9db4ff", B: "#aabfff", A: "#cad7ff", F: "#f6f3ff", G: "#fff1c8", K: "#ffd29a", M: "#ffb079",
@@ -88,9 +125,109 @@ export function plotCourse(u: Universe, a: World, b: World, jump: number): World
 /** Where the map was looking when last closed, so a redraw does not lose it. */
 let lastView: { at: string; cx: number; cy: number; scale: number } | null = null;
 
+/** A small picture for the key: a dot, a ring, a line or a wash, drawn in SVG. */
+function swatch(kind: "dot" | "ring" | "dash" | "line" | "wash" | "course", colour: string, size = 5, dim = false): string {
+  const body = {
+    dot: `<circle cx="10" cy="8" r="${Math.min(7, size * 1.5)}" fill="${colour}" opacity="${dim ? 0.12 : 0.22}"/><circle cx="10" cy="8" r="${size * 0.62}" fill="${colour}" opacity="${dim ? 0.7 : 1}"/>`,
+    ring: `<circle cx="10" cy="8" r="5.5" fill="none" stroke="${colour}" stroke-width="1.3"/>`,
+    dash: `<path d="M1 12 A12 12 0 0 1 19 12" fill="none" stroke="${colour}" stroke-width="1.2" stroke-dasharray="2.5 3"/>`,
+    line: `<line x1="1" y1="8" x2="19" y2="8" stroke="${colour}" stroke-width="1.2"/>`,
+    wash: `<rect x="1" y="2" width="18" height="12" rx="3" fill="${colour}" opacity="0.45"/>`,
+    course: `<line x1="1" y1="8" x2="19" y2="8" stroke="${colour}" stroke-width="2" stroke-dasharray="5 3"/>`,
+  }[kind];
+  return `<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true">${body}</svg>`;
+}
+
+/** The key's section for what the dots' colours mean in a view. */
+function colourSection(view: MapView): string {
+  const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
+  if (view === "population") {
+    return `<h4>Population</h4><ul>${[0, 2, 4, 6, 8, 9, 10].map((d) => row(swatch("dot", POP_RAMP[d]!), `${d === 10 ? "A" : d}: ${POP_TEXT[d]}`)).join("")}</ul>`;
+  }
+  if (view === "trade") {
+    return `<h4>Trade (first that applies)</h4><ul>${[...TRADE, { code: "", name: "None of these", colour: TRADE_OTHER }]
+      .map((t) => row(swatch("dot", t.colour), t.code ? `${t.name} (${t.code})` : t.name)).join("")}</ul>`;
+  }
+  return `<h4>Star</h4><ul>
+    ${row(swatch("dot", SPECTRAL.B!), "O, B, A: blue-white")}
+    ${row(swatch("dot", SPECTRAL.F!), "F: white")}
+    ${row(swatch("dot", SPECTRAL.G!), "G: yellow, like the Sun")}
+    ${row(swatch("dot", SPECTRAL.K!), "K: orange")}
+    ${row(swatch("dot", SPECTRAL.M!), "M: red dwarf")}
+  </ul>`;
+}
+
+/** The map's key: what the colours, sizes and marks mean. Folds away; remembered per viewer. */
+function mapKey(): HTMLElement {
+  const KEY = "traveller1.starmapKey";
+  const el = document.createElement("div");
+  el.className = "map-key";
+  const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
+  el.innerHTML = `
+    <button type="button" class="map-key-toggle" aria-expanded="true">Key</button>
+    <div class="map-key-body">
+      <div class="map-key-colours"></div>
+      <h4>Starport: dot size and letter</h4><ul>
+        ${["A: excellent, shipyard, refined fuel", "B: good, shipyard, refined fuel", "C: routine, unrefined fuel", "D: poor, unrefined fuel", "E: frontier, no fuel", "X: none"].map((t) =>
+          row(swatch("dot", "#ffffff", PORT_SIZE[t[0]!]!) + `<b style="color:${PORT_INK[t[0]!]};width:10px">${t[0]}</b>`, t.slice(3))).join("")}
+      </ul>
+      <h4>Marks</h4><ul>
+        ${row(swatch("dot", "#fff1c8", 3.1), "Bright: within one jump")}
+        ${row(swatch("dot", "#fff1c8", 3.1, true), "Dim: further")}
+        ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="9" cy="9" r="2" fill="#fff1c8"/><circle cx="15" cy="4" r="1.6" fill="rgba(200,220,255,0.75)"/></svg>`, "Small dot: gas giant to skim")}
+        ${row(swatch("ring", "rgba(255,190,80,0.9)"), "Amber zone")}
+        ${row(swatch("ring", "rgba(255,80,80,0.95)"), "Red zone")}
+        ${row(swatch("dash", "rgba(95,212,255,0.8)"), "Your jump range")}
+        ${row(swatch("line", "rgba(170,210,255,0.6)"), "X-boat route")}
+        ${row(swatch("course", "#5fd4ff"), "Course: one jump")}
+        ${row(swatch("course", "#ffc96b"), "Course: several jumps")}
+        ${row(swatch("ring", "#ffffff"), "Your ship (pulsing)")}
+      </ul>
+      <h4>Space held by</h4><ul>
+        ${row(swatch("wash", "rgb(70,130,255)"), "Third Imperium")}
+        ${row(swatch("wash", "rgb(255,80,90)"), "Zhodani Consulate")}
+        ${row(swatch("wash", "rgb(240,200,70)"), "Sword Worlds")}
+        ${row(swatch("wash", "rgb(90,220,140)"), "Darrian Confederation")}
+        ${row(`<svg width="20" height="16" aria-hidden="true"></svg>`, "No wash: independent")}
+      </ul>
+    </div>`;
+  const toggle = el.querySelector<HTMLButtonElement>(".map-key-toggle")!;
+  const set = (open: boolean) => {
+    el.classList.toggle("closed", !open);
+    toggle.setAttribute("aria-expanded", String(open));
+    try { localStorage.setItem(KEY, open ? "open" : "closed"); } catch { /* no storage */ }
+  };
+  let open = true;
+  try { open = localStorage.getItem(KEY) !== "closed"; } catch { /* no storage */ }
+  set(open);
+  toggle.addEventListener("click", () => set(el.classList.contains("closed")));
+  // Clicks and wheel turns on the key are the key's, not the map's.
+  for (const ev of ["pointerdown", "pointerup", "wheel"]) el.addEventListener(ev, (e) => e.stopPropagation());
+  return el;
+}
+
 export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts: StarMapOptions): StarMap {
   const canvas = document.createElement("canvas");
   host.append(canvas);
+  const key = mapKey();
+  host.append(key);
+  let view: MapView = "star";
+  try { const v = localStorage.getItem(VIEW_KEY) as MapView | null; if (v && v in VIEW_NAMES) view = v; } catch { /* no storage */ }
+  const views = document.createElement("div");
+  views.className = "map-views";
+  views.setAttribute("role", "group");
+  views.setAttribute("aria-label", "Colour the systems by");
+  views.innerHTML = (Object.keys(VIEW_NAMES) as MapView[]).map((v) => `<button type="button" data-view="${v}">${VIEW_NAMES[v]}</button>`).join("");
+  host.append(views);
+  const setView = (v: MapView) => {
+    view = v;
+    for (const b of views.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(b.dataset.view === v));
+    key.querySelector(".map-key-colours")!.innerHTML = colourSection(v);
+    try { localStorage.setItem(VIEW_KEY, v); } catch { /* no storage */ }
+    dirty = true;
+  };
+  views.addEventListener("click", (e) => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-view]"); if (b) setView(b.dataset.view as MapView); });
+  for (const ev of ["pointerdown", "pointerup", "wheel"]) views.addEventListener(ev, (e) => e.stopPropagation());
   const ctx = canvas.getContext("2d")!;
   // Everything that only changes when the view does is drawn here once.
   const layer = document.createElement("canvas");
@@ -101,6 +238,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   let course: World[] | null = null;
   let hover: World | null = null;
   let dirty = true;
+  setView(view);
   let raf = 0;
   let w = 0, h = 0;
 
@@ -163,7 +301,10 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     // Territory, stretched to the view.
     const [ox, oy] = toScreen(-1, -1);
     c.imageSmoothingEnabled = true;
+    // Fainter when the dots' colours show something else, so the two don't fight.
+    c.globalAlpha = view === "star" ? 1 : 0.45;
     c.drawImage(territory, ox, oy, (territory.width / 6) * scale, (territory.height / 6) * scale);
+    c.globalAlpha = 1;
 
     // Subsector names, large and faint, when zoomed out far enough to need them.
     if (scale < 40) {
@@ -212,8 +353,8 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       const d = parsecs(here, world);
       const near = d <= opts.jump;
       const p = world.profile;
-      const col = SPECTRAL[world.stars.primary.spectral] ?? "#ffffff";
-      const size = (p.starport === "A" ? 4.4 : p.starport === "B" ? 3.8 : p.starport === "X" ? 2.2 : 3.1) * Math.min(1.4, Math.max(0.6, scale / 34));
+      const col = colourIn(view, world);
+      const size = (PORT_SIZE[p.starport] ?? 2.6) * Math.min(1.4, Math.max(0.6, scale / 34));
       const g = c.createRadialGradient(x, y, 0, x, y, size * 5);
       g.addColorStop(0, col + (near ? "cc" : "70"));
       g.addColorStop(1, col + "00");
@@ -232,10 +373,20 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
         c.beginPath(); c.arc(x + size * 2.4, y - size * 2.1, Math.max(1.2, size * 0.38), 0, Math.PI * 2); c.fill();
       }
       if (labels || near) {
-        c.font = `${Math.max(10, Math.min(14, scale * 0.34))}px Segoe UI, sans-serif`;
+        const fs = Math.max(10, Math.min(14, scale * 0.34));
+        const ty = y + size * 2 + Math.max(10, scale * 0.36);
+        c.font = `${fs}px Segoe UI, sans-serif`;
         c.textAlign = "center";
         c.fillStyle = near ? "#cfe8ff" : "rgba(160,190,215,0.62)";
-        c.fillText(world.name, x, y + size * 2 + Math.max(10, scale * 0.36));
+        c.fillText(world.name, x, ty);
+        // The starport class, in its own colour, after the name.
+        const half = c.measureText(world.name).width / 2;
+        c.font = `700 ${fs}px Segoe UI, sans-serif`;
+        c.textAlign = "left";
+        c.fillStyle = PORT_INK[p.starport] ?? "#9fb3c8";
+        c.globalAlpha = near ? 1 : 0.75;
+        c.fillText(p.starport, x + half + fs * 0.35, ty);
+        c.globalAlpha = 1;
       }
     }
     c.textAlign = "start";
@@ -334,7 +485,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   }, { passive: false });
 
   return {
-    dispose() { lastView = { at: here.at, cx, cy, scale }; cancelAnimationFrame(raf); ro.disconnect(); canvas.remove(); },
+    dispose() { lastView = { at: here.at, cx, cy, scale }; cancelAnimationFrame(raf); ro.disconnect(); canvas.remove(); key.remove(); views.remove(); },
     select(s, centre = false) {
       target = s && s !== here ? s : null;
       course = target ? plotCourse(u, here, target, opts.jump) : null;

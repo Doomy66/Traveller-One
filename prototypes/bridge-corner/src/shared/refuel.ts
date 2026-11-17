@@ -5,7 +5,7 @@
  * - At a starport (docked at the highport, or landed): refined fuel at
  *   Cr500 a ton at class A and B, and unrefined at Cr100 there and at C and D
  *   (and at the lesser spaceports F and G); none at E, H or X. Refuelling
- *   takes 1D hours.
+ *   takes 1D hours (a span: anything up to six).
  * - At a gas giant, with fuel scoops: skimmed for nothing, 1D hours, and
  *   unrefined.
  * - A fuel processor refines 20 tons a day for each ton of processor. It
@@ -23,7 +23,7 @@ import type { Body } from "./bodies";
 import { portOf } from "./bodies";
 import type { Location } from "./travel";
 import type { GameState } from "./game";
-import { d6 } from "./rules";
+import { spanD } from "./rules";
 
 export interface FuelOption {
   /** What the button says, and what the HUD calls it while it runs. */
@@ -70,7 +70,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
       const cost = Math.round(room * PRICE[kind]);
       const broke = cost > g.ship.credits ? { blocked: `Not enough credits: Cr${g.ship.credits.toLocaleString()}` } : {};
       out.push({
-        label: `Buy ${Math.round(room)} t ${kind} fuel, Cr${cost.toLocaleString()}`, task: "Refuelling", timeText: "1D hours", hours: d6,
+        label: `Buy ${Math.round(room)} t ${kind} fuel, Cr${cost.toLocaleString()}`, task: "Refuelling", timeText: "up to 6 hours", hours: () => spanD(1),
         cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke,
       });
     }
@@ -79,7 +79,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
     if (!SHIP.fuelScoops) {
       out.push({ label: "Skim fuel", task: "", timeText: "", hours: () => 0, cost: 0, fuel: 0, unrefined: 0, blocked: "No fuel scoops" });
     } else {
-      out.push({ label: `Skim ${Math.round(room)} t unrefined fuel`, task: "Skimming fuel", timeText: "1D hours", hours: d6, cost: 0, fuel: room, unrefined: room });
+      out.push({ label: `Skim ${Math.round(room)} t unrefined fuel`, task: "Skimming fuel", timeText: "up to 6 hours", hours: () => spanD(1), cost: 0, fuel: room, unrefined: room });
     }
   }
   return out;

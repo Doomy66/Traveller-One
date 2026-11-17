@@ -9,7 +9,7 @@ import { starportOf } from "./starport";
 import { starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { atPost, skillOf, type CrewMember } from "./crew";
-import { check, describeCheck, dice, d6, jumpOutcome } from "./rules";
+import { check, describeCheck, d6, spanD, jumpOutcome } from "./rules";
 import { addDays, type Jump } from "./game";
 import type { Location } from "./travel";
 
@@ -20,7 +20,7 @@ export function jumpTargets(u: Universe, w: World, date: string): Body[] {
     .filter((b) => b.kind === "world" || b.kind === "giant" || b.kind === "moon" || (b.kind === "belt" && b.main));
 }
 
-/** The astrogator plots the jump: Easy (4+) Astrogation, EDU, -1 per parsec. 10 to 60 minutes. */
+/** The astrogator plots the jump: Easy (4+) Astrogation, EDU, -1 per parsec. 1D x 10 minutes, as a span: up to an hour. */
 export function plotJump(parsecsToGo: number, crew: readonly CrewMember[]): { ok: boolean; text: string; minutes: number; who: string } {
   // The astrogator, or whoever can best stand in.
   const a = atPost(crew, "astrogator", "pilot-astrogator", "astrogator-engineer") ?? best(crew, "Astrogation");
@@ -29,7 +29,7 @@ export function plotJump(parsecsToGo: number, crew: readonly CrewMember[]): { ok
     { label: "EDU", dm: a?.dm.EDU ?? 0 },
     { label: "parsecs", dm: -parsecsToGo },
   ]);
-  return { ok: c.success, text: describeCheck(c), minutes: d6() * 10, who: a?.name ?? "nobody" };
+  return { ok: c.success, text: describeCheck(c), minutes: spanD(1) * 10, who: a?.name ?? "nobody" };
 }
 
 /** The crew member best at a skill. */
@@ -54,7 +54,8 @@ export function makeJump(u: Universe, from: World, to: World, targetKey: string,
     ...extra,
   ]);
   const outcome = jumpOutcome(jump.total);
-  const hours = 148 + dice(6);
+  // 148 + 6D hours (CRB), the dice as spans of time rather than whole hours.
+  const hours = 148 + spanD(6);
   const days = Math.floor(hours / 24);
   const arrive = addDays(date, days);
   const checks = [describeCheck(power), describeCheck(jump).replace(/, (success|failure) \(Effect [^)]*\)$/, ` → ${outcome}`)];
