@@ -90,7 +90,7 @@ html, body {
 #where .when { font-family: Consolas, "Cascadia Mono", monospace; color: #5fd4ff; }
 #where .trip { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color: #cfe8ff; }
 #where .trip b { color: #ffc96b; font-weight: 600; }
-#where #ff, #where .ffk {
+#where #ff, #where .ffk, #where #ffrefine {
   pointer-events: auto;
   margin-left: 6px;
   padding: 0 6px;
@@ -102,7 +102,7 @@ html, body {
   line-height: 18px;
   cursor: pointer;
 }
-#where #ff:hover, #where .ffk:hover { background: rgba(95, 212, 255, 0.25); }
+#where #ff:hover, #where .ffk:hover, #where #ffrefine:hover { background: rgba(95, 212, 255, 0.25); }
 
 /* Marker over the destination ahead while under way. */
 #target { position: fixed; pointer-events: none; transform: translate(-50%, -50%); }
@@ -121,10 +121,13 @@ html, body {
 #where #pay { margin-left: 6px; padding: 1px 8px; background: transparent; color: #ffc96b; border: 1px solid #ffc96b; border-radius: 3px; font: 600 11px "Segoe UI", system-ui, sans-serif; cursor: pointer; pointer-events: auto; }
 #where #pay:hover:not([disabled]) { background: rgba(255, 201, 107, 0.18); }
 #where #pay[disabled] { opacity: 0.5; cursor: default; }
-#where #paymaint { margin-left: 6px; padding: 1px 8px; background: transparent; color: #ffc96b; border: 1px solid #ffc96b; border-radius: 3px; font: 600 11px "Segoe UI", system-ui, sans-serif; cursor: pointer; pointer-events: auto; }
-#where #paymaint[disabled] { opacity: 0.5; cursor: default; }
+#where #paymaint, #where #paymortgage { margin-left: 6px; padding: 1px 8px; background: transparent; color: #ffc96b; border: 1px solid #ffc96b; border-radius: 3px; font: 600 11px "Segoe UI", system-ui, sans-serif; cursor: pointer; pointer-events: auto; }
+#where #paymaint[disabled], #where #paymortgage[disabled] { opacity: 0.5; cursor: default; }
 
 /* Offered on the loading screen if it takes too long. */
 .loading-stuck { margin-top: 18px; font-size: 13px; letter-spacing: 0.04em; text-transform: none; color: #9fb3c8; }
 .loading-stuck button { margin: 0 6px; padding: 5px 14px; background: #0d141c; color: #cfe8ff; border: 1px solid #2a3a4a; border-radius: 4px; font: inherit; cursor: pointer; }
 .loading-stuck span { opacity: 0.7; }
+
+/* Every button on the HUD takes clicks, whatever its name (the panel itself lets them through to the view). */
+#where button { pointer-events: auto; }

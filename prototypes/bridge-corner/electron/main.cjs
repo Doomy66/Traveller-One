@@ -39,6 +39,7 @@ function secondDisplay() {
 function openTerminalWindow(display, station) {
   const own = display.id === screen.getPrimaryDisplay().id;
   terminal = makeWindow(display, "terminal.html", "Traveller 1 - Terminal", station ? { station } : {}, !own);
+  if (DEV_URL) terminal.webContents.on("console-message", (e) => { const m = String(e.message); if (m.startsWith("[dbg]") || e.level === "error") console.log(`terminal: ${m}`); });
   terminal.on("closed", () => { terminal = null; });
 }
 
@@ -73,7 +74,7 @@ app.whenReady().then(() => {
   bridge.on("closed", () => { bridge = null; terminal?.close(); app.quit(); });
   // Developing: the bridge's frame-rate reports ("[perf] ...") printed where the dev server runs.
   if (DEV_URL) {
-    bridge.webContents.on("console-message", (e) => { if (String(e.message).startsWith("[perf]")) console.log(e.message); });
+    bridge.webContents.on("console-message", (e) => { const m = String(e.message); if (m.startsWith("[perf]") || m.startsWith("[dbg]") || e.level === "error") console.log(`bridge: ${m}`); });
   }
 
   // Test hook: TRAVELLER_CAPTURE=<folder> saves screenshots of both windows

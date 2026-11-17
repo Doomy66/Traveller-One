@@ -6,6 +6,8 @@ import { buildConsoles, chairs, crewChairs, showIndicator, type Console } from "
 import { seatCrew } from "./seated";
 import { makePeople } from "./people";
 import { buildSkim } from "./skim";
+import { buildBelt } from "./belt";
+import { portOf } from "../shared/bodies";
 import { mortgageState, payMortgage } from "../shared/mortgage";
 import { storedCrew } from "../shared/looks";
 import { CREW_KEY } from "../shared/payroll";
@@ -274,6 +276,7 @@ async function main(): Promise<void> {
     for (const m of highport.root.getChildMeshes()) space.addOutside(m);
     const streaks = buildStreaks(scene);
     const skim = buildSkim(scene, space, camera);
+    const belt = buildBelt(scene, space.addOutside);
 
     // The system as it was when the state last changed (a trip is played
     // against the system as it was when it set out).
@@ -368,6 +371,7 @@ async function main(): Promise<void> {
         landedShown = false;
         highport.setVisible(false);
         streaks.setSpeed(0);
+        belt.set(0, false);
         jumpLight.diffuse = jumpSpace.glow();
         jumpLight.intensity = 14;
         target.hidden = true;
@@ -419,6 +423,8 @@ async function main(): Promise<void> {
       space.setNear(nearNow);
       // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts).
       skim.frame(g, nearNow);
+      // At a belt: the rocks all round, and the port's rock if it has a starport (belt.ts). Not once landed.
+      belt.set(v.body.kind === "belt" && !(g.ship.loc.mode === "landed" && !g.ship.trip) ? (g.ship.trip ? nearNow : 1) : 0, !!portOf(v.body));
       const t = g.ship.trip;
       const p = t ? progress(t) : 0;
       // The starfield follows the real speed, on a log scale: moving at once,
@@ -461,7 +467,7 @@ async function main(): Promise<void> {
       const j = g.ship.jump;
       if (j) {
         const to = u.byHex.get(j.to);
-        body = `<div>In jump space · to ${to?.name ?? j.to}</div><div class="when">${whenOf(g)}</div>
+        body = `<div>In jump space · to ${to?.name ?? j.to}${j.aim ? `, ${j.aim}` : ""}</div><div class="when">${whenOf(g)}</div>
           <div class="trip">${JUMP_STYLES[j.style]} · ETA ${whenOf(later(g, j.hours))}</div>
           <div class="trip">emerging in <b>${hms(j.hours * (1 - jumpProgress(j)))}</b>
             <button type="button" id="ff" title="Fast-forward to emerging">&#x23E9;</button></div>`;

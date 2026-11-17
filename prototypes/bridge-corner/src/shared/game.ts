@@ -45,6 +45,8 @@ export interface Jump {
   began: number;
   style: number;
   seed: number;
+  /** The body aimed at, when it isn't the main world: "Iron V (gas giant)". */
+  aim?: string;
 }
 
 /** A jump set out on now: a week (148 hours plus up to a day, as the rules have it). */
@@ -183,6 +185,11 @@ export interface ShipState {
   unrefined?: number;
   /** Busy where it is: refuelling, refining, dealing. */
   busy?: Busy;
+  /**
+   * With nothing under way, the clock runs in real time from this moment
+   * (ms): the state's date and hour are as they were then (game.ts now()).
+   */
+  idleSince?: number;
   /** What is in the hold: speculative goods, freight and mail (trade/market.ts). */
   hold: Lot[];
   /** This period's dealings: tons bought from each market, freight taken, brokers hired (trade/market.ts). */
@@ -259,8 +266,26 @@ export function readGame(): GameState | null {
   }
 }
 
+/** Nothing under way: no trip, jump or task, so the clock is running idle. */
+function idle(g: GameState): boolean {
+  return !g.ship.trip && !g.ship.jump && !g.ship.busy;
+}
+
+/**
+ * Bring the idle clock up to date before a state is kept: the real time since
+ * it was last set passes (the plant burns fuel, the processor refines), and
+ * it is set again from now. While a trip, jump or task runs, their own clocks
+ * keep the time instead.
+ */
+export function clockUp(g: GameState): GameState {
+  const since = g.ship.idleSince;
+  const moved = since !== undefined && Date.now() > since ? later(g, (Date.now() - since) / 3_600_000) : g;
+  const { idleSince: _old, ...ship } = moved.ship;
+  return { ...moved, ship: idle(moved) ? { ...ship, idleSince: Date.now() } : ship };
+}
+
 export function writeGame(state0: GameState): void {
-  const state = withLedger(state0);
+  const state = withLedger(clockUp(state0));
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
@@ -354,10 +379,27 @@ export function now(g: GameState): GameState {
   if (t) return later(g, t.hours * progress(t));
   if (j) return later(g, j.hours * jumpProgress(j));
   if (b) return later(g, Math.min(busyHours(b), Math.max(0, ...b.tasks.map((k) => k.startH + k.hours))));
+  // Nothing under way: the clock still runs, in real time.
+  if (g.ship.idleSince !== undefined) return later(g, Math.max(0, Date.now() - g.ship.idleSince) / 3_600_000);
   return g;
 }
 
 /** A trip that has finished playing, settled: the ship at its destination and the clock moved on. */
+/**
+ * Drop the tasks a test picks out (a plot being replaced, say), unfinished and with nothing to show
+ * for them. If none are left, the clock moves on by the time they ran.
+ */
+export function cancelTasks(g: GameState, drop: (t: Task) => boolean): GameState {
+  const b = g.ship.busy;
+  if (!b) return g;
+  const rest = b.tasks.filter((t) => !drop(t));
+  if (rest.length) return { ...g, ship: { ...g.ship, busy: { ...b, tasks: rest } } };
+  const ran = Math.min(busyHours(b), Math.max(0, ...b.tasks.map((k) => k.startH + k.hours)));
+  const moved = later(g, ran);
+  const { busy: _gone, ...ship } = moved.ship;
+  return { ...moved, ship };
+}
+
 /** Whether something the ship is busy with keeps it where it is (plotting a jump doesn't). */
 export function holdsShip(g: GameState): boolean {
   // A plot started before plots were marked to finish on the way counts as one too.
@@ -384,11 +426,13 @@ export function settled(g: GameState): GameState | null {
   const j = g.ship.jump;
   if (j) {
     if (jumpProgress(j) < 1) return null;
-    // Out of jump space, wherever the rolls put the ship.
-    const { jump: _done, ...ship } = g.ship;
+    // Out of jump space, wherever the rolls put the ship. The clock moves on first, so the week's
+    // fuel burn and refining are kept (taking the ship from before it would undo them).
+    const moved = later(g, j.hours);
+    const { jump: _done, ...ship } = moved.ship;
     const a = j.arrival;
     return {
-      ...later(g, j.hours), at: a.at,
+      ...moved, at: a.at,
       ship: { ...ship, loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks } },
     };
   }
@@ -419,8 +463,10 @@ export function settled(g: GameState): GameState | null {
   }
   const t = g.ship.trip;
   if (!t || progress(t) < 1) return null;
-  const { trip: _done, ...ship } = g.ship;
-  return { ...later(g, t.hours), ship: { ...ship, loc: t.to } };
+  // The clock first, then the ship as it is after it (the trip's fuel burn and refining kept).
+  const moved = later(g, t.hours);
+  const { trip: _done, ...ship } = moved.ship;
+  return { ...moved, ship: { ...ship, loc: t.to } };
 }
 
 /**
@@ -429,9 +475,17 @@ export function settled(g: GameState): GameState | null {
  * the settled state, and it is the same either way.
  */
 export function watchTrips(get: () => GameState | null, tick: (g: GameState) => void): void {
+  let lastIdleTick = 0;
   setInterval(() => {
     const g = get();
-    if (!g?.ship.trip && !g?.ship.jump && !g?.ship.busy) return;
+    if (!g) return;
+    if (idle(g)) {
+      // The idle clock: shown ticking once a second; kept (written) once a game hour has passed,
+      // so pay days and the like come round. A state from before the clock ran gets it started.
+      if (g.ship.idleSince === undefined || Date.now() - g.ship.idleSince > 3_600_000) { writeGame(g); return; }
+      if (Date.now() - lastIdleTick > 1000) { lastIdleTick = Date.now(); tick(g); }
+      return;
+    }
     const done = settled(g);
     if (done) writeGame(done);
     else tick(g);

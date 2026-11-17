@@ -18,8 +18,8 @@ export interface Skim {
 }
 
 const SKIM_TASK = "Skimming fuel";
-/** Parts of the task spent diving and climbing out. */
-const DIVE = 0.16, CLIMB = 0.14;
+/** Real seconds the dive and the climb out take, whatever the task's length (the skim fills the rest). */
+const DIVE_S = 25, CLIMB_S = 25;
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -53,6 +53,104 @@ function bandColours(surface: B.DynamicTexture): B.Color3[] {
   return out;
 }
 
+/** A colour made a little more vivid, so it survives the bridge's tone mapping looking like itself. */
+function vivid(c: B.Color3, k = 1.3): B.Color3 {
+  const grey = (c.r + c.g + c.b) / 3;
+  const f = (v: number) => Math.max(0, Math.min(1, grey + (v - grey) * k));
+  return new B.Color3(f(c.r), f(c.g), f(c.b));
+}
+
+/**
+ * The cloud deck's texture: the giant's colours, sampled from pole to pole down
+ * its surface, laid as bands (a few wide ones, as the giant's own are), with
+ * wavy edges, eddies and streaks so it reads as cloud racing past.
+ */
+function paintDeck(scene: B.Scene, surface: B.DynamicTexture): B.DynamicTexture {
+  const src = surface.getContext() as unknown as CanvasRenderingContext2D;
+  const { width, height } = surface.getSize();
+  const W = 512, H = 512;
+  const t = new B.DynamicTexture("skimDeckTex", { width: W, height: H }, scene, true);
+  const c = t.getContext() as unknown as CanvasRenderingContext2D;
+  // The giant's colours down its middle, latitude by latitude.
+  const samples = 12;
+  const cols = Array.from({ length: samples }, (_, i) => {
+    const d = src.getImageData(Math.floor(width * 0.37), Math.floor((height * (i + 0.5)) / samples), 1, 1).data;
+    return vivid(new B.Color3(d[0]! / 255, d[1]! / 255, d[2]! / 255));
+  });
+  const css = (k: B.Color3, a = 1) => `rgba(${Math.round(k.r * 255)},${Math.round(k.g * 255)},${Math.round(k.b * 255)},${a})`;
+  const r = mulberry(17);
+  // Bands whose edges meander along the path (the texture's x, which runs with the ship): big slow
+  // swings and smaller ripples, whole numbers of waves per tile so the deck has no seams. As the ship
+  // flies, the edges drift from side to side and the bands widen and narrow.
+  const bandH = H / samples;
+  // One edge per boundary, round a loop: the last band's lower edge is the first band's upper one, so
+  // where the texture repeats the bands meet on a meandering edge like any other, not a straight seam.
+  const edge = Array.from({ length: samples }, () => {
+    const k1 = 1 + Math.floor(r() * 2), k2 = 3 + Math.floor(r() * 3), p1 = r() * 6.28, p2 = r() * 6.28;
+    const a1 = bandH * (0.35 + r() * 0.45), a2 = bandH * (0.08 + r() * 0.12);
+    return (x: number) => a1 * Math.sin((x / W) * 6.2832 * k1 + p1) + a2 * Math.sin((x / W) * 6.2832 * k2 + p2);
+  });
+  for (let i = 0; i < samples; i++) {
+    const up = edge[i]!, down = edge[(i + 1) % samples]!;
+    // Drawn three times, a tile above and below too, so bands crossing the wrap fill both ends.
+    for (const shift of [-H, 0, H]) {
+      c.fillStyle = css(cols[i]!);
+      c.beginPath();
+      const top = i * bandH + shift, bottom = (i + 1) * bandH + shift;
+      c.moveTo(0, top + up(0));
+      for (let x = 0; x <= W; x += 8) c.lineTo(x, top + up(x));
+      for (let x = W; x >= 0; x -= 8) c.lineTo(x, bottom + down(x));
+      c.closePath();
+      c.fill();
+    }
+  }
+  // Eddies: big swirls straddling the band edges, and smaller streaks, lighter and darker than their band.
+  for (let k = 0; k < 40; k++) {
+    const i = Math.floor(r() * samples), x = r() * W, y = i * bandH + edge[i]!(x);
+    const from = cols[(i + samples - 1) % samples]!, into = cols[i]!;
+    for (const [dx, col] of [[-1, into], [1, from]] as const) {
+      c.fillStyle = css(col, 0.55);
+      c.beginPath();
+      c.ellipse(x + dx * 10, y + dx * 4, 18 + r() * 30, 6 + r() * 9, (r() - 0.5) * 0.5, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+  for (let k = 0; k < 260; k++) {
+    const y = r() * H, band = cols[Math.min(samples - 1, Math.max(0, Math.floor(y / bandH)))]!;
+    const shade = r() < 0.5 ? B.Color3.Lerp(band, new B.Color3(1, 0.97, 0.92), 0.35) : band.scale(0.72);
+    c.fillStyle = css(shade, 0.18 + r() * 0.25);
+    c.beginPath();
+    c.ellipse(r() * W, y, 8 + r() * 46, 2 + r() * 6, (r() - 0.5) * 0.3, 0, Math.PI * 2);
+    c.fill();
+  }
+  // Soften it all so the bands blend at their edges, as cloud does.
+  // Blurred as a 3 x 3 tiling and cut from the middle, so the edges blend with the next tile (blurring the
+  // tile alone fades its edges and leaves a line where the deck repeats).
+  const tiled = document.createElement("canvas");
+  tiled.width = W * 3; tiled.height = H * 3;
+  const tc = tiled.getContext("2d")!;
+  tc.filter = "blur(3px)";
+  const flat = document.createElement("canvas");
+  flat.width = W * 3; flat.height = H * 3;
+  const fc = flat.getContext("2d")!;
+  for (let ty = 0; ty < 3; ty++) for (let tx = 0; tx < 3; tx++) fc.drawImage(c.canvas as CanvasImageSource, tx * W, ty * H);
+  tc.drawImage(flat, 0, 0);
+  c.clearRect(0, 0, W, H);
+  c.drawImage(tiled, W, H, W, H, 0, 0, W, H);
+  t.update();
+  return t;
+}
+
+function mulberry(seed: number): () => number {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim {
   const root = new B.TransformNode("skim", scene);
   root.setEnabled(false);
@@ -63,7 +161,10 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim 
   deck.isPickable = false;
   const deckMat = new B.StandardMaterial("skimDeckMat", scene);
   deckMat.disableLighting = true;
-  deckMat.emissiveColor = new B.Color3(0.27, 0.26, 0.25); // the bridge's exposure and bloom brighten it a lot
+  // Unlit, a material still adds its diffuse colour in full: black, or the deck is all but white.
+  deckMat.diffuseColor = B.Color3.Black();
+  deckMat.specularColor = B.Color3.Black();
+  deckMat.emissiveColor = new B.Color3(0.17, 0.17, 0.17); // the painted colours (paintDeck): the bridge's exposure and bloom lift them a long way
   // Solid: its far edge is softened by the haze instead (an opacity texture hid it altogether).
   deckMat.backFaceCulling = false;
   deck.material = deckMat;
@@ -74,12 +175,14 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim 
   haze.isPickable = false;
   const hazeMat = new B.StandardMaterial("skimHazeMat", scene);
   hazeMat.disableLighting = true;
+  hazeMat.diffuseColor = B.Color3.Black();
+  hazeMat.specularColor = B.Color3.Black();
   hazeMat.disableDepthWrite = true;
   hazeMat.backFaceCulling = false;
   haze.material = hazeMat;
 
   // Cloud streamers: puffs coming from far ahead and racing past, some right by the canopy.
-  const puffs = new B.ParticleSystem("skimPuffs", 700, scene);
+  const puffs = new B.ParticleSystem("skimPuffs", 1800, scene);
   puffs.particleTexture = puffTexture(scene);
   puffs.blendMode = B.ParticleSystem.BLENDMODE_STANDARD;
   const emitter = new B.TransformNode("skimEmitter", scene);
@@ -94,12 +197,12 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim 
   puffs.maxEmitPower = 3600;
   puffs.minLifeTime = 2.4;
   puffs.maxLifeTime = 3.2;
-  puffs.minSize = 90;
-  puffs.maxSize = 420;
+  puffs.minSize = 120;
+  puffs.maxSize = 560;
   puffs.emitRate = 0;
   puffs.updateSpeed = 1 / 60;
   // A few close ones: thin wisps flicking past the canopy itself.
-  const wisps = new B.ParticleSystem("skimWisps", 120, scene);
+  const wisps = new B.ParticleSystem("skimWisps", 260, scene);
   wisps.particleTexture = puffs.particleTexture;
   wisps.blendMode = B.ParticleSystem.BLENDMODE_STANDARD;
   wisps.emitter = emitter as unknown as B.AbstractMesh;
@@ -119,6 +222,8 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim 
   for (const l of scene.effectLayers) if (l instanceof B.GlowLayer) { l.addExcludedMesh(deck); l.addExcludedMesh(haze); }
 
   let active = false;
+  /** When this skim was first seen (ms), for the dive. */
+  let seenAt = 0;
   let shownFor: B.BaseTexture | null = null;
   let deckTex: B.Texture | null = null;
   let shake = new B.Vector3();
@@ -130,33 +235,34 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim 
     if (surface && surface !== shownFor && surface.isReady()) {
       shownFor = surface;
       deckTex?.dispose();
-      // A copy of the giant's surface, drawn and uploaded (a clone of a DynamicTexture is never uploaded, and never ready).
-      const { width, height } = surface.getSize();
-      const copy = new B.DynamicTexture("skimDeckTex", { width, height }, scene, true);
-      (copy.getContext() as unknown as CanvasRenderingContext2D).drawImage(surface.getContext().canvas as CanvasImageSource, 0, 0);
-      copy.update();
-      deckTex = copy;
+      // The deck painted from the giant's own bands, a few wide ones with swirls in them, so its
+      // colours are the giant's (a dimmed copy of the whole surface read as mud).
+      deckTex = paintDeck(scene, surface);
       deckTex.wrapU = deckTex.wrapV = B.Texture.WRAP_ADDRESSMODE;
-      // Bands run across the ship's path: stretch them along it.
-      deckTex.uScale = 3;
-      deckTex.vScale = 14;
-      // Its colours only: the surface texture carries transparency, which would cut holes in the deck.
-      deckTex.hasAlpha = false;
-      deckTex.getAlphaFromRGB = false;
+      // Bands along the ship's path (skimming follows a band): seen this low, bands across the path
+      // squash into one blur, while bands along it stream away to the horizon as stripes.
+      deckTex.wAng = Math.PI / 2;
+      deckTex.uScale = 6;
+      deckTex.vScale = 4;
+      deckTex.anisotropicFilteringLevel = 16;
+      // Not with a repeat of the texture straight down the middle of the ship's path.
+      deckTex.vOffset = 0.37;
       deckMat.emissiveTexture = deckTex;
       const bands = bandColours(surface);
       const avg = bands.reduce((s, c) => s.add(c), new B.Color3(0, 0, 0)).scale(1 / bands.length);
       hazeMat.emissiveColor = B.Color3.Lerp(avg, new B.Color3(1, 1, 1), 0.25);
-      const light = B.Color3.Lerp(bands[1]!, new B.Color3(1, 1, 1), 0.35), dark = B.Color3.Lerp(bands[5]!, avg, 0.3);
+      // Cloud in the giant's colours: a pale band and a darker one, each a little brightened.
+      const light = vivid(B.Color3.Lerp(bands[1]!, new B.Color3(1, 1, 1), 0.2)), dark = vivid(B.Color3.Lerp(bands[5]!, avg, 0.2));
       for (const ps of [puffs, wisps]) {
-        ps.color1 = new B.Color4(light.r, light.g, light.b, 0.55);
-        ps.color2 = new B.Color4(dark.r, dark.g, dark.b, 0.4);
+        ps.color1 = new B.Color4(light.r * 0.8, light.g * 0.8, light.b * 0.8, 0.32);
+        ps.color2 = new B.Color4(dark.r * 0.8, dark.g * 0.8, dark.b * 0.8, 0.26);
         ps.colorDead = new B.Color4(avg.r, avg.g, avg.b, 0);
       }
     }
   };
   const start = () => {
     takeColours();
+    seenAt = performance.now();
     root.setEnabled(true);
     puffs.start();
     wisps.start();
@@ -178,10 +284,20 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim 
       last = now;
       const task = g.ship.trip || g.ship.jump || !g.ship.busy ? undefined : tasksLeft(g.ship.busy).find((t) => t.label === SKIM_TASK);
       if (!task) { if (active) stop(); return; }
-      if (!active) start();
+      if (!active) {
+        start();
+        // Picked up part-way (after a reload, say): already down in the clouds.
+        if (1 - task.left / task.hours > 0.05) seenAt -= DIVE_S * 1000;
+      }
       if (!deckTex) takeColours();
-      const p = Math.max(0, Math.min(1, 1 - task.left / task.hours));
-      const dive = smooth(0, DIVE, p), climb = 1 - smooth(1 - CLIMB, 1, p);
+      // The dive from when the skim began (a part-done task, picked up after a reload, is already down);
+      // the climb in the last seconds before it ends, in real time (a fast-forward shortens them).
+      const b = g.ship.busy!;
+      const rate = b.ffUntil !== undefined ? b.rate : 1;
+      const realLeft = (task.left * 3600) / Math.max(1, rate);
+      const sinceSeen = (performance.now() - seenAt) / 1000;
+      const dive = smooth(0, DIVE_S, sinceSeen);
+      const climb = smooth(0, CLIMB_S, realLeft);
       const down = Math.min(dive, climb); // 0 in orbit, 1 in the clouds
       // The giant swells as the ship dives, until the clouds are all there is.
       space.setNear(down > 0.7 ? 0 : near * (1 + 9 * down * down));
@@ -192,11 +308,11 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim 
       // Nose down into it: the clouds rise up the windows ahead (a level deck would sit under the sills).
       root.rotation.x = -0.24 * into;
       deckMat.alpha = into;
-      hazeMat.alpha = 0.5 * into;
+      hazeMat.alpha = 0.18 * into;
       // Racing aft: the texture slides under the ship.
-      if (deckTex) deckTex.vOffset = (deckTex.vOffset + dt * 0.55 * into) % 1;
-      puffs.emitRate = 160 * into;
-      wisps.emitRate = 26 * into;
+      if (deckTex) deckTex.uOffset = (deckTex.uOffset + dt * 0.35 * into) % 1;
+      puffs.emitRate = 480 * into;
+      wisps.emitRate = 70 * into;
       // Buffeting in the thick of it.
       camera.position.subtractInPlace(shake);
       const k = 0.012 * into;

@@ -115,7 +115,8 @@ export function bodyByKey(bodies: readonly Body[], key: string): Body | undefine
  * a starport (A to E) or a spaceport (F to H). The main world's is its starport.
  */
 export function portOf(b: Body): string | null {
-  if ((b.kind !== "world" && b.kind !== "moon") || !b.uwp) return null;
+  // A belt that is the main world (Caliburn, size 0) has its starport on one of its rocks.
+  if ((b.kind !== "world" && b.kind !== "moon" && !(b.kind === "belt" && b.main)) || !b.uwp) return null;
   const p = b.uwp.charAt(0).toUpperCase();
   return "ABCDEFGH".includes(p) ? p : null;
 }

@@ -6,14 +6,14 @@ import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE } from "../shared/upkeep";
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, progress, tripPosition, type Location } from "../shared/travel";
-import { bodiesOf, portOf } from "../shared/bodies";
+import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing } from "../shared/shipyard";
 import { maintenanceCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
-import { addTask, tasksLeft, refiningHours, holdsShip, setOff } from "../shared/game";
+import { addTask, tasksLeft, refiningHours, holdsShip, setOff, clockUp, cancelTasks } from "../shared/game";
 import { jumpTargets, plotJump, makeJump } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, asPost, levelFor, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, atPost, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
@@ -220,6 +220,8 @@ function refuel(w: World): string {
 
 /** The destination chosen at Astrogation, kept across the redraws a plot or a tick of the clock cause. */
 let astroTarget: string | null = null;
+/** The body chosen in the "Arrive at" list, kept while the same system is picked (a cancel redraws the page). */
+let astroAim: { at: string; key: string } | null = null;
 
 function astrogation(): () => void {
   const u = universe!, here = hereOf(u, game!);
@@ -233,7 +235,17 @@ function astrogation(): () => void {
   const g0 = game!;
   const isClear = (g0.ship.loc.mode === "clear" || g0.ship.loc.mode === "space") && !g0.ship.trip;
   // Where in the destination system the jump is aimed: the main world unless chosen otherwise.
-  let aim = g0.ship.plot?.target ?? "main";
+  // A plot under way keeps its aim shown, so its Cancel button stays with it.
+  const running = (g0.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot;
+  // A body picked in the list wins, so a redraw never undoes the choice.
+  let aim = (astroAim && astroAim.at === astroTarget ? astroAim.key : null) ?? running?.target ?? g0.ship.plot?.target ?? "main";
+
+  // The body a jump is aimed at, named when it isn't the main world ("" when it is).
+  const aimName = (w: World, key: string, date: string): string => {
+    if (key === "main") return "";
+    const b = bodyByKey(jumpTargets(u, w, date), key);
+    return b ? `${b.name}${b.kind === "giant" ? " (gas giant)" : b.kind === "moon" ? " (moon)" : ""}` : "";
+  };
 
   const render = (target: World | null, course: World[] | null) => {
     astroTarget = target?.at ?? null;
@@ -264,9 +276,13 @@ function astrogation(): () => void {
           </select>
           ${plotted ? `<p class="roll ${plotted.ok ? "ok" : "bad"}">${esc(plotted.check)}</p>` : ""}
           ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${Math.round(game!.ship.fuel)} t. The course can be plotted, but refuel before jumping.</p>` : ""}
-          ${plotting
+          ${plotting && plotting.plot!.to === next.to.at && plotting.plot!.target === aim
               ? `<button type="button" class="act" disabled>${esc(plotting.label)}…</button>
+                 <button type="button" class="small" id="cancelplot">Cancel the plot</button>
                  <p class="note">Under way: ${esc(busyText(game!))}. The bridge HUD can fast-forward it.</p>`
+            : plotting
+              ? `<button type="button" class="act" id="plot">Plot this instead</button>
+                 <p class="note">${esc(plotting.label)} is under way; this stops it and plots the jump here instead.</p>`
             : !plotted || !plotted.ok
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
                  <p class="note">Easy (4+) Astrogation, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM -${next.pc}. Takes up to an hour (1D x 10 minutes).</p>`
@@ -280,7 +296,7 @@ function astrogation(): () => void {
                 : !jumpDriveWorks(game!)
                   ? `<button type="button" class="act" disabled>Jump drive disabled</button>
                      <p class="note">Poor maintenance broke it. Repair it at Engineering.</p>`
-                  : `<button type="button" class="act" id="jump">Jump to ${esc(next.to.name)}</button>
+                  : `<button type="button" class="act" id="jump">Jump to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button>
                    <p class="note">The engineer diverts power (Engineer (J-drive) 8+), then the jump roll: 8+ arrives on the edge of the target's jump shadow, less somewhere in the inner system, 0 or less misjumps.</p>`}`;
       }
     }
@@ -315,31 +331,40 @@ function astrogation(): () => void {
     find.addEventListener("keydown", (e) => { find.setCustomValidity(""); if (e.key === "Enter") go(); });
     side.querySelector<HTMLSelectElement>("#aim")?.addEventListener("change", (e) => {
       aim = (e.target as HTMLSelectElement).value;
+      astroAim = target ? { at: target.at, key: aim } : null;
       render(target, course);
     });
+    side.querySelector<HTMLButtonElement>("#cancelplot")?.addEventListener("click", () => {
+      writeGame(cancelTasks(game!, (t) => !!t.plot));
+    });
     side.querySelector<HTMLButtonElement>("#plot")?.addEventListener("click", () => {
-      const next = course![1]!, g = game!;
+      // A plot already under way (to somewhere else) is dropped for this one.
+      const next = course![1]!, g = cancelTasks(game!, (t) => !!t.plot);
       const p = plotJump(parsecs(here, next), crew);
       const plot = { to: next.at, target: aim, ok: p.ok, check: p.text };
+      const a = aimName(next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
       // On the way somewhere it is done on the way; otherwise it takes up to an hour (1D x 10 minutes), in real time.
       writeGame(g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
-        : addTask(g, { label: `Plotting the jump to ${next.name}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${g.date} ${p.who} plotted the jump to ${next.name}: ${p.ok ? "a good plot" : "the plot is bad"}.` }));
+        : addTask(g, { label: `Plotting the jump to ${where}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${g.date} ${p.who} plotted the jump to ${where}: ${p.ok ? "a good plot" : "the plot is bad"}.` }));
     });
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", () => {
       const next = course![1]!, g = game!;
       // The rolls are made now; where the ship comes out is decided, and seen a week later.
-      // Unrefined fuel and skipped maintenance count against the jump (CRB p157).
-      const unrefined = g.ship.unrefined ?? 0;
-      const behind = maintState(g).months;
-      const j = makeJump(u, here, next, aim, g.date, false, crew, [
-        ...(unrefined > 0.5 ? [{ label: "unrefined fuel", dm: -2 }] : []),
+      // The tanks as they are this moment (the idle clock has been refining).
+      const gNow = clockUp(g);
+      const used = fuelPerJump(parsecs(here, next));
+      // Refined fuel if there's enough of it; if not, the unrefined goes first, and any of it in the jump
+      // (unrefined alone, or a mix) is DM-2 (CRB p157). Skipped maintenance counts against it too.
+      const unrefined = Math.min(gNow.ship.fuel, gNow.ship.unrefined ?? 0);
+      const pure = gNow.ship.fuel - unrefined >= used - 1e-6;
+      const behind = maintState(gNow).months;
+      const j = makeJump(u, here, next, aim, gNow.date, false, crew, [
+        ...(pure ? [] : [{ label: unrefined >= used ? "unrefined fuel" : "unrefined fuel in the mix", dm: -2 }]),
         ...(behind ? [{ label: "maintenance behind", dm: -behind }] : []),
       ]);
-      const { plot: _used, ...rest } = g.ship;
-      const used = fuelPerJump(parsecs(here, next));
-      // The unrefined fuel is burnt first.
-      const ship = { ...rest, fuel: g.ship.fuel - used, unrefined: Math.max(0, unrefined - used), jump: startJump(next.at, j.arrival, j.hours) };
-      writeGame({ ...g, ship });
+      const { plot: _used, ...rest } = gNow.ship;
+      const ship = { ...rest, fuel: gNow.ship.fuel - used, unrefined: pure ? unrefined : Math.max(0, unrefined - used), jump: { ...startJump(next.at, j.arrival, j.hours), aim: aimName(next, aim, gNow.date) || undefined } };
+      writeGame({ ...gNow, ship });
     });
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
@@ -441,6 +466,9 @@ function piloting(): () => void {
     loc.mode === "landed" ? go({ mode: "orbit", body: at.key }, "Lift off to orbit") : "",
     loc.mode === "docked" ? go({ mode: "orbit", body: round.key }, `Undock to orbit round ${esc(round.name)}`) : "",
     loc.mode !== "clear" && loc.mode !== "space" ? go({ mode: "clear", body: round.key }, "Travel clear of the jump shadows") : "",
+    // The main starport, wherever the ship is in the system: its highport, and its downport (a belt's is on one of its rocks).
+    highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : "",
+    main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : "",
     g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. ${holdsShip(g) ? "The ship cannot leave until it is done; the bridge HUD can fast-forward." : "The plot is finished on the way if the ship sets off."}</p>` : "",
     fuelButtons(fuel),
   ].join("");
@@ -1066,7 +1094,7 @@ function engineering(): () => void {
   const sur = surchargeAt(g, here);
   const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main), sur);
   const unref = g.ship.unrefined ?? 0;
-  const fuelHtml = `${unref > 0.5 ? `<p class="loss">${Math.round(unref)} t of the fuel is unrefined: DM-2 on the jump roll until it is used or refined.
+  const fuelHtml = `${unref > 0.5 ? `<p class="loss">${Math.round(unref)} t of the fuel is unrefined. A jump uses refined fuel if there is enough of it; if it has to use any unrefined, that's DM-2 on the jump roll.
       ${SHIP.processorTons ? `The processor is refining it, wherever the ship goes: all done in ${travelLabel(refiningHours(g))}. The bridge HUD can fast-forward to it.` : "There is no fuel processor aboard to refine it."}</p>
 ` : ""}
     ${(g.ship.busy?.tasks ?? []).length ? `<p class="note">Busy: ${esc(busyText(g))}.</p>` : ""}
@@ -1259,7 +1287,9 @@ function wireGameSettings(b: HTMLElement): void {
     const [hh, mm] = $<HTMLInputElement>("g-time").value.split(":").map(Number);
     if (!parseImperialDate(date)) { $("g-dateerr").textContent = "A date is three digits for the day (001 to 365), a dash and the year: 007-1105."; return; }
     $("g-dateerr").textContent = "";
-    writeGame({ ...game!, date, hour: (hh ?? 0) + (mm ?? 0) / 60 });
+    // Exactly this date and time: the idle clock starts again from it.
+    const { idleSince: _i, ...ship } = game!.ship;
+    writeGame({ ...game!, date, hour: (hh ?? 0) + (mm ?? 0) / 60, ship });
   };
   $("g-date").addEventListener("change", setWhen);
   $("g-time").addEventListener("change", setWhen);
