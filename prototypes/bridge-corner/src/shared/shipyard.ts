@@ -44,16 +44,16 @@ export type QuirkId = "blacklisted" | "wellMaintained" | "smuggling" | "tainted"
 
 /** The Spacecraft Quirks table, Trader column, by 2D: what each is, and what it does in the game (if anything yet). */
 export const QUIRKS: Record<number, { id: QuirkId; name: string; effect: string }> = {
-  2: { id: "blacklisted", name: "Black-listed", effect: "DM-1 to Broker checks; impounded in some systems (not yet)" },
+  2: { id: "blacklisted", name: "Black-listed", effect: "DM-1 to Broker checks; at a Red Zone or Law Level 9+ port, held 1D days on 8+ unless a fine is paid" },
   3: { id: "wellMaintained", name: "Well maintained", effect: "maintenance costs half" },
   4: { id: "smuggling", name: "Concealed smuggling compartments", effect: "for later, with the black market" },
-  5: { id: "tainted", name: "Tainted cargo bay", effect: "vulnerable cargoes may spoil (not yet)" },
-  6: { id: "sensors", name: "Damaged sensors", effect: "DM-1 to Electronics (sensors) (not yet)" },
+  5: { id: "tainted", name: "Tainted cargo bay", effect: "food, drink, live animals and medical goods lose 1D x 10% of their value" },
+  6: { id: "sensors", name: "Damaged sensors", effect: "DM-1 to Electronics (sensors): no effect yet, nothing uses sensors" },
   7: { id: "repairs", name: "Awkward to repair", effect: "DM-1 to repairs" },
   8: { id: "doubleMaint", name: "Costly to maintain", effect: "maintenance costs double" },
   9: { id: "damaged", name: "Severely damaged", effect: "hull 10% down" },
-  10: { id: "thrusters", name: "Damaged thrusters", effect: "DM-1 to Pilot checks (not yet)" },
-  11: { id: "famous", name: "Famous trader", effect: "a good name (not yet)" },
+  10: { id: "thrusters", name: "Damaged thrusters", effect: "DM-1 to Pilot checks (landing, skimming)" },
+  11: { id: "famous", name: "Famous trader", effect: "DM+1 to passenger and freight traffic, and to deals where it has traded before" },
   12: { id: "computer", name: "Upgraded computer", effect: "none yet" },
 };
 

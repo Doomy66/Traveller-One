@@ -17,7 +17,8 @@ import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockU
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, board, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, board, payFine, PERISHABLE, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { pilotCheck } from "../shared/piloting";
 import { PASSAGES, PASSAGE_NAME, berthsOf, type Passage } from "../shared/trade/passengers";
 import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
@@ -490,6 +491,8 @@ function piloting(): () => void {
     // The main starport, wherever the ship is in the system: its highport, and its downport (a belt's is on one of its rocks).
     highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : "",
     main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : "",
+    g.ship.held ? `<p class="loss">Held by the port authority: the ship is on its black list.</p>
+      <button type="button" class="act" id="payfine" ${g.ship.credits >= g.ship.held.fine ? "" : "disabled title=\"Not enough credits\""}>Pay the fine · Cr${g.ship.held.fine.toLocaleString()}</button>` : "",
     g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. ${holdsShip(g) ? "The ship cannot leave until it is done; the bridge HUD can fast-forward." : "The plot is finished on the way if the ship sets off."}</p>` : "",
     fuelButtons(fuel),
   ].join("");
@@ -528,10 +531,19 @@ function piloting(): () => void {
         // Set out: the trip plays in real time, and settles at the destination when it ends.
         // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
         const gNow = game!, tNow = gNow.ship.trip;
-        writeGame(tNow ? newCourse(gNow, changeCourse(tNow, to, system, bodies)) : setOff(g, startTrip(loc, to, system, bodies)));
+        let trip = tNow ? changeCourse(tNow, to, system, bodies) : startTrip(loc, to, system, bodies);
+        // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
+        if (to.mode === "landed") {
+          const c = pilotCheck(gNow, crew);
+          trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, hours: trip.hours + 1 }) };
+        }
+        writeGame(tNow ? newCourse(gNow, trip) : setOff(g, trip));
       });
     }
     wireFuel(side, fuel);
+    side.querySelector<HTMLButtonElement>("#payfine")?.addEventListener("click", () => {
+      try { writeGame(payFine(game!)); } catch (err) { alert(err instanceof Error ? err.message : String(err)); }
+    });
   };
 
   render(null);
@@ -717,6 +729,8 @@ function comms(): () => void {
     </div>`;
   };
 
+  // A Tainted cargo bay (an older ship's quirk) spoils food, drink, live animals and medical goods.
+  const tainted = (g.ship.quirks ?? []).includes("tainted");
   // The market: what the supplier has, what it asks, and where it would sell at a profit.
   let marketHtml = "";
   if (trading) {
@@ -737,7 +751,7 @@ function comms(): () => void {
       <h3 style="margin-top:0">Market at ${esc(here.name)}</h3>
       <table class="trade"><tr><th>Goods</th><th class="num">Tons</th><th class="num">Asking / t</th><th>Expected to sell for, nearby</th><th></th></tr>
         ${offers.map((o) => `<tr class="${o.tons ? "" : "sold"}">
-          <td>${esc(o.good.name)} ${infoBtn(o.good)}<span class="m">base ${cr(o.good.base)}</span></td>
+          <td>${esc(o.good.name)} ${infoBtn(o.good)}${tainted && PERISHABLE.has(o.good.d66) ? ` <span class="loss" title="The tainted cargo bay spoils it: 1D x 10% of its value lost by the time it is sold">⚠ spoils</span>` : ""}<span class="m">base ${cr(o.good.base)}</span></td>
           <td class="num">${o.tons || "sold out"}</td>
           <td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td>
           <td>${hint(o.best)}</td>
@@ -759,7 +773,7 @@ function comms(): () => void {
       const best = prospects(u, here, good, l.paid, ours);
       return `<tr><td>${esc(l.name)} ${infoBtn(good)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
-        <td>${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%): <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "-"}${cr(Math.abs(gain))}</span> in all<br>` : ""}${hint(best)}</td>
+        <td>${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "-"}${cr(Math.abs(gain))}</span> in all<br>` : ""}${hint(best)}</td>
         <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}</td></tr>`;
     }
     const to = u.byHex.get(l.to)?.name ?? l.to;
@@ -1168,7 +1182,10 @@ function wireFuel(root: HTMLElement, opts: readonly FuelOption[]): void {
       const o = opts[Number(btn.dataset.fuel)];
       if (!o || o.blocked) return;
       const g1 = { ...game!, ship: { ...game!.ship, credits: game!.ship.credits - o.cost } };
-      writeGame(addTask(g1, { label: o.task, hours: o.hours(), fuel: o.fuel, unrefined: o.unrefined }));
+      // Skimming a gas giant is a Pilot check: a failure costs an hour and a hull point (piloting.ts).
+      const skim = o.task === "Skimming fuel" ? pilotCheck(g1, crew) : null;
+      writeGame(addTask(g1, { label: o.task, hours: o.hours() + (skim && !skim.ok ? 1 : 0), fuel: o.fuel, unrefined: o.unrefined,
+        ...(skim ? { log: `${g1.date} Skimming: ${skim.text}${skim.ok ? "" : "; buffeted hard, 1 hull point lost"}.`, ...(skim.ok ? {} : { condition: -1 / SHIP.hullPoints }) } : {}) }));
     });
   }
 }

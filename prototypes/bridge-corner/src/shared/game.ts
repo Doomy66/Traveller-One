@@ -178,6 +178,10 @@ export interface ShipState {
   credits: number;
   /** Passengers aboard, in groups as they boarded (trade/passengers.ts). */
   passengers?: Passenger[];
+  /** Worlds the ship has bought or sold goods at: a Famous trader deals better where it is known. */
+  tradedAt?: string[];
+  /** Held by a port's authorities (a Black-listed ship): where, and the fine that buys release. */
+  held?: { at: string; fine: number };
   /** While the game is paused: when it was paused (ms). Everything that runs in real time stands still (clock.ts). */
   pausedAt?: number;
   /** The starport the ship has paid berthing at, and the date it is paid until, while it stays (market.ts berth()). */
@@ -529,7 +533,10 @@ export function settled(g: GameState): GameState | null {
   // The clock first, then the ship as it is after it (the trip's fuel burn and refining kept).
   const moved = later(g, t.hours);
   const { trip: _done, ...ship } = moved.ship;
-  return { ...moved, ship: { ...ship, loc: t.to } };
+  // A landing's Pilot check: logged, and a failure has knocked the hull about.
+  const log = t.check ? [`${moved.date} Landing: ${t.check}${t.damage ? `; a hard landing, ${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : ""}.`, ...(ship.log ?? [])].slice(0, 12) : ship.log;
+  const condition = t.damage ? Math.max(0, ship.condition - t.damage / SHIP.hullPoints) : ship.condition;
+  return { ...moved, ship: { ...ship, loc: t.to, condition, log } };
 }
 
 /**

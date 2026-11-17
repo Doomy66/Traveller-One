@@ -226,7 +226,7 @@ Fifth pass: getting about a system.
 Small to medium, the rules already clear:
 
 - Passenger events: Steward checks on the way, complaints, a reputation at ports.
-- The quirks still listed only: black-listed (impounded in some systems), tainted cargo bay, damaged sensors, damaged thrusters (needs Pilot checks), famous trader.
+- Damaged sensors (a quirk): waits for sensors and contacts.
 - Choosing who sits where by hand, over the game's choice.
 - One crew member in several posts, and several crew in one post.
 
@@ -312,3 +312,10 @@ Passengers (CRB pp238-240):
 - They leave on docking or landing at their world, logged. Low passengers are revived first: 2D + the best Medic aboard, 5+ (the classic rule; untrained counts as no DM), and die on a failure.
 - Late arrival has no effect, and passengers cannot be put off on the way.
 - Checked against the 2022 Core Rulebook (pp238-239): the fares, the Passenger Traffic table and every DM are the book's, the world DMs for both the source and the destination. Neither the Core Rulebook nor High Guard 2022 gives a revival roll for low passage (only that medics revive them, and some die), so 5+ on 2D + Medic is a house rule. The book's 100 kg for a middle passenger and 10 kg for basic and low are left out.
+
+Quirks with effects, and Pilot checks (house rules; the Spacecraft Quirks table names them, the effects are the game's):
+
+- Black-listed: DM-1 to deals, and arriving at a strict port (a Red Zone, or Law Level 9+) the authorities hold the ship on 8+ (2D): a task of 1D days that keeps it in port, or a fine of 1D x Cr5,000 (Piloting) to leave at once.
+- Tainted cargo bay: food, drink, live animals and medical goods (Common Consumables, Biochemicals, Live Animals, Luxury Consumables, Medical Supplies, Pharmaceuticals, Spices) lose 1D x 10% of their value when sold; the market marks them.
+- Famous trader: DM+1 to passenger and freight traffic, and to deals at worlds the ship has bought or sold at before.
+- Damaged thrusters: DM-1 to Pilot checks. Landing at a starport and skimming a gas giant are Routine (6+) Pilot (spacecraft) checks with DEX by the best pilot aboard, also DM-1 for each manoeuvre-drive fault; a failure costs an hour and a hull point, and is logged.

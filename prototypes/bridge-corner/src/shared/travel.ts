@@ -174,6 +174,9 @@ export interface Trip {
   realMs: number;
   /** Kilometres from start to end. */
   km: number;
+  /** Landing: the Pilot check, rolled on setting out (piloting.ts); a failure costs an hour (already in hours) and hull points. */
+  check?: string;
+  damage?: number;
 }
 
 export function startTrip(from: Location, to: Location, system: StarSystem, bodies: readonly Body[]): Trip {
