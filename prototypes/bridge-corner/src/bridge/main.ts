@@ -548,7 +548,7 @@ async function main(): Promise<void> {
       const payroll = readPayroll(g.ship.crewSeed);
       const ps = payState(g, payroll);
       if (ps.months) {
-        body += `<div class="pay">Pay due <b>${owedText(ps)}</b>
+        body += `<div class="pay">Pay due <b>${owedText(ps)}</b>${ps.months >= 2 ? " · crew may walk off" : " · crew unhappy"}
           <button type="button" id="pay" ${ps.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
       }
       const ms = maintState(g);

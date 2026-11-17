@@ -16,7 +16,7 @@ import { fuelOptions, type FuelOption } from "../shared/refuel";
 import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
-import { payState, payCrew, autoPay, owedText, moraleDM } from "../shared/payroll";
+import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
 import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, board, payFine, PERISHABLE, expectedSalePct, saleChance, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck } from "../shared/piloting";
 import { PASSAGES, PASSAGE_NAME, berthsOf, type Passage } from "../shared/trade/passengers";
@@ -1041,7 +1041,8 @@ function office(): () => void {
   const payHtml = ps.months
     ? `<p class="pay due">Pay due${ps.days < 0 ? ` since ${ps.due} (${-ps.days} day${ps.days === -1 ? "" : "s"} overdue)` : " today"}: <b>${owedText(ps)}</b>
         <button type="button" class="act" id="paycrew" ${ps.canPay ? "" : "disabled"}>Pay the crew</button></p>
-       ${ps.canPay ? "" : `<p class="note">The account is Cr${(ps.owed - g.ship.credits).toLocaleString()} short.</p>`}`
+       ${ps.canPay ? "" : `<p class="note">The account is Cr${(ps.owed - g.ship.credits).toLocaleString()} short.</p>`}
+       <p class="loss">The crew are unhappy: DM-${Math.min(2, ps.months)} on every check they make for the ship${ps.months >= 2 ? `, and arriving at a starport each may walk off (2D + ${ps.months} months owed, 12+)` : ""}.</p>`
     : `<p class="pay">Next pay day ${ps.due}, in ${ps.days} day${ps.days === 1 ? "" : "s"}: Cr${pay.toLocaleString()}.</p>`;
   const b = body(`
     <h3 style="margin-top:0">Account</h3>
@@ -1748,10 +1749,42 @@ const upkeep = () => {
 const deliverHere = () => {
   if (!game || !universe) return;
   // Berthing first, on arriving at a starport (and the stay ended on leaving).
+  const b0 = game.ship.berth, prevAt = typeof b0 === "string" ? b0 : b0?.at;
   const berthed = berth(game, universe);
-  if (berthed) { game = berthed; writeGame(berthed); }
+  if (berthed) {
+    game = berthed;
+    writeGame(berthed);
+    const b1 = berthed.ship.berth;
+    if (b1 && typeof b1 === "object" && b1.at !== prevAt) walkOff();
+  }
   const next = deliver(game, universe);
   if (next) { game = next; writeGame(next); }
+};
+
+/**
+ * Unpaid crew (house rule): arriving at a starport with two or more months' pay
+ * owed, each crew member rolls 2D + the months owed and on 12+ walks off,
+ * leaving without their pay (payroll.ts crewLeaves).
+ */
+const walkOff = () => {
+  if (!game || !universe || !crew.length) return;
+  const months = payState(game, crew.reduce((s, m) => s + m.salary, 0)).months;
+  if (months < 2) return;
+  const roll2d = (who: CrewMember) => {
+    let h = 2166136261;
+    for (const c of `${who.name}|${who.upp}|${game!.date}|${game!.at}|walkoff`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    const r = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+    return Math.floor(r() * 6) + 1 + Math.floor(r() * 6) + 1;
+  };
+  const leaving = crew.filter((m) => crewLeaves(roll2d(m), months));
+  if (!leaving.length) return;
+  const here = hereOf(universe, game).name;
+  crew = crew.filter((m) => !leaving.includes(m));
+  writeCrew(game.ship.crewSeed, crew);
+  const lines = leaving.map((m) => `${game!.date} ${m.name} (${rolesText(m)}) walked off at ${here}: ${months} months' pay owed.`);
+  game = { ...game, ship: { ...game.ship, log: [...lines, ...(game.ship.log ?? [])].slice(0, 12) } };
+  writeGame(game);
+  poolFunds();
 };
 
 /** Bring the crew's pooled benefits into line with who is aboard and the settings. */

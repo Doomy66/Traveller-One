@@ -228,11 +228,9 @@ Small to medium, the rules already clear:
 - Passenger events: Steward checks on the way, complaints, a reputation at ports.
 - Damaged sensors (a quirk): waits for sensors and contacts.
 - Choosing who sits where by hand, over the game's choice.
-- Unpaid crew walking off at port (the DM-1 or -2 on their checks is in).
 
 Needs a decision first:
 
-- What happens when the crew go unpaid.
 - Refuelling from a world's oceans or ice (water is fuel once processed): how it should work, and how the world's hydrographics limit it.
 - The black market and smuggling: illegal goods, Exotics, local bans by Law Level, and the Law Level checks.
 
@@ -323,7 +321,7 @@ Quirks with effects, and Pilot checks (house rules; the Spacecraft Quirks table 
 Roles, saved games and the rest:
 
 - Roles: the ship design's crew roles are kept and locked (they can't be removed); more can be added from the standard list (Char-Gen's crew positions, combined ones such as Pilot/Astrogator included) and removed again. One crew member can fill several roles, each a different one; filling more than one of the design's own roles shows a warning, as the crew rules expect one person to each. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Checks and the bridge chairs use every role a person holds; pay follows their main role.
-- Unpaid crew (house rule): a month's pay owed is DM-1 on every check the crew make for the ship, two or more DM-2 (deals with a hired local broker excepted).
+- Unpaid crew (house rule): a month's pay owed is DM-1 on every check the crew make for the ship, two or more DM-2 (deals with a hired local broker excepted). With two or more months owed, arriving at a starport each crew member rolls 2D + the months owed and walks off on 12+, without their pay; the office and the HUD warn of it.
 - Comms has three panels: Market (with the hold), Freight, mail and passengers, and Shipyard. The market has a Local view (the best buyers within two jumps) and a Route view (the buyers at the starports on the way to the destination plotted or picked in Astrogation).
 - Settings: Save game and Load game (Windows' own dialogs, Documents\TravellerOne by default; a .travellerone file holds the game, crew, applicants and ship design; the game in play autosaves as before), and Start a new game.
 - Only one copy of the game runs at a time; starting it again brings the running one forward. A desktop shortcut runs TravellerOne.cmd (the Vite server and both windows).
