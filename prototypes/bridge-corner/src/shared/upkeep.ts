@@ -3,7 +3,8 @@
  *
  * - Maintenance costs the design's figure (0.1% of its price a year, a
  *   twelfth of it) every four-week Maintenance Period, falling due like the
- *   salaries, with the life support (Cr1,000 a crew member) in the same bill.
+ *   salaries, with the life support (Cr1,000 a stateroom and Cr1,000 a crew
+ *   member, CRB p154) in the same bill.
  *   Unpaid periods add up.
  * - With maintenance skipped, every later period rolls 2D + the periods
  *   skipped; on 8+ something breaks (the Poor Maintenance table). Once a year
@@ -31,12 +32,16 @@ export function maintenanceCost(g: GameState): number {
   const q = g.ship.quirks ?? [];
   return Math.round(SHIP.maintenance * (q.includes("wellMaintained") ? 0.5 : 1) * (q.includes("doubleMaint") ? 2 : 1));
 }
-/** Life support, Cr per person aboard each four weeks (CRB). */
+/** Life support and supplies, Cr a Maintenance Period (CRB p154): each stateroom, and each person aboard not in a low berth. */
 export const LIFE_SUPPORT = 1_000;
 
-/** A period's life support: Cr1,000 for each of the crew. */
+/**
+ * A period's life support for the ship and crew: Cr1,000 for each stateroom,
+ * whether used or not, and Cr1,000 for each of the crew. Passengers' life
+ * support is taken when they board (trade/passengers.ts).
+ */
 export function lifeSupportCost(g: GameState): number {
-  return storedCrew(g.ship.crewSeed).length * LIFE_SUPPORT;
+  return (SHIP.staterooms + storedCrew(g.ship.crewSeed).length) * LIFE_SUPPORT;
 }
 
 /** What falls due each period with the maintenance: the maintenance itself and the life support. */

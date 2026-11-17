@@ -23,7 +23,11 @@ import { starportOf } from "../starport";
 import { addDays, addTask, type GameState, type Lot } from "../game";
 import { spanD } from "../rules";
 import { SHIP } from "../ship";
-import { skillOf, type CrewMember } from "../crew";
+import { skillOf, readCrew, type CrewMember } from "../crew";
+import {
+  PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, PASSENGER_LIFE_SUPPORT, aboard, berthsOf, fareFor, findingEffect, passengerWorldDM,
+  revive, stewardSkill, trafficFor, basicInHold, BASIC_HOLD_TONS, type Passage,
+} from "./passengers";
 import {
   GOODS, PURCHASE_PCT, SALE_PCT, pctFor, FREIGHT_RATE, freightLotDice, LOTS, freightWorldDM, mailTrafficDM, MAIL,
   SUPPLIER_BROKER, LOCAL_BROKER, CODE_NAMES, type Code, type Good, type LotSize,
@@ -271,7 +275,11 @@ export function prospects(u: Universe, here: World, good: Good, paid: number, de
 
 /** Tons in the hold. */
 export function cargoTons(g: GameState): number {
-  return g.ship.hold.reduce((s, l) => s + l.tons, 0) + (g.ship.spares ?? 0);
+  // High passengers' luggage travels in the hold, a ton each.
+  const n = aboard(g);
+  // Basic passengers bedded down in the hold take two tons each.
+  return g.ship.hold.reduce((s, l) => s + l.tons, 0) + (g.ship.spares ?? 0) + PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0)
+    + basicInHold(g) * BASIC_HOLD_TONS;
 }
 
 /** Keep only this period's market records. */
@@ -358,6 +366,9 @@ export interface Route {
   lots: FreightLot[];
   /** Mail on offer: containers and the fee for all of them, if any. */
   mail?: { id: string; containers: number; fee: number };
+  /** Passengers wanting each passage there this period (less those already aboard from here), and the fare for each. */
+  passengers: Record<Passage, number>;
+  fares: Record<Passage, number>;
 }
 
 /** How far out freight and mail are offered: worlds this many jumps away, along a course the fuel allows. */
@@ -419,8 +430,63 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       const mailId = `${here.at}>${w.at}|${period}|mail`;
       const containers = d.roll(1);
       const mail = m >= MAIL.target && !taken[`taken|${mailId}`] && !noMail ? { id: mailId, containers, fee: containers * MAIL.fee } : undefined;
-      return { to: w, parsecs: pc, jumps: legs.length, legs, rate, freight: shunned ? 0 : freight, btn, label: routeLabel(btn), lots: shunned ? [] : lots.sort((x, y) => y.tons - x.tons), ...(mail ? { mail } : {}) };
+      // Passengers: a traffic roll for each passage, with the book's DMs and the route's.
+      const pd = dice(here.at, w.at, period, "passengers");
+      const pTraffic = findingEffect(crew, pd.roll(2)) + Math.max(0, stewardSkill(crew))
+        + passengerWorldDM(here.profile.population, here.profile.starport, here.zone)
+        + passengerWorldDM(w.profile.population, w.profile.starport, w.zone) - (pc - 1) + routeTrafficDM(btn);
+      const wanting = trafficFor(pTraffic, (n) => pd.roll(n));
+      const travelled = legs.reduce((t, l) => t + l, 0);
+      const passengers = {} as Record<Passage, number>, fares = {} as Record<Passage, number>;
+      for (const p of PASSAGES) {
+        passengers[p] = Math.max(0, wanting[p] - (taken[paxKey(here, w, period, p)] ?? 0));
+        fares[p] = fareFor(p, travelled);
+      }
+      return { to: w, parsecs: pc, jumps: legs.length, legs, rate, freight: shunned ? 0 : freight, btn, label: routeLabel(btn), lots: shunned ? [] : lots.sort((x, y) => y.tons - x.tons), ...(mail ? { mail } : {}), passengers, fares };
     });
+}
+
+/** The market record of passengers of a passage taken aboard from here to there this period. */
+function paxKey(here: World, to: World, period: number, p: Passage): string {
+  return `taken|${here.at}>${to.at}|${period}|pax|${p}`;
+}
+
+/**
+ * Take passengers aboard for a destination: their fares are paid now, less
+ * their life support. Throws, saying why, if they can't all be taken.
+ */
+export function board(g: GameState, here: World, route: Route, want: Record<Passage, number>, crew: readonly CrewMember[]): GameState {
+  const n = {} as Record<Passage, number>;
+  for (const p of PASSAGES) n[p] = Math.max(0, Math.floor(want[p] || 0));
+  const total = PASSAGES.reduce((s, p) => s + n[p], 0);
+  if (!total) return g;
+  for (const p of PASSAGES) if (n[p] > route.passengers[p]) throw new Error(`Only ${route.passengers[p]} want ${p} passage to ${route.to.name}.`);
+  const b = berthsOf(g, crew);
+  // High and middle passengers need a stateroom each; basic ones double up in what is left (a spare bed
+  // beside a basic passenger already aboard too), and the rest bed down in the hold, two tons each.
+  const rooms = n.high + n.middle;
+  if (rooms > b.freeRooms) throw new Error(`High and middle passengers need a stateroom each: ${rooms} wanted, ${b.freeRooms === 0 ? "none" : b.freeRooms} free.`);
+  const inRoomsNow = aboard(g).basic - basicInHold(g);
+  const beds = (b.freeRooms - rooms) * 2 + (inRoomsNow % 2);
+  const basicHold = Math.max(0, n.basic - beds);
+  if (n.low > b.freeLow) throw new Error(`They need ${n.low} low berth${n.low === 1 ? "" : "s"}; ${b.freeLow === 0 ? "none are" : b.freeLow === 1 ? "1 is" : `${b.freeLow} are`} free.`);
+  if (b.high + n.high > b.highLimit) throw new Error(b.highLimit ? `The steward can look after ${b.highLimit} high passengers; there would be ${b.high + n.high}.` : "High passengers need a steward: nobody aboard has the Steward skill.");
+  const luggage = PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0) + basicHold * BASIC_HOLD_TONS;
+  if (cargoTons(g) + luggage > SHIP.cargoCapacity) throw new Error(`They take ${luggage} t of the hold${basicHold ? ` (${basicHold} basic passenger${basicHold === 1 ? "" : "s"} bedded down there)` : ""}; it has room for ${SHIP.cargoCapacity - cargoTons(g)}.`);
+  const period = periodOf(g.date);
+  const market = prune(g.ship.market ?? {}, period);
+  const groups = PASSAGES.filter((p) => n[p] > 0).map((p) => {
+    const key = paxKey(here, route.to, period, p);
+    const id = `${key.slice(6)}|${market[key] ?? 0}`;
+    market[key] = (market[key] ?? 0) + n[p];
+    return { id, passage: p, count: n[p], from: here.at, to: route.to.at, fare: route.fares[p] * n[p], boarded: g.date, ...(p === "basic" && basicHold ? { inHold: basicHold } : {}) };
+  });
+  const fares = groups.reduce((s, x) => s + x.fare, 0);
+  const support = PASSAGES.reduce((s, p) => s + n[p] * PASSENGER_LIFE_SUPPORT[p], 0);
+  const who = groups.map((x) => `${x.count} ${x.passage}`).join(", ");
+  return { ...g, ship: { ...g.ship, market, credits: g.ship.credits + fares - support,
+    passengers: [...(g.ship.passengers ?? []), ...groups],
+    log: logged(g, `Boarded ${who} for ${route.to.name}: fares Cr${fares.toLocaleString()}, less Cr${support.toLocaleString()} life support.`) } };
 }
 
 /** The market record of freight tons taken from here to there this period. */
@@ -491,13 +557,16 @@ export function dump(g: GameState, u: Universe, index: number): GameState {
 const BERTHING: Readonly<Record<string, number>> = { A: 1_000, B: 500, C: 100, D: 10 };
 
 /**
- * Berthing: charged once on arriving at a starport (docked at the highport or
- * landed), 1D times the class's rate, and kept paid while the ship stays;
- * leaving (a trip, orbit, a jump) ends the stay.
+ * Berthing (CRB p154 and p257): a weekly cost while docked at a starport's
+ * highport or landed at it, 1D times the class's rate, charged on arriving and
+ * again each week the ship stays; leaving (a trip, orbit, a jump) ends the stay.
  */
 export function berth(g: GameState, u: Universe): GameState | null {
   if (!atMarket(g)) return g.ship.berth ? { ...g, ship: { ...g.ship, berth: undefined } } : null;
-  if (g.ship.berth === g.at) return null;
+  const b = g.ship.berth;
+  // A stay recorded before berthing was weekly: paid for a week from now.
+  if (typeof b === "string") return { ...g, ship: { ...g.ship, berth: { at: b, until: addDays(g.date, 7) } } };
+  if (b && b.at === g.at && dayOf(g.date) < dayOf(b.until)) return null;
   const here = u.byHex.get(g.at);
   if (!here) return null;
   // Docked: the main world's port; landed: the port of the body it is on (a moon's may differ).
@@ -510,16 +579,34 @@ export function berth(g: GameState, u: Universe): GameState | null {
   }
   const rate = BERTHING[cls] ?? 0;
   const cost = rate * dice(g.at, g.date, g.hour.toFixed(2), "berth").roll(1);
-  const log = cost ? [`${g.date} Berthing at ${name} (class ${cls}): Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 12) : g.ship.log;
-  return { ...g, ship: { ...g.ship, berth: g.at, credits: g.ship.credits - cost, log } };
+  const again = b && b.at === g.at;
+  const log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} week: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 12) : g.ship.log;
+  return { ...g, ship: { ...g.ship, berth: { at: g.at, until: addDays(g.date, 7) }, credits: g.ship.credits - cost, log } };
 }
 
-export function deliver(g: GameState, u: Universe): GameState | null {
-  if (!atMarket(g)) return null;
-  const here = u.byHex.get(g.at);
+export function deliver(g0: GameState, u: Universe): GameState | null {
+  if (!atMarket(g0)) return null;
+  const here = u.byHex.get(g0.at);
   if (!here) return null;
+  // Passengers for here leave first; low passengers are revived, and some may not live.
+  const leaving = (g0.ship.passengers ?? []).filter((p) => p.to === g0.at);
+  let g = g0;
+  if (leaving.length) {
+    const crew = readCrew(g0.ship.crewSeed) ?? [];
+    let log = g0.ship.log ?? [];
+    for (const p of leaving) {
+      if (p.passage === "low") {
+        const d = dice(p.id, "revive");
+        const died = Array.from({ length: p.count }, () => !revive(crew, d.roll(2))).filter(Boolean).length;
+        log = [`${g0.date} ${p.count} low passenger${p.count === 1 ? "" : "s"} revived at ${here.name}${died ? `: ${died} did not survive` : ", all alive"}.`, ...log];
+      } else {
+        log = [`${g0.date} ${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} disembarked at ${here.name}.`, ...log];
+      }
+    }
+    g = { ...g0, ship: { ...g0.ship, passengers: (g0.ship.passengers ?? []).filter((p) => !leaving.includes(p)), log: log.slice(0, 12) } };
+  }
   const due = g.ship.hold.filter((l) => l.kind !== "goods" && l.to === g.at);
-  if (!due.length) return null;
+  if (!due.length) return leaving.length ? g : null;
   let credits = g.ship.credits;
   let log = g.ship.log ?? [];
   for (const l of due) {

@@ -17,7 +17,8 @@ import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockU
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, board, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { PASSAGES, PASSAGE_NAME, berthsOf, type Passage } from "../shared/trade/passengers";
 import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
@@ -768,9 +769,23 @@ function comms(): () => void {
       <td>${l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? ": late, pays less" : ""}</span>` : "Flat fee, no deadline"}</td>
       <td class="num"><button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button></td></tr>`;
   }).join("");
+  // Passengers aboard, and the berths: staterooms (less the crew's) and low berths.
+  const berths = berthsOf(g, crew);
+  const pax = g.ship.passengers ?? [];
+  const highLuggage = pax.filter((p) => p.passage === "high").reduce((s, p) => s + p.count, 0);
+  const basicHeld = pax.reduce((s, p) => s + (p.inHold ?? 0), 0);
+  const berthText = `Staterooms ${berths.freeRooms} free of ${berths.staterooms} (the crew use ${berths.crewRooms}${SHIP.doubleOccupancy ? ", two to a room" : ""}) · low berths ${berths.freeLow} free of ${berths.lowBerths} · the steward can look after ${berths.highLimit ? `${berths.highLimit} high passengers` : "no high passengers (nobody has Steward)"}`;
+  const paxHtml = `
+    <h3>Passengers · ${pax.reduce((s, p) => s + p.count, 0)} aboard</h3>
+    ${pax.length ? `<table class="trade"><tr><th>Passage</th><th class="num">Aboard</th><th class="num">Fare paid</th><th>For</th></tr>
+      ${pax.map((p) => `<tr><td>${PASSAGE_NAME[p.passage]}<span class="m">from ${esc(u.byHex.get(p.from)?.name ?? p.from)}, ${p.boarded}</span></td><td class="num">${p.count}${p.inHold ? `<span class="m">${p.inHold} in the hold</span>` : ""}</td>
+        <td class="num">${cr(p.fare)}</td><td>${esc(u.byHex.get(p.to)?.name ?? p.to)}<span class="m">${p.passage === "low" ? "revived on arrival: 2D + Medic, 5+" : "leave on docking or landing there"}</span></td></tr>`).join("")}</table>` : ""}
+    <p class="note">${berthText}.</p>`;
   const holdHtml = `
     <h3>Hold · ${used} of ${SHIP.cargoCapacity} t</h3>
-    ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">Empty.</p>`}`;
+    ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">Empty.</p>`}
+    ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of high passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}
+    ${paxHtml}`;
 
   // Freight and mail to each world within a jump.
   let freightHtml = "";
@@ -779,15 +794,19 @@ function comms(): () => void {
     // Flagged by the bank: Imperial A and B starports' shippers and post office won't deal with the ship.
     routes = contractsRefused(g, here) ? [] : routesFrom(u, here, g, crew);
     freightHtml = `
-      <h3>Freight and mail</h3>
+      <h3>Freight, mail and passengers</h3>
       ${contractsRefused(g, here) ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: no freight or mail contracts at Imperial class A and B starports until it is paid up.</p>` : ""}
       ${routes.length ? routes.map((r, k) => `<div class="route">
         <p class="world"><b>${esc(r.to.name)}</b> <span class="m">${r.jumps === 1 ? `1 jump, ${r.parsecs} pc` : `${r.jumps} jumps (${r.legs.join(" + ")} pc)`} · ${r.label} · ${cr(r.rate)}/t · due in ${FREIGHT_DAYS * r.jumps} days</span></p>
         ${r.freight || r.mail ? `<div class="lots">${r.freight ? (() => { const fits = Math.min(r.freight, Math.max(0, free)); return `<label class="${fits ? "" : "m"}"><input type="number" class="tons" min="0" max="${fits}" value="0" data-route="${k}" data-tons="1" data-freight ${fits ? "" : `disabled title="No room in the hold"`}>
             t of ${r.freight} t of freight, ${cr(r.rate)} a ton</label>`; })() : ""}
           ${r.mail ? `<label class="mail ${r.mail.containers * 5 > free ? "m" : ""}"><input type="checkbox" data-route="${k}" value="mail" data-tons="${r.mail.containers * 5}" ${r.mail.containers * 5 > free ? `disabled title="No room in the hold"` : ""}> Mail, ${r.mail.containers} × 5 t · ${cr(r.mail.fee)}</label>` : ""}</div>
-          <button type="button" class="small" data-load="${k}" disabled>Load</button> <span class="m" data-room="${k}">${free} t free in the hold</span>` : `<p class="note">Nothing for ${esc(r.to.name)} this period.</p>`}
+          <button type="button" class="small" data-load="${k}" disabled>Load</button> <span class="m" data-room="${k}">${free} t free in the hold</span>` : `<p class="note">No freight or mail for ${esc(r.to.name)} this period.</p>`}
+        ${PASSAGES.some((p) => r.passengers[p]) ? `<div class="lots pax">${PASSAGES.filter((p) => r.passengers[p]).map((p) =>
+          `<label><input type="number" class="tons" min="0" max="${r.passengers[p]}" value="0" data-proute="${k}" data-pax="${p}"> of ${r.passengers[p]} ${p} · ${cr(r.fares[p])}</label>`).join("")}</div>
+          <button type="button" class="small" data-board="${k}">Board</button>` : `<p class="note">Nobody wants passage to ${esc(r.to.name)} this period.</p>`}
       </div>`).join("") : `<p class="note">No starport within Jump-${SHIP.jump}.</p>`}
+      <p class="note">Passengers: fares are the book's for the parsecs travelled, paid on boarding, less their life support (Cr500 each in a stateroom, Cr100 in a low berth). High and middle passage take a stateroom each, basic two to a stateroom (or, once they are full, two tons of the hold each), low a low berth; high passengers bring a ton of luggage each and need a steward (Steward 0 for up to 9, each full 10 a level more). They leave when you dock or land at their world. ${berthText}.</p>
       <p class="note">Take as many tons of freight as you like, up to what is on offer. It is due within ${FREIGHT_DAYS} days for each jump on the way, and is delivered and paid for when you dock or land at its destination. Worlds up to two jumps away are listed, along courses the ship can refuel on; freight pays the book's rate for the parsecs travelled in all (2 + 2 pc pays the 4 pc rate), and the further the destination, the less freight there is (DM-1 a parsec past the first). Mail must all be taken, or none.</p>
       ${g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > dayOf(g.date) ? `<p class="loss">No mail until ${g.ship.noMailUntil}: the ship dumped the mail.</p>` : ""}
       ${(g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > dayOf(g.date)) ? `<p class="loss">No freight from ${esc(here.name)} until ${(g.ship.shunned ?? []).find((s) => s.at === here.at)!.until}: the ship dumped a shipper's cargo.</p>` : ""}`;
@@ -871,6 +890,11 @@ function comms(): () => void {
       if (n > 0) act(() => buy(game!, here, crew, Number(el.dataset.buy), Math.floor(n)));
     } else if (el.dataset.sell) {
       act(() => sell(game!, here, crew, Number(el.dataset.sell)));
+    } else if (el.dataset.board) {
+      const k = Number(el.dataset.board);
+      const want = {} as Record<Passage, number>;
+      for (const p of PASSAGES) want[p] = Math.max(0, Math.floor(Number(b.querySelector<HTMLInputElement>(`input[data-proute="${k}"][data-pax="${p}"]`)?.value) || 0));
+      if (PASSAGES.some((p) => want[p])) act(() => board(game!, here, routes[k]!, want, crew));
     } else if (el.dataset.load) {
       const k = Number(el.dataset.load);
       const tons = Math.max(0, Math.floor(Number(b.querySelector<HTMLInputElement>(`input[data-freight][data-route="${k}"]`)?.value) || 0));
@@ -1225,10 +1249,10 @@ function engineering(): () => void {
       <button type="button" class="small" id="buyspares" ${free >= 0.2 ? "" : "disabled"}>Buy</button></p>` : `<p class="note">Sold at starports.</p>`}
     <h3>Running costs, every four weeks</h3>
     <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
-      <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 a crew member</span></dd>
+      <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${crew.length} crew</span></dd>
       <dt>Mortgage</dt><dd>${cr((mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</dd>
       <dt>Total</dt><dd><b>${cr(pay + upkeepCost(g) + (mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</b></dd></dl>
-    <p class="note">Maintenance and life support are one bill. Berthing is charged on arriving at a starport (see the log).</p>`);
+    <p class="note">Maintenance and life support are one bill. Berthing is charged weekly while docked or landed at a starport (see the log).</p>`);
 
   repairNote = "";
   let attempt = 0;

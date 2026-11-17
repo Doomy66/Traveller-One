@@ -52,6 +52,10 @@ export interface Ship {
   streamlined: boolean;
   /** The crew the design calls for, by Ship-Design role. */
   crew: { role: string; label: string; count: number }[];
+  /** Staterooms, whether they are fitted for two, and low berths: for the crew and passengers. */
+  staterooms: number;
+  doubleOccupancy: boolean;
+  lowBerths: number;
 }
 
 function thrustOf(d: Design): number {
@@ -95,6 +99,9 @@ function shipFrom(text: string, name: string): Ship {
     streamlined: design.hull.configuration === "streamlined",
     armed: (design.weapons ?? []).length > 0,
     crew: s.crew.map((c) => ({ role: c.role, label: c.label, count: c.count })),
+    staterooms: design.staterooms ?? 0,
+    doubleOccupancy: design.doubleOccupancy === true,
+    lowBerths: design.lowBerths ?? 0,
   };
 }
 

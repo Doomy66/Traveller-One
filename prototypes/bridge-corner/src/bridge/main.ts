@@ -537,6 +537,13 @@ async function main(): Promise<void> {
         body += `<div class="trip">Refining fuel · <b>${hms(rh)}</b> to go
           ${t || j ? "" : `<button type="button" id="ffrefine" title="Wait here until it is all refined, fast-forwarded">&#x23E9;</button>`}</div>`;
       }
+      // Passengers aboard, by passage.
+      const pax = g.ship.passengers ?? [];
+      if (pax.length) {
+        const n: Record<string, number> = {};
+        for (const p of pax) n[p.passage] = (n[p.passage] ?? 0) + p.count;
+        body += `<div class="trip">Passengers · ${["high", "middle", "basic", "low"].filter((k) => n[k]).map((k) => `${n[k]} ${k}`).join(", ")}</div>`;
+      }
       // Pay owed to the crew, with a button to pay it.
       const payroll = readPayroll(g.ship.crewSeed);
       const ps = payState(g, payroll);

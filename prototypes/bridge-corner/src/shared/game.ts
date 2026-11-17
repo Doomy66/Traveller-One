@@ -142,6 +142,20 @@ export function jumpProgress(j: Jump, at = gameNow()): number {
 }
 
 /** A lot in the hold. */
+/** A group of passengers who boarded together: the same passage, from and to the same worlds. */
+export interface Passenger {
+  id: string;
+  passage: "high" | "middle" | "basic" | "low";
+  count: number;
+  from: string;
+  to: string;
+  /** What they paid, all of them, Cr. */
+  fare: number;
+  boarded: string;
+  /** Basic passengers bedded down in the hold (2 t each) when the staterooms were full. */
+  inHold?: number;
+}
+
 export type Lot =
   | { kind: "goods"; d66: number; name: string; tons: number; /** Cr per ton, broker's cut included. */ paid: number; from: string; bought: string }
   | { kind: "freight"; id: string; tons: number; from: string; to: string; fee: number; due: string }
@@ -162,10 +176,12 @@ export interface ShipState {
   lastJump?: { outcome: string; summary: string; checks: string[] };
   /** Credits in the ship's account. */
   credits: number;
+  /** Passengers aboard, in groups as they boarded (trade/passengers.ts). */
+  passengers?: Passenger[];
   /** While the game is paused: when it was paused (ms). Everything that runs in real time stands still (clock.ts). */
   pausedAt?: number;
-  /** The starport the ship has paid berthing at, while it stays (market.ts berth()). */
-  berth?: string;
+  /** The starport the ship has paid berthing at, and the date it is paid until, while it stays (market.ts berth()). */
+  berth?: { at: string; until: string } | string;
   /** Each crew member's holding in the ship from their pooled benefits (funds.ts), by member. */
   pooled?: Record<string, { units: number; paidIn: number; shares: number }>;
   /** The ship's own units of the pot (funds.ts): what the account held when pooling began. */

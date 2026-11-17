@@ -225,7 +225,7 @@ Fifth pass: getting about a system.
 
 Small to medium, the rules already clear:
 
-- Passengers (high, middle, basic and low passage, CRB pp238-240), with Far Trader's passenger numbers on the route.
+- Passenger events: Steward checks on the way, complaints, a reputation at ports.
 - The quirks still listed only: black-listed (impounded in some systems), tainted cargo bay, damaged sensors, damaged thrusters (needs Pilot checks), famous trader.
 - Choosing who sits where by hand, over the game's choice.
 - One crew member in several posts, and several crew in one post.
@@ -235,7 +235,6 @@ Needs a decision first:
 - What happens when the crew go unpaid.
 - Refuelling from a world's oceans or ice (water is fuel once processed): how it should work, and how the world's hydrographics limit it.
 - The black market and smuggling: illegal goods, Exotics, local bans by Law Level, and the Law Level checks.
-- Berthing: charged once per stay for now; the book's period for it to be checked.
 
 Big pieces:
 
@@ -300,6 +299,16 @@ Ninth pass: the crew, the books and getting about.
 - A ship from mustering out counts as ship shares: its price times the part of its mortgage paid, a share to each MCr1.
 - Trade goods have a guide (the i by the name): where the good comes from, the book's purchase and sale DMs, the best worlds within two jumps to buy and sell with the reason, and how the DMs work.
 - The account graph and balance count cargo at what was paid for it.
-- Life support (Cr1,000 a crew member) falls due with the maintenance, as one bill. Berthing is charged on arriving at a starport, docked or landed: 1D x Cr1,000 at class A, Cr500 at B, Cr100 at C, Cr10 at D, nothing at E or X; once per stay for now.
+- Life support (CRB p154: Cr1,000 a stateroom, used or not, and Cr1,000 a crew member) falls due with the maintenance, as one bill. Berthing (CRB pp154, 257) is weekly while docked or landed at a starport: 1D x Cr1,000 at class A, Cr500 at B, Cr100 at C, Cr10 at D, nothing at E or X, charged on arriving and each week after.
 - The gas-giant skim's cloud deck glows in proportion to the giant's own brightness: dimmer over a pale giant, brighter over a dark one.
 - The save game lives in %APPDATA%\TravellerOne (the app's own name); the first start copied it from the folder Electron had named after the package.
+
+Passengers (CRB pp238-240):
+
+- Comms offers passengers to each world within two jumps, beside its freight and mail: high, middle, basic and low passage. How many want each passage is a 2D roll on the Passenger Traffic table (its own bands, not freight's): the Effect of the crew's best Broker, Carouse or Streetwise check (8+), the chief steward's Steward skill, both worlds' population, starport and travel zone, -1 a parsec past the first, high -4 and low +1, and the route's traffic DM from Far Trader's numbers. Seeded by the worlds and the period, less those already taken.
+- Room comes from the design: high and middle take a stateroom each, basic two to a stateroom or, once the staterooms are full, two tons of the hold each (the book: "two tons of spare room"), low a low berth; the crew take their staterooms first (two to a room if the design has double occupancy). High passengers bring a ton of luggage each, in the hold.
+- House rule: high passengers need a steward: Steward 0 for up to 9, each full 10 a level more (19 at Steward 1).
+- Fares are the book's for the parsecs travelled, all legs together, paid on boarding, less their life support (house rule: Cr500 a stateroom passenger, Cr100 a low passenger).
+- They leave on docking or landing at their world, logged. Low passengers are revived first: 2D + the best Medic aboard, 5+ (the classic rule; untrained counts as no DM), and die on a failure.
+- Late arrival has no effect, and passengers cannot be put off on the way.
+- Checked against the 2022 Core Rulebook (pp238-239): the fares, the Passenger Traffic table and every DM are the book's, the world DMs for both the source and the destination. Neither the Core Rulebook nor High Guard 2022 gives a revival roll for low passage (only that medics revive them, and some die), so 5+ on 2D + Medic is a house rule. The book's 100 kg for a middle passenger and 10 kg for basic and low are left out.
