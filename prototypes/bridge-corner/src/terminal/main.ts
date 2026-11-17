@@ -13,7 +13,7 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
-import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost } from "../shared/game";
+import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
@@ -45,6 +45,9 @@ const tabs = document.getElementById("tabs")!;
 const content = document.getElementById("content")!;
 const closeBtn = document.getElementById("close") as HTMLButtonElement;
 const where = document.getElementById("where")!;
+const pauseBtn = document.getElementById("pause") as HTMLButtonElement;
+const togglePause = () => { if (game) writeGame(setPaused(game, game.ship.pausedAt === undefined)); };
+pauseBtn.addEventListener("click", togglePause);
 document.getElementById("shipname")!.innerHTML = `${esc(SHIP.type.toUpperCase())} <b>${esc(SHIP.name.toUpperCase())}</b>`;
 // A new ship or universe, chosen in either window: start again from it.
 window.addEventListener("storage", (e) => { if (e.key === SHIP_KEY || e.key === UNIVERSE_REV_KEY) location.reload(); });
@@ -1502,6 +1505,7 @@ window.addEventListener("keydown", (e) => {
   const s = STATIONS.find((x) => x.key === e.key);
   if (s) switchTo(s.id);
   if (e.key === "0") show("settings");
+  if (e.key === "p" || e.key === "P") togglePause();
   if (e.key === "Escape" && embedded) parent.postMessage("close-terminal", "*");
 });
 
@@ -1517,6 +1521,11 @@ show(initial === "settings" || (initial && STATIONS.some((s) => s.id === initial
 const showWhere = () => {
   const w = hereOf(universe!, game!);
   where.textContent = `${w.name} ${w.at} · ${subsectorOfWorld(universe!, w)} · ${whenOf(game!)} · Cr${game!.ship.credits.toLocaleString()}`;
+  // Pause (P): the button says what it will do; "Paused" shows while it is.
+  const paused = game!.ship.pausedAt !== undefined;
+  pauseBtn.innerHTML = paused ? "&#x25B6; Paused" : "&#x23F8;";
+  pauseBtn.title = `${paused ? "Resume" : "Pause"} the game (P)`;
+  pauseBtn.classList.toggle("on", paused);
   showPay();
 };
 

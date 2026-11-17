@@ -12,6 +12,7 @@ import { SHIP } from "./ship";
 import { progress, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
 import { readSettings } from "./settings";
+import { gameNow, syncPause } from "./clock";
 import { dice } from "./rules";
 import type { Fault } from "./upkeep";
 
@@ -51,7 +52,7 @@ export interface Jump {
 
 /** A jump set out on now: a week (148 hours plus up to a day, as the rules have it). */
 export function startJump(to: string, arrival: Jump["arrival"], hours = 148 + dice(6)): Jump {
-  const now0 = Date.now();
+  const now0 = gameNow();
   return {
     to,
     arrival,
@@ -103,7 +104,7 @@ export interface Busy {
 }
 
 /** Hours on the busy clock now. */
-export function busyHours(b: Busy, at = Date.now()): number {
+export function busyHours(b: Busy, at = gameNow()): number {
   const h = b.originH + ((at - b.originReal) / 3_600_000) * b.rate;
   if (b.ffUntil === undefined || h <= b.ffUntil) return h;
   const reached = b.originReal + ((b.ffUntil - b.originH) / b.rate) * 3_600_000;
@@ -112,12 +113,12 @@ export function busyHours(b: Busy, at = Date.now()): number {
 
 /** Start something the ship is busy with, alongside anything already running. */
 export function addTask(g: GameState, task: Omit<Task, "startH">): GameState {
-  const b = g.ship.busy ?? { originReal: Date.now(), originH: 0, rate: 1, tasks: [] };
+  const b = g.ship.busy ?? { originReal: gameNow(), originH: 0, rate: 1, tasks: [] };
   return { ...g, ship: { ...g.ship, busy: { ...b, tasks: [...b.tasks, { ...task, startH: busyHours(b) }] } } };
 }
 
 /** The tasks, soonest done first, with the busy-clock hours left on each. */
-export function tasksLeft(b: Busy, at = Date.now()): (Task & { left: number; end: number })[] {
+export function tasksLeft(b: Busy, at = gameNow()): (Task & { left: number; end: number })[] {
   const h = busyHours(b, at);
   return b.tasks.map((t) => ({ ...t, end: t.startH + t.hours, left: Math.max(0, t.startH + t.hours - h) })).sort((x, y) => x.end - y.end);
 }
@@ -128,15 +129,15 @@ export function fastForwardTo(g: GameState, end: number): GameState {
   if (!b) return g;
   const h = busyHours(b);
   if (end <= h + 0.001) return g;
-  return { ...g, ship: { ...g.ship, busy: { ...b, originReal: Date.now(), originH: h, rate: ((end - h) * 3_600_000) / 4000, ffUntil: end } } };
+  return { ...g, ship: { ...g.ship, busy: { ...b, originReal: gameNow(), originH: h, rate: ((end - h) * 3_600_000) / 4000, ffUntil: end } } };
 }
 
 /** Real milliseconds left until the ship emerges. */
-export function jumpRemainingMs(j: Jump, at = Date.now()): number {
+export function jumpRemainingMs(j: Jump, at = gameNow()): number {
   return Math.max(0, j.realStart + j.realMs - at);
 }
 
-export function jumpProgress(j: Jump, at = Date.now()): number {
+export function jumpProgress(j: Jump, at = gameNow()): number {
   return Math.max(0, Math.min(1, (at - j.realStart) / j.realMs));
 }
 
@@ -161,6 +162,8 @@ export interface ShipState {
   lastJump?: { outcome: string; summary: string; checks: string[] };
   /** Credits in the ship's account. */
   credits: number;
+  /** While the game is paused: when it was paused (ms). Everything that runs in real time stands still (clock.ts). */
+  pausedAt?: number;
   /** The starport the ship has paid berthing at, while it stays (market.ts berth()). */
   berth?: string;
   /** Each crew member's holding in the ship from their pooled benefits (funds.ts), by member. */
@@ -264,6 +267,7 @@ export function readGame(): GameState | null {
     // Saves from before locations had only "orbit" or "jumpPoint".
     if (!held.loc) ship.loc = held.place === "jumpPoint" ? { mode: "clear", body: "main" } : { mode: "orbit", body: "main" };
     delete (ship as { place?: string }).place;
+    syncPause(ship.pausedAt);
     return { at: s.at, date: s.date, hour: typeof s.hour === "number" ? s.hour : 0, ship };
   } catch {
     return null;
@@ -283,12 +287,13 @@ function idle(g: GameState): boolean {
  */
 export function clockUp(g: GameState): GameState {
   const since = g.ship.idleSince;
-  const moved = since !== undefined && Date.now() > since ? later(g, (Date.now() - since) / 3_600_000) : g;
+  const moved = since !== undefined && gameNow() > since ? later(g, (gameNow() - since) / 3_600_000) : g;
   const { idleSince: _old, ...ship } = moved.ship;
-  return { ...moved, ship: idle(moved) ? { ...ship, idleSince: Date.now() } : ship };
+  return { ...moved, ship: idle(moved) ? { ...ship, idleSince: gameNow() } : ship };
 }
 
 export function writeGame(state0: GameState): void {
+  syncPause(state0.ship.pausedAt);
   const state = withLedger(clockUp(state0));
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
@@ -318,6 +323,28 @@ function withLedger(g: GameState): GameState {
 const listeners = new Set<(s: GameState) => void>();
 
 /** Called when either window changes the state. */
+/**
+ * Pause or resume the game. Pausing stops the clock where it is; resuming moves
+ * the start of everything under way (trip, jump, tasks, the idle clock) on by
+ * the time spent paused, so it all carries on from where it stopped.
+ */
+export function setPaused(g: GameState, on: boolean): GameState {
+  const at = g.ship.pausedAt;
+  if (on) return at !== undefined ? g : { ...g, ship: { ...g.ship, pausedAt: Date.now() } };
+  if (at === undefined) return g;
+  const d = Math.max(0, Date.now() - at);
+  const { pausedAt: _p, ...s } = g.ship;
+  const ship: ShipState = {
+    ...s,
+    ...(s.trip ? { trip: { ...s.trip, realStart: s.trip.realStart + d } } : {}),
+    ...(s.jump ? { jump: { ...s.jump, realStart: s.jump.realStart + d, began: (s.jump.began ?? s.jump.realStart) + d } } : {}),
+    ...(s.busy ? { busy: { ...s.busy, originReal: s.busy.originReal + d } } : {}),
+    ...(s.idleSince !== undefined ? { idleSince: s.idleSince + d } : {}),
+  };
+  syncPause(null);
+  return { ...g, ship };
+}
+
 export function onGame(f: (s: GameState) => void): void {
   listeners.add(f);
   if (listeners.size === 1) {
@@ -390,7 +417,7 @@ export function now(g: GameState): GameState {
   if (j) return later(g, j.hours * jumpProgress(j));
   if (b) return later(g, Math.min(busyHours(b), Math.max(0, ...b.tasks.map((k) => k.startH + k.hours))));
   // Nothing under way: the clock still runs, in real time.
-  if (g.ship.idleSince !== undefined) return later(g, Math.max(0, Date.now() - g.ship.idleSince) / 3_600_000);
+  if (g.ship.idleSince !== undefined) return later(g, Math.max(0, gameNow() - g.ship.idleSince) / 3_600_000);
   return g;
 }
 
@@ -498,12 +525,12 @@ export function watchTrips(get: () => GameState | null, tick: (g: GameState) => 
   let lastIdleTick = 0;
   setInterval(() => {
     const g = get();
-    if (!g) return;
+    if (!g || g.ship.pausedAt !== undefined) return;
     if (idle(g)) {
       // The idle clock: shown ticking once a second; kept (written) once a game hour has passed,
       // so pay days and the like come round. A state from before the clock ran gets it started.
-      if (g.ship.idleSince === undefined || Date.now() - g.ship.idleSince > 3_600_000) { writeGame(g); return; }
-      if (Date.now() - lastIdleTick > 1000) { lastIdleTick = Date.now(); tick(g); }
+      if (g.ship.idleSince === undefined || gameNow() - g.ship.idleSince > 3_600_000) { writeGame(g); return; }
+      if (gameNow() - lastIdleTick > 1000) { lastIdleTick = gameNow(); tick(g); }
       return;
     }
     const done = settled(g);

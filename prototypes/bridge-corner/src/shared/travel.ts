@@ -14,6 +14,7 @@ import { AU_KM } from "@planethex/gen/jump";
 import { hoursStraight, hoursToStop } from "@planethex/gen/travel";
 import { SHIP } from "./ship";
 import { bodyByKey, type Body } from "./bodies";
+import { gameNow } from "./clock";
 
 /**
  * docked: at the highport. landed: at a world's or moon's starport.
@@ -184,7 +185,7 @@ export function startTrip(from: Location, to: Location, system: StarSystem, bodi
   // the map; they play out in about twenty seconds, and the clock still moves
   // on by the full time.
   const realMs = km < LOCAL_KM ? Math.min(20_000, hours * 3600 * 1000) : Math.round(hours * 3600 * 1000);
-  return { from, to, hours, realStart: Date.now(), realMs, km };
+  return { from, to, hours, realStart: gameNow(), realMs, km };
 }
 
 /**
@@ -195,7 +196,7 @@ export function startTrip(from: Location, to: Location, system: StarSystem, bodi
  * first; speed across the line is killed too. The time already flown is the
  * caller's to settle (game.ts later()).
  */
-export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodies: readonly Body[], now = Date.now()): Trip {
+export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodies: readonly Body[], now = gameNow()): Trip {
   const p = progress(trip, now);
   const here = tripPosition(trip, p, system, bodies);
   const from: Location = { mode: "space", body: trip.to.body, x: here.x, y: here.y };
@@ -230,7 +231,7 @@ export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodie
 }
 
 /** How far through the trip's playing time we are, 0 to 1. */
-export function progress(trip: Trip, now = Date.now()): number {
+export function progress(trip: Trip, now = gameNow()): number {
   return Math.max(0, Math.min(1, (now - trip.realStart) / trip.realMs));
 }
 

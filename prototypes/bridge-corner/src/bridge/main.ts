@@ -1,4 +1,5 @@
 import * as B from "@babylonjs/core";
+import { gameNow } from "../shared/clock";
 import { STATIONS, station, type StationId } from "../shared/stations";
 import { buildRoom } from "./room";
 import { buildSpace } from "./space";
@@ -16,7 +17,7 @@ import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, UNIVERSE_REV_KEY 
 import { SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
-import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING } from "../shared/game";
+import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, type GameState } from "../shared/game";
 import { lookOf, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
@@ -240,6 +241,7 @@ async function main(): Promise<void> {
       writeSettings({ ...readSettings(), quality });
     }
     if (e.key === "h" || e.key === "H") { hudOn = !hudOn; hud.hidden = !hudOn; }
+    if (e.key === "p" || e.key === "P") { const g = readGame(); if (g) writeGame(setPaused(g, g.ship.pausedAt === undefined)); }
     if (e.key === "c" || e.key === "C") setCrew(CREW_MODES[(CREW_MODES.indexOf(crewMode) + 1) % CREW_MODES.length]!);
     if (e.key === "Escape") closeOverlay();
     const st = STATIONS.find((s) => s.key === e.key);
@@ -402,7 +404,7 @@ async function main(): Promise<void> {
       if (preview && performance.now() - preview.start > preview.ms) preview = null;
       if (j || preview) {
         const style = j ? j.style : preview!.style, seed = j ? j.seed : preview!.seed;
-        const elapsed = j ? (Date.now() - (j.began ?? j.realStart)) / 1000 : (performance.now() - preview!.start) / 1000;
+        const elapsed = j ? (gameNow() - (j.began ?? j.realStart)) / 1000 : (performance.now() - preview!.start) / 1000;
         const remaining = j ? jumpRemainingMs(j) / 1000 : (preview!.start + preview!.ms - performance.now()) / 1000;
         jumpSpace.show(true, style, seed, elapsed, remaining);
         space.setInJump(true);
@@ -558,7 +560,11 @@ async function main(): Promise<void> {
       }
       // Redrawn several times a second, so only when it has changed; the buttons are handled on
       // pointer-down by one listener on the panel (below), so a redraw mid-click cannot lose them.
-      const html = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${body}`;
+      // Pause (P): the clock and everything under way stand still until it is resumed.
+      const paused = g.ship.pausedAt !== undefined;
+      const pauseBar = `<div class="pausebar${paused ? " on" : ""}">${paused ? "<b>Paused</b>" : ""}
+        <button type="button" id="pause" title="${paused ? "Resume" : "Pause"} the game (P)">${paused ? "&#x25B6;" : "&#x23F8;"}</button></div>`;
+      const html = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${pauseBar}${body}`;
       if (html !== shownHud) { where.innerHTML = html; shownHud = html; }
       where.hidden = false;
     };
@@ -567,7 +573,8 @@ async function main(): Promise<void> {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
       if (!btn || btn.disabled || e.button !== 0) return;
       e.preventDefault();
-      if (btn.id === "pay") payCrew(latest, readPayroll(latest.ship.crewSeed));
+      if (btn.id === "pause") writeGame(setPaused(latest, latest.ship.pausedAt === undefined));
+      else if (btn.id === "pay") payCrew(latest, readPayroll(latest.ship.crewSeed));
       else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
       else if (btn.id === "paymortgage") { const next = payMortgage(latest); if (next) writeGame(next); }
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
@@ -586,14 +593,14 @@ async function main(): Promise<void> {
           const p0 = jumpProgress(j2);
           if (p0 >= 0.999 || jumpRemainingMs(j2) < 16000) return;
           const realMs = 15000 / (1 - p0);
-          writeGame({ ...g2, ship: { ...g2.ship, jump: { ...j2, realMs, realStart: Date.now() - p0 * realMs } } });
+          writeGame({ ...g2, ship: { ...g2.ship, jump: { ...j2, realMs, realStart: gameNow() - p0 * realMs } } });
           return;
         }
         if (!t2) return;
         const p0 = progress(t2);
         if (p0 >= 0.999) return;
         const realMs = 4000 / (1 - p0);
-        writeGame({ ...g2, ship: { ...g2.ship, trip: { ...t2, realMs, realStart: Date.now() - p0 * realMs } } });
+        writeGame({ ...g2, ship: { ...g2.ship, trip: { ...t2, realMs, realStart: gameNow() - p0 * realMs } } });
     };
     // Each console's LED bar, from the ship's state.
     const showLeds = (g: GameState) => { for (const c of consoles) showIndicator(c, indicatorFor(c.id, g)); };

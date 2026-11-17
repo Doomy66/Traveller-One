@@ -282,3 +282,7 @@ tr.guide-row > td { background: rgba(95, 212, 255, 0.05); border-left: 2px solid
 table.trade .guide li .m { display: inline; margin: 0 4px; }
 table.trade .guide p.m { display: block; }
 .guide .note { margin-top: 8px; }
+
+/* Pause (P), in the header beside the date. */
+button.pause { margin-left: 10px; padding: 0 7px; background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; font-size: 11px; line-height: 18px; cursor: pointer; vertical-align: 1px; }
+button.pause.on { color: #ffc96b; border-color: #ffc96b; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }

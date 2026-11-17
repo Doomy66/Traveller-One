@@ -131,3 +131,9 @@ html, body {
 
 /* Every button on the HUD takes clicks, whatever its name (the panel itself lets them through to the view). */
 #where button { pointer-events: auto; }
+
+/* Pause (P): a small button in the HUD, and "Paused" while it is. */
+#where .pausebar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 2px 0; }
+#where .pausebar b { font: 700 12px "Segoe UI", system-ui, sans-serif; letter-spacing: 0.18em; text-transform: uppercase; color: #ffc96b; }
+#where #pause { padding: 0 7px; background: transparent; color: #cfe8ff; border: 1px solid rgba(207, 232, 255, 0.5); border-radius: 3px; font-size: 11px; line-height: 18px; cursor: pointer; }
+#where .pausebar.on #pause { color: #ffc96b; border-color: #ffc96b; }
