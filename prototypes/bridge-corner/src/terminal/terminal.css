@@ -231,3 +231,8 @@ table.faults .m { display: block; color: var(--dim); font-size: 11px; }
 .ledger .dot { fill: #5fb8ff; stroke: #05080c; stroke-width: 2; }
 .ledger .hit { fill: transparent; cursor: crosshair; }
 .ledger .tip { position: absolute; pointer-events: none; background: #0d141c; border: 1px solid #2a3a4a; border-radius: 4px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+
+/* Crew portraits, rendered from their bridge figures (portrait.ts). */
+table.crew td.who { white-space: nowrap; }
+img.face { width: 28px; height: 35px; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-right: 8px; background: #0d141c; }
+img.portrait { display: block; width: 160px; height: 200px; object-fit: cover; border-radius: 6px; border: 1px solid #2a3a4a; background: #0d141c; margin: 4px 0 10px; }

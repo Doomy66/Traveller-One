@@ -35,11 +35,21 @@ export function showIndicator(c: Console, ind: Indicator): void {
   const { width: w, height: h } = c.led.getSize();
   const lit = Math.round(Math.max(0, Math.min(1, ind.value)) * LED_SEGMENTS);
   const colour = levelColour(ind.value);
+  // Which colour each lit segment is: one for the whole bar, or by part, bottom up.
+  const segColour: string[] = [];
+  if (ind.parts) {
+    let from = 0;
+    for (const p of ind.parts) {
+      const to = Math.round(Math.min(1, from / LED_SEGMENTS + p.value) * LED_SEGMENTS);
+      for (let i = from; i < to; i++) segColour[i] = p.colour === "level" ? colour : p.colour;
+      from = Math.max(from, to);
+    }
+  }
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, w, h);
   const gap = 6, seg = (h - gap * (LED_SEGMENTS + 1)) / LED_SEGMENTS;
-  ctx.fillStyle = colour;
   for (let i = 0; i < LED_SEGMENTS; i++) {
+    ctx.fillStyle = segColour[i] ?? colour;
     ctx.globalAlpha = i < lit ? 1 : 0.1;
     ctx.fillRect(5, h - gap - seg - i * (seg + gap), w - 10, seg);
   }
@@ -95,6 +105,7 @@ export function buildConsoles(scene: B.Scene): Console[] {
     c.position.set(s.x + s.faceX * 0.82, 0, s.z + s.faceZ * 0.82);
     c.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
     chairBadge(scene, c, s.id);
+    crewChairs.push({ chair: c, id: s.id, colour: station(s.id).colour });
   }
   // The captain's chair, where the view is from.
   const captain = chair.createInstance("chair-captain");
@@ -304,6 +315,9 @@ const ICONS: Record<StationId, (c: CanvasRenderingContext2D) => void> = {
     c.stroke();
   },
 };
+
+/** The crew's chairs (not the captain's), with their stations. */
+export const crewChairs: { chair: B.AbstractMesh; id: StationId; colour: string }[] = [];
 
 /** Every chair source mesh, for shadows. */
 export const chairs: B.Mesh[] = [];

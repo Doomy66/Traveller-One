@@ -2,13 +2,17 @@ import * as B from "@babylonjs/core";
 import { STATIONS, station, type StationId } from "../shared/stations";
 import { buildRoom } from "./room";
 import { buildSpace } from "./space";
-import { buildConsoles, chairs, showIndicator, type Console } from "./consoles";
+import { buildConsoles, chairs, crewChairs, showIndicator, type Console } from "./consoles";
+import { seatCrew } from "./seated";
+import { makePeople } from "./people";
+import { storedCrew } from "../shared/looks";
+import { CREW_KEY } from "../shared/payroll";
 import { buildCanopy } from "./canopy";
 import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, UNIVERSE_REV_KEY } from "../shared/universe";
 import { SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
-import { tasksLeft, fastForwardTo } from "../shared/game";
+import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, type GameState } from "../shared/game";
 import { lookOf, type WorldLook } from "./world";
 import { bodiesOf, type Body } from "../shared/bodies";
@@ -84,7 +88,29 @@ async function main(): Promise<void> {
   shadows.filteringQuality = B.ShadowGenerator.QUALITY_MEDIUM;
   shadows.bias = 0.0015;
   shadows.normalBias = 0.02;
-  const casters = [...kit.meshes, ...canopy.frame, ...chairs, ...consoles.flatMap((c) => c.meshes)].filter(
+  // The crew at their consoles: Quaternius figures, or the plain ones made in code, or none (C switches).
+  // Seated once the game (and so the crew) is known, below.
+  const people = makePeople(scene, crewChairs);
+  const seated = seatCrew(scene, crewChairs);
+  seated.setVisible(false);
+  const CREW_MODES = ["people", "plain", "off"] as const;
+  let crewMode: (typeof CREW_MODES)[number] = "people";
+  const setCrew = (m: (typeof CREW_MODES)[number]) => { crewMode = m; people.setVisible(m === "people"); seated.setVisible(m === "plain"); };
+  // For timing from the console while developing: __bridge.bench(frames) renders and waits for the GPU.
+  if (import.meta.env.DEV) {
+    (window as unknown as { __bridge: unknown }).__bridge = {
+      crew: (m: (typeof CREW_MODES)[number]) => setCrew(m),
+      scene,
+      bench: (frames = 60) => {
+        const gl = (engine as B.Engine)._gl as WebGL2RenderingContext;
+        scene.render(); gl.finish();
+        const t0 = performance.now();
+        for (let i = 0; i < frames; i++) { scene.render(); gl.finish(); }
+        return (performance.now() - t0) / frames;
+      },
+    };
+  }
+  const casters = [...kit.meshes, ...canopy.frame, ...chairs, ...seated.meshes, ...consoles.flatMap((c) => c.meshes)].filter(
     (m) => !(m.material?.metadata as { glass?: boolean } | undefined)?.glass,
   );
   for (const m of casters) shadows.addShadowCaster(m, false);
@@ -170,7 +196,7 @@ async function main(): Promise<void> {
     hud.textContent =
       `${engine.getFps().toFixed(0)} fps   ${engine.getRenderWidth()}x${engine.getRenderHeight()}\n` +
       `WebGL2 · ${gpu}\n` +
-      `Quality: ${quality}   (Q to change, H hides this)\n` +
+      `Quality: ${quality}   (Q to change, H hides this)   Crew: ${crewMode} (C)\n` +
       `Drag to look · click a console or press 1-5 · Esc closes · F11 full screen`;
   });
 
@@ -180,6 +206,7 @@ async function main(): Promise<void> {
       writeSettings({ ...readSettings(), quality });
     }
     if (e.key === "h" || e.key === "H") { hudOn = !hudOn; hud.hidden = !hudOn; }
+    if (e.key === "c" || e.key === "C") setCrew(CREW_MODES[(CREW_MODES.indexOf(crewMode) + 1) % CREW_MODES.length]!);
     if (e.key === "Escape") closeOverlay();
     const st = STATIONS.find((s) => s.key === e.key);
     if (st) openStation(st.id);
@@ -424,6 +451,12 @@ async function main(): Promise<void> {
         body += tasksLeft(g.ship.busy).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
           <button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button></div>`).join("");
       }
+      // The processor refining unrefined fuel, on its own: how long until it is all done, and a button to wait for it.
+      const rh = j ? 0 : refiningHours(now(g));
+      if (rh > 0 && !(g.ship.busy?.tasks ?? []).some((k) => k.label === WAIT_REFINING)) {
+        body += `<div class="trip">Refining fuel · <b>${hms(rh)}</b> to go
+          ${t ? "" : `<button type="button" id="ffrefine" title="Wait here until it is all refined, fast-forwarded">&#x23E9;</button>`}</div>`;
+      }
       // Pay owed to the crew, with a button to pay it.
       const payroll = readPayroll(g.ship.crewSeed);
       const ps = payState(g, payroll);
@@ -451,6 +484,11 @@ async function main(): Promise<void> {
       else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
       else if (btn.id === "ff") fastForward();
+      else if (btn.id === "ffrefine") {
+        const waiting = waitForRefining(latest);
+        const task = waiting.ship.busy?.tasks.find((k) => k.label === WAIT_REFINING);
+        writeGame(task ? fastForwardTo(waiting, task.startH + task.hours) : waiting);
+      }
     });
     const fastForward = () => {
         // Play the rest over a few seconds: the clock still moves on by all of it.
@@ -480,6 +518,15 @@ async function main(): Promise<void> {
     };
     apply(latest);
     onGame(apply);
+    // The crew in their chairs, and again whenever the terminal changes them.
+    people.onChange = (added, removed) => {
+      for (const m of removed) shadows.removeShadowCaster(m, false);
+      for (const m of added) if (m instanceof B.Mesh) shadows.addShadowCaster(m, false);
+    };
+    let crewSeed = latest.ship.crewSeed;
+    void people.setCrew(storedCrew(crewSeed));
+    onGame((g) => { if (g.ship.crewSeed !== crewSeed) { crewSeed = g.ship.crewSeed; void people.setCrew(storedCrew(crewSeed)); } });
+    window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) void people.setCrew(storedCrew(latest.ship.crewSeed)); });
     watchTrips(() => latest, showWhere);
     // Test hook: change the game state as if a terminal had (capture script).
     (window as unknown as { __setGame: (g: GameState) => void }).__setGame = writeGame;

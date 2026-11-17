@@ -7,8 +7,10 @@ import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, 
 import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE } from "../shared/upkeep";
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, progress, tripPosition, type Location } from "../shared/travel";
 import { bodiesOf, portOf } from "../shared/bodies";
+import { seatsFor } from "../shared/looks";
+import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
-import { addTask, tasksLeft } from "../shared/game";
+import { addTask, tasksLeft, refiningHours, holdsShip, setOff } from "../shared/game";
 import { jumpTargets, plotJump, makeJump } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, asPost, levelFor, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, atPost, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
@@ -141,6 +143,9 @@ let universe: Universe | null = null;
 let game: GameState | null = null;
 /** The crew, from Traveller-Char-Gen. */
 let crew: CrewMember[] = [];
+// For checking portraits while developing.
+if (import.meta.env.DEV) (window as unknown as { __portrait: unknown }).__portrait = (i: number) => portraitOf(crew[i]!);
+if (import.meta.env.DEV) (window as unknown as { __portraitStage: unknown }).__portraitStage = portraitStage;
 
 /** Who works a station, and their skill for it, for the station's panel. */
 const STATION_POST: Partial<Record<StationId, { posts: string[]; skill: string; spec?: string; label: string }>> = {
@@ -154,7 +159,9 @@ const STATION_POST: Partial<Record<StationId, { posts: string[]; skill: string; 
 function atStation(id: StationId): string {
   const p = STATION_POST[id];
   if (!p) return "";
-  const m = atPost(crew, ...p.posts);
+  // Whoever sits in this console's chair on the bridge (looks.ts decides, for both windows).
+  const i = seatsFor(crew)[id];
+  const m = i === undefined ? undefined : crew[i];
   if (!m) return `<h3>At the console</h3><p class="note">Nobody aboard holds this post.</p>`;
   const lv = skillOf(m, p.skill, p.spec);
   return `<h3>At the console</h3><p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
@@ -300,7 +307,7 @@ function astrogation(): () => void {
       const plot = { to: next.at, target: aim, ok: p.ok, check: p.text };
       // On the way somewhere it is done on the way; otherwise it takes its 10 to 60 minutes, in real time.
       writeGame(g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
-        : addTask(g, { label: `Plotting the jump to ${next.name}`, hours: p.minutes / 60, plot, log: `${g.date} ${p.who} plotted the jump to ${next.name}: ${p.ok ? "a good plot" : "the plot is bad"}.` }));
+        : addTask(g, { label: `Plotting the jump to ${next.name}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${g.date} ${p.who} plotted the jump to ${next.name}: ${p.ok ? "a good plot" : "the plot is bad"}.` }));
     });
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", () => {
       const next = course![1]!, g = game!;
@@ -357,7 +364,7 @@ function piloting(): () => void {
   const go = (to: Location, label: string) => {
     if (samePlace(loc, to, bodies)) return "";
     if (trip) return `<button type="button" class="act" disabled>${label}</button>`;
-    if (g.ship.busy) return `<button type="button" class="act" disabled title="Busy: ${esc(busyText(g))}">${label}</button>`;
+    if (holdsShip(g)) return `<button type="button" class="act" disabled title="Busy: ${esc(busyText(g))}">${label}</button>`;
     const hours = tripHours(loc, to, system, bodies);
     return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}">${label} · ${travelLabel(hours)}</button>`;
   };
@@ -417,7 +424,7 @@ function piloting(): () => void {
     loc.mode === "landed" ? go({ mode: "orbit", body: at.key }, "Lift off to orbit") : "",
     loc.mode === "docked" ? go({ mode: "orbit", body: round.key }, `Undock to orbit round ${esc(round.name)}`) : "",
     loc.mode !== "clear" && loc.mode !== "space" ? go({ mode: "clear", body: round.key }, "Travel clear of the jump shadows") : "",
-    g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. The ship cannot leave until it is done; the bridge HUD can fast-forward.</p>` : "",
+    g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. ${holdsShip(g) ? "The ship cannot leave until it is done; the bridge HUD can fast-forward." : "The plot is finished on the way if the ship sets off."}</p>` : "",
     fuelButtons(fuel),
   ].join("");
   const showEta = () => {
@@ -441,7 +448,7 @@ function piloting(): () => void {
       ${trip ? "" : `<p class="world"><b>${esc(describe(loc, bodies))}</b></p>`}
       <dl>
         <dt>Shadows</dt><dd>${loc.mode === "clear" || loc.mode === "space" ? "clear of them all: Astrogation can jump" : `inside ${shadowNames}; clear ${kmLabel(clear.km)} out, any way`}</dd>
-        <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t</dd>
+        <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t${fuelSplit(g)}</dd>
         <dt>Credits</dt><dd>Cr${g.ship.credits.toLocaleString()}</dd>
       </dl>
       ${hereActions}
@@ -453,7 +460,8 @@ function piloting(): () => void {
       btn.addEventListener("click", () => {
         const to: Location = { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body! };
         // Set out: the trip plays in real time, and settles at the destination when it ends.
-        writeGame({ ...g, ship: { ...g.ship, trip: startTrip(loc, to, system, bodies) } });
+        // A jump being plotted is finished on the way.
+        writeGame(setOff(g, startTrip(loc, to, system, bodies)));
       });
     }
     wireFuel(side, fuel);
@@ -788,7 +796,7 @@ function office(): () => void {
             <td class="num"><button type="button" class="small" data-fill="${k}" ${portOnly}>Hire</button></td></tr>`;
         }
         const i = s.member, m = crew[i]!;
-        return `<tr data-i="${i}"><td>${esc(m.postName)}</td><td>${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}"><td>${esc(m.postName)}</td><td class="who"><img class="face" data-face="${i}" alt="">${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num">${m.level}</td><td class="num">${m.salary.toLocaleString()}</td>
           <td class="num"><button type="button" class="small" data-replace="${i}" ${portOnly}>Replace</button></td></tr>`;
       }).join("")}
@@ -796,7 +804,7 @@ function office(): () => void {
       ${roster.spare.map((i) => {
         const m = crew[i]!;
         const options = vacantPosts.map((v) => { const lv = levelFor(m, v.post); return `<option value="${v.post}">${esc(v.postName)} (${lv < 0 ? "untrained" : `skill ${lv}`})</option>`; }).join("");
-        return `<tr data-i="${i}" class="spare"><td><i>was ${esc(m.postName)}</i></td><td>${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}" class="spare"><td><i>was ${esc(m.postName)}</i></td><td class="who"><img class="face" data-face="${i}" alt="">${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
           <td class="num">${options ? `<select class="assign" data-assign="${i}">${options}</select><button type="button" class="small" data-assignbtn="${i}">Assign</button>` : ""}
             <button type="button" class="small" data-letgo="${i}" ${portOnly}>Let go</button></td></tr>`;
@@ -811,14 +819,18 @@ function office(): () => void {
   const side = sidePanel("Ship's office", `<p class="note">Select a crew member.</p>`);
   const showMember = (m: CrewMember) => {
     side.innerHTML = `<h2>Ship's office</h2>
+      <img class="portrait" alt="${esc(m.name)}">
       <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
       <p class="where">${esc(m.postName)} · ${esc(m.species)} · ${esc(m.gender)} · age ${m.age}</p>
+      ${m.species !== "human" ? `<p class="note">Shown as a human: there is no ${esc(m.species)} figure yet.</p>` : ""}
       <h3>Careers</h3><p>${esc(m.careers)}</p>
       <h3>Skills</h3><p>${esc(m.skillText)}</p>
       <h3>Mustering-out benefits</h3><p>${esc(benefitText(m))}</p>
       ${holdingText(m) ? `<p class="m">Pooled into the ship: ${holdingText(m)}.</p>` : ""}
       <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} a month</dd></dl>
       ${fullRecord(m)}`;
+    const img = side.querySelector<HTMLImageElement>("img.portrait")!;
+    void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
   };
   // Applicants for a post at this port this week, from Char-Gen: hire one in place of a crew member (i), or into a vacant post.
   const showApplicants = async (post: string, postName: string, i: number | null) => {
@@ -908,6 +920,11 @@ function office(): () => void {
     const row = el.closest("tr[data-i]") as HTMLElement | null;
     if (row) showMember(crew[Number(row.dataset.i)]!);
   });
+  // Each crew member's face, as their portrait is ready.
+  for (const img of b.querySelectorAll<HTMLImageElement>("img.face")) {
+    const m = crew[Number(img.dataset.face)];
+    if (m) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
+  }
   wireLedger(b, g);
   content.append(b, side);
   if (crew[0]) showMember(crew[0]);
@@ -919,6 +936,12 @@ function busyText(g: GameState): string {
   const b = g.ship.busy;
   if (!b) return "";
   return tasksLeft(b).map((t) => `${t.label.toLowerCase()} (${travelLabel(t.left)} to go)`).join(", ");
+}
+
+/** ", 40 t of it unrefined" when there is any. */
+function fuelSplit(g: GameState): string {
+  const raw = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
+  return raw > 0.5 ? `, ${Math.round(raw)} t of it unrefined` : "";
 }
 
 /** Buttons for what can be done about fuel. */
@@ -962,7 +985,9 @@ function engineering(): () => void {
   const at = bodyAt(g.ship.loc, bodies);
   const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main));
   const unref = g.ship.unrefined ?? 0;
-  const fuelHtml = `${unref > 0.5 ? `<p class="loss">${Math.round(unref)} t of the fuel is unrefined: DM-2 on the jump roll until it is used or refined.</p>` : ""}
+  const fuelHtml = `${unref > 0.5 ? `<p class="loss">${Math.round(unref)} t of the fuel is unrefined: DM-2 on the jump roll until it is used or refined.
+      ${SHIP.processorTons ? `The processor is refining it, wherever the ship goes: all done in ${travelLabel(refiningHours(g))}. The bridge HUD can fast-forward to it.` : "There is no fuel processor aboard to refine it."}</p>
+` : ""}
     ${(g.ship.busy?.tasks ?? []).length ? `<p class="note">Busy: ${esc(busyText(g))}.</p>` : ""}
     ${fuel.length ? fuelButtons(fuel) : (g.ship.busy?.tasks ?? []).some((t) => (t.fuel ?? 0) > 0) ? ""
       : g.ship.fuel >= SHIP.fuelCapacity - 0.5 ? `<p class="note">The tanks are full.</p>`
@@ -983,7 +1008,8 @@ function engineering(): () => void {
       <dt>Manoeuvre drive</dt><dd>Thrust ${SHIP.thrust}${SHIP.thrust < SHIP.baseThrust ? ` <span class="loss">(of ${SHIP.baseThrust}: damaged)</span>` : ""}</dd>
       <dt>Jump drive</dt><dd>Jump-${SHIP.jump}${jumpDriveWorks(g) ? "" : ` <span class="loss">disabled</span>`}</dd>
       <dt>Power plant</dt><dd>${SHIP.power} Power${faults.some((f) => f.kind === "power") ? ` <span class="loss">(damaged: -25%)</span>` : ""}</dd>
-      <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t${SHIP.fuelScoops ? ", fuel scoops" : ""}${SHIP.processorTons ? `, ${SHIP.processorTons} t processor` : ""}</dd>
+      <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t: ${Math.round(g.ship.fuel - Math.min(g.ship.fuel, g.ship.unrefined ?? 0))} t refined, ${Math.round(Math.min(g.ship.fuel, g.ship.unrefined ?? 0))} t unrefined</dd>
+      <dt>Fuel kit</dt><dd>${[SHIP.fuelScoops ? "fuel scoops" : "", SHIP.processorTons ? `${SHIP.processorTons} t processor (${SHIP.processorTons * 20} t a day)` : ""].filter(Boolean).join(", ") || "none"}</dd>
       <dt>Hold</dt><dd>${used} of ${SHIP.cargoCapacity} t, ${g.ship.spares} t of it spare parts</dd>
     </dl>
     <h3>Fuel</h3>${fuelHtml}

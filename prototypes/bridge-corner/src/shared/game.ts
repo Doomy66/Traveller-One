@@ -80,6 +80,8 @@ export interface Task {
   unrefined?: number;
   /** Other results, when done: a plotted jump, a fault fixed, spare parts used, hull mended, a line for the log. */
   plot?: ShipState["plot"];
+  /** Can be finished on the way (plotting a jump): it doesn't stop the ship leaving, and is done when it sets off. */
+  onTheWay?: boolean;
   fixFault?: string;
   /** The fault being worked on, whatever comes of it. */
   repairing?: string;
@@ -291,13 +293,45 @@ export function addDays(date: string, days: number): string {
   return formatImperialDate({ day, year });
 }
 
-/** The state some hours later: the clock on, and the power plant's fuel burnt meanwhile (unrefined first). */
+/**
+ * The state some hours later: the clock on, the power plant's fuel burnt
+ * meanwhile (unrefined first), and the fuel processor refining whatever
+ * unrefined fuel is left, on its own, at 20 tons a day for each ton of
+ * processor (High Guard), wherever the ship is.
+ */
 export function later(g: GameState, hours: number): GameState {
   const total = g.hour + hours;
   const days = Math.floor(total / 24);
-  const burnt = Math.min(g.ship.fuel, Math.max(0, hours) * SHIP.plantFuelPerHour);
+  const h = Math.max(0, hours);
+  const burnt = Math.min(g.ship.fuel, h * SHIP.plantFuelPerHour);
+  const raw = Math.max(0, (g.ship.unrefined ?? 0) - burnt);
+  const refined = Math.min(raw, h * refineRate());
   return { ...g, date: addDays(g.date, days), hour: total - days * 24,
-    ship: { ...g.ship, fuel: g.ship.fuel - burnt, unrefined: Math.max(0, (g.ship.unrefined ?? 0) - burnt) } };
+    ship: { ...g.ship, fuel: g.ship.fuel - burnt, unrefined: raw - refined } };
+}
+
+export const WAIT_REFINING = "Waiting for the fuel to refine";
+
+/**
+ * Wait where the ship is until the processor has refined all the unrefined
+ * fuel: a task as long as that takes (the refining itself happens as time
+ * passes), so it can be fast-forwarded like any other.
+ */
+export function waitForRefining(g: GameState): GameState {
+  if ((g.ship.busy?.tasks ?? []).some((t) => t.label === WAIT_REFINING)) return g;
+  const hours = refiningHours(now(g));
+  return hours > 0 ? addTask(g, { label: WAIT_REFINING, hours }) : g;
+}
+
+/** Tons of unrefined fuel the ship's processor refines in an hour (0 without one). */
+export function refineRate(): number {
+  return (SHIP.processorTons * 20) / 24;
+}
+
+/** Hours until the processor has refined all the unrefined fuel aboard (0 if none or no processor). */
+export function refiningHours(g: GameState): number {
+  const raw = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
+  return raw > 0.05 && refineRate() > 0 ? raw / refineRate() : 0;
 }
 
 /** The state as it is now: part-way through a trip, the clock has moved on part-way. */
@@ -310,6 +344,28 @@ export function now(g: GameState): GameState {
 }
 
 /** A trip that has finished playing, settled: the ship at its destination and the clock moved on. */
+/** Whether something the ship is busy with keeps it where it is (plotting a jump doesn't). */
+export function holdsShip(g: GameState): boolean {
+  // A plot started before plots were marked to finish on the way counts as one too.
+  return (g.ship.busy?.tasks ?? []).some((t) => !t.onTheWay && !t.plot);
+}
+
+/**
+ * Set out on a trip. Work that can be finished on the way (plotting) is done
+ * as the ship leaves: its results land now, and the clock first moves on by
+ * the time it had run.
+ */
+export function setOff(g: GameState, trip: Trip): GameState {
+  const b = g.ship.busy;
+  if (!b) return { ...g, ship: { ...g.ship, trip } };
+  const ran = Math.min(busyHours(b), Math.max(0, ...b.tasks.map((k) => k.startH + k.hours)));
+  const moved = later(g, ran);
+  const plot = [...b.tasks].reverse().find((k) => k.plot)?.plot;
+  const { busy: _done, ...ship } = moved.ship;
+  return { ...moved, ship: { ...ship, ...(plot ? { plot } : {}), trip,
+    log: [...b.tasks.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 12) } };
+}
+
 export function settled(g: GameState): GameState | null {
   const j = g.ship.jump;
   if (j) {
@@ -392,13 +448,20 @@ export function startState(u: Universe): GameState {
 export interface Indicator {
   value: number;
   text: string;
+  /** The bar in parts, bottom up, each with its own colour (fuel: refined, then unrefined). */
+  parts?: { value: number; colour: "level" | string }[];
 }
 
 export function indicatorFor(station: string, g: GameState): Indicator {
   const s = g.ship;
   switch (station) {
     case "astrogation":
-      return { value: s.fuel / SHIP.fuelCapacity, text: `Fuel ${Math.round(s.fuel)} of ${SHIP.fuelCapacity} t` };
+    {
+      // Refined at the bottom, unrefined (burnt first) above it in orange.
+      const raw = Math.min(s.fuel, s.unrefined ?? 0);
+      return { value: s.fuel / SHIP.fuelCapacity, text: `Fuel ${Math.round(s.fuel)} of ${SHIP.fuelCapacity} t${raw > 0.5 ? `, ${Math.round(raw)} t unrefined` : ""}`,
+        parts: [{ value: (s.fuel - raw) / SHIP.fuelCapacity, colour: "level" }, { value: raw / SHIP.fuelCapacity, colour: "#ff8a1a" }] };
+    }
     case "comms":
     {
       const tons = s.hold.reduce((t, l) => t + l.tons, 0) + s.spares;

@@ -1,0 +1,128 @@
+/**
+ * What each crew member looks like on the bridge, and which chair they sit in.
+ * Shared by the bridge (the figures) and the terminal (their portraits), so
+ * both show the same person.
+ *
+ * The figures are Quaternius's two base bodies (public/assets/crew), so a
+ * look is a choice among what they offer: male or female body, one of two
+ * skin textures with a tint, a hairstyle, hair colour (greying with age), and
+ * a uniform colour by department. Seeded by the person, so it never changes.
+ */
+import type { StationId } from "./stations";
+import { CREW_KEY } from "./payroll";
+
+/** As much of a crew member as their look and seat need (crew.ts's CrewMember has these). */
+export interface Person {
+  name: string;
+  upp: string;
+  age: number;
+  gender: string;
+  species: string;
+  post: string;
+}
+
+export interface Look {
+  body: "Male" | "Female";
+  skin: "Dark" | "Light";
+  /** Multiplied over the skin texture: varies the two textures into a range. */
+  skinTint: string;
+  hair: string;
+  beard: boolean;
+  hairColour: string;
+  uniform: string;
+}
+
+/** The person's key: the same as crew.ts's (name, UPP, age). */
+export function personKey(p: Person): string {
+  return `${p.name}|${p.upp}|${p.age}`;
+}
+
+/** FNV-1a, then a small generator: the same picks for the same person. */
+function picker(key: string): <T>(list: readonly T[]) => T {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+  let s = h >>> 0;
+  const next = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 2 ** 32; };
+  return (list) => list[Math.floor(next() * list.length)]!;
+}
+
+// Long hair is cut for the female head and sits badly on the male one.
+const HAIR_MALE = ["Hair_SimpleParted", "Hair_Buzzed"];
+const HAIR_FEMALE = ["Hair_Long", "Hair_Buns", "Hair_BuzzedFemale", "Hair_SimpleParted"];
+const HAIR_COLOURS = ["#1b1410", "#2e1f16", "#4a2e1c", "#6b4226", "#8a5a2b", "#b88a4a", "#d2b06a", "#7a2e14"];
+const SKIN = {
+  Dark: ["#ffffff", "#e9d8cc", "#c9ab98", "#a8836e"],
+  Light: ["#ffffff", "#f4e2d6", "#e8c9b0", "#d6ab8c"],
+} as const;
+
+/** Uniform colours by department. */
+export const UNIFORM_BY_POST: Readonly<Record<string, string>> = {
+  captain: "#1f2d4d", "captain-pilot": "#1f2d4d", officer: "#1f2d4d", administrator: "#2a3442",
+  pilot: "#2f4a6e", "small-craft-pilot": "#2f4a6e", astrogator: "#2f4a6e", "pilot-astrogator": "#2f4a6e",
+  engineer: "#6a4a2a", maintenance: "#6a4a2a", "astrogator-engineer": "#6a4a2a",
+  gunner: "#6b2f35", marine: "#4d5b33",
+  "sensor-operator": "#24585a",
+  steward: "#3c3f46", medic: "#e4e6ea", scientist: "#5a4a6e", "small-craft-crew": "#3c3f46",
+};
+
+/** Hair colour with age: a little grey from 45, mostly grey from 60, white from 72. */
+function aged(hex: string, age: number): string {
+  const grey = age >= 72 ? 0.9 : age >= 60 ? 0.65 : age >= 45 ? 0.3 : 0;
+  if (!grey) return hex;
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const target = age >= 72 ? 225 : 150;
+  return `#${c.map((v) => Math.round(v + (target - v) * grey).toString(16).padStart(2, "0")).join("")}`;
+}
+
+export function lookOf(p: Person): Look {
+  const pick = picker(personKey(p));
+  const body: Look["body"] = /^f/i.test(p.gender) ? "Female" : /^m/i.test(p.gender) ? "Male" : pick(["Male", "Female"] as const);
+  const skin = pick(["Dark", "Light"] as const);
+  const hair = pick(body === "Male" ? HAIR_MALE : HAIR_FEMALE);
+  return {
+    body, skin, skinTint: pick(SKIN[skin]), hair,
+    beard: body === "Male" && hair !== "Hair_Long" && pick([true, false, false]),
+    hairColour: aged(pick(HAIR_COLOURS), p.age),
+    uniform: UNIFORM_BY_POST[p.post] ?? "#3c3f46",
+  };
+}
+
+/**
+ * Who works each console, best fit first. Each person takes one chair; a
+ * chair nobody fits stays empty. The Ship's office desk takes whoever is
+ * left from the ship's business: captain, purser, medic, steward.
+ */
+export const STATION_POSTS: Readonly<Record<StationId, readonly string[]>> = {
+  piloting: ["pilot", "captain-pilot", "pilot-astrogator", "small-craft-pilot"],
+  astrogation: ["astrogator", "pilot-astrogator", "astrogator-engineer"],
+  engineering: ["engineer", "astrogator-engineer", "maintenance"],
+  gunnery: ["gunner", "marine"],
+  comms: ["sensor-operator", "steward", "administrator", "officer", "captain"],
+  office: ["captain", "administrator", "officer", "medic", "steward", "scientist", "maintenance"],
+};
+
+/** The order chairs are filled in, so the flight posts get their own people first. */
+const FILL_ORDER: StationId[] = ["piloting", "astrogation", "engineering", "gunnery", "comms", "office"];
+
+/** Which crew member (by index) sits at each station, if anyone. */
+export function seatsFor<P extends Person>(crew: readonly P[]): Partial<Record<StationId, number>> {
+  const taken = new Set<number>();
+  const out: Partial<Record<StationId, number>> = {};
+  for (const st of FILL_ORDER) {
+    for (const post of STATION_POSTS[st]) {
+      const i = crew.findIndex((m, k) => m.post === post && !taken.has(k));
+      if (i >= 0) { out[st] = i; taken.add(i); break; }
+    }
+  }
+  return out;
+}
+
+/** The crew as stored for this game (crew.ts writes them), or none. */
+export function storedCrew(seed: number): Person[] {
+  try {
+    const held = JSON.parse(localStorage.getItem(CREW_KEY) ?? "null") as { seed: number; crew: Person[] } | null;
+    return held && held.seed === seed ? held.crew : [];
+  } catch {
+    return [];
+  }
+}
