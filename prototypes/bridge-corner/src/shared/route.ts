@@ -1,0 +1,96 @@
+/**
+ * Courses between systems: fewest jumps, each within the drive, and, when
+ * fuel is planned for, only what the tanks allow with refuelling where the
+ * ship can (starport fuel, or a gas giant to skim with scoops). Used by
+ * Astrogation's star map and by Comms for freight two jumps out.
+ */
+import { parsecs, type Universe, type World } from "./universe";
+import { SHIP } from "./ship";
+import { portFuel } from "./refuel";
+import type { GameState } from "./game";
+
+/** What a course must allow for fuel: the tanks, what each parsec burns, and where the ship can fill up. */
+export interface FuelPlan {
+  capacity: number;
+  /** In the tanks now. */
+  start: number;
+  /** Tons a parsec of jump. */
+  perParsec: number;
+  /** Whether the ship can refuel in a system: a port that sells fuel, or a gas giant it can skim. */
+  canRefuel: (w: World) => boolean;
+}
+
+
+/**
+ * The ship's fuel plan: its tanks, its burn, where it can fill up. Courses are
+ * planned as if it sets out with full tanks; Astrogation warns when what is in
+ * them won't cover the next jump.
+ */
+export function fuelPlanFor(_g: GameState): FuelPlan {
+  return {
+    capacity: SHIP.fuelCapacity, start: SHIP.fuelCapacity, perParsec: 0.1 * SHIP.tons,
+    canRefuel: (w) => !!portFuel(w.profile.starport) || (SHIP.fuelScoops && w.pbg.gasGiants > 0),
+  };
+}
+
+/**
+ * Fewest jumps from a to b that the fuel allows: each jump within `jump`
+ * parsecs and no more than is in the tanks, filling up wherever the system
+ * can refuel (and before setting out, if here can). A system that can't
+ * refuel the ship is only a stop if the tanks hold enough to go on from it.
+ */
+export function plotFuelledCourse(u: Universe, a: World, b: World, jump: number, fuel: FuelPlan): World[] | null {
+  if (a === b) return [a];
+  type Step = { w: World; f: number; prev: Step | null };
+  const full = (w: World, f: number) => (fuel.canRefuel(w) ? fuel.capacity : f);
+  let frontier: Step[] = [{ w: a, f: full(a, fuel.start), prev: null }];
+  // The most fuel the ship has had on reaching each system: arriving again with no more is no better.
+  const best = new Map<World, number>([[a, frontier[0]!.f]]);
+  while (frontier.length) {
+    const next: Step[] = [];
+    for (const s of frontier) {
+      for (const n of u.worlds) {
+        const d = parsecs(s.w, n);
+        if (d === 0 || d > jump) continue;
+        const left = s.f - d * fuel.perParsec;
+        if (left < -1e-6) continue;
+        if (n === b) {
+          const path = [b];
+          for (let x: Step | null = s; x; x = x.prev) path.unshift(x.w);
+          return path;
+        }
+        const f = full(n, left);
+        if ((best.get(n) ?? -1) >= f) continue;
+        best.set(n, f);
+        next.push({ w: n, f, prev: s });
+      }
+    }
+    frontier = next;
+  }
+  return null;
+}
+
+/** Fewest jumps from a to b, each within `jump` parsecs, or null. */
+export function plotCourse(u: Universe, a: World, b: World, jump: number): World[] | null {
+  if (a === b) return [a];
+  const prev = new Map<World, World>([[a, a]]);
+  let frontier = [a];
+  while (frontier.length) {
+    const next: World[] = [];
+    for (const w of frontier) {
+      for (const n of u.worlds) {
+        if (prev.has(n) || parsecs(w, n) > jump) continue;
+        prev.set(n, w);
+        if (n === b) {
+          const path = [b];
+          for (let p = w; p !== a; p = prev.get(p)!) path.unshift(p);
+          path.unshift(a);
+          return path;
+        }
+        next.push(n);
+      }
+    }
+    frontier = next;
+  }
+  return null;
+}

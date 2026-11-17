@@ -23,6 +23,12 @@ import { readSettings } from "./settings";
 import { spanD } from "./rules";
 
 export const PERIOD_DAYS = 28;
+
+/** A period's maintenance: the design's, halved or doubled by an older ship's quirks. */
+export function maintenanceCost(g: GameState): number {
+  const q = g.ship.quirks ?? [];
+  return Math.round(SHIP.maintenance * (q.includes("wellMaintained") ? 0.5 : 1) * (q.includes("doubleMaint") ? 2 : 1));
+}
 /** Spare parts, Cr per ton (CRB p159). */
 export const SPARES_PRICE = 100_000;
 
@@ -35,7 +41,7 @@ export interface Fault {
   since: string;
 }
 
-const FAULT_TEXT: Record<FaultKind, string> = {
+export const FAULT_TEXT: Record<FaultKind, string> = {
   mdrive: "Manoeuvre drive damaged: Thrust -1, Pilot checks DM-1",
   jdrive: "Jump drive disabled: no jumps until it is repaired",
   weapon: "A weapon is faulty: DM-1 to attacks with it",
@@ -84,7 +90,7 @@ export function maintState(g0: GameState): MaintState {
   const g = now(g0);
   const days = dayOf(g.ship.maintDue) - dayOf(g.date);
   const months = days > 0 ? 0 : Math.floor(-days / PERIOD_DAYS) + 1;
-  const owed = months * SHIP.maintenance;
+  const owed = months * maintenanceCost(g);
   const overhaulDue = addDays(g.ship.lastOverhaul, 365);
   const late = dayOf(g.date) - dayOf(overhaulDue);
   const overhaulLate = late > 0 ? Math.floor(late / PERIOD_DAYS) + 1 : 0;
@@ -100,9 +106,9 @@ export function payMaintenance(g: GameState): GameState | null {
 }
 
 /** At a shipyard: this period's maintenance done there, which counts as the annual overhaul. */
-export function overhaul(g: GameState): GameState | null {
+export function overhaul(g: GameState, surcharge = 1): GameState | null {
   const m = maintState(g);
-  const cost = m.owed || SHIP.maintenance;
+  const cost = Math.round((m.owed || maintenanceCost(g)) * surcharge);
   if (g.ship.credits < cost) return null;
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, lastOverhaul: g.date,
     maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), maintRolled: 0 } };
@@ -196,7 +202,8 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   const d = dice(g.ship.crewSeed, faultId, "repair", attempt);
   // 1D hours, as a span of time (rules.ts spanD), seeded like the roll.
   const hours = spanD(1, rng(g.ship.crewSeed, faultId, "repair-time", attempt));
-  const effect = d(2) + r.skill + (r.who?.dm.EDU ?? 0) - 8;
+  // An older ship's quirk can make it awkward to repair (shipyard.ts).
+  const effect = d(2) + r.skill + (r.who?.dm.EDU ?? 0) + ((g.ship.quirks ?? []).includes("repairs") ? -1 : 0) - 8;
   const name = r.who?.name ?? "Nobody";
   const label = `Repairing the ${FAULT_NAME[f.kind]}`;
   const text = `${name} is on it: ${hours} hour${hours === 1 ? "" : "s"}. The bridge HUD can fast-forward; the outcome goes in the log.`;
@@ -231,8 +238,8 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
 }
 
 /** Buy spare parts at a starport: they go in the hold. */
-export function buySpares(g: GameState, tons: number, free: number): GameState | null {
-  const cost = Math.round(tons * SPARES_PRICE);
+export function buySpares(g: GameState, tons: number, free: number, surcharge = 1): GameState | null {
+  const cost = Math.round(tons * SPARES_PRICE * surcharge);
   if (tons <= 0 || tons > free || cost > g.ship.credits) return null;
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, spares: round1(g.ship.spares + tons),
     log: logged(g, `Bought ${tons} t of spare parts for Cr${cost.toLocaleString()}.`) } };

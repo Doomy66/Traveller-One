@@ -49,13 +49,18 @@ function makeWindow(display, page, title, query, maximize = true) {
     x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height, title,
     backgroundColor: "#000000",
     autoHideMenuBar: true,
-    webPreferences: { preload, contextIsolation: true, sandbox: true },
+    // Not throttled in the background: a window reloaded while covered or minimised still finishes loading.
+    webPreferences: { preload, contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
   win.setMenu(null);
   if (maximize) win.maximize();
   win.webContents.on("before-input-event", (_e, input) => {
     if (input.type === "keyDown" && input.key === "F11") win.setFullScreen(!win.isFullScreen());
     if (input.type === "keyDown" && input.key === "F12") win.webContents.toggleDevTools();
+    // Reload: F5 or Ctrl+R (the menu that would give them is hidden); with Shift, past the cache too.
+    if (input.type === "keyDown" && (input.key === "F5" || (input.control && input.key.toLowerCase() === "r"))) {
+      if (input.shift) win.webContents.reloadIgnoringCache(); else win.webContents.reload();
+    }
   });
   load(win, page, query);
   return win;

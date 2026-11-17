@@ -123,3 +123,8 @@ html, body {
 #where #pay[disabled] { opacity: 0.5; cursor: default; }
 #where #paymaint { margin-left: 6px; padding: 1px 8px; background: transparent; color: #ffc96b; border: 1px solid #ffc96b; border-radius: 3px; font: 600 11px "Segoe UI", system-ui, sans-serif; cursor: pointer; pointer-events: auto; }
 #where #paymaint[disabled] { opacity: 0.5; cursor: default; }
+
+/* Offered on the loading screen if it takes too long. */
+.loading-stuck { margin-top: 18px; font-size: 13px; letter-spacing: 0.04em; text-transform: none; color: #9fb3c8; }
+.loading-stuck button { margin: 0 6px; padding: 5px 14px; background: #0d141c; color: #cfe8ff; border: 1px solid #2a3a4a; border-radius: 4px; font: inherit; cursor: pointer; }
+.loading-stuck span { opacity: 0.7; }

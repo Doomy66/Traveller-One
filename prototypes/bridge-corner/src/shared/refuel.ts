@@ -61,13 +61,13 @@ function pending(g: GameState): number {
 }
 
 /** What can be done about fuel here and now. */
-export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined): FuelOption[] {
+export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined, surcharge = 1): FuelOption[] {
   const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - pending(g)) * 10) / 10);
   const out: FuelOption[] = [];
   const port = loc.mode === "docked" ? main && portOf(main) : loc.mode === "landed" ? portOf(at) : null;
   if (port && room > 0.5) {
     for (const kind of gradesAt(port)) {
-      const cost = Math.round(room * PRICE[kind]);
+      const cost = Math.round(room * PRICE[kind] * surcharge);
       const broke = cost > g.ship.credits ? { blocked: `Not enough credits: Cr${g.ship.credits.toLocaleString()}` } : {};
       out.push({
         label: `Buy ${Math.round(room)} t ${kind} fuel, Cr${cost.toLocaleString()}`, task: "Refuelling", timeText: "up to 6 hours", hours: () => spanD(1),

@@ -16,7 +16,10 @@ import type { StarSystem } from "@planethex/gen/system";
 import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import { starShadowAu } from "@planethex/gen/system";
 import { diameterKm } from "@planethex/gen/star";
-import type { Body, BodyKind } from "../shared/bodies";
+import { portOf, type Body, type BodyKind } from "../shared/bodies";
+
+/** A starport's class letter colour, as on the star map: A and B (shipyards, refined fuel) stand out. */
+const PORT_INK: Record<string, string> = { A: "#7dffb0", B: "#5fd4ff", C: "#cfe8ff", D: "#9fb3c8", E: "#7f8fa3", F: "#9fb3c8", G: "#7f8fa3", H: "#7f8fa3" };
 
 export type { Body };
 
@@ -216,12 +219,27 @@ export function mountSystemView(
           ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, 1.3, 0, Math.PI * 2); ctx.fill();
         }
       }
-      const labelled = b === selected || b === hover || b.main || b.kind === "giant" || b.kind === "highport"
+      // A starport: a ring in its class colour round the body, and the class after its name.
+      const port = portOf(b);
+      if (port) {
+        ctx.strokeStyle = PORT_INK[port] ?? "#9fb3c8";
+        ctx.lineWidth = b.main ? 2 : 1.2;
+        ctx.beginPath(); ctx.arc(x, y, size + 3.5, 0, Math.PI * 2); ctx.stroke();
+        ctx.lineWidth = 1;
+      }
+      const labelled = b === selected || b === hover || b.main || !!port || b.kind === "giant" || b.kind === "highport"
         || (b.kind === "moon" && ((b.orbitKm ?? 0) / AU_KM) * view.scale > 40);
       if (labelled) {
-        ctx.font = `${b === selected ? "600 " : ""}${b.kind === "moon" || b.kind === "highport" ? 11 : 12}px Segoe UI, sans-serif`;
-        ctx.fillStyle = b === selected || b === hover ? "#ffffff" : "rgba(207,232,255,0.75)";
+        const fs = b.kind === "moon" || b.kind === "highport" ? 11 : 12;
+        ctx.font = `${b === selected || b.main ? "600 " : ""}${fs}px Segoe UI, sans-serif`;
+        ctx.fillStyle = b === selected || b === hover ? "#ffffff" : b.main ? "#e8f6ff" : "rgba(207,232,255,0.75)";
         ctx.fillText(b.name, x + size + 6, y + 4);
+        if (port) {
+          const nameW = ctx.measureText(b.name).width;
+          ctx.font = `700 ${fs}px Segoe UI, sans-serif`;
+          ctx.fillStyle = PORT_INK[port] ?? "#9fb3c8";
+          ctx.fillText(`${b.main ? "starport " : "port "}${port}`, x + size + 6 + nameW + 6, y + 4);
+        }
       }
       if (b === selected) {
         ctx.strokeStyle = "#7dffb0";
@@ -257,7 +275,7 @@ export function mountSystemView(
     ctx.fillStyle = "rgba(207,232,255,0.8)";
     ctx.fillText(bar.text, 20 + bar.px, h - 40);
     ctx.fillStyle = "rgba(111,138,163,0.85)";
-    ctx.fillText("To scale. Red rings are jump shadows. Wheel: zoom · drag: pan · right-drag: rotate and tilt · double-click a body: centre on it · S: ship · A: whole system", 14, h - 16);
+    ctx.fillText("To scale. Red rings are jump shadows; a coloured ring and letter mark a starport (A green, B blue). Wheel: zoom · drag: pan · right-drag: rotate and tilt · double-click a body: centre on it · S: ship · A: whole system", 14, h - 16);
     raf = requestAnimationFrame(draw);
   };
   raf = requestAnimationFrame(draw);

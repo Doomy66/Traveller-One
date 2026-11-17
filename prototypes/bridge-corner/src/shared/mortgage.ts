@@ -1,0 +1,196 @@
+/**
+ * The ship's mortgage (Mongoose 2022 Core Rulebook): the bank lends the ship's
+ * price, less any ship shares, and is paid 1/240 of that a month for 480
+ * months (40 years), twice what it lent. The game's month is the four-week
+ * period salaries and maintenance use.
+ *
+ * Three numbers are kept apart, because the shares come and go with the crew:
+ *
+ * - the purchase price: the design's (ship.ts);
+ * - what has been repaid so far (ShipState.mortgageRepaid; Settings can set
+ *   it, the Ship's office only pays);
+ * - the ship shares counting against it now: the crew's, pooled while they
+ *   are aboard (funds.ts), each MCr1 off the price.
+ *
+ * So the loan and its payments are worked out afresh from those three: more
+ * shares, smaller payments and less left to pay; a shareholder leaving, the
+ * other way.
+ *
+ * Falling behind (a house rule; the book only says the bank will act):
+ * - each payment missed costs a late fee of 10% of it;
+ * - two behind, the bank flags the ship: at Imperial class A and B starports
+ *   services cost 10% more and there are no freight or mail contracts;
+ * - three behind, a final demand: everything owed within 28 days;
+ * - ignored, the ship is repossessed at the next class A or B starport and
+ *   sold, half its price, the bank taking what it is owed and the rest going
+ *   to the ship's account.
+ * Paying all that is owed clears it. So does refinancing, at a class A or B
+ * starport: the arrears and fees and a charge are
+ * rolled into the loan (the charge 2% of what is left), and the payments drop by a quarter, so there are more
+ * of them and more to pay in all.
+ */
+import { addDays, now, type GameState } from "./game";
+import { SHIP } from "./ship";
+import { pooledShares } from "./funds";
+import { readSettings } from "./settings";
+import { dayOf, type World } from "./universe";
+
+export const MORTGAGE_DAYS = 28;
+/** Payments over the term, and what each is of the amount lent. */
+export const MORTGAGE_PAYMENTS = 480;
+const PAYMENT_SHARE = 1 / 240;
+/** What a ship share is worth against the price, Cr. */
+export const SHARE_CR = 1_000_000;
+/** A missed payment's late fee, as part of the payment. */
+export const LATE_FEE = 0.1;
+/** What a flagged ship pays for services at Imperial A and B starports. */
+export const FLAG_SURCHARGE = 1.1;
+/** Days a final demand gives to pay. */
+export const DEMAND_DAYS = 28;
+/** Refinancing: the charge, on what is left, and what the payments become. */
+export const REFI_CHARGE = 0.02;
+export const REFI_PAYMENT = 0.75;
+/** What a repossessed ship sells for, of its price. */
+export const REPO_SALE = 0.5;
+
+export interface MortgageState {
+  /** The ship's price, Cr. */
+  price: number;
+  /** Ship shares counting against it now, and what they take off, Cr. */
+  shares: number;
+  sharesCr: number;
+  /** What the bank lends (price less shares), and what it is paid back in all (twice that, plus anything refinancing added). */
+  lent: number;
+  total: number;
+  repaid: number;
+  /** Still to pay, Cr; 0 once paid off. */
+  left: number;
+  /** What is still owed of the loan itself, without the interest to come: what settling it now would take. */
+  principalLeft: number;
+  /** A payment, Cr. */
+  payment: number;
+  paymentsLeft: number;
+  /** Payments that have fallen due unpaid, their late fees, and all that is owed now. */
+  months: number;
+  fees: number;
+  owed: number;
+  /** The earliest unpaid payment (if any), else the next; days to it (negative: overdue). */
+  due: string;
+  days: number;
+  canPay: boolean;
+  paidOff: boolean;
+  /** Two or more behind: the bank has flagged the ship. */
+  flagged: boolean;
+  /** Three or more behind: everything owed must be paid by this date, or the ship is repossessed. */
+  demandBy?: string;
+  /** Days to the demand's deadline (negative: past it). */
+  demandDays?: number;
+  /** Times it has been refinanced. */
+  refinanced: number;
+}
+
+export function mortgageState(g0: GameState): MortgageState {
+  const g = now(g0);
+  const refi = g.ship.mortgageRefi ?? { factor: 1, extra: 0, times: 0 };
+  const price = g.ship.price ?? Math.round(SHIP.cost * 1_000_000);
+  const shares = pooledShares(g);
+  const sharesCr = Math.min(price, shares * SHARE_CR);
+  const lent = price - sharesCr;
+  const total = lent * 2 + refi.extra;
+  const repaid = Math.max(0, g.ship.mortgageRepaid ?? 0);
+  const left = Math.max(0, total - repaid);
+  const payment = left > 0 ? Math.min(left, Math.round(lent * PAYMENT_SHARE * refi.factor)) : 0;
+  const due = g.ship.mortgageDue;
+  const days = dayOf(due) - dayOf(g.date);
+  const months = left > 0 && days <= 0 ? Math.floor(-days / MORTGAGE_DAYS) + 1 : 0;
+  const arrears = Math.min(left, months * payment);
+  const fees = months * Math.round(payment * LATE_FEE);
+  const owed = arrears + fees;
+  // The third missed payment fell due two periods after the first; the demand runs 28 days from it.
+  const demandBy = months >= 3 ? addDays(due, 2 * MORTGAGE_DAYS + DEMAND_DAYS) : undefined;
+  return {
+    price, shares, sharesCr, lent, total, repaid, left, payment,
+    // Each payment is half loan, half interest (paid back twice over), so half of what's repaid came off the loan.
+    principalLeft: left > 0 ? Math.max(0, Math.round(lent - repaid / 2)) : 0,
+    paymentsLeft: payment > 0 ? Math.ceil(left / payment) : 0,
+    months, fees, owed, due, days, canPay: owed > 0 && g.ship.credits >= owed, paidOff: left <= 0,
+    flagged: months >= 2,
+    ...(demandBy ? { demandBy, demandDays: dayOf(demandBy) - dayOf(g.date) } : {}),
+    refinanced: refi.times,
+  };
+}
+
+const logged = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 12);
+
+/** Pay what has fallen due, late fees and all. Null if nothing is due or the account can't cover it. */
+export function payMortgage(g: GameState): GameState | null {
+  const m = mortgageState(g);
+  if (!m.canPay) return null;
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, mortgageRepaid: m.repaid + (m.owed - m.fees),
+    mortgageDue: addDays(g.ship.mortgageDue, m.months * MORTGAGE_DAYS),
+    log: logged(g, `Paid the mortgage: Cr${m.owed.toLocaleString()}${m.fees ? `, Cr${m.fees.toLocaleString()} of it late fees` : ""}.`) } };
+}
+
+/** With the setting on, pay it as it falls due (if the account can). */
+export function autoPayMortgage(g: GameState): GameState | null {
+  return readSettings().autoPayMortgage ? payMortgage(g) : null;
+}
+
+/** A class A or B starport: where the bank can refinance, and where a flag or repossession bites. */
+export function bankPort(w: World): boolean {
+  return w.profile.starport === "A" || w.profile.starport === "B";
+}
+
+/** What services cost here for this ship: 10% more at an Imperial A or B starport while the bank has it flagged. */
+export function surchargeAt(g: GameState, w: World): number {
+  return mortgageState(g).flagged && bankPort(w) && /^Im/.test(w.allegiance) ? FLAG_SURCHARGE : 1;
+}
+
+/** Whether this port's shippers and post office will deal with the ship: not at Imperial A and B starports while it is flagged. */
+export function contractsRefused(g: GameState, w: World): boolean {
+  return surchargeAt(g, w) > 1;
+}
+
+/** What refinancing would come to now: the new payment, how many, and the charge. */
+export function refinanceTerms(g: GameState): { charge: number; payment: number; paymentsLeft: number; total: number } {
+  const m = mortgageState(g);
+  const charge = Math.round(REFI_CHARGE * m.left);
+  const left = m.left + m.fees + charge;
+  const payment = Math.round(m.payment * REFI_PAYMENT);
+  return { charge, payment, paymentsLeft: payment > 0 ? Math.ceil(left / payment) : 0, total: m.total + m.fees + charge };
+}
+
+/** Refinance (at a bank port): arrears, fees and the charge rolled in, payments a quarter lower, the next one four weeks on. */
+export function refinance(g: GameState): GameState {
+  const m = mortgageState(g);
+  const t = refinanceTerms(g);
+  const refi = g.ship.mortgageRefi ?? { factor: 1, extra: 0, times: 0 };
+  return { ...g, ship: { ...g.ship,
+    mortgageRefi: { factor: refi.factor * REFI_PAYMENT, extra: refi.extra + m.fees + t.charge, times: refi.times + 1 },
+    mortgageDue: addDays(now(g).date, MORTGAGE_DAYS),
+    log: logged(g, `Refinanced the mortgage: Cr${(m.fees + t.charge).toLocaleString()} added, payments now Cr${t.payment.toLocaleString()}.`) } };
+}
+
+/**
+ * Past the final demand and at a bank port: the ship is impounded and sold.
+ * The bank takes what it is owed; anything over goes to the account. Null if
+ * it doesn't happen here and now.
+ */
+export function repossessIfDue(g: GameState, w: World): GameState | null {
+  if (g.ship.repossessed || g.ship.trip || g.ship.jump) return null;
+  const m = mortgageState(g);
+  if (m.demandDays === undefined || m.demandDays >= 0 || !bankPort(w)) return null;
+  if (g.ship.loc.mode !== "docked" && g.ship.loc.mode !== "landed") return null;
+  const sale = Math.round(m.price * REPO_SALE);
+  const debt = m.principalLeft + m.fees;
+  const over = Math.max(0, sale - debt);
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits + over,
+    repossessed: { date: g.date, where: w.name, sale, debt },
+    log: logged(g, `The bank repossessed the ship at ${w.name}: sold for Cr${sale.toLocaleString()} against Cr${debt.toLocaleString()} owed${over ? `; Cr${over.toLocaleString()} came back` : ""}.`) } };
+}
+
+/** A new ship after a repossession: a fresh mortgage on it, the next payment four weeks on. */
+export function freshMortgage(g: GameState): GameState {
+  const { repossessed: _r, mortgageRefi: _f, ...ship } = g.ship;
+  return { ...g, ship: { ...ship, mortgageRepaid: 0, mortgageDue: addDays(g.date, MORTGAGE_DAYS) } };
+}

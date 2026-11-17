@@ -10,10 +10,14 @@
  */
 import type { Universe, World } from "../shared/universe";
 import { parsecs } from "../shared/universe";
+import { plotCourse, plotFuelledCourse, type FuelPlan } from "../shared/route";
+export { plotCourse, plotFuelledCourse, type FuelPlan };
 import { subsectorLetter } from "@planethex/location";
 
 export interface StarMapOptions {
   jump: number;
+  /** Plot only courses the fuel allows, refuelling where it can. */
+  fuel?: FuelPlan;
   /** The plotted course, here first, or null for none. */
   onSelect: (target: World | null, course: World[] | null) => void;
 }
@@ -97,30 +101,6 @@ function polityColour(code: string): string | null {
   return `${100 + (h & 0x7f)},${100 + ((h >> 7) & 0x7f)},${100 + ((h >> 14) & 0x7f)}`;
 }
 
-/** Fewest jumps from a to b, each within `jump` parsecs, or null. */
-export function plotCourse(u: Universe, a: World, b: World, jump: number): World[] | null {
-  if (a === b) return [a];
-  const prev = new Map<World, World>([[a, a]]);
-  let frontier = [a];
-  while (frontier.length) {
-    const next: World[] = [];
-    for (const w of frontier) {
-      for (const n of u.worlds) {
-        if (prev.has(n) || parsecs(w, n) > jump) continue;
-        prev.set(n, w);
-        if (n === b) {
-          const path = [b];
-          for (let p = w; p !== a; p = prev.get(p)!) path.unshift(p);
-          path.unshift(a);
-          return path;
-        }
-        next.push(n);
-      }
-    }
-    frontier = next;
-  }
-  return null;
-}
 
 /** Where the map was looking when last closed, so a redraw does not lose it. */
 let lastView: { at: string; cx: number; cy: number; scale: number } | null = null;
@@ -234,6 +214,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   const lctx = layer.getContext("2d")!;
 
   let here = start;
+  const courseTo = (t: World) => (opts.fuel ? plotFuelledCourse(u, here, t, opts.jump, opts.fuel) : plotCourse(u, here, t, opts.jump));
   let target: World | null = null;
   let course: World[] | null = null;
   let hover: World | null = null;
@@ -470,7 +451,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     if (wasDrag) return;
     const s = nearest(e);
     target = s && s !== here ? s : null;
-    course = target ? plotCourse(u, here, target, opts.jump) : null;
+    course = target ? courseTo(target) : null;
     opts.onSelect(target, course);
   });
   canvas.addEventListener("wheel", (e) => {
@@ -488,7 +469,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     dispose() { lastView = { at: here.at, cx, cy, scale }; cancelAnimationFrame(raf); ro.disconnect(); canvas.remove(); key.remove(); views.remove(); },
     select(s, centre = false) {
       target = s && s !== here ? s : null;
-      course = target ? plotCourse(u, here, target, opts.jump) : null;
+      course = target ? courseTo(target) : null;
       if (target && centre) [cx, cy] = places.get(target)!;
       dirty = true;
       opts.onSelect(target, course);

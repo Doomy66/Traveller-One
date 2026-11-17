@@ -65,6 +65,11 @@ function jumpOf(d: Design): number {
   return j === undefined ? 0 : typeof j === "number" ? j : j.rating;
 }
 
+/** A design's summary (throws if the text is not a design). */
+export function shipOf(text: string, name: string): Ship {
+  return shipFrom(text, name);
+}
+
 function shipFrom(text: string, name: string): Ship {
   const design = parse(text);
   if (!design) throw new Error("The ship design could not be read.");

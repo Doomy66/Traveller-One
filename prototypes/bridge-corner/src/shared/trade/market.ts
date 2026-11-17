@@ -26,6 +26,7 @@ import {
   SUPPLIER_BROKER, LOCAL_BROKER, type Code, type Good, type LotSize,
 } from "./tables";
 import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
+import { fuelPlanFor, plotFuelledCourse } from "../route";
 
 // ---- Dice, seeded -------------------------------------------------------------
 
@@ -155,7 +156,9 @@ export function localBroker(w: World, period: number): Dealer & { skill: number 
 
 /** Who deals for the ship at this world now: the local broker if one is hired, else the crew's. */
 export function dealerAt(g: GameState, w: World, crew: readonly CrewMember[]): Dealer {
-  return g.ship.market?.[`${w.at}|${periodOf(g.date)}|broker`] ? localBroker(w, periodOf(g.date)) : crewBroker(crew);
+  const d = g.ship.market?.[`${w.at}|${periodOf(g.date)}|broker`] ? localBroker(w, periodOf(g.date)) : crewBroker(crew);
+  // A black-listed ship (an older ship's quirk) deals at DM-1.
+  return (g.ship.quirks ?? []).includes("blacklisted") ? { ...d, dm: d.dm - 1 } : d;
 }
 
 // ---- Prices ----------------------------------------------------------------------
@@ -299,7 +302,15 @@ export interface FreightLot {
 
 export interface Route {
   to: World;
+  /** Straight-line distance, parsecs (the traffic DM's). */
   parsecs: number;
+  /** The course: the jumps it takes and each leg's parsecs. */
+  jumps: number;
+  legs: number[];
+  /** Freight pay a ton: the book's rate for the parsecs travelled, all legs together. */
+  rate: number;
+  /** Tons of freight on offer: every lot the book's rolls give, added up, less what the ship has taken this period. */
+  freight: number;
   btn: number;
   label: string;
   lots: FreightLot[];
@@ -307,7 +318,10 @@ export interface Route {
   mail?: { id: string; containers: number; fee: number };
 }
 
-/** Days allowed to deliver freight: a week in jump, and two more to reach port. */
+/** How far out freight and mail are offered: worlds this many jumps away, along a course the fuel allows. */
+export const FREIGHT_JUMPS = 2;
+
+/** Days allowed to deliver freight, for each jump on the way: a week in jump, and two more to reach port. */
 export const FREIGHT_DAYS = 21;
 
 /**
@@ -324,47 +338,67 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
   const today = dayOf(g.date);
   const shunned = (g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > today);
   const noMail = !!g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > today;
+  // Worlds the ship can reach in up to two jumps, refuelling on the way where it can.
+  const reach = Math.max(1, SHIP.jump);
+  const fuel = fuelPlanFor(g);
   return u.worlds
     .filter((w) => w !== here && canTrade(w))
     .map((w) => ({ w, pc: parsecs(here, w) }))
-    .filter(({ pc }) => pc <= Math.max(1, SHIP.jump))
-    .sort((a, c) => a.pc - c.pc || a.w.name.localeCompare(c.w.name))
+    .filter(({ pc }) => pc <= reach * FREIGHT_JUMPS)
     .map(({ w, pc }) => {
+      const course = pc <= reach ? [here, w] : plotFuelledCourse(u, here, w, reach, fuel);
+      return { w, pc, course };
+    })
+    .filter((x): x is { w: World; pc: number; course: World[] } => !!x.course && x.course.length - 1 <= FREIGHT_JUMPS)
+    .sort((a, c) => a.course.length - c.course.length || a.pc - c.pc || a.w.name.localeCompare(c.w.name))
+    .map(({ w, pc, course }) => {
+      // Paid by the parsecs travelled, all the legs together, at the book's rate for that distance (6 pc at most, the table's end).
+      const legs = course.slice(1).map((s, i) => parsecs(course[i]!, s));
+      const rate = FREIGHT_RATE[Math.min(6, Math.max(1, legs.reduce((t, l) => t + l, 0)))]!;
       const d = dice(here.at, w.at, period, "freight");
       const btn = btnOf(here, w, pc);
       // The broker's Average (8+) check, its Effect a DM to the traffic.
       const effect = d.roll(2) + b.dm + charDM - 8;
       const traffic = hereDM + freightWorldDM(w.profile.population, w.profile.starport, w.profile.tech, w.zone) - (pc - 1) + routeTrafficDM(btn);
+      // The book's major, minor and incidental lots, rolled as it says, then simply added up:
+      // the ship takes as many tons as it wants of the total.
       const lots: FreightLot[] = [];
       for (const size of ["major", "minor", "incidental"] as LotSize[]) {
         const s = LOTS[size];
         const n = d.roll(freightLotDice(d.roll(2) + effect + s.dm + traffic));
         for (let i = 0; i < n; i++) {
           const tons = d.roll(s.dice) * s.times;
-          const id = `${here.at}>${w.at}|${period}|${size}|${i}`;
-          if (!taken[`taken|${id}`]) lots.push({ id, size, tons, fee: FREIGHT_RATE[Math.min(6, pc)]! * tons });
+          lots.push({ id: `${here.at}>${w.at}|${period}|${size}|${i}`, size, tons, fee: rate * tons });
         }
       }
+      const freight = Math.max(0, lots.reduce((t, l) => t + l.tons, 0) - (taken[freightKey(here, w, period)] ?? 0));
       // Mail: 2D + the traffic DM banded + armed + low tech + SOC, on 12+.
       const m = d.roll(2) + mailTrafficDM(traffic + effect) + (SHIP.armed ? 2 : 0) + (here.profile.tech <= 5 ? -4 : 0) + soc;
       const mailId = `${here.at}>${w.at}|${period}|mail`;
       const containers = d.roll(1);
       const mail = m >= MAIL.target && !taken[`taken|${mailId}`] && !noMail ? { id: mailId, containers, fee: containers * MAIL.fee } : undefined;
-      return { to: w, parsecs: pc, btn, label: routeLabel(btn), lots: shunned ? [] : lots.sort((x, y) => y.tons - x.tons), ...(mail ? { mail } : {}) };
+      return { to: w, parsecs: pc, jumps: legs.length, legs, rate, freight: shunned ? 0 : freight, btn, label: routeLabel(btn), lots: shunned ? [] : lots.sort((x, y) => y.tons - x.tons), ...(mail ? { mail } : {}) };
     });
 }
 
-/** Load freight lots and/or mail for a destination. Throws if the hold cannot take them. */
-export function loadFreight(g: GameState, here: World, route: Route, lotIds: string[], mail: boolean): GameState {
-  const lots = route.lots.filter((l) => lotIds.includes(l.id));
+/** The market record of freight tons taken from here to there this period. */
+function freightKey(here: World, to: World, period: number): string {
+  return `taken|${here.at}>${to.at}|${period}|freight`;
+}
+
+/** Load tons of freight and/or the mail for a destination. Throws, saying why, if it can't. */
+export function loadFreight(g: GameState, here: World, route: Route, freightTons: number, mail: boolean): GameState {
+  const ft = Math.max(0, Math.floor(freightTons));
+  if (ft > route.freight) throw new Error(`There are only ${route.freight} tons of freight for ${route.to.name}.`);
   const mailTons = mail && route.mail ? route.mail.containers * MAIL.tonsPerContainer : 0;
-  const tons = lots.reduce((s, l) => s + l.tons, 0) + mailTons;
+  const tons = ft + mailTons;
   if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`That is ${tons} tons; the hold has room for ${SHIP.cargoCapacity - cargoTons(g)}.`);
   const period = periodOf(g.date);
   const market = prune(g.ship.market ?? {}, period);
-  const due = addDays(g.date, FREIGHT_DAYS);
-  const added: Lot[] = lots.map((l) => ({ kind: "freight", id: l.id, tons: l.tons, from: here.at, to: route.to.at, fee: l.fee, due }));
-  for (const l of lots) market[`taken|${l.id}`] = 1;
+  const due = addDays(g.date, FREIGHT_DAYS * Math.max(1, route.jumps));
+  const key = freightKey(here, route.to, period);
+  const added: Lot[] = ft ? [{ kind: "freight", id: `${key.slice(6)}|${market[key] ?? 0}`, tons: ft, from: here.at, to: route.to.at, fee: route.rate * ft, due }] : [];
+  if (ft) market[key] = (market[key] ?? 0) + ft;
   if (mail && route.mail) {
     added.push({ kind: "mail", id: route.mail.id, tons: mailTons, containers: route.mail.containers, from: here.at, to: route.to.at, fee: route.mail.fee });
     market[`taken|${route.mail.id}`] = 1;

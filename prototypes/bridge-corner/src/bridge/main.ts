@@ -5,6 +5,8 @@ import { buildSpace } from "./space";
 import { buildConsoles, chairs, crewChairs, showIndicator, type Console } from "./consoles";
 import { seatCrew } from "./seated";
 import { makePeople } from "./people";
+import { buildSkim } from "./skim";
+import { mortgageState, payMortgage } from "../shared/mortgage";
 import { storedCrew } from "../shared/looks";
 import { CREW_KEY } from "../shared/payroll";
 import { buildCanopy } from "./canopy";
@@ -31,6 +33,15 @@ const label = document.getElementById("label")!;
 const overlay = document.getElementById("overlay")!;
 const overlayFrame = document.getElementById("overlay-frame") as HTMLIFrameElement;
 const loading = document.getElementById("loading")!;
+// Still powering up after 20 seconds: offer a way out.
+setTimeout(() => {
+  if (!loading.isConnected) return;
+  const p = document.createElement("div");
+  p.className = "loading-stuck";
+  p.innerHTML = `This is taking a while. <button type="button">Reload</button> <span>(or press F5)</span>`;
+  p.querySelector("button")!.addEventListener("click", () => location.reload());
+  loading.append(p);
+}, 20_000);
 const where = document.getElementById("where")!;
 const target = document.getElementById("target")!;
 
@@ -213,6 +224,9 @@ async function main(): Promise<void> {
     }, 10_000);
   }
   window.addEventListener("keydown", (e) => {
+    // Typing in a box: the keys are the box's, not shortcuts.
+    const tgt = e.target as HTMLElement | null;
+    if (tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName))) return;
     if (e.key === "q" || e.key === "Q") {
       applyQuality(quality === "high" ? "medium" : quality === "medium" ? "low" : "high");
       writeSettings({ ...readSettings(), quality });
@@ -259,6 +273,7 @@ async function main(): Promise<void> {
     const highport = buildHighport(scene);
     for (const m of highport.root.getChildMeshes()) space.addOutside(m);
     const streaks = buildStreaks(scene);
+    const skim = buildSkim(scene, space, camera);
 
     // The system as it was when the state last changed (a trip is played
     // against the system as it was when it set out).
@@ -400,7 +415,10 @@ async function main(): Promise<void> {
         } else target.hidden = true;
       }
       const d0 = Math.max(v.body.diameterKm * 1.5, 15000);
-      space.setNear(shownBody === `${g.at}|${v.body.key}` ? d0 / (d0 + v.km) : 0);
+      const nearNow = shownBody === `${g.at}|${v.body.key}` ? d0 / (d0 + v.km) : 0;
+      space.setNear(nearNow);
+      // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts).
+      skim.frame(g, nearNow);
       const t = g.ship.trip;
       const p = t ? progress(t) : 0;
       // The starfield follows the real speed, on a log scale: moving at once,
@@ -464,10 +482,11 @@ async function main(): Promise<void> {
           <button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button></div>`).join("");
       }
       // The processor refining unrefined fuel, on its own: how long until it is all done, and a button to wait for it.
-      const rh = j ? 0 : refiningHours(now(g));
+      // In jump too: the jump's own fuel went at the start, and the processor works on what is left.
+      const rh = refiningHours(now(g));
       if (rh > 0 && !(g.ship.busy?.tasks ?? []).some((k) => k.label === WAIT_REFINING)) {
         body += `<div class="trip">Refining fuel · <b>${hms(rh)}</b> to go
-          ${t ? "" : `<button type="button" id="ffrefine" title="Wait here until it is all refined, fast-forwarded">&#x23E9;</button>`}</div>`;
+          ${t || j ? "" : `<button type="button" id="ffrefine" title="Wait here until it is all refined, fast-forwarded">&#x23E9;</button>`}</div>`;
       }
       // Pay owed to the crew, with a button to pay it.
       const payroll = readPayroll(g.ship.crewSeed);
@@ -480,6 +499,15 @@ async function main(): Promise<void> {
       if (ms.months) {
         body += `<div class="pay">Maintenance due <b>Cr${ms.owed.toLocaleString()}</b>
           <button type="button" id="paymaint" ${ms.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
+      }
+      const mg = mortgageState(g);
+      if (g.ship.repossessed) {
+        body += `<div class="pay">Repossessed by the bank at ${g.ship.repossessed.where}</div>`;
+      } else if (mg.months) {
+        body += `<div class="pay">Mortgage due <b>Cr${mg.owed.toLocaleString()}</b>${mg.fees ? " with late fees" : ""}
+          <button type="button" id="paymortgage" ${mg.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
+        if (mg.demandBy) body += `<div class="pay">Final demand: pay by ${mg.demandBy} or lose the ship</div>`;
+        else if (mg.flagged) body += `<div class="pay">The bank has flagged the ship</div>`;
       }
       // Redrawn several times a second, so only when it has changed; the buttons are handled on
       // pointer-down by one listener on the panel (below), so a redraw mid-click cannot lose them.
@@ -494,6 +522,7 @@ async function main(): Promise<void> {
       e.preventDefault();
       if (btn.id === "pay") payCrew(latest, readPayroll(latest.ship.crewSeed));
       else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
+      else if (btn.id === "paymortgage") { const next = payMortgage(latest); if (next) writeGame(next); }
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
       else if (btn.id === "ff") fastForward();
       else if (btn.id === "ffrefine") {

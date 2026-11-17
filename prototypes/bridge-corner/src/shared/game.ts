@@ -164,6 +164,17 @@ export interface ShipState {
   fundUnits?: number;
   /** The next pay day (imperial date): salaries fall due every four weeks (payroll.ts). */
   payDue: string;
+  /** The next mortgage payment (every four weeks), and what has been repaid so far, Cr (mortgage.ts). */
+  mortgageDue: string;
+  mortgageRepaid?: number;
+  /** What the ship cost when bought (a used one less than new), Cr; unset, the design's price. */
+  price?: number;
+  /** Quirks an older ship came with (shipyard.ts). */
+  quirks?: import("./shipyard").QuirkId[];
+  /** Refinancing: payments scaled by `factor`, `extra` Cr added to what is owed in all, how many times. */
+  mortgageRefi?: { factor: number; extra: number; times: number };
+  /** The bank took the ship (mortgage.ts): when, where, what it sold for and what was owed. */
+  repossessed?: { date: string; where: string; sale: number; debt: number };
   /** The seed the crew were rolled from (Char-Gen), so they are always the same people. */
   crewSeed: number;
   /** Tons of fuel in the tanks. */
@@ -205,6 +216,7 @@ function freshShip(loc: Location = { mode: "orbit", body: "main" }): ShipState {
     loc,
     credits: 100_000,
     payDue: "",
+    mortgageDue: "",
     crewSeed: Math.floor(Math.random() * 2 ** 31),
     fuel: SHIP.fuelCapacity,
     hold: [],
@@ -234,6 +246,8 @@ export function readGame(): GameState | null {
     delete (ship as { cargo?: number }).cargo;
     // Saves from before the crew were paid: the first pay day four weeks on.
     if (typeof held.payDue !== "string" || !held.payDue) ship.payDue = addDays(s.date, 28);
+    // Saves from before the mortgage: the first payment four weeks on, nothing repaid yet.
+    if (typeof held.mortgageDue !== "string" || !held.mortgageDue) ship.mortgageDue = addDays(s.date, 28);
     // Saves from before the crew came from Char-Gen.
     if (typeof held.crewSeed !== "number") ship.crewSeed = 1105;
     // Saves from before locations had only "orbit" or "jumpPoint".
@@ -439,7 +453,10 @@ export function startState(u: Universe): GameState {
   // A new game starts docked at the highport where there is one.
   const loc: Location = starportOf(start.uwp, start.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
   // The crew are paid four weeks after the game begins, and every four weeks after.
-  const state = { at: start.at, date: u.date, hour: 0, ship: { ...freshShip(loc), payDue: addDays(u.date, 28), maintDue: addDays(u.date, 28), lastOverhaul: u.date } };
+  const fresh = freshShip(loc);
+  // The account's record starts with the game, so the Ship's office graph covers all of it.
+  const state = { at: start.at, date: u.date, hour: 0, ship: { ...fresh, payDue: addDays(u.date, 28), mortgageDue: addDays(u.date, 28), maintDue: addDays(u.date, 28), lastOverhaul: u.date,
+    ledger: [{ h: dayFromEpoch(dateOrEpoch(u.date)) * 24, date: u.date, hour: 0, credits: fresh.credits }] } };
   writeGame(state);
   return state;
 }
