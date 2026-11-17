@@ -25,11 +25,13 @@ export interface Settings {
   poolShipShares: boolean;
   /** The crew's mustering-out cash buys them a share of the ship's account; they cash it in, profit or loss, when they leave. */
   poolCredits: boolean;
+  /** The crew drawn in their chairs on the bridge; off, the chairs are empty. */
+  showAvatars: boolean;
 }
 
 export const SETTINGS_KEY = "traveller1.settings";
 const KEY = SETTINGS_KEY;
-const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false };
+const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false, showAvatars: true };
 
 export function readSettings(): Settings {
   try {

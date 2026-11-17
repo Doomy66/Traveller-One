@@ -141,11 +141,11 @@ export interface Dealer {
   cut: number;
 }
 
-/** The crew member best at Broker: the ship's own dealer. */
+/** The crew member who deals best: Broker plus the better of EDU and SOC (as the deal's roll takes them). */
 export function crewBroker(crew: readonly CrewMember[]): Dealer & { member?: CrewMember } {
-  let best: CrewMember | undefined, lv = -3;
-  for (const m of crew) { const s = skillOf(m, "Broker"); if (s > lv) { lv = s; best = m; } }
-  return { name: best?.name ?? "nobody", dm: lv, cut: 0, member: best };
+  let best: CrewMember | undefined, top = -Infinity;
+  for (const m of crew) { const s = skillOf(m, "Broker") + Math.max(m.dm.EDU, m.dm.SOC); if (s > top) { top = s; best = m; } }
+  return { name: best?.name ?? "nobody", dm: best ? skillOf(best, "Broker") : -3, cut: 0, member: best };
 }
 
 /** The local broker for hire at a world this period: skill 2D/3. */

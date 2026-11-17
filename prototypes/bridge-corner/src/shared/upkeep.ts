@@ -176,11 +176,12 @@ export function applyFaults(g: GameState): void {
   SHIP.thrust = thrustNow(g);
 }
 
-/** Who repairs a fault, and with what: the engineer, with the matching speciality. */
+/** Who repairs a fault, and with what: whoever rolls best for it (the skill, with the matching speciality, and EDU; INT or EDU for the hull). */
 export function repairerFor(crew: readonly CrewMember[], kind: FaultKind | "hull"): { who?: CrewMember; skill: number; label: string } {
   const spec = kind === "mdrive" ? "m-drive" : kind === "jdrive" ? "j-drive" : kind === "power" ? "power" : undefined;
   const score = (m: CrewMember) => kind === "hull" || kind === "weapon" ? Math.max(skillOf(m, "Mechanic"), skillOf(m, "Engineer") - 1) : Math.max(skillOf(m, "Engineer", spec), skillOf(m, "Mechanic") - 1);
-  const who = [...crew].sort((a, b) => score(b) - score(a))[0];
+  const stat = (m: CrewMember) => kind === "hull" ? Math.max(m.dm.INT, m.dm.EDU) : m.dm.EDU;
+  const who = [...crew].sort((a, b) => score(b) + stat(b) - score(a) - stat(a))[0];
   const label = kind === "hull" || kind === "weapon" ? "Mechanic" : `Engineer (${spec})`;
   return { who, skill: who ? score(who) : -3, label };
 }

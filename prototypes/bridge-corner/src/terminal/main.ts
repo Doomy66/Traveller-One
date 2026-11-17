@@ -5,7 +5,7 @@ import { subsectorLetter } from "@planethex/location";
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE } from "../shared/upkeep";
-import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, progress, tripPosition, type Location } from "../shared/travel";
+import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, LOCAL_KM, type Location } from "../shared/travel";
 import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing } from "../shared/shipyard";
@@ -13,9 +13,9 @@ import { maintenanceCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
-import { addTask, tasksLeft, refiningHours, holdsShip, setOff, clockUp, cancelTasks } from "../shared/game";
-import { jumpTargets, plotJump, makeJump } from "../shared/jumping";
-import { readCrew, rollCrew, rosterOf, asPost, levelFor, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, atPost, skillOf, type CrewMember } from "../shared/crew";
+import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks } from "../shared/game";
+import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
+import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
 import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, dump, dumpCost, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { GOODS } from "../shared/trade/tables";
@@ -404,8 +404,13 @@ function piloting(): () => void {
 
   /** A button that takes the ship somewhere, with how long it takes. */
   const go = (to: Location, label: string) => {
+    // Under way: anywhere but where it's already going, as a change of course (not mid-docking or landing).
+    if (trip) {
+      if (samePlace(trip.to, to, bodies)) return "";
+      if (trip.km < LOCAL_KM) return `<button type="button" class="act" disabled>${label}</button>`;
+      return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}">${label} · ${travelLabel(changeCourse(trip, to, system, bodies).hours)}</button>`;
+    }
     if (samePlace(loc, to, bodies)) return "";
-    if (trip) return `<button type="button" class="act" disabled>${label}</button>`;
     if (holdsShip(g)) return `<button type="button" class="act" disabled title="Busy: ${esc(busyText(g))}">${label}</button>`;
     const hours = tripHours(loc, to, system, bodies);
     return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}">${label} · ${travelLabel(hours)}</button>`;
@@ -462,7 +467,10 @@ function piloting(): () => void {
   const hereActions = trip ? `
     <p class="world"><b>${esc(manoeuvre(trip, bodies) ?? `Under way to ${destination(trip.to, bodies)}`)}</b></p>
     <dl><dt>Arrives</dt><dd>${whenOf(later(g, trip.hours))}</dd><dt>To go</dt><dd id="eta"></dd></dl>
-    <p class="note">The bridge HUD can fast-forward to arrival.</p>` : [
+    <p class="note">The bridge HUD can fast-forward to arrival. To change course, pick somewhere else: the ship kills its speed first, so the times include that.</p>
+    ${trip.km >= LOCAL_KM && trip.from.mode !== "space" ? go(trip.from, `Turn back: ${esc(destination(trip.from, bodies))}`) : ""}
+    ${highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : ""}
+    ${main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : ""}` : [
     loc.mode === "landed" ? go({ mode: "orbit", body: at.key }, "Lift off to orbit") : "",
     loc.mode === "docked" ? go({ mode: "orbit", body: round.key }, `Undock to orbit round ${esc(round.name)}`) : "",
     loc.mode !== "clear" && loc.mode !== "space" ? go({ mode: "clear", body: round.key }, "Travel clear of the jump shadows") : "",
@@ -505,8 +513,9 @@ function piloting(): () => void {
       btn.addEventListener("click", () => {
         const to: Location = { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body! };
         // Set out: the trip plays in real time, and settles at the destination when it ends.
-        // A jump being plotted is finished on the way.
-        writeGame(setOff(g, startTrip(loc, to, system, bodies)));
+        // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
+        const gNow = game!, tNow = gNow.ship.trip;
+        writeGame(tNow ? newCourse(gNow, changeCourse(tNow, to, system, bodies)) : setOff(g, startTrip(loc, to, system, bodies)));
       });
     }
     wireFuel(side, fuel);
@@ -899,7 +908,7 @@ function office(): () => void {
         }
         const i = s.member, m = crew[i]!;
         return `<tr data-i="${i}"><td>${esc(m.postName)}</td><td class="who"><img class="face" data-face="${i}" alt="">${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
-          <td><span class="uwp">${m.upp}</span></td><td class="num">${m.level}</td><td class="num">${m.salary.toLocaleString()}</td>
+          <td><span class="uwp">${m.upp}</span></td><td class="num">${m.level}${postStat(m, m.post) ? ` <span class="m">${postStat(m, m.post)}</span>` : ""}</td><td class="num">${m.salary.toLocaleString()}</td>
           <td class="num"><button type="button" class="small" data-replace="${i}" ${portOnly}>Replace</button></td></tr>`;
       }).join("")}
       ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No post on the ${esc(SHIP.type)}: give them a vacant post, or let them go at a starport</td></tr>` : ""}
@@ -944,13 +953,13 @@ function office(): () => void {
     const outText = h ? [h.units ? `Cr${worth(g, h).toLocaleString()} (they paid in Cr${h.paidIn.toLocaleString()})` : "", h.shares ? `${h.shares} ship share${h.shares === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ") : "";
     side.innerHTML = `<h2>Ship's office</h2>
       ${m ? `<p class="world"><b>Replace ${esc(m.name)}</b></p>
-      <p class="where">${esc(m.postName)} · now Cr${m.salary.toLocaleString()} a month · post skill ${m.level}</p>` : `<p class="world"><b>Hire a ${esc(postName.toLowerCase())}</b></p><p class="where">The post is vacant.</p>`}
+      <p class="where">${esc(m.postName)} · now Cr${m.salary.toLocaleString()} a month · post skill ${m.level}${postStat(m, m.post) ? `, ${postStat(m, m.post)}` : ""}</p>` : `<p class="world"><b>Hire a ${esc(postName.toLowerCase())}</b></p><p class="where">The post is vacant.</p>`}
       ${outText ? `<p class="m">Leaving, they take their part of the pot: ${outText}.</p>` : ""}
       <h3>Applicants at ${esc(hereOf(universe!, g).name)}</h3>
       ${list.length ? "" : `<p class="note">Nobody is looking for a berth.</p>`}
       ${list.map((c, k) => `<div class="applicant">
         <p class="world"><b>${esc(c.name)}</b> <span class="uwp">${c.upp}</span></p>
-        <p class="where">${esc(c.species)} · ${esc(c.gender)} · age ${c.age} · post skill ${c.level} · Cr${c.salary.toLocaleString()} a month</p>
+        <p class="where">${esc(c.species)} · ${esc(c.gender)} · age ${c.age} · post skill ${c.level}${postStat(c, c.post) ? `, ${postStat(c, c.post)}` : ""} · Cr${c.salary.toLocaleString()} a month</p>
         <p class="m">${esc(c.careers)}</p>
         <p class="m">${esc(c.skillText)}</p>
         <p class="m">Benefits: ${esc(benefitText(c))}</p>
@@ -1174,7 +1183,7 @@ function engineering(): () => void {
   });
 
   // The jump-drive check, before each jump.
-  const e = atPost(crew, "engineer", "astrogator-engineer");
+  const e = jumpEngineer(crew);
   const jdm = skillOf(e, "Engineer", "j-drive") + (e?.dm.EDU ?? 0);
   const last = g.ship.lastJump;
   content.append(b, sidePanel("Engineering", `
@@ -1369,6 +1378,9 @@ function settingsPanel(): () => void {
       ${radio("quality", "high", "High", "shadows, ambient occlusion, glow, anti-aliasing")}
       ${radio("quality", "medium", "Medium", "lighter shadows, no ambient occlusion")}
       ${radio("quality", "low", "Low", "no shadows or glow, lower resolution")}
+    </fieldset>
+    <fieldset><legend>Crew</legend>
+      ${check("showAvatars", "Show the crew on the bridge", "the crew drawn in their chairs; off, the chairs stand empty, which is lighter on the graphics card")}
     </fieldset>
     <fieldset><legend>Jump space</legend>
       ${JUMP_STYLES.map((name, i) => radio("jumpStyle", i, name)).join("")}

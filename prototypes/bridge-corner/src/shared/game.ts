@@ -384,7 +384,6 @@ export function now(g: GameState): GameState {
   return g;
 }
 
-/** A trip that has finished playing, settled: the ship at its destination and the clock moved on. */
 /**
  * Drop the tasks a test picks out (a plot being replaced, say), unfinished and with nothing to show
  * for them. If none are left, the clock moves on by the time they ran.
@@ -422,6 +421,17 @@ export function setOff(g: GameState, trip: Trip): GameState {
     log: [...b.tasks.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 12) } };
 }
 
+/**
+ * Swap the trip under way for another (travel.ts changeCourse): the clock
+ * first moves on by the time flown so far, with the fuel burnt meanwhile.
+ */
+export function newCourse(g: GameState, trip: Trip): GameState {
+  const t = g.ship.trip;
+  const moved = t ? later(g, t.hours * progress(t)) : g;
+  return { ...moved, ship: { ...moved.ship, trip } };
+}
+
+/** A trip that has finished playing, settled: the ship at its destination and the clock moved on. */
 export function settled(g: GameState): GameState | null {
   const j = g.ship.jump;
   if (j) {

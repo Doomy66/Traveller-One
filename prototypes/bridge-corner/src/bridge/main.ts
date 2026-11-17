@@ -19,7 +19,7 @@ import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
 import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, type GameState } from "../shared/game";
 import { lookOf, type WorldLook } from "./world";
-import { bodiesOf, type Body } from "../shared/bodies";
+import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
 import { starportOf } from "../shared/starport";
 import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, type Location } from "../shared/travel";
 import { buildHighport } from "./highport";
@@ -109,6 +109,9 @@ async function main(): Promise<void> {
   const CREW_MODES = ["people", "plain", "off"] as const;
   let crewMode: (typeof CREW_MODES)[number] = "people";
   const setCrew = (m: (typeof CREW_MODES)[number]) => { crewMode = m; people.setVisible(m === "people"); seated.setVisible(m === "plain"); };
+  // The Settings tab's "Show the crew": on, the figures; off, empty chairs.
+  let avatars = readSettings().showAvatars;
+  setCrew(avatars ? "people" : "off");
   // For timing from the console while developing: __bridge.bench(frames) renders and waits for the GPU.
   if (import.meta.env.DEV) {
     (window as unknown as { __bridge: unknown }).__bridge = {
@@ -190,7 +193,10 @@ async function main(): Promise<void> {
   applyQuality(readSettings().quality);
   // Changed on the terminal's Settings tab.
   window.addEventListener("storage", (e) => {
-    if (e.key === SETTINGS_KEY && readSettings().quality !== quality) applyQuality(readSettings().quality);
+    if (e.key !== SETTINGS_KEY) return;
+    const now0 = readSettings();
+    if (now0.quality !== quality) applyQuality(now0.quality);
+    if (now0.showAvatars !== avatars) { avatars = now0.showAvatars; setCrew(avatars ? "people" : "off"); }
   });
 
   look = setupLook(scene, camera, consoles);
@@ -320,14 +326,22 @@ async function main(): Promise<void> {
       return { body: round(bodyAt(g.ship.loc, s.bodies)), km: offsetOf(g.ship.loc, s), s };
     };
 
-    // Looks are built once per body and kept while in the system.
+    // Looks are built once per body and kept while in the system. They are built ahead of need
+    // (warmLooks below), so a body is ready to see by the time the ship gets there.
     const looks = new Map<string, Promise<WorldLook>>();
+    const lookBuilt = new Set<string>();
+    const buildLook = (key: string, system: ReturnType<typeof systemOfWorld>["system"], body: Body) => {
+      if (looks.has(key)) return;
+      const p = lookOf(scene, system, body);
+      looks.set(key, p);
+      void p.then(() => lookBuilt.add(key), () => lookBuilt.add(key));
+    };
     let lookFor = "", shownBody = "";
     const showBody = (g: GameState, body: Body, s: NonNullable<typeof sys>) => {
       const key = `${g.at}|${body.key}`;
       if (key === lookFor) return;
       lookFor = key;
-      if (!looks.has(key)) looks.set(key, lookOf(scene, s.system, body));
+      buildLook(key, s.system, body);
       void looks.get(key)!.then((look) => {
         if (lookFor !== key) return;
         space.setWorld(look);
@@ -335,6 +349,28 @@ async function main(): Promise<void> {
         stage(`showing ${body.name} ${body.uwp ?? ""}`);
       }).catch((err) => console.warn("[bridge] look", err));
     };
+    // Looks built ahead, one at a time: first where a trip or jump is going (a jump's real
+    // arrival, rolled when it set out), then every other body in the system, so arriving
+    // anywhere finds it drawn.
+    let warmSys: { hex: string; system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
+    setInterval(() => {
+      const g = latest;
+      if (!g || [...looks.keys()].some((k) => !lookBuilt.has(k))) return;
+      const j = g.ship.jump;
+      const hex = j ? j.arrival.at : g.at;
+      if (warmSys?.hex !== hex) {
+        const w = u.byHex.get(hex);
+        if (!w) return;
+        const { system, names } = systemOfWorld(u, w, g.date, g.hour);
+        warmSys = { hex, system, bodies: bodiesOf(system, names, starportOf(w.uwp, w.seed).highport) };
+      }
+      const { system, bodies } = warmSys;
+      const first = [j ? j.arrival.loc.body : g.ship.trip?.to.body, g.ship.loc.body]
+        .flatMap((k) => { const b = k ? bodyByKey(bodies, k) : undefined; return b ? [round(b)] : []; });
+      const next = [...first, ...bodies.filter((b) => b.kind !== "highport")].find((b) => !looks.has(`${hex}|${b.key}`));
+      if (next) buildLook(`${hex}|${next.key}`, system, next);
+    }, 1500);
+
     let shownAt = "";
     let landedShown = false, landedKey = "";
     // Which way the ship faces. Setting out, it turns to face where it is going
@@ -353,8 +389,13 @@ async function main(): Promise<void> {
         // A new system: its own sky, drawn once and kept while here.
         const here = u.byHex.get(g.at);
         if (here) space.setSky(skySeed(u, here), nearStars(u, here));
-        for (const l of looks.values()) void l.then((x) => x.surface.dispose()).catch(() => {});
-        looks.clear();
+        // The last system's looks go, all but any built ahead for this one (during the jump).
+        for (const [k, l] of looks) {
+          if (k.startsWith(`${g.at}|`)) continue;
+          void l.then((x) => x.surface.dispose()).catch(() => {});
+          looks.delete(k);
+          lookBuilt.delete(k);
+        }
       }
       // Jump space, real or a preview: nothing else outside.
       const j = g.ship.jump;

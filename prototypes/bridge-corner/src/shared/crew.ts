@@ -136,6 +136,24 @@ export function levelFor(m: CrewMember, postId: string): number {
   return Math.min(...skillGroups(findPosition(postId)).map((g) => Math.max(...g.map((s) => skillOf(m, s.skill, s.spec)))));
 }
 
+/**
+ * The characteristic that goes with each post's skill in a check: EDU for the
+ * technical posts (the game's astrogation, jump-drive and repair checks use
+ * it), DEX for flying and gunnery, SOC for command and service, INT for sensors.
+ */
+const POST_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
+  captain: "SOC", officer: "SOC", pilot: "DEX", "pilot-astrogator": "DEX", astrogator: "EDU",
+  "astrogator-engineer": "EDU", engineer: "EDU", maintenance: "EDU", gunner: "DEX",
+  steward: "SOC", administrator: "EDU", "sensor-operator": "INT", medic: "EDU",
+};
+
+/** The post's characteristic and the crew member's DM for it, "EDU +1", or "" when the DM is 0. */
+export function postStat(m: Pick<CrewMember, "dm">, postId: string): string {
+  const stat = POST_STAT[postId] ?? "EDU";
+  const v = m.dm[stat] ?? 0;
+  return v ? `${stat} ${v > 0 ? "+" : "−"}${Math.abs(v)}` : "";
+}
+
 /** A crew member moved to another post, at their level and pay for it. */
 export function asPost(m: CrewMember, postId: string): CrewMember {
   const p = findPosition(postId);
@@ -253,11 +271,13 @@ export function skillOf(m: CrewMember | undefined, name: string, spec?: string):
   return Math.max(s.level, ...Object.values(s.specs));
 }
 
-/** Who holds a post (the first of them). */
-export function atPost(crew: readonly CrewMember[], ...posts: string[]): CrewMember | undefined {
-  for (const p of posts) {
-    const m = crew.find((c) => c.post === p);
-    if (m) return m;
-  }
-  return undefined;
+/**
+ * Who does a job: of the crew at its posts (or, with nobody there, anyone),
+ * the one with the best roll for it, skill plus their characteristic DM.
+ */
+export function bestFor(crew: readonly CrewMember[], posts: readonly string[], skill: string, spec: string | undefined,
+  stat: keyof CrewMember["dm"]): CrewMember | undefined {
+  const score = (m: CrewMember) => skillOf(m, skill, spec) + (m.dm[stat] ?? 0);
+  const at = crew.filter((m) => posts.includes(m.post));
+  return [...(at.length ? at : crew)].sort((a, b) => score(b) - score(a))[0];
 }

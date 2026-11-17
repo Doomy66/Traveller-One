@@ -187,6 +187,48 @@ export function startTrip(from: Location, to: Location, system: StarSystem, bodi
   return { from, to, hours, realStart: Date.now(), realMs, km };
 }
 
+/**
+ * Change course part-way through a trip. The new trip starts where the ship
+ * is now, still moving: its time allows for that speed. Along the new line,
+ * speed toward the place is a head start (more than can be braked away in
+ * time means overshooting and coming back), speed away from it must be killed
+ * first; speed across the line is killed too. The time already flown is the
+ * caller's to settle (game.ts later()).
+ */
+export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodies: readonly Body[], now = Date.now()): Trip {
+  const p = progress(trip, now);
+  const here = tripPosition(trip, p, system, bodies);
+  const from: Location = { mode: "space", body: trip.to.body, x: here.x, y: here.y };
+  const next = startTrip(from, to, system, bodies);
+  // The ship's velocity (m/s), along the old line.
+  const a0 = positionOf(trip.from, system, bodies), b0 = positionOf(trip.to, system, bodies);
+  const len0 = Math.hypot(b0.x - a0.x, b0.y - a0.y) || 1;
+  const speed = speedKms(trip, p) * 1000;
+  const vx = ((b0.x - a0.x) / len0) * speed, vy = ((b0.y - a0.y) / len0) * speed;
+  // Split along and across the new line.
+  const dest = positionOf(to, system, bodies);
+  const d = Math.hypot(dest.x - here.x, dest.y - here.y) * AU_KM * 1000; // m
+  const ux = d > 0 ? (dest.x - here.x) / Math.hypot(dest.x - here.x, dest.y - here.y) : 0, uy = d > 0 ? (dest.y - here.y) / Math.hypot(dest.x - here.x, dest.y - here.y) : 0;
+  const v0 = vx * ux + vy * uy, across = Math.abs(vy * ux - vx * uy);
+  const acc = SHIP.thrust * 9.81;
+  let secs: number;
+  if (to.mode === "clear") {
+    // Out to jump: burning all the way, no need to stop.
+    secs = (-v0 + Math.sqrt(v0 * v0 + 2 * acc * d)) / acc;
+  } else if (v0 >= 0 && (v0 * v0) / (2 * acc) <= d) {
+    // A head start: on up to a top speed, then brake to arrive at rest.
+    const top = Math.sqrt(acc * d + (v0 * v0) / 2);
+    secs = (2 * top - v0) / acc;
+  } else {
+    // Overshooting, or heading away: stop first, then come back from where it comes to rest.
+    const back = v0 >= 0 ? (v0 * v0) / (2 * acc) - d : d + (v0 * v0) / (2 * acc);
+    secs = Math.abs(v0) / acc + 2 * Math.sqrt(back / acc);
+  }
+  secs += across / acc;
+  const hours = secs / 3600 + (to.mode === "landed" ? LANDING_HOURS : to.mode === "docked" ? DOCKING_HOURS : 0);
+  return { ...next, hours, realMs: next.km < LOCAL_KM ? Math.min(20_000, hours * 3_600_000) : Math.round(hours * 3_600_000) };
+}
+
 /** How far through the trip's playing time we are, 0 to 1. */
 export function progress(trip: Trip, now = Date.now()): number {
   return Math.max(0, Math.min(1, (now - trip.realStart) / trip.realMs));

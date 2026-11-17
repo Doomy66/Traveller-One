@@ -8,7 +8,7 @@ import { bodiesOf, bodyByKey, type Body } from "./bodies";
 import { starportOf } from "./starport";
 import { starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
-import { atPost, skillOf, type CrewMember } from "./crew";
+import { bestFor, skillOf, type CrewMember } from "./crew";
 import { check, describeCheck, d6, spanD, jumpOutcome } from "./rules";
 import { addDays, type Jump } from "./game";
 import type { Location } from "./travel";
@@ -22,8 +22,8 @@ export function jumpTargets(u: Universe, w: World, date: string): Body[] {
 
 /** The astrogator plots the jump: Easy (4+) Astrogation, EDU, -1 per parsec. 1D x 10 minutes, as a span: up to an hour. */
 export function plotJump(parsecsToGo: number, crew: readonly CrewMember[]): { ok: boolean; text: string; minutes: number; who: string } {
-  // The astrogator, or whoever can best stand in.
-  const a = atPost(crew, "astrogator", "pilot-astrogator", "astrogator-engineer") ?? best(crew, "Astrogation");
+  // The best of the astrogators (skill and EDU), or whoever can best stand in.
+  const a = bestFor(crew, ["astrogator", "pilot-astrogator", "astrogator-engineer"], "Astrogation", undefined, "EDU");
   const c = check(`Astrogation (${a?.name ?? "nobody"})`, 4, [
     { label: "skill", dm: skillOf(a, "Astrogation") },
     { label: "EDU", dm: a?.dm.EDU ?? 0 },
@@ -32,9 +32,9 @@ export function plotJump(parsecsToGo: number, crew: readonly CrewMember[]): { ok
   return { ok: c.success, text: describeCheck(c), minutes: spanD(1) * 10, who: a?.name ?? "nobody" };
 }
 
-/** The crew member best at a skill. */
-function best(crew: readonly CrewMember[], skill: string, spec?: string): CrewMember | undefined {
-  return [...crew].sort((x, y) => skillOf(y, skill, spec) - skillOf(x, skill, spec))[0];
+/** Who makes the jump-drive check: the best of the engineers (skill and EDU), or whoever can best stand in. */
+export function jumpEngineer(crew: readonly CrewMember[]): CrewMember | undefined {
+  return bestFor(crew, ["engineer", "astrogator-engineer"], "Engineer", "j-drive", "EDU");
 }
 
 /**
@@ -43,7 +43,7 @@ function best(crew: readonly CrewMember[], skill: string, spec?: string): CrewMe
  */
 export function makeJump(u: Universe, from: World, to: World, targetKey: string, date: string, insideShadow: boolean,
   crew: readonly CrewMember[], extra: { label: string; dm: number }[] = []): { hours: number; arrival: Jump["arrival"] } {
-  const e = atPost(crew, "engineer", "astrogator-engineer") ?? best(crew, "Engineer", "j-drive");
+  const e = jumpEngineer(crew);
   const power = check(`Engineer (j-drive) (${e?.name ?? "nobody"})`, 8, [
     { label: "skill", dm: skillOf(e, "Engineer", "j-drive") },
     { label: "EDU", dm: e?.dm.EDU ?? 0 },
