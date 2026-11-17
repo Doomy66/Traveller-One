@@ -147,11 +147,33 @@ const POST_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
   steward: "SOC", administrator: "EDU", "sensor-operator": "INT", medic: "EDU",
 };
 
+/** The characteristic that goes with a post's skill. */
+export function postStatOf(postId: string): keyof CrewMember["dm"] {
+  return POST_STAT[postId] ?? "EDU";
+}
+
 /** The post's characteristic and the crew member's DM for it, "EDU +1", or "" when the DM is 0. */
 export function postStat(m: Pick<CrewMember, "dm">, postId: string): string {
-  const stat = POST_STAT[postId] ?? "EDU";
+  const stat = postStatOf(postId);
   const v = m.dm[stat] ?? 0;
   return v ? `${stat} ${v > 0 ? "+" : "−"}${Math.abs(v)}` : "";
+}
+
+/** One of a crew member's skills as shown, and whether it is one their post uses. */
+export interface SkillChip { text: string; level: number; post: boolean }
+
+/** A crew member's skills, each speciality on its own, the ones a post uses first. */
+export function skillChips(m: Pick<CrewMember, "skills">, postId: string): SkillChip[] {
+  let wanted: { skill: string; spec?: string }[] = [];
+  try { wanted = skillGroups(findPosition(postId)).flat(); } catch { /* not a post Char-Gen knows */ }
+  const uses = (name: string, spec?: string) => wanted.some((w) => w.skill === name && (w.spec === undefined || w.spec === spec));
+  const chips: SkillChip[] = [];
+  for (const [name, s] of Object.entries(m.skills)) {
+    const specs = Object.entries(s.specs);
+    if (specs.length) for (const [spec, level] of specs) chips.push({ text: `${name} (${spec}) ${level}`, level, post: uses(name, spec) });
+    else chips.push({ text: `${name} ${s.level}`, level: s.level, post: uses(name) });
+  }
+  return chips.sort((a, b) => Number(b.post) - Number(a.post) || b.level - a.level || a.text.localeCompare(b.text));
 }
 
 /** A crew member moved to another post, at their level and pay for it. */

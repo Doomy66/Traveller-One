@@ -9,6 +9,14 @@ export type Code =
   | "Ag" | "As" | "Ba" | "De" | "Fl" | "Ga" | "Hi" | "Ht" | "IC" | "In"
   | "Lo" | "Lt" | "Na" | "NI" | "Po" | "Ri" | "Va" | "Wa" | "Amber" | "Red";
 
+/** What each code means, for the goods guide. */
+export const CODE_NAMES: Readonly<Record<Code, string>> = {
+  Ag: "Agricultural", As: "Asteroid", Ba: "Barren", De: "Desert", Fl: "Fluid Oceans", Ga: "Garden",
+  Hi: "High Population", Ht: "High Tech", IC: "Ice-Capped", In: "Industrial", Lo: "Low Population",
+  Lt: "Low Tech", Na: "Non-Agricultural", NI: "Non-Industrial", Po: "Poor", Ri: "Rich", Va: "Vacuum",
+  Wa: "Water World", Amber: "Amber Zone", Red: "Red Zone",
+};
+
 export interface Good {
   /** Its D66 number on the Trade Goods table. */
   d66: number;

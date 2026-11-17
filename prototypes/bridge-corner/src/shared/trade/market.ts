@@ -23,7 +23,7 @@ import { SHIP } from "../ship";
 import { skillOf, type CrewMember } from "../crew";
 import {
   GOODS, PURCHASE_PCT, SALE_PCT, pctFor, FREIGHT_RATE, freightLotDice, LOTS, freightWorldDM, mailTrafficDM, MAIL,
-  SUPPLIER_BROKER, LOCAL_BROKER, type Code, type Good, type LotSize,
+  SUPPLIER_BROKER, LOCAL_BROKER, CODE_NAMES, type Code, type Good, type LotSize,
 } from "./tables";
 import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
 import { fuelPlanFor, plotFuelledCourse } from "../route";
@@ -190,6 +190,45 @@ export function saleChance(w: World, good: Good, dealer: Dealer, paid: number): 
 export function expectedSalePct(w: World, good: Good, dealer: Dealer): number {
   const codes = codesOf(w);
   return expectedPct(SALE_PCT, dealer.dm + dmFor(good.sell, codes) - dmFor(good.buy, codes) - SUPPLIER_BROKER);
+}
+
+/** A world's edge for a good, buying or selling: the net DM and what makes it up. */
+export interface Edge { world: World; jumps: number; dm: number; why: string }
+
+/** Where a good is best bought and sold: by trade code (the book's DMs), and the nearest worlds that have the edge. */
+export interface GoodGuide {
+  produced: string;
+  buyCodes: { code: Code; dm: number }[];
+  sellCodes: { code: Code; dm: number }[];
+  buyNear: Edge[];
+  sellNear: Edge[];
+}
+
+/** "+5 Industrial, −3 Non-Industrial": the largest DM from each list that applies, the other list's counting against. */
+function edgeWhy(codes: Set<Code>, forList: Good["buy"], againstList: Good["buy"]): { dm: number; why: string } {
+  const best = (list: Good["buy"]) => Object.entries(list).filter(([c]) => codes.has(c as Code))
+    .sort((a, b) => b[1]! - a[1]!)[0] as [Code, number] | undefined;
+  const f = best(forList), a = best(againstList);
+  const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
+  const parts = [f ? `${sign(f[1])} ${CODE_NAMES[f[0]]}` : "", a ? `${sign(-a[1])} ${CODE_NAMES[a[0]]}` : ""].filter(Boolean);
+  return { dm: (f?.[1] ?? 0) - (a?.[1] ?? 0), why: parts.join(", ") };
+}
+
+/** The goods guide for a good, from where the ship is: the worlds within two jumps (and here). */
+export function goodGuide(u: Universe, here: World, good: Good, max = 3): GoodGuide {
+  const reach = Math.max(1, SHIP.jump);
+  const near = u.worlds.filter((w) => canTrade(w) && parsecs(here, w) <= reach * 2);
+  const jumps = (w: World) => Math.ceil(parsecs(here, w) / reach);
+  const makes = (w: World) => good.available === "all" || good.available.some((c) => codesOf(w).has(c));
+  const ranked = (list: Edge[]) => list.filter((e) => e.dm > 0).sort((a, b) => b.dm - a.dm || a.jumps - b.jumps).slice(0, max);
+  const byDm = (list: Good["buy"]) => (Object.entries(list) as [Code, number][]).map(([code, dm]) => ({ code, dm })).sort((a, b) => b.dm - a.dm);
+  return {
+    produced: good.available === "all" ? "any world with a starport" : `${good.available.map((c) => CODE_NAMES[c]).join(", ").replace(/, ([^,]*)$/, " or $1")} worlds`,
+    buyCodes: byDm(good.buy),
+    sellCodes: byDm(good.sell),
+    buyNear: ranked(near.filter(makes).map((w) => ({ world: w, jumps: jumps(w), ...edgeWhy(codesOf(w), good.buy, good.sell) }))),
+    sellNear: ranked(near.map((w) => ({ world: w, jumps: jumps(w), ...edgeWhy(codesOf(w), good.sell, good.buy) }))),
+  };
 }
 
 export interface Prospect {

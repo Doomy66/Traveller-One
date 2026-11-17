@@ -15,10 +15,10 @@ import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
 import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
-import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
+import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, skillChips, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, dump, dumpCost, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
-import { GOODS } from "../shared/trade/tables";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
@@ -653,6 +653,9 @@ function wireLedger(root: HTMLElement, g: GameState): void {
   hit.addEventListener("pointerleave", () => { for (const el of [cross, dot]) el.setAttribute("visibility", "hidden"); tip.hidden = true; });
 }
 
+/** The goods guides left open on the trade page ("table heading|d66"). */
+const openGuides = new Set<string>();
+
 /** The market's order at the world and period it was first seen. */
 let marketOrder: { key: string; d66s: number[] } = { key: "", d66s: [] };
 
@@ -675,6 +678,29 @@ function comms(): () => void {
       + (list.length > 1 ? `<span class="more">${list.slice(1).map((p) => `${cr(p.price)} at ${esc(p.world.name)} (${jumpsText(p)})`).join(" · ")}</span>` : "")
     : `<span class="m">no profit expected within reach</span>`;
 
+  // Each good's guide: an ⓘ by its name opens where it is best bought and sold, and why.
+  const infoBtn = (good: Good) => `<button type="button" class="info" data-info="${good.d66}" title="Where to buy and sell ${esc(good.name)}, and why">i</button>`;
+  const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
+  const guideHtml = (good: Good) => {
+    const gd = goodGuide(u, here, good);
+    const codes = (list: { code: string; dm: number }[]) => list.map((c) => `${CODE_NAMES[c.code as keyof typeof CODE_NAMES]} ${sign(c.dm)}`).join(", ") || "none";
+    const where = (list: typeof gd.buyNear, none: string) => list.length
+      ? `<ol>${list.map((e) => `<li><b>${esc(e.world.name)}</b> <span class="m">${e.world === here ? "here" : `${e.jumps} jump${e.jumps === 1 ? "" : "s"}`}</span> DM ${sign(e.dm)} <span class="m">${esc(e.why)}</span></li>`).join("")}</ol>`
+      : `<p class="m">${none}</p>`;
+    return `<div class="guide">
+      <p>${esc(good.name)} come from ${esc(gd.produced)}.${good.illegal ? " Illegal in the Imperium: black market only." : ""}</p>
+      <div class="guide-cols">
+        <div><h4>Cheapest to buy</h4>
+          <p class="m">Purchase DMs: ${codes(gd.buyCodes)}</p>
+          ${where(gd.buyNear, "Nowhere within two jumps that makes it has an edge.")}</div>
+        <div><h4>Best to sell</h4>
+          <p class="m">Sale DMs: ${codes(gd.sellCodes)}</p>
+          ${where(gd.sellNear, "Nowhere within two jumps has an edge.")}</div>
+      </div>
+      <p class="note">Why: the price is a 3D roll on the price table, and each DM moves it a step: plus on the Purchase DMs makes the asking price lower, plus on the Sale DMs makes the offer higher. Only the largest of each list that a world's trade codes earn counts, and the other list counts against it: a world that wants a good won't sell it cheap, and one that makes it won't pay much for it. Your broker's skill adds to both.</p>
+    </div>`;
+  };
+
   // The market: what the supplier has, what it asks, and where it would sell at a profit.
   let marketHtml = "";
   if (trading) {
@@ -695,7 +721,7 @@ function comms(): () => void {
       <h3 style="margin-top:0">Market at ${esc(here.name)}</h3>
       <table class="trade"><tr><th>Goods</th><th class="num">Tons</th><th class="num">Asking / t</th><th>Expected to sell for, nearby</th><th></th></tr>
         ${offers.map((o) => `<tr class="${o.tons ? "" : "sold"}">
-          <td>${esc(o.good.name)}<span class="m">base ${cr(o.good.base)}</span></td>
+          <td>${esc(o.good.name)} ${infoBtn(o.good)}<span class="m">base ${cr(o.good.base)}</span></td>
           <td class="num">${o.tons || "sold out"}</td>
           <td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td>
           <td>${hint(o.best)}</td>
@@ -715,7 +741,7 @@ function comms(): () => void {
       const v = trading ? saleValue(g, here, crew, l) : null;
       const gain = v ? v.total - l.paid * l.tons : 0;
       const best = prospects(u, here, good, l.paid, ours);
-      return `<tr><td>${esc(l.name)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
+      return `<tr><td>${esc(l.name)} ${infoBtn(good)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
         <td>${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%): <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "-"}${cr(Math.abs(gain))}</span> in all<br>` : ""}${hint(best)}</td>
         <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}</td></tr>`;
@@ -774,6 +800,22 @@ function comms(): () => void {
   }
 
   const b = body(`<p class="trade-msg" id="trade-msg" hidden></p>${marketHtml}${holdHtml}${freightHtml}${yardHtml}`);
+  // A good's guide opens in a row under it (and stays open through a redraw).
+  const toggleGuide = (btn: HTMLButtonElement, open: boolean) => {
+    const row = btn.closest("tr")!, next = row.nextElementSibling;
+    const key = `${btn.closest("table")?.querySelector("th")?.textContent}|${btn.dataset.info}`;
+    if (next?.classList.contains("guide-row")) next.remove();
+    if (!open) { openGuides.delete(key); btn.classList.remove("on"); return; }
+    openGuides.add(key);
+    btn.classList.add("on");
+    const good = GOODS.find((x) => x.d66 === Number(btn.dataset.info))!;
+    row.insertAdjacentHTML("afterend", `<tr class="guide-row"><td colspan="${row.cells.length}">${guideHtml(good)}</td></tr>`);
+  };
+  for (const btn of b.querySelectorAll<HTMLButtonElement>("button.info")) {
+    const key = `${btn.closest("table")?.querySelector("th")?.textContent}|${btn.dataset.info}`;
+    if (openGuides.has(key)) toggleGuide(btn, true);
+    btn.addEventListener("click", () => toggleGuide(btn, !btn.classList.contains("on")));
+  }
   const msg = b.querySelector<HTMLElement>("#trade-msg")!;
   const act = (f: () => GameState) => {
     try { writeGame(f()); } catch (err) { msg.hidden = false; msg.textContent = err instanceof Error ? err.message : String(err); b.scrollTop = 0; }
@@ -928,17 +970,29 @@ function office(): () => void {
     <p class="note">Pooling ship shares and pooling credits will be choices on the settings page.</p>
     <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>`);
   const side = sidePanel("Ship's office", `<p class="note">Select a crew member.</p>`);
+  // The office's side panel is wider: a crew member's record and the applicants need the room.
+  content.classList.add("wide-side");
+  /** Skills as chips, the post's own first and marked, with the characteristic DM that goes with them. */
+  const skillsHtml = (m: CrewMember, postId: string) => {
+    const stat = postStat(m, postId);
+    return `<p class="chips">${skillChips(m, postId).map((c) =>
+      `<span class="chip${c.post ? " post" : ""}">${esc(c.text)}${c.post && stat ? ` <span class="dm">${stat}</span>` : ""}</span>`).join("")}</p>`;
+  };
   const showMember = (m: CrewMember) => {
     side.innerHTML = `<h2>Ship's office</h2>
-      <img class="portrait" alt="${esc(m.name)}">
-      <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
-      <p class="where">${esc(m.postName)} · ${esc(m.species)} · ${esc(m.gender)} · age ${m.age}</p>
-      ${m.species !== "human" ? `<p class="note">Shown as a human: there is no ${esc(m.species)} figure yet.</p>` : ""}
+      <div class="who-head">
+        <img class="portrait" alt="${esc(m.name)}">
+        <div>
+          <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
+          <p class="where">${esc(m.postName)}<br>${esc(m.species)} · ${esc(m.gender)} · age ${m.age}</p>
+          <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} a month</dd></dl>
+          ${m.species !== "human" ? `<p class="note">Shown as a human: there is no ${esc(m.species)} figure yet.</p>` : ""}
+        </div>
+      </div>
+      <h3>Skills</h3>${skillsHtml(m, m.post)}
       <h3>Careers</h3><p>${esc(m.careers)}</p>
-      <h3>Skills</h3><p>${esc(m.skillText)}</p>
       <h3>Mustering-out benefits</h3><p>${esc(benefitText(m))}</p>
       ${holdingText(m) ? `<p class="m">Pooled into the ship: ${holdingText(m)}.</p>` : ""}
-      <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} a month</dd></dl>
       ${fullRecord(m)}`;
     const img = side.querySelector<HTMLImageElement>("img.portrait")!;
     void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
@@ -960,8 +1014,8 @@ function office(): () => void {
       ${list.map((c, k) => `<div class="applicant">
         <p class="world"><b>${esc(c.name)}</b> <span class="uwp">${c.upp}</span></p>
         <p class="where">${esc(c.species)} · ${esc(c.gender)} · age ${c.age} · post skill ${c.level}${postStat(c, c.post) ? `, ${postStat(c, c.post)}` : ""} · Cr${c.salary.toLocaleString()} a month</p>
+        ${skillsHtml(c, post)}
         <p class="m">${esc(c.careers)}</p>
-        <p class="m">${esc(c.skillText)}</p>
         <p class="m">Benefits: ${esc(benefitText(c))}</p>
         ${fullRecord(c)}
         <button type="button" class="act" data-hire="${k}">Hire ${esc(c.name)}</button></div>`).join("")}
