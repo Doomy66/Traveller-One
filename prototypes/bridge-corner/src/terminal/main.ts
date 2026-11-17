@@ -15,7 +15,7 @@ import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
 import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
-import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, skillChips, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
+import { readCrew, rollCrew, rosterOf, asPost, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText } from "../shared/payroll";
 import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
@@ -896,7 +896,7 @@ function benefitText(m: CrewMember): string {
     b.cash ? `Cr${b.cash.toLocaleString()}` : "",
     b.pension ? `pension Cr${b.pension.toLocaleString()} a year` : "",
     b.tas ? "TAS member" : "",
-    ...b.ships, ...b.possessions,
+    ...shipEquity(m).map((e) => e.shares ? `${e.text}: ${e.shares} ship share${e.shares === 1 ? "" : "s"}` : e.text), ...b.possessions,
   ].filter(Boolean);
   return parts.join(", ") || "none";
 }
@@ -913,7 +913,7 @@ function fullRecord(m: CrewMember): string {
 function office(): () => void {
   const g = game!;
   const pay = crew.reduce((s, m) => s + m.salary, 0);
-  const shares = crew.reduce((s, m) => s + (m.benefits?.shipShares ?? 0), 0);
+  const shares = crew.reduce((s, m) => s + shareCount(m), 0);
   const settings = readSettings();
   /** "paid in Cr10,000, now worth Cr11,200; 2 ship shares" */
   const holdingText = (m: CrewMember) => {
@@ -940,7 +940,7 @@ function office(): () => void {
     ${mortgageHtml(g)}
     <h3>Salaries</h3>
     ${payHtml}
-    <p class="note">Salaries fall due every four weeks. Automatic payment is ${readSettings().autoPaySalaries ? "on" : "off"}; it will be a choice on the settings page.</p>
+    <p class="note">Salaries fall due every four weeks. Automatic payment is ${readSettings().autoPaySalaries ? "on" : "off"} (Settings).</p>
     <h3>Crew</h3>
     <table class="crew"><tr><th>Post</th><th>Name</th><th>Species</th><th class="num">Age</th><th>UPP</th><th class="num">Post skill</th><th class="num">Cr / month</th><th></th></tr>
       ${roster.slots.map((s, k) => {
@@ -965,9 +965,8 @@ function office(): () => void {
       <tr><td colspan="6"><b>Payroll</b></td><td class="num"><b>${pay.toLocaleString()}</b></td><td></td></tr></table>
     <h3>Ship shares and pooled funds</h3>
     <p>The crew mustered out with <b>${shares}</b> ship share${shares === 1 ? "" : "s"} between them.
-      ${settings.poolShipShares ? `<b>${pooledShares(g)}</b> are pooled into the ship; they will count against its mortgage once the game has one.` : "They keep them: pooling ship shares is off."}</p>
+      ${settings.poolShipShares ? `<b>${pooledShares(g)}</b> are pooled into the ship, counting against its mortgage while their owners are aboard. A ship someone owns a part of counts as shares: its price times the part paid off, a share to each MCr1.` : "They keep them: pooling ship shares is off."}</p>
     <p>${settings.poolCredits ? `The crew's mustering-out cash bought them <b>${Math.round(crewPart(g) * 100)}%</b> of the ship's account (a unit is worth Cr${unitValue(g).toFixed(2)}). Each takes their part of the account with them when they leave, profit or loss.` : "The crew keep their mustering-out cash: pooling credits is off."}</p>
-    <p class="note">Pooling ship shares and pooling credits will be choices on the settings page.</p>
     <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>`);
   const side = sidePanel("Ship's office", `<p class="note">Select a crew member.</p>`);
   // The office's side panel is wider: a crew member's record and the applicants need the room.

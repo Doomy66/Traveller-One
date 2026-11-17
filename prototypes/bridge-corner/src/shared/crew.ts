@@ -15,6 +15,7 @@ import { seededRandom } from "@chargen/engine/dice";
 import { upp, skillList, dm, type Traveller } from "@chargen/engine/character";
 import { toText } from "@chargen/engine/export";
 import { findPosition, crewSalary, skillGroups } from "@chargen/rules/crew";
+import { SHIPS } from "@chargen/rules/equipment";
 import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
@@ -174,6 +175,28 @@ export function skillChips(m: Pick<CrewMember, "skills">, postId: string): Skill
     else chips.push({ text: `${name} ${s.level}`, level: s.level, post: uses(name) });
   }
   return chips.sort((a, b) => Number(b.post) - Number(a.post) || b.level - a.level || a.text.localeCompare(b.text));
+}
+
+/**
+ * What a crew member's ship benefits are worth as ship shares: their part of
+ * each ship they own (a Free Trader with 25% of its mortgage paid is a quarter
+ * of its price), a share to each MCr1 (CRB), rounded down. A ship on loan
+ * (a Scout on detached duty) or one the game has no price for counts nothing.
+ */
+export function shipEquity(m: Pick<CrewMember, "benefits">): { text: string; shares: number }[] {
+  return (m.benefits?.ships ?? []).map((text) => {
+    const part = /^(.*) \((\d+)% of the mortgage paid\)$/.exec(text);
+    const whole = /^(.*) \(owned outright\)$/.exec(text);
+    const name = part?.[1] ?? whole?.[1];
+    const pct = part ? Number(part[2]) : whole ? 100 : 0;
+    const ship = name ? SHIPS.find((s) => s.name === name) : undefined;
+    return { text, shares: ship ? Math.floor((ship.costMCr * pct) / 100) : 0 };
+  });
+}
+
+/** All a crew member's ship shares: those they mustered out with, and their part of any ship they own. */
+export function shareCount(m: Pick<CrewMember, "benefits">): number {
+  return (m.benefits?.shipShares ?? 0) + shipEquity(m).reduce((s, e) => s + e.shares, 0);
 }
 
 /** A crew member moved to another post, at their level and pay for it. */

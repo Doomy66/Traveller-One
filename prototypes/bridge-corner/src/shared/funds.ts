@@ -15,7 +15,7 @@
  * same as leaving and joining.
  */
 import type { GameState } from "./game";
-import type { CrewMember } from "./crew";
+import { shareCount, type CrewMember } from "./crew";
 import { readSettings } from "./settings";
 
 /** A crew member's holding in the ship. */
@@ -100,9 +100,10 @@ export function syncPooled(g: GameState, crew: readonly CrewMember[]): GameState
   for (const m of crew) {
     const key = memberKey(m);
     const h = next[key] ?? { units: 0, paidIn: 0, shares: 0 };
-    const cash = m.benefits?.cash ?? 0, shares = m.benefits?.shipShares ?? 0;
+    const cash = m.benefits?.cash ?? 0, shares = shareCount(m);
     if (s.poolCredits && !h.units && cash > 0) { h.units = cash / buyAt; h.paidIn = cash; credits += cash; changed = true; }
-    if (s.poolShipShares && !h.shares && shares > 0) { h.shares = shares; changed = true; }
+    // Kept up to date: a record from before ship benefits counted as shares gains them.
+    if (s.poolShipShares && h.shares !== shares && shares > 0) { h.shares = shares; changed = true; }
     if (h.units || h.shares) next[key] = h;
   }
   if (!changed) return null;
