@@ -123,6 +123,12 @@ const KINDS: Record<ContactKind, { tons: number; thrust: number; dark: number }>
 const NAME_A = ["Kestrel", "Bright", "Far", "Silver", "Iron", "Long", "Quiet", "Amber", "Swift", "Lucky", "Red", "Star", "Old", "Free", "High", "Cold", "Rimward", "Spinward", "Golden", "Deep"];
 const NAME_B = ["Wing", "Promise", "Venture", "Lady", "Fortune", "Wanderer", "Hope", "Margin", "Courier", "Runner", "Harvest", "Dawn", "Reach", "Errand", "Gambit", "Lantern", "Horizon", "Shadow", "Bargain", "Drifter"];
 
+/** A ship's name, from a random source: "Silver Promise", "Rimward Lantern". Traffic's ships, and ships at the yard. */
+export function shipName(r: () => number): string {
+  const pick = <T>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
+  return `${pick(NAME_A)} ${pick(NAME_B)}`;
+}
+
 /** Where a contact is, and what it is doing. */
 export interface Contact {
   id: string;
@@ -218,7 +224,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       place = { body: main.key, mode: "clear", km: offset(), bearing: bearing() };
       mission = r() < 0.5 ? "waiting at the jump limit" : "just out of jump"; thrust = r() < 0.5 ? 1 : 0;
     }
-    const name = `${pick(NAME_A)} ${pick(NAME_B)}`;
+    const name = shipName(r);
     out.push({
       id: `${w.at}|${watch}|${i}`, name, kind, tons: spec.tons, mission, thrust,
       transponder: r() >= spec.dark, place,

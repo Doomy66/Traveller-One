@@ -238,21 +238,23 @@ export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], i
     { label: `Selling ${lot.name}`, hours: spanD(1) });
 }
 
+/** What contraband bought at `paid` should fetch on a world's black market, or null if it has none or the good is legal there. */
+export function blackProspectAt(here: World, w: World, jumps: number, good: Good, paid: number, dealer: Dealer): Prospect | null {
+  if (!hasBlackMarket(w) || banOf(good, w.profile.law) === null) return null;
+  const dm = dealer.dm + blackSaleDM(good, w) - SUPPLIER_BROKER;
+  const price = Math.round(good.base * expectedPct(SALE_PCT, dm) / 1000) * 10;
+  let n = 0;
+  for (let t = 3; t <= 18; t++) if (good.base * pctFor(SALE_PCT, t + dm) / 100 * (1 - dealer.cut) >= paid) n += THREE_D[t]!;
+  return { world: w, parsecs: parsecs(here, w), jumps, price, profit: price - paid, chance: n / 216 };
+}
+
 /** Where contraband bought at `paid` should sell at a profit on a black market: within two jumps (three if none nearer pays). */
 export function blackProspects(u: Universe, here: World, good: Good, paid: number, dealer: Dealer, max = 4): Prospect[] {
   const reach = Math.max(1, SHIP.jump);
   const within = (jumps: number) => u.worlds
-    .filter((w) => w !== here && hasBlackMarket(w) && banOf(good, w.profile.law) !== null)
-    .map((w) => ({ w, pc: parsecs(here, w) }))
-    .filter(({ pc }) => pc <= reach * jumps)
-    .map(({ w, pc }) => {
-      const dm = dealer.dm + blackSaleDM(good, w) - SUPPLIER_BROKER;
-      const price = Math.round(good.base * expectedPct(SALE_PCT, dm) / 1000) * 10;
-      let n = 0;
-      for (let t = 3; t <= 18; t++) if (good.base * pctFor(SALE_PCT, t + dm) / 100 * (1 - dealer.cut) >= paid) n += THREE_D[t]!;
-      return { world: w, parsecs: pc, jumps: Math.ceil(pc / reach), price, profit: price - paid, chance: n / 216 };
-    })
-    .filter((p) => p.profit > 0)
+    .filter((w) => w !== here && parsecs(here, w) <= reach * jumps)
+    .map((w) => blackProspectAt(here, w, Math.ceil(parsecs(here, w) / reach), good, paid, dealer))
+    .filter((p): p is Prospect => !!p && p.profit > 0)
     .sort((a, b) => b.profit - a.profit || a.parsecs - b.parsecs);
   const near = within(2);
   return (near.length ? near : within(3)).slice(0, max);

@@ -341,3 +341,10 @@ button.danger { border-color: #ff8a7a; color: #ff8a7a; }
 
 /* The ship's log: an icon for the kind of each line, between the date and the line. */
 .log .ico { display: inline-block; width: 1.5em; text-align: center; font-size: 14px; }
+
+/* The shipyard: a design brought in a .ship file, pickable like a used ship's row. */
+span.pickable { cursor: pointer; padding: 2px 4px; border-radius: 3px; }
+span.pickable:hover { background: rgba(95, 212, 255, 0.05); }
+span.pickable.on { background: rgba(125, 255, 176, 0.1); }
+table.shipdetail td.now { color: var(--dim); font-size: 12px; }
+table.shipdetail .sub { display: block; color: var(--dim); font-size: 11px; }

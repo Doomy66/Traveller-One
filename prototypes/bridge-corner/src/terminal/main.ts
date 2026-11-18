@@ -8,7 +8,7 @@ import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance,
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, LOCAL_KM, type Location } from "../shared/travel";
 import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor } from "../shared/looks";
-import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing } from "../shared/shipyard";
+import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
@@ -25,11 +25,11 @@ import { logLine } from "./logicons";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
 import {
   arrivalLaw, departureLaw, exiledFrom, checkChance, searchChance, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
-  fixerAt, lookForSupplier, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects,
+  fixerAt, lookForSupplier, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, chance2D, FIXER,
 } from "../shared/trade/contraband";
 import { contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
-import { PASSAGES, PASSAGE_NAME, berthsOf, type Passage } from "../shared/trade/passengers";
+import { PASSAGES, PASSAGE_NAME, berthsOf, stewardsOf, type Passage } from "../shared/trade/passengers";
 import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
@@ -860,15 +860,18 @@ function wireLedger(root: HTMLElement, g: GameState): void {
 /** Which of the Comms panels is shown: kept while the station is redrawn or revisited. */
 type CommsPanel = "market" | "black" | "freight" | "passengers" | "yard" | "traffic";
 
-/** The passengers' view: Local (everywhere within two jumps) or Route (the stops on the way to the route's end). */
-let paxMode: "local" | "route" = "local";
 let commsPanel: CommsPanel = "market";
 
-/** The ship picked at the shipyard ("used:2", "new:5"), kept while the page is redrawn. */
+/** The ship picked at the shipyard ("used:2", "new:5", "file"), kept while the page is redrawn. */
 let yardPick: string | null = null;
+/** A design brought to the shipyard in a .ship file, to be built new. */
+let yardFile: Listing | null = null;
 
-/** The market's view: Local (the best buyers within two jumps) or Route (those on the way to the route's end). */
-let marketMode: "local" | "route" = "local";
+/**
+ * The view on the Market, Freight and mail and Passengers tabs, one choice for all three: Local (everywhere
+ * within two jumps) or Route (the stops on the way to the route's end).
+ */
+let routeView: "local" | "route" = "local";
 
 /** The goods guides left open on the trade page ("table heading|d66"). */
 const openGuides = new Set<string>();
@@ -939,8 +942,17 @@ function comms(): () => void {
     })
     .filter((p) => p.profit > 0)
     .sort((a, b) => b.profit - a.profit || a.jumps - b.jumps);
-  const routeMode = marketMode === "route";
-  const modeBar = `<div class="modes"><button type="button" data-mode-market="local" class="${routeMode ? "" : "on"}">Local</button><button type="button" data-mode-market="route" class="${routeMode ? "on" : ""}">Route${routeDest && routeDest !== here ? ` to ${esc(routeDest.name)}` : ""}</button></div>`;
+  const routeMode = routeView === "route";
+  const modeBar = `<div class="modes"><button type="button" data-mode-view="local" class="${routeMode ? "" : "on"}">Local</button><button type="button" data-mode-view="route" class="${routeMode ? "on" : ""}">Route${routeDest && routeDest !== here ? ` to ${esc(routeDest.name)}` : ""}</button></div>`;
+  // Freight and passengers: the destinations listed, Local (all within two jumps) or Route (the stops on the way, in order).
+  const onView = (list: Route[]) => list.map((r, k) => ({ r, k }))
+    .filter(({ r }) => !routeMode || routeStops.includes(r.to))
+    .sort((x, y) => routeMode ? routeStops.indexOf(x.r.to) - routeStops.indexOf(y.r.to) : 0);
+  const aheadNote = (what: string, list: Route[]) => routeMode
+    ? routePath
+      ? `<p class="note">On the way to ${esc(routeDest!.name)}: ${routeStops.map((w) => esc(w.name)).join(" → ")}.${routeStops.some((w) => !list.some((r) => r.to === w)) ? ` ${what} go no more than two jumps ahead: the stops further on come up as the ship gets nearer.` : ""}</p>`
+      : `<p class="loss">${routeDest && routeDest !== here ? `No course to ${esc(routeDest.name)} that the fuel allows.` : "No route: plot a course, or pick a destination, in Astrogation."}</p>`
+    : "";
   if (trading) {
     const offers = marketOf(here, period, g.ship.market).map((o) => {
       const pct = purchasePct(here, period, o.good, dealer);
@@ -986,7 +998,12 @@ function comms(): () => void {
       const banned = isContraband(l, here);
       const v = trading && !banned ? saleValue(g, here, crew, l) : null;
       const gain = v ? v.total - l.paid * l.tons : 0;
-      const best = good.illegal ? blackProspects(u, here, good, l.paid, ours) : prospects(u, here, good, l.paid, ours);
+      // Where it should sell: Local, the best within two jumps; Route, the stops on the way (black markets for illegal goods).
+      const best = routeMode
+        ? good.illegal
+          ? routeStops.map((w, i) => blackProspectAt(here, w, i + 1, good, l.paid, ours)).filter((p): p is Prospect => !!p && p.profit > 0).sort((a, b) => b.profit - a.profit || a.jumps - b.jumps)
+          : onRoute(good, l.paid)
+        : good.illegal ? blackProspects(u, here, good, l.paid, ours) : prospects(u, here, good, l.paid, ours);
       return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search would find it">contraband here</span>` : ""}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
         <td>${banned && trading ? `<span class="m">Black market only here.</span><br>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "-"}${cr(Math.abs(gain))}</span> in all<br>` : ""}${hint(best)}</td>
@@ -1061,14 +1078,15 @@ function comms(): () => void {
     routes = contractsRefused(g, here) ? [] : routesFrom(u, here, g, crew);
     freightHtml = `
       <h3 style="margin-top:0">Freight and mail</h3>
+      ${modeBar}${aheadNote("Freight and mail", routes)}
       ${contractsRefused(g, here) ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: no freight or mail contracts at Imperial class A and B starports until it is paid up.</p>` : ""}
-      ${routes.length ? routes.map((r, k) => `<div class="route">
+      ${onView(routes).length ? onView(routes).map(({ r, k }) => `<div class="route">
         <p class="world"><b>${esc(r.to.name)}</b> <span class="m">${r.jumps === 1 ? `1 jump, ${r.parsecs} pc` : `${r.jumps} jumps (${r.legs.join(" + ")} pc)`} · ${r.label} · ${cr(r.rate)}/t · due in ${FREIGHT_DAYS * r.jumps} days</span></p>
         ${r.freight || r.mail ? `<div class="lots">${r.freight ? (() => { const fits = Math.min(r.freight, Math.max(0, free)); return `<label class="${fits ? "" : "m"}"><input type="number" class="tons" min="0" max="${fits}" value="0" data-route="${k}" data-tons="1" data-freight ${fits ? "" : `disabled title="No room in the hold"`}>
             t of ${r.freight} t of freight, ${cr(r.rate)} a ton</label>`; })() : ""}
           ${r.mail ? `<label class="mail ${r.mail.containers * 5 > free ? "m" : ""}"><input type="checkbox" data-route="${k}" value="mail" data-tons="${r.mail.containers * 5}" ${r.mail.containers * 5 > free ? `disabled title="No room in the hold"` : ""}> Mail, ${r.mail.containers} × 5 t · ${cr(r.mail.fee)}</label>` : ""}</div>
           <button type="button" class="small" data-load="${k}" disabled>Load</button> <span class="m" data-room="${k}">${free} t free in the hold</span>` : `<p class="note">No freight or mail for ${esc(r.to.name)} this period.</p>`}
-      </div>`).join("") : `<p class="note">No starport within Jump-${SHIP.jump}.</p>`}
+      </div>`).join("") : routeMode ? (routePath ? `<p class="note">No starport on the route within two jumps.</p>` : "") : `<p class="note">No starport within two jumps.</p>`}
       <p class="note">Take as many tons of freight as you like, up to what is on offer. It is due within ${FREIGHT_DAYS} days for each jump on the way, and is delivered and paid for when you dock or land at its destination. Worlds up to two jumps away are listed, along courses the ship can refuel on; freight pays the book's rate for the parsecs travelled in all (2 + 2 pc pays the 4 pc rate), and the further the destination, the less freight there is (DM-1 a parsec past the first). Mail must all be taken, or none.</p>
       ${g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > dayOf(g.date) ? `<p class="loss">No mail until ${g.ship.noMailUntil}: the ship dumped the mail.</p>` : ""}
       ${(g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > dayOf(g.date)) ? `<p class="loss">No freight from ${esc(here.name)} until ${(g.ship.shunned ?? []).find((s) => s.at === here.at)!.until}: the ship dumped a shipper's cargo.</p>` : ""}`;
@@ -1076,7 +1094,8 @@ function comms(): () => void {
 
   // Passengers: the berths and stewards at the top, then where people want to go, Local or Route like the market.
   const passengersHtml = (() => {
-    const stewards = crew.filter((m) => skillOf(m, "Steward") >= 0).sort((x, y) => skillOf(y, "Steward") - skillOf(x, "Steward"));
+    const stewards = stewardsOf(crew);
+    const df = SHIP.designedFor;
     const n = { high: 0, middle: 0, basic: 0, low: 0 } as Record<Passage, number>;
     for (const p of pax) n[p.passage] += p.count;
     const holdBeds = Math.max(0, Math.floor(free / 2));
@@ -1085,64 +1104,65 @@ function comms(): () => void {
         <dt>Staterooms</dt><dd><b>${berths.freeRooms}</b> free of ${berths.staterooms} <span class="m">the crew use ${berths.crewRooms}${SHIP.doubleOccupancy ? " (two to a room)" : ""}, passengers ${berths.passengerRooms}</span></dd>
         <dt>Takes</dt><dd>${berths.freeRooms} high or middle passenger${berths.freeRooms === 1 ? "" : "s"}, or ${berths.freeRooms * 2} basic <span class="m">and ${holdBeds} more basic bedded down in the hold, 2 t each</span></dd>
         <dt>Low berths</dt><dd><b>${berths.freeLow}</b> free of ${berths.lowBerths}</dd>
-        <dt>Stewards</dt><dd>${stewards.length ? stewards.map((m) => `${esc(m.name)} <span class="m">Steward ${skillOf(m, "Steward")}</span>`).join(", ") : `<span class="loss">nobody has Steward</span>`}</dd>
-        <dt>High passengers</dt><dd>${berths.highLimit ? `<b>${Math.max(0, berths.highLimit - berths.high)}</b> more can be looked after <span class="m">${berths.high} aboard; the chief steward can manage ${berths.highLimit}</span>` : `<span class="loss">none: high passengers need a steward</span>`}</dd>
+        <dt>Stewards</dt><dd>${stewards.length ? stewards.map((m) => `${esc(m.name)} <span class="m">Steward ${Math.max(0, skillOf(m, "Steward"))}</span>`).join(", ") : `<span class="loss">nobody holds the steward post</span>`}</dd>
+        <dt>They can take</dt><dd>${berths.stewards ? `<b>${berths.room.high}</b> more high <span class="m">or</span> <b>${berths.room.middle}</b> more middle <span class="m">each steward looks after 10 high or 100 middle passengers</span>` : `<span class="loss">no high or middle passengers: they need a steward</span>`}</dd>
         <dt>Aboard</dt><dd>${PASSAGES.filter((p) => n[p]).map((p) => `${n[p]} ${p}`).join(", ") || "nobody"}</dd>
+        ${df.high || df.middle || df.low ? `<dt>Designed for</dt><dd>${PASSAGES.filter((p) => p !== "basic" && df[p as "high" | "middle" | "low"]).map((p) => `${df[p as "high" | "middle" | "low"]} ${p}`).join(", ")} <span class="m">the ${esc(SHIP.type)}'s plan, which sized its stewards: a guide, not a limit</span></dd>` : ""}
       </dl>
       ${pax.length ? `<table class="trade"><tr><th>Passage</th><th class="num">Aboard</th><th class="num">Fare paid</th><th>For</th></tr>
         ${pax.map((p) => `<tr><td>${PASSAGE_NAME[p.passage]}<span class="m">from ${esc(u.byHex.get(p.from)?.name ?? p.from)}, ${p.boarded}</span></td><td class="num">${p.count}${p.inHold ? `<span class="m">${p.inHold} in the hold</span>` : ""}</td>
           <td class="num">${cr(p.fare)}</td><td>${esc(u.byHex.get(p.to)?.name ?? p.to)}<span class="m">${p.passage === "low" ? "revived on arrival: 2D + Medic, 5+" : "leave on docking or landing there"}</span></td></tr>`).join("")}</table>` : ""}`;
     if (!trading) return `${top}<h3>Wanting passage</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to take on passengers." : `${esc(here.name)} has no starport.`}</p>`;
-    const paxRoute = paxMode === "route";
-    const bar = `<div class="modes"><button type="button" data-mode-pax="local" class="${paxRoute ? "" : "on"}">Local</button><button type="button" data-mode-pax="route" class="${paxRoute ? "on" : ""}">Route${routeDest && routeDest !== here ? ` to ${esc(routeDest.name)}` : ""}</button></div>`;
-    // Route: the stops on the way, in order; Local: everywhere within two jumps.
-    const listed = routes.map((r, k) => ({ r, k }))
-      .filter(({ r }) => !paxRoute || routeStops.includes(r.to))
-      .sort((x, y) => paxRoute ? routeStops.indexOf(x.r.to) - routeStops.indexOf(y.r.to) : 0);
+    const paxRoute = routeMode, bar = modeBar;
+    const listed = onView(routes);
     const wanted = listed.filter(({ r }) => PASSAGES.some((p) => r.passengers[p]));
-    const routeNote = paxRoute
-      ? routePath
-        ? `<p class="note">On the way to ${esc(routeDest!.name)}: ${routeStops.map((w) => esc(w.name)).join(" → ")}.${routeStops.some((w) => !routes.some((r) => r.to === w)) ? " Passengers book no more than two jumps ahead: the stops further on come up as the ship gets nearer." : ""}</p>`
-        : `<p class="loss">${routeDest && routeDest !== here ? `No course to ${esc(routeDest.name)} that the fuel allows.` : "No route: plot a course, or pick a destination, in Astrogation."}</p>`
-      : "";
+    const routeNote = aheadNote("Passengers", routes);
     const cell = (r: Route, k: number, p: Passage) => r.passengers[p]
       ? `<td class="num"><input type="number" class="tons" min="0" max="${r.passengers[p]}" value="0" data-proute="${k}" data-pax="${p}"> <span class="m">of ${r.passengers[p]} · ${cr(r.fares[p])}</span></td>`
-      : `<td class="num m">none</td>`;
+      : `<td class="num"><span class="m">none</span></td>`;
     const table = paxRoute && !routePath ? "" : wanted.length ? `<table class="trade pax"><tr><th>Destination</th>${PASSAGES.map((p) => `<th class="num">${PASSAGE_NAME[p]}</th>`).join("")}<th></th></tr>
       ${wanted.map(({ r, k }) => `<tr><td><b>${esc(r.to.name)}</b><span class="m">${r.jumps === 1 ? `1 jump, ${r.parsecs} pc` : `${r.jumps} jumps (${r.legs.join(" + ")} pc)`} · ${r.label}</span></td>
         ${PASSAGES.map((p) => cell(r, k, p)).join("")}<td class="num"><button type="button" class="small" data-board="${k}">Board</button></td></tr>`).join("")}</table>`
       : `<p class="note">${listed.length ? "Nobody wants passage to these worlds this period." : paxRoute ? "No starport on the route within two jumps." : `No starport within two jumps.`}</p>`;
     return `${top}<h3>Wanting passage from ${esc(here.name)}</h3>${bar}${routeNote}${table}
       ${listed.length > wanted.length ? `<p class="m">${listed.length - wanted.length} more within reach with nobody wanting passage this period.</p>` : ""}
-      <p class="note">Passengers: fares are the book's for the parsecs travelled, paid on boarding, less their life support (Cr500 each in a stateroom, Cr100 in a low berth). High and middle passage take a stateroom each, basic two to a stateroom (or, once they are full, two tons of the hold each), low a low berth; high passengers bring a ton of luggage each and need a steward (Steward 0 for up to 9, each full 10 a level more). They leave when you dock or land at their world. The traffic is the book's roll for each passage, with the route's DM: it changes each period.</p>`;
+      <p class="note">Passengers: fares are the book's for the parsecs travelled, paid on boarding, less their life support (Cr500 each in a stateroom, Cr100 in a low berth). High and middle passage take a stateroom each, basic two to a stateroom (or, once they are full, two tons of the hold each), low a low berth; high passengers bring a ton of luggage each. High and middle passengers need stewards: one for every 10 high and every 100 middle (High Guard's crew rule). They leave when you dock or land at their world. The traffic is the book's roll for each passage, with the route's DM: it changes each period.</p>`;
   })();
 
-  // The shipyard: class A and B starports, docked or landed.
+  // The shipyard: class A and B starports, docked or landed. New ships are named afresh at each yard and period.
   const yard = atMarket(g) ? shipyardAt(g, here) : null;
+  const yardSeed = `${here.at}|${period}`;
   let yardHtml = "";
   let shipDetail: (pick: string | null) => string = () => "";
   if (yard) {
     const ti = tradeIn(g);
+    // No trading the ship in with anything running or waiting, or anything (or anyone) aboard.
+    const blocked = noTradeIn(g);
+    const noBuy = blocked ? `disabled title="${esc(blocked)}"` : "";
+    // What is in the hold moves to the new ship: only if it fits.
+    const noFit = (s: Listing["ship"]) => { const w = holdWontFit(g, s); return w ? `disabled title="${esc(w)}"` : ""; };
     const quirkText = (l: Listing) => l.quirks.length ? l.quirks.map((q) => { const x = Object.values(QUIRKS).find((y) => y.id === q)!; return `<span title="${esc(x.effect)}">${esc(x.name)}</span>`; }).join(", ") : "none";
-    const shipText = (l: Listing) => `${esc(l.ship.type)}<span class="m">${l.ship.tons} t · J-${l.ship.jump} · ${l.ship.thrust} G · ${l.ship.cargoCapacity} t hold</span>`;
+    const shipText = (l: Listing) => `<b>${esc(l.name)}</b> ${esc(l.ship.type)}<span class="m">${l.ship.tons} t · J-${l.ship.jump} · ${l.ship.thrust} G · ${l.ship.cargoCapacity} t hold</span>`;
     // The ship picked (a used one's row, or the new-build list): its details, beside the ship the crew has now.
     const listingOf = (pick: string | null): Listing | null => {
       if (!pick) return null;
       const [kind, n] = pick.split(":");
-      return kind === "used" ? yard.used[Number(n)] ?? null : yard.builds.includes(Number(n)) ? newListing(Number(n)) : null;
+      if (kind === "file") return yardFile;
+      return kind === "used" ? yard.used[Number(n)] ?? null : yard.builds.includes(Number(n)) ? newListing(Number(n), yardSeed) : null;
     };
     shipDetail = (pick) => {
       const l = listingOf(pick);
       if (!l) return `<p class="note">Pick a used ship's row, or a design from the list, for its details.</p>`;
       const s = l.ship;
-      const row = (label: string, it: string, now: string) => `<tr><td>${label}</td><td>${it}</td><td class="m">${now}</td></tr>`;
+      const row = (label: string, it: string, now: string) => `<tr><td>${label}</td><td>${it}</td><td class="now">${now}</td></tr>`;
+      const pay = paymentFor(g, l.price);
       const yes = (b: boolean) => (b ? "yes" : "no");
       const crewText = (x: typeof s) => x.crew.map((c) => `${c.label}${c.count > 1 ? ` x${c.count}` : ""}`).join(", ") || "none";
       const quirks = l.quirks.map((q) => Object.values(QUIRKS).find((y) => y.id === q)!).map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.effect)}</li>`).join("");
-      return `<h3>${esc(s.type)} <span class="m">${l.isNew ? "built new" : `${l.age} years old, ${Math.round(l.discount * 100)}% off`}</span></h3>
+      return `<h3>${esc(l.name)} <span class="m">${esc(s.type)}, ${l.isNew ? "built new" : `${l.age} years old, ${Math.round(l.discount * 100)}% off`}; the name comes with the ship (Settings can change it)</span></h3>
         <table class="trade shipdetail"><tr><th></th><th>This ship</th><th>The ${esc(SHIP.type)} now</th></tr>
           ${row("Price", cr(l.price), "")}
-          ${row("Mortgage payment", `about ${cr(l.price / 240)}`, `${cr(mortgageState(g).payment)}`)}
+          ${row("Mortgage payment", `${cr(pay.payment)} every four weeks${pay.shares ? `<span class="sub">${pay.shares} pooled ship share${pay.shares === 1 ? "" : "s"} carried over: ${cr(pay.sharesCr)} off what is lent</span>` : ""}`, `${cr(mortgageState(g).payment)}`)}
           ${row("Maintenance", `${cr(s.maintenance)} a period`, `${cr(SHIP.maintenance)}`)}
           ${row("Hull", `${s.tons.toLocaleString()} t, TL${s.tl}, ${s.hullPoints} hull points${l.isNew ? "" : `, ${Math.round(l.condition * 100)}% sound`}`, `${SHIP.tons.toLocaleString()} t, TL${SHIP.tl}, ${SHIP.hullPoints}`)}
           ${row("Drives", `Thrust ${s.thrust}, Jump-${s.jump}`, `Thrust ${SHIP.baseThrust}, Jump-${SHIP.jump}`)}
@@ -1159,15 +1179,21 @@ function comms(): () => void {
     };
     yardHtml = `
       <h3 style="margin-top:0">Shipyard at ${esc(here.name)} <span class="m">class ${yard.cls}</span></h3>
-      <p>The ${esc(SHIP.type)} would fetch ${cr(ti.value)}${ti.owed ? `, less ${cr(ti.owed)} still owed on its mortgage` : ""}: <b class="${ti.net >= 0 ? "gain" : "loss"}">${ti.net >= 0 ? "" : "-"}${cr(Math.abs(ti.net))}</b> to the account. The new ship comes with a mortgage of its own.</p>
+      ${blocked ? `<p class="loss">No trading the ${esc(SHIP.type)} in yet. ${esc(blocked)}</p>` : ""}
+      <p>The ${esc(SHIP.type)} would fetch ${cr(ti.value)}${ti.owed ? `, less ${cr(ti.owed)} still owed on its mortgage${ti.shares ? ` (with the ${ti.shares} pooled ship share${ti.shares === 1 ? "" : "s"}, ${cr(ti.sharesCr)}, taken out of it: they go to the new ship and come off its mortgage)` : ""}` : ""}: <b class="${ti.net >= 0 ? "gain" : "loss"}">${ti.net >= 0 ? "" : "-"}${cr(Math.abs(ti.net))}</b> to the account. The new ship comes with a mortgage of its own.</p>
       ${yard.used.length ? `<table class="trade"><tr><th>Used</th><th class="num">Age</th><th class="num">Hull</th><th>Faults</th><th>Quirks</th><th class="num">Price</th><th></th></tr>
         ${yard.used.map((l, k) => `<tr class="pickable${yardPick === `used:${k}` ? " on" : ""}" data-shippick="used:${k}"><td>${shipText(l)}</td><td class="num">${l.age} yr</td><td class="num">${Math.round(l.condition * 100)}%</td>
           <td>${l.faults.length ? l.faults.map((f) => esc(FAULT_LABEL[f])).join(", ") : "none"}</td><td>${quirkText(l)}</td>
-          <td class="num">${cr(l.price)}<span class="m">${Math.round(l.discount * 100)}% off · about ${cr(l.price / 240)} a payment</span></td>
-          <td class="num"><button type="button" class="small" data-buyship="${k}">Buy</button></td></tr>`).join("")}</table>`
+          <td class="num">${cr(l.price)}<span class="m">${Math.round(l.discount * 100)}% off · ${cr(paymentFor(g, l.price).payment)} a payment</span></td>
+          <td class="num"><button type="button" class="small" data-buyship="${k}" ${noBuy || noFit(l.ship)}>Buy</button></td></tr>`).join("")}</table>`
         : `<p class="note">No used ships for sale this period.</p>`}
-      ${yard.builds.length ? `<p><label>Built new <select id="newship"><option value=""></option>${yard.builds.map((i) => { const l = newListing(i); return `<option value="${i}" ${yardPick === `new:${i}` ? "selected" : ""}>${esc(l.ship.type)} · ${l.ship.tons} t · J-${l.ship.jump} · ${cr(l.price)}</option>`; }).join("")}</select></label>
-        <button type="button" class="small" id="buynew" ${yardPick?.startsWith("new:") ? "" : "disabled title=\"Pick a design first\""}>Buy new</button></p>` : `<p class="note">A class B yard builds no starships, only small craft and ships without jump drives.</p>`}
+      ${yard.builds.length ? `<p><label>Built new <select id="newship"><option value=""></option>${yard.builds.map((i) => { const l = newListing(i, yardSeed); return `<option value="${i}" ${yardPick === `new:${i}` ? "selected" : ""}>${esc(l.ship.type)} · ${l.ship.tons} t · J-${l.ship.jump} · ${cr(l.price)}</option>`; }).join("")}</select></label>
+        <button type="button" class="small" id="buynew" ${(() => { const w = !yardPick?.startsWith("new:") ? "Pick a design first" : blocked ?? holdWontFit(g, newListing(Number(yardPick.slice(4)), yardSeed).ship); return w ? `disabled title="${esc(w)}"` : ""; })()}>Buy new</button></p>` : `<p class="note">A class B yard builds no starships, only small craft and ships without jump drives.</p>`}
+      <p><button type="button" class="small" id="yard-load">Load a .ship design...</button>
+        <input type="file" id="yard-file" accept=".ship,.json,application/json" hidden>
+        <span class="m">a design saved from the ship designer, built new at its full price</span></p>
+      ${yardFile ? (() => { const why = cannotBuild(yard, yardFile.ship); return `<p class="${yardPick === "file" ? "picked" : ""}"><span class="pickable${yardPick === "file" ? " on" : ""}" data-shippick="file"><b>${esc(yardFile.name)}</b> ${esc(yardFile.ship.type)} <span class="m">${yardFile.ship.tons.toLocaleString()} t · J-${yardFile.ship.jump} · ${yardFile.ship.thrust} G · ${yardFile.ship.cargoCapacity} t hold · ${cr(yardFile.price)}</span></span>
+        <button type="button" class="small" id="buyfile" ${why ? `disabled title="${esc(why)}"` : noBuy || noFit(yardFile.ship)}>Buy new</button>${why ? ` <span class="loss">${esc(why)}</span>` : ""}</p>`; })() : ""}
       <div id="shipdetail">${shipDetail(yardPick)}</div>
       <p class="note">Core Rulebook p188: class A yards build any ship; older ships come with a discount by age and quirks (hover a quirk for what it does). What is for sale changes every four weeks. Class A has a few well-kept ships, class B older ones needing repair.</p>`;
   }
@@ -1214,22 +1240,33 @@ function comms(): () => void {
     const detail = b.querySelector<HTMLElement>("#shipdetail");
     if (detail) detail.innerHTML = shipDetail(pick);
     const buyNew = b.querySelector<HTMLButtonElement>("#buynew");
-    if (buyNew) { buyNew.disabled = !pick?.startsWith("new:"); buyNew.title = buyNew.disabled ? "Pick a design first" : ""; }
+    if (buyNew) {
+      // Nothing running or waiting, no passengers, and the hold's contents fit the new ship.
+      const why = !pick?.startsWith("new:") ? "Pick a design first" : noTradeIn(game!) ?? holdWontFit(game!, newListing(Number(pick.slice(4)), yardSeed).ship);
+      buyNew.disabled = !!why; buyNew.title = why ?? "";
+    }
     const sel = b.querySelector<HTMLSelectElement>("#newship");
     if (sel && !pick?.startsWith("new:")) sel.value = "";
   };
-  for (const r of b.querySelectorAll<HTMLElement>("tr[data-shippick]")) {
+  // A design brought in a .ship file: read, shown with its details, ready to buy.
+  b.querySelector<HTMLInputElement>("#yard-file")?.addEventListener("change", async (e) => {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (!f) return;
+    try {
+      yardFile = fileListing(await f.text());
+      yardPick = "file";
+      show("comms");
+    } catch (err) { msg.hidden = false; msg.textContent = `${f.name}: ${err instanceof Error ? err.message : String(err)}`; b.scrollTop = 0; }
+  });
+  for (const r of b.querySelectorAll<HTMLElement>("[data-shippick]")) {
     r.addEventListener("click", (e) => { if (!(e.target as HTMLElement).closest("button")) pickShip(r.dataset.shippick!); });
   }
   b.querySelector<HTMLSelectElement>("#newship")?.addEventListener("change", (e) => {
     const v = (e.target as HTMLSelectElement).value;
     pickShip(v === "" ? null : `new:${v}`);
   });
-  for (const t of b.querySelectorAll<HTMLButtonElement>("button[data-mode-pax]")) {
-    t.addEventListener("click", () => { paxMode = t.dataset.modePax as "local" | "route"; show("comms"); });
-  }
-  for (const t of b.querySelectorAll<HTMLButtonElement>("button[data-mode-market]")) {
-    t.addEventListener("click", () => { marketMode = t.dataset.modeMarket as "local" | "route"; show("comms"); });
+  for (const t of b.querySelectorAll<HTMLButtonElement>("button[data-mode-view]")) {
+    t.addEventListener("click", () => { routeView = t.dataset.modeView as "local" | "route"; show("comms"); });
   }
   for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button")) {
     t.addEventListener("click", () => { commsPanel = t.dataset.panel as CommsPanel; show("comms"); });
@@ -1269,17 +1306,21 @@ function comms(): () => void {
   b.addEventListener("click", (e) => {
     const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
     if (!el || el.disabled) return;
-    if (el.dataset.buyship !== undefined || el.id === "buynew") {
-      const l = el.id === "buynew" ? newListing(Number(b.querySelector<HTMLSelectElement>("#newship")!.value)) : yard!.used[Number(el.dataset.buyship)]!;
+    if (el.id === "yard-load") {
+      b.querySelector<HTMLInputElement>("#yard-file")?.click();
+    } else if (el.dataset.buyship !== undefined || el.id === "buynew" || el.id === "buyfile") {
+      const l = el.id === "buyfile" ? yardFile! : el.id === "buynew" ? newListing(Number(b.querySelector<HTMLSelectElement>("#newship")!.value), yardSeed) : yard!.used[Number(el.dataset.buyship)]!;
       const ti = tradeIn(game!);
-      const sure = confirm(`Buy ${l.isNew ? "a new" : `this ${l.age}-year-old`} ${l.ship.type} for Cr${l.price.toLocaleString()}?\n\n`
-        + `The ${SHIP.type} goes to the yard for Cr${ti.value.toLocaleString()}${ti.owed ? `, Cr${ti.owed.toLocaleString()} of it to the bank` : ""}. `
+      const sure = confirm(`Buy the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, for Cr${l.price.toLocaleString()}?\n\n`
+        + `The ${SHIP.type} goes to the yard for Cr${ti.value.toLocaleString()}${ti.owed ? `, Cr${ti.owed.toLocaleString()} of it to the bank` : ""}. ${ti.shares ? `The ${ti.shares} pooled ship share${ti.shares === 1 ? "" : "s"} (Cr${ti.sharesCr.toLocaleString()}) move to the new ship and come off its mortgage. ` : ""}`
         + `The new ship's mortgage starts on its price, the first payment in four weeks.${l.faults.length ? ` It needs repairs: ${l.faults.map((f) => FAULT_LABEL[f]).join(", ")}.` : ""}`);
       if (!sure) return;
       try {
         const next = buyShip(game!, here, l);
         writeGame(next);
-        writeShipChoice({ design: DESIGNS[l.design]!.text });
+        // The new ship comes with its own name.
+        writeShipChoice({ design: designText(l), name: l.name });
+        if (l === yardFile) { yardFile = null; yardPick = null; }
         location.reload();
       } catch (err) { msg.hidden = false; msg.textContent = err instanceof Error ? err.message : String(err); b.scrollTop = 0; }
     } else if (el.dataset.dump) {
@@ -1907,7 +1948,7 @@ function gameSettings(): string {
       <label class="row">Name <input type="text" id="g-name" value="${esc(SHIP.name)}" maxlength="40"></label>
       <label class="row">Design <select id="g-design">
         ${known < 0 ? `<option value="-1" selected>${esc(SHIP.type)} (from a file)</option>` : ""}
-        ${DESIGNS.map((d, i) => `<option value="${i}" ${i === known ? "selected" : ""}>${esc(d.name)} · ${d.tons.toLocaleString()} t</option>`).join("")}
+        ${DESIGNS.map((d, i) => ({ d, i })).filter(({ d, i }) => d.tons >= 100 || i === known).map(({ d, i }) => `<option value="${i}" ${i === known ? "selected" : ""}>${esc(d.name)} · ${d.tons.toLocaleString()} t</option>`).join("")}
       </select></label>
       <button type="button" class="small" id="g-loadship">Load a .ship file...</button>
       <input type="file" id="g-shipfile" accept=".ship,.json,application/json" hidden>

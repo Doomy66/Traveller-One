@@ -16,19 +16,25 @@
  * - What is for sale is rolled from the port and the four-week period, so it
  *   stays put until the period changes (less what has been bought).
  *
+ * A design saved from Traveller-Ship-Design (a .ship file) can be brought to
+ * the yard and built new, at its full price: a class A yard builds anything,
+ * a class B yard only ships without a jump drive.
+ *
  * Buying: the yard takes the old ship at 75% of what it cost, less what is
- * still owed of its loan (not the interest to come); anything over goes to the account, anything
+ * still owed of its loan (not the interest to come; the pooled ship shares
+ * move to the new ship, so they no longer count against the old loan); anything over goes to the account, anything
  * short has to come from it. The new ship comes with a fresh mortgage on its
  * price (mortgage.ts), and its quirks go with it (quirkEffects).
  */
-import { spendShares } from "./funds";
 import { seededRandom } from "@chargen/engine/dice";
 import { DESIGNS, shipOf, type Ship } from "./ship";
 import { addDays, type GameState } from "./game";
 import type { World } from "./universe";
-import { mortgageState, MORTGAGE_DAYS } from "./mortgage";
-import { FAULT_TEXT, type Fault, type FaultKind } from "./upkeep";
-import { periodOf } from "./trade/market";
+import { mortgageState, MORTGAGE_DAYS, PAYMENT_SHARE, SHARE_CR } from "./mortgage";
+import { pooledShares } from "./funds";
+import { FAULT_TEXT, overhauling, type Fault, type FaultKind } from "./upkeep";
+import { periodOf, cargoTons } from "./trade/market";
+import { shipName } from "./traffic";
 
 /** The Outdated Ships table: 2D (modified) to the age band, the discount and how many quirks. */
 const OUTDATED: { min: number; years: [number, number]; discount: number; quirks: number }[] = [
@@ -59,8 +65,12 @@ export const QUIRKS: Record<number, { id: QuirkId; name: string; effect: string 
 };
 
 export interface Listing {
-  /** Which design (index into DESIGNS), its summary, and the ship's own number at the yard. */
+  /** The ship's own name: it becomes the crew's ship's name when bought (Settings can change it). */
+  name: string;
+  /** Which design (index into DESIGNS, -1 for one brought in a .ship file), its summary, and the ship's own number at the yard. */
   design: number;
+  /** A design brought in a .ship file: its text. */
+  text?: string;
   ship: Ship;
   id: string;
   isNew: boolean;
@@ -88,10 +98,10 @@ function rng(...parts: (string | number)[]): () => number {
   return seededRandom(h >>> 0);
 }
 
-/** Every design that is a starship (has a jump drive), with its summary. */
+/** Every design that is a starship (has a jump drive) of 100 tons or more, with its summary: smaller craft aren't for sale as the crew's ship. */
 const STARSHIPS: { i: number; ship: Ship }[] = DESIGNS.map((d, i) => {
   try { return { i, ship: shipOf(d.text, d.name) }; } catch { return null; }
-}).filter((x): x is { i: number; ship: Ship } => !!x && x.ship.jump > 0);
+}).filter((x): x is { i: number; ship: Ship } => !!x && x.ship.jump > 0 && x.ship.tons >= 100);
 /** What turns up second-hand: trader-sized starships (600 t or less), not capital ships. */
 const USED_STOCK = STARSHIPS.filter((s) => s.ship.tons <= 600);
 
@@ -113,7 +123,7 @@ function usedShip(w: World, per: number, k: number, ageDM: number, rough: boolea
   const faultKinds: FaultKind[] = ["mdrive", "jdrive", "power"];
   const faults: FaultKind[] = rough ? Array.from({ length: 1 + Math.floor(r() * 2) }, () => faultKinds[Math.floor(r() * faultKinds.length)]!) : [];
   const full = Math.round(pick.ship.cost * 1_000_000);
-  return { design: pick.i, ship: pick.ship, id: `${w.at}|${per}|${k}`, isNew: false, age, discount: band.discount,
+  return { name: shipName(rng(w.at, per, "yard", k, "name")), design: pick.i, ship: pick.ship, id: `${w.at}|${per}|${k}`, isNew: false, age, discount: band.discount,
     quirks, condition, faults: [...new Set(faults)], price: Math.round(full * (1 - band.discount)) };
 }
 
@@ -130,19 +140,74 @@ export function shipyardAt(g: GameState, w: World): Shipyard | null {
   return { cls, builds: cls === "A" ? STARSHIPS.map((s) => s.i) : [], used };
 }
 
-/** A new ship built to a design, at full price. */
-export function newListing(design: number): Listing {
+/** A new ship built to a design, at full price; named afresh at each yard and period (`seed`: "hex|period"). */
+export function newListing(design: number, seed = ""): Listing {
   const s = STARSHIPS.find((x) => x.i === design)!;
-  return { design, ship: s.ship, id: `new|${design}`, isNew: true, age: 0, discount: 0, quirks: [], condition: 1, faults: [],
+  return { name: shipName(rng(seed, design, "new name")), design, ship: s.ship, id: `new|${design}`, isNew: true, age: 0, discount: 0, quirks: [], condition: 1, faults: [],
     price: Math.round(s.ship.cost * 1_000_000) };
 }
 
-/** What the yard gives for the ship now: 75% of its price, less what is still owed on it. */
-export function tradeIn(g: GameState): { value: number; owed: number; net: number } {
+/** A new ship built to a design brought in a .ship file, at full price. Throws if the file is not a design. */
+export function fileListing(text: string): Listing {
+  const ship = shipOf(text, "");
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
+  return { name: shipName(rng(h, "file name")), design: -1, text, ship, id: `file|${(h >>> 0).toString(36)}`, isNew: true, age: 0, discount: 0, quirks: [], condition: 1, faults: [],
+    price: Math.round(ship.cost * 1_000_000) };
+}
+
+/** The payment on the mortgage a ship at this price would come with: the pooled ship shares, carried over, come off what is lent. */
+export function paymentFor(g: GameState, price: number): { payment: number; shares: number; sharesCr: number } {
+  const shares = pooledShares(g), sharesCr = Math.min(price, shares * SHARE_CR);
+  return { payment: Math.round((price - sharesCr) * PAYMENT_SHARE), shares, sharesCr };
+}
+
+/**
+ * Why the ship can't be traded in now, or null if it can: nothing may be
+ * left running or waiting (the annual overhaul, a deal, refuelling, a plot,
+ * an encounter or a court case), and no passengers aboard. What is in the
+ * hold moves to the new ship, if it fits (holdWontFit).
+ */
+export function noTradeIn(g: GameState): string | null {
+  if (overhauling(g)) return "The ship is in the middle of its annual overhaul: no trading it in until the yard is done.";
+  const tasks = g.ship.busy?.tasks ?? [];
+  if (tasks.length) return `The ship is still busy (${tasks.map((t) => t.label.toLowerCase()).join(", ")}): wait until it is done.`;
+  if (g.ship.court) return "The court must be heard first.";
+  if (g.ship.event) return "An encounter is waiting on the captain (Piloting).";
+  const pax = (g.ship.passengers ?? []).reduce((s, p) => s + p.count, 0);
+  if (pax) return `${pax} passenger${pax === 1 ? " is" : "s are"} aboard: set them down at their worlds first.`;
+  return null;
+}
+
+/** Why what is in the hold (goods, freight, mail, spare parts) won't move to a new ship, or null if it fits its hold. */
+export function holdWontFit(g: GameState, ship: Ship): string | null {
+  const tons = cargoTons(g);
+  return tons > ship.cargoCapacity ? `The hold has ${tons} t aboard and the ${ship.type}'s hold takes ${ship.cargoCapacity} t: sell, deliver or dump ${tons - ship.cargoCapacity} t first.` : null;
+}
+
+/** Whether a yard can build a ship new: class A anything, class B only ships without a jump drive. Null if it can, else why not. */
+export function cannotBuild(yard: Shipyard, ship: Ship): string | null {
+  return yard.cls === "B" && ship.jump > 0 ? "A class B yard builds no starships, only small craft and ships without jump drives." : null;
+}
+
+/** The text of the design a listing is built to, to make it the ship's. */
+export function designText(l: Listing): string {
+  return l.text ?? DESIGNS[l.design]!.text;
+}
+
+/**
+ * What the yard gives for the ship now: 75% of its price, less what is still
+ * owed on it. The ship shares pooled into it go on to the new ship, so they
+ * come out of this one: the bank is owed its loan as if they had never been
+ * in it (what is left of it, plus their worth), and the new ship's mortgage
+ * is lent on its price less the shares. Counted once, never twice.
+ */
+export function tradeIn(g: GameState): { value: number; owed: number; net: number; shares: number; sharesCr: number } {
   const m = mortgageState(g);
   const value = Math.round(m.price * 0.75);
-  const owed = m.principalLeft + m.fees;
-  return { value, owed, net: value - owed };
+  const carried = m.paidOff ? 0 : m.sharesCr;
+  const owed = m.principalLeft + m.fees + carried;
+  return { value, owed, net: value - owed, shares: carried ? m.shares : 0, sharesCr: carried };
 }
 
 /** The quirks' effects the game applies: maintenance cost and repair DM, Broker DM. */
@@ -161,16 +226,17 @@ export function quirkEffects(g: GameState): { maintenance: number; repairDM: num
  * cover a shortfall. The caller writes it, then the ship choice (writeShipChoice), and reloads the pages to build the new ship.
  */
 export function buyShip(g: GameState, w: World, l: Listing): GameState {
+  const why = noTradeIn(g) ?? holdWontFit(g, l.ship);
+  if (why) throw new Error(why);
   const t = tradeIn(g);
   const credits = g.ship.credits + t.net;
   if (credits < 0) throw new Error(`The old ship still owes Cr${t.owed.toLocaleString()} and fetches Cr${t.value.toLocaleString()}: the account is Cr${(-credits).toLocaleString()} short.`);
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
-  // The ship shares pooled into the old ship went with it: they are in what it fetched.
-  const { state: spentG, spent } = spendShares(g);
-  const { mortgageRefi: _r, repossessed: _p, ...ship } = spentG.ship;
+  // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
+  const { mortgageRefi: _r, repossessed: _p, ...ship } = g.ship;
   const next: GameState = { ...g, ship: { ...ship, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date,
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
-    log: [`${g.date} Bought ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type} at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${spent ? `, and the ${spent} ship share${spent === 1 ? "" : "s"} pooled into it went with it` : ""}.`, ...(g.ship.log ?? [])].slice(0, 500) } };
+    log: [`${g.date} Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`, ...(g.ship.log ?? [])].slice(0, 500) } };
   return next;
 }

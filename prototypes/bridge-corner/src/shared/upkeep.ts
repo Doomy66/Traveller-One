@@ -144,6 +144,11 @@ export function overhaul(g: GameState, surcharge = 1): GameState | null {
     { label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${g.date} The annual overhaul at the shipyard is done.` });
 }
 
+/** Whether the ship is in the middle of its annual overhaul. */
+export function overhauling(g: GameState): boolean {
+  return (g.ship.busy?.tasks ?? []).some((t) => t.label === "Annual overhaul");
+}
+
 /** A class A or B starport has a shipyard. */
 export function hasShipyard(port: string): boolean {
   return port === "A" || port === "B";

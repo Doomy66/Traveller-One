@@ -13,14 +13,15 @@
  * - Fares are the book's for the parsecs travelled, all legs together, paid on
  *   boarding. Their life support is taken then too (a house rule: about half a
  *   month's, Cr500 a stateroom passenger, Cr100 a low one).
- * - House rule: high passengers need a steward: Steward 0 for up to 9,
- *   Steward 1 for 10 to 19, and so on (each full 10 needs another level).
+ * - Stewards (High Guard's crew rule, as Traveller-Ship-Design sizes the
+ *   crew): a steward for every 10 high passengers and every 100 middle, so
+ *   the crew holding the steward post set how many can be carried.
  * - They leave at their destination's starport. Low passengers are revived
  *   first: 2D + the best Medic aboard, 5+ (the classic rule; untrained counts
  *   as no DM). On a failure they die.
  */
 import type { CrewMember } from "../crew";
-import { skillOf } from "../crew";
+import { skillOf, rolesOf } from "../crew";
 import type { GameState, Passenger } from "../game";
 import { SHIP } from "../ship";
 import type { World } from "../universe";
@@ -64,10 +65,25 @@ export function stewardSkill(crew: readonly CrewMember[]): number {
   return Math.max(-3, ...crew.map((m) => skillOf(m, "Steward")));
 }
 
-/** The most high passengers the steward can look after: none untrained, 9 at Steward 0, 19 at Steward 1... */
-export function highLimit(crew: readonly CrewMember[]): number {
-  const s = stewardSkill(crew);
-  return s < 0 ? 0 : s * 10 + 9;
+/** A steward looks after 10 high passengers, or 100 middle (High Guard's crew rule). */
+export const STEWARD_LOOKS_AFTER = { high: 10, middle: 100 };
+
+/** The crew holding the steward post. */
+export function stewardsOf(crew: readonly CrewMember[]): CrewMember[] {
+  return crew.filter((m) => rolesOf(m).includes("steward"));
+}
+
+/** Stewards needed for this many high and middle passengers: one per 10 high, plus one per 100 middle. */
+export function stewardsNeeded(high: number, middle: number): number {
+  return Math.ceil(high / STEWARD_LOOKS_AFTER.high) + Math.ceil(middle / STEWARD_LOOKS_AFTER.middle);
+}
+
+/** How many more high, and how many more middle, passengers the stewards can take on, with those aboard. */
+export function stewardRoom(stewards: number, high: number, middle: number): { high: number; middle: number } {
+  return {
+    high: Math.max(0, (stewards - Math.ceil(middle / STEWARD_LOOKS_AFTER.middle)) * STEWARD_LOOKS_AFTER.high - high),
+    middle: Math.max(0, (stewards - Math.ceil(high / STEWARD_LOOKS_AFTER.high)) * STEWARD_LOOKS_AFTER.middle - middle),
+  };
 }
 
 /** The Effect of the crew's best Broker, Carouse or Streetwise check (Average, 8+) on a 2D roll. */
@@ -106,9 +122,11 @@ export interface Berths {
   freeRooms: number;
   lowBerths: number;
   freeLow: number;
-  /** High passengers aboard, and how many the steward can look after. */
+  /** High and middle passengers aboard, the stewards (crew holding the post), and how many more of each they can take on. */
   high: number;
-  highLimit: number;
+  middle: number;
+  stewards: number;
+  room: { high: number; middle: number };
 }
 
 export function aboard(g: GameState): Record<Passage, number> {
@@ -136,7 +154,7 @@ export function berthsOf(g: GameState, crew: readonly CrewMember[]): Berths {
     staterooms: SHIP.staterooms, crewRooms, passengerRooms,
     freeRooms: Math.max(0, SHIP.staterooms - crewRooms - passengerRooms),
     lowBerths: SHIP.lowBerths, freeLow: Math.max(0, SHIP.lowBerths - n.low),
-    high: n.high, highLimit: highLimit(crew),
+    high: n.high, middle: n.middle, stewards: stewardsOf(crew).length, room: stewardRoom(stewardsOf(crew).length, n.high, n.middle),
   };
 }
 

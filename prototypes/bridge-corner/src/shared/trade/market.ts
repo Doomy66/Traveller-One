@@ -27,7 +27,7 @@ import { skillOf, readCrew, type CrewMember } from "../crew";
 import { moraleDM } from "../payroll";
 import {
   PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, PASSENGER_LIFE_SUPPORT, aboard, berthsOf, fareFor, findingEffect, passengerWorldDM,
-  revive, stewardSkill, trafficFor, basicInHold, BASIC_HOLD_TONS, type Passage,
+  revive, stewardSkill, stewardsNeeded, trafficFor, basicInHold, BASIC_HOLD_TONS, type Passage,
 } from "./passengers";
 import {
   GOODS, PURCHASE_PCT, SALE_PCT, pctFor, FREIGHT_RATE, freightLotDice, LOTS, freightWorldDM, mailTrafficDM, MAIL,
@@ -500,7 +500,11 @@ export function board(g: GameState, here: World, route: Route, want: Record<Pass
   const beds = (b.freeRooms - rooms) * 2 + (inRoomsNow % 2);
   const basicHold = Math.max(0, n.basic - beds);
   if (n.low > b.freeLow) throw new Error(`They need ${n.low} low berth${n.low === 1 ? "" : "s"}; ${b.freeLow === 0 ? "none are" : b.freeLow === 1 ? "1 is" : `${b.freeLow} are`} free.`);
-  if (b.high + n.high > b.highLimit) throw new Error(b.highLimit ? `The steward can look after ${b.highLimit} high passengers; there would be ${b.high + n.high}.` : "High passengers need a steward: nobody aboard has the Steward skill.");
+  // A steward for every 10 high passengers and every 100 middle (High Guard's crew rule).
+  const needed = stewardsNeeded(b.high + n.high, b.middle + n.middle);
+  if ((n.high || n.middle) && needed > b.stewards) throw new Error(b.stewards
+    ? `A steward looks after 10 high or 100 middle passengers: ${needed} would be needed, and ${b.stewards} ${b.stewards === 1 ? "is" : "are"} aboard.`
+    : "High and middle passengers need a steward: nobody holds the steward post (the Ship's office can give someone the role).");
   const luggage = PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0) + basicHold * BASIC_HOLD_TONS;
   if (cargoTons(g) + luggage > SHIP.cargoCapacity) throw new Error(`They take ${luggage} t of the hold${basicHold ? ` (${basicHold} basic passenger${basicHold === 1 ? "" : "s"} bedded down there)` : ""}; it has room for ${SHIP.cargoCapacity - cargoTons(g)}.`);
   const period = periodOf(g.date);

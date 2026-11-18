@@ -56,6 +56,8 @@ export interface Ship {
   staterooms: number;
   doubleOccupancy: boolean;
   lowBerths: number;
+  /** The passengers the design was drawn up for (Ship-Design: they size its stewards); a guide, not a limit. */
+  designedFor: { high: number; middle: number; low: number };
 }
 
 function thrustOf(d: Design): number {
@@ -102,6 +104,7 @@ function shipFrom(text: string, name: string): Ship {
     staterooms: design.staterooms ?? 0,
     doubleOccupancy: design.doubleOccupancy === true,
     lowBerths: design.lowBerths ?? 0,
+    designedFor: { high: s.passengers.high, middle: s.passengers.middle, low: s.passengers.low },
   };
 }
 

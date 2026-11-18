@@ -38,7 +38,7 @@ import { dayOf, type World } from "./universe";
 export const MORTGAGE_DAYS = 28;
 /** Payments over the term, and what each is of the amount lent. */
 export const MORTGAGE_PAYMENTS = 480;
-const PAYMENT_SHARE = 1 / 240;
+export const PAYMENT_SHARE = 1 / 240;
 /** What a ship share is worth against the price, Cr. */
 export const SHARE_CR = 1_000_000;
 /** A missed payment's late fee, as part of the payment. */
