@@ -35,6 +35,7 @@ import {
 } from "./tables";
 import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
 import { fuelPlanFor, plotFuelledCourse } from "../route";
+import { trafficOf } from "../traffic";
 
 // ---- Dice, seeded -------------------------------------------------------------
 
@@ -622,6 +623,21 @@ export function berth(g: GameState, u: Universe): GameState | null {
   const again = b && b.at === g.at;
   let log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} week: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 12) : g.ship.log;
   let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, until: addDays(g.date, 7) }, credits: g.ship.credits - cost, log } };
+  // Traffic control on arriving (house rule, after Freelance Traveller's starport traffic control): hailed, the ship is
+  // cleared straight in, queued for a berth, or held for a customs inspection; busier ports queue more, and a
+  // black-listed ship is more often inspected.
+  if (!again && "ABCD".includes(cls)) {
+    const t = trafficOf(u, here);
+    const tc = dice(g.at, g.date, "traffic control").roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0)
+      + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0);
+    if (tc <= 8) log = [`${g.date} ${here.name} traffic control cleared us straight in.`, ...(log ?? [])].slice(0, 12);
+    else {
+      const customs = tc >= 11;
+      log = [`${g.date} ${here.name} traffic control ${customs ? "held us for a customs inspection" : "queued us for a berth"}.`, ...(log ?? [])].slice(0, 12);
+      next = addTask({ ...next, ship: { ...next.ship, log } }, { label: customs ? "Customs inspection" : "Waiting for a berth", hours: customs ? spanD(1) + 1 : spanD(1) / 2 });
+    }
+    next = { ...next, ship: { ...next.ship, log } };
+  }
   // A Black-listed ship arriving at a strict port (a Red Zone, or Law Level 9+): on 8+ the
   // authorities hold it for 1D days, unless the fine is paid (house rule).
   if (!again && (g.ship.quirks ?? []).includes("blacklisted") && (here.zone === "R" || here.profile.law >= 9)) {

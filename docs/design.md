@@ -226,7 +226,6 @@ Fifth pass: getting about a system.
 Small to medium, the rules already clear:
 
 - Passenger events: Steward checks on the way, complaints, a reputation at ports.
-- Damaged sensors (a quirk): waits for sensors and contacts.
 - Choosing who sits where by hand, over the game's choice.
 
 Needs a decision first:
@@ -237,7 +236,7 @@ Needs a decision first:
 Big pieces:
 
 - Trade lanes from Far Trader's numbers on the star map, and NPC traders on them.
-- Ship-to-ship traffic and contacts on sensors.
+- Pirates and ship combat (traffic and the non-combat encounters are in; docs/traffic-research.md).
 - A proper landed view: terrain, time of day, weather.
 - Figures for the other species (Aslan, Vargr and the rest are drawn as humans).
 
@@ -325,3 +324,10 @@ Roles, saved games and the rest:
 - Comms has three panels: Market (with the hold), Freight, mail and passengers, and Shipyard. The market has a Local view (the best buyers within two jumps) and a Route view (the buyers at the starports on the way to the destination plotted or picked in Astrogation).
 - Settings: Save game and Load game (Windows' own dialogs, Documents\TravellerOne by default; a .travellerone file holds the game, crew, applicants and ship design; the game in play autosaves as before), and Start a new game.
 - Only one copy of the game runs at a time; starting it again brings the running one forward. A desktop shortcut runs TravellerOne.cmd (the Vite server and both windows).
+
+Traffic and encounters (docs/traffic-research.md; no combat yet):
+
+- Each system's traffic comes from its trade routes (Far Trader's route classes: a BTN 8 route brings about a ship a day, 12+ fifty), capped by what its starport can turn round (A 40 a day, B 15, C 5, D 2, E one in two days; doubled for a world of billions), plus local craft by population, starport and bases. About one and a half days' arrivals are in the system at once, up to 36 tracked, each with a name, type, tonnage, what it is doing and a transponder, placed where the Core Rulebook says ships gather (p155): docked and in orbit at the main world, inbound and outbound between the jump limit and the port, waiting at the jump limit, skimming at gas giants, prospecting in belts, patrolling. They change every six game hours.
+- Comms has a Traffic panel: the system's traffic and routes, and each contact by range from the ship, with its range band and what the sensors make of it there (Core p160); ships with transponders on name themselves, the rest need High Guard's Average (8+) Electronics (sensors) check (p77; the Damaged sensors quirk is DM-1 to it). Contacts show on the Piloting map as diamonds (red if unidentified, blue for patrols), named when zoomed in. On the bridge, ships within 1,250 km show outside the canopy (hull, navigation lights, a strobe, a lit drive when thrusting), and the HUD counts the contacts within 50,000 km.
+- Encounters (Core pp155-156): a 1D roll each game day away from port and out of jump, on a 6 a D66 on the Space Encounters table with the kind of space's DM (near a highport +3). Each comes up at its own hour of the day as game time passes, live or fast-forwarded: a fast-forward (a trip's or a task's) stops there and carries on in real time, and an encounter that needs a decision pauses the game until it is made. Police hail and scan the ship (fining it if it ignored a distress call within four weeks); distress calls and escape pods can be answered (a few hours: usually survivors and a reward, now and then a trap that breaks off, sometimes a wreck to salvage) or ignored; derelicts, junk and dumped cargo can be salvaged by the book's Salvage table (fuel, cargo into the hold, equipment, fittings, a claim on a repairable ship, or a hazard); collisions do 1D hull damage; everything else is logged. Pirates and hostile ships shadow the ship and break off until there is combat. Time spent on an encounter under way lengthens the trip.
+- Traffic control on arriving at a class A to D starport (house rule): cleared straight in, queued for a berth (up to three hours) or held for a customs inspection (up to seven); busier ports queue more and a black-listed ship is inspected more often.

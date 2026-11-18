@@ -13,12 +13,15 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
-import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused } from "../shared/game";
+import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
 import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, board, payFine, PERISHABLE, expectedSalePct, saleChance, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck } from "../shared/piloting";
+import { routeLabel } from "../shared/trade/fartrader";
+import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
+import { contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
 import { PASSAGES, PASSAGE_NAME, berthsOf, type Passage } from "../shared/trade/passengers";
 import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
@@ -478,7 +481,12 @@ function piloting(): () => void {
   const shadowNames = [clear.insideStar ? "the star's" : "", ...clear.inside.map((b) => `${esc(b.name)}'s`)]
     .filter(Boolean).join(", ") || "none";
   const fuel = trip ? [] : fuelOptions(g, loc, at, main, surchargeAt(g, here));
-  const hereActions = trip ? `
+  // An encounter waiting on the captain (encounters.ts): answer or salvage, or leave it.
+  const ev = g.ship.event;
+  const eventHtml = ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
+    ${ev.kind === "distress" ? `<button type="button" class="act" id="ev-answer">Answer it</button>` : `<button type="button" class="act" id="ev-salvage">Salvage it</button>`}
+    <button type="button" class="small" id="ev-ignore">${ev.kind === "distress" ? "Ignore it" : "Leave it"}</button></div>` : "";
+  const hereActions = eventHtml + (trip ? `
     <p class="world"><b>${esc(manoeuvre(trip, bodies) ?? `Under way to ${destination(trip.to, bodies)}`)}</b></p>
     <dl><dt>Arrives</dt><dd>${whenOf(later(g, trip.hours))}</dd><dt>To go</dt><dd id="eta"></dd></dl>
     <p class="note">The bridge HUD can fast-forward to arrival. To change course, pick somewhere else: the ship kills its speed first, so the times include that.</p>
@@ -495,7 +503,7 @@ function piloting(): () => void {
       <button type="button" class="act" id="payfine" ${g.ship.credits >= g.ship.held.fine ? "" : "disabled title=\"Not enough credits\""}>Pay the fine · Cr${g.ship.held.fine.toLocaleString()}</button>` : "",
     g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. ${holdsShip(g) ? "The ship cannot leave until it is done; the bridge HUD can fast-forward." : "The plot is finished on the way if the ship sets off."}</p>` : "",
     fuelButtons(fuel),
-  ].join("");
+  ].join(""));
   const showEta = () => {
     const el = side.querySelector("#eta");
     if (el && trip) el.textContent = travelLabel(trip.hours * (1 - progress(trip)));
@@ -541,6 +549,9 @@ function piloting(): () => void {
       });
     }
     wireFuel(side, fuel);
+    side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent(answerDistress));
+    side.querySelector<HTMLButtonElement>("#ev-salvage")?.addEventListener("click", () => settleEvent((g) => salvage(g, u)));
+    side.querySelector<HTMLButtonElement>("#ev-ignore")?.addEventListener("click", () => settleEvent(ignoreEvent));
     side.querySelector<HTMLButtonElement>("#payfine")?.addEventListener("click", () => {
       try { writeGame(payFine(game!)); } catch (err) { alert(err instanceof Error ? err.message : String(err)); }
     });
@@ -549,7 +560,19 @@ function piloting(): () => void {
   render(null);
   showEta();
   tickPanel = showEta;
-  return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render });
+  // Other ships in the system, this watch (traffic.ts), placed where they are now.
+  let shownWatch = "", contacts: Contact[] = [];
+  const contactsNow = () => {
+    const gNow = game!;
+    const key = `${gNow.at}|${Math.floor((dayOf(gNow.date) * 24 + gNow.hour) / 6)}`;
+    if (key !== shownWatch) { shownWatch = key; contacts = contactsIn(u, here, bodies, gNow, dayOf); }
+    return contacts.map((c) => {
+      const p = contactPosition(c, (l) => positionOf(l, system, bodies));
+      const known = identified(c, gNow, crew);
+      return { ...p, label: known ? `${c.name} · ${c.kind}` : "unidentified", colour: !known ? "#ff8a7a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff" };
+    });
+  };
+  return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow });
 }
 
 // ---- The other stations: enough to show the layout ------------------------
@@ -682,7 +705,7 @@ function wireLedger(root: HTMLElement, g: GameState): void {
 }
 
 /** Which of the Comms panels is shown: kept while the station is redrawn or revisited. */
-type CommsPanel = "market" | "freight" | "yard";
+type CommsPanel = "market" | "freight" | "yard" | "traffic";
 let commsPanel: CommsPanel = "market";
 
 /** The market's view: Local (the best buyers within two jumps) or Route (those on the way to the route's end). */
@@ -879,10 +902,34 @@ function comms(): () => void {
       <p class="note">Core Rulebook p188: class A yards build any ship; older ships come with a discount by age and quirks (hover a quirk for what it does). What is for sale changes every four weeks. Class A has a few well-kept ships, class B older ones needing repair.</p>`;
   }
 
-  // Three panels: the market (and the hold), freight, mail and passengers, and the shipyard.
+  // Traffic: the system's shipping (traffic.ts), and what the sensors make of each contact from where the ship is.
+  const trafficHtml = () => {
+    const t = trafficOf(u, here);
+    const { system, names } = systemOfWorld(u, here, g.date, g.hour);
+    const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+    const shipAt = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : positionOf(g.ship.loc, system, bodies);
+    const list = contactsIn(u, here, bodies, g, dayOf).map((c) => {
+      const km = kmBetween(shipAt, contactPosition(c, (l) => positionOf(l, system, bodies)));
+      return { c, km, band: rangeBand(km), known: identified(c, g, crew) };
+    }).sort((a, b) => a.km - b.km);
+    const op = sensorOperator(crew);
+    const kmText = (km: number) => km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km` : `${Math.round(km).toLocaleString()} km`;
+    const inSystem = Math.round(t.arrivals * 1.5 + t.local);
+    return `<h3 style="margin-top:0">Traffic at ${esc(here.name)}</h3>
+      <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes${t.routes.length ? ` (${t.routes.length} route${t.routes.length === 1 ? "" : "s"}: ${t.routes.slice(0, 4).map((r) => `${esc(r.world.name)}, ${routeLabel(r.btn)}`).join("; ")}${t.routes.length > 4 ? "; ..." : ""})` : ": none regular"}, and ${t.local} local craft work the system: about ${inSystem} in the system at once${inSystem > list.length ? `, ${list.length} of them tracked here` : ""}. ${esc(t.space.label)}.</p>
+      <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}${(g.ship.quirks ?? []).includes("sensors") ? "; the sensors are damaged (DM-1)" : ""}. Ships with their transponders on name themselves; the rest take an Average (8+) Electronics (sensors) check to identify.</p>
+      ${list.length ? `<table class="trade"><tr><th>Contact</th><th>Transponder</th><th class="num">Range</th><th>Sensors show</th><th>Doing</th></tr>
+        ${list.map(({ c, km, band, known }) => `<tr><td>${known ? `<b>${esc(c.name)}</b><span class="m">${esc(c.kind)}, ${c.tons} t</span>` : `<span class="loss">Unidentified</span><span class="m">${c.thrust ? `drive lit, ${c.thrust} G` : "drives cold"}</span>`}</td>
+          <td>${c.transponder ? "on" : `<span class="loss">off</span>`}</td>
+          <td class="num">${band}<span class="m">${kmText(km)}</span></td><td>${detailAt(band)}</td><td>${known ? esc(c.mission) : "unknown"}</td></tr>`).join("")}</table>`
+        : `<p class="note">No ships in the system.</p>`}
+      <p class="note">Traffic follows the trade routes (Far Trader's route classes: a minor route brings about a ship a day, a major one fifty) and gathers where the Core Rulebook says ships do: the main world and its highport, the jump limit, gas giants and belts (p155). Range bands and what the sensors make out at each are the Core Rulebook's (p160); identifying a ship is High Guard's check (p77). The traffic changes every six hours.</p>`;
+  };
+  // Four panels: the market (and the hold), freight, mail and passengers, traffic, and the shipyard.
   const panels: { id: CommsPanel; label: string; html: string }[] = [
     { id: "market", label: "Market", html: `${marketHtml}${holdHtml}` },
     { id: "freight", label: "Freight, mail and passengers", html: `${freightHtml || `<h3 style="margin-top:0">Freight, mail and passengers</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport for freight, mail and passengers." : `${esc(here.name)} has no starport.`}</p>`}${paxHtml}${holdHtml}` },
+    { id: "traffic", label: "Traffic", html: trafficHtml() },
     { id: "yard", label: "Shipyard", html: yardHtml || `<h3 style="margin-top:0">Shipyard</h3><p class="note">${atMarket(g) ? `${esc(here.name)} has no shipyard: class A and B starports have one.` : "Dock at the highport or land at a class A or B starport to visit its shipyard."}</p>` },
   ];
   const shown = panels.find((x) => x.id === commsPanel) ?? panels[0]!;
@@ -1029,12 +1076,16 @@ function office(): () => void {
   const extraRoles = g.ship.extraRoles ?? [];
   const roster = rosterOf(crew, extraRoles);
   const spareSet = new Set(roster.spare);
-  /** A choice of crew to put in a role: everyone but whoever fills it and anyone already in that role. */
+  /**
+   * Who to put in a role: blank to start with, then everyone who could take it, with their skill for it. On a
+   * filled role, Assign with blank takes the holder off it; on a vacant one, Assign waits for someone to be picked.
+   */
   const crewChoice = (k: number) => {
     const s = roster.slots[k]!;
     const opts = crew.map((m, i) => ({ m, i })).filter(({ m, i }) => i !== s.member && !rolesOf(m).includes(s.post))
-      .map(({ m, i }) => { const lv = levelFor(m, s.post); return `<option value="${i}">${esc(m.name)} (${lv < 0 ? "untrained" : `skill ${lv}`}${spareSet.has(i) ? ", no role" : `, ${esc(rolesText(m))}`})</option>`; }).join("");
-    return opts ? `<select class="assign" data-slotpick="${k}"><option value="" selected></option>${opts}</select><button type="button" class="small" data-slotassign="${k}" disabled title="Pick someone first">Assign</button>` : "";
+      .map(({ m, i }) => { const lv = levelFor(m, s.post); return `<option value="${i}">${esc(m.name)} (${lv < 0 ? "untrained" : `skill ${lv}`})</option>`; }).join("");
+    const filled = s.member !== null;
+    return `<select class="assign" data-slotpick="${k}" data-filled="${filled ? 1 : ""}"><option value="" selected></option>${opts}</select><button type="button" class="small" data-slotassign="${k}" ${filled ? `title="Blank takes ${esc(crew[s.member!]!.name)} off this role"` : `disabled title="Pick someone first"`}>Assign</button>`;
   };
   const roleCell = (s: (typeof roster.slots)[number]) => `${esc(s.postName)}${s.locked ? ` <span class="m lock" title="The ship design's own role: it can't be removed">&#x1F512;</span>` : ""}`;
   const ps = payState(g, pay);
@@ -1067,7 +1118,7 @@ function office(): () => void {
         const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
         return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
-          <td class="num">${crewChoice(k)}<button type="button" class="small" data-unassign="${k}" title="Take ${esc(m.name)} off this role">Unassign</button><button type="button" class="small" data-replace="${k}" ${portOnly}>Replace</button>${remove}</td></tr>`;
+          <td class="num">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${portOnly}>Replace</button>${remove}</td></tr>`;
       }).join("")}
       ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No role: assign them to one above, or let them go at a starport</td></tr>` : ""}
       ${roster.spare.map((i) => {
@@ -1180,7 +1231,8 @@ function office(): () => void {
     const sel = (e.target as HTMLElement).closest<HTMLSelectElement>("select[data-slotpick]");
     if (!sel) return;
     const btn = b.querySelector<HTMLButtonElement>(`button[data-slotassign="${sel.dataset.slotpick}"]`);
-    if (btn) { btn.disabled = sel.value === ""; btn.title = sel.value === "" ? "Pick someone first" : ""; }
+    // A vacant role needs someone picked; on a filled one, blank takes the holder off.
+    if (btn) { const off = sel.value === "" && !sel.dataset.filled; btn.disabled = off; btn.title = off ? "Pick someone first" : sel.value === "" ? "Take them off this role" : ""; }
   });
   b.addEventListener("click", (e) => {
     const el = e.target as HTMLElement;
@@ -1193,16 +1245,12 @@ function office(): () => void {
       // takes it as their main one, at their level and pay for it; anyone else takes it as well as their own.
       const k = Number(btn.dataset.slotassign), s = roster.slots[k]!;
       const v = b.querySelector<HTMLSelectElement>(`select[data-slotpick="${k}"]`)?.value ?? "";
-      if (v === "") return;
-      const i = Number(v);
+      // Blank: nobody, so whoever filled it comes off the role.
+      const i = v === "" ? -1 : Number(v);
+      if (i === s.member || (i === -1 && s.member === null)) return;
       crew = crew.map((x, j) => j === s.member ? takeRole(x, s.post) : j === i ? giveRole(x, s.post, spareSet.has(i)) : x);
       writeCrew(g.ship.crewSeed, crew);
       show("office");
-      return;
-    }
-    if (btn?.dataset.unassign !== undefined) {
-      const s = roster.slots[Number(btn.dataset.unassign)]!;
-      if (s.member !== null) { crew = crew.map((x, j) => (j === s.member ? takeRole(x, s.post) : x)); writeCrew(g.ship.crewSeed, crew); show("office"); }
       return;
     }
     if (btn?.dataset.removerole !== undefined) {
@@ -1759,6 +1807,29 @@ const deliverHere = () => {
   }
   const next = deliver(game, universe);
   if (next) { game = next; writeGame(next); }
+  encounterTick();
+};
+
+/**
+ * Space encounters as game time passes (encounters.ts): each comes up at its
+ * own hour, live or fast-forwarded; when one does, a fast-forward stops there.
+ */
+const encounterTick = () => {
+  if (!game || !universe || game.ship.pausedAt !== undefined) return;
+  const met = resolveEncounters(game, now(game), universe);
+  if (!met) return;
+  let g = met.happened ? stopFastForward(met.state) : met.state;
+  // A decision to make (an SOS, a find to salvage): the game pauses until it is made.
+  if (g.ship.event && !game.ship.event) g = setPaused(g, true);
+  game = g;
+  writeGame(game);
+};
+
+/** Deal with the encounter, and carry on if the game paused for it. */
+const settleEvent = (f: (g: GameState) => GameState) => {
+  const wasPaused = game!.ship.pausedAt !== undefined;
+  const g = wasPaused ? setPaused(game!, false) : game!;
+  writeGame(f(g));
 };
 
 /**
@@ -1850,7 +1921,7 @@ loadUniverse().then(async (u) => {
   // A pooling setting changed (from the settings page, when there is one): put in or pay back.
   window.addEventListener("storage", (e) => { if (e.key === SETTINGS_KEY) { poolFunds(); show(current); } });
   // While under way: the clock in the header, and the panel's countdown.
-  watchTrips(() => game, () => { showWhere(); tickPanel?.(); });
+  watchTrips(() => game, () => { encounterTick(); showWhere(); tickPanel?.(); });
   // A jump, a trade or a repair, from either window: redraw the station.
   onGame((g) => {
     const before = game!;

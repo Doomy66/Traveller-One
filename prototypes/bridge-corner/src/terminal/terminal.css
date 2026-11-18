@@ -304,3 +304,11 @@ nav.subtabs button.on { color: var(--accent); border-color: var(--line); backgro
 table.crew .lock { font-size: 11px; margin-left: 4px; }
 table.crew td.num .small, table.crew td.num select.assign { margin-left: 4px; }
 table.crew td.who .m { display: block; color: var(--dim); font-size: 11px; }
+
+/* An encounter waiting on the captain (Piloting). */
+.event { border: 1px solid #ffc96b; border-radius: 4px; padding: 8px 12px; margin: 0 0 12px; background: rgba(255, 201, 107, 0.07); }
+.event p { margin: 4px 0; }
+.event .world b { color: #ffc96b; }
+
+/* The role pickers in the crew table: all the same width, whatever the names in them. */
+table.crew select.assign { width: 13em; }

@@ -27,6 +27,8 @@ export interface SystemViewOptions {
   /** Where the ship is, AU, asked every frame so a trip under way moves it. */
   ship: () => { x: number; y: number };
   onSelect: (body: Body | null) => void;
+  /** Other ships in the system (traffic.ts), asked every frame: where, what to call them, and their colour. */
+  contacts?: () => { x: number; y: number; label: string; colour: string }[];
 }
 
 const COLOUR: Record<BodyKind | "main", string> = {
@@ -244,6 +246,18 @@ export function mountSystemView(
       if (b === selected) {
         ctx.strokeStyle = "#7dffb0";
         ctx.beginPath(); ctx.arc(x, y, size + 6, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+
+    // Other ships: small diamonds, named once zoomed in far enough to tell them apart.
+    if (opts.contacts) {
+      ctx.font = "10px Segoe UI, sans-serif";
+      for (const c of opts.contacts()) {
+        const [cx, cy] = project(c.x, c.y);
+        if (cx < -20 || cy < -20 || cx > w + 20 || cy > h + 20) continue;
+        ctx.fillStyle = c.colour;
+        ctx.beginPath(); ctx.moveTo(cx, cy - 3.5); ctx.lineTo(cx + 3.5, cy); ctx.lineTo(cx, cy + 3.5); ctx.lineTo(cx - 3.5, cy); ctx.closePath(); ctx.fill();
+        if (view.scale > 4000) { ctx.globalAlpha = 0.75; ctx.fillText(c.label, cx + 6, cy + 3); ctx.globalAlpha = 1; }
       }
     }
 

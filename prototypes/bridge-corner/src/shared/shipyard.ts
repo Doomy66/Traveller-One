@@ -48,7 +48,7 @@ export const QUIRKS: Record<number, { id: QuirkId; name: string; effect: string 
   3: { id: "wellMaintained", name: "Well maintained", effect: "maintenance costs half" },
   4: { id: "smuggling", name: "Concealed smuggling compartments", effect: "for later, with the black market" },
   5: { id: "tainted", name: "Tainted cargo bay", effect: "food, drink, live animals and medical goods lose 1D x 10% of their value" },
-  6: { id: "sensors", name: "Damaged sensors", effect: "DM-1 to Electronics (sensors): no effect yet, nothing uses sensors" },
+  6: { id: "sensors", name: "Damaged sensors", effect: "DM-1 to Electronics (sensors): identifying ships in traffic" },
   7: { id: "repairs", name: "Awkward to repair", effect: "DM-1 to repairs" },
   8: { id: "doubleMaint", name: "Costly to maintain", effect: "maintenance costs double" },
   9: { id: "damaged", name: "Severely damaged", effect: "hull 10% down" },

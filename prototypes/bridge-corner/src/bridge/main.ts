@@ -22,7 +22,9 @@ import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later,
 import { lookOf, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
 import { starportOf } from "../shared/starport";
-import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, type Location } from "../shared/travel";
+import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, type Location } from "../shared/travel";
+import { contactsIn, contactPosition, kmBetween, type Contact } from "../shared/traffic";
+import { buildShips } from "./ships";
 import { buildHighport } from "./highport";
 import { BODY_BEARING } from "./space";
 import { buildStreaks } from "./streaks";
@@ -285,6 +287,9 @@ async function main(): Promise<void> {
     const streaks = buildStreaks(scene);
     const skim = buildSkim(scene, space, camera);
     const belt = buildBelt(scene, space.addOutside);
+    // Other ships outside the windows: the traffic within short range (shared/traffic.ts); and how many the sensors hold.
+    const shipsOut = buildShips(scene, space.addOutside);
+    let sensorCount = 0;
 
     // The system as it was when the state last changed (a trip is played
     // against the system as it was when it set out).
@@ -537,6 +542,10 @@ async function main(): Promise<void> {
         body += `<div class="trip">Refining fuel · <b>${hms(rh)}</b> to go
           ${t || j ? "" : `<button type="button" id="ffrefine" title="Wait here until it is all refined, fast-forwarded">&#x23E9;</button>`}</div>`;
       }
+      // Traffic in sensor range (shared/traffic.ts).
+      if (sensorCount && !j) body += `<div class="trip">Sensors · ${sensorCount} contact${sensorCount === 1 ? "" : "s"} within 50,000 km</div>`;
+      // An encounter waiting on the captain (Piloting deals with it).
+      if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see Piloting</div>`;
       // Passengers aboard, by passage.
       const pax = g.ship.passengers ?? [];
       if (pax.length) {
@@ -612,6 +621,20 @@ async function main(): Promise<void> {
     // Each console's LED bar, from the ship's state.
     const showLeds = (g: GameState) => { for (const c of consoles) showIndicator(c, indicatorFor(c.id, g)); };
     let latest = startState(u);
+    // Every two seconds: which ships are near enough to see, and how many the sensors hold (contacts change each six-hour watch).
+    let trafficKey = "", contacts: Contact[] = [];
+    setInterval(() => {
+      const g = latest;
+      if (g.ship.jump || (!g.ship.trip && g.ship.loc.mode === "landed")) { shipsOut.set([]); sensorCount = 0; return; }
+      const s = systemFor(g), w = u.byHex.get(g.at);
+      if (!w) return;
+      const key = `${g.at}|${Math.floor((dayOf(g.date) * 24 + g.hour) / 6)}`;
+      if (key !== trafficKey) { trafficKey = key; contacts = contactsIn(u, w, s.bodies, g, dayOf); }
+      const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : positionOf(g.ship.loc, s.system, s.bodies);
+      const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies))) }));
+      shipsOut.set(km.filter((x) => x.km <= 1_250).map((x) => ({ thrusting: x.c.thrust > 0 })));
+      sensorCount = km.filter((x) => x.km <= 50_000).length;
+    }, 2000);
     const apply = (g: GameState) => {
       latest = g;
       applyFaults(g);

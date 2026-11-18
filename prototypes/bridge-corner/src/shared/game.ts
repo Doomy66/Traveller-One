@@ -123,6 +123,29 @@ export function tasksLeft(b: Busy, at = gameNow()): (Task & { left: number; end:
   return b.tasks.map((t) => ({ ...t, end: t.startH + t.hours, left: Math.max(0, t.startH + t.hours - h) })).sort((x, y) => x.end - y.end);
 }
 
+/**
+ * Stop any fast-forward where it has got to (an encounter has come up): a trip
+ * or the ship's tasks go back to real time from this moment, nothing lost and
+ * nothing skipped.
+ */
+export function stopFastForward(g: GameState): GameState {
+  let ship = g.ship;
+  const t = ship.trip;
+  if (t) {
+    const natural = Math.round(t.hours * 3_600_000);
+    if (t.km >= 1000 && t.realMs < natural * 0.99) {
+      const p = progress(t);
+      ship = { ...ship, trip: { ...t, realMs: natural, realStart: gameNow() - p * natural } };
+    }
+  }
+  const b = ship.busy;
+  if (b && (b.rate !== 1 || b.ffUntil !== undefined)) {
+    const { ffUntil: _ff, ...rest } = b;
+    ship = { ...ship, busy: { ...rest, originReal: gameNow(), originH: busyHours(b), rate: 1 } };
+  }
+  return ship === g.ship ? g : { ...g, ship };
+}
+
 /** Fast-forward to a task's end: about four seconds of real time, then real time again. */
 export function fastForwardTo(g: GameState, end: number): GameState {
   const b = g.ship.busy;
@@ -178,6 +201,12 @@ export interface ShipState {
   credits: number;
   /** Passengers aboard, in groups as they boarded (trade/passengers.ts). */
   passengers?: Passenger[];
+  /** The last game day the space-encounter roll was made for (encounters.ts). */
+  encounterDay?: number;
+  /** An encounter waiting on the captain: a distress call or a find to salvage. */
+  event?: { id: string; kind: "distress" | "salvage"; title: string; text: string; dm?: number; pod?: boolean };
+  /** When the ship last ignored a distress call: the police may hear of it. */
+  sosIgnored?: string;
   /** Roles added to the ship's own (the design's), from the standard list: post ids. */
   extraRoles?: string[];
   /** Worlds the ship has bought or sold goods at: a Famous trader deals better where it is known. */
