@@ -16,6 +16,7 @@ import { renderPlates } from "@planethex/io/export/plate";
 import { cloudAt } from "@planethex/gen/cloud";
 import type { Star } from "@planethex/gen/star";
 import type { PlateDone, PlateJob } from "./world.worker";
+import { portGround, type PortGround } from "./portground";
 
 export interface WorldLook {
   /** The surface with its clouds painted on: one layer, so nothing can flicker against it. */
@@ -35,6 +36,11 @@ export interface WorldLook {
   atmosphere: number;
   /** The colour of the ground round the starport, for the landed view. */
   ground: B.Color3;
+  /** The ground round the starport, from PlanetHex (portground.ts), or null (a belt, or not the main world). */
+  port: PortGround | null;
+  /** The starport's class (A to X) and the world's population digit, for what stands round the ship when landed. */
+  portClass: string;
+  population: number;
 }
 
 const PLATE = 1024;
@@ -46,6 +52,7 @@ interface Plate {
   cloud: Uint8ClampedArray<ArrayBuffer> | null;
   diameterKm: number | null;
   rotationHours: number;
+  port: PortGround | null;
 }
 
 /**
@@ -69,7 +76,7 @@ function platesOffThread(): Worker | null {
       if (e.data.error || !e.data.colour) job.failed(new Error(e.data.error ?? "no surface came back"));
       else job.done({
         colour: new Uint8ClampedArray(e.data.colour), cloud: e.data.cloud ? new Uint8ClampedArray(e.data.cloud) : null,
-        diameterKm: e.data.diameterKm ?? null, rotationHours: e.data.rotationHours!,
+        diameterKm: e.data.diameterKm ?? null, rotationHours: e.data.rotationHours!, port: e.data.port ?? null,
       });
     };
     wk.onerror = (e) => {
@@ -88,7 +95,7 @@ function platesOffThread(): Worker | null {
 }
 
 /** A world's surface, drawn here on the main thread by PlanetHex's own plate: the fallback, and the reference. */
-async function plateHere(w: Body, settings: { orbitAu: number; luminosity: number }): Promise<Plate> {
+async function plateHere(w: Body, settings: { orbitAu: number; luminosity: number }, port = false): Promise<Plate> {
   const detail = planetDetail(w.seed!, w.uwp!, settings);
   const planet = Object.assign(newPlanet(w.seed!), { name: w.name, uwp: w.uwp! }, settings);
   // The surface only needs PlanetHex's height field; a coarse grid is enough
@@ -116,19 +123,22 @@ async function plateHere(w: Body, settings: { orbitAu: number; luminosity: numbe
     }
   }
   const data = cctx.getImageData(0, 0, PLATE, PLATE / 2).data;
-  return { colour: new Uint8ClampedArray(data.buffer.slice(0) as ArrayBuffer), cloud, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours };
+  return { colour: new Uint8ClampedArray(data.buffer.slice(0) as ArrayBuffer), cloud, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours,
+    port: port ? portGround(w.seed!, w.uwp!, w.name, settings, surf) : null };
 }
 
 /** A world's surface: from the worker, or drawn here if there is none. */
 async function plateOf(w: Body, settings: { orbitAu: number; luminosity: number }): Promise<Plate> {
   const wk = platesOffThread();
-  if (!wk) return plateHere(w, settings);
-  const job: PlateJob = { id: ++plateJobs, seed: w.seed!, uwp: w.uwp!, name: w.name, settings, width: PLATE, clouds: CLOUDS };
+  // The ground round the starport as well, for the main world (the only one with a port to land at).
+  const port = !!w.main;
+  if (!wk) return plateHere(w, settings, port);
+  const job: PlateJob = { id: ++plateJobs, seed: w.seed!, uwp: w.uwp!, name: w.name, settings, width: PLATE, clouds: CLOUDS, port };
   try {
     return await new Promise<Plate>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); });
   } catch (err) {
     console.warn(`[bridge] ${w.name}'s surface: ${err instanceof Error ? err.message : String(err)}; drawing it on the main thread`);
-    return plateHere(w, settings);
+    return plateHere(w, settings, port);
   }
 }
 
@@ -209,7 +219,7 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promi
   return {
     surface, scale: Math.max(0.35, Math.min(1.25, km / 12800)), rim, belt,
     primary: system.stars.primary, rotationHours: detail.rotationHours, diameterKm: km,
-    atmosphere: atm, ground,
+    atmosphere: atm, ground, port: plate.port, portClass: w.uwp![0] ?? "X", population: profile?.population ?? 0,
   };
 }
 
@@ -246,7 +256,7 @@ function giantLook(scene: B.Scene, system: StarSystem, g: Body): WorldLook {
   return {
     surface: tex, scale: Math.max(0.35, Math.min(2.2, km / 12800)), rim: large ? new B.Color3(0.6, 0.5, 0.35) : new B.Color3(0.35, 0.55, 0.9),
     belt: false, primary: system.stars.primary, rotationHours: 10, diameterKm: km,
-    atmosphere: 15, ground: new B.Color3(0.5, 0.45, 0.4),
+    atmosphere: 15, ground: new B.Color3(0.5, 0.45, 0.4), port: null, portClass: "X", population: 0,
   };
 }
 /** Light colour for a star's spectral class. */

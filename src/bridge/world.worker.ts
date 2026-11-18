@@ -18,6 +18,7 @@ import { cloudAt } from "@planethex/gen/cloud";
 import { locate } from "@planethex/grid/icosahedron";
 import { isIced } from "@planethex/gen/ice";
 import { parseRgb } from "@planethex/ui/colour";
+import { portGround, type PortGround } from "./portground";
 
 export interface PlateJob {
   id: number;
@@ -28,6 +29,8 @@ export interface PlateJob {
   /** The surface's width in pixels (its height is half), and the cloud layer's. */
   width: number;
   clouds: number;
+  /** The ground round its starport too, for the landed view (portground.ts): the main world only. */
+  port?: boolean;
 }
 
 export interface PlateDone {
@@ -38,6 +41,7 @@ export interface PlateDone {
   cloud?: ArrayBuffer | null;
   diameterKm?: number | null;
   rotationHours?: number;
+  port?: PortGround | null;
   ms?: number;
   error?: string;
 }
@@ -107,9 +111,10 @@ function draw(job: PlateJob): PlateDone {
       }
     }
   }
+  const port = job.port ? portGround(job.seed, job.uwp, job.name, job.settings, surface) : null;
   return {
     id: job.id, colour: colour.buffer, cloud: cloud ? cloud.buffer : null,
-    diameterKm: detail.diameterKm, rotationHours: detail.rotationHours, ms: performance.now() - t0,
+    diameterKm: detail.diameterKm, rotationHours: detail.rotationHours, port, ms: performance.now() - t0,
   };
 }
 
@@ -120,7 +125,8 @@ const scope = self as unknown as {
 scope.onmessage = (e) => {
   try {
     const done = draw(e.data);
-    scope.postMessage(done, [done.colour!, ...(done.cloud ? [done.cloud] : [])]);
+    const p = done.port;
+    scope.postMessage(done, [done.colour!, ...(done.cloud ? [done.cloud] : []), ...(p ? [p.radiiKm.buffer, p.heightM.buffer, p.colour.buffer] : [])]);
   } catch (err) {
     scope.postMessage({ id: e.data.id, error: err instanceof Error ? err.message : String(err) }, []);
   }
