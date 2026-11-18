@@ -201,7 +201,9 @@ export interface ShipState {
   credits: number;
   /** Passengers aboard, in groups as they boarded (trade/passengers.ts). */
   passengers?: Passenger[];
-  /** The last game day the space-encounter roll was made for (encounters.ts). */
+  /** The last game hour (counted from the epoch) the space-encounter roll was made for (encounters.ts). */
+  encounterHour?: number;
+  /** From before encounters were rolled by the hour; no longer used. */
   encounterDay?: number;
   /** An encounter waiting on the captain: a distress call or a find to salvage. */
   event?: { id: string; kind: "distress" | "salvage"; title: string; text: string; dm?: number; pod?: boolean };

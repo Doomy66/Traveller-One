@@ -38,6 +38,9 @@ function rng(...parts: (string | number)[]): () => number {
 }
 const d6 = (r: () => number) => Math.floor(r() * 6) + 1;
 
+/** The chance of an encounter in an hour, at the book's 1 in 6 a day. */
+export const HOURLY = 1 - Math.pow(5 / 6, 1 / 24);
+
 /** An encounter waiting on the captain: answer a distress call, or salvage a find. */
 export interface PendingEvent {
   id: string;
@@ -101,41 +104,43 @@ function spaceDM(g: GameState, w: World): number {
 }
 
 /**
- * Each game day away from port and out of jump may bring an encounter (1D, 6),
- * at an hour of its own; it happens when the game clock reaches that hour,
- * whether time is passing live or being fast-forwarded (the caller stops a
- * fast-forward when one does: game.ts stopFastForward). `stored` is the state
- * as saved, `current` the same with the clock moved on to now (game.ts now()).
- * Days are dealt with in order, one encounter at a time, and at most the last
- * three days' are caught up after a long gap. Returns the new state and
- * whether an encounter happened, or null if nothing changed.
+ * The book's chance of an encounter is 1 in 6 a day (1D, a 6). The game rolls
+ * it hour by hour instead, at the same rate (1 - (5/6)^(1/24), about 0.76% an
+ * hour), so a few hours in space count as much as they should: each game hour
+ * away from port and out of jump may bring one, at a moment of its own within
+ * the hour, when the game clock gets there, whether time is passing live or
+ * being fast-forwarded (the caller stops a fast-forward when one does:
+ * game.ts stopFastForward). `stored` is the state as saved, `current` the same
+ * with the clock moved on to now (game.ts now()). Hours are dealt with in
+ * order, one encounter at a time, and at most the last three days' are caught
+ * up after a long gap. Returns the new state and whether an encounter
+ * happened, or null if nothing changed.
  */
 export function resolveEncounters(stored: GameState, current: GameState, u: Universe): { state: GameState; happened: boolean } | null {
   const w = u.byHex.get(stored.at);
   if (!w) return null;
-  const today = dayOf(current.date), nowH = today * 24 + current.hour;
-  const last = stored.ship.encounterDay ?? today - 1;
+  const today = dayOf(current.date), nowH = today * 24 + current.hour, thisHour = Math.floor(nowH);
+  const last = stored.ship.encounterHour ?? thisHour - 1;
   const inPort = !stored.ship.trip && (stored.ship.loc.mode === "docked" || stored.ship.loc.mode === "landed");
   // In port, in jump space or with an encounter waiting: nothing new, and the days in between don't count.
   if (inPort || stored.ship.jump || stored.ship.event) {
-    return stored.ship.encounterDay === today ? null : { state: { ...stored, ship: { ...stored.ship, encounterDay: today } }, happened: false };
+    return stored.ship.encounterHour === thisHour ? null : { state: { ...stored, ship: { ...stored.ship, encounterHour: thisHour } }, happened: false };
   }
   let s: GameState = stored;
   const logAt = (g: GameState, line: string) => [`${current.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 12);
-  for (let day = Math.max(last + 1, today - 2); day <= today; day++) {
-    const r = rng(stored.at, day, "encounter");
-    if (d6(r) !== 6) {
-      // Nothing that day: it is done with (today's too, as nothing will come of it).
-      s = { ...s, ship: { ...s.ship, encounterDay: day } };
+  for (let hour = Math.max(last + 1, thisHour - 72); hour <= thisHour; hour++) {
+    const r = rng(stored.at, hour, "encounter");
+    if (r() >= HOURLY) {
+      // Nothing that hour: it is done with (this hour's too, as nothing will come of it).
+      s = { ...s, ship: { ...s.ship, encounterHour: hour } };
       continue;
     }
-    // Something, at its own hour of the day: not yet, if the clock hasn't got there.
-    const hour = r() * 24;
-    if (day * 24 + hour > nowH) break;
+    // Something, at a moment of its own within the hour: not yet, if the clock hasn't got there.
+    if (hour + r() > nowH) break;
     const first = Math.max(0, Math.min(9, d6(r) + spaceDM(s, w))), second = d6(r);
     const o = outcome(first, second);
-    const id = `${stored.at}|${day}`;
-    s = { ...s, ship: { ...s.ship, encounterDay: day } };
+    const id = `${stored.at}|${hour}`;
+    s = { ...s, ship: { ...s.ship, encounterHour: hour } };
     switch (o.k) {
       case "sight": s = { ...s, ship: { ...s.ship, log: logAt(s, `Sighted ${o.what}.`) } }; break;
       case "dark": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } }; break;
