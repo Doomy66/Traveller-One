@@ -99,7 +99,7 @@ function drawnY(g: PortGround, xM: number, zM: number): number {
 }
 
 /** The ground as a mesh, and the sea's, from the rings. */
-function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.Material): B.Mesh[] {
+function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.Material, town: { x: number; z: number; radius: number } | null): B.Mesh[] {
   const { rings, segments } = g;
   const toXZ = (k: number, s: number): [number, number] => {
     const r = g.radiiKm[k]! * 1000, b = (s / segments) * Math.PI * 2 - g.faceBearing;
@@ -135,15 +135,19 @@ function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.
     if (colours) {
       // PlanetHex colours a whole plain one colour: vary it as ground varies. Steep slopes go to
       // bare rock, high ground a little browner and paler, and a speckle breaks up the rest.
+      // Under the town the ground is paved: grey, fading out at its edge.
       const rnd = rngFor(91);
-      const rock = [0.42, 0.4, 0.37];
+      const rock = [0.42, 0.4, 0.37], paved = [0.36, 0.36, 0.38];
       for (let v = 0; v < col.length / 4; v++) {
         const up = normals[v * 3 + 1]!, steep = smooth(0.93, 0.75, up);
         const high = smooth(40, 600, g.heightM[v]!), speck = 0.9 + rnd() * 0.2;
+        const [vx, vz] = v === 0 ? [PAD[0], PAD[1]] : toXZ(Math.floor((v - 1) / segments) + 1, (v - 1) % segments);
+        const urban = town ? smooth(town.radius * 1.1, town.radius * 0.8, Math.hypot(vx - town.x, vz - town.z)) * 0.85 : 0;
         for (let c = 0; c < 3; c++) {
           let x = col[v * 4 + c]!;
           x = x * (1 - steep) + rock[c]! * steep;
           x = x * (1 - high * 0.35) + [0.55, 0.47, 0.36][c]! * high * 0.35;
+          x = x * (1 - urban) + paved[c]! * urban;
           col[v * 4 + c] = Math.min(1, x * speck);
         }
       }
@@ -173,7 +177,20 @@ function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.
 }
 
 /** The port and the town, by the port's class and the population digit, stood on the ground. */
-function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, seed: number, mats: Record<string, B.Material>): B.Mesh[] {
+/** Where the town stands, if there is one: a couple of km off, on the first of a few bearings tried that is dry there. */
+interface Town { x: number; z: number; radius: number }
+function townSite(g: PortGround, cls: string, pop: number, seed: number): Town | null {
+  if (pop <= 0 || cls === "X") return null;
+  const r = rngFor(seed ^ 0x5151);
+  const start = r() * Math.PI * 2, far = 1900 + pop * 160, radius = 250 + pop * 190;
+  for (let k = 0; k < 12; k++) {
+    const a = start + k * 0.52, x = PAD[0] + Math.sin(a) * far, z = PAD[1] + Math.cos(a) * far;
+    if (g.seaM === null || groundAt(g, x - PAD[0], z - PAD[1]) > g.seaM + 3) return { x, z, radius };
+  }
+  return null;
+}
+
+function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, seed: number, mats: Record<string, B.Material>, town: Town | null): B.Mesh[] {
   const r = rngFor(seed);
   const parts: Record<string, B.Mesh[]> = {};
   const put = (kind: string, m: B.Mesh) => { (parts[kind] ??= []).push(m); return m; };
@@ -198,6 +215,59 @@ function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, see
     b.rotation.y = ry;
     return b;
   };
+  /**
+   * A town building with its windows sized to it: a window every 4 m along a wall and a floor every
+   * 3.6 m up (the texture is 16 windows by 12 floors), the roof dark. A tall one steps in once near the
+   * top and carries a little plant on its roof.
+   */
+  const tower = (x: number, z: number, w: number, d: number, h: number, ry: number) => {
+    const block = (bw: number, bh: number, bd: number, lift: number) => {
+      const side = (len: number) => new B.Vector4(0, 0, len / 64, bh / 43.2);
+      const roofUV = new B.Vector4(0, 0, 0.01, 0.01);
+      const faceUV = [side(bw), side(bw), side(bd), side(bd), roofUV, roofUV];
+      const b = put("town", B.MeshBuilder.CreateBox("townBlock", { width: bw, height: bh, depth: bd, faceUV, wrap: true }, scene));
+      b.position.set(x, on(x, z) - 2 + lift + bh / 2, z);
+      b.rotation.y = ry;
+    };
+    if (h > 55) {
+      const low = h * (0.7 + r() * 0.15);
+      block(w, low, d, 0);
+      block(w * 0.7, h - low, d * 0.7, low);
+      box("steel", w * 0.25, 4, d * 0.25, x, z, ry, h - 2);
+    } else block(w, h, d, 0);
+  };
+  /**
+   * A ship standing on a pad: a flattened eight-sided hull `len` long tapering to a nose, two fins at
+   * the stern, four legs, and its drives glowing faintly. Built about its own origin, then set down.
+   */
+  const parked = (x: number, z: number, len: number, ry: number) => {
+    const ship = new B.TransformNode("parked", scene);
+    const w = len * 0.34, legs = len * 0.08;
+    const add = (kind: string, m: B.Mesh) => { m.parent = ship; return put(kind, m); };
+    const hull = add("hull", B.MeshBuilder.CreateCylinder("parkedHull", { diameter: w, height: len * 0.7, tessellation: 8 }, scene));
+    hull.rotation.x = Math.PI / 2;
+    hull.scaling.z = 0.55;
+    hull.position.y = legs + w * 0.3;
+    const nose = add("hull", B.MeshBuilder.CreateCylinder("parkedNose", { diameterTop: 0, diameterBottom: w, height: len * 0.3, tessellation: 8 }, scene));
+    nose.rotation.x = Math.PI / 2;
+    nose.scaling.z = 0.55;
+    nose.position.set(0, legs + w * 0.3, len * 0.5);
+    for (const side of [-1, 1]) {
+      const fin = add("hull", B.MeshBuilder.CreateBox("parkedFin", { width: w * 0.5, height: 0.8, depth: len * 0.18 }, scene));
+      fin.position.set(side * w * 0.6, legs + w * 0.28, -len * 0.27);
+      fin.rotation.z = side * 0.25;
+      const drive = add("drive", B.MeshBuilder.CreateCylinder("parkedDrive", { diameter: w * 0.22, height: 0.6, tessellation: 12 }, scene));
+      drive.rotation.x = Math.PI / 2;
+      drive.position.set(side * w * 0.2, legs + w * 0.3, -len * 0.36);
+    }
+    for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      const leg = add("steel", B.MeshBuilder.CreateBox("parkedLeg", { width: 1.2, height: legs + 2, depth: 1.2 }, scene));
+      leg.position.set(lx * w * 0.32, (legs + 2) / 2, lz * len * 0.22);
+    }
+    ship.rotation.y = ry;
+    ship.position.set(x, on(x, z) + 0.6, z);
+    ship.computeWorldMatrix(true);
+  };
   if (cls === "X") return [];
   // The apron: concrete over the level ground the port stands on (none at E, a bare field).
   if (cls !== "E") {
@@ -212,13 +282,7 @@ function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, see
     const a = -1.1 + i * 0.75, x = PAD[0] + Math.sin(a) * 260, z = PAD[1] + 120 + Math.cos(a) * 220;
     pad(x, z, 120);
     // Some with a ship on them.
-    if (r() < 0.6) {
-      const len = 50 + r() * 60, ry = r() * Math.PI * 2;
-      box("hull", len * 0.4, len * 0.22, len, x, z, ry, 1.2);
-      const nose = put("hull", B.MeshBuilder.CreateCylinder("nose", { diameterTop: 0, diameterBottom: len * 0.3, height: len * 0.35, tessellation: 6 }, scene));
-      nose.rotation.set(Math.PI / 2, ry, 0);
-      nose.position.set(x + Math.sin(ry) * len * 0.67, on(x, z) + 1.2 + len * 0.11, z + Math.cos(ry) * len * 0.67);
-    }
+    if (r() < 0.6) parked(x, z, 45 + r() * 55, r() * Math.PI * 2);
   }
   // A beacon: a mast with a red light at the top.
   const beacon = (x: number, z: number, h: number) => {
@@ -272,12 +336,23 @@ function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, see
         t.position.set(fx, on(fx, fz) + 9, fz);
       }
     }
-    // The terminal at A and B: a long low hall with a glass front, facing the pads.
+    // The terminal at A and B: a long hall facing the pads, its front a lit glass wall under a shallow
+    // vaulted roof, with a canopy over the doors and a plinth to stand it on.
     if (big) {
-      const kx = PAD[0] - 60, kz = PAD[1] + 420, kw = cls === "A" ? 260 : 170;
-      box("hullLight", kw, 18, 50, kx, kz);
-      box("window", kw * 0.96, 6, 51, kx, kz, 0, 6);
-      box("steel", kw + 10, 1.5, 62, kx, kz, 0, 18);
+      const kx = PAD[0] - 60, kz = PAD[1] + 430, kw = cls === "A" ? 260 : 170, kd = 56, kh = 16;
+      const y0 = on(kx, kz);
+      box("concrete", kw + 16, 1.2, kd + 20, kx, kz);
+      box("hullLight", kw, kh, kd, kx, kz, 0, 1.2);
+      const glass = put("glass", B.MeshBuilder.CreatePlane("terminalGlass", { width: kw * 0.94, height: kh - 3 }, scene));
+      glass.position.set(kx, y0 + 1.2 + (kh - 3) / 2 + 0.5, kz - kd / 2 - 0.4);
+      const roof = put("roof", B.MeshBuilder.CreateCylinder("terminalRoof", { diameter: kd + 14, height: kw + 14, tessellation: 32, arc: 0.5, enclose: true }, scene));
+      // Lying along the hall, its curve uppermost (as the hangars), and flattened to a shallow vault.
+      roof.rotation.set(Math.PI / 2, Math.PI / 2, 0);
+      roof.scaling.z = 0.28;
+      roof.position.set(kx, y0 + 1.2 + kh, kz);
+      // The doors' canopy, on two posts.
+      box("steel", 60, 1, 14, kx, kz - kd / 2 - 7, 0, 8);
+      for (const px of [-27, 27]) box("steel", 0.8, 8, 0.8, kx + px, kz - kd / 2 - 13);
     }
     // Cranes at A: a lattice tower with a jib.
     if (cls === "A") {
@@ -288,17 +363,40 @@ function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, see
       }
     }
   }
-  // The town beyond the port: blocks on dry ground, as many as the population digit wants.
-  const blocks = cls === "X" ? 0 : Math.round([0, 2, 5, 10, 20, 40, 70, 110, 160, 220, 260][Math.min(10, pop)]!);
-  const towards = r() * Math.PI * 2;
-  for (let i = 0, tries = 0; i < blocks && tries < blocks * 6; tries++) {
-    const a = towards + (r() - 0.5) * 2.2, d = 1300 + r() ** 0.7 * (1500 + pop * 450);
-    const x = PAD[0] + Math.sin(a) * d, z = PAD[1] + Math.cos(a) * d;
-    if (g.seaM !== null && groundAt(g, x - PAD[0], z - PAD[1]) <= g.seaM + 2) continue;
-    const near = 1 - (d - 1300) / (1500 + pop * 450 + 1);
-    const w = 18 + r() * 40, dd = 18 + r() * 40, h = 8 + r() ** 2 * (12 + pop * 14) * (0.4 + near);
-    box("town", w, h, dd, x, z, r() * 0.6, -2);
-    i++;
+  // The town beyond the port, laid out in streets: a grid of plots turned to face the port, tallest at
+  // its centre and falling away to low blocks at its edge, on dry ground only. Its size follows the
+  // population digit; nobody lives at a 0 and an X port has no town to serve.
+  const dry = (x: number, z: number) => g.seaM === null || groundAt(g, x - PAD[0], z - PAD[1]) > g.seaM + 3;
+  const townAt: [number, number] | null = town ? [town.x, town.z] : null;
+  if (town) {
+    const radius = town.radius;
+    {
+      const [cx, cz] = [town.x, town.z], ry = Math.atan2(PAD[0] - cx, PAD[1] - cz);
+      const cos = Math.cos(ry), sin = Math.sin(ry), plot = 64, n = Math.ceil(radius / plot);
+      let placed = 0;
+      for (let i = -n; i <= n && placed < 900; i++) for (let j = -n; j <= n && placed < 900; j++) {
+        const lx = i * plot, lz = j * plot, f = Math.hypot(lx, lz) / radius;
+        if (f > 1 || r() > 0.92 - f * 0.45) continue;
+        const x = cx + lx * cos + lz * sin, z = cz - lx * sin + lz * cos;
+        if (!dry(x, z)) continue;
+        const w = 30 + r() * 22, d = 30 + r() * 22;
+        const h = 9 + Math.pow(1 - f, 2.4) * pop * 16 * (0.45 + r() * 0.8);
+        tower(x, z, w, d, h, ry);
+        placed++;
+      }
+    }
+  }
+  // A road from the apron's edge to the town, following the ground.
+  if (townAt) {
+    const [tx, tz] = townAt, len = Math.hypot(tx - PAD[0], tz - PAD[1]);
+    const ux = (tx - PAD[0]) / len, uz = (tz - PAD[1]) / len, half = 7;
+    const left: B.Vector3[] = [], right: B.Vector3[] = [];
+    for (let t = APRON_M - 60; t <= len; t += 40) {
+      const x = PAD[0] + ux * t, z = PAD[1] + uz * t, y = on(x, z) + 0.25;
+      left.push(new B.Vector3(x - uz * half, y, z + ux * half));
+      right.push(new B.Vector3(x + uz * half, y, z - ux * half));
+    }
+    if (left.length > 1) put("road", B.MeshBuilder.CreateRibbon("road", { pathArray: [left, right], sideOrientation: B.Mesh.DOUBLESIDE }, scene));
   }
   const out: B.Mesh[] = [];
   for (const [kind, ms] of Object.entries(parts)) {
@@ -394,7 +492,8 @@ function windowsTexture(scene: B.Scene): B.DynamicTexture {
   c.fillStyle = "#000";
   c.fillRect(0, 0, 256, 256);
   const r = rngFor(77);
-  for (let y = 8; y < 256; y += 20) for (let x = 6; x < 256; x += 16) {
+  // 16 windows across and 12 floors up, with a dark margin at the edges (a roof samples its corner).
+  for (let y = 8; y < 240; y += 20) for (let x = 6; x < 246; x += 16) {
     if (r() < 0.45) continue;
     const warm = r();
     c.fillStyle = warm < 0.7 ? "rgba(255,214,150,0.95)" : "rgba(190,220,255,0.9)";
@@ -402,8 +501,28 @@ function windowsTexture(scene: B.Scene): B.DynamicTexture {
   }
   t.update();
   t.wrapU = t.wrapV = B.Texture.WRAP_ADDRESSMODE;
-  t.uScale = 3; t.vScale = 2;
   return t;
+}
+
+/** The terminal's glass wall: tall panes between thin mullions, lit from inside. */
+function glassMaterial(scene: B.Scene): B.StandardMaterial {
+  const t = new B.DynamicTexture("landedTerminalGlass", { width: 512, height: 64 }, scene, true);
+  const c = t.getContext() as unknown as CanvasRenderingContext2D;
+  const grad = c.createLinearGradient(0, 0, 0, 64);
+  grad.addColorStop(0, "rgb(150,175,200)");
+  grad.addColorStop(1, "rgb(230,215,170)");
+  c.fillStyle = grad;
+  c.fillRect(0, 0, 512, 64);
+  c.fillStyle = "rgb(40,44,50)";
+  for (let x = 0; x < 512; x += 16) c.fillRect(x, 0, 2, 64);
+  c.fillRect(0, 30, 512, 2);
+  t.update();
+  const m = new B.StandardMaterial("landedTerminalGlassMat", scene);
+  m.emissiveTexture = t;
+  m.diffuseColor = B.Color3.Black();
+  m.disableLighting = true;
+  m.backFaceCulling = false;
+  return m;
 }
 
 export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): { dome: B.Mesh; meshes: B.AbstractMesh[]; show(look: WorldLook | null): void } {
@@ -440,13 +559,17 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     hull: pbr("landedHull", [0.5, 0.52, 0.55], 0.5, 0.45),
     hullLight: pbr("landedBuilding", [0.72, 0.73, 0.75], 0.2, 0.5),
     steel: pbr("landedSteel", [0.35, 0.36, 0.38], 0.8, 0.4),
+    roof: pbr("landedRoof", [0.62, 0.64, 0.67], 0.1, 0.55),
     tank: pbr("landedTank", [0.85, 0.86, 0.88], 0.3, 0.35),
     shed: pbr("landedShed", [0.45, 0.4, 0.34], 0, 0.8),
     crane: pbr("landedCrane", [0.85, 0.62, 0.12], 0.4, 0.5),
     window: glow("landedWindows", [0.9, 0.85, 0.65]),
     lamp: glow("landedLamp", [1, 0.75, 0.35]),
     beacon: glow("landedBeacon", [1, 0.15, 0.1]),
+    drive: glow("landedDrive", [0.35, 0.55, 0.9]),
     town: townMat,
+    glass: glassMaterial(scene),
+    road: pbr("landedRoad", [0.09, 0.09, 0.1], 0, 0.75),
   };
 
   // The sky: a dome over everything outside, blue for good air, thin and dark for thin air.
@@ -466,6 +589,12 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   dome.isPickable = false;
   dome.applyFog = false;
 
+  // Light from the sky (and back off the ground) for what stands outside, so the faces turned from the
+  // sun aren't black. It lights the landed scene alone: the bridge has its own lamps.
+  const skylight = new B.HemisphericLight("landedSkylight", new B.Vector3(0, 1, 0), scene);
+  skylight.specular = B.Color3.Black();
+  skylight.setEnabled(false);
+
   let built: B.Mesh[] = [];
   let builtFor: WorldLook | null = null;
   const fogWas = { mode: scene.fogMode, start: scene.fogStart, end: scene.fogEnd, colour: scene.fogColor.clone() };
@@ -476,6 +605,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     meshes: [dome],
     show(look) {
       root.setEnabled(look !== null);
+      skylight.setEnabled(look !== null);
       if (!look) {
         scene.fogMode = fogWas.mode;
         return;
@@ -499,6 +629,11 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       skyTex.update();
       skyTex.level = 0.75;
       dome.setEnabled(alpha > 0);
+      // The skylight: the sky's own colour from above, the ground's from below; faint without air.
+      const [zr, zg, zb] = zen.split(",").map((v) => Number(v) / 255) as [number, number, number];
+      skylight.diffuse = alpha > 0 ? new B.Color3(0.45 + zr * 0.5, 0.45 + zg * 0.5, 0.45 + zb * 0.5) : new B.Color3(0.5, 0.5, 0.55);
+      skylight.groundColor = look.ground.scale(0.6);
+      skylight.intensity = alpha > 0 ? 0.55 * alpha + 0.15 : 0.12;
       // Haze at the far edge, the colour of the horizon; none without air.
       if (alpha > 0) {
         const [hr, hg, hb] = hor.split(",").map((v) => Number(v) / 255) as [number, number, number];
@@ -514,8 +649,10 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       for (const m of built) m.dispose();
       const seed = Math.round((look.diameterKm * 1000 + look.population * 7 + look.portClass.charCodeAt(0)) % 2147483647);
       const ground = look.port ?? planetoidGround(seed, look.belt ? new B.Color3(0.55, 0.5, 0.46) : look.ground);
-      built = [...groundMeshes(scene, ground, groundMat, seaMat), ...portMeshes(scene, ground, look.portClass, look.population, seed, mats)];
+      const town = townSite(ground, look.portClass, look.population, seed);
+      built = [...groundMeshes(scene, ground, groundMat, seaMat, town), ...portMeshes(scene, ground, look.portClass, look.population, seed, mats, town)];
       for (const m of built) { m.parent = root; addOutside(m); }
+      skylight.includedOnlyMeshes = [...built];
       if (ground.seaM !== null) seaMat.albedoColor = new B.Color3(ground.seaColour[0] / 255 * 0.5, ground.seaColour[1] / 255 * 0.5, ground.seaColour[2] / 255 * 0.6);
     },
   };
