@@ -24,6 +24,8 @@ export interface BridgeLayout {
   /** Half the width of the area the sun's shadows cover. */
   shadowHalf: number;
   consoles: ConsoleSpec[];
+  /** Consoles nobody works: a desk with a dark screen and an empty chair, for a bridge with places to spare. */
+  spares?: SpareSpec[];
   /** The player's own chair, if one is drawn: where it stands (on the floor at y), facing +z. */
   captain?: { x: number; y: number; z: number };
   finish: Finish;
@@ -75,6 +77,9 @@ export interface ConsoleSpec {
    */
   led?: "end" | "back";
 }
+
+/** A console no station uses: where it stands and which way its operator would face it from, as a ConsoleSpec. */
+export type SpareSpec = Pick<ConsoleSpec, "x" | "y" | "z" | "faceX" | "faceZ" | "width">;
 
 /** The consoles' and chairs' materials. Colours are linear RGB, 0-1. */
 export interface Finish {

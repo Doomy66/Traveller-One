@@ -164,10 +164,13 @@ export function buildCanopy(scene: B.Scene, o: CanopyOptions = FLIGHT_DECK_CANOP
   }
 
   // The roof over the front half, and the bulkhead where it meets the back room's ceiling.
-  const roof = fan(scene, "roof", inner.map((p) => v3(p, ROOF + 0.07)), new B.Vector3(0, -1, 0));
-  roof.material = panelMat;
-  roof.receiveShadows = true;
-  frame.push(roof);
+  // (A window of one straight run has no roof of its own: its inner edge is a line.)
+  if (inner.length > 2) {
+    const roof = fan(scene, "roof", inner.map((p) => v3(p, ROOF + 0.07)), new B.Vector3(0, -1, 0));
+    roof.material = panelMat;
+    roof.receiveShadows = true;
+    frame.push(roof);
+  }
   if (o.bulkhead) {
     const bulkhead = fan(scene, "bulkhead", [
       v3(pts[0], EAVE - 0.02), v3(inner[0], ROOF + 0.07), v3(inner[n - 1], ROOF + 0.07), v3(pts[n - 1], EAVE - 0.02),

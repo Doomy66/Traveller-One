@@ -1,18 +1,24 @@
 import * as B from "@babylonjs/core";
 import { buildCanopy } from "../canopy";
 import { ShellBuilder, glowing, surface } from "../shell";
-import type { BridgeLayout, ConsoleSpec, Shell } from "../layout";
+import { buildWallMedallions } from "../medallion";
+import { buildWallReadouts, type WallScreen } from "../wallscreens";
+import type { BridgeLayout, ConsoleSpec, Shell, SpareSpec } from "../layout";
 
 /**
  * The command deck, for warships of 600 tons and up: a round room with the
  * captain's chair raised on a dais in the middle (the pilot's, if the ship
  * has no captain). Piloting and Astrogation sit forward and below it, facing
- * a broad window like a main screen. A raised ring runs round the sides and
- * back, behind a rail; Comms and Engineering are on it to port, Gunnery and
- * the Ship's office to starboard, at consoles against the wall with their
- * backs to the captain. Gunmetal and red, with cool light lines.
+ * a broad window like a main screen: one flat pane, 8.3 m wide, with nothing
+ * across it. A raised ring runs round the sides and back, behind a rail; Comms
+ * and Engineering are on it to port, Gunnery and the Ship's office to
+ * starboard, side by side at consoles against the wall with their backs to
+ * the captain. The other eight bays of the wall have consoles nobody works.
+ * Gunmetal and red, with cool light lines, a display in every
+ * bay of the wall and the game's emblem either side of the window (wallscreens.ts).
  *
- * World metres, built in code. The room is a circle of radius 6.2 round C.
+ * World metres, built in code. The room is a circle of radius 6.2 round C,
+ * cut straight across the front by the window.
  */
 const C: [number, number] = [3.2, 0.6];
 const R = 6.2;
@@ -26,23 +32,27 @@ const RING_FROM = (52 * Math.PI) / 180;
 const DAIS_Y = 0.45;
 
 const deg = (d: number) => (d * Math.PI) / 180;
-const OUTLINE: [number, number][] = Array.from({ length: 7 }, (_, i) => ShellBuilder.at(C[0], C[1], R, -GLASS_HALF + (2 * GLASS_HALF * i) / 6));
+/** The window's foot: the straight line between the two ends of the wall. */
+const OUTLINE: [number, number][] = [ShellBuilder.at(C[0], C[1], R, -GLASS_HALF), ShellBuilder.at(C[0], C[1], R, GLASS_HALF)];
 
 async function build(scene: B.Scene): Promise<Shell> {
   const canopy = buildCanopy(scene, {
     outline: OUTLINE,
     sill: 0.75,
     eave: EAVE,
-    roof: 3.9,
-    inset: 0.9,
-    panel: 1.6,
+    // No raised roof over a flat window: the ceiling runs straight to its head, with a rail and a light line just inside.
+    roof: EAVE,
+    inset: 0.14,
+    panel: 100,
     fills: [],
     post: 0.09,
     frameShade: 0.16,
     sillShade: 0.06,
     panelShade: 0.08,
     accent: new B.Color3(0.45, 0.75, 1.0),
-    bulkhead: true,
+    bulkhead: false,
+    upperGlass: false,
+    mullions: false,
   });
 
   const s = new ShellBuilder(scene);
@@ -56,9 +66,9 @@ async function build(scene: B.Scene): Promise<Shell> {
   const cool = glowing(scene, "commandLight", [0.45, 0.75, 1.0], 1.5);
   const warn = glowing(scene, "commandRedLight", [1.0, 0.18, 0.12], 1.4);
 
-  // The lower deck, a full circle, carpeted round the dais.
+  // The lower deck, the circle as far forward as the window, carpeted round the dais.
   const circle = (r: number, a0: number, a1: number, n = 72) => Array.from({ length: n + 1 }, (_, i) => ShellBuilder.at(C[0], C[1], r, a0 + ((a1 - a0) * i) / n));
-  s.polygon(deck, circle(R, -Math.PI, Math.PI), 0);
+  s.polygon(deck, circle(R, GLASS_HALF, 2 * Math.PI - GLASS_HALF), 0);
   s.ring(carpet, C[0], C[1], 1.45, 3.4, -Math.PI, Math.PI, 0.004, 72);
 
   // The raised ring round the sides and back: its top, its face, a red band and a light line along the edge.
@@ -113,8 +123,23 @@ async function build(scene: B.Scene): Promise<Shell> {
   s.arcStrip(cool, C[0], C[1], 1.46, 0, Math.PI * 2, DAIS_Y / 2 - 0.02, 0.01, 64);
   s.cylinder(carpet, 0.95, 0.005, C[0], DAIS_Y, C[1], 64);
 
+  // A display in every bay of the wall, between the ribs, above the crew's heads: readouts of
+  // nothing in particular, narrower either side of the doorway.
+  const readouts: WallScreen[] = [];
+  for (let d = 70; d <= 290; d += 20) {
+    const byDoor = d === 170 || d === 190;
+    readouts.push({ a: deg(byDoor ? (d < 180 ? 168 : 192) : d), w: byDoor ? 1.0 : 1.5, h: 1.0, y: 2.36 });
+  }
+  const screens = buildWallReadouts(scene, C[0], C[1], R - 0.07, readouts);
+  // Let into the wall as it is into the panorama bridge's floor: brass and dark stone in the wall's own grey.
+  const emblems = buildWallMedallions(
+    scene, C[0], C[1], R - 0.012, [-51, 51].map((d) => ({ a: deg(d), y: 2.25, radius: 0.72 })),
+    { stone: "#818489", brass: "#edd4a6", navy: "#2b3450" },
+    { stone: "rgb(0, 115, 128)", brass: "rgb(0, 62, 255)", navy: "rgb(0, 46, 0)" },
+  );
+
   const room = s.finish("command");
-  return { casters: [...room, ...canopy.frame], glass: [canopy.glass] };
+  return { casters: [...room, screens, emblems, ...canopy.frame], glass: [canopy.glass] };
 }
 
 /** On the ring, against the wall: the console at radius 5.45, its operator facing out. */
@@ -131,11 +156,18 @@ const CONSOLES: ConsoleSpec[] = [
   // hide the outer ends: the bars go on the inner ones, either side of the gap.
   { id: "piloting", x: 2.3, z: 4.0, faceX: 0, faceZ: -1, width: 1.35, ledSide: 1 },
   { id: "astrogation", x: 4.1, z: 4.0, faceX: 0, faceZ: -1, width: 1.35, ledSide: -1 },
-  ringConsole("comms", -72),
-  ringConsole("engineering", -108),
-  ringConsole("gunnery", 72),
-  ringConsole("office", 108),
+  // Two a side, next to each other, in the bays between the wall's ribs.
+  ringConsole("comms", -70),
+  ringConsole("engineering", -90),
+  ringConsole("gunnery", 70),
+  ringConsole("office", 90),
 ];
+
+/** The other eight bays of the wall: consoles nobody works, the two by the doorway narrower and turned a little from it. */
+const SPARES: SpareSpec[] = [110, 130, 150, 168].flatMap((d) => [-d, d]).map((d) => {
+  const { x, y, z, faceX, faceZ } = ringConsole("office", d);
+  return { x, y, z, faceX, faceZ, width: Math.abs(d) === 168 ? 1.0 : 1.15 };
+});
 
 export const COMMAND: BridgeLayout = {
   id: "command",
@@ -144,13 +176,14 @@ export const COMMAND: BridgeLayout = {
   view: { pitch: 0.14, fov: 1.3, minFov: 0.55, maxFov: 1.6, maxYaw: 2.1 },
   lamps: [
     { at: [3.2, 2.9, 0.6], colour: "#dfeaff", intensity: 7, range: 12 },
-    { at: [3.2, 3.3, 4.6], colour: "#cfe0ff", intensity: 5, range: 9 },
+    { at: [3.2, 2.9, 4.4], colour: "#cfe0ff", intensity: 5, range: 9 },
     { at: [-1.2, 2.7, 0.6], colour: "#dfeaff", intensity: 4, range: 8 },
     { at: [7.6, 2.7, 0.6], colour: "#dfeaff", intensity: 4, range: 8 },
   ],
   jumpLight: [3.2, 2.6, 7.6],
   shadowHalf: 9,
   consoles: CONSOLES,
+  spares: SPARES,
   captain: { x: C[0], y: DAIS_Y, z: C[1] },
   finish: {
     body: [0.1, 0.11, 0.13], bodyMetal: 0.65, bodyRough: 0.35,

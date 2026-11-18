@@ -2,8 +2,8 @@ import * as B from "@babylonjs/core";
 import { station, type StationId } from "../shared/stations";
 import { SCREENS } from "./screens";
 import type { Indicator } from "../shared/game";
-import type { BridgeLayout, ConsoleSpec, Finish } from "./layout";
-import { mergeByMaterial } from "./merge";
+import type { BridgeLayout, ConsoleSpec, Finish, SpareSpec } from "./layout";
+import { mergeByMaterial, mergeFixed } from "./merge";
 
 /** A crew position: a console section with a live screen and a chair. Clicking it opens its terminal. */
 export interface Console {
@@ -113,6 +113,13 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
     }
     crewChairs.push({ chair: c, id: s.id, colour: station(s.id).colour });
   }
+  // Consoles nobody works, each with an empty chair.
+  buildSpares(scene, layout.spares ?? [], body, trim);
+  for (const [i, s] of (layout.spares ?? []).entries()) {
+    const c = chair.createInstance(`chair-spare${i}`);
+    c.position.set(s.x + s.faceX * CHAIR_AT, s.y ?? 0, s.z + s.faceZ * CHAIR_AT);
+    c.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
+  }
   // The captain's chair, where the view is from: the chair the others are copies of
   // (left where it was made, it stood in the middle of the floor). With no captain's chair, hidden.
   chair.name = "chair-captain";
@@ -149,6 +156,42 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
     if (all) due[0] = now + PERIOD;
   });
   return consoles;
+}
+
+/**
+ * The consoles no station uses: the same desk on its pedestal, the screen dark and no LED bar.
+ * They are furniture, so all of them together are three meshes (body, trim, screens) and
+ * nothing is drawn on them or picked.
+ */
+function buildSpares(scene: B.Scene, spares: SpareSpec[], body: B.Material, trim: B.Material): B.Mesh[] {
+  if (!spares.length) return [];
+  const dark = new B.PBRMaterial("spareScreen", scene);
+  dark.albedoColor = new B.Color3(0.01, 0.012, 0.016);
+  dark.metallic = 0;
+  dark.roughness = 0.15;
+  const parts: B.Mesh[] = [];
+  for (const [i, s] of spares.entries()) {
+    const root = new B.TransformNode(`spare-${i}`, scene);
+    root.position.set(s.x, s.y ?? 0, s.z);
+    root.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
+    const w = s.width;
+    const add = (m: B.Mesh, mat: B.Material, parent: B.TransformNode = root) => { m.parent = parent; m.material = mat; parts.push(m); return m; };
+    add(B.MeshBuilder.CreateBox("base", { width: w, height: 0.76, depth: 0.28 }, scene), body).position.set(0, 0.38, 0.19);
+    add(B.MeshBuilder.CreateBox("plinth", { width: w + 0.06, height: 0.06, depth: 0.6 }, scene), trim).position.set(0, 0.03, 0.06);
+    const desk = new B.TransformNode("desk", scene);
+    desk.parent = root;
+    desk.position.set(0, 0.9, 0.02);
+    desk.rotation.x = -0.32;
+    add(B.MeshBuilder.CreateBox("top", { width: w + 0.04, height: 0.06, depth: 0.66 }, scene), body, desk);
+    add(B.MeshBuilder.CreateBox("lip", { width: w + 0.06, height: 0.07, depth: 0.04 }, scene), trim, desk).position.set(0, 0.005, -0.34);
+    const sw = w * 0.86, sh = Math.min(0.5, sw / 2);
+    const screen = add(B.MeshBuilder.CreatePlane("screen", { width: sw, height: sh }, scene), dark, desk);
+    screen.position.set(0, 0.032, 0.02);
+    screen.rotation.x = Math.PI / 2;
+  }
+  const whole = [body, trim, dark].map((mat) => mergeFixed(parts.filter((p) => p.material === mat), `spares-${mat.name}`));
+  for (const m of whole) m.receiveShadows = true;
+  return whole;
 }
 
 function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.Material, f: Finish): Console {

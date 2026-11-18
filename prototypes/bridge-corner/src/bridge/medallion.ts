@@ -13,7 +13,7 @@ import { SHIP } from "../shared/ship";
  * It reads from the back of the bridge: the top of the drawing is forward (+z).
  */
 
-interface Palette {
+export interface Palette {
   stone: string;
   brass: string;
   navy: string;
@@ -124,36 +124,53 @@ function draw(ctx: CanvasRenderingContext2D, p: Palette): void {
   spaced(ctx, "ONE", c + 44, 84, 700);
 }
 
-/** The emblem as a disc lying on the floor at (x, z), a hair above it. */
-export function buildMedallion(scene: B.Scene, x: number, z: number, radius: number, y = 0.003): B.Mesh {
-  const paint = (name: string, p: Palette) => {
-    const t = new B.DynamicTexture(name, { width: SIZE, height: SIZE }, scene, true);
-    draw(t.getContext() as unknown as CanvasRenderingContext2D, p);
-    t.update();
-    t.anisotropicFilteringLevel = 16;
-    return t;
-  };
-  const mat = new B.PBRMaterial("medallion", scene);
-  mat.albedoTexture = paint("medallionColour", COLOUR);
-  mat.metallicTexture = paint("medallionFinish", FINISH);
+/** The emblem as a square picture in these colours, the disc filling it. Drawn once. */
+export function emblemTexture(scene: B.Scene, name: string, p: Palette): B.DynamicTexture {
+  const t = new B.DynamicTexture(name, { width: SIZE, height: SIZE }, scene, true);
+  draw(t.getContext() as unknown as CanvasRenderingContext2D, p);
+  t.update();
+  t.anisotropicFilteringLevel = 16;
+  return t;
+}
+
+/** The inlay's material: the picture in these colours, and how rough and how metallic each part is. */
+function inlayMaterial(scene: B.Scene, name: string, colour: Palette, finish: Palette): B.PBRMaterial {
+  const mat = new B.PBRMaterial(name, scene);
+  mat.albedoTexture = emblemTexture(scene, `${name}Colour`, colour);
+  mat.metallicTexture = emblemTexture(scene, `${name}Finish`, finish);
   mat.useRoughnessFromMetallicTextureAlpha = false;
   mat.useRoughnessFromMetallicTextureGreen = true;
   mat.useMetallnessFromMetallicTextureBlue = true;
   mat.metallic = 1;
   mat.roughness = 1;
   mat.backFaceCulling = false;
+  return mat;
+}
 
-  // A fan, with the drawing's left to port (-x) and its top forward (+z).
+/**
+ * Discs carrying the picture, as one still mesh. `at` gives where a point of a disc is and
+ * which way the surface faces there, from its place in the picture: dx to the right and dy
+ * up, each -1 to 1.
+ */
+function discs(scene: B.Scene, name: string, mat: B.Material, ats: ((dx: number, dy: number) => [B.Vector3, B.Vector3])[]): B.Mesh {
   const segs = 72;
-  const positions = [x, y, z], normals = [0, 1, 0], uvs = [0.5, 0.5], indices: number[] = [];
-  for (let i = 0; i <= segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    positions.push(x + Math.cos(a) * radius, y, z + Math.sin(a) * radius);
-    normals.push(0, 1, 0);
-    uvs.push(0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5);
-    if (i < segs) indices.push(0, i + 2, i + 1);
+  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
+  for (const at of ats) {
+    const base = positions.length / 3;
+    const put = (dx: number, dy: number) => {
+      const [p, n] = at(dx, dy);
+      positions.push(p.x, p.y, p.z);
+      normals.push(n.x, n.y, n.z);
+      uvs.push(0.5 + dx * 0.5, 0.5 + dy * 0.5);
+    };
+    put(0, 0);
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      put(Math.cos(a), Math.sin(a));
+      if (i < segs) indices.push(base, base + i + 2, base + i + 1);
+    }
   }
-  const mesh = new B.Mesh("medallion", scene);
+  const mesh = new B.Mesh(name, scene);
   const data = new B.VertexData();
   data.positions = positions;
   data.normals = normals;
@@ -167,4 +184,32 @@ export function buildMedallion(scene: B.Scene, x: number, z: number, radius: num
   mesh.freezeWorldMatrix();
   mesh.doNotSyncBoundingInfo = true;
   return mesh;
+}
+
+/** The emblem as a disc lying on the floor at (x, z), a hair above it: the drawing's left to port (-x), its top forward (+z). */
+export function buildMedallion(scene: B.Scene, x: number, z: number, radius: number, y = 0.003): B.Mesh {
+  const up = new B.Vector3(0, 1, 0);
+  return discs(scene, "medallion", inlayMaterial(scene, "medallion", COLOUR, FINISH), [
+    (dx, dy) => [new B.Vector3(x + dx * radius, y, z + dy * radius), up],
+  ]);
+}
+
+/**
+ * The emblem let into the wall of a round room (radius r round cx, cz), once at each of these
+ * places: `a` the angle from dead ahead, `y` the height of its middle. Each disc is bent to
+ * the wall, so it lies in it and does not stand off. `stone` in the two palettes is the
+ * wall's own colour and finish, so only the brass and the dark stone show.
+ */
+export function buildWallMedallions(
+  scene: B.Scene, cx: number, cz: number, r: number, places: { a: number; y: number; radius: number }[],
+  colour: Palette, finish: Palette,
+): B.Mesh {
+  return discs(scene, "wallMedallions", inlayMaterial(scene, "wallMedallion", colour, finish), places.map((pl) => (dx: number, dy: number): [B.Vector3, B.Vector3] => {
+    // Round the wall: seen from the middle of the room, the angle grows to the right.
+    const a = pl.a + (dx * pl.radius) / r;
+    return [
+      new B.Vector3(cx + r * Math.sin(a), pl.y + dy * pl.radius, cz + r * Math.cos(a)),
+      new B.Vector3(-Math.sin(a), 0, -Math.cos(a)),
+    ];
+  }));
 }
