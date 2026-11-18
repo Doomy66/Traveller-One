@@ -21,6 +21,7 @@
  * short has to come from it. The new ship comes with a fresh mortgage on its
  * price (mortgage.ts), and its quirks go with it (quirkEffects).
  */
+import { spendShares } from "./funds";
 import { seededRandom } from "@chargen/engine/dice";
 import { DESIGNS, shipOf, type Ship } from "./ship";
 import { addDays, type GameState } from "./game";
@@ -164,10 +165,12 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   const credits = g.ship.credits + t.net;
   if (credits < 0) throw new Error(`The old ship still owes Cr${t.owed.toLocaleString()} and fetches Cr${t.value.toLocaleString()}: the account is Cr${(-credits).toLocaleString()} short.`);
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
-  const { mortgageRefi: _r, repossessed: _p, ...ship } = g.ship;
+  // The ship shares pooled into the old ship went with it: they are in what it fetched.
+  const { state: spentG, spent } = spendShares(g);
+  const { mortgageRefi: _r, repossessed: _p, ...ship } = spentG.ship;
   const next: GameState = { ...g, ship: { ...ship, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date,
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
-    log: [`${g.date} Bought ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type} at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}.`, ...(g.ship.log ?? [])].slice(0, 500) } };
+    log: [`${g.date} Bought ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type} at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${spent ? `, and the ${spent} ship share${spent === 1 ? "" : "s"} pooled into it went with it` : ""}.`, ...(g.ship.log ?? [])].slice(0, 500) } };
   return next;
 }

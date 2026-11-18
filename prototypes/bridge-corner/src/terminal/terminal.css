@@ -325,3 +325,19 @@ ol.contacts .m { color: var(--dim); font-size: 11px; margin-left: 4px; }
 ol.log.full { list-style: none; padding: 0; margin: 4px 0; font-size: 13px; }
 ol.log.full li { padding: 3px 0; border-bottom: 1px solid rgba(95, 212, 255, 0.07); }
 ol.log.full .m { color: var(--dim); font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; margin-right: 8px; }
+
+/* The shipyard: pickable used ships, and the picked ship's details beside the one the crew has now. */
+table.trade tr.pickable { cursor: pointer; }
+table.trade tr.pickable:hover { background: rgba(95, 212, 255, 0.05); }
+table.trade tr.pickable.on { background: rgba(125, 255, 176, 0.1); }
+table.shipdetail td:first-child { color: var(--dim); white-space: nowrap; }
+ul.quirks { margin: 4px 0; padding-left: 20px; font-size: 13px; }
+
+/* The court: caught with contraband. Sentences that end the game are marked. */
+.event.court { border-color: #ff8a7a; background: rgba(255, 138, 122, 0.07); }
+.event.court .world b { color: #ff8a7a; }
+.event.court button { margin: 2px 4px 2px 0; }
+button.danger { border-color: #ff8a7a; color: #ff8a7a; }
+
+/* The ship's log: an icon for the kind of each line, between the date and the line. */
+.log .ico { display: inline-block; width: 1.5em; text-align: center; font-size: 14px; }

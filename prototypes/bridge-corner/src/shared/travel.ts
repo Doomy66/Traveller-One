@@ -184,6 +184,11 @@ export interface Trip {
   tcLog?: string;
   berthHold?: number;
   customs?: boolean;
+  /**
+   * The law on arrival at a starport (trade/contraband.ts arrivalLaw), rolled on setting off: lines for
+   * the log, hours of a police search (a task on arrival), and a court case if contraband was found.
+   */
+  law?: { log: string[]; searchHours?: number; court?: import("./game").Court; seize?: number[] };
 }
 
 export function startTrip(from: Location, to: Location, system: StarSystem, bodies: readonly Body[]): Trip {

@@ -1,0 +1,427 @@
+/**
+ * The black market and smuggling (Core Rulebook 2022 pp241-245 and 255-257).
+ *
+ * Buying and selling:
+ * - Goods 61-65 on the Trade Goods table are illegal throughout the Imperium,
+ *   and a world's own law bans more (tables.ts LOCAL_BANS: Advanced Weapons
+ *   are military weapons, banned at Law Level 3). Where a good is banned it
+ *   can't be bought or sold on the open market, only on the black market.
+ * - A black market is found at a starport on a world of Law Level 1 or more:
+ *   an Average (8+) Streetwise check (EDU or SOC), 1D days of asking around.
+ *   Or a fixer is hired: Streetwise 2D/3, DM+2 to the deal for knowing the
+ *   trade, 20% of it, and on a natural 2 an informer. The contact lasts until
+ *   the ship leaves port.
+ * - The black-market supplier has the illegal goods the world's trade codes
+ *   make, and one more at random (1D on the table's sixth row; 66, Exotics,
+ *   is left out). Prices are the book's. A good banned locally sells at the
+ *   higher of its Sale DM and the world's Law Level less the ban's.
+ *
+ * Getting caught:
+ * - On the first approach to a starport in a system, 2D (DM-1 for a
+ *   black-listed ship, as acting suspiciously) at or under the Law Level:
+ *   the police check the ship. An Average (8+) Admin (EDU) or Streetwise
+ *   (INT) check satisfies them; otherwise they search it. Customs, sent
+ *   aboard by traffic control, search it too.
+ * - Police met in space board a ship carrying contraband on 2D at or under
+ *   the system's Law Level, and search it. An informer has the port police
+ *   search the ship as it leaves (DM+2).
+ * - A search finds contraband on 8+ (house rule: the book has no search
+ *   roll), DM-4 with concealed smuggling compartments.
+ * - Caught: the contraband is seized and the court sentences on 2D + the Law
+ *   Level less the ban's level, less the Effect of the crew's Advocate check
+ *   (CRB p257). Where the court gives a choice (prison, exile or a fine) the
+ *   captain picks. Prison passes the months with the ship impounded; years,
+ *   life or death end the game. The lenient setting caps sentences at a fine
+ *   or exile.
+ */
+import { parsecs, type Universe, type World } from "../universe";
+import { addDays, addTask, fastForwardTo, type Court, type GameState, type Lot, type Sentence } from "../game";
+import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
+import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, expectedPct, periodOf, THREE_D, type Dealer, type Offer, type Prospect } from "./market";
+import { SHIP } from "../ship";
+import { spanD } from "../rules";
+import { skillOf, readCrew, type CrewMember } from "../crew";
+import { readSettings } from "../settings";
+
+/** A search finds contraband on 8+; concealed compartments DM-4; an informer's tip DM+2. */
+export const SEARCH = { target: 8, compartments: -4, informer: 2 };
+/** A fixer: DM+2 to the deal, 20% of it. */
+export const FIXER = { dm: 2, cut: 0.2 };
+/** The tasks of finding a contact. */
+export const LOOKING = "Looking for a black market";
+export const MEETING = "Meeting a fixer";
+
+type Dice = { d6: () => number; roll: (n: number) => number };
+
+function logged(g: GameState, line: string, date = g.date): string[] {
+  return [`${date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
+}
+
+const goodOf = (d66: number): Good => GOODS.find((x) => x.d66 === d66)!;
+
+/** The chance (0 to 1) 2D + dm comes to at least `target`. */
+export function chance2D(dm: number, target: number): number {
+  let n = 0;
+  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b + dm >= target) n++;
+  return n / 36;
+}
+
+/** Whether a world has a black market to find: a starport, and a Law Level of 1 or more. */
+export function hasBlackMarket(w: World): boolean {
+  return canTrade(w) && w.profile.law >= 1;
+}
+
+/** Whether a lot is contraband at a world: illegal everywhere, or banned there. */
+export function isContraband(lot: Lot, w: World): boolean {
+  return lot.kind === "goods" && banOf(goodOf(lot.d66), w.profile.law) !== null;
+}
+
+/** The lots in the hold that are contraband at a world. */
+export function contrabandAboard(g: GameState, w: World): Extract<Lot, { kind: "goods" }>[] {
+  return g.ship.hold.filter((l): l is Extract<Lot, { kind: "goods" }> => isContraband(l, w));
+}
+
+/** Whether the ship is exiled from a world. */
+export function exiledFrom(g: GameState, w: World): boolean {
+  return (g.ship.exiled ?? []).includes(w.at);
+}
+
+/** The crew member best at a check: skill plus the better of the characteristics. */
+function bestAt(crew: readonly CrewMember[], skill: string, stats: (keyof CrewMember["dm"])[]): { m?: CrewMember; dm: number } {
+  let m: CrewMember | undefined, top = -Infinity;
+  for (const c of crew) { const s = skillOf(c, skill) + Math.max(...stats.map((k) => c.dm[k])); if (s > top) { top = s; m = c; } }
+  return m ? { m, dm: top } : { dm: -3 };
+}
+
+/** Who looks for the black market: the crew's best at Streetwise (EDU or SOC), and their DM. */
+export function streetwise(crew: readonly CrewMember[]): { m?: CrewMember; dm: number } {
+  return bestAt(crew, "Streetwise", ["EDU", "SOC"]);
+}
+
+// ---- Contacts -------------------------------------------------------------------
+
+/** The ship's black-market contact at this world, if it has one (found or not). */
+export function contactAt(g: GameState, w: World): GameState["ship"]["blackMarket"] {
+  const c = g.ship.blackMarket;
+  return c && c.at === w.at ? c : undefined;
+}
+
+/** Still finding one: asking around, or meeting the fixer. */
+export function finding(g: GameState): boolean {
+  return (g.ship.busy?.tasks ?? []).some((t) => t.label === LOOKING || t.label === MEETING);
+}
+
+/** Whether the black market here is open to the ship: a contact found, and done finding. */
+export function dealing(g: GameState, w: World): boolean {
+  return !!contactAt(g, w)?.found && !finding(g);
+}
+
+/** Ask around for a black-market supplier: Streetwise 8+, 1D days. Throws if there is none to find. */
+export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMember[]): GameState {
+  if (!hasBlackMarket(w)) throw new Error(`${w.name} has no black market to find.`);
+  if (finding(g)) throw new Error("Someone is already finding one.");
+  const s = streetwise(crew);
+  const d = dice(w.at, g.date, g.hour.toFixed(3), "streetwise");
+  const roll = d.roll(2), days = d.roll(1), found = roll + s.dm >= 8;
+  const who = s.m?.name ?? "Nobody";
+  const end = addDays(g.date, days);
+  return addTask({ ...g, ship: { ...g.ship, blackMarket: { at: w.at, via: "crew", found, who } } }, {
+    label: LOOKING, hours: days * 24,
+    log: found ? `${end} ${who} found a black-market supplier at ${w.name} after ${days} day${days === 1 ? "" : "s"} asking around (Streetwise ${roll + s.dm}).`
+      : `${end} ${who} asked around ${w.name} for ${days} day${days === 1 ? "" : "s"} and found no black market (Streetwise ${roll + s.dm}, needed 8).`,
+  });
+}
+
+/** The fixer to be had at a world this period: Streetwise 2D/3, and whether they inform (a natural 2). */
+export function fixerAt(w: World, period: number): { skill: number; informer: boolean } {
+  const d = dice(w.at, period, "fixer");
+  return { skill: Math.floor(d.roll(2) / 3), informer: d.roll(2) === 2 };
+}
+
+/** Hire the fixer: an introduction to the black market, 1D hours. */
+export function hireFixer(g: GameState, w: World): GameState {
+  if (!hasBlackMarket(w)) throw new Error(`${w.name} has no black market.`);
+  if (finding(g)) throw new Error("Someone is already finding one.");
+  const f = fixerAt(w, periodOf(g.date));
+  return addTask({ ...g, ship: { ...g.ship, blackMarket: { at: w.at, via: "fixer", found: true, who: "the fixer", skill: f.skill, ...(f.informer ? { informer: true } : {}) } } },
+    { label: MEETING, hours: spanD(1), log: `${g.date} Hired a fixer at ${w.name} (Streetwise ${f.skill}): the black market is open to us, at 20% of every deal.` });
+}
+
+/** Who deals on the black market: the fixer, if one is hired, else the crew's broker. */
+export function blackDealer(g: GameState, w: World, crew: readonly CrewMember[]): Dealer {
+  const c = contactAt(g, w);
+  if (c?.via === "fixer") return { name: `the fixer (Streetwise ${c.skill ?? 0})`, dm: (c.skill ?? 0) + FIXER.dm, cut: FIXER.cut };
+  return crewBroker(crew);
+}
+
+// ---- The black market ------------------------------------------------------------
+
+/** What a world's black-market supplier has this period: the illegal goods its trade codes make, and one more at random. */
+export function blackMarketOf(w: World, period: number, bought: Record<string, number> = {}): Offer[] {
+  const codes = codesOf(w), pop = w.profile.population;
+  const count = new Map<number, number>();
+  for (const g of GOODS) if (g.illegal && g.available !== "all" && g.available.some((c) => codes.has(c))) count.set(g.d66, 1);
+  const extra = dice(w.at, period, "black extra").d6();
+  if (extra <= 5) count.set(60 + extra, (count.get(60 + extra) ?? 0) + 1);
+  const out: Offer[] = [];
+  for (const [d66, n] of count) {
+    const good = goodOf(d66);
+    const q = dice(w.at, period, "black tons", d66);
+    let tons = 0;
+    for (let k = 0; k < n; k++) tons += Math.max(0, q.roll(good.tons.dice) + (pop <= 3 ? -3 : pop >= 9 ? 3 : 0)) * good.tons.times;
+    const taken = bought[`${w.at}|${period}|black|${d66}`] ?? 0;
+    if (tons > taken || taken) out.push({ good, tons: Math.max(0, tons - taken) });
+  }
+  return out.sort((a, b) => a.good.d66 - b.good.d66);
+}
+
+/** The Sale DM on the black market: a locally banned good's is the higher of its own and the Law Level less the ban's level. */
+export function blackSaleDM(good: Good, w: World): number {
+  const codes = codesOf(w);
+  const ban = banOf(good, w.profile.law);
+  const local = ban !== null && !good.illegal ? w.profile.law - ban : -Infinity;
+  return Math.max(dmFor(good.sell, codes), local) - dmFor(good.buy, codes);
+}
+
+/** What the black-market supplier asks, % of base. */
+export function blackPurchasePct(w: World, period: number, good: Good, dealer: Dealer): number {
+  const codes = codesOf(w);
+  const r = dice(w.at, period, "black buy", good.d66).roll(3);
+  return pctFor(PURCHASE_PCT, r + dealer.dm + dmFor(good.buy, codes) - dmFor(good.sell, codes) - SUPPLIER_BROKER);
+}
+
+/** What a black-market buyer offers, % of base. */
+export function blackSalePct(w: World, period: number, good: Good, dealer: Dealer): number {
+  const r = dice(w.at, period, "black sell", good.d66).roll(3);
+  return pctFor(SALE_PCT, r + dealer.dm + blackSaleDM(good, w) - SUPPLIER_BROKER);
+}
+
+/** What a lot of contraband fetches on the black market here now, after any cut. */
+export function blackSaleValue(g: GameState, w: World, crew: readonly CrewMember[], lot: Extract<Lot, { kind: "goods" }>): { perTon: number; total: number; pct: number } {
+  const dealer = blackDealer(g, w, crew);
+  const pct = blackSalePct(w, periodOf(g.date), goodOf(lot.d66), dealer);
+  const perTon = Math.round(goodOf(lot.d66).base * pct / 100);
+  return { perTon, total: Math.round(perTon * lot.tons * (1 - dealer.cut)), pct };
+}
+
+/** Buy contraband from the black market here. Throws, saying why, if it cannot. */
+export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d66: number, tons: number): GameState {
+  if (!dealing(g, w)) throw new Error("Find the black market first.");
+  const period = periodOf(g.date);
+  const offer = blackMarketOf(w, period, g.ship.market).find((o) => o.good.d66 === d66);
+  if (!offer || offer.tons <= 0) throw new Error("The supplier has none left.");
+  if (tons > offer.tons) throw new Error(`The supplier has only ${offer.tons} tons.`);
+  if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`);
+  const dealer = blackDealer(g, w, crew);
+  const perTon = Math.round(offer.good.base * blackPurchasePct(w, period, offer.good, dealer) / 100);
+  const cost = Math.round(perTon * tons * (1 + dealer.cut));
+  if (cost > g.ship.credits) throw new Error(`That costs Cr${cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
+  const market = Object.fromEntries(Object.entries(g.ship.market ?? {}).filter(([k]) => k.includes(`|${period}|`)));
+  const key = `${w.at}|${period}|black|${d66}`;
+  market[key] = (market[key] ?? 0) + tons;
+  const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date };
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, market, hold: [...g.ship.hold, lot],
+    log: logged(g, `Bought ${tons} t of ${offer.good.name} on the black market at ${w.name} for Cr${cost.toLocaleString()}.`) } },
+    { label: `Buying ${offer.good.name}`, hours: spanD(1) });
+}
+
+/** Sell a lot of contraband on the black market here. */
+export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], index: number): GameState {
+  const lot = g.ship.hold[index];
+  if (!lot || lot.kind !== "goods") return g;
+  if (!dealing(g, w)) throw new Error("Find the black market first.");
+  if (!isContraband(lot, w)) throw new Error(`${lot.name} is legal at ${w.name}: sell it on the open market.`);
+  const v = blackSaleValue(g, w, crew, lot);
+  const gain = v.total - lot.paid * lot.tons;
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index),
+    log: logged(g, `Sold ${lot.tons} t of ${lot.name} on the black market at ${w.name} for Cr${v.total.toLocaleString()} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } },
+    { label: `Selling ${lot.name}`, hours: spanD(1) });
+}
+
+/** Where contraband bought at `paid` should sell at a profit on a black market: within two jumps (three if none nearer pays). */
+export function blackProspects(u: Universe, here: World, good: Good, paid: number, dealer: Dealer, max = 4): Prospect[] {
+  const reach = Math.max(1, SHIP.jump);
+  const within = (jumps: number) => u.worlds
+    .filter((w) => w !== here && hasBlackMarket(w) && banOf(good, w.profile.law) !== null)
+    .map((w) => ({ w, pc: parsecs(here, w) }))
+    .filter(({ pc }) => pc <= reach * jumps)
+    .map(({ w, pc }) => {
+      const dm = dealer.dm + blackSaleDM(good, w) - SUPPLIER_BROKER;
+      const price = Math.round(good.base * expectedPct(SALE_PCT, dm) / 1000) * 10;
+      let n = 0;
+      for (let t = 3; t <= 18; t++) if (good.base * pctFor(SALE_PCT, t + dm) / 100 * (1 - dealer.cut) >= paid) n += THREE_D[t]!;
+      return { world: w, parsecs: pc, jumps: Math.ceil(pc / reach), price, profit: price - paid, chance: n / 216 };
+    })
+    .filter((p) => p.profit > 0)
+    .sort((a, b) => b.profit - a.profit || a.parsecs - b.parsecs);
+  const near = within(2);
+  return (near.length ? near : within(3)).slice(0, max);
+}
+
+// ---- The law ----------------------------------------------------------------------
+
+/** A search: on 8+ (DM-4 with concealed compartments) it finds whatever contraband is aboard. */
+function search(g: GameState, w: World, dm: number, d: Dice): { found: boolean; text: string } {
+  if (!contrabandAboard(g, w).length) return { found: false, text: "found nothing" };
+  const hidden = (g.ship.quirks ?? []).includes("smuggling") ? SEARCH.compartments : 0;
+  return d.roll(2) + dm + hidden >= SEARCH.target ? { found: true, text: "found it" }
+    : { found: false, text: hidden ? "missed what was in the concealed compartments" : "missed what we were carrying" };
+}
+
+/** "12 t of Illegal Drugs and 3 t of Advanced Weapons" */
+function whatOf(lots: readonly Extract<Lot, { kind: "goods" }>[]): string {
+  const by = new Map<string, number>();
+  for (const l of lots) by.set(l.name, (by.get(l.name) ?? 0) + l.tons);
+  return [...by].map(([n, t]) => `${t} t of ${n}`).join(", ").replace(/, ([^,]*)$/, " and $1");
+}
+
+/** The sentences on the book's table for a total (CRB p257), fines rolled per ton; the lenient setting stops at a fine or exile. */
+function sentences(total: number, tons: number, d: Dice, lenient: boolean): Sentence[] {
+  const fine = (n: number, per: number): Sentence => ({ k: "fine", cr: d.roll(n) * per * Math.max(1, Math.ceil(tons)) });
+  if (total <= 0) return [{ k: "dismissed" }];
+  if (total <= 2) return [fine(1, 1_000)];
+  if (total <= 4) return [fine(2, 5_000)];
+  if (total <= 6) return [{ k: "exile" }, fine(2, 10_000)];
+  if (total <= 8 || lenient) {
+    const f = fine(2, 20_000);
+    return lenient ? [{ k: "exile" }, f] : [{ k: "prison", months: d.roll(1) }, { k: "exile" }, f];
+  }
+  if (total <= 10) return [{ k: "years", years: d.roll(1) }, { k: "exile" }];
+  if (total <= 12) return [{ k: "years", years: d.roll(2) }, { k: "exile" }];
+  if (total <= 14) return [{ k: "life" }];
+  return [{ k: "death" }];
+}
+
+/** Caught: the case against the ship, the sentence rolled; and what is seized (the d66s of the contraband). */
+function courtCase(g: GameState, w: World, how: string, d: Dice): { court: Court; seize: number[] } {
+  const lots = contrabandAboard(g, w);
+  const law = w.profile.law;
+  const tons = lots.reduce((s, l) => s + l.tons, 0);
+  const banDM = Math.max(...lots.map((l) => law - (banOf(goodOf(l.d66), law) ?? 0)));
+  const crew = readCrew(g.ship.crewSeed) ?? [];
+  const adv = bestAt(crew, "Advocate", ["EDU"]);
+  const effect = adv.m && skillOf(adv.m, "Advocate") >= 0 ? Math.max(0, d.roll(2) + adv.dm - 8) : 0;
+  const roll = d.roll(2), total = roll + banDM - effect;
+  const lenient = readSettings().lenientSentences;
+  return {
+    seize: [...new Set(lots.map((l) => l.d66))],
+    court: {
+      id: `${w.at}|${g.date}|${g.hour.toFixed(3)}`, at: w.at, where: w.name, what: whatOf(lots), tons, how,
+      roll: `2D ${roll} + ${banDM} (Law Level ${law}${banDM !== law ? `, less the ban's ${law - banDM}` : ""})${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
+      options: sentences(total, tons, d, lenient),
+    },
+  };
+}
+
+/** Caught: the contraband seized, and the case waiting on the captain. */
+function arrest(g: GameState, c: { court: Court; seize: number[] }, line: string, date = g.date): GameState {
+  const seize = new Set(c.seize);
+  return { ...g, ship: { ...g.ship, court: c.court, hold: g.ship.hold.filter((l) => !(l.kind === "goods" && seize.has(l.d66))),
+    log: logged(g, line, date) } };
+}
+
+/** The chance (0 to 1) the police check a ship on its first approach: 2D at or under the Law Level. */
+export function checkChance(g: GameState, w: World): number {
+  const suspicious = (g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0;
+  return 1 - chance2D(-suspicious, w.profile.law + 1);
+}
+
+/** The chance (0 to 1) a search finds contraband aboard. */
+export function searchChance(g: GameState, dm = 0): number {
+  return chance2D(dm + ((g.ship.quirks ?? []).includes("smuggling") ? SEARCH.compartments : 0), SEARCH.target);
+}
+
+/**
+ * The law on arriving at a starport, rolled on setting off for it (like traffic
+ * control): the police check on a first approach, a search if that goes badly
+ * or customs come aboard, and the court if contraband is found.
+ */
+export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[], customs: boolean): NonNullable<import("../travel").Trip["law"]> | undefined {
+  const w = u.byHex.get(g.at);
+  if (!w) return undefined;
+  const law = w.profile.law;
+  const d = dice(g.at, g.date, g.hour.toFixed(3), "law");
+  const log: string[] = [];
+  let searched = customs;
+  if (g.ship.lawSeen !== g.at && law > 0 && d.roll(2) - ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) <= law) {
+    const a = bestAt(crew, "Admin", ["EDU"]), s = bestAt(crew, "Streetwise", ["INT"]);
+    const t = a.dm >= s.dm ? { ...a, skill: "Admin" } : { ...s, skill: "Streetwise" };
+    if (d.roll(2) + t.dm >= 8) log.push(`${w.name}'s police checked the ship on approach; ${t.m?.name ?? "the captain"}'s ${t.skill} satisfied them.`);
+    else { log.push(`${w.name}'s police checked the ship on approach and weren't satisfied: they searched it.`); searched = true; }
+  }
+  if (!searched) return log.length ? { log } : undefined;
+  const hours = customs ? 0 : d.roll(1) + 1;
+  const who = customs ? "Customs" : "The police";
+  const r = search(g, w, 0, d);
+  if (!r.found) {
+    if (contrabandAboard(g, w).length || !customs) log.push(`${who} searched the ship and ${r.text}.`);
+    return { log, ...(hours ? { searchHours: hours } : {}) };
+  }
+  const c = courtCase(g, w, `${who} searched the ship on arrival at ${w.name}`, d);
+  log.push(`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.`);
+  return { log, court: c.court, seize: c.seize, ...(hours ? { searchHours: hours } : {}) };
+}
+
+/** Leaving port with an informer's fixer behind: the port police search the ship first (DM+2). Null if nobody informed. */
+export function departureLaw(g: GameState, u: Universe): GameState | null {
+  const c = g.ship.blackMarket, w = u.byHex.get(g.at);
+  if (!c?.informer || c.at !== g.at || !w) return null;
+  const d = dice(g.at, g.date, g.hour.toFixed(3), "informer");
+  const r = search(g, w, SEARCH.informer, d);
+  const g2: GameState = { ...g, ship: { ...g.ship, blackMarket: undefined } };
+  if (!r.found) return { ...g2, ship: { ...g2.ship, log: logged(g, `The port police searched the ship as we made ready to leave: someone tipped them off. They ${r.text}.`) } };
+  const cc = courtCase(g, w, "Tipped off by our fixer, the port police searched the ship as it made ready to leave", d);
+  return arrest(g2, cc, `The port police, tipped off by our fixer, searched the ship as we made ready to leave and found ${cc.court.what}: seized, and the case goes before ${w.name}'s court.`);
+}
+
+/** Police met in space: a ship carrying contraband is boarded on 2D at or under the Law Level, and searched. Null if not. */
+export function policeBoard(g: GameState, w: World, d: Dice, date: string): GameState | null {
+  if (!contrabandAboard(g, w).length || d.roll(2) > w.profile.law) return null;
+  const r = search(g, w, 0, d);
+  if (!r.found) return { ...g, ship: { ...g.ship, log: logged(g, `A police vessel boarded and searched us. They ${r.text}.`, date) } };
+  const cc = courtCase(g, w, "A police vessel boarded and searched the ship", d);
+  return arrest(g, cc, `A police vessel boarded and searched us, and found ${cc.court.what}: seized, and the case goes before ${w.name}'s court.`, date);
+}
+
+/** A sentence, for the court's card and the log. */
+export function sentenceText(s: Sentence, where: string): string {
+  switch (s.k) {
+    case "dismissed": return "Case dismissed";
+    case "fine": return `A fine of Cr${s.cr.toLocaleString()}`;
+    case "exile": return `Exile from ${where}, never to return`;
+    case "prison": return `${s.months} month${s.months === 1 ? "" : "s"} in prison, the ship impounded`;
+    case "years": return `${s.years} year${s.years === 1 ? "" : "s"} in prison: the end of the ship's story`;
+    case "life": return "Life imprisonment: the end of the ship's story";
+    case "death": return "Death: the end of the ship's story";
+  }
+}
+
+/** Serve the sentence chosen (or the only one). */
+export function serve(g: GameState, choice: number): GameState {
+  const c = g.ship.court, s = c?.options[choice];
+  if (!c || !s) return g;
+  const ship = { ...g.ship, court: undefined };
+  const base: GameState = { ...g, ship };
+  const line = (text: string) => logged(g, text);
+  switch (s.k) {
+    case "dismissed":
+      return { ...base, ship: { ...ship, log: line(`${c.where}'s court dismissed the case against us. What was seized stays seized.`) } };
+    case "fine":
+      return { ...base, ship: { ...ship, credits: ship.credits - s.cr, log: line(`${c.where}'s court fined us Cr${s.cr.toLocaleString()} for smuggling.`) } };
+    case "exile": {
+      const here = g.at === c.at && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") && !g.ship.trip;
+      return { ...base, ship: { ...ship, exiled: [...new Set([...(ship.exiled ?? []), c.at])], ...(here ? { loc: { mode: "orbit", body: "main" } } : {}),
+        log: line(`${c.where}'s court exiled us for smuggling: ${here ? "escorted off-world, and " : ""}never to return.`) } };
+    }
+    case "prison": {
+      const days = s.months * 30;
+      const jailed = addTask({ ...base, ship: { ...ship, log: line(`${c.where}'s court sentenced the crew to ${s.months} month${s.months === 1 ? "" : "s"} in prison for smuggling; the ship is impounded.`) } },
+        { label: `In prison at ${c.where}`, hours: days * 24, log: `${addDays(g.date, days)} Released from prison at ${c.where}, the ship with us.` });
+      const t = jailed.ship.busy!.tasks.at(-1)!;
+      return fastForwardTo(jailed, t.startH + t.hours);
+    }
+    default:
+      return { ...base, ship: { ...ship, ended: { date: g.date, where: c.where, why: sentenceText(s, c.where).replace(/: the end.*$/, "") },
+        log: line(`${c.where}'s court: ${sentenceText(s, c.where).replace(/: the end.*$/, "").toLowerCase()} for smuggling. The ship's story ends here.`) } };
+  }
+}

@@ -11,6 +11,11 @@
  * Pooled ship shares count towards the ship (against its mortgage, once it
  * has one) while their owner is aboard, and go with them when they leave.
  *
+ * Pooled ship shares are spent on the ship once it is paid for, sold or
+ * repossessed: they are its value now, or went into the sale, and are gone
+ * from their owners for good (ship.spentShares), so they can't count against
+ * another ship. Shares never pooled into this ship (pooling off) are kept.
+ *
  * Turning a setting off cashes everyone out; turning it on buys them in, the
  * same as leaving and joining.
  */
@@ -53,6 +58,27 @@ export function holdingOf(g: GameState, m: CrewMember): Holding | undefined {
 /** What a holding would cash in for now, Cr. */
 export function worth(g: GameState, h: Holding | undefined): number {
   return h ? Math.round(h.units * unitValue(g)) : 0;
+}
+
+/** A crew member's ship shares, less any spent on a ship (pooled into it when it was paid off, sold or repossessed). */
+export function sharesLeft(g: GameState, m: CrewMember): number {
+  return Math.max(0, shareCount(m) - (g.ship.spentShares?.[memberKey(m)] ?? 0));
+}
+
+/**
+ * Spend the pooled ship shares on the ship: it is paid off, sold or
+ * repossessed. Those who pooled them into it lose them for good; shares not
+ * pooled are kept, and so is the cash pooled.
+ */
+export function spendShares(g: GameState): { state: GameState; spent: number } {
+  const spentShares = { ...(g.ship.spentShares ?? {}) };
+  const pooled: Record<string, Holding> = {};
+  let spent = 0;
+  for (const [key, h] of Object.entries(g.ship.pooled ?? {})) {
+    if (h.shares > 0) { spentShares[key] = (spentShares[key] ?? 0) + h.shares; spent += h.shares; }
+    if (h.units) pooled[key] = { ...h, shares: 0 };
+  }
+  return spent ? { state: { ...g, ship: { ...g.ship, pooled, spentShares } }, spent } : { state: g, spent: 0 };
 }
 
 /** Ship shares pooled by the crew. */
@@ -100,7 +126,7 @@ export function syncPooled(g: GameState, crew: readonly CrewMember[]): GameState
   for (const m of crew) {
     const key = memberKey(m);
     const h = next[key] ?? { units: 0, paidIn: 0, shares: 0 };
-    const cash = m.benefits?.cash ?? 0, shares = shareCount(m);
+    const cash = m.benefits?.cash ?? 0, shares = Math.max(0, shareCount(m) - (g.ship.spentShares?.[key] ?? 0));
     if (s.poolCredits && !h.units && cash > 0) { h.units = cash / buyAt; h.paidIn = cash; credits += cash; changed = true; }
     // Kept up to date: a record from before ship benefits counted as shares gains them.
     if (s.poolShipShares && h.shares !== shares && shares > 0) { h.shares = shares; changed = true; }

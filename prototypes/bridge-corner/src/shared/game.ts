@@ -184,6 +184,27 @@ export type Lot =
   | { kind: "freight"; id: string; tons: number; from: string; to: string; fee: number; due: string }
   | { kind: "mail"; id: string; tons: number; containers: number; from: string; to: string; fee: number };
 
+/** A sentence the court can pass (trade/contraband.ts): the book's table, CRB p257. */
+export type Sentence =
+  | { k: "dismissed" } | { k: "fine"; cr: number } | { k: "exile" } | { k: "prison"; months: number }
+  | { k: "years"; years: number } | { k: "life" } | { k: "death" };
+
+/** Caught with contraband: the case, waiting on the captain to hear the sentence (and choose, where the court allows). */
+export interface Court {
+  id: string;
+  /** The world whose court it is (hex), and its name. */
+  at: string;
+  where: string;
+  /** What was found and seized. */
+  what: string;
+  tons: number;
+  /** How it was found, and how the sentence roll went. */
+  how: string;
+  roll: string;
+  /** The sentences the court offers: one, or a choice. */
+  options: Sentence[];
+}
+
 /** The ship's running figures. */
 export interface ShipState {
   /** Where it is in the system: docked, landed, in orbit or clear of the shadows, at which body. */
@@ -207,6 +228,16 @@ export interface ShipState {
   encounterDay?: number;
   /** An encounter waiting on the captain: a distress call or a find to salvage. */
   event?: { id: string; kind: "distress" | "salvage"; title: string; text: string; dm?: number; pod?: boolean };
+  /** A black-market contact at this port (trade/contraband.ts): found by the crew's Streetwise, or a fixer hired. Gone on leaving. */
+  blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean };
+  /** Caught with contraband: the court's sentence, waiting to be heard. */
+  court?: Court;
+  /** Worlds the ship is exiled from: their traffic control turns it away. */
+  exiled?: string[];
+  /** The system where the ship last made its first approach to a starport: the law checks once a visit. */
+  lawSeen?: string;
+  /** The end of the ship's story: the crew jailed for years, for life, or executed. */
+  ended?: { date: string; where: string; why: string };
   /** When the ship last ignored a distress call: the police may hear of it. */
   sosIgnored?: string;
   /** When the mortgage was paid off early (mortgage.ts payOffMortgage): settled for good. */
@@ -221,6 +252,8 @@ export interface ShipState {
   pausedAt?: number;
   /** The starport the ship has paid berthing at, and the date it is paid until, while it stays (market.ts berth()). */
   berth?: { at: string; until: string } | string;
+  /** Ship shares each crew member has spent on a ship (pooled when it was paid off, sold or repossessed), by member (funds.ts). */
+  spentShares?: Record<string, number>;
   /** Each crew member's holding in the ship from their pooled benefits (funds.ts), by member. */
   pooled?: Record<string, { units: number; paidIn: number; shares: number }>;
   /** The ship's own units of the pot (funds.ts): what the account held when pooling began. */
@@ -573,8 +606,13 @@ export function settled(g: GameState): GameState | null {
   // A landing's Pilot check: logged, and a failure has knocked the hull about.
   let log = t.check ? [`${moved.date} Landing: ${t.check}${t.damage ? `; a hard landing, ${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : ""}.`, ...(ship.log ?? [])].slice(0, 500) : ship.log;
   if (t.tcLog) log = [`${moved.date} ${t.tcLog}`, ...(log ?? [])].slice(0, 500);
+  // The law on arrival (trade/contraband.ts): checked, searched, and anything found seized for the court.
+  if (t.law) log = [...t.law.log.map((l) => `${moved.date} ${l}`).reverse(), ...(log ?? [])].slice(0, 500);
+  const seize = new Set(t.law?.seize ?? []);
+  const hold = seize.size ? ship.hold.filter((l) => !(l.kind === "goods" && seize.has(l.d66))) : ship.hold;
   const condition = t.damage ? Math.max(0, ship.condition - t.damage / SHIP.hullPoints) : ship.condition;
-  const arrived: GameState = { ...moved, ship: { ...ship, loc: t.to, condition, log } };
+  let arrived: GameState = { ...moved, ship: { ...ship, loc: t.to, condition, log, hold, ...(t.law?.court ? { court: t.law.court } : {}) } };
+  if (t.law?.searchHours) arrived = addTask(arrived, { label: "Searched by the port police", hours: t.law.searchHours });
   // Customs inspect the ship once it is in: the ship can't leave until they are done.
   return t.customs ? addTask(arrived, { label: "Customs inspection", hours: 1 + dice(1) }) : arrived;
 }

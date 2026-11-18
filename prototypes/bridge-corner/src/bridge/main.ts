@@ -549,6 +549,8 @@ async function main(): Promise<void> {
       if (sensorCount && !j) body += `<div class="trip">Sensors · ${sensorCount} contact${sensorCount === 1 ? "" : "s"} within 50,000 km</div>`;
       // An encounter waiting on the captain (Piloting deals with it).
       if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see Piloting</div>`;
+      if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see Piloting</div>`;
+      if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${g.ship.ended.why}</div>`;
       // Passengers aboard, by passage.
       const pax = g.ship.passengers ?? [];
       if (pax.length) {

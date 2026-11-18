@@ -31,7 +31,7 @@ import {
 } from "./passengers";
 import {
   GOODS, PURCHASE_PCT, SALE_PCT, pctFor, FREIGHT_RATE, freightLotDice, LOTS, freightWorldDM, mailTrafficDM, MAIL,
-  SUPPLIER_BROKER, LOCAL_BROKER, CODE_NAMES, type Code, type Good, type LotSize,
+  SUPPLIER_BROKER, LOCAL_BROKER, CODE_NAMES, banOf, type Code, type Good, type LotSize,
 } from "./tables";
 import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
 import { fuelPlanFor, plotFuelledCourse } from "../route";
@@ -51,21 +51,21 @@ function hash(text: string): number {
 }
 
 /** Dice for one purpose: the same parts give the same rolls. */
-function dice(...parts: (string | number)[]) {
+export function dice(...parts: (string | number)[]) {
   const r = seededRandom(hash(parts.join("|")));
   const d6 = () => Math.floor(r() * 6) + 1;
   return { d6, roll: (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0) };
 }
 
 /** How often each total comes up on 3D: 3 to 18. */
-const THREE_D: number[] = (() => {
+export const THREE_D: number[] = (() => {
   const f = Array(19).fill(0) as number[];
   for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) for (let c = 1; c <= 6; c++) f[a + b + c]!++;
   return f;
 })();
 
 /** The average % of base price a 3D roll plus a DM gives on a price table. */
-function expectedPct(table: readonly number[], dm: number): number {
+export function expectedPct(table: readonly number[], dm: number): number {
   let sum = 0;
   for (let t = 3; t <= 18; t++) sum += THREE_D[t]! * pctFor(table, t + dm);
   return sum / 216;
@@ -82,7 +82,7 @@ export function codesOf(w: World): Set<Code> {
 }
 
 /** The largest DM from a list that applies to a world (0 if none does). */
-function dmFor(list: Good["buy"], codes: Set<Code>): number {
+export function dmFor(list: Good["buy"], codes: Set<Code>): number {
   const v = Object.entries(list).filter(([c]) => codes.has(c as Code)).map(([, d]) => d);
   return v.length ? Math.max(...v) : 0;
 }
@@ -112,8 +112,10 @@ export function marketOf(w: World, period: number, bought: Record<string, number
   const pop = w.profile.population;
   const codes = codesOf(w);
   const count = new Map<number, number>();
+  // Goods banned here (Advanced Weapons at Law Level 3 and up) are the black market's.
+  const banned = (d66: number) => banOf(GOODS.find((g) => g.d66 === d66)!, w.profile.law) !== null;
   for (const g of GOODS) {
-    if (g.illegal) continue;
+    if (banned(g.d66)) continue;
     if (g.available === "all" || g.available.some((c) => codes.has(c))) count.set(g.d66, 1);
   }
   const d = dice(w.at, period, "extras");
@@ -121,7 +123,7 @@ export function marketOf(w: World, period: number, bought: Record<string, number
     // Illegal goods and Exotics come up only on a black market: roll again.
     let d66 = 0;
     for (let tries = 0; tries < 20; tries++) { d66 = d.d6() * 10 + d.d6(); if (d66 < 61) break; }
-    if (d66 < 61) count.set(d66, (count.get(d66) ?? 0) + 1);
+    if (d66 < 61 && !banned(d66)) count.set(d66, (count.get(d66) ?? 0) + 1);
   }
   const out: Offer[] = [];
   for (const [d66, n] of count) {
@@ -259,7 +261,7 @@ export function goodGuide(u: Universe, here: World, good: Good, max = 3): GoodGu
     buyCodes: byDm(good.buy),
     sellCodes: byDm(good.sell),
     buyNear: ranked(near.filter(makes).map((w) => ({ world: w, jumps: jumps(w), ...edgeWhy(codesOf(w), good.buy, good.sell) }))),
-    sellNear: ranked(near.map((w) => ({ world: w, jumps: jumps(w), ...edgeWhy(codesOf(w), good.sell, good.buy) }))),
+    sellNear: ranked(near.filter((w) => banOf(good, w.profile.law) === null).map((w) => ({ world: w, jumps: jumps(w), ...edgeWhy(codesOf(w), good.sell, good.buy) }))),
   };
 }
 
@@ -282,7 +284,7 @@ export interface Prospect {
 export function prospects(u: Universe, here: World, good: Good, paid: number, dealer: Dealer, max = 4): Prospect[] {
   const reach = Math.max(1, SHIP.jump);
   const within = (jumps: number) => u.worlds
-    .filter((w) => w !== here && canTrade(w))
+    .filter((w) => w !== here && canTrade(w) && banOf(good, w.profile.law) === null)
     .map((w) => ({ w, pc: parsecs(here, w) }))
     .filter(({ pc }) => pc <= reach * jumps)
     .map(({ w, pc }) => {
@@ -349,6 +351,7 @@ export function saleValue(g: GameState, w: World, crew: readonly CrewMember[], l
 export function sell(g: GameState, w: World, crew: readonly CrewMember[], index: number): GameState {
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") return g;
+  if (banOf(GOODS.find((x) => x.d66 === lot.d66)!, w.profile.law) !== null) throw new Error(`${lot.name} can't be sold openly at ${w.name}: only on the black market.`);
   const v = saleValue(g, w, crew, lot);
   const gain = v.total - lot.paid * lot.tons;
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index), tradedAt: tradedHere(g, w),
@@ -627,7 +630,8 @@ const BERTHING: Readonly<Record<string, number>> = { A: 1_000, B: 500, C: 100, D
 export function berth(g: GameState, u: Universe): GameState | null {
   // Held, and the hold has run its course: free to go.
   if (g.ship.held && !(g.ship.busy?.tasks ?? []).some((t) => t.label === HELD)) return { ...g, ship: { ...g.ship, held: undefined } };
-  if (!atMarket(g)) return g.ship.berth ? { ...g, ship: { ...g.ship, berth: undefined } } : null;
+  // Leaving port ends the stay, and any black-market contact made there (contraband.ts).
+  if (!atMarket(g)) return g.ship.berth || g.ship.blackMarket ? { ...g, ship: { ...g.ship, berth: undefined, blackMarket: undefined } } : null;
   const b = g.ship.berth;
   // A stay recorded before berthing was weekly: paid for a week from now.
   if (typeof b === "string") return { ...g, ship: { ...g.ship, berth: { at: b, until: addDays(g.date, 7) } } };
@@ -643,10 +647,13 @@ export function berth(g: GameState, u: Universe): GameState | null {
     name = b.name;
   }
   const rate = BERTHING[cls] ?? 0;
-  const cost = rate * dice(g.at, g.date, g.hour.toFixed(2), "berth").roll(1);
   const again = b && b.at === g.at;
-  let log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} week: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 500) : g.ship.log;
-  let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, until: addDays(g.date, 7) }, credits: g.ship.credits - cost, log } };
+  // Every week that has run out is paid for, however long the stay ran on (a long task, a spell in prison).
+  const weeks = again ? Math.floor((dayOf(g.date) - dayOf(b.until)) / 7) + 1 : 1;
+  const cost = rate * dice(g.at, g.date, g.hour.toFixed(2), "berth").roll(weeks);
+  const span = weeks === 1 ? "week" : `${weeks} weeks`;
+  let log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 500) : g.ship.log;
+  let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, until: again ? addDays(b.until, weeks * 7) : addDays(g.date, 7) }, credits: g.ship.credits - cost, log } };
   // A Black-listed ship arriving at a strict port (a Red Zone, or Law Level 9+): on 8+ the
   // authorities hold it for 1D days, unless the fine is paid (house rule).
   if (!again && (g.ship.quirks ?? []).includes("blacklisted") && (here.zone === "R" || here.profile.law >= 9)) {

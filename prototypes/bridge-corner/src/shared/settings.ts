@@ -29,11 +29,13 @@ export interface Settings {
   showAvatars: boolean;
   /** A jump fast-forwards as soon as it starts: about fifteen seconds of jump space instead of a week. */
   skipJump: boolean;
+  /** Courts go easy on smugglers: no sentence worse than a fine or exile. Off, the book's sentences, prison and death included. */
+  lenientSentences: boolean;
 }
 
 export const SETTINGS_KEY = "traveller1.settings";
 const KEY = SETTINGS_KEY;
-const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true };
+const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, lenientSentences: false };
 
 export function readSettings(): Settings {
   try {

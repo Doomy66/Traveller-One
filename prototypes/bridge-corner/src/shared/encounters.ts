@@ -6,7 +6,8 @@
  * first die (near a highport +3, otherwise traffic.ts spaceOf). What can be
  * met without a fight is played out:
  * - police hail and scan the ship (a fine if it has ignored a distress call
- *   lately, house rule);
+ *   lately, house rule), and may board and search a ship carrying contraband
+ *   (trade/contraband.ts policeBoard);
  * - distress calls and escape pods: answer (time; usually survivors and a
  *   reward, now and then a trap that breaks off, or a wreck to salvage) or
  *   ignore (a crime the police may hear of);
@@ -26,6 +27,7 @@ import { SHIP } from "./ship";
 import { spanD } from "./rules";
 import { GOODS } from "./trade/tables";
 import { cargoTons } from "./trade/market";
+import { policeBoard } from "./trade/contraband";
 
 function rng(...parts: (string | number)[]): () => number {
   let h = 2166136261;
@@ -123,7 +125,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
   const last = stored.ship.encounterHour ?? thisHour - 1;
   const inPort = !stored.ship.trip && (stored.ship.loc.mode === "docked" || stored.ship.loc.mode === "landed");
   // In port, in jump space or with an encounter waiting: nothing new, and the days in between don't count.
-  if (inPort || stored.ship.jump || stored.ship.event) {
+  if (inPort || stored.ship.jump || stored.ship.event || stored.ship.court) {
     return stored.ship.encounterHour === thisHour ? null : { state: { ...stored, ship: { ...stored.ship, encounterHour: thisHour } }, happened: false };
   }
   let s: GameState = stored;
@@ -153,6 +155,9 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       }
       case "patron": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship hailed us with a business proposition; nothing came of it.") } }; break;
       case "police": {
+        // Carrying contraband: they may board and search (contraband.ts); caught, the court's case waits on the captain.
+        const boarded = policeBoard(s, w, { d6: () => d6(r), roll: (n) => Array.from({ length: n }, () => d6(r)).reduce((a, b) => a + b, 0) }, current.date);
+        if (boarded) { s = boarded; if (boarded.ship.court) return { state: s, happened: true }; break; }
         // A fine for an ignored distress call, if the police have heard of it (within four weeks).
         const sos = s.ship.sosIgnored && today - dayOf(s.ship.sosIgnored) <= 28;
         const fine = sos ? d6(r) * 5_000 : 0;

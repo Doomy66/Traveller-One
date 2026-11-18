@@ -73,6 +73,27 @@ export const GOODS: readonly Good[] = [
   { d66: 65, name: "Illegal Weapons", available: ["In", "Ht"], tons: { dice: 1, times: 5 }, base: 150_000, buy: { Ht: 2 }, sell: { Po: 6, Amber: 8, Red: 10 }, illegal: true },
 ];
 
+/**
+ * Goods a world's law bans (CRB p244 and the Law Level table, p256), and the
+ * Law Level that bans them. Advanced Weapons count as military weapons,
+ * banned at Law Level 3. The book leaves other bans (drugs, technology,
+ * information) to the referee: none yet.
+ */
+export const LOCAL_BANS: Readonly<Record<number, { level: number; what: string }>> = {
+  24: { level: 3, what: "military weapons" },
+};
+
+/**
+ * The Law Level a good is banned from at a world of this Law Level: 0 for the
+ * goods illegal throughout the Imperium, a local ban's level if the world's
+ * law reaches it, or null if it is legal there.
+ */
+export function banOf(good: Good, law: number): number | null {
+  if (good.illegal) return 0;
+  const b = LOCAL_BANS[good.d66];
+  return b && law >= b.level ? b.level : null;
+}
+
 /** Modified Price table, CRB p243: % of base price for a modified 3D result of -3 or less up to 25 or more. */
 export const PURCHASE_PCT = [300, 250, 200, 175, 150, 135, 125, 120, 115, 110, 105, 100, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15];
 export const SALE_PCT = [10, 20, 30, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 100, 105, 110, 115, 120, 125, 130, 140, 150, 160, 175, 200, 250, 300, 400];
