@@ -127,12 +127,21 @@ export function payMaintenance(g: GameState): GameState | null {
 }
 
 /** At a shipyard: this period's maintenance done there, which counts as the annual overhaul. */
+/**
+ * How long the annual overhaul keeps the ship in the yard, hours. The 2022
+ * books say only that it is done at a shipyard once a year (CRB p154); two
+ * weeks is Classic Traveller's figure (house rule).
+ */
+export const OVERHAUL_HOURS = 14 * 24;
+
 export function overhaul(g: GameState, surcharge = 1): GameState | null {
   const m = maintState(g);
   const cost = Math.round((m.owed || upkeepCost(g)) * surcharge);
   if (g.ship.credits < cost) return null;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, lastOverhaul: g.date,
-    maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), maintRolled: 0 } };
+  // Two weeks in the yard: a task like any other, so the ship stays put and the HUD can fast-forward it.
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, lastOverhaul: g.date,
+    maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), maintRolled: 0 } },
+    { label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${g.date} The annual overhaul at the shipyard is done.` });
 }
 
 /** A class A or B starport has a shipyard. */
@@ -168,7 +177,7 @@ export function rollPoorMaintenance(g: GameState): GameState | null {
     if (kind === "power") s.condition = Math.max(0, s.condition - d(1) / SHIP.hullPoints);
     log = [`${g.date} Poor maintenance broke the ${FAULT_NAME[kind]}.`, ...log];
   }
-  s = { ...s, maintRolled: toRoll, log: log.slice(0, 12) };
+  s = { ...s, maintRolled: toRoll, log: log.slice(0, 500) };
   return { ...g, ship: s };
 }
 
@@ -272,7 +281,7 @@ function round1(n: number): number {
 }
 
 function logged(g: GameState, line: string): string[] {
-  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 12);
+  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
 }
 
 /** The chance of making a roll: 2D + dm on target or more. */

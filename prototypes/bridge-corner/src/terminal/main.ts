@@ -10,14 +10,14 @@ import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing } from "../shared/shipyard";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
-import { mortgageState, payMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
+import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
 import { addTask, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, board, payFine, PERISHABLE, expectedSalePct, saleChance, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, trafficControl, board, payFine, PERISHABLE, expectedSalePct, saleChance, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck } from "../shared/piloting";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
@@ -631,6 +631,15 @@ function piloting(): () => void {
         // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
         const gNow = game!, tNow = gNow.ship.trip;
         let trip = tNow ? changeCourse(tNow, to, system, bodies) : startTrip(loc, to, system, bodies);
+        // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
+        if (to.mode === "docked" || (to.mode === "landed" && portOf(bodyAt(to, bodies)))) {
+          const tc = trafficControl(gNow, u);
+          if (tc) {
+            const extra = tc.hold * 3_600_000;
+            trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.km >= LOCAL_KM ? trip.realMs + extra : Math.min(trip.realMs + extra, 40_000),
+              ...(tc.hold ? { berthHold: tc.hold } : {}), ...(tc.customs ? { customs: true } : {}) };
+          }
+        }
         // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
         if (to.mode === "landed") {
           const c = pilotCheck(gNow, crew);
@@ -690,7 +699,9 @@ const FAULT_LABEL: Record<string, string> = { mdrive: "manoeuvre drive", jdrive:
 function mortgageHtml(g: GameState): string {
   const mg = mortgageState(g);
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
-  if (mg.paidOff) return `<p>The ${esc(SHIP.type)} is paid for: ${cr(mg.total)} repaid on a price of ${cr(mg.price)}${mg.shares ? `, less ${mg.shares} ship share${mg.shares === 1 ? "" : "s"}` : ""}.</p>`;
+  if (mg.paidOff) return g.ship.mortgageCleared
+    ? `<p>The ${esc(SHIP.type)} is paid for: the mortgage was paid off early on ${g.ship.mortgageCleared}.</p>`
+    : `<p>The ${esc(SHIP.type)} is paid for: ${cr(mg.total)} repaid on a price of ${cr(mg.price)}${mg.shares ? `, less ${mg.shares} ship share${mg.shares === 1 ? "" : "s"}` : ""}.</p>`;
   const yearsLeft = mg.paymentsLeft * 28 / 365;
   const here = universe ? hereOf(universe, g) : null;
   const atBank = !!here && bankPort(here) && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
@@ -713,8 +724,11 @@ function mortgageHtml(g: GameState): string {
       <dt>Ship shares</dt><dd>${mg.shares ? `${mg.shares}, ${cr(mg.sharesCr)} off <span class="m">the crew's, pooled while they are aboard</span>` : `none <span class="m">${readSettings().poolShipShares ? "nobody aboard has any" : "pooling ship shares is off (Settings)"}</span>`}</dd>
       <dt>Lent</dt><dd>${cr(mg.lent)} <span class="m">to be repaid twice over, ${cr(mg.total)}, in ${MORTGAGE_PAYMENTS} payments</span></dd>
       <dt>Repaid</dt><dd>${cr(mg.repaid)}</dd>
+      <dt>To pay off now</dt><dd><b>${cr(payoffAmount(g))}</b> <span class="m">what is left of the loan, without the interest to come${mg.fees ? ", and the late fees" : ""}</span></dd>
       <dt>Still to pay</dt><dd>${cr(mg.left)} <span class="m">${mg.paymentsLeft} payments of ${cr(mg.payment)}, about ${yearsLeft >= 1 ? `${Math.round(yearsLeft)} years` : `${Math.round(yearsLeft * 12)} months`}</span></dd>
     </dl>
+    <p><button type="button" class="small" id="payoff" ${g.ship.credits >= payoffAmount(g) ? "" : `disabled title="The account is ${cr(payoffAmount(g) - g.ship.credits)} short"`}>Pay off</button>
+      <span class="m">${g.ship.credits >= payoffAmount(g) ? `settles the loan now for ${cr(payoffAmount(g))}.` : `the account is ${cr(payoffAmount(g) - g.ship.credits)} short of the ${cr(payoffAmount(g))} it takes.`}</span></p>
     ${refi}
     <p class="note">Every four weeks, 1/240 of what was lent (Core Rulebook). More ship shares aboard, smaller payments; a shareholder leaving, larger.${mg.refinanced ? ` Refinanced ${mg.refinanced} time${mg.refinanced === 1 ? "" : "s"}.` : ""} Automatic payment is ${readSettings().autoPayMortgage ? "on" : "off"} (Settings).</p>`;
 }
@@ -1109,7 +1123,7 @@ function comms(): () => void {
     ${trading ? `<label class="opt"><input type="checkbox" id="hire-broker" ${hired ? "checked" : ""}> Hire a local broker
       <span class="m">Broker ${local.skill}, +2 for local knowledge (${local.dm >= 0 ? "+" : ""}${local.dm} in all), takes 10% of every deal at ${esc(here.name)} this period. ${local.dm > ours.dm ? "Better than the crew's." : "No better than the crew's."}</span></label>` : ""}
     <h3>Hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${used} t</dd><dt>Credits</dt><dd>${cr(g.ship.credits)}</dd></dl>
-    <h3>Log</h3>${g.ship.log?.length ? `<ol class="log">${g.ship.log.map((l) => `<li>${esc(l)}</li>`).join("")}</ol>` : `<p class="note">Nothing yet.</p>`}`);
+    <h3>Log</h3>${g.ship.log?.length ? `<ol class="log">${g.ship.log.slice(0, 12).map((l) => `<li>${esc(l)}</li>`).join("")}</ol><p class="note">The full log is in the Ship's office.</p>` : `<p class="note">Nothing yet.</p>`}`);
   side.querySelector<HTMLInputElement>("#hire-broker")?.addEventListener("change", (e) => {
     writeGame(setLocalBroker(game!, here, (e.target as HTMLInputElement).checked));
   });
@@ -1212,6 +1226,10 @@ function fullRecord(m: CrewMember): string {
   </details>`;
 }
 
+/** The Ship's office tab shown: kept while the station is redrawn or revisited. */
+type OfficeTab = "accounts" | "crew" | "log";
+let officeTab: OfficeTab = "accounts";
+
 function office(): () => void {
   const g = game!;
   const pay = crew.reduce((s, m) => s + m.salary, 0);
@@ -1251,7 +1269,11 @@ function office(): () => void {
        ${ps.canPay ? "" : `<p class="note">The account is Cr${(ps.owed - g.ship.credits).toLocaleString()} short.</p>`}
        <p class="loss">The crew are unhappy: DM-${Math.min(2, ps.months)} on every check they make for the ship${ps.months >= 2 ? `, and arriving at a starport each may walk off (2D + ${ps.months} months owed, 12+)` : ""}.</p>`
     : `<p class="pay">Next pay day ${ps.due}, in ${ps.days} day${ps.days === 1 ? "" : "s"}: Cr${pay.toLocaleString()}.</p>`;
-  const b = body(`
+  // Three tabs: the accounts, the crew, and the ship's log (newest first).
+  const tab = (id: OfficeTab, label: string) => `<button type="button" data-otab="${id}" class="${officeTab === id ? "on" : ""}">${label}</button>`;
+  const shown = (id: OfficeTab) => (officeTab === id ? "" : " hidden");
+  const b = body(`<nav class="subtabs">${tab("accounts", "Accounts")}${tab("crew", "Crew")}${tab("log", "Ship's log")}</nav>
+    <div class="otab" data-otab-panel="accounts"${shown("accounts")}>
     <h3 style="margin-top:0">Account</h3>
     ${ledgerHtml(g)}
     <h3>Mortgage</h3>
@@ -1259,7 +1281,13 @@ function office(): () => void {
     <h3>Salaries</h3>
     ${payHtml}
     <p class="note">Salaries fall due every four weeks. Automatic payment is ${readSettings().autoPaySalaries ? "on" : "off"} (Settings).</p>
-    <h3>Crew</h3>
+    <h3>Ship shares and pooled funds</h3>
+    <p>The crew mustered out with <b>${shares}</b> ship share${shares === 1 ? "" : "s"} between them.
+      ${settings.poolShipShares ? `<b>${pooledShares(g)}</b> are pooled into the ship, counting against its mortgage while their owners are aboard. A ship someone owns a part of counts as shares: its price times the part paid off, a share to each MCr1.` : "They keep them: pooling ship shares is off."}</p>
+    <p>${settings.poolCredits ? `The crew's mustering-out cash bought them <b>${Math.round(crewPart(g) * 100)}%</b> of the ship's account (a unit is worth Cr${unitValue(g).toFixed(2)}). Each takes their part of the account with them when they leave, profit or loss.` : "The crew keep their mustering-out cash: pooling credits is off."}</p>
+    </div>
+    <div class="otab" data-otab-panel="crew"${shown("crew")}>
+    <h3 style="margin-top:0">Crew</h3>
     <table class="crew"><tr><th>Post</th><th>Name</th><th>Species</th><th class="num">Age</th><th>UPP</th><th class="num">Post skill</th><th class="num">Cr / month</th><th></th></tr>
       ${roster.slots.map((s, k) => {
         const remove = s.locked ? "" : `<button type="button" class="small" data-removerole="${s.extra}" title="Remove this added role">Remove role</button>`;
@@ -1287,11 +1315,21 @@ function office(): () => void {
     <p><select id="addrole">${standardRoles().map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select>
       <button type="button" class="small" id="addrolebtn">Add a role</button></p>
     <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p>
-    <h3>Ship shares and pooled funds</h3>
-    <p>The crew mustered out with <b>${shares}</b> ship share${shares === 1 ? "" : "s"} between them.
-      ${settings.poolShipShares ? `<b>${pooledShares(g)}</b> are pooled into the ship, counting against its mortgage while their owners are aboard. A ship someone owns a part of counts as shares: its price times the part paid off, a share to each MCr1.` : "They keep them: pooling ship shares is off."}</p>
-    <p>${settings.poolCredits ? `The crew's mustering-out cash bought them <b>${Math.round(crewPart(g) * 100)}%</b> of the ship's account (a unit is worth Cr${unitValue(g).toFixed(2)}). Each takes their part of the account with them when they leave, profit or loss.` : "The crew keep their mustering-out cash: pooling credits is off."}</p>
-    <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>`);
+    <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>
+    </div>
+    <div class="otab" data-otab-panel="log"${shown("log")}>
+    <h3 style="margin-top:0">Ship's log</h3>
+    ${g.ship.log?.length ? `<ol class="log full">${g.ship.log.map((l) => { const m = /^(\S+) (.*)$/.exec(l); return m ? `<li><span class="m">${esc(m[1]!)}</span> ${esc(m[2]!)}</li>` : `<li>${esc(l)}</li>`; }).join("")}</ol>` : `<p class="note">Nothing logged yet.</p>`}
+    <p class="note">Most recent first; the last 500 entries are kept.</p>
+    </div>`);
+  // Switching tabs just shows another part of the page, and is remembered.
+  for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-otab]")) {
+    t.addEventListener("click", () => {
+      officeTab = t.dataset.otab as OfficeTab;
+      for (const x of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-otab]")) x.classList.toggle("on", x === t);
+      for (const panel of b.querySelectorAll<HTMLElement>("[data-otab-panel]")) panel.hidden = panel.dataset.otabPanel !== officeTab;
+    });
+  }
   const side = sidePanel("Ship's office", `<p class="note">Select a crew member.</p>`);
   // The office's side panel is wider: a crew member's record and the applicants need the room.
   content.classList.add("wide-side");
@@ -1442,6 +1480,12 @@ function office(): () => void {
     if (row) showMember(crew[Number(row.dataset.i)]!, row.dataset.post);
   });
   b.querySelector<HTMLButtonElement>("#paymortgage")?.addEventListener("click", () => { const next = payMortgage(game!); if (next) writeGame(next); });
+  b.querySelector<HTMLButtonElement>("#payoff")?.addEventListener("click", () => {
+    const amount = payoffAmount(game!);
+    if (!confirm(`Pay off the mortgage now?\n\nCr${amount.toLocaleString()} settles the loan: what is left of the sum lent, without the interest still to come. No more payments.`)) return;
+    const next = payOffMortgage(game!);
+    if (next) writeGame(next);
+  });
   b.querySelector<HTMLButtonElement>("#refinance")?.addEventListener("click", () => {
     const t = refinanceTerms(game!);
     if (confirm(`Refinance the mortgage?\n\nA charge of Cr${t.charge.toLocaleString()} and any late fees are added to the loan. Payments become Cr${t.payment.toLocaleString()}, ${t.paymentsLeft} of them.`)) writeGame(refinance(game!));
@@ -1569,7 +1613,8 @@ function engineering(): () => void {
     <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate
         ? ` <span class="loss">(${ms.overhaulLate} period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>`
         : ` <span class="${ms.overhaulDays <= 28 ? "soon" : ""}">(${ms.overhaulDays === 0 ? "today" : `in ${ms.overhaulDays} day${ms.overhaulDays === 1 ? "" : "s"}`})</span>`}.
-      ${yard ? `<button type="button" class="small" id="overhaul">Overhaul here · ${cr((ms.owed || upkeepCost(g)) * sur)}</button>` : ""}</p>
+      ${yard ? `<button type="button" class="small" id="overhaul" ${(g.ship.busy?.tasks ?? []).some((t) => t.label === "Annual overhaul") ? "disabled title=\"Under way now\"" : ""}>Overhaul here · ${cr((ms.owed || upkeepCost(g)) * sur)} · two weeks</button>` : ""}</p>
+    <p class="note">The overhaul keeps the ship in the yard for two weeks (Classic Traveller's figure; the 2022 books give none). Berthing is charged weekly meanwhile; the bridge HUD can fast-forward it.</p>
     ${sur > 1 ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: services at this starport cost 10% more.</p>` : ""}
     <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
     <h3>Spare parts</h3>
@@ -1594,6 +1639,10 @@ function engineering(): () => void {
     } else if (el.id === "paymaint") {
       const next = payMaintenance(game!); if (next) writeGame(next);
     } else if (el.id === "overhaul") {
+      const cost = Math.round((maintState(game!).owed || upkeepCost(game!)) * sur);
+      if (!confirm(`Overhaul the ship here?
+
+Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthing is charged weekly meanwhile).`)) return;
       const next = overhaul(game!, sur); if (next) writeGame(next);
     } else if (el.id === "buyspares") {
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#sparetons")!.value) * 10) / 10;
@@ -1984,19 +2033,13 @@ const encounterTick = () => {
   if (!game || !universe || game.ship.pausedAt !== undefined) return;
   const met = resolveEncounters(game, now(game), universe);
   if (!met) return;
-  let g = met.happened ? stopFastForward(met.state) : met.state;
-  // A decision to make (an SOS, a find to salvage): the game pauses until it is made.
-  if (g.ship.event && !game.ship.event) g = setPaused(g, true);
-  game = g;
+  // An encounter stops any fast-forward there (the game goes on in real time; it doesn't pause).
+  game = met.happened ? stopFastForward(met.state) : met.state;
   writeGame(game);
 };
 
-/** Deal with the encounter, and carry on if the game paused for it. */
-const settleEvent = (f: (g: GameState) => GameState) => {
-  const wasPaused = game!.ship.pausedAt !== undefined;
-  const g = wasPaused ? setPaused(game!, false) : game!;
-  writeGame(f(g));
-};
+/** Deal with the encounter. */
+const settleEvent = (f: (g: GameState) => GameState) => writeGame(f(game!));
 
 /**
  * Unpaid crew (house rule): arriving at a starport with two or more months' pay
@@ -2019,7 +2062,7 @@ const walkOff = () => {
   crew = crew.filter((m) => !leaving.includes(m));
   writeCrew(game.ship.crewSeed, crew);
   const lines = leaving.map((m) => `${game!.date} ${m.name} (${rolesText(m)}) walked off at ${here}: ${months} months' pay owed.`);
-  game = { ...game, ship: { ...game.ship, log: [...lines, ...(game.ship.log ?? [])].slice(0, 12) } };
+  game = { ...game, ship: { ...game.ship, log: [...lines, ...(game.ship.log ?? [])].slice(0, 500) } };
   writeGame(game);
   poolFunds();
 };

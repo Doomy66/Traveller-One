@@ -97,7 +97,8 @@ export function mortgageState(g0: GameState): MortgageState {
   const sharesCr = Math.min(price, shares * SHARE_CR);
   const lent = price - sharesCr;
   const total = lent * 2 + refi.extra;
-  const repaid = Math.max(0, g.ship.mortgageRepaid ?? 0);
+  // Paid off early: settled for good, whatever the ship shares aboard do after.
+  const repaid = g.ship.mortgageCleared ? total : Math.max(0, g.ship.mortgageRepaid ?? 0);
   const left = Math.max(0, total - repaid);
   const payment = left > 0 ? Math.min(left, Math.round(lent * PAYMENT_SHARE * refi.factor)) : 0;
   const due = g.ship.mortgageDue;
@@ -122,7 +123,7 @@ export function mortgageState(g0: GameState): MortgageState {
   };
 }
 
-const logged = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 12);
+const logged = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
 
 /**
  * Pay what has fallen due, late fees and all. Null if nothing is due or the
@@ -137,6 +138,20 @@ export function payMortgage(g: GameState, onTime = false): GameState | null {
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - owed, mortgageRepaid: m.repaid + (owed - fees),
     mortgageDue: addDays(g.ship.mortgageDue, m.months * MORTGAGE_DAYS),
     log: logged(g, `Paid the mortgage${onTime ? " automatically" : ""}: Cr${owed.toLocaleString()}${fees ? `, Cr${fees.toLocaleString()} of it late fees` : ""}.`) } };
+}
+
+/** What paying off the mortgage now takes: what is left of the loan itself (no interest to come), and any late fees. */
+export function payoffAmount(g: GameState): number {
+  const m = mortgageState(g);
+  return m.paidOff ? 0 : m.principalLeft + m.fees;
+}
+
+/** Pay the mortgage off early. Null if it is already paid or the account can't cover it. */
+export function payOffMortgage(g: GameState): GameState | null {
+  const m = mortgageState(g), amount = payoffAmount(g);
+  if (m.paidOff || amount <= 0 || g.ship.credits < amount) return null;
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - amount, mortgageRepaid: m.total, mortgageCleared: g.date,
+    log: logged(g, `Paid off the mortgage early: Cr${amount.toLocaleString()}${m.fees ? `, Cr${m.fees.toLocaleString()} of it late fees` : ""}. The ${SHIP.type} is ours.`) } };
 }
 
 /** With the setting on, pay it as it falls due (if the account can), with no late fees. */
@@ -200,5 +215,5 @@ export function repossessIfDue(g: GameState, w: World): GameState | null {
 /** A new ship after a repossession: a fresh mortgage on it, the next payment four weeks on. */
 export function freshMortgage(g: GameState): GameState {
   const { repossessed: _r, mortgageRefi: _f, ...ship } = g.ship;
-  return { ...g, ship: { ...ship, mortgageRepaid: 0, mortgageDue: addDays(g.date, MORTGAGE_DAYS) } };
+  return { ...g, ship: { ...ship, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS) } };
 }

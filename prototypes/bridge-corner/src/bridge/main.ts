@@ -527,7 +527,7 @@ async function main(): Promise<void> {
         const p = progress(t);
         const kms = speedKms(t, p);
         const local = manoeuvre(t, s.bodies);
-        body = `<div>${local ?? `Under way to ${destination(t.to, s.bodies)}`}</div>
+        body = `<div>${local ?? `Under way to ${destination(t.to, s.bodies)}`}${t.berthHold ? ` · holding for a berth (${t.berthHold} h)` : ""}</div>
           <div class="when">${whenOf(g)}</div>
           <div class="trip">${local ? "manoeuvring thrusters" : `${kms < 10 ? kms.toFixed(2) : kms.toFixed(1)} km/s · ${phaseOf(t, p)}`}</div>
           <div class="trip">ETA ${whenOf(later(g, t.hours))} · <b>${hms(t.hours * (1 - p))}</b> to go

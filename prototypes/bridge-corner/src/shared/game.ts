@@ -209,6 +209,8 @@ export interface ShipState {
   event?: { id: string; kind: "distress" | "salvage"; title: string; text: string; dm?: number; pod?: boolean };
   /** When the ship last ignored a distress call: the police may hear of it. */
   sosIgnored?: string;
+  /** When the mortgage was paid off early (mortgage.ts payOffMortgage): settled for good. */
+  mortgageCleared?: string;
   /** Roles added to the ship's own (the design's), from the standard list: post ids. */
   extraRoles?: string[];
   /** Worlds the ship has bought or sold goods at: a Famous trader deals better where it is known. */
@@ -510,7 +512,7 @@ export function setOff(g: GameState, trip: Trip): GameState {
   const plot = [...b.tasks].reverse().find((k) => k.plot)?.plot;
   const { busy: _done, ...ship } = moved.ship;
   return { ...moved, ship: { ...ship, ...(plot ? { plot } : {}), trip,
-    log: [...b.tasks.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 12) } };
+    log: [...b.tasks.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500) } };
 }
 
 /**
@@ -556,7 +558,7 @@ export function settled(g: GameState): GameState | null {
       spares: Math.max(0, Math.round((g.ship.spares + sum((k) => k.spares)) * 10) / 10),
       condition: Math.min(1, g.ship.condition + sum((k) => k.condition)),
       faults: (g.ship.faults ?? []).filter((f) => !fixed.has(f.id)),
-      log: [...done.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 12),
+      log: [...done.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500),
       ...(plot ? { plot } : {}),
     };
     if (rest.length) return { ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } };
@@ -569,9 +571,12 @@ export function settled(g: GameState): GameState | null {
   const moved = later(g, t.hours);
   const { trip: _done, ...ship } = moved.ship;
   // A landing's Pilot check: logged, and a failure has knocked the hull about.
-  const log = t.check ? [`${moved.date} Landing: ${t.check}${t.damage ? `; a hard landing, ${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : ""}.`, ...(ship.log ?? [])].slice(0, 12) : ship.log;
+  let log = t.check ? [`${moved.date} Landing: ${t.check}${t.damage ? `; a hard landing, ${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : ""}.`, ...(ship.log ?? [])].slice(0, 500) : ship.log;
+  if (t.tcLog) log = [`${moved.date} ${t.tcLog}`, ...(log ?? [])].slice(0, 500);
   const condition = t.damage ? Math.max(0, ship.condition - t.damage / SHIP.hullPoints) : ship.condition;
-  return { ...moved, ship: { ...ship, loc: t.to, condition, log } };
+  const arrived: GameState = { ...moved, ship: { ...ship, loc: t.to, condition, log } };
+  // Customs inspect the ship once it is in: the ship can't leave until they are done.
+  return t.customs ? addTask(arrived, { label: "Customs inspection", hours: 1 + dice(1) }) : arrived;
 }
 
 /**

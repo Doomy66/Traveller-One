@@ -365,7 +365,7 @@ export function setLocalBroker(g: GameState, w: World, on: boolean): GameState {
 }
 
 function logged(g: GameState, line: string): string[] {
-  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 12);
+  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
 }
 
 // ---- Freight and mail ------------------------------------------------------------
@@ -580,6 +580,30 @@ export function dump(g: GameState, u: Universe, index: number): GameState {
  * Freight and mail for this world, delivered and paid for (late freight pays
  * less: 1D+4 x 10% off). Returns null if there is nothing to deliver here.
  */
+/**
+ * Traffic control, hailed on setting off to dock at or land at a class A to D
+ * starport (house rule, after Freelance Traveller's starport traffic
+ * control): 2D, +1 at a port with 20 or more arrivals a day, +2 at 50 or more,
+ * +2 for a black-listed ship. 8 or less, cleared straight in; 9-10, hold off
+ * the port for a berth (half of 1D hours, added to the trip); 11+, cleared in
+ * but inspected by customs on arrival (1D+1 hours, a task). Seeded by the
+ * port and the moment of asking.
+ */
+export function trafficControl(g: GameState, u: Universe): { log: string; hold: number; customs: boolean } | null {
+  const here = u.byHex.get(g.at);
+  if (!here || !"ABCD".includes(here.uwp.charAt(0).toUpperCase())) return null;
+  const t = trafficOf(u, here);
+  const d = dice(g.at, g.date, g.hour.toFixed(3), "traffic control");
+  const tc = d.roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0);
+  if (tc <= 8) return { log: `${here.name} traffic control cleared us straight in.`, hold: 0, customs: false };
+  if (tc <= 10) {
+    const hold = Math.max(0.25, Math.round(d.roll(1) / 2 * 4) / 4);
+    const words = hold === 0.25 ? "a quarter of an hour" : hold === 0.5 ? "half an hour" : hold === 0.75 ? "three quarters of an hour" : hold === 1 ? "an hour" : `${hold} hours`;
+    return { log: `${here.name} traffic control had us hold off the port for a berth, ${words}.`, hold, customs: false };
+  }
+  return { log: `${here.name} traffic control cleared us in for a customs inspection.`, hold: 0, customs: true };
+}
+
 /** The task a Black-listed ship is held by the authorities with. */
 export const HELD = "Held by the port authority";
 
@@ -621,30 +645,15 @@ export function berth(g: GameState, u: Universe): GameState | null {
   const rate = BERTHING[cls] ?? 0;
   const cost = rate * dice(g.at, g.date, g.hour.toFixed(2), "berth").roll(1);
   const again = b && b.at === g.at;
-  let log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} week: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 12) : g.ship.log;
+  let log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} week: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 500) : g.ship.log;
   let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, until: addDays(g.date, 7) }, credits: g.ship.credits - cost, log } };
-  // Traffic control on arriving (house rule, after Freelance Traveller's starport traffic control): hailed, the ship is
-  // cleared straight in, queued for a berth, or held for a customs inspection; busier ports queue more, and a
-  // black-listed ship is more often inspected.
-  if (!again && "ABCD".includes(cls)) {
-    const t = trafficOf(u, here);
-    const tc = dice(g.at, g.date, "traffic control").roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0)
-      + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0);
-    if (tc <= 8) log = [`${g.date} ${here.name} traffic control cleared us straight in.`, ...(log ?? [])].slice(0, 12);
-    else {
-      const customs = tc >= 11;
-      log = [`${g.date} ${here.name} traffic control ${customs ? "held us for a customs inspection" : "queued us for a berth"}.`, ...(log ?? [])].slice(0, 12);
-      next = addTask({ ...next, ship: { ...next.ship, log } }, { label: customs ? "Customs inspection" : "Waiting for a berth", hours: customs ? spanD(1) + 1 : spanD(1) / 2 });
-    }
-    next = { ...next, ship: { ...next.ship, log } };
-  }
   // A Black-listed ship arriving at a strict port (a Red Zone, or Law Level 9+): on 8+ the
   // authorities hold it for 1D days, unless the fine is paid (house rule).
   if (!again && (g.ship.quirks ?? []).includes("blacklisted") && (here.zone === "R" || here.profile.law >= 9)) {
     const d = dice(g.at, g.date, "inspect");
     if (d.roll(2) >= 8) {
       const days = d.roll(1), fine = d.roll(1) * 5_000;
-      log = [`${g.date} The port authority at ${name} has the ship on its black list: held for ${days} day${days === 1 ? "" : "s"}, or a fine of Cr${fine.toLocaleString()}.`, ...(log ?? [])].slice(0, 12);
+      log = [`${g.date} The port authority at ${name} has the ship on its black list: held for ${days} day${days === 1 ? "" : "s"}, or a fine of Cr${fine.toLocaleString()}.`, ...(log ?? [])].slice(0, 500);
       next = addTask({ ...next, ship: { ...next.ship, held: { at: g.at, fine }, log } }, { label: HELD, hours: days * 24 });
     }
   }
@@ -670,7 +679,7 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
         log = [`${g0.date} ${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} disembarked at ${here.name}.`, ...log];
       }
     }
-    g = { ...g0, ship: { ...g0.ship, passengers: (g0.ship.passengers ?? []).filter((p) => !leaving.includes(p)), log: log.slice(0, 12) } };
+    g = { ...g0, ship: { ...g0.ship, passengers: (g0.ship.passengers ?? []).filter((p) => !leaving.includes(p)), log: log.slice(0, 500) } };
   }
   const due = g.ship.hold.filter((l) => l.kind !== "goods" && l.to === g.at);
   if (!due.length) return leaving.length ? g : null;
@@ -683,7 +692,7 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
     if (late) fee = Math.round(fee * Math.max(0, 1 - (dice(l.id, "late").roll(1) + 4) / 10));
     credits += fee;
     const what = l.kind === "mail" ? `${l.containers} mail container${l.containers === 1 ? "" : "s"}` : `${l.tons} t of freight`;
-    log = [`${g.date} Delivered ${what} at ${here.name}: Cr${fee.toLocaleString()}${late ? " (late)" : ""}.`, ...log].slice(0, 12);
+    log = [`${g.date} Delivered ${what} at ${here.name}: Cr${fee.toLocaleString()}${late ? " (late)" : ""}.`, ...log].slice(0, 500);
   }
   return { ...g, ship: { ...g.ship, credits, log, hold: g.ship.hold.filter((l) => !due.includes(l)) } };
 }

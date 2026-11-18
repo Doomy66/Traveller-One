@@ -177,6 +177,13 @@ export interface Trip {
   /** Landing: the Pilot check, rolled on setting out (piloting.ts); a failure costs an hour (already in hours) and hull points. */
   check?: string;
   damage?: number;
+  /**
+   * Traffic control, hailed on setting off for a starport (market.ts trafficControl): what it said, hours
+   * spent holding off the port for a berth (already in hours), and whether customs inspect the ship on arrival.
+   */
+  tcLog?: string;
+  berthHold?: number;
+  customs?: boolean;
 }
 
 export function startTrip(from: Location, to: Location, system: StarSystem, bodies: readonly Body[]): Trip {

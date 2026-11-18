@@ -320,3 +320,8 @@ ol.contacts li { padding: 3px 6px; border-radius: 3px; cursor: pointer; }
 ol.contacts li:hover { background: rgba(95, 212, 255, 0.08); }
 ol.contacts li.on { background: rgba(125, 255, 176, 0.12); }
 ol.contacts .m { color: var(--dim); font-size: 11px; margin-left: 4px; }
+
+/* The ship's log in the office: a line each, the date dim beside it. */
+ol.log.full { list-style: none; padding: 0; margin: 4px 0; font-size: 13px; }
+ol.log.full li { padding: 3px 0; border-bottom: 1px solid rgba(95, 212, 255, 0.07); }
+ol.log.full .m { color: var(--dim); font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; margin-right: 8px; }

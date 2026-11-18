@@ -165,9 +165,9 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   if (credits < 0) throw new Error(`The old ship still owes Cr${t.owed.toLocaleString()} and fetches Cr${t.value.toLocaleString()}: the account is Cr${(-credits).toLocaleString()} short.`);
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
   const { mortgageRefi: _r, repossessed: _p, ...ship } = g.ship;
-  const next: GameState = { ...g, ship: { ...ship, credits, price: l.price, mortgageRepaid: 0, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
+  const next: GameState = { ...g, ship: { ...ship, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date,
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
-    log: [`${g.date} Bought ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type} at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}.`, ...(g.ship.log ?? [])].slice(0, 12) } };
+    log: [`${g.date} Bought ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type} at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}.`, ...(g.ship.log ?? [])].slice(0, 500) } };
   return next;
 }

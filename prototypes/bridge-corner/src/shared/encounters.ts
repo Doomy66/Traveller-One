@@ -63,7 +63,7 @@ function spend(g: GameState, label: string, hours: number): GameState {
 }
 
 function logged(g: GameState, line: string): string[] {
-  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 12);
+  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
 }
 
 /** The Space Encounters table's D66 (Core p155), by its two dice (first 0-9 after the DM), as what the game does with each. */
@@ -127,7 +127,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
     return stored.ship.encounterHour === thisHour ? null : { state: { ...stored, ship: { ...stored.ship, encounterHour: thisHour } }, happened: false };
   }
   let s: GameState = stored;
-  const logAt = (g: GameState, line: string) => [`${current.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 12);
+  const logAt = (g: GameState, line: string) => [`${current.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
   for (let hour = Math.max(last + 1, thisHour - 72); hour <= thisHour; hour++) {
     const r = rng(stored.at, hour, "encounter");
     if (r() >= HOURLY) {
