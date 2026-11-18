@@ -1,5 +1,6 @@
 import * as B from "@babylonjs/core";
 import { station, type StationId } from "../shared/stations";
+import type { SeatId } from "../shared/looks";
 import { SCREENS } from "./screens";
 import type { Indicator } from "../shared/game";
 import type { BridgeLayout, ConsoleSpec, Finish, SpareSpec } from "./layout";
@@ -17,6 +18,57 @@ export interface Console {
   indicator: Indicator | null;
   /** The screen's mesh: its picture is only redrawn while it is in view. */
   screen: B.Mesh;
+}
+
+/**
+ * A spare console: furniture until someone is put at it by hand, then a console for their role
+ * (setSpare): its screen shows that station's picture, the station's badge is on the chair's
+ * back, and clicking it opens that station.
+ */
+export interface SpareConsole {
+  seat: SeatId;
+  chair: B.AbstractMesh;
+  screen: B.Mesh;
+  /** An unseen box over the desk, so the whole console can be clicked, not just its screen. */
+  pick: B.Mesh;
+  tex: B.DynamicTexture;
+  mat: B.PBRMaterial;
+  /** The station it works as now, or null while nobody sits there. */
+  station: StationId | null;
+  badge: B.Mesh | null;
+  /** Where the chair's badge goes: on the back of the backrest. */
+  badgeFrame: B.TransformNode;
+  /** Its LED bar, shown only while it works as a station's, showing what that station's shows. */
+  led: B.DynamicTexture;
+  ledMeshes: B.Mesh[];
+  indicator: Indicator | null;
+}
+
+/** The bridge's spare consoles (layout.spares), built with the rest. */
+export const spareConsoles: SpareConsole[] = [];
+
+/** Make a spare console work as a station's (its picture, badge and clicks), or go dark again (null). */
+export function setSpare(scene: B.Scene, sp: SpareConsole, st: StationId | null, brightness: number): void {
+  if (sp.station === st) return;
+  sp.station = st;
+  for (const m of [sp.screen, sp.pick]) m.metadata = st ? { station: st } : null;
+  sp.mat.emissiveColor = st ? B.Color3.White() : B.Color3.Black();
+  sp.mat.emissiveIntensity = st ? brightness : 0;
+  for (const m of sp.ledMeshes) m.setEnabled(!!st);
+  // Redrawn for the new station when the ship's state is next shown (showIndicator).
+  sp.indicator = null;
+  sp.badge?.dispose(false, true);
+  sp.badge = null;
+  if (st) {
+    const b = badge(scene, st);
+    b.parent = sp.badgeFrame;
+    b.position.set(0, 0.06, -0.056);
+    sp.badge = b;
+    const ctx = sp.tex.getContext() as unknown as CanvasRenderingContext2D;
+    const { width, height } = sp.tex.getSize();
+    SCREENS[st]?.(ctx, width, height, 0);
+    sp.tex.update();
+  }
 }
 
 /** Developing: stop the screens being redrawn, or redraw all six in the same frame as they used to be, to measure what they cost. */
@@ -42,7 +94,7 @@ export function levelColour(value: number): string {
 }
 
 /** Light the console's LED bar from the bottom up: one segment per 5%. */
-export function showIndicator(c: Console, ind: Indicator): void {
+export function showIndicator(c: Pick<Console, "led" | "indicator">, ind: Indicator): void {
   // The ship's state is written often and the bars seldom change: only a changed bar is redrawn and sent to the GPU.
   const same = c.indicator !== null && JSON.stringify(c.indicator) === JSON.stringify(ind);
   c.indicator = ind;
@@ -113,12 +165,18 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
     }
     crewChairs.push({ chair: c, id: s.id, colour: station(s.id).colour });
   }
-  // Consoles nobody works, each with an empty chair.
-  buildSpares(scene, layout.spares ?? [], body, trim);
+  // Consoles nobody works, each with an empty chair, until someone is put at one (setSpare).
+  const spareScreens = buildSpares(scene, layout.spares ?? [], body, trim);
+  spareConsoles.length = 0;
   for (const [i, s] of (layout.spares ?? []).entries()) {
     const c = chair.createInstance(`chair-spare${i}`);
     c.position.set(s.x + s.faceX * CHAIR_AT, s.y ?? 0, s.z + s.faceZ * CHAIR_AT);
     c.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
+    const frame = new B.TransformNode(`badgeFrame-spare${i}`, scene);
+    frame.parent = c;
+    frame.position.set(0, 0.88, -0.27);
+    frame.rotation.x = -0.16;
+    spareConsoles.push({ seat: `spare${i}`, chair: c, ...spareScreens[i]!, station: null, badge: null, badgeFrame: frame });
   }
   // The captain's chair, where the view is from: the chair the others are copies of
   // (left where it was made, it stood in the middle of the floor). With no captain's chair, hidden.
@@ -141,6 +199,20 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
   };
   // Once now, in view or not, so every screen has a picture (and the scene can count it ready).
   for (const c of consoles) paint(c, 0);
+  // Spare consoles at work: their station's picture, five times a second, while in view.
+  let spareDue = start;
+  scene.onBeforeRenderObservable.add(() => {
+    const now = performance.now();
+    if (screenRedraw.paused || now < spareDue) return;
+    spareDue = now + 2 * PERIOD;
+    for (const sp of spareConsoles) {
+      if (!sp.station || (scene.frustumPlanes && !sp.screen.isInFrustum(scene.frustumPlanes))) continue;
+      const ctx = sp.tex.getContext() as unknown as CanvasRenderingContext2D;
+      const { width, height } = sp.tex.getSize();
+      SCREENS[sp.station]?.(ctx, width, height, (now - start) / 1000);
+      sp.tex.update();
+    }
+  });
   const due = consoles.map((_, i) => start + (i * PERIOD) / consoles.length);
   scene.onBeforeRenderObservable.add(() => {
     if (screenRedraw.paused) return;
@@ -160,15 +232,14 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
 
 /**
  * The consoles no station uses: the same desk on its pedestal, the screen dark and no LED bar.
- * They are furniture, so all of them together are three meshes (body, trim, screens) and
- * nothing is drawn on them or picked.
+ * The desks are furniture, so all of them together are two meshes (body, trim); each screen is
+ * its own, with a picture of its own, dark until someone sits there (setSpare), and each has an
+ * unseen box over the desk for the pointer.
  */
-function buildSpares(scene: B.Scene, spares: SpareSpec[], body: B.Material, trim: B.Material): B.Mesh[] {
+type SpareParts = Pick<SpareConsole, "screen" | "pick" | "tex" | "mat" | "led" | "ledMeshes" | "indicator">;
+function buildSpares(scene: B.Scene, spares: SpareSpec[], body: B.Material, trim: B.Material): SpareParts[] {
   if (!spares.length) return [];
-  const dark = new B.PBRMaterial("spareScreen", scene);
-  dark.albedoColor = new B.Color3(0.01, 0.012, 0.016);
-  dark.metallic = 0;
-  dark.roughness = 0.15;
+  const out: SpareParts[] = [];
   const parts: B.Mesh[] = [];
   for (const [i, s] of spares.entries()) {
     const root = new B.TransformNode(`spare-${i}`, scene);
@@ -185,13 +256,60 @@ function buildSpares(scene: B.Scene, spares: SpareSpec[], body: B.Material, trim
     add(B.MeshBuilder.CreateBox("top", { width: w + 0.04, height: 0.06, depth: 0.66 }, scene), body, desk);
     add(B.MeshBuilder.CreateBox("lip", { width: w + 0.06, height: 0.07, depth: 0.04 }, scene), trim, desk).position.set(0, 0.005, -0.34);
     const sw = w * 0.86, sh = Math.min(0.5, sw / 2);
-    const screen = add(B.MeshBuilder.CreatePlane("screen", { width: sw, height: sh }, scene), dark, desk);
+    const tex = new B.DynamicTexture(`screen-spare${i}`, { width: 1024, height: 512 }, scene, true);
+    // Dark to begin with (a picture never drawn is never ready, and the bridge waits on every texture).
+    const tctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    tctx.fillStyle = "#000";
+    tctx.fillRect(0, 0, 1024, 512);
+    tex.update();
+    const mat = new B.PBRMaterial(`screenMat-spare${i}`, scene);
+    mat.albedoColor = new B.Color3(0.01, 0.012, 0.016);
+    mat.emissiveTexture = tex;
+    mat.emissiveColor = B.Color3.Black();
+    mat.metallic = 0;
+    mat.roughness = 0.15;
+    const screen = B.MeshBuilder.CreatePlane(`spareScreen${i}`, { width: sw, height: sh }, scene);
+    screen.material = mat;
+    screen.parent = desk;
     screen.position.set(0, 0.032, 0.02);
     screen.rotation.x = Math.PI / 2;
+    screen.receiveShadows = true;
+    const pick = B.MeshBuilder.CreateBox(`sparePick${i}`, { width: w + 0.1, height: 1.0, depth: 0.7 }, scene);
+    pick.parent = root;
+    pick.position.set(0, 0.5, 0.1);
+    pick.isVisible = false;
+    // The LED bar, as a station's console has it (buildConsole), hidden until someone sits here.
+    const led = new B.DynamicTexture(`led-spare${i}`, { width: 32, height: 512 }, scene, true);
+    led.level = 1.5;
+    const lctx = led.getContext() as unknown as CanvasRenderingContext2D;
+    lctx.fillStyle = "#000";
+    lctx.fillRect(0, 0, 32, 512);
+    led.update();
+    const ledMat = new B.StandardMaterial(`ledMat-spare${i}`, scene);
+    ledMat.emissiveTexture = led;
+    ledMat.emissiveColor = B.Color3.Black();
+    ledMat.disableLighting = true;
+    const side = s.ledSide ?? 1, edge = side * (w / 2);
+    const ledMeshes: B.Mesh[] = [];
+    const bar = (wd: number, x: number, z: number, ry: number) => {
+      const m = B.MeshBuilder.CreatePlane(`ledSpare${i}`, { width: wd, height: 0.56 }, scene);
+      m.material = ledMat;
+      m.parent = root;
+      m.position.set(x, 0.35, z);
+      m.rotation.y = ry;
+      m.isPickable = false;
+      m.setEnabled(false);
+      ledMeshes.push(m);
+    };
+    if ((s.led ?? "end") === "end") {
+      bar(0.06, edge - side * 0.05, 0.045, 0);
+      bar(0.06, edge + side * 0.005, 0.09, -side * Math.PI / 2);
+    } else bar(0.09, edge - side * 0.065, 0.335, Math.PI);
+    out.push({ screen, pick, tex, mat, led, ledMeshes, indicator: null });
   }
-  const whole = [body, trim, dark].map((mat) => mergeFixed(parts.filter((p) => p.material === mat), `spares-${mat.name}`));
+  const whole = [body, trim].map((mat) => mergeFixed(parts.filter((p) => p.material === mat), `spares-${mat.name}`));
   for (const m of whole) m.receiveShadows = true;
-  return whole;
+  return out;
 }
 
 function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.Material, f: Finish): Console {

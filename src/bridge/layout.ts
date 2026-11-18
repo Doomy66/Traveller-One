@@ -79,7 +79,7 @@ export interface ConsoleSpec {
 }
 
 /** A console no station uses: where it stands and which way its operator would face it from, as a ConsoleSpec. */
-export type SpareSpec = Pick<ConsoleSpec, "x" | "y" | "z" | "faceX" | "faceZ" | "width">;
+export type SpareSpec = Pick<ConsoleSpec, "x" | "y" | "z" | "faceX" | "faceZ" | "width"> & Partial<Pick<ConsoleSpec, "ledSide" | "led">>;
 
 /** The consoles' and chairs' materials. Colours are linear RGB, 0-1. */
 export interface Finish {

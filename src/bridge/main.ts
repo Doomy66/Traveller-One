@@ -4,7 +4,7 @@ import { STATIONS, station, type StationId } from "../shared/stations";
 import { LAYOUTS } from "./layouts";
 import { bridgeOf } from "../shared/bridges";
 import { buildSpace } from "./space";
-import { buildConsoles, chairs, crewChairs, screenRedraw, showIndicator, type Console } from "./consoles";
+import { buildConsoles, chairs, crewChairs, spareConsoles, setSpare, screenRedraw, showIndicator, type Console } from "./consoles";
 import type { BridgeLayout } from "./layout";
 import { seatCrew } from "./seated";
 import { makePeople } from "./people";
@@ -13,7 +13,7 @@ import { merging } from "./merge";
 import { buildBelt } from "./belt";
 import { portOf } from "../shared/bodies";
 import { mortgageState, payMortgage } from "../shared/mortgage";
-import { storedCrew } from "../shared/looks";
+import { storedCrew, seatsFor, roleStation, type Person } from "../shared/looks";
 import { CREW_KEY } from "../shared/payroll";
 import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, UNIVERSE_REV_KEY } from "../shared/universe";
 import { SHIP, SHIP_KEY } from "../shared/ship";
@@ -139,7 +139,17 @@ async function main(): Promise<void> {
   }
   // The crew at their consoles: Quaternius figures, or the plain ones made in code, or none (C switches).
   // Seated once the game (and so the crew) is known, below.
-  const people = makePeople(scene, crewChairs, !DEV_OLD.has("bake"));
+  // Spare consoles' chairs too: someone put at one sits there, and it works as their role's console.
+  const people = makePeople(scene, [...crewChairs, ...spareConsoles.map((sp) => ({ chair: sp.chair, id: sp.seat }))], !DEV_OLD.has("bake"));
+  /** The crew into their chairs, and each spare console lit for whoever sits at it (or dark). */
+  const seatAll = (crew: Person[]) => {
+    const seats = seatsFor(crew);
+    for (const sp of spareConsoles) {
+      const k = seats[sp.seat];
+      setSpare(scene, sp, k === undefined ? null : roleStation(crew[k]!), layout.finish.screen);
+    }
+    return people.setCrew(crew);
+  };
   const seated = seatCrew(scene, crewChairs);
   seated.setVisible(false);
   const CREW_MODES = ["people", "plain", "off"] as const;
@@ -862,7 +872,11 @@ async function main(): Promise<void> {
         writeGame({ ...g2, ship: { ...g2.ship, trip: { ...t2, realMs, realStart: gameNow() - p0 * realMs } } });
     };
     // Each console's LED bar, from the ship's state.
-    const showLeds = (g: GameState) => { for (const c of consoles) showIndicator(c, indicatorFor(c.id, g)); };
+    const showLeds = (g: GameState) => {
+      for (const c of consoles) showIndicator(c, indicatorFor(c.id, g));
+      // A spare console at work shows what its station's console shows.
+      for (const sp of spareConsoles) if (sp.station) showIndicator(sp, indicatorFor(sp.station, g));
+    };
     let latest = startState(u);
     // Every two seconds: which ships are near enough to see, and how many the sensors hold (contacts change each six-hour watch).
     let trafficKey = "", contacts: Contact[] = [];
@@ -890,9 +904,10 @@ async function main(): Promise<void> {
     // The crew take shadows but cast none: the chairs hide most of them, and
     // skinned figures in the shadow map cost frame rate for little to see.
     let crewSeed = latest.ship.crewSeed;
-    void people.setCrew(storedCrew(crewSeed));
-    onGame((g) => { if (g.ship.crewSeed !== crewSeed) { crewSeed = g.ship.crewSeed; void people.setCrew(storedCrew(crewSeed)); } });
-    window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) void people.setCrew(storedCrew(latest.ship.crewSeed)); });
+    void seatAll(storedCrew(crewSeed));
+    showLeds(latest);
+    onGame((g) => { if (g.ship.crewSeed !== crewSeed) { crewSeed = g.ship.crewSeed; void seatAll(storedCrew(crewSeed)); showLeds(g); } });
+    window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) { void seatAll(storedCrew(latest.ship.crewSeed)); showLeds(latest); } });
     watchTrips(() => latest, showWhere);
     // Test hook: change the game state as if a terminal had (capture script).
     (window as unknown as { __setGame: (g: GameState) => void }).__setGame = writeGame;
@@ -979,7 +994,8 @@ function clamp(v: number, lo: number, hi: number): number {
 
 /** Hovering a console names it; clicking without dragging opens its terminal. */
 function setupStations(scene: B.Scene, consoles: Console[]): void {
-  const meshes = consoles.flatMap((c) => c.meshes);
+  // The spare consoles too: one with someone at it opens their role's station (its metadata says which; none while empty).
+  const meshes = [...consoles.flatMap((c) => c.meshes), ...spareConsoles.flatMap((sp) => [sp.screen, sp.pick])];
   const highlight = new B.HighlightLayer("hover", scene, { mainTextureRatio: 0.5 });
   highlight.innerGlow = false;
   highlight.blurHorizontalSize = 0.6;
@@ -993,7 +1009,7 @@ function setupStations(scene: B.Scene, consoles: Console[]): void {
       highlight.removeAllMeshes();
       if (id) {
         const colour = B.Color3.FromHexString(station(id).colour);
-        for (const m of meshes) if ((m.metadata as { station: StationId }).station === id) highlight.addMesh(m, colour);
+        for (const m of meshes) if ((m.metadata as { station?: StationId } | null)?.station === id && m.isVisible) highlight.addMesh(m, colour);
       }
       hovered = id;
     }

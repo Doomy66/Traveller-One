@@ -23,7 +23,7 @@ export function jumpTargets(u: Universe, w: World, date: string): Body[] {
 /** The astrogator plots the jump: Easy (4+) Astrogation, EDU, -1 per parsec. 1D x 10 minutes, as a span: up to an hour. */
 export function plotJump(parsecsToGo: number, crew: readonly CrewMember[], crewDM = 0): { ok: boolean; text: string; minutes: number; who: string } {
   // The best of the astrogators (skill and EDU), or whoever can best stand in.
-  const a = bestFor(crew, ["astrogator", "pilot-astrogator", "astrogator-engineer"], "Astrogation", undefined, "EDU");
+  const a = bestFor(crew, ["astrogator", "pilot-astrogator", "astrogator-engineer"], "Astrogation", undefined, "EDU", "astrogation");
   const c = check(`Astrogation (${a?.name ?? "nobody"})`, 4, [
     { label: "skill", dm: skillOf(a, "Astrogation") },
     { label: "EDU", dm: a?.dm.EDU ?? 0 },
@@ -35,7 +35,7 @@ export function plotJump(parsecsToGo: number, crew: readonly CrewMember[], crewD
 
 /** Who makes the jump-drive check: the best of the engineers (skill and EDU), or whoever can best stand in. */
 export function jumpEngineer(crew: readonly CrewMember[]): CrewMember | undefined {
-  return bestFor(crew, ["engineer", "astrogator-engineer"], "Engineer", "j-drive", "EDU");
+  return bestFor(crew, ["engineer", "astrogator-engineer"], "Engineer", "j-drive", "EDU", "engineering");
 }
 
 /**

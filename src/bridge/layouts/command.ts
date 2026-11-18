@@ -165,8 +165,8 @@ const CONSOLES: ConsoleSpec[] = [
 
 /** The other eight bays of the wall: consoles nobody works, the two by the doorway narrower and turned a little from it. */
 const SPARES: SpareSpec[] = [110, 130, 150, 168].flatMap((d) => [-d, d]).map((d) => {
-  const { x, y, z, faceX, faceZ } = ringConsole("office", d);
-  return { x, y, z, faceX, faceZ, width: Math.abs(d) === 168 ? 1.0 : 1.15 };
+  const { x, y, z, faceX, faceZ, ledSide } = ringConsole("office", d);
+  return { x, y, z, faceX, faceZ, ledSide, width: Math.abs(d) === 168 ? 1.0 : 1.15 };
 });
 
 export const COMMAND: BridgeLayout = {

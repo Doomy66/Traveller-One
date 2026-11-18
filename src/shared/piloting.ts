@@ -20,7 +20,7 @@ export interface PilotResult {
 }
 
 export function pilotCheck(g: GameState, crew: readonly CrewMember[]): PilotResult {
-  const p = bestFor(crew, PILOT_POSTS, "Pilot", "spacecraft", "DEX");
+  const p = bestFor(crew, PILOT_POSTS, "Pilot", "spacecraft", "DEX", "piloting");
   const faults = (g.ship.faults ?? []).filter((f) => f.kind === "mdrive").length;
   const c = check(`Pilot (${p?.name ?? "nobody"})`, 6, [
     { label: "skill", dm: skillOf(p, "Pilot", "spacecraft") },

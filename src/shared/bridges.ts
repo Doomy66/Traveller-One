@@ -14,6 +14,18 @@ export const BRIDGES: readonly { id: BridgeId; label: string; note: string }[] =
   { id: "command", label: "Command deck", note: "the captain's chair raised in the middle, stations round the walls" },
 ];
 
+/**
+ * Each bridge's spare consoles, the ones no station uses, in the order its layout lists them
+ * (bridge/layouts: `spares`): what the Ship's office calls them. Someone put at one by hand
+ * makes it a console for their role.
+ */
+export const SPARE_SEATS: Readonly<Record<BridgeId, readonly string[]>> = {
+  cockpit: [],
+  flightDeck: [],
+  panorama: ["Spare console, port end", "Spare console, starboard end"],
+  command: [1, 2, 3, 4].flatMap((n) => [`Spare console, port ${n}`, `Spare console, starboard ${n}`]),
+};
+
 /** Under this many tons, the cockpit. */
 export const COCKPIT_BELOW = 200;
 /** From this many tons, the panorama bridge, or the command deck for a warship. */

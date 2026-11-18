@@ -1,7 +1,6 @@
 import * as B from "@babylonjs/core";
-import type { StationId } from "../shared/stations";
 import { Figures, type Figure } from "../shared/figure";
-import { lookOf, personKey, seatsFor, type Person } from "../shared/looks";
+import { lookOf, personKey, seatsFor, type Person, type SeatId } from "../shared/looks";
 
 /**
  * The crew at their consoles: each crew member as a figure (shared/figure.ts)
@@ -136,13 +135,13 @@ export interface People {
   onChange?: (added: B.AbstractMesh[], removed: B.AbstractMesh[]) => void;
 }
 
-export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: StationId }[], still = true): People {
+export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: SeatId }[], still = true): People {
   const figures = new Figures(scene);
-  const seated = new Map<StationId, { key: string; fig: Figure; seat: B.TransformNode }>();
+  const seated = new Map<SeatId, { key: string; fig: Figure; seat: B.TransformNode }>();
   let visible = true;
   let queue = Promise.resolve();
 
-  const seat = async (chair: B.AbstractMesh, id: StationId, p: Person, n: number) => {
+  const seat = async (chair: B.AbstractMesh, id: SeatId, p: Person, n: number) => {
     // Still: held in the seated pose, which is fixed into the meshes (figure.ts).
     const fig = await figures.build(lookOf(p), `crew-${id}`, "Driving_Loop", n * 37, still, handsOnConsole);
     const holder = new B.TransformNode(`crewSeat-${id}`, scene);

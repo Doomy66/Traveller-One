@@ -7,7 +7,7 @@ import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, 
 import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE } from "../shared/upkeep";
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, LOCAL_KM, type Location } from "../shared/travel";
 import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
-import { seatsFor } from "../shared/looks";
+import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
@@ -34,7 +34,7 @@ import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
-import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, bridgeForShip } from "../shared/bridges";
+import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, SPARE_SEATS, bridgeForShip, bridgeOf } from "../shared/bridges";
 import { syncPooled, holdingOf, worth, pooledShares, crewPart, unitValue, sharesLeft, memberKey } from "../shared/funds";
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
@@ -200,10 +200,14 @@ function atStation(id: StationId): string {
   // Whoever sits in this console's chair on the bridge (looks.ts decides, for both windows).
   const i = seatsFor(crew)[id];
   const m = i === undefined ? undefined : crew[i];
-  if (!m) return `<h3>At the console</h3><p class="note">Nobody aboard holds this post.</p>`;
+  // Anyone at a spare console working as this station.
+  const seats = seatsFor(crew), spareCount = SPARE_SEATS[bridgeOf(SHIP, readSettings().bridge)].length;
+  const helpers = Array.from({ length: spareCount }, (_, n) => seats[`spare${n}`]).filter((k): k is number => k !== undefined && roleStation(crew[k]!) === id).map((k) => crew[k]!);
+  const also = helpers.length ? `<p class="note">Also at a spare console: ${helpers.map((h) => esc(h.name)).join(", ")}.</p>` : "";
+  if (!m) return `<h3>At the console</h3><p class="note">Nobody sits at this station's own console.</p>${also}`;
   const lv = skillOf(m, p.skill, p.spec);
   return `<h3>At the console</h3><p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
-    <dl><dt>${esc(p.label)}</dt><dd>${lv < 0 ? "untrained" : lv}${postStat(m, m.post) ? ` <span class="m">${postStat(m, m.post)}</span>` : ""}</dd><dt>Post</dt><dd>${esc(rolesText(m))}</dd></dl>`;
+    <dl><dt>${esc(p.label)}</dt><dd>${lv < 0 ? "untrained" : lv}${postStat(m, m.post) ? ` <span class="m">${postStat(m, m.post)}</span>` : ""}</dd><dt>Post</dt><dd>${esc(rolesText(m))}</dd></dl>${also}`;
 }
 
 function hereOf(u: Universe, g: GameState): World {
@@ -1571,6 +1575,31 @@ function office(): () => void {
       <tr><td colspan="6"><b>Payroll</b></td><td class="num"><b>${pay.toLocaleString()}</b></td><td></td></tr></table>
     <p><select id="addrole">${standardRoles().map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select>
       <button type="button" class="small" id="addrolebtn">Add a role</button></p>
+    <h3>Who sits where</h3>
+    ${(() => {
+      const seats = seatsFor(crew);
+      const at = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
+      // The spare consoles of the bridge the ship has now, and any taken on another bridge (so they can be cleared).
+      const spareNames = SPARE_SEATS[bridgeOf(SHIP, readSettings().bridge)];
+      const spares: { seat: SeatId; label: string }[] = spareNames.map((label, n) => ({ seat: `spare${n}` as SeatId, label }));
+      for (const m of crew) {
+        if (m.seat?.startsWith("spare") && !spares.some((x) => x.seat === m.seat)) spares.push({ seat: m.seat, label: "Spare console, not on this bridge" });
+      }
+      const row = (seat: SeatId, label: string, spare: boolean) => {
+        const i = seats[seat], chosen = crew.findIndex((m) => m.seat === seat);
+        // At a spare, the work is the sitter's own role's.
+        const work = (m: CrewMember) => { const st = spare ? roleStation(m) : (seat as StationId); return st ? at(rollFor(m, st)) : "no role"; };
+        const auto = spare ? "Nobody" : `Automatic${chosen < 0 && i !== undefined ? `: ${esc(crew[i]!.name)}` : chosen < 0 ? ": nobody" : ""}`;
+        const opts = [`<option value="auto"${chosen < 0 ? " selected" : ""}>${auto}</option>`,
+          ...crew.map((m, k) => `<option value="${k}"${chosen === k ? " selected" : ""}>${esc(m.name)}, ${esc(rolesText(m) || "no role")} (${spare ? `as ${esc(roleStation(m) ? station(roleStation(m)!).label : "nothing")}, ` : ""}${work(m)})</option>`)];
+        const as = spare && i !== undefined ? roleStation(crew[i]!) : null;
+        return `<tr><td>${esc(label)}${as ? `<span class="m">working as ${esc(station(as).label)}</span>` : ""}</td><td><select data-seat="${seat}">${opts.join("")}</select></td><td class="num">${i === undefined ? "" : work(crew[i]!)}</td></tr>`;
+      };
+      return `<table class="crew seats"><tr><th>Console</th><th>Sits there</th><th class="num">At its work</th></tr>
+        ${FILL_ORDER.map((st) => row(st, station(st).label, false)).join("")}
+        ${spares.map((x) => row(x.seat, x.label, true)).join("")}</table>`;
+    })()}
+    <p class="note">Automatic puts the best of a console's own post at it, among those not sat elsewhere. A spare console is empty until someone is put at it, and then works as the console for their role (a second pilot's is a Piloting console): its screen lights, the station's badge goes on the chair, and clicking it opens the station. Anyone can be put at any console: whoever sits at Piloting, Astrogation or Engineering makes its checks (the jump plot, the jump drive, docking and landing), so a poor choice costs. "At its work" is the console's skill plus the characteristic DM that goes with it (untrained is −3): Pilot and DEX, Astrogation and EDU, Engineer (j-drive) and EDU, Gunner and DEX, Broker and EDU or SOC, Admin and EDU.</p>
     <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p>
     <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>
     </div>
@@ -1579,6 +1608,19 @@ function office(): () => void {
     ${g.ship.log?.length ? `<ol class="log full">${g.ship.log.map((l) => logLine(l, esc)).join("")}</ol>` : `<p class="note">Nothing logged yet.</p>`}
     <p class="note">Most recent first; the last 500 entries are kept.</p>
     </div>`);
+  // Who sits where: putting someone at a console moves them from any other; Automatic hands it back to the game.
+  for (const sel of b.querySelectorAll<HTMLSelectElement>("select[data-seat]")) {
+    sel.addEventListener("change", () => {
+      const st = sel.dataset.seat as SeatId, k = sel.value === "auto" ? -1 : Number(sel.value);
+      crew = crew.map((m, j) => {
+        if (j === k) return { ...m, seat: st };
+        if (m.seat === st) { const { seat: _gone, ...rest } = m; return rest; }
+        return m;
+      });
+      writeCrew(g.ship.crewSeed, crew);
+      show("office");
+    });
+  }
   // Switching tabs just shows another part of the page, and is remembered.
   for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-otab]")) {
     t.addEventListener("click", () => {

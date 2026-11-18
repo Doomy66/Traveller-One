@@ -2,7 +2,7 @@ import * as B from "@babylonjs/core";
 import { buildCanopy } from "../canopy";
 import { buildMedallion } from "../medallion";
 import { ShellBuilder, glowing, surface } from "../shell";
-import type { BridgeLayout, ConsoleSpec, Shell } from "../layout";
+import type { BridgeLayout, ConsoleSpec, Shell, SpareSpec } from "../layout";
 
 /**
  * The panorama bridge, for civilian ships of 600 tons and up: bright, clean
@@ -11,8 +11,9 @@ import type { BridgeLayout, ConsoleSpec, Shell } from "../layout";
  * polished floor with a carpeted arc under the stations and the game's emblem
  * inlaid in the middle of it (medallion.ts), white walls over a
  * light wood dado, and light panels overhead. Each station is a console of
- * its own on the arc, facing the glass; the captain's chair is on a low dais
- * at the back, and the view starts wide enough to take them all in.
+ * its own on the arc, facing the glass, with a spare nobody works at each
+ * end; the captain's chair is on a low dais at the back, and the view starts
+ * wide enough to take them all in.
  *
  * World metres, built in code. The glass is an arc of radius 7.2 round C.
  */
@@ -58,9 +59,9 @@ async function build(scene: B.Scene): Promise<Shell> {
 
   // Floor, and the carpeted arc the stations stand on.
   s.polygon(floor, [...OUTLINE, [RIGHT[0], BACK], [LEFT[0], BACK]], 0);
-  s.ring(carpet, C[0], C[1], 3.7, 5.9, deg(-66), deg(66), 0.004, 64);
-  s.arcStrip(brass, C[0], C[1], 3.7, deg(-66), deg(66), 0.008, 0.012, 64);
-  s.arcStrip(brass, C[0], C[1], 5.9, deg(-66), deg(66), 0.008, 0.012, 64);
+  s.ring(carpet, C[0], C[1], 3.7, 5.9, deg(-84), deg(84), 0.004, 72);
+  s.arcStrip(brass, C[0], C[1], 3.7, deg(-84), deg(84), 0.008, 0.012, 72);
+  s.arcStrip(brass, C[0], C[1], 5.9, deg(-84), deg(84), 0.008, 0.012, 72);
 
   // Walls: the sides and back, white over a wood dado with a light line between.
   const walls: [number, number, number, number][] = [
@@ -117,6 +118,13 @@ const CONSOLES: ConsoleSpec[] = ORDER.map((id, i) => {
   return { id, x, z, faceX: -Math.sin(a), faceZ: -Math.cos(a), width: 1.25, ledSide: a < 0 ? -1 : 1 };
 });
 
+/** A console nobody works at each end of the arc, one step on from the outermost stations. */
+const SPARES: SpareSpec[] = [-73, 73].map((d) => {
+  const a = deg(d);
+  const [x, z] = ShellBuilder.at(C[0], C[1], 4.8, a);
+  return { x, z, faceX: -Math.sin(a), faceZ: -Math.cos(a), width: 1.25, ledSide: a < 0 ? -1 : 1 };
+});
+
 export const PANORAMA: BridgeLayout = {
   id: "panorama",
   build,
@@ -131,6 +139,7 @@ export const PANORAMA: BridgeLayout = {
   jumpLight: [3.2, 3.0, 7.8],
   shadowHalf: 11,
   consoles: CONSOLES,
+  spares: SPARES,
   captain: { x: DAIS[0], y: 0.25, z: DAIS[1] - 0.2 },
   finish: {
     body: [0.72, 0.72, 0.74], bodyMetal: 0.15, bodyRough: 0.25,

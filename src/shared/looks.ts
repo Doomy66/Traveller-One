@@ -24,6 +24,16 @@ export interface Person {
   /** Their skills and characteristic DMs, when known (crew.ts records them), for choosing who sits where. */
   skills?: Record<string, { level: number; specs: Record<string, number> }>;
   dm?: Partial<Record<"STR" | "DEX" | "END" | "INT" | "EDU" | "SOC", number>>;
+  /** The console they have been put at by hand (the Ship's office), over the game's choice. */
+  seat?: SeatId;
+}
+
+/** A chair at a console: a station's own, or a spare console's, by its place in the bridge's list of spares. */
+export type SeatId = StationId | `spare${number}`;
+
+/** Whether a seat is a spare console's. */
+export function isSpare(seat: SeatId): seat is `spare${number}` {
+  return seat.startsWith("spare");
 }
 
 export interface Look {
@@ -113,7 +123,7 @@ export function rolesOf(p: { post: string; posts?: readonly string[] }): string[
 }
 
 /** The order chairs are filled in, so the flight posts get their own people first. */
-const FILL_ORDER: StationId[] = ["piloting", "astrogation", "engineering", "gunnery", "comms", "office"];
+export const FILL_ORDER: StationId[] = ["piloting", "astrogation", "engineering", "gunnery", "comms", "office"];
 
 /** The roll each console's work takes: its skill and the characteristic DMs that go with it (the best of them counts). */
 const STATION_ROLL: Readonly<Record<StationId, { skill: string; spec?: string; stats: readonly ("DEX" | "EDU" | "SOC" | "INT")[] }>> = {
@@ -126,7 +136,7 @@ const STATION_ROLL: Readonly<Record<StationId, { skill: string; spec?: string; s
 };
 
 /** How well someone does a console's work: skill (-3 untrained) plus the characteristic DM. */
-function rollFor(m: Person, st: StationId): number {
+export function rollFor(m: Person, st: StationId): number {
   const r = STATION_ROLL[st];
   const s = m.skills?.[r.skill];
   const level = !s ? -3 : r.spec !== undefined ? (s.specs[r.spec] ?? s.level) : Math.max(s.level, ...Object.values(s.specs));
@@ -134,14 +144,20 @@ function rollFor(m: Person, st: StationId): number {
 }
 
 /**
- * Which crew member (by index) sits at each station, if anyone: of those in
- * the station's first post that anyone holds, the best at its work (so a
- * second, better engineer takes the engineering chair).
+ * Which crew member (by index) sits at each console, if anyone. Anyone put at a
+ * console by hand, a station's or a spare, sits there (the first, if two were);
+ * every other station takes, of those in its first post that anyone free holds,
+ * the best at its work (so a second, better engineer takes the engineering chair).
+ * Spare consoles are only ever filled by hand.
  */
-export function seatsFor<P extends Person>(crew: readonly P[]): Partial<Record<StationId, number>> {
+export function seatsFor<P extends Person>(crew: readonly P[]): Partial<Record<SeatId, number>> {
   const taken = new Set<number>();
-  const out: Partial<Record<StationId, number>> = {};
+  const out: Partial<Record<SeatId, number>> = {};
+  for (const [k, m] of crew.entries()) {
+    if (m.seat && out[m.seat] === undefined) { out[m.seat] = k; taken.add(k); }
+  }
   for (const st of FILL_ORDER) {
+    if (out[st] !== undefined) continue;
     for (const post of STATION_POSTS[st]) {
       const free = crew.map((m, k) => ({ m, k })).filter(({ m, k }) => rolesOf(m).includes(post) && !taken.has(k));
       if (!free.length) continue;
@@ -152,6 +168,15 @@ export function seatsFor<P extends Person>(crew: readonly P[]): Partial<Record<S
     }
   }
   return out;
+}
+
+/** The station someone's role belongs to (their main role first), whose console a spare becomes when they sit at it; null for none. */
+export function roleStation(p: Person): StationId | null {
+  for (const post of rolesOf(p)) {
+    const st = FILL_ORDER.find((s) => STATION_POSTS[s].includes(post));
+    if (st) return st;
+  }
+  return null;
 }
 
 /** The crew as stored for this game (crew.ts writes them), or none. */

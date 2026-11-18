@@ -8,6 +8,8 @@
  * Seeded, so a game's crew is always the same people; kept in localStorage so
  * they are rolled once.
  */
+import type { StationId } from "./stations";
+import type { SeatId } from "./looks";
 import { rollCrewMember, crewLevel } from "@chargen/engine/crew";
 import { DEFAULT_SETTINGS } from "@chargen/engine/context";
 import { npcSpecies } from "@chargen/engine/npc";
@@ -19,7 +21,7 @@ import { SHIPS } from "@chargen/rules/equipment";
 import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
-import { rolesOf } from "./looks";
+import { rolesOf, seatsFor } from "./looks";
 export { rolesOf };
 
 /** Ship-Design's crew roles as Char-Gen's posts (Char-Gen's ui/ship-import.ts has the same table). */
@@ -36,6 +38,8 @@ export interface CrewMember {
   postName: string;
   /** Other roles they hold as well (one person can do several jobs). */
   posts?: string[];
+  /** The console they have been put at by hand (the Ship's office), over the game's choice; they do its checks. */
+  seat?: SeatId;
   name: string;
   species: string;
   gender: string;
@@ -373,11 +377,15 @@ export function skillOf(m: CrewMember | undefined, name: string, spec?: string):
 }
 
 /**
- * Who does a job: of the crew at its posts (or, with nobody there, anyone),
- * the one with the best roll for it, skill plus their characteristic DM.
+ * Who does a job: whoever sits at its console (`station`), if anyone does;
+ * otherwise, of the crew at its posts (or, with nobody there, anyone), the one
+ * with the best roll for it, skill plus their characteristic DM.
  */
 export function bestFor(crew: readonly CrewMember[], posts: readonly string[], skill: string, spec: string | undefined,
-  stat: keyof CrewMember["dm"]): CrewMember | undefined {
+  stat: keyof CrewMember["dm"], station?: StationId): CrewMember | undefined {
+  // Whoever sits at the console does its work (looks.ts: someone put there by hand, else the best of its post).
+  const sits = station ? seatsFor(crew)[station] : undefined;
+  if (sits !== undefined) return crew[sits];
   const score = (m: CrewMember) => skillOf(m, skill, spec) + (m.dm[stat] ?? 0);
   const at = crew.filter((m) => rolesOf(m).some((p) => posts.includes(p)));
   return [...(at.length ? at : crew)].sort((a, b) => score(b) - score(a))[0];
