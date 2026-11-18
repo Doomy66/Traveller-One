@@ -17,7 +17,7 @@ import { addTask, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, 
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, trafficControl, board, payFine, PERISHABLE, expectedSalePct, saleChance, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, trafficControl, board, payFine, PERISHABLE, expectedSalePct, saleChance, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck } from "../shared/piloting";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
@@ -30,7 +30,7 @@ import {
 } from "../shared/trade/contraband";
 import { contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
 import { PASSAGES, PASSAGE_NAME, berthsOf, stewardsOf, type Passage } from "../shared/trade/passengers";
-import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
+import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
@@ -297,7 +297,8 @@ function astrogation(): () => void {
             <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd>
             <dt>Next jump</dt><dd>J-${next.pc} to ${esc(next.to.name)}, ${need} t fuel</dd></dl>
           ${legs.length > 1 ? `<ol class="legs">${legs.map((l) => `<li>${esc(l.to.name)} <span class="m">J-${l.pc} · refuel: ${refuel(l.to)}</span></li>`).join("")}</ol>` : ""}
-          <h3>Arrive at</h3>
+          <h3>Arrive at${next.to !== target ? ` ${esc(next.to.name)}` : ""}</h3>
+          ${next.to !== target ? `<button type="button" class="small" id="viewnext" data-at="${next.to.at}">View ${esc(next.to.name)}'s system map</button>` : ""}
           <select id="aim" class="aim">${jumpTargets(u, next.to, g0.date).map((b) =>
             `<option value="${b.main ? "main" : b.key}" ${((b.main ? "main" : b.key) === aim) ? "selected" : ""}>${esc(b.name)}${b.main ? " (main world)" : b.kind === "giant" ? " (gas giant)" : b.kind === "moon" ? " (moon)" : ""}</option>`).join("")}
           </select>
@@ -358,6 +359,11 @@ function astrogation(): () => void {
     find.addEventListener("change", go);
     find.addEventListener("keydown", (e) => { find.setCustomValidity(""); if (e.key === "Enter") go(); });
     side.querySelector<HTMLButtonElement>("#viewsys")?.addEventListener("click", () => { if (target) { pilotView = target.at === game!.at ? null : target.at; switchTo("piloting"); } });
+    // The next stop on a course of several jumps: the system the jump is aimed into.
+    side.querySelector<HTMLButtonElement>("#viewnext")?.addEventListener("click", (e) => {
+      const at = (e.currentTarget as HTMLButtonElement).dataset.at!;
+      pilotView = at === game!.at ? null : at; switchTo("piloting");
+    });
     side.querySelector<HTMLSelectElement>("#aim")?.addEventListener("change", (e) => {
       aim = (e.target as HTMLSelectElement).value;
       astroAim = target ? { at: target.at, key: aim } : null;
@@ -488,8 +494,8 @@ function systemBrowser(w: World): () => void {
     wireSystemFinder(side);
   };
   render(null);
-  // No ship in this system: it is drawn far off the map.
-  return mountSystemView(view, system, bodies, { ship: () => ({ x: 1e6, y: 1e6 }), onSelect: render });
+  // No ship in this system: none is drawn, and no line to the body picked.
+  return mountSystemView(view, system, bodies, { onSelect: render });
 }
 
 function piloting(): () => void {
@@ -893,10 +899,17 @@ function comms(): () => void {
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   const jumpsText = (p: Prospect) => `${p.jumps} jump${p.jumps === 1 ? "" : "s"}`;
   /** "Cr41,000 at Jewell (1 jump), +Cr9,000 a ton" and the next best, quietly. */
-  const hint = (list: Prospect[]) => list.length
-    ? `<span class="best">${cr(list[0]!.price)} at <b>${esc(list[0]!.world.name)}</b> (${jumpsText(list[0]!)}), <span class="gain">+${cr(list[0]!.profit)}/t</span>
+  // A mark by a world where the good is against the law: sold there only on the black market, and a search would find it.
+  const illegalAt = (good: Good | undefined, w: World) => {
+    const ban = good ? banOf(good, w.profile.law) : null;
+    if (ban === null) return "";
+    const why = good!.illegal ? `${esc(good!.name)} is illegal everywhere` : `${esc(good!.name)} is banned at Law Level ${ban} and over; ${esc(w.name)}'s is ${w.profile.law}`;
+    return ` <span class="illegal" title="Illegal at ${esc(w.name)}: ${why}. The price is the black market's, and a search there would find it.">🚫</span>`;
+  };
+  const hint = (list: Prospect[], good?: Good) => list.length
+    ? `<span class="best">${cr(list[0]!.price)} at <b>${esc(list[0]!.world.name)}</b>${illegalAt(good, list[0]!.world)} (${jumpsText(list[0]!)}), <span class="gain">+${cr(list[0]!.profit)}/t</span>
         <span class="${list[0]!.chance < 0.6 ? "soon" : "m"}" title="The price there is a 3D roll: this is how often it covers what was paid">${Math.round(list[0]!.chance * 100)}% chance of a profit</span></span>`
-      + (list.length > 1 ? `<span class="more">${list.slice(1).map((p) => `${cr(p.price)} at ${esc(p.world.name)} (${jumpsText(p)})`).join(" · ")}</span>` : "")
+      + (list.length > 1 ? `<span class="more">${list.slice(1).map((p) => `${cr(p.price)} at ${esc(p.world.name)}${illegalAt(good, p.world)} (${jumpsText(p)})`).join(" · ")}</span>` : "")
     : `<span class="m">no profit expected within reach</span>`;
 
   // Each good's guide: an ⓘ by its name opens where it is best bought and sold, and why.
@@ -937,11 +950,13 @@ function comms(): () => void {
   const onRoute = (good: (typeof GOODS)[number], paid: number): Prospect[] => routeStops
     .map((w, i) => ({ w, jumps: i + 1 }))
     .filter(({ w }) => canTrade(w))
-    .map(({ w, jumps }) => {
+    .map(({ w, jumps }): Prospect | null => {
+      // Banned at a stop: only its black market buys it, at the black market's price (none, no sale).
+      if (banOf(good, w.profile.law) !== null) return blackProspectAt(here, w, jumps, good, paid, ours);
       const price = Math.round(good.base * expectedSalePct(w, good, ours) / 1000) * 10;
       return { world: w, parsecs: parsecs(here, w), jumps, price, profit: price - paid, chance: saleChance(w, good, ours, paid) };
     })
-    .filter((p) => p.profit > 0)
+    .filter((p): p is Prospect => !!p && p.profit > 0)
     .sort((a, b) => b.profit - a.profit || a.jumps - b.jumps);
   const routeMode = routeView === "route";
   const modeBar = `<div class="modes"><button type="button" data-mode-view="local" class="${routeMode ? "" : "on"}">Local</button><button type="button" data-mode-view="route" class="${routeMode ? "on" : ""}">Route${routeDest && routeDest !== here ? ` to ${esc(routeDest.name)}` : ""}</button></div>`;
@@ -982,7 +997,7 @@ function comms(): () => void {
           <td>${esc(o.good.name)} ${infoBtn(o.good)}${tainted && PERISHABLE.has(o.good.d66) ? ` <span class="loss" title="The tainted cargo bay spoils it: 1D x 10% of its value lost by the time it is sold">⚠ spoils</span>` : ""}<span class="m">base ${cr(o.good.base)}</span></td>
           <td class="num">${o.tons || "sold out"}</td>
           <td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td>
-          <td>${hint(o.best)}</td>
+          <td>${hint(o.best, o.good)}</td>
           <td class="num"><input type="number" class="tons" min="1" max="${Math.max(1, o.can)}" value="${Math.max(1, o.can)}" data-d66="${o.good.d66}" ${o.can < 1 ? "disabled" : ""}>
             <button type="button" class="small" data-buy="${o.good.d66}" ${o.can < 1 ? `disabled title="${!o.tons ? "Sold out" : free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>Buy</button>
             ${o.can >= 1 && o.best[0] ? `<span class="m">up to +${cr(o.best[0].profit * o.can)}</span>` : ""}</td></tr>`).join("")}
@@ -1007,8 +1022,8 @@ function comms(): () => void {
         : good.illegal ? blackProspects(u, here, good, l.paid, ours) : prospects(u, here, good, l.paid, ours);
       return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search would find it">contraband here</span>` : ""}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
-        <td>${banned && trading ? `<span class="m">Black market only here.</span><br>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "-"}${cr(Math.abs(gain))}</span> in all<br>` : ""}${hint(best)}</td>
-        <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}</td></tr>`;
+        <td>${banned && trading ? `<span class="m">Black market only here.</span><br>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "-"}${cr(Math.abs(gain))}</span> in all<br>` : ""}${hint(best, good)}</td>
+        <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}${inSpace(g) ? `<button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button>` : ""}</td></tr>`;
     }
     const to = u.byHex.get(l.to)?.name ?? l.to;
     const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : "Freight";
@@ -1056,7 +1071,7 @@ function comms(): () => void {
       });
       goods = `<table class="trade"><tr><th>Goods</th><th class="num">Tons</th><th class="num">Asking / t</th><th>Expected on black markets nearby</th><th></th></tr>
         ${offers.map((o) => `<tr class="${o.tons ? "" : "sold"}"><td>${esc(o.good.name)} ${infoBtn(o.good)}<span class="m">base ${cr(o.good.base)}</span></td>
-          <td class="num">${o.tons || "sold out"}</td><td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td><td>${hint(o.best)}</td>
+          <td class="num">${o.tons || "sold out"}</td><td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td><td>${hint(o.best, o.good)}</td>
           <td class="num"><input type="number" class="tons" min="1" max="${Math.max(1, o.can)}" value="${Math.max(1, o.can)}" data-bmd66="${o.good.d66}" ${o.can < 1 ? "disabled" : ""}>
             <button type="button" class="small" data-bmbuy="${o.good.d66}" ${o.can < 1 ? `disabled title="${!o.tons ? "Sold out" : free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>Buy</button></td></tr>`).join("")}
       </table>`;
@@ -1326,7 +1341,7 @@ function comms(): () => void {
       } catch (err) { msg.hidden = false; msg.textContent = err instanceof Error ? err.message : String(err); b.scrollTop = 0; }
     } else if (el.dataset.dump) {
       const l = game!.ship.hold[Number(el.dataset.dump)];
-      if (l && confirm(`Dump ${l.kind === "mail" ? "the mail" : `${l.tons} t of freight`}?\n\n${dumpCost(l).text}`)) act(() => dump(game!, u, Number(el.dataset.dump)));
+      if (l && confirm(`Dump ${l.kind === "mail" ? "the mail" : l.kind === "goods" ? `${l.tons} t of ${l.name}` : `${l.tons} t of freight`}?\n\n${dumpCost(l).text}`)) act(() => dump(game!, u, Number(el.dataset.dump)));
     } else if (el.dataset.buy) {
       const n = Number(b.querySelector<HTMLInputElement>(`input.tons[data-d66="${el.dataset.buy}"]`)?.value ?? 0);
       if (n > 0) act(() => buy(game!, here, crew, Number(el.dataset.buy), Math.floor(n)));

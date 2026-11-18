@@ -151,7 +151,8 @@ function mulberry(seed: number): () => number {
   };
 }
 
-export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim {
+/** `pitch`: how far below level the middle of the bridge's window is, ahead (radians); the skim's horizon is put there. */
+export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch: number): Skim {
   const root = new B.TransformNode("skim", scene);
   root.setEnabled(false);
 
@@ -304,14 +305,16 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera): Skim 
       const dive = smooth(0, DIVE_S, sinceSeen);
       const climb = smooth(0, CLIMB_S, realLeft);
       const down = Math.min(dive, climb); // 0 in orbit, 1 in the clouds
-      // The giant swells as the ship dives, until the clouds are all there is.
-      space.setNear(down > 0.7 ? 0 : near * (1 + 9 * down * down));
       // The deck rises to meet the ship and fades in; the haze with it.
       const into = smooth(0.55, 0.85, down);
-      deck.position.y = -6000 + 5850 * into;
+      // The giant swells as the ship dives, and stays until the cloud deck has wholly covered it
+      // (put away sooner, it left a moment of empty space between the two).
+      space.setNear(into > 0.98 ? 0 : near * (1 + 9 * down * down));
+      deck.position.y = -6000 + 5700 * into;
       haze.position.y = deck.position.y + 900;
-      // Nose down into it: the clouds rise up the windows ahead (a level deck would sit under the sills).
-      root.rotation.x = -0.24 * into;
+      // Pulled up, level over the cloud tops: the horizon across the middle of the window ahead, whichever
+      // bridge it is, the clouds below it and space above.
+      root.rotation.x = pitch * into;
       deckMat.alpha = into;
       hazeMat.alpha = 0.18 * into;
       // Racing aft: the texture slides under the ship.

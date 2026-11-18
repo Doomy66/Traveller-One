@@ -343,6 +343,7 @@ button.danger { border-color: #ff8a7a; color: #ff8a7a; }
 .log .ico { display: inline-block; width: 1.5em; text-align: center; font-size: 14px; }
 
 /* The shipyard: a design brought in a .ship file, pickable like a used ship's row. */
+.illegal { cursor: help; font-size: 12px; }
 span.pickable { cursor: pointer; padding: 2px 4px; border-radius: 3px; }
 span.pickable:hover { background: rgba(95, 212, 255, 0.05); }
 span.pickable.on { background: rgba(125, 255, 176, 0.1); }

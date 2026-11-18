@@ -24,8 +24,8 @@ const PORT_INK: Record<string, string> = { A: "#7dffb0", B: "#5fd4ff", C: "#cfe8
 export type { Body };
 
 export interface SystemViewOptions {
-  /** Where the ship is, AU, asked every frame so a trip under way moves it. */
-  ship: () => { x: number; y: number };
+  /** Where the ship is, AU, asked every frame so a trip under way moves it. None for another system's map: no ship, no course line. */
+  ship?: () => { x: number; y: number };
   onSelect: (body: Body | null) => void;
   /** Other ships in the system (traffic.ts), asked every frame: where, what to call them, and their colour. */
   contacts?: () => { x: number; y: number; label: string; colour: string }[];
@@ -44,7 +44,9 @@ export function mountSystemView(
   host.append(canvas);
   const ctx = canvas.getContext("2d")!;
   const main = bodies.find((b) => b.main);
-  let ship = opts.ship();
+  // With no ship (another system's map), "the ship" is the main world, for framing only.
+  const shipAt = () => opts.ship?.() ?? { x: (main ?? bodies[0])?.x ?? 0, y: (main ?? bodies[0])?.y ?? 0 };
+  let ship = shipAt();
   let selected: Body | null = null;
   let hover: Body | null = null;
   let raf = 0;
@@ -124,7 +126,7 @@ export function mountSystemView(
     view.tilt += (goal.tilt - view.tilt) * k;
 
     ctx.clearRect(0, 0, w, h);
-    ship = opts.ship();
+    ship = shipAt();
 
     // The star's jump shadow.
     const starShadow = starShadowAu(system);
@@ -261,20 +263,22 @@ export function mountSystemView(
       }
     }
 
-    // The ship.
-    const [px, py] = project(ship.x, ship.y);
-    const pulse = (Math.sin(t * 2.5) + 1) / 2;
-    ctx.strokeStyle = `rgba(255,255,255,${0.45 + pulse * 0.5})`;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.arc(px, py, 12 + pulse * 3, 0, Math.PI * 2); ctx.stroke();
-    ctx.lineWidth = 1;
-    if (selected) {
-      const [tx, ty] = project(selected.x, selected.y);
-      ctx.strokeStyle = "#7dffb0";
-      ctx.setLineDash([8, 7]);
-      ctx.lineDashOffset = -t * 20;
-      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
-      ctx.setLineDash([]);
+    // The ship, and a line to the body picked; neither on another system's map.
+    if (opts.ship) {
+      const [px, py] = project(ship.x, ship.y);
+      const pulse = (Math.sin(t * 2.5) + 1) / 2;
+      ctx.strokeStyle = `rgba(255,255,255,${0.45 + pulse * 0.5})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(px, py, 12 + pulse * 3, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 1;
+      if (selected) {
+        const [tx, ty] = project(selected.x, selected.y);
+        ctx.strokeStyle = "#7dffb0";
+        ctx.setLineDash([8, 7]);
+        ctx.lineDashOffset = -t * 20;
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(tx, ty); ctx.stroke();
+        ctx.setLineDash([]);
+      }
     }
 
     // Scale bar and help.

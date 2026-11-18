@@ -13,6 +13,8 @@ import { mergeFixed, merging } from "./merge";
 export interface Ships {
   /** Show these ships (at most eight): for each, whether its drive is lit. */
   set(ships: readonly { thrusting: boolean }[]): void;
+  /** Turn them all round the ship as it turns (radians, as the world and highport turn), so they keep their place in space. */
+  setAngle(radians: number): void;
 }
 
 export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): Ships {
@@ -80,7 +82,7 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
     return { root, strobe, plume, base: root.position.clone(), heading: root.rotation.y, phase: r() * 10, thrusting: false };
   });
 
-  let shown = 0;
+  let shown = 0, angle = 0;
   const start = performance.now();
   scene.onBeforeRenderObservable.add(() => {
     if (!shown) return;
@@ -89,7 +91,11 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
       const s = ships[i]!;
       // Drift along the heading, faster with the drive lit; wrap round after a while so they stay in view.
       const speed = s.thrusting ? 6 : 0.8, run = ((t + s.phase * 30) * speed) % 1500 - 750;
-      s.root.position.set(s.base.x + Math.sin(s.heading) * run, s.base.y, s.base.z + Math.cos(s.heading) * run);
+      // Where it is in space, then turned round the ship by however far the ship has turned.
+      const x = s.base.x + Math.sin(s.heading) * run, z = s.base.z + Math.cos(s.heading) * run;
+      const c = Math.cos(angle), sn = Math.sin(angle);
+      s.root.position.set(x * c + z * sn, s.base.y, -x * sn + z * c);
+      s.root.rotation.y = s.heading + angle;
       s.strobe.setEnabled(Math.floor((t + s.phase) * 1.1) % 2 === 0);
     }
   });
@@ -105,5 +111,6 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
       }
       shown = n;
     },
+    setAngle(radians) { angle = radians; },
   };
 }

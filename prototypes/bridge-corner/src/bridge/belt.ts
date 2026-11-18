@@ -12,8 +12,12 @@ import { mergeFixed } from "./merge";
  * instances), so the field costs a draw call or two.
  */
 export interface Belt {
-  /** Show the field: `share` how near the ship is (1 in the belt, 0 away), `port` whether the port rock is there. */
-  set(share: number, port: boolean): void;
+  /**
+   * Show the field: `share` how near the ship is (1 in the belt, 0 away), `port` whether the port rock is there,
+   * `landed` whether the ship is down on the port's rock (the field is then all overhead, clear of the port's
+   * buildings, and the port rock is the ground underfoot, not a rock out of the window).
+   */
+  set(share: number, port: boolean, landed?: boolean): void;
   meshes: B.Mesh[];
 }
 
@@ -157,7 +161,9 @@ export function buildBelt(scene: B.Scene, addOutside: (m: B.AbstractMesh) => voi
   // The beacon blinks, so it stays its own mesh; the other twenty-five lights are one (merge.ts).
   mergeFixed(dots.slice(1), "beltPortLights").parent = port;
 
-  let on = false, withPort = false;
+  let on = false, withPort = false, down = false;
+  /** How far the field is lifted over a landing site: its lowest rocks (some 700 m below eye level) well clear of the buildings. */
+  const LANDED_LIFT = 1000;
   const start = performance.now();
   scene.onBeforeRenderObservable.add(() => {
     if (!on) return;
@@ -170,10 +176,11 @@ export function buildBelt(scene: B.Scene, addOutside: (m: B.AbstractMesh) => voi
 
   return {
     meshes: [...smalls, ...bigs, portRock],
-    set(share, hasPort) {
+    set(share, hasPort, landed = false) {
       const show = share > 0.25;
       if (show !== on) { on = show; root.setEnabled(show); }
-      if (hasPort !== withPort) { withPort = hasPort; portRock.setEnabled(hasPort); port.setEnabled(hasPort); }
+      const rock = hasPort && !landed;
+      if (rock !== withPort || landed !== down) { withPort = rock; down = landed; portRock.setEnabled(rock); port.setEnabled(rock); root.position.y = landed ? LANDED_LIFT : 0; }
     },
   };
 }

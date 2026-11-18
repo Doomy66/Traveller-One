@@ -504,7 +504,7 @@ async function main(): Promise<void> {
     for (const m of highport.root.getChildMeshes()) space.addOutside(m);
     if (DEV_OLD.has("windows")) (scene.getMaterialByName("hpWindows") as B.StandardMaterial).disableLighting = false;
     const streaks = buildStreaks(scene);
-    const skim = buildSkim(scene, space, camera);
+    const skim = buildSkim(scene, space, camera, windowMiddle(camera.position, shell.glass, layout.view.pitch));
     const belt = buildBelt(scene, space.addOutside);
     // Other ships outside the windows: the traffic within short range (shared/traffic.ts); and how many the sensors hold.
     const shipsOut = buildShips(scene, space.addOutside);
@@ -604,9 +604,14 @@ async function main(): Promise<void> {
     let landedShown = false, landedKey = "";
     // Which way the ship faces. Setting out, it turns to face where it is going
     // (the world it leaves swings away behind); under way it keeps facing
-    // forward, speeding up and slowing down; arriving, a last short turn puts
-    // the body where it sits in orbit. The sky and sun turn with it.
+    // forward, speeding up and slowing down; through the second half, as it slows,
+    // it curves gently round to put the body where it sits in orbit (a short turn
+    // at the very end looked like a manoeuvre of its own, worst on a fast-forward).
+    // The sky and sun turn with it.
     let heading = 0, tripStartHeading = 0, tripKey = "";
+    // How far through the turn out and the turn in (0 to 1). They only go forward: fast-forward
+    // squeezes the trip's real time, and worked out afresh from that the turn would start again.
+    let turnInT = 0, turnOutT = 0, lastTurnMs = performance.now();
     const TURN_MS = 3000;
     const ease = (x: number) => x * x * (3 - 2 * x);
 
@@ -658,20 +663,27 @@ async function main(): Promise<void> {
         const tr = g.ship.trip;
         let bodyAngle = 0;
         if (tr) {
-          const key = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}|${tr.hours}`;
-          if (key !== tripKey) { tripKey = key; tripStartHeading = heading; }
-          const pp = progress(tr), elapsed = pp * tr.realMs, remaining = tr.realMs - elapsed;
-          const turnIn = ease(Math.min(1, elapsed / TURN_MS));
-          const turnOut = ease(1 - Math.min(1, remaining / TURN_MS));
+          // The same trip while its ends are the same: a hold or an encounter that adds hours is not a new one.
+          const key = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
+          const pp = progress(tr), elapsed = pp * tr.realMs, along = tripAlong(tr, pp);
+          const nowMs = performance.now(), dt = Math.min(250, nowMs - lastTurnMs);
+          if (key !== tripKey) {
+            tripKey = key; tripStartHeading = heading;
+            turnInT = Math.min(1, elapsed / TURN_MS); turnOutT = 0;
+          } else turnInT = Math.min(1, turnInT + dt / TURN_MS);
+          turnOutT = Math.max(turnOutT, Math.max(0, Math.min(1, (along - 0.5) / 0.5)));
+          const turnIn = ease(turnInT), turnOut = ease(turnOutT);
           heading = tripStartHeading + (Math.PI - BODY_BEARING) * turnIn + BODY_BEARING * turnOut;
-          bodyAngle = tripAlong(tr, pp) < 0.5 || tr.to.mode === "clear" ? heading - tripStartHeading : heading - (tripStartHeading + Math.PI);
+          bodyAngle = along < 0.5 || tr.to.mode === "clear" ? heading - tripStartHeading : heading - (tripStartHeading + Math.PI);
         } else if (tripKey) {
           heading = tripStartHeading + Math.PI;
           tripKey = "";
         }
+        lastTurnMs = performance.now();
         space.setHeading(heading);
         space.setBodyAngle(bodyAngle);
         highport.setAngle(bodyAngle);
+        shipsOut.setAngle(bodyAngle);
 
         // Under way to somewhere still too small to make out: a marker over it, with its distance.
         const toBody = tr ? round(bodyAt(tr.to, v.s.bodies)) : null;
@@ -695,11 +707,11 @@ async function main(): Promise<void> {
       space.setNear(nearNow);
       // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts).
       skim.frame(g, nearNow);
-      // At a belt: the rocks all round, and the port's rock if it has a starport (belt.ts). Not once landed.
-      // Only when the ship is in the belt (in orbit, docked, or nearly there): out at the jump limit or anywhere else
-      // in open space it is far off, and the field doesn't show.
-      const awayFromBelt = !g.ship.trip && (g.ship.loc.mode === "landed" || g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
-      belt.set(v.body.kind === "belt" && !awayFromBelt ? nearNow : 0, !!portOf(v.body));
+      // At a belt: the rocks all round, and the port's rock if it has a starport (belt.ts). Only while the ship
+      // is there, in orbit, docked or landed: not under way (the field is fixed round the ship, so it neither
+      // turned nor moved as the ship manoeuvred), and not out at the jump limit or anywhere else in open space.
+      const inBelt = !g.ship.trip && (g.ship.loc.mode === "orbit" || g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
+      belt.set(v.body.kind === "belt" && inBelt ? 1 : 0, !!portOf(v.body), g.ship.loc.mode === "landed");
       const t = g.ship.trip;
       const p = t ? progress(t) : 0;
       // The starfield follows the real speed, on a log scale: moving at once,
@@ -892,6 +904,24 @@ async function main(): Promise<void> {
 
 /** Turns the view to a station's console. Set once the scene is built. */
 let look: { at(id: StationId): void } | null = null;
+
+/**
+ * How far below level (radians, as a camera's pitch) the middle of the window straight ahead is, seen
+ * from the eye: from the lowest glass to the highest on a line dead ahead. The skim's horizon goes there.
+ * `fallback` if no glass is ahead.
+ */
+function windowMiddle(eye: B.Vector3, glass: B.AbstractMesh[], fallback: number): number {
+  for (const m of glass) m.computeWorldMatrix(true);
+  let lo = Infinity, hi = -Infinity;
+  for (let a = -0.9; a <= 0.9; a += 0.005) {
+    const ray = new B.Ray(eye, new B.Vector3(0, Math.sin(a), Math.cos(a)), 200);
+    if (glass.some((m) => ray.intersectsMesh(m).hit)) { lo = Math.min(lo, a); hi = Math.max(hi, a); }
+  }
+  const pitch = lo <= hi ? -(lo + hi) / 2 : fallback;
+  (window as unknown as { __skimHorizon: number }).__skimHorizon = pitch; // test hook
+  console.log(`[skim] window ahead from ${lo.toFixed(3)} to ${hi.toFixed(3)} rad: horizon at pitch ${pitch.toFixed(3)}`);
+  return pitch;
+}
 
 /**
  * Drag to look around from the seat, within what a seated person can turn to

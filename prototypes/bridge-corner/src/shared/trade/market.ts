@@ -566,13 +566,26 @@ export function dumpCost(l: Lot): { owed: number; text: string } {
     return { owed, text: `No fee is paid, the shipper is owed the fee in compensation, Cr${owed.toLocaleString()}, and will ship nothing more with you from where it was loaded for three months.` };
   }
   if (l.kind === "mail") return { owed: 0, text: "No fee is paid, and the post office will trust the ship with no mail anywhere for a year." };
-  return { owed: 0, text: "" };
+  return { owed: 0, text: `The goods are lost, and the Cr${(l.paid * l.tons).toLocaleString()} paid for them. Only in space, away from a port.` };
 }
 
-/** Jettison a freight lot or the mail: no fee, and what dumpCost says. Throws if it cannot be paid for. */
+/** Whether the ship is out in space, where cargo can be jettisoned: not docked or landed (under way counts), and not in jump. */
+export function inSpace(g: GameState): boolean {
+  return !g.ship.jump && (!!g.ship.trip || (g.ship.loc.mode !== "docked" && g.ship.loc.mode !== "landed"));
+}
+
+/**
+ * Jettison a lot. Freight or the mail: no fee, and what dumpCost says (throws if it cannot be paid for).
+ * Trade goods: lost, and only out in space (throws at a port); a way to be rid of contraband before a search.
+ */
 export function dump(g: GameState, u: Universe, index: number): GameState {
   const l = g.ship.hold[index];
-  if (!l || l.kind === "goods") return g;
+  if (!l) return g;
+  if (l.kind === "goods") {
+    if (!inSpace(g)) throw new Error("Cargo can only be jettisoned out in space, not at a port.");
+    return { ...g, ship: { ...g.ship, hold: g.ship.hold.filter((_, i) => i !== index),
+      log: logged(g, `Jettisoned ${l.tons} t of ${l.name}, bought for Cr${(l.paid * l.tons).toLocaleString()}.`) } };
+  }
   const c = dumpCost(l);
   if (c.owed > g.ship.credits) throw new Error(`Dumping it means paying the shipper Cr${c.owed.toLocaleString()}; the ship has Cr${g.ship.credits.toLocaleString()}.`);
   const until = addDays(g.date, l.kind === "freight" ? SHIPPER_GRUDGE_DAYS : MAIL_GRUDGE_DAYS);
