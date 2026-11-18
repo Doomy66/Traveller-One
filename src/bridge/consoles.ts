@@ -440,7 +440,8 @@ function badge(scene: B.Scene, id: StationId): B.Mesh {
   ctx.font = "bold 50px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(SHORT[id], size / 2, 204);
+  // Longer names (WEAPONS) narrowed to fit the plate.
+  ctx.fillText(SHORT[id], size / 2, 204, size - 48);
   tex.update();
 
   const mat = new B.StandardMaterial(`badgeMat-${id}`, scene);
@@ -457,7 +458,7 @@ function badge(scene: B.Scene, id: StationId): B.Mesh {
 
 /** The badges' names: short enough to read across the bridge. */
 const SHORT: Record<StationId, string> = {
-  piloting: "PILOT", astrogation: "ASTRO", comms: "COMMS", gunnery: "GUNS", engineering: "ENG", office: "OFFICE",
+  piloting: "PILOT", astrogation: "ASTRO", comms: "BROKER", gunnery: "WEAPONS", engineering: "ENG", office: "ADMIN",
 };
 
 /** Line icons for the badges, drawn round (0, 0) within about 60 px. */
@@ -476,15 +477,17 @@ const ICONS: Record<StationId, (c: CanvasRenderingContext2D) => void> = {
     }
     c.closePath(); c.fill();
   },
-  // A mast with signals going out.
+  // Scales, for dealing.
   comms: (c) => {
-    c.beginPath(); c.moveTo(0, -6); c.lineTo(-24, 56); c.moveTo(0, -6); c.lineTo(24, 56); c.moveTo(-14, 30); c.lineTo(14, 30); c.stroke();
-    c.beginPath(); c.arc(0, -12, 7, 0, Math.PI * 2); c.fill();
-    for (const r of [24, 44]) {
-      c.beginPath(); c.arc(0, -12, r, -Math.PI * 0.8, -Math.PI * 0.2); c.stroke();
+    // A trader's scales: a post on a foot, a beam, and a pan hung from each end.
+    c.beginPath(); c.moveTo(0, -50); c.lineTo(0, 50); c.moveTo(-22, 50); c.lineTo(22, 50); c.moveTo(-50, -36); c.lineTo(50, -36); c.stroke();
+    c.beginPath(); c.arc(0, -50, 6, 0, Math.PI * 2); c.fill();
+    for (const x of [-50, 50]) {
+      c.beginPath(); c.moveTo(x, -36); c.lineTo(x - 18, 8); c.moveTo(x, -36); c.lineTo(x + 18, 8); c.stroke();
+      c.beginPath(); c.moveTo(x - 22, 8); c.lineTo(x + 22, 8); c.arc(x, 8, 22, 0, Math.PI); c.closePath(); c.stroke();
     }
   },
-  // Cross-hairs.
+  // Cross-hairs, for weapons.
   gunnery: (c) => {
     c.beginPath(); c.arc(0, 0, 40, 0, Math.PI * 2); c.stroke();
     c.beginPath(); c.moveTo(0, -60); c.lineTo(0, -18); c.moveTo(0, 18); c.lineTo(0, 60);

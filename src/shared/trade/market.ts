@@ -504,7 +504,7 @@ export function board(g: GameState, here: World, route: Route, want: Record<Pass
   const needed = stewardsNeeded(b.high + n.high, b.middle + n.middle);
   if ((n.high || n.middle) && needed > b.stewards) throw new Error(b.stewards
     ? `A steward looks after 10 high or 100 middle passengers: ${needed} would be needed, and ${b.stewards} ${b.stewards === 1 ? "is" : "are"} aboard.`
-    : "High and middle passengers need a steward: nobody holds the steward post (the Ship's office can give someone the role).");
+    : "High and middle passengers need a steward: nobody holds the steward post (Admin can give someone the role).");
   const luggage = PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0) + basicHold * BASIC_HOLD_TONS;
   if (cargoTons(g) + luggage > SHIP.cargoCapacity) throw new Error(`They take ${luggage} t of the hold${basicHold ? ` (${basicHold} basic passenger${basicHold === 1 ? "" : "s"} bedded down there)` : ""}; it has room for ${SHIP.cargoCapacity - cargoTons(g)}.`);
   const period = periodOf(g.date);

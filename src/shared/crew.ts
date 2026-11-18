@@ -38,7 +38,7 @@ export interface CrewMember {
   postName: string;
   /** Other roles they hold as well (one person can do several jobs). */
   posts?: string[];
-  /** The console they have been put at by hand (the Ship's office), over the game's choice; they do its checks. */
+  /** The console they have been put at by hand (Admin), over the game's choice; they do its checks. */
   seat?: SeatId;
   name: string;
   species: string;

@@ -2,8 +2,8 @@
 
 A single-player Mongoose Traveller 2e game, set in the Spinward Marches. You run
 a ship from its bridge: the bridge in 3D on the main monitor, and a terminal for
-each station (Astrogation, Piloting, Comms, Gunnery, Engineering, the Ship's
-office) on the second. Electron, Babylon.js, Vite and TypeScript.
+each station (Astrogation, Piloting, Broker, Weapons, Engineering, Admin) on
+the second. Electron, Babylon.js, Vite and TypeScript.
 
 How it plays, the rules it follows and the house rules it adds are in
 [docs/design.md](docs/design.md).
@@ -42,7 +42,7 @@ The save lives in `%APPDATA%\TravellerOne`; Settings can save and load it as a
 | Drag with the left mouse button | Look around from the captain's chair |
 | Mouse wheel | Zoom in and out |
 | Click a console | Open its terminal; the view turns to that console |
-| 1 to 6, 0 | Astrogation, Piloting, Comms, Gunnery, Engineering, Ship's office; Settings |
+| 1 to 6, 0 | Astrogation, Piloting, Broker, Weapons, Engineering, Admin; Settings |
 | P | Pause and resume the game |
 | Esc | Close the terminal (one-monitor mode) |
 | Q | Cycle quality: high, medium, low |

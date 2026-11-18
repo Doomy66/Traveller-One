@@ -3,7 +3,7 @@ import { Figures } from "../shared/figure";
 import { lookOf, personKey, type Person } from "../shared/looks";
 
 /**
- * Head-and-shoulders portraits of the crew, for the Ship's office: each
+ * Head-and-shoulders portraits of the crew, for Admin: each
  * person's figure (the same look as in their bridge chair) rendered once in a
  * small offscreen scene, kept as an image for the session. One at a time,
  * and the figure is freed after its picture is taken.

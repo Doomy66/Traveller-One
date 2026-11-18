@@ -7,7 +7,7 @@ import type { BridgeLayout, Shell } from "../layout";
  * kit tiles square (about 5.2 m), its front wrapped in the kit's braced window
  * walls, under a low ceiling of the aft floor's metal panels that sits straight on the walls (1.95 m). Two seats up front with the view, Piloting to port and Astrogation
  * to starboard; behind them four more facing each other across a narrow aisle,
- * Comms and Engineering to port, Gunnery and the Ship's office to starboard.
+ * Broker and Engineering to port, Weapons and Admin to starboard.
  * The captain's jump seat is at the back, between them.
  *
  * Kit tiles are scaled to 2.6 m. The room runs from x 0.6 to 5.8 and z -1.8 to 3.4.

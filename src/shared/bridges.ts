@@ -16,7 +16,7 @@ export const BRIDGES: readonly { id: BridgeId; label: string; note: string }[] =
 
 /**
  * Each bridge's spare consoles, the ones no station uses, in the order its layout lists them
- * (bridge/layouts: `spares`): what the Ship's office calls them. Someone put at one by hand
+ * (bridge/layouts: `spares`): what Admin calls them. Someone put at one by hand
  * makes it a console for their role.
  */
 export const SPARE_SEATS: Readonly<Record<BridgeId, readonly string[]>> = {

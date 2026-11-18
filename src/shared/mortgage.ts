@@ -8,7 +8,7 @@
  *
  * - the purchase price: the design's (ship.ts);
  * - what has been repaid so far (ShipState.mortgageRepaid; Settings can set
- *   it, the Ship's office only pays);
+ *   it, Admin only pays);
  * - the ship shares counting against it now: the crew's, pooled while they
  *   are aboard (funds.ts), each MCr1 off the price.
  *

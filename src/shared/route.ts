@@ -2,7 +2,7 @@
  * Courses between systems: fewest jumps, each within the drive, and, when
  * fuel is planned for, only what the tanks allow with refuelling where the
  * ship can (starport fuel, or a gas giant to skim with scoops). Used by
- * Astrogation's star map and by Comms for freight two jumps out.
+ * Astrogation's star map and by Broker for freight two jumps out.
  */
 import { parsecs, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";

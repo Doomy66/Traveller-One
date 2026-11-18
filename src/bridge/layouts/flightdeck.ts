@@ -8,8 +8,8 @@ const R = Math.SQRT1_2;
  * The flight deck, for ships of 200 to 599 tons: a kit-built room 9.6 m by
  * 6.4 m under a glass canopy (room.ts, canopy.ts). Three desks hug the canopy,
  * six positions: forward, Piloting and Astrogation side by side; on the port
- * chamfer, Comms and Engineering; on the starboard chamfer, Gunnery and the
- * Ship's office. The captain's chair is at the back in the middle.
+ * chamfer, Broker and Engineering; on the starboard chamfer, Weapons and the
+ * Admin. The captain's chair is at the back in the middle.
  */
 export const FLIGHT_DECK: BridgeLayout = {
   id: "flightDeck",
@@ -33,7 +33,7 @@ export const FLIGHT_DECK: BridgeLayout = {
     { id: "astrogation", x: 3.98, z: 3.95, faceX: 0, faceZ: -1, width: 1.56, ledSide: 1 },
     { id: "comms", x: -0.66, z: 3.0, faceX: R, faceZ: -R, width: 1.12, ledSide: -1 },
     { id: "engineering", x: 0.13, z: 3.79, faceX: R, faceZ: -R, width: 1.12, ledSide: -1 },
-    // The starboard desk seats two, like the port one: Gunnery forward, the Ship's office aft.
+    // The starboard desk seats two, like the port one: Weapons forward, Admin aft.
     { id: "gunnery", x: 6.23, z: 3.83, faceX: -R, faceZ: -R, width: 1.12, ledSide: 1 },
     { id: "office", x: 7.03, z: 3.03, faceX: -R, faceZ: -R, width: 1.12, ledSide: 1 },
   ],

@@ -24,7 +24,7 @@ export interface Person {
   /** Their skills and characteristic DMs, when known (crew.ts records them), for choosing who sits where. */
   skills?: Record<string, { level: number; specs: Record<string, number> }>;
   dm?: Partial<Record<"STR" | "DEX" | "END" | "INT" | "EDU" | "SOC", number>>;
-  /** The console they have been put at by hand (the Ship's office), over the game's choice. */
+  /** The console they have been put at by hand (Admin), over the game's choice. */
   seat?: SeatId;
 }
 
@@ -104,7 +104,7 @@ export function lookOf(p: Person): Look {
 
 /**
  * Who works each console, best fit first. Each person takes one chair; a
- * chair nobody fits stays empty. The Ship's office desk takes whoever is
+ * chair nobody fits stays empty. The Admin desk takes whoever is
  * left from the ship's business: captain, purser, medic, steward.
  */
 export const STATION_POSTS: Readonly<Record<StationId, readonly string[]>> = {

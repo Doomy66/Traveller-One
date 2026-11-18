@@ -35,7 +35,7 @@ import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
 import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, SPARE_SEATS, bridgeForShip, bridgeOf } from "../shared/bridges";
-import { syncPooled, holdingOf, worth, pooledShares, crewPart, unitValue, sharesLeft, memberKey } from "../shared/funds";
+import { syncPooled, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey } from "../shared/funds";
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
@@ -753,7 +753,7 @@ function body(html: string): HTMLElement {
 /** Faults as a yard lists them. */
 const FAULT_LABEL: Record<string, string> = { mdrive: "manoeuvre drive", jdrive: "jump drive", power: "power plant", weapon: "a weapon" };
 
-/** The mortgage in the Ship's office: where it stands, and paying what is due. */
+/** The mortgage in Admin: where it stands, and paying what is due. */
 function mortgageHtml(g: GameState): string {
   const mg = mortgageState(g);
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
@@ -868,8 +868,8 @@ function wireLedger(root: HTMLElement, g: GameState): void {
   hit.addEventListener("pointerleave", () => { for (const el of [cross, dot]) el.setAttribute("visibility", "hidden"); tip.hidden = true; });
 }
 
-/** Which of the Comms panels is shown: kept while the station is redrawn or revisited. */
-type CommsPanel = "market" | "black" | "freight" | "passengers" | "yard" | "traffic";
+/** Which of the Broker panels is shown: kept while the station is redrawn or revisited. */
+type CommsPanel = "market" | "black" | "freight" | "passengers" | "yard";
 
 let commsPanel: CommsPanel = "market";
 
@@ -1218,36 +1218,12 @@ function comms(): () => void {
       <p class="note">Core Rulebook p188: class A yards build any ship; older ships come with a discount by age and quirks (hover a quirk for what it does). What is for sale changes every four weeks. Class A has a few well-kept ships, class B older ones needing repair.</p>`;
   }
 
-  // Traffic: the system's shipping (traffic.ts), and what the sensors make of each contact from where the ship is.
-  const trafficHtml = () => {
-    const t = trafficOf(u, here);
-    const { system, names } = systemOfWorld(u, here, g.date, g.hour);
-    const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
-    const shipAt = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : positionOf(g.ship.loc, system, bodies);
-    const list = contactsIn(u, here, bodies, g, dayOf).map((c) => {
-      const km = kmBetween(shipAt, contactPosition(c, (l) => positionOf(l, system, bodies)));
-      return { c, km, band: rangeBand(km), known: identified(c, g, crew) };
-    }).sort((a, b) => a.km - b.km);
-    const op = sensorOperator(crew);
-    const kmText = (km: number) => km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km` : `${Math.round(km).toLocaleString()} km`;
-    const inSystem = Math.round(t.arrivals * 1.5 + t.local);
-    return `<h3 style="margin-top:0">Traffic at ${esc(here.name)}</h3>
-      <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes${t.routes.length ? ` (${t.routes.length} route${t.routes.length === 1 ? "" : "s"}: ${t.routes.slice(0, 4).map((r) => `${esc(r.world.name)}, ${routeLabel(r.btn)}`).join("; ")}${t.routes.length > 4 ? "; ..." : ""})` : ": none regular"}, and ${t.local} local craft work the system: about ${inSystem} in the system at once${inSystem > list.length ? `, ${list.length} of them tracked here` : ""}. ${esc(t.space.label)}.</p>
-      <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}${(g.ship.quirks ?? []).includes("sensors") ? "; the sensors are damaged (DM-1)" : ""}. Ships with their transponders on name themselves; the rest take an Average (8+) Electronics (sensors) check to identify.</p>
-      ${list.length ? `<table class="trade"><tr><th>Contact</th><th>Transponder</th><th class="num">Range</th><th>Sensors show</th><th>Doing</th></tr>
-        ${list.map(({ c, km, band, known }) => `<tr><td>${known ? `<b>${esc(c.name)}</b><span class="m">${esc(c.kind)}, ${c.tons} t</span>` : `<span class="loss">Unidentified</span><span class="m">${c.thrust ? `drive lit, ${c.thrust} G` : "drives cold"}</span>`}</td>
-          <td>${c.transponder ? "on" : `<span class="loss">off</span>`}</td>
-          <td class="num">${band}<span class="m">${kmText(km)}</span></td><td>${detailAt(band)}</td><td>${known ? esc(c.mission) : "unknown"}</td></tr>`).join("")}</table>`
-        : `<p class="note">No ships in the system.</p>`}
-      <p class="note">Traffic follows the trade routes (Far Trader's route classes: a minor route brings about a ship a day, a major one fifty) and gathers where the Core Rulebook says ships do: the main world and its highport, the jump limit, gas giants and belts (p155). Range bands and what the sensors make out at each are the Core Rulebook's (p160); identifying a ship is High Guard's check (p77). The traffic changes every six hours.</p>`;
-  };
-  // Four panels: the market (and the hold), freight, mail and passengers, traffic, and the shipyard.
+  // The panels: the market (and the hold), the black market, freight and mail, passengers, and the shipyard.
   const panels: { id: CommsPanel; label: string; html: string }[] = [
     { id: "market", label: "Market", html: `${marketHtml}${holdHtml}` },
     { id: "black", label: "Black market", html: blackHtml },
     { id: "freight", label: "Freight and mail", html: `${freightHtml || `<h3 style="margin-top:0">Freight and mail</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport for freight and mail." : `${esc(here.name)} has no starport.`}</p>`}${holdHtml}` },
     { id: "passengers", label: "Passengers", html: passengersHtml },
-    { id: "traffic", label: "Traffic", html: trafficHtml() },
     { id: "yard", label: "Shipyard", html: yardHtml || `<h3 style="margin-top:0">Shipyard</h3><p class="note">${atMarket(g) ? `${esc(here.name)} has no shipyard: class A and B starports have one.` : "Dock at the highport or land at a class A or B starport to visit its shipyard."}</p>` },
   ];
   const shown = panels.find((x) => x.id === commsPanel) ?? panels[0]!;
@@ -1373,14 +1349,14 @@ function comms(): () => void {
     }
   });
 
-  const side = sidePanel("Comms", `
+  const side = sidePanel("Broker", `
     ${atStation("comms")}
     <h3>Dealing</h3>
     <p>${esc(dealer.name)} deals for the ship (${dealer.dm >= 0 ? "+" : ""}${dealer.dm} on the price roll${dealer.cut ? `, takes ${dealer.cut * 100}%` : ""}).</p>
     ${trading ? `<label class="opt"><input type="checkbox" id="hire-broker" ${hired ? "checked" : ""}> Hire a local broker
       <span class="m">Broker ${local.skill}, +2 for local knowledge (${local.dm >= 0 ? "+" : ""}${local.dm} in all), takes 10% of every deal at ${esc(here.name)} this period. ${local.dm > ours.dm ? "Better than the crew's." : "No better than the crew's."}</span></label>` : ""}
     <h3>Hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${used} t</dd><dt>Credits</dt><dd>${cr(g.ship.credits)}</dd></dl>
-    <h3>Log</h3>${g.ship.log?.length ? `<ol class="log">${g.ship.log.slice(0, 12).map((l) => logLine(l, esc)).join("")}</ol><p class="note">The full log is in the Ship's office.</p>` : `<p class="note">Nothing yet.</p>`}`);
+    <h3>Log</h3>${g.ship.log?.length ? `<ol class="log">${g.ship.log.slice(0, 12).map((l) => logLine(l, esc)).join("")}</ol><p class="note">The full log is in Admin.</p>` : `<p class="note">Nothing yet.</p>`}`);
   side.querySelector<HTMLInputElement>("#hire-broker")?.addEventListener("change", (e) => {
     writeGame(setLocalBroker(game!, here, (e.target as HTMLInputElement).checked));
   });
@@ -1388,20 +1364,57 @@ function comms(): () => void {
   return () => {};
 }
 
-/** The contact picked on the Gunnery plot, kept while the station is redrawn. */
+/** The contact picked on the Weapons plot, kept while the station is redrawn. */
 let gunTarget: string | null = null;
 
+/** Traffic: the system's shipping (traffic.ts), and what the sensors make of each contact from where the ship is. */
+function trafficHtml(u: Universe, here: World, g: GameState): string {
+  const t = trafficOf(u, here);
+  const { system, names } = systemOfWorld(u, here, g.date, g.hour);
+  const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+  const shipAt = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : positionOf(g.ship.loc, system, bodies);
+  const list = contactsIn(u, here, bodies, g, dayOf).map((c) => {
+    const km = kmBetween(shipAt, contactPosition(c, (l) => positionOf(l, system, bodies)));
+    return { c, km, band: rangeBand(km), known: identified(c, g, crew) };
+  }).sort((a, b) => a.km - b.km);
+  const op = sensorOperator(crew);
+  const kmText = (km: number) => km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km` : `${Math.round(km).toLocaleString()} km`;
+  const inSystem = Math.round(t.arrivals * 1.5 + t.local);
+  return `<h3 style="margin-top:0">Traffic at ${esc(here.name)}</h3>
+    <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes${t.routes.length ? ` (${t.routes.length} route${t.routes.length === 1 ? "" : "s"}: ${t.routes.slice(0, 4).map((r) => `${esc(r.world.name)}, ${routeLabel(r.btn)}`).join("; ")}${t.routes.length > 4 ? "; ..." : ""})` : ": none regular"}, and ${t.local} local craft work the system: about ${inSystem} in the system at once${inSystem > list.length ? `, ${list.length} of them tracked here` : ""}. ${esc(t.space.label)}.</p>
+    <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}${(g.ship.quirks ?? []).includes("sensors") ? "; the sensors are damaged (DM-1)" : ""}. Ships with their transponders on name themselves; the rest take an Average (8+) Electronics (sensors) check to identify.</p>
+    ${list.length ? `<table class="trade"><tr><th>Contact</th><th>Transponder</th><th class="num">Range</th><th>Sensors show</th><th>Doing</th></tr>
+      ${list.map(({ c, km, band, known }) => `<tr><td>${known ? `<b>${esc(c.name)}</b><span class="m">${esc(c.kind)}, ${c.tons} t</span>` : `<span class="loss">Unidentified</span><span class="m">${c.thrust ? `drive lit, ${c.thrust} G` : "drives cold"}</span>`}</td>
+        <td>${c.transponder ? "on" : `<span class="loss">off</span>`}</td>
+        <td class="num">${band}<span class="m">${kmText(km)}</span></td><td>${detailAt(band)}</td><td>${known ? esc(c.mission) : "unknown"}</td></tr>`).join("")}</table>`
+      : `<p class="note">No ships in the system.</p>`}
+    <p class="note">Traffic follows the trade routes (Far Trader's route classes: a minor route brings about a ship a day, a major one fifty) and gathers where the Core Rulebook says ships do: the main world and its highport, the jump limit, gas giants and belts (p155). Range bands and what the sensors make out at each are the Core Rulebook's (p160); identifying a ship is High Guard's check (p77). The traffic changes every six hours.</p>`;
+}
+
 /**
- * Gunnery: a range plot of the ships around this one (rangeplot.ts), out to
+ * Weapons: a range plot of the ships around this one (rangeplot.ts), out to
  * Distant range; click one for what is known of it. Weapons stay safe: combat
  * comes later.
  */
+/** Weapons's main view: the range plot, or the list of the system's traffic. Kept while the station is revisited. */
+let gunSheet: "plot" | "traffic" = "plot";
+
 function gunnery(): () => void {
   const u = universe!, here = hereOf(u, game!);
   const view = document.createElement("section");
   view.className = "view";
-  const side = sidePanel("Gunnery", "");
+  const side = sidePanel("Weapons", "");
   content.append(view, side);
+  // The traffic list, in the plot's place when it is picked (gunSheet).
+  const sheet = document.createElement("div");
+  sheet.className = "panel-body sheet";
+  view.append(sheet);
+  const showSheet = () => {
+    sheet.hidden = gunSheet !== "traffic";
+    const canvas = view.querySelector("canvas");
+    if (canvas) canvas.style.visibility = gunSheet === "traffic" ? "hidden" : "";
+    if (gunSheet === "traffic") sheet.innerHTML = game!.ship.jump ? `<p class="note">In jump space: nothing to see.</p>` : trafficHtml(u, here, game!);
+  };
   const kmText = (km: number) => km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km` : `${Math.round(km).toLocaleString()} km`;
   // The system as it is now, and the traffic this watch (changes every six game hours).
   let key = "", contacts: Contact[] = [], sys: { system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
@@ -1442,10 +1455,15 @@ function gunnery(): () => void {
         ${known ? "" : `<p class="note">No transponder, and the sensors couldn't identify it (Average (8+) Electronics (sensors)). It may become clear closer in.</p>`}
         <p class="note">${band === "Medium" || band === "Long" || band === "Short" || band === "Close" || band === "Adjacent" ? "Within the turrets' working range." : "Beyond the turrets' working range (Medium to Long)."} Weapons safe: combat comes later.</p>`;
     })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In jump space: nothing to see."}</p>`;
-    side.innerHTML = `<h2>Gunnery</h2>${atStation("gunnery")}${detail}
+    side.innerHTML = `<h2>Weapons</h2>
+      <nav class="subtabs"><button type="button" data-gsheet="plot" class="${gunSheet === "plot" ? "on" : ""}">Range plot</button><button type="button" data-gsheet="traffic" class="${gunSheet === "traffic" ? "on" : ""}">Traffic</button></nav>
+      ${atStation("gunnery")}${detail}
       ${list.length ? `<h3>Ships within 300,000 km</h3><ol class="contacts">${list.map(({ c, km, known }) =>
         `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${known ? esc(c.name) : "<span class=\"loss\">Unidentified</span>"} <span class="m">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}`;
     for (const li of side.querySelectorAll<HTMLElement>("li[data-contact]")) li.addEventListener("click", () => { gunTarget = li.dataset.contact!; plot.select(gunTarget); showSide(gunTarget); });
+    for (const t of side.querySelectorAll<HTMLButtonElement>("button[data-gsheet]")) {
+      t.addEventListener("click", () => { gunSheet = t.dataset.gsheet as "plot" | "traffic"; showSheet(); showSide(gunTarget); });
+    }
   };
   const plot = mountRangePlot(view, () => inGame() ? relative().map(({ c, dx, dy, known }) => ({
     id: c.id, dx, dy, label: known ? c.name : "?",
@@ -1453,12 +1471,13 @@ function gunnery(): () => void {
   })) : [], (id) => { gunTarget = id; showSide(id); });
   plot.select(gunTarget);
   showSide(gunTarget);
-  // The ranges change as ships move: the panel follows every couple of seconds.
-  const timer = setInterval(() => showSide(gunTarget), 2000);
+  showSheet();
+  // The ranges change as ships move: the panel (and the traffic list, if shown) follows every couple of seconds.
+  const timer = setInterval(() => { showSide(gunTarget); if (gunSheet === "traffic") showSheet(); }, 2000);
   return () => { clearInterval(timer); plot.dispose(); };
 }
 
-// ---- Ship's office: the crew ------------------------------------------------
+// ---- Admin: the crew ------------------------------------------------
 
 /** "2 ship shares, Cr10,000, Cr4,000 a year pension, TAS member, Blade, ..." */
 function benefitText(m: CrewMember): string {
@@ -1487,7 +1506,7 @@ function fullRecord(m: CrewMember): string {
   </details>`;
 }
 
-/** The Ship's office tab shown: kept while the station is redrawn or revisited. */
+/** The Admin tab shown: kept while the station is redrawn or revisited. */
 type OfficeTab = "accounts" | "crew" | "log";
 let officeTab: OfficeTab = "accounts";
 
@@ -1544,7 +1563,8 @@ function office(): () => void {
     <p class="note">Salaries fall due every four weeks. Automatic payment is ${readSettings().autoPaySalaries ? "on" : "off"} (Settings).</p>
     <h3>Ship shares and pooled funds</h3>
     <p>The crew mustered out with <b>${shares}</b> ship share${shares === 1 ? "" : "s"} between them.
-      ${settings.poolShipShares ? `<b>${pooledShares(g)}</b> are pooled into the ship, counting against its mortgage while their owners are aboard. A ship someone owns a part of counts as shares: its price times the part paid off, a share to each MCr1.` : "They keep them: pooling ship shares is off."}</p>
+      ${settings.poolShipShares ? `<b>${crewPooledShares(g)}</b> are pooled into the ship, counting against its mortgage while their owners are aboard. A ship someone owns a part of counts as shares: its price times the part paid off, a share to each MCr1.` : "They keep them: pooling ship shares is off."}
+      ${g.ship.extraShares ? `The ship also counts <b>${g.ship.extraShares.toLocaleString()}</b> additional share${g.ship.extraShares === 1 ? "" : "s"} (Settings), <b>${pooledShares(g).toLocaleString()}</b> in all.` : ""}</p>
     <p>${settings.poolCredits ? `The crew's mustering-out cash bought them <b>${Math.round(crewPart(g) * 100)}%</b> of the ship's account (a unit is worth Cr${unitValue(g).toFixed(2)}). Each takes their part of the account with them when they leave, profit or loss.` : "The crew keep their mustering-out cash: pooling credits is off."}</p>
     </div>
     <div class="otab" data-otab-panel="crew"${shown("crew")}>
@@ -1629,8 +1649,8 @@ function office(): () => void {
       for (const panel of b.querySelectorAll<HTMLElement>("[data-otab-panel]")) panel.hidden = panel.dataset.otabPanel !== officeTab;
     });
   }
-  const side = sidePanel("Ship's office", `<p class="note">Select a crew member.</p>`);
-  // The office's side panel is wider: a crew member's record and the applicants need the room.
+  const side = sidePanel("Admin", `<p class="note">Select a crew member.</p>`);
+  // Admin's side panel is wider: a crew member's record and the applicants need the room.
   content.classList.add("wide-side");
   /** Skills as chips, the post's own first and marked, with the characteristic DM that goes with them. */
   const skillsHtml = (m: CrewMember, postId: string) => {
@@ -1640,7 +1660,7 @@ function office(): () => void {
   };
   /** A crew member's record; the skills highlighted are those of the role they were picked in (else their main one). */
   const showMember = (m: CrewMember, role = m.post) => {
-    side.innerHTML = `<h2>Ship's office</h2>
+    side.innerHTML = `<h2>Admin</h2>
       <div class="who-head${avatars ? "" : " no-pic"}">
         ${avatars ? `<img class="portrait" alt="${esc(m.name)}">` : ""}
         <div>
@@ -1661,12 +1681,12 @@ function office(): () => void {
   // Applicants for a post at this port this week, from Char-Gen: hire one in place of a crew member (i), or into a vacant post.
   const showApplicants = async (post: string, postName: string, i: number | null) => {
     const m = i === null ? null : crew[i]!;
-    side.innerHTML = `<h2>Ship's office</h2><p class="note">Looking for a ${esc(postName.toLowerCase())} at the port...</p>`;
+    side.innerHTML = `<h2>Admin</h2><p class="note">Looking for a ${esc(postName.toLowerCase())} at the port...</p>`;
     const { key, list } = await applicantsFor(post);
     // Letting them go cashes in what they pooled, at what it is worth now.
     const h = m ? holdingOf(g, m) : undefined;
     const outText = h ? [h.units ? `Cr${worth(g, h).toLocaleString()} (they paid in Cr${h.paidIn.toLocaleString()})` : "", h.shares ? `${h.shares} ship share${h.shares === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ") : "";
-    side.innerHTML = `<h2>Ship's office</h2>
+    side.innerHTML = `<h2>Admin</h2>
       ${m ? `<p class="world"><b>Replace ${esc(m.name)}</b></p>
       <p class="where">${esc(postName)} · now Cr${m.salary.toLocaleString()} a month · skill ${Math.max(0, levelFor(m, post))}${postStat(m, post) ? `, ${postStat(m, post)}` : ""}${rolesOf(m).length > 1 ? ` · keeps ${esc(rolesText(takeRole(m, post)))}` : ""}</p>` : `<p class="world"><b>Hire a ${esc(postName.toLowerCase())}</b></p><p class="where">The role is vacant.</p>`}
       ${outText ? `<p class="m">Leaving, they take their part of the pot: ${outText}.</p>` : ""}
@@ -2010,7 +2030,7 @@ function gameSettings(): string {
       </select></label>
       <button type="button" class="small" id="g-loadship">Load a .ship file...</button>
       <input type="file" id="g-shipfile" accept=".ship,.json,application/json" hidden>
-      <p class="m">${esc(SHIP.type)}: ${SHIP.tons.toLocaleString()} t, Thrust ${SHIP.thrust}, Jump-${SHIP.jump}, fuel ${SHIP.fuelCapacity} t, cargo ${SHIP.cargoCapacity} t${SHIP.streamlined ? ", streamlined" : ""}${SHIP.fuelScoops ? ", fuel scoops" : ""}. Another design reloads both windows. Nobody is hired for it: crew whose post it still has keep it, its other posts show as vacant in the Ship's office (Hire, at a starport), and crew it has no post for wait there for another post or to be let go.</p>
+      <p class="m">${esc(SHIP.type)}: ${SHIP.tons.toLocaleString()} t, Thrust ${SHIP.thrust}, Jump-${SHIP.jump}, fuel ${SHIP.fuelCapacity} t, cargo ${SHIP.cargoCapacity} t${SHIP.streamlined ? ", streamlined" : ""}${SHIP.fuelScoops ? ", fuel scoops" : ""}. Another design reloads both windows. Nobody is hired for it: crew whose post it still has keep it, its other posts show as vacant in Admin (Hire, at a starport), and crew it has no post for wait there for another post or to be let go.</p>
     </fieldset>
     <fieldset><legend>Date and time</legend>
       <label class="row">Imperial date <input type="text" id="g-date" value="${g.date}" size="9"></label>
@@ -2029,9 +2049,11 @@ function gameSettings(): string {
       <p class="m">Moving ends any manoeuvre, jump or plotted course.</p>
     </fieldset>
     <fieldset><legend>Funds</legend>
-      <label class="row">Credits <input type="number" id="g-credits" value="${Math.round(g.ship.credits)}" step="1000"></label>
-      <label class="row">Mortgage repaid <input type="number" id="g-repaid" value="${Math.round(g.ship.mortgageRepaid ?? 0)}" min="0" step="10000"></label>
+      <label class="row">Credits <input type="text" inputmode="numeric" class="money" id="g-credits" value="${Math.round(g.ship.credits).toLocaleString()}"></label>
+      <label class="row">Mortgage repaid <input type="text" inputmode="numeric" class="money" id="g-repaid" value="${Math.round(g.ship.mortgageRepaid ?? 0).toLocaleString()}"></label>
       <p class="m">Of ${`Cr${mortgageState(g).total.toLocaleString()}`} owed in all on the ${esc(SHIP.type)} (its price, less the ship shares aboard, twice over). Set it to what the ship has already paid off.</p>
+      <label class="row">Additional shares <input type="text" inputmode="numeric" class="money" id="g-extrashares" value="${Math.round(g.ship.extraShares ?? 0).toLocaleString()}"></label>
+      <p class="m">Ship shares this ship counts besides the crew's (${crewPooledShares(g).toLocaleString()} pooled now): MCr1 each off the mortgage, and counted wherever ship shares are. Only ever changed here; paying the ship off leaves them as they are. They belong to this ship: changing to another, bought at a yard or picked above, clears them.</p>
     </fieldset>
     <fieldset><legend>Saved games</legend>
       <button type="button" class="act" id="g-save">Save game…</button>
@@ -2108,8 +2130,8 @@ ${SHIP.name}, its crew, its money and everything done so far will be lost. This 
   $<HTMLSelectElement>("g-design").addEventListener("change", (e) => {
     const i = Number((e.target as HTMLSelectElement).value);
     if (i >= 0) {
-      // Picked here, not bought: the design's own price, no quirks.
-      const { price: _p, quirks: _q, ...rest } = (game!.ship.repossessed ? freshMortgage(game!) : game!).ship;
+      // Picked here, not bought: the design's own price, no quirks, and none of the old ship's additional shares.
+      const { price: _p, quirks: _q, extraShares: _x, ...rest } = (game!.ship.repossessed ? freshMortgage(game!) : game!).ship;
       writeGame({ ...game!, ship: rest });
       writeShipChoice({ design: DESIGNS[i]!.text }); location.reload();
     }
@@ -2121,7 +2143,10 @@ ${SHIP.name}, its crew, its money and everything done so far will be lost. This 
     if (!f) return;
     try {
       const design = await f.text();
-      if (game!.ship.repossessed) writeGame(freshMortgage(game!));
+      // A new ship: the old one's additional shares go with it.
+      const g0 = game!.ship.repossessed ? freshMortgage(game!) : game!;
+      const { extraShares: _x, ...ship } = g0.ship;
+      writeGame({ ...g0, ship });
       writeShipChoice({ design }); location.reload();
     } catch (err) { alert(err instanceof Error ? err.message : String(err)); }
   });
@@ -2178,14 +2203,32 @@ ${SHIP.name}, its crew, its money and everything done so far will be lost. This 
     await clearStoredUniverse();
     location.reload();
   });
-  // Funds.
-  $<HTMLInputElement>("g-repaid").addEventListener("change", (e) => {
-    const v = Math.max(0, Math.round(Number((e.target as HTMLInputElement).value) || 0));
-    writeGame({ ...game!, ship: { ...game!.ship, mortgageRepaid: v } });
+  // Funds: typed with thousands separators, kept as they are typed.
+  moneyInput($<HTMLInputElement>("g-repaid"), (v) => writeGame({ ...game!, ship: { ...game!.ship, mortgageRepaid: Math.max(0, v) } }));
+  moneyInput($<HTMLInputElement>("g-credits"), (v) => writeGame({ ...game!, ship: { ...game!.ship, credits: v } }));
+  moneyInput($<HTMLInputElement>("g-extrashares"), (v) => writeGame({ ...game!, ship: { ...game!.ship, extraShares: Math.max(0, v) } }));
+}
+
+/**
+ * A box for a sum of credits, shown with thousands separators (1,173,334) as it is typed:
+ * anything but the digits (and a leading minus) is ignored, and the caret stays after the
+ * same digit. `commit` gets the whole number when the box is changed.
+ */
+function moneyInput(box: HTMLInputElement, commit: (v: number) => void): void {
+  const read = (t: string) => { const neg = t.trim().startsWith("-"), d = t.replace(/[^0-9]/g, ""); return d ? (neg ? -1 : 1) * Number(d) : NaN; };
+  box.addEventListener("input", () => {
+    const at = box.selectionStart ?? box.value.length;
+    const digitsBefore = box.value.slice(0, at).replace(/[^0-9]/g, "").length;
+    const v = read(box.value);
+    if (!Number.isFinite(v)) return;
+    box.value = v.toLocaleString();
+    let i = 0, seen = 0;
+    while (i < box.value.length && seen < digitsBefore) { if (/[0-9]/.test(box.value[i]!)) seen++; i++; }
+    box.setSelectionRange(i, i);
   });
-  $<HTMLInputElement>("g-credits").addEventListener("change", (e) => {
-    const v = Number((e.target as HTMLInputElement).value);
-    if (Number.isFinite(v)) writeGame({ ...game!, ship: { ...game!.ship, credits: Math.round(v) } });
+  box.addEventListener("change", () => {
+    const v = read(box.value);
+    if (Number.isFinite(v)) commit(Math.round(v));
   });
 }
 
@@ -2415,7 +2458,7 @@ loadUniverse().then(async (u) => {
     content.textContent = "Hiring the crew...";
     crew = await rollCrew(game.ship.crewSeed);
   } else {
-    // Another ship design leaves posts vacant or crew without one: the office
+    // Another ship design leaves posts vacant or crew without one: Admin
     // deals with that, one person at a time. Nobody is rolled for it here.
     const once = withoutCopies(crew);
     if (once.length !== crew.length) { crew = once; writeCrew(game.ship.crewSeed, crew); }

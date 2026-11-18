@@ -31,7 +31,7 @@ import { DESIGNS, shipOf, type Ship } from "./ship";
 import { addDays, type GameState } from "./game";
 import type { World } from "./universe";
 import { mortgageState, MORTGAGE_DAYS, PAYMENT_SHARE, SHARE_CR } from "./mortgage";
-import { pooledShares } from "./funds";
+import { crewPooledShares } from "./funds";
 import { FAULT_TEXT, overhauling, type Fault, type FaultKind } from "./upkeep";
 import { periodOf, cargoTons } from "./trade/market";
 import { shipName } from "./traffic";
@@ -156,9 +156,12 @@ export function fileListing(text: string): Listing {
     price: Math.round(ship.cost * 1_000_000) };
 }
 
-/** The payment on the mortgage a ship at this price would come with: the pooled ship shares, carried over, come off what is lent. */
+/**
+ * The payment on the mortgage a ship at this price would come with: the crew's pooled ship shares, carried
+ * over, come off what is lent. The additional shares set in Settings stay with the old ship.
+ */
 export function paymentFor(g: GameState, price: number): { payment: number; shares: number; sharesCr: number } {
-  const shares = pooledShares(g), sharesCr = Math.min(price, shares * SHARE_CR);
+  const shares = crewPooledShares(g), sharesCr = Math.min(price, shares * SHARE_CR);
   return { payment: Math.round((price - sharesCr) * PAYMENT_SHARE), shares, sharesCr };
 }
 
@@ -205,9 +208,12 @@ export function designText(l: Listing): string {
 export function tradeIn(g: GameState): { value: number; owed: number; net: number; shares: number; sharesCr: number } {
   const m = mortgageState(g);
   const value = Math.round(m.price * 0.75);
-  const carried = m.paidOff ? 0 : m.sharesCr;
+  // Only the crew's pooled shares go on to the new ship (out of this one, so the bank is owed them back);
+  // the additional shares set in Settings stay with this ship and go with it.
+  const crew = crewPooledShares(g);
+  const carried = m.paidOff ? 0 : Math.min(m.sharesCr, crew * SHARE_CR);
   const owed = m.principalLeft + m.fees + carried;
-  return { value, owed, net: value - owed, shares: carried ? m.shares : 0, sharesCr: carried };
+  return { value, owed, net: value - owed, shares: carried ? crew : 0, sharesCr: carried };
 }
 
 /** The quirks' effects the game applies: maintenance cost and repair DM, Broker DM. */
@@ -234,7 +240,8 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
   // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
   const { mortgageRefi: _r, repossessed: _p, ...ship } = g.ship;
-  const next: GameState = { ...g, ship: { ...ship, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
+  // The additional shares (Settings) were the old ship's: the new one starts without any.
+  const next: GameState = { ...g, ship: { ...ship, extraShares: undefined, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date,
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
     log: [`${g.date} Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`, ...(g.ship.log ?? [])].slice(0, 500) } };

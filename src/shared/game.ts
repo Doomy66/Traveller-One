@@ -263,6 +263,12 @@ export interface ShipState {
   /** The next mortgage payment (every four weeks), and what has been repaid so far, Cr (mortgage.ts). */
   mortgageDue: string;
   mortgageRepaid?: number;
+  /**
+   * Ship shares the ship counts besides the crew's pooled ones (Settings, Funds): only ever
+   * changed by hand. They count as ship shares everywhere (funds.ts pooledShares) and nothing
+   * in the game spends them.
+   */
+  extraShares?: number;
   /** What the ship cost when bought (a used one less than new), Cr; unset, the design's price. */
   price?: number;
   /** Quirks an older ship came with (shipyard.ts). */
@@ -706,7 +712,7 @@ export function startState(u: Universe): GameState {
   const loc: Location = starportOf(start.uwp, start.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
   // The crew are paid four weeks after the game begins, and every four weeks after.
   const fresh = freshShip(loc);
-  // The account's record starts with the game, so the Ship's office graph covers all of it.
+  // The account's record starts with the game, so Admin's graph covers all of it.
   const state = { at: start.at, date: u.date, hour: 0, ship: { ...fresh, payDue: addDays(u.date, 28), mortgageDue: addDays(u.date, 28), maintDue: addDays(u.date, 28), lastOverhaul: u.date,
     ledger: [{ h: dayFromEpoch(dateOrEpoch(u.date)) * 24, date: u.date, hour: 0, credits: fresh.credits }] } };
   writeGame(state);

@@ -77,7 +77,7 @@ const piloting: ScreenPainter = (ctx, w, h, t) => {
 
 const comms: ScreenPainter = (ctx, w, h, t) => {
   const c = "#ffc96b";
-  frame(ctx, w, h, c, "Comms");
+  frame(ctx, w, h, c, "Broker");
   ctx.font = "22px Consolas, monospace";
   const msgs = [
     "HIGHPORT TRAFFIC: hold at beacon 3",
@@ -98,7 +98,7 @@ const comms: ScreenPainter = (ctx, w, h, t) => {
 
 const gunnery: ScreenPainter = (ctx, w, h, t) => {
   const c = "#ff6b6b";
-  frame(ctx, w, h, c, "Gunnery / Sensors");
+  frame(ctx, w, h, c, "Weapons / Sensors");
   const cx = w / 2, cy = h * 0.58, r = Math.min(w, h) * 0.36;
   ctx.strokeStyle = c;
   ctx.lineWidth = 2;
@@ -145,7 +145,7 @@ const engineering: ScreenPainter = (ctx, w, h, t) => {
 // The ship's office has no console on the bridge, so no screen.
 const office: ScreenPainter = (ctx, w, h, t) => {
   const c = "#d6dde6";
-  frame(ctx, w, h, c, "Ship's office");
+  frame(ctx, w, h, c, "Admin");
   ctx.fillStyle = c;
   ctx.font = "22px Consolas, monospace";
   const rows = ["CREW ROSTER", "PAYROLL", "MAINTENANCE", "CARGO MANIFEST", "LOG"];

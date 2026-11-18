@@ -82,8 +82,16 @@ export function spendShares(g: GameState): { state: GameState; spent: number } {
 }
 
 /** Ship shares pooled by the crew. */
-export function pooledShares(g: GameState): number {
+export function crewPooledShares(g: GameState): number {
   return Object.values(g.ship.pooled ?? {}).reduce((s, h) => s + h.shares, 0);
+}
+
+/**
+ * The ship shares the ship counts, against its mortgage and towards the next: those the crew
+ * pool, and the additional shares set by hand in Settings (never spent by the game).
+ */
+export function pooledShares(g: GameState): number {
+  return crewPooledShares(g) + Math.max(0, Math.round(g.ship.extraShares ?? 0));
 }
 
 /** The crew's part of the pot, 0 to 1. */

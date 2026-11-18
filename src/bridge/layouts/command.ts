@@ -10,8 +10,8 @@ import type { BridgeLayout, ConsoleSpec, Shell, SpareSpec } from "../layout";
  * captain's chair raised on a dais in the middle (the pilot's, if the ship
  * has no captain). Piloting and Astrogation sit forward and below it, facing
  * a broad window like a main screen: one flat pane, 8.3 m wide, with nothing
- * across it. A raised ring runs round the sides and back, behind a rail; Comms
- * and Engineering are on it to port, Gunnery and the Ship's office to
+ * across it. A raised ring runs round the sides and back, behind a rail; Broker
+ * and Engineering are on it to port, Weapons and Admin to
  * starboard, side by side at consoles against the wall with their backs to
  * the captain. The other eight bays of the wall have consoles nobody works.
  * Gunmetal and red, with cool light lines, a display in every

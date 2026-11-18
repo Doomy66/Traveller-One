@@ -1,5 +1,5 @@
 /**
- * Gunnery's range plot: the ship at the centre and the contacts around it out
+ * Weapons's range plot: the ship at the centre and the contacts around it out
  * to the edge of Distant range (300,000 km, High Guard), on a log scale so
  * those alongside and those far off both show. Rings mark the Core Rulebook's
  * range bands (p160). Click a contact to pick it.

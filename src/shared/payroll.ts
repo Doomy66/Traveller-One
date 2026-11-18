@@ -1,7 +1,7 @@
 /**
  * Paying the crew. Salaries fall due every four weeks (the rules' "month" for
  * a ship's running costs), counted from the day the game began. Unpaid months
- * add up until someone pays them, from the Ship's office or the bridge HUD;
+ * add up until someone pays them, from Admin or the bridge HUD;
  * with the auto-pay setting on, they are paid as they fall due if the account
  * can cover them.
  *
