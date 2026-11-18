@@ -116,6 +116,11 @@ async function main(): Promise<void> {
     // as fixed stars on the window. It takes only its faint reflection of the
     // surroundings.
     l.excludedMeshes.push(...shell.glass);
+    if (lamp.offCeiling && shell.ceiling) l.excludedMeshes.push(...shell.ceiling);
+    if (lamp.onlyCeiling) {
+      if (shell.ceiling?.length) l.includedOnlyMeshes = [...shell.ceiling];
+      else l.setEnabled(false);
+    }
     // Nor does it light anything outside (space.ts).
     if (!DEV_OLD.has("lamps")) space.keepInside(l);
     lights.push(l);

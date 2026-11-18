@@ -25,6 +25,12 @@ export const screenRedraw = { paused: false, together: false };
 const LED_SEGMENTS = 20;
 
 /**
+ * How far a chair stands from the middle of its console: near enough for the
+ * sitter's hands to rest on the desk (people.ts), their knees under it.
+ */
+const CHAIR_AT = 0.56;
+
+/**
  * The bar's colour for a level: green when full, through yellow and amber,
  * to red when very low. The same scale on every console.
  */
@@ -83,14 +89,28 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
   trim.roughness = f.grime ? 0.55 : 0.3;
   if (grime) trim.albedoTexture = grime;
 
-  const eye = new B.Vector3(...layout.eye);
-  const consoles = layout.consoles.map((s) => buildConsole(scene, s, body, trim, f, eye));
+  const consoles = layout.consoles.map((s) => buildConsole(scene, s, body, trim, f));
   const chair = makeChair(scene, body, f, grime);
-  for (const s of layout.consoles) {
+  for (const [i, s] of layout.consoles.entries()) {
     const c = chair.createInstance(`chair-${s.id}`);
-    c.position.set(s.x + s.faceX * 0.82, s.y ?? 0, s.z + s.faceZ * 0.82);
+    c.position.set(s.x + s.faceX * CHAIR_AT, s.y ?? 0, s.z + s.faceZ * CHAIR_AT);
     c.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
-    chairBadge(scene, c, s.id);
+    // The station's badge, where the player sees it: on the back of the chair, or, where the
+    // operator sits beyond the console, on the back of its pedestal beside the LED bar.
+    const b = badge(scene, s.id);
+    if (s.led === "back") {
+      b.parent = consoles[i]!.root;
+      b.position.set(-s.ledSide * 0.04, 0.35, 0.336);
+      b.rotation.y = Math.PI;
+    } else {
+      // Laid on the back of the backrest, which is tilted back: the same frame as that part of the chair.
+      const frame = new B.TransformNode(`badgeFrame-${s.id}`, scene);
+      frame.parent = c;
+      frame.position.set(0, 0.88, -0.27);
+      frame.rotation.x = -0.16;
+      b.parent = frame;
+      b.position.set(0, 0.06, -0.056);
+    }
     crewChairs.push({ chair: c, id: s.id, colour: station(s.id).colour });
   }
   // The captain's chair, where the view is from: the chair the others are copies of
@@ -131,7 +151,7 @@ export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
   return consoles;
 }
 
-function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.Material, f: Finish, eye: B.Vector3): Console {
+function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.Material, f: Finish): Console {
   const root = new B.TransformNode(`console-${s.id}`, scene);
   root.position.set(s.x, s.y ?? 0, s.z);
   // Local -z is the operator's side; turn it to face (faceX, faceZ).
@@ -148,16 +168,16 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
     return m;
   };
 
-  // Pedestal, recessed at the operator's knees.
-  const base = add(B.MeshBuilder.CreateBox("base", { width: w, height: 0.66, depth: 0.42 }, scene), body);
-  base.position.set(0, 0.33, 0.12);
+  // Pedestal, set well back under the desk: the operator's knees and feet go in front of it.
+  const base = add(B.MeshBuilder.CreateBox("base", { width: w, height: 0.76, depth: 0.28 }, scene), body);
+  base.position.set(0, 0.38, 0.19);
   const plinth = add(B.MeshBuilder.CreateBox("plinth", { width: w + 0.06, height: 0.06, depth: 0.6 }, scene), trim);
   plinth.position.set(0, 0.03, 0.06);
 
-  // Sloped desk top, raised at the back.
+  // Sloped desk top, raised at the back, at a height the seated crew's hands reach.
   const desk = new B.TransformNode("desk", scene);
   desk.parent = root;
-  desk.position.set(0, 0.8, 0.02);
+  desk.position.set(0, 0.9, 0.02);
   desk.rotation.x = -0.32;
   const top = add(B.MeshBuilder.CreateBox("top", { width: w + 0.04, height: 0.06, depth: 0.66 }, scene), body);
   top.parent = desk;
@@ -199,26 +219,16 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
   const edge = s.ledSide * (w / 2);
   if ((s.led ?? "end") === "end") {
     const front = add(B.MeshBuilder.CreatePlane("led", { width: 0.06, height: 0.56 }, scene), ledMat);
-    front.position.set(edge - s.ledSide * 0.05, 0.35, -0.095);
+    front.position.set(edge - s.ledSide * 0.05, 0.35, 0.045);
     const end = add(B.MeshBuilder.CreatePlane("led", { width: 0.06, height: 0.56 }, scene), ledMat);
-    end.position.set(edge + s.ledSide * 0.005, 0.35, -0.04);
+    end.position.set(edge + s.ledSide * 0.005, 0.35, 0.09);
     end.rotation.y = -s.ledSide * Math.PI / 2;
   } else {
-    // An upright bar in a slim housing standing on the desk's back corner, turned to
-    // face the player: above the desk, so a console in front of it doesn't hide it.
-    const mount = new B.TransformNode("ledMount", scene);
-    mount.parent = root;
-    mount.position.set(edge - s.ledSide * 0.07, 0.88, 0.36);
-    root.computeWorldMatrix(true);
-    mount.computeWorldMatrix(true);
-    const at = mount.getAbsolutePosition();
-    mount.rotation.y = Math.atan2(-(eye.x - at.x), -(eye.z - at.z)) - root.rotation.y;
-    const housing = add(B.MeshBuilder.CreateBox("ledHousing", { width: 0.09, height: 0.38, depth: 0.05 }, scene), trim);
-    housing.parent = mount;
-    housing.position.set(0, 0.19, 0.03);
-    const bar = add(B.MeshBuilder.CreatePlane("led", { width: 0.055, height: 0.33 }, scene), ledMat);
-    bar.parent = mount;
-    bar.position.set(0, 0.2, 0);
+    // Up the back of the pedestal, at that end: the face a console shows the
+    // player when its operator sits beyond it. Wider than the others, being seen aslant.
+    const bar = add(B.MeshBuilder.CreatePlane("led", { width: 0.09, height: 0.56 }, scene), ledMat);
+    bar.position.set(edge - s.ledSide * 0.065, 0.35, 0.335);
+    bar.rotation.y = Math.PI;
   }
 
   root.metadata = { screen: tex };
@@ -237,10 +247,10 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
 }
 
 /**
- * The station's badge on the back of its chair, facing the captain: an icon
- * and the name, in the station's colour.
+ * The station's badge, facing the captain: an icon and the name, in the
+ * station's colour. A plate 0.4 m square, facing -z; the caller places it.
  */
-function chairBadge(scene: B.Scene, chair: B.AbstractMesh, id: StationId): void {
+function badge(scene: B.Scene, id: StationId): B.Mesh {
   const st = station(id);
   const size = 256;
   const tex = new B.DynamicTexture(`badge-${id}`, { width: size, height: size }, scene, true);
@@ -278,16 +288,10 @@ function chairBadge(scene: B.Scene, chair: B.AbstractMesh, id: StationId): void 
   mat.emissiveColor = new B.Color3(0.55, 0.55, 0.55);
   mat.useAlphaFromDiffuseTexture = true;
   mat.specularColor = B.Color3.Black();
-  // Laid on the back of the backrest, which is tilted back: the same frame as that part of the chair.
-  const frame = new B.TransformNode(`badgeFrame-${id}`, scene);
-  frame.parent = chair;
-  frame.position.set(0, 0.88, -0.27);
-  frame.rotation.x = -0.16;
   const plane = B.MeshBuilder.CreatePlane(`badge-${id}`, { size: 0.4 }, scene);
-  plane.parent = frame;
-  plane.position.set(0, 0.06, -0.056);
   plane.material = mat;
   plane.isPickable = false;
+  return plane;
 }
 
 /** The badges' names: short enough to read across the bridge. */
@@ -378,7 +382,6 @@ function makeChair(scene: B.Scene, metalMat: B.Material, f: Finish, grime: B.Tex
   box(0.4, 0.05, 0.4, 0, 0.41, 0, metalMat);
   box(0.54, 0.09, 0.52, 0, 0.48, 0.02, pad);
   box(0.52, 0.66, 0.1, 0, 0.88, -0.27, pad, -0.16);
-  box(0.3, 0.17, 0.09, 0, 1.31, -0.34, pad, -0.16);
   for (const x of [-0.3, 0.3]) {
     box(0.06, 0.05, 0.36, x, 0.7, 0.0, pad);
     box(0.035, 0.2, 0.035, x, 0.6, -0.12, metalMat);

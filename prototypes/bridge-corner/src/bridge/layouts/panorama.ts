@@ -1,5 +1,6 @@
 import * as B from "@babylonjs/core";
 import { buildCanopy } from "../canopy";
+import { buildMedallion } from "../medallion";
 import { ShellBuilder, glowing, surface } from "../shell";
 import type { BridgeLayout, ConsoleSpec, Shell } from "../layout";
 
@@ -7,7 +8,8 @@ import type { BridgeLayout, ConsoleSpec, Shell } from "../layout";
  * The panorama bridge, for civilian ships of 600 tons and up: bright, clean
  * and roomy. One unbroken sheet of curved glass 160 degrees round the front,
  * with no mullions, under a solid coved roof (no glass above the eave), a pale
- * polished floor with a carpeted arc under the stations, white walls over a
+ * polished floor with a carpeted arc under the stations and the game's emblem
+ * inlaid in the middle of it (medallion.ts), white walls over a
  * light wood dado, and light panels overhead. Each station is a console of
  * its own on the arc, facing the glass; the captain's chair is on a low dais
  * at the back, and the view starts wide enough to take them all in.
@@ -99,8 +101,11 @@ async function build(scene: B.Scene): Promise<Shell> {
   s.arcStrip(light, DAIS[0], DAIS[1], 1.26, 0, Math.PI * 2, 0.22, 0.012, 64);
   s.cylinder(carpet, 1.05, 0.005, DAIS[0], 0.25, DAIS[1], 64);
 
+  // The open floor between the dais and the stations: the game's emblem, inlaid.
+  const medallion = buildMedallion(scene, C[0], 1.1, 1.7);
+
   const room = s.finish("panorama");
-  return { casters: [...room, ...canopy.frame], glass: [canopy.glass] };
+  return { casters: [...room, medallion, ...canopy.frame], glass: [canopy.glass] };
 }
 
 /** The stations on an arc of radius 4.8 round C, port to starboard, each facing out to the glass. */

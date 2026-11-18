@@ -18,7 +18,7 @@ export interface BridgeLayout {
   /** The view: where it starts, how far it turns, and the zoom (vertical field of view, radians). */
   view: { pitch: number; fov: number; minFov: number; maxFov: number; maxYaw: number };
   /** Interior lamps. */
-  lamps: { at: V3; colour: string; intensity: number; range?: number }[];
+  lamps: { at: V3; colour: string; intensity: number; range?: number; /** Does not light the shell's ceiling: for a lamp hung close under a low one. */ offCeiling?: boolean; /** Lights the shell's ceiling and nothing else. */ onlyCeiling?: boolean }[];
   /** In jump space, the light from outside: just beyond the window. */
   jumpLight: V3;
   /** Half the width of the area the sun's shadows cover. */
@@ -51,6 +51,8 @@ export interface Shell {
   casters: B.AbstractMesh[];
   /** Glass: the lamps and sun leave it out, and it casts no shadow. */
   glass: B.AbstractMesh[];
+  /** The ceiling, where it is low: lamps marked offCeiling leave it out. */
+  ceiling?: B.AbstractMesh[];
 }
 
 export interface ConsoleSpec {
@@ -67,9 +69,9 @@ export interface ConsoleSpec {
   ledSide: -1 | 1;
   /**
    * Where the LED bar goes: "end", up the operator's side at that end and round
-   * onto the end (seen from behind the operator); "back", an upright bar on the
-   * back corner at that end, turned to face the player (for a console whose
-   * back is to the player).
+   * onto the end (seen from behind the operator); "back", up the back of the
+   * pedestal at that end, with the station's badge beside it (for a console
+   * whose operator sits beyond it from the player).
    */
   led?: "end" | "back";
 }
