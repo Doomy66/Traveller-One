@@ -4,7 +4,7 @@
     {
       "name": "bridge-web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "prototypes/bridge-corner", "run", "web"],
+      "runtimeArgs": ["run", "web"],
       "port": 5180
     }
   ]

@@ -1,5 +1,5 @@
 /**
- * Where the ship is and when it is: the little game state the prototype has.
+ * The game state: where the ship is and when it is, and all it carries with it.
  * Kept in localStorage so both windows (bridge and terminal) see the same
  * thing, and a change in one shows up in the other through the storage event.
  *

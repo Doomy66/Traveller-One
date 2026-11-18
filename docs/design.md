@@ -61,7 +61,7 @@ The graphics should be high quality, beyond a typical three.js scene.
 There are four generic bridges. The game picks one by the ship's size and whether it is a warship (Ship-Design's military crewing), and the Settings tab can choose another:
 
 - **Cockpit**, under 200 tons (the Scout/Courier, Express Boat and small craft): cramped, grimy and workaday, about 5 m square, with braced windows wrapping round the front under a low ceiling of the aft floor's metal panels (1.95 m, no upper windows). Two seats up front with the view, Piloting and Astrogation; behind them four more facing each other across a narrow aisle, Comms and Engineering to port, Gunnery and the Ship's office to starboard. Those four sit beyond their consoles from the player, so each console carries its LED bar up the forward end of its back, with the station's badge beside it. The captain's jump seat is at the back.
-- **Flight deck**, 200 to 599 tons (the Far Trader and Free Trader): three desks under a glass canopy, the bridge the prototype started with.
+- **Flight deck**, 200 to 599 tons (the Far Trader and Free Trader): three desks under a glass canopy, the bridge the game started with.
 - **Panorama bridge**, 600 tons and up for civilian ships (the Subsidised Liner, Swan, Mercenary Cruiser): bright and clean, one unbroken sheet of curved glass round the front (no mullions) under a solid coved roof, white walls and wood, and a separate console for each station on an arc facing the glass. The captain's chair is on a low dais at the back; the view starts wide enough to take in all six.
 - **Command deck**, 600 tons and up for warships (the Broadsword, Kinunir, Azhanti): a round room with the captain's chair raised in the middle (the pilot's, with no captain), Piloting and Astrogation forward and below it facing a broad window (one flat pane, 8.3 m wide, nothing across it), and the other four on a raised ring behind a rail, against the walls, two a side and next to each other.
 
@@ -107,7 +107,7 @@ The universe is a PlanetHex document: a whole sector (such as the imported Spinw
 - Each system is generated from its hex's seed, with the published profile, PBG and stars laid on top. A system somebody has worked on in PlanetHex is used as saved.
 - Each world's surface, clouds and climate come from its seed and profile.
 
-The prototype reads `Spinward Marches.sector` from the PlanetHex saves folder by default; `TRAVELLER_UNIVERSE` points it at another file.
+The game reads `Spinward Marches.sector` from the PlanetHex saves folder by default; `TRAVELLER_UNIVERSE` points it at another file.
 
 ## Console indicators
 
@@ -145,16 +145,15 @@ There is no separate player character. The crew are the player characters, all p
 
 - The core gameplay loop: what the player does from minute to minute and from week to week.
 - How the player starts: with a ship and mortgage, the result of mustering out, or something else.
-- Trade depth: speculative trade, freight, passengers, mail, ship running costs, smuggling.
 - Combat: ship-to-ship, personal combat, boarding. How combat looks from the bridge.
 - Story: a main campaign, a sandbox, or both.
-- Whether crew appear on the bridge as 3D characters. This decides most of the art cost.
 - Whether the player can leave their seat, walk the ship or go down to a starport.
 - What the star map shows: borders, X-boat routes, trade lanes, travel zones. Whether it zooms smoothly from sector to planet.
-- Where the star map sits: on a terminal, on a holographic table on the bridge, or both.
 - Platforms: Windows only, or Mac and Linux too.
 
-## Technology (undecided)
+Settled since: trade depth (speculative trade, freight, passengers, mail, running costs and smuggling are all in, the seventh to tenth passes); the crew appear on the bridge as 3D figures (Quaternius, see Art); the star map sits on the Astrogation terminal.
+
+## Technology
 
 Things the choice has to satisfy:
 
@@ -171,11 +170,11 @@ Two monitors and the graphics target both favour an installable app over a brows
 | Unreal or Unity | Port the engines to C++ or C#, or embed a JavaScript runtime | Highest |
 | Hybrid: Unreal or Unity draws the bridge and the view outside, and the terminals are web interfaces running the TypeScript engines | Direct for the terminals | Highest for 3D |
 
-Unreal is ruled out for now: the development laptop has a 4 GB NVIDIA T600, which cannot run Unreal 5 at the quality the game is aiming for. The remaining candidates are Electron + Babylon.js (recommended), Godot 4 and Unity 6.
+Unreal is ruled out for now: the development laptop has a 4 GB NVIDIA T600, which cannot run Unreal 5 at the quality the game is aiming for. The remaining candidates were Electron + Babylon.js, Godot 4 and Unity 6. Chosen: Electron + Babylon.js, which the game is built on.
 
-### Prototype: bridge corner (2026-11-16)
+### First build (2026-11-16)
 
-`prototypes/bridge-corner` tests Electron + Babylon.js. It has one small-ship bridge built from the Quaternius Modular Sci-Fi MegaKit (CC0), five clickable consoles with live screens, sunlight and shadows through the windows, generated stars and a placeholder planet, and a terminal window on the second monitor with a star map drawn without hexes.
+The game began as a test of Electron + Babylon.js, and grew from there (the source is at the top of this repository: `src/`, `electron/`, `public/`). The first build had one small-ship bridge built from the Quaternius Modular Sci-Fi MegaKit (CC0), five clickable consoles with live screens, sunlight and shadows through the windows, generated stars and a placeholder planet, and a terminal window on the second monitor with a star map drawn without hexes.
 
 On the T600 at 1920 x 1009 with no frame cap it ran at about 127 fps on high quality, 224 on medium and 339 on low. Two windows on two monitors worked with no workarounds. Its README lists the controls and credits.
 
@@ -186,7 +185,7 @@ Second pass, after the first look:
 - The view is from a captain's chair at the back, so all five positions are in sight. The mouse wheel zooms.
 - Every position has an empty chair. Whether crew sit in them is still open.
 - Changing station on the terminal turns the bridge view to that console.
-- Frame rate after these changes is not yet measured: during testing the GPU was clocked down to 300 MHz and shared with a second copy of the prototype.
+- Frame rate after these changes is not yet measured: during testing the GPU was clocked down to 300 MHz and shared with a second copy of the game.
 
 Third pass: real data from PlanetHex.
 
@@ -195,7 +194,7 @@ Third pass: real data from PlanetHex.
 - Piloting shows the current system as PlanetHex generates it: star, orbits, worlds, belts, gas giants with their moons, where each body is on today's date, the habitable zone and the star's jump shadow. Clicking a body gives its distance and travel time at the ship's thrust, and the panel gives how far the ship must run to clear every jump shadow.
 - The world outside the window is the current main world, drawn from PlanetHex's equirectangular plate, with its cloud cover and an atmosphere rim to match the profile. It changes when the ship jumps.
 - Fuel, cargo, condition, maintenance and faults are tracked, and each console's LED bar shows one of them.
-- The prototype uses PlanetHex's source directly from its checkout beside this repository. The real game still has to settle how the repositories share code.
+- The game uses PlanetHex's source directly from its checkout beside this repository. It still has to settle how the repositories share code.
 
 Fourth pass: travel, time and the ship's own figures.
 
@@ -241,6 +240,12 @@ Big pieces:
 - A proper landed view: terrain, time of day, weather.
 - Figures for the other species (Aslan, Vargr and the rest are drawn as humans).
 
+To look at in play (built and type-checked, not yet seen running, the browser pane being hidden):
+
+- The ship's turn through a fast-forwarded trip, and the turn on arrival spread over the approach.
+- Skimming: the giant staying in view through the dive, and the horizon at each bridge's window middle.
+- The asteroid belt in orbit and docked (landed was checked at Macene).
+
 Sixth pass: the crew from Traveller-Char-Gen.
 
 - The crew are the posts the ship design calls for (the Far Trader's sheet: pilot, astrogator, engineer, gunner, steward), each filled by Char-Gen's crew roller: full lifepath NPCs rolled until one has the post's skill. Species are drawn as Char-Gen draws them for NPCs. Engineers are rolled for any of j-drive, m-drive or power, as Char-Gen does by default, so they come with a mix of specialities; their post skill and pay follow the best of the three, and the jump check uses j-drive (Engineer 0 for an engineer trained only in another). The crew are seeded per game, rolled once (about 50 ms) and kept.
@@ -253,7 +258,7 @@ Sixth pass: the crew from Traveller-Char-Gen.
 - The terminal has a Settings tab (key 0) for graphics quality (High, Medium, Low; Q on the bridge still cycles it and saves the choice), the jump-space style (Vortex, Ink, Membrane, or a different one each jump), where the terminal opens (automatic: its own window on a second monitor, a pop-up over the bridge otherwise; always its own window, beside the bridge on one monitor; or always a pop-up, which closes the terminal window), paying salaries automatically, and pooling ship shares and credits. Changes take effect at once in both windows; the terminal choice applies the next time a station is opened from the bridge.
 - Salaries fall due every four weeks, counted from the day the game began. When pay is due, the terminal header and the bridge HUD show what is owed with a Pay button, and the office shows it with the days overdue (or, when nothing is owed, the next pay day). Unpaid months add up. Pay is refused if the account cannot cover it. An auto-pay setting (off by default) pays as salaries fall due.
 - The jump checks use the real crew: the astrogator's Astrogation and EDU to plot, the engineer's Engineer (j-drive) and EDU to divert power.
-- Who sits where is chosen by the game: at each console, the best of its post's holders at its work (skill plus characteristic DM). Still to come: choosing by hand, and what happens when the crew go unpaid.
+- Who sits where is chosen by the game: at each console, the best of its post's holders at its work (skill plus characteristic DM). Still to come: choosing by hand. (What happens when the crew go unpaid came in the ninth pass.)
 
 
 Seventh pass: trade.
@@ -272,7 +277,7 @@ Eighth pass: Engineering, the status and maintenance desk.
 - The power sliders are gone (Mongoose has no such mechanic; they only moved two LED bars). Engineering shows the ship's state from its design: hull and hull points, Thrust, Jump, power, fuel, hold and spare parts.
 - Fuel can be bought there as well as at Piloting (CRB pp154, 156-157, 185, 257): refined at Cr500 a ton at class A and B starports, unrefined at Cr100 at C and D, 1D hours; skimmed unrefined from a gas giant with fuel scoops, 1D hours (no processor needed). A fuel processor refines 20 tons a day per ton of processor, so it can refine what was skimmed or bought unrefined. The tanks keep track of how much is unrefined: it is burnt first, and any aboard is DM-2 on the jump roll. Each period of maintenance skipped is DM-1 on it too, and jumping inside the 100-diameter limit is DM-4, as the book has it.
 - Mortgage (Core Rulebook): the bank lends the ship's price less the ship shares counting against it, and is paid 1/240 of that every four weeks for 480 payments, twice what it lent. Three numbers are kept apart: the price (the design's), the amount repaid (only Settings can change it; the Ship's office pays), and the ship shares, which come and go with the crew who pool them. Payments are worked out afresh from those. Falling behind (house rule): each missed payment costs a 10% late fee; two behind, the bank flags the ship (10% more for fuel, spares and overhauls, and no freight or mail contracts, at Imperial class A and B starports); three behind, a final demand of 28 days; ignored, the ship is repossessed at the next class A or B starport and sold for half its price, any surplus to the account, and the stations close until another ship is chosen in Settings. Refinancing at a class A or B starport rolls the arrears, fees and a 2% charge into the loan and cuts the payments by a quarter (more of them, more in all), and clears the flag and demand.
-- Skimming a gas giant is shown on the bridge while the "Skimming fuel" task runs (bridge/skim.ts), following the task so a fast-forward speeds it up: a dive (the giant swells), the skim (nose down a little, a cloud deck in the giant's own texture and colours racing past below, a haze band at the horizon, cloud puffs and wisps whipping by, a little buffeting) and a climb back to orbit.
+- Skimming a gas giant is shown on the bridge while the "Skimming fuel" task runs (bridge/skim.ts), following the task so a fast-forward speeds it up: a dive (the giant swells), the skim (level over the cloud tops, the horizon across the middle of the window ahead; a cloud deck in the giant's own texture and colours racing past below, a haze band at the horizon, cloud puffs and wisps whipping by, a little buffeting) and a climb back to orbit.
 - Piloting's system map marks every starport with a ring in its class colour and the class after the name ("Regina starport A").
 - Shipyard (Comms, docked or landed at a class A or B starport; Core Rulebook p188 for what yards build, the Outdated Ships and Spacecraft Quirks tables; stock is a house rule): class A builds any starship new at full price and has 1D-2 used ships (DM-2 on age: younger, sound, no faults); class B builds no starships and has 1D-1 used ones (DM+1: older, hull 70-95%, a fault or two). Used stock is trader-sized (600 t or less), rolled per port and four-week period. The old ship trades in at 75% of its price less what is still owed of its loan (not the interest to come); the new ship starts its own mortgage on its price. Quirks with effects so far: maintenance halved or doubled, DM-1 to repairs, DM-1 to Broker (black-listed); the rest are listed only.
 - Freight and mail go to worlds up to two jumps away, along courses the ship can refuel on (shared/route.ts). Freight pays the book's rate for the parsecs travelled in all (2 + 2 pc pays the 4 pc rate, Cr4,400 a ton; the table stops at 6 pc), the traffic roll takes DM-1 a parsec past the first, and it is due in 21 days a jump. The book's lots are rolled as it says and added up: the player takes any number of tons up to the total (simplified; partial lots allowed). Mail stays all or nothing, by the book.
@@ -400,3 +405,14 @@ Chairs, desks and hands (2026-11-18):
 - The panorama bridge's open floor, between the dais and the stations, has the game's emblem let into it in brass and dark stone (medallion.ts): a sixteen-point compass star with "TRAVELLER ONE" at its heart and the ship's class and name round the rim (class forward, name nearest the captain). It is drawn once as the bridge is built and kept as two textures. There was no logo to use, so this one is drawn in code; a real one would go in its place.
 - The command deck's wall has a display in every bay between its ribs, above the crew's heads (wallscreens.ts): twelve readouts of nothing in particular (bars, traces, a plot, dials, a hull in outline, blocks standing for words), and in the two bays by the window the game's emblem, let into the wall in brass and dark stone as it is into the panorama bridge's floor (bent to the wall's curve, not a lit sign). None of them changes: the readouts are drawn once into one shared picture and are one mesh, the emblems another, so they cost two draw calls and nothing from frame to frame.
 - The eight bays of the command deck's wall that no station uses each have a console nobody works: the same desk, its screen dark, no LED bar, an empty chair (`spares` in the layout). All eight together are three meshes, and their chairs are copies of the one chair.
+
+Eleventh pass (2026-11-18): the bridge in motion, contraband marks and jettisoning.
+
+- Astrogation, on a course of several jumps, has a button for the next stop's system map beside the one for the destination's; the "Arrive at" list names the next stop.
+- Another system's map (from afar) draws no ship and no line from it: the line ran from the ship, parked off the map, to the body clicked.
+- Traffic outside the windows turns with the ship, as the world and the highport do, so it keeps its place in space while the ship manoeuvres (ships.ts: setAngle).
+- The ship's turns only go forward. Fast-forward squeezes a trip's real time, and the turn, worked out from that, used to start again from the beginning; a hold or an encounter that added hours counted as a new trip and turned the ship again. The turn on setting out takes three seconds; the turn that puts the body where it sits in orbit now runs through the second half of the approach, as the ship slows, instead of in the last three seconds (on a fast-forward that was a separate swing just before arriving).
+- Skimming: the giant stays until the cloud deck has covered it (it went at 70% of the dive, leaving a moment of empty space), and the ship skims level, pulled up, with the horizon across the middle of the window ahead. Each bridge measures that when it is built, from the glass dead ahead of the eye (main.ts: windowMiddle): about level on the cockpit, 0.03 rad up on the panorama bridge, 0.035 on the command deck, 0.165 on the flight deck. The deck was tilted nose down, which put the horizon well above the window's middle.
+- Asteroid belts show only in orbit, docked or landed at the belt: not under way (the field is laid out round the ship and neither turned nor moved as it manoeuvred) or out in open space. Landed at a belt's starport the field is lifted a kilometre overhead, clear of the port's buildings, and the port's own rock, which is the ground underfoot, is not drawn.
+- The market's expected sale prices mark with 🚫 any world listed where the good is illegal (its tooltip gives the ban's Law Level and the world's). The Route view no longer prices a banned stop at its open market, where it can't be sold: such a stop shows its black market's price, or not at all if it has none.
+- Trade goods can be jettisoned (Dump in the hold) when the ship is out in space or under way, not docked, landed or in jump: they are lost with what was paid for them, and logged. A way to be rid of contraband before a search. Freight and mail could already be dumped anywhere.

@@ -8,14 +8,14 @@ const { universePath } = require("./electron/universe-path.cjs") as { universePa
 
 /**
  * PlanetHex's engine, used straight from its own checkout beside this one
- * (D:\GitHub\PlanetHex). A prototype shortcut: the real game will settle how
- * it shares code with the other repositories.
+ * (D:\GitHub\PlanetHex). How the repositories share code is still to be
+ * settled; for now each is read from its checkout.
  */
-const PLANETHEX = resolve(import.meta.dirname, "../../../PlanetHex/src");
+const PLANETHEX = resolve(import.meta.dirname, "../PlanetHex/src");
 /** Traveller-Ship-Design's engine and catalogue, the same way. */
-const SHIPDESIGN = resolve(import.meta.dirname, "../../../Traveller-Ship-Design/src");
+const SHIPDESIGN = resolve(import.meta.dirname, "../Traveller-Ship-Design/src");
 /** Traveller-Char-Gen's engine, for the crew. */
-const CHARGEN = resolve(import.meta.dirname, "../../../Traveller-Char-Gen/src");
+const CHARGEN = resolve(import.meta.dirname, "../Traveller-Char-Gen/src");
 
 /**
  * Serves the universe file at /universe in development, for the browser-only
