@@ -70,6 +70,9 @@ The save lives in `%APPDATA%\TravellerOne`; Settings can save and load it as a
 - Universal Base Characters and Universal Animation Library (Standard) by
   Quaternius, CC0, for the crew.
 - Hangar Interior HDRI from Poly Haven, CC0.
+- The icon's planet glyph is from Tabler Icons by Paweł Kuna, MIT
+  (`public/LICENSE-tabler-icons.txt`), on the same tile as the sister apps'
+  icons. `public/icon.svg` is the source; `electron/icon.ico` is made from it.
 - Everything else (canopies, stars, worlds, consoles, chairs, screens, the
   highport) is drawn by code.
 

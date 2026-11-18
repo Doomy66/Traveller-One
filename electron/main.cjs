@@ -66,6 +66,8 @@ function makeWindow(display, page, title, query, maximize = true) {
   const win = new BrowserWindow({
     x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height, title,
     backgroundColor: "#000000",
+    // The game's icon (public/icon.svg, made into a .ico): the title bar and the taskbar.
+    icon: path.join(__dirname, "icon.ico"),
     autoHideMenuBar: true,
     // Not throttled in the background: a window reloaded while covered or minimised still finishes loading.
     webPreferences: { preload, contextIsolation: true, sandbox: true, backgroundThrottling: false },

@@ -2,9 +2,9 @@ import * as B from "@babylonjs/core";
 import { SHIP } from "../shared/ship";
 
 /**
- * The game's emblem let into a polished floor: a compass star in brass and
- * dark stone, "TRAVELLER ONE" at its heart, and the ship's class and own name
- * round the rim. Drawn in code, twice: once in colour, once as how rough and
+ * The game's emblem let into a polished floor, after its icon: a planet in dark
+ * stone and brass with its ring sweeping round it, "TRAVELLER ONE" across its
+ * face, small stars about it, and the ship's class and own name round the rim. Drawn in code, twice: once in colour, once as how rough and
  * how metallic each part is, so the brass shines as metal in the stone.
  *
  * Drawn once, as the bridge is built, and kept as two textures: after that it
@@ -62,6 +62,16 @@ function spaced(ctx: CanvasRenderingContext2D, text: string, y: number, px: numb
 
 function draw(ctx: CanvasRenderingContext2D, p: Palette): void {
   const c = SIZE / 2, R = SIZE / 2;
+  const star = (x: number, y: number, r: number, w: number, fill: string) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const len = i % 2 ? w : r, t = (i * Math.PI) / 4;
+      ctx.lineTo(x + Math.sin(t) * len, y - Math.cos(t) * len);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
   const disc = (r: number, fill: string) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(c, c, r * R, 0, Math.PI * 2); ctx.fill(); };
   ctx.fillStyle = p.stone;
   ctx.fillRect(0, 0, SIZE, SIZE);
@@ -78,50 +88,38 @@ function draw(ctx: CanvasRenderingContext2D, p: Palette): void {
   const name = SHIP.name.toUpperCase().slice(0, 28);
   arcText(ctx, name, 0.868 * R, Math.PI, name.length > 18 ? 46 : 58, true);
   // A small star between the two, either side.
-  for (const a of [Math.PI / 2, -Math.PI / 2]) {
-    ctx.save();
-    ctx.translate(c + Math.sin(a) * 0.868 * R, c - Math.cos(a) * 0.868 * R);
-    ctx.beginPath();
-    for (let i = 0; i < 8; i++) {
-      const r = i % 2 ? 6 : 20, t = (i * Math.PI) / 4;
-      ctx.lineTo(Math.sin(t) * r, -Math.cos(t) * r);
-    }
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
+  for (const a of [Math.PI / 2, -Math.PI / 2]) star(c + Math.sin(a) * 0.868 * R, c - Math.cos(a) * 0.868 * R, 20, 6, p.brass);
+
+  // A scatter of small stars in the field, the same every time.
+  let seed = 7;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let k = 0; k < 22; k++) {
+    const a = rnd() * Math.PI * 2, d = (0.5 + rnd() * 0.24) * R, r = 4 + rnd() * 7;
+    star(c + Math.sin(a) * d, c - Math.cos(a) * d, r, r * 0.3, p.brass);
   }
 
-  // The compass star: sixteen points, the forward one longest, each split into a brass face and a dark one.
-  const points: [number, number][] = [];
-  for (let i = 0; i < 16; i++) points.push([(i * Math.PI) / 8, i === 0 ? 0.76 : i % 4 === 0 ? 0.68 : i % 2 === 0 ? 0.55 : 0.42]);
-  // Shortest first, so the long points lie over them.
-  for (const [a, len] of [...points].sort((x, y) => x[1] - y[1])) {
-    const half = len > 0.6 ? 0.2 : len > 0.5 ? 0.17 : 0.13, waist = 0.2;
-    const tip: [number, number] = [c + Math.sin(a) * len * R, c - Math.cos(a) * len * R];
-    for (const [side, fill] of [[-1, p.brass], [1, p.navy]] as const) {
-      ctx.fillStyle = fill;
-      ctx.beginPath();
-      ctx.moveTo(c, c);
-      ctx.lineTo(c + Math.sin(a + side * half) * waist * R, c - Math.cos(a + side * half) * waist * R);
-      ctx.lineTo(...tip);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  // A fine ring through the star.
-  ctx.strokeStyle = p.brass;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.arc(c, c, 0.5 * R, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // The heart: the name of the game.
-  disc(0.33, p.brass);
-  disc(0.31, p.navy);
+  // The game's icon: a planet with its ring. The ring is drawn whole, the planet over it, then the
+  // ring's near half again, so it passes behind the planet and sweeps across in front of it.
+  const tilt = 0.36, rx = 0.7 * R, ry = 0.2 * R, band = 16;
+  const ring = (from: number, to: number) => {
+    ctx.lineCap = "round";
+    ctx.strokeStyle = p.navy;
+    ctx.lineWidth = band + 10;
+    ctx.beginPath(); ctx.ellipse(c, c + 0.04 * R, rx, ry, tilt, from, to); ctx.stroke();
+    ctx.strokeStyle = p.brass;
+    ctx.lineWidth = band;
+    ctx.beginPath(); ctx.ellipse(c, c + 0.04 * R, rx, ry, tilt, from, to); ctx.stroke();
+  };
+  ring(0, Math.PI * 2);
+  // The planet: dark stone edged in brass, with the name of the game across its face.
+  disc(0.42, p.brass);
+  disc(0.40, p.navy);
   ctx.fillStyle = p.brass;
-  spaced(ctx, "TRAVELLER", c - 44, 40, 600);
-  ctx.fillRect(c - 112, c - 12, 224, 3);
-  spaced(ctx, "ONE", c + 44, 84, 700);
+  spaced(ctx, "TRAVELLER", c - 66, 40, 600);
+  ctx.fillRect(c - 112, c - 34, 224, 3);
+  spaced(ctx, "ONE", c + 14, 84, 700);
+  // The ring's near side, in front of the planet.
+  ring(0.08, Math.PI - 0.08);
 }
 
 /** The emblem as a square picture in these colours, the disc filling it. Drawn once. */

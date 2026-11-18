@@ -1,0 +1,17 @@
+<!-- The `planet` glyph is from Tabler Icons by Pawel Kuna, MIT licence.
+     Full text in LICENSE-tabler-icons.txt beside this file. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="52" fill="#14161a" />
+  <rect x="4" y="4" width="248" height="248" rx="48" fill="none" stroke="#2e333c" stroke-width="4" />
+  <g
+    transform="translate(40 40) scale(7.333)"
+    fill="none"
+    stroke="#e0b341"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    <path d="M18.816 13.58c2.292 2.138 3.546 4 3.092 4.9c-.745 1.46 -5.783 -.259 -11.255 -3.838c-5.47 -3.579 -9.304 -7.664 -8.56 -9.123c.464 -.91 2.926 -.444 5.803 .805" />
+    <path d="M12 12m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" />
+  </g>
+</svg>
