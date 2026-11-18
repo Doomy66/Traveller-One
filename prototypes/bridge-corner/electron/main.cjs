@@ -23,7 +23,8 @@ app.setName("TravellerOne");
     }
     console.log(`[save] copied the save from ${old} to ${data}`);
   }
-  app.setPath("userData", data);
+  // TRAVELLER_USERDATA=<folder> runs on a save of its own (for measuring and pictures), leaving the player's alone.
+  app.setPath("userData", process.env.TRAVELLER_USERDATA || data);
 }
 
 // One copy of the game at a time: a second would share the save. Starting it again brings the running one forward.
@@ -100,9 +101,11 @@ app.whenReady().then(() => {
   // The bridge opens the terminal window on a second monitor itself, if the settings want one there.
 
   bridge.on("closed", () => { bridge = null; terminal?.close(); app.quit(); });
+  // TRAVELLER_ONTOP=1 keeps the bridge in front while measuring: a covered window reports a false frame rate.
+  if (process.env.TRAVELLER_ONTOP) bridge.setAlwaysOnTop(true);
   // Developing: the bridge's frame-rate reports ("[perf] ...") printed where the dev server runs.
   if (DEV_URL) {
-    bridge.webContents.on("console-message", (e) => { const m = String(e.message); if (m.startsWith("[perf]") || m.startsWith("[dbg]") || e.level === "error") console.log(`bridge: ${m}`); });
+    bridge.webContents.on("console-message", (e) => { const m = String(e.message); if (process.env.TRAVELLER_LOGALL || m.startsWith("[perf]") || m.startsWith("[dbg]") || e.level === "error") console.log(`bridge: ${m}`); });
   }
 
   // Test hook: TRAVELLER_CAPTURE=<folder> saves screenshots of both windows

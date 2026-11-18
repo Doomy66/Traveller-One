@@ -1,32 +1,34 @@
 import * as B from "@babylonjs/core";
 import { gameNow } from "../shared/clock";
 import { STATIONS, station, type StationId } from "../shared/stations";
-import { buildRoom } from "./room";
+import { LAYOUTS } from "./layouts";
+import { bridgeOf } from "../shared/bridges";
 import { buildSpace } from "./space";
-import { buildConsoles, chairs, crewChairs, showIndicator, type Console } from "./consoles";
+import { buildConsoles, chairs, crewChairs, screenRedraw, showIndicator, type Console } from "./consoles";
+import type { BridgeLayout } from "./layout";
 import { seatCrew } from "./seated";
 import { makePeople } from "./people";
 import { buildSkim } from "./skim";
+import { merging } from "./merge";
 import { buildBelt } from "./belt";
 import { portOf } from "../shared/bodies";
 import { mortgageState, payMortgage } from "../shared/mortgage";
 import { storedCrew } from "../shared/looks";
 import { CREW_KEY } from "../shared/payroll";
-import { buildCanopy } from "./canopy";
 import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, UNIVERSE_REV_KEY } from "../shared/universe";
-import { SHIP_KEY } from "../shared/ship";
+import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
 import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
-import { lookOf, type WorldLook } from "./world";
+import { lookOf, surfaceWorker, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
 import { starportOf } from "../shared/starport";
 import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, type Location } from "../shared/travel";
 import { contactsIn, contactPosition, kmBetween, type Contact } from "../shared/traffic";
 import { buildShips } from "./ships";
 import { buildHighport } from "./highport";
-import { BODY_BEARING } from "./space";
+import { BODY_BEARING, nearestFirst } from "./space";
 import { buildStreaks } from "./streaks";
 import { nearStars, skySeed } from "../shared/sky";
 import { buildJumpSpace, JUMP_STYLES } from "./jumpspace";
@@ -50,10 +52,27 @@ setTimeout(() => {
 const where = document.getElementById("where")!;
 const target = document.getElementById("target")!;
 
+/**
+ * Developing: VITE_OLD=lamps,order,... brings back the slower way of doing each named thing, to
+ * measure it against the new (the profiler below switches some of them in turn while running).
+ */
+const DEV_OLD = new Set<string>(import.meta.env.DEV ? [String(import.meta.env.VITE_OLD ?? ""), new URLSearchParams(location.search).get("old") ?? ""].join(",").split(",").filter(Boolean) : []);
+if (DEV_OLD.has("all")) for (const k of ["alpha", "lamps", "jumpLight", "order", "windows", "screens", "bake", "merge", "worker"]) DEV_OLD.add(k);
+const startedOld = new Set(DEV_OLD);
+const dev: { old: Set<string>; jumpLight: B.PointLight | null; warmed: boolean; holdWarm: boolean } = { old: DEV_OLD, jumpLight: null, warmed: false, holdWarm: import.meta.env.DEV && !!import.meta.env.VITE_PROFILE_NOWARM };
+
 
 async function main(): Promise<void> {
-  const engine = new B.Engine(canvas, true, { stencil: true, antialias: true, powerPreference: "high-performance" }, true);
+  // The canvas has no alpha channel: nothing shows through it (the page behind is black), and an
+  // opaque canvas is one less layer for the browser to blend. It keeps its own anti-aliasing:
+  // without it High quality drew with heavy colour fringes (Medium and Low were unharmed).
+  const engine = new B.Engine(canvas, true, { stencil: true, antialias: true, alpha: DEV_OLD.has("alpha"), powerPreference: "high-performance" }, true);
   const scene = new B.Scene(engine);
+  // The bridge does its own picking (setupStations), against the consoles alone: Babylon's own pick
+  // of the whole scene on every move, press and release of the mouse found nothing anyone used.
+  scene.skipPointerMovePicking = true;
+  scene.skipPointerDownPicking = true;
+  scene.skipPointerUpPicking = true;
   scene.clearColor = new B.Color4(0, 0, 0, 1);
   scene.ambientColor = new B.Color3(0.02, 0.02, 0.03);
   (window as unknown as { __scene: B.Scene }).__scene = scene;
@@ -64,49 +83,58 @@ async function main(): Promise<void> {
   scene.environmentTexture = env;
   scene.environmentIntensity = 0.25;
 
-  // In the captain's chair at the back of the bridge, looking forward.
-  const camera = new B.UniversalCamera("eye", new B.Vector3(3.2, 1.3, -0.85), scene);
+  // The ship's bridge: by its size and whether it is a warship, or as chosen on the Settings tab.
+  const layout = LAYOUTS[bridgeOf(SHIP, readSettings().bridge)];
+  // In the captain's chair, looking forward.
+  const camera = new B.UniversalCamera("eye", new B.Vector3(...layout.eye), scene);
   camera.inputs.clear();
   camera.minZ = 0.05;
   camera.maxZ = 20000;
-  camera.fov = 1.2;
+  camera.fov = layout.view.fov;
 
   const t0 = performance.now();
   const stage = (s: string) => console.log(`[bridge] ${s} at ${(performance.now() - t0).toFixed(0)} ms`);
+  merging.off = DEV_OLD.has("merge");
+  surfaceWorker.off = DEV_OLD.has("worker");
   const space = await buildSpace(scene);
+  if (DEV_OLD.has("order")) scene.setRenderingOrder(0, null);
+  screenRedraw.together = DEV_OLD.has("screens");
   stage("space built");
-  const { kit } = await buildRoom(scene);
-  stage("room loaded");
-  const canopy = buildCanopy(scene);
-  const consoles = buildConsoles(scene);
+  const shell = await layout.build(scene);
+  stage(`room loaded: ${layout.id}`);
+  const consoles = buildConsoles(scene, layout);
 
-  // Interior lights: cool overheads and a warm fill from the back.
+  // Interior lights, the bridge's own.
   const lights: B.PointLight[] = [];
-  for (const [x, z, c, i] of [
-    [1.0, 1.2, "#bfe4ff", 6], [5.4, 1.2, "#bfe4ff", 6], [3.2, 3.2, "#9fd0ff", 5], [3.2, -0.6, "#ffd9b0", 3],
-  ] as const) {
-    const l = new B.PointLight(`lamp${lights.length}`, new B.Vector3(x, z > 1.6 ? 3.0 : 2.25, z), scene);
-    l.diffuse = B.Color3.FromHexString(c);
-    l.intensity = i;
-    l.range = 9;
-    // The canopy glass is near-perfectly smooth: lit by the lamps it shows each
+  for (const lamp of layout.lamps) {
+    const l = new B.PointLight(`lamp${lights.length}`, new B.Vector3(...lamp.at), scene);
+    l.diffuse = B.Color3.FromHexString(lamp.colour);
+    l.intensity = lamp.intensity;
+    l.range = lamp.range ?? 9;
+    // The window glass is near-perfectly smooth: lit by the lamps it shows each
     // one as a sharp highlight (twice, glass being drawn both sides), which read
     // as fixed stars on the window. It takes only its faint reflection of the
     // surroundings.
-    l.excludedMeshes.push(canopy.glass);
+    l.excludedMeshes.push(...shell.glass);
+    // Nor does it light anything outside (space.ts).
+    if (!DEV_OLD.has("lamps")) space.keepInside(l);
     lights.push(l);
   }
-  space.sun.excludedMeshes.push(canopy.glass);
+  space.sun.excludedMeshes.push(...shell.glass);
+  space.setInteriorSun(layout.sunlight === true);
 
   // Shadows from the sun through the windows. Glass and space cast none.
-  const shadows = new B.ShadowGenerator(2048, space.sun);
-  shadows.usePercentageCloserFiltering = true;
-  shadows.filteringQuality = B.ShadowGenerator.QUALITY_MEDIUM;
-  shadows.bias = 0.0015;
-  shadows.normalBias = 0.02;
+  // Only on a bridge that has the sun indoors (none does now): otherwise there is no shadow map to keep.
+  const shadows = layout.sunlight === true ? new B.ShadowGenerator(2048, space.sun) : null;
+  if (shadows) {
+    shadows.usePercentageCloserFiltering = true;
+    shadows.filteringQuality = B.ShadowGenerator.QUALITY_MEDIUM;
+    shadows.bias = 0.0015;
+    shadows.normalBias = 0.02;
+  }
   // The crew at their consoles: Quaternius figures, or the plain ones made in code, or none (C switches).
   // Seated once the game (and so the crew) is known, below.
-  const people = makePeople(scene, crewChairs);
+  const people = makePeople(scene, crewChairs, !DEV_OLD.has("bake"));
   const seated = seatCrew(scene, crewChairs);
   seated.setVisible(false);
   const CREW_MODES = ["people", "plain", "off"] as const;
@@ -120,6 +148,8 @@ async function main(): Promise<void> {
     (window as unknown as { __bridge: unknown }).__bridge = {
       crew: (m: (typeof CREW_MODES)[number]) => setCrew(m),
       scene,
+      // For pictures to compare: the grain is random, so two frames never match with it on.
+      still: () => { pipeline.grainEnabled = false; screenRedraw.paused = true; },
       bench: (frames = 60) => {
         const gl = (engine as B.Engine)._gl as WebGL2RenderingContext;
         scene.render(); gl.finish();
@@ -129,19 +159,24 @@ async function main(): Promise<void> {
       },
     };
   }
-  const casters = [...kit.meshes, ...canopy.frame, ...chairs, ...seated.meshes, ...consoles.flatMap((c) => c.meshes)].filter(
-    (m) => !(m.material?.metadata as { glass?: boolean } | undefined)?.glass,
+  const glassSet = new Set(shell.glass);
+  const casters = [...shell.casters, ...chairs, ...seated.meshes, ...consoles.flatMap((c) => c.meshes)].filter(
+    (m) => !glassSet.has(m) && !(m.material?.metadata as { glass?: boolean } | undefined)?.glass,
   );
-  for (const m of casters) shadows.addShadowCaster(m, false);
+  if (shadows) for (const m of casters) shadows.addShadowCaster(m, false);
   space.sun.shadowMinZ = 1;
   space.sun.shadowMaxZ = 60;
   space.sun.autoUpdateExtends = false;
-  space.sun.orthoLeft = -8; space.sun.orthoRight = 8; space.sun.orthoTop = 8; space.sun.orthoBottom = -8;
+  const sh = layout.shadowHalf;
+  space.sun.orthoLeft = -sh; space.sun.orthoRight = sh; space.sun.orthoTop = sh; space.sun.orthoBottom = -sh;
 
-  // Allow more than four lights per material (sun + four lamps).
-  for (const m of scene.materials) if (m instanceof B.PBRMaterial) m.maxSimultaneousLights = 6;
+  // Allow more than four lights per material (sun, the lamps and the jump light).
+  for (const m of scene.materials) if (m instanceof B.PBRMaterial) m.maxSimultaneousLights = Math.max(6, layout.lamps.length + 2);
 
-  const glow = new B.GlowLayer("glow", scene, { mainTextureRatio: 0.5, blurKernelSize: 48 });
+  // Developing, VITE_GLOW=0.25,24: try another size and blur for the glow layer, to measure it.
+  const tryGlow = import.meta.env.DEV && import.meta.env.VITE_GLOW ? String(import.meta.env.VITE_GLOW).split(",").map(Number) : null;
+  const glowSize = tryGlow ? { ratio: tryGlow[0]!, kernel: tryGlow[1]! } : layout.glow;
+  const glow = new B.GlowLayer("glow", scene, { mainTextureRatio: glowSize?.ratio ?? 0.25, blurKernelSize: glowSize?.kernel ?? 24 });
   glow.intensity = 0.55;
   for (const m of space.excludeFromGlow) glow.addExcludedMesh(m);
   glow.addExcludedMesh(space.planet);
@@ -163,7 +198,7 @@ async function main(): Promise<void> {
   pipeline.imageProcessingEnabled = true;
   pipeline.imageProcessing.toneMappingEnabled = true;
   pipeline.imageProcessing.toneMappingType = B.ImageProcessingConfiguration.TONEMAPPING_ACES;
-  pipeline.imageProcessing.exposure = 1.15;
+  pipeline.imageProcessing.exposure = layout.exposure;
   pipeline.imageProcessing.contrast = 1.12;
   pipeline.imageProcessing.vignetteEnabled = true;
   pipeline.imageProcessing.vignetteWeight = 1.6;
@@ -178,8 +213,10 @@ async function main(): Promise<void> {
   const applyQuality = (q: Quality) => {
     quality = q;
     const hi = q === "high", lo = q === "low";
-    shadows.mapSize = hi ? 2048 : 1024;
-    shadows.filteringQuality = hi ? B.ShadowGenerator.QUALITY_MEDIUM : B.ShadowGenerator.QUALITY_LOW;
+    if (shadows) {
+      shadows.mapSize = hi ? 2048 : 1024;
+      shadows.filteringQuality = hi ? B.ShadowGenerator.QUALITY_MEDIUM : B.ShadowGenerator.QUALITY_LOW;
+    }
     space.setShadowsAllowed(!lo);
     if (hi !== ssaoOn) {
       if (hi) scene.postProcessRenderPipelineManager.attachCamerasToRenderPipeline("ssao", camera);
@@ -200,15 +237,17 @@ async function main(): Promise<void> {
     const now0 = readSettings();
     if (now0.quality !== quality) applyQuality(now0.quality);
     if (now0.showAvatars !== avatars) { avatars = now0.showAvatars; setCrew(avatars ? "people" : "off"); }
+    // Another bridge: build it afresh.
+    if (bridgeOf(SHIP, now0.bridge) !== layout.id) location.reload();
   });
 
-  look = setupLook(scene, camera, consoles);
+  look = setupLook(scene, camera, consoles, layout.view);
   setupStations(scene, consoles);
 
   // HUD: frame rate, renderer and which GPU is drawing.
   const gl = (engine as B.Engine)._gl as WebGL2RenderingContext | undefined;
   const dbg = gl?.getExtension("WEBGL_debug_renderer_info");
-  const gpu = dbg && gl ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : engine.getGlInfo().renderer;
+  const gpuName = dbg && gl ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : engine.getGlInfo().renderer;
   let hudOn = true;
   let hudAcc = 0;
   scene.onAfterRenderObservable.add(() => {
@@ -217,7 +256,7 @@ async function main(): Promise<void> {
     hudAcc = 0;
     hud.textContent =
       `${engine.getFps().toFixed(0)} fps   ${engine.getRenderWidth()}x${engine.getRenderHeight()}\n` +
-      `WebGL2 · ${gpu}\n` +
+      `WebGL2 · ${gpuName}\n` +
       `Quality: ${quality}   (Q to change, H hides this)   Crew: ${crewMode} (C)\n` +
       `Drag to look · click a console or press 1-5 · Esc closes · F11 full screen`;
   });
@@ -229,10 +268,180 @@ async function main(): Promise<void> {
     inst.captureRenderTime = true;
     const einst = new B.EngineInstrumentation(engine);
     einst.captureGPUFrameTime = true;
+    // Whatever holds this thread, or the picture, for a fifth of a second or more: reported with when it happened.
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) if (e.duration >= 200) console.log(`[perf] long task: ${e.duration.toFixed(0)} ms, ${(e.startTime / 1000).toFixed(1)} s in`);
+    }).observe({ entryTypes: ["longtask"] });
+    let lastFrame = performance.now();
+    scene.onAfterRenderObservable.add(() => {
+      const t = performance.now();
+      if (t - lastFrame >= 200) console.log(`[perf] no frame for ${(t - lastFrame).toFixed(0)} ms, ${(lastFrame / 1000).toFixed(1)} s in`);
+      lastFrame = t;
+    });
     setInterval(() => {
-      const gpu = einst.gpuFrameTimeCounter.average ? `${(einst.gpuFrameTimeCounter.average * 1e-6).toFixed(1)} ms GPU` : "GPU time n/a";
-      console.log(`[perf] ${engine.getFps().toFixed(0)} fps · frame ${inst.frameTimeCounter.average.toFixed(1)} ms · render ${inst.renderTimeCounter.average.toFixed(1)} ms · ${gpu} · ${inst.drawCallsCounter.current} draws · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()} · quality ${quality} · crew ${crewMode} · ${document.hidden ? "hidden" : "shown"}`);
+      const gpuTime = einst.gpuFrameTimeCounter.average ? `${(einst.gpuFrameTimeCounter.average * 1e-6).toFixed(1)} ms GPU` : "GPU time n/a";
+      console.log(`[perf] ${engine.getFps().toFixed(0)} fps · frame ${inst.frameTimeCounter.average.toFixed(1)} ms · render ${inst.renderTimeCounter.average.toFixed(1)} ms · ${gpuTime} · ${inst.drawCallsCounter.current} draws · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()} · bridge ${layout.id} · ${gpuName.replace(/^ANGLE \(|,.*$/g, "")} · quality ${quality} · crew ${crewMode} · ${document.hidden ? "hidden" : "shown"}`);
     }, 10_000);
+    // VITE_PROFILE=<groups> npm run dev: half a minute in, count the frames drawn a second with each
+    // thing switched off (or done the old, slower way) and on again in turn, looking ahead, and print
+    // what each costs. Groups, comma-separated: parts, post, fixes, outside, inside (1 means parts).
+    // VITE_PROFILE_QUIT=1 closes the window when it is done.
+    if (import.meta.env.VITE_PROFILE) setTimeout(async () => {
+      (window as unknown as { __look: (y: number, p: number) => void }).__look(0, layout.view.pitch);
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      // Frames drawn a second, counted over two and a half seconds once settled (run uncapped), and the slowest frames.
+      let frames = 0, lastAt = performance.now();
+      const gaps: number[] = [];
+      scene.onAfterRenderObservable.add(() => { frames++; const t = performance.now(); gaps.push(t - lastAt); lastAt = t; });
+      let slow = 0, cpu = 0, gpu = 0;
+      const sample = async () => {
+        await wait(900);
+        gaps.length = 0;
+        const f0 = frames, t0 = performance.now();
+        await wait(2100);
+        const sorted = [...gaps].sort((x, y) => x - y);
+        slow = sorted[Math.floor(sorted.length * 0.95)] ?? 0;
+        cpu = inst.frameTimeCounter.lastSecAverage;
+        gpu = einst.gpuFrameTimeCounter.lastSecAverage * 1e-6;
+        return ((frames - f0) * 1000) / (performance.now() - t0);
+      };
+      // The worlds of the system are drawn ahead, one after another, on this thread (world.ts): count what that does to the frames, and measure only once it is over.
+      {
+        const t0 = performance.now(), f0 = frames;
+        gaps.length = 0;
+        while (!dev.warmed && performance.now() - t0 < 240_000) await wait(500);
+        const long = gaps.filter((g) => g > 50);
+        console.log(`[perf] profile worlds drawn ahead: ${dev.warmed ? "done" : "still going"} ${((performance.now() - t0 + 30_000) / 1000).toFixed(0)} s after loading · meanwhile ${((frames - f0) * 1000 / Math.max(1, performance.now() - t0)).toFixed(0)} fps, ${long.length} frames over 50 ms, the longest ${Math.max(0, ...gaps).toFixed(0)} ms`);
+        await wait(3000);
+      }
+      const hide = (ms: B.AbstractMesh[]) => { const was = ms.map((m) => m.isVisible); for (const m of ms) m.isVisible = false; return () => ms.forEach((m, i) => { m.isVisible = was[i]!; }); };
+      const flag = <T extends object, K extends keyof T>(o: T, k: K, v: T[K]) => () => { const was = o[k]; o[k] = v; return () => { o[k] = was; }; };
+      const old = (name: string, on: () => void, off: () => void) => () => { dev.old.add(name); on(); return () => { dev.old.delete(name); off(); }; };
+      const interior = new Set<B.AbstractMesh>([...shell.casters, ...shell.glass, ...consoles.flatMap((c) => c.meshes), ...people.meshes()]);
+      const isChair = (m: B.AbstractMesh) => m.name.startsWith("chair") || m.name.startsWith("badge") || m.name.startsWith("crew");
+      const outside = scene.meshes.filter((m) => !interior.has(m) && !isChair(m));
+      const named = (re: RegExp) => outside.filter((m) => re.test(m.name));
+      const planet = [space.planet, ...space.planet.getChildMeshes()];
+      const known = new Set<B.AbstractMesh>([...named(/^(sky|stars|hp|traffic|belt|sun)/), ...planet]);
+      console.log(`[perf] profile outside: ${outside.length} meshes, ${outside.filter((m) => m.isEnabled() && m.isVisible).length} shown; the rest: ${[...new Set(outside.filter((m) => !known.has(m) && m.isEnabled() && m.isVisible).map((m) => m.name))].slice(0, 25).join(", ")}`);
+      // What the frame is made of: the passes after the scene, the lights each kind of thing is shaded with, the canvas.
+      const pps = (camera._postProcesses.filter(Boolean) as B.PostProcess[]).map((pp) => `${pp.name} ${pp.width}x${pp.height}`).join(" > ");
+      const lit = (m: B.AbstractMesh | undefined) => (m ? `${m.name} ${m.lightSources.map((l) => l.name).join("+") || "none"}` : "");
+      const attrs = gl?.getContextAttributes();
+      console.log(`[perf] profile passes: ${pps}`);
+      console.log(`[perf] profile lights: ${[space.planet, scene.getMeshByName("hpHull") ?? undefined, shell.casters[0], shell.glass[0], consoles[0]?.meshes[0]].map(lit).join(" | ")}`);
+      console.log(`[perf] profile started the old way: ${[...startedOld].join(", ") || "nothing"}`);
+      console.log(`[perf] profile canvas: antialias ${attrs?.antialias} alpha ${attrs?.alpha} stencil ${attrs?.stencil} · pre-pass ${scene.prePassRenderer?.enabled ?? "none"} · layers ${scene.effectLayers.map((l) => `${l.name} ${l.isEnabled && l.shouldRender() ? "drawn" : "idle"}`).join(", ")} · ${scene.materials.length} materials, ${scene.textures.length} textures, ${scene.lights.filter((l) => l.isEnabled()).length} lights on`);
+      const lampLists = lights.map((l) => l.excludedMeshes);
+      const windows = scene.getMaterialByName("hpWindows") as B.StandardMaterial | null;
+      const toggle = (o: { [k: string]: unknown }, k: string) => () => { const was = o[k]; o[k] = !was; return () => { o[k] = was; }; };
+      type Test = [string, () => () => void];
+      const groups: Record<string, Test[]> = {
+        parts: [
+          ["everything outside", () => hide(outside)],
+          ["the station", () => hide(named(/^hp/))],
+          ["traffic, belt and sun disc", () => hide(named(/^(traffic|belt|sun)/))],
+          ["the room and window frame", () => hide(shell.casters)],
+          ["crew figures", () => hide(people.meshes())],
+          ["glow layer", flag(glow, "isEnabled", false)],
+          ["lamps", () => { for (const l of lights) l.setEnabled(false); return () => { for (const l of lights) l.setEnabled(true); }; }],
+          ["three quarters of the pixels (half resolution)", () => { const was = engine.getHardwareScalingLevel(); engine.setHardwareScalingLevel(was * 2); return () => engine.setHardwareScalingLevel(was); }],
+        ],
+        glow: [
+          ["glow layer", flag(glow, "isEnabled", false)],
+          ["the glow's blur (kernel 1)", () => { const was = glow.blurKernelSize; glow.blurKernelSize = 1; return () => { glow.blurKernelSize = was; }; }],
+          ["the glow's own drawing of the scene (one LED bar only)", () => { const m = consoles[0]!.meshes.find((x) => x.name === "led")!; glow.addIncludedOnlyMesh(m); return () => glow.removeIncludedOnlyMesh(m); }],
+          ["bloom", toggle(pipeline as unknown as { [k: string]: unknown }, "bloomEnabled")],
+          ["bloom at a quarter size, kernel 32", () => { const was = [pipeline.bloomScale, pipeline.bloomKernel] as const; pipeline.bloomScale = 0.25; pipeline.bloomKernel = 32; return () => { [pipeline.bloomScale, pipeline.bloomKernel] = was; }; }],
+        ],
+        // The same scene measured against itself: the plain frame rate, six times over, and how far two readings of one thing differ.
+        base: [["nothing (the same scene both times)", () => () => {}]],
+        far: [
+          ["traffic ships", () => hide(named(/^traffic/))],
+          ["traffic ships' lamps", () => hide(named(/^traffic(Port|Stbd|Strobe|Drive)/))],
+          ["the sun's disc", () => hide(named(/^sunDisc/))],
+          ["the station", () => hide(named(/^hp/))],
+          ["everything outside", () => hide(outside)],
+          ["crew figures", () => hide(people.meshes())],
+        ],
+        post: [
+          ["glow layer", flag(glow, "isEnabled", false)],
+          ["bloom", toggle(pipeline as unknown as { [k: string]: unknown }, "bloomEnabled")],
+          ["chromatic aberration", toggle(pipeline as unknown as { [k: string]: unknown }, "chromaticAberrationEnabled")],
+          ["grain", toggle(pipeline as unknown as { [k: string]: unknown }, "grainEnabled")],
+          ["FXAA", toggle(pipeline as unknown as { [k: string]: unknown }, "fxaaEnabled")],
+          ["every pass after the scene but tone mapping", () => {
+            const was = [pipeline.bloomEnabled, pipeline.chromaticAberrationEnabled, pipeline.grainEnabled, pipeline.fxaaEnabled, glow.isEnabled] as const;
+            pipeline.bloomEnabled = pipeline.chromaticAberrationEnabled = pipeline.grainEnabled = pipeline.fxaaEnabled = glow.isEnabled = false;
+            return () => { [pipeline.bloomEnabled, pipeline.chromaticAberrationEnabled, pipeline.grainEnabled, pipeline.fxaaEnabled, glow.isEnabled] = was; };
+          }],
+          ["three quarters of the pixels (half resolution)", () => { const was = engine.getHardwareScalingLevel(); engine.setHardwareScalingLevel(was * 2); return () => engine.setHardwareScalingLevel(was); }],
+        ],
+        // "Without" here is the new way; "with" is the old, slower one.
+        fixes: [
+          ["(old) lamps lighting the world and station", old("lamps", () => { for (const l of lights) l.excludedMeshes = [...shell.glass]; }, () => lights.forEach((l, i) => { l.excludedMeshes = lampLists[i]!; }))],
+          ["(old) jump light on at no brightness", old("jumpLight", () => dev.jumpLight?.setEnabled(true), () => dev.jumpLight?.setEnabled(false))],
+          ["(old) sky and world drawn before the room", old("order", () => scene.setRenderingOrder(0, null), () => scene.setRenderingOrder(0, nearestFirst))],
+          ["(old) station windows lit", old("windows", () => { if (windows) windows.disableLighting = false; }, () => { if (windows) windows.disableLighting = true; })],
+          ["(old) screens all redrawn in one frame", flag(screenRedraw, "together", true)],
+          ["(old) all of these", () => {
+            for (const l of lights) l.excludedMeshes = [...shell.glass];
+            dev.old.add("jumpLight"); dev.jumpLight?.setEnabled(true);
+            scene.setRenderingOrder(0, null);
+            if (windows) windows.disableLighting = false;
+            screenRedraw.together = true;
+            return () => {
+              lights.forEach((l, i) => { l.excludedMeshes = lampLists[i]!; });
+              dev.old.delete("jumpLight"); dev.jumpLight?.setEnabled(false);
+              scene.setRenderingOrder(0, nearestFirst);
+              if (windows) windows.disableLighting = true;
+              screenRedraw.together = false;
+            };
+          }],
+        ],
+        outside: [
+          ["everything outside", () => hide(outside)],
+          ["the sky", () => hide(named(/^sky/))],
+          ["the stars", () => hide(named(/^stars/))],
+          ["the world", () => hide(planet)],
+          ["the world's air", () => hide(named(/^atmosphere/))],
+          ["the station", () => hide(named(/^hp/))],
+          ["the glass", () => hide(shell.glass)],
+          ["traffic ships", () => hide(named(/^traffic/))],
+          ["traffic ships' lamps", () => hide(named(/^traffic(Port|Stbd|Strobe|Drive)/))],
+          ["the sun's disc", () => hide(named(/^sunDisc/))],
+          ["the downport's lights (18 tiny meshes: what a draw call costs)", () => hide(named(/^downportLight/))],
+        ],
+        inside: [
+          ["the room and window frame", () => hide(shell.casters)],
+          ["the consoles", () => hide(consoles.flatMap((c) => c.meshes))],
+          ["chairs and badges", () => hide(scene.meshes.filter((m) => /^(chair|badge)/.test(m.name)))],
+          ["crew figures", () => hide(people.meshes())],
+          ["redrawing the screens", flag(screenRedraw, "paused", true)],
+          ["lamps", () => { for (const l of lights) l.setEnabled(false); return () => { for (const l of lights) l.setEnabled(true); }; }],
+          ["the reflected surroundings", () => { const was = scene.environmentIntensity; scene.environmentTexture = null; return () => { scene.environmentTexture = env; scene.environmentIntensity = was; }; }],
+        ],
+      };
+      const wanted = String(import.meta.env.VITE_PROFILE).split(",").map((g) => (g === "1" ? "parts" : g));
+      const tests = wanted.flatMap((g) => groups[g] ?? []);
+      console.log(`[perf] profile ${layout.id} · ${quality} · ${engine.getRenderWidth()}x${engine.getRenderHeight()} · ${(await sample()).toFixed(0)} fps · GPU ${gpu.toFixed(1)} ms a frame · CPU ${inst.frameTimeCounter.lastSecAverage.toFixed(1)} ms, of it drawing ${inst.renderTimeCounter.lastSecAverage.toFixed(1)} ms · ${inst.drawCallsCounter.current} draws`);
+      for (const [name, off] of tests) {
+        // Alternate with and without, three times each: the machine's speed drifts.
+        const withIt: number[] = [], without: number[] = [], slowWith: number[] = [], slowWithout: number[] = [], cpuWith: number[] = [], cpuWithout: number[] = [], gpuWith: number[] = [], gpuWithout: number[] = [];
+        for (let r = 0; r < 3; r++) {
+          withIt.push(await sample()); slowWith.push(slow); cpuWith.push(cpu); gpuWith.push(gpu);
+          const undo = off();
+          without.push(await sample()); slowWithout.push(slow); cpuWithout.push(cpu); gpuWithout.push(gpu);
+          undo();
+        }
+        const mid = (xs: number[]) => { const o = [...xs].sort((x, y) => x - y); return (o[Math.floor((o.length - 1) / 2)]! + o[Math.ceil((o.length - 1) / 2)]!) / 2; };
+        // An "(old)" test compares the new way (as the game now runs) with the old one; the others, the scene with and without a thing.
+        const [a, b] = name.startsWith("(old)") ? ["new", "old"] : ["with", "without"];
+        console.log(`[perf] profile ${layout.id} · ${name}: ${a} ${mid(withIt).toFixed(1)} fps, ${b} ${mid(without).toFixed(1)} (${((mid(without) / mid(withIt) - 1) * 100).toFixed(0)}%)  [${withIt.map((x) => x.toFixed(0)).join(" ")} | ${without.map((x) => x.toFixed(0)).join(" ")}] · GPU ${mid(gpuWith).toFixed(1)} | ${mid(gpuWithout).toFixed(1)} ms · slowest frames ${mid(slowWith).toFixed(0)} | ${mid(slowWithout).toFixed(0)} ms · CPU ${mid(cpuWith).toFixed(1)} | ${mid(cpuWithout).toFixed(1)} ms`);
+      }
+      console.log(`[perf] profile ${layout.id} · done`);
+      if (import.meta.env.VITE_PROFILE_QUIT) window.close();
+    }, 30_000);
   }
   window.addEventListener("keydown", (e) => {
     // Typing in a box: the keys are the box's, not shortcuts.
@@ -270,10 +479,14 @@ async function main(): Promise<void> {
     glow.addExcludedMesh(jumpSpace.mesh);
     // In jump space the bridge is lit only by what is outside: a light just
     // beyond the canopy, coloured and pulsing with it.
-    const jumpLight = new B.PointLight("jumpLight", new B.Vector3(3.2, 2.4, 5.6), scene);
+    const jumpLight = new B.PointLight("jumpLight", new B.Vector3(...layout.jumpLight), scene);
     jumpLight.range = 24;
     jumpLight.intensity = 0;
-    jumpLight.excludedMeshes.push(canopy.glass);
+    jumpLight.excludedMeshes.push(...shell.glass);
+    if (!DEV_OLD.has("lamps")) space.keepInside(jumpLight);
+    // Off except in jump space: a light at no brightness is still worked out for every pixel it could reach.
+    jumpLight.setEnabled(dev.old.has("jumpLight"));
+    dev.jumpLight = jumpLight;
     // A preview of each style without jumping: J on the bridge, in turn.
     let preview: { style: number; seed: number; start: number; ms: number } | null = null;
     let previewNext = 0;
@@ -284,6 +497,7 @@ async function main(): Promise<void> {
     });
     const highport = buildHighport(scene);
     for (const m of highport.root.getChildMeshes()) space.addOutside(m);
+    if (DEV_OLD.has("windows")) (scene.getMaterialByName("hpWindows") as B.StandardMaterial).disableLighting = false;
     const streaks = buildStreaks(scene);
     const skim = buildSkim(scene, space, camera);
     const belt = buildBelt(scene, space.addOutside);
@@ -363,6 +577,8 @@ async function main(): Promise<void> {
     setInterval(() => {
       const g = latest;
       if (!g || [...looks.keys()].some((k) => !lookBuilt.has(k))) return;
+      // Developing, VITE_PROFILE_NOWARM=1: nothing drawn ahead, so the profiler need not wait for it.
+      if (dev.holdWarm) { dev.warmed = looks.size > 0; return; }
       const j = g.ship.jump;
       const hex = j ? j.arrival.at : g.at;
       if (warmSys?.hex !== hex) {
@@ -376,6 +592,7 @@ async function main(): Promise<void> {
         .flatMap((k) => { const b = k ? bodyByKey(bodies, k) : undefined; return b ? [round(b)] : []; });
       const next = [...first, ...bodies.filter((b) => b.kind !== "highport")].find((b) => !looks.has(`${hex}|${b.key}`));
       if (next) buildLook(`${hex}|${next.key}`, system, next);
+      dev.warmed = !next;
     }, 1500);
 
     let shownAt = "";
@@ -422,12 +639,14 @@ async function main(): Promise<void> {
         belt.set(0, false);
         jumpLight.diffuse = jumpSpace.glow();
         jumpLight.intensity = 14;
+        jumpLight.setEnabled(true);
         target.hidden = true;
         return;
       }
       jumpSpace.show(false, 0, 0, 0, 0);
       space.setInJump(false);
       jumpLight.intensity = 0;
+      jumpLight.setEnabled(dev.old.has("jumpLight"));
       const v = viewOf(g);
       showBody(g, v.body, v.s);
       {
@@ -673,8 +892,9 @@ let look: { at(id: StationId): void } | null = null;
  * Drag to look around from the seat, within what a seated person can turn to
  * see; the wheel zooms. Opening a station turns the view to its console.
  */
-function setupLook(scene: B.Scene, camera: B.UniversalCamera, consoles: Console[]): { at(id: StationId): void } {
-  let yaw = 0, pitch = 0.12, tYaw = yaw, tPitch = pitch;
+function setupLook(scene: B.Scene, camera: B.UniversalCamera, consoles: Console[], view: BridgeLayout["view"]): { at(id: StationId): void } {
+  const maxYaw = view.maxYaw;
+  let yaw = 0, pitch = view.pitch, tYaw = yaw, tPitch = pitch;
   let fov = camera.fov, tFov = fov;
   // Pans to a console are slower than following the mouse.
   let rate = 0.0001;
@@ -684,12 +904,12 @@ function setupLook(scene: B.Scene, camera: B.UniversalCamera, consoles: Console[
     if (p.type === B.PointerEventTypes.POINTERDOWN && e.button === 0) down = { x: e.clientX, y: e.clientY };
     if (p.type === B.PointerEventTypes.POINTERUP) down = null;
     if (p.type === B.PointerEventTypes.POINTERMOVE && down && e.buttons & 1) {
-      tYaw = clamp(tYaw + e.movementX * 0.0032 * (fov / 1.2), -2.0, 2.0);
+      tYaw = clamp(tYaw + e.movementX * 0.0032 * (fov / 1.2), -maxYaw, maxYaw);
       tPitch = clamp(tPitch + e.movementY * 0.0032 * (fov / 1.2), -0.75, 0.9);
       rate = 0.0001;
     }
     if (p.type === B.PointerEventTypes.POINTERWHEEL) {
-      tFov = clamp(tFov * Math.pow(1.0012, (e as unknown as WheelEvent).deltaY), 0.55, 1.45);
+      tFov = clamp(tFov * Math.pow(1.0012, (e as unknown as WheelEvent).deltaY), view.minFov, view.maxFov);
       rate = 0.0001;
     }
   });
@@ -711,7 +931,7 @@ function setupLook(scene: B.Scene, camera: B.UniversalCamera, consoles: Console[
       const c = consoles.find((k) => k.id === id);
       if (!c) return;
       const d = c.focus.subtract(camera.position);
-      tYaw = clamp(Math.atan2(d.x, d.z), -2.0, 2.0);
+      tYaw = clamp(Math.atan2(d.x, d.z), -maxYaw, maxYaw);
       tPitch = clamp(Math.atan2(-d.y, Math.hypot(d.x, d.z)) - 0.05, -0.75, 0.9);
       rate = 0.02;
     },

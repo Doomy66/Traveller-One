@@ -51,6 +51,8 @@ export interface Ship {
   armed: boolean;
   /** Streamlined hulls can land on worlds with an atmosphere. */
   streamlined: boolean;
+  /** Built and crewed as a warship (Ship-Design's military crewing). */
+  military: boolean;
   /** The crew the design calls for, by Ship-Design role. */
   crew: { role: string; label: string; count: number }[];
   /** Staterooms, whether they are fitted for two, and low berths: for the crew and passengers. */
@@ -101,6 +103,7 @@ function shipFrom(text: string, name: string): Ship {
       (t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
     streamlined: design.hull.configuration === "streamlined",
     armed: (design.weapons ?? []).length > 0,
+    military: design.military === true,
     crew: s.crew.map((c) => ({ role: c.role, label: c.label, count: c.count })),
     staterooms: design.staterooms ?? 0,
     doubleOccupancy: design.doubleOccupancy === true,

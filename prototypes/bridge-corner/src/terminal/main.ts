@@ -34,6 +34,7 @@ import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
+import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, bridgeForShip } from "../shared/bridges";
 import { syncPooled, holdingOf, worth, pooledShares, crewPart, unitValue, sharesLeft, memberKey } from "../shared/funds";
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
@@ -2155,6 +2156,10 @@ function settingsPanel(): () => void {
       ${radio("quality", "high", "High", "shadows, ambient occlusion, glow, anti-aliasing")}
       ${radio("quality", "medium", "Medium", "lighter shadows, no ambient occlusion")}
       ${radio("quality", "low", "Low", "no shadows or glow, lower resolution")}
+    </fieldset>
+    <fieldset><legend>The bridge</legend>
+      ${radio("bridge", "auto", "As the ship is built", `the ${BRIDGES.find((b) => b.id === bridgeForShip(SHIP))!.label.toLowerCase()} for this ship: a cockpit under ${COCKPIT_BELOW} tons, a flight deck up to ${LARGE_FROM - 1}, from ${LARGE_FROM} the panorama bridge, or the command deck for a warship`)}
+      ${BRIDGES.map((b) => radio("bridge", b.id, b.label, b.note)).join("")}
     </fieldset>
     <fieldset><legend>Crew</legend>
       ${check("showAvatars", "Show crew avatars", "on: the crew as figures in their bridge chairs, and their pictures in the ship's office; off: empty chairs and no pictures, lighter on the graphics card")}

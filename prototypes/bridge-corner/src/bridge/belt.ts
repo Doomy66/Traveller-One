@@ -1,4 +1,5 @@
 import * as B from "@babylonjs/core";
+import { mergeFixed } from "./merge";
 
 /**
  * An asteroid belt outside the windows, for a ship at a belt (arriving, in
@@ -153,6 +154,8 @@ export function buildBelt(scene: B.Scene, addOutside: (m: B.AbstractMesh) => voi
     d.position = face.add(side.scale(Math.cos(a) * rr)).add(up.scale(Math.sin(a) * rr * 0.7));
     dots.push(d);
   }
+  // The beacon blinks, so it stays its own mesh; the other twenty-five lights are one (merge.ts).
+  mergeFixed(dots.slice(1), "beltPortLights").parent = port;
 
   let on = false, withPort = false;
   const start = performance.now();

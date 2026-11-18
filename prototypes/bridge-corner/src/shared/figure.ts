@@ -136,8 +136,13 @@ export class Figures {
     void held.tex.then((t) => t.dispose());
   }
 
-  /** A figure with this look, seated in `animation` at frame `offset` (looping). */
-  async build(look: Look, name: string, animation = "Driving_Loop", offset = 0): Promise<Figure> {
+  /**
+   * A figure with this look, seated in `animation` at frame `offset` (looping).
+   * `still` holds it at that frame for good, and fixes the pose into its meshes: they are then
+   * plain meshes, not skinned ones, so the GPU no longer bends every vertex to the bones in
+   * every pass of every frame for a figure that never moves. It looks the same.
+   */
+  async build(look: Look, name: string, animation = "Driving_Loop", offset = 0, still = false): Promise<Figure> {
     await this.load();
     const src = this.bodies.get(look.body)!;
     const inst = src.instantiateModelsToScene((n) => n, true);
@@ -184,6 +189,20 @@ export class Figures {
       .clone(`${animation}-${name}`, (t) => bones.get((t as B.Node).name) ?? null);
     pose.start(true, 1, pose.from, pose.to);
     pose.goToFrame(pose.from + (offset % Math.max(1, pose.to - pose.from)));
+    if (still) {
+      pose.pause();
+      // The bones as posed, then each skinned mesh's vertices moved to where the bones put them
+      // (on a copy of the geometry: the packs' own is shared by every figure).
+      for (const n of [root, ...root.getDescendants(false)]) (n as B.TransformNode).computeWorldMatrix?.(true);
+      skeleton.prepare(true);
+      for (const m of meshes) {
+        if (!(m instanceof B.Mesh) || m.skeleton !== skeleton) continue;
+        m.makeGeometryUnique();
+        m.applySkeleton(skeleton);
+        m.skeleton = null;
+        m.refreshBoundingInfo();
+      }
+    }
     return {
       root, meshes, bones, pose,
       dispose: () => {

@@ -1,8 +1,9 @@
 import * as B from "@babylonjs/core";
+import { mergeByMaterial } from "./merge";
 
 /**
- * A highport, built in code: a central spindle, a habitat ring that turns for
- * gravity, spokes, a docking hub, solar panels, lit windows and blinking
+ * A highport, built in code: a central spindle, a habitat ring (still, not
+ * turning), spokes, a docking hub, solar panels, lit windows and blinking
  * navigation lights. Seen from the bridge while the ship is docked, so it
  * sits close by off the port bow. One metre to the unit.
  */
@@ -67,10 +68,8 @@ function windowTexture(scene: B.Scene): B.DynamicTexture {
 }
 
 export function buildHighport(scene: B.Scene): Highport {
+  // Built about the origin, merged, and only then put in its place (at the end).
   const root = new B.TransformNode("highport", scene);
-  // Off the port bow, a little above, about 1.5 km out; tilted so the ring is seen at an angle.
-  root.position.set(-950, 160, 1250);
-  root.rotation.set(0.55, 0.6, 0.25);
 
   const plating = platingTexture(scene);
   const hull = new B.PBRMaterial("hpHull", scene);
@@ -99,9 +98,11 @@ export function buildHighport(scene: B.Scene): Highport {
   glass.emissiveColor = B.Color3.Black();
   glass.diffuseColor = B.Color3.Black();
   glass.specularColor = B.Color3.Black();
+  // Black to every light, so none is worked out for it: the windows are their own light.
+  glass.disableLighting = true;
 
-  const parts: B.AbstractMesh[] = [];
-  const part = <T extends B.AbstractMesh>(m: T, mat: B.Material, parent: B.TransformNode = root): T => {
+  const parts: B.Mesh[] = [];
+  const part = <T extends B.Mesh>(m: T, mat: B.Material, parent: B.TransformNode = root): T => {
     m.material = mat;
     m.parent = parent;
     m.isPickable = false;
@@ -122,7 +123,7 @@ export function buildHighport(scene: B.Scene): Highport {
   mouth.position.y = -456;
   mouth.rotation.x = Math.PI / 2;
 
-  // The habitat ring and its spokes turn together.
+  // The habitat ring and its spokes, on their own node.
   const spin = new B.TransformNode("hpSpin", scene);
   spin.parent = root;
   const ring = part(B.MeshBuilder.CreateTorus("hpRing", { diameter: 820, thickness: 64, tessellation: 128 }, scene), hull, spin);
@@ -163,8 +164,7 @@ export function buildHighport(scene: B.Scene): Highport {
   const startedAt = performance.now();
   const tick = scene.onBeforeRenderObservable.add(() => {
     const t = (performance.now() - startedAt) / 1000;
-    // About one turn a minute: gentle spin gravity at this radius.
-    spin.rotation.y = t * ((Math.PI * 2) / 60);
+    // The ring stands still: gravity plates, not spin (and one thing fewer moving in the view).
     const on = (period: number, duty: number, phase = 0) => ((t + phase) % period) / period < duty;
     red.emissiveColor.set(on(2, 0.5) ? 0.8 : 0.15, 0.06, 0.04);
     green.emissiveColor.set(0.06, on(2, 0.5, 1) ? 0.8 : 0.15, 0.16);
@@ -173,6 +173,13 @@ export function buildHighport(scene: B.Scene): Highport {
     strobe.emissiveColor.set(s, s, s);
   });
 
+  // One mesh per material (merge.ts): the hull, the dark parts, the solar panels, the lit windows,
+  // and the three navigation lights each their own (they blink apart). Seven in place of twenty-four.
+  const names = new Map<B.Material, string>([[hull, "hpHull"], [dark, "hpDark"], [solar, "hpSolar"], [glass, "hpLit"]]);
+  for (const m of mergeByMaterial(parts, (first) => names.get(first.material!) ?? first.name)) m.parent = root;
+  // Off the port bow, a little above, about 1.5 km out; tilted so the ring is seen at an angle.
+  root.position.set(-950, 160, 1250);
+  root.rotation.set(0.55, 0.6, 0.25);
   root.setEnabled(false);
   const home = root.position.clone(), homeYaw = root.rotation.y;
   return {

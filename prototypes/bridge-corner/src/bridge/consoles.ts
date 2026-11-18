@@ -2,6 +2,8 @@ import * as B from "@babylonjs/core";
 import { station, type StationId } from "../shared/stations";
 import { SCREENS } from "./screens";
 import type { Indicator } from "../shared/game";
+import type { BridgeLayout, ConsoleSpec, Finish } from "./layout";
+import { mergeByMaterial } from "./merge";
 
 /** A crew position: a console section with a live screen and a chair. Clicking it opens its terminal. */
 export interface Console {
@@ -13,7 +15,12 @@ export interface Console {
   /** The LED bar up the console's outer edge, and what it last showed. */
   led: B.DynamicTexture;
   indicator: Indicator | null;
+  /** The screen's mesh: its picture is only redrawn while it is in view. */
+  screen: B.Mesh;
 }
+
+/** Developing: stop the screens being redrawn, or redraw all six in the same frame as they used to be, to measure what they cost. */
+export const screenRedraw = { paused: false, together: false };
 
 const LED_SEGMENTS = 20;
 
@@ -30,7 +37,10 @@ export function levelColour(value: number): string {
 
 /** Light the console's LED bar from the bottom up: one segment per 5%. */
 export function showIndicator(c: Console, ind: Indicator): void {
+  // The ship's state is written often and the bars seldom change: only a changed bar is redrawn and sent to the GPU.
+  const same = c.indicator !== null && JSON.stringify(c.indicator) === JSON.stringify(ind);
   c.indicator = ind;
+  if (same) return;
   const ctx = c.led.getContext() as unknown as CanvasRenderingContext2D;
   const { width: w, height: h } = c.led.getSize();
   const lit = Math.round(Math.max(0, Math.min(1, ind.value)) * LED_SEGMENTS);
@@ -57,83 +67,73 @@ export function showIndicator(c: Console, ind: Indicator): void {
   c.led.update();
 }
 
-interface ConsoleSpec {
-  id: StationId;
-  /** Floor position of the console's centre, world metres. */
-  x: number;
-  z: number;
-  /** Direction the screen faces (towards the operator), world. */
-  faceX: number;
-  faceZ: number;
-  width: number;
-  /** Which end carries the LED bar, in the console's frame: -1 the operator's left, 1 their right. The outer end, which the chair doesn't hide. */
-  ledSide: -1 | 1;
-}
-
-const R = Math.SQRT1_2;
-
-/**
- * Three desks hugging the canopy, five positions:
- * forward, Piloting and Astrogation side by side; on the port chamfer, Comms
- * and Engineering; on the starboard chamfer, Gunnery and the Ship's office.
- */
-const SPECS: ConsoleSpec[] = [
-  { id: "piloting", x: 2.42, z: 3.95, faceX: 0, faceZ: -1, width: 1.56, ledSide: -1 },
-  { id: "astrogation", x: 3.98, z: 3.95, faceX: 0, faceZ: -1, width: 1.56, ledSide: 1 },
-  { id: "comms", x: -0.66, z: 3.0, faceX: R, faceZ: -R, width: 1.12, ledSide: -1 },
-  { id: "engineering", x: 0.13, z: 3.79, faceX: R, faceZ: -R, width: 1.12, ledSide: -1 },
-  // The starboard desk seats two, like the port one: Gunnery forward, the Ship's office aft.
-  { id: "gunnery", x: 6.23, z: 3.83, faceX: -R, faceZ: -R, width: 1.12, ledSide: 1 },
-  { id: "office", x: 7.03, z: 3.03, faceX: -R, faceZ: -R, width: 1.12, ledSide: 1 },
-];
-
-export function buildConsoles(scene: B.Scene): Console[] {
+/** The bridge's consoles, each with its chair, and the player's chair if the layout draws one. */
+export function buildConsoles(scene: B.Scene, layout: BridgeLayout): Console[] {
+  const f = layout.finish;
+  const grime = f.grime ? grimeTexture(scene) : null;
   const body = new B.PBRMaterial("consoleBody", scene);
-  body.albedoColor = new B.Color3(0.06, 0.065, 0.075);
-  body.metallic = 0.7;
-  body.roughness = 0.42;
+  body.albedoColor = new B.Color3(...f.body);
+  body.metallic = f.bodyMetal;
+  body.roughness = f.bodyRough;
+  if (grime) body.albedoTexture = grime;
 
   const trim = new B.PBRMaterial("consoleTrim", scene);
-  trim.albedoColor = new B.Color3(0.55, 0.56, 0.58);
+  trim.albedoColor = new B.Color3(...f.trim);
   trim.metallic = 0.9;
-  trim.roughness = 0.3;
+  trim.roughness = f.grime ? 0.55 : 0.3;
+  if (grime) trim.albedoTexture = grime;
 
-  const consoles = SPECS.map((s) => buildConsole(scene, s, body, trim));
-  const chair = makeChair(scene, body);
-  for (const s of SPECS) {
+  const eye = new B.Vector3(...layout.eye);
+  const consoles = layout.consoles.map((s) => buildConsole(scene, s, body, trim, f, eye));
+  const chair = makeChair(scene, body, f, grime);
+  for (const s of layout.consoles) {
     const c = chair.createInstance(`chair-${s.id}`);
-    c.position.set(s.x + s.faceX * 0.82, 0, s.z + s.faceZ * 0.82);
+    c.position.set(s.x + s.faceX * 0.82, s.y ?? 0, s.z + s.faceZ * 0.82);
     c.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
     chairBadge(scene, c, s.id);
     crewChairs.push({ chair: c, id: s.id, colour: station(s.id).colour });
   }
-  // The captain's chair, where the view is from.
-  const captain = chair.createInstance("chair-captain");
-  captain.position.set(3.2, 0, -1.0);
+  // The captain's chair, where the view is from: the chair the others are copies of
+  // (left where it was made, it stood in the middle of the floor). With no captain's chair, hidden.
+  chair.name = "chair-captain";
+  if (layout.captain) chair.position.set(layout.captain.x, layout.captain.y, layout.captain.z);
+  else chair.isVisible = false;
   chairs.push(chair);
 
-  // Redraw the screens about ten times a second; cheap, and they read as live.
-  let acc = 0;
+  // Redraw each screen ten times a second, so they read as live. Each has its own turn, a sixth of
+  // that apart: all six in one frame made every third frame or so a slow one (six pictures drawn and
+  // sent to the GPU at once). A screen out of view waits until it is seen again.
+  const PERIOD = 100;
   const start = performance.now();
+  const paint = (c: Console, t: number) => {
+    const tex = c.root.metadata.screen as B.DynamicTexture;
+    const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+    const { width, height } = tex.getSize();
+    SCREENS[c.id]?.(ctx, width, height, t);
+    tex.update();
+  };
+  // Once now, in view or not, so every screen has a picture (and the scene can count it ready).
+  for (const c of consoles) paint(c, 0);
+  const due = consoles.map((_, i) => start + (i * PERIOD) / consoles.length);
   scene.onBeforeRenderObservable.add(() => {
-    acc += scene.getEngine().getDeltaTime();
-    if (acc < 100) return;
-    acc = 0;
-    const t = (performance.now() - start) / 1000;
-    for (const c of consoles) {
-      const tex = c.root.metadata.screen as B.DynamicTexture;
-      const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
-      const { width, height } = tex.getSize();
-      SCREENS[c.id]?.(ctx, width, height, t);
-      tex.update();
+    if (screenRedraw.paused) return;
+    const now = performance.now();
+    const all = screenRedraw.together && now >= due[0]!;
+    for (const [i, c] of consoles.entries()) {
+      if (screenRedraw.together ? !all : now < due[i]!) continue;
+      if (scene.frustumPlanes && !c.screen.isInFrustum(scene.frustumPlanes)) continue;
+      paint(c, (now - start) / 1000);
+      // Keep to its own beat unless it has fallen well behind.
+      due[i] = Math.max(due[i]! + PERIOD, now + PERIOD / 2);
     }
+    if (all) due[0] = now + PERIOD;
   });
   return consoles;
 }
 
-function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.Material): Console {
+function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.Material, f: Finish, eye: B.Vector3): Console {
   const root = new B.TransformNode(`console-${s.id}`, scene);
-  root.position.set(s.x, 0, s.z);
+  root.position.set(s.x, s.y ?? 0, s.z);
   // Local -z is the operator's side; turn it to face (faceX, faceZ).
   root.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
 
@@ -167,12 +167,14 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
 
   // The screen: a plane lying on the desk, facing up and towards the operator.
   const texW = 1024, texH = 512;
+  // (Drawing these on the processor instead of the GPU, a canvas made with willReadFrequently, was tried
+  // and was worse on the T600: the frame rate swung between 18 and 53 fps, with stalls of a fifth of a second.)
   const tex = new B.DynamicTexture(`screen-${s.id}`, { width: texW, height: texH }, scene, true);
   const screenMat = new B.PBRMaterial(`screenMat-${s.id}`, scene);
   screenMat.albedoColor = B.Color3.Black();
   screenMat.emissiveTexture = tex;
   screenMat.emissiveColor = B.Color3.White();
-  screenMat.emissiveIntensity = 1.6;
+  screenMat.emissiveIntensity = f.screen;
   screenMat.metallic = 0;
   screenMat.roughness = 0.15;
   const sw = w * 0.86, sh = Math.min(0.5, sw / 2);
@@ -195,17 +197,43 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
   ledMat.emissiveColor = B.Color3.Black();
   ledMat.disableLighting = true;
   const edge = s.ledSide * (w / 2);
-  const front = add(B.MeshBuilder.CreatePlane("led", { width: 0.06, height: 0.56 }, scene), ledMat);
-  front.position.set(edge - s.ledSide * 0.05, 0.35, -0.095);
-  const end = add(B.MeshBuilder.CreatePlane("led", { width: 0.06, height: 0.56 }, scene), ledMat);
-  end.position.set(edge + s.ledSide * 0.005, 0.35, -0.04);
-  end.rotation.y = -s.ledSide * Math.PI / 2;
+  if ((s.led ?? "end") === "end") {
+    const front = add(B.MeshBuilder.CreatePlane("led", { width: 0.06, height: 0.56 }, scene), ledMat);
+    front.position.set(edge - s.ledSide * 0.05, 0.35, -0.095);
+    const end = add(B.MeshBuilder.CreatePlane("led", { width: 0.06, height: 0.56 }, scene), ledMat);
+    end.position.set(edge + s.ledSide * 0.005, 0.35, -0.04);
+    end.rotation.y = -s.ledSide * Math.PI / 2;
+  } else {
+    // An upright bar in a slim housing standing on the desk's back corner, turned to
+    // face the player: above the desk, so a console in front of it doesn't hide it.
+    const mount = new B.TransformNode("ledMount", scene);
+    mount.parent = root;
+    mount.position.set(edge - s.ledSide * 0.07, 0.88, 0.36);
+    root.computeWorldMatrix(true);
+    mount.computeWorldMatrix(true);
+    const at = mount.getAbsolutePosition();
+    mount.rotation.y = Math.atan2(-(eye.x - at.x), -(eye.z - at.z)) - root.rotation.y;
+    const housing = add(B.MeshBuilder.CreateBox("ledHousing", { width: 0.09, height: 0.38, depth: 0.05 }, scene), trim);
+    housing.parent = mount;
+    housing.position.set(0, 0.19, 0.03);
+    const bar = add(B.MeshBuilder.CreatePlane("led", { width: 0.055, height: 0.33 }, scene), ledMat);
+    bar.parent = mount;
+    bar.position.set(0, 0.2, 0);
+  }
 
   root.metadata = { screen: tex };
   root.computeWorldMatrix(true);
   desk.computeWorldMatrix(true);
   screen.computeWorldMatrix(true);
-  return { id: s.id, root, meshes, focus: screen.getAbsolutePosition().clone(), led, indicator: null };
+  // One mesh per material (merge.ts): the body, the trim, the screen and the LED bar, four in place of seven.
+  const whole = mergeByMaterial(meshes);
+  for (const m of whole) {
+    m.receiveShadows = true;
+    m.metadata = { station: s.id };
+    // Still found by the pointer (setupStations picks among a console's meshes).
+    m.isPickable = true;
+  }
+  return { id: s.id, root, meshes: whole, focus: screen.getAbsolutePosition().clone(), led, indicator: null, screen };
 }
 
 /**
@@ -323,11 +351,12 @@ export const crewChairs: { chair: B.AbstractMesh; id: StationId; colour: string 
 export const chairs: B.Mesh[] = [];
 
 /** An empty crew chair on a pedestal, built once and instanced. The sitter faces +z. */
-function makeChair(scene: B.Scene, metalMat: B.Material): B.Mesh {
+function makeChair(scene: B.Scene, metalMat: B.Material, f: Finish, grime: B.Texture | null): B.Mesh {
   const pad = new B.PBRMaterial("chairPad", scene);
-  pad.albedoColor = new B.Color3(0.03, 0.032, 0.038);
+  pad.albedoColor = new B.Color3(...f.pad);
   pad.metallic = 0;
-  pad.roughness = 0.7;
+  pad.roughness = f.padRough;
+  if (grime) pad.albedoTexture = grime;
 
   const parts: B.Mesh[] = [];
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: B.Material, tilt = 0) => {
@@ -358,4 +387,46 @@ function makeChair(scene: B.Scene, metalMat: B.Material): B.Mesh {
   chair.name = "chair";
   chair.receiveShadows = true;
   return chair;
+}
+
+/**
+ * Wear for a workaday ship: a pale texture with stains, scuffs and scratches,
+ * multiplied over the consoles' and chairs' colours. Made once, in code.
+ */
+function grimeTexture(scene: B.Scene): B.DynamicTexture {
+  const size = 512;
+  const tex = new B.DynamicTexture("grime", { width: size, height: size }, scene, true);
+  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  ctx.fillStyle = "#e6e2da";
+  ctx.fillRect(0, 0, size, size);
+  // Broad stains.
+  for (let i = 0; i < 40; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 20 + rnd() * 90;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const shade = rnd() < 0.5 ? "80, 66, 46" : "40, 38, 34";
+    g.addColorStop(0, `rgba(${shade}, ${0.12 + rnd() * 0.22})`);
+    g.addColorStop(1, `rgba(${shade}, 0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // Scratches, light and dark.
+  for (let i = 0; i < 260; i++) {
+    const x = rnd() * size, y = rnd() * size, a = rnd() * Math.PI, l = 4 + rnd() * 40;
+    ctx.strokeStyle = rnd() < 0.6 ? `rgba(255, 250, 240, ${0.2 + rnd() * 0.3})` : `rgba(20, 18, 15, ${0.2 + rnd() * 0.3})`;
+    ctx.lineWidth = 0.5 + rnd();
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    ctx.stroke();
+  }
+  // Fine speckle.
+  for (let i = 0; i < 5000; i++) {
+    ctx.fillStyle = `rgba(30, 26, 20, ${rnd() * 0.25})`;
+    ctx.fillRect(rnd() * size, rnd() * size, 1 + rnd() * 2, 1 + rnd() * 2);
+  }
+  tex.update();
+  tex.wrapU = tex.wrapV = B.Texture.WRAP_ADDRESSMODE;
+  return tex;
 }

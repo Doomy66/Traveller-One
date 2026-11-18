@@ -15,11 +15,53 @@ export const CANOPY_OUTLINE: [number, number][] = [
   [-1.6, 1.6], [-1.6, 3.4], [-0.2, 4.8], [6.6, 4.8], [8.0, 3.4], [8.0, 1.6],
 ];
 
-const SILL = 0.8;     // top of the sill
-const EAVE = 2.42;    // top of the upright glass; also the back room's ceiling
-const ROOF = 3.35;    // the raised roof over the front half
-const INSET = 1.0;    // how far the sloping glass leans in
-const PANEL = 1.45;   // widest a glass panel may be
+/** The shape and finish of a canopy. The flight deck's is the default. */
+export interface CanopyOptions {
+  /** Plan of the outer edge, from the port side round to starboard. */
+  outline: [number, number][];
+  /** Top of the sill. */
+  sill: number;
+  /** Top of the upright glass. */
+  eave: number;
+  /** The raised roof. */
+  roof: number;
+  /** How far the sloping glass leans in. */
+  inset: number;
+  /** Widest a glass panel may be. */
+  panel: number;
+  /** Floor-level corners to fill outside the glass (triangles), so no floor shows beyond it. */
+  fills: [number, number][][];
+  /** Mullion width and depth. */
+  post: number;
+  /** Frame, sill and roof-panel shades (0-1), and how metallic the frame is. */
+  frameShade: number;
+  sillShade: number;
+  panelShade: number;
+  /** The light lines' colour. */
+  accent: B.Color3;
+  /** Draw the bulkhead across the back of the roof. */
+  bulkhead: boolean;
+  /** The sloping band above the upright glass: glass too (the default), or solid roof panel. */
+  upperGlass?: boolean;
+  /** Upright mullions and the ribs above them (the default). Without them the glass is one unbroken sheet. */
+  mullions?: boolean;
+}
+
+export const FLIGHT_DECK_CANOPY: CanopyOptions = {
+  outline: CANOPY_OUTLINE,
+  sill: 0.8,
+  eave: 2.42,
+  roof: 3.35,
+  inset: 1.0,
+  panel: 1.45,
+  fills: [[CANOPY_OUTLINE[1]!, CANOPY_OUTLINE[2]!, [-1.6, 4.8]], [CANOPY_OUTLINE[3]!, CANOPY_OUTLINE[4]!, [8.0, 4.8]]],
+  post: 0.08,
+  frameShade: 0.3,
+  sillShade: 0.07,
+  panelShade: 0.09,
+  accent: new B.Color3(0.55, 0.8, 1.0),
+  bulkhead: true,
+};
 
 export interface Canopy {
   frame: B.Mesh[];
@@ -34,15 +76,16 @@ const norm = (a: V2): V2 => { const l = len(a); return [a[0] / l, a[1] / l]; };
 /** Inward normal of an edge running a -> b (the room is on the right-hand side going round). */
 const inward = (a: V2, b: V2): V2 => { const [dx, dz] = norm(sub(b, a)); return [dz, -dx]; };
 
-export function buildCanopy(scene: B.Scene): Canopy {
-  const frameMat = metal(scene, "canopyFrame", 0.3, 0.32);
-  const sillMat = metal(scene, "canopySill", 0.07, 0.45);
-  const panelMat = metal(scene, "canopyPanel", 0.09, 0.5);
+export function buildCanopy(scene: B.Scene, o: CanopyOptions = FLIGHT_DECK_CANOPY): Canopy {
+  const { sill: SILL, eave: EAVE, roof: ROOF, inset: INSET, panel: PANEL } = o;
+  const frameMat = metal(scene, "canopyFrame", o.frameShade, 0.32);
+  const sillMat = metal(scene, "canopySill", o.sillShade, 0.45);
+  const panelMat = metal(scene, "canopyPanel", o.panelShade, 0.5);
   panelMat.backFaceCulling = false;
   const accentMat = new B.StandardMaterial("canopyAccent", scene);
-  accentMat.emissiveColor = new B.Color3(0.55, 0.8, 1.0).scale(1.6);
+  accentMat.emissiveColor = o.accent.scale(1.6);
   accentMat.disableLighting = true;
-  const pts = CANOPY_OUTLINE;
+  const pts = o.outline;
   const n = pts.length;
 
   // The roof's edge: the outline moved in by INSET, mitred at the corners.
@@ -100,16 +143,16 @@ export function buildCanopy(scene: B.Scene): Canopy {
     beam(`ledgeLight${i}`, v3(off(a, 0.335), SILL - 0.03), v3(off(b, 0.335), SILL - 0.03), 0.012, 0.012, accentMat);
   }
   // Fill the chamfered corners outside the glass so no floor shows beyond it.
-  for (const [a, b, c] of [[pts[1], pts[2], [-1.6, 4.8]], [pts[3], pts[4], [8.0, 4.8]]] as V2[][]) {
+  for (const [a, b, c] of o.fills as V2[][]) {
     const fill = fan(scene, "cornerFill", [v3(a, SILL), v3(b, SILL), v3(c, SILL)], B.Axis.Y);
     fill.material = panelMat;
     frame.push(fill);
   }
 
   // Mullions: upright from sill to eave, then leaning in to the roof.
-  posts.forEach((p, i) => {
-    beam(`post${i}`, v3(p.out, SILL), v3(p.out, EAVE), 0.08, 0.11, frameMat, p.up);
-    beam(`rib${i}`, v3(p.out, EAVE), v3(p.in, ROOF), 0.08, 0.11);
+  if (o.mullions !== false) posts.forEach((p, i) => {
+    beam(`post${i}`, v3(p.out, SILL), v3(p.out, EAVE), o.post, o.post * 1.375, frameMat, p.up);
+    beam(`rib${i}`, v3(p.out, EAVE), v3(p.in, ROOF), o.post, o.post * 1.375);
   });
   // Rails along the eave and the roof edge.
   for (let i = 0; i < n - 1; i++) {
@@ -125,28 +168,49 @@ export function buildCanopy(scene: B.Scene): Canopy {
   roof.material = panelMat;
   roof.receiveShadows = true;
   frame.push(roof);
-  const bulkhead = fan(scene, "bulkhead", [
-    v3(pts[0], EAVE - 0.02), v3(inner[0], ROOF + 0.07), v3(inner[n - 1], ROOF + 0.07), v3(pts[n - 1], EAVE - 0.02),
-  ], new B.Vector3(0, 0, 1));
-  bulkhead.material = panelMat;
-  bulkhead.receiveShadows = true;
-  frame.push(bulkhead);
-  beam("bulkheadLight", v3([pts[0][0] + 0.3, 1.62], EAVE + 0.02), v3([pts[n - 1][0] - 0.3, 1.62], EAVE + 0.02), 0.015, 0.015, accentMat);
+  if (o.bulkhead) {
+    const bulkhead = fan(scene, "bulkhead", [
+      v3(pts[0], EAVE - 0.02), v3(inner[0], ROOF + 0.07), v3(inner[n - 1], ROOF + 0.07), v3(pts[n - 1], EAVE - 0.02),
+    ], new B.Vector3(0, 0, 1));
+    bulkhead.material = panelMat;
+    bulkhead.receiveShadows = true;
+    frame.push(bulkhead);
+    beam("bulkheadLight", v3([pts[0][0] + 0.3, pts[0][1] + 0.02], EAVE + 0.02), v3([pts[n - 1][0] - 0.3, pts[n - 1][1] + 0.02], EAVE + 0.02), 0.015, 0.015, accentMat);
+  }
 
   // Glass: one mesh of quads, upright panes and sloping panes per edge.
   const quads: B.Vector3[][] = [];
   for (let i = 0; i < n - 1; i++) {
     const a = pts[i], b = pts[i + 1], ia = inner[i], ib = inner[i + 1];
     quads.push([v3(a, SILL), v3(b, SILL), v3(b, EAVE), v3(a, EAVE)]);
-    quads.push([v3(a, EAVE), v3(b, EAVE), v3(ib, ROOF), v3(ia, ROOF)]);
+    const slope = [v3(a, EAVE), v3(b, EAVE), v3(ib, ROOF), v3(ia, ROOF)];
+    if (o.upperGlass !== false) quads.push(slope);
+    else {
+      // Solid: a panel facing down and into the room, so the lamps light it.
+      const nn = inward(a, b);
+      const normal = B.Vector3.Cross(slope[1]!.subtract(slope[0]!), slope[3]!.subtract(slope[0]!)).normalize();
+      if (B.Vector3.Dot(normal, new B.Vector3(nn[0], -1, nn[1])) < 0) normal.scaleInPlace(-1);
+      const panel = fan(scene, `slope${i}`, slope, normal);
+      panel.material = panelMat;
+      frame.push(panel);
+    }
   }
   const glass = quadMesh(scene, "canopyGlass", quads);
   glass.material = makeGlass(scene);
-  return { frame, glass };
+  // One mesh per material: dozens of beams as separate meshes cost a draw call each,
+  // in every pass (the view, shadows, glow).
+  const byMat = new Map<B.Material, B.Mesh[]>();
+  for (const m of frame) { const list = byMat.get(m.material!) ?? []; list.push(m); byMat.set(m.material!, list); }
+  const merged = [...byMat.values()].map((list) => {
+    const m = list.length > 1 ? B.Mesh.MergeMeshes(list, true, true)! : list[0]!;
+    m.receiveShadows = true;
+    return m;
+  });
+  return { frame: merged, glass };
 }
 
 /** A convex polygon as a triangle fan, facing `normal`. */
-function fan(scene: B.Scene, name: string, pts: B.Vector3[], normal: B.Vector3): B.Mesh {
+export function fan(scene: B.Scene, name: string, pts: B.Vector3[], normal: B.Vector3): B.Mesh {
   const positions: number[] = [], normals: number[] = [], indices: number[] = [], uvs: number[] = [];
   for (const p of pts) { positions.push(p.x, p.y, p.z); normals.push(normal.x, normal.y, normal.z); uvs.push(p.x * 0.25, p.z * 0.25); }
   for (let i = 1; i < pts.length - 1; i++) indices.push(0, i, i + 1);
@@ -174,7 +238,7 @@ function quadMesh(scene: B.Scene, name: string, quads: B.Vector3[][]): B.Mesh {
   return mesh;
 }
 
-function metal(scene: B.Scene, name: string, shade: number, roughness: number): B.PBRMaterial {
+export function metal(scene: B.Scene, name: string, shade: number, roughness: number): B.PBRMaterial {
   const m = new B.PBRMaterial(name, scene);
   m.albedoColor = new B.Color3(shade, shade * 1.02, shade * 1.08);
   m.metallic = 0.8;

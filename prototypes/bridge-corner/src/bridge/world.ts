@@ -15,6 +15,7 @@ import { buildSurface, shaderFor } from "@planethex/surface";
 import { renderPlates } from "@planethex/io/export/plate";
 import { cloudAt } from "@planethex/gen/cloud";
 import type { Star } from "@planethex/gen/star";
+import type { PlateDone, PlateJob } from "./world.worker";
 
 export interface WorldLook {
   /** The surface with its clouds painted on: one layer, so nothing can flicker against it. */
@@ -39,53 +40,155 @@ export interface WorldLook {
 const PLATE = 1024;
 const CLOUDS = 512;
 
-export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promise<WorldLook> {
-  if (w.kind === "giant") return giantLook(scene, system, w);
-  if (!w.seed || !w.uwp) throw new Error(`${w.name} has nothing to draw`);
-  const settings = worldSettings(system, w.orbit.index);
-  const detail = planetDetail(w.seed, w.uwp, settings);
-  const planet = Object.assign(newPlanet(w.seed), { name: w.name, uwp: w.uwp }, settings);
-  const profile = parseUwp(w.uwp);
-  const belt = profile?.size === 0;
+/** What a world's surface is made from: its colours, its cloud layer's alpha (or none), and two facts about it. */
+interface Plate {
+  colour: Uint8ClampedArray<ArrayBuffer>;
+  cloud: Uint8ClampedArray<ArrayBuffer> | null;
+  diameterKm: number | null;
+  rotationHours: number;
+}
 
+/**
+ * The worker that draws surfaces (world.worker.ts), started when first wanted. If it
+ * cannot be started, or fails, surfaces are drawn on this thread as they used to be.
+ */
+let plateWorker: Worker | null | undefined;
+/** Developing: draw surfaces on the main thread as they used to be, to measure against. */
+export const surfaceWorker = { off: false };
+let plateJobs = 0;
+const waiting = new Map<number, { done(p: Plate): void; failed(err: Error): void }>();
+function platesOffThread(): Worker | null {
+  if (surfaceWorker.off) return null;
+  if (plateWorker !== undefined) return plateWorker;
+  try {
+    const wk = new Worker(new URL("./world.worker.ts", import.meta.url), { type: "module" });
+    wk.onmessage = (e: MessageEvent<PlateDone>) => {
+      const job = waiting.get(e.data.id);
+      waiting.delete(e.data.id);
+      if (!job) return;
+      if (e.data.error || !e.data.colour) job.failed(new Error(e.data.error ?? "no surface came back"));
+      else job.done({
+        colour: new Uint8ClampedArray(e.data.colour), cloud: e.data.cloud ? new Uint8ClampedArray(e.data.cloud) : null,
+        diameterKm: e.data.diameterKm ?? null, rotationHours: e.data.rotationHours!,
+      });
+    };
+    wk.onerror = (e) => {
+      // It did not load, or broke: give up on it, and let whatever was waiting be drawn here instead.
+      console.warn("[bridge] the surface worker failed; drawing surfaces on the main thread", e.message);
+      plateWorker = null;
+      for (const job of waiting.values()) job.failed(new Error("the surface worker failed"));
+      waiting.clear();
+    };
+    plateWorker = wk;
+  } catch (err) {
+    console.warn("[bridge] no surface worker; drawing surfaces on the main thread", err);
+    plateWorker = null;
+  }
+  return plateWorker;
+}
+
+/** A world's surface, drawn here on the main thread by PlanetHex's own plate: the fallback, and the reference. */
+async function plateHere(w: Body, settings: { orbitAu: number; luminosity: number }): Promise<Plate> {
+  const detail = planetDetail(w.seed!, w.uwp!, settings);
+  const planet = Object.assign(newPlanet(w.seed!), { name: w.name, uwp: w.uwp! }, settings);
   // The surface only needs PlanetHex's height field; a coarse grid is enough
   // because the plate samples the field itself.
   const surf = buildSurface(planet, detail, 12);
   const { colour } = await renderPlates(surf, shaderFor(surf, "orbital"), { width: PLATE });
-  const plate = await createImageBitmap(colour);
-
-  const surface = new B.DynamicTexture(`world-${w.key}`, { width: PLATE, height: PLATE / 2 }, scene, true);
-  const ctx = surface.getContext() as unknown as CanvasRenderingContext2D;
-  ctx.drawImage(plate, 0, 0, PLATE, PLATE / 2);
-  plate.close();
-
-  // Cloud cover from PlanetHex's cloud model, sampled the plate's way round
-  // and painted over the ground. A separate cloud shell sat too close to the
-  // surface for the depth buffer at this distance, and flickered.
+  const bitmap = await createImageBitmap(colour);
+  const canvas = document.createElement("canvas");
+  canvas.width = PLATE; canvas.height = PLATE / 2;
+  const cctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  cctx.drawImage(bitmap, 0, 0, PLATE, PLATE / 2);
+  bitmap.close();
+  let cloud: Uint8ClampedArray<ArrayBuffer> | null = null;
   if (surf.clouds.cover > 0.01) {
     const cw = CLOUDS, ch = CLOUDS / 2;
-    const layer = document.createElement("canvas");
-    layer.width = cw; layer.height = ch;
-    const lctx = layer.getContext("2d")!;
-    const img = lctx.createImageData(cw, ch);
+    cloud = new Uint8ClampedArray(new ArrayBuffer(cw * ch));
     for (let y = 0; y < ch; y++) {
       const lat = (0.5 - (y + 0.5) / ch) * Math.PI;
       const cl = Math.cos(lat), sl = Math.sin(lat);
       for (let x = 0; x < cw; x++) {
         const lon = ((x + 0.5) / cw - 0.5) * 2 * Math.PI;
         const c = cloudAt(surf.clouds, [cl * Math.cos(lon), sl, cl * Math.sin(lon)]);
-        const i = (y * cw + x) * 4;
-        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-        img.data[i + 3] = Math.round(Math.max(0, Math.min(1, c)) * 220);
+        cloud[y * cw + x] = Math.round(Math.max(0, Math.min(1, c)) * 220);
       }
+    }
+  }
+  const data = cctx.getImageData(0, 0, PLATE, PLATE / 2).data;
+  return { colour: new Uint8ClampedArray(data.buffer.slice(0) as ArrayBuffer), cloud, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours };
+}
+
+/** A world's surface: from the worker, or drawn here if there is none. */
+async function plateOf(w: Body, settings: { orbitAu: number; luminosity: number }): Promise<Plate> {
+  const wk = platesOffThread();
+  if (!wk) return plateHere(w, settings);
+  const job: PlateJob = { id: ++plateJobs, seed: w.seed!, uwp: w.uwp!, name: w.name, settings, width: PLATE, clouds: CLOUDS };
+  try {
+    return await new Promise<Plate>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); });
+  } catch (err) {
+    console.warn(`[bridge] ${w.name}'s surface: ${err instanceof Error ? err.message : String(err)}; drawing it on the main thread`);
+    return plateHere(w, settings);
+  }
+}
+
+export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promise<WorldLook> {
+  if (w.kind === "giant") return giantLook(scene, system, w);
+  if (!w.seed || !w.uwp) throw new Error(`${w.name} has nothing to draw`);
+  const settings = worldSettings(system, w.orbit.index);
+  const profile = parseUwp(w.uwp);
+  const belt = profile?.size === 0;
+
+  const t0 = performance.now();
+  const plate = await plateOf(w, settings);
+  if (import.meta.env.DEV) {
+    console.log(`[bridge] ${w.name}'s surface drawn at ${PLATE} px in ${(performance.now() - t0).toFixed(0)} ms${plateWorker ? ", off the main thread" : ""}`);
+    // VITE_CHECK_PLATE=1 (or ?checkplate on the page's address): the worker's surface against PlanetHex's own, pixel for pixel.
+    if ((import.meta.env.VITE_CHECK_PLATE || new URLSearchParams(location.search).has("checkplate")) && plateWorker) {
+      const ref = await plateHere(w, settings);
+      let differ = 0;
+      for (let i = 0; i < ref.colour.length; i++) if (ref.colour[i] !== plate.colour[i]) differ++;
+      let cloudsDiffer = (ref.cloud === null) !== (plate.cloud === null) ? -1 : 0;
+      if (ref.cloud && plate.cloud) for (let i = 0; i < ref.cloud.length; i++) if (ref.cloud[i] !== plate.cloud[i]) cloudsDiffer++;
+      console.log(`[perf] plate check ${w.name}: ${differ} of ${ref.colour.length} colour values differ, ${cloudsDiffer} of the clouds'`);
+    }
+  }
+  const detail = { diameterKm: plate.diameterKm, rotationHours: plate.rotationHours };
+
+  const surface = new B.DynamicTexture(`world-${w.key}`, { width: PLATE, height: PLATE / 2 }, scene, true);
+  const ctx = surface.getContext() as unknown as CanvasRenderingContext2D;
+  const ground0 = new ImageData(plate.colour, PLATE, PLATE / 2);
+  ctx.putImageData(ground0, 0, 0);
+  // The band between the tropics again on a canvas of the processor's own, to take the ground's colour
+  // from (below). Reading it back from the surface's canvas, which the GPU draws, waited on the GPU:
+  // 2.5 seconds a world on the T600 under its power limit, the picture frozen the while.
+  const band = document.createElement("canvas");
+  band.width = PLATE; band.height = PLATE / 4;
+  const bctx = band.getContext("2d", { willReadFrequently: true })!;
+  bctx.putImageData(ground0, 0, -PLATE / 8);
+
+  // Cloud cover from PlanetHex's cloud model, sampled the plate's way round
+  // and painted over the ground. A separate cloud shell sat too close to the
+  // surface for the depth buffer at this distance, and flickered.
+  if (plate.cloud) {
+    const cw = CLOUDS, ch = CLOUDS / 2;
+    const layer = document.createElement("canvas");
+    layer.width = cw; layer.height = ch;
+    // The processor's too (it is copied to the band above, and a GPU canvas would be read back for that).
+    const lctx = layer.getContext("2d", { willReadFrequently: true })!;
+    const img = lctx.createImageData(cw, ch);
+    for (let i = 0; i < cw * ch; i++) {
+      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 255;
+      img.data[i * 4 + 3] = plate.cloud[i]!;
     }
     lctx.putImageData(img, 0, 0);
     ctx.drawImage(layer, 0, 0, PLATE, PLATE / 2);
+    bctx.drawImage(layer, 0, -PLATE / 8, PLATE, PLATE / 2);
   }
   surface.update();
   // The ground round the port: the average colour of the land (not the sea)
   // between the tropics, sampled coarsely; the whole surface where there is no land.
-  const all = ctx.getImageData(0, PLATE / 8, PLATE, PLATE / 4).data;
+  const all = bctx.getImageData(0, 0, PLATE, PLATE / 4).data;
   let gr = 0, gg = 0, gb = 0, n = 0, ar = 0, ag = 0, ab = 0, an = 0;
   for (let i = 0; i < all.length; i += 4 * 37) {
     const r0 = all[i]!, g0 = all[i + 1]!, b0 = all[i + 2]!;

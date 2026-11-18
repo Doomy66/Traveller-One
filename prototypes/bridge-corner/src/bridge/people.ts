@@ -24,14 +24,15 @@ export interface People {
   onChange?: (added: B.AbstractMesh[], removed: B.AbstractMesh[]) => void;
 }
 
-export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: StationId }[]): People {
+export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: StationId }[], still = true): People {
   const figures = new Figures(scene);
   const seated = new Map<StationId, { key: string; fig: Figure; seat: B.TransformNode }>();
   let visible = true;
   let queue = Promise.resolve();
 
   const seat = async (chair: B.AbstractMesh, id: StationId, p: Person, n: number) => {
-    const fig = await figures.build(lookOf(p), `crew-${id}`, "Driving_Loop", n * 37);
+    // Still: held in the seated pose, which is fixed into the meshes (figure.ts).
+    const fig = await figures.build(lookOf(p), `crew-${id}`, "Driving_Loop", n * 37, still);
     const holder = new B.TransformNode(`crewSeat-${id}`, scene);
     holder.parent = chair;
     fig.root.parent = holder;

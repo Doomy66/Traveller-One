@@ -1,6 +1,7 @@
 import * as B from "@babylonjs/core";
 import { starColour, type WorldLook } from "./world";
 import type { NearStar } from "../shared/sky";
+import { mergeFixed } from "./merge";
 
 /**
  * Everything outside the windows: stars, a nebula haze, the sun and the world
@@ -31,8 +32,16 @@ export interface Space {
   setBodyAngle(radians: number): void;
   /** Light this mesh with the outside sun (planets, the station, the ground), not the bridge's. */
   addOutside(mesh: B.AbstractMesh): void;
+  /**
+   * Keep one of the bridge's own lights off everything outside. Babylon gives a light to every
+   * mesh whatever the light's range, so without this the world and the station are shaded with
+   * each lamp too, for nothing: they are thousands of metres beyond its reach.
+   */
+  keepInside(light: B.Light): void;
   /** Whether the quality setting allows sun shadows at all. */
   setShadowsAllowed(on: boolean): void;
+  /** Whether the sun lights the bridge's interior through the glass at all (it and its shadows cost frame rate on a bridge with a lot of glass). */
+  setInteriorSun(on: boolean): void;
   /**
    * Draw this system's sky, once on arriving: the galactic band (the same in
    * every system), random stars seeded by the system, and the nearby systems
@@ -63,8 +72,8 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   const starField = await buildStars(scene);
   const stars = starField.meshes;
   // Two suns along the same line. "sun" lights the bridge and casts its
-  // shadows; "sunOutside" lights what is outside (worlds, the station, the
-  // ground). The bridge's sun only comes in through the canopy, so it fades
+  // shadows; "sunOutside" lights what is outside (the station, ships, the
+  // ground). The world has a third, "sunWorld", below. The bridge's sun only comes in through the canopy, so it fades
   // as the ship turns its back on it (the back of the bridge is solid), and
   // its shadows go with it.
   const sun = new B.DirectionalLight("sun", sunDir, scene);
@@ -94,8 +103,11 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sunDisc.position.copyFrom(B.Vector3.TransformCoordinates(sunDiscBase, B.Matrix.RotationY(theta)));
   };
   let shadowsAllowed = true;
+  let interiorSun = true;
   let inJump = false;
   let lastTheta = NaN;
+  /** Point the world's own sun; set once the world is built. */
+  let aimWorldSun = () => {};
   const turnSun = (theta: number) => {
     if (theta === lastTheta) return;
     lastTheta = theta;
@@ -103,6 +115,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sun.direction.copyFrom(dir);
     sun.position.copyFrom(dir.scale(-30).add(new B.Vector3(3.2, 1, 1.6)));
     sunOutside.direction.copyFrom(dir);
+    aimWorldSun();
     // Light travelling aft (dir.z < 0) has come in through the canopy; light
     // travelling forward is from astern, against the solid back of the bridge.
     const inside = Math.max(0, Math.min(1, (-dir.z + 0.15) / 0.5));
@@ -111,14 +124,41 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   };
   const outsideMeshes: B.AbstractMesh[] = [];
   sunOutside.includedOnlyMeshes = outsideMeshes;
+  /** The bridge's own lights (keepInside): none of them reaches anything outside. */
+  const insideLights: B.Light[] = [];
   const addOutside = (m: B.AbstractMesh) => {
     outsideMeshes.push(m);
     sun.excludedMeshes.push(m);
+    for (const l of insideLights) l.excludedMeshes.push(m);
+    drawAfter(m, DRAW_OUTSIDE);
     // Refresh the lights' mesh lists.
     sunOutside.includedOnlyMeshes = outsideMeshes;
     sun.excludedMeshes = sun.excludedMeshes;
   };
-  for (const m of [world.mesh, ...world.mesh.getChildMeshes()]) addOutside(m);
+  // The world has a sun of its own, so its day side is always turned to the ship: lit
+  // from the ship's side of it, 40 degrees off the line of sight towards where the true
+  // sun is. From the bridge it shows a mostly sunlit face with the night as a crescent on
+  // the far limb, whatever the sun's real bearing (which often left it all but dark).
+  const sunWorld = new B.DirectionalLight("sunWorld", sunDir.clone(), scene);
+  sunWorld.intensity = 4.2;
+  sunWorld.diffuse = sunOutside.diffuse;
+  sunWorld.specular = sunOutside.diffuse;
+  const worldMeshes = [world.mesh, ...world.mesh.getChildMeshes()];
+  sunWorld.includedOnlyMeshes = worldMeshes;
+  sun.excludedMeshes.push(...worldMeshes);
+  sun.excludedMeshes = sun.excludedMeshes; // refresh the light's mesh list
+  const SHIP_AT = new B.Vector3(3.2, 1.3, 0);
+  const OFF_AXIS = (40 * Math.PI) / 180;
+  aimWorldSun = () => {
+    const toWorld = (world.mesh.parent as B.TransformNode).position.subtract(SHIP_AT).normalize();
+    // The true sunlight's direction, less its part along the line of sight.
+    const true0 = sunOutside.direction;
+    let across = true0.subtract(toWorld.scale(B.Vector3.Dot(true0, toWorld)));
+    if (across.lengthSquared() < 1e-4) across = B.Vector3.Cross(toWorld, B.Axis.Y);
+    across.normalize();
+    sunWorld.direction.copyFrom(toWorld.scale(Math.cos(OFF_AXIS)).add(across.scale(Math.sin(OFF_AXIS))));
+  };
+  aimWorldSun();
   const setWorld = (look: WorldLook) => {
     world.show(look);
     // The sunlight takes the colour of this system's star.
@@ -127,10 +167,19 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sun.specular = c;
     sunOutside.diffuse = c;
     sunOutside.specular = c;
+    sunWorld.diffuse = c;
+    sunWorld.specular = c;
   };
   const port = buildDownport(scene, world.mesh);
   const landed = buildLanded(scene, sunDir);
   for (const m of landed.meshes) addOutside(m);
+  // Nearest first: the room and everything in it, then what is close outside, the world, the
+  // stars, and the sky last of all, so nothing hidden behind something nearer is shaded.
+  for (const m of worldMeshes) drawAfter(m, DRAW_WORLD);
+  for (const m of stars) drawAfter(m, DRAW_STARS);
+  drawAfter(sky, DRAW_SKY);
+  drawAfter(landed.dome, DRAW_SKY);
+  scene.setRenderingOrder(0, nearestFirst);
   return {
     sun, sky, planet: world.mesh, excludeFromGlow: [sky, sunDisc, ...stars, landed.dome], setWorld,
     setNear: world.setNear, setTime: world.setTime,
@@ -140,16 +189,22 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
       for (const s of stars) s.setEnabled(!look || look.atmosphere < 2);
     },
     setHeading(theta) { if (theta !== heading) turnFar(theta); turnSun(theta); },
-    setBodyAngle: world.setAngle,
+    setBodyAngle(theta) { world.setAngle(theta); aimWorldSun(); },
     addOutside,
+    keepInside(light) {
+      insideLights.push(light);
+      light.excludedMeshes.push(...worldMeshes, ...outsideMeshes);
+    },
     setShadowsAllowed(on) { shadowsAllowed = on; lastTheta = NaN; turnSun(heading); },
     setInJump(on) {
       if (on === inJump) return;
       inJump = on;
       for (const m of [sky, sunDisc, ...stars]) m.setEnabled(!on);
       sunOutside.setEnabled(!on);
-      sun.setEnabled(!on);
+      sunWorld.setEnabled(!on);
+      sun.setEnabled(!on && interiorSun);
     },
+    setInteriorSun(on) { interiorSun = on; sun.setEnabled(on && !inJump); },
     setSky(seed, near) {
       skyPainter.paint(seed, near);
       starField.reseed(seed);
@@ -157,10 +212,30 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   };
 }
 
+/**
+ * The order solid things are drawn in. Babylon draws them in the order they were made, which put
+ * the sky and the world first and the room over them: every pixel of sky and world behind a wall,
+ * the floor or a console was shaded and then covered. Drawn nearest first, the depth test throws
+ * those pixels away before any work is done on them. The picture is the same either way.
+ */
+const DRAW_OUTSIDE = 1, DRAW_WORLD = 2, DRAW_STARS = 3, DRAW_SKY = 4;
+const drawOrder = new WeakMap<B.AbstractMesh, number>();
+const drawAfter = (m: B.AbstractMesh, order: number) => { drawOrder.set(m, order); };
+/** Sorts solid sub-meshes by that order; within one, as they were made (the sort is stable). */
+export const nearestFirst = (a: B.SubMesh, b: B.SubMesh): number =>
+  (drawOrder.get(a.getMesh()) ?? 0) - (drawOrder.get(b.getMesh()) ?? 0);
+
 /** Where a body sits when the ship is in orbit round it: ahead and a little to starboard, slightly below. */
 export const BODY_AT = new B.Vector3(2200, -120, 4300);
 /** Its bearing from dead ahead, radians (positive to starboard). */
 export const BODY_BEARING = Math.atan2(BODY_AT.x, BODY_AT.z);
+
+/**
+ * Worlds are drawn large: from orbit an Earth-sized one is about 52 degrees
+ * across (it was 30), filling most of the height of the view. Capped so the
+ * biggest gas giant's surface stays well clear of the ship and the highport.
+ */
+const WORLD_GAIN = 1.8, LARGEST_WORLD = 2.5;
 
 /** A number from a string, for seeding. */
 function hashSeed(text: string): number {
@@ -371,7 +446,7 @@ function buildPlanet(scene: B.Scene): {
   let near = 1;
   const size = () => {
     if (!shown) return;
-    planet.scaling.setAll(shown.scale * near);
+    planet.scaling.setAll(Math.min(LARGEST_WORLD, shown.scale * WORLD_GAIN) * near);
     // Too small to see is not drawn at all.
     planet.setEnabled(!shown.belt && shown.scale * near > 0.002);
   };
@@ -419,6 +494,8 @@ function buildDownport(scene: B.Scene, planet: B.Mesh): { setOn(on: boolean): vo
     d.position.set(Math.cos(a) * r, Math.sin(a) * r, 0);
     dots.push(d);
   }
+  // All eighteen as one mesh (merge.ts), hung on the group that is laid on the world's face.
+  mergeFixed(dots, "downportLights").parent = group;
   group.setEnabled(false);
   let on = false;
   const cam = () => scene.activeCamera!.position;
@@ -430,10 +507,9 @@ function buildDownport(scene: B.Scene, planet: B.Mesh): { setOn(on: boolean): vo
     const toCam = cam().subtract(centre).normalize();
     group.position.copyFrom(centre.add(toCam.scale(radius * 1.002)));
     group.lookAt(centre);
-    // Scale the cluster with how big the world looks.
-    group.scaling.setAll(Math.max(0.2, radius / 1300));
-    const pulse = 0.75 + 0.25 * Math.sin(performance.now() / 300);
-    glowMat.emissiveColor.set(1 * pulse, 0.82 * pulse, 0.5 * pulse);
+    // Scale the cluster with how big the world looks (but not with the worlds' enlargement:
+    // a port is a small thing on a world, and its lights swelled into orbs).
+    group.scaling.setAll(Math.max(0.2, radius / 1300 / WORLD_GAIN));
   });
   return { setOn(v) { on = v; } };
 }
@@ -468,13 +544,18 @@ function buildLanded(scene: B.Scene, sunDir: B.Vector3): { dome: B.Mesh; meshes:
   const lamp = new B.StandardMaterial("landedLamp", scene);
   lamp.emissiveColor = new B.Color3(1, 0.75, 0.35);
   lamp.disableLighting = true;
+  const padLights: B.Mesh[] = [];
   for (let i = 0; i < 32; i++) {
     const a = (i / 32) * Math.PI * 2;
     const l = B.MeshBuilder.CreateSphere("landedPadLight", { diameter: 0.8, segments: 6 }, scene);
     l.material = lamp;
     l.position.set(3 + Math.cos(a) * 78, -4.9, 30 + Math.sin(a) * 78);
-    l.parent = root;
+    padLights.push(l);
   }
+  // The pad's lights as one mesh, and below the buildings as one and their lit strips as one
+  // (merge.ts): three meshes in place of sixty-four.
+  mergeFixed(padLights, "landedPadLights").parent = root;
+  const buildings: B.Mesh[] = [], strips: B.Mesh[] = [];
   const hull = new B.PBRMaterial("landedBuilding", scene);
   hull.albedoColor = new B.Color3(0.42, 0.44, 0.47);
   hull.metallic = 0.5;
@@ -489,13 +570,15 @@ function buildLanded(scene: B.Scene, sunDir: B.Vector3): { dome: B.Mesh; meshes:
     const b = B.MeshBuilder.CreateBox("landedBuildingMesh", { width: w, height: h, depth: d }, scene);
     b.position.set(3 + side * (140 + rnd() * 500), -6 + h / 2, 200 + rnd() * 900);
     b.material = hull;
-    b.parent = root;
+    buildings.push(b);
     const strip = B.MeshBuilder.CreateBox("landedWindowStrip", { width: w * 1.01, height: 1.2, depth: d * 1.01 }, scene);
     strip.position.copyFrom(b.position);
     strip.position.y = -6 + h * (0.4 + rnd() * 0.4);
     strip.material = windows;
-    strip.parent = root;
+    strips.push(strip);
   }
+  mergeFixed(buildings, "landedBuildings").parent = root;
+  mergeFixed(strips, "landedWindowStrips").parent = root;
 
   // The sky: a dome over everything outside, blue for good air, thin and dark for thin air.
   const dome = B.MeshBuilder.CreateSphere("landedSky", { diameter: 15000, segments: 32, sideOrientation: B.Mesh.BACKSIDE }, scene);

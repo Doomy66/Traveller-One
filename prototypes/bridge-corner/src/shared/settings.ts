@@ -2,6 +2,8 @@
  * The player's settings, set on the terminal's Settings tab. Kept in
  * localStorage, so both windows see a change at once (the storage event).
  */
+import type { BridgeChoice } from "./bridges";
+
 /** The jump-space styles, as the bridge draws them (jumpspace.ts). */
 export const JUMP_STYLES = ["Vortex", "Ink", "Membrane"] as const;
 
@@ -29,13 +31,15 @@ export interface Settings {
   showAvatars: boolean;
   /** A jump fast-forwards as soon as it starts: about fifteen seconds of jump space instead of a week. */
   skipJump: boolean;
+  /** Which bridge the ship has: "auto" picks by the ship's size and whether it is a warship (bridges.ts). */
+  bridge: BridgeChoice;
   /** Courts go easy on smugglers: no sentence worse than a fine or exile. Off, the book's sentences, prison and death included. */
   lenientSentences: boolean;
 }
 
 export const SETTINGS_KEY = "traveller1.settings";
 const KEY = SETTINGS_KEY;
-const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, lenientSentences: false };
+const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, lenientSentences: false, bridge: "auto" };
 
 export function readSettings(): Settings {
   try {
