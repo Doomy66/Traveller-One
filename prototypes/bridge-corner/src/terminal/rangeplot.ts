@@ -1,0 +1,95 @@
+/**
+ * Gunnery's range plot: the ship at the centre and the contacts around it out
+ * to the edge of Distant range (300,000 km, High Guard), on a log scale so
+ * those alongside and those far off both show. Rings mark the Core Rulebook's
+ * range bands (p160). Click a contact to pick it.
+ */
+
+/** A contact as the plot shows it: where it is from the ship (km, east and north), and how to draw it. */
+export interface PlotContact {
+  id: string;
+  dx: number;
+  dy: number;
+  label: string;
+  colour: string;
+}
+
+const BANDS: { name: string; km: number }[] = [
+  { name: "Close", km: 10 }, { name: "Short", km: 1_250 }, { name: "Medium", km: 10_000 },
+  { name: "Long", km: 25_000 }, { name: "Very Long", km: 50_000 }, { name: "Distant", km: 300_000 },
+];
+const MAX_KM = 300_000, MIN_KM = 1;
+
+export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[], onSelect: (id: string | null) => void): { select(id: string | null): void; dispose(): void } {
+  const canvas = document.createElement("canvas");
+  canvas.className = "rangeplot";
+  host.append(canvas);
+  const ctx = canvas.getContext("2d")!;
+  let selected: string | null = null, raf = 0, w = 0, h = 0, drawn: { id: string; x: number; y: number }[] = [];
+
+  /** km from the ship to plot radius, px (log scale). */
+  const radius = (km: number, rMax: number) => (Math.log10(Math.max(MIN_KM, km) / MIN_KM) / Math.log10(MAX_KM / MIN_KM)) * rMax;
+
+  const draw = () => {
+    const box = canvas.getBoundingClientRect();
+    if (box.width !== w || box.height !== h) {
+      w = box.width; h = box.height;
+      canvas.width = Math.round(w * devicePixelRatio); canvas.height = Math.round(h * devicePixelRatio);
+    }
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const cx = w / 2, cy = h / 2, rMax = Math.min(w, h) / 2 - 28;
+    // Range-band rings, the weapons' working ranges (Medium and Long) a little brighter.
+    ctx.font = "10px Segoe UI, sans-serif";
+    for (const b of BANDS) {
+      const r = radius(b.km, rMax);
+      ctx.strokeStyle = b.name === "Medium" || b.name === "Long" ? "rgba(255,138,122,0.45)" : "rgba(95,212,255,0.25)";
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "rgba(160,190,215,0.7)";
+      ctx.fillText(`${b.name} ${b.km >= 1000 ? `${b.km / 1000}k` : b.km} km`, cx + r * 0.71 + 3, cy - r * 0.71 - 3);
+    }
+    // Cross-hairs.
+    ctx.strokeStyle = "rgba(95,212,255,0.12)";
+    ctx.beginPath(); ctx.moveTo(cx - rMax, cy); ctx.lineTo(cx + rMax, cy); ctx.moveTo(cx, cy - rMax); ctx.lineTo(cx, cy + rMax); ctx.stroke();
+    // The ship.
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 4, cy + 4); ctx.lineTo(cx - 4, cy + 4); ctx.closePath(); ctx.fill();
+    // The contacts.
+    drawn = [];
+    for (const c of contacts()) {
+      const km = Math.hypot(c.dx, c.dy);
+      if (km > MAX_KM) continue;
+      const r = radius(km, rMax), a = Math.atan2(c.dy, c.dx);
+      const x = cx + Math.cos(a) * r, y = cy - Math.sin(a) * r;
+      drawn.push({ id: c.id, x, y });
+      ctx.fillStyle = c.colour;
+      ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 5); ctx.lineTo(x - 5, y); ctx.closePath(); ctx.fill();
+      if (c.id === selected) {
+        ctx.strokeStyle = "#7dffb0"; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(x, y, 10, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
+        ctx.lineWidth = 1;
+      }
+      ctx.fillStyle = "rgba(207,232,255,0.8)";
+      ctx.fillText(c.label, x + 8, y + 4);
+    }
+    if (!drawn.length) {
+      ctx.fillStyle = "rgba(160,190,215,0.7)"; ctx.font = "12px Segoe UI, sans-serif";
+      ctx.fillText("No ships within 300,000 km", cx - 80, cy + 30);
+    }
+    raf = requestAnimationFrame(draw);
+  };
+  canvas.addEventListener("click", (e) => {
+    const box = canvas.getBoundingClientRect();
+    const x = e.clientX - box.left, y = e.clientY - box.top;
+    let best: string | null = null, bestD = 14;
+    for (const d of drawn) { const dd = Math.hypot(d.x - x, d.y - y); if (dd < bestD) { bestD = dd; best = d.id; } }
+    selected = best;
+    onSelect(best);
+  });
+  raf = requestAnimationFrame(draw);
+  return {
+    select(id) { selected = id; },
+    dispose() { cancelAnimationFrame(raf); canvas.remove(); },
+  };
+}

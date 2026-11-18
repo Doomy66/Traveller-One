@@ -13,13 +13,14 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
-import { addTask, tasksLeft, refiningHours, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now } from "../shared/game";
+import { addTask, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
 import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, board, payFine, PERISHABLE, expectedSalePct, saleChance, dump, dumpCost, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck } from "../shared/piloting";
 import { routeLabel } from "../shared/trade/fartrader";
+import { mountRangePlot } from "./rangeplot";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
 import { contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
 import { PASSAGES, PASSAGE_NAME, berthsOf, type Passage } from "../shared/trade/passengers";
@@ -328,7 +329,7 @@ function astrogation(): () => void {
       ${atStation("astrogation")}
       ${g0.ship.lastJump ? `<h3>Last jump</h3><p class="world"><b>${esc(g0.ship.lastJump.summary)}</b></p>
         ${g0.ship.lastJump.checks.map((c) => `<p class="roll">${esc(c)}</p>`).join("")}` : ""}
-      ${target ? `<h3>Destination</h3>${worldInfo(u, target)}${courseHtml}${currentHtml}` : `${currentHtml}${courseHtml}`}
+      ${target ? `<h3>Destination</h3>${worldInfo(u, target)}<button type="button" class="small" id="viewsys">View its system map</button>${courseHtml}${currentHtml}` : `${currentHtml}${courseHtml}`}
       <p class="note">${esc(u.name)}, read from ${esc(file)}. No hex grid is drawn; jumps are still counted in hexes.</p>`;
     const find = side.querySelector<HTMLInputElement>("#find")!;
     const go = () => {
@@ -342,6 +343,7 @@ function astrogation(): () => void {
     };
     find.addEventListener("change", go);
     find.addEventListener("keydown", (e) => { find.setCustomValidity(""); if (e.key === "Enter") go(); });
+    side.querySelector<HTMLButtonElement>("#viewsys")?.addEventListener("click", () => { if (target) { pilotView = target.at === game!.at ? null : target.at; switchTo("piloting"); } });
     side.querySelector<HTMLSelectElement>("#aim")?.addEventListener("change", (e) => {
       aim = (e.target as HTMLSelectElement).value;
       astroAim = target ? { at: target.at, key: aim } : null;
@@ -376,7 +378,11 @@ function astrogation(): () => void {
         ...(behind ? [{ label: "maintenance behind", dm: -behind }] : []),
       ], moraleDM(gNow));
       const { plot: _used, ...rest } = gNow.ship;
-      const ship = { ...rest, fuel: gNow.ship.fuel - used, unrefined: pure ? unrefined : Math.max(0, unrefined - used), jump: { ...startJump(next.at, j.arrival, j.hours), aim: aimName(next, aim, gNow.date) || undefined } };
+      // Skip through jump space (Settings, on by default): the week plays in about fifteen seconds, as the HUD's fast-forward
+      // would; the clock still moves on by all of it, and the way in and out are seen as ever.
+      const jump0 = startJump(next.at, j.arrival, j.hours);
+      const jump = readSettings().skipJump ? { ...jump0, realMs: 15_000 } : jump0;
+      const ship = { ...rest, fuel: gNow.ship.fuel - used, unrefined: pure ? unrefined : Math.max(0, unrefined - used), jump: { ...jump, aim: aimName(next, aim, gNow.date) || undefined } };
       writeGame({ ...gNow, ship });
     });
   };
@@ -394,7 +400,91 @@ function astrogation(): () => void {
 
 // ---- Piloting --------------------------------------------------------------
 
+/** Another system Piloting is showing (a hex), looked at from afar; null for the ship's own. */
+let pilotView: string | null = null;
+
+/** The find-a-system box on Piloting: view another system's map, or come back. */
+function systemFinder(): string {
+  return `<p class="finder"><input type="search" id="sysfind" class="find" list="sysworlds" placeholder="View another system's map" autocomplete="off">
+    <datalist id="sysworlds">${[...universe!.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("")}</datalist></p>`;
+}
+function wireSystemFinder(root: HTMLElement): void {
+  const find = root.querySelector<HTMLInputElement>("#sysfind");
+  if (!find) return;
+  const go = () => {
+    const q = find.value.trim().toLowerCase();
+    if (!q) return;
+    const u = universe!;
+    const w = u.worlds.find((x) => x.name.toLowerCase() === q || x.at === q)
+      ?? u.worlds.find((x) => x.name.toLowerCase().startsWith(q)) ?? u.worlds.find((x) => x.name.toLowerCase().includes(q));
+    if (!w) { find.setCustomValidity("No system by that name"); find.reportValidity(); return; }
+    pilotView = w.at === game!.at ? null : w.at;
+    show("piloting");
+  };
+  find.addEventListener("change", go);
+  find.addEventListener("keydown", (e) => { find.setCustomValidity(""); if (e.key === "Enter") go(); });
+}
+
+/**
+ * Another system's map, looked at from afar (from the find box, or from
+ * Astrogation's destination): its bodies, starport and gas giants, where they
+ * will be today; nothing here can be flown to.
+ */
+function systemBrowser(w: World): () => void {
+  const u = universe!, g = game!, here = hereOf(u, g);
+  const { system, names } = systemOfWorld(u, w, g.date, g.hour);
+  const view = document.createElement("section");
+  view.className = "view";
+  const side = document.createElement("aside");
+  side.className = "side";
+  content.append(view, side);
+  const port = starportOf(w.uwp, w.seed);
+  const bodies = bodiesOf(system, names, port.highport);
+  const KIND: Record<string, string> = { world: "World", belt: "Asteroid belt", moon: "Moon", highport: "Orbital starport" };
+  const render = (sel: Body | null) => {
+    const info = sel ? (() => {
+      const c = sel.orbit.content;
+      const kind = sel.kind === "giant" && c.kind === "giant" ? (c.large ? "Large gas giant" : "Small gas giant") : KIND[sel.kind] ?? sel.kind;
+      const moons = bodies.filter((m) => m.parent === sel && m.kind === "moon");
+      const p = portOf(sel);
+      return `<p class="world"><b>${esc(sel.name)}</b>${sel.uwp ? ` <span class="uwp">${sel.uwp}</span>` : ""}</p>
+        <dl><dt>Type</dt><dd>${kind}${sel.parent ? ` <span class="m">of ${esc(sel.parent.name)}</span>` : ""}</dd>
+          ${sel.parent ? `<dt>Orbit</dt><dd>${kmLabel(sel.orbitKm ?? 0)} from ${esc(sel.parent.name)}</dd>` : `<dt>Orbit</dt><dd>${sel.orbit.au.toFixed(2)} AU, year ${Math.round(periodDaysOf(system, sel.orbit.au))} days</dd>`}
+          ${sel.diameterKm ? `<dt>Diameter</dt><dd>${kmLabel(sel.diameterKm)}</dd>` : ""}
+          ${p ? `<dt>Port</dt><dd>${p}</dd>` : ""}
+          ${moons.length ? `<dt>Moons</dt><dd>${moons.map((m) => esc(m.name)).join(", ")}</dd>` : ""}
+          ${sel.kind === "giant" ? `<dt>Fuel</dt><dd>can be skimmed</dd>` : ""}</dl>`;
+    })() : `<p class="note">Click a world, gas giant or moon for what is there.</p>`;
+    side.innerHTML = `<h2>Piloting</h2>
+      <div class="event"><p class="world"><b>Viewing ${esc(w.name)}</b> <span class="m">${w.at} · ${esc(subsectorOfWorld(u, w))} · ${parsecs(here, w)} pc away</span></p>
+        <p class="m">Its map as it will be today. The ship is at ${esc(here.name)}.</p>
+        <button type="button" class="small" id="backhere">Back to ${esc(here.name)}</button></div>
+      ${systemFinder()}
+      <h3>System</h3>
+      <p class="world"><b>${esc(names.system)}</b> <span class="uwp">${starsLabel(system.stars)}</span></p>
+      <dl><dt>Bodies</dt><dd>${system.orbits.filter((o) => o.content.kind !== "empty").length} in ${system.orbits.length} orbits</dd>
+        <dt>Gas giants</dt><dd>${system.placed.gasGiants}, ${bodies.filter((m) => m.kind === "moon").length} moons</dd>
+        <dt>Belts</dt><dd>${system.placed.belts}</dd></dl>
+      <h3>Starport</h3>
+      <dl><dt>Class</dt><dd>${port.cls} <span class="m">${port.quality}</span></dd>
+        <dt>Highport</dt><dd>${port.highport ? "yes" : port.cls === "X" ? "—" : "no, downport only"}</dd>
+        <dt>Fuel</dt><dd>${port.fuel}</dd><dt>Shipyard</dt><dd>${port.shipyard}</dd></dl>
+      <h3>${sel ? "Selected" : "Bodies"}</h3>${info}`;
+    side.querySelector<HTMLButtonElement>("#backhere")!.addEventListener("click", () => { pilotView = null; show("piloting"); });
+    wireSystemFinder(side);
+  };
+  render(null);
+  // No ship in this system: it is drawn far off the map.
+  return mountSystemView(view, system, bodies, { ship: () => ({ x: 1e6, y: 1e6 }), onSelect: render });
+}
+
 function piloting(): () => void {
+  // Looking at another system's map: the browser, not the ship's own.
+  if (pilotView && pilotView !== game!.at) {
+    const other = universe!.byHex.get(pilotView);
+    if (other) return systemBrowser(other);
+  }
+  pilotView = null;
   const u = universe!, here = hereOf(u, game!);
   const { system, names } = systemOfWorld(u, here, game!.date, game!.hour);
   const view = document.createElement("section");
@@ -513,6 +603,7 @@ function piloting(): () => void {
     side.innerHTML = `
       <h2>Piloting</h2>
       ${atStation("piloting")}
+      ${systemFinder()}
       <h3>System</h3>
       <p class="world"><b>${esc(names.system)}</b> <span class="uwp">${starsLabel(system.stars)}</span></p>
       <dl>
@@ -549,6 +640,7 @@ function piloting(): () => void {
       });
     }
     wireFuel(side, fuel);
+    wireSystemFinder(side);
     side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent(answerDistress));
     side.querySelector<HTMLButtonElement>("#ev-salvage")?.addEventListener("click", () => settleEvent((g) => salvage(g, u)));
     side.querySelector<HTMLButtonElement>("#ev-ignore")?.addEventListener("click", () => settleEvent(ignoreEvent));
@@ -1025,10 +1117,74 @@ function comms(): () => void {
   return () => {};
 }
 
+/** The contact picked on the Gunnery plot, kept while the station is redrawn. */
+let gunTarget: string | null = null;
+
+/**
+ * Gunnery: a range plot of the ships around this one (rangeplot.ts), out to
+ * Distant range; click one for what is known of it. Weapons stay safe: combat
+ * comes later.
+ */
 function gunnery(): () => void {
-  content.append(body(`<h3 style="margin-top:0">Weapons safe</h3><p class="note">Combat comes later.</p>`),
-    sidePanel("Gunnery", atStation("gunnery")));
-  return () => {};
+  const u = universe!, here = hereOf(u, game!);
+  const view = document.createElement("section");
+  view.className = "view";
+  const side = sidePanel("Gunnery", "");
+  content.append(view, side);
+  const kmText = (km: number) => km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km` : `${Math.round(km).toLocaleString()} km`;
+  // The system as it is now, and the traffic this watch (changes every six game hours).
+  let key = "", contacts: Contact[] = [], sys: { system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
+  const refresh = () => {
+    const g = game!;
+    const k = `${g.at}|${Math.floor((dayOf(g.date) * 24 + g.hour) / 6)}`;
+    if (k === key && sys) return;
+    key = k;
+    const { system, names } = systemOfWorld(u, here, g.date, g.hour);
+    sys = { system, bodies: bodiesOf(system, names, starportOf(here.uwp, here.seed).highport) };
+    contacts = contactsIn(u, here, sys.bodies, g, dayOf);
+  };
+  /** Each contact from the ship: km east and north, and the rest. */
+  const relative = () => {
+    refresh();
+    const g = game!, { system, bodies } = sys!;
+    const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : positionOf(g.ship.loc, system, bodies);
+    return contacts.map((c) => {
+      const p = contactPosition(c, (l) => positionOf(l, system, bodies));
+      const dx = (p.x - at.x) * AU_KM, dy = -(p.y - at.y) * AU_KM;
+      return { c, dx, dy, km: Math.hypot(dx, dy), known: identified(c, g, crew) };
+    });
+  };
+  const inGame = () => !game!.ship.jump;
+  const showSide = (id: string | null) => {
+    const list = inGame() ? relative().filter((x) => x.km <= 300_000).sort((a, b) => a.km - b.km) : [];
+    const pick = list.find((x) => x.c.id === id);
+    const detail = pick ? (() => {
+      const { c, km, known, dx, dy } = pick, band = rangeBand(km);
+      const bearing = Math.round(((90 - (Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360);
+      return `<h3>Contact</h3>
+        <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known ? ` <span class="m">${esc(c.kind)}</span>` : ""}</p>
+        <dl><dt>Range</dt><dd>${band}, ${kmText(km)}</dd><dt>Bearing</dt><dd>${String(bearing).padStart(3, "0")}°</dd>
+          <dt>Transponder</dt><dd>${c.transponder ? "on" : "off"}</dd>
+          ${known ? `<dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd><dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}
+          <dt>Drive</dt><dd>${c.thrust ? `lit, ${c.thrust} G` : "cold"}</dd>
+          <dt>Sensors show</dt><dd>${detailAt(band)}</dd></dl>
+        ${known ? "" : `<p class="note">No transponder, and the sensors couldn't identify it (Average (8+) Electronics (sensors)). It may become clear closer in.</p>`}
+        <p class="note">${band === "Medium" || band === "Long" || band === "Short" || band === "Close" || band === "Adjacent" ? "Within the turrets' working range." : "Beyond the turrets' working range (Medium to Long)."} Weapons safe: combat comes later.</p>`;
+    })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In jump space: nothing to see."}</p>`;
+    side.innerHTML = `<h2>Gunnery</h2>${atStation("gunnery")}${detail}
+      ${list.length ? `<h3>Ships within 300,000 km</h3><ol class="contacts">${list.map(({ c, km, known }) =>
+        `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${known ? esc(c.name) : "<span class=\"loss\">Unidentified</span>"} <span class="m">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}`;
+    for (const li of side.querySelectorAll<HTMLElement>("li[data-contact]")) li.addEventListener("click", () => { gunTarget = li.dataset.contact!; plot.select(gunTarget); showSide(gunTarget); });
+  };
+  const plot = mountRangePlot(view, () => inGame() ? relative().map(({ c, dx, dy, known }) => ({
+    id: c.id, dx, dy, label: known ? c.name : "?",
+    colour: !known ? "#ff8a7a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff",
+  })) : [], (id) => { gunTarget = id; showSide(id); });
+  plot.select(gunTarget);
+  showSide(gunTarget);
+  // The ranges change as ships move: the panel follows every couple of seconds.
+  const timer = setInterval(() => showSide(gunTarget), 2000);
+  return () => { clearInterval(timer); plot.dispose(); };
 }
 
 // ---- Ship's office: the crew ------------------------------------------------
@@ -1359,12 +1515,21 @@ function engineering(): () => void {
   // Flagged by the bank, services at Imperial A and B starports cost 10% more.
   const sur = surchargeAt(g, here);
   const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main), sur);
-  const unref = g.ship.unrefined ?? 0;
-  const fuelHtml = `${unref > 0.5 ? `<p class="loss">${Math.round(unref)} t of the fuel is unrefined. A jump uses refined fuel if there is enough of it; if it has to use any unrefined, that's DM-2 on the jump roll.
-      ${SHIP.processorTons ? `The processor is refining it, wherever the ship goes: all done in ${travelLabel(refiningHours(g))}. The bridge HUD can fast-forward to it.` : "There is no fuel processor aboard to refine it."}</p>
-` : ""}
-    ${(g.ship.busy?.tasks ?? []).length ? `<p class="note">Busy: ${esc(busyText(g))}.</p>` : ""}
-    ${fuel.length ? fuelButtons(fuel) : (g.ship.busy?.tasks ?? []).some((t) => (t.fuel ?? 0) > 0) ? ""
+  // Fuel only: what is on its way into the tanks and when, and when the processor will have refined it all.
+  const unref = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
+  const incoming = g.ship.busy ? tasksLeft(g.ship.busy).filter((t) => (t.fuel ?? 0) > 0) : [];
+  const rate = refineRate();
+  const arrivingRaw = incoming.reduce((s, t) => s + (t.unrefined ?? 0), 0);
+  const lastIn = Math.max(0, ...incoming.map((t) => t.left));
+  // Refining runs on what is aboard now; what is still coming can only be refined once it is in.
+  const allRefined = rate > 0 && unref + arrivingRaw > 0.5 ? Math.max(unref / rate, arrivingRaw > 0 ? lastIn : 0) + arrivingRaw / rate : 0;
+  const fuelHtml = `
+    ${incoming.map((t) => `<p>${esc(t.label)}: <b>${Math.round(t.fuel ?? 0)} t</b>${(t.unrefined ?? 0) > 0.5 ? " unrefined" : ""} in the tanks in <b>${travelLabel(t.left)}</b>.</p>`).join("")}
+    ${unref + arrivingRaw > 0.5 ? (rate > 0
+      ? `<p>Refining: ${Math.round(unref)} t unrefined aboard${arrivingRaw > 0.5 ? `, ${Math.round(arrivingRaw)} t more coming` : ""}; all refined in <b>${travelLabel(allRefined)}</b>.</p>`
+      : `<p class="loss">${Math.round(unref + arrivingRaw)} t unrefined, and no fuel processor to refine it.</p>`) : ""}
+    ${unref > 0.5 ? `<p class="note">A jump uses refined fuel if there is enough; any unrefined in it is DM-2 on the jump roll.</p>` : ""}
+    ${fuel.length ? fuelButtons(fuel) : incoming.length ? ""
       : g.ship.fuel >= SHIP.fuelCapacity - 0.5 ? `<p class="note">The tanks are full.</p>`
       : `<p class="note">No fuel here. Class A and B starports sell refined fuel, C and D unrefined; a gas giant can be skimmed with fuel scoops.</p>`}`;
 
@@ -1707,6 +1872,7 @@ function settingsPanel(): () => void {
     <fieldset><legend>Jump space</legend>
       ${JUMP_STYLES.map((name, i) => radio("jumpStyle", i, name)).join("")}
       ${radio("jumpStyle", -1, "A different one each jump")}
+      ${check("skipJump", "Skip through jump space", "a jump plays in about fifteen seconds instead of a week of real time; the clock still moves on by the whole week")}
     </fieldset>
     <fieldset><legend>The terminal</legend>
       ${radio("terminal", "auto", "Automatic", "its own window on a second monitor, a pop-up over the bridge otherwise")}

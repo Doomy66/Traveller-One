@@ -104,7 +104,9 @@ export function mortgageState(g0: GameState): MortgageState {
   const days = dayOf(due) - dayOf(g.date);
   const months = left > 0 && days <= 0 ? Math.floor(-days / MORTGAGE_DAYS) + 1 : 0;
   const arrears = Math.min(left, months * payment);
-  const fees = months * Math.round(payment * LATE_FEE);
+  // Late only once its day has passed: a payment due today carries no fee.
+  const late = days < 0 ? Math.min(months, Math.ceil(-days / MORTGAGE_DAYS)) : 0;
+  const fees = late * Math.round(payment * LATE_FEE);
   const owed = arrears + fees;
   // The third missed payment fell due two periods after the first; the demand runs 28 days from it.
   const demandBy = months >= 3 ? addDays(due, 2 * MORTGAGE_DAYS + DEMAND_DAYS) : undefined;
@@ -122,18 +124,24 @@ export function mortgageState(g0: GameState): MortgageState {
 
 const logged = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 12);
 
-/** Pay what has fallen due, late fees and all. Null if nothing is due or the account can't cover it. */
-export function payMortgage(g: GameState): GameState | null {
+/**
+ * Pay what has fallen due, late fees and all. Null if nothing is due or the
+ * account can't cover it. `onTime` (automatic payment) waives the fees: the
+ * bank took it on the day it fell due, even if the game only settles it now
+ * (after a jump or a fast-forwarded trip).
+ */
+export function payMortgage(g: GameState, onTime = false): GameState | null {
   const m = mortgageState(g);
-  if (!m.canPay) return null;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, mortgageRepaid: m.repaid + (m.owed - m.fees),
+  const fees = onTime ? 0 : m.fees, owed = m.owed - m.fees + fees;
+  if (owed <= 0 || g.ship.credits < owed) return null;
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - owed, mortgageRepaid: m.repaid + (owed - fees),
     mortgageDue: addDays(g.ship.mortgageDue, m.months * MORTGAGE_DAYS),
-    log: logged(g, `Paid the mortgage: Cr${m.owed.toLocaleString()}${m.fees ? `, Cr${m.fees.toLocaleString()} of it late fees` : ""}.`) } };
+    log: logged(g, `Paid the mortgage${onTime ? " automatically" : ""}: Cr${owed.toLocaleString()}${fees ? `, Cr${fees.toLocaleString()} of it late fees` : ""}.`) } };
 }
 
-/** With the setting on, pay it as it falls due (if the account can). */
+/** With the setting on, pay it as it falls due (if the account can), with no late fees. */
 export function autoPayMortgage(g: GameState): GameState | null {
-  return readSettings().autoPayMortgage ? payMortgage(g) : null;
+  return readSettings().autoPayMortgage ? payMortgage(g, true) : null;
 }
 
 /** A class A or B starport: where the bank can refinance, and where a flag or repossession bites. */

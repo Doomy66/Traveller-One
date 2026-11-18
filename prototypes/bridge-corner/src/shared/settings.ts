@@ -27,11 +27,13 @@ export interface Settings {
   poolCredits: boolean;
   /** The crew drawn in their chairs on the bridge; off, the chairs are empty. */
   showAvatars: boolean;
+  /** A jump fast-forwards as soon as it starts: about fifteen seconds of jump space instead of a week. */
+  skipJump: boolean;
 }
 
 export const SETTINGS_KEY = "traveller1.settings";
 const KEY = SETTINGS_KEY;
-const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false, showAvatars: true };
+const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true };
 
 export function readSettings(): Settings {
   try {

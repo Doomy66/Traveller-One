@@ -312,3 +312,11 @@ table.crew td.who .m { display: block; color: var(--dim); font-size: 11px; }
 
 /* The role pickers in the crew table: all the same width, whatever the names in them. */
 table.crew select.assign { width: 13em; }
+
+/* Gunnery: the range plot fills the view; the contacts list in the side panel. */
+canvas.rangeplot { width: 100%; height: 100%; display: block; background: radial-gradient(circle at center, #071423 0%, #02060c 75%); cursor: crosshair; }
+ol.contacts { list-style: none; padding: 0; margin: 4px 0; font-size: 13px; }
+ol.contacts li { padding: 3px 6px; border-radius: 3px; cursor: pointer; }
+ol.contacts li:hover { background: rgba(95, 212, 255, 0.08); }
+ol.contacts li.on { background: rgba(125, 255, 176, 0.12); }
+ol.contacts .m { color: var(--dim); font-size: 11px; margin-left: 4px; }

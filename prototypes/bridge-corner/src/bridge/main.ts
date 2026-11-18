@@ -472,7 +472,10 @@ async function main(): Promise<void> {
       // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts).
       skim.frame(g, nearNow);
       // At a belt: the rocks all round, and the port's rock if it has a starport (belt.ts). Not once landed.
-      belt.set(v.body.kind === "belt" && !(g.ship.loc.mode === "landed" && !g.ship.trip) ? (g.ship.trip ? nearNow : 1) : 0, !!portOf(v.body));
+      // Only when the ship is in the belt (in orbit, docked, or nearly there): out at the jump limit or anywhere else
+      // in open space it is far off, and the field doesn't show.
+      const awayFromBelt = !g.ship.trip && (g.ship.loc.mode === "landed" || g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
+      belt.set(v.body.kind === "belt" && !awayFromBelt ? nearNow : 0, !!portOf(v.body));
       const t = g.ship.trip;
       const p = t ? progress(t) : 0;
       // The starfield follows the real speed, on a log scale: moving at once,
@@ -569,17 +572,19 @@ async function main(): Promise<void> {
       if (g.ship.repossessed) {
         body += `<div class="pay">Repossessed by the bank at ${g.ship.repossessed.where}</div>`;
       } else if (mg.months) {
-        body += `<div class="pay">Mortgage due <b>Cr${mg.owed.toLocaleString()}</b>${mg.fees ? " with late fees" : ""}
+        // With automatic payment on it goes out without late fees (the bank took it on the day), so none are shown.
+        const auto = readSettings().autoPayMortgage;
+        body += `<div class="pay">Mortgage due <b>Cr${(auto ? mg.owed - mg.fees : mg.owed).toLocaleString()}</b>${auto ? " · paid automatically" : mg.fees ? " with late fees" : ""}
           <button type="button" id="paymortgage" ${mg.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
         if (mg.demandBy) body += `<div class="pay">Final demand: pay by ${mg.demandBy} or lose the ship</div>`;
         else if (mg.flagged) body += `<div class="pay">The bank has flagged the ship</div>`;
       }
       // Redrawn several times a second, so only when it has changed; the buttons are handled on
       // pointer-down by one listener on the panel (below), so a redraw mid-click cannot lose them.
-      // Pause (P): the clock and everything under way stand still until it is resumed.
+      // Pause is the P key (or the terminal header's button); the HUD shows it only while paused, with a button to carry on.
       const paused = g.ship.pausedAt !== undefined;
-      const pauseBar = `<div class="pausebar${paused ? " on" : ""}">${paused ? "<b>Paused</b>" : ""}
-        <button type="button" id="pause" title="${paused ? "Resume" : "Pause"} the game (P)">${paused ? "&#x25B6;" : "&#x23F8;"}</button></div>`;
+      const pauseBar = paused ? `<div class="pausebar on"><b>Paused</b>
+        <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button></div>` : "";
       const html = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${pauseBar}${body}`;
       if (html !== shownHud) { where.innerHTML = html; shownHud = html; }
       where.hidden = false;
