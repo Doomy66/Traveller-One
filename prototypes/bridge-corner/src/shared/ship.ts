@@ -7,6 +7,7 @@
  * windows reload when it changes.
  */
 import farTrader from "@shipdesign/catalogue/Far-Trader.ship?raw";
+import swan from "./designs/Swan.ship?raw";
 import { parse, serialise } from "@shipdesign/io/save";
 import { CATALOGUE } from "@shipdesign/catalogue/index";
 import { FREE_TRADER } from "@shipdesign/fixtures/freeTrader";
@@ -114,8 +115,12 @@ function normal(text: string): string {
   return d ? serialise(d) : text;
 }
 
-/** Every design the designer comes with: its four High Guard fixtures and its catalogue, smallest first. */
+/** The game's own designs, saved from the designer (src/shared/designs): the Swan, an 800-ton jump-3 merchant. */
+const OWN_DESIGNS: readonly string[] = [swan];
+
+/** Every design: the designer's four High Guard fixtures and its catalogue, and the game's own, smallest first. */
 export const DESIGNS: readonly { name: string; tons: number; text: string }[] = [
+  ...OWN_DESIGNS.map((t) => { const d = parse(t); if (!d) throw new Error("A design in src/shared/designs could not be read."); return { name: d.name, tons: d.hull.tons, text: normal(t) }; }),
   ...[FREE_TRADER, SCOUT_COURIER, PATROL_CORVETTE, DESTROYER_ESCORT].map((d) => ({ name: d.name, tons: d.hull.tons, text: normal(serialise(d)) })),
   ...CATALOGUE.map((e) => ({ name: e.design.name, tons: e.design.hull.tons, text: normal(serialise(e.design)) })),
 ].sort((a, b) => a.tons - b.tons || a.name.localeCompare(b.name));

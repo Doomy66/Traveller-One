@@ -102,8 +102,8 @@ function rng(...parts: (string | number)[]): () => number {
 const STARSHIPS: { i: number; ship: Ship }[] = DESIGNS.map((d, i) => {
   try { return { i, ship: shipOf(d.text, d.name) }; } catch { return null; }
 }).filter((x): x is { i: number; ship: Ship } => !!x && x.ship.jump > 0 && x.ship.tons >= 100);
-/** What turns up second-hand: trader-sized starships (600 t or less), not capital ships. */
-const USED_STOCK = STARSHIPS.filter((s) => s.ship.tons <= 600);
+/** What turns up second-hand: starships of 800 t or less (the Swan, the mercenary cruisers), not capital ships. */
+const USED_STOCK = STARSHIPS.filter((s) => s.ship.tons <= 800);
 
 /** A used ship as the yard has it. */
 function usedShip(w: World, per: number, k: number, ageDM: number, rough: boolean): Listing {
