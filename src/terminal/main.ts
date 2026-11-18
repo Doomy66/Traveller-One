@@ -30,6 +30,7 @@ import {
 } from "../shared/trade/contraband";
 import { contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
 import { PASSAGES, PASSAGE_NAME, berthsOf, stewardsOf, type Passage } from "../shared/trade/passengers";
+import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents";
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
@@ -1127,6 +1128,7 @@ function comms(): () => void {
         <dt>Stewards</dt><dd>${stewards.length ? stewards.map((m) => `${esc(m.name)} <span class="m">Steward ${Math.max(0, skillOf(m, "Steward"))}</span>`).join(", ") : `<span class="loss">nobody holds the steward post</span>`}</dd>
         <dt>They can take</dt><dd>${berths.stewards ? `<b>${berths.room.high}</b> more high <span class="m">or</span> <b>${berths.room.middle}</b> more middle <span class="m">each steward looks after 10 high or 100 middle passengers</span>` : `<span class="loss">no high or middle passengers: they need a steward</span>`}</dd>
         <dt>Aboard</dt><dd>${PASSAGES.filter((p) => n[p]).map((p) => `${n[p]} ${p}`).join(", ") || "nobody"}</dd>
+        <dt>Reputation</dt><dd><b>${paxRepText(g)}</b> <span class="m">${paxRepDM(g) ? `DM${paxRepDM(g) > 0 ? "+" : ""}${paxRepDM(g)} to high and middle passengers wanting passage` : "no DM to passengers wanting passage"}; good service raises it, poor service and trouble lower it, and it fades back over a few months</span></dd>
         ${df.high || df.middle || df.low ? `<dt>Designed for</dt><dd>${PASSAGES.filter((p) => p !== "basic" && df[p as "high" | "middle" | "low"]).map((p) => `${df[p as "high" | "middle" | "low"]} ${p}`).join(", ")} <span class="m">the ${esc(SHIP.type)}'s plan, which sized its stewards: a guide, not a limit</span></dd>` : ""}
       </dl>
       ${pax.length ? `<table class="trade"><tr><th>Passage</th><th class="num">Aboard</th><th class="num">Fare paid</th><th>For</th></tr>
@@ -1227,8 +1229,15 @@ function comms(): () => void {
     { id: "yard", label: "Shipyard", html: yardHtml || `<h3 style="margin-top:0">Shipyard</h3><p class="note">${atMarket(g) ? `${esc(here.name)} has no shipyard: class A and B starports have one.` : "Dock at the highport or land at a class A or B starport to visit its shipyard."}</p>` },
   ];
   const shown = panels.find((x) => x.id === commsPanel) ?? panels[0]!;
+  // A passenger's demand for a refund, waiting on the captain (paxevents.ts).
+  const pc = g.ship.paxComplaint;
+  const complaintHtml = pc ? `<div class="event court"><p class="world"><b>A passenger complains</b></p>
+    <p>At ${esc(u.byHex.get(pc.at)?.name ?? pc.at)}, ${esc(pc.who)} ${esc(pc.why)}, and demands Cr${pc.refund.toLocaleString()} back.</p>
+    <p><button type="button" class="act" data-complaint="grant">Refund Cr${pc.refund.toLocaleString()}</button>
+      <button type="button" class="small danger" data-complaint="refuse">Refuse</button>
+      <span class="m">refusing costs the ship's name with passengers; refunding wins a little of it back</span></p></div>` : "";
   const b = body(`<nav class="subtabs">${panels.map((x) => `<button type="button" data-panel="${x.id}" class="${x.id === shown.id ? "on" : ""}">${x.label}</button>`).join("")}</nav>
-    <p class="trade-msg" id="trade-msg" hidden></p>${shown.html}`);
+    <p class="trade-msg" id="trade-msg" hidden></p>${complaintHtml}${shown.html}`);
   // The shipyard: picking a ship (a used one's row, or a design from the list) shows its details below.
   const pickShip = (pick: string | null) => {
     yardPick = pick;
@@ -1266,6 +1275,9 @@ function comms(): () => void {
   }
   for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button")) {
     t.addEventListener("click", () => { commsPanel = t.dataset.panel as CommsPanel; show("comms"); });
+  }
+  for (const btn of b.querySelectorAll<HTMLButtonElement>("button[data-complaint]")) {
+    btn.addEventListener("click", () => { writeGame(answerComplaint(game!, btn.dataset.complaint === "grant")); show("comms"); });
   }
   // A good's guide opens in a row under it (and stays open through a redraw).
   const toggleGuide = (btn: HTMLButtonElement, open: boolean) => {

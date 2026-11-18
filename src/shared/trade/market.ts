@@ -25,6 +25,7 @@ import { spanD } from "../rules";
 import { SHIP } from "../ship";
 import { skillOf, readCrew, type CrewMember } from "../crew";
 import { moraleDM } from "../payroll";
+import { settleVoyages, paxRepDM } from "./paxevents";
 import {
   PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, PASSENGER_LIFE_SUPPORT, aboard, berthsOf, fareFor, findingEffect, passengerWorldDM,
   revive, stewardSkill, stewardsNeeded, trafficFor, basicInHold, BASIC_HOLD_TONS, type Passage,
@@ -465,7 +466,9 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       const pTraffic = findingEffect(crew, pd.roll(2)) + moraleDM(g) + Math.max(0, stewardSkill(crew))
         + passengerWorldDM(here.profile.population, here.profile.starport, here.zone)
         + passengerWorldDM(w.profile.population, w.profile.starport, w.zone) - (pc - 1) + routeTrafficDM(btn) + fame(g);
-      const wanting = trafficFor(pTraffic, (n) => pd.roll(n));
+      // The ship's name with passengers counts with those who pay for service: high and middle.
+      const rep = paxRepDM(g);
+      const wanting = trafficFor(pTraffic, (n) => pd.roll(n), { high: rep, middle: rep });
       const travelled = legs.reduce((t, l) => t + l, 0);
       const passengers = {} as Record<Passage, number>, fares = {} as Record<Passage, number>;
       for (const p of PASSAGES) {
@@ -694,16 +697,20 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
   if (leaving.length) {
     const crew = readCrew(g0.ship.crewSeed) ?? [];
     let log = g0.ship.log ?? [];
+    const lost = new Map<string, number>();
     for (const p of leaving) {
       if (p.passage === "low") {
         const d = dice(p.id, "revive");
         const died = Array.from({ length: p.count }, () => !revive(crew, d.roll(2))).filter(Boolean).length;
+        lost.set(p.id, died);
         log = [`${g0.date} ${p.count} low passenger${p.count === 1 ? "" : "s"} revived at ${here.name}${died ? `: ${died} did not survive` : ", all alive"}.`, ...log];
       } else {
         log = [`${g0.date} ${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} disembarked at ${here.name}.`, ...log];
       }
     }
-    g = { ...g0, ship: { ...g0.ship, passengers: (g0.ship.passengers ?? []).filter((p) => !leaving.includes(p)), log: log.slice(0, 500) } };
+    // How their trip went: the service, any event, the ship's name with passengers (paxevents.ts).
+    g = settleVoyages({ ...g0, ship: { ...g0.ship, log: log.slice(0, 500) } }, here, crew, leaving, lost, (h) => u.byHex.get(h));
+    g = { ...g, ship: { ...g.ship, passengers: (g.ship.passengers ?? []).filter((p) => !leaving.includes(p)) } };
   }
   const due = g.ship.hold.filter((l) => l.kind !== "goods" && l.to === g.at);
   if (!due.length) return leaving.length ? g : null;

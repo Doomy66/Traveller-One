@@ -1,0 +1,195 @@
+/**
+ * Passenger events (house rules, built on the Core Rulebook's Steward checks;
+ * the book has no table of passenger events).
+ *
+ * Settled for each group of passengers as they disembark (deliver):
+ *
+ * - The service: for high and middle passengers, the chief steward's Average (8+)
+ *   Steward check with EDU (the book's fine meal), DM-2 when the stewards are
+ *   stretched past the book's one per 10 high and 100 middle, and the crew's
+ *   morale DM when their pay is owed. Its Effect is how the passengers rate the trip.
+ * - An event, on 1D 6 (5+ after poor service), one that suits the passage:
+ *   a VIP's demands (high: Steward and EDU, a tip or a complaint), a sick passenger
+ *   (the best Medic, Average (8+) with EDU), a fight (basic and middle: Steward or
+ *   Leadership with SOC, Average (8+); damage to pay for if it fails). High passengers
+ *   arriving late are angry whatever the dice: the book's angry duke, Difficult (10+)
+ *   Steward with SOC; if that fails one demands a refund (paxComplaint), which the
+ *   captain grants or refuses on the Broker page.
+ * - The ship's passenger reputation, -3 to +3: up for good service, down for poor,
+ *   for events gone wrong and for low passengers who don't wake. It drifts back
+ *   towards 0, a point every 60 days, and is a DM on the high and middle passenger
+ *   traffic rolls (the book lets the referee add their own).
+ * - The low passengers' lottery (the book's custom): each bets on how many won't
+ *   wake; the pot goes to whoever guesses right, else to the ship's steward.
+ */
+import { seededRandom } from "@chargen/engine/dice";
+import { skillOf, type CrewMember } from "../crew";
+import { dayOf, parsecs, type World } from "../universe";
+import { SHIP } from "../ship";
+import { moraleDM } from "../payroll";
+import type { GameState, Passenger } from "../game";
+import { aboard, stewardsNeeded, stewardsOf, PASSAGE_NAME } from "./passengers";
+
+/** The ship's standing with passengers. `value` was set on `date`; it drifts back towards 0 from then. */
+export interface PaxRep { value: number; date: string }
+
+/** A high passenger's demand for a refund, waiting on the captain (Broker page). */
+export interface PaxComplaint {
+  id: string;
+  /** Where they left the ship (a hex), and who: "a high passenger from Regina". */
+  at: string;
+  who: string;
+  /** What they ask back, Cr. */
+  refund: number;
+  why: string;
+}
+
+const REP_MAX = 3;
+/** Days for the reputation to drift a point back towards 0. */
+const REP_DRIFT_DAYS = 60;
+
+function dice(...parts: (string | number)[]) {
+  let h = 2166136261;
+  for (const ch of parts.join("|")) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const r = seededRandom(h >>> 0);
+  const d6 = () => Math.floor(r() * 6) + 1;
+  return { d6, roll: (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0) };
+}
+
+/** The ship's passenger reputation now, -3 to +3, after drifting back towards 0. */
+export function paxRepNow(g: GameState): number {
+  const r = g.ship.paxRep;
+  if (!r) return 0;
+  const drift = Math.max(0, dayOf(g.date) - dayOf(r.date)) / REP_DRIFT_DAYS;
+  return Math.sign(r.value) * Math.max(0, Math.abs(r.value) - drift);
+}
+
+/** Its DM on the high and middle passenger traffic rolls: whole points only. */
+export function paxRepDM(g: GameState): number {
+  return Math.trunc(paxRepNow(g));
+}
+
+/** Words for the reputation. */
+export function paxRepText(g: GameState): string {
+  const v = paxRepNow(g);
+  return v >= 2.5 ? "excellent" : v >= 1.5 ? "very good" : v >= 0.5 ? "good" : v > -0.5 ? "unremarkable" : v > -1.5 ? "poor" : v > -2.5 ? "bad" : "dreadful";
+}
+
+function withRep(g: GameState, change: number): GameState {
+  if (!change) return g;
+  const value = Math.max(-REP_MAX, Math.min(REP_MAX, paxRepNow(g) + change));
+  return { ...g, ship: { ...g.ship, paxRep: { value, date: g.date } } };
+}
+
+const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+const best = (crew: readonly CrewMember[], f: (m: CrewMember) => number) => crew.reduce<{ m?: CrewMember; v: number }>((b, m) => (f(m) > b.v ? { m, v: f(m) } : b), { v: -99 });
+
+/** How many days a group's trip should take: a week in jump and a couple of days to and from the jump points, each jump. */
+function expectedDays(p: Passenger, worlds: (hex: string) => World | undefined): number {
+  const a = worlds(p.from), b = worlds(p.to);
+  const jumps = a && b ? Math.max(1, Math.ceil(parsecs(a, b) / Math.max(1, SHIP.jump))) : 1;
+  return jumps * 10;
+}
+
+/**
+ * Settle the trips of the passengers leaving here: the service, any event, the reputation, the
+ * lottery. `died` gives, for each low group, how many did not wake. Returns the state and log lines.
+ */
+export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMember[], leaving: readonly Passenger[],
+  died: ReadonlyMap<string, number>, worlds: (hex: string) => World | undefined): GameState {
+  let g = g0;
+  const lines: string[] = [];
+  const say = (t: string) => lines.push(`${g0.date} ${t}`);
+  const stewards = stewardsOf(crew);
+  const chief = best(stewards.length ? stewards : crew, (m) => skillOf(m, "Steward") + m.dm.EDU);
+  const n = aboard(g0);
+  const stretched = stewardsNeeded(n.high, n.middle) > stewards.length;
+  const morale = moraleDM(g0);
+  // The reputation moves once for all who leave here: what each group made of its trip, added up and
+  // held to a point down or half a point up, so one bad arrival hurts but doesn't ruin the ship's name.
+  let repAll = 0;
+  for (const p of leaving) {
+    const d = dice(p.id, "voyage");
+    const people = `${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"}`;
+    if (p.passage === "low") {
+      const lost = died.get(p.id) ?? 0;
+      if (lost) repAll -= 0.5;
+      // The lottery: each bets on how many won't wake.
+      if (p.count >= 2) {
+        const r = seededRandom(dice(p.id, "lottery").roll(6) * 7919 + p.count);
+        const guesses = Array.from({ length: p.count }, () => Math.floor(r() * (p.count + 1)));
+        const winners = guesses.filter((x) => x === lost).length;
+        say(`The low passengers' lottery on how many would not wake (${lost}): ${winners ? `${winners === 1 ? "one of them" : `${winners} of them`} guessed right and ${winners === 1 ? "takes" : "share"} the pot` : `nobody guessed right; the pot goes to ${chief.m && stewards.includes(chief.m) ? chief.m.name : "the ship's steward"}`}.`);
+      }
+      continue;
+    }
+    let rep = 0;
+    // The service: high and middle passengers.
+    let serviceEffect = 0;
+    if (p.passage === "high" || p.passage === "middle") {
+      const dm = (chief.m ? skillOf(chief.m, "Steward") + chief.m.dm.EDU : -3) + (stretched ? -2 : 0) + morale;
+      serviceEffect = d.roll(2) + dm - 8;
+      rep += serviceEffect >= 4 ? 0.5 : serviceEffect >= 0 ? 0.25 : serviceEffect <= -4 ? -1 : -0.5;
+      say(`${people} from ${worlds(p.from)?.name ?? p.from} rated the service ${serviceEffect >= 4 ? "excellent" : serviceEffect >= 0 ? "good" : serviceEffect <= -4 ? "dreadful" : "poor"} (${chief.m ? chief.m.name : "nobody"}: Steward check, Effect ${sign(serviceEffect)}${stretched ? ", the stewards stretched" : ""}).`);
+    }
+    // High passengers arriving late: the angry duke.
+    const days = dayOf(g0.date) - dayOf(p.boarded);
+    if (p.passage === "high" && days > expectedDays(p, worlds)) {
+      const sm = best(stewards.length ? stewards : crew, (m) => skillOf(m, "Steward") + m.dm.SOC);
+      const e = d.roll(2) + (sm.m ? skillOf(sm.m, "Steward") + sm.m.dm.SOC : -3) + morale - 10;
+      if (e >= 0) say(`The ${people} arrived ${days} days after boarding, later than promised: ${sm.m?.name ?? "the crew"} calmed them (Steward, Effect ${sign(e)}).`);
+      else {
+        rep -= 0.5;
+        const refund = Math.round(p.fare * 0.25 / 100) * 100;
+        g = { ...g, ship: { ...g.ship, paxComplaint: { id: `${p.id}|late`, at: here.at, who: `a high passenger from ${worlds(p.from)?.name ?? p.from}`, refund, why: `arrived ${days} days after boarding, later than promised` } } };
+        say(`The ${people} arrived ${days} days after boarding, later than promised, and would not be calmed (Steward, Effect ${sign(e)}): one demands Cr${refund.toLocaleString()} back. See Broker.`);
+      }
+    } else if (d.d6() >= (serviceEffect < 0 ? 5 : 6)) {
+      // A random event that suits the passage.
+      const kinds = p.passage === "high" ? ["vip", "sick"] : p.passage === "middle" ? ["sick", "fight"] : ["fight", "sick"];
+      const kind = kinds[d.d6() <= 3 ? 0 : 1]!;
+      if (kind === "vip") {
+        const e = d.roll(2) + (chief.m ? skillOf(chief.m, "Steward") + chief.m.dm.EDU : -3) + morale - 8;
+        if (e >= 0) {
+          const tip = d.roll(1) * 1_000;
+          rep += 0.5;
+          g = { ...g, ship: { ...g.ship, credits: g.ship.credits + tip } };
+          say(`A high passenger with exacting tastes was delighted with ${chief.m?.name ?? "the crew"}'s table (Steward, Effect ${sign(e)}): a tip of Cr${tip.toLocaleString()}.`);
+        } else { rep -= 0.5; say(`A high passenger with exacting tastes found the table wanting (Steward, Effect ${sign(e)}) and said so at the port.`); }
+      } else if (kind === "sick") {
+        const medic = best(crew, (m) => skillOf(m, "Medic") + m.dm.EDU);
+        const e = d.roll(2) + (medic.m ? medic.v : -3) - 8;
+        if (e >= 0) say(`One of the ${people} fell ill on the way; ${medic.m?.name ?? "the crew"} saw them right (Medic, Effect ${sign(e)}).`);
+        else { rep -= 1; say(`One of the ${people} fell ill on the way, and ${medic.m ? `${medic.m.name} could do little` : "nobody aboard could help"} (Medic, Effect ${sign(e)}): they left the ship angry.`); }
+      } else {
+        const keeper = best(crew, (m) => Math.max(skillOf(m, "Steward"), skillOf(m, "Leadership")) + m.dm.SOC);
+        const e = d.roll(2) + (keeper.m ? keeper.v : -3) + morale - 8;
+        if (e >= 0) say(`A drunken quarrel among the ${people} was settled by ${keeper.m?.name ?? "the crew"} before it came to blows (Effect ${sign(e)}).`);
+        else {
+          const cost = d.roll(1) * 500;
+          rep -= 0.5;
+          g = { ...g, ship: { ...g.ship, credits: g.ship.credits - cost } };
+          say(`A fight broke out among the ${people} (Effect ${sign(e)}): Cr${cost.toLocaleString()} of damage to put right.`);
+        }
+      }
+    }
+    repAll += rep;
+  }
+  g = withRep(g, Math.max(-1, Math.min(0.5, repAll)));
+  if (!lines.length) return g;
+  const was = paxRepNow(g0), now = paxRepNow(g);
+  if (Math.trunc(was) !== Math.trunc(now)) say(`The ship's name with passengers is now ${paxRepText(g)} (DM${sign(Math.trunc(now))} to high and middle passengers).`);
+  return { ...g, ship: { ...g.ship, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, 500) } };
+}
+
+/** Grant or refuse the waiting refund (Broker page). Refusing costs the ship's name a point. */
+export function answerComplaint(g: GameState, grant: boolean): GameState {
+  const c = g.ship.paxComplaint;
+  if (!c) return g;
+  const { paxComplaint: _done, ...ship } = g.ship;
+  const line = grant
+    ? `${g.date} Refunded Cr${c.refund.toLocaleString()} to ${c.who}.`
+    : `${g.date} Refused ${c.who} a refund: they will tell everyone at the port.`;
+  const next: GameState = { ...g, ship: { ...ship, credits: ship.credits - (grant ? c.refund : 0), log: [line, ...(ship.log ?? [])].slice(0, 500) } };
+  return grant ? withRep(next, 0.5) : withRep(next, -1);
+}

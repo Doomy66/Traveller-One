@@ -106,10 +106,13 @@ export function passengerDice(result: number): number {
   return t[Math.max(0, Math.min(t.length - 1, result - 1))]!;
 }
 
-/** Passengers wanting each passage, from a traffic total (all the DMs but the passage's own) and a dice source. */
-export function trafficFor(total: number, roll: (n: number) => number): Record<Passage, number> {
+/**
+ * Passengers wanting each passage, from a traffic total (all the DMs but the passage's own), a dice
+ * source, and any DMs for some passages only (the ship's passenger reputation: high and middle).
+ */
+export function trafficFor(total: number, roll: (n: number) => number, extra: Partial<Record<Passage, number>> = {}): Record<Passage, number> {
   const out = {} as Record<Passage, number>;
-  for (const p of PASSAGES) out[p] = roll(passengerDice(roll(2) + total + PASSAGE_DM[p]));
+  for (const p of PASSAGES) out[p] = roll(passengerDice(roll(2) + total + PASSAGE_DM[p] + (extra[p] ?? 0)));
   return out;
 }
 

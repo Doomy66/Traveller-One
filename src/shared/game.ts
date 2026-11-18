@@ -232,6 +232,9 @@ export interface ShipState {
   blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean };
   /** Caught with contraband: the court's sentence, waiting to be heard. */
   court?: Court;
+  /** The ship's name with passengers, and a refund a passenger demands of the captain (trade/paxevents.ts). */
+  paxRep?: { value: number; date: string };
+  paxComplaint?: { id: string; at: string; who: string; refund: number; why: string };
   /** Worlds the ship is exiled from: their traffic control turns it away. */
   exiled?: string[];
   /** The system where the ship last made its first approach to a starport: the law checks once a visit. */
