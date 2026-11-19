@@ -13,6 +13,7 @@
  * proper raider. A design that carries an empty turret has a pulse laser and a
  * sandcaster fitted, as pirates would.
  */
+import { FOES, type Foe } from "./foes";
 import { parse } from "@shipdesign/io/save";
 import { sheet } from "@shipdesign/engine/sheet";
 import type { Design } from "@shipdesign/engine/design";
@@ -297,24 +298,21 @@ export function mountPrice(m: Mount): number {
 }
 
 /** The pirate designs, and how often each turns up (out of the total). */
-const PIRATE_SHIPS: readonly { name: string; weight: number }[] = [
-  { name: "Free Trader", weight: 4 }, { name: "Scout/Courier", weight: 3 }, { name: "Far Trader", weight: 2 },
-  { name: "Safari Ship", weight: 1 }, { name: "Corsair", weight: 1 },
-];
-const PIRATE_NAMES = ["Black Margin", "Lucky Strike", "Fair Wind", "Quiet Profit", "Red Ledger", "Last Chance", "Rimward Wolf", "Silent Partner", "Cutthroat Bargain", "Night Errand"];
+// The ships each foe flies and their names: foes.ts.
 
 /** A pirate ship and its crew for a fight, rolled from a source of random numbers. */
-export function pirateShip(r: () => number): CombatShip {
-  const total = PIRATE_SHIPS.reduce((t, p) => t + p.weight, 0);
-  let x = r() * total, pick = PIRATE_SHIPS[0]!;
-  for (const p of PIRATE_SHIPS) { if ((x -= p.weight) < 0) { pick = p; break; } }
+export function pirateShip(r: () => number, foe: Foe = FOES.pirates): CombatShip {
+  const ships = foe.ships;
+  const total = ships.reduce((t, p) => t + p.weight, 0);
+  let x = r() * total, pick = ships[0]!;
+  for (const p of ships) { if ((x -= p.weight) < 0) { pick = p; break; } }
   const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(pick.name.toLowerCase())) ?? DESIGNS.find((d) => /free trader/i.test(d.name))!;
   const design = parse(entry.text)!;
-  const base = shipOfDesign(design, PIRATE_NAMES[Math.floor(r() * PIRATE_NAMES.length)]!, true);
+  const base = shipOfDesign(design, foe.names[Math.floor(r() * foe.names.length)]!, true);
   // An unarmed design is armed by its pirates: a double turret, a pulse laser and a sandcaster.
   if (!base.mounts.length) base.mounts.push({ id: "m0", label: "Double turret 1", groups: [groupOfWeapon("pulseLaser", 1), groupOfWeapon("sandcaster", 1)], sand: 20, missiles: 0, state: "ok" });
   // A crew at skill 1 or 2, with a characteristic DM of 0 or +1; raiders aboard to board and to crew a prize.
-  const hand = (name: string): Hand => { const skill = 1 + (r() < 0.4 ? 1 : 0), dm = skill + (r() < 0.4 ? 1 : 0); return { name, dm, skill }; };
+  const hand = (name: string): Hand => { const skill = foe.skill + (r() < foe.better ? 1 : 0), dm = skill + (r() < 0.4 ? 1 : 0); return { name, dm, skill }; };
   const raiders = 4 + Math.floor(r() * 6);
   return {
     ...base,

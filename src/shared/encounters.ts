@@ -74,7 +74,7 @@ function logged(g: GameState, line: string): string[] {
 /** The Space Encounters table's D66 (Core p155), by its two dice (first 0-9 after the DM), as what the game does with each. */
 type Outcome =
   | { k: "sight"; what: string } | { k: "dark" } | { k: "collision"; what: string } | { k: "flare" }
-  | { k: "salvage"; what: string; dm: number } | { k: "pod" } | { k: "distress"; what: string } | { k: "police" } | { k: "patron" } | { k: "pirates" };
+  | { k: "salvage"; what: string; dm: number } | { k: "pod" } | { k: "distress"; what: string } | { k: "police" } | { k: "patron" } | { k: "pirates" } | { k: "hostile" };
 
 function outcome(first: number, second: number): Outcome {
   const T: Record<number, Outcome> = {
@@ -82,13 +82,13 @@ function outcome(first: number, second: number): Outcome {
     4: { k: "sight", what: "an ore-bearing asteroid" }, 5: { k: "sight", what: "an alien vessel on some errand" }, 6: { k: "sight", what: "a rock hermit's home" },
     11: { k: "pirates" }, 12: { k: "salvage", what: "a derelict ship", dm: -2 }, 13: { k: "salvage", what: "an abandoned space station", dm: -3 },
     14: { k: "sight", what: "a comet" }, 15: { k: "sight", what: "an ore-bearing asteroid" }, 16: { k: "distress", what: "a ship in distress" },
-    21: { k: "pirates" }, 22: { k: "sight", what: "a free trader" }, 23: { k: "collision", what: "a micrometeorite storm" }, 24: { k: "dark" },
+    21: { k: "pirates" }, 22: { k: "sight", what: "a free trader" }, 23: { k: "collision", what: "a micrometeorite storm" }, 24: { k: "hostile" },
     25: { k: "sight", what: "a mining ship" }, 26: { k: "sight", what: "a scout ship" },
     31: { k: "sight", what: "an alien vessel" }, 32: { k: "salvage", what: "drifting space junk", dm: -4 }, 33: { k: "sight", what: "a far trader" },
     34: { k: "salvage", what: "a derelict", dm: -2 }, 35: { k: "sight", what: "a safari ship" }, 36: { k: "distress", what: "an escape pod" },
     41: { k: "sight", what: "a passenger liner" }, 42: { k: "distress", what: "a ship in distress" }, 43: { k: "sight", what: "a colony ship" },
     44: { k: "sight", what: "a scout ship" }, 45: { k: "sight", what: "a space station" }, 46: { k: "sight", what: "an X-boat courier" },
-    51: { k: "dark" }, 52: { k: "sight", what: "garbage ejected from a ship" }, 53: { k: "sight", what: "a hospital ship" },
+    51: { k: "hostile" }, 52: { k: "sight", what: "garbage ejected from a ship" }, 53: { k: "sight", what: "a hospital ship" },
     54: { k: "sight", what: "a lab ship" }, 55: { k: "patron" }, 56: { k: "police" },
     61: { k: "pirates" }, 62: { k: "sight", what: "a noble's yacht" }, 63: { k: "sight", what: "a warship" }, 64: { k: "sight", what: "a cargo vessel" },
     65: { k: "sight", what: "a navigation buoy" }, 66: { k: "sight", what: "an unusual ship" },
@@ -122,7 +122,7 @@ function spaceDM(g: GameState, w: World): number {
  * happened, or null if nothing changed.
  */
 export function resolveEncounters(stored: GameState, current: GameState, u: Universe,
-  pirates?: (g: GameState, hour: number) => GameState): { state: GameState; happened: boolean } | null {
+  pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile") => GameState): { state: GameState; happened: boolean } | null {
   const w = u.byHex.get(stored.at);
   if (!w) return null;
   const today = dayOf(current.date), nowH = today * 24 + current.hour, thisHour = Math.floor(nowH);
@@ -150,9 +150,14 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
     switch (o.k) {
       case "sight": s = { ...s, ship: { ...s.ship, log: logAt(s, `Sighted ${o.what}.`) } }; break;
       case "dark": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } }; break;
+      case "hostile":
+        // A Hostile Vessel (roll again for type, Core p155): who, by where the ship is (combat/foes.ts).
+        if (pirates) return { state: pirates(s, hour, "hostile"), happened: true };
+        s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } };
+        break;
       case "pirates":
         // A fight, if the caller can start one; otherwise they shadow the ship and break off as before.
-        if (pirates) return { state: pirates(s, hour), happened: true };
+        if (pirates) return { state: pirates(s, hour, "pirates"), happened: true };
         s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } };
         break;
       case "flare": s = { ...s, ship: { ...s.ship, log: logAt(s, `A solar flare: ${d6(r) * 100} rads outside; the hull's shielding took it.`) } }; break;

@@ -2,9 +2,12 @@
  * Wounds (Core pp78-82): damage comes off END, then STR or DEX (whichever is higher); STR or DEX at 0 is
  * unconscious, all three at 0 dead. Characteristic DMs are worked out again from what is left until healed.
  *
- * Healing: natural, 1D + END DM points a day of rest; medical care (a starport's hospital, docked or landed),
- * 3 + END DM + the best Medic aboard a day (house rule: the port's doctors at Medic 1 if nobody aboard is
- * better). Points go back to STR and DEX first, then END.
+ * Healing (Core p82), by where the ship is (house rule on who gives the care):
+ * - a hospital at a class A or B starport: medical care, 3 + END DM + the doctors' Medic 3 a day;
+ * - a class C or D starport: medical care, 3 + END DM + the local doctor's Medic 1 a day;
+ * - aboard a ship with a medical bay and a medic: medical care at the medic's skill;
+ * - anywhere else (most ships have neither): natural healing, 1D + END DM a day of rest.
+ * Points go back to STR and DEX first, then END.
  *
  * Crew hits in a fight hurt real people (combat/engine.ts); a hit that would leave nobody alive leaves the last
  * of them clinging on instead (the user's wish: deaths, but not the whole crew).
@@ -89,10 +92,11 @@ export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: 
 
 /**
  * Healing as days pass (Core p82): each wounded member heals for each whole day since their wounds were last
- * looked at. `care` is true at a starport (medical care); `roll` gives 1D.
+ * looked at. `care` is the Medic skill of whoever gives medical care (careFor), or null for natural healing;
+ * `roll` gives 1D.
  */
-export function healCrew(crew: readonly CrewMember[], date: string, dayOf: (d: string) => number, care: boolean, roll: (who: string, day: number) => number): { crew: CrewMember[]; lines: string[] } | null {
-  const medic = Math.max(1, ...crew.map((m) => skillOf(m, "Medic")));
+export function healCrew(crew: readonly CrewMember[], date: string, dayOf: (d: string) => number, care: number | null, roll: (who: string, day: number) => number): { crew: CrewMember[]; lines: string[] } | null {
+  const medic = care ?? 0;
   const lines: string[] = [];
   let changed = false;
   const out = crew.map((m) => {
@@ -104,7 +108,7 @@ export function healCrew(crew: readonly CrewMember[], date: string, dayOf: (d: s
     const left = { STR: w.STR, DEX: w.DEX, END: w.END };
     for (let d = from + 1; d <= to; d++) {
       const endDM = charDM(physOf(m).END - left.END);
-      let pts = Math.max(0, care ? 3 + endDM + medic : roll(m.name, d) + endDM);
+      let pts = Math.max(0, care !== null ? 3 + endDM + medic : roll(m.name, d) + endDM);
       for (const k of ["STR", "DEX", "END"] as Phys[]) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; }
     }
     const next = withWounds(m, left, date);
@@ -112,4 +116,15 @@ export function healCrew(crew: readonly CrewMember[], date: string, dayOf: (d: s
     return next;
   });
   return changed ? { crew: out, lines } : null;
+}
+
+/**
+ * Who gives the wounded medical care where the ship is, as a Medic skill, or null for natural healing: a hospital
+ * at a class A or B starport (Medic 3), a doctor at C or D (Medic 1), or aboard, a medical bay and a medic.
+ */
+export function careFor(port: string | null, medicalBay: boolean, crew: readonly CrewMember[]): number | null {
+  if (port === "A" || port === "B") return 3;
+  if (port === "C" || port === "D") return 1;
+  const medic = Math.max(-3, ...crew.map((m) => skillOf(m, "Medic")));
+  return medicalBay && medic >= 0 ? medic : null;
 }

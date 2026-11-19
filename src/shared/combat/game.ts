@@ -16,7 +16,8 @@ import { setPaused, passTime, stopFastForward, type GameState, type Lot, type Sh
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
 import { TURRET_WEAPONS } from "@shipdesign/rules/weapons";
-import { act, actions, run, startCombat, OUTCOME_TEXT, type CombatState } from "./engine";
+import { act, actions, run, startCombat, outcomeText, type CombatState } from "./engine";
+import { foeOf, type FoeId } from "./foes";
 import { PIRATES } from "./pirates";
 import { pirateShip, playerShip, type Band } from "./ships";
 
@@ -42,6 +43,10 @@ export interface PirateStart {
   jumpFuel?: number;
   /** The pirates caught the ship unawares (the trap behind a false distress call): DM+6 to their first Initiative. */
   surprise?: boolean;
+  /** Who they are (foes.ts): pirates if not said. */
+  foe?: FoeId;
+  /** Goods (D66) aboard that are contraband here: what a patrol's search finds. */
+  illegal?: number[];
 }
 
 /** Pirates attack: the fight begins with their hail. The game's clock is held while it lasts. */
@@ -59,16 +64,17 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const choice = readShipChoice();
   const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: g.ship.software ?? {} });
   player.fuelTons = g.ship.fuel;
-  const pirate = pirateShip(rnd);
+  const foe = foeOf(how.foe);
+  const pirate = pirateShip(rnd, foe);
   const range: Band = how.range ?? (rnd() < 0.4 ? "long" : "medium");
   // Jumping out needs a plot ready and the ship clear of the jump shadows.
   const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
   const canJump = how.canJump ?? (clear && !!g.ship.plot && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive"));
   const heldClock = g.ship.pausedAt === undefined;
-  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}) }), heldClock, ...(how.cause ? { cause: how.cause } : {}),
+  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), ...(how.foe ? { foe: how.foe } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
     ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}) };
   const held = setPaused(stopFastForward(g), true);
-  return { ...held, ship: { ...held.ship, combat, log: logged(g, `${how.cause ?? "Pirates"}: the ${pirate.type} ${pirate.name} hailed us at ${range === "veryLong" ? "Very Long" : range[0]!.toUpperCase() + range.slice(1)} range. Red alert.`) } };
+  return { ...held, ship: { ...held.ship, combat, log: logged(g, `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${pirate.type} ${pirate.name} hailed us at ${range === "veryLong" ? "Very Long" : range[0]!.toUpperCase() + range.slice(1)} range. Red alert.`) } };
 }
 
 /** The player's choice in the fight (an id from combatActions), the pirates' answer, and on until the player is needed; the clock moves on six minutes a round. */
@@ -202,11 +208,25 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   if (patchedUp.length) lines.push(`The crew patched up the ${patchedUp.map((l) => l === "bridge" ? "bridge systems" : l === "mdrive" ? "manoeuvre drive's handling" : l === "jdrive" ? "jump drive" : l === "fuel" ? "fuel leak" : l).join(" and ")} after the fight.`);
   if (me.hurt > 0) lines.push(`${me.hurt} aboard hurt in the fight.`);
   // What the pirates take if they won: as much as their hold will carry, and a quarter of the credits.
+  // What they take if they won (foes.ts): cargo, supplies, credits; a patrol searches and fines instead.
+  const foe = foeOf(c.foe), take = foe.take, they = foe.they[0]!.toUpperCase() + foe.they.slice(1);
   if (o === "complied" || o === "surrendered" || o === "boarded") {
-    const p = plunder(ship, them.hold);
-    const cr = Math.max(0, Math.floor(ship.credits * 0.25));
-    ship = { ...p.ship, credits: ship.credits - cr };
-    lines.push(`The pirates took ${[...p.took, cr ? `Cr${cr.toLocaleString()} from the ship's account` : ""].filter(Boolean).join(", ") || "nothing worth having"}.`);
+    if (take.search) {
+      // A patrol's search: contraband seized (Cr1,000 a ton fine); resisting first costs 2D x Cr10,000 more.
+      const seized = ship.hold.filter((l) => l.kind === "goods" && (c.illegal ?? []).includes(l.d66));
+      const tons = seized.reduce((t, l) => t + l.tons, 0);
+      const fine = tons * 1_000 + (o === "complied" ? 0 : (Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2) * 10_000);
+      ship = { ...ship, hold: ship.hold.filter((l) => !seized.includes(l)), credits: ship.credits - fine };
+      lines.push(tons || fine ? `${they} searched the ship${tons ? `, seized ${tons} t of contraband` : ""}${fine ? ` and fined us Cr${fine.toLocaleString()}` : ""}.` : `${they} searched the ship, found nothing and let us go.`);
+    } else {
+      const took: string[] = [];
+      if (take.cargo) { const p = plunder(ship, them.hold); ship = p.ship; took.push(...p.took); }
+      if (take.spares && (ship.spares ?? 0) > 0) { took.push(`${ship.spares} t of spare parts`); ship = { ...ship, spares: 0 }; }
+      if (take.fuel && ship.fuel > 0) { const f = Math.round(ship.fuel * take.fuel); took.push(`${f} t of fuel`); ship = { ...ship, fuel: ship.fuel - f, unrefined: Math.min(ship.unrefined ?? 0, ship.fuel - f) }; }
+      const cr = Math.max(0, Math.floor(ship.credits * take.credits));
+      if (cr) { took.push(`Cr${cr.toLocaleString()} ${foe.id === "terrorists" ? "in ransom for the hostages" : "from the ship's account"}`); ship = { ...ship, credits: ship.credits - cr }; }
+      lines.push(`${they} took ${took.join(", ") || "nothing worth having"}.`);
+    }
   }
   // A beaten pirate ship: a wreck to strip, or, disabled and her crew surrendered, a prize (encounters.ts pirateSalvage).
   if ((o === "pirates destroyed" || o === "pirates disabled") && !ship.event) {
@@ -223,7 +243,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
         : `The ${them.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` };
   }
   if (o === "destroyed") ship.ended = { date: g.date, where: g.at, why: `destroyed by pirates (the ${them.type} ${them.name})` };
-  ship.log = logged(g, `${o ? OUTCOME_TEXT[o] : "The fight ended."}${c.round ? ` ${c.round} round${c.round === 1 ? "" : "s"}, ${fightTime(c.minutes + (c.dogfight?.on ? 0.1 : 6))}.` : ""}`, ...lines);
+  ship.log = logged(g, `${o ? outcomeText(c) : "The fight ended."}${c.round ? ` ${c.round} round${c.round === 1 ? "" : "s"}, ${fightTime(c.minutes + (c.dogfight?.on ? 0.1 : 6))}.` : ""}`, ...lines);
   return { ...g, ship };
 }
 

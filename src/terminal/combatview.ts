@@ -7,7 +7,7 @@
  * every change to the game, which would restart the animations, so the page
  * puts this view's own elements back each time and calls update().
  */
-import { STEP_NAME, OUTCOME_TEXT, MOVE_COST, thrustNow, type Action, type CombatState, type LogLine, type Side } from "../shared/combat/engine";
+import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, type Action, type CombatState, type LogLine, type Side } from "../shared/combat/engine";
 import { BANDS, BAND_NAME, LOCATION_NAME, type Location } from "../shared/combat/ships";
 
 export interface CombatView {
@@ -190,7 +190,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void): C
     const groups = { react: acts.filter((a) => a.group === "react"), step: acts.filter((a) => a.group === "step"), always: acts.filter((a) => a.group === "always") };
     side.innerHTML = `<h2>Weapons <span class="red-alert">Red alert</span></h2>
       <p class="combat-range">${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${v.missiles} missile${v.missiles === 1 ? "" : "s"} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
-      ${s.outcome ? `<div class="event court"><p class="world"><b>${esc(OUTCOME_TEXT[s.outcome])}</b></p><p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
+      ${s.outcome ? `<div class="event court"><p class="world"><b>${esc(outcomeText(s))}</b></p><p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
       ${who ? `<h3>${esc(who)}</h3>` : ""}
       <div class="combat-actions">
         ${groups.react.map(button).join("")}

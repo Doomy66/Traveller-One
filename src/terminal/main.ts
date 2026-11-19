@@ -23,6 +23,7 @@ import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
 import { logLine } from "./logicons";
 import { mountCombat, type CombatView } from "./combatview";
+import { hostileFor, foeOf } from "../shared/combat/foes";
 import { startPirates, combatAct, combatActions, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
 import { critEffect, thrustNow, repairable, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
@@ -46,7 +47,7 @@ import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
 import { fuelPlanFor, plotFuelledCourse } from "../shared/route";
 import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, type ForSale } from "../shared/software";
-import { applyWounds, healCrew, currentPhys, physOf, unconscious } from "../shared/injury";
+import { applyWounds, healCrew, careFor, currentPhys, physOf, unconscious } from "../shared/injury";
 import { mountSystemView, frameCourse, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
@@ -314,14 +315,26 @@ function jumpReady(g: GameState): boolean {
 function startFight(g: GameState, extra: number, how: PirateStart = {}): GameState {
   const u = universe, next = u && g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
   const jumpFuelNeed = u && next ? jumpFuel(parsecs(hereOf(u, g), next)) : undefined;
-  return startPirates(g, crew, extra, { canJump: jumpReady(g), ...(jumpFuelNeed !== undefined ? { jumpFuel: jumpFuelNeed } : {}), ...how });
+  // What a patrol's search would find: the goods aboard that are contraband here.
+  const illegal = u ? contrabandAboard(g, hereOf(u, g)).map((l) => l.d66) : [];
+  return startPirates(g, crew, extra, { canJump: jumpReady(g), ...(jumpFuelNeed !== undefined ? { jumpFuel: jumpFuelNeed } : {}), illegal, ...how });
+}
+
+/** A 0-1 random source from a number (for a hostile's type, rolled once for the hour it turns up). */
+function seededRandom(n: number): () => number {
+  let x = (n * 2654435761) >>> 0 || 1;
+  return () => ((x = Math.imul(x ^ (x >>> 15), 2246822519) ^ (x + 0x6d2b79f5)) >>> 0) / 4294967296;
 }
 
 /** Developing: a pirate attack now (the Weapons screen's Test combat button): an ambush, or one time in three a distress call's trap. */
 function testCombat(): void {
   if (!game || game.ship.combat || game.ship.jump) return;
   const trap = Math.random() < 1 / 3;
-  writeGame(trap ? startFight(game, Date.now() % 100_000, { range: "close", cause: "A pirate's trap (test)", surprise: true }) : startFight(game, Date.now() % 100_000, { cause: "Pirates (test)" }));
+  // Otherwise pirates or, half the time, a hostile vessel for where the ship is.
+  const hostile = !trap && Math.random() < 0.5 && universe ? hostileFor(universe, hereOf(universe, game), Math.random) : null;
+  writeGame(trap ? startFight(game, Date.now() % 100_000, { range: "close", cause: "A pirate's trap (test)", surprise: true })
+    : hostile ? startFight(game, Date.now() % 100_000, { foe: hostile, cause: `${foeOf(hostile).label} (test)` })
+    : startFight(game, Date.now() % 100_000, { cause: "Pirates (test)" }));
   switchTo("gunnery");
 }
 
@@ -1572,7 +1585,7 @@ function gunnery(): () => void {
         `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${known ? esc(c.name) : "<span class=\"loss\">Unidentified</span>"} <span class="m">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}
       ${import.meta.env.DEV ? `<h3>Developing</h3>
         <button type="button" class="act" id="testcombat" ${game!.ship.jump ? "disabled" : ""}>Test combat</button>
-        <p class="note">Starts a pirate attack now, as an encounter would: an ambush at Medium or Long range, or one time in three a false distress call's trap at Close.</p>` : ""}`;
+        <p class="note">Starts a fight now, as an encounter would: one time in three a false distress call's trap at Close; otherwise pirates, or half the time a hostile vessel for where the ship is (a patrol, corsairs, raiders, rebels or terrorists).</p>` : ""}`;
     side.querySelector<HTMLButtonElement>("#testcombat")?.addEventListener("click", testCombat);
     for (const li of side.querySelectorAll<HTMLElement>("li[data-contact]")) li.addEventListener("click", () => { gunTarget = li.dataset.contact!; plot.select(gunTarget); showSide(gunTarget); });
     for (const t of side.querySelectorAll<HTMLButtonElement>("button[data-gsheet]")) {
@@ -2569,9 +2582,11 @@ const upkeep = () => {
  */
 const healTick = () => {
   if (!game || !crew.some((m) => m.wounds)) return;
-  const care = game.ship.loc.mode === "docked" || game.ship.loc.mode === "landed";
+  // At a starport (docked or landed), its hospital or doctor; elsewhere a medical bay and a medic, if the ship has them.
+  const inPort = !game.ship.trip && (game.ship.loc.mode === "docked" || game.ship.loc.mode === "landed");
+  const port = inPort && universe ? (hereOf(universe, game).uwp[0] ?? "X") : null;
   const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
-  const r = healCrew(crew, game.date, dayOf, care && !game.ship.trip, roll);
+  const r = healCrew(crew, game.date, dayOf, careFor(port, SHIP.medicalBay, crew), roll);
   if (!r) return;
   crew = r.crew;
   writeCrew(game.ship.crewSeed, crew);
@@ -2608,7 +2623,7 @@ const deliverHere = () => {
  */
 const encounterTick = () => {
   if (!game || !universe || game.ship.pausedAt !== undefined) return;
-  const met = resolveEncounters(game, now(game), universe, (g, hour) => startFight(g, hour));
+  const met = resolveEncounters(game, now(game), universe, (g, hour, kind) => startFight(g, hour, kind === "hostile" ? { foe: hostileFor(universe!, hereOf(universe!, g), seededRandom(hour)) } : {}));
   if (!met) return;
   // An encounter stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).
   game = met.happened ? stopFastForward(met.state) : met.state;

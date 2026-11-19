@@ -30,6 +30,7 @@
  *   of sensor range, the player escapes (out of range, or by jump), surrenders,
  *   or loses a boarding (the Core Rulebook's quick rule, p175).
  */
+import { foeOf, outcomeWords, type FoeId } from "./foes";
 import { BANDS, BAND_NAME, LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
 
 export type Side = "player" | "pirate";
@@ -111,6 +112,13 @@ export const OUTCOME_TEXT: Readonly<Record<Outcome, string>> = {
   "boarders repelled": "The boarders were thrown back; the pirates cast off and ran.",
 };
 
+/** An outcome as said for who the other ship was (pirates, a patrol, rebels...). */
+export function outcomeText(s: CombatState): string {
+  const foe = foeOf(s.foe);
+  if (s.outcome === "complied" && foe.complied) return foe.complied;
+  return s.outcome ? outcomeWords(OUTCOME_TEXT[s.outcome], foe) : "";
+}
+
 /** An attack waiting on the player's reaction: what is coming and what they could do. */
 export interface Pending {
   from: Side;
@@ -125,6 +133,10 @@ export interface CombatState {
   heldClock?: boolean;
   /** The side that caught the other unawares: DM+6 to its first Initiative (house rule on Core p165's surprise). */
   surprise?: Side;
+  /** Who the other ship is (foes.ts): pirates if not said. */
+  foe?: FoeId;
+  /** Goods (D66) in the hold that are contraband where the fight began: what a patrol's search seizes. */
+  illegal?: number[];
   /**
    * A dogfight (Core pp173-174): within Close or Adjacent, six-second rounds of opposed Pilot checks instead of
    * the three steps. Who won the last round, and by how much (carried into the next round's check).
@@ -254,6 +266,8 @@ export interface Start {
   canJump: boolean;
   /** A side that has caught the other unawares (a ship pretending to be harmless, Core p165): a big lead on Initiative. */
   surprise?: Side;
+  /** Who the other ship is (foes.ts): pirates if not said. */
+  foe?: FoeId;
 }
 
 /** A fight, at its hail: the pirates call on the ship to heave to. */
@@ -265,9 +279,9 @@ export function startCombat(st: Start): CombatState {
     turns: { player: freshTurn(), pirate: freshTurn() }, locks: { player: false, pirate: false },
     salvos: [], struck: [], pending: null, log: [], fleeing: false, surrendered: false, docked: false, boarding: null,
     repairs: {}, overload: { player: { thrust: 0, tries: 0 }, pirate: { thrust: 0, tries: 0 } }, canJump: st.canJump, minutes: 0, reviewDue: false, moved: 0, unchased: 0, outcome: null,
-    ...(st.surprise ? { surprise: st.surprise } : {}),
+    ...(st.surprise ? { surprise: st.surprise } : {}), ...(st.foe ? { foe: st.foe } : {}),
   };
-  say(s, "pirate", `A ship at ${BAND_NAME[st.range]} range, ${st.pirate.name} (${st.pirate.type}, ${st.pirate.tons} t), hails: "Heave to and prepare to be boarded. Hand over your cargo and nobody gets hurt."`, undefined, "move");
+  say(s, "pirate", `A ship at ${BAND_NAME[st.range]} range, ${st.pirate.name} (${st.pirate.type}, ${st.pirate.tons} t), hails: "${foeOf(st.foe).hail}"`, undefined, "move");
   return s;
 }
 
@@ -326,7 +340,7 @@ export function actions(s: CombatState): Action[] {
     return out;
   }
   if (s.step === "hail") {
-    out.push({ id: "hail:comply", label: "Heave to", detail: "They take as much cargo as they can carry and a quarter of the credits; no shots fired", group: "step" });
+    out.push({ id: "hail:comply", label: "Heave to", detail: foeOf(s.foe).comply, group: "step" });
     out.push({ id: "hail:run", label: "Run", detail: "Open the range and try to lose them", group: "step" });
     out.push({ id: "hail:fight", label: "Fight", detail: "Stand and fight", group: "step" });
     return out;
@@ -841,6 +855,8 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
 /** Hull damage, and the critical hits it brings: one of `severity` (or none), and Severity 1 for every further 10% lost. */
 function damage(s: CombatState, side: Side, dmg: number, severity: number, called: Location | null): void {
   const sh = s.ships[side];
+  // A wreck takes no more.
+  if (sh.hull <= 0) return;
   if (dmg <= 0 && !severity) return;
   const tenthsBefore = Math.floor(((sh.hullMax - sh.hull) / sh.hullMax) * 10);
   sh.hull = Math.max(0, sh.hull - dmg);
@@ -889,6 +905,7 @@ export const critEffect = (loc: Location, severity: number): string => STANDING[
 /** A critical hit (Core pp168-170): where (2D, or the called shot's choice), and its effects at that Severity. */
 function critical(s: CombatState, side: Side, severity: number, called: Location | null): void {
   const sh = s.ships[side];
+  if (sh.hull <= 0) return;
   let loc: Location = called ?? LOCATIONS[sum(roll(s, 2)) - 2]!;
   // No weapon left to hit: roll the location again (Core p169).
   for (let k = 0; k < 20 && loc === "weapon" && !sh.mounts.some((m) => m.state !== "destroyed"); k++) loc = LOCATIONS[sum(roll(s, 2)) - 2]!;
