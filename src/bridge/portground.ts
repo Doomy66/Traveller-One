@@ -17,6 +17,15 @@
  *   house rule, chosen to look right).
  * - Which way the ship faces: towards the sea if there is sea near, else towards the
  *   highest ground in view.
+ *
+ * Landed in the wilds instead (Wild Refuel, Location.site), the same ground is built
+ * round another spot:
+ * - "shore": a stretch of coast well away from the starport, at low or middling
+ *   latitude, picked from the seed; the ship sets down on the first dry, gentle ground
+ *   a few hundred metres from the water, facing it.
+ * - "ice": out on the frozen sea, well away from the port and from any coast; the sea
+ *   is drawn as flat ice at sea level, with any land in view rising from it, and the
+ *   ship faces the nearest land, else north.
  */
 import { planetDetail } from "@planethex/gen/detail";
 import { newPlanet } from "@planethex/planet";
@@ -26,8 +35,13 @@ import { starportSite } from "@planethex/gen/site";
 import { locate } from "@planethex/grid/icosahedron";
 import { isIced } from "@planethex/gen/ice";
 import { parseRgb } from "@planethex/ui/colour";
+import type { Grid } from "@planethex/grid/grid";
+import type { IceCaps } from "@planethex/gen/ice";
 
 type V3 = [number, number, number];
+
+/** Where the ship is down: at the starport, at the water's edge in the wilds, or out on a frozen sea. */
+export type GroundSite = "port" | "shore" | "ice";
 
 /** The ground, ring by ring: everything in plain arrays, to pass from the worker. */
 export interface PortGround {
@@ -61,8 +75,71 @@ const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
 const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a: V3): V3 => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-export function portGround(seed: string, uwp: string, name: string, settings: { orbitAu: number; luminosity: number }, surfaceIn?: Surface): PortGround | null {
+/** A number from 0 to 1 from a string, the same every time. */
+function unitOf(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+
+/** How far from the port a wild landing should be, as the cosine of the arc between them: 20 degrees. */
+const FAR_FROM_PORT = Math.cos((20 * Math.PI) / 180);
+/** Dry enough to set down on at the shore: about 5 m above the sea on a size-8 world. */
+const SHORE_DRY = 0.00025;
+
+/**
+ * The grid cell to land in the wilds: coastal land for "shore", open sea for "ice". Well away from
+ * the port (20 degrees of arc, else as far as there is), the shore at low or middling latitude, the
+ * ice on the frozen sea and well out from any coast; one of those picked from the seed.
+ */
+function wildCell(grid: Grid, heights: Float64Array, sea: number, caps: IceCaps | null, portCell: number, kind: "shore" | "ice", seed: string): number[] | null {
+  const cells = grid.cells;
+  const land = (id: number) => heights[id]! > sea;
+  const portAt = cells[portCell]!.centre as V3;
+  const nearness = (id: number) => dot(cells[id]!.centre as V3, portAt);
+  const far = (id: number) => nearness(id) < FAR_FROM_PORT;
+  const lat = (id: number) => Math.abs(cells[id]!.centre[1]);
+  /** The list held to those passing, unless none pass. */
+  const narrow = (list: number[], ok: (id: number) => boolean) => { const kept = list.filter(ok); return kept.length ? kept : list; };
+  let list: number[] = [];
+  if (kind === "shore") {
+    for (const c of cells) if (land(c.id) && c.neighbours.some((n) => !land(n))) list.push(c.id);
+    if (!list.length) return null;
+    // Within 30 degrees of the equator if there is coast there far enough from the port, else 50, else anywhere.
+    const away = list.filter(far);
+    if (away.length) {
+      list = away;
+      for (const top of [0.5, 0.766]) { const sub = list.filter((id) => lat(id) < top); if (sub.length) { list = sub; break; } }
+    } else list = narrow(list, (id) => lat(id) < 0.766);
+  } else {
+    // How many cells out from land each sea cell is (-1: no land anywhere).
+    const out = new Int32Array(cells.length).fill(-1);
+    let front: number[] = [];
+    for (const c of cells) if (land(c.id)) { out[c.id] = 0; front.push(c.id); }
+    while (front.length) {
+      const next: number[] = [];
+      for (const id of front) for (const n of cells[id]!.neighbours) if (out[n] === -1) { out[n] = out[id]! + 1; next.push(n); }
+      front = next;
+    }
+    for (const c of cells) if (!land(c.id)) list.push(c.id);
+    if (!list.length) return null;
+    // On the frozen part of the sea if the caps hold any, then well out from the coast, then far from the port.
+    list = narrow(list, (id) => isIced(caps, cells[id]!.centre[1]));
+    const most = Math.max(0, ...list.map((id) => (out[id] === -1 ? 99 : out[id]!)));
+    list = narrow(list, (id) => out[id] === -1 || out[id]! >= Math.min(2, most));
+    list = narrow(list, far);
+  }
+  // Nothing far enough: the farthest there are, farthest first.
+  if (!list.some(far)) return [...list].sort((a, b) => nearness(a) - nearness(b));
+  // Else in an order of the seed's: the first is the place, the rest to try if it won't do (the coarse grid's
+  // coast can be hundreds of km from the real water).
+  const start = Math.min(list.length - 1, Math.floor(unitOf(`${seed}:${kind}`) * list.length));
+  return [...list.slice(start), ...list.slice(0, start)];
+}
+
+export function portGround(seed: string, uwp: string, name: string, settings: { orbitAu: number; luminosity: number }, surfaceIn?: Surface, where: GroundSite = "port"): PortGround | null {
   const detail = planetDetail(seed, uwp, settings);
   const size = parseInt(uwp[1] ?? "8", 16);
   if (!size) return null; // a planetoid belt: no surface of its own (PlanetHex draws none)
@@ -110,10 +187,88 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
     return norm(add(mul(c, Math.cos(a)), mul(add(mul(north, Math.cos(bearing)), mul(east, Math.sin(bearing))), Math.sin(a))));
   };
 
+  /** The nearest of the first points on 36 bearings from `c` that pass `test`, every `stepKm` out to `maxKm`, or null. */
+  const seek = (c: V3, test: (h: number) => boolean, n: number, stepKm: number, maxKm: number) => {
+    let nearest: { km: number; bearing: number } | null = null;
+    for (let b = 0; b < 36; b++) {
+      const bearing = (b / 36) * Math.PI * 2;
+      for (let km = stepKm; km <= maxKm && (!nearest || km < nearest.km); km += stepKm) {
+        if (test(heightAt(along(c, km, bearing), n))) { nearest = { km, bearing }; break; }
+      }
+    }
+    return nearest;
+  };
+  /** The bearing from `c` to `q`, radians clockwise from north. */
+  const bearingTo = (c: V3, q: V3) => { const { east, north } = frame(c); return Math.atan2(dot(q, east), dot(q, north)); };
+
+  let centre = surface.grid.cells[site.cell]!.centre as V3;
+  // Landed in the wilds: the spot is settled here, and the port's own search below is skipped.
+  let placed = false;
+  const wilds = where === "port" ? [] : wildCell(surface.grid, surface.heights, sea, surface.caps, site.cell, where, seed) ?? [];
+  const wild = wilds[0] ?? null;
+  if (wild !== null) centre = surface.grid.cells[wild]!.centre as V3;
+  if (where === "shore" && wild !== null && sea > 0) {
+    // A few of the candidate stretches of coast in turn, and last the port's own, until one has real water near it.
+    const tries = [...wilds.slice(0, 12), site.cell].map((id) => surface.grid.cells[id]!.centre as V3);
+    for (const start of tries) {
+    if (placed) break;
+    centre = start;
+    // The grid's coast is hundreds of km coarse: find the real water's edge near it.
+    const n = latticeFor(4), fine = latticeFor(0.05);
+    if (heightAt(centre, latticeFor(2)) <= sea) {
+      const dry = seek(centre, (h) => h > sea, n, 4, 400);
+      if (dry) centre = along(centre, dry.km, dry.bearing);
+    }
+    const wet = seek(centre, (h) => h <= sea, n, 4, 400);
+    if (wet) {
+      // Back from the water to the first dry ground: the water's edge on that bearing.
+      let km = wet.km;
+      while (km > 0 && heightAt(along(centre, km, wet.bearing), fine) <= sea) km -= 0.05;
+      km = Math.max(0, km);
+      const shore = along(centre, km, wet.bearing);
+      const seaward = bearingTo(shore, along(centre, km + 0.1, wet.bearing));
+      // A little way along the coast each way, the water's edge again on the same bearing, and a few
+      // hundred metres in from it: the flattest dry ground of those, nearest the first.
+      const ground = (q: V3) => Math.max(sea, heightAt(q, fine));
+      let best: { p: V3; score: number } | null = null;
+      for (const off of [0, -0.6, 0.6, -1.2, 1.2, -1.8, 1.8]) {
+        const p = off ? along(shore, Math.abs(off), seaward + (off > 0 ? Math.PI / 2 : -Math.PI / 2)) : shore;
+        let edge: V3 | null = null;
+        if (heightAt(p, fine) <= sea) {
+          for (let d = 0.05; d <= 2 && !edge; d += 0.05) { const q = along(p, d, seaward + Math.PI); if (heightAt(q, fine) > sea) edge = q; }
+        } else {
+          for (let d = 0.05; d <= 2 && !edge; d += 0.05) if (heightAt(along(p, d, seaward), fine) <= sea) edge = along(p, d - 0.05, seaward);
+        }
+        if (!edge) continue;
+        for (const d of [0.3, 0.2, 0.4]) {
+          const q = along(edge, d, seaward + Math.PI);
+          const h = heightAt(q, fine);
+          if (h <= sea + SHORE_DRY) continue;
+          // The rise over 100 m north and east, m: 5 m of it counts as much as 10 km along the coast.
+          const rise = (Math.abs(ground(along(q, 0.1, 0)) - h) + Math.abs(ground(along(q, 0.1, Math.PI / 2)) - h)) * metres;
+          const score = Math.abs(off) * 0.5 + Math.abs(d - 0.3) * 2 + rise / 5;
+          if (!best || score < best.score) best = { p: q, score };
+        }
+      }
+      if (best) { centre = best.p; placed = true; }
+    }
+    }
+    if (!placed) centre = surface.grid.cells[site.cell]!.centre as V3;
+  } else if (where === "ice" && wild !== null) {
+    // Out on the ice: the nearest spot that is under the sea, and all round it for a km.
+    const n = latticeFor(0.25);
+    const open = (p: V3) => heightAt(p, n) <= sea && [0, 1, 2, 3, 4, 5, 6, 7].every((k) => heightAt(along(p, 1, (k / 8) * Math.PI * 2), n) <= sea);
+    search: for (let r = 0; r <= 30; r++) {
+      for (let k = 0; k < (r ? 24 : 1); k++) {
+        const p = r ? along(centre, r, (k / 24) * Math.PI * 2) : centre;
+        if (open(p)) { centre = p; break search; }
+      }
+    }
+    placed = true;
+  }
   // PlanetHex's site is coastal on its coarse grid, whose cells are hundreds of km across: find the
   // real shore near it (the nearest sea within 400 km) and come to the port a few km inland of it.
-  let centre = surface.grid.cells[site.cell]!.centre as V3;
-  if (sea > 0 && heightAt(centre, latticeFor(2)) > sea) {
+  if (!placed && sea > 0 && heightAt(centre, latticeFor(2)) > sea) {
     const n = latticeFor(4);
     let nearest: { km: number; bearing: number } | null = null;
     for (let b = 0; b < 36; b++) {
@@ -131,7 +286,7 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
     }
   }
   // The port itself: the nearest dry, gentle ground to that, within a few km.
-  {
+  if (!placed) {
     const n = latticeFor(0.1);
     let best: { p: V3; score: number } | null = null;
     for (let r = 0; r <= 12; r++) {
@@ -155,11 +310,14 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
   const raw = new Float32Array(count), colour = new Uint8Array(count * 3);
   const iced = (y: number) => isIced(surface.caps, y);
   const cache = new Map<number, readonly [number, number, number]>();
+  // Landed on the ice, the sea is frozen wherever it lies, whatever the caps say.
+  const frozen = where === "ice";
   const put = (idx: number, p: V3, h: number) => {
     raw[idx] = h;
-    const key = Math.round(h * 2048) * 4 + (iced(p[1]) ? 1 : 0) + Math.round(Math.abs(p[1]) * 2) * 8192;
+    const ice = iced(p[1]) || (frozen && h <= sea);
+    const key = Math.round(h * 2048) * 4 + (ice ? 1 : 0) + Math.round(Math.abs(p[1]) * 2) * 8192;
     let rgb = cache.get(key);
-    if (!rgb) { rgb = parseRgb(shade(h, p[1], iced(p[1]))); cache.set(key, rgb); }
+    if (!rgb) { rgb = parseRgb(shade(h, p[1], ice)); cache.set(key, rgb); }
     colour.set(rgb, idx * 3);
   };
   put(0, centre, heightAt(centre, latticeFor(0.025)));
@@ -173,13 +331,14 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
     }
   }
 
-  // Metres above the port's ground; the sea where the ground is below it.
-  const base = Math.max(raw[0]!, sea + 0.001);
+  // Metres above the port's ground; the sea where the ground is below it. At the shore the ship stands
+  // a few metres above the water; on the ice the frozen sea is flat at sea level, under the ship.
+  const base = frozen ? Math.max(raw[0]!, sea) : Math.max(raw[0]!, sea + (where === "shore" ? SHORE_DRY : 0.001));
   const heightM = new Float32Array(count);
   let seaNear = false;
   for (let i = 0; i < count; i++) {
-    heightM[i] = (raw[i]! - base) * metres;
-    if (raw[i]! <= sea) seaNear = true;
+    heightM[i] = ((frozen ? Math.max(sea, raw[i]!) : raw[i]!) - base) * metres;
+    if (raw[i]! <= sea && !frozen) seaNear = true;
   }
   const seaRgb = parseRgb(shade(Math.max(0, sea - 0.05), centre[1], false));
 
@@ -196,6 +355,16 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
       }
     }
     faceBearing = ((seaS >= 0 && bestSea < 20 ? seaS : highS) / SEGMENTS) * Math.PI * 2;
+  }
+  if (frozen) {
+    // On the ice: towards the nearest land in view, else north.
+    let nearLand = Infinity, landS = -1;
+    for (let s = 0; s < SEGMENTS; s++) {
+      for (let k = 1; k <= RINGS && radiiKm[k]! < nearLand; k++) {
+        if (raw[1 + (k - 1) * SEGMENTS + s]! > sea) { nearLand = radiiKm[k]!; landS = s; break; }
+      }
+    }
+    faceBearing = landS >= 0 ? (landS / SEGMENTS) * Math.PI * 2 : 0;
   }
   return {
     rings: RINGS, segments: SEGMENTS, radiiKm, heightM, colour,

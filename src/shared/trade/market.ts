@@ -96,7 +96,7 @@ export function canTrade(w: World): boolean {
 
 /** Where the ship can trade now: docked at the highport or landed at a starport. */
 export function atMarket(g: GameState): boolean {
-  return !g.ship.trip && !g.ship.jump && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
+  return !g.ship.trip && !g.ship.jump && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site));
 }
 
 export interface Offer {

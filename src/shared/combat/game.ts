@@ -54,6 +54,9 @@ export interface PirateStart {
   illegal?: number[];
   /** Whose law it is here (the world, and its Law Level): an arrest goes before its court. */
   law?: { at: string; where: string; level: number };
+  /** Ships for the foe other than its usual ones (law.ts lawShips: heavier ones sent after us), and a temper of their own. */
+  ships?: { name: string; weight: number }[];
+  temper?: import("./foes").Temper;
 }
 
 /** Mulberry32 from a seed: close seeds still give unrelated ships. */
@@ -75,7 +78,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const choice = readShipChoice();
   const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: { fireControl: levelOf(g, "fireControl"), evade: levelOf(g, "evade") } });
   player.fuelTons = g.ship.fuel;
-  const foe = foeOf(how.foe);
+  const foe = how.ships ? { ...foeOf(how.foe), ships: how.ships, ...(how.temper ? { temper: how.temper } : {}) } : foeOf(how.foe);
   const pirate = pirateShip(rnd, foe);
   const range: Band = how.range ?? (rnd() < 0.4 ? "long" : "medium");
   // Jumping out needs a plot ready and the ship clear of the jump shadows.
@@ -83,7 +86,8 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const canJump = how.canJump ?? (clear && !!g.ship.plot && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive"));
   const heldClock = g.ship.pausedAt === undefined;
   const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), ...(how.foe ? { foe: how.foe } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
-    ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}), ...(how.law ? { law: how.law } : {}) };
+    ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}), ...(how.law ? { law: how.law } : {}),
+    ...(how.temper ? { temper: how.temper } : {}) };
   const held = setPaused(stopFastForward(g), true);
   return { ...held, ship: { ...held.ship, combat, log: logged(g, `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${pirate.type} ${pirate.name} hailed us at ${range === "veryLong" ? "Very Long" : range[0]!.toUpperCase() + range.slice(1)} range. Red alert.`) } };
 }
@@ -322,6 +326,15 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       text: prize ? `The ${them.name} is crippled and her crew have surrendered. Taking her means a bounty for the crew and a finder's share when the authorities impound the ship.`
         : victim ? `The ${them.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. There's no claim to register for a ship we destroyed ourselves.`
         : `The ${them.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` };
+  }
+  // The law's own ship beaten: it will send heavier ones (law.ts lawShips).
+  if ((foe.id === "patrol" || foe.id === "hunters") && (o === "pirates destroyed" || o === "pirates disabled")) {
+    const law = lawNow({ ...g, ship }), beaten = (law.beaten ?? 0) + 1;
+    ship.law = { ...law, beaten };
+    lines.push(beaten === 1 ? "The law has lost a ship to us: next time it will send warships, not patrol boats."
+      : beaten === 3 ? "The law has lost three ships to us: frigates and battle cruisers will be next."
+      : beaten === 5 ? "The law has lost five ships to us: a light cruiser is coming."
+      : `The law has lost ${beaten} ships to us.`);
   }
   // A ship we fought is gone from the traffic: run off, taken, or a wreck.
   if (c.contact) {

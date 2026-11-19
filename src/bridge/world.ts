@@ -63,7 +63,7 @@ let plateWorker: Worker | null | undefined;
 /** Developing: draw surfaces on the main thread as they used to be, to measure against. */
 export const surfaceWorker = { off: false };
 let plateJobs = 0;
-const waiting = new Map<number, { done(p: Plate): void; failed(err: Error): void }>();
+const waiting = new Map<number, { done(d: PlateDone): void; failed(err: Error): void }>();
 function platesOffThread(): Worker | null {
   if (surfaceWorker.off) return null;
   if (plateWorker !== undefined) return plateWorker;
@@ -73,11 +73,8 @@ function platesOffThread(): Worker | null {
       const job = waiting.get(e.data.id);
       waiting.delete(e.data.id);
       if (!job) return;
-      if (e.data.error || !e.data.colour) job.failed(new Error(e.data.error ?? "no surface came back"));
-      else job.done({
-        colour: new Uint8ClampedArray(e.data.colour), cloud: e.data.cloud ? new Uint8ClampedArray(e.data.cloud) : null,
-        diameterKm: e.data.diameterKm ?? null, rotationHours: e.data.rotationHours!, port: e.data.port ?? null,
-      });
+      if (e.data.error) job.failed(new Error(e.data.error));
+      else job.done(e.data);
     };
     wk.onerror = (e) => {
       // It did not load, or broke: give up on it, and let whatever was waiting be drawn here instead.
@@ -135,7 +132,12 @@ async function plateOf(w: Body, settings: { orbitAu: number; luminosity: number 
   if (!wk) return plateHere(w, settings, port);
   const job: PlateJob = { id: ++plateJobs, seed: w.seed!, uwp: w.uwp!, name: w.name, settings, width: PLATE, clouds: CLOUDS, port };
   try {
-    return await new Promise<Plate>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); });
+    const d = await new Promise<PlateDone>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); });
+    if (!d.colour) throw new Error("no surface came back");
+    return {
+      colour: new Uint8ClampedArray(d.colour), cloud: d.cloud ? new Uint8ClampedArray(d.cloud) : null,
+      diameterKm: d.diameterKm ?? null, rotationHours: d.rotationHours!, port: d.port ?? null,
+    };
   } catch (err) {
     console.warn(`[bridge] ${w.name}'s surface: ${err instanceof Error ? err.message : String(err)}; drawing it on the main thread`);
     return plateHere(w, settings, port);
@@ -221,6 +223,31 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promi
     primary: system.stars.primary, rotationHours: detail.rotationHours, diameterKm: km,
     atmosphere: atm, ground, port: plate.port, portClass: w.uwp![0] ?? "X", population: profile?.population ?? 0,
   };
+}
+
+/**
+ * The look for a landing in the wilds (Wild Refuel): the world's own look, from space and for the sky,
+ * with the ground at the water's edge or out on a frozen sea (portground.ts) in place of the port's,
+ * and no port or town on it. The ground is worked out in the surface worker, or here if there is none.
+ */
+export async function wildLookOf(system: StarSystem, w: Body, base: WorldLook, site: "shore" | "ice"): Promise<WorldLook> {
+  const wild = { ...base, port: null, portClass: "X", population: 0 };
+  if (!w.seed || !w.uwp || base.belt) return wild;
+  const settings = worldSettings(system, w.orbit.index);
+  const here = () => portGround(w.seed!, w.uwp!, w.name, settings, undefined, site);
+  const wk = platesOffThread();
+  let ground: PortGround | null;
+  if (!wk) ground = here();
+  else {
+    const job: PlateJob = { id: ++plateJobs, seed: w.seed, uwp: w.uwp, name: w.name, settings, width: 0, clouds: 0, wild: site };
+    try {
+      ground = (await new Promise<PlateDone>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); })).port ?? null;
+    } catch (err) {
+      console.warn(`[bridge] ${w.name}'s ${site} ground: ${err instanceof Error ? err.message : String(err)}; working it out on the main thread`);
+      ground = here();
+    }
+  }
+  return { ...wild, port: ground };
 }
 
 /** A gas giant: soft bands in colours from its seed, Jupiter-like if large, Neptune-like if small. */

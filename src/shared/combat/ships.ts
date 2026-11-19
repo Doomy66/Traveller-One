@@ -49,6 +49,8 @@ export interface WeaponGroup {
   laser: boolean;
   missile: boolean;
   sand: boolean;
+  /** An ion weapon (High Guard p30): a hit ignores armour and drains the target's Power instead of its hull. */
+  ion?: boolean;
 }
 
 /** A turret, fixed mount or barbette: one gunner, one type firing a round. */
@@ -66,6 +68,8 @@ export interface Mount {
   patchUntil?: number;
   /** A fixed mount (pointed by the pilot), not a turret: no point defence from it (Core p171). */
   fixed?: boolean;
+  /** A weapon bay (High Guard p31): its magazine is its own, not shared out with the turrets'. */
+  bay?: boolean;
   /** Damaged by a critical hit: DM-1 (a Severity 1 weapon hit), out of action, or gone. */
   state: "ok" | "damaged" | "disabled" | "destroyed";
 }
@@ -154,6 +158,14 @@ export interface CombatShip {
   patched?: Partial<Record<Location, number>>;
   /** When each patch still holding gives way: the fight's minutes. */
   patchUntil?: Partial<Record<Location, number>>;
+  /**
+   * Power (High Guard p30, for Ion weapons): the plant's output, and what the basic systems (20% of the hull), each
+   * point of Thrust (10% of the hull) and the rest (weapons, sensors and the like) need. An ion hit drains it for a
+   * round or so (`ionDrain` until the end of round `ionUntil`).
+   */
+  power?: { available: number; basic: number; perThrust: number; rest: number };
+  ionDrain?: number;
+  ionUntil?: number;
   /** Ship software (Core p161): Fire Control/n, DM+n to the gunners' attacks each round; Evade/n, DM-n to every attack on the ship. */
   fireControl?: number;
   evade?: number;
@@ -216,6 +228,30 @@ function mountsOf(design: Design, armEmpty: boolean): { mounts: Mount[]; stores:
         const groups = [...counts].map(([kind, c]) => groupOf(kind, c));
         const label = `${w.mount === "fixed" ? "Fixed mount" : `${w.mount[0]!.toUpperCase()}${w.mount.slice(1)} turret`} ${out.length + 1}`;
         out.push({ id: `m${out.length}`, label, groups, sand: 0, missiles: 0, state: "ok", ...(w.mount === "fixed" ? { fixed: true } : {}) });
+      } else if (w.kind === "barbette" && (w.weapon === "plasma" || w.weapon === "fusion" || w.weapon === "railgun")) {
+        // More barbettes (High Guard p29), Medium range, ×3: plasma 4D AP 2, fusion 5D AP 3, railgun 3D AP 5.
+        const [label, dice, ap] = w.weapon === "plasma" ? ["Plasma barbette", 4, 2] as const : w.weapon === "fusion" ? ["Fusion barbette", 5, 3] as const : ["Railgun barbette", 3, 5] as const;
+        out.push({ id: `m${out.length}`, label: `Barbette ${out.length + 1}`, groups: [{ kind: "barbette", label, count: 1, range: "medium", dice, hitDM: 0, ap, multiple: 3,
+          laser: false, missile: false, sand: false }], sand: 0, missiles: 0, state: "ok" });
+      } else if (w.kind === "bay" && (w.size === "small" || w.size === "medium")) {
+        // Weapon bays (High Guard p31): damage ×10 for a small bay, ×20 for a medium; a missile bay launches
+        // 12 or 24 missiles at a time (missiles take no multiple), with enough for six salvos.
+        const small = w.size === "small", mult = small ? 10 : 20, label = `${small ? "Small" : "Medium"} bay ${out.length + 1}`;
+        const direct = (name: string, dice: number, range: Band, ap: number, ion = false) => out.push({ id: `m${out.length}`, label, bay: true,
+          groups: [{ kind: "barbette", label: name, count: 1, range, dice, hitDM: 0, ap, multiple: mult, laser: false, missile: false, sand: false, ...(ion ? { ion: true } : {}) }],
+          sand: 0, missiles: 0, state: "ok" });
+        if (w.weapon === "particleBeam") direct("Particle beam bay", 6, "veryLong", 0);
+        else if (w.weapon === "ionCannon") direct("Ion cannon bay", small ? 6 : 8, "medium", 0, true);
+        else if (w.weapon === "fusionGun") direct("Fusion gun bay", small ? 6 : 7, "medium", 6);
+        else if (w.weapon === "missile") {
+          const n = small ? 12 : 24;
+          out.push({ id: `m${out.length}`, label, bay: true, groups: [{ ...groupOf("missileRack", n), label: "Missile bay" }], sand: 0, missiles: n * 6, state: "ok" });
+        }
+      } else if (w.kind === "barbette" && w.weapon === "ionCannon") {
+        // The ion cannon barbette (High Guard p29): Medium range, 7D, ×3, and the Ion trait.
+        out.push({ id: `m${out.length}`, label: `Barbette ${out.length + 1}`, groups: [{
+          kind: "barbette", label: "Ion cannon barbette", count: 1, range: "medium", dice: 7, hitDM: 0, ap: 0, multiple: 3,
+          laser: false, missile: false, sand: false, ion: true }], sand: 0, missiles: 0, state: "ok" });
       } else if (w.kind === "barbette" && (w.weapon === "pulseLaser" || w.weapon === "beamLaser" || w.weapon === "particle")) {
         // The direct-fire barbettes; damage after armour ×3 (High Guard p29).
         const base = groupOf(w.weapon === "particle" ? "particleBeam" : w.weapon, 1);
@@ -225,7 +261,7 @@ function mountsOf(design: Design, armEmpty: boolean): { mounts: Mount[]; stores:
     }
   }
   // Sand and missiles shared out among the mounts that use them: 20 canisters and 12 missiles a turret at most.
-  const sanders = out.filter((m) => m.groups.some((g) => g.sand)), racks = out.filter((m) => m.groups.some((g) => g.missile));
+  const sanders = out.filter((m) => m.groups.some((g) => g.sand)), racks = out.filter((m) => !m.bay && m.groups.some((g) => g.missile));
   for (const m of sanders) m.sand = Math.min(20, Math.ceil((sandHeld || 20 * sanders.length) / sanders.length));
   for (const m of racks) m.missiles = Math.min(12, Math.ceil((missilesHeld || 12 * racks.length) / racks.length));
   // Whatever the design carries beyond that is in the magazine, for reloading (Core p172).
@@ -239,6 +275,11 @@ export function shipOfDesign(design: Design, name: string, armEmpty: boolean): O
   const thrust = (m === undefined ? 0 : typeof m === "number" ? m : m.thrust) + (design.highBurnThruster?.thrust ?? 0);
   return {
     name, type: s.name, tons: s.hullTons, tl: s.tl, hullMax: s.hullPoints, hull: s.hullPoints,
+    power: (() => {
+      const basic = s.hullTons * 0.2, perThrust = s.hullTons * 0.1;
+      const all = s.powerRequirements.filter((e) => !e.whenJumping).reduce((t, e) => t + e.power, 0);
+      return { available: s.powerAvailable, basic, perThrust, rest: Math.max(0, all - basic - perThrust * thrust) };
+    })(),
     armour: s.armourProtection, armourMax: s.armourProtection, thrust, sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,
     ...(() => { const m = mountsOf(design, armEmpty); return { mounts: m.mounts, stores: m.stores }; })(), hold: s.cargoTons, crits: {}, fuelLost: 0, cargoLost: 0, hurt: 0,
     fireControl: design.software?.find((x) => x.software === "fireControl")?.level ?? 0,

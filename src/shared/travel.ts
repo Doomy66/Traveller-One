@@ -36,6 +36,11 @@ export interface Location {
    * (traffic.ts). Wins over the mode's own place, and over x and y.
    */
   rel?: { x: number; y: number };
+  /**
+   * Landed in the wilds to take on water (refuel.ts Wild Refuel), not at a port: on dry ground at the water's edge
+   * ("shore"), or out on a frozen sea ("ice").
+   */
+  site?: "shore" | "ice";
 }
 
 /** A trip shorter than this goes nowhere on the map: docking, landing and the like. */
@@ -185,7 +190,7 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
   const name = bodyAt(loc, bodies).name;
   switch (loc.mode) {
     case "docked": return `Docked at ${name}`;
-    case "landed": return `Landed at ${name} starport`;
+    case "landed": return loc.site === "shore" ? `Landed on the shore, ${name}` : loc.site === "ice" ? `Landed on the ice, ${name}` : `Landed at ${name} starport`;
     case "orbit": return `In orbit round ${name}`;
     case "clear": return `Clear of the jump shadows near ${name}`;
     default: return name;
@@ -194,7 +199,7 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
 
 /** The same place? ("main" and the main world's own key are one body.) */
 export function samePlace(a: Location, b: Location, bodies: readonly Body[]): boolean {
-  if (a.mode !== b.mode || bodyAt(a, bodies) !== bodyAt(b, bodies)) return false;
+  if (a.mode !== b.mode || bodyAt(a, bodies) !== bodyAt(b, bodies) || (a.site ?? "") !== (b.site ?? "")) return false;
   if (a.mode !== "space") return true;
   // Two points in open space: the same only if within a kilometre or so of each other.
   const off = (l: Location) => l.rel ?? { x: (l.x ?? 0) - bodyAt(l, bodies).x, y: (l.y ?? 0) - bodyAt(l, bodies).y };
@@ -380,7 +385,7 @@ export function destination(to: Location, bodies: readonly Body[]): string {
   const round = b.kind === "highport" && b.parent ? b.parent : b;
   switch (to.mode) {
     case "docked": return b.name;
-    case "landed": return `${b.name} starport`;
+    case "landed": return to.site === "shore" ? `the shore of ${b.name}` : to.site === "ice" ? `the ice of ${b.name}` : `${b.name} starport`;
     case "orbit": return `orbit round ${b.name}`;
     case "clear": return `deep space, clear of ${round.name}'s jump shadow`;
     default: return "open space";

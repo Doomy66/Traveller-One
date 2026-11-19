@@ -476,7 +476,8 @@ export function mountSystemView(
       for (const c of drawnContacts) { const d = Math.hypot(c.x - mx, c.y - my); if (d < 10 && (!best || d < best.d)) best = { id: c.id, d }; }
       const body = nearest(e);
       const bodyD = body ? Math.hypot(project(body.x, body.y)[0] - mx, project(body.x, body.y)[1] - my) : Infinity;
-      if (best && best.d <= bodyD) {
+      // A body wins a near tie: ships gather round worlds, and the world must stay clickable.
+      if (best && best.d + 4 < bodyD) {
         picked = best.id; selected = null;
         opts.onContact(best.id);
         return;

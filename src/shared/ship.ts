@@ -69,6 +69,8 @@ export interface Ship {
   /** The computer's Processing (bandwidth it can run, Jump Control apart), and the software the design carries. */
   processing: number;
   software: { software: string; level: number }[];
+  /** Why the design looks built for piracy (a standing Advisory on the watch lists: law.ts), or null. */
+  piratical: string | null;
 }
 
 /** The DM a sensor suite gives every check made with it (Core p181). */
@@ -125,7 +127,24 @@ function shipFrom(text: string, name: string): Ship {
     sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,
     processing: s.software.processing,
     software: (design.software ?? []).map((x) => ({ software: x.software, level: x.level ?? 0 })),
+    piratical: piraticalWhy(design),
   };
+}
+
+/**
+ * Why a design looks built for piracy, if it does (the Drinaxian Companion p76: "designs well suited to piracy such
+ * as the corsair or mercenary cruiser" stand on an Advisory of their own). House rule on which: a Corsair, or a
+ * civilian ship with a breaching tube, a grappling arm, or barbettes or bays.
+ */
+function piraticalWhy(design: NonNullable<ReturnType<typeof parse>>): string | null {
+  if (/corsair/i.test(design.name)) return "a Corsair";
+  if (/mercenary cruiser/i.test(design.name) && !design.military) return "a Mercenary Cruiser";
+  if (design.military) return null;
+  const systems = design.systems ?? [];
+  const has = (k: string) => systems.some((x) => "flat" in x && x.flat === k);
+  const heavy = (design.weapons ?? []).some((w) => w.kind === "barbette" || w.kind === "bay");
+  const why = [has("breachingTube") ? "a breaching tube" : "", has("grapplingArm") ? "a grappling arm" : "", heavy ? "warship guns (barbettes or bays)" : ""].filter(Boolean);
+  return why.length ? `a civilian ship with ${why.join(", ").replace(/, ([^,]*)$/, " and $1")}` : null;
 }
 
 /** A design's text as read back and saved again, so two copies of one design compare equal. */

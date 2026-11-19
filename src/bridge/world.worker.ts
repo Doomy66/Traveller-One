@@ -31,6 +31,12 @@ export interface PlateJob {
   clouds: number;
   /** The ground round its starport too, for the landed view (portground.ts): the main world only. */
   port?: boolean;
+  /**
+   * Only the ground for a landing in the wilds (portground.ts: at the water's edge, or out on a frozen
+   * sea), into `port`, and no surface: asked for when the ship sets down there, the world's surface
+   * having been drawn already.
+   */
+  wild?: "shore" | "ice";
 }
 
 export interface PlateDone {
@@ -124,7 +130,15 @@ const scope = self as unknown as {
 };
 scope.onmessage = (e) => {
   try {
-    const done = draw(e.data);
+    const job = e.data;
+    if (job.wild) {
+      // Only the ground for a wild landing.
+      const t0 = performance.now();
+      const g = portGround(job.seed, job.uwp, job.name, job.settings, undefined, job.wild);
+      scope.postMessage({ id: job.id, port: g, ms: performance.now() - t0 }, g ? [g.radiiKm.buffer, g.heightM.buffer, g.colour.buffer] : []);
+      return;
+    }
+    const done = draw(job);
     const p = done.port;
     scope.postMessage(done, [done.colour!, ...(done.cloud ? [done.cloud] : []), ...(p ? [p.radiiKm.buffer, p.heightM.buffer, p.colour.buffer] : [])]);
   } catch (err) {

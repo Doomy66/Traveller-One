@@ -15,6 +15,7 @@
  */
 import { addDays, type GameState } from "./game";
 import { dayOf } from "./universe";
+import { SHIP } from "./ship";
 
 export interface Law {
   /** The Piracy Response Indicator, as of `since` (it drops 1 every 2D weeks from there). */
@@ -27,6 +28,8 @@ export interface Law {
   /** Ships sent to hunt the pirates: how many tons, until when, and from where they search (hex, and its name). */
   hunters?: { tons: number; until: string; near: string; where: string }[];
   lastAttack?: { at: string; date: string };
+  /** The law's own ships we've destroyed or disabled (patrols, hunters): each brings heavier ones (lawShips). */
+  beaten?: number;
 }
 
 const MONTH = 28;
@@ -63,11 +66,28 @@ export function lawNow(g: GameState): Law {
     ...(l.bounty ? { bounty: l.bounty } : {}),
     ...(l.hunters?.some((h) => live(h.until)) ? { hunters: l.hunters.filter((h) => live(h.until)) } : {}),
     ...(l.lastAttack ? { lastAttack: l.lastAttack } : {}),
+    ...(l.beaten ? { beaten: l.beaten } : {}),
   };
 }
 
-/** The Advisory DM against the ship at ports (0 to 4). */
-export const advisoryDM = (g: GameState) => lawNow(g).advisory?.dm ?? 0;
+/**
+ * The ships the law sends when its usual ones won't do (house rule): kept back, not in the traffic, and brought
+ * in as we beat its patrols and hunters, or as the hunt it sends grows. Null for the usual ships. From the
+ * designer's catalogue: escorts and a hired mercenary cruiser first, then frigates and a battle cruiser, last a
+ * light cruiser.
+ */
+export function lawShips(g: GameState): { name: string; weight: number }[] | null {
+  const l = lawNow(g), tons = (l.hunters ?? []).reduce((t, h) => t + h.tons, 0);
+  const b = l.beaten ?? 0;
+  const tier = Math.max(b >= 5 ? 3 : b >= 3 ? 2 : b >= 1 ? 1 : 0, tons >= 3000 ? 2 : tons >= 1000 ? 1 : 0);
+  if (tier === 0) return null;
+  if (tier === 1) return [{ name: "Gazelle Close Escort", weight: 3 }, { name: "Destroyer Escort", weight: 2 }, { name: "Broadsword Mercenary Cruiser", weight: 1 }];
+  if (tier === 2) return [{ name: "Kinunir Battle Cruiser", weight: 2 }, { name: "Musuna Frigate", weight: 2 }, { name: "Destroyer Escort", weight: 1 }];
+  return [{ name: "Shibash Light Cruiser", weight: 1 }, { name: "Kinunir Battle Cruiser", weight: 1 }];
+}
+
+/** The Advisory DM against the ship at ports (0 to 4): what our attacks earned, and +1 for a design built for piracy (p76). */
+export const advisoryDM = (g: GameState) => Math.min(4, (lawNow(g).advisory?.dm ?? 0) + (SHIP.piratical ? 1 : 0));
 /** A Warning naming the ship, if one is out. */
 export const warningOf = (g: GameState) => lawNow(g).warning;
 
@@ -164,6 +184,7 @@ export function watchText(g: GameState): string | null {
   const l = lawNow(g), parts: string[] = [];
   if (l.warning) parts.push(`Warning, until ${l.warning.until}, for ${l.warning.why}`);
   if (l.advisory) parts.push(`Advisory DM+${l.advisory.dm}, until ${l.advisory.until}`);
+  if (SHIP.piratical) parts.push(`a standing Advisory, DM+1: the ship is ${SHIP.piratical}`);
   if (l.hunters?.length) parts.push(`hunters out: ${l.hunters.map((h) => `${h.tons.toLocaleString()} t near ${h.where} until ${h.until}`).join("; ")}`);
   if (l.pri) parts.push(`PRI ${l.pri}`);
   return parts.length ? parts.join(" · ") : null;

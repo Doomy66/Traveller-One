@@ -16,7 +16,14 @@
  * Each runs as a task (game.ts): the ship is busy until it is done, and the
  * fuel is in the tanks at the end.
  *
- * Not yet: water from a world's oceans or ice (on the to-do list).
+ * - Wild Refuel: landed in the wilds on a world or moon with water, pumping it aboard through the ship's scoops
+ *   to crack into hydrogen (CRB p156: "from bodies of water using hoses"). Rates from the Drinaxian Companion
+ *   (p75), per Fuel Transfer Unit (each full 25 tons of fuel tankage, at least one): liquid water 3D3 tons an
+ *   hour, a large ice deposit 1D. House rules (the user's): hydrographics 1+; water if the world's mean
+ *   temperature is above freezing, else ice, landing out on the frozen sea; on dry ground right at the
+ *   shoreline otherwise; not where the world has a good port (starport A to C, or a good spaceport, F) or
+ *   Law Level 6+, where the authorities keep ships to the port; a streamlined hull to land; and an Average (8+)
+ *   Pilot check to set down on unprepared ground (piloting.ts), a failure costing 1D hull points.
  */
 import { SHIP } from "./ship";
 import type { Body } from "./bodies";
@@ -24,6 +31,27 @@ import { portOf } from "./bodies";
 import type { Location } from "./travel";
 import type { GameState } from "./game";
 import { spanD } from "./rules";
+import { planetDetail } from "@planethex/gen/detail";
+import { worldSettings, type StarSystem } from "@planethex/gen/system";
+
+const EHEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const digit = (uwp: string, i: number) => Math.max(0, EHEX.indexOf((uwp[i] ?? "0").toUpperCase()));
+
+/** Fuel Transfer Units (Drinax p75): one for each full 25 tons of fuel tankage, at least one. */
+export const ftu = () => Math.max(1, Math.floor(SHIP.fuelCapacity / 25));
+
+/** Whether a body can be wild-refuelled, and if so from water or ice; or why not. */
+export function wildWater(b: Body, system: StarSystem): { kind: "water" | "ice" } | { why: string } | null {
+  if (!b.uwp || !b.seed || (b.kind !== "world" && b.kind !== "moon") || digit(b.uwp, 1) === 0) return null;
+  if (digit(b.uwp, 3) < 1) return null;
+  const port = b.uwp[0]!.toUpperCase(), law = digit(b.uwp, 6);
+  if ("ABCF".includes(port)) return { why: `${b.name} has a ${"ABC".includes(port) ? `class ${port} starport` : "good spaceport"}: ships take on fuel there, not in the wilds` };
+  if (law >= 6) return { why: `${b.name}'s Law Level is ${law}: its authorities keep ships to the port` };
+  if (!SHIP.streamlined) return { why: "Needs a streamlined hull to land" };
+  const index = b.kind === "moon" && b.parent ? b.parent.orbit.index : b.orbit.index;
+  const tempK = planetDetail(b.seed, b.uwp, worldSettings(system, index)).meanTempK;
+  return { kind: tempK >= 273 ? "water" : "ice" };
+}
 
 export interface FuelOption {
   /** What the button says, and what the HUD calls it while it runs. */
@@ -64,7 +92,7 @@ function pending(g: GameState): number {
 export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined, surcharge = 1): FuelOption[] {
   const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - pending(g)) * 10) / 10);
   const out: FuelOption[] = [];
-  const port = loc.mode === "docked" ? main && portOf(main) : loc.mode === "landed" ? portOf(at) : null;
+  const port = loc.mode === "docked" ? main && portOf(main) : loc.mode === "landed" && !loc.site ? portOf(at) : null;
   if (port && room > 0.5) {
     for (const kind of gradesAt(port)) {
       const cost = Math.round(room * PRICE[kind] * surcharge);
@@ -74,6 +102,17 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
         cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke,
       });
     }
+  }
+  // Landed in the wilds: water pumped aboard, or ice melted, a few tons an hour (Drinax p75).
+  if (loc.mode === "landed" && loc.site && room > 0.5) {
+    const ice = loc.site === "ice", n = ftu();
+    const d3 = () => Math.floor(Math.random() * 3) + 1, d6 = () => Math.floor(Math.random() * 6) + 1;
+    const typical = (ice ? 3.5 : 6) * n;
+    out.push({
+      label: `${ice ? "Melt ice" : "Pump water"}: ${Math.round(room)} t unrefined fuel`, task: ice ? "Melting ice for fuel" : "Pumping water for fuel",
+      timeText: `about ${Math.max(1, Math.round(room / typical))} hours (${ice ? "1D" : "3D3"} tons an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`,
+      hours: () => room / Math.max(1, (ice ? d6() : d3() + d3() + d3()) * n), cost: 0, fuel: room, unrefined: room,
+    });
   }
   if (loc.mode === "orbit" && at.kind === "giant" && room > 0.5) {
     if (!SHIP.fuelScoops) {

@@ -21,7 +21,7 @@ import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
 import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
-import { lookOf, surfaceWorker, type WorldLook } from "./world";
+import { lookOf, wildLookOf, surfaceWorker, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
 import { starportOf } from "../shared/starport";
 import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, type Location } from "../shared/travel";
@@ -579,6 +579,19 @@ async function main(): Promise<void> {
       looks.set(key, p);
       void p.then(() => lookBuilt.add(key), () => lookBuilt.add(key));
     };
+    // Landed in the wilds (Wild Refuel): the body's own look with the ground there instead of the port's,
+    // kept as "<hex>|<body>|shore" or "|ice", built when the ship sets down there. It shares the body's
+    // surface, which goes with the body's own look.
+    const buildWildLook = (base: string, site: "shore" | "ice", system: ReturnType<typeof systemOfWorld>["system"], body: Body) => {
+      const key = `${base}|${site}`;
+      if (looks.has(key)) return key;
+      buildLook(base, system, body);
+      const p = looks.get(base)!.then((look) => wildLookOf(system, body, look, site));
+      looks.set(key, p);
+      void p.then(() => lookBuilt.add(key), () => lookBuilt.add(key));
+      return key;
+    };
+    const wildKey = (k: string) => k.endsWith("|shore") || k.endsWith("|ice");
     let lookFor = "", shownBody = "";
     const showBody = (g: GameState, body: Body, s: NonNullable<typeof sys>) => {
       const key = `${g.at}|${body.key}`;
@@ -643,7 +656,7 @@ async function main(): Promise<void> {
         // The last system's looks go, all but any built ahead for this one (during the jump).
         for (const [k, l] of looks) {
           if (k.startsWith(`${g.at}|`)) continue;
-          void l.then((x) => x.surface.dispose()).catch(() => {});
+          if (!wildKey(k)) void l.then((x) => x.surface.dispose()).catch(() => {});
           looks.delete(k);
           lookBuilt.delete(k);
         }
@@ -743,12 +756,20 @@ async function main(): Promise<void> {
       const atMain = v.body.main && !t && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "orbit");
       space.setPort(atMain && /^[A-E]/.test(v.body.uwp ?? ""));
       // Landed: the ground and sky instead of the world from space.
+      // In the wilds (loc.site) the ground there, built when first wanted; else the port's.
       const isLanded = !t && g.ship.loc.mode === "landed";
-      if (isLanded !== landedShown || (isLanded && landedKey !== shownBody)) {
+      const site = isLanded ? g.ship.loc.site : undefined;
+      const landedNow = site ? `${shownBody}|${site}` : shownBody;
+      if (isLanded !== landedShown || (isLanded && landedKey !== landedNow)) {
         landedShown = isLanded;
-        landedKey = shownBody;
+        landedKey = landedNow;
         const key = `${g.at}|${v.body.key}`;
-        if (isLanded && looks.has(key)) void looks.get(key)!.then((lk) => space.setLanded(lk));
+        if (isLanded && site && v.body.seed && v.body.uwp) {
+          const wk = buildWildLook(key, site, v.s.system, v.body);
+          space.setLanded(null);
+          void looks.get(wk)!.then((lk) => { if (landedShown && landedKey === landedNow) space.setLanded(lk); })
+            .catch((err) => console.warn("[bridge] wild ground", err));
+        } else if (isLanded && looks.has(key)) void looks.get(key)!.then((lk) => space.setLanded(lk));
         else space.setLanded(null);
       }
       if (isLanded) space.setNear(0);

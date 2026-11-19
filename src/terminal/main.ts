@@ -13,7 +13,7 @@ import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing, fileLis
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
-import { fuelOptions, type FuelOption } from "../shared/refuel";
+import { fuelOptions, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
@@ -28,7 +28,7 @@ import { hostileFor, foeOf } from "../shared/combat/foes";
 import { startPirates, startAttack, combatAct, combatActions, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance } from "../shared/combat/game";
-import { reportAttack, lawNow, watchText } from "../shared/law";
+import { reportAttack, lawNow, watchText, lawShips } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { critEffect, thrustNow, repairable, outcomeText, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
@@ -416,6 +416,13 @@ function keepAlongside(): void {
   writeGame(game);
 }
 
+/** The heavier ships the law sends once its usual ones have been beaten (law.ts lawShips), for a fight's start. */
+function lawFleet(g: GameState): { ships?: { name: string; weight: number }[]; temper?: { holdAt: number; stopAt: number; breakOff: number } } {
+  // Warships sent after a ship that has beaten the law's own: they fire everything, and stop only when she surrenders.
+  const ships = lawShips(g);
+  return ships ? { ships, temper: { holdAt: 0, stopAt: 0, breakOff: 0.2 } } : {};
+}
+
 /** A 0-1 random source from a number (for a hostile's type, rolled once for the hour it turns up). */
 function seededRandom(n: number): () => number {
   let x = (n * 2654435761) >>> 0 || 1;
@@ -740,7 +747,7 @@ function piloting(): () => void {
   /** A button that takes the ship somewhere, with how long it takes. */
   const exiled = exiledFrom(g, here);
   const go = (to: Location, label: string) => {
-    const toPort = to.mode === "docked" || (to.mode === "landed" && !!portOf(bodyAt(to, bodies)));
+    const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
     if (exiled && toPort) return `<button type="button" class="act" disabled title="Exiled from ${esc(here.name)}: its traffic control turns the ship away">${label}</button>`;
     if (g.ship.dark && toPort) return `<button type="button" class="act" disabled title="Running dark: traffic control won't clear a ship with its transponder off (switch it on at Weapons)">${label}</button>`;
     // Under way: anywhere but where it's already going, as a change of course (not mid-docking or landing).
@@ -753,7 +760,17 @@ function piloting(): () => void {
     if (g.ship.court && !trip) return `<button type="button" class="act" disabled title="The court must be heard first">${label}</button>`;
     if (holdsShip(g)) return `<button type="button" class="act" disabled title="Busy: ${esc(busyText(g))}">${label}</button>`;
     const hours = tripHours(loc, to, system, bodies);
-    return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}>${label} · ${travelLabel(hours)}</button>`;
+    return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}${to.site ? ` data-site="${to.site}"` : ""}>${label} · ${travelLabel(hours)}</button>`;
+  };
+  /** Wild Refuel (refuel.ts): land in the wilds on a world with water and pump it aboard, or melt its ice. */
+  const wildHtml = (b: Body): string => {
+    const w = wildWater(b, system);
+    if (!w) return "";
+    if ("why" in w) return `<button type="button" class="act" disabled title="${esc(w.why)}">Wild Refuel</button><p class="note">${esc(w.why)}.</p>`;
+    const ice = w.kind === "ice", n = ftu();
+    return `${go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, "Wild Refuel")}
+      <p class="note">${ice ? `Land out on ${esc(b.name)}'s frozen sea and melt the ice: about ${Math.round(3.5 * n)} t an hour (1D an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`
+        : `Land on dry ground at the shoreline and pump water aboard: about ${6 * n} t an hour (3D3 an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`}, unrefined. Setting down on unprepared ground is an Average (8+) Pilot check: a failure costs 1D hull points.</p>`;
   };
   const canLand = (b: Body) => {
     if (!portOf(b)) return false;
@@ -772,6 +789,7 @@ function piloting(): () => void {
       b.kind !== "highport" ? go({ mode: "orbit", body: b.key }, `Orbit ${esc(b.name)}`) : "",
       canLand(b) ? go({ mode: "landed", body: b.key }, `Land at ${esc(b.name)} starport`) : "",
       (b.kind === "highport" || (b.main && highport)) ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport!.name)}`) : "",
+      wildHtml(b),
     ].join("");
     return `
       <p class="world"><b>${esc(b.name)}</b>${b.uwp ? ` <span class="uwp">${b.uwp}</span>` : ""}</p>
@@ -916,12 +934,12 @@ function piloting(): () => void {
         const rel = btn.dataset.rx !== undefined ? { x: Number(btn.dataset.rx), y: Number(btn.dataset.ry) } : null;
         const kept = rel ? bodies.find((b) => b.key === btn.dataset.body) : undefined;
         const to: Location = rel && kept ? { mode: "space", body: kept.key, x: kept.x + rel.x, y: kept.y + rel.y, rel }
-          : { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body! };
+          : { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body!, ...(btn.dataset.site ? { site: btn.dataset.site as "shore" | "ice" } : {}) };
         // Set out: the trip plays in real time, and settles at the destination when it ends.
         // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
         let gNow = game!;
         const tNow = gNow.ship.trip;
-        const toPort = to.mode === "docked" || (to.mode === "landed" && !!portOf(bodyAt(to, bodies)));
+        const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
         if (toPort && exiledFrom(gNow, here)) { alert(`${here.name} traffic control: the ship is exiled from ${here.name}. Permission to dock or land refused.`); return; }
         // Leaving port with an informer behind: the port police search the ship first (contraband.ts).
         if (!tNow && (loc.mode === "docked" || loc.mode === "landed")) {
@@ -931,7 +949,7 @@ function piloting(): () => void {
         }
         let trip = tNow ? changeCourse(tNow, to, system, bodies) : startTrip(loc, to, system, bodies);
         // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
-        if (to.mode === "docked" || (to.mode === "landed" && portOf(bodyAt(to, bodies)))) {
+        if (to.mode === "docked" || (to.mode === "landed" && !to.site && portOf(bodyAt(to, bodies)))) {
           const tc = trafficControl(gNow, u);
           if (tc) {
             const extra = tc.hold * 3_600_000;
@@ -944,9 +962,10 @@ function piloting(): () => void {
           gNow = { ...gNow, ship: { ...gNow.ship, lawSeen: gNow.at } };
         }
         // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
+        // On unprepared ground (a Wild Refuel) it is Average (8+), and a failure costs 1D hull points.
         if (to.mode === "landed") {
-          const c = pilotCheck(gNow, crew);
-          trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, hours: trip.hours + 1 }) };
+          const c = pilotCheck(gNow, crew, to.site ? 8 : 6);
+          trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: to.site ? Math.floor(Math.random() * 6) + 1 : 1, hours: trip.hours + 1 }) };
         }
         // Show the ship and where it's going, both in view, as the course is set.
         frameCourse(positionOf(to, system, bodies));
@@ -1052,7 +1071,7 @@ function mortgageHtml(g: GameState): string {
     : `<p>The ${esc(SHIP.type)} is paid for: ${cr(mg.total)} repaid on a price of ${cr(mg.price)}${mg.shares ? `, less ${mg.shares} ship share${mg.shares === 1 ? "" : "s"}` : ""}.</p>`;
   const yearsLeft = mg.paymentsLeft * 28 / 365;
   const here = universe ? hereOf(universe, g) : null;
-  const atBank = !!here && bankPort(here) && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
+  const atBank = !!here && bankPort(here) && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site));
   const t = refinanceTerms(g);
   const warn = mg.demandBy
     ? `<p class="loss"><b>Final demand.</b> Pay everything owed, ${cr(mg.owed)}, by ${mg.demandBy} (${(mg.demandDays ?? 0) >= 0 ? `${mg.demandDays} days` : "past due"}), or the bank repossesses the ship at the next class A or B starport. Refinancing also stops it.</p>`
@@ -1936,7 +1955,7 @@ function office(): () => void {
       h.shares ? `${h.shares} ship share${h.shares === 1 ? "" : "s"}` : ""].filter(Boolean).join("; ");
   };
   // Hiring needs a port: docked at the highport or down at a starport.
-  const atPort = g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed";
+  const atPort = g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site);
   const portOnly = atPort ? "" : "disabled title=\"Only at a starport: docked at the highport or landed\"";
   const extraRoles = g.ship.extraRoles ?? [];
   const roster = rosterOf(crew, extraRoles);
@@ -2867,7 +2886,7 @@ const upkeep = () => {
 const healTick = () => {
   if (!game || !crew.some((m) => m.wounds)) return;
   // At a starport (docked or landed), its hospital or doctor; elsewhere a medical bay and a medic, if the ship has them.
-  const inPort = !game.ship.trip && (game.ship.loc.mode === "docked" || game.ship.loc.mode === "landed");
+  const inPort = !game.ship.trip && (game.ship.loc.mode === "docked" || (game.ship.loc.mode === "landed" && !game.ship.loc.site));
   const port = inPort && universe ? (hereOf(universe, game).uwp[0] ?? "X") : null;
   const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
   const r = healCrew(crew, game.date, dayOf, careFor(port, SHIP.medicalBay, crew), roll);
@@ -2909,8 +2928,8 @@ const encounterTick = () => {
   if (!game || !universe || game.ship.pausedAt !== undefined) return;
   const met = resolveEncounters(game, now(game), universe, (g, hour, kind) => startFight(g, hour,
     kind === "hostile" ? { foe: hostileFor(universe!, hereOf(universe!, g), seededRandom(hour)) }
-    : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)" }
-    : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us" } : {}));
+    : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g) }
+    : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g) } : {}));
   if (!met) return;
   // An encounter stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).
   game = met.happened ? stopFastForward(met.state) : met.state;

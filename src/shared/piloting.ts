@@ -19,10 +19,11 @@ export interface PilotResult {
   text: string;
 }
 
-export function pilotCheck(g: GameState, crew: readonly CrewMember[]): PilotResult {
+/** `target`: Routine (6+) at a starport; Average (8+) on unprepared ground (a Wild Refuel, refuel.ts). */
+export function pilotCheck(g: GameState, crew: readonly CrewMember[], target = 6): PilotResult {
   const p = bestFor(crew, PILOT_POSTS, "Pilot", "spacecraft", "DEX", "piloting");
   const faults = (g.ship.faults ?? []).filter((f) => f.kind === "mdrive").length;
-  const c = check(`Pilot (${p?.name ?? "nobody"})`, 6, [
+  const c = check(`Pilot (${p?.name ?? "nobody"})`, target, [
     { label: "skill", dm: skillOf(p, "Pilot", "spacecraft") },
     { label: "DEX", dm: p?.dm.DEX ?? 0 },
     { label: "damaged thrusters", dm: (g.ship.quirks ?? []).includes("thrusters") ? -1 : 0 },

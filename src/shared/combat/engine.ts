@@ -142,6 +142,8 @@ export interface CombatState {
   surprise?: Side;
   /** Who the other ship is (foes.ts): pirates if not said. */
   foe?: FoeId;
+  /** A temper of their own, other than the foe's usual (heavier law ships sent after us: law.ts lawShips). */
+  temper?: import("./foes").Temper;
   /** Goods (D66) in the hold that are contraband where the fight began: what a patrol's search seizes. */
   illegal?: number[];
   /** A fight we started, on a ship out of the traffic (combat/targets.ts): which contact, and whether she was a lawful ship (not a pirate). */
@@ -238,11 +240,28 @@ function say(s: CombatState, side: Side | "both", text: string, roll?: Roll, fx?
 
 // ---- The ships' state ---------------------------------------------------------
 
-/** Thrust a ship has now: less for a damaged drive or power plant, more for an overloaded drive. */
+/**
+ * Power left for the drive and the weapons while an ion drain holds (High Guard p30): the plant's output (less for
+ * a damaged plant) less the drain and the basic systems. The crew keep the drive going before the weapons (house
+ * rule: the book leaves the choice to them). Null when nothing is drained: power isn't counted otherwise.
+ */
+function ionPower(sh: CombatShip): { drive: number; weapons: number } | null {
+  if (!sh.power || !sh.ionDrain) return null;
+  const p = sh.crits.power ?? 0, out = sh.power.available * (p >= 4 ? 0 : p === 3 ? 0.5 : p === 2 ? 0.8 : p === 1 ? 0.9 : 1);
+  const left = Math.max(0, out - sh.ionDrain - sh.power.basic);
+  const drive = sh.power.perThrust > 0 ? Math.floor(left / sh.power.perThrust) : 99;
+  // The weapons get what the drive leaves, mount by mount: a share of them stays powered.
+  const spare = left - Math.min(sh.thrust, drive) * sh.power.perThrust;
+  return { drive, weapons: sh.power.rest > 0 ? Math.max(0, Math.min(1, spare / sh.power.rest)) : 1 };
+}
+
+/** Thrust a ship has now: less for a damaged drive or power plant, or power drained by an ion hit; more for an overloaded drive. */
 export function thrustNow(s: CombatState, side: Side): number {
   const sh = s.ships[side], m = sh.crits.mdrive ?? 0, p = sh.crits.power ?? 0;
   if (m >= 5 || p >= 4) return 0;
-  return Math.max(0, sh.thrust - Math.max(0, Math.min(3, m - 1))) + s.overload[side].thrust;
+  const t = Math.max(0, sh.thrust - Math.max(0, Math.min(3, m - 1))) + s.overload[side].thrust;
+  const ion = ionPower(sh);
+  return ion ? Math.min(t, ion.drive) : t;
 }
 
 /** The furthest band a ship's sensors can still see (Sensors critical hits, Core p170). */
@@ -259,7 +278,8 @@ const hasGuns = (m: Mount) => m.groups.some((g) => !g.sand);
 const gunsOf = (m: Mount) => m.groups.filter((g) => !g.sand).map((g) => g.label.toLowerCase()).join(" and ");
 
 function canFire(sh: CombatShip, m: Mount): boolean {
-  return m.state !== "disabled" && m.state !== "destroyed" && (sh.crits.power ?? 0) < 4;
+  const share = ionPower(sh)?.weapons ?? 1;
+  return m.state !== "disabled" && m.state !== "destroyed" && (sh.crits.power ?? 0) < 4 && sh.mounts.indexOf(m) < Math.round(share * sh.mounts.length);
 }
 
 /** A mount's weapon groups that can reach the target at this range (missiles and sand aside). */
@@ -683,6 +703,12 @@ function endRound(s: CombatState): void {
   const length = s.dogfight?.on ? 0.1 : 6;
   s.minutes = Math.round((s.minutes + length) * 10) / 10;
   for (const side of ["player", "pirate"] as Side[]) {
+    // An ion drain wears off once its round is done (High Guard p30).
+    const sh0 = s.ships[side];
+    if (sh0.ionDrain && (sh0.ionUntil ?? 0) <= s.round) {
+      delete sh0.ionDrain; delete sh0.ionUntil;
+      say(s, side, `${side === "player" ? "Our" : "Their"} power comes back as the ion surge clears.`);
+    }
     // An overloaded drive gives its Thrust in the round after the check (Core p171).
     const o = s.overload[side];
     o.thrust = o.next ?? 0;
@@ -822,6 +848,18 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
   const r = check(s, gunner.name, `${g.label} at ${tgt === "player" ? "us" : "them"}`, dms, 8);
   if (r.effect! < 0) { say(s, side, `${sh.name === s.ships.player.name ? "Our" : "Their"} ${g.label.toLowerCase()} misses.`, r, "miss"); return; }
   const dice = roll(s, g.dice), extra = (g.count - 1) * g.dice;
+  if (g.ion) {
+    // Ion (High Guard p30): armour ignored, the damage taken off the target's Power until she has finished her next
+    // actions (the end of next round, here), or for D3 rounds on an Effect of 6+.
+    const drain = (sum(dice) + extra + r.effect!) * g.multiple;
+    const rounds = r.effect! >= 6 ? Math.ceil(d6(s) / 2) : 1;
+    target.ionDrain = (target.ionDrain ?? 0) + drain;
+    target.ionUntil = Math.max(target.ionUntil ?? 0, s.round + rounds);
+    const left = ionPower(target);
+    const dark = left ? target.mounts.length - Math.round(left.weapons * target.mounts.length) : 0;
+    say(s, side, `${side === "player" ? "Our" : "Their"} ion cannon hits: ${drain} Power drained${target.power ? ` of ${Math.round(target.power.available)}` : ""}${rounds > 1 ? `, for ${rounds} rounds` : ""}.${left ? ` ${tgt === "player" ? "Our" : "Their"} ${left.drive <= 0 ? "drive goes dead" : left.drive < target.thrust ? `drive drops to Thrust ${left.drive}` : "drive holds"}${dark >= target.mounts.length ? " and the guns go dark" : dark ? `, and ${dark} of ${target.mounts.length} mounts lose power` : ""}.` : ""}`, r, "hit");
+    return;
+  }
   const armour = Math.max(0, target.armour + sandArmour - g.ap);
   const raw = sum(dice) + extra + r.effect!;
   const dmg = Math.max(0, raw - armour) * g.multiple;
@@ -1283,6 +1321,8 @@ function settleBoarding(s: CombatState): void {
 /** Whether a side is out of it: no hull, or no drive and no weapons. */
 function checkEnd(s: CombatState): void {
   const p = s.ships.pirate;
+  // Dead in space for a round from an ion hit isn't disabled: it passes (a merchant gives up meanwhile: targets.ts).
+  if (p.ionDrain) return;
   const armed = p.mounts.some((m) => canFire(p, m) && m.groups.some((g) => !g.sand));
   if (thrustNow(s, "pirate") === 0 && !armed) { say(s, "pirate", `The ${p.name} drifts, drive and guns dead.`, undefined, "end"); s.outcome = "pirates disabled"; }
 }

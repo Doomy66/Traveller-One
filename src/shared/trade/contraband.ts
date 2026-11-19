@@ -450,7 +450,7 @@ export function serve(g: GameState, choice: number): GameState {
     case "fine":
       return { ...base, ship: { ...ship, credits: ship.credits - s.cr, log: line(`${c.where}'s court fined us Cr${s.cr.toLocaleString()} for smuggling.`) } };
     case "exile": {
-      const here = g.at === c.at && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") && !g.ship.trip;
+      const here = g.at === c.at && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site)) && !g.ship.trip;
       return { ...base, ship: { ...ship, exiled: [...new Set([...(ship.exiled ?? []), c.at])], ...(here ? { loc: { mode: "orbit", body: "main" } } : {}),
         log: line(`${c.where}'s court exiled us for smuggling: ${here ? "escorted off-world, and " : ""}never to return.`) } };
     }
