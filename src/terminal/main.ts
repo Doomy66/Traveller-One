@@ -22,6 +22,8 @@ import { pilotCheck } from "../shared/piloting";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
 import { logLine } from "./logicons";
+import { mountCombat, type CombatView } from "./combatview";
+import { startPirates, combatAct, combatActions, closeCombat } from "../shared/combat/game";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
 import {
   arrivalLaw, departureLaw, exiledFrom, checkChance, searchChance, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
@@ -1411,7 +1413,22 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
 /** Weapons's main view: the range plot, or the list of the system's traffic. Kept while the station is revisited. */
 let gunSheet: "plot" | "traffic" = "plot";
 
+/** The fight's screen, kept while it lasts (combatview.ts): put back on each redraw, never rebuilt. */
+let combatUi: CombatView | null = null;
+
 function gunnery(): () => void {
+  // In a fight, the Weapons station is the fight.
+  const fight = game!.ship.combat;
+  if (fight) {
+    combatUi ??= mountCombat(
+      (id) => writeGame(combatAct(game!, id)),
+      () => { combatUi?.dispose(); combatUi = null; writeGame(closeCombat(game!)); },
+    );
+    content.append(combatUi.view, combatUi.side);
+    combatUi.update(fight, combatActions(fight));
+    return () => {};
+  }
+  if (combatUi) { combatUi.dispose(); combatUi = null; }
   const u = universe!, here = hereOf(u, game!);
   const view = document.createElement("section");
   view.className = "view";
@@ -2488,6 +2505,8 @@ loadUniverse().then(async (u) => {
   showPay();
   // A pooling setting changed (from the settings page, when there is one): put in or pay back.
   window.addEventListener("storage", (e) => { if (e.key === SETTINGS_KEY) { poolFunds(); show(current); } });
+  // Developing: start a pirate attack from the console (window.__pirates()).
+  if (import.meta.env.DEV) (window as unknown as { __pirates: () => void }).__pirates = () => { writeGame(startPirates(game!, crew, Date.now() % 1000)); switchTo("gunnery"); };
   // While under way: the clock in the header, and the panel's countdown.
   watchTrips(() => game, () => { encounterTick(); showWhere(); tickPanel?.(); });
   // A jump, a trade or a repair, from either window: redraw the station.

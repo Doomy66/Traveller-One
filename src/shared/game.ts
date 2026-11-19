@@ -15,6 +15,7 @@ import { readSettings } from "./settings";
 import { gameNow, syncPause } from "./clock";
 import { dice } from "./rules";
 import type { Fault } from "./upkeep";
+import type { CombatState } from "./combat/engine";
 
 export { SHIP };
 
@@ -232,6 +233,8 @@ export interface ShipState {
   blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean };
   /** Caught with contraband: the court's sentence, waiting to be heard. */
   court?: Court;
+  /** A fight under way (combat/engine.ts): the clock waits on it, a round of six minutes at a time. */
+  combat?: CombatState;
   /** The ship's name with passengers, and a refund a passenger demands of the captain (trade/paxevents.ts). */
   paxRep?: { value: number; date: string };
   paxComplaint?: { id: string; at: string; who: string; refund: number; why: string };

@@ -141,11 +141,43 @@ Sensors have no terminal of their own. How much space they get in Piloting and W
 
 There is no separate player character. The crew are the player characters, all played by one person, who can treat whichever crew member they like best as their own. Skills belong to characters, so it matters who acts at each station: each check uses the skill of the crew member at that station.
 
+## Ship combat (design, 2026-11-19)
+
+The rules are gathered in docs/combat-research.md (Core Rulebook 2022 pp164-177, High Guard 2022, the Drinaxian Companion). Agreed with the player:
+
+- **Turn based.** When a fight starts, the clock stops running in real time and any fast-forward is halted. Each round is the book's six minutes: the clock moves on six minutes when a round ends.
+- **All at the Weapons station.** The range plot shows the fight, with animations: ships closing and opening, shots, missiles, hits and misses. A panel lists every action open to the ship in the current step, with **Done** to end the step. A second panel is the detailed log of the round: every roll, its DMs and its result.
+- **Reactions.** When the ship is attacked, the player can react (the book's reactions: point defence, sandcasters, evasive action) before the hit is rolled.
+- **The crew roll.** Every roll and every DM is the crew's: the one at the console for that duty (seatsFor), else the best aboard for it.
+- **Pirates start fights.** A pirate encounter starts combat. If the pirates win, they take as much cargo as their hold will carry and a quarter of the credits; the ship keeps whatever damage it took.
+- **Pirates want profit, not wreckage.** They avoid needless violence and are likely to break off if they take damage.
+- **On the bridge:** red alert; the pirate ship outside the windows at a size true to its range; the LED bars kept up to date; the Engineering screen shows the damage in detail.
+
+Proposed where the books are silent (to confirm):
+
+- **The pirates' tactics.** They hail first, demanding that the ship heave to; the player can comply (they take cargo and credits as above, with no shots fired), run, or fight. In a fight they close to board, firing to disable rather than destroy, at the drives once they're close. They stop firing the moment the ship surrenders, which the player can do at any step. They break off, opening the range and running for the jump limit, once their own hull is below about two-thirds, or they lose a drive or their weapons, or they are clearly outgunned. They never use missiles at Short range or closer, where a stray hit could destroy what they came for.
+- **Boarding.** Pirates who reach Adjacent range with the ship's drive disabled, or after it surrenders, board it. A boarding the player resists is settled by the Core Rulebook's quick rule (p175): the crew against the boarders. If the pirates win, they loot as above; if they lose, they flee.
+- **The end of a fight.** The ship wins when the pirates break off out of sensor range, are disabled, or are destroyed. It escapes by opening to beyond Distant range and losing them, or by jumping once clear of the 100-diameter limit with a plot ready. It loses by surrendering or by losing a boarding. Only a destroyed ship ends the game.
+- **The first version.** The Core Rulebook's round: initiative (Pilot, Thrust, the captain's Tactics and Leadership), the Manoeuvre, Attack and Actions steps, turret weapons, sandcasters and point defence, evasive action, sensor locks and electronic warfare, critical hits by location and severity, repairs in combat, and the quick boarding rule. Missiles too if either ship carries them. Later: torpedoes, bays, fighters, stealth, fleets, and attacking ships that aren't pirates (and what the law makes of it).
+- **The ships.** The ship's weapons, armour and sensors come from its Ship-Design design. Pirates fly armed designs from the same catalogue (the book's armed free traders and scouts, and corsairs), crewed at skill 1 or 2.
+
+Built so far (src/shared/combat): the ships and crews (ships.ts: mounts with their weapon groups, sand and missiles from the design; the player's duties taken by whoever sits at each console, else the best aboard; pirates in Free Traders and Scout/Couriers fitted with a pulse laser and sandcaster, Far Traders, Safari Ships and now and then a Corsair, with 4 to 9 raiders aboard), the engine (engine.ts: the hail, the round and its steps, every action and reaction above, missiles, damage, critical hits with their effects, docking and the quick boarding rule, the endings; seeded dice so a fight can be saved and resumed; every roll logged with its DMs) and the pirates' mind (pirates.ts). Played out 200 times each against the Far Trader, with a fixed strategy standing in for the player, three refinements came out of it:
+
+- The book's sustained-damage rule (a Severity 1 critical hit for every further 10% of hull lost) cascades on a small ship, whose hull critical hits escalate. Pirates who want the ship hold fire once its hull is down to 60% until they're within Short, and then only aim at its drive and then its guns; with both out they stop and board.
+- Ships of equal Thrust can't close on each other (as the book says). Pirates give up a chase that has gained nothing in ten rounds.
+- Pirates who break off with nobody chasing them are gone two rounds later.
+
+A turret holding different weapons uses only one type a round (Core p169), so a double turret's sand and pulse laser exclude each other: sand cast before the turret fires costs its shot that round, and a turret that has fired can't cast sand. Sand may be cast any number of times a round, a canister each time. A laser used for point defence can't fire that round (Core p171). Pirates pay for sand with their shot only when they're hurt (hull at 80% or less), the shot is aimed, they're running, or they're holding fire anyway. The Free Trader's design has no turret, so pirate Free Traders are given a double turret with a pulse laser and a sandcaster.
+
+With all of that: fighting to the end loses the ship about 1 time in 17; surrendering once the hull is down to a third, 3 in 200; running gets away 4 times in 5. A fight lasts about 8 to 11 rounds (an hour or so), 46 at most.
+
+The Weapons station shows a fight in place of its range plot: the range bands with both ships, their hull bars and missiles in flight, and beams, hits, critical hits, sand and point defence animated as the log reports them; under it the log, each line opening to show its dice and DMs. Beside them: red alert, the range, the step and whose move it is, the actions open now (a reaction first when one is asked for, naming the weapon and what it's aimed at; greyed choices say why), and both ships' hull, armour, Thrust, lock, weapons and damage. The fight is kept in the saved game and carries on after a reload.
+
 ## Not yet discussed
 
 - The core gameplay loop: what the player does from minute to minute and from week to week.
 - How the player starts: with a ship and mortgage, the result of mustering out, or something else.
-- Combat: ship-to-ship, personal combat, boarding. How combat looks from the bridge.
+- Personal combat. (Ship combat is designed above.)
 - Story: a main campaign, a sandbox, or both.
 - Whether the player can leave their seat, walk the ship or go down to a starport.
 - What the star map shows: borders, X-boat routes, trade lanes, travel zones. Whether it zooms smoothly from sector to planet.

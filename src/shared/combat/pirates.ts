@@ -1,0 +1,140 @@
+/**
+ * How pirates fight (docs/design.md, Ship combat): they are after profit, not
+ * wreckage. Proposed where the books are silent (Core p156, High Guard p128,
+ * the Drinaxian Companion pp65-71 on raiders who keep the damage down):
+ *
+ * - They close to board, keeping a point of Thrust for evasive action once in
+ *   weapons range.
+ * - They fire to disable: at Short or closer they aim at the drive (a called
+ *   shot) until it is out, then at the weapons; further off, plain shots. They
+ *   never fire missiles at Short or closer, where a stray hit could wreck what
+ *   they came for. They stop firing the moment the ship surrenders or they dock.
+ * - They dock once alongside (Adjacent), and the boarding is settled by the
+ *   Core Rulebook's quick rule.
+ * - They lock their sensors on first, and repair what is hit.
+ * - They break off, and run for good, when their hull is below two-thirds, their
+ *   drive or every weapon is out, or they are clearly outgunned and already hurt.
+ * - Reactions: point defence against missiles, evasive action with the Thrust
+ *   they kept, and sand against lasers. A turret uses one weapon type a round
+ *   (Core p169), so sand from a turret that has yet to fire costs them its shot:
+ *   they pay that only when they're hurt, the shot is aimed, or they're holding
+ *   fire anyway.
+ */
+import { LOCATIONS, type Location } from "./ships";
+import { breakOff, dock, helpers, pirateActions, type CombatState, type Pending, type PirateMind, type Reaction } from "./engine";
+
+const { thrustNow, canFire, inRange, bandIndex, sensorReach } = helpers;
+const { lockOn, breakOurs, fixIt } = pirateActions;
+
+/** What a ship's guns are worth at this range: dice a round, as a rough measure of who outguns whom. */
+function firepower(s: CombatState, side: "player" | "pirate"): number {
+  const sh = s.ships[side];
+  return sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.missile ? 4 : inRange(g, s.range) || g.range !== null ? g.dice * g.count : 0), 0), 0);
+}
+
+/** Holding fire, they call again for the ship to heave to: once a round. */
+function demand(s: CombatState): void {
+  if (s.log.some((l) => l.round === s.round && l.side === "pirate" && l.text.startsWith("Holding fire"))) return;
+  s.log.push({ round: s.round, step: s.step, side: "pirate", text: `Holding fire, they call again: "Heave to. You can't win this, and we don't want you dead."` });
+}
+
+/**
+ * Whether they'll hold their fire this round: "away" when running and out of reach, true when holding fire to
+ * call for surrender. A prize is worth nothing wrecked: once the ship is hurt, they hold fire until they're close
+ * enough for aimed shots, and then only aim to stop it, its drive then its guns; with both out they just board.
+ */
+function holdFire(s: CombatState): boolean | "away" {
+  if (s.fleeing && bandIndex(s.range) > bandIndex("medium")) return "away";
+  const them = s.ships.player, close = bandIndex(s.range) <= bandIndex("short");
+  const hurt = them.hull <= them.hullMax * 0.6, driveOut = thrustNow(s, "player") === 0;
+  const gunsOut = !them.mounts.some((m) => canFire(them, m) && m.groups.some((g) => !g.sand));
+  return (hurt && !close) || (close && driveOut && gunsOut) || (hurt && them.hull <= them.hullMax * 0.3 && driveOut);
+}
+
+export const PIRATES: PirateMind = {
+  manoeuvre(s) {
+    const t = s.turns.pirate.intent, thrust = thrustNow(s, "pirate");
+    if (s.fleeing) { s.turns.pirate.intent = { move: "open", keep: 0, aid: false }; return; }
+    void t;
+    if (s.range === "adjacent") {
+      // Alongside: hold here and clamp on.
+      s.turns.pirate.intent = { move: "hold", keep: Math.min(1, thrust), aid: false };
+      dock(s);
+      return;
+    }
+    // Close in; once within weapons range, keep a point back to dodge.
+    const keep = bandIndex(s.range) <= bandIndex("long") && thrust >= 3 ? 1 : 0;
+    s.turns.pirate.intent = { move: "close", keep, aid: false };
+  },
+
+  attack(s) {
+    const hold = holdFire(s);
+    if (hold === "away") return null;
+    if (hold) { demand(s); return null; }
+    const sh = s.ships.pirate, { used, sanded } = s.turns.pirate, close = bandIndex(s.range) <= bandIndex("short");
+    const driveOut = thrustNow(s, "player") === 0;
+    for (const [i, m] of sh.mounts.entries()) {
+      if (used.includes(m.id) || sanded.includes(m.id) || !canFire(sh, m) || !sh.crew.gunners[i]) continue;
+      // A laser kept back for point defence if missiles are on their way in.
+      if (s.salvos.some((v) => v.from === "player" && v.seen) && m.groups.some((g) => g.laser) && sh.mounts.filter((x) => !used.includes(x.id) && x.groups.some((g) => g.laser)).length === 1) continue;
+      for (const [k, g] of m.groups.entries()) {
+        if (g.sand) continue;
+        if (g.missile) {
+          if (!close && m.missiles > 0) return { mount: m.id, group: k, called: null, launch: true };
+          continue;
+        }
+        if (!inRange(g, s.range)) continue;
+        // Up close, shots to disable: the drive until it's out, then the guns.
+        const called: Location | null = close ? (driveOut ? "weapon" : "mdrive") : null;
+        return { mount: m.id, group: k, called };
+      }
+    }
+    return null;
+  },
+
+  actions(s) {
+    const sh = s.ships.pirate;
+    // The sensor operator: a lock, else break ours, else jam what's coming.
+    if (!s.locks.pirate && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
+    else if (s.locks.player) breakOurs(s);
+    // The engineer: the worst of what's broken.
+    const worst = (LOCATIONS.filter((l) => l !== "hull" && l !== "cargo" && l !== "fuel" && l !== "crew" && (sh.crits[l] ?? 0) > 0) as Location[])
+      .sort((a, b) => (sh.crits[b] ?? 0) - (sh.crits[a] ?? 0))[0];
+    if (worst) fixIt(s, worst);
+  },
+
+  react(s, p: Pending): Reaction {
+    const me = s.ships.pirate, turn = s.turns.pirate;
+    const manned = me.mounts.filter((m, i) => canFire(me, m) && me.crew.gunners[i]);
+    if (p.salvo) {
+      const pd = manned.find((m) => !turn.used.includes(m.id) && !turn.sanded.includes(m.id) && m.groups.some((g) => g.laser));
+      if (pd) return { how: "pd", mount: pd.id };
+      return turn.evade > 0 ? { how: "evade" } : { how: "none" };
+    }
+    const g = s.ships[p.from].mounts.find((m) => m.id === p.mount)?.groups[p.group ?? 0];
+    if (g?.laser) {
+      const sand = manned.find((m) => !turn.used.includes(m.id) && m.groups.some((x) => x.sand) && m.sand > 0);
+      if (sand) {
+        // Sand from a turret still to fire this round costs its shot.
+        const mine = s.order.indexOf("pirate");
+        const shotToCome = s.step === "attack" && (s.acting < mine || s.order[s.acting] === "pirate") && !turn.sanded.includes(sand.id)
+          && sand.groups.some((x) => !x.sand) && !holdFire(s);
+        if (!shotToCome || me.hull <= me.hullMax * 0.8 || p.called || s.fleeing) return { how: "sand", mount: sand.id };
+      }
+    }
+    return turn.evade > 0 ? { how: "evade" } : { how: "none" };
+  },
+
+  review(s) {
+    if (s.fleeing || s.outcome) return;
+    const sh = s.ships.pirate;
+    const hurt = sh.hull < sh.hullMax;
+    const armed = sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
+    if (sh.hull < (sh.hullMax * 2) / 3) breakOff(s, "with their hull holed");
+    else if ((sh.crits.mdrive ?? 0) >= 2) breakOff(s, "with their drive damaged");
+    else if (!armed) breakOff(s, "with their guns out");
+    else if (hurt && firepower(s, "player") > 2 * firepower(s, "pirate")) breakOff(s, "outgunned");
+    // A chase that gains nothing in an hour (ten rounds) isn't worth it: a ship as fast as theirs can't be caught.
+    else if (s.round - s.moved >= 10 && s.turns.player.intent.move === "open" && !s.docked) breakOff(s, "the chase going nowhere");
+  },
+};
