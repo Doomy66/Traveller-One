@@ -29,6 +29,18 @@ export interface SystemViewOptions {
   onSelect: (body: Body | null) => void;
   /** Other ships in the system (traffic.ts), asked every frame: where, what to call them, and their colour. */
   contacts?: () => { x: number; y: number; label: string; colour: string }[];
+  /** Keep the view (centre, zoom, turn and tilt) from one drawing of this map to the next: the same key, the same view. */
+  keep?: string;
+}
+
+/** The view kept between drawings of a map (SystemViewOptions.keep). */
+let kept: { key: string; view: { cx: number; cy: number; scale: number; angle: number; tilt: number } } | null = null;
+/** A framing asked for the next drawing: the ship and where it is going (AU), both in view. */
+let frameNext: { x: number; y: number } | null = null;
+
+/** On the next drawing, frame the ship and this point (a course just set: the ship and its destination). */
+export function frameCourse(to: { x: number; y: number }): void {
+  frameNext = to;
 }
 
 const COLOUR: Record<BodyKind | "main", string> = {
@@ -90,7 +102,18 @@ export function mountSystemView(
     canvas.width = Math.round(w * devicePixelRatio);
     canvas.height = Math.round(h * devicePixelRatio);
     ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-    if (first) { fitSystem(); Object.assign(view, goal); }
+    if (first) {
+      if (opts.keep && kept?.key === opts.keep) { Object.assign(view, kept.view); Object.assign(goal, kept.view); }
+      else { fitSystem(); Object.assign(view, goal); }
+      // A course just set: glide to show the ship and its destination together, with room round them.
+      if (frameNext) {
+        const to = frameNext, from = shipAt();
+        frameNext = null;
+        const au = Math.max(Math.hypot(to.x - from.x, to.y - from.y), 60_000 / AU_KM);
+        goal.cx = (to.x + from.x) / 2; goal.cy = (to.y + from.y) / 2;
+        goal.scale = (Math.min(w, h) * 0.72) / au;
+      }
+    }
   };
   const ro = new ResizeObserver(resize);
   ro.observe(host);
@@ -126,6 +149,8 @@ export function mountSystemView(
     view.tilt += (goal.tilt - view.tilt) * k;
 
     ctx.clearRect(0, 0, w, h);
+    // Labels drawn this frame (bodies first), so traffic names keep clear of them.
+    const taken: { x: number; y: number; w: number; more: number; label?: string; colour?: string }[] = [];
     ship = shipAt();
 
     // The star's jump shadow.
@@ -238,8 +263,9 @@ export function mountSystemView(
         ctx.font = `${b === selected || b.main ? "600 " : ""}${fs}px Segoe UI, sans-serif`;
         ctx.fillStyle = b === selected || b === hover ? "#ffffff" : b.main ? "#e8f6ff" : "rgba(207,232,255,0.75)";
         ctx.fillText(b.name, x + size + 6, y + 4);
+        const nameW = ctx.measureText(b.name).width;
+        taken.push({ x: x + size + 6, y: y + 4, w: nameW + (port ? 70 : 0), more: 0 });
         if (port) {
-          const nameW = ctx.measureText(b.name).width;
           ctx.font = `700 ${fs}px Segoe UI, sans-serif`;
           ctx.fillStyle = PORT_INK[port] ?? "#9fb3c8";
           ctx.fillText(`${b.main ? "starport " : "port "}${port}`, x + size + 6 + nameW + 6, y + 4);
@@ -254,13 +280,29 @@ export function mountSystemView(
     // Other ships: small diamonds, named once zoomed in far enough to tell them apart.
     if (opts.contacts) {
       ctx.font = "10px Segoe UI, sans-serif";
+      // Names only where there's room: a ship whose name would overlap one already placed is counted on that
+      // one instead ("+2 more"), so a busy lane reads as a few names, not a smear. Every ship keeps its marker.
+      const named: { x: number; y: number; w: number; label: string; colour: string; more: number }[] = [];
+      const clear = (x: number, y: number, lw: number) => !taken.some((n) => x < n.x + n.w + 4 && x + lw > n.x - 4 && Math.abs(y - n.y) < 12);
       for (const c of opts.contacts()) {
         const [cx, cy] = project(c.x, c.y);
         if (cx < -20 || cy < -20 || cx > w + 20 || cy > h + 20) continue;
         ctx.fillStyle = c.colour;
         ctx.beginPath(); ctx.moveTo(cx, cy - 3.5); ctx.lineTo(cx + 3.5, cy); ctx.lineTo(cx, cy + 3.5); ctx.lineTo(cx - 3.5, cy); ctx.closePath(); ctx.fill();
-        if (view.scale > 4000) { ctx.globalAlpha = 0.75; ctx.fillText(c.label, cx + 6, cy + 3); ctx.globalAlpha = 1; }
+        if (view.scale <= 4000) continue;
+        const lw = ctx.measureText(c.label).width, x = cx + 6, y = cy + 3;
+        const clash = named.find((n) => x < n.x + n.w + 40 && x + lw > n.x - 4 && Math.abs(y - n.y) < 12);
+        if (clash) clash.more++;
+        // Over a world's or port's name: the marker alone.
+        else if (clear(x, y, lw)) named.push({ x, y, w: lw, label: c.label, colour: c.colour, more: 0 });
       }
+      ctx.globalAlpha = 0.75;
+      for (const n of named) {
+        ctx.fillStyle = n.colour;
+        ctx.fillText(n.label, n.x, n.y);
+        if (n.more) { ctx.fillStyle = "#9fb3c8"; ctx.fillText(` +${n.more} more`, n.x + n.w, n.y); }
+      }
+      ctx.globalAlpha = 1;
     }
 
     // The ship, and a line to the body picked; neither on another system's map.
@@ -385,5 +427,8 @@ export function mountSystemView(
   };
   window.addEventListener("keydown", keys);
 
-  return () => { cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener("keydown", keys); canvas.remove(); };
+  return () => {
+    if (opts.keep) kept = { key: opts.keep, view: { ...goal } };
+    cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener("keydown", keys); canvas.remove();
+  };
 }

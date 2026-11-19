@@ -359,3 +359,32 @@ export function replaceAtYard(g: GameState, faultId: string): GameState | null {
     { label: `Replacing the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}`, hours: days * 24, fixFault: faultId, repairing: faultId,
       log: `${g.date} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: Cr${cost.toLocaleString()}, ${days} day${days === 1 ? "" : "s"}.` });
 }
+
+/** The shipyard's charge for labour, on top of the parts (house rule). */
+export const YARD_LABOUR = 0.1;
+
+/**
+ * What a shipyard would charge to put the ship right (house rule: the book prices only the parts): the lost hull
+ * points and every fault short of a destroyed part (those are replaced: replaceAtYard), parts at the spares price
+ * (a ton a hull point, a ton per point of Severity for a fault) and 10% on top for the labour. A yard team patches
+ * four hull points an hour and takes two hours over each fault.
+ */
+export function yardRepairQuote(g: GameState, surcharge = 1): { cost: number; hours: number; hull: number; faults: Fault[] } {
+  const hull = hullLost(g);
+  const faults = (g.ship.faults ?? []).filter((f) => !f.destroyed);
+  const tons = hull + faults.reduce((t, f) => t + Math.max(1, f.severity ?? 1), 0);
+  const cost = Math.round(tons * SPARES_PRICE * (1 + YARD_LABOUR) * surcharge);
+  const hours = Math.max(1, Math.ceil(hull / 4) + 2 * faults.length);
+  return { cost, hours, hull, faults };
+}
+
+/** Have the shipyard do the repairs (yardRepairQuote): paid now, done as a task the HUD can fast-forward. */
+export function yardRepair(g: GameState, surcharge = 1): GameState | null {
+  const q = yardRepairQuote(g, surcharge);
+  if ((!q.hull && !q.faults.length) || g.ship.credits < q.cost) return null;
+  const what = [q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - q.cost } }, {
+    label: "Shipyard repairs", hours: q.hours, condition: q.hull / SHIP.hullPoints, fixFaults: q.faults.map((f) => f.id),
+    log: `${g.date} The shipyard repaired ${what}: Cr${q.cost.toLocaleString()}, ${hoursText(q.hours)}.`,
+  });
+}

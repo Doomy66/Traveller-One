@@ -4,7 +4,7 @@ import { DESIGNS, readShipChoice, writeShipChoice, SHIP_KEY } from "../shared/sh
 import { subsectorLetter } from "@planethex/location";
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, SHIP, type GameState } from "../shared/game";
-import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance } from "../shared/upkeep";
+import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, LOCAL_KM, type Location } from "../shared/travel";
 import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
@@ -32,7 +32,7 @@ import {
   fixerAt, lookForSupplier, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, chance2D, FIXER,
 } from "../shared/trade/contraband";
-import { contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
+import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
 import { PASSAGES, PASSAGE_NAME, berthsOf, stewardsOf, type Passage } from "../shared/trade/passengers";
 import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents";
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
@@ -45,7 +45,7 @@ import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
 import { fuelPlanFor, plotFuelledCourse } from "../shared/route";
-import { mountSystemView, type Body } from "./systemview";
+import { mountSystemView, frameCourse, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
 import { worldSettings, periodDaysOf } from "@planethex/gen/system";
@@ -763,6 +763,8 @@ function piloting(): () => void {
           const c = pilotCheck(gNow, crew);
           trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, hours: trip.hours + 1 }) };
         }
+        // Show the ship and where it's going, both in view, as the course is set.
+        frameCourse(positionOf(to, system, bodies));
         writeGame(tNow ? newCourse(gNow, trip) : setOff(gNow, trip));
       });
     }
@@ -792,16 +794,17 @@ function piloting(): () => void {
   // Other ships in the system, this watch (traffic.ts), placed where they are now.
   let shownWatch = "", contacts: Contact[] = [];
   const contactsNow = () => {
-    const gNow = game!;
-    const key = `${gNow.at}|${Math.floor((dayOf(gNow.date) * 24 + gNow.hour) / 6)}`;
+    // The clock as it is now (a trip's fast-forward moves it): the watch's ships, each where it has got to.
+    const gNow = now(game!), hr = trafficHour(gNow, dayOf);
+    const key = `${gNow.at}|${Math.floor(hr / 6)}`;
     if (key !== shownWatch) { shownWatch = key; contacts = contactsIn(u, here, bodies, gNow, dayOf); }
     return contacts.map((c) => {
-      const p = contactPosition(c, (l) => positionOf(l, system, bodies));
+      const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
       const known = identified(c, gNow, crew);
       return { ...p, label: known ? `${c.name} · ${c.kind}` : "unidentified", colour: !known ? "#ff8a7a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff" };
     });
   };
-  return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow });
+  return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow, keep: `pilot|${g.at}` });
 }
 
 // ---- The other stations: enough to show the layout ------------------------
@@ -1454,8 +1457,9 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
   const { system, names } = systemOfWorld(u, here, g.date, g.hour);
   const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
   const shipAt = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : positionOf(g.ship.loc, system, bodies);
-  const list = contactsIn(u, here, bodies, g, dayOf).map((c) => {
-    const km = kmBetween(shipAt, contactPosition(c, (l) => positionOf(l, system, bodies)));
+  const gNow = now(g), hr = trafficHour(gNow, dayOf);
+  const list = contactsIn(u, here, bodies, gNow, dayOf).map((c) => {
+    const km = kmBetween(shipAt, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
     return { c, km, band: rangeBand(km), known: identified(c, g, crew) };
   }).sort((a, b) => a.km - b.km);
   const op = sensorOperator(crew);
@@ -1515,8 +1519,8 @@ function gunnery(): () => void {
   // The system as it is now, and the traffic this watch (changes every six game hours).
   let key = "", contacts: Contact[] = [], sys: { system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
   const refresh = () => {
-    const g = game!;
-    const k = `${g.at}|${Math.floor((dayOf(g.date) * 24 + g.hour) / 6)}`;
+    const g = now(game!);
+    const k = `${g.at}|${Math.floor(trafficHour(g, dayOf) / 6)}`;
     if (k === key && sys) return;
     key = k;
     const { system, names } = systemOfWorld(u, here, g.date, g.hour);
@@ -1529,7 +1533,7 @@ function gunnery(): () => void {
     const g = game!, { system, bodies } = sys!;
     const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : positionOf(g.ship.loc, system, bodies);
     return contacts.map((c) => {
-      const p = contactPosition(c, (l) => positionOf(l, system, bodies));
+      const p = contactPosition(c, (l) => positionOf(l, system, bodies), trafficHour(now(g), dayOf));
       const dx = (p.x - at.x) * AU_KM, dy = -(p.y - at.y) * AU_KM;
       return { c, dx, dy, km: Math.hypot(dx, dy), known: identified(c, g, crew) };
     });
@@ -2062,6 +2066,11 @@ function engineering(): () => void {
         <td class="num"><button type="button" class="small" id="repairhull" ${g.ship.spares >= 1 && !moving && !working("hull") ? "" : "disabled"}>Patch the hull</button></td></tr>` : ""}
       </table>
       <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check).</p>
+      ${(() => { const q = yardRepairQuote(g, sur); if (!q.hull && !q.faults.length) return "";
+        return yard ? `<p class="pay">Or have the shipyard do it: ${[q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}, <b>${cr(q.cost)}</b>, ${hoursText(q.hours)}
+          <button type="button" class="act" id="yardrepair" ${moving ? `disabled title="Not while under way"` : (g.ship.busy?.tasks ?? []).some((k) => k.label === "Shipyard repairs") ? `disabled title="Under way now"` : g.ship.credits < q.cost ? `disabled title="Not enough credits"` : ""}>Shipyard repairs</button></p>
+          <p class="note">The yard supplies the parts (at the spares price, plus 10% for the work) and its own people: no spares from the hold, no rolls. Destroyed parts are replaced separately.</p>`
+          : `<p class="note">A shipyard (class A or B starport) can do all of this for a price.</p>`; })()}
       ` : `<p class="note">No faults reported.</p>`}
     ${repairNote ? `<p class="m">${esc(repairNote)}</p>` : ""}
     <h3>Maintenance</h3>
@@ -2074,6 +2083,7 @@ function engineering(): () => void {
     ${sur > 1 ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: services at this starport cost 10% more.</p>` : ""}
     <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
     <h3>Spare parts</h3>
+    <p class="${g.ship.spares < 1 ? "loss" : ""}">Aboard: <b>${g.ship.spares} t</b>${g.ship.spares < 1 ? " (repairs need up to a ton each, a hull point a ton)" : ""} · ${free} t free in the hold</p>
     ${atPort ? `<p><input type="number" class="tons" id="sparetons" min="0.2" step="0.2" value="1" max="${free}"> t at ${cr(SPARES_PRICE * sur)} a ton
       <button type="button" class="small" id="buyspares" ${free >= 0.2 ? "" : "disabled"}>Buy</button></p>` : `<p class="note">Sold at starports.</p>`}
     <h3>Running costs, every four weeks</h3>
@@ -2103,6 +2113,12 @@ Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthi
     } else if (el.id === "buyspares") {
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#sparetons")!.value) * 10) / 10;
       const next = buySpares(game!, t, free, sur); if (next) writeGame(next);
+    } else if (el.id === "yardrepair") {
+      const q = yardRepairQuote(game!, sur);
+      if (!confirm(`Have the shipyard repair the ship?
+
+Cr${q.cost.toLocaleString()}, and ${hoursText(q.hours)} in the yard.`)) return;
+      const next = yardRepair(game!, sur); if (next) writeGame(next);
     } else if (el.dataset.replace) {
       const next = replaceAtYard(game!, el.dataset.replace); if (next) writeGame(next);
     } else if (el.dataset.repair) {

@@ -25,7 +25,7 @@ import { lookOf, surfaceWorker, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
 import { starportOf } from "../shared/starport";
 import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, type Location } from "../shared/travel";
-import { contactsIn, contactPosition, kmBetween, type Contact } from "../shared/traffic";
+import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } from "../shared/traffic";
 import { buildShips } from "./ships";
 import { buildPirate } from "./pirate";
 import { buildRedAlert } from "./redalert";
@@ -901,10 +901,12 @@ async function main(): Promise<void> {
       if (g.ship.jump || (!g.ship.trip && g.ship.loc.mode === "landed")) { shipsOut.set([]); sensorCount = 0; return; }
       const s = systemFor(g), w = u.byHex.get(g.at);
       if (!w) return;
-      const key = `${g.at}|${Math.floor((dayOf(g.date) * 24 + g.hour) / 6)}`;
-      if (key !== trafficKey) { trafficKey = key; contacts = contactsIn(u, w, s.bodies, g, dayOf); }
+      // The clock as it is now (fast-forwards included): the watch's ships, each where it has got to.
+      const gNow = now(g), hr = trafficHour(gNow, dayOf);
+      const key = `${g.at}|${Math.floor(hr / 6)}`;
+      if (key !== trafficKey) { trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow, dayOf); }
       const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : positionOf(g.ship.loc, s.system, s.bodies);
-      const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies))) }));
+      const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies), hr)) }));
       shipsOut.set(km.filter((x) => x.km <= 1_250).map((x) => ({ thrusting: x.c.thrust > 0 })));
       sensorCount = km.filter((x) => x.km <= 50_000).length;
     }, 2000);

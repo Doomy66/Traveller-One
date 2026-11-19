@@ -142,7 +142,9 @@ export interface Contact {
   thrust: number;
   /** Where: around a body (with an offset, km, and a bearing), or between two places, part-way. */
   place: { body: string; mode: Location["mode"] | "skim"; km: number; bearing: number }
-    | { from: { body: string; mode: Location["mode"] }; to: { body: string; mode: Location["mode"] }; along: number };
+    | { from: { body: string; mode: Location["mode"] }; to: { body: string; mode: Location["mode"] }; along: number;
+      /** Hours a run along the way takes, and where in it the ship was at hour 0: so it moves as game time passes. */
+      period?: number; phase?: number };
 }
 
 /** The game hour, counted from the epoch, for the watch and transit progress. */
@@ -204,16 +206,19 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       mission = out ? "patrolling the jump limit" : "on patrol"; thrust = Math.min(spec.thrust, 2);
     } else if (kind === "Shuttle") {
       const port = ports.length ? pick(ports) : main;
-      place = { from: { body: main.key, mode: hasHigh ? "docked" : "orbit" }, to: { body: port.key, mode: "orbit" }, along: (hours / 3 + r()) % 1 };
+      const ph = r();
+      place = { from: { body: main.key, mode: hasHigh ? "docked" : "orbit" }, to: { body: port.key, mode: "orbit" }, along: (hours / 3 + ph) % 1, period: 3, phase: ph };
       mission = "ferrying to the downport"; thrust = spec.thrust;
     } else if (p < 0.3) {
       // Inbound from the jump limit, from somewhere on a route.
       const from = routes.length ? pick(routes).world.name : "deep space";
-      place = { from: { body: main.key, mode: "clear" }, to: { body: main.key, mode: hasHigh ? "docked" : "orbit" }, along: (hours / 30 + r()) % 1 };
+      const ph = r();
+      place = { from: { body: main.key, mode: "clear" }, to: { body: main.key, mode: hasHigh ? "docked" : "orbit" }, along: (hours / 30 + ph) % 1, period: 30, phase: ph };
       mission = `inbound from ${from}`; thrust = spec.thrust;
     } else if (p < 0.55) {
       const to = routes.length ? pick(routes).world.name : "deep space";
-      place = { from: { body: main.key, mode: hasHigh ? "docked" : "orbit" }, to: { body: main.key, mode: "clear" }, along: (hours / 30 + r()) % 1 };
+      const ph = r();
+      place = { from: { body: main.key, mode: hasHigh ? "docked" : "orbit" }, to: { body: main.key, mode: "clear" }, along: (hours / 30 + ph) % 1, period: 30, phase: ph };
       mission = `outbound for ${to}`; thrust = spec.thrust;
     } else if (p < 0.8) {
       place = { body: main.key, mode: hasHigh && r() < 0.6 ? "docked" : "orbit", km: hasHigh ? 5 + r() * 200 : 500 + r() * 30_000, bearing: bearing() };
@@ -234,14 +239,28 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
 }
 
 /** Where a contact is, AU, given where bodies are now (positionOf from travel.ts). */
-export function contactPosition(c: Contact, positionOf: (l: Location) => { x: number; y: number }): { x: number; y: number } {
+/**
+ * Where a contact is. Given the game hour (from the epoch, as the game clock has it now, fast-forwards included),
+ * ships under way move along their runs and ships in orbit go round; without it, where it was placed for the watch.
+ */
+export function contactPosition(c: Contact, positionOf: (l: Location) => { x: number; y: number }, hours?: number): { x: number; y: number } {
   if ("from" in c.place) {
-    const a = positionOf(c.place.from as Location), b = positionOf(c.place.to as Location);
-    return { x: a.x + (b.x - a.x) * c.place.along, y: a.y + (b.y - a.y) * c.place.along };
+    const p = c.place;
+    const along = hours !== undefined && p.period ? (((hours / p.period + (p.phase ?? 0)) % 1) + 1) % 1 : p.along;
+    const a = positionOf(p.from as Location), b = positionOf(p.to as Location);
+    return { x: a.x + (b.x - a.x) * along, y: a.y + (b.y - a.y) * along };
   }
   const base = positionOf({ mode: c.place.mode === "skim" ? "orbit" : c.place.mode, body: c.place.body } as Location);
   const au = c.place.km / AU_KM;
-  return { x: base.x + Math.cos(c.place.bearing) * au, y: base.y + Math.sin(c.place.bearing) * au };
+  // In orbit (not docked or keeping station at the jump limit), round about once in a few hours, slower further out.
+  const turning = hours !== undefined && (c.place.mode === "orbit" || c.place.mode === "skim");
+  const bearing = c.place.bearing + (turning ? (hours! / Math.max(1.5, c.place.km / 4000)) * Math.PI * 2 : 0);
+  return { x: base.x + Math.cos(bearing) * au, y: base.y + Math.sin(bearing) * au };
+}
+
+/** The game hour from the epoch, for contactPosition: the clock as it is now. */
+export function trafficHour(g: GameState, dayOf: (d: string) => number): number {
+  return absHours(g, dayOf);
 }
 
 // ---- Seeing them --------------------------------------------------------------------

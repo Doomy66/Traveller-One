@@ -87,6 +87,8 @@ export interface Task {
   /** Can be finished on the way (plotting a jump): it doesn't stop the ship leaving, and is done when it sets off. */
   onTheWay?: boolean;
   fixFault?: string;
+  /** Several faults mended at once (a shipyard's repairs). */
+  fixFaults?: string[];
   /** The fault being worked on, whatever comes of it. */
   repairing?: string;
   spares?: number;
@@ -616,7 +618,7 @@ export function settled(g: GameState): GameState | null {
     const rest = b.tasks.filter((k) => !done.includes(k));
     // When the last is done the clock moves on, burning the plant's fuel; the results land after that.
     const at = rest.length ? g : later(g, Math.max(...b.tasks.map((k) => k.startH + k.hours)));
-    const fixed = new Set(done.map((k) => k.fixFault).filter(Boolean));
+    const fixed = new Set([...done.map((k) => k.fixFault), ...done.flatMap((k) => k.fixFaults ?? [])].filter(Boolean));
     const plot = [...done].reverse().find((k) => k.plot)?.plot;
     const results: Partial<ShipState> = {
       fuel: Math.min(SHIP.fuelCapacity, at.ship.fuel + sum((k) => k.fuel)),
