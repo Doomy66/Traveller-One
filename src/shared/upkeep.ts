@@ -218,13 +218,26 @@ export function applyFaults(g: GameState): void {
   SHIP.thrust = thrustNow(g);
 }
 
-/** Who repairs a fault, and with what: whoever rolls best for it (the skill, with the matching speciality, and EDU; INT or EDU for the hull). */
+/** The Engineer speciality a fault's repair falls under, if any (Core p68: m-drive, j-drive, power). */
+const REPAIR_SPEC: Partial<Record<FaultKind, string>> = { mdrive: "m-drive", jdrive: "j-drive", power: "power" };
+
+/**
+ * Who repairs a fault, and with what: anyone aboard, whoever does best at it with the skill and EDU (INT or EDU
+ * for the hull). Repairs take Engineer or Mechanic (Core p159). Engineer counts at its speciality for the job
+ * (Engineer (power) for the power plant), and at level 0 for anyone with Engineer in another speciality; nothing
+ * in Engineer covers weapons, so they are Engineer 0 too (Core p57). Mechanic has no specialities and counts in
+ * full. The hull is patched with Mechanic alone (Core p159).
+ */
 export function repairerFor(crew: readonly CrewMember[], kind: FaultKind | "hull"): { who?: CrewMember; skill: number; label: string } {
-  const spec = kind === "mdrive" ? "m-drive" : kind === "jdrive" ? "j-drive" : kind === "power" ? "power" : undefined;
-  const score = (m: CrewMember) => kind === "hull" || kind === "weapon" ? Math.max(skillOf(m, "Mechanic"), skillOf(m, "Engineer") - 1) : Math.max(skillOf(m, "Engineer", spec), skillOf(m, "Mechanic") - 1);
+  const spec = kind === "hull" ? undefined : REPAIR_SPEC[kind];
+  const eng = (m: CrewMember) => {
+    const s = m.skills["Engineer"];
+    return kind === "hull" || !s ? -3 : spec ? s.specs[spec] ?? 0 : 0;
+  };
+  const score = (m: CrewMember) => Math.max(eng(m), skillOf(m, "Mechanic"));
   const stat = (m: CrewMember) => kind === "hull" ? Math.max(m.dm.INT, m.dm.EDU) : m.dm.EDU;
   const who = [...crew].sort((a, b) => score(b) + stat(b) - score(a) - stat(a))[0];
-  const label = kind === "hull" || kind === "weapon" ? "Mechanic" : `Engineer (${spec})`;
+  const label = !who || kind === "hull" || skillOf(who, "Mechanic") >= eng(who) ? "Mechanic" : spec && who.skills["Engineer"]?.specs[spec] !== undefined ? `Engineer (${spec})` : "Engineer";
   return { who, skill: who ? score(who) : -3, label };
 }
 
