@@ -40,6 +40,8 @@ export interface PirateStart {
   canJump?: boolean;
   /** The fuel that jump would take (tons): what the hits cost must leave enough. */
   jumpFuel?: number;
+  /** The pirates caught the ship unawares (the trap behind a false distress call): DM+6 to their first Initiative. */
+  surprise?: boolean;
 }
 
 /** Pirates attack: the fight begins with their hail. The game's clock is held while it lasts. */
@@ -55,7 +57,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
   const choice = readShipChoice();
-  const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [] });
+  const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: g.ship.software ?? {} });
   player.fuelTons = g.ship.fuel;
   const pirate = pirateShip(rnd);
   const range: Band = how.range ?? (rnd() < 0.4 ? "long" : "medium");
@@ -63,7 +65,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
   const canJump = how.canJump ?? (clear && !!g.ship.plot && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive"));
   const heldClock = g.ship.pausedAt === undefined;
-  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump }), heldClock, ...(how.cause ? { cause: how.cause } : {}),
+  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}) }), heldClock, ...(how.cause ? { cause: how.cause } : {}),
     ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}) };
   const held = setPaused(stopFastForward(g), true);
   return { ...held, ship: { ...held.ship, combat, log: logged(g, `${how.cause ?? "Pirates"}: the ${pirate.type} ${pirate.name} hailed us at ${range === "veryLong" ? "Very Long" : range[0]!.toUpperCase() + range.slice(1)} range. Red alert.`) } };
@@ -217,7 +219,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     });
     ship.event = { id: `${g.at}|${c.seed}|pirate`, kind: "salvage", title: prize ? `Prize: the ${them.type} ${them.name}` : `Salvage: the ${them.type} ${them.name}`,
       pirate: { prize, ship: `${them.type} ${them.name}`, turrets },
-      text: prize ? `The ${them.name} is crippled and her crew have surrendered. Taking her as a prize means a bounty for the crew and a claim on the ship, registered with the starport.`
+      text: prize ? `The ${them.name} is crippled and her crew have surrendered. Taking her means a bounty for the crew and a finder's share when the authorities impound the ship.`
         : `The ${them.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` };
   }
   if (o === "destroyed") ship.ended = { date: g.date, where: g.at, why: `destroyed by pirates (the ${them.type} ${them.name})` };

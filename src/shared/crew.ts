@@ -62,6 +62,8 @@ export interface CrewMember {
   sheet: string;
   /** Their life, term by term, as Char-Gen recorded it. */
   history: { age: number; text: string }[];
+  /** Damage taken and not yet healed, by characteristic, and the day it was last looked at (injury.ts). */
+  wounds?: { STR: number; DEX: number; END: number; since: string };
 }
 
 /** Mustering-out benefits, as Char-Gen records them. */

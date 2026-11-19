@@ -79,6 +79,8 @@ export interface Turn {
   evade: number;
   /** The aid-gunners task chain DM for this round's attacks. */
   aidDM: number;
+  /** Fire Control spent this round: its DM goes to the first attack (Core p161). */
+  fcUsed?: boolean;
   /** Mounts that have fired, launched, reloaded or been used for point defence this round. */
   used: string[];
   /**
@@ -121,6 +123,8 @@ export interface Pending {
 export interface CombatState {
   /** Whether the fight paused the game's clock (and so starts it again when it's over), and how it began. */
   heldClock?: boolean;
+  /** The side that caught the other unawares: DM+6 to its first Initiative (house rule on Core p165's surprise). */
+  surprise?: Side;
   /**
    * A dogfight (Core pp173-174): within Close or Adjacent, six-second rounds of opposed Pilot checks instead of
    * the three steps. Who won the last round, and by how much (carried into the next round's check).
@@ -248,6 +252,8 @@ export interface Start {
   seed: number;
   range: Band;
   canJump: boolean;
+  /** A side that has caught the other unawares (a ship pretending to be harmless, Core p165): a big lead on Initiative. */
+  surprise?: Side;
 }
 
 /** A fight, at its hail: the pirates call on the ship to heave to. */
@@ -259,6 +265,7 @@ export function startCombat(st: Start): CombatState {
     turns: { player: freshTurn(), pirate: freshTurn() }, locks: { player: false, pirate: false },
     salvos: [], struck: [], pending: null, log: [], fleeing: false, surrendered: false, docked: false, boarding: null,
     repairs: {}, overload: { player: { thrust: 0, tries: 0 }, pirate: { thrust: 0, tries: 0 } }, canJump: st.canJump, minutes: 0, reviewDue: false, moved: 0, unchased: 0, outcome: null,
+    ...(st.surprise ? { surprise: st.surprise } : {}),
   };
   say(s, "pirate", `A ship at ${BAND_NAME[st.range]} range, ${st.pirate.name} (${st.pirate.type}, ${st.pirate.tons} t), hails: "Heave to and prepare to be boarded. Hand over your cargo and nobody gets hurt."`, undefined, "move");
   return s;
@@ -270,7 +277,8 @@ function rollInitiative(s: CombatState): void {
     const sh = s.ships[side], c = sh.crew;
     // The captain may make a Tactics (naval) check (Core p165): one who has the skill does, and its Effect counts in full.
     const tDM = c.tactics.skill >= 0 ? check(s, c.tactics.name, "Tactics (naval)", [{ label: "Tactics + INT", dm: c.tactics.dm }], 8).effect! : 0;
-    const r = check(s, c.pilot.name, "Initiative", [{ label: "Pilot", dm: Math.max(-3, c.pilot.skill) }, { label: "Thrust", dm: thrustNow(s, side) }, { label: "Tactics Effect", dm: tDM }], 0);
+    const r = check(s, c.pilot.name, "Initiative", [{ label: "Pilot", dm: Math.max(-3, c.pilot.skill) }, { label: "Thrust", dm: thrustNow(s, side) }, { label: "Tactics Effect", dm: tDM },
+      { label: "surprise", dm: s.surprise === side ? 6 : 0 }], 0);
     s.initiative[side] = r.total;
     say(s, side, `${side === "player" ? "Our" : "Their"} Initiative: ${r.total}.`, r);
   }
@@ -733,7 +741,11 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
     { label: "called shot", dm: p.called ? -2 : 0 },
     { label: "weapon damaged", dm: m.state === "damaged" ? -1 : 0 },
     { label: "dogfight", dm: s.dogfight?.on && s.dogfight.winner ? (s.dogfight.winner === side ? 2 : -2) : 0 },
+    // Ship software (Core p161): Fire Control's DM to a gunner's attack (the round's first), the target's Evade against it.
+    ...(sh.fireControl && !s.turns[side].fcUsed ? [{ label: `Fire Control/${sh.fireControl}`, dm: sh.fireControl }] : []),
+    ...(target.evade ? [{ label: `target's Evade/${target.evade}`, dm: -target.evade }] : []),
   ];
+  if (sh.fireControl) s.turns[side].fcUsed = true;
   let sandArmour = 0;
   if (re.how === "evade" && s.turns[tgt].evade > 0) {
     s.turns[tgt].evade--;
@@ -809,6 +821,7 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
     { label: `${v.missiles} missile${v.missiles === 1 ? "" : "s"}`, dm: v.missiles },
     { label: "Smart", dm: Math.max(1, Math.min(6, v.tl - target.tl)) * (bandIndex(s.range) <= bandIndex("close") ? 0 : 1) },
     { label: "launched at Distant", dm: v.far ? -2 : 0 },
+    ...(target.evade ? [{ label: `Evade/${target.evade}`, dm: -target.evade }] : []),
   ];
   if (re.how === "evade" && s.turns[tgt].evade > 0) {
     s.turns[tgt].evade--;
@@ -838,6 +851,23 @@ function damage(s: CombatState, side: Side, dmg: number, severity: number, calle
     say(s, side, `${side === "player" ? "Our" : "Their"} hull is gone: the ship is a wreck.`, undefined, "end");
     s.outcome = side === "player" ? "destroyed" : "pirates destroyed";
   }
+}
+
+/**
+ * People hurt by a hit (the player's ship, whose crew have names): n of them at random, `dice` D each, or 1D x 1D
+ * for the occupant of a bridge station destroyed (Core p170). Ordinary personal damage (Core p78), landed on them
+ * after the fight (injury.ts). Their names, for the log.
+ */
+function hurtPeople(s: CombatState, sh: CombatShip, n: number, dice: number | "1Dx1D"): string {
+  if (!sh.people?.length || n <= 0) return "";
+  const pool = [...sh.people], hit: string[] = [];
+  for (let k = 0; k < n && pool.length; k++) {
+    const who = pool.splice(Math.floor((d6(s) - 1) * pool.length / 6), 1)[0]!;
+    const dmg = dice === "1Dx1D" ? d6(s) * d6(s) : sum(roll(s, dice));
+    (sh.injuries ??= []).push({ name: who, dmg });
+    hit.push(`${who} (${dmg})`);
+  }
+  return hit.join(", ");
 }
 
 /** What a critical hit at each Severity leaves standing (Core pp169-170), for the damage report. */
@@ -906,8 +936,15 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
     case "mdrive": text = sev === 1 ? "DM−1 to handling" : sev <= 4 ? `Thrust down to ${thrustNow(s, side)}` : sev === 5 ? "the drive is out: Thrust 0" : "the drive is out, and the hull hit"; if (sev === 6) hullSev(1); break;
     case "cargo": { const lost = [0.1, d6(s) * 0.1, sum(roll(s, 2)) * 0.1, 1, 1, 1][sev - 1]!; sh.cargoLost = Math.min(1, sh.cargoLost + lost); text = lost >= 1 ? "the cargo is lost" : `${Math.round(lost * 100)}% of the cargo lost`; if (sev >= 5) hullSev(1); break; }
     case "jdrive": text = ["DM−2 to jump", "jump drive disabled", "jump drive destroyed", "jump drive destroyed, the hull hit", "jump drive destroyed, the hull hit", "jump drive destroyed, the hull hit"][sev - 1]!; if (sev >= 4) hullSev(1); break;
-    case "crew": { const n = sev === 1 ? 1 : sev === 3 ? d6(s) : sev === 5 ? sh.crew.aboard : 0; sh.hurt += n; text = n ? `${n === sh.crew.aboard ? "everyone aboard" : `${n} aboard`} hurt` : `life support failing`; break; }
-    case "bridge": text = ["a bridge station knocked out", "the computer reboots", "computer bandwidth halved", "a station destroyed, its operator hurt", "the computer destroyed", "a station destroyed, hull damage"][sev - 1]!; if (sev === 4 || sev === 6) sh.hurt++; if (sev === 6) hullSev(1); break;
+    case "crew": {
+      // Core p170: Severity 1, one occupant 1D; 3, 1D occupants 2D each; 5, everyone 3D; 2, 4, 6, life support failing.
+      const n = sev === 1 ? 1 : sev === 3 ? d6(s) : sev === 5 ? sh.crew.aboard : 0, dice = sev === 1 ? 1 : sev === 3 ? 2 : 3;
+      sh.hurt += n;
+      const who = hurtPeople(s, sh, n, dice);
+      text = n ? `${who || (n >= sh.crew.aboard ? "everyone aboard" : `${n} aboard`)} hurt` : "life support failing";
+      break;
+    }
+    case "bridge": text = ["a bridge station knocked out", "the computer reboots", "computer bandwidth halved", "a station destroyed, its operator hurt", "the computer destroyed", "a station destroyed, hull damage"][sev - 1]!; if (sev === 4 || sev === 6) { sh.hurt++; const w = hurtPeople(s, sh, 1, "1Dx1D"); if (w) text += ` (${w})`; } if (sev === 6) hullSev(1); break;
   }
   say(s, side, `Critical hit! ${who} ${LOCATION_NAME[loc].toLowerCase()}, Severity ${sev}: ${text}.`, undefined, "crit");
   if (s.outcome === (side === "player" ? "destroyed" : "pirates destroyed")) say(s, side, `${who} ship breaks up.`, undefined, "end");

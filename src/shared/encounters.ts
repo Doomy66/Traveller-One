@@ -279,7 +279,8 @@ export function salvage(g: GameState, u: Universe): GameState {
  *   searched with a roll on the Salvage table at DM-2.
  * - A prize (disabled, her crew surrendered): the crew are handed over for the bounty on pirates
  *   (Cr2D x 5,000; the Drinaxian Companion's bounties run Cr2D x 2,000 to x 5,000), and the ship herself is
- *   a repairable ship on the Salvage table (Core p156, 12+): the claim is sold for 2D MCr.
+ *   impounded by the authorities, the captors getting a finder's share of Cr1D x 100,000 (not the Salvage
+ *   table's 2D MCr for a derelict: she isn't ours to sell).
  */
 function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullable<PendingEvent["pirate"]>): GameState {
   const r = rng(e.id, "salvage");
@@ -288,9 +289,9 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
   const found: string[] = [];
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   if (p.prize) {
-    const bounty = (d6(r) + d6(r)) * 5_000, claim = (d6(r) + d6(r)) * 1_000_000;
+    const bounty = (d6(r) + d6(r)) * 5_000, claim = d6(r) * 100_000;
     ship = { ...ship, credits: ship.credits + bounty + claim };
-    found.push(`her crew handed over for the bounty, ${cr(bounty)}`, `the ${p.ship} herself, the prize claim sold for ${cr(claim)}`);
+    found.push(`her crew handed over for the bounty, ${cr(bounty)}`, `the ${p.ship} herself impounded, our finder's share ${cr(claim)}`);
     const line = `Took the ${p.ship} as a prize: ${found.join("; ")}. Claim registered with ${here} starport.`;
     return spend({ ...g, ship: { ...ship, log: logged(g, line) } }, "Securing the prize", spanD(1) + 2);
   }

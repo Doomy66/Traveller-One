@@ -45,6 +45,8 @@ import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
 import { fuelPlanFor, plotFuelledCourse } from "../shared/route";
+import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, type ForSale } from "../shared/software";
+import { applyWounds, healCrew, currentPhys, physOf, unconscious } from "../shared/injury";
 import { mountSystemView, frameCourse, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
@@ -319,14 +321,22 @@ function startFight(g: GameState, extra: number, how: PirateStart = {}): GameSta
 function testCombat(): void {
   if (!game || game.ship.combat || game.ship.jump) return;
   const trap = Math.random() < 1 / 3;
-  writeGame(trap ? startFight(game, Date.now() % 100_000, { range: "close", cause: "A pirate's trap (test)" }) : startFight(game, Date.now() % 100_000, { cause: "Pirates (test)" }));
+  writeGame(trap ? startFight(game, Date.now() % 100_000, { range: "close", cause: "A pirate's trap (test)", surprise: true }) : startFight(game, Date.now() % 100_000, { cause: "Pirates (test)" }));
   switchTo("gunnery");
 }
 
 /** The fight stood down at Weapons: its outcome applied; jumped out, the jump made. */
 function standDown(g: GameState): GameState {
   const c = g.ship.combat;
-  const after = closeCombat(g);
+  let after = closeCombat(g);
+  // The fight's wounds on the crew (injury.ts): the dead leave it, never all of them.
+  const hits = c?.ships.player.injuries ?? [];
+  if (hits.length) {
+    const r = applyWounds(crew, hits, after.date);
+    crew = r.crew;
+    writeCrew(after.ship.crewSeed, crew);
+    after = { ...after, ship: { ...after.ship, log: [...r.lines.map((l) => `${after.date} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, 500) } };
+  }
   const plot = g.ship.plot, u = universe;
   if (c?.outcome !== "jumped" || !plot || !u) return after;
   const next = u.byHex.get(plot.to);
@@ -770,7 +780,7 @@ function piloting(): () => void {
     }
     wireFuel(side, fuel);
     wireSystemFinder(side);
-    side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent((g) => answerDistress(g, (x) => startFight(x, 7, { range: "close", cause: "A pirate's trap" }))));
+    side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent((g) => answerDistress(g, (x) => startFight(x, 7, { range: "close", cause: "A pirate's trap", surprise: true }))));
     side.querySelector<HTMLButtonElement>("#ev-salvage")?.addEventListener("click", () => settleEvent((g) => salvage(g, u)));
     side.querySelector<HTMLButtonElement>("#ev-ignore")?.addEventListener("click", () => settleEvent(ignoreEvent));
     side.querySelector<HTMLButtonElement>("#ev-ok")?.addEventListener("click", () => { eventResult = null; show(current); });
@@ -1689,14 +1699,14 @@ function office(): () => void {
         const lockedHeld = roster.slots.filter((y) => y.locked && y.member === i).length;
         const warn = s.locked && lockedHeld > 1 ? ` <span class="soon" title="${esc(m.name)} fills ${lockedHeld} of the ${esc(SHIP.type)} design's own roles; the crew rules expect one person to each">⚠ ${lockedHeld} design roles</span>` : "";
         const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
-        return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}${woundText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
           <td class="num">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${portOnly}>Replace</button>${remove}</td></tr>`;
       }).join("")}
       ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No role: assign them to one above, or let them go at a starport</td></tr>` : ""}
       ${roster.spare.map((i) => {
         const m = crew[i]!;
-        return `<tr data-i="${i}" class="spare"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}" class="spare"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${woundText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
           <td class="num"><button type="button" class="small" data-letgo="${i}" ${portOnly}>Let go</button></td></tr>`;
       }).join("")}
@@ -2102,6 +2112,18 @@ function engineering(): () => void {
     <p class="${g.ship.spares < 1 ? "loss" : ""}">Aboard: <b>${g.ship.spares} t</b>${g.ship.spares < 1 ? " (repairs need up to a ton each, a hull point a ton)" : ""} · ${free} t free in the hold</p>
     ${atPort ? `<p><input type="number" class="tons" id="sparetons" min="0.2" step="0.2" value="1" max="${free}"> t at ${cr(SPARES_PRICE * sur)} a ton
       <button type="button" class="small" id="buyspares" ${free >= 0.2 ? "" : "disabled"}>Buy</button></p>` : `<p class="note">Sold at starports.</p>`}
+    <h3>Software</h3>
+    ${(() => {
+      const sold = atPort && /^[AB]/.test(here.uwp ?? ""), tl = worldTL(here.uwp ?? "");
+      const offers = sold ? softwareOffers(g, tl, sur) : [];
+      return `<p>Computer: Processing ${SHIP.processing}, ${bandwidthUsed(g)} of it in use · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)} to every sensor check)</p>
+      <p>Aboard: ${softwareAboard(g).map(esc).join(", ") || "none"}</p>
+      ${sold ? `<table class="trade"><tr><th>For sale</th><th class="num">TL</th><th class="num">Bandwidth</th><th class="num">Price</th><th></th></tr>
+        ${offers.map((o) => `<tr><td>${esc(o.label)}<span class="m">${o.pkg === "fireControl" ? `DM+${o.level} to a gunner's attack each round` : `DM−${o.level} to every attack on the ship`}</span></td><td class="num">${o.tl}</td><td class="num">${o.bandwidth}</td><td class="num">${cr(o.cost)}</td>
+          <td class="num"><button type="button" class="small" data-software="${o.pkg}:${o.level}" ${o.why ? `disabled title="${esc(o.why)}"` : ""}>Buy</button></td></tr>`).join("")}</table>
+        <p class="note">A new level replaces the old. Everything but Jump Control shares the computer's Processing (Core p161).</p>`
+        : `<p class="note">Ship software (Fire Control, Evade) is sold at class A and B starports.</p>`}`;
+    })()}
     <h3>Running costs, every four weeks</h3>
     <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
       <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${crew.length} crew</span></dd>
@@ -2135,6 +2157,13 @@ Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthi
 
 Cr${q.cost.toLocaleString()}, and ${hoursText(q.hours)} in the yard.`)) return;
       const next = yardRepair(game!, sur); if (next) writeGame(next);
+    } else if (el.dataset.software) {
+      const [pkg, level] = el.dataset.software.split(":");
+      const o = softwareOffers(game!, worldTL(here.uwp ?? ""), sur).find((x) => x.pkg === pkg && x.level === Number(level));
+      if (!o || !confirm(`Buy ${o.label} for the ship's computer?
+
+Cr${o.cost.toLocaleString()}.`)) return;
+      const next = buySoftware(game!, pkg as ForSale, Number(level), worldTL(here.uwp ?? ""), sur); if (next) writeGame(next);
     } else if (el.dataset.replace) {
       const next = replaceAtYard(game!, el.dataset.replace); if (next) writeGame(next);
     } else if (el.dataset.repair) {
@@ -2531,6 +2560,29 @@ const upkeep = () => {
   if (autoPayMaintenance(game)) return;
   const next = rollPoorMaintenance(game);
   if (next) { game = next; writeGame(next); }
+  healTick();
+};
+
+/**
+ * The wounded heal as the days pass (injury.ts): medical care at a starport (docked or landed), natural healing
+ * elsewhere, a day at a time; anyone fully healed is noted in the log.
+ */
+const healTick = () => {
+  if (!game || !crew.some((m) => m.wounds)) return;
+  const care = game.ship.loc.mode === "docked" || game.ship.loc.mode === "landed";
+  const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
+  const r = healCrew(crew, game.date, dayOf, care && !game.ship.trip, roll);
+  if (!r) return;
+  crew = r.crew;
+  writeCrew(game.ship.crewSeed, crew);
+  if (r.lines.length) { game = { ...game, ship: { ...game.ship, log: [...r.lines.map((l) => `${game!.date} ${l}`), ...(game.ship.log ?? [])].slice(0, 500) } }; writeGame(game); }
+};
+
+/** A wounded member's state, for the crew list: what's left of STR, DEX and END. */
+const woundText = (m: CrewMember) => {
+  if (!m.wounds) return "";
+  const c = currentPhys(m), p = physOf(m);
+  return `<span class="m loss">${unconscious(m) ? "unconscious, " : "wounded, "}STR ${c.STR}/${p.STR} DEX ${c.DEX}/${p.DEX} END ${c.END}/${p.END}</span>`;
 };
 
 /** Freight and mail for this world: delivered and paid for on arrival at its starport. */

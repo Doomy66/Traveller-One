@@ -1,0 +1,115 @@
+/**
+ * Wounds (Core pp78-82): damage comes off END, then STR or DEX (whichever is higher); STR or DEX at 0 is
+ * unconscious, all three at 0 dead. Characteristic DMs are worked out again from what is left until healed.
+ *
+ * Healing: natural, 1D + END DM points a day of rest; medical care (a starport's hospital, docked or landed),
+ * 3 + END DM + the best Medic aboard a day (house rule: the port's doctors at Medic 1 if nobody aboard is
+ * better). Points go back to STR and DEX first, then END.
+ *
+ * Crew hits in a fight hurt real people (combat/engine.ts); a hit that would leave nobody alive leaves the last
+ * of them clinging on instead (the user's wish: deaths, but not the whole crew).
+ */
+import { skillOf, type CrewMember } from "./crew";
+
+type Phys = "STR" | "DEX" | "END";
+const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
+const EHEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/** A characteristic's DM (Core p8). */
+export function charDM(v: number): number {
+  return v <= 0 ? -3 : v <= 2 ? -2 : v <= 5 ? -1 : v <= 8 ? 0 : v <= 11 ? 1 : v <= 14 ? 2 : 3;
+}
+
+/** STR, DEX and END as the UPP has them, unhurt. */
+export function physOf(m: CrewMember): Record<Phys, number> {
+  const at = (i: number) => Math.max(0, EHEX.indexOf((m.upp[i] ?? "0").toUpperCase()));
+  return { STR: at(0), DEX: at(1), END: at(2) };
+}
+
+/** What is left of each, wounds taken off. */
+export function currentPhys(m: CrewMember): Record<Phys, number> {
+  const p = physOf(m), w = m.wounds;
+  return { STR: p.STR - (w?.STR ?? 0), DEX: p.DEX - (w?.DEX ?? 0), END: p.END - (w?.END ?? 0) };
+}
+
+/** Out of it: STR or DEX down to 0. */
+export const unconscious = (m: CrewMember) => { const c = currentPhys(m); return c.STR <= 0 || c.DEX <= 0; };
+
+/** The member with their wounds and the DMs that follow from them. */
+function withWounds(m: CrewMember, w: Record<Phys, number> | undefined, since: string): CrewMember {
+  const p = physOf(m);
+  const clean = !w || PHYS.every((k) => (w[k] ?? 0) <= 0);
+  const next: CrewMember = { ...m, dm: { ...m.dm } };
+  if (clean) delete next.wounds; else next.wounds = { STR: w!.STR, DEX: w!.DEX, END: w!.END, since };
+  for (const k of PHYS) next.dm[k] = charDM(p[k] - (clean ? 0 : w![k]));
+  return next;
+}
+
+/** Damage to one person: END first, then the higher of STR and DEX, then the other. Returns them, and whether they died. */
+export function wound(m: CrewMember, dmg: number, date: string): { m: CrewMember; dead: boolean } {
+  const cur = currentPhys(m);
+  let left = dmg;
+  const take = (k: Phys) => { const t = Math.min(cur[k], left); cur[k] -= t; left -= t; };
+  take("END");
+  const [first, second]: Phys[] = cur.STR >= cur.DEX ? ["STR", "DEX"] : ["DEX", "STR"];
+  take(first); take(second);
+  const p = physOf(m);
+  const w = { STR: p.STR - cur.STR, DEX: p.DEX - cur.DEX, END: p.END - cur.END };
+  return { m: withWounds(m, w, m.wounds?.since ?? date), dead: cur.STR <= 0 && cur.DEX <= 0 && cur.END <= 0 };
+}
+
+/**
+ * A fight's wounds landed on the crew: each hit on a named person. The dead leave the crew. If that would be all
+ * of them, the last to fall survives on a point of END, unconscious. Returns the crew and lines for the log.
+ */
+export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string): { crew: CrewMember[]; lines: string[] } {
+  let out = [...crew];
+  const lines: string[] = [];
+  for (const h of hits) {
+    const i = out.findIndex((m) => m.name === h.name);
+    if (i < 0 || h.dmg <= 0) continue;
+    const r = wound(out[i]!, h.dmg, date);
+    if (r.dead && out.length > 1) {
+      lines.push(`${h.name} (${out[i]!.postName || "crew"}) was killed in the fight.`);
+      out = out.filter((_, k) => k !== i);
+      continue;
+    }
+    if (r.dead) {
+      // The last one standing: not quite dead.
+      const p = physOf(out[i]!);
+      out[i] = withWounds(out[i]!, { STR: p.STR, DEX: p.DEX, END: Math.max(0, p.END - 1) }, date);
+      lines.push(`${h.name} was all but killed, and clings on.`);
+      continue;
+    }
+    out[i] = r.m;
+    lines.push(`${h.name} took ${h.dmg} damage${unconscious(r.m) ? " and is unconscious" : ""}.`);
+  }
+  return { crew: out, lines };
+}
+
+/**
+ * Healing as days pass (Core p82): each wounded member heals for each whole day since their wounds were last
+ * looked at. `care` is true at a starport (medical care); `roll` gives 1D.
+ */
+export function healCrew(crew: readonly CrewMember[], date: string, dayOf: (d: string) => number, care: boolean, roll: (who: string, day: number) => number): { crew: CrewMember[]; lines: string[] } | null {
+  const medic = Math.max(1, ...crew.map((m) => skillOf(m, "Medic")));
+  const lines: string[] = [];
+  let changed = false;
+  const out = crew.map((m) => {
+    const w = m.wounds;
+    if (!w) return m;
+    const from = dayOf(w.since), to = dayOf(date);
+    if (to <= from) return m;
+    changed = true;
+    const left = { STR: w.STR, DEX: w.DEX, END: w.END };
+    for (let d = from + 1; d <= to; d++) {
+      const endDM = charDM(physOf(m).END - left.END);
+      let pts = Math.max(0, care ? 3 + endDM + medic : roll(m.name, d) + endDM);
+      for (const k of ["STR", "DEX", "END"] as Phys[]) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; }
+    }
+    const next = withWounds(m, left, date);
+    if (!next.wounds) lines.push(`${m.name} has recovered from their wounds.`);
+    return next;
+  });
+  return changed ? { crew: out, lines } : null;
+}

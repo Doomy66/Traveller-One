@@ -126,8 +126,14 @@ export interface CombatShip {
   patched?: Partial<Record<Location, number>>;
   /** When each patch still holding gives way: the fight's minutes. */
   patchUntil?: Partial<Record<Location, number>>;
+  /** Ship software (Core p161): Fire Control/n, DM+n to the gunners' attacks each round; Evade/n, DM-n to every attack on the ship. */
+  fireControl?: number;
+  evade?: number;
   /** Reloads in the magazine: sand canisters and missiles beyond those in the turrets. */
   stores?: { sand: number; missiles: number };
+  /** Who is aboard (the player's ship), and the damage crew hits did to each of them (injury.ts lands it after the fight). */
+  people?: string[];
+  injuries?: { name: string; dmg: number }[];
   /** Further results of hits, for after the fight: fuel and cargo lost (fractions), people hurt. */
   fuelLost: number;
   /** Fuel aboard when the fight began, tons (the player's ship): leaks are counted in tons (Core p170). */
@@ -200,6 +206,8 @@ function shipOfDesign(design: Design, name: string, armEmpty: boolean): Omit<Com
     name, type: s.name, tons: s.hullTons, tl: s.tl, hullMax: s.hullPoints, hull: s.hullPoints,
     armour: s.armourProtection, armourMax: s.armourProtection, thrust, sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,
     ...(() => { const m = mountsOf(design, armEmpty); return { mounts: m.mounts, stores: m.stores }; })(), hold: s.cargoTons, crits: {}, fuelLost: 0, cargoLost: 0, hurt: 0,
+    fireControl: design.software?.find((x) => x.software === "fireControl")?.level ?? 0,
+    evade: design.software?.find((x) => x.software === "evade")?.level ?? 0,
   };
 }
 
@@ -253,10 +261,13 @@ export function playerCrew(crew: readonly CrewMember[], mounts: number): Crew {
 
 /** The player's ship for a fight: its design, with the damage it already carries (hull lost, faults). */
 export function playerShip(designText: string, name: string, crew: readonly CrewMember[],
-  wear: { hullLost: number; faults: readonly (string | { kind: string; mount?: string; destroyed?: boolean })[] }): CombatShip {
+  wear: { hullLost: number; faults: readonly (string | { kind: string; mount?: string; destroyed?: boolean })[]; software?: { fireControl?: number; evade?: number } }): CombatShip {
   const design = parse(designText)!;
   const base = shipOfDesign(design, name, false);
-  const ship: CombatShip = { ...base, crew: playerCrew(crew, base.mounts.length) };
+  const ship: CombatShip = { ...base, crew: playerCrew(crew, base.mounts.length), people: crew.map((m) => m.name), injuries: [] };
+  // Software bought since the ship was built (software.ts).
+  ship.fireControl = Math.max(ship.fireControl ?? 0, wear.software?.fireControl ?? 0);
+  ship.evade = Math.max(ship.evade ?? 0, wear.software?.evade ?? 0);
   ship.hull = Math.max(1, ship.hullMax - wear.hullLost);
   // Faults stand for critical hits already taken (upkeep.ts; combat/game.ts): each drive fault a point of Thrust
   // (Severity 2 for one, up to 5 for none left), the jump drive disabled (or destroyed), a turret damaged or gone.

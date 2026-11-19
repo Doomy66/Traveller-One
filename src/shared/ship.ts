@@ -61,7 +61,16 @@ export interface Ship {
   lowBerths: number;
   /** The passengers the design was drawn up for (Ship-Design: they size its stewards); a guide, not a limit. */
   designedFor: { high: number; middle: number; low: number };
+  /** The sensor suite, and the DM it gives every sensor check (Core p181). */
+  sensors: string;
+  sensorDM: number;
+  /** The computer's Processing (bandwidth it can run, Jump Control apart), and the software the design carries. */
+  processing: number;
+  software: { software: string; level: number }[];
 }
+
+/** The DM a sensor suite gives every check made with it (Core p181). */
+export const SENSOR_DM: Readonly<Record<string, number>> = { basic: -4, civilian: -2, military: 0, improved: 1, advanced: 2 };
 
 function thrustOf(d: Design): number {
   const m = d.manoeuvre;
@@ -109,6 +118,10 @@ function shipFrom(text: string, name: string): Ship {
     doubleOccupancy: design.doubleOccupancy === true,
     lowBerths: design.lowBerths ?? 0,
     designedFor: { high: s.passengers.high, middle: s.passengers.middle, low: s.passengers.low },
+    sensors: design.sensors ?? "basic",
+    sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,
+    processing: s.software.processing,
+    software: (design.software ?? []).map((x) => ({ software: x.software, level: x.level ?? 0 })),
   };
 }
 

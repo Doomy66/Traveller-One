@@ -92,6 +92,8 @@ Fixed on 2026-11-19 (second pass; design.md, Ship combat, "Second rules pass"): 
   - the overload penalty lasting until the drive is maintained, not just the fight;
   - Engineer specialities and characteristics: overload is Engineer (m-drive) with INT, jump is Engineer (j-drive) with EDU, but the code uses the engineer's best hand for both.
 
+Since done (design.md): surprise (as DM+6 Initiative), ship software (Fire Control, Evade, and buying them), crew hits as personal damage, and the sensor suite's DM on identifying traffic.
+
 ## 4. Choices design.md already records (for the record)
 
 - Escape by opening past Distant (High Guard p26 has bands beyond it).

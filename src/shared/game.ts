@@ -268,6 +268,8 @@ export interface ShipState {
   pooled?: Record<string, { units: number; paidIn: number; shares: number }>;
   /** The ship's own units of the pot (funds.ts): what the account held when pooling began. */
   fundUnits?: number;
+  /** Ship software bought since the ship was built (software.ts): the level of each package, over the design's. */
+  software?: Partial<Record<"evade" | "fireControl", number>>;
   /** The next pay day (imperial date): salaries fall due every four weeks (payroll.ts). */
   payDue: string;
   /** The next mortgage payment (every four weeks), and what has been repaid so far, Cr (mortgage.ts). */
