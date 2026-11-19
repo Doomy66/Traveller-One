@@ -243,7 +243,33 @@ export function repairerFor(crew: readonly CrewMember[], kind: FaultKind | "hull
 
 /** Spare parts a repair takes, by the check's Effect (CRB p159; Poor Maintenance faults are Severity 1). */
 function sparesFor(effect: number): number {
-  return [1, 0.8, 0.6, 0.4, 0.2, 0][Math.max(0, Math.min(5, effect))]!;
+  // Core p159: Effect 1 a ton, 2 0.8, 3 0.6, 4 0.4, 5 0.2, 6 or more none (a bare success, Effect 0, takes a ton).
+  return effect >= 6 ? 0 : [1, 1, 0.8, 0.6, 0.4, 0.2][Math.max(0, effect)]!;
+}
+
+/** A span of hours, as people say it: "2 hours 47 minutes", "40 minutes". */
+export function hoursText(hours: number): string {
+  const mins = Math.max(1, Math.round(hours * 60)), h = Math.floor(mins / 60), m = mins % 60;
+  return [h ? `${h} hour${h === 1 ? "" : "s"}` : "", m ? `${m} minute${m === 1 ? "" : "s"}` : ""].filter(Boolean).join(" ");
+}
+
+/** The DM a repair is rolled with: the repairer's skill and EDU, an awkward ship's quirk, and the crew's morale. */
+function repairDM(g: GameState, r: ReturnType<typeof repairerFor>): number {
+  return r.skill + (r.who?.dm.EDU ?? 0) + ((g.ship.quirks ?? []).includes("repairs") ? -1 : 0) + moraleDM(g);
+}
+
+/**
+ * The chance a try mends the fault: an Average (8+) check, and the spare parts that Effect calls for aboard.
+ * With few or no spares only the better rolls do it (Effect 6+, after the Severity, needs none).
+ */
+export function repairChance(g: GameState, crew: readonly CrewMember[], f: Fault): number {
+  const dm = repairDM(g, repairerFor(crew, f.kind));
+  let n = 0;
+  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) {
+    const effect = a + b + dm - 8;
+    if (effect >= 0 && sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1)) <= g.ship.spares) n++;
+  }
+  return n / 36;
 }
 
 /**
@@ -260,12 +286,13 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   // 1D hours, as a span of time (rules.ts spanD), seeded like the roll.
   const hours = spanD(1, rng(g.ship.crewSeed, faultId, "repair-time", attempt));
   // An older ship's quirk can make it awkward to repair (shipyard.ts).
-  const effect = d(2) + r.skill + (r.who?.dm.EDU ?? 0) + ((g.ship.quirks ?? []).includes("repairs") ? -1 : 0) + moraleDM(g) - 8;
+  const effect = d(2) + repairDM(g, r) - 8;
   const name = r.who?.name ?? "Nobody";
   const label = `Repairing the ${FAULT_NAME[f.kind]}`;
-  const text = `${name} is on it: ${hours} hour${hours === 1 ? "" : "s"}. The bridge HUD can fast-forward; the outcome goes in the log.`;
+  const span = hoursText(hours);
+  const text = `${name} is on it: ${span}. The bridge HUD can fast-forward; the outcome goes in the log.`;
   if (effect < 0) {
-    return { g: addTask(g, { label, hours, repairing: faultId, log: `${g.date} ${name} spent ${hours} h on the ${FAULT_NAME[f.kind]} and could not fix it (${r.label} check failed by ${-effect}).` }), text };
+    return { g: addTask(g, { label, hours, repairing: faultId, log: `${g.date} ${name} spent ${span} on the ${FAULT_NAME[f.kind]} and could not fix it (${r.label} check failed by ${-effect}).` }), text };
   }
   // The worse the damage, the more parts it takes: Severity past the first counts against the Effect (Core p159).
   const need = sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1));
@@ -273,7 +300,7 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
     return { g: addTask(g, { label, hours, repairing: faultId, log: `${g.date} ${name} found the fault in the ${FAULT_NAME[f.kind]}, but mending it needs ${need} t of spare parts and the ship had ${g.ship.spares} t.` }), text };
   }
   return { g: addTask(g, { label, hours, repairing: faultId, fixFault: faultId, spares: -need,
-    log: `${g.date} ${name} repaired the ${FAULT_NAME[f.kind]} in ${hours} h, using ${need} t of spares.` }), text };
+    log: `${g.date} ${name} repaired the ${FAULT_NAME[f.kind]} in ${span}${need ? `, using ${need} t of spares` : ", a clean job that needed no spares"}.` }), text };
 }
 
 /** Hull points lost. */

@@ -4,7 +4,7 @@ import { DESIGNS, readShipChoice, writeShipChoice, SHIP_KEY } from "../shared/sh
 import { subsectorLetter } from "@planethex/location";
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, SHIP, type GameState } from "../shared/game";
-import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard } from "../shared/upkeep";
+import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance } from "../shared/upkeep";
 import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, LOCAL_KM, type Location } from "../shared/travel";
 import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
@@ -2056,8 +2056,8 @@ function engineering(): () => void {
         <td>A shipyard (class A or B): ${f.replaceCost ? cr(f.replaceCost) : "price on asking"}, 1D days</td>
         <td class="num"><button type="button" class="small" data-replace="${f.id}" ${!yard ? `disabled title="Only at a shipyard"` : working(f.id) ? `disabled title="Under way"` : g.ship.credits < (f.replaceCost ?? 0) ? `disabled title="Not enough credits"` : ""}>Replace</button></td></tr>`
         : `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}${(f.severity ?? 1) > 1 ? ` · Severity ${f.severity}` : ""}</span></td>
-        <td>${esc(r.who?.name ?? "Nobody")}: ${r.label} ${r.skill < 0 ? "untrained" : r.skill}, ${Math.round(chance(r.skill + (r.who?.dm.EDU ?? 0)) * 100)}% a try</td>
-        <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : ""}>Repair</button></td></tr>`; }).join("")}
+        <td>${esc(r.who?.name ?? "Nobody")}: ${r.label} ${r.skill < 0 ? "untrained" : r.skill}, ${Math.round(repairChance(g, crew, f) * 100)}% a try${g.ship.spares < 1 ? `<span class="m loss">${g.ship.spares > 0 ? `only ${g.ship.spares} t of spares aboard` : "no spare parts aboard"}: only the better rolls need ${g.ship.spares > 0 ? "so few" : "none"}</span>` : ""}</td>
+        <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, crew, f) === 0 ? `disabled title="Not without more spare parts"` : ""}>Repair</button></td></tr>`; }).join("")}
       ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(crew, "hull"); return `${esc(h.who?.name ?? "Nobody")}: ${h.label} ${h.skill < 0 ? "untrained" : h.skill}, Routine (6+), ${Math.round(chance(h.skill + Math.max(h.who?.dm.INT ?? 0, h.who?.dm.EDU ?? 0), 6) * 100)}% a try; 1 t of spares and an hour a point`; })()}</td>
         <td class="num"><button type="button" class="small" id="repairhull" ${g.ship.spares >= 1 && !moving && !working("hull") ? "" : "disabled"}>Patch the hull</button></td></tr>` : ""}
       </table>
@@ -2106,6 +2106,11 @@ Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthi
     } else if (el.dataset.replace) {
       const next = replaceAtYard(game!, el.dataset.replace); if (next) writeGame(next);
     } else if (el.dataset.repair) {
+      // Short of spares, say so before the time is spent.
+      const f = (game!.ship.faults ?? []).find((x) => x.id === el.dataset.repair);
+      if (f && game!.ship.spares < 1 && !confirm(`${game!.ship.spares > 0 ? `Only ${game!.ship.spares} t of spare parts aboard` : "No spare parts aboard"}: the repair only works on a good enough roll (${Math.round(repairChance(game!, crew, f) * 100)}% a try). Spare parts are Cr100,000 a ton at a starport.
+
+Try anyway?`)) return;
       const r = repair(game!, crew, el.dataset.repair, ++attempt + Math.floor(game!.hour * 60));
       msg(r.text); writeGame(r.g);
     } else if (el.id === "repairhull") {
