@@ -21,7 +21,7 @@
  * Rolls are seeded by the system and the day.
  */
 import { addTask, type GameState, type Lot } from "./game";
-import { dayOf, type Universe, type World } from "./universe";
+import { dayOf, parsecs, type Universe, type World } from "./universe";
 import { spaceOf } from "./traffic";
 import { starportOf } from "./starport";
 import { SHIP } from "./ship";
@@ -29,6 +29,7 @@ import { spanD } from "./rules";
 import { GOODS } from "./trade/tables";
 import { cargoTons } from "./trade/market";
 import { policeBoard } from "./trade/contraband";
+import { huntersNear, warningOf } from "./law";
 
 function rng(...parts: (string | number)[]): () => number {
   let h = 2166136261;
@@ -122,7 +123,7 @@ function spaceDM(g: GameState, w: World): number {
  * happened, or null if nothing changed.
  */
 export function resolveEncounters(stored: GameState, current: GameState, u: Universe,
-  pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile") => GameState): { state: GameState; happened: boolean } | null {
+  pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile" | "arrest" | "hunters") => GameState): { state: GameState; happened: boolean } | null {
   const w = u.byHex.get(stored.at);
   if (!w) return null;
   const today = dayOf(current.date), nowH = today * 24 + current.hour, thisHour = Math.floor(nowH);
@@ -134,7 +135,15 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
   }
   let s: GameState = stored;
   const logAt = (g: GameState, line: string) => [`${current.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
+  // Hunters sent after us (law.ts), searching within 3 parsecs of where they were sent: their tons.
+  const hunting = pirates ? huntersNear(s, (hex) => { const h = u.byHex.get(hex); return h ? parsecs(w, h) : 99; }) : 0;
   for (let hour = Math.max(last + 1, thisHour - 72); hour <= thisHour; hour++) {
+    // House rule: an hour's chance of their finding us, 1% for each 100 tons of them (a corvette: about one day in four).
+    const hr = rng(stored.at, hour, "hunters");
+    if (hunting && hr() < hunting / 100 * 0.01 && hour + hr() <= nowH) {
+      s = { ...s, ship: { ...s.ship, encounterHour: hour } };
+      return { state: pirates!(s, hour, "hunters"), happened: true };
+    }
     const r = rng(stored.at, hour, "encounter");
     if (r() >= HOURLY) {
       // Nothing that hour: it is done with (this hour's too, as nothing will come of it).
@@ -169,6 +178,8 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       }
       case "patron": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship hailed us with a business proposition; nothing came of it.") } }; break;
       case "police": {
+        // Named on the watch lists (law.ts): they come to arrest us, and a fight starts with their hail.
+        if (pirates && warningOf(s)) return { state: pirates(s, hour, "arrest"), happened: true };
         // Carrying contraband: they may board and search (contraband.ts); caught, the court's case waits on the captain.
         const boarded = policeBoard(s, w, { d6: () => d6(r), roll: (n) => Array.from({ length: n }, () => d6(r)).reduce((a, b) => a + b, 0) }, current.date);
         if (boarded) { s = boarded; if (boarded.ship.court) return { state: s, happened: true }; break; }

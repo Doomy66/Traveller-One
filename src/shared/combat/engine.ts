@@ -32,6 +32,7 @@
  */
 import { foeOf, outcomeWords, type FoeId } from "./foes";
 import { BANDS, BAND_NAME, LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
+import { hurtPhys, physDown } from "../injury";
 
 export type Side = "player" | "pirate";
 export type Step = "hail" | "manoeuvre" | "dogfight" | "attack" | "actions" | "over";
@@ -937,6 +938,63 @@ function hurtPeople(s: CombatState, sh: CombatShip, n: number, dice: number | "1
   return hit.join(", ");
 }
 
+const NOBODY: Hand = { name: "nobody", dm: -3, skill: -3 };
+
+/** "a", "a and b", "a, b and c". */
+const andList = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
+/**
+ * Whoever the fight's wounds, with any they came in with, have left unconscious or dead (STR or DEX at 0: Core
+ * p78) is out of the fight at once, not when it ends; each duty they held goes to the next best still standing,
+ * and the log says who. House rule: the crew-hit table (Core p170) says who is hurt but not who takes over, so
+ * the next best for the duty does. The player's ship only (its people have names); a fight saved before the
+ * roster was kept has none, and nobody hands over.
+ */
+function knockOut(s: CombatState, side: Side): void {
+  const sh = s.ships[side], r = sh.roster;
+  if (!r || !sh.injuries?.length) return;
+  const down = (sh.down ??= []);
+  // In the order they were first hurt, which is near enough the order they fell.
+  for (const name of new Set(sh.injuries.map((h) => h.name))) {
+    const start = r.phys[name];
+    if (!start || down.includes(name)) continue;
+    // Hit by hit, as injury.ts lands them after the fight, so the two agree on who went down.
+    const left = sh.injuries.filter((h) => h.name === name).reduce((p, h) => hurtPhys(p, h.dmg), start);
+    if (!physDown(left)) continue;
+    down.push(name);
+    say(s, side, handOver(sh, name), undefined, "crit");
+  }
+}
+
+/** A fallen person's duties given to the next in each duty's list still standing; the line for the log. */
+function handOver(sh: CombatShip, name: string): string {
+  const r = sh.roster!, c = sh.crew, down = sh.down ?? [];
+  const standing = (h: Hand) => !down.includes(h.name);
+  const next = (list: readonly Hand[]) => list.find(standing) ?? NOBODY;
+  // Who takes what, in the order the duties are handed on.
+  const took = new Map<string, string[]>();
+  const give = (who: string, what: string) => { const l = took.get(who) ?? []; if (!l.includes(what)) l.push(what); took.set(who, l); };
+  if (c.pilot.name === name) { c.pilot = next(r.duties.pilot); give(c.pilot.name, "the helm"); }
+  if (c.tactics.name === name) { c.tactics = next(r.duties.tactics); give(c.tactics.name, "command"); }
+  if (c.leadership.name === name) { c.leadership = next(r.duties.leadership); give(c.leadership.name, "command"); }
+  if (c.sensors.name === name) { c.sensors = next(r.duties.sensors); give(c.sensors.name, "the sensors"); }
+  if (c.engineer.name === name) { c.engineer = next(r.duties.engineer); give(c.engineer.name, "engineering"); }
+  c.gunners.forEach((g, i) => {
+    if (g?.name !== name) return;
+    // One gunner to a mount: someone not already on another, or nobody (the mount can't fire).
+    const manned = new Set(c.gunners.map((x) => x?.name));
+    const h = r.duties.gunners.find((x) => standing(x) && !manned.has(x.name)) ?? null;
+    c.gunners[i] = h;
+    give(h?.name ?? NOBODY.name, sh.mounts[i]?.label ?? `mount ${i + 1}`);
+  });
+  if (c.boarders.name === name) { c.boarders = next(r.duties.boarders); give(c.boarders.name, "the defence against boarders"); }
+  // No longer among those who can fight off boarders.
+  if (r.fighters.includes(name)) c.fighters = Math.max(0, c.fighters - 1);
+  if (r.marines.includes(name)) c.marines = Math.max(0, (c.marines ?? 0) - 1);
+  const parts = [...took].map(([who, what]) => (who === NOBODY.name ? `nobody is left for ${andList(what)}` : `${who} takes ${andList(what)}`));
+  return `${name} is down${parts.length ? `: ${parts.join("; ")}` : ""}.`;
+}
+
 /** What a critical hit at each Severity leaves standing (Core pp169-170), for the damage report. */
 const STANDING: Readonly<Record<Location, readonly string[]>> = {
   sensors: ["DM−2 to sensor checks", "blind beyond Medium", "blind beyond Short", "blind beyond Close", "blind beyond Adjacent", "destroyed"],
@@ -1015,6 +1073,7 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
     case "bridge": text = ["a bridge station knocked out", "the computer reboots", "computer bandwidth halved", "a station destroyed, its operator hurt", "the computer destroyed", "a station destroyed, hull damage"][sev - 1]!; if (sev === 4 || sev === 6) { sh.hurt++; const w = hurtPeople(s, sh, 1, "1Dx1D"); if (w) text += ` (${w})`; } if (sev === 6) hullSev(1); break;
   }
   say(s, side, `Critical hit! ${who} ${LOCATION_NAME[loc].toLowerCase()}, Severity ${sev}: ${text}.`, undefined, "crit");
+  if (loc === "crew" || loc === "bridge") knockOut(s, side);
   if (s.outcome === (side === "player" ? "destroyed" : "pirates destroyed")) say(s, side, `${who} ship breaks up.`, undefined, "end");
 }
 

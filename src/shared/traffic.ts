@@ -331,6 +331,19 @@ export function contactTrack(c: Contact, positionOf: (l: Location) => { x: numbe
   };
 }
 
+/**
+ * Her run now, for keeping alongside her (chase.ts): where it starts and ends, whether it's out to jump, how far
+ * through it she is (0-1 of its time), and how long it takes. Null if she isn't under way.
+ */
+export function runNow(c: Contact, positionOf: (l: Location) => { x: number; y: number }, now: number):
+  { from: Location; to: Location; out: boolean; f0: number; hours: number } | null {
+  if (!("from" in c.place) || !c.place.period) return null;
+  const p = c.place, a = positionOf(p.from as Location), b = positionOf(p.to as Location);
+  const run = runOf(c, a, b);
+  const f0 = (((now / run.hours + (p.phase ?? 0)) % 1) + 1) % 1;
+  return { from: p.from as Location, to: p.to as Location, out: run.out, f0, hours: run.hours };
+}
+
 /** The body a contact moves with: where she is going, or where she is (a highport's world, not the highport). */
 export function contactFrame(c: Contact): Location {
   const at = "from" in c.place ? c.place.to : c.place;

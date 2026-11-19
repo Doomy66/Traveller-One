@@ -14,7 +14,7 @@
  */
 import { skillOf, type CrewMember } from "./crew";
 
-type Phys = "STR" | "DEX" | "END";
+export type Phys = "STR" | "DEX" | "END";
 const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
 const EHEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -48,14 +48,27 @@ function withWounds(m: CrewMember, w: Record<Phys, number> | undefined, since: s
   return next;
 }
 
-/** Damage to one person: END first, then the higher of STR and DEX, then the other. Returns them, and whether they died. */
-export function wound(m: CrewMember, dmg: number, date: string): { m: CrewMember; dead: boolean } {
-  const cur = currentPhys(m);
-  let left = dmg;
-  const take = (k: Phys) => { const t = Math.min(cur[k], left); cur[k] -= t; left -= t; };
+/**
+ * STR, DEX and END after a hit of `dmg`: END first, then the higher of STR and DEX, then the other. Plain numbers
+ * in and out, so the fight (combat/engine.ts) can tell who is down without the crew list.
+ */
+export function hurtPhys(phys: Readonly<Record<Phys, number>>, dmg: number): Record<Phys, number> {
+  const cur = { ...phys };
+  let left = Math.max(0, dmg);
+  const take = (k: Phys) => { const t = Math.max(0, Math.min(cur[k], left)); cur[k] -= t; left -= t; };
   take("END");
   const [first, second]: Phys[] = cur.STR >= cur.DEX ? ["STR", "DEX"] : ["DEX", "STR"];
   take(first); take(second);
+  return cur;
+}
+
+/** Out of it (unconscious or dead), by what is left: STR or DEX at 0; dead with all three at 0. */
+export const physDown = (c: Readonly<Record<Phys, number>>): "dead" | "out" | null =>
+  c.STR <= 0 && c.DEX <= 0 && c.END <= 0 ? "dead" : c.STR <= 0 || c.DEX <= 0 ? "out" : null;
+
+/** Damage to one person: END first, then the higher of STR and DEX, then the other. Returns them, and whether they died. */
+export function wound(m: CrewMember, dmg: number, date: string): { m: CrewMember; dead: boolean } {
+  const cur = hurtPhys(currentPhys(m), dmg);
   const p = physOf(m);
   const w = { STR: p.STR - cur.STR, DEX: p.DEX - cur.DEX, END: p.END - cur.END };
   return { m: withWounds(m, w, m.wounds?.since ?? date), dead: cur.STR <= 0 && cur.DEX <= 0 && cur.END <= 0 };

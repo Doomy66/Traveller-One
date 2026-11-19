@@ -37,6 +37,7 @@ import {
 import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
 import { fuelPlanFor, plotFuelledCourse } from "../route";
 import { trafficOf } from "../traffic";
+import { advisoryDM, lawNow } from "../law";
 
 // ---- Dice, seeded -------------------------------------------------------------
 
@@ -355,9 +356,23 @@ export function sell(g: GameState, w: World, crew: readonly CrewMember[], index:
   if (banOf(GOODS.find((x) => x.d66 === lot.d66)!, w.profile.law) !== null) throw new Error(`${lot.name} can't be sold openly at ${w.name}: only on the black market.`);
   const v = saleValue(g, w, crew, lot);
   const gain = v.total - lot.paid * lot.tons;
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index), tradedAt: tradedHere(g, w),
-    log: logged(g, `Sold ${lot.tons} t of ${lot.name} at ${w.name} for Cr${v.total.toLocaleString()}${v.spoiled ? ` (${v.spoiled}% spoiled in the tainted bay)` : ""} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } },
-    { label: `Selling ${lot.name}`, hours: spanD(1) });
+  const sold: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index), tradedAt: tradedHere(g, w),
+    log: logged(g, `Sold ${lot.tons} t of ${lot.name} at ${w.name} for Cr${v.total.toLocaleString()}${v.spoiled ? ` (${v.spoiled}% spoiled in the tainted bay)` : ""} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } };
+  // Stolen goods sold openly, with no papers: on 2D + the Advisory DM 10+, the buyer asks questions, and a ship of our
+  // description lands on the watch lists (law.ts; the black market asks none).
+  const asked = lot.stolen ? stolenSale(sold, w, lot.name) : sold;
+  return addTask(asked, { label: `Selling ${lot.name}`, hours: spanD(1) });
+}
+
+/** Stolen goods sold openly: maybe questions, and an Advisory (Drinaxian Companion p76: "attracted suspicion recently"). */
+function stolenSale(g: GameState, w: World, what: string): GameState {
+  const d = dice(w.at, g.date, g.hour.toFixed(3), what, "stolen");
+  const roll = d.roll(2) + advisoryDM(g);
+  if (roll < 10) return g;
+  const law = lawNow(g), dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), months = d.roll(1);
+  const until = addDays(g.date, months * 28);
+  return { ...g, ship: { ...g.ship, law: { ...law, advisory: { dm, until: law.advisory && dayOf(law.advisory.until) > dayOf(until) ? law.advisory.until : until } },
+    log: logged(g, `The buyer asked where the ${what} came from, with no papers for it: a ship of our description is on the watch lists (Advisory DM+${dm}).`) } };
 }
 
 /** Hire (or let go) the local broker at this world for the period. */

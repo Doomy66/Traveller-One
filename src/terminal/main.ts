@@ -6,7 +6,7 @@ import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
 import { clearOf, clearFrom, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, LOCAL_KM, type Location } from "../shared/travel";
-import { interceptCourse, CHASE_RANGE_KM } from "../shared/chase";
+import { interceptCourse, alongside, CHASE_RANGE_KM } from "../shared/chase";
 import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
@@ -27,6 +27,8 @@ import { mountCombat, type CombatView } from "./combatview";
 import { hostileFor, foeOf } from "../shared/combat/foes";
 import { startPirates, startAttack, combatAct, combatActions, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
+import { attackCircumstance } from "../shared/combat/game";
+import { reportAttack, lawNow, watchText } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { critEffect, thrustNow, repairable, outcomeText, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
@@ -320,7 +322,9 @@ function startFight(g: GameState, extra: number, how: PirateStart = {}): GameSta
   const jumpFuelNeed = u && next ? jumpFuel(parsecs(hereOf(u, g), next)) : undefined;
   // What a patrol's search would find: the goods aboard that are contraband here.
   const illegal = u ? contrabandAboard(g, hereOf(u, g)).map((l) => l.d66) : [];
-  return startPirates(g, crew, extra, { canJump: jumpReady(g), ...(jumpFuelNeed !== undefined ? { jumpFuel: jumpFuelNeed } : {}), illegal, ...how });
+  const here = u ? hereOf(u, g) : undefined;
+  return startPirates(g, crew, extra, { canJump: jumpReady(g), ...(jumpFuelNeed !== undefined ? { jumpFuel: jumpFuelNeed } : {}), illegal,
+    ...(here ? { law: { at: here.at, where: here.name, level: here.profile.law } } : {}), ...how });
 }
 
 /** Why we can't pick a fight with a contact now, if we can't. */
@@ -375,6 +379,7 @@ function shipClear(g: GameState): boolean {
  * closing, in real time) and the log says so, so she can be hailed at Weapons.
  */
 const chaseTick = () => {
+  keepAlongside();
   const g = game, u = universe, ch = g?.ship.chase;
   if (!g || !u || !ch || ch.inRange || !g.ship.trip || g.ship.combat || !ch.contact.id.startsWith(`${g.at}|`)) return;
   const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, ch.date, ch.hour);
@@ -391,6 +396,25 @@ const chaseTick = () => {
     log: [`${at.date} ${who} is within range, ${Math.round(km).toLocaleString()} km: we're still closing. Hail her at Weapons.`, ...(at.ship.log ?? [])].slice(0, 500) } });
   writeGame(game);
 };
+
+/**
+ * An intercept just ended beside a ship still under way: keep alongside her to the end of her run (chase.ts), so
+ * she doesn't simply sail on while we sit still. Once only for each meeting (the chase is marked when it starts).
+ */
+function keepAlongside(): void {
+  const g = game, u = universe, ch = g?.ship.chase;
+  if (!g || !u || !ch || g.ship.trip || g.ship.combat || ch.following || g.ship.loc.mode !== "space" || !ch.contact.id.startsWith(`${g.at}|`)) return;
+  const here = hereOf(u, g), gNow = now(g), { system, names } = systemOfWorld(u, here, gNow.date, gNow.hour);
+  const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+  const her = contactsIn(u, here, bodies, gNow, dayOf).find((c) => c.id === ch.contact.id) ?? ch.contact, hr = trafficHour(gNow, dayOf);
+  if (kmBetween(positionOf(g.ship.loc, system, bodies), contactPosition(her, (l) => positionOf(l, system, bodies), hr)) > 5_000) return;
+  const trip = alongside(her, system, bodies, hr);
+  const marked = { ...g, ship: { ...g.ship, chase: { ...ch, following: true, inRange: true } } };
+  if (!trip) { game = marked; writeGame(marked); return; }
+  const who = identified(her, g, crew) ? `the ${her.name}` : "her";
+  game = setOff({ ...marked, ship: { ...marked.ship, log: [`${g.date} Alongside ${who}: keeping station with her to the end of her run, ${travelLabel(trip.hours)}.`, ...(g.ship.log ?? [])].slice(0, 500) } }, trip);
+  writeGame(game);
+}
 
 /** A 0-1 random source from a number (for a hostile's type, rolled once for the hour it turns up). */
 function seededRandom(n: number): () => number {
@@ -421,6 +445,24 @@ function standDown(g: GameState): GameState {
     crew = r.crew;
     writeCrew(after.ship.crewSeed, crew);
     after = { ...after, ship: { ...after.ship, log: [...r.lines.map((l) => `${after.date} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, 500) } };
+  }
+  // An attack of ours on a lawful ship (law.ts): who saw, and what the authorities do about it.
+  if (c?.by === "player" && c.lawful && c.outcome && c.outcome !== "jumped" && universe) {
+    const u = universe, here = hereOf(u, after), them = c.ships.pirate;
+    const survived = c.outcome !== "pirates destroyed";
+    // A ship destroyed may still have got a distress call off: her Comms (2D+1, 8+) against our sensor operator's jamming.
+    let distress = false;
+    if (!survived) {
+      let x = (c.seed ^ 0x9e3779b9) >>> 0;
+      const d = () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return Math.floor((x / 4294967296) * 6) + 1; };
+      const hers = d() + d() + 1, ours = d() + d() + c.ships.player.crew.sensors.dm + c.ships.player.sensorDM;
+      distress = hers >= 8 && hers > ours;
+    }
+    const witnesses = bystanders(after).filter((b) => b.id !== c.contact && Math.hypot(b.dx, b.dy) <= 50_000).length;
+    const last = lawNow(after).lastAttack, lastAt = last ? u.byHex.get(last.at) : undefined;
+    const r = reportAttack(after, { at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: `${them.type} ${them.name}`,
+      survived, distress, witnesses, named: !after.ship.dark, circumstance: attackCircumstance(c), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}) });
+    after = { ...r.g, ship: { ...r.g.ship, log: [...r.lines.map((l) => `${after.date} ${l}`).reverse(), ...(r.g.ship.log ?? [])].slice(0, 500) } };
   }
   const plot = g.ship.plot, u = universe;
   if (c?.outcome !== "jumped" || !plot || !u) return after;
@@ -700,6 +742,7 @@ function piloting(): () => void {
   const go = (to: Location, label: string) => {
     const toPort = to.mode === "docked" || (to.mode === "landed" && !!portOf(bodyAt(to, bodies)));
     if (exiled && toPort) return `<button type="button" class="act" disabled title="Exiled from ${esc(here.name)}: its traffic control turns the ship away">${label}</button>`;
+    if (g.ship.dark && toPort) return `<button type="button" class="act" disabled title="Running dark: traffic control won't clear a ship with its transponder off (switch it on at Weapons)">${label}</button>`;
     // Under way: anywhere but where it's already going, as a change of course (not mid-docking or landing).
     if (trip) {
       if (samePlace(trip.to, to, bodies)) return "";
@@ -754,6 +797,7 @@ function piloting(): () => void {
       <dt>Shipyard</dt><dd>${port.shipyard}</dd>
       <dt>Repairs</dt><dd>${port.repair}</dd>
       ${here.bases ? `<dt>Bases</dt><dd>${esc(here.bases)}</dd>` : ""}
+      <dt>Watch lists</dt><dd>${(() => { const w = watchText(g); return w ? `<span class="loss">${esc(w)}</span>` : "not on them"; })()}</dd>
       <dt>Law Level</dt><dd>${here.profile.law}${exiled ? ` <span class="loss">we are exiled from ${esc(here.name)}</span>` : here.profile.law > 0 ? ` <span class="m">police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach</span>` : ""}</dd>
     </dl>`;
 
@@ -1800,6 +1844,9 @@ function gunnery(): () => void {
     side.innerHTML = `<h2>Weapons</h2>
       <nav class="subtabs"><button type="button" data-gsheet="plot" class="${gunSheet === "plot" ? "on" : ""}">Range plot</button><button type="button" data-gsheet="traffic" class="${gunSheet === "traffic" ? "on" : ""}">Traffic</button></nav>
       ${atStation("gunnery")}
+      <div class="${game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
+        <button type="button" class="small" id="transponder">${game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>
+        <p class="note">${game!.ship.dark ? "Yellow alert. Nobody can name us from our transponder: a ship we attack can only describe us. No starport will clear a ship running dark to dock or land." : "Ships we attack, and anyone watching, know exactly who we are. Switched off, we run dark."}</p></div>
       ${fightResult ? `<div class="event"><p class="world"><b>${esc(fightResult.title)}</b></p>${fightResult.lines.map((l) => `<p>${esc(l)}</p>`).join("")}
         ${game!.ship.event ? `<p class="note">${esc(game!.ship.event.title)}: waiting at Piloting.</p>` : ""}<button type="button" class="small" id="fight-ok">OK</button></div>` : ""}
       ${detail}
@@ -1810,6 +1857,11 @@ function gunnery(): () => void {
         <p class="note">Starts a fight now, as an encounter would: one time in three a false distress call's trap at Close; otherwise pirates, or half the time a hostile vessel for where the ship is (a patrol, corsairs, raiders, rebels or terrorists).</p>` : ""}`;
     side.querySelector<HTMLButtonElement>("#testcombat")?.addEventListener("click", testCombat);
     side.querySelector<HTMLButtonElement>("#fight-ok")?.addEventListener("click", () => { fightResult = null; showSide(gunTarget); });
+    side.querySelector<HTMLButtonElement>("#transponder")?.addEventListener("click", () => {
+      const g = game!, dark = !g.ship.dark;
+      writeGame({ ...g, ship: { ...g.ship, dark, log: [`${g.date} ${dark ? "Transponder off: running dark." : "Transponder back on."}`, ...(g.ship.log ?? [])].slice(0, 500) } });
+      showSide(gunTarget);
+    });
     for (const li of side.querySelectorAll<HTMLElement>("li[data-contact]")) li.addEventListener("click", () => { gunTarget = li.dataset.contact!; plot.select(gunTarget); showSide(gunTarget); });
     side.querySelector<HTMLButtonElement>("button[data-hail]")?.addEventListener("click", () => {
       if (!pick) return;
@@ -2855,7 +2907,10 @@ const deliverHere = () => {
  */
 const encounterTick = () => {
   if (!game || !universe || game.ship.pausedAt !== undefined) return;
-  const met = resolveEncounters(game, now(game), universe, (g, hour, kind) => startFight(g, hour, kind === "hostile" ? { foe: hostileFor(universe!, hereOf(universe!, g), seededRandom(hour)) } : {}));
+  const met = resolveEncounters(game, now(game), universe, (g, hour, kind) => startFight(g, hour,
+    kind === "hostile" ? { foe: hostileFor(universe!, hereOf(universe!, g), seededRandom(hour)) }
+    : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)" }
+    : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us" } : {}));
   if (!met) return;
   // An encounter stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).
   game = met.happened ? stopFastForward(met.state) : met.state;

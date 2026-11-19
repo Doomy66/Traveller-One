@@ -135,6 +135,11 @@ export function mountSystemView(
   const visible = (b: Body) =>
     !b.parent || ((b.orbitKm ?? 0) / AU_KM) * view.scale > sizeOf(b.parent) + 6;
 
+  /** Which body's name wins a contested spot on the map: lower goes first. */
+  const labelRank = (b: Body) =>
+    b === selected ? 0 : b === hover ? 1 : b.main ? 2 : b.kind === "highport" ? 3
+      : b.kind === "world" || b.kind === "belt" ? 4 : b.kind === "giant" ? 5 : 6;
+
   const scaleBar = () => {
     // A bar about 120 px long, rounded to a readable distance.
     const km = (120 / view.scale) * AU_KM;
@@ -231,7 +236,9 @@ export function mountSystemView(
       ctx.setLineDash([2, 4]); ctx.stroke(); ctx.setLineDash([]);
     }
 
-    // Bodies.
+    // Bodies. Their names are gathered and placed afterwards, clear of one another.
+    const dots: { b: Body; x: number; y: number; r: number }[] = [];
+    const labels: { b: Body; x: number; y: number; size: number; port: string | null }[] = [];
     for (const b of bodies) {
       if (b.kind === "belt" && !b.main) continue; // the dotted ring is the belt
       if (!visible(b)) continue;
@@ -263,24 +270,65 @@ export function mountSystemView(
         ctx.beginPath(); ctx.arc(x, y, size + 3.5, 0, Math.PI * 2); ctx.stroke();
         ctx.lineWidth = 1;
       }
+      dots.push({ b, x, y, r: size + (port ? 4 : 1) });
       const labelled = b === selected || b === hover || b.main || !!port || b.kind === "giant" || b.kind === "highport"
         || (b.kind === "moon" && ((b.orbitKm ?? 0) / AU_KM) * view.scale > 40);
-      if (labelled) {
-        const fs = b.kind === "moon" || b.kind === "highport" ? 11 : 12;
-        ctx.font = `${b === selected || b.main ? "600 " : ""}${fs}px Segoe UI, sans-serif`;
-        ctx.fillStyle = b === selected || b === hover ? "#ffffff" : b.main ? "#e8f6ff" : "rgba(207,232,255,0.75)";
-        ctx.fillText(b.name, x + size + 6, y + 4);
-        const nameW = ctx.measureText(b.name).width;
-        taken.push({ x: x + size + 6, y: y + 4, w: nameW + (port ? 70 : 0), more: 0 });
-        if (port) {
-          ctx.font = `700 ${fs}px Segoe UI, sans-serif`;
-          ctx.fillStyle = PORT_INK[port] ?? "#9fb3c8";
-          ctx.fillText(`${b.main ? "starport " : "port "}${port}`, x + size + 6 + nameW + 6, y + 4);
-        }
-      }
+      if (labelled) labels.push({ b, x, y, size, port });
       if (b === selected) {
         ctx.strokeStyle = "#7dffb0";
         ctx.beginPath(); ctx.arc(x, y, size + 6, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+
+    // Body names, placed once every body is drawn so they keep clear of each other: the most important first,
+    // each in the first free spot round its body (right, left, above, below, then the right-hand corners).
+    // A name with nowhere free is left out, except the body selected, which always keeps its name.
+    labels.sort((p, q) => labelRank(p.b) - labelRank(q.b));
+    const boxes: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    const hits = (x0: number, y0: number, x1: number, y1: number) =>
+      boxes.some((r) => x0 < r.x1 + 3 && x1 > r.x0 - 3 && y0 < r.y1 + 2 && y1 > r.y0 - 2);
+    const onDot = (self: Body, x0: number, y0: number, x1: number, y1: number) =>
+      dots.some((d) => d.b !== self && d.x + d.r > x0 && d.x - d.r < x1 && d.y + d.r > y0 && d.y - d.r < y1);
+    for (const { b, x, y, size, port } of labels) {
+      const fs = b.kind === "moon" || b.kind === "highport" ? 11 : 12;
+      const nameFont = `${b === selected || b.main ? "600 " : ""}${fs}px Segoe UI, sans-serif`;
+      const portFont = `700 ${fs}px Segoe UI, sans-serif`;
+      const portText = port ? `${b.main ? "starport " : "port "}${port}` : "";
+      ctx.font = nameFont;
+      const nameW = ctx.measureText(b.name).width;
+      let portW = 0;
+      if (port) { ctx.font = portFont; portW = ctx.measureText(portText).width; }
+      const lw = nameW + (port ? 6 + portW : 0);
+      const asc = fs * 0.8, desc = fs * 0.25;
+      // Candidate spots as [left edge, baseline].
+      const spots: [number, number][] = [
+        [x + size + 6, y + 4],
+        [x - size - 6 - lw, y + 4],
+        [x - lw / 2, y - size - 5],
+        [x - lw / 2, y + size + 4 + asc],
+        [x + size + 3, y - size - 3],
+        [x + size + 3, y + size + 3 + asc],
+      ];
+      let at: [number, number] | null = null;
+      let loose: [number, number] | null = null; // clear of names, though over another body's dot
+      for (const [lx, ly] of spots) {
+        const x0 = lx, y0 = ly - asc, x1 = lx + lw, y1 = ly + desc;
+        if (hits(x0, y0, x1, y1)) continue;
+        if (!onDot(b, x0, y0, x1, y1)) { at = [lx, ly]; break; }
+        loose ??= [lx, ly];
+      }
+      at ??= loose ?? (b === selected ? spots[0]! : null);
+      if (!at) continue;
+      const [lx, ly] = at;
+      boxes.push({ x0: lx, y0: ly - asc, x1: lx + lw, y1: ly + desc });
+      taken.push({ x: lx, y: ly, w: lw, more: 0 });
+      ctx.font = nameFont;
+      ctx.fillStyle = b === selected || b === hover ? "#ffffff" : b.main ? "#e8f6ff" : "rgba(207,232,255,0.75)";
+      ctx.fillText(b.name, lx, ly);
+      if (port) {
+        ctx.font = portFont;
+        ctx.fillStyle = PORT_INK[port] ?? "#9fb3c8";
+        ctx.fillText(portText, lx + nameW + 6, ly);
       }
     }
 

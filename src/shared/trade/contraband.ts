@@ -42,6 +42,8 @@ import { SHIP } from "../ship";
 import { spanD } from "../rules";
 import { skillOf, readCrew, type CrewMember } from "../crew";
 import { readSettings } from "../settings";
+import { advisoryDM, warningOf } from "../law";
+import { starportOf } from "../starport";
 
 /** A search finds contraband on 8+; concealed compartments DM-4; an informer's tip DM+2. */
 export const SEARCH = { target: 8, compartments: -4, informer: 2 };
@@ -266,7 +268,8 @@ export function blackProspects(u: Universe, here: World, good: Good, paid: numbe
 function search(g: GameState, w: World, dm: number, d: Dice): { found: boolean; text: string } {
   if (!contrabandAboard(g, w).length) return { found: false, text: "found nothing" };
   const hidden = (g.ship.quirks ?? []).includes("smuggling") ? SEARCH.compartments : 0;
-  return d.roll(2) + dm + hidden >= SEARCH.target ? { found: true, text: "found it" }
+  // A ship on an Advisory gets a closer look (the Drinaxian Companion p76).
+  return d.roll(2) + dm + hidden + advisoryDM(g) >= SEARCH.target ? { found: true, text: "found it" }
     : { found: false, text: hidden ? "missed what was in the concealed compartments" : "missed what we were carrying" };
 }
 
@@ -320,16 +323,18 @@ function courtCase(g: GameState, w: World, how: string, d: Dice): { court: Court
  * book's sentence table (CRB p257) on 2D + half the Law Level + 1 if we fired, + 3 if we hit, less an Advocate
  * check's Effect. Nothing is seized; the lenient setting stops at a fine or exile.
  */
-export function piracyCourt(g: GameState, law: { at: string; where: string; level: number }, what: string, violence: number): Court {
+export function piracyCourt(g: GameState, law: { at: string; where: string; level: number }, what: string, violence: number,
+  how = "Arrested by the system patrol", proven = true): Court {
   const d = dice(law.at, g.date, g.hour.toFixed(3), "piracy");
   const crew = readCrew(g.ship.crewSeed) ?? [];
   const adv = bestAt(crew, "Advocate", ["EDU"]);
   const effect = adv.m && skillOf(adv.m, "Advocate") >= 0 ? Math.max(0, d.roll(2) + adv.dm - 8) : 0;
-  const half = Math.floor(law.level / 2), roll = d.roll(2), total = roll + half + violence - effect;
+  // Arrested on a Warning, not caught in the act: "known but not yet proven" (Drinaxian Companion p77), DM-4.
+  const half = Math.floor(law.level / 2), roll = d.roll(2), doubt = proven ? 0 : 4, total = roll + half + violence - effect - doubt;
   const lenient = readSettings().lenientSentences;
   return {
-    id: `${law.at}|${g.date}|${g.hour.toFixed(3)}|piracy`, at: law.at, where: law.where, what, tons: 0, how: "Arrested by the system patrol",
-    roll: `2D ${roll} + ${half} (half the Law Level ${law.level})${violence ? ` + ${violence} (${violence >= 3 ? "shots that hit" : "shots fired"})` : ""}${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
+    id: `${law.at}|${g.date}|${g.hour.toFixed(3)}|piracy`, at: law.at, where: law.where, what, tons: 0, how,
+    roll: `2D ${roll} + ${half} (half the Law Level ${law.level})${violence ? ` + ${violence} (${violence >= 3 ? "shots that hit" : "shots fired"})` : ""}${doubt ? ` − ${doubt} (not proven)` : ""}${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
     options: sentences(total, 1, d, lenient),
   };
 }
@@ -343,13 +348,13 @@ function arrest(g: GameState, c: { court: Court; seize: number[] }, line: string
 
 /** The chance (0 to 1) the police check a ship on its first approach: 2D at or under the Law Level. */
 export function checkChance(g: GameState, w: World): number {
-  const suspicious = (g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0;
+  const suspicious = ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) + advisoryDM(g);
   return 1 - chance2D(-suspicious, w.profile.law + 1);
 }
 
 /** The chance (0 to 1) a search finds contraband aboard. */
 export function searchChance(g: GameState, dm = 0): number {
-  return chance2D(dm + ((g.ship.quirks ?? []).includes("smuggling") ? SEARCH.compartments : 0), SEARCH.target);
+  return chance2D(dm + advisoryDM(g) + ((g.ship.quirks ?? []).includes("smuggling") ? SEARCH.compartments : 0), SEARCH.target);
 }
 
 /**
@@ -363,11 +368,26 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   const law = w.profile.law;
   const d = dice(g.at, g.date, g.hour.toFixed(3), "law");
   const log: string[] = [];
+  // Named on the watch lists (law.ts, the Drinaxian Companion p77): arrest on arrival, unless an Average (8+)
+  // Deception or Diplomat check at DM-6 talks the crew past it. Backwater ports (D, E, X) seldom read the lists.
+  const warned = warningOf(g), cls = starportOf(w.uwp, w.seed).cls;
+  if (warned && (cls === "A" || cls === "B" || cls === "C" || (cls === "D" && d.roll(2) >= 8))) {
+    const dc = bestAt(crew, "Deception", ["INT", "SOC"]), dp = bestAt(crew, "Diplomat", ["SOC", "EDU"]);
+    const t = dc.dm >= dp.dm ? { ...dc, skill: "Deception" } : { ...dp, skill: "Diplomat" };
+    const roll = d.roll(2) + t.dm - 6;
+    if (roll >= 8) log.push(`${w.name} has us on its watch list (a Warning, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`);
+    else {
+      const court = piracyCourt(g, { at: w.at, where: w.name, level: law }, `piracy: ${warned.why}`, warned.violence >= 4 ? 3 : warned.violence >= 0 ? 1 : 0, "Arrested by the port police on arrival", false);
+      log.push(`${w.name} has us on its watch list (a Warning, for ${warned.why}): the port police arrested the crew on arrival (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${w.name}'s court.`);
+      return { log, court };
+    }
+  }
   let searched = customs;
-  if (g.ship.lawSeen !== g.at && law > 0 && d.roll(2) - ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) <= law) {
+  if (g.ship.lawSeen !== g.at && law > 0 && d.roll(2) - ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) - advisoryDM(g) <= law) {
     const a = bestAt(crew, "Admin", ["EDU"]), s = bestAt(crew, "Streetwise", ["INT"]);
     const t = a.dm >= s.dm ? { ...a, skill: "Admin" } : { ...s, skill: "Streetwise" };
-    if (d.roll(2) + t.dm >= 8) log.push(`${w.name}'s police checked the ship on approach; ${t.m?.name ?? "the captain"}'s ${t.skill} satisfied them.`);
+    // An Advisory: explaining ourselves is harder (DM-1 to -4).
+    if (d.roll(2) + t.dm - advisoryDM(g) >= 8) log.push(`${w.name}'s police checked the ship on approach; ${t.m?.name ?? "the captain"}'s ${t.skill} satisfied them.`);
     else { log.push(`${w.name}'s police checked the ship on approach and weren't satisfied: they searched it.`); searched = true; }
   }
   if (!searched) return log.length ? { log } : undefined;

@@ -21,6 +21,7 @@ import { TURRET_WEAPONS, type TurretWeapon } from "@shipdesign/rules/weapons";
 import { DESIGNS } from "../ship";
 import { skillOf, type CrewMember } from "../crew";
 import { seatsFor, roleStation } from "../looks";
+import { currentPhys, unconscious, type Phys } from "../injury";
 
 /** Range bands, nearest first (Core p165). */
 export const BANDS = ["adjacent", "close", "short", "medium", "long", "veryLong", "distant"] as const;
@@ -95,6 +96,32 @@ export interface Crew {
   boarders: Hand;
 }
 
+/** For each duty, who aboard could take it, best first: whoever is next when the one doing it goes down. */
+export interface Duties {
+  pilot: Hand[];
+  /** Those who man the mounts (the same pool playerCrew draws on): one to a mount. */
+  gunners: Hand[];
+  sensors: Hand[];
+  engineer: Hand[];
+  /** In command order, the same for both, so one captain takes over both. */
+  tactics: Hand[];
+  leadership: Hand[];
+  boarders: Hand[];
+}
+
+/**
+ * The player's crew as the fight began, for handing duties on when someone is knocked out (combat/engine.ts):
+ * the engine stays pure and the state stays plain data, so all it needs is here.
+ */
+export interface Roster {
+  /** Each person's STR, DEX and END when the fight began (wounds they came in with taken off). */
+  phys: Record<string, Record<Phys, number>>;
+  duties: Duties;
+  /** Who is counted among the crew's fighters, and its marines. */
+  fighters: string[];
+  marines: string[];
+}
+
 /** The critical-hit locations (Core pp168-170) and their Severity so far, 0 to 6. */
 export const LOCATIONS = ["sensors", "power", "fuel", "weapon", "armour", "hull", "mdrive", "cargo", "jdrive", "crew", "bridge"] as const;
 export type Location = (typeof LOCATIONS)[number];
@@ -135,6 +162,10 @@ export interface CombatShip {
   /** Who is aboard (the player's ship), and the damage crew hits did to each of them (injury.ts lands it after the fight). */
   people?: string[];
   injuries?: { name: string; dmg: number }[];
+  /** The player's crew as the fight began (playerShip). Fights saved before it was kept have none: nobody hands over. */
+  roster?: Roster;
+  /** Those out of the fight, unconscious or dead, in the order they fell: their duties gone to others. */
+  down?: string[];
   /** Further results of hits, for after the fight: fuel and cargo lost (fractions), people hurt. */
   fuelLost: number;
   /** Fuel aboard when the fight began, tons (the player's ship): leaks are counted in tons (Core p170). */
@@ -227,6 +258,35 @@ function bestHand(crew: readonly CrewMember[], skill: string, spec: string | und
   return crew.map((m) => handOf(m, skill, spec, stats)).reduce((a, b) => (b.dm > a.dm ? b : a), { name: "nobody", dm: -3, skill: -3 });
 }
 
+const postsOf = (m: CrewMember) => [m.post, ...(m.posts ?? [])];
+
+/**
+ * Those who man the mounts, in order: whoever sits at Weapons, then anyone at a spare console working as
+ * Weapons, then the other gunners and marines aboard, best first.
+ */
+function gunnerOrder(crew: readonly CrewMember[], seats: ReturnType<typeof seatsFor>): CrewMember[] {
+  const atGuns = seats.gunnery === undefined ? undefined : crew[seats.gunnery];
+  const spareGunners = Object.entries(seats).filter(([seat, k]) => seat.startsWith("spare") && k !== undefined && roleStation(crew[k]!) === "gunnery").map(([, k]) => crew[k!]!);
+  return [atGuns, ...spareGunners, ...crew.filter((m) => postsOf(m).some((p) => p === "gunner" || p === "marine"))]
+    .filter((m, i, a): m is CrewMember => !!m && a.indexOf(m) === i)
+    .sort((a, b) => (a === atGuns ? -1 : b === atGuns ? 1 : handOf(b, "Gunner", "turret", ["DEX"]).dm - handOf(a, "Gunner", "turret", ["DEX"]).dm));
+}
+
+/** One captain (Core p164): the crew's captain if there is one, else the best at Tactics and Leadership together; the rest after, best first. */
+function commandOrder(crew: readonly CrewMember[]): CrewMember[] {
+  const command = (m: CrewMember) => Math.max(-3, skillOf(m, "Tactics", "naval")) + Math.max(-3, skillOf(m, "Leadership"));
+  const captain = crew.find((m) => postsOf(m).includes("captain"));
+  return [...(captain ? [captain] : []), ...[...crew].filter((m) => m !== captain).sort((a, b) => command(b) - command(a))];
+}
+
+/** Someone's hand in a boarding fight: Gun Combat and DEX, or Melee and STR, whichever is better. */
+function boarderHand(m: CrewMember): Hand {
+  const g = handOf(m, "Gun Combat", undefined, ["DEX"]), me = handOf(m, "Melee", undefined, ["STR"]);
+  return g.dm >= me.dm ? g : me;
+}
+
+const canFight = (m: CrewMember) => skillOf(m, "Gun Combat") >= 0 || skillOf(m, "Melee") >= 0;
+
 /**
  * The player's crew at their duties: whoever sits at a duty's console does it (looks.ts seatsFor,
  * spare consoles included, which work for their sitter's role), else the best aboard for it.
@@ -239,27 +299,43 @@ export function playerCrew(crew: readonly CrewMember[], mounts: number): Crew {
   };
   const pick = (who: CrewMember | undefined, skill: string, spec: string | undefined, stats: (keyof CrewMember["dm"])[]) =>
     who ? handOf(who, skill, spec, stats) : bestHand(crew, skill, spec, stats);
-  // Gunners: whoever sits at Weapons, then anyone at a spare console working as Weapons, then the other
-  // gunners and marines aboard, best first; one to a mount.
-  const spareGunners = Object.entries(seats).filter(([seat, k]) => seat.startsWith("spare") && k !== undefined && roleStation(crew[k]!) === "gunnery").map(([, k]) => crew[k!]!);
-  const order = [at("gunnery"), ...spareGunners, ...crew.filter((m) => [m.post, ...(m.posts ?? [])].some((p) => p === "gunner" || p === "marine"))]
-    .filter((m, i, a): m is CrewMember => !!m && a.indexOf(m) === i)
-    .sort((a, b) => (a === at("gunnery") ? -1 : b === at("gunnery") ? 1 : handOf(b, "Gunner", "turret", ["DEX"]).dm - handOf(a, "Gunner", "turret", ["DEX"]).dm));
+  // Gunners: one to a mount.
+  const order = gunnerOrder(crew, seats);
   const gunners = Array.from({ length: mounts }, (_, i) => (order[i] ? handOf(order[i], "Gunner", "turret", ["DEX"]) : null));
-  const fighters = crew.filter((m) => skillOf(m, "Gun Combat") >= 0 || skillOf(m, "Melee") >= 0).length;
-  const command = (m: CrewMember) => Math.max(-3, skillOf(m, "Tactics", "naval")) + Math.max(-3, skillOf(m, "Leadership"));
-  const captain = crew.find((m) => [m.post, ...(m.posts ?? [])].includes("captain")) ?? [...crew].sort((a, b) => command(b) - command(a))[0];
+  const captain = commandOrder(crew)[0];
   return {
     pilot: pick(at("piloting"), "Pilot", "spacecraft", ["DEX"]),
     gunners,
     sensors: bestHand(crew, "Electronics", "sensors", ["INT", "EDU"]),
     engineer: pick(at("engineering"), "Engineer", undefined, ["INT", "EDU"]),
-    // One captain (Core p164): the crew's captain if there is one, else whoever is best at Tactics and Leadership together.
     tactics: handOf(captain, "Tactics", "naval", ["INT"]),
     leadership: handOf(captain, "Leadership", undefined, ["SOC"]),
-    aboard: crew.length, fighters, marines: crew.filter((m) => [m.post, ...(m.posts ?? [])].includes("marine")).length,
-    boarders: crew.map((m) => { const g = handOf(m, "Gun Combat", undefined, ["DEX"]), me = handOf(m, "Melee", undefined, ["STR"]); return g.dm >= me.dm ? g : me; })
-      .reduce((a, b) => (b.dm > a.dm ? b : a), { name: "nobody", dm: -3, skill: -3 }),
+    aboard: crew.length, fighters: crew.filter(canFight).length, marines: crew.filter((m) => postsOf(m).includes("marine")).length,
+    boarders: crew.map(boarderHand).reduce((a, b) => (b.dm > a.dm ? b : a), { name: "nobody", dm: -3, skill: -3 }),
+  };
+}
+
+/**
+ * Who could take each duty, best first, and who fights (Roster). Duties are not shared out here: the engine
+ * gives a fallen person's duty to the first in its list still standing (and, for a mount, not on another).
+ */
+function rosterOf(all: readonly CrewMember[], standing: readonly CrewMember[]): Roster {
+  const best = (skill: string, spec: string | undefined, stats: (keyof CrewMember["dm"])[]) =>
+    standing.map((m) => handOf(m, skill, spec, stats)).sort((a, b) => b.dm - a.dm);
+  const command = commandOrder(standing);
+  return {
+    phys: Object.fromEntries(all.map((m) => [m.name, currentPhys(m)])),
+    duties: {
+      pilot: best("Pilot", "spacecraft", ["DEX"]),
+      gunners: gunnerOrder(standing, seatsFor(standing)).map((m) => handOf(m, "Gunner", "turret", ["DEX"])),
+      sensors: best("Electronics", "sensors", ["INT", "EDU"]),
+      engineer: best("Engineer", undefined, ["INT", "EDU"]),
+      tactics: command.map((m) => handOf(m, "Tactics", "naval", ["INT"])),
+      leadership: command.map((m) => handOf(m, "Leadership", undefined, ["SOC"])),
+      boarders: standing.map(boarderHand).sort((a, b) => b.dm - a.dm),
+    },
+    fighters: standing.filter(canFight).map((m) => m.name),
+    marines: standing.filter((m) => postsOf(m).includes("marine")).map((m) => m.name),
   };
 }
 
@@ -268,7 +344,12 @@ export function playerShip(designText: string, name: string, crew: readonly Crew
   wear: { hullLost: number; faults: readonly (string | { kind: string; mount?: string; destroyed?: boolean })[]; software?: { fireControl?: number; evade?: number } }): CombatShip {
   const design = parse(designText)!;
   const base = shipOfDesign(design, name, false);
-  const ship: CombatShip = { ...base, crew: playerCrew(crew, base.mounts.length), people: crew.map((m) => m.name), injuries: [] };
+  // Anyone already out cold from old wounds takes no duty; they are still aboard, and can be hurt again.
+  const standing = crew.filter((m) => !unconscious(m)), out = crew.filter((m) => unconscious(m)).map((m) => m.name);
+  const ship: CombatShip = {
+    ...base, crew: { ...playerCrew(standing, base.mounts.length), aboard: crew.length }, people: crew.map((m) => m.name), injuries: [],
+    roster: rosterOf(crew, standing), ...(out.length ? { down: out } : {}),
+  };
   // Software bought since the ship was built (software.ts).
   ship.fireControl = Math.max(ship.fireControl ?? 0, wear.software?.fireControl ?? 0);
   ship.evade = Math.max(ship.evade ?? 0, wear.software?.evade ?? 0);

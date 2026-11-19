@@ -238,6 +238,12 @@ export interface Trip {
    * where the ship starts (km from the body), its speed then (km/h), and the two thrusts (km/h²).
    */
   path?: Path;
+  /**
+   * Alongside another ship to the end of her run (chase.ts): the trip is her run, from its start (from) to its
+   * end (to), and we join it this far through (0-1 of its time), speeding up and slowing down as she does, or
+   * burning all the way out to the jump limit.
+   */
+  follow?: { f0: number; out: boolean };
 }
 
 export interface Path {
@@ -388,20 +394,28 @@ function burnsAll(trip: Trip): boolean {
 
 /** How far along the way the ship is for this trip: braking ones as along(), out-to-jump ones accelerating throughout. */
 export function tripAlong(trip: Trip, p: number): number {
+  if (trip.follow) { const f = trip.follow.f0 + p * (1 - trip.follow.f0); return trip.follow.out ? f * f : along(f); }
   return burnsAll(trip) ? p * p : along(p);
 }
 
 /** Current speed, km/s, part-way through a trip. */
 export function speedKms(trip: Trip, p: number): number {
   if (trip.path) { const v = pathState(trip.path, trip.hours, p * trip.hours).v; return Math.hypot(v[0], v[1]) / 3600; }
+  if (trip.follow) {
+    // Her speed: the run's length times how fast she moves along it.
+    const { f0, out } = trip.follow, f = f0 + p * (1 - f0), runHours = trip.hours / Math.max(1e-6, 1 - f0);
+    const dsdf = out ? 2 * f : f < 0.5 ? 4 * f : 4 * (1 - f);
+    return (trip.km * dsdf) / runHours / 3600;
+  }
   const a = SHIP.thrust * 9.81;
   if (burnsAll(trip)) return (a * p * Math.sqrt((2 * trip.km * 1000) / a)) / 1000;
   return speedShare(p) * topSpeedKms(trip);
 }
 
 /** Accelerating or braking, part-way through a trip. */
-export function phaseOf(trip: Trip, p: number): "accelerating" | "braking" | "matching her course" {
+export function phaseOf(trip: Trip, p: number): "accelerating" | "braking" | "matching her course" | "alongside her" {
   if (trip.path) return p < 0.5 ? "accelerating" : "matching her course";
+  if (trip.follow) return "alongside her";
   return burnsAll(trip) || p < 0.5 ? "accelerating" : "braking";
 }
 

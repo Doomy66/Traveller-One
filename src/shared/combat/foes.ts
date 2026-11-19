@@ -14,7 +14,7 @@
  */
 import { parsecs, type Universe, type World } from "../universe";
 
-export type FoeId = "pirates" | "vargr" | "raiders" | "zhodani" | "swordWorlds" | "rebels" | "terrorists" | "merchant" | "patrol";
+export type FoeId = "pirates" | "vargr" | "raiders" | "zhodani" | "swordWorlds" | "rebels" | "terrorists" | "merchant" | "patrol" | "hunters";
 
 export interface Temper {
   /** They hold fire, but for aimed shots up close, once the target's hull is down to this (1: always; a patrol fires only to disable). */
@@ -133,8 +133,13 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
   },
   patrol: {
     id: "patrol", label: "the system patrol", they: "the patrol", craft: "the patrol ship",
-    hail: "", comply: "", refuse: "Negative. Cut your drive and stand by to be boarded. You are under arrest.",
-    ships: [], names: [], skill: 2, better: 0.5,
+    // Their hail when they come for a ship on the watch lists (law.ts); a fight we start has none.
+    hail: "This is the system patrol. Your ship is named on the watch lists. Cut your drive and stand by to be boarded.",
+    comply: "They board and arrest the crew: the case goes before the court",
+    complied: "The ship heaved to; the patrol came aboard and arrested the crew.",
+    refuse: "Negative. Cut your drive and stand by to be boarded. You are under arrest.",
+    ships: [{ name: "Modular Cutter", weight: 2 }, { name: "Patrol Corvette", weight: 1 }],
+    names: ["Vigilant", "Steadfast", "Warden", "Lawgiver", "Sentinel", "Keeper", "Constant", "Resolute"], skill: 2, better: 0.5,
     temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.25, volley: 2 }, take: { cargo: false, credits: 0, arrest: true },
     outcomes: {
       surrendered: "We surrendered; the patrol boarded and arrested the crew.",
@@ -143,6 +148,25 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
       "pirates disabled": "The {ship} was disabled.",
       "pirates destroyed": "The {ship} was destroyed.",
       escaped: "We got clear of the patrol.",
+    },
+  },
+  // Sent to hunt pirates after an attack provoked a response (law.ts): mercenaries or a world's own warships,
+  // who want the crew alive for the court (and the bounty).
+  hunters: {
+    id: "hunters", label: "Pirate hunters", they: "the hunters", craft: "the hunters' ship",
+    hail: "Pirate vessel, you are wanted for piracy. Heave to and surrender. We'd rather take you alive.",
+    comply: "They board and arrest the crew: the case goes before the court",
+    complied: "The ship heaved to; the hunters came aboard and arrested the crew.",
+    ships: [{ name: "Patrol Corvette", weight: 3 }, { name: "Corsair", weight: 1 }, { name: "Gazelle", weight: 1 }],
+    names: ["Retribution", "Long Arm", "Justice Done", "Nemesis", "Hound of Rhylanor", "Steel Warrant", "Pursuit"],
+    skill: 2, better: 0.6, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.3, volley: 2 }, take: { cargo: false, credits: 0, arrest: true },
+    outcomes: {
+      surrendered: "We surrendered; the hunters boarded and arrested the crew.",
+      boarded: "The hunters fought their way aboard and arrested the crew.",
+      "pirates fled": "The hunters broke off.",
+      "pirates disabled": "The hunters' ship was disabled.",
+      "pirates destroyed": "The hunters' ship was destroyed.",
+      escaped: "We got clear of the hunters.",
     },
   },
 };

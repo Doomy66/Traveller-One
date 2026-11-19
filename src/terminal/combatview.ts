@@ -189,7 +189,8 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
         <dt>Thrust</dt><dd>${thrustNow(s, who)}${ours && s.turns.player.evade ? ` <span class="m">${s.turns.player.evade} kept to dodge</span>` : ""}</dd>
         <dt>Lock</dt><dd>${s.locks[who] ? `on ${ours ? "them" : "us"}` : "none"}</dd>
         ${mounts ? `<dt>Weapons</dt><dd>${mounts}</dd>` : ""}
-        ${crits.length ? `<dt>Damage</dt><dd>${crits.map(([k, v]) => `<span class="loss">${LOCATION_NAME[k]} ${v}</span>`).join(", ")}</dd>` : ""}</dl></div>`;
+        ${crits.length ? `<dt>Damage</dt><dd>${crits.map(([k, v]) => `<span class="loss">${LOCATION_NAME[k]} ${v}</span>`).join(", ")}</dd>` : ""}
+        ${ours && sh.down?.length ? `<dt>Down</dt><dd><span class="loss">${sh.down.map(esc).join(", ")}</span></dd>` : ""}</dl></div>`;
   };
   const button = (a: Action) => `<button type="button" class="${a.id === "done" ? "act" : a.id === "surrender" ? "small danger" : a.group === "react" ? "act react" : "small"}" data-act="${esc(a.id)}" ${a.disabled ? `disabled title="${esc(a.disabled)}"` : ""}>${esc(a.label)}${a.detail ? `<span class="m">${esc(a.detail)}</span>` : ""}</button>`;
 

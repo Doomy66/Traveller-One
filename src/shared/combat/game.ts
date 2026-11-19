@@ -24,6 +24,7 @@ import { cargoTons } from "../trade/market";
 import { levelOf } from "../software";
 import { piracyCourt } from "../trade/contraband";
 import type { ContactKind } from "../traffic";
+import { lawNow } from "../law";
 
 /** A fight's own dice, from where and when it began. */
 function seedOf(g: GameState, extra = 0): number {
@@ -51,6 +52,8 @@ export interface PirateStart {
   foe?: FoeId;
   /** Goods (D66) aboard that are contraband here: what a patrol's search finds. */
   illegal?: number[];
+  /** Whose law it is here (the world, and its Law Level): an arrest goes before its court. */
+  law?: { at: string; where: string; level: number };
 }
 
 /** Mulberry32 from a seed: close seeds still give unrelated ships. */
@@ -80,7 +83,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const canJump = how.canJump ?? (clear && !!g.ship.plot && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive"));
   const heldClock = g.ship.pausedAt === undefined;
   const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), ...(how.foe ? { foe: how.foe } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
-    ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}) };
+    ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}), ...(how.law ? { law: how.law } : {}) };
   const held = setPaused(stopFastForward(g), true);
   return { ...held, ship: { ...held.ship, combat, log: logged(g, `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${pirate.type} ${pirate.name} hailed us at ${range === "veryLong" ? "Very Long" : range[0]!.toUpperCase() + range.slice(1)} range. Red alert.`) } };
 }
@@ -262,7 +265,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       const fine = tons * 1_000 + (o === "complied" ? 0 : (Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2) * 10_000);
       ship = { ...ship, hold: ship.hold.filter((l) => !seized.includes(l)), credits: ship.credits - fine };
       lines.push(tons || fine ? `${they} searched the ship${tons ? `, seized ${tons} t of contraband` : ""}${fine ? ` and fined us Cr${fine.toLocaleString()}` : ""}.` : `${they} searched the ship, found nothing and let us go.`);
-    } else {
+    } else if (!take.arrest) {
       const took: string[] = [];
       if (take.cargo) { const p = plunder(ship, them.hold); ship = p.ship; took.push(...p.took); }
       if (take.spares && (ship.spares ?? 0) > 0) { took.push(`${ship.spares} t of spare parts`); ship = { ...ship, spares: 0 }; }
@@ -273,10 +276,15 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     }
   }
   // Arrested: a patrol that won a fight we started takes the crew before the court (trade/contraband.ts piracyCourt).
-  if ((o === "surrendered" || o === "boarded") && take.arrest && c.law) {
+  if ((o === "surrendered" || o === "boarded" || o === "complied") && take.arrest && c.law) {
     const fired = c.log.some((l) => l.side === "player" && (l.fx === "shot" || l.fx === "hit" || l.fx === "missile"));
     const hit = c.log.some((l) => l.side === "player" && l.fx === "hit");
-    ship.court = piracyCourt(g, c.law, `${fired ? "firing on" : "threatening"} the ${them.type} ${them.name}`, hit ? 3 : fired ? 1 : 0);
+    // Arrested in a fight we started: for that. Come for by the law (the watch lists): for what the Warning names.
+    const warned = lawNow(g).warning;
+    const what = c.by === "player" ? `${fired ? "firing on" : "threatening"} the ${them.type} ${them.name}` : warned ? `piracy: ${warned.why}` : "piracy";
+    const violence = Math.max(hit ? 3 : fired ? 1 : 0, c.by === "player" || !warned ? 0 : warned.violence >= 4 ? 3 : warned.violence >= 0 ? 1 : 0);
+    // Caught in the act (a fight we started) is proven; arrested on a Warning is not, yet.
+    ship.court = piracyCourt(g, c.law, what, violence, foe.id === "hunters" ? "Arrested by pirate hunters" : "Arrested by the system patrol", c.by === "player");
     lines.push(`Arrested, and held for ${c.law.where}'s court.`);
   }
   // A ship that yielded to us (or was crippled and gave up): we board her and take what our hold will carry, and her safe.
@@ -323,6 +331,19 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   if (o === "destroyed") ship.ended = { date: g.date, where: g.at, why: foe.id === "pirates" ? `destroyed by pirates (the ${them.type} ${them.name})` : `destroyed in a fight with the ${them.type} ${them.name}` };
   ship.log = logged(g, `${o ? outcomeText(c) : "The fight ended."}${c.round ? ` ${c.round} round${c.round === 1 ? "" : "s"}, ${fightTime(c.minutes + (c.dogfight?.on ? 0.1 : 6))}.` : ""}`, ...lines);
   return { ...g, ship };
+}
+
+/**
+ * How rough an attack of ours on a lawful ship was, as the Drinaxian Companion's Circumstance DM (p70): nobody
+ * harmed and only cargo taken -4; shots fired but nothing hit -2; some violence 0; her badly damaged or
+ * disabled +1; destroyed +4. A patrol fired on is worse: +2.
+ */
+export function attackCircumstance(c: CombatState): number {
+  const them = c.ships.pirate;
+  const fired = c.log.some((l) => l.side === "player" && (l.fx === "shot" || l.fx === "hit" || l.fx === "missile"));
+  const hit = them.hull < them.hullMax;
+  const base = c.outcome === "pirates destroyed" ? 4 : c.outcome === "pirates disabled" || them.hull < them.hullMax / 2 ? 1 : hit ? 0 : fired ? -2 : -4;
+  return base + (c.foe === "patrol" ? 2 : 0);
 }
 
 /** How long a fight took, for the log: minutes, or minutes and seconds. */

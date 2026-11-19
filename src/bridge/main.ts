@@ -806,6 +806,8 @@ async function main(): Promise<void> {
       if (fight) body += fight.outcome
         ? `<div class="pay">Fight over: see Weapons</div>`
         : `<div class="alert">Red alert · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range · see Weapons</div>`;
+      // Running dark: yellow alert, until the transponder is back on (Weapons).
+      if (g.ship.dark && !(fight && !fight.outcome)) body += `<div class="alert yellow">Yellow alert · running dark, transponder off · see Weapons</div>`;
       // An encounter waiting on the captain (Piloting deals with it).
       if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see Piloting</div>`;
       if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see Piloting</div>`;
@@ -914,7 +916,7 @@ async function main(): Promise<void> {
     const apply = (g: GameState) => {
       latest = g;
       pirateOut.set(g.ship.combat ?? null);
-      redAlert.set(!!g.ship.combat && !g.ship.combat.outcome);
+      redAlert.set(g.ship.combat && !g.ship.combat.outcome ? "red" : g.ship.dark ? "yellow" : null);
       applyFaults(g);
       showLeds(g);
       showWhere(g);

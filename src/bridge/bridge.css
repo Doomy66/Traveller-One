@@ -119,6 +119,7 @@ html, body {
 #where .pay { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color: #ffc96b; }
 #where .pay b { font-weight: 600; }
 #where .alert { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; font-weight: 600; color: #ff5a4a; animation: redalert 2s ease-in-out infinite; }
+#where .alert.yellow { color: #ffc24a; animation: none; }
 @keyframes redalert { 50% { opacity: 0.45; } }
 #where #pay { margin-left: 6px; padding: 1px 8px; background: transparent; color: #ffc96b; border: 1px solid #ffc96b; border-radius: 3px; font: 600 11px "Segoe UI", system-ui, sans-serif; cursor: pointer; pointer-events: auto; }
 #where #pay:hover:not([disabled]) { background: rgba(255, 201, 107, 0.18); }

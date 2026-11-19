@@ -14,7 +14,8 @@ import type { Body } from "./bodies";
 import type { GameState } from "./game";
 import { SHIP } from "./ship";
 import { bodyAt, pathState, pathTrip, positionOf, progress, tripPosition, tripVelocity, type Location, type Path, type Trip } from "./travel";
-import { contactFrame, contactTrack, type Contact } from "./traffic";
+import { contactFrame, contactTrack, runNow, type Contact } from "./traffic";
+import { gameNow } from "./clock";
 
 /** Near enough to fight: the most Weapons will start a fight at (Very Long). */
 export const CHASE_RANGE_KM = 50_000;
@@ -25,6 +26,22 @@ export interface Chase {
   date: string;
   hour: number;
   inRange?: boolean;
+  /** We've met her and kept (or tried to keep) alongside her: done once. */
+  following?: boolean;
+}
+
+/**
+ * Once we've met her, alongside her to the end of her run (a ship under way: she goes on, and so do we), ending
+ * in orbit where she docks or lands, or at the jump limit she jumps from. Null if she isn't under way, or the run
+ * is all but over.
+ */
+export function alongside(c: Contact, system: StarSystem, bodies: readonly Body[], hour: number): Trip | null {
+  const run = runNow(c, (l) => positionOf(l, system, bodies), hour);
+  if (!run || run.f0 > 0.98) return null;
+  const end: Location = run.to.mode === "docked" || run.to.mode === "landed" ? { mode: "orbit", body: run.to.mode === "docked" ? "main" : run.to.body } : run.to;
+  const a = positionOf(run.from, system, bodies), b = positionOf(end, system, bodies);
+  const hours = (1 - run.f0) * run.hours;
+  return { from: run.from, to: end, hours, realStart: gameNow(), realMs: Math.round(hours * 3_600_000), km: Math.hypot(a.x - b.x, a.y - b.y) * AU_KM, follow: { f0: run.f0, out: run.out } };
 }
 
 /** km/h² for each G of Thrust. */
