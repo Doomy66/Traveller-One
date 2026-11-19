@@ -19,6 +19,20 @@ const SKIN_FILE = {
 };
 const HAIRS = ["Hair_SimpleParted", "Hair_Buzzed", "Hair_Long", "Hair_Buns", "Hair_BuzzedFemale", "Hair_Beard"];
 
+/**
+ * Aslan and Vargr heads, from animal models (CC BY / CC BY-NC: LICENSE-heads.txt), their fur softened to the crew's
+ * painted look (scripts/heads). The lion's is the head as the animal holds it, on the body's Head bone (the head
+ * joint at the origin), its neck and mane curled down behind to the shoulders; the lioness's and wolf's are head and
+ * neck, the neck bent upright, on the neck bone (the neck's base at the origin). Muzzle along +Z, up +Y; each at this
+ * offset (metres), tilt (radians, nose down positive) and scale, set so the eyes are level with a human's. The body's
+ * own head goes (and its neck, for those on the neck bone).
+ */
+export const HEADS = {
+  lion: { file: "Head_Lion.glb", bone: "Head", at: [0, 0.06, 0], tilt: 0, yaw: -0.2, scale: 1.05 },
+  lioness: { file: "Head_Lioness.glb", bone: "neck_01", at: [0, -0.01, -0.03], tilt: 0.1, yaw: 0, scale: 0.78 },
+  wolf: { file: "Head_Wolf.glb", bone: "neck_01", at: [0, -0.05, -0.04], tilt: 0.1, yaw: 0, scale: 0.85 },
+} as const;
+
 export interface Figure {
   /** The figure's root: parent it where it should be. */
   root: B.TransformNode;
@@ -43,6 +57,7 @@ function partOf(bone: string): "skin" | "boots" | "uniform" {
 export class Figures {
   private bodies = new Map<string, B.AssetContainer>();
   private hairs = new Map<string, B.AssetContainer>();
+  private heads = new Map<string, Promise<B.AssetContainer>>();
   private anims: B.AssetContainer | null = null;
   private textures = new Map<string, { tex: Promise<B.Texture>; users: number }>();
   private images = new Map<string, Promise<HTMLImageElement>>();
@@ -64,13 +79,20 @@ export class Figures {
     return this.loaded;
   }
 
+  /** An animal head's model, loaded once. */
+  private headOf(kind: keyof typeof HEADS): Promise<B.AssetContainer> {
+    let h = this.heads.get(kind);
+    if (!h) { h = B.LoadAssetContainerAsync(DIR + HEADS[kind].file, this.scene); this.heads.set(kind, h); }
+    return h;
+  }
+
   /**
    * The body texture with a uniform painted on: every triangle the torso,
    * arms or legs move takes the uniform's colour, the feet are boots; head,
    * neck and hands keep their skin, tinted.
    */
   private uniformTexture(look: Look, mesh: B.Mesh, skeleton: B.Skeleton): { key: string; tex: Promise<B.Texture> } {
-    const key = `${look.body}|${look.skin}|${look.skinTint}|${look.uniform}`;
+    const key = `${look.body}|${look.skin}|${look.skinTint}|${look.uniform}|${look.fur ?? ""}`;
     const held = this.textures.get(key);
     if (held) { held.users++; return { key, tex: held.tex }; }
     const tex = (async () => {
@@ -102,7 +124,8 @@ export class Figures {
       const layer = document.createElement("canvas");
       layer.width = layer.height = size;
       const lc = layer.getContext("2d")!;
-      for (const [what, fill] of [["uniform", look.uniform], ["boots", "#16181c"]] as const) {
+      // Fur (an Aslan's or a Vargr's) painted over the skin, flat like the uniform.
+      for (const [what, fill] of [["uniform", look.uniform], ["boots", "#16181c"], ...(look.fur ? [["skin", look.fur] as const] : [])] as const) {
         lc.fillStyle = fill;
         lc.strokeStyle = fill;
         lc.lineWidth = 2;
@@ -174,7 +197,8 @@ export class Figures {
     }
     // Hair, in the rest pose, then fixed to the head so it moves with it.
     const head = bones.get("Head")!;
-    for (const h of [look.hair, ...(look.beard ? ["Hair_Beard"] : [])]) {
+    if (look.head) await this.animalHead(look.head, name, bones.get(HEADS[look.head].bone)!, skeleton, meshes);
+    for (const h of look.head ? [] : [look.hair, ...(look.beard ? ["Hair_Beard"] : [])]) {
       const hi = this.hairs.get(h)!.instantiateModelsToScene((n) => `${n}-${name}`, true);
       const hroot = hi.rootNodes[0] as B.TransformNode;
       hroot.parent = root.parent;
@@ -218,6 +242,8 @@ export class Figures {
     return {
       root, meshes, bones, pose,
       dispose: () => {
+        // An animal head's material is the shared model's: kept for the next figure.
+        for (const m of meshes) if (m.metadata?.animalHead) m.material = null;
         pose.stop(); pose.dispose();
         // The cloned materials go with the meshes; the painted texture only when no one else wears it.
         for (const m of meshes) m.material?.dispose(false, false);
@@ -227,5 +253,43 @@ export class Figures {
         if (texKey) this.release(texKey);
       },
     };
+  }
+
+  /**
+   * An Aslan's or a Vargr's head and neck in place of the human ones: the body's own head and neck (the triangles
+   * their bones move, on a copy of the shared geometry), eyes and eyebrows go, and the animal's is fixed to the neck.
+   */
+  private async animalHead(kind: keyof typeof HEADS, name: string, neck: B.TransformNode, skeleton: B.Skeleton, meshes: B.AbstractMesh[]): Promise<void> {
+    const onNeck = HEADS[kind].bone === "neck_01";
+    const gone = new Set(skeleton.bones.flatMap((b, i) => (b.name === "Head" || (onNeck && b.name === "neck_01") ? [i] : [])));
+    for (const m of [...meshes]) {
+      const mat = m.material as B.PBRMaterial | null;
+      if (/Eyes|Hair/.test(mat?.name ?? "") || /Eyebrows|Eyes/.test(m.name)) {
+        m.setEnabled(false);
+        continue;
+      }
+      if (!(m instanceof B.Mesh) || !/Superhero/.test(mat?.name ?? "")) continue;
+      m.makeGeometryUnique();
+      const bi = m.getVerticesData(B.VertexBuffer.MatricesIndicesKind)!, bw = m.getVerticesData(B.VertexBuffer.MatricesWeightsKind)!;
+      const onHead = (v: number) => { let s = 0; for (let k = 0; k < 4; k++) if (gone.has(bi[v * 4 + k]!)) s += bw[v * 4 + k]!; return s > 0.5; };
+      const idx = m.getIndices()!, kept: number[] = [];
+      for (let i = 0; i < idx.length; i += 3) if (!onHead(idx[i]!) || !onHead(idx[i + 1]!) || !onHead(idx[i + 2]!)) kept.push(idx[i]!, idx[i + 1]!, idx[i + 2]!);
+      m.setIndices(kept);
+    }
+    const c = await this.headOf(kind), h = HEADS[kind];
+    const inst = c.instantiateModelsToScene((n) => `${n}-${name}`, false);
+    for (const m of (inst.rootNodes[0] as B.TransformNode).getChildMeshes(false)) {
+      // Straight onto the bone, in its own frame (glTF's both: up +Y, forward +Z), then placed.
+      m.parent = neck;
+      m.position.set(h.at[0], h.at[1], h.at[2]);
+      m.rotationQuaternion = null;
+      m.rotation.set(h.tilt, h.yaw, 0);
+      m.scaling.setAll(h.scale);
+      m.isPickable = false;
+      m.receiveShadows = true;
+      m.metadata = { animalHead: true };
+      meshes.push(m);
+    }
+    (inst.rootNodes[0] as B.TransformNode).dispose(true);
   }
 }

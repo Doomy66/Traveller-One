@@ -69,6 +69,10 @@ The save lives in `%APPDATA%\TravellerOne`; Settings can save and load it as a
   `public/assets/megakit/LICENSE.txt`.
 - Universal Base Characters and Universal Animation Library (Standard) by
   Quaternius, CC0, for the crew.
+- Aslan and Vargr heads, cut from Sketchfab animal models: "Lion" by kenchoo
+  (after daniel.jibi), CC BY 4.0; "Lioness" by WildMesh_3D, CC BY-NC 4.0; "Grey
+  Wolf Rebuilt" by kenchoo (after Xfdfgd), CC BY 4.0.
+  `public/assets/crew/LICENSE-heads.txt`.
 - Hangar Interior HDRI from Poly Haven, CC0.
 - The icon's planet glyph is from Tabler Icons by Paweł Kuna, MIT
   (`public/LICENSE-tabler-icons.txt`), on the same tile as the sister apps'

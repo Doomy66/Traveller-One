@@ -2127,7 +2127,6 @@ function office(): () => void {
           <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
           <p class="where">${esc(rolesText(m))}<br>${esc(m.species)} · ${esc(m.gender)} · age ${m.age}</p>
           <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} a month</dd></dl>
-          ${avatars && m.species !== "human" ? `<p class="note">Shown as a human: there is no ${esc(m.species)} figure yet.</p>` : ""}
         </div>
       </div>
       <h3>Skills${role ? ` <span class="m">for ${esc((() => { try { return standardRoles().find((r) => r.id === role)?.name ?? role; } catch { return role; } })())}</span>` : ""}</h3>${skillsHtml(m, role)}

@@ -1,0 +1,21 @@
+Aslan and Vargr heads (Head_Lion.glb, Head_Lioness.glb, Head_Wolf.glb)
+
+Each is the head and neck of a free animal model from Sketchfab: the neck bent
+upright, cut off at the shoulders, the whiskers taken off, and the fur texture
+softened to a painted look (scripts/heads/cut.mjs).
+
+Head_Lion.glb
+  "Lion" by kenchoo, https://sketchfab.com/3d-models/lion-66be3258e2d64f32af2b73b2ecd47637
+  a rigged rebuild of "Lion" by daniel.jibi, https://sketchfab.com/3d-models/lion-f94d39b60c5846148b63b523c8e85ed4
+  Licence: Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+
+Head_Lioness.glb
+  "LIONESS - Realistic 3D Model (Demo - Free)" by WildMesh_3D,
+  https://sketchfab.com/3d-models/lioness-realistic-3d-model-demo-free-51e60bf5fe37445e91093b4b00a5b0aa
+  Licence: Creative Commons Attribution-NonCommercial 4.0 (CC BY-NC 4.0),
+  https://creativecommons.org/licenses/by-nc/4.0/
+
+Head_Wolf.glb
+  "Grey Wolf Rebuilt" by kenchoo, https://sketchfab.com/3d-models/grey-wolf-rebuilt-c0fd1738fa31413b906e2914f5a332b9
+  a rigged rebuild of "Grey Wolf" by Xfdfgd, https://sketchfab.com/3d-models/grey-wolf-6a9f281a9fb344f3a7b8bcab3c6f4c9a
+  Licence: Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/

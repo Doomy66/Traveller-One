@@ -45,6 +45,10 @@ export interface Look {
   beard: boolean;
   hairColour: string;
   uniform: string;
+  /** An Aslan's or a Vargr's head (figure.ts HEADS), in place of the human one; none for a human. */
+  head?: "lion" | "lioness" | "wolf";
+  /** Their fur's colour, painted over the hands (and whatever else of the body's skin shows). */
+  fur?: string;
 }
 
 /** The person's key: the same as crew.ts's (name, UPP, age). */
@@ -89,9 +93,20 @@ function aged(hex: string, age: number): string {
   return `#${c.map((v) => Math.round(v + (target - v) * grey).toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** Fur, painted over the hands (the head is the animal's own): tawny for Aslan, mid to dark grey for Vargr. */
+const FUR = { aslan: ["#b98a4e", "#a87a42", "#c49558"], vargr: ["#5e5f63", "#505155", "#6a6b6f"] } as const;
+
 export function lookOf(p: Person): Look {
   const pick = picker(personKey(p));
   const body: Look["body"] = /^f/i.test(p.gender) ? "Female" : /^m/i.test(p.gender) ? "Male" : pick(["Male", "Female"] as const);
+  // Aslan (a lion's head, a lioness's for a woman) and Vargr (a grey wolf's): no hair or beard, fur on the hands.
+  const kind = /aslan/i.test(p.species) ? "aslan" : /vargr/i.test(p.species) ? "vargr" : null;
+  if (kind) {
+    return {
+      body, skin: "Light", skinTint: "#ffffff", fur: pick(FUR[kind]), hair: "", beard: false, hairColour: "#000000",
+      uniform: UNIFORM_BY_POST[p.post] ?? "#3c3f46", head: kind === "vargr" ? "wolf" : body === "Female" ? "lioness" : "lion",
+    };
+  }
   const skin = pick(["Dark", "Light"] as const);
   const hair = pick(body === "Male" ? HAIR_MALE : HAIR_FEMALE);
   return {
