@@ -15,6 +15,13 @@
  *   make, and one more at random (1D on the table's sixth row; 66, Exotics,
  *   is left out). Prices are the book's. A good banned locally sells at the
  *   higher of its Sale DM and the world's Law Level less the ban's.
+ * - The trade lanes' DM (house rule, market.ts laneDM) is left out here. The
+ *   lanes count the lawful traffic a port turns round: what comes in on them
+ *   is on a manifest, and a busy port's goods compete because buyers can
+ *   shop around in the open. Contraband comes in however the smugglers
+ *   bring it, a busy port watches its docks more closely, and a buyer on the
+ *   black market can't shop around; the illegal goods' own trade-code DMs
+ *   and a local ban's Law Level already price how scarce and wanted it is.
  *
  * Getting caught:
  * - On the first approach to a starport in a system, 2D (DM-1 for a
@@ -37,7 +44,7 @@
 import { parsecs, type Universe, type World } from "../universe";
 import { addDays, addTask, fastForwardTo, type Court, type GameState, type Lot, type Sentence } from "../game";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
-import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, expectedPct, periodOf, THREE_D, type Dealer, type Offer, type Prospect } from "./market";
+import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, periodOf, prospectFrom, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
 import { spanD } from "../rules";
 import { skillOf, readCrew, type CrewMember } from "../crew";
@@ -240,14 +247,14 @@ export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], i
     { label: `Selling ${lot.name}`, hours: spanD(1) });
 }
 
-/** What contraband bought at `paid` should fetch on a world's black market, or null if it has none or the good is legal there. */
+/**
+ * What contraband bought at `paid` should fetch on a world's black market, or null if it has none or the good is
+ * legal there: the average of the roll, its 25th to 75th percentile, and the chance of covering the cost, after
+ * the dealer's cut. It takes a supplier found there (Streetwise 8+, or a fixer at 20%), which isn't certain.
+ */
 export function blackProspectAt(here: World, w: World, jumps: number, good: Good, paid: number, dealer: Dealer): Prospect | null {
   if (!hasBlackMarket(w) || banOf(good, w.profile.law) === null) return null;
-  const dm = dealer.dm + blackSaleDM(good, w) - SUPPLIER_BROKER;
-  const price = Math.round(good.base * expectedPct(SALE_PCT, dm) / 1000) * 10;
-  let n = 0;
-  for (let t = 3; t <= 18; t++) if (good.base * pctFor(SALE_PCT, t + dm) / 100 * (1 - dealer.cut) >= paid) n += THREE_D[t]!;
-  return { world: w, parsecs: parsecs(here, w), jumps, price, profit: price - paid, chance: n / 216 };
+  return prospectFrom(here, w, jumps, good, paid, dealer.dm + blackSaleDM(good, w) - SUPPLIER_BROKER, dealer.cut, 0);
 }
 
 /** Where contraband bought at `paid` should sell at a profit on a black market: within two jumps (three if none nearer pays). */

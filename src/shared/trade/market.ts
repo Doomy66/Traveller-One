@@ -10,7 +10,10 @@
  *   10% of the gross).
  * - For every good, the expected sale price at the worlds within two jumps
  *   (three if nothing nearer pays) where it would turn a profit, from the
- *   average of the price roll there.
+ *   average of the price roll there, with the likely range (the 25th to 75th
+ *   percentile of the roll) and the chance it covers the cost.
+ * - Trade lanes move prices (house rule, laneDM below): busy lanes bring
+ *   goods in and buyers compete, quiet ones leave a world short.
  * - Freight and mail are offered for each world within one jump, with Far
  *   Trader's route numbers as the referee's DM; they are delivered and paid
  *   for automatically on arrival at the destination's starport.
@@ -37,6 +40,7 @@ import {
 import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
 import { fuelPlanFor, plotFuelledCourse } from "../route";
 import { trafficOf } from "../traffic";
+import { arrivalsAt } from "../lanes";
 import { advisoryDM, lawNow } from "../law";
 
 // ---- Dice, seeded -------------------------------------------------------------
@@ -73,6 +77,13 @@ export function expectedPct(table: readonly number[], dm: number): number {
   return sum / 216;
 }
 
+/** The 3D total at a percentile (0 to 1): the lowest total that many of the rolls come to or under. 25%: 8, 75%: 13. */
+export function threeDAt(q: number): number {
+  let n = 0;
+  for (let t = 3; t <= 18; t++) { n += THREE_D[t]!; if (n >= q * 216) return t; }
+  return 18;
+}
+
 // ---- Worlds and goods ------------------------------------------------------------
 
 /** A world's trade codes, with its travel zone as the goods table uses it. */
@@ -92,6 +103,59 @@ export function dmFor(list: Good["buy"], codes: Set<Code>): number {
 /** Whether a world has a starport to trade at. */
 export function canTrade(w: World): boolean {
   return "ABCDE".includes(w.profile.starport);
+}
+
+// ---- Trade lanes -------------------------------------------------------------------
+
+/**
+ * Ships a day (lanes.ts arrivalsAt) at which a world's lanes count as quiet, busy and very busy.
+ *
+ * House rule: the book prices goods by trade code alone. Here the trade lanes count too. Where busy lanes bring
+ * ships in, goods are plentiful and sellers compete: DM+1 on the Purchase roll (cheaper), and with buyers well
+ * supplied, DM-1 on the Sale roll; very busy, +2 and -2. At the end of quiet lanes, or none, goods are scarce:
+ * DM-1 on the Purchase roll (dearer) and DM+1 on the Sale roll.
+ *
+ * The thresholds suit the Spinward Marches as lanes.ts works them out: the ports' caps hold arrivals to 80 a day
+ * at most, and only the very busiest hub or two come near Far Trader's "major route" 50, so 50 would be a DM
+ * nobody gets. Of the 425 worlds with a starport, the median has about 4 ships a day; nearly a quarter (about
+ * 100, nearly all class C to E ports off the main routes) have under 1, and are quiet; about one in ten (around
+ * 50, the class A hubs and a few B: Jewell, Efate, Glisten...) have 12 or more, and are busy; about 10 have 20 or
+ * more (Rhylanor, Darrian, Porozlo, Mire...), and are very busy. The rest, about two in three, have no DM. A DM of
+ * 1 is one step on the price table, about 5% of the base price in the middle of it, so the lanes nudge a trade
+ * rather than make one.
+ */
+export const LANES = { quiet: 1, busy: 12, veryBusy: 20 };
+
+export interface LaneDM {
+  /** Ships a day arriving on all the world's lanes. */
+  ships: number;
+  /** DM on the Purchase roll there: plus is cheaper. */
+  buy: number;
+  /** DM on the Sale roll there: minus is a poorer offer. */
+  sell: number;
+  /** "busy lanes (14 ships a day)", "no trade lanes" */
+  label: string;
+}
+
+/** "14 ships a day", "0.4 ships a day", "1 ship a day" */
+function shipsText(n: number): string {
+  const v = n >= 10 ? Math.round(n) : Math.round(n * 10) / 10;
+  return `${v} ship${v === 1 ? "" : "s"} a day`;
+}
+
+/** A world's trade lanes as a DM to the price rolls there (house rule: LANES). */
+export function laneDM(u: Universe, w: World): LaneDM {
+  const ships = arrivalsAt(u, w);
+  const n = ships >= LANES.veryBusy ? 2 : ships >= LANES.busy ? 1 : ships < LANES.quiet ? -1 : 0;
+  const label = ships <= 0 ? "no trade lanes"
+    : `${n === 2 ? "very busy" : n === 1 ? "busy" : n === -1 ? "quiet" : "steady"} lanes (${shipsText(ships)})`;
+  return { ships, buy: n, sell: n ? -n : 0, label };
+}
+
+/** "busy lanes (14 ships a day) +1": the lanes' DM to one side of the deal, for the player; "" if none. */
+export function laneWhy(l: LaneDM, side: "buy" | "sell"): string {
+  const dm = l[side];
+  return dm ? `${l.label} ${dm > 0 ? "+" : "−"}${Math.abs(dm)}` : "";
 }
 
 /** Where the ship can trade now: docked at the highport or landed at a starport. */
@@ -167,14 +231,23 @@ export function localBroker(w: World, period: number): Dealer & { skill: number 
   return { name: `a local broker (Broker ${skill})`, dm: skill + LOCAL_BROKER.dm, cut: LOCAL_BROKER.cut, skill };
 }
 
-/** Who deals for the ship at this world now: the local broker if one is hired, else the crew's. */
-export function dealerAt(g: GameState, w: World, crew: readonly CrewMember[]): Dealer {
-  const d = g.ship.market?.[`${w.at}|${periodOf(g.date)}|broker`] ? localBroker(w, periodOf(g.date)) : crewBroker(crew);
+/** A black-listed ship (an older ship's quirk) deals at DM-1; a famous trader at DM+1 where it has traded before. */
+function quirkDM(g: GameState, w: World): number {
   const q = g.ship.quirks ?? [];
-  // A black-listed ship (an older ship's quirk) deals at DM-1; a famous trader at DM+1 where it has traded before.
-  // Unpaid crew deal badly; a hired local broker doesn't care.
-  const unhappy = g.ship.market?.[`${w.at}|${periodOf(g.date)}|broker`] ? 0 : moraleDM(g);
-  return { ...d, dm: d.dm + unhappy - (q.includes("blacklisted") ? 1 : 0) + (q.includes("famous") && (g.ship.tradedAt ?? []).includes(w.at) ? 1 : 0) };
+  return -(q.includes("blacklisted") ? 1 : 0) + (q.includes("famous") && (g.ship.tradedAt ?? []).includes(w.at) ? 1 : 0);
+}
+
+/** The crew's broker dealing at a world: their skill, the ship's quirks there, and the crew's morale (unpaid crew deal badly). */
+export function crewDealerAt(g: GameState, w: World, crew: readonly CrewMember[]): Dealer {
+  const d = crewBroker(crew);
+  return { ...d, dm: d.dm + moraleDM(g) + quirkDM(g, w) };
+}
+
+/** Who deals for the ship at this world now: the local broker if one is hired (who doesn't care about the crew's pay), else the crew's. */
+export function dealerAt(g: GameState, w: World, crew: readonly CrewMember[]): Dealer {
+  if (!g.ship.market?.[`${w.at}|${periodOf(g.date)}|broker`]) return crewDealerAt(g, w, crew);
+  const d = localBroker(w, periodOf(g.date));
+  return { ...d, dm: d.dm + quirkDM(g, w) };
 }
 
 /** A Famous trader (an older ship's quirk): shippers and passengers seek it out, DM+1 to their traffic. */
@@ -199,33 +272,28 @@ export function spoiledPct(g: GameState, lot: Lot): number {
 
 // ---- Prices ----------------------------------------------------------------------
 
-/** What the supplier asks, % of base: 3D + dealer + Purchase DM - Sale DM - the supplier's Broker 2. */
-export function purchasePct(w: World, period: number, good: Good, dealer: Dealer): number {
+/** The DM on the supplier's 3D: dealer + Purchase DM - Sale DM - the supplier's Broker 2 + the lanes' (house rule). */
+export function purchaseDM(u: Universe, w: World, good: Good, dealer: Dealer): number {
   const codes = codesOf(w);
+  return dealer.dm + dmFor(good.buy, codes) - dmFor(good.sell, codes) - SUPPLIER_BROKER + laneDM(u, w).buy;
+}
+
+/** The DM on a buyer's 3D: dealer + Sale DM - Purchase DM - the buyer's Broker 2 + the lanes' (house rule). */
+export function saleDM(u: Universe, w: World, good: Good, dealer: Dealer): number {
+  const codes = codesOf(w);
+  return dealer.dm + dmFor(good.sell, codes) - dmFor(good.buy, codes) - SUPPLIER_BROKER + laneDM(u, w).sell;
+}
+
+/** What the supplier asks, % of base. */
+export function purchasePct(u: Universe, w: World, period: number, good: Good, dealer: Dealer): number {
   const r = dice(w.at, period, "buy", good.d66).roll(3);
-  return pctFor(PURCHASE_PCT, r + dealer.dm + dmFor(good.buy, codes) - dmFor(good.sell, codes) - SUPPLIER_BROKER);
+  return pctFor(PURCHASE_PCT, r + purchaseDM(u, w, good, dealer));
 }
 
-/** What a buyer offers, % of base: 3D + dealer + Sale DM - Purchase DM - the buyer's Broker 2. */
-export function salePct(w: World, period: number, good: Good, dealer: Dealer): number {
-  const codes = codesOf(w);
+/** What a buyer offers, % of base. */
+export function salePct(u: Universe, w: World, period: number, good: Good, dealer: Dealer): number {
   const r = dice(w.at, period, "sell", good.d66).roll(3);
-  return pctFor(SALE_PCT, r + dealer.dm + dmFor(good.sell, codes) - dmFor(good.buy, codes) - SUPPLIER_BROKER);
-}
-
-/** The chance (0 to 1) a buyer at a world offers at least `paid` a ton for a good, with this dealer. */
-export function saleChance(w: World, good: Good, dealer: Dealer, paid: number): number {
-  const codes = codesOf(w);
-  const dm = dealer.dm + dmFor(good.sell, codes) - dmFor(good.buy, codes) - SUPPLIER_BROKER;
-  let n = 0;
-  for (let t = 3; t <= 18; t++) if (good.base * pctFor(SALE_PCT, t + dm) / 100 * (1 - dealer.cut) >= paid) n += THREE_D[t]!;
-  return n / 216;
-}
-
-/** What a buyer at a world should offer on average, % of base, with the crew's broker. */
-export function expectedSalePct(w: World, good: Good, dealer: Dealer): number {
-  const codes = codesOf(w);
-  return expectedPct(SALE_PCT, dealer.dm + dmFor(good.sell, codes) - dmFor(good.buy, codes) - SUPPLIER_BROKER);
+  return pctFor(SALE_PCT, r + saleDM(u, w, good, dealer));
 }
 
 /** A world's edge for a good, buying or selling: the net DM and what makes it up. */
@@ -240,14 +308,17 @@ export interface GoodGuide {
   sellNear: Edge[];
 }
 
-/** "+5 Industrial, −3 Non-Industrial": the largest DM from each list that applies, the other list's counting against. */
-function edgeWhy(codes: Set<Code>, forList: Good["buy"], againstList: Good["buy"]): { dm: number; why: string } {
+/**
+ * "+5 Industrial, −3 Non-Industrial, busy lanes (14 ships a day) +1": the largest DM from each list that applies,
+ * the other list's counting against, and the lanes' DM on that side of the deal.
+ */
+function edgeWhy(codes: Set<Code>, forList: Good["buy"], againstList: Good["buy"], lane: LaneDM, side: "buy" | "sell"): { dm: number; why: string } {
   const best = (list: Good["buy"]) => Object.entries(list).filter(([c]) => codes.has(c as Code))
     .sort((a, b) => b[1]! - a[1]!)[0] as [Code, number] | undefined;
   const f = best(forList), a = best(againstList);
   const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
-  const parts = [f ? `${sign(f[1])} ${CODE_NAMES[f[0]]}` : "", a ? `${sign(-a[1])} ${CODE_NAMES[a[0]]}` : ""].filter(Boolean);
-  return { dm: (f?.[1] ?? 0) - (a?.[1] ?? 0), why: parts.join(", ") };
+  const parts = [f ? `${sign(f[1])} ${CODE_NAMES[f[0]]}` : "", a ? `${sign(-a[1])} ${CODE_NAMES[a[0]]}` : "", laneWhy(lane, side)].filter(Boolean);
+  return { dm: (f?.[1] ?? 0) - (a?.[1] ?? 0) + lane[side], why: parts.join(", ") };
 }
 
 /** The goods guide for a good, from where the ship is: the worlds within two jumps (and here). */
@@ -262,38 +333,77 @@ export function goodGuide(u: Universe, here: World, good: Good, max = 3): GoodGu
     produced: good.available === "all" ? "any world with a starport" : `${good.available.map((c) => CODE_NAMES[c]).join(", ").replace(/, ([^,]*)$/, " or $1")} worlds`,
     buyCodes: byDm(good.buy),
     sellCodes: byDm(good.sell),
-    buyNear: ranked(near.filter(makes).map((w) => ({ world: w, jumps: jumps(w), ...edgeWhy(codesOf(w), good.buy, good.sell) }))),
-    sellNear: ranked(near.filter((w) => banOf(good, w.profile.law) === null).map((w) => ({ world: w, jumps: jumps(w), ...edgeWhy(codesOf(w), good.sell, good.buy) }))),
+    buyNear: ranked(near.filter(makes).map((w) => ({ world: w, jumps: jumps(w), ...edgeWhy(codesOf(w), good.buy, good.sell, laneDM(u, w), "buy") }))),
+    sellNear: ranked(near.filter((w) => banOf(good, w.profile.law) === null).map((w) => ({ world: w, jumps: jumps(w), ...edgeWhy(codesOf(w), good.sell, good.buy, laneDM(u, w), "sell") }))),
   };
 }
 
+/**
+ * Where a good should sell, and for how much: every figure the money in hand, Cr a ton, after the dealer's cut
+ * and what spoils, against what was actually paid (a local broker's cut on buying included). The sale there is a
+ * 3D roll, so the expected figure is its average, and the range is what the 25th and 75th percentile rolls
+ * give: half the time the offer falls between them.
+ */
 export interface Prospect {
   world: World;
   parsecs: number;
   jumps: number;
-  /** Expected sale, Cr per ton. */
+  /** Expected sale, Cr per ton: the average of the roll. */
   price: number;
   /** Expected profit on what was paid, Cr per ton. */
   profit: number;
+  /** The profit a ton on a poorish roll (25th percentile, 8 on 3D) and a goodish one (75th, 13 on 3D). */
+  low: number;
+  high: number;
   /** The chance the offer there at least covers what was paid (the 3D roll swings it a long way). */
   chance: number;
+  /** The lanes' DM to the sale there (none on a black market). */
+  lane?: LaneDM;
 }
+
+/** Expected spoilage in a Tainted cargo bay, as a fraction: 1D x 10% averages 35%. */
+export const EXPECTED_SPOIL = 0.35;
+
+/** What a good bought now would lose to spoiling before it is sold, as a fraction: expected, as the roll is not yet made. */
+export function expectedSpoil(g: GameState, good: Good): number {
+  return PERISHABLE.has(good.d66) && (g.ship.quirks ?? []).includes("tainted") ? EXPECTED_SPOIL : 0;
+}
+
+/** A sale's prospect from the DM on its 3D: the average, the 25th to 75th percentile, and the chance of covering `paid`. */
+export function prospectFrom(here: World, w: World, jumps: number, good: Good, paid: number,
+  dm: number, cut: number, spoiled: number, lane?: LaneDM): Prospect {
+  const net = (t: number) => good.base * pctFor(SALE_PCT, t + dm) / 100 * (1 - spoiled) * (1 - cut);
+  let sum = 0, n = 0;
+  for (let t = 3; t <= 18; t++) { sum += THREE_D[t]! * net(t); if (net(t) >= paid) n += THREE_D[t]!; }
+  // Averages and estimates, so to the nearest Cr10: no false precision.
+  const r10 = (x: number) => Math.round(x / 10) * 10;
+  const price = r10(sum / 216);
+  return { world: w, parsecs: parsecs(here, w), jumps, price, profit: price - paid,
+    low: r10(net(threeDAt(0.25)) - paid), high: r10(net(threeDAt(0.75)) - paid), chance: n / 216, ...(lane ? { lane } : {}) };
+}
+
+/** What a good bought at `paid` Cr a ton should fetch on a world's open market, with this dealer there, `spoiled` of it lost. */
+export function prospectAt(u: Universe, here: World, w: World, jumps: number, good: Good, paid: number, dealer: Dealer, spoiled = 0): Prospect {
+  return prospectFrom(here, w, jumps, good, paid, saleDM(u, w, good, dealer), dealer.cut, spoiled, laneDM(u, w));
+}
+
+/** The dealer at each world: one for all, or as each world has it (the ship's quirks count where it has traded). */
+export type DealerFor = Dealer | ((w: World) => Dealer);
 
 /**
  * Where a good bought at `paid` Cr a ton should sell at a profit: the worlds
- * within two jumps of the ship's drive (three if none nearer pays), best first.
+ * within two jumps of the ship's drive (three if none nearer pays), best first
+ * by expected profit. The open market takes any amount at its price (the book
+ * has no limit on what a buyer takes), so the profit a ton holds for the lot.
  */
-export function prospects(u: Universe, here: World, good: Good, paid: number, dealer: Dealer, max = 4): Prospect[] {
+export function prospects(u: Universe, here: World, good: Good, paid: number, dealer: DealerFor, spoiled = 0, max = 4): Prospect[] {
   const reach = Math.max(1, SHIP.jump);
+  const at = typeof dealer === "function" ? dealer : () => dealer;
   const within = (jumps: number) => u.worlds
     .filter((w) => w !== here && canTrade(w) && banOf(good, w.profile.law) === null)
     .map((w) => ({ w, pc: parsecs(here, w) }))
     .filter(({ pc }) => pc <= reach * jumps)
-    .map(({ w, pc }) => {
-      // An average, so to the nearest Cr10: no false precision.
-      const price = Math.round(good.base * expectedSalePct(w, good, dealer) / 1000) * 10;
-      return { world: w, parsecs: pc, jumps: Math.ceil(pc / reach), price, profit: price - paid, chance: saleChance(w, good, dealer, paid) };
-    })
+    .map(({ w, pc }) => prospectAt(u, here, w, Math.ceil(pc / reach), good, paid, at(w), spoiled))
     .filter((p) => p.profit > 0)
     .sort((a, b) => b.profit - a.profit || a.parsecs - b.parsecs);
   const near = within(2);
@@ -317,14 +427,14 @@ function prune(market: Record<string, number>, period: number): Record<string, n
 }
 
 /** Buy tons of a good here at the supplier's price. Throws, saying why, if it cannot. */
-export function buy(g: GameState, w: World, crew: readonly CrewMember[], d66: number, tons: number): GameState {
+export function buy(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], d66: number, tons: number): GameState {
   const period = periodOf(g.date);
   const offer = marketOf(w, period, g.ship.market).find((o) => o.good.d66 === d66);
   if (!offer || offer.tons <= 0) throw new Error("The supplier has none left.");
   if (tons > offer.tons) throw new Error(`The supplier has only ${offer.tons} tons.`);
   if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`);
   const dealer = dealerAt(g, w, crew);
-  const perTon = Math.round(offer.good.base * purchasePct(w, period, offer.good, dealer) / 100);
+  const perTon = Math.round(offer.good.base * purchasePct(u, w, period, offer.good, dealer) / 100);
   const cost = Math.round(perTon * tons * (1 + dealer.cut));
   if (cost > g.ship.credits) throw new Error(`That costs Cr${cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
   const market = prune(g.ship.market ?? {}, period);
@@ -338,11 +448,11 @@ export function buy(g: GameState, w: World, crew: readonly CrewMember[], d66: nu
 }
 
 /** What a lot of goods would fetch here now: Cr, after any broker's cut. */
-export function saleValue(g: GameState, w: World, crew: readonly CrewMember[], lot: Lot): { perTon: number; total: number; pct: number; spoiled: number } {
+export function saleValue(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], lot: Lot): { perTon: number; total: number; pct: number; spoiled: number } {
   if (lot.kind !== "goods") return { perTon: 0, total: 0, pct: 0, spoiled: 0 };
   const good = GOODS.find((x) => x.d66 === lot.d66)!;
   const dealer = dealerAt(g, w, crew);
-  const pct = salePct(w, periodOf(g.date), good, dealer);
+  const pct = salePct(u, w, periodOf(g.date), good, dealer);
   // What has spoiled in a tainted bay is worth nothing.
   const spoiled = spoiledPct(g, lot);
   const perTon = Math.round(good.base * pct / 100 * (1 - spoiled / 100));
@@ -350,11 +460,11 @@ export function saleValue(g: GameState, w: World, crew: readonly CrewMember[], l
 }
 
 /** Sell a lot of goods here. */
-export function sell(g: GameState, w: World, crew: readonly CrewMember[], index: number): GameState {
+export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number): GameState {
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") return g;
   if (banOf(GOODS.find((x) => x.d66 === lot.d66)!, w.profile.law) !== null) throw new Error(`${lot.name} can't be sold openly at ${w.name}: only on the black market.`);
-  const v = saleValue(g, w, crew, lot);
+  const v = saleValue(g, u, w, crew, lot);
   const gain = v.total - lot.paid * lot.tons;
   const sold: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index), tradedAt: tradedHere(g, w),
     log: logged(g, `Sold ${lot.tons} t of ${lot.name} at ${w.name} for Cr${v.total.toLocaleString()}${v.spoiled ? ` (${v.spoiled}% spoiled in the tainted bay)` : ""} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } };

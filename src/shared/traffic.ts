@@ -27,14 +27,14 @@
  * the same from both windows and from one look to the next.
  */
 import { AU_KM } from "@planethex/gen/jump";
-import { parsecs, type Universe, type World } from "./universe";
+import { type Universe, type World } from "./universe";
 import type { Body } from "./bodies";
 import { portOf } from "./bodies";
 import { starportOf } from "./starport";
 import { clearOf, along, LOCAL_KM, type Location } from "./travel";
 import { systemOfWorld } from "./universe";
 import { bodiesOf, bodyByKey } from "./bodies";
-import { btnOf } from "./trade/fartrader";
+import { lanesOf, otherEnd, shipsForBtn, type Lane } from "./lanes";
 import { SHIP } from "./ship";
 import { bestFor, skillOf, type CrewMember } from "./crew";
 import type { GameState } from "./game";
@@ -54,18 +54,16 @@ function rng(...parts: (string | number)[]): () => number {
 
 // ---- How busy ------------------------------------------------------------------
 
-/** Ships a day a route brings, by its BTN (Trade Map Key). */
-export function shipsForBtn(btn: number): number {
-  return btn >= 12 ? 50 : btn === 11 ? 20 : btn === 10 ? 10 : btn === 9 ? 3 : btn === 8 ? 1 : 0;
-}
+export { shipsForBtn };
 
 export interface Traffic {
   /** Starships arriving a day, from the trade routes. */
   arrivals: number;
   /** The routes that bring them, busiest first. */
   routes: { world: World; btn: number; ships: number }[];
-  /** Local craft: shuttles, patrols, miners, the world's own. */
+  /** Local craft: shuttles, patrols, miners, the world's own; of them, the patrols kept for its lanes. */
   local: number;
+  patrols: number;
   /** The kind of space, as the Space Encounters table's DM has it (Core p155). */
   space: { label: string; dm: number };
 }
@@ -84,21 +82,16 @@ const cache = new Map<string, Traffic>();
 export function trafficOf(u: Universe, w: World): Traffic {
   const hit = cache.get(w.at);
   if (hit) return hit;
-  const reach = Math.max(1, SHIP.jump) * 2;
-  const routes = u.worlds
-    .filter((x) => x !== w)
-    .map((x) => ({ x, pc: parsecs(w, x) }))
-    .filter(({ pc }) => pc <= Math.max(reach, 4))
-    .map(({ x, pc }) => { const btn = btnOf(w, x, pc); return { world: x, btn, ships: shipsForBtn(btn) }; })
-    .filter((r) => r.ships > 0)
+  // The trade lanes (lanes.ts): the same ones the star map draws and the markets feel, held to what each port can
+  // turn round (fan sanity checks: tens a day at a busy A port, about one a month at an E).
+  const routes = lanesOf(u, w).map((l) => ({ world: otherEnd(l, w), btn: l.btn, ships: l.ships }))
     .sort((a, b) => b.ships - a.ships || a.world.name.localeCompare(b.world.name));
-  // A port can only turn round so many ships (fan sanity checks: tens a day at a busy A port, about one a month at an E):
-  // the routes' total is capped by the starport, doubled for a world of billions.
-  const cap = ({ A: 40, B: 15, C: 5, D: 2, E: 0.5 } as Record<string, number>)[w.profile.starport] ?? 0;
-  const arrivals = Math.round(Math.min(routes.reduce((s, r) => s + r.ships, 0), cap * (w.profile.population >= 9 ? 2 : 1)) * 10) / 10;
+  const arrivals = Math.round(routes.reduce((s, r) => s + r.ships, 0) * 10) / 10;
   const pop = w.profile.population;
-  const local = Math.max(0, pop - 4) * 2 + ("AB".includes(w.profile.starport) ? 2 : 0) + (/N/.test(w.bases) ? 3 : 0) + (/S/.test(w.bases) ? 1 : 0);
-  const t = { arrivals, routes, local, space: spaceOf(w) };
+  // Patrols watch busy lanes: one more for every ten ships a day, where there is a port to send them (house rule).
+  const patrols = "ABC".includes(w.profile.starport) ? Math.round(arrivals / 10) : 0;
+  const local = Math.max(0, pop - 4) * 2 + ("AB".includes(w.profile.starport) ? 2 : 0) + (/N/.test(w.bases) ? 3 : 0) + (/S/.test(w.bases) ? 1 : 0) + patrols;
+  const t = { arrivals, routes, local, patrols, space: spaceOf(w) };
   cache.set(w.at, t);
   return t;
 }
@@ -140,11 +133,15 @@ export interface Contact {
   /** "inbound from Jenghe", "in orbit", "skimming", "on patrol"... */
   mission: string;
   transponder: boolean;
+  /** A trader working a lane (lanes.ts): the same ship from system to system, the lane's two worlds (hexes), where she is bound. */
+  fleet?: { lane: string; bound: string; from: string };
   /** G of thrust in use now (0 coasting, in orbit or docked). */
   thrust: number;
   /** Where: around a body (with an offset, km, and a bearing), or between two places, part-way. */
   place: { body: string; mode: Location["mode"] | "skim"; km: number; bearing: number; rel?: { x: number; y: number } }
     | { from: { body: string; mode: Location["mode"]; rel?: { x: number; y: number } }; to: { body: string; mode: Location["mode"]; rel?: { x: number; y: number } }; along: number;
+      /** Her run happens once (a trader on her schedule: phase is then unwrapped, the run's start in units of its length), not over and over. */
+      once?: boolean;
       /** Hours a run along the way takes, and where in it the ship was at hour 0: so it moves as game time passes. */
       period?: number; phase?: number };
 }
@@ -167,8 +164,13 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   const hours = absHours(g, dayOf);
   const watch = Math.floor(hours / 6);
   const r = rng(w.at, watch, "traffic");
-  const inSystem = Math.round(t.arrivals * 1.5 + t.local);
-  const n = Math.min(max, inSystem);
+  // At random this watch: the world's own craft, and visitors off the lanes (scouts, yachts, a lab ship, now and
+  // then something running dark). The traders are the lanes' own (fleetAt below), the same ships from system to system.
+  const visitors = Math.round(t.arrivals * 1.5 * 0.34);
+  const traders = fleetAt(u, w, hours);
+  const keepLocal = Math.min(t.local, Math.max(6, Math.round(max / 3)));
+  const keepVisitors = Math.min(visitors, Math.max(2, Math.round(max / 6)));
+  const n = Math.min(max, keepLocal + keepVisitors);
   const main = bodies.find((b) => b.main) ?? bodies[0]!;
   const giants = bodies.filter((b) => b.kind === "giant");
   const belts = bodies.filter((b) => b.kind === "belt");
@@ -199,11 +201,13 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   };
   const kept = <L extends { body: string; mode: string }>(l: L): L => (l.mode === "clear" ? { ...l, rel: limitOf(l.body) } : l);
   for (let i = 0; i < n; i++) {
-    // What it is: the routes' shipping first, local craft for the rest.
-    const local = i >= Math.round(t.arrivals * 1.5);
+    // What it is: the patrols the lanes call for, the world's own craft, then visitors.
+    const local = i < keepLocal;
     let kind: ContactKind;
-    const k = r();
-    if (local) {
+    const k0 = r(), k = local ? k0 : 0.66 + k0 * 0.34;
+    if (local && i < Math.min(t.patrols, keepLocal)) {
+      kind = naval ? (k0 < 0.4 ? "Patrol Corvette" : k0 < 0.6 ? "System Defence Boat" : "Police Cutter") : "Police Cutter";
+    } else if (local) {
       kind = naval && k < 0.25 ? "System Defence Boat" : k < 0.45 ? "Shuttle" : k < 0.6 && belts.length ? "Mining Ship"
         : k < 0.72 && giants.length ? "Fuel Tanker" : k < 0.85 ? "Police Cutter" : scout && k < 0.95 ? "Scout" : "Shuttle";
     } else {
@@ -266,6 +270,22 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     place = "from" in place ? { ...place, from: kept(place.from), to: kept(place.to) } : kept(place);
     out.push({ id: `${w.at}|${watch}|${i}`, name, kind, tons: spec.tons, mission, thrust, transponder, place });
   }
+  // The lanes' traders here now, as many as there's room for (the same ones each time: those first by their lane and number).
+  const gone = new Set(g.ship.gone ?? []);
+  for (const f of traders) {
+    if (out.length >= max) break;
+    if (gone.has(f.id)) continue;
+    let name = f.name;
+    for (let k = 2; names.has(name) && k < 9; k++) name = `${f.name} ${["", "", "II", "III", "IV", "V", "VI", "VII", "VIII"][k]}`;
+    names.add(name);
+    const place = "from" in f.place ? { ...f.place, from: kept(f.place.from), to: kept(f.place.to) } : kept(f.place);
+    // Her run timed from her schedule: phase unwrapped so the run is played once, from where she is now.
+    if ("from" in place && place.once && f.runFrom !== undefined) {
+      const a = limitOf(main.key), km = Math.hypot(a.x, a.y) * AU_KM, run = runHours(km, f.thrust, place.to.mode === "clear");
+      place.phase = f.runFrom / run - hours / run;
+    }
+    out.push({ id: f.id, name, kind: f.kind, tons: KINDS[f.kind].tons, mission: f.mission, thrust: f.thrust, transponder: f.transponder, place, fleet: f.fleet });
+  }
   // A ship we're chasing stays in the traffic past her watch (chase.ts), until she's fought.
   const ch = g.ship.chase?.contact;
   // (A chase saved before jump limits were kept gets hers now.)
@@ -278,6 +298,59 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
 
 /** km/h² for each G of Thrust. */
 const KMH2_PER_G = 9.81e-3 * 3600 * 3600;
+
+/** How long a run of `km` takes at a Thrust: from rest to rest, or burning all the way out to jump. */
+function runHours(km: number, thrust: number, out: boolean): number {
+  const acc = Math.max(0.5, thrust || 1) * KMH2_PER_G;
+  return out ? Math.sqrt((2 * km) / acc) : 2 * Math.sqrt(km / acc);
+}
+
+// ---- The lanes' own traders ----------------------------------------------------------
+
+/** A trader's round trip on her lane, days: a day and a half in each system, a week in jump each way (house rule). */
+const STAY = 1.5, JUMP = 7, CYCLE = 2 * (STAY + JUMP);
+/** Her kind, by how busy the lane is: big ships on the big lanes. */
+function traderKind(l: Lane, r: () => number): ContactKind {
+  const k = r();
+  return l.btn >= 11 ? (k < 0.3 ? "Subsidised Merchant" : k < 0.6 ? "Cargo Hauler" : k < 0.8 ? "Passenger Liner" : k < 0.9 ? "Far Trader" : "Free Trader")
+    : l.btn >= 10 ? (k < 0.3 ? "Free Trader" : k < 0.55 ? "Far Trader" : k < 0.8 ? "Subsidised Merchant" : k < 0.9 ? "Cargo Hauler" : "Passenger Liner")
+    : (k < 0.45 ? "Free Trader" : k < 0.8 ? "Far Trader" : k < 0.93 ? "Subsidised Merchant" : "Safari Ship");
+}
+
+interface Trader { id: string; name: string; kind: ContactKind; thrust: number; transponder: boolean; mission: string; place: Contact["place"]; runFrom?: number; fleet: Contact["fleet"] }
+
+/**
+ * The lanes' traders in this system now (house rule on GURPS Far Trader's numbers): each lane keeps enough ships
+ * shuttling between its two worlds to carry its traffic (ships a day x the round trip), each on a schedule of her
+ * own, so the one seen leaving here for the next world is there a week later, the same ship. In the system she is
+ * inbound from the jump limit, docked (or in orbit where there is no highport), then outbound to jump. Busiest lanes
+ * first; within a lane, by her number, so the same ones are shown while they're here.
+ */
+function fleetAt(u: Universe, w: World, hours: number): Trader[] {
+  const out: Trader[] = [];
+  const high = starportOf(w.uwp, w.seed).highport;
+  for (const l of lanesOf(u, w)) {
+    const lane = `${l.a.at}-${l.b.at}`, n = Math.max(1, Math.round(l.ships * CYCLE));
+    const here = l.a === w ? 0 : STAY + JUMP, other = otherEnd(l, w);
+    for (let k = 0; k < n; k++) {
+      const r = rng(lane, k, "trader");
+      const at = ((hours / 24 + r() * CYCLE) % CYCLE + CYCLE) % CYCLE - here;
+      if (at < 0 || at >= STAY) { r(); continue; }
+      const kind = traderKind(l, r), spec = KINDS[kind], hoursIn = at * 24;
+      const name = shipName(r), transponder = r() >= spec.dark;
+      // In: from the jump limit to the port; out: from the port to the jump limit (her own Thrust: about six hours at 1 G).
+      const inEnd = 8, outStart = STAY * 24 - 7;
+      const berth = { body: "main", mode: (high ? "docked" : "orbit") as Location["mode"] };
+      let place: Contact["place"], mission: string, runFrom: number | undefined;
+      if (hoursIn < inEnd) { place = { from: { body: "main", mode: "clear" }, to: berth, along: 0, period: 30, phase: 0, once: true }; mission = `inbound from ${other.name}`; runFrom = hoursIn; }
+      else if (hoursIn >= outStart) { place = { from: berth, to: { body: "main", mode: "clear" }, along: 0, period: 30, phase: 0, once: true }; mission = `outbound for ${other.name}`; runFrom = hoursIn - outStart; }
+      else { place = { body: "main", mode: berth.mode, km: high ? 5 + r() * 200 : 500 + r() * 30_000, bearing: r() * Math.PI * 2 }; mission = high ? `docked at the highport, bound for ${other.name}` : `in orbit, bound for ${other.name}`; }
+      out.push({ id: `fleet|${lane}|${k}`, name, kind, thrust: hoursIn < inEnd || hoursIn >= outStart ? spec.thrust : 0, transponder, mission, place, ...(runFrom !== undefined ? { runFrom } : {}),
+        fleet: { lane, bound: other.at, from: w.at } });
+    }
+  }
+  return out;
+}
 
 /**
  * A ship's run between two places, as ships fly (as ours does: travel.ts): from rest at her own Thrust, turning
@@ -302,7 +375,8 @@ export function contactPosition(c: Contact, positionOf: (l: Location) => { x: nu
     const p = c.place;
     const a = positionOf(p.from as Location), b = positionOf(p.to as Location);
     const run = runOf(c, a, b);
-    const s = hours !== undefined && p.period ? run.s((((hours / run.hours + (p.phase ?? 0)) % 1) + 1) % 1) : p.along;
+    const f = p.once ? Math.max(0, Math.min(1, (hours ?? 0) / run.hours + (p.phase ?? 0))) : (((((hours ?? 0) / run.hours + (p.phase ?? 0)) % 1) + 1) % 1);
+    const s = hours !== undefined && p.period ? run.s(f) : p.along;
     return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s };
   }
   const base = positionOf({ mode: c.place.mode === "skim" ? "orbit" : c.place.mode, body: c.place.body, ...(c.place.rel ? { rel: c.place.rel } : {}) } as Location);
@@ -322,7 +396,7 @@ export function contactTrack(c: Contact, positionOf: (l: Location) => { x: numbe
   const p = c.place;
   const a = positionOf(p.from as Location), b = positionOf(p.to as Location);
   const run = runOf(c, a, b);
-  const f0 = (((now / run.hours + (p.phase ?? 0)) % 1) + 1) % 1;
+  const f0 = p.once ? Math.max(0, Math.min(1, now / run.hours + (p.phase ?? 0))) : (((now / run.hours + (p.phase ?? 0)) % 1) + 1) % 1;
   return (h) => {
     const f = f0 + (h - now) / run.hours;
     if (f >= 1) return run.out ? null : b;
@@ -340,7 +414,7 @@ export function runNow(c: Contact, positionOf: (l: Location) => { x: number; y: 
   if (!("from" in c.place) || !c.place.period) return null;
   const p = c.place, a = positionOf(p.from as Location), b = positionOf(p.to as Location);
   const run = runOf(c, a, b);
-  const f0 = (((now / run.hours + (p.phase ?? 0)) % 1) + 1) % 1;
+  const f0 = p.once ? Math.max(0, Math.min(1, now / run.hours + (p.phase ?? 0))) : (((now / run.hours + (p.phase ?? 0)) % 1) + 1) % 1;
   return { from: p.from as Location, to: p.to as Location, out: run.out, f0, hours: run.hours };
 }
 

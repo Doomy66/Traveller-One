@@ -11,6 +11,7 @@
 import type { Universe, World } from "../shared/universe";
 import { parsecs } from "../shared/universe";
 import { plotCourse, plotFuelledCourse, type FuelPlan } from "../shared/route";
+import { allLanes } from "../shared/lanes";
 export { plotCourse, plotFuelledCourse, type FuelPlan };
 import { subsectorLetter } from "@planethex/location";
 
@@ -79,6 +80,21 @@ const TRADE: { code: string; name: string; colour: string }[] = [
 ];
 const TRADE_OTHER = "#7f8fa3";
 
+/**
+ * Trade lane classes (GURPS Far Trader, Traveller Map's route classes), biggest first: a warm gold that pales and
+ * thickens as the route grows, so the trunk routes stand out and the minor ones are a faint thread.
+ * Width is in pixels at the default zoom.
+ */
+const LANE_CLASSES: { min: number; name: string; ships: string; rgb: string; alpha: number; width: number }[] = [
+  { min: 10, name: "Major", ships: "10 or more ships a day", rgb: "255,222,140", alpha: 0.62, width: 5 },
+  { min: 5, name: "Main", ships: "5 to 10 ships a day", rgb: "255,206,112", alpha: 0.52, width: 3.6 },
+  { min: 2.5, name: "Intermediate", ships: "2 or 3 ships a day", rgb: "246,186,92", alpha: 0.42, width: 2.5 },
+  { min: 1, name: "Feeder", ships: "a ship or two a day", rgb: "232,166,80", alpha: 0.32, width: 1.6 },
+  { min: 0, name: "Minor", ships: "less than a ship a day", rgb: "214,150,74", alpha: 0.24, width: 1 },
+];
+/** A lane's class by the ships a day it really carries (lanes.ts, after the starports' limits). */
+const laneClassOf = (ships: number) => LANE_CLASSES.findIndex((c) => ships >= c.min);
+
 function tradeOf(w: World): { name: string; colour: string } {
   const codes = new Set(w.trade.map((t) => t.code));
   return TRADE.find((t) => codes.has(t.code)) ?? { name: "None of these", colour: TRADE_OTHER };
@@ -113,12 +129,13 @@ function polityColour(code: string): string | null {
 let lastView: { at: string; cx: number; cy: number; scale: number } | null = null;
 
 /** A small picture for the key: a dot, a ring, a line or a wash, drawn in SVG. */
-function swatch(kind: "dot" | "ring" | "dash" | "line" | "wash" | "course", colour: string, size = 5, dim = false): string {
+function swatch(kind: "dot" | "ring" | "dash" | "line" | "lane" | "wash" | "course", colour: string, size = 5, dim = false): string {
   const body = {
     dot: `<circle cx="10" cy="8" r="${Math.min(7, size * 1.5)}" fill="${colour}" opacity="${dim ? 0.12 : 0.22}"/><circle cx="10" cy="8" r="${size * 0.62}" fill="${colour}" opacity="${dim ? 0.7 : 1}"/>`,
     ring: `<circle cx="10" cy="8" r="5.5" fill="none" stroke="${colour}" stroke-width="1.3"/>`,
     dash: `<path d="M1 12 A12 12 0 0 1 19 12" fill="none" stroke="${colour}" stroke-width="1.2" stroke-dasharray="2.5 3"/>`,
     line: `<line x1="1" y1="8" x2="19" y2="8" stroke="${colour}" stroke-width="1.2"/>`,
+    lane: `<line x1="2" y1="8" x2="18" y2="8" stroke="${colour}" stroke-width="${size}" stroke-linecap="round"/>`,
     wash: `<rect x="1" y="2" width="18" height="12" rx="3" fill="${colour}" opacity="0.45"/>`,
     course: `<line x1="1" y1="8" x2="19" y2="8" stroke="${colour}" stroke-width="2" stroke-dasharray="5 3"/>`,
   }[kind];
@@ -136,7 +153,10 @@ function colourSection(view: MapView): string {
   }
   if (view === "trade") {
     return `<h4>Trade (first that applies)</h4><ul>${[...TRADE, { code: "", name: "None of these", colour: TRADE_OTHER }]
-      .map((t) => row(swatch("dot", t.colour), t.code ? `${t.name} (${t.code})` : t.name)).join("")}</ul>`;
+      .map((t) => row(swatch("dot", t.colour), t.code ? `${t.name} (${t.code})` : t.name)).join("")}</ul>
+      <h4>Trade lanes (Far Trader)</h4><ul>${LANE_CLASSES
+      .map((c) => row(swatch("lane", `rgba(${c.rgb},${Math.min(1, c.alpha + 0.25)})`, Math.max(1, c.width * 0.8)), `${c.name}: ${c.ships}`)).join("")}
+      ${row(`<svg width="20" height="16" aria-hidden="true"></svg>`, "Fewer where a small starport can't handle them")}</ul>`;
   }
   return `<h4>Star</h4><ul>
     ${row(swatch("dot", SPECTRAL.B!), "O, B, A: blue-white")}
@@ -307,6 +327,31 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
         const [x, y] = toScreen(1.5 * ((i % 4) * 8 + 3.5), ROOT3 * (Math.floor(i / 4) * 10 + 4.75));
         c.fillText(name.toUpperCase(), x, y);
       }
+    }
+
+    // Trade lanes, in the Trade view: one path per class, smallest first so the big routes lie on top.
+    if (view === "trade") {
+      const z = Math.min(1.6, Math.max(0.5, scale / 40));
+      const paths = LANE_CLASSES.map(() => new Path2D());
+      const used = LANE_CLASSES.map(() => false);
+      for (const l of allLanes(u)) {
+        const k = laneClassOf(l.ships);
+        if (k < 0) continue;
+        const [ax, ay] = screenOf(l.a), [bx, by] = screenOf(l.b);
+        if (Math.max(ax, bx) < -10 || Math.min(ax, bx) > w + 10 || Math.max(ay, by) < -10 || Math.min(ay, by) > h + 10) continue;
+        paths[k]!.moveTo(ax, ay); paths[k]!.lineTo(bx, by);
+        used[k] = true;
+      }
+      c.lineCap = "round";
+      for (let k = LANE_CLASSES.length - 1; k >= 0; k--) {
+        if (!used[k]) continue;
+        const cls = LANE_CLASSES[k]!;
+        c.strokeStyle = `rgba(${cls.rgb},${cls.alpha})`;
+        c.lineWidth = cls.width * z;
+        c.stroke(paths[k]!);
+      }
+      c.lineCap = "butt";
+      c.lineWidth = 1;
     }
 
     // X-boat routes.

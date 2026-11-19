@@ -18,7 +18,7 @@ import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCo
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, trafficControl, board, payFine, PERISHABLE, expectedSalePct, saleChance, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck } from "../shared/piloting";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
@@ -381,12 +381,14 @@ function shipClear(g: GameState): boolean {
 const chaseTick = () => {
   keepAlongside();
   const g = game, u = universe, ch = g?.ship.chase;
-  if (!g || !u || !ch || ch.inRange || !g.ship.trip || g.ship.combat || !ch.contact.id.startsWith(`${g.at}|`)) return;
+  if (!g || !u || !ch || ch.inRange || !g.ship.trip || g.ship.combat || !(ch.contact.id.startsWith(`${g.at}|`) || ch.contact.id.startsWith("fleet|"))) return;
   const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, ch.date, ch.hour);
   const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
   const ours = tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies);
   // Her as the traffic has her now (a jump limit kept where it was), else as she was when the chase began.
-  const her = contactsIn(u, here, bodies, now(g), dayOf).find((c) => c.id === ch.contact.id) ?? ch.contact;
+  // (A lane's trader is here only while the lanes have her here.)
+  const her = contactsIn(u, here, bodies, now(g), dayOf).find((c) => c.id === ch.contact.id) ?? (ch.contact.id.startsWith("fleet|") ? undefined : ch.contact);
+  if (!her) return;
   const theirs = contactPosition(her, (l) => positionOf(l, system, bodies), trafficHour(now(g), dayOf));
   const km = kmBetween(ours, theirs);
   if (km > CHASE_RANGE_KM) return;
@@ -403,10 +405,11 @@ const chaseTick = () => {
  */
 function keepAlongside(): void {
   const g = game, u = universe, ch = g?.ship.chase;
-  if (!g || !u || !ch || g.ship.trip || g.ship.combat || ch.following || g.ship.loc.mode !== "space" || !ch.contact.id.startsWith(`${g.at}|`)) return;
+  if (!g || !u || !ch || g.ship.trip || g.ship.combat || ch.following || g.ship.loc.mode !== "space" || !(ch.contact.id.startsWith(`${g.at}|`) || ch.contact.id.startsWith("fleet|"))) return;
   const here = hereOf(u, g), gNow = now(g), { system, names } = systemOfWorld(u, here, gNow.date, gNow.hour);
   const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
-  const her = contactsIn(u, here, bodies, gNow, dayOf).find((c) => c.id === ch.contact.id) ?? ch.contact, hr = trafficHour(gNow, dayOf);
+  const her = contactsIn(u, here, bodies, gNow, dayOf).find((c) => c.id === ch.contact.id) ?? (ch.contact.id.startsWith("fleet|") ? undefined : ch.contact), hr = trafficHour(gNow, dayOf);
+  if (!her) return;
   if (kmBetween(positionOf(g.ship.loc, system, bodies), contactPosition(her, (l) => positionOf(l, system, bodies), hr)) > 5_000) return;
   const trip = alongside(her, system, bodies, hr);
   const marked = { ...g, ship: { ...g.ship, chase: { ...ch, following: true, inRange: true } } };
@@ -1211,19 +1214,31 @@ function comms(): () => void {
   const free = SHIP.cargoCapacity - used;
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   const jumpsText = (p: Prospect) => `${p.jumps} jump${p.jumps === 1 ? "" : "s"}`;
-  /** "Cr41,000 at Jewell (1 jump), +Cr9,000 a ton" and the next best, quietly. */
+  /** "+Cr9,000", "−Cr2,000" */
+  const money = (n: number) => `${n < 0 ? "−" : "+"}${cr(Math.abs(n))}`;
+  // The broker at each destination: the crew's, with the ship's quirks there and the crew's morale (a local broker there is a gamble).
+  const dealerFor = (w: World) => crewDealerAt(g, w, crew);
+  // Trade lanes here (house rule, market.ts laneDM): a DM to both price rolls.
+  const laneHere = laneDM(u, here);
+  const laneNote = (l: typeof laneHere) => l.buy ? `${l.buy > 0 ? "+" : "−"}${Math.abs(l.buy)} on the purchase roll, ${l.sell > 0 ? "+" : "−"}${Math.abs(l.sell)} on the sale roll` : "no DM to prices";
   // A mark by a world where the good is against the law: sold there only on the black market, and a search would find it.
   const illegalAt = (good: Good | undefined, w: World) => {
     const ban = good ? banOf(good, w.profile.law) : null;
     if (ban === null) return "";
     const why = good!.illegal ? `${esc(good!.name)} is illegal everywhere` : `${esc(good!.name)} is banned at Law Level ${ban} and over; ${esc(w.name)}'s is ${w.profile.law}`;
-    return ` <span class="illegal" title="Illegal at ${esc(w.name)}: ${why}. The price is the black market's, and a search there would find it.">🚫</span>`;
+    return ` <span class="illegal" title="Illegal at ${esc(w.name)}: ${why}. The price is the black market's, if the crew find a supplier there (or a fixer, for 20%), and a search there would find it.">🚫</span>`;
   };
-  const hint = (list: Prospect[], good?: Good) => list.length
-    ? `<span class="best">${cr(list[0]!.price)} at <b>${esc(list[0]!.world.name)}</b>${illegalAt(good, list[0]!.world)} (${jumpsText(list[0]!)}), <span class="gain">+${cr(list[0]!.profit)}/t</span>
-        <span class="${list[0]!.chance < 0.6 ? "soon" : "m"}" title="The price there is a 3D roll: this is how often it covers what was paid">${Math.round(list[0]!.chance * 100)}% chance of a profit</span></span>`
-      + (list.length > 1 ? `<span class="more">${list.slice(1).map((p) => `${cr(p.price)} at ${esc(p.world.name)}${illegalAt(good, p.world)} (${jumpsText(p)})`).join(" · ")}</span>` : "")
-    : `<span class="m">no profit expected within reach</span>`;
+  /** "Jewell (1 jump): expected profit about +Cr9,000/t, could be −Cr2,000 to +Cr15,000" and the next best, quietly. */
+  const hint = (list: Prospect[], good?: Good) => {
+    if (!list.length) return `<span class="m">no profit expected within reach</span>`;
+    const p = list[0]!;
+    const lane = p.lane ? `Trade lanes there: ${p.lane.label}, ${p.lane.sell ? `${p.lane.sell > 0 ? "+" : "−"}${Math.abs(p.lane.sell)} on the sale roll` : "no DM"}. ` : "";
+    return `<span class="best" title="${esc(lane)}Expected sale ${cr(p.price)}/t, the average of the 3D roll there; half the time the offer falls in the range shown (the 25th to 75th percentile of the roll).">
+        <b>${esc(p.world.name)}</b>${illegalAt(good, p.world)} (${jumpsText(p)}): expected profit about <span class="gain">${money(p.profit)}/t</span>,
+        could be ${money(p.low)} to ${money(p.high)}
+        <span class="${p.chance < 0.6 ? "soon" : "m"}" title="The price there is a 3D roll: this is how often it covers what was paid">${Math.round(p.chance * 100)}% chance of a profit</span></span>`
+      + (list.length > 1 ? `<span class="more">${list.slice(1).map((q) => `${esc(q.world.name)}${illegalAt(good, q.world)} (${jumpsText(q)}) about ${money(q.profit)}/t`).join(" · ")}</span>` : "");
+  };
 
   // Each good's guide: an ⓘ by its name opens where it is best bought and sold, and why.
   const infoBtn = (good: Good) => `<button type="button" class="info" data-info="${good.d66}" title="Where to buy and sell ${esc(good.name)}, and why">i</button>`;
@@ -1244,7 +1259,7 @@ function comms(): () => void {
           <p class="m">Sale DMs: ${codes(gd.sellCodes)}</p>
           ${where(gd.sellNear, "Nowhere within two jumps has an edge.")}</div>
       </div>
-      <p class="note">Why: the price is a 3D roll on the price table, and each DM moves it a step: plus on the Purchase DMs makes the asking price lower, plus on the Sale DMs makes the offer higher. Only the largest of each list that a world's trade codes earn counts, and the other list counts against it: a world that wants a good won't sell it cheap, and one that makes it won't pay much for it. Your broker's skill adds to both.</p>
+      <p class="note">Why: the price is a 3D roll on the price table, and each DM moves it a step: plus on the Purchase DMs makes the asking price lower, plus on the Sale DMs makes the offer higher. Only the largest of each list that a world's trade codes earn counts, and the other list counts against it: a world that wants a good won't sell it cheap, and one that makes it won't pay much for it. Your broker's skill adds to both. Trade lanes count too (a house rule): where busy lanes bring ${LANES.busy} or more ships a day, goods are plentiful and buyers well supplied, +1 to the purchase roll and −1 to the sale roll (+2 and −2 at ${LANES.veryBusy} or more); at the end of quiet lanes, under ${LANES.quiet} a day or none, −1 to the purchase roll and +1 to the sale roll. Not on the black market.</p>
     </div>`;
   };
 
@@ -1259,15 +1274,14 @@ function comms(): () => void {
   const routeDest = routeHex ? u.byHex.get(routeHex) ?? null : null;
   const routePath = routeDest && routeDest !== here ? plotFuelledCourse(u, here, routeDest, SHIP.jump, fuelPlanFor(g)) : null;
   const routeStops = (routePath ?? []).slice(1);
-  /** What a good bought at `paid` should fetch at each starport on the route, the profitable ones, best first. */
-  const onRoute = (good: (typeof GOODS)[number], paid: number): Prospect[] => routeStops
+  /** What a good bought at `paid` should fetch at each starport on the route (`spoiled` of it lost), the profitable ones, best first. */
+  const onRoute = (good: (typeof GOODS)[number], paid: number, spoiled: number): Prospect[] => routeStops
     .map((w, i) => ({ w, jumps: i + 1 }))
     .filter(({ w }) => canTrade(w))
     .map(({ w, jumps }): Prospect | null => {
       // Banned at a stop: only its black market buys it, at the black market's price (none, no sale).
       if (banOf(good, w.profile.law) !== null) return blackProspectAt(here, w, jumps, good, paid, ours);
-      const price = Math.round(good.base * expectedSalePct(w, good, ours) / 1000) * 10;
-      return { world: w, parsecs: parsecs(here, w), jumps, price, profit: price - paid, chance: saleChance(w, good, ours, paid) };
+      return prospectAt(u, here, w, jumps, good, paid, dealerFor(w), spoiled);
     })
     .filter((p): p is Prospect => !!p && p.profit > 0)
     .sort((a, b) => b.profit - a.profit || a.jumps - b.jumps);
@@ -1284,10 +1298,12 @@ function comms(): () => void {
     : "";
   if (trading) {
     const offers = marketOf(here, period, g.ship.market).map((o) => {
-      const pct = purchasePct(here, period, o.good, dealer);
+      const pct = purchasePct(u, here, period, o.good, dealer);
+      // What a ton costs in all: the asking price and any local broker's cut, as buy() charges it.
       const price = Math.round(o.good.base * pct / 100 * (1 + dealer.cut));
-      // Local: the best buyers within two jumps; Route: the best on the way to the route's end.
-      const best = routeMode ? onRoute(o.good, price) : prospects(u, here, o.good, price, ours);
+      // Local: the best buyers within two jumps; Route: the best on the way to the route's end. A tainted bay's spoilage is expected, not yet rolled.
+      const spoil = expectedSpoil(g, o.good);
+      const best = routeMode ? onRoute(o.good, price, spoil) : prospects(u, here, o.good, price, dealerFor, spoil);
       // What the ship could take: what the supplier has, the hold has room for and the account can pay for.
       const can = Math.max(0, Math.min(o.tons, free, Math.floor(g.ship.credits / price)));
       return { ...o, pct, price, best, can };
@@ -1313,9 +1329,10 @@ function comms(): () => void {
           <td>${hint(o.best, o.good)}</td>
           <td class="num"><input type="number" class="tons" min="1" max="${Math.max(1, o.can)}" value="${Math.max(1, o.can)}" data-d66="${o.good.d66}" ${o.can < 1 ? "disabled" : ""}>
             <button type="button" class="small" data-buy="${o.good.d66}" ${o.can < 1 ? `disabled title="${!o.tons ? "Sold out" : free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>Buy</button>
-            ${o.can >= 1 && o.best[0] ? `<span class="m">up to +${cr(o.best[0].profit * o.can)}</span>` : ""}</td></tr>`).join("")}
+            ${o.can >= 1 && o.best[0] ? `<span class="m">${o.can} t: expected about ${money(o.best[0].profit * o.can)}, could be ${money(o.best[0].low * o.can)} to ${money(o.best[0].high * o.can)}</span>` : ""}</td></tr>`).join("")}
       </table>
-      <p class="note">Prices are ${esc(dealer.name)}'s, this period (${PERIOD_DAYS} days). "Expected" is the average price ${esc(ours.name)} would get at that world's starport; the real offer is rolled when you get there, and swings a long way either side (the chance says how often it covers the cost). A poor offer can be waited out: prices change every period. Ordered by the profit you could make with the hold space and credits you have.</p>`;
+      <p class="note">Trade lanes at ${esc(here.name)}: ${esc(laneHere.label)}, ${laneNote(laneHere)} (a house rule: busy lanes bring goods in and buyers well supplied; quiet ones leave a world short).</p>
+      <p class="note">Prices are ${esc(dealer.name)}'s, this period (${PERIOD_DAYS} days). "Expected" is the average of the price roll ${esc(ours.name)} would get at that world's starport, with that world's trade codes and lanes, after what a tainted bay would spoil, against what a ton costs here in all; the real offer is rolled when you get there, and swings a long way either side: half the time it falls in the range shown, and the chance says how often it covers the cost. The profit is before fuel, berthing and the time it takes. A poor offer can be waited out: prices change every period. Ordered by the expected profit with the hold space and credits you have.</p>`;
   } else {
     marketHtml = `<h3 style="margin-top:0">Market</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to trade." : `${esc(here.name)} has no starport to trade at.`}</p>`;
   }
@@ -1325,14 +1342,16 @@ function comms(): () => void {
     if (l.kind === "goods") {
       const good = GOODS.find((x) => x.d66 === l.d66)!;
       const banned = isContraband(l, here);
-      const v = trading && !banned ? saleValue(g, here, crew, l) : null;
+      const v = trading && !banned ? saleValue(g, u, here, crew, l) : null;
       const gain = v ? v.total - l.paid * l.tons : 0;
       // Where it should sell: Local, the best within two jumps; Route, the stops on the way (black markets for illegal goods).
+      // Against what was paid for it, with what has spoiled in a tainted bay (already rolled for a lot aboard).
+      const spoil = spoiledPct(g, l) / 100;
       const best = routeMode
         ? good.illegal
           ? routeStops.map((w, i) => blackProspectAt(here, w, i + 1, good, l.paid, ours)).filter((p): p is Prospect => !!p && p.profit > 0).sort((a, b) => b.profit - a.profit || a.jumps - b.jumps)
-          : onRoute(good, l.paid)
-        : good.illegal ? blackProspects(u, here, good, l.paid, ours) : prospects(u, here, good, l.paid, ours);
+          : onRoute(good, l.paid, spoil)
+        : good.illegal ? blackProspects(u, here, good, l.paid, ours) : prospects(u, here, good, l.paid, dealerFor, spoil);
       return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search would find it">contraband here</span>` : ""}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
         <td>${banned && trading ? `<span class="m">Black market only here.</span><br>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "-"}${cr(Math.abs(gain))}</span> in all<br>` : ""}${hint(best, good)}</td>
@@ -1644,9 +1663,9 @@ function comms(): () => void {
       if (l && confirm(`Dump ${l.kind === "mail" ? "the mail" : l.kind === "goods" ? `${l.tons} t of ${l.name}` : `${l.tons} t of freight`}?\n\n${dumpCost(l).text}`)) act(() => dump(game!, u, Number(el.dataset.dump)));
     } else if (el.dataset.buy) {
       const n = Number(b.querySelector<HTMLInputElement>(`input.tons[data-d66="${el.dataset.buy}"]`)?.value ?? 0);
-      if (n > 0) act(() => buy(game!, here, crew, Number(el.dataset.buy), Math.floor(n)));
+      if (n > 0) act(() => buy(game!, u, here, crew, Number(el.dataset.buy), Math.floor(n)));
     } else if (el.dataset.sell) {
-      act(() => sell(game!, here, crew, Number(el.dataset.sell)));
+      act(() => sell(game!, u, here, crew, Number(el.dataset.sell)));
     } else if (el.id === "bm-look") {
       act(() => lookForSupplier(game!, here, crew));
     } else if (el.id === "bm-fixer") {
@@ -1673,6 +1692,7 @@ function comms(): () => void {
     ${atStation("comms")}
     <h3>Dealing</h3>
     <p>${esc(dealer.name)} deals for the ship (${dealer.dm >= 0 ? "+" : ""}${dealer.dm} on the price roll${dealer.cut ? `, takes ${dealer.cut * 100}%` : ""}).</p>
+    ${canTrade(here) ? `<p>Trade lanes: ${esc(laneHere.label)} <span class="m">${laneNote(laneHere)}</span></p>` : ""}
     ${trading ? `<label class="opt"><input type="checkbox" id="hire-broker" ${hired ? "checked" : ""}> Hire a local broker
       <span class="m">Broker ${local.skill}, +2 for local knowledge (${local.dm >= 0 ? "+" : ""}${local.dm} in all), takes 10% of every deal at ${esc(here.name)} this period. ${local.dm > ours.dm ? "Better than the crew's." : "No better than the crew's."}</span></label>` : ""}
     <h3>Hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${used} t</dd><dt>Credits</dt><dd>${cr(g.ship.credits)}</dd></dl>
