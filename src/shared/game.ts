@@ -246,6 +246,8 @@ export interface ShipState {
   /** Contacts in the traffic we have fought (gone from it: run off, taken or wrecked), and those we have hailed (they named themselves). */
   gone?: string[];
   hailed?: string[];
+  /** A ship being chased from Piloting (chase.ts): the time skip stops once she is in range. */
+  chase?: import("./chase").Chase;
   /** The ship's name with passengers, and a refund a passenger demands of the captain (trade/paxevents.ts). */
   paxRep?: { value: number; date: string };
   paxComplaint?: { id: string; at: string; who: string; refund: number; why: string };

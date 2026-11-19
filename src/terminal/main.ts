@@ -5,7 +5,8 @@ import { subsectorLetter } from "@planethex/location";
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
-import { clearOf, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, LOCAL_KM, type Location } from "../shared/travel";
+import { clearOf, clearFrom, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, LOCAL_KM, type Location } from "../shared/travel";
+import { interceptCourse, CHASE_RANGE_KM } from "../shared/chase";
 import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
@@ -27,7 +28,7 @@ import { hostileFor, foeOf } from "../shared/combat/foes";
 import { startPirates, startAttack, combatAct, combatActions, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
-import { critEffect, thrustNow, repairable, type CombatState } from "../shared/combat/engine";
+import { critEffect, thrustNow, repairable, outcomeText, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
 import {
@@ -360,6 +361,37 @@ function hailContact(c: Contact, km: number): void {
     ...(answer ? { hailed: [c.id, ...(g.ship.hailed ?? []).filter((x) => x !== c.id)].slice(0, 40) } : {}) } });
 }
 
+/** Whether the ship is clear of the jump shadows: at a body's jump limit, or at a point in space (after an intercept, or a misjump) outside them all. */
+function shipClear(g: GameState): boolean {
+  const loc = g.ship.loc, u = universe;
+  if (loc.mode !== "space") return loc.mode === "clear";
+  if (!u) return true;
+  const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
+  return clearHere(loc, system, bodiesOf(system, names, starportOf(here.uwp, here.seed).highport));
+}
+
+/**
+ * A chase under way (chase.ts): once she is within Very Long range, any time skip stops there (the ship still
+ * closing, in real time) and the log says so, so she can be hailed at Weapons.
+ */
+const chaseTick = () => {
+  const g = game, u = universe, ch = g?.ship.chase;
+  if (!g || !u || !ch || ch.inRange || !g.ship.trip || g.ship.combat || !ch.contact.id.startsWith(`${g.at}|`)) return;
+  const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, ch.date, ch.hour);
+  const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+  const ours = tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies);
+  // Her as the traffic has her now (a jump limit kept where it was), else as she was when the chase began.
+  const her = contactsIn(u, here, bodies, now(g), dayOf).find((c) => c.id === ch.contact.id) ?? ch.contact;
+  const theirs = contactPosition(her, (l) => positionOf(l, system, bodies), trafficHour(now(g), dayOf));
+  const km = kmBetween(ours, theirs);
+  if (km > CHASE_RANGE_KM) return;
+  const who = identified(ch.contact, g, crew) ? `The ${ch.contact.name}` : "The ship we're chasing";
+  const at = clockUp(g);
+  game = stopFastForward({ ...at, ship: { ...at.ship, chase: { ...ch, inRange: true },
+    log: [`${at.date} ${who} is within range, ${Math.round(km).toLocaleString()} km: we're still closing. Hail her at Weapons.`, ...(at.ship.log ?? [])].slice(0, 500) } });
+  writeGame(game);
+};
+
 /** A 0-1 random source from a number (for a hostile's type, rolled once for the hour it turns up). */
 function seededRandom(n: number): () => number {
   let x = (n * 2654435761) >>> 0 || 1;
@@ -398,7 +430,7 @@ function standDown(g: GameState): GameState {
   const here = hereOf(u, after);
   if (after.ship.fuel < jumpFuel(parsecs(here, next))) return { ...after, ship: { ...after.ship, log: [`${after.date} Not enough fuel left to jump.`, ...(after.ship.log ?? [])] } };
   // A jump in a hurry is a level harder (Core p171), and a damaged jump drive DM-2 more (p170); inside a jump shadow DM-4.
-  const insideShadow = !(after.ship.loc.mode === "clear" || after.ship.loc.mode === "space");
+  const insideShadow = !shipClear(after);
   return engageJump(after, u, here, next, plot.target, { insideShadow, extra: [
     { label: "in a hurry, in a fight", dm: -2 },
     ...((c.ships.player.crits.jdrive ?? 0) === 1 ? [{ label: "jump drive damaged", dm: -2 }] : []),
@@ -415,7 +447,7 @@ function astrogation(): () => void {
 
   const fuelPerJump = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
   const g0 = game!;
-  const isClear = (g0.ship.loc.mode === "clear" || g0.ship.loc.mode === "space") && !g0.ship.trip;
+  const isClear = shipClear(g0) && !g0.ship.trip;
   // Where in the destination system the jump is aimed: the main world unless chosen otherwise.
   // A plot under way keeps its aim shown, so its Cancel button stays with it.
   const running = (g0.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot;
@@ -551,6 +583,9 @@ function astrogation(): () => void {
 
 // ---- Piloting --------------------------------------------------------------
 
+/** The ship picked on Piloting's map (a contact's id), kept while the station is redrawn. */
+let pilotContact: string | null = null;
+
 /** Another system Piloting is showing (a hex), looked at from afar; null for the ship's own. */
 let pilotView: string | null = null;
 
@@ -675,7 +710,7 @@ function piloting(): () => void {
     if (g.ship.court && !trip) return `<button type="button" class="act" disabled title="The court must be heard first">${label}</button>`;
     if (holdsShip(g)) return `<button type="button" class="act" disabled title="Busy: ${esc(busyText(g))}">${label}</button>`;
     const hours = tripHours(loc, to, system, bodies);
-    return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}">${label} · ${travelLabel(hours)}</button>`;
+    return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}>${label} · ${travelLabel(hours)}</button>`;
   };
   const canLand = (b: Body) => {
     if (!portOf(b)) return false;
@@ -723,7 +758,13 @@ function piloting(): () => void {
     </dl>`;
 
   // What can be done from where the ship is now.
-  const clear = clearOf(system, bodies, round);
+  // Out of the shadows: from the body the ship is round, or from where it really is in open space.
+  const clear = loc.mode === "space" ? clearFrom(system, bodies, shipAt.x, shipAt.y) : clearOf(system, bodies, round);
+  const clearPlace: Location = (() => {
+    if (loc.mode !== "space") return { mode: "clear", body: round.key };
+    const b = nearestBody(clear.x, clear.y, bodies).body;
+    return { mode: "space", body: b.key, x: clear.x, y: clear.y, rel: { x: clear.x - b.x, y: clear.y - b.y } };
+  })();
   const shadowNames = [clear.insideStar ? "the star's" : "", ...clear.inside.map((b) => `${esc(b.name)}'s`)]
     .filter(Boolean).join(", ") || "none";
   const fuel = trip ? [] : fuelOptions(g, loc, at, main, surchargeAt(g, here));
@@ -751,7 +792,7 @@ function piloting(): () => void {
     ${main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : ""}` : [
     loc.mode === "landed" ? go({ mode: "orbit", body: at.key }, "Lift off to orbit") : "",
     loc.mode === "docked" ? go({ mode: "orbit", body: round.key }, `Undock to orbit round ${esc(round.name)}`) : "",
-    loc.mode !== "clear" && loc.mode !== "space" ? go({ mode: "clear", body: round.key }, "Travel clear of the jump shadows") : "",
+    !clearHere(loc, system, bodies) ? go(clearPlace, "Travel clear of the jump shadows") : "",
     // The main starport, wherever the ship is in the system: its highport, and its downport (a belt's is on one of its rocks).
     highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : "",
     main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : "",
@@ -765,11 +806,46 @@ function piloting(): () => void {
     if (el && trip) el.textContent = travelLabel(trip.hours * (1 - progress(trip)));
   };
 
+  /** A ship in the traffic now, by id (the chased one kept past her watch). */
+  const contactById = (id: string) => contactsIn(u, here, bodies, now(game!), dayOf).find((c) => c.id === id);
+  /** A ship picked on the map: what is known of her, and an intercept course. */
+  const contactInfo = (id: string): string => {
+    const c = contactById(id);
+    if (!c) return `<p class="note">That ship is no longer in the traffic.</p>`;
+    const gNow = game!, hr = trafficHour(now(gNow), dayOf);
+    const known = identified(c, gNow, crew);
+    const km = kmBetween(shipNow(), contactPosition(c, (l) => positionOf(l, system, bodies), hr));
+    const chasing = gNow.ship.chase?.contact.id === c.id && gNow.ship.trip;
+    const tNow = gNow.ship.trip;
+    const why = gNow.ship.combat ? "In a fight: the ship manoeuvres at Weapons"
+      : gNow.ship.court && !tNow ? "The court must be heard first"
+      : !tNow && holdsShip(gNow) ? `Busy: ${busyText(gNow)}`
+      : tNow && tNow.km < LOCAL_KM ? "Docking or landing: wait until it's done"
+      : !tNow && (loc.mode === "docked" || loc.mode === "landed") ? "From a berth: lift off or undock first"
+      : !("from" in c.place) && c.place.mode === "docked" ? "She's docked at the highport: dock there to meet her"
+      : null;
+    const ic = why ? null : interceptCourse(c, gNow, system, bodies, hr);
+    // Why not, said plainly where the button would be: a greyed button alone looks as if it's broken.
+    const cant = why ?? (ic && "why" in ic ? ic.why : null);
+    const btn = cant ? `<button type="button" class="act" disabled title="${esc(cant)}">No intercept possible</button><p class="loss">${esc(cant)}.</p>`
+      : `<button type="button" class="act" data-chase="${esc(c.id)}">${chasing ? "Plot the intercept again" : "Plot an intercept"} · ${travelLabel((ic as { trip: { hours: number } }).trip.hours)}</button>`;
+    return `<p class="world"><b>${known ? esc(c.name) : "Unidentified ship"}</b>${known ? ` <span class="m">${esc(c.kind)}, ${c.tons} t</span>` : ""}</p>
+      <dl><dt>From ship</dt><dd>${kmLabel(km)} <span class="m">${rangeBand(km)}</span></dd>
+        <dt>Doing</dt><dd>${known ? esc(c.mission) : "unknown"}</dd>
+        <dt>Drive</dt><dd>${c.thrust ? `lit, ${c.thrust} G` : "cold"}</dd>
+        <dt>Transponder</dt><dd>${c.transponder ? "on" : "off"}</dd></dl>
+      ${chasing ? `<p class="m">Chasing her: ${gNow.ship.chase!.inRange ? "within range, still closing" : `the time skip stops once she's within ${CHASE_RANGE_KM.toLocaleString()} km`}.</p>` : ""}
+      ${btn}
+      <p class="note">The course meets her where she'll be when we get there. Once she's within Very Long range (${CHASE_RANGE_KM.toLocaleString()} km), any time skip stops and the ship keeps closing: hail her, or worse, at Weapons.</p>`;
+  };
+
   const render = (sel: Body | null) => {
+    const picked = sel ? bodyInfo(sel) : pilotContact ? contactInfo(pilotContact) : null;
     side.innerHTML = `
       <h2>Piloting</h2>
       ${atStation("piloting")}
       ${systemFinder()}
+      ${picked ? `<h3>Selected</h3>${picked}` : ""}
       <h3>System</h3>
       <p class="world"><b>${esc(names.system)}</b> <span class="uwp">${starsLabel(system.stars)}</span></p>
       <dl>
@@ -781,20 +857,22 @@ function piloting(): () => void {
       <h3>Ship</h3>
       ${trip ? "" : `<p class="world"><b>${esc(describe(loc, bodies))}</b></p>`}
       <dl>
-        <dt>Shadows</dt><dd>${loc.mode === "clear" || loc.mode === "space" ? "clear of them all: Astrogation can jump" : `inside ${shadowNames}; clear ${kmLabel(clear.km)} out, any way`}</dd>
+        <dt>Shadows</dt><dd>${clearHere(loc, system, bodies) ? "clear of them all: Astrogation can jump" : `inside ${shadowNames}; clear ${kmLabel(clear.km)} out, any way`}</dd>
         <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t${fuelSplit(g)}</dd>
         <dt>Credits</dt><dd>Cr${g.ship.credits.toLocaleString()}</dd>
       </dl>
       ${hereActions}
       <h3>Starport at ${esc(here.name)}</h3>${portInfo}
-      <h3>${sel ? "Selected" : "Go somewhere"}</h3>
-      ${sel ? bodyInfo(sel) : `<p class="note">Click a world, gas giant, moon or the highport to go there: into orbit, to land at its starport, or to dock. Moons and the highport show once zoomed in.</p>`}
+      ${picked ? "" : `<h3>Go somewhere</h3><p class="note">Click a world, gas giant, moon or the highport to go there: into orbit, to land at its starport, or to dock; or a ship, to chase her. Moons and the highport show once zoomed in.</p>`}
       <p class="note">System generated by PlanetHex from ${esc(here.name)}'s seed and published profile, as at ${whenOf(g)}. Moon orbits and the highport are placed by the game.</p>`;
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-mode]")) {
       btn.addEventListener("click", () => {
         // In a fight the ship manoeuvres at Weapons, round by round.
         if (game!.ship.combat) return;
-        const to: Location = { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body! };
+        const rel = btn.dataset.rx !== undefined ? { x: Number(btn.dataset.rx), y: Number(btn.dataset.ry) } : null;
+        const kept = rel ? bodies.find((b) => b.key === btn.dataset.body) : undefined;
+        const to: Location = rel && kept ? { mode: "space", body: kept.key, x: kept.x + rel.x, y: kept.y + rel.y, rel }
+          : { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body! };
         // Set out: the trip plays in real time, and settles at the destination when it ends.
         // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
         let gNow = game!;
@@ -828,9 +906,33 @@ function piloting(): () => void {
         }
         // Show the ship and where it's going, both in view, as the course is set.
         frameCourse(positionOf(to, system, bodies));
-        writeGame(tNow ? newCourse(gNow, trip) : setOff(gNow, trip));
+        const next = tNow ? newCourse(gNow, trip) : setOff(gNow, trip);
+        const { chase: _ended, ...ship } = next.ship;
+        writeGame({ ...next, ship });
       });
     }
+    // An intercept: a course to where she'll be, and the chase kept so the time skip stops once she's in range.
+    side.querySelector<HTMLButtonElement>("button[data-chase]")?.addEventListener("click", (e) => {
+      if (game!.ship.combat) return;
+      const c = contactById((e.currentTarget as HTMLElement).dataset.chase!);
+      if (!c) return;
+      let gNow = game!;
+      const tNow = gNow.ship.trip;
+      if (!tNow && (loc.mode === "docked" || loc.mode === "landed")) {
+        const searched = departureLaw(gNow, u);
+        if (searched?.ship.court) { writeGame(searched); return; }
+        if (searched) gNow = searched;
+      }
+      const hr = trafficHour(now(gNow), dayOf);
+      const ic = interceptCourse(c, gNow, system, bodies, hr);
+      if ("why" in ic) { alert(ic.why); return; }
+      const km = kmBetween(shipNow(), contactPosition(c, (l) => positionOf(l, system, bodies), hr));
+      frameCourse(positionOf(ic.to, system, bodies));
+      const next = tNow ? newCourse(gNow, ic.trip) : setOff(gNow, ic.trip);
+      const who = identified(c, gNow, crew) ? `the ${c.kind} ${c.name}` : "an unidentified ship";
+      writeGame({ ...next, ship: { ...next.ship, chase: { contact: c, date: g.date, hour: g.hour, ...(km <= CHASE_RANGE_KM ? { inRange: true } : {}) },
+        log: [`${next.date} Set an intercept course for ${who}, ${kmLabel(km)} off: ${travelLabel(ic.trip.hours)}.`, ...(next.ship.log ?? [])].slice(0, 500) } });
+    });
     wireFuel(side, fuel);
     wireSystemFinder(side);
     side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent((g) => answerDistress(g, (x) => startFight(x, 7, { range: "close", cause: "A pirate's trap", surprise: true }))));
@@ -870,10 +972,12 @@ function piloting(): () => void {
     return contacts.map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
       const known = identified(c, gNow, crew);
-      return { ...p, label: known ? `${c.name} · ${c.kind}` : "unidentified", colour: !known ? "#ff8a7a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff" };
+      return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}` : "unidentified", colour: !known ? "#ff8a7a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff" };
     });
   };
-  return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow, keep: `pilot|${g.at}` });
+  return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow, keep: `pilot|${g.at}`,
+    contact: pilotContact ?? g.ship.chase?.contact.id ?? null,
+    onContact: (id) => { pilotContact = id; if (id) render(null); } });
 }
 
 // ---- The other stations: enough to show the layout ------------------------
@@ -1555,6 +1659,9 @@ function weaponsStatusHtml(g: GameState): string {
     <p class="m">Magazine: ${st.sand} sand canisters, ${st.missiles} missiles · Fire Control/${sh.fireControl ?? 0} · Evade/${sh.evade ?? 0} · armour ${sh.armour} · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)})</p>`;
 }
 
+/** What came of the last fight, shown at Weapons until dismissed. */
+let fightResult: { title: string; lines: string[] } | null = null;
+
 /** The contact picked on the Weapons plot, kept while the station is redrawn; and her answer if we hailed her. */
 let gunTarget: string | null = null;
 let gunHail: { id: string; text: string } | null = null;
@@ -1601,7 +1708,18 @@ function gunnery(): () => void {
   if (fight) {
     combatUi ??= mountCombat(
       (id) => writeGame(combatAct(game!, id)),
-      () => { combatUi?.dispose(); combatUi = null; writeGame(standDown(game!)); },
+      () => {
+        combatUi?.dispose(); combatUi = null;
+        // What came of it (loot, damage, wounds, a wreck or a prize waiting), from the lines standing down adds to the log: shown here until OK.
+        const before = game!, c = before.ship.combat, after = standDown(before);
+        const old = before.ship.log ?? [], log = after.ship.log ?? [];
+        const added = old.length ? log.slice(0, Math.max(0, log.indexOf(old[0]!))) : log;
+        const title = c?.outcome ? outcomeText(c) : "The fight is over";
+        // The outcome's own log line is the box's title (with the fight's length): kept once, as the title.
+        const lines = added.map((l) => l.replace(/^\d{3}-\d{4} /, "")).reverse(), own = lines.find((l) => l.startsWith(title));
+        fightResult = lines.length ? { title: own ?? title, lines: lines.filter((l) => l !== own) } : null;
+        writeGame(after);
+      },
       () => bystanders(game!),
     );
     content.append(combatUi.view, combatUi.side);
@@ -1681,13 +1799,17 @@ function gunnery(): () => void {
     })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In jump space: nothing to see."}</p>`;
     side.innerHTML = `<h2>Weapons</h2>
       <nav class="subtabs"><button type="button" data-gsheet="plot" class="${gunSheet === "plot" ? "on" : ""}">Range plot</button><button type="button" data-gsheet="traffic" class="${gunSheet === "traffic" ? "on" : ""}">Traffic</button></nav>
-      ${atStation("gunnery")}${detail}
+      ${atStation("gunnery")}
+      ${fightResult ? `<div class="event"><p class="world"><b>${esc(fightResult.title)}</b></p>${fightResult.lines.map((l) => `<p>${esc(l)}</p>`).join("")}
+        ${game!.ship.event ? `<p class="note">${esc(game!.ship.event.title)}: waiting at Piloting.</p>` : ""}<button type="button" class="small" id="fight-ok">OK</button></div>` : ""}
+      ${detail}
       ${list.length ? `<h3>Ships within 300,000 km</h3><ol class="contacts">${list.map(({ c, km, known }) =>
         `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${known ? esc(c.name) : "<span class=\"loss\">Unidentified</span>"} <span class="m">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}
       ${import.meta.env.DEV ? `<h3>Developing</h3>
         <button type="button" class="act" id="testcombat" ${game!.ship.jump ? "disabled" : ""}>Test combat</button>
         <p class="note">Starts a fight now, as an encounter would: one time in three a false distress call's trap at Close; otherwise pirates, or half the time a hostile vessel for where the ship is (a patrol, corsairs, raiders, rebels or terrorists).</p>` : ""}`;
     side.querySelector<HTMLButtonElement>("#testcombat")?.addEventListener("click", testCombat);
+    side.querySelector<HTMLButtonElement>("#fight-ok")?.addEventListener("click", () => { fightResult = null; showSide(gunTarget); });
     for (const li of side.querySelectorAll<HTMLElement>("li[data-contact]")) li.addEventListener("click", () => { gunTarget = li.dataset.contact!; plot.select(gunTarget); showSide(gunTarget); });
     side.querySelector<HTMLButtonElement>("button[data-hail]")?.addEventListener("click", () => {
       if (!pick) return;
@@ -2212,7 +2334,7 @@ function engineering(): () => void {
         <td>${esc(r.who?.name ?? "Nobody")}: ${r.label} ${r.skill < 0 ? "untrained" : r.skill}, ${Math.round(repairChance(g, crew, f) * 100)}% a try${g.ship.spares < 1 ? `<span class="m loss">${g.ship.spares > 0 ? `only ${g.ship.spares} t of spares aboard` : "no spare parts aboard"}: only the better rolls need ${g.ship.spares > 0 ? "so few" : "none"}</span>` : ""}</td>
         <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, crew, f) === 0 ? `disabled title="Not without more spare parts"` : ""}>Repair</button></td></tr>`; }).join("")}
       ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(crew, "hull"); return `${esc(h.who?.name ?? "Nobody")}: ${h.label} ${h.skill < 0 ? "untrained" : h.skill}, Routine (6+), ${Math.round(chance(h.skill + Math.max(h.who?.dm.INT ?? 0, h.who?.dm.EDU ?? 0), 6) * 100)}% a try; 1 t of spares and an hour a point`; })()}</td>
-        <td class="num"><button type="button" class="small" id="repairhull" ${g.ship.spares >= 1 && !moving && !working("hull") ? "" : "disabled"}>Patch the hull</button></td></tr>` : ""}
+        <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : g.ship.spares < 1 ? `disabled title="No spare parts aboard"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
       </table>
       <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check).</p>
       ${(() => { const q = yardRepairQuote(g, sur); if (!q.hull && !q.faults.length) return "";
@@ -2851,8 +2973,10 @@ loadUniverse().then(async (u) => {
   window.addEventListener("storage", (e) => { if (e.key === SETTINGS_KEY) { poolFunds(); show(current); } });
   // Developing: start a pirate attack from the console (window.__pirates()).
   if (import.meta.env.DEV) (window as unknown as { __pirates: () => void }).__pirates = testCombat;
+  // Developing: pick a ship on Piloting's map by id, as a click on her would.
+  if (import.meta.env.DEV) (window as unknown as { __pickContact: (id: string) => void }).__pickContact = (id) => { pilotContact = id; show(current); };
   // While under way: the clock in the header, and the panel's countdown.
-  watchTrips(() => game, () => { encounterTick(); showWhere(); tickPanel?.(); });
+  watchTrips(() => game, () => { encounterTick(); chaseTick(); showWhere(); tickPanel?.(); });
   // A jump, a trade or a repair, from either window: redraw the station.
   onGame((g) => {
     const before = game!;

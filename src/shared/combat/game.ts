@@ -316,7 +316,10 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
         : `The ${them.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` };
   }
   // A ship we fought is gone from the traffic: run off, taken, or a wreck.
-  if (c.contact) ship.gone = [c.contact, ...(ship.gone ?? [])].slice(0, 40);
+  if (c.contact) {
+    ship.gone = [c.contact, ...(ship.gone ?? [])].slice(0, 40);
+    if (ship.chase?.contact.id === c.contact) delete ship.chase;
+  }
   if (o === "destroyed") ship.ended = { date: g.date, where: g.at, why: foe.id === "pirates" ? `destroyed by pirates (the ${them.type} ${them.name})` : `destroyed in a fight with the ${them.type} ${them.name}` };
   ship.log = logged(g, `${o ? outcomeText(c) : "The fight ended."}${c.round ? ` ${c.round} round${c.round === 1 ? "" : "s"}, ${fightTime(c.minutes + (c.dogfight?.on ? 0.1 : 6))}.` : ""}`, ...lines);
   return { ...g, ship };

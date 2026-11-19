@@ -30,6 +30,12 @@ export interface Location {
   /** For space: where, AU, star at the origin. */
   x?: number;
   y?: number;
+  /**
+   * Where, as an offset (AU) from the body, so the point keeps its place by the body as the body moves on its
+   * orbit: a point in space near a body (an intercept, chase.ts), or a ship keeping station at a jump limit
+   * (traffic.ts). Wins over the mode's own place, and over x and y.
+   */
+  rel?: { x: number; y: number };
 }
 
 /** A trip shorter than this goes nowhere on the map: docking, landing and the like. */
@@ -61,12 +67,20 @@ const HEADINGS = 360;
  * orbits inside it, and any other that happens to reach this far.
  */
 export function clearOf(system: StarSystem, bodies: readonly Body[], body: Body): Clear {
-  const at = { x: body.x * AU_KM, y: body.y * AU_KM };
+  return clearFrom(system, bodies, body.x, body.y, body);
+}
+
+/**
+ * The nearest point clear of every jump shadow a point (AU) is inside, and of the body's own if one is given (a
+ * ship in orbit round it). From open space, it's the way out from where the ship really is.
+ */
+export function clearFrom(system: StarSystem, bodies: readonly Body[], x: number, y: number, body?: Body): Clear {
+  const at = { x: x * AU_KM, y: y * AU_KM };
   const starR = starShadowAu(system) * AU_KM;
   const shadows = [
     { x: 0, y: 0, r: starR, body: null as Body | null },
     ...bodies.filter((b) => b.shadowKm > 0).map((b) => ({ x: b.x * AU_KM, y: b.y * AU_KM, r: b.shadowKm, body: b as Body | null })),
-  ].filter((s) => s.body === body || (at.x - s.x) ** 2 + (at.y - s.y) ** 2 < s.r * s.r);
+  ].filter((s) => (body && s.body === body) || (at.x - s.x) ** 2 + (at.y - s.y) ** 2 < s.r * s.r);
 
   let best = { km: 0, dx: 1, dy: 0 };
   if (shadows.length) {
@@ -84,13 +98,29 @@ export function clearOf(system: StarSystem, bodies: readonly Body[], body: Body)
     }
   }
   return {
-    x: (at.x + best.dx * best.km) / AU_KM,
-    y: (at.y + best.dy * best.km) / AU_KM,
+    // A kilometre past the edge, so the place is clear by any reckoning.
+    x: (at.x + best.dx * (best.km + (best.km ? 1 : 0))) / AU_KM,
+    y: (at.y + best.dy * (best.km + (best.km ? 1 : 0))) / AU_KM,
     km: best.km,
     hoursOut: hoursStraight(best.km, SHIP.thrust),
     inside: shadows.flatMap((s) => (s.body ? [s.body] : [])),
     insideStar: shadows.some((s) => s.body === null),
   };
+}
+
+/** Whether a point (AU) is inside any jump shadow: the star's or a body's (100 diameters). */
+export function inShadow(x: number, y: number, system: StarSystem, bodies: readonly Body[]): boolean {
+  const px = x * AU_KM, py = y * AU_KM, starR = starShadowAu(system) * AU_KM;
+  if (px * px + py * py < starR * starR) return true;
+  return bodies.some((b) => b.shadowKm > 0 && (px - b.x * AU_KM) ** 2 + (py - b.y * AU_KM) ** 2 < b.shadowKm * b.shadowKm);
+}
+
+/** Whether the ship is clear of the jump shadows where it is: out at a body's jump limit, or a point in space clear of them all. */
+export function clearHere(loc: Location, system: StarSystem, bodies: readonly Body[]): boolean {
+  if (loc.mode === "clear") return true;
+  if (loc.mode !== "space" || ((loc.x === undefined || loc.y === undefined) && !loc.rel)) return false;
+  const p = positionOf(loc, system, bodies);
+  return !inShadow(p.x, p.y, system, bodies);
 }
 
 /** The body a location is at (the highport when docked). */
@@ -101,6 +131,10 @@ export function bodyAt(loc: Location, bodies: readonly Body[]): Body {
 
 /** Where the ship is, AU. */
 export function positionOf(loc: Location, system: StarSystem, bodies: readonly Body[]): { x: number; y: number } {
+  if (loc.rel) {
+    const k = bodyByKey(bodies, loc.body), b = k?.kind === "highport" && k.parent ? k.parent : k;
+    if (b) return { x: b.x + loc.rel.x, y: b.y + loc.rel.y };
+  }
   if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) return { x: loc.x, y: loc.y };
   const at = bodyAt(loc, bodies);
   // The highport is in orbit round the main world: docked is where orbiting is.
@@ -140,6 +174,10 @@ const kmWords = (km: number) => km >= AU_KM * 0.1 ? `${(km / AU_KM).toFixed(2)} 
 
 /** "Docked at Regina Highport", "In orbit round Regina-8", and so on. */
 export function describe(loc: Location, bodies: readonly Body[]): string {
+  if (loc.mode === "space" && loc.rel) {
+    const b = bodyByKey(bodies, loc.body);
+    if (b) return `In open space, ${kmWords(Math.hypot(loc.rel.x, loc.rel.y) * AU_KM)} from ${b.name}`;
+  }
   if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) {
     const n = nearestBody(loc.x, loc.y, bodies);
     return `In open space, ${kmWords(n.km)} from ${n.body.name}`;
@@ -156,7 +194,12 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
 
 /** The same place? ("main" and the main world's own key are one body.) */
 export function samePlace(a: Location, b: Location, bodies: readonly Body[]): boolean {
-  return a.mode === b.mode && bodyAt(a, bodies) === bodyAt(b, bodies);
+  if (a.mode !== b.mode || bodyAt(a, bodies) !== bodyAt(b, bodies)) return false;
+  if (a.mode !== "space") return true;
+  // Two points in open space: the same only if within a kilometre or so of each other.
+  const off = (l: Location) => l.rel ?? { x: (l.x ?? 0) - bodyAt(l, bodies).x, y: (l.y ?? 0) - bodyAt(l, bodies).y };
+  const p = off(a), q = off(b);
+  return Math.hypot(p.x - q.x, p.y - q.y) * AU_KM < 2;
 }
 
 /**
@@ -189,6 +232,56 @@ export interface Trip {
    * the log, hours of a police search (a task on arrival), and a court case if contraband was found.
    */
   law?: { log: string[]; searchHours?: number; court?: import("./game").Court; seize?: number[] };
+  /**
+   * A rendezvous (chase.ts): two burns, each half the trip, at constant thrust in a set direction, that bring the
+   * ship to where another is going to be, at her speed. In the frame of the body she moves with (a body key):
+   * where the ship starts (km from the body), its speed then (km/h), and the two thrusts (km/h²).
+   */
+  path?: Path;
+}
+
+export interface Path {
+  frame: string;
+  p0: [number, number];
+  v0: [number, number];
+  a1: [number, number];
+  a2: [number, number];
+}
+
+/** Where along a planned path the ship is, t hours in (of a trip `hours` long): km from the frame body, and km/h. */
+export function pathState(path: Path, hours: number, t: number): { p: [number, number]; v: [number, number] } {
+  const h = hours / 2, t1 = Math.min(t, h), t2 = Math.max(0, t - h);
+  const at = (k: 0 | 1) => {
+    const pm = path.p0[k] + path.v0[k] * t1 + (path.a1[k] * t1 * t1) / 2, vm = path.v0[k] + path.a1[k] * t1;
+    return { p: pm + vm * t2 + (path.a2[k] * t2 * t2) / 2, v: vm + path.a2[k] * t2 };
+  };
+  const x = at(0), y = at(1);
+  return { p: [x.p, y.p], v: [x.v, y.v] };
+}
+
+/** The body a path is kept by: its world when it's the highport. */
+function frameBody(path: Path, bodies: readonly Body[]): Body {
+  const b = bodyByKey(bodies, path.frame) ?? bodyByKey(bodies, "main") ?? bodies[0]!;
+  return b.kind === "highport" && b.parent ? b.parent : b;
+}
+
+/** The ship's velocity part-way through a trip, km/h, map axes. */
+export function tripVelocity(trip: Trip, p: number, system: StarSystem, bodies: readonly Body[]): [number, number] {
+  if (trip.path) return pathState(trip.path, trip.hours, p * trip.hours).v;
+  const a = positionOf(trip.from, system, bodies), b = positionOf(trip.to, system, bodies);
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, kmh = speedKms(trip, p) * 3600;
+  return [((b.x - a.x) / len) * kmh, ((b.y - a.y) / len) * kmh];
+}
+
+/**
+ * A trip along a planned path (chase.ts), `hours` long, ending at the place given (in open space, kept by the
+ * frame body). Like any other, it plays in real time.
+ */
+export function pathTrip(from: Location, to: Location, path: Path, hours: number): Trip {
+  const end = pathState(path, hours, hours).p;
+  const km = Math.hypot(end[0] - path.p0[0], end[1] - path.p0[1]);
+  const realMs = km < LOCAL_KM ? Math.min(20_000, hours * 3_600_000) : Math.round(hours * 3_600_000);
+  return { from, to, hours, realStart: gameNow(), realMs, km, path };
 }
 
 export function startTrip(from: Location, to: Location, system: StarSystem, bodies: readonly Body[]): Trip {
@@ -216,11 +309,9 @@ export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodie
   const here = tripPosition(trip, p, system, bodies);
   const from: Location = { mode: "space", body: trip.to.body, x: here.x, y: here.y };
   const next = startTrip(from, to, system, bodies);
-  // The ship's velocity (m/s), along the old line.
-  const a0 = positionOf(trip.from, system, bodies), b0 = positionOf(trip.to, system, bodies);
-  const len0 = Math.hypot(b0.x - a0.x, b0.y - a0.y) || 1;
-  const speed = speedKms(trip, p) * 1000;
-  const vx = ((b0.x - a0.x) / len0) * speed, vy = ((b0.y - a0.y) / len0) * speed;
+  // The ship's velocity (m/s), along the old line or path.
+  const [vxh, vyh] = tripVelocity(trip, p, system, bodies);
+  const vx = vxh / 3.6, vy = vyh / 3.6;
   // Split along and across the new line.
   const dest = positionOf(to, system, bodies);
   const d = Math.hypot(dest.x - here.x, dest.y - here.y) * AU_KM * 1000; // m
@@ -268,6 +359,10 @@ export function topSpeedKms(trip: Trip): number {
 
 /** Where the ship is part-way through a trip, AU. */
 export function tripPosition(trip: Trip, p: number, system: StarSystem, bodies: readonly Body[]): { x: number; y: number } {
+  if (trip.path) {
+    const f = frameBody(trip.path, bodies), s = pathState(trip.path, trip.hours, p * trip.hours).p;
+    return { x: f.x + s[0] / AU_KM, y: f.y + s[1] / AU_KM };
+  }
   const a = positionOf(trip.from, system, bodies), b = positionOf(trip.to, system, bodies);
   const s = tripAlong(trip, p);
   return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s };
@@ -298,13 +393,15 @@ export function tripAlong(trip: Trip, p: number): number {
 
 /** Current speed, km/s, part-way through a trip. */
 export function speedKms(trip: Trip, p: number): number {
+  if (trip.path) { const v = pathState(trip.path, trip.hours, p * trip.hours).v; return Math.hypot(v[0], v[1]) / 3600; }
   const a = SHIP.thrust * 9.81;
   if (burnsAll(trip)) return (a * p * Math.sqrt((2 * trip.km * 1000) / a)) / 1000;
   return speedShare(p) * topSpeedKms(trip);
 }
 
 /** Accelerating or braking, part-way through a trip. */
-export function phaseOf(trip: Trip, p: number): "accelerating" | "braking" {
+export function phaseOf(trip: Trip, p: number): "accelerating" | "braking" | "matching her course" {
+  if (trip.path) return p < 0.5 ? "accelerating" : "matching her course";
   return burnsAll(trip) || p < 0.5 ? "accelerating" : "braking";
 }
 

@@ -542,6 +542,7 @@ async function main(): Promise<void> {
     const clearKm = new Map<string, number>();
     const offsetOf = (loc: Location, s: NonNullable<typeof sys>) => {
       // In open space (after an inaccurate jump): as far off as the ship really is.
+      if (loc.mode === "space" && loc.rel) return Math.hypot(loc.rel.x, loc.rel.y) * 149_597_870.7;
       if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) {
         const b = round(bodyAt(loc, s.bodies));
         return Math.hypot(loc.x - b.x, loc.y - b.y) * 149_597_870.7;

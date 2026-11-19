@@ -27,8 +27,12 @@ export interface SystemViewOptions {
   /** Where the ship is, AU, asked every frame so a trip under way moves it. None for another system's map: no ship, no course line. */
   ship?: () => { x: number; y: number };
   onSelect: (body: Body | null) => void;
-  /** Other ships in the system (traffic.ts), asked every frame: where, what to call them, and their colour. */
-  contacts?: () => { x: number; y: number; label: string; colour: string }[];
+  /** Other ships in the system (traffic.ts), asked every frame: which, where, what to call them, and their colour. */
+  contacts?: () => { id?: string; x: number; y: number; label: string; colour: string }[];
+  /** A ship clicked (its id), or null when a body or nothing was: Piloting's chase (chase.ts). */
+  onContact?: (id: string | null) => void;
+  /** A ship to mark as picked or chased, from the start. */
+  contact?: string | null;
   /** Keep the view (centre, zoom, turn and tilt) from one drawing of this map to the next: the same key, the same view. */
   keep?: string;
 }
@@ -60,6 +64,9 @@ export function mountSystemView(
   const shipAt = () => opts.ship?.() ?? { x: (main ?? bodies[0])?.x ?? 0, y: (main ?? bodies[0])?.y ?? 0 };
   let ship = shipAt();
   let selected: Body | null = null;
+  /** The ship picked (a contact's id), and where each contact was drawn this frame (screen px), for clicks. */
+  let picked: string | null = opts.contact ?? null;
+  let drawnContacts: { id: string; x: number; y: number }[] = [];
   let hover: Body | null = null;
   let raf = 0;
   let w = 0, h = 0;
@@ -284,9 +291,20 @@ export function mountSystemView(
       // one instead ("+2 more"), so a busy lane reads as a few names, not a smear. Every ship keeps its marker.
       const named: { x: number; y: number; w: number; label: string; colour: string; more: number }[] = [];
       const clear = (x: number, y: number, lw: number) => !taken.some((n) => x < n.x + n.w + 4 && x + lw > n.x - 4 && Math.abs(y - n.y) < 12);
+      drawnContacts = [];
       for (const c of opts.contacts()) {
         const [cx, cy] = project(c.x, c.y);
+        if (c.id && c.id === picked && opts.ship) {
+          // The ship picked: ringed, and a line to her from ours.
+          const [sx, sy] = project(ship.x, ship.y);
+          ctx.strokeStyle = "#ffc96b"; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI * 2); ctx.stroke();
+          ctx.setLineDash([5, 6]); ctx.lineDashOffset = -t * 20;
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(cx, cy); ctx.stroke();
+          ctx.setLineDash([]); ctx.lineWidth = 1;
+        }
         if (cx < -20 || cy < -20 || cx > w + 20 || cy > h + 20) continue;
+        if (c.id) drawnContacts.push({ id: c.id, x: cx, y: cy });
         ctx.fillStyle = c.colour;
         ctx.beginPath(); ctx.moveTo(cx, cy - 3.5); ctx.lineTo(cx + 3.5, cy); ctx.lineTo(cx, cy + 3.5); ctx.lineTo(cx - 3.5, cy); ctx.closePath(); ctx.fill();
         if (view.scale <= 4000) continue;
@@ -403,6 +421,21 @@ export function mountSystemView(
     const clicked = drag && drag.moved < 5 && !drag.rotate;
     drag = null;
     if (!clicked) return;
+    // A ship under the pointer, nearer than any body: picked for Piloting's chase.
+    if (opts.onContact) {
+      const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+      let best: { id: string; d: number } | null = null;
+      for (const c of drawnContacts) { const d = Math.hypot(c.x - mx, c.y - my); if (d < 10 && (!best || d < best.d)) best = { id: c.id, d }; }
+      const body = nearest(e);
+      const bodyD = body ? Math.hypot(project(body.x, body.y)[0] - mx, project(body.x, body.y)[1] - my) : Infinity;
+      if (best && best.d <= bodyD) {
+        picked = best.id; selected = null;
+        opts.onContact(best.id);
+        return;
+      }
+      picked = null;
+      opts.onContact(null);
+    }
     selected = nearest(e);
     opts.onSelect(selected);
   });

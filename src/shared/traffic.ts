@@ -31,7 +31,9 @@ import { parsecs, type Universe, type World } from "./universe";
 import type { Body } from "./bodies";
 import { portOf } from "./bodies";
 import { starportOf } from "./starport";
-import { clearOf, type Location } from "./travel";
+import { clearOf, along, LOCAL_KM, type Location } from "./travel";
+import { systemOfWorld } from "./universe";
+import { bodiesOf, bodyByKey } from "./bodies";
 import { btnOf } from "./trade/fartrader";
 import { SHIP } from "./ship";
 import { bestFor, skillOf, type CrewMember } from "./crew";
@@ -141,8 +143,8 @@ export interface Contact {
   /** G of thrust in use now (0 coasting, in orbit or docked). */
   thrust: number;
   /** Where: around a body (with an offset, km, and a bearing), or between two places, part-way. */
-  place: { body: string; mode: Location["mode"] | "skim"; km: number; bearing: number }
-    | { from: { body: string; mode: Location["mode"] }; to: { body: string; mode: Location["mode"] }; along: number;
+  place: { body: string; mode: Location["mode"] | "skim"; km: number; bearing: number; rel?: { x: number; y: number } }
+    | { from: { body: string; mode: Location["mode"]; rel?: { x: number; y: number } }; to: { body: string; mode: Location["mode"]; rel?: { x: number; y: number } }; along: number;
       /** Hours a run along the way takes, and where in it the ship was at hour 0: so it moves as game time passes. */
       period?: number; phase?: number };
 }
@@ -151,6 +153,9 @@ export interface Contact {
 function absHours(g: GameState, dayOf: (d: string) => number): number {
   return dayOf(g.date) * 24 + g.hour;
 }
+
+/** The system as it was at the start of the last watch asked for (contactsIn): its jump limits. */
+let watchSystem: { key: string; ws: import("@planethex/gen/system").StarSystem; wb: Body[] } | null = null;
 
 /**
  * The ships in the system this watch (six game hours): as many as the traffic
@@ -174,6 +179,25 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   const naval = /N/.test(w.bases), scout = /S/.test(w.bases);
   const space = t.space.dm;
   const out: Contact[] = [];
+  const names = new Set<string>();
+  // A jump limit, for ships keeping station at one or running to or from it: where it was at the watch's start,
+  // kept as an offset from its body. (Where the limit is the star's shadow it swings round with the world's orbit,
+  // hundreds of thousands of km an hour; ships waiting there don't.)
+  const wkey = `${w.at}|${g.date}|${Math.floor(g.hour / 6) * 6}`;
+  if (watchSystem?.key !== wkey) {
+    const s = systemOfWorld(u, w, g.date, Math.floor(g.hour / 6) * 6);
+    watchSystem = { key: wkey, ws: s.system, wb: bodiesOf(s.system, s.names, hasHigh) };
+  }
+  const { ws, wb } = watchSystem;
+  const limits = new Map<string, { x: number; y: number }>();
+  const limitOf = (key: string) => {
+    if (!limits.has(key)) {
+      const b = bodyByKey(wb, key) ?? wb.find((x) => x.main) ?? wb[0]!, c = clearOf(ws, wb, b);
+      limits.set(key, { x: c.x - b.x, y: c.y - b.y });
+    }
+    return limits.get(key)!;
+  };
+  const kept = <L extends { body: string; mode: string }>(l: L): L => (l.mode === "clear" ? { ...l, rel: limitOf(l.body) } : l);
   for (let i = 0; i < n; i++) {
     // What it is: the routes' shipping first, local craft for the rest.
     const local = i >= Math.round(t.arrivals * 1.5);
@@ -229,33 +253,89 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       place = { body: main.key, mode: "clear", km: offset(), bearing: bearing() };
       mission = r() < 0.5 ? "waiting at the jump limit" : "just out of jump"; thrust = r() < 0.5 ? 1 : 0;
     }
-    const name = shipName(r);
+    // No two ships in the system with one name: a clash takes the next second word along (no extra dice, so the rest stay as they were).
+    let name = shipName(r);
+    for (let k = 0; names.has(name) && k < NAME_B.length; k++) {
+      const [first, second] = name.split(" ");
+      name = `${first} ${NAME_B[(NAME_B.indexOf(second!) + 1) % NAME_B.length]}`;
+    }
+    names.add(name);
     const transponder = r() >= spec.dark;
     // A ship we fought is gone (the dice still rolled for her, so the others stay as they were).
     if ((g.ship.gone ?? []).includes(`${w.at}|${watch}|${i}`)) continue;
+    place = "from" in place ? { ...place, from: kept(place.from), to: kept(place.to) } : kept(place);
     out.push({ id: `${w.at}|${watch}|${i}`, name, kind, tons: spec.tons, mission, thrust, transponder, place });
+  }
+  // A ship we're chasing stays in the traffic past her watch (chase.ts), until she's fought.
+  const ch = g.ship.chase?.contact;
+  // (A chase saved before jump limits were kept gets hers now.)
+  if (ch && ch.id.startsWith(`${w.at}|`) && !out.some((c) => c.id === ch.id) && !(g.ship.gone ?? []).includes(ch.id)) {
+    const p = ch.place;
+    out.push({ ...ch, place: "from" in p ? { ...p, from: p.from.rel ? p.from : kept(p.from), to: p.to.rel ? p.to : kept(p.to) } : p.rel ? p : kept(p) });
   }
   return out;
 }
 
-/** Where a contact is, AU, given where bodies are now (positionOf from travel.ts). */
+/** km/h² for each G of Thrust. */
+const KMH2_PER_G = 9.81e-3 * 3600 * 3600;
+
+/**
+ * A ship's run between two places, as ships fly (as ours does: travel.ts): from rest at her own Thrust, turning
+ * over halfway to arrive at rest, or out to the jump limit burning all the way. How long it takes (hours), and
+ * how far along it she is (0-1) for a share of that time. A short hop (a shuttle to the downport) keeps its own time.
+ */
+function runOf(c: Contact, a: { x: number; y: number }, b: { x: number; y: number }): { hours: number; out: boolean; s: (f: number) => number } {
+  const p = c.place as Extract<Contact["place"], { from: unknown }>;
+  const km = Math.hypot(a.x - b.x, a.y - b.y) * AU_KM, out = p.to.mode === "clear";
+  const acc = Math.max(0.5, c.thrust || 1) * KMH2_PER_G;
+  const hours = km < LOCAL_KM ? p.period ?? 3 : out ? Math.sqrt((2 * km) / acc) : 2 * Math.sqrt(km / acc);
+  return { hours, out, s: (f) => (out ? f * f : along(f)) };
+}
+
 /**
  * Where a contact is. Given the game hour (from the epoch, as the game clock has it now, fast-forwards included),
- * ships under way move along their runs and ships in orbit go round; without it, where it was placed for the watch.
+ * ships under way move along their runs, speeding up and slowing down, and ships in orbit go round; without it,
+ * where it was placed for the watch. (A run starts over once done: the traffic keeps coming.)
  */
 export function contactPosition(c: Contact, positionOf: (l: Location) => { x: number; y: number }, hours?: number): { x: number; y: number } {
   if ("from" in c.place) {
     const p = c.place;
-    const along = hours !== undefined && p.period ? (((hours / p.period + (p.phase ?? 0)) % 1) + 1) % 1 : p.along;
     const a = positionOf(p.from as Location), b = positionOf(p.to as Location);
-    return { x: a.x + (b.x - a.x) * along, y: a.y + (b.y - a.y) * along };
+    const run = runOf(c, a, b);
+    const s = hours !== undefined && p.period ? run.s((((hours / run.hours + (p.phase ?? 0)) % 1) + 1) % 1) : p.along;
+    return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s };
   }
-  const base = positionOf({ mode: c.place.mode === "skim" ? "orbit" : c.place.mode, body: c.place.body } as Location);
+  const base = positionOf({ mode: c.place.mode === "skim" ? "orbit" : c.place.mode, body: c.place.body, ...(c.place.rel ? { rel: c.place.rel } : {}) } as Location);
   const au = c.place.km / AU_KM;
   // In orbit (not docked or keeping station at the jump limit), round about once in a few hours, slower further out.
   const turning = hours !== undefined && (c.place.mode === "orbit" || c.place.mode === "skim");
   const bearing = c.place.bearing + (turning ? (hours! / Math.max(1.5, c.place.km / 4000)) * Math.PI * 2 : 0);
   return { x: base.x + Math.cos(bearing) * au, y: base.y + Math.sin(bearing) * au };
+}
+
+/**
+ * Where a contact will be from the hour `now` on (chase.ts): her run played forward without starting over. One
+ * coming in stays where she stops; one going out to jump is gone (null) once she reaches the jump limit.
+ */
+export function contactTrack(c: Contact, positionOf: (l: Location) => { x: number; y: number }, now: number): (hours: number) => { x: number; y: number } | null {
+  if (!("from" in c.place) || !c.place.period) return (h) => contactPosition(c, positionOf, h);
+  const p = c.place;
+  const a = positionOf(p.from as Location), b = positionOf(p.to as Location);
+  const run = runOf(c, a, b);
+  const f0 = (((now / run.hours + (p.phase ?? 0)) % 1) + 1) % 1;
+  return (h) => {
+    const f = f0 + (h - now) / run.hours;
+    if (f >= 1) return run.out ? null : b;
+    const s = run.s(Math.max(0, f));
+    return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s };
+  };
+}
+
+/** The body a contact moves with: where she is going, or where she is (a highport's world, not the highport). */
+export function contactFrame(c: Contact): Location {
+  const at = "from" in c.place ? c.place.to : c.place;
+  const mode = at.mode === "skim" ? "orbit" : at.mode;
+  return { mode: mode === "docked" ? "orbit" : mode, body: mode === "docked" ? "main" : at.body } as Location;
 }
 
 /** The game hour from the epoch, for contactPosition: the clock as it is now. */
