@@ -97,7 +97,9 @@ export interface Turn {
 
 export type Outcome =
   | "complied" | "surrendered" | "boarded" | "destroyed" | "escaped" | "jumped"
-  | "pirates fled" | "pirates disabled" | "pirates destroyed" | "boarders repelled";
+  | "pirates fled" | "pirates disabled" | "pirates destroyed" | "boarders repelled"
+  /** A fight we started (combat/targets.ts): the other ship heaved to for us; we called it off. */
+  | "yielded" | "called off";
 
 export const OUTCOME_TEXT: Readonly<Record<Outcome, string>> = {
   complied: "The ship heaved to and let the pirates take what they wanted.",
@@ -110,12 +112,16 @@ export const OUTCOME_TEXT: Readonly<Record<Outcome, string>> = {
   "pirates disabled": "The pirate ship was disabled, and her crew surrendered.",
   "pirates destroyed": "The pirate ship was destroyed.",
   "boarders repelled": "The boarders were thrown back; the pirates cast off and ran.",
+  yielded: "The pirate ship heaved to; we boarded her.",
+  "called off": "We broke off the attack.",
 };
 
 /** An outcome as said for who the other ship was (pirates, a patrol, rebels...). */
 export function outcomeText(s: CombatState): string {
   const foe = foeOf(s.foe);
   if (s.outcome === "complied" && foe.complied) return foe.complied;
+  const own = s.outcome ? foe.outcomes?.[s.outcome] : undefined;
+  if (own) return own.replace(/\{ship\}/g, s.ships.pirate.name);
   return s.outcome ? outcomeWords(OUTCOME_TEXT[s.outcome], foe) : "";
 }
 
@@ -137,6 +143,14 @@ export interface CombatState {
   foe?: FoeId;
   /** Goods (D66) in the hold that are contraband where the fight began: what a patrol's search seizes. */
   illegal?: number[];
+  /** A fight we started, on a ship out of the traffic (combat/targets.ts): which contact, and whether she was a lawful ship (not a pirate). */
+  by?: "player";
+  contact?: string;
+  lawful?: boolean;
+  /** Where the other ship lies from ours (radians, east 0, north a quarter turn): a contact's bearing, for the plot. */
+  bearing?: number;
+  /** Whose law it was broken under, if a patrol makes an arrest: the world (hex, name) and its Law Level. */
+  law?: { at: string; where: string; level: number };
   /**
    * A dogfight (Core pp173-174): within Close or Adjacent, six-second rounds of opposed Pilot checks instead of
    * the three steps. Who won the last round, and by how much (carried into the next round's check).
@@ -268,6 +282,8 @@ export interface Start {
   surprise?: Side;
   /** Who the other ship is (foes.ts): pirates if not said. */
   foe?: FoeId;
+  /** We start it (a ship picked out of the traffic): no hail from them; playerOpens() makes the opening. */
+  by?: "player";
 }
 
 /** A fight, at its hail: the pirates call on the ship to heave to. */
@@ -279,8 +295,9 @@ export function startCombat(st: Start): CombatState {
     turns: { player: freshTurn(), pirate: freshTurn() }, locks: { player: false, pirate: false },
     salvos: [], struck: [], pending: null, log: [], fleeing: false, surrendered: false, docked: false, boarding: null,
     repairs: {}, overload: { player: { thrust: 0, tries: 0 }, pirate: { thrust: 0, tries: 0 } }, canJump: st.canJump, minutes: 0, reviewDue: false, moved: 0, unchased: 0, outcome: null,
-    ...(st.surprise ? { surprise: st.surprise } : {}), ...(st.foe ? { foe: st.foe } : {}),
+    ...(st.surprise ? { surprise: st.surprise } : {}), ...(st.foe ? { foe: st.foe } : {}), ...(st.by ? { by: st.by } : {}),
   };
+  if (st.by === "player") return s;
   say(s, "pirate", `A ship at ${BAND_NAME[st.range]} range, ${st.pirate.name} (${st.pirate.type}, ${st.pirate.tons} t), hails: "${foeOf(st.foe).hail}"`, undefined, "move");
   return s;
 }
@@ -415,7 +432,11 @@ export function actions(s: CombatState): Action[] {
     }
   }
   out.push({ id: "done", label: "Done", detail: `End the ${STEP_NAME[s.step]} step`, group: "step" });
-  if (!s.surrendered) out.push({ id: "surrender", label: "Surrender", detail: "Heave to: they board and take what they want", group: "always" });
+  // A fight we started on a ship that only wants to get away: we can let her go. Anyone else we can only surrender to.
+  // They're running: we can stop chasing (a chase at equal Thrust goes on for ever otherwise).
+  if (s.fleeing && !(s.by === "player" && s.foe === "merchant")) out.push({ id: "letgo", label: "Let them go", detail: "Stop the chase: they get away", group: "always" });
+  if (s.by === "player" && s.foe === "merchant") out.push({ id: "calloff", label: "Break off the attack", detail: `Let the ${s.ships.pirate.name} go`, group: "always" });
+  else if (!s.surrendered) out.push({ id: "surrender", label: "Surrender", detail: foeOf(s.foe).take.arrest ? "Cut the drive: they board and arrest the crew" : "Heave to: they board and take what they want", group: "always" });
   return out;
 }
 
@@ -463,6 +484,14 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
       say(s, "player", "We signal our surrender and cut the drive.", undefined, "end");
       s.outcome = "surrendered";
       return s;
+    case "letgo":
+      say(s, "player", "We let them go.", undefined, "end");
+      s.outcome = "pirates fled";
+      return s;
+    case "calloff":
+      say(s, "player", "We break off the attack.", undefined, "end");
+      s.outcome = "called off";
+      return s;
     case "move": turn.intent.move = a as Intent["move"]; return s;
     case "keep": turn.intent.keep = Math.max(0, turn.intent.keep + (a === "more" ? 1 : -1)); return s;
     case "aid": turn.intent.aid = !turn.intent.aid; return s;
@@ -499,6 +528,28 @@ export interface PirateMind {
   react(s: CombatState, p: Pending): Reaction;
   /** At the end of each round: whether they break off. */
   review(s: CombatState): void;
+  /** A ship we called on to heave to: whether she does (true), having said so in the log. */
+  answer?(s: CombatState): boolean;
+}
+
+/**
+ * A fight we start (combat/targets.ts), on a ship out of the traffic: we call on her to heave to, or open fire
+ * without a word, catching her unawares (DM+6 to our first Initiative). Then the rounds run as any fight's.
+ */
+export function playerOpens(s0: CombatState, how: "demand" | "fire", mind: PirateMind): CombatState {
+  const s = structuredClone(s0) as CombatState;
+  const them = s.ships.pirate;
+  if (how === "fire") {
+    say(s, "player", `We open fire on the ${them.name} without warning, at ${BAND_NAME[s.range]} range.`, undefined, "shot");
+    s.surprise = "player";
+  } else {
+    say(s, "player", `We call on the ${them.name} (${them.type}, ${them.tons} t) to heave to, at ${BAND_NAME[s.range]} range.`, undefined, "move");
+    if (mind.answer) { if (mind.answer(s)) { s.outcome = "yielded"; return s; } }
+    else say(s, "pirate", foeOf(s.foe).refuse ?? "They refuse.", undefined, "move");
+  }
+  s.turns.player.intent.move = "close";
+  beginRound(s);
+  return run(s, mind);
 }
 
 /** Run the fight on: the pirates' turns, salvos striking, steps ending, until the player has a choice to make. */
@@ -1174,7 +1225,7 @@ function settleBoarding(s: CombatState): void {
 function checkEnd(s: CombatState): void {
   const p = s.ships.pirate;
   const armed = p.mounts.some((m) => canFire(p, m) && m.groups.some((g) => !g.sand));
-  if (thrustNow(s, "pirate") === 0 && !armed) { say(s, "pirate", "The pirate ship drifts, drive and guns dead.", undefined, "end"); s.outcome = "pirates disabled"; }
+  if (thrustNow(s, "pirate") === 0 && !armed) { say(s, "pirate", `The ${p.name} drifts, drive and guns dead.`, undefined, "end"); s.outcome = "pirates disabled"; }
 }
 
 /** The pirates break off: they run from here on (combat/pirates.ts decides). */
@@ -1195,5 +1246,5 @@ export const pirateActions = {
 };
 
 /** Help for combat/pirates.ts. */
-export const helpers = { thrustNow, canFire, inRange, bandIndex, sensorReach, RANGE_DM, MISSILE_FLIGHT };
+export const helpers = { thrustNow, canFire, inRange, bandIndex, sensorReach, RANGE_DM, MISSILE_FLIGHT, check, say };
 export type { Hand };

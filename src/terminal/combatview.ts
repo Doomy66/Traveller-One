@@ -1,14 +1,23 @@
 /**
- * The Weapons station in a fight (docs/design.md, Ship combat): the range plot
- * with the fight played out on it, the actions open now (with Done), and the
- * detailed log of every roll.
+ * The Weapons station in a fight (docs/design.md, Ship combat): Weapons's range
+ * plot (rangeplot.ts) with the fight played out on it, our ship at the centre and
+ * theirs on her bearing in the band the fight is at, the system's other traffic
+ * faint behind; under it the detailed log of every roll; and beside it the
+ * actions open now (with Done) and both ships.
  *
  * Built once and kept while the fight lasts: the terminal redraws a station on
  * every change to the game, which would restart the animations, so the page
  * puts this view's own elements back each time and calls update().
  */
 import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, type Action, type CombatState, type LogLine, type Side } from "../shared/combat/engine";
-import { BANDS, BAND_NAME, LOCATION_NAME, type Location } from "../shared/combat/ships";
+import { BANDS, BAND_NAME, LOCATION_NAME, type Band, type Location } from "../shared/combat/ships";
+import { drawRings, plotRadius } from "./rangeplot";
+
+/** Where in each band a ship is drawn (km): inside it, nearer the near edge. */
+const BAND_KM: Readonly<Record<Band, number>> = { adjacent: 0.4, close: 4, short: 300, medium: 4_500, long: 17_000, veryLong: 36_000, distant: 120_000 };
+
+/** Another ship in the system, from ours (km east and north), drawn faint behind the fight. */
+export interface Bystander { id: string; dx: number; dy: number; label: string }
 
 export interface CombatView {
   view: HTMLElement;
@@ -26,7 +35,7 @@ interface Fx { kind: NonNullable<LogLine["fx"]>; side: Side | "both"; ms: number
 /** The fight's time so far: minutes, with seconds once a dogfight has run. */
 const clock = (minutes: number) => { const s = Math.round(minutes * 60); return s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s / 60} minutes`; };
 
-export function mountCombat(onAct: (id: string) => void, onClose: () => void): CombatView {
+export function mountCombat(onAct: (id: string) => void, onClose: () => void, traffic: () => Bystander[] = () => []): CombatView {
   const view = document.createElement("section");
   view.className = "view combat-view";
   const canvas = document.createElement("canvas");
@@ -40,8 +49,8 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void): C
   let shown = 0;
   const queue: Fx[] = [];
   let playing: Fx | null = null;
-  /** Where the pirate is drawn, eased towards where the range puts it. */
-  let pirateX = -1;
+  /** How far off the other ship is drawn (log km), eased towards where the range puts it. */
+  let themLog = NaN;
   let raf = 0;
 
   side.addEventListener("click", (e) => {
@@ -60,31 +69,43 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void): C
     const W = w / devicePixelRatio, H = h / devicePixelRatio;
     c.fillStyle = "#03070c";
     c.fillRect(0, 0, W, H);
+    const bg = c.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.6);
+    bg.addColorStop(0, "#071423"); bg.addColorStop(1, "#02060c");
+    c.fillStyle = bg; c.fillRect(0, 0, W, H);
     if (!s) return;
-    const left = 70, right = W - 40, mid = H * 0.5;
-    const bandX = (i: number) => left + ((i + 0.5) / BANDS.length) * (right - left);
-    // The bands, nearest on the left.
-    for (const [i, b] of BANDS.entries()) {
-      const x0 = left + (i / BANDS.length) * (right - left), x1 = left + ((i + 1) / BANDS.length) * (right - left);
-      c.fillStyle = BANDS.indexOf(s.range) === i ? "rgba(255,107,107,0.08)" : i % 2 ? "rgba(120,150,180,0.04)" : "rgba(120,150,180,0.02)";
-      c.fillRect(x0, 20, x1 - x0, H - 40);
-      c.fillStyle = BANDS.indexOf(s.range) === i ? "#ff9a9a" : "rgba(159,179,200,0.6)";
-      c.font = "11px Segoe UI, sans-serif";
-      c.textAlign = "center";
-      c.fillText(BAND_NAME[b], (x0 + x1) / 2, 14);
+    // The range plot: our ship at the centre, the band the fight is at shaded.
+    const cx = W / 2, cy = (H - 18) / 2, rMax = Math.min(W, H - 18) / 2 - 24;
+    drawRings(c, cx, cy, rMax, BAND_NAME[s.range]);
+    // The rest of the system's traffic, faint (the clock is held: they keep their places).
+    c.font = "10px Segoe UI, sans-serif";
+    c.textAlign = "left";
+    for (const b of traffic()) {
+      const km = Math.hypot(b.dx, b.dy);
+      if (km > 300_000) continue;
+      const r = plotRadius(km, rMax), a = Math.atan2(b.dy, b.dx), x = cx + Math.cos(a) * r, y = cy - Math.sin(a) * r;
+      c.fillStyle = "rgba(160,190,215,0.3)";
+      c.beginPath(); c.moveTo(x, y - 4); c.lineTo(x + 4, y); c.lineTo(x, y + 4); c.lineTo(x - 4, y); c.closePath(); c.fill();
+      c.fillStyle = "rgba(160,190,215,0.35)";
+      c.fillText(b.label, x + 7, y + 3);
     }
-    // Where the pirate is: its band, nudged by the Thrust banked towards the next.
+    // Where they are: on their bearing, in their band, nudged by the Thrust banked towards the next band.
     const i = BANDS.indexOf(s.range), cost = MOVE_COST[s.range];
     const frac = Math.max(-0.45, Math.min(0.45, -s.bank / cost / 2));
-    const target = s.docked ? left + 26 : bandX(i) + frac * ((right - left) / BANDS.length);
-    if (pirateX < 0) pirateX = target;
-    pirateX += (target - pirateX) * 0.08;
-    const us = { x: left - 20, y: mid }, them = { x: pirateX, y: mid };
+    const next = BANDS[Math.max(0, Math.min(BANDS.length - 1, i + Math.sign(frac)))]!;
+    const goal = s.docked ? Math.log10(0.15) : Math.log10(BAND_KM[s.range]) + Math.abs(frac) * (Math.log10(BAND_KM[next]) - Math.log10(BAND_KM[s.range]));
+    if (Number.isNaN(themLog)) themLog = goal;
+    themLog += (goal - themLog) * 0.08;
+    const bearing = s.bearing ?? ((s.seed % 360) * Math.PI) / 180;
+    const rThem = Math.max(18, plotRadius(10 ** themLog, rMax));
+    const us = { x: cx, y: cy }, them = { x: cx + Math.cos(bearing) * rThem, y: cy - Math.sin(bearing) * rThem };
     const ship = (p: { x: number; y: number }, colour: string, facing: 1 | -1, name: string, hull: number, max: number) => {
+      // Nose towards the other ship.
+      const toward = facing === 1 ? -bearing : Math.PI - bearing;
       c.save();
       c.translate(p.x, p.y);
+      c.rotate(toward);
       c.fillStyle = colour;
-      c.beginPath(); c.moveTo(14 * facing, 0); c.lineTo(-10 * facing, -9); c.lineTo(-6 * facing, 0); c.lineTo(-10 * facing, 9); c.closePath(); c.fill();
+      c.beginPath(); c.moveTo(12, 0); c.lineTo(-8, -7); c.lineTo(-5, 0); c.lineTo(-8, 7); c.closePath(); c.fill();
       c.restore();
       c.fillStyle = "rgba(207,232,255,0.85)";
       c.font = "11px Segoe UI, sans-serif";
@@ -119,7 +140,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void): C
         if (f.kind === "hit" && t > 0.3) { c.fillStyle = `rgba(255,210,140,${1 - t})`; c.beginPath(); c.arc(victim.x, victim.y, 6 + t * 18, 0, Math.PI * 2); c.fill(); }
       } else if (f.kind === "missile") {
         c.fillStyle = f.side === "player" ? "#7dffb0" : "#ffb070";
-        c.beginPath(); c.arc(shooter.x + (victim.x - shooter.x) * t * 0.3, shooter.y, 3, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(shooter.x + (victim.x - shooter.x) * t * 0.3, shooter.y + (victim.y - shooter.y) * t * 0.3, 3, 0, Math.PI * 2); c.fill();
       } else if (f.kind === "crit") {
         // A critical hit lands on the side named (the victim).
         const at = f.side === "player" ? us : them;
@@ -186,7 +207,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void): C
     const incoming = s.pending?.salvo
       ? `${s.salvos.find((v) => v.id === s.pending!.salvo)?.missiles ?? ""} missiles closing on us`
       : s.pending ? `Their ${s.ships.pirate.mounts.find((m) => m.id === s.pending!.mount)?.groups[s.pending.group ?? 0]?.label.toLowerCase() ?? "guns"} fires${s.pending.called ? `, aimed at our ${LOCATION_NAME[s.pending.called].toLowerCase()}` : ""}` : "";
-    const who = s.pending ? `${incoming}: react?` : s.step === "hail" ? "They hail us" : s.outcome ? "" : s.order[s.acting] === "player" ? `${STEP_NAME[s.step]} step: our move` : `${STEP_NAME[s.step]} step: their move`;
+    const who = s.pending ? `${incoming}: react?` : s.outcome ? "" : s.step === "hail" ? "They hail us" : s.order[s.acting] === "player" ? `${STEP_NAME[s.step]} step: our move` : `${STEP_NAME[s.step]} step: their move`;
     const groups = { react: acts.filter((a) => a.group === "react"), step: acts.filter((a) => a.group === "step"), always: acts.filter((a) => a.group === "always") };
     side.innerHTML = `<h2>Weapons <span class="red-alert">Red alert</span></h2>
       <p class="combat-range">${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${v.missiles} missile${v.missiles === 1 ? "" : "s"} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>

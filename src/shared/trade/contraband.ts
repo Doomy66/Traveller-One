@@ -315,6 +315,25 @@ function courtCase(g: GameState, w: World, how: string, d: Dice): { court: Court
   };
 }
 
+/**
+ * Arrested by a patrol for attacking a ship (combat/game.ts; house rule until the law has its own rules): the
+ * book's sentence table (CRB p257) on 2D + half the Law Level + 1 if we fired, + 3 if we hit, less an Advocate
+ * check's Effect. Nothing is seized; the lenient setting stops at a fine or exile.
+ */
+export function piracyCourt(g: GameState, law: { at: string; where: string; level: number }, what: string, violence: number): Court {
+  const d = dice(law.at, g.date, g.hour.toFixed(3), "piracy");
+  const crew = readCrew(g.ship.crewSeed) ?? [];
+  const adv = bestAt(crew, "Advocate", ["EDU"]);
+  const effect = adv.m && skillOf(adv.m, "Advocate") >= 0 ? Math.max(0, d.roll(2) + adv.dm - 8) : 0;
+  const half = Math.floor(law.level / 2), roll = d.roll(2), total = roll + half + violence - effect;
+  const lenient = readSettings().lenientSentences;
+  return {
+    id: `${law.at}|${g.date}|${g.hour.toFixed(3)}|piracy`, at: law.at, where: law.where, what, tons: 0, how: "Arrested by the system patrol",
+    roll: `2D ${roll} + ${half} (half the Law Level ${law.level})${violence ? ` + ${violence} (${violence >= 3 ? "shots that hit" : "shots fired"})` : ""}${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
+    options: sentences(total, 1, d, lenient),
+  };
+}
+
 /** Caught: the contraband seized, and the case waiting on the captain. */
 function arrest(g: GameState, c: { court: Court; seize: number[] }, line: string, date = g.date): GameState {
   const seize = new Set(c.seize);

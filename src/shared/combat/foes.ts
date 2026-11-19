@@ -14,7 +14,7 @@
  */
 import { parsecs, type Universe, type World } from "../universe";
 
-export type FoeId = "pirates" | "vargr" | "raiders" | "zhodani" | "swordWorlds" | "rebels" | "terrorists";
+export type FoeId = "pirates" | "vargr" | "raiders" | "zhodani" | "swordWorlds" | "rebels" | "terrorists" | "merchant" | "patrol";
 
 export interface Temper {
   /** They hold fire, but for aimed shots up close, once the target's hull is down to this (1: always; a patrol fires only to disable). */
@@ -46,7 +46,11 @@ export interface Foe {
   better: number;
   temper: Temper;
   /** What they take if they win. */
-  take: { cargo: boolean; credits: number; spares?: boolean; fuel?: number; search?: boolean };
+  take: { cargo: boolean; credits: number; spares?: boolean; fuel?: number; search?: boolean; arrest?: boolean };
+  /** Their answer when we demand they heave to (a ship we picked out of the traffic), if they refuse. */
+  refuse?: string;
+  /** Outcomes said their own way, "{ship}" for her name (combat/engine.ts outcomeText). */
+  outcomes?: Partial<Record<string, string>>;
 }
 
 const PIRATE_SHIPS = [{ name: "Free Trader", weight: 4 }, { name: "Scout/Courier", weight: 3 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }, { name: "Corsair", weight: 1 }];
@@ -55,6 +59,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
   pirates: {
     id: "pirates", label: "Pirates", they: "the pirates", craft: "the pirate ship",
     hail: "Heave to and prepare to be boarded. Hand over your cargo and nobody gets hurt.",
+    refuse: "No answer: she comes about, guns run out.",
     comply: "They take as much cargo as they can carry and a quarter of the credits; no shots fired",
     ships: PIRATE_SHIPS, names: ["Black Margin", "Lucky Strike", "Fair Wind", "Quiet Profit", "Red Ledger", "Last Chance", "Rimward Wolf", "Silent Partner", "Cutthroat Bargain", "Night Errand"],
     skill: 1, better: 0.4, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 2 / 3 }, take: { cargo: true, credits: 0.25 },
@@ -109,6 +114,36 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     ships: [{ name: "Free Trader", weight: 2 }, { name: "Scout/Courier", weight: 2 }, { name: "Far Trader", weight: 1 }],
     names: ["Ashfall", "The Reckoning", "Cinder", "Last Word", "Martyr's Torch"],
     skill: 1, better: 0.4, temper: { holdAt: 0, stopAt: 0, breakOff: 0.5 }, take: { cargo: false, credits: 0.5 },
+  },
+  // Ships the player picks a fight with, out of the traffic (combat/targets.ts): merchants (and every other
+  // civilian craft), who run or yield, and the system's patrols, who fight and arrest. A ship running dark with
+  // no reason to is a pirate, and fights as pirates do.
+  merchant: {
+    id: "merchant", label: "a merchant", they: "her crew", craft: "the merchant",
+    hail: "", comply: "", ships: [], names: [], skill: 0, better: 0.5,
+    temper: { holdAt: 0, stopAt: 0, breakOff: 1 }, take: { cargo: false, credits: 0 },
+    outcomes: {
+      "pirates fled": "The {ship} got away.",
+      "pirates disabled": "The {ship} was crippled and heaved to; we boarded her.",
+      "pirates destroyed": "The {ship} was destroyed.",
+      yielded: "The {ship} heaved to; we boarded her.",
+      "called off": "We broke off the attack on the {ship}.",
+      escaped: "We got clear of the {ship}.",
+    },
+  },
+  patrol: {
+    id: "patrol", label: "the system patrol", they: "the patrol", craft: "the patrol ship",
+    hail: "", comply: "", refuse: "Negative. Cut your drive and stand by to be boarded. You are under arrest.",
+    ships: [], names: [], skill: 2, better: 0.5,
+    temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.25, volley: 2 }, take: { cargo: false, credits: 0, arrest: true },
+    outcomes: {
+      surrendered: "We surrendered; the patrol boarded and arrested the crew.",
+      boarded: "The patrol's marines fought their way aboard and arrested the crew.",
+      "pirates fled": "The {ship} broke off.",
+      "pirates disabled": "The {ship} was disabled.",
+      "pirates destroyed": "The {ship} was destroyed.",
+      escaped: "We got clear of the patrol.",
+    },
   },
 };
 

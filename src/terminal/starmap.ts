@@ -53,10 +53,16 @@ const PORT_SIZE: Record<string, number> = { A: 5.2, B: 4.2, C: 3.3, D: 2.6, E: 2
 /** The class letter's colour on the map: A and B (shipyards, refined fuel) stand out. */
 const PORT_INK: Record<string, string> = { A: "#7dffb0", B: "#5fd4ff", C: "#cfe8ff", D: "#9fb3c8", E: "#7f8fa3", X: "#ff8a7a" };
 
-/** What the dots' colours show: the star, the population, or the world's trade. */
-export type MapView = "star" | "population" | "trade";
+/** What the dots' colours show: the star, the population, the world's trade, or its Law Level. */
+export type MapView = "star" | "population" | "trade" | "law";
 const VIEW_KEY = "traveller1.starmapView";
-const VIEW_NAMES: Record<MapView, string> = { star: "Star type", population: "Population", trade: "Trade" };
+const VIEW_NAMES: Record<MapView, string> = { star: "Star type", population: "Population", trade: "Trade", law: "Law Level" };
+
+/** Law Level 0 to A+ as one violet, dark (lawless) to pale (strict): apart from the population's orange and the polities' washes. */
+const LAW_RAMP = ["#4b2870", "#5a2f85", "#6a3699", "#7a3eab", "#8a48bb", "#9a55c8", "#a964d3", "#b776dc", "#c58ae4", "#d4a2ec", "#e6c6f5"];
+/** What each level bans, by its weapons (Core Rulebook p251): the rest of the law tightens with it. */
+const LAW_TEXT = ["no law", "poison gas, explosives, undetectable weapons", "portable energy weapons", "military weapons", "light assault weapons, submachine guns",
+  "concealable weapons", "all firearms but shotguns and stunners", "shotguns", "bladed weapons, stunners", "all weapons", "all weapons, and much more besides"];
 
 /** Population digit 0 to A as one orange, dark (few) to pale (billions): not blue, which the Imperium's wash is. */
 const POP_RAMP = ["#4a2410", "#5e2d12", "#783915", "#93461a", "#ae531f", "#c96227", "#dc7637", "#e8904f", "#f0ab72", "#f6c79c", "#fbe3c9"];
@@ -82,6 +88,7 @@ function tradeOf(w: World): { name: string; colour: string } {
 function colourIn(view: MapView, w: World): string {
   if (view === "population") return POP_RAMP[Math.max(0, Math.min(10, w.profile.population))]!;
   if (view === "trade") return tradeOf(w).colour;
+  if (view === "law") return LAW_RAMP[Math.max(0, Math.min(10, w.profile.law))]!;
   return SPECTRAL[w.stars.primary.spectral] ?? "#ffffff";
 }
 
@@ -123,6 +130,9 @@ function colourSection(view: MapView): string {
   const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
   if (view === "population") {
     return `<h4>Population</h4><ul>${[0, 2, 4, 6, 8, 9, 10].map((d) => row(swatch("dot", POP_RAMP[d]!), `${d === 10 ? "A" : d}: ${POP_TEXT[d]}`)).join("")}</ul>`;
+  }
+  if (view === "law") {
+    return `<h4>Law Level (what it bans, on top of the levels below)</h4><ul>${[0, 1, 3, 5, 7, 9, 10].map((d) => row(swatch("dot", LAW_RAMP[d]!), `${d === 10 ? "A+" : d}: ${LAW_TEXT[d]}`)).join("")}</ul>`;
   }
   if (view === "trade") {
     return `<h4>Trade (first that applies)</h4><ul>${[...TRADE, { code: "", name: "None of these", colour: TRADE_OTHER }]

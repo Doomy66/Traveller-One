@@ -54,7 +54,7 @@ export interface PendingEvent {
   dm?: number;
   pod?: boolean;
   /** A beaten pirate ship: a wreck to strip, or (disabled, her crew surrendered) a prize; her turrets and what they're worth new (Cr). */
-  pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[] };
+  pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[]; victim?: boolean };
 }
 
 /**
@@ -314,10 +314,10 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
   }
   // The rest of the wreck, by the book's Salvage table.
   const n = d6(r) + d6(r) - 2;
-  if (n <= 3) { const dmg = d6(r); ship = { ...ship, condition: Math.max(0, ship.condition - dmg / SHIP.hullPoints) }; found.push(`then the wreck broke up as we worked, ${dmg} hull point${dmg === 1 ? "" : "s"} of damage`); }
+  if (n <= 3) { const dmg = d6(r); ship = { ...ship, condition: Math.max(0, ship.condition - dmg / SHIP.hullPoints) }; found.push(`${found.length ? "then " : ""}the wreck broke up as we worked, ${dmg} hull point${dmg === 1 ? "" : "s"} of damage`); }
   else if (n <= 6) { const c = (d6(r) + d6(r)) * 2_000; ship = { ...ship, credits: ship.credits + c }; found.push(`equipment worth ${cr(c)}`); }
   else if (n <= 9) { const sp = Math.min(d6(r), Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons({ ...g, ship })))); if (sp > 0) { ship = { ...ship, spares: (ship.spares ?? 0) + sp }; found.push(`${sp} t of spare parts`); } }
   else { const c = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + c }; found.push(`fittings (computers, an air/raft) worth ${cr(c)}`); }
-  const line = `Salvaged the wreck of the ${p.ship}: ${found.join("; ") || "nothing worth taking"}. Claim registered with ${here} starport.`;
+  const line = `Salvaged the wreck of the ${p.ship}: ${found.join("; ") || "nothing worth taking"}.${p.victim ? "" : ` Claim registered with ${here} starport.`}`;
   return spend({ ...g, ship: { ...ship, log: logged(g, line) } }, "Salvaging", spanD(1) + 1);
 }

@@ -183,7 +183,9 @@ export interface Passenger {
 }
 
 export type Lot =
-  | { kind: "goods"; d66: number; name: string; tons: number; /** Cr per ton, broker's cut included. */ paid: number; from: string; bought: string }
+  | { kind: "goods"; d66: number; name: string; tons: number; /** Cr per ton, broker's cut included. */ paid: number; from: string; bought: string;
+      /** Taken from a ship we boarded (combat/game.ts), not bought. */
+      stolen?: boolean }
   | { kind: "freight"; id: string; tons: number; from: string; to: string; fee: number; due: string }
   | { kind: "mail"; id: string; tons: number; containers: number; from: string; to: string; fee: number };
 
@@ -232,13 +234,18 @@ export interface ShipState {
   /** An encounter waiting on the captain: a distress call or a find to salvage. */
   event?: { id: string; kind: "distress" | "salvage"; title: string; text: string; dm?: number; pod?: boolean;
     /** A beaten pirate ship (encounters.ts pirateSalvage): a wreck to strip or a prize, with her turrets and their price new. */
-    pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[] } };
+    pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[];
+      /** A lawful ship we destroyed ourselves: no claim to register. */
+      victim?: boolean } };
   /** A black-market contact at this port (trade/contraband.ts): found by the crew's Streetwise, or a fixer hired. Gone on leaving. */
   blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean };
   /** Caught with contraband: the court's sentence, waiting to be heard. */
   court?: Court;
   /** A fight under way (combat/engine.ts): the clock waits on it, a round of six minutes at a time. */
   combat?: CombatState;
+  /** Contacts in the traffic we have fought (gone from it: run off, taken or wrecked), and those we have hailed (they named themselves). */
+  gone?: string[];
+  hailed?: string[];
   /** The ship's name with passengers, and a refund a passenger demands of the captain (trade/paxevents.ts). */
   paxRep?: { value: number; date: string };
   paxComplaint?: { id: string; at: string; who: string; refund: number; why: string };

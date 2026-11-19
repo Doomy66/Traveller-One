@@ -13,7 +13,7 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, type FuelOption } from "../shared/refuel";
-import { addTask, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now } from "../shared/game";
+import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
@@ -24,7 +24,9 @@ import { mountRangePlot } from "./rangeplot";
 import { logLine } from "./logicons";
 import { mountCombat, type CombatView } from "./combatview";
 import { hostileFor, foeOf } from "../shared/combat/foes";
-import { startPirates, combatAct, combatActions, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
+import { startPirates, startAttack, combatAct, combatActions, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
+import { roleOf } from "../shared/combat/targets";
+import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { critEffect, thrustNow, repairable, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
@@ -46,7 +48,7 @@ import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
 import { fuelPlanFor, plotFuelledCourse } from "../shared/route";
-import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, type ForSale } from "../shared/software";
+import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, levelOf, type ForSale } from "../shared/software";
 import { applyWounds, healCrew, careFor, currentPhys, physOf, unconscious } from "../shared/injury";
 import { mountSystemView, frameCourse, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
@@ -318,6 +320,44 @@ function startFight(g: GameState, extra: number, how: PirateStart = {}): GameSta
   // What a patrol's search would find: the goods aboard that are contraband here.
   const illegal = u ? contrabandAboard(g, hereOf(u, g)).map((l) => l.d66) : [];
   return startPirates(g, crew, extra, { canJump: jumpReady(g), ...(jumpFuelNeed !== undefined ? { jumpFuel: jumpFuelNeed } : {}), illegal, ...how });
+}
+
+/** Why we can't pick a fight with a contact now, if we can't. */
+function attackBlocked(g: GameState, c: Contact, km: number): string | null {
+  if (g.ship.jump) return "In jump space";
+  if (g.ship.combat) return "Already in a fight";
+  if (g.ship.court) return "The court must be heard first";
+  if (g.ship.event) return "Deal with the encounter first";
+  if (!g.ship.trip && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed")) return "Not from a berth: lift off or undock first";
+  if (!("from" in c.place) && c.place.mode === "docked") return "She's docked at the highport, under the starport's guns";
+  if (km > 50_000) return "Too far: Very Long range (50,000 km) at most";
+  return null;
+}
+
+/** We pick a fight with a contact (combat/targets.ts): the fight starts at her range, the clock held; it is fought at Weapons. */
+function attackContact(c: Contact, km: number, how: "demand" | "fire", bearing: number): void {
+  const g = game, u = universe;
+  if (!g || !u || attackBlocked(g, c, km)) return;
+  const band = rangeBand(km), here = hereOf(u, g);
+  const next = g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
+  const range = (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band;
+  writeGame(startAttack(g, crew, c, range, how, { canJump: jumpReady(g), ...(next ? { jumpFuel: jumpFuel(parsecs(here, next)) } : {}),
+    law: { at: here.at, where: here.name, level: here.profile.law }, bearing }));
+  switchTo("gunnery");
+}
+
+/** Hailing a contact: her answer, and (if she gives her name) she is identified from then on. */
+function hailContact(c: Contact, km: number): void {
+  const g = game!;
+  const role = roleOf(c.kind);
+  const answer = role === "pirate" ? null
+    : role === "patrol" ? `"This is the ${c.kind} ${c.name}, on patrol. State your business."`
+    : `"This is the ${c.kind} ${c.name}, ${c.mission}. Go ahead."`;
+  const who = identified(c, g, crew) ? `the ${c.name}` : "an unidentified contact";
+  const line = answer ? `Hailed ${who} at ${Math.round(km).toLocaleString()} km: ${answer}` : `Hailed ${who} at ${Math.round(km).toLocaleString()} km: no answer.`;
+  gunHail = { id: c.id, text: answer ?? "No answer on any channel." };
+  writeGame({ ...g, ship: { ...g.ship, log: [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500),
+    ...(answer ? { hailed: [c.id, ...(g.ship.hailed ?? []).filter((x) => x !== c.id)].slice(0, 40) } : {}) } });
 }
 
 /** A 0-1 random source from a number (for a hostile's type, rolled once for the hour it turns up). */
@@ -691,14 +731,14 @@ function piloting(): () => void {
   const ev = g.ship.event;
   const resultHtml = !ev && eventResult ? `<div class="event"><p class="world"><b>${esc(eventResult.title)}</b></p>
     ${eventResult.lines.map((l) => `<p>${esc(l)}</p>`).join("")}
-    <button type="button" class="small" id="ev-ok">OK</button></div>` : "";
+    <button type="button" class="small" id="ev-ok">OK</button>${eventResult.until !== undefined ? ` <span class="m">The clock moves on to the end of the ${esc(eventResult.work ?? "work")}${eventResult.hours ? `, ${hoursText(eventResult.hours)}` : ""}.</span>` : ""}</div>` : "";
   const eventHtml = resultHtml + (ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
     ${ev.kind === "distress" ? `<button type="button" class="act" id="ev-answer">Answer it</button>` : `<button type="button" class="act" id="ev-salvage">${ev.pirate?.prize ? "Take her as a prize" : "Salvage it"}</button>`}
     <button type="button" class="small" id="ev-ignore">${ev.kind === "distress" ? "Ignore it" : "Leave it"}</button></div>` : "");
   // Caught with contraband (contraband.ts): the court's sentence, a choice where it gives one.
   const ct = g.ship.court;
   const courtHtml = ct ? `<div class="event court"><p class="world"><b>Before ${esc(ct.where)}'s court</b></p>
-    <p>${esc(ct.how)} and found ${esc(ct.what)}, now seized. Smuggling: ${esc(ct.roll)}.</p>
+    <p>${ct.id.endsWith("|piracy") ? `${esc(ct.how)}, for ${esc(ct.what)}. Piracy: ${esc(ct.roll)}.` : `${esc(ct.how)} and found ${esc(ct.what)}, now seized. Smuggling: ${esc(ct.roll)}.`}</p>
     <p>${ct.options.length > 1 ? "The court lets us choose:" : "The sentence:"}</p>
     ${ct.options.map((s, i) => `<button type="button" class="${s.k === "fine" || s.k === "dismissed" || s.k === "exile" || s.k === "prison" ? "act" : "small danger"}" data-serve="${i}" ${trip ? "disabled title=\"Heard once the ship has stopped\"" : ""}>${esc(sentenceText(s, ct.where))}</button>`).join(" ")}
     ${ct.options.some((s) => s.k === "fine" && s.cr > g.ship.credits) ? `<p class="note">A fine the account can't cover leaves it overdrawn.</p>` : ""}</div>` : "";
@@ -796,7 +836,13 @@ function piloting(): () => void {
     side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent((g) => answerDistress(g, (x) => startFight(x, 7, { range: "close", cause: "A pirate's trap", surprise: true }))));
     side.querySelector<HTMLButtonElement>("#ev-salvage")?.addEventListener("click", () => settleEvent((g) => salvage(g, u)));
     side.querySelector<HTMLButtonElement>("#ev-ignore")?.addEventListener("click", () => settleEvent(ignoreEvent));
-    side.querySelector<HTMLButtonElement>("#ev-ok")?.addEventListener("click", () => { eventResult = null; show(current); });
+    side.querySelector<HTMLButtonElement>("#ev-ok")?.addEventListener("click", () => {
+      // The time the work takes passes now: the clock fast-forwards to its end (if it is still going).
+      const until = eventResult?.until;
+      eventResult = null;
+      if (until !== undefined && game?.ship.busy && !game.ship.combat) writeGame(fastForwardTo(game, until));
+      show(current);
+    });
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-serve]")) {
       btn.addEventListener("click", () => {
         const c = game!.ship.court, s = c?.options[Number(btn.dataset.serve)];
@@ -1471,8 +1517,47 @@ function comms(): () => void {
   return () => {};
 }
 
-/** The contact picked on the Weapons plot, kept while the station is redrawn. */
+/** The system's traffic from our ship (km east and north), for the fight's plot: the ship we're fighting left out. Kept for the watch. */
+let bystanderCache: { key: string; list: { id: string; dx: number; dy: number; label: string }[] } | null = null;
+function bystanders(g: GameState): { id: string; dx: number; dy: number; label: string }[] {
+  const u = universe;
+  if (!u || g.ship.jump) return [];
+  const gNow = now(g), key = `${g.at}|${trafficHour(gNow, dayOf).toFixed(2)}|${g.ship.combat?.contact ?? ""}`;
+  if (bystanderCache?.key === key) return bystanderCache.list;
+  const here = hereOf(u, g);
+  const { system, names } = systemOfWorld(u, here, gNow.date, gNow.hour);
+  const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+  const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : positionOf(g.ship.loc, system, bodies);
+  const hr = trafficHour(gNow, dayOf);
+  const list = contactsIn(u, here, bodies, gNow, dayOf).filter((c) => c.id !== g.ship.combat?.contact).map((c) => {
+    const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
+    return { id: c.id, dx: (p.x - at.x) * AU_KM, dy: -(p.y - at.y) * AU_KM, label: identified(c, g, crew) ? c.name : "?" };
+  });
+  bystanderCache = { key, list };
+  return list;
+}
+
+/** Our ship's weapons, under the range plot when there's no fight: each mount, its gunner, ammunition and state, and the software. */
+function weaponsStatusHtml(g: GameState): string {
+  const choice = readShipChoice();
+  const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: { fireControl: levelOf(g, "fireControl"), evade: levelOf(g, "evade") } });
+  const range = (r: string | null) => r ? BAND_NAME[r as Band] : "special";
+  const rows = sh.mounts.map((m, i) => {
+    const gunner = sh.crew.gunners[i];
+    const ammo = [m.groups.some((x) => x.sand) ? `sand ${m.sand}` : "", m.groups.some((x) => x.missile) ? `missiles ${m.missiles}` : ""].filter(Boolean).join(", ");
+    return `<tr><td>${esc(m.label)}</td><td>${m.groups.map((x) => `${x.count > 1 ? `${x.count} × ` : ""}${esc(x.label)}${x.sand ? "" : ` <span class="m">${range(x.range)}${x.dice ? `, ${x.dice}D` : ""}</span>`}`).join("<br>") || "empty"}</td>
+      <td>${gunner ? `${esc(gunner.name)} <span class="m">Gunner ${gunner.dm >= 0 ? "+" : ""}${gunner.dm}</span>` : `<span class="loss">nobody</span>`}</td><td>${ammo || "—"}</td>
+      <td>${m.state === "ok" ? "ready" : `<span class="loss">${m.state}</span>`}</td></tr>`;
+  }).join("");
+  const st = sh.stores ?? { sand: 0, missiles: 0 };
+  return `<h3 style="margin-top:0">Our weapons</h3>
+    ${sh.mounts.length ? `<table class="trade"><tr><th>Mount</th><th>Weapons</th><th>Gunner</th><th>Loaded</th><th>State</th></tr>${rows}</table>` : `<p class="note">The ship carries no weapons.</p>`}
+    <p class="m">Magazine: ${st.sand} sand canisters, ${st.missiles} missiles · Fire Control/${sh.fireControl ?? 0} · Evade/${sh.evade ?? 0} · armour ${sh.armour} · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)})</p>`;
+}
+
+/** The contact picked on the Weapons plot, kept while the station is redrawn; and her answer if we hailed her. */
 let gunTarget: string | null = null;
+let gunHail: { id: string; text: string } | null = null;
 
 /** Traffic: the system's shipping (traffic.ts), and what the sensors make of each contact from where the ship is. */
 function trafficHtml(u: Universe, here: World, g: GameState): string {
@@ -1517,6 +1602,7 @@ function gunnery(): () => void {
     combatUi ??= mountCombat(
       (id) => writeGame(combatAct(game!, id)),
       () => { combatUi?.dispose(); combatUi = null; writeGame(standDown(game!)); },
+      () => bystanders(game!),
     );
     content.append(combatUi.view, combatUi.side);
     combatUi.update(fight, combatActions(fight));
@@ -1524,10 +1610,16 @@ function gunnery(): () => void {
   }
   if (combatUi) { combatUi.dispose(); combatUi = null; }
   const u = universe!, here = hereOf(u, game!);
-  const view = document.createElement("section");
-  view.className = "view";
+  const outer = document.createElement("section");
+  outer.className = "view weapons-view";
+  const view = document.createElement("div");
+  view.className = "weapons-plot";
+  const status = document.createElement("div");
+  status.className = "weapons-status";
+  status.innerHTML = weaponsStatusHtml(game!);
+  outer.append(view, status);
   const side = sidePanel("Weapons", "");
-  content.append(view, side);
+  content.append(outer, side);
   // The traffic list, in the plot's place when it is picked (gunSheet).
   const sheet = document.createElement("div");
   sheet.className = "panel-body sheet";
@@ -1575,8 +1667,17 @@ function gunnery(): () => void {
           ${known ? `<dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd><dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}
           <dt>Drive</dt><dd>${c.thrust ? `lit, ${c.thrust} G` : "cold"}</dd>
           <dt>Sensors show</dt><dd>${detailAt(band)}</dd></dl>
-        ${known ? "" : `<p class="note">No transponder, and the sensors couldn't identify it (Average (8+) Electronics (sensors)). It may become clear closer in.</p>`}
-        <p class="note">${band === "Medium" || band === "Long" || band === "Short" || band === "Close" || band === "Adjacent" ? "Within the turrets' working range." : "Beyond the turrets' working range (Medium to Long)."} Weapons safe.</p>`;
+        ${known ? "" : `<p class="note">No transponder, and the sensors couldn't identify it (Average (8+) Electronics (sensors)). Hail her, or it may become clear closer in.</p>`}
+        ${gunHail?.id === c.id ? `<p class="m">${esc(gunHail.text)}</p>` : ""}
+        <p class="note">${band === "Medium" || band === "Long" || band === "Short" || band === "Close" || band === "Adjacent" ? "Within the turrets' working range." : "Beyond the turrets' working range (Medium to Long)."}</p>
+        ${(() => {
+          const why = attackBlocked(game!, c, km);
+          const dis = why ? ` disabled title="${esc(why)}"` : "";
+          return `<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="act" data-hail="${esc(c.id)}">Hail</button>
+            <button type="button" class="act" data-attack="demand"${dis}>Demand they heave to</button>
+            <button type="button" class="act danger" data-attack="fire"${dis}>Open fire</button></div>
+            ${why ? `<p class="note">${esc(why)}.</p>` : `<p class="note">Demanding: a merchant may heave to, or run. Opening fire without warning catches her unawares (DM+6 to our first Initiative). A patrol fights, and arrests; attacking a lawful ship is piracy. A ship running dark with no reason to may be a pirate, and fair game.</p>`}`;
+        })()}`;
     })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In jump space: nothing to see."}</p>`;
     side.innerHTML = `<h2>Weapons</h2>
       <nav class="subtabs"><button type="button" data-gsheet="plot" class="${gunSheet === "plot" ? "on" : ""}">Range plot</button><button type="button" data-gsheet="traffic" class="${gunSheet === "traffic" ? "on" : ""}">Traffic</button></nav>
@@ -1588,6 +1689,15 @@ function gunnery(): () => void {
         <p class="note">Starts a fight now, as an encounter would: one time in three a false distress call's trap at Close; otherwise pirates, or half the time a hostile vessel for where the ship is (a patrol, corsairs, raiders, rebels or terrorists).</p>` : ""}`;
     side.querySelector<HTMLButtonElement>("#testcombat")?.addEventListener("click", testCombat);
     for (const li of side.querySelectorAll<HTMLElement>("li[data-contact]")) li.addEventListener("click", () => { gunTarget = li.dataset.contact!; plot.select(gunTarget); showSide(gunTarget); });
+    side.querySelector<HTMLButtonElement>("button[data-hail]")?.addEventListener("click", () => {
+      if (!pick) return;
+      hailContact(pick.c, pick.km);
+    });
+    for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-attack]")) b.addEventListener("click", () => {
+      if (!pick || b.disabled) return;
+      if (b.dataset.attack === "fire" && !confirm(`Open fire on ${pick.known ? `the ${pick.c.name}` : "the unidentified contact"} without warning?`)) return;
+      attackContact(pick.c, pick.km, b.dataset.attack as "demand" | "fire", Math.atan2(pick.dy, pick.dx));
+    });
     for (const t of side.querySelectorAll<HTMLButtonElement>("button[data-gsheet]")) {
       t.addEventListener("click", () => { gunSheet = t.dataset.gsheet as "plot" | "traffic"; showSheet(); showSide(gunTarget); });
     }
@@ -2638,12 +2748,16 @@ const settleEvent = (f: (g: GameState) => GameState) => {
   // What came of it, from the lines it added to the log: shown at Piloting until it is dismissed.
   const old = before.ship.log ?? [], log = next.ship.log ?? [];
   const added = old.length ? log.slice(0, Math.max(0, log.indexOf(old[0]!))) : log;
-  if (ev && added.length) eventResult = { title: ev.title, lines: added.map((l) => l.replace(/^\d{3}-\d{4} /, "")).reverse() };
+  // The work it started (salvaging, securing a prize...): OK fast-forwards to its end.
+  const had = new Set((before.ship.busy?.tasks ?? []).map((x) => x.startH + "|" + x.label));
+  const started = (next.ship.busy?.tasks ?? []).filter((x) => !had.has(x.startH + "|" + x.label));
+  const until = started.length ? Math.max(...started.map((x) => x.startH + x.hours)) : undefined;
+  if (ev && added.length) eventResult = { title: ev.title, lines: added.map((l) => l.replace(/^\d{3}-\d{4} /, "")).reverse(), ...(until !== undefined ? { until, work: started.map((x) => x.label.toLowerCase()).join(" and "), hours: Math.max(...started.map((x) => x.hours)) } : {}) };
   writeGame(next);
   if (game!.ship.combat && current !== "gunnery") switchTo("gunnery");
 };
 /** The outcome of the last encounter settled (salvage found, a rescue's reward), shown at Piloting until dismissed. */
-let eventResult: { title: string; lines: string[] } | null = null;
+let eventResult: { title: string; lines: string[]; until?: number; work?: string; hours?: number } | null = null;
 
 /**
  * Unpaid crew (house rule): arriving at a starport with two or more months' pay

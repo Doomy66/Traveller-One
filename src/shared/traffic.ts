@@ -230,10 +230,10 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       mission = r() < 0.5 ? "waiting at the jump limit" : "just out of jump"; thrust = r() < 0.5 ? 1 : 0;
     }
     const name = shipName(r);
-    out.push({
-      id: `${w.at}|${watch}|${i}`, name, kind, tons: spec.tons, mission, thrust,
-      transponder: r() >= spec.dark, place,
-    });
+    const transponder = r() >= spec.dark;
+    // A ship we fought is gone (the dice still rolled for her, so the others stay as they were).
+    if ((g.ship.gone ?? []).includes(`${w.at}|${watch}|${i}`)) continue;
+    out.push({ id: `${w.at}|${watch}|${i}`, name, kind, tons: spec.tons, mission, thrust, transponder, place });
   }
   return out;
 }
@@ -295,7 +295,7 @@ export function sensorOperator(crew: readonly CrewMember[]): CrewMember | undefi
  * (8+) Electronics (sensors) check, seeded by the contact (High Guard p77).
  */
 export function identified(c: Contact, g: GameState, crew: readonly CrewMember[]): boolean {
-  if (c.transponder) return true;
+  if (c.transponder || (g.ship.hailed ?? []).includes(c.id)) return true;
   const op = sensorOperator(crew);
   // The sensor suite's DM counts on every sensor check (Core p181: Civilian -2, Military 0...).
   const dm = skillOf(op, "Electronics", "sensors") + (op?.dm.EDU ?? 0) + c.thrust + 1 + SHIP.sensorDM

@@ -1,8 +1,9 @@
 /**
  * Weapons's range plot: the ship at the centre and the contacts around it out
- * to the edge of Distant range (300,000 km, High Guard), on a log scale so
- * those alongside and those far off both show. Rings mark the Core Rulebook's
- * range bands (p160). Click a contact to pick it.
+ * to the edge of Distant range (300,000 km, High Guard), on a log scale from
+ * 100 m so those alongside and those far off both show. Rings mark the Core
+ * Rulebook's range bands (p160). Click a contact to pick it. A fight is drawn
+ * on the same plot (combatview.ts), with these rings and this scale.
  */
 
 /** A contact as the plot shows it: where it is from the ship (km, east and north), and how to draw it. */
@@ -14,11 +15,37 @@ export interface PlotContact {
   colour: string;
 }
 
-const BANDS: { name: string; km: number }[] = [
-  { name: "Close", km: 10 }, { name: "Short", km: 1_250 }, { name: "Medium", km: 10_000 },
+/** Each band's outer edge (Core p160): Adjacent to 1 km, Close to 10, and so on out to Distant. */
+export const RINGS: readonly { name: string; km: number }[] = [
+  { name: "Adjacent", km: 1 }, { name: "Close", km: 10 }, { name: "Short", km: 1_250 }, { name: "Medium", km: 10_000 },
   { name: "Long", km: 25_000 }, { name: "Very Long", km: 50_000 }, { name: "Distant", km: 300_000 },
 ];
-const MAX_KM = 300_000, MIN_KM = 1;
+export const MAX_KM = 300_000, MIN_KM = 0.1;
+
+/** km from the ship to plot radius, px (log scale from MIN_KM). */
+export const plotRadius = (km: number, rMax: number) => (Math.log10(Math.max(MIN_KM, km) / MIN_KM) / Math.log10(MAX_KM / MIN_KM)) * rMax;
+
+/** The rings and cross-hairs, round (cx, cy); the weapons' working ranges (Medium and Long) a little brighter, and one band shaded. */
+export function drawRings(ctx: CanvasRenderingContext2D, cx: number, cy: number, rMax: number, shade?: string): void {
+  ctx.font = "10px Segoe UI, sans-serif";
+  ctx.textAlign = "left";
+  for (const [i, b] of RINGS.entries()) {
+    const r = plotRadius(b.km, rMax);
+    if (b.name === shade) {
+      const r0 = i ? plotRadius(RINGS[i - 1]!.km, rMax) : 0;
+      ctx.fillStyle = "rgba(255,107,107,0.07)";
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.arc(cx, cy, r0, 0, Math.PI * 2, true); ctx.fill();
+    }
+    ctx.strokeStyle = b.name === "Medium" || b.name === "Long" ? "rgba(255,138,122,0.45)" : "rgba(95,212,255,0.25)";
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = b.name === shade ? "#ff9a9a" : "rgba(160,190,215,0.7)";
+    // Labels fanned round the rings, so the close-set outer ones don't overlap.
+    const at = ((62 - i * 9) * Math.PI) / 180;
+    ctx.fillText(`${b.name} ${b.km >= 1000 ? `${b.km / 1000}k` : b.km} km`, cx + r * Math.cos(at) + 3, cy - r * Math.sin(at) - 3);
+  }
+  ctx.strokeStyle = "rgba(95,212,255,0.12)";
+  ctx.beginPath(); ctx.moveTo(cx - rMax, cy); ctx.lineTo(cx + rMax, cy); ctx.moveTo(cx, cy - rMax); ctx.lineTo(cx, cy + rMax); ctx.stroke();
+}
 
 export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[], onSelect: (id: string | null) => void): { select(id: string | null): void; dispose(): void } {
   const canvas = document.createElement("canvas");
@@ -27,8 +54,7 @@ export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[],
   const ctx = canvas.getContext("2d")!;
   let selected: string | null = null, raf = 0, w = 0, h = 0, drawn: { id: string; x: number; y: number }[] = [];
 
-  /** km from the ship to plot radius, px (log scale). */
-  const radius = (km: number, rMax: number) => (Math.log10(Math.max(MIN_KM, km) / MIN_KM) / Math.log10(MAX_KM / MIN_KM)) * rMax;
+  const radius = plotRadius;
 
   const draw = () => {
     const box = canvas.getBoundingClientRect();
@@ -39,18 +65,7 @@ export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[],
     ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const cx = w / 2, cy = h / 2, rMax = Math.min(w, h) / 2 - 28;
-    // Range-band rings, the weapons' working ranges (Medium and Long) a little brighter.
-    ctx.font = "10px Segoe UI, sans-serif";
-    for (const b of BANDS) {
-      const r = radius(b.km, rMax);
-      ctx.strokeStyle = b.name === "Medium" || b.name === "Long" ? "rgba(255,138,122,0.45)" : "rgba(95,212,255,0.25)";
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = "rgba(160,190,215,0.7)";
-      ctx.fillText(`${b.name} ${b.km >= 1000 ? `${b.km / 1000}k` : b.km} km`, cx + r * 0.71 + 3, cy - r * 0.71 - 3);
-    }
-    // Cross-hairs.
-    ctx.strokeStyle = "rgba(95,212,255,0.12)";
-    ctx.beginPath(); ctx.moveTo(cx - rMax, cy); ctx.lineTo(cx + rMax, cy); ctx.moveTo(cx, cy - rMax); ctx.lineTo(cx, cy + rMax); ctx.stroke();
+    drawRings(ctx, cx, cy, rMax);
     // The ship.
     ctx.fillStyle = "#ffffff";
     ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 4, cy + 4); ctx.lineTo(cx - 4, cy + 4); ctx.closePath(); ctx.fill();

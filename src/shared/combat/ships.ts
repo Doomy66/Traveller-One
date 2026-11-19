@@ -145,6 +145,9 @@ export interface CombatShip {
   prices?: { jump: number; mounts: Record<string, number> };
   cargoLost: number;
   hurt: number;
+  /** What a ship out of the traffic carries (combat/targets.ts): her cargo by good, and the cash in her safe. */
+  cargo?: { d66: number; name: string; tons: number }[];
+  purse?: number;
 }
 
 const SENSOR_DM: Readonly<Record<string, number>> = { basic: -4, civilian: -2, military: 0, improved: 1, advanced: 2 };
@@ -199,7 +202,7 @@ function mountsOf(design: Design, armEmpty: boolean): { mounts: Mount[]; stores:
   return { mounts: out, stores: { sand: Math.max(0, sandHeld - loaded("sand")), missiles: Math.max(0, missilesHeld - loaded("missiles")) } };
 }
 
-function shipOfDesign(design: Design, name: string, armEmpty: boolean): Omit<CombatShip, "crew"> {
+export function shipOfDesign(design: Design, name: string, armEmpty: boolean): Omit<CombatShip, "crew"> {
   const s = sheet(design);
   const m = design.manoeuvre;
   const thrust = (m === undefined ? 0 : typeof m === "number" ? m : m.thrust) + (design.highBurnThruster?.thrust ?? 0);
