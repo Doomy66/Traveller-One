@@ -40,7 +40,7 @@ import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
 import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, SPARE_SEATS, bridgeForShip, bridgeOf } from "../shared/bridges";
-import { syncPooled, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey } from "../shared/funds";
+import { syncPooled, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey, moveFunds } from "../shared/funds";
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
@@ -1660,6 +1660,10 @@ function office(): () => void {
     <div class="otab" data-otab-panel="accounts"${shown("accounts")}>
     <h3 style="margin-top:0">Account</h3>
     ${ledgerHtml(g)}
+    <p class="funds"><input type="text" inputmode="numeric" class="money" id="fundsamt" placeholder="0" aria-label="Credits to pay in or take out">
+      <button type="button" class="small" id="deposit">Deposit</button>
+      <button type="button" class="small" id="withdraw" ${g.ship.credits > 0 ? "" : "disabled"}>Withdraw</button>
+      <span class="m">payments and expenses outside the game's own</span></p>
     <h3>Mortgage</h3>
     ${mortgageHtml(g)}
     <h3>Salaries</h3>
@@ -1843,6 +1847,18 @@ function office(): () => void {
     return { key, list: readPool(key) ?? await rollApplicants(post, seed) };
   };
   b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => payCrew(game!, pay));
+  // Paying money into the account, or taking it out: a sum typed with thousands separators.
+  const fundsBox = b.querySelector<HTMLInputElement>("#fundsamt");
+  if (fundsBox) {
+    moneyInput(fundsBox, () => {});
+    const amount = () => Math.abs(Number(fundsBox.value.replace(/[^0-9]/g, "")) || 0);
+    b.querySelector<HTMLButtonElement>("#deposit")?.addEventListener("click", () => { const next = moveFunds(game!, amount()); if (next) writeGame(next); });
+    b.querySelector<HTMLButtonElement>("#withdraw")?.addEventListener("click", () => {
+      const a = amount(), most = Math.max(0, game!.ship.credits);
+      if (a > most) { alert(`The account holds Cr${most.toLocaleString()}.`); return; }
+      const next = moveFunds(game!, -a); if (next) writeGame(next);
+    });
+  }
   // Assign stays off until someone is picked.
   b.addEventListener("change", (e) => {
     const sel = (e.target as HTMLElement).closest<HTMLSelectElement>("select[data-slotpick]");

@@ -143,3 +143,15 @@ export function syncPooled(g: GameState, crew: readonly CrewMember[]): GameState
   if (!changed) return null;
   return { ...g, ship: { ...g.ship, pooled: next, fundUnits: ownUnits, credits } };
 }
+
+/**
+ * Money paid into the ship's account (positive) or taken out of it (negative) by hand: payments and expenses
+ * outside the game's own, as at a tabletop game. It is the account like any other money, shared with any pooled
+ * crew cash, profit or loss; a withdrawal can't take more than the account holds.
+ */
+export function moveFunds(g: GameState, amount: number): GameState | null {
+  const cr = Math.round(amount);
+  if (!cr || (cr < 0 && -cr > Math.max(0, g.ship.credits))) return null;
+  const line = cr > 0 ? `Paid Cr${cr.toLocaleString()} into the ship's account.` : `Took Cr${(-cr).toLocaleString()} out of the ship's account.`;
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits + cr, log: [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500) } };
+}
