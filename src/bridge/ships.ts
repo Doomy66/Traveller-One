@@ -1,9 +1,11 @@
 import * as B from "@babylonjs/core";
-import { mergeFixed, merging } from "./merge";
+import { merging } from "./merge";
+import { ShipModels, lengthFor, modelFor, type ShipBody } from "./shipmodels";
+import type { ContactKind } from "../shared/traffic";
 
 /**
  * Other ships outside the windows: the traffic within short range of the ship
- * (shared/traffic.ts), each a small hull a kilometre or few away with its
+ * (shared/traffic.ts), each a hull for its kind and size (shipmodels.ts) a kilometre or few away with its
  * navigation lights (red to port, green to starboard), a white strobe and,
  * under way, the glow of its drive. They drift slowly across the view; one
  * with its drive lit moves on faster.
@@ -11,19 +13,15 @@ import { mergeFixed, merging } from "./merge";
  * Built once, eight of them; set() says how many show and which are thrusting.
  */
 export interface Ships {
-  /** Show these ships (at most eight): for each, whether its drive is lit. */
-  set(ships: readonly { thrusting: boolean }[]): void;
+  /** Show these ships (at most eight): for each, whether its drive is lit, and what she is (her hull and size). */
+  set(ships: readonly { thrusting: boolean; kind?: ContactKind; tons?: number; id?: string }[]): void;
   /** Turn them all round the ship as it turns (radians, as the world and highport turn), so they keep their place in space. */
   setAngle(radians: number): void;
 }
 
 export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): Ships {
   const MAX = 8;
-  const hullMat = new B.PBRMaterial("trafficHull", scene);
-  hullMat.albedoColor = new B.Color3(0.55, 0.57, 0.6);
-  hullMat.metallic = 0.4;
-  hullMat.roughness = 0.5;
-  hullMat.environmentIntensity = 0.1;
+  const models = new ShipModels(scene);
   const glow = (name: string, c: B.Color3) => {
     const m = new B.StandardMaterial(name, scene);
     m.disableLighting = true;
@@ -54,11 +52,6 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
   const ships = Array.from({ length: MAX }, (_, i) => {
     const root = new B.TransformNode(`trafficShip${i}`, scene);
     root.setEnabled(false);
-    const len = 50 + r() * 70;
-    const hull = B.MeshBuilder.CreateBox(`trafficHull${i}`, { width: len * 0.35, height: len * 0.18, depth: len }, scene);
-    const nose = B.MeshBuilder.CreateCylinder(`trafficNose${i}`, { diameterTop: 0, diameterBottom: len * 0.3, height: len * 0.35, tessellation: 6 }, scene);
-    nose.rotation.x = Math.PI / 2;
-    nose.position.z = len * 0.67;
     const lamp = (name: string, of: B.Mesh, x: number, y: number, z: number, d: number) => {
       // (Developing, unmerged: a sphere of its own, as each lamp used to be.)
       const s: B.AbstractMesh = merging.off ? of.clone(name) : of.createInstance(name);
@@ -67,20 +60,43 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
       s.scaling.setAll(d);
       return s;
     };
-    const port = lamp(`trafficPort${i}`, portLamp, -len * 0.2, 0, 0, len * 0.06);
-    const stbd = lamp(`trafficStbd${i}`, stbdLamp, len * 0.2, 0, 0, len * 0.06);
-    const strobe = lamp(`trafficStrobe${i}`, strobeLamp, 0, len * 0.1, -len * 0.3, len * 0.07);
-    const plume = lamp(`trafficDrive${i}`, driveLamp, 0, 0, -len * 0.55, len * 0.28);
-    for (const m of [hull, nose]) m.material = hullMat;
-    // The hull and its nose are one mesh (merge.ts), made here about the origin and hung on the ship.
-    const body = mergeFixed([hull, nose], `trafficHull${i}`);
-    for (const m of [body, port, stbd, strobe, plume]) { m.parent = root; m.isPickable = false; addOutside(m); }
-    // Ahead and to the sides, about eye level, a kilometre or several away.
-    const a = (r() - 0.5) * Math.PI * 1.4, d = 900 + r() * 3500;
-    root.position.set(Math.sin(a) * d, 20 + (r() - 0.4) * 400, Math.cos(a) * d);
+    // The lamps, placed once the hull is known (fit()).
+    const port = lamp(`trafficPort${i}`, portLamp, 0, 0, 0, 1);
+    const stbd = lamp(`trafficStbd${i}`, stbdLamp, 0, 0, 0, 1);
+    const strobe = lamp(`trafficStrobe${i}`, strobeLamp, 0, 0, 0, 1);
+    const plume = lamp(`trafficDrive${i}`, driveLamp, 0, 0, 0, 1);
+    for (const m of [port, stbd, strobe, plume]) { m.parent = root; m.isPickable = false; addOutside(m); }
+    // Ahead and to the sides, about eye level, half a kilometre to two away (near enough to make out the hull).
+    const a = (r() - 0.5) * Math.PI * 1.4, d = 400 + r() * 1600;
+    root.position.set(Math.sin(a) * d, 20 + (r() - 0.4) * 200, Math.cos(a) * d);
     root.rotation.y = r() * Math.PI * 2;
-    return { root, strobe, plume, base: root.position.clone(), heading: root.rotation.y, phase: r() * 10, thrusting: false };
+    return { root, port, stbd, strobe, plume, base: root.position.clone(), heading: root.rotation.y, phase: r() * 10, thrusting: false,
+      body: null as ShipBody | null, wears: "", asked: "" };
   });
+
+  /** A slot's hull for the ship in it: the model for her kind, as long as her tonnage makes her, the lamps set round it. */
+  const dress = (i: number, kind: ContactKind | undefined, tons: number, id: string) => {
+    const s = ships[i]!, key = `${kind ?? "?"}|${Math.round(tons)}|${id}`;
+    if (s.asked === key) return;
+    s.asked = key;
+    let h = 0;
+    for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const len = lengthFor(tons), model = modelFor(kind ?? null, h);
+    void models.make(model, len, `trafficBody${i}`).then((b) => {
+      if (s.asked !== key) { b.dispose(); return; }
+      s.body?.dispose();
+      s.body = b;
+      b.root.parent = s.root;
+      // Centred on the ship's place: half its height down.
+      b.root.position.y = -b.size.y / 2;
+      for (const m of b.meshes) addOutside(m);
+      const w = b.size.x, ht = b.size.y, l = b.size.z;
+      s.port.position.set(-w * 0.5, 0, 0); s.port.scaling.setAll(Math.max(0.6, l * 0.025));
+      s.stbd.position.set(w * 0.5, 0, 0); s.stbd.scaling.setAll(Math.max(0.6, l * 0.025));
+      s.strobe.position.set(0, ht * 0.55, -l * 0.2); s.strobe.scaling.setAll(Math.max(0.6, l * 0.03));
+      s.plume.position.set(0, 0, -l * 0.55); s.plume.scaling.setAll(Math.max(2, Math.min(w, ht) * 0.6));
+    });
+  };
 
   let shown = 0, angle = 0;
   const start = performance.now();
@@ -107,7 +123,11 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
         const s = ships[i]!;
         const on = i < n;
         s.root.setEnabled(on);
-        if (on) { s.thrusting = list[i]!.thrusting; s.plume.setEnabled(s.thrusting); }
+        if (on) {
+          const it = list[i]!;
+          s.thrusting = it.thrusting; s.plume.setEnabled(s.thrusting);
+          dress(i, it.kind, it.tons ?? 200, it.id ?? String(i));
+        }
       }
       shown = n;
     },

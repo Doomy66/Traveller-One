@@ -2,6 +2,7 @@ import * as B from "@babylonjs/core";
 import type { WorldLook } from "./world";
 import type { PortGround } from "./portground";
 import { mergeFixed } from "./merge";
+import { ShipModels, modelFor } from "./shipmodels";
 
 /**
  * On the ground at a starport: the world's own ground round the ship
@@ -195,7 +196,10 @@ function townSite(g: PortGround, cls: string, pop: number, seed: number): Town |
   return null;
 }
 
-function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, seed: number, mats: Record<string, B.Material>, town: Town | null): B.Mesh[] {
+/** A ship parked on a pad: where it stands (the pad's top), how long, which way, and a seed for which hull. */
+interface Parked { x: number; y: number; z: number; len: number; ry: number; seed: number }
+
+function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, seed: number, mats: Record<string, B.Material>, town: Town | null, parkedOut: Parked[]): B.Mesh[] {
   const r = rngFor(seed);
   const parts: Record<string, B.Mesh[]> = {};
   const put = (kind: string, m: B.Mesh) => { (parts[kind] ??= []).push(m); return m; };
@@ -241,37 +245,9 @@ function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, see
       box("steel", w * 0.25, 4, d * 0.25, x, z, ry, h - 2);
     } else block(w, h, d, 0);
   };
-  /**
-   * A ship standing on a pad: a flattened eight-sided hull `len` long tapering to a nose, two fins at
-   * the stern, four legs, and its drives glowing faintly. Built about its own origin, then set down.
-   */
+  /** A ship standing on a pad, `len` long, turned `ry`: its hull and legs come once the hull is loaded (see show()). */
   const parked = (x: number, z: number, len: number, ry: number) => {
-    const ship = new B.TransformNode("parked", scene);
-    const w = len * 0.34, legs = len * 0.08;
-    const add = (kind: string, m: B.Mesh) => { m.parent = ship; return put(kind, m); };
-    const hull = add("hull", B.MeshBuilder.CreateCylinder("parkedHull", { diameter: w, height: len * 0.7, tessellation: 8 }, scene));
-    hull.rotation.x = Math.PI / 2;
-    hull.scaling.z = 0.55;
-    hull.position.y = legs + w * 0.3;
-    const nose = add("hull", B.MeshBuilder.CreateCylinder("parkedNose", { diameterTop: 0, diameterBottom: w, height: len * 0.3, tessellation: 8 }, scene));
-    nose.rotation.x = Math.PI / 2;
-    nose.scaling.z = 0.55;
-    nose.position.set(0, legs + w * 0.3, len * 0.5);
-    for (const side of [-1, 1]) {
-      const fin = add("hull", B.MeshBuilder.CreateBox("parkedFin", { width: w * 0.5, height: 0.8, depth: len * 0.18 }, scene));
-      fin.position.set(side * w * 0.6, legs + w * 0.28, -len * 0.27);
-      fin.rotation.z = side * 0.25;
-      const drive = add("drive", B.MeshBuilder.CreateCylinder("parkedDrive", { diameter: w * 0.22, height: 0.6, tessellation: 12 }, scene));
-      drive.rotation.x = Math.PI / 2;
-      drive.position.set(side * w * 0.2, legs + w * 0.3, -len * 0.36);
-    }
-    for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-      const leg = add("steel", B.MeshBuilder.CreateBox("parkedLeg", { width: 1.2, height: legs + 2, depth: 1.2 }, scene));
-      leg.position.set(lx * w * 0.32, (legs + 2) / 2, lz * len * 0.22);
-    }
-    ship.rotation.y = ry;
-    ship.position.set(x, on(x, z) + 0.6, z);
-    ship.computeWorldMatrix(true);
+    parkedOut.push({ x, y: on(x, z) + 0.6, z, len, ry, seed: Math.floor(r() * 1e6) });
   };
   if (cls === "X") return [];
   // The apron: concrete over the level ground the port stands on (none at E, a bare field).
@@ -287,7 +263,7 @@ function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, see
     const a = -1.1 + i * 0.75, x = PAD[0] + Math.sin(a) * 260, z = PAD[1] + 120 + Math.cos(a) * 220;
     pad(x, z, 120);
     // Some with a ship on them.
-    if (r() < 0.6) parked(x, z, 45 + r() * 55, r() * Math.PI * 2);
+    if (r() < 0.6) parked(x, z, 30 + r() * 30, r() * Math.PI * 2);
   }
   // A beacon: a mast with a red light at the top.
   const beacon = (x: number, z: number, h: number) => {
@@ -532,6 +508,7 @@ function glassMaterial(scene: B.Scene): B.StandardMaterial {
 
 export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): { dome: B.Mesh; meshes: B.AbstractMesh[]; show(look: WorldLook | null): void; setSun(altitude: number): void } {
   const root = new B.TransformNode("landed", scene);
+  const shipModels = new ShipModels(scene);
   const pbr = (name: string, rgb: [number, number, number], metal = 0, rough = 0.85) => {
     const m = new B.PBRMaterial(name, scene);
     m.albedoColor = new B.Color3(...rgb);
@@ -674,9 +651,34 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       const seed = Math.round((look.diameterKm * 1000 + look.population * 7 + look.portClass.charCodeAt(0)) % 2147483647);
       const ground = look.port ?? planetoidGround(seed, look.belt ? new B.Color3(0.55, 0.5, 0.46) : look.ground);
       const town = townSite(ground, look.portClass, look.population, seed);
-      built = [...groundMeshes(scene, ground, groundMat, seaMat, town), ...portMeshes(scene, ground, look.portClass, look.population, seed, mats, town)];
+      const parkedShips: Parked[] = [];
+      built = [...groundMeshes(scene, ground, groundMat, seaMat, town), ...portMeshes(scene, ground, look.portClass, look.population, seed, mats, town, parkedShips)];
       for (const m of built) { m.parent = root; addOutside(m); }
       skylight.includedOnlyMeshes = [...built];
+      // The parked ships' hulls, on their legs (loaded once, then copied).
+      const forLook = look;
+      for (const [k, p] of parkedShips.entries()) {
+        void shipModels.make(modelFor(null, p.seed), p.len, `parkedShip${k}`).then((b) => {
+          if (builtFor !== forLook) { b.dispose(); return; }
+          // On four landing legs, reaching up into the hull from the pad.
+          const lift = p.len * 0.06, legH = lift + b.size.y * 0.35, c = Math.cos(p.ry), sn = Math.sin(p.ry);
+          b.root.parent = root;
+          b.root.position.set(p.x, p.y + lift, p.z);
+          b.root.rotation.y = p.ry;
+          const legs: B.Mesh[] = [];
+          for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+            const ox = lx * b.size.x * 0.22, oz = lz * b.size.z * 0.25;
+            const leg = B.MeshBuilder.CreateBox("parkedLeg", { width: 1.2, height: legH, depth: 1.2 }, scene);
+            leg.position.set(p.x + ox * c + oz * sn, p.y + legH / 2, p.z - ox * sn + oz * c);
+            legs.push(leg);
+          }
+          const legMesh = mergeFixed(legs, `parkedLegs${k}`);
+          legMesh.material = mats.steel!;
+          legMesh.parent = root;
+          for (const m of [...b.meshes, legMesh]) { addOutside(m); built.push(m as B.Mesh); }
+          skylight.includedOnlyMeshes = [...built];
+        });
+      }
       if (ground.seaM !== null) seaMat.albedoColor = new B.Color3(ground.seaColour[0] / 255 * 0.5, ground.seaColour[1] / 255 * 0.5, ground.seaColour[2] / 255 * 0.6);
     },
   };

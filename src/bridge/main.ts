@@ -938,7 +938,7 @@ async function main(): Promise<void> {
       if (key !== trafficKey) { trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow, dayOf); }
       const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : positionOf(g.ship.loc, s.system, s.bodies);
       const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies), hr)) }));
-      shipsOut.set(km.filter((x) => x.km <= 1_250).map((x) => ({ thrusting: x.c.thrust > 0 })));
+      shipsOut.set(km.filter((x) => x.km <= 1_250).map((x) => ({ thrusting: x.c.thrust > 0, kind: x.c.kind, tons: x.c.tons, id: x.c.id })));
       sensorCount = km.filter((x) => x.km <= 50_000).length;
     }, 2000);
     const apply = (g: GameState) => {

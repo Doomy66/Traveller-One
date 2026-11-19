@@ -73,6 +73,9 @@ The save lives in `%APPDATA%\TravellerOne`; Settings can save and load it as a
   (after daniel.jibi), CC BY 4.0; "Lioness" by WildMesh_3D, CC BY-NC 4.0; "Grey
   Wolf Rebuilt" by kenchoo (after Xfdfgd), CC BY 4.0.
   `public/assets/crew/LICENSE-heads.txt`.
+- Ultimate Spaceships Pack by Quaternius, CC0, for other ships in space and
+  parked at starports (`public/assets/ships/LICENSE.txt`), their textures
+  simplified by `scripts/ships/convert.mjs`.
 - Hangar Interior HDRI from Poly Haven, CC0.
 - The icon's planet glyph is from Tabler Icons by Paweł Kuna, MIT
   (`public/LICENSE-tabler-icons.txt`), on the same tile as the sister apps'
