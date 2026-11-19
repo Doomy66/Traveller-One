@@ -504,14 +504,23 @@ function buildDownport(scene: B.Scene, planet: B.Mesh): { setOn(on: boolean): vo
   mergeFixed(dots, "downportLights").parent = group;
   group.setEnabled(false);
   let on = false;
+  /** Where the port is on the world, in the planet mesh's own (unscaled, unturned) frame: fixed, so it turns with the world. */
+  let anchor: B.Vector3 | null = null;
   const cam = () => scene.activeCamera!.position;
   scene.onBeforeRenderObservable.add(() => {
-    if (!on || !planet.isEnabled()) { group.setEnabled(false); return; }
+    if (!on || !planet.isEnabled()) { group.setEnabled(false); anchor = null; return; }
     group.setEnabled(true);
     const centre = planet.getAbsolutePosition();
+    // The radius for sizing; the bounding sphere's stays the same however the world turns.
     const radius = planet.getBoundingInfo().boundingSphere.radiusWorld;
-    const toCam = cam().subtract(centre).normalize();
-    group.position.copyFrom(centre.add(toCam.scale(radius * 1.002)));
+    const world = planet.computeWorldMatrix(true);
+    if (!anchor) {
+      // First seen: the port is on the face towards the ship (as a highport keeps station over it); from then on it
+      // stays put on the ground, going round with the world's day. Worked out in the mesh's own frame, on its surface.
+      const local = B.Vector3.TransformCoordinates(cam(), world.clone().invert());
+      anchor = local.normalize().scale(planet.getBoundingInfo().boundingBox.extendSize.x * 1.002);
+    }
+    group.position.copyFrom(B.Vector3.TransformCoordinates(anchor, world));
     group.lookAt(centre);
     // Scale the cluster with how big the world looks (but not with the worlds' enlargement:
     // a port is a small thing on a world, and its lights swelled into orbs).

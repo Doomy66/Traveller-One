@@ -1,12 +1,22 @@
 /**
  * A fight in the game: started, played and kept in the game state (ship.combat),
  * so it carries on after a reload and both windows see it.
+ *
+ * - Pirates start it: a pirate encounter (encounters.ts), or the trap behind a
+ *   false distress call.
+ * - The game's clock is held while it lasts (any fast-forward stopped), and each
+ *   round moves it on six minutes; when the fight is stood down it runs again.
+ * - Its outcome is applied when it is stood down (closeCombat): the hull points
+ *   lost, critical hits as faults, fuel and cargo lost, and if the pirates won,
+ *   the cargo their hold will take and a quarter of the credits.
  */
-import { readShipChoice } from "../ship";
+import { readShipChoice, SHIP } from "../ship";
 import type { CrewMember } from "../crew";
-import type { GameState } from "../game";
-import { hullLost } from "../upkeep";
-import { act, actions, run, startCombat, type CombatState } from "./engine";
+import { setPaused, passTime, stopFastForward, type GameState, type Lot, type ShipState } from "../game";
+import { hullLost, type Fault, type FaultKind } from "../upkeep";
+import { GOODS } from "../trade/tables";
+import { TURRET_WEAPONS } from "@shipdesign/rules/weapons";
+import { act, actions, run, startCombat, OUTCOME_TEXT, type CombatState } from "./engine";
 import { PIRATES } from "./pirates";
 import { pirateShip, playerShip, type Band } from "./ships";
 
@@ -17,35 +27,217 @@ function seedOf(g: GameState, extra = 0): number {
   return h >>> 0;
 }
 
-/** Pirates attack: the fight begins with their hail, at Medium range or (two times in five) Long. */
-export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 0): GameState {
-  const seed = seedOf(g, extra);
-  let r = seed || 1;
-  const rnd = () => ((r = Math.imul(r ^ (r >>> 15), 2246822519) ^ (r + 0x6d2b79f5)) >>> 0) / 4294967296;
-  const choice = readShipChoice();
-  const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: (g.ship.faults ?? []).map((f) => f.kind) });
-  const pirate = pirateShip(rnd);
-  const range: Band = rnd() < 0.4 ? "long" : "medium";
-  // Jumping out needs a plot ready and the ship clear of the jump shadows.
-  const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
-  const canJump = clear && !!g.ship.plot?.ok && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive");
-  const combat = startCombat({ player, pirate, seed, range, canJump });
-  return { ...g, ship: { ...g.ship, combat } };
+function logged(g: GameState, ...lines: string[]): string[] {
+  return [...lines.map((l) => `${g.date} ${l}`), ...(g.ship.log ?? [])].slice(0, 500);
 }
 
-/** The player's choice in the fight (an id from combatActions), the pirates' answer, and on until the player is needed. */
+export interface PirateStart {
+  /** The range the hail comes at; else Medium, or (two times in five) Long. */
+  range?: Band;
+  /** How it began, for the log. */
+  cause?: string;
+  /** Whether the ship could jump out (a plot ready, clear of the jump shadows, the fuel for it): the caller knows the map. */
+  canJump?: boolean;
+  /** The fuel that jump would take (tons): what the hits cost must leave enough. */
+  jumpFuel?: number;
+}
+
+/** Pirates attack: the fight begins with their hail. The game's clock is held while it lasts. */
+export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 0, how: PirateStart = {}): GameState {
+  if (g.ship.combat) return g;
+  const seed = seedOf(g, extra);
+  // Mulberry32: close seeds still give unrelated ships.
+  let r = seed >>> 0;
+  const rnd = () => {
+    r = (r + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(r ^ (r >>> 15), r | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+  const choice = readShipChoice();
+  const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [] });
+  player.fuelTons = g.ship.fuel;
+  const pirate = pirateShip(rnd);
+  const range: Band = how.range ?? (rnd() < 0.4 ? "long" : "medium");
+  // Jumping out needs a plot ready and the ship clear of the jump shadows.
+  const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
+  const canJump = how.canJump ?? (clear && !!g.ship.plot && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive"));
+  const heldClock = g.ship.pausedAt === undefined;
+  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump }), heldClock, ...(how.cause ? { cause: how.cause } : {}),
+    ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}) };
+  const held = setPaused(stopFastForward(g), true);
+  return { ...held, ship: { ...held.ship, combat, log: logged(g, `${how.cause ?? "Pirates"}: the ${pirate.type} ${pirate.name} hailed us at ${range === "veryLong" ? "Very Long" : range[0]!.toUpperCase() + range.slice(1)} range. Red alert.`) } };
+}
+
+/** The player's choice in the fight (an id from combatActions), the pirates' answer, and on until the player is needed; the clock moves on six minutes a round. */
 export function combatAct(g: GameState, id: string): GameState {
-  if (!g.ship.combat) return g;
-  return { ...g, ship: { ...g.ship, combat: act(g.ship.combat, id, PIRATES) } };
+  const c0 = g.ship.combat;
+  if (!c0) return g;
+  const c = act(c0, id, PIRATES);
+  return passTime({ ...g, ship: { ...g.ship, combat: c } }, (c.minutes - c0.minutes) / 60);
 }
 
 export function combatActions(c: CombatState) { return actions(c); }
 
-/** Bring a saved fight up to the player's next choice (after a reload). */
-export function resumeCombat(c: CombatState): CombatState { return run(structuredClone(c), PIRATES); }
+/** Bring a saved fight up to the player's next choice (after a reload, or a fight saved by an older version). */
+export function resumeCombat(c: CombatState): CombatState {
+  const s = structuredClone(c);
+  for (const t of Object.values(s.turns)) { t.used ??= []; t.sanded ??= []; }
+  return run(s, PIRATES);
+}
 
-/** The fight over and acknowledged: put away (what it did to the ship is applied with the outcome, later). */
-export function closeCombat(g: GameState): GameState {
-  const { combat: _done, ...ship } = g.ship;
+// ---- The outcome ----------------------------------------------------------------------
+
+/** What the pirates take, most valuable a ton first, as far as their hold goes: spare parts, trade goods, freight. Not the mail. */
+function plunder(ship: ShipState, room: number): { ship: ShipState; took: string[] } {
+  const took: string[] = [];
+  let left = Math.max(0, Math.floor(room));
+  let spares = ship.spares ?? 0;
+  const value = (l: Lot) => (l.kind === "goods" ? (GOODS.find((x) => x.d66 === l.d66)?.base ?? 10_000) : l.kind === "freight" ? 8_000 : 0);
+  // Spare parts (Cr100,000 a ton) are worth more than any trade goods.
+  if (spares > 0 && left > 0) {
+    const t = Math.min(spares, left);
+    spares -= t; left -= t;
+    took.push(`${t} t of spare parts`);
+  }
+  // How much of each lot they take, most valuable first; the hold kept in its own order.
+  const taken = new Map<Lot, number>();
+  for (const l of [...ship.hold].sort((x, y) => value(y) - value(x))) {
+    if (l.kind === "mail" || left <= 0) continue;
+    const t = Math.min(l.tons, left);
+    left -= t;
+    taken.set(l, t);
+    took.push(`${t} t of ${l.kind === "goods" ? l.name : `freight bound for ${l.to}`}`);
+  }
+  const hold = ship.hold.flatMap((l) => { const t = taken.get(l) ?? 0; return t >= l.tons ? [] : t ? [{ ...l, tons: l.tons - t } as Lot] : [l]; });
+  return { ship: { ...ship, spares, hold }, took };
+}
+
+/** A fraction of the cargo lost to a hit: off each lot, the hold's contents spoilt or blown out. */
+function cargoLoss(ship: ShipState, fraction: number): { ship: ShipState; lost: number } {
+  if (fraction <= 0) return { ship, lost: 0 };
+  let lost = 0;
+  const hold = ship.hold.flatMap((l) => {
+    const t = Math.min(l.tons, Math.round(l.tons * fraction));
+    lost += t;
+    return t >= l.tons ? [] : [{ ...l, tons: l.tons - t } as Lot];
+  });
+  return { ship: { ...ship, hold }, lost };
+}
+
+const FAULT_FROM_HIT: Partial<Record<string, FaultKind>> = { mdrive: "mdrive", jdrive: "jdrive", power: "power", weapon: "weapon" };
+const BATTLE_TEXT: Record<FaultKind, string> = {
+  mdrive: "Battle damage to the manoeuvre drive: Thrust -1, Pilot checks DM-1",
+  jdrive: "Battle damage to the jump drive: no jumps until it is repaired",
+  weapon: "Battle damage to a turret: DM-1 to attacks with it",
+  power: "Battle damage to the power plant: power reduced",
+};
+/** Thrust points a drive hit of this Severity costs: one for each past the first, all of it from 5 (Core p170). */
+const driveFaults = (sev: number) => (sev >= 5 ? SHIP.baseThrust : Math.max(0, sev - 1));
+
+/** The critical hits the ship took (unrepaired or patched: a patch holds only hours), as faults to repair after the fight. */
+function faultsFrom(c: CombatState, date: string): Fault[] {
+  const me = c.ships.player, out: Fault[] = [];
+  const hits: Record<string, number> = {};
+  for (const [k, v] of [...Object.entries(me.patched ?? {}), ...Object.entries(me.crits)]) hits[k] = Math.max(hits[k] ?? 0, v ?? 0);
+  // Only what is new: the damage the ship came in with is already among its faults.
+  const before = me.atStart?.crits ?? {};
+  for (const [loc, sev] of Object.entries(hits)) {
+    const kind = FAULT_FROM_HIT[loc];
+    if (!kind || sev <= 0 || loc === "weapon") continue;
+    const was = (before as Record<string, number>)[loc] ?? 0;
+    const id = (i: number | string) => `${date}-combat-${loc}-${i}-${c.seed % 10000}`;
+    if (kind === "mdrive") {
+      // A drive hit costs a point of Thrust for each Severity past the first; Severity 1 (handling only) is patched up.
+      for (let i = driveFaults(was); i < driveFaults(sev); i++) out.push({ id: id(i), kind, text: BATTLE_TEXT[kind], since: date, severity: sev });
+    } else if (kind === "jdrive") {
+      // Disabled is a repair; destroyed (Severity 3+) is a new drive from a shipyard.
+      if (sev >= 3 && was < 3) out.push({ id: id("x"), kind, since: date, severity: sev, destroyed: true, replaceCost: me.prices?.jump,
+        text: "Jump drive destroyed in battle: no jumps until it is replaced at a shipyard" });
+      else if (sev === 2 && was < 2) out.push({ id: id(0), kind, text: BATTLE_TEXT[kind], since: date, severity: sev });
+    } else if (was === 0) out.push({ id: id(0), kind, text: `${BATTLE_TEXT[kind]}${kind === "power" ? ` (${["10%", "20%", "50%", "to nothing", "to nothing", "to nothing"][sev - 1]})` : ""}`, since: date, severity: sev });
+  }
+  // Turrets: damaged or knocked out (or patched under fire, which holds only hours) to repair; destroyed to replace.
+  for (const m of me.mounts) {
+    const now = m.patchedFrom ?? m.state, was = me.atStart?.mounts[m.label] ?? "ok";
+    if (now === "ok" || now === was) continue;
+    const gone = now === "destroyed";
+    out.push({ id: `${date}-combat-${m.id}-${c.seed % 10000}`, kind: "weapon", since: date, mount: m.label, severity: now === "damaged" ? 1 : 2,
+      ...(gone ? { destroyed: true, replaceCost: me.prices?.mounts[m.label] } : {}),
+      text: gone ? `${m.label} destroyed in battle: to be replaced at a shipyard` : `${BATTLE_TEXT.weapon.replace("a turret", m.label)}${now === "disabled" ? " (knocked out)" : ""}` });
+  }
+  return out;
+}
+
+/** Apply a finished fight to the ship: damage, faults, losses, and what the pirates took. Returns the new state and the log lines. */
+export function applyOutcome(g: GameState, c: CombatState): GameState {
+  const me = c.ships.player, them = c.ships.pirate, o = c.outcome;
+  const lines: string[] = [];
+  let ship: ShipState = { ...g.ship };
+  // The hull as it was left, and the critical hits as faults.
+  const lostNow = me.hullMax - me.hull, lostBefore = hullLost(g);
+  if (lostNow > lostBefore) {
+    ship.condition = Math.max(0, me.hull / me.hullMax);
+    lines.push(`The fight cost ${lostNow - lostBefore} hull points (${me.hull} of ${me.hullMax} left).`);
+  }
+  const faults = faultsFrom(c, g.date);
+  if (faults.length) {
+    ship.faults = [...(ship.faults ?? []), ...faults];
+    lines.push(`Battle damage to repair: ${[...new Set(faults.map((f) => f.kind === "weapon" ? "weapons" : f.kind === "mdrive" ? "manoeuvre drive" : f.kind === "jdrive" ? "jump drive" : "power plant"))].join(", ")}.`);
+  }
+  if (me.fuelLost > 0) {
+    const lost = ship.fuel * Math.min(1, me.fuelLost);
+    ship = { ...ship, fuel: ship.fuel - lost, unrefined: Math.max(0, (ship.unrefined ?? 0) * (1 - Math.min(1, me.fuelLost))) };
+    lines.push(`${Math.round(lost)} t of fuel lost from holed tanks.`);
+  }
+  if (me.cargoLost > 0) {
+    const r = cargoLoss(ship, me.cargoLost);
+    ship = r.ship;
+    if (r.lost) lines.push(`${r.lost} t of cargo lost to the hits.`);
+  }
+  const worst = (l: string) => Math.max((me.crits as Record<string, number>)[l] ?? 0, (me.patched as Record<string, number> | undefined)?.[l] ?? 0);
+  const patchedUp = ["sensors", "bridge", "armour", "mdrive", "jdrive", "fuel"].filter((l) => l === "mdrive" || l === "jdrive" ? worst(l) === 1 : l === "fuel" ? worst(l) > 0 && worst(l) < 4 : worst(l) > 0);
+  if (patchedUp.length) lines.push(`The crew patched up the ${patchedUp.map((l) => l === "bridge" ? "bridge systems" : l === "mdrive" ? "manoeuvre drive's handling" : l === "jdrive" ? "jump drive" : l === "fuel" ? "fuel leak" : l).join(" and ")} after the fight.`);
+  if (me.hurt > 0) lines.push(`${me.hurt} aboard hurt in the fight.`);
+  // What the pirates take if they won: as much as their hold will carry, and a quarter of the credits.
+  if (o === "complied" || o === "surrendered" || o === "boarded") {
+    const p = plunder(ship, them.hold);
+    const cr = Math.max(0, Math.floor(ship.credits * 0.25));
+    ship = { ...p.ship, credits: ship.credits - cr };
+    lines.push(`The pirates took ${[...p.took, cr ? `Cr${cr.toLocaleString()} from the ship's account` : ""].filter(Boolean).join(", ") || "nothing worth having"}.`);
+  }
+  // A beaten pirate ship: a wreck to strip, or, disabled and her crew surrendered, a prize (encounters.ts pirateSalvage).
+  if ((o === "pirates destroyed" || o === "pirates disabled") && !ship.event) {
+    const prize = o === "pirates disabled";
+    const mountCost = (n: number) => (n >= 3 ? 1 : n === 2 ? 0.5 : 0.2);
+    const turrets = them.mounts.map((m) => {
+      const weapons = m.groups.reduce((t, x) => t + x.count, 0);
+      const mcr = m.groups.reduce((t, x) => t + (x.kind === "barbette" ? 5 : TURRET_WEAPONS[x.kind].cost) * x.count, 0) + mountCost(weapons);
+      return { label: m.label, value: Math.round(mcr * 1_000_000), state: m.state };
+    });
+    ship.event = { id: `${g.at}|${c.seed}|pirate`, kind: "salvage", title: prize ? `Prize: the ${them.type} ${them.name}` : `Salvage: the ${them.type} ${them.name}`,
+      pirate: { prize, ship: `${them.type} ${them.name}`, turrets },
+      text: prize ? `The ${them.name} is crippled and her crew have surrendered. Taking her as a prize means a bounty for the crew and a claim on the ship, registered with the starport.`
+        : `The ${them.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` };
+  }
+  if (o === "destroyed") ship.ended = { date: g.date, where: g.at, why: `destroyed by pirates (the ${them.type} ${them.name})` };
+  ship.log = logged(g, `${o ? OUTCOME_TEXT[o] : "The fight ended."}${c.round ? ` ${c.round} round${c.round === 1 ? "" : "s"}, ${fightTime(c.minutes + (c.dogfight?.on ? 0.1 : 6))}.` : ""}`, ...lines);
   return { ...g, ship };
+}
+
+/** How long a fight took, for the log: minutes, or minutes and seconds. */
+export function fightTime(minutes: number): string {
+  const secs = Math.round(minutes * 60), m = Math.floor(secs / 60), sec = secs % 60;
+  return sec ? `${m ? `${m} minute${m === 1 ? "" : "s"} ` : ""}${sec} seconds` : `${m} minute${m === 1 ? "" : "s"}`;
+}
+
+/** The fight over and stood down: its outcome applied, the fight put away, and the clock running again. */
+export function closeCombat(g: GameState): GameState {
+  const c = g.ship.combat;
+  if (!c) return g;
+  // A round cut short still took its time: six minutes, or six seconds in a dogfight.
+  const applied = passTime(c.outcome ? applyOutcome(g, c) : g, (c.round ? (c.dogfight?.on ? 0.1 : 6) : 0) / 60);
+  const { combat: _done, ...ship } = applied.ship;
+  const after: GameState = { ...applied, ship };
+  return c.heldClock ? setPaused(after, false) : after;
 }

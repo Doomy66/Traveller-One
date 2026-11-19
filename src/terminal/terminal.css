@@ -222,6 +222,7 @@ dl.status dt { color: var(--dim); }
 dl.status dd { margin: 0; }
 table.faults { width: 100%; }
 table.faults .m { display: block; color: var(--dim); font-size: 11px; }
+table.damage th { text-align: left; color: var(--dim); font-weight: 500; font-size: 11px; }
 
 /* The ship's balance over time, in the ship's office. */
 .ledger { position: relative; margin: 4px 0 12px; }

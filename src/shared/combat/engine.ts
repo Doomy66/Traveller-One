@@ -33,8 +33,8 @@
 import { BANDS, BAND_NAME, LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
 
 export type Side = "player" | "pirate";
-export type Step = "hail" | "manoeuvre" | "attack" | "actions" | "over";
-export const STEP_NAME: Readonly<Record<Step, string>> = { hail: "Hail", manoeuvre: "Manoeuvre", attack: "Attack", actions: "Actions", over: "Over" };
+export type Step = "hail" | "manoeuvre" | "dogfight" | "attack" | "actions" | "over";
+export const STEP_NAME: Readonly<Record<Step, string>> = { hail: "Hail", manoeuvre: "Manoeuvre", dogfight: "Dogfight", attack: "Attack", actions: "Actions", over: "Over" };
 
 export interface Roll {
   who: string;
@@ -64,11 +64,13 @@ export interface Salvo {
   /** Launched at Distant: DM−2 when it strikes. */
   far: boolean;
   tl: number;
-  /** The target's crew know it is coming (a Routine (6+) sensor check at launch): they can fight it. */
+  /** The target's crew know it is coming (a Routine (6+) sensor check at launch, Average (8+) each round after): only then can they fight it (Core pp172-173). */
   seen: boolean;
+  /** The round it was launched: everything a ship launches at one target in a round is one salvo (Core p172). */
+  round?: number;
 }
 
-export interface Intent { move: "close" | "open" | "hold"; keep: number; aid: boolean }
+export interface Intent { move: "close" | "open" | "hold"; keep: number; aid: boolean; /** In a dogfight, the pirates mean to clamp on if they win the round. */ board?: boolean }
 
 /** What a side has done this round. */
 export interface Turn {
@@ -102,7 +104,7 @@ export const OUTCOME_TEXT: Readonly<Record<Outcome, string>> = {
   escaped: "The ship got clear, beyond the pirates' sensors.",
   jumped: "The ship jumped out.",
   "pirates fled": "The pirates broke off and ran.",
-  "pirates disabled": "The pirate ship was disabled: it can neither fight nor run.",
+  "pirates disabled": "The pirate ship was disabled, and her crew surrendered.",
   "pirates destroyed": "The pirate ship was destroyed.",
   "boarders repelled": "The boarders were thrown back; the pirates cast off and ran.",
 };
@@ -117,6 +119,14 @@ export interface Pending {
 }
 
 export interface CombatState {
+  /** Whether the fight paused the game's clock (and so starts it again when it's over), and how it began. */
+  heldClock?: boolean;
+  /**
+   * A dogfight (Core pp173-174): within Close or Adjacent, six-second rounds of opposed Pilot checks instead of
+   * the three steps. Who won the last round, and by how much (carried into the next round's check).
+   */
+  dogfight?: { on: boolean; winner: Side | null; margin: number };
+  cause?: string;
   seed: number;
   rolls: number;
   round: number;
@@ -146,8 +156,10 @@ export interface CombatState {
   boarding: { rounds: number; dm: number } | null;
   /** Repairs under way: a side's location, and its cumulative DM (Core p172). */
   repairs: Record<string, number>;
-  /** Thrust gained for next round by overloading the drive, and the repeat penalty. */
-  overload: Record<Side, { thrust: number; tries: number }>;
+  /** Thrust from overloading the drive: this round's, the next round's (gained in this round's Actions step), and the repeat penalty. */
+  overload: Record<Side, { thrust: number; next?: number; tries: number }>;
+  /** Fuel a jump out would take, and what was aboard when the fight began (less what the hits cost, it must cover the jump). */
+  jumpFuel?: { need: number; aboard: number };
   /** The ship can jump: clear of the 100-diameter limit, with a plot and a working drive. */
   canJump: boolean;
   /** Game minutes the fight has taken (six a round). */
@@ -163,7 +175,8 @@ export interface CombatState {
 
 /** Thrust to change band from each band (Core p165). */
 export const MOVE_COST: Readonly<Record<Band, number>> = { adjacent: 1, close: 1, short: 2, medium: 5, long: 10, veryLong: 25, distant: 50 };
-const RANGE_DM: Readonly<Record<Band, number>> = { adjacent: 1, close: 1, short: 1, medium: 0, long: -2, veryLong: -4, distant: -6 };
+/** Range DMs (Core p167); at Close and Adjacent ships dogfight, and the dogfight's DM stands instead. */
+const RANGE_DM: Readonly<Record<Band, number>> = { adjacent: 0, close: 0, short: 1, medium: 0, long: -2, veryLong: -4, distant: -6 };
 const MISSILE_FLIGHT: Readonly<Record<Band, number>> = { adjacent: 0, close: 0, short: 0, medium: 0, long: 1, veryLong: 4, distant: 10 };
 export const other = (s: Side): Side => (s === "player" ? "pirate" : "player");
 const bandIndex = (b: Band) => BANDS.indexOf(b);
@@ -206,6 +219,9 @@ function sensorReach(sh: CombatShip): number {
   const v = sh.crits.sensors ?? 0;
   return v >= 6 ? -1 : v >= 2 ? Math.max(0, 5 - v) : 6;
 }
+
+/** Whether a mount can do point defence: a turret with a laser in it, not a barbette or a fixed mount (Core p171; High Guard p31). */
+export const pointDefence = (m: Mount) => !m.fixed && m.groups.some((g) => g.laser && g.kind !== "barbette");
 
 /** Whether a turret holds a weapon besides sand. */
 const hasGuns = (m: Mount) => m.groups.some((g) => !g.sand);
@@ -252,8 +268,8 @@ export function startCombat(st: Start): CombatState {
 function rollInitiative(s: CombatState): void {
   for (const side of ["player", "pirate"] as Side[]) {
     const sh = s.ships[side], c = sh.crew;
-    const tactics = check(s, c.tactics.name, "Tactics (naval)", [{ label: "Tactics + INT", dm: c.tactics.dm }], 8);
-    const tDM = Math.max(-3, Math.min(3, tactics.effect!));
+    // The captain may make a Tactics (naval) check (Core p165): one who has the skill does, and its Effect counts in full.
+    const tDM = c.tactics.skill >= 0 ? check(s, c.tactics.name, "Tactics (naval)", [{ label: "Tactics + INT", dm: c.tactics.dm }], 8).effect! : 0;
     const r = check(s, c.pilot.name, "Initiative", [{ label: "Pilot", dm: Math.max(-3, c.pilot.skill) }, { label: "Thrust", dm: thrustNow(s, side) }, { label: "Tactics Effect", dm: tDM }], 0);
     s.initiative[side] = r.total;
     say(s, side, `${side === "player" ? "Our" : "Their"} Initiative: ${r.total}.`, r);
@@ -293,7 +309,7 @@ export function actions(s: CombatState): Action[] {
         const why = m.sand <= 0 ? "No sand left" : turn.used.includes(m.id) ? "The turret has already fired this round: one weapon type a round" : null;
         out.push({ id: `react:sand:${m.id}`, label: `Sand from ${m.label}`, detail: `${g.name}: Gunner check; 1D + Effect more armour against this laser (${m.sand} canisters)${hasGuns(m) && !turn.sanded.includes(m.id) ? `. The turret's ${gunsOf(m)} can't fire this round` : ""}`, group: "react", ...(why ? { disabled: why } : {}) });
       }
-      if (missile && m.groups.some((x) => x.laser)) {
+      if (missile && pointDefence(m)) {
         const why = turn.used.includes(m.id) ? "The turret has already been used this round" : turn.sanded.includes(m.id) ? "The turret has cast sand this round: one weapon type a round" : null;
         out.push({ id: `react:pd:${m.id}`, label: `Point defence: ${m.label}`, detail: `${g.name}: Gunner check; Effect missiles shot down (that turret can't fire this round)`, group: "react", ...(why ? { disabled: why } : {}) });
       }
@@ -319,11 +335,21 @@ export function actions(s: CombatState): Action[] {
     if (t.keep > 0) out.push({ id: "keep:less", label: "Keep one point less", group: "step" });
     out.push({ id: "aid", label: `${t.aid ? "● " : ""}Aid the gunners (1 Thrust)`, detail: `${me.crew.pilot.name}: a Pilot check that steadies this round's shots (task chain)`, group: "step", ...(!t.aid && t.keep >= thrust ? { disabled: "No Thrust left" } : {}) });
   }
+  if (s.step === "dogfight") {
+    const t = turn.intent, kept = Math.min(t.keep, thrust), theirs = thrustNow(s, "pirate");
+    const mv = (m: Intent["move"], label: string, detail: string) => out.push({ id: `move:${m}`, label: `${t.move === m ? "● " : ""}${label}`, detail, group: "step" });
+    mv("close", s.range === "adjacent" ? "Stay tight" : "Press in", s.range === "adjacent" ? "Win the round to keep it at Adjacent" : "Win the round to close to Adjacent");
+    mv("hold", "Hold this range", "Fight it out where we are");
+    mv("open", "Break away", `Out to Short: needs more Thrust than theirs (${thrust} against ${theirs}), or them letting us go`);
+    out.push({ id: "keep:more", label: `Thrust kept for evasive action: ${kept}`, detail: `The rest, ${thrust - kept}, goes into the dogfight: +1 each to the Pilot check`, group: "step", ...(kept >= thrust ? { disabled: "No Thrust left" } : {}) });
+    if (kept > 0) out.push({ id: "keep:less", label: "Keep one point less", group: "step" });
+  }
   if (s.step === "attack" && !s.docked) {
     for (const [i, m] of me.mounts.entries()) {
       const g = me.crew.gunners[i];
       if (turn.used.includes(m.id)) continue;
       if (!canFire(me, m)) continue;
+      if (m.fixed && s.dogfight?.on && !s.dogfight.winner) { out.push({ id: `none:${m.id}`, label: `${m.label}: can't bear`, detail: "A drawn dogfight: fixed mounts can't be brought to bear", group: "step", disabled: "No angle" }); continue; }
       if (!g) { out.push({ id: `none:${m.id}`, label: `${m.label}: nobody to man it`, group: "step", disabled: "No gunner" }); continue; }
       if (turn.sanded.includes(m.id) && hasGuns(m)) { out.push({ id: `none:${m.id}`, label: `${m.label}: cast sand this round`, detail: "A turret uses one weapon type a round", group: "step", disabled: "Sand used" }); continue; }
       for (const [k, grp] of m.groups.entries()) {
@@ -343,7 +369,7 @@ export function actions(s: CombatState): Action[] {
   }
   if (s.step === "actions") {
     const c = me.crew;
-    if (!turn.sensors) {
+    if (!turn.sensors && (me.crits.power ?? 0) < 4) {
       if (!s.locks.player) out.push({ id: "lock", label: "Sensor lock", detail: `${c.sensors.name}: Electronics (sensors) 8+; DM+2 to our attacks while it holds`, group: "step", ...(bandIndex(s.range) > sensorReach(me) ? { disabled: "The sensors can't see that far" } : {}) });
       if (s.locks.pirate) out.push({ id: "breaklock", label: "Break their lock", detail: `${c.sensors.name}: opposed Electronics (sensors)`, group: "step" });
       for (const v of s.salvos.filter((x) => x.from === "pirate" && x.seen)) out.push({ id: `ew:${v.id}`, label: `Jam the incoming missiles (${v.missiles})`, detail: `${c.sensors.name}: Electronics (sensors) 10+; Effect missiles lost`, group: "step" });
@@ -351,18 +377,38 @@ export function actions(s: CombatState): Action[] {
     if (!turn.engineer) {
       for (const loc of LOCATIONS) {
         const sev = me.crits[loc] ?? 0;
-        if (sev > 0 && loc !== "hull" && loc !== "cargo" && loc !== "fuel" && loc !== "crew") out.push({ id: `repair:${loc}`, label: `Repair: ${LOCATION_NAME[loc]} (Severity ${sev})`, detail: `${c.engineer.name}: Engineer 8+ at DM−${sev}${s.repairs[`player|${loc}`] ? `, +${s.repairs[`player|${loc}`]} for the work so far` : ""}`, group: "step" });
+        if (sev > 0 && repairable(loc, sev)) out.push({ id: `repair:${loc}`, label: `Repair: ${LOCATION_NAME[loc]} (Severity ${sev})`, detail: `${c.engineer.name}: Engineer 8+ at DM−${sev}${s.repairs[`player|${loc}`] ? `, +${s.repairs[`player|${loc}`]} for the work so far` : ""}`, group: "step" });
       }
       for (const m of me.mounts.filter((x) => x.state === "damaged" || x.state === "disabled")) out.push({ id: `fixmount:${m.id}`, label: `Repair ${m.label}`, detail: `${c.engineer.name}: Engineer 8+ at DM−${m.state === "damaged" ? 1 : 2}`, group: "step" });
       if (thrust > 0) out.push({ id: "overload", label: "Overload the drive", detail: `${c.engineer.name}: Engineer (m-drive) 10+; +1 Thrust next round, a risk to the drive`, group: "step" });
-      if (s.canJump && (me.crits.jdrive ?? 0) < 2) out.push({ id: "jump", label: "Jump out", detail: "Astrogation and Engineer (j-drive), both harder in a hurry; the fight ends if it works", group: "step" });
+      if (s.canJump) {
+        const why = jumpBlocked(s);
+        out.push({ id: "jump", label: "Jump out", detail: "The jump in a hurry: a level harder (DM−2) than usual, with the risk of a misjump; the fight ends", group: "step", ...(why ? { disabled: why } : {}) });
+      }
     }
     if (!turn.captain) out.push({ id: "rally", label: "Rally the crew", detail: `${c.leadership.name}: Leadership; its Effect adds to next round's Initiative`, group: "step" });
-    for (const m of me.mounts.filter((x) => x.groups.some((g) => g.missile) && x.missiles <= 0)) out.push({ id: `reload:${m.id}`, label: `Reload ${m.label}`, detail: "It can't fire next round", group: "step" });
+    for (const m of me.mounts.filter((x) => reloadable(me, x) && x.reloading !== s.round + 1)) {
+      const st = me.stores ?? { sand: 0, missiles: 0 };
+      out.push({ id: `reload:${m.id}`, label: `Reload ${m.label}`, detail: `From the magazine (${[m.groups.some((g) => g.missile) ? `${st.missiles} missiles` : "", m.groups.some((g) => g.sand) ? `${st.sand} sand canisters` : ""].filter(Boolean).join(", ")}); it can't fire or react next round`, group: "step" });
+    }
   }
   out.push({ id: "done", label: "Done", detail: `End the ${STEP_NAME[s.step]} step`, group: "step" });
   if (!s.surrendered) out.push({ id: "surrender", label: "Surrender", detail: "Heave to: they board and take what they want", group: "always" });
   return out;
+}
+
+/**
+ * Whether a hit can be patched under fire (Core p172): only its effects, never what is destroyed (a jump drive
+ * from Severity 3, the sensors at 6, the computer at Bridge 5, a fuel tank from 4). Weapons are mended mount by
+ * mount; the hull, cargo and crew not at all.
+ */
+export function repairable(loc: Location, sev: number): boolean {
+  if (loc === "hull" || loc === "cargo" || loc === "crew" || loc === "weapon") return false;
+  if (loc === "jdrive") return sev < 3;
+  if (loc === "sensors") return sev < 6;
+  if (loc === "bridge") return sev < 5;
+  if (loc === "fuel") return sev < 4;
+  return true;
 }
 
 function groupOf(s: CombatState, p: Pending): WeaponGroup | undefined {
@@ -444,7 +490,7 @@ export function run(s: CombatState, pirates: PirateMind): CombatState {
     }
     const side = s.order[s.acting];
     if (side === "player") return s;
-    if (s.step === "manoeuvre") pirates.manoeuvre(s);
+    if (s.step === "manoeuvre" || s.step === "dogfight") pirates.manoeuvre(s);
     else if (s.step === "attack") {
       const next = s.docked || s.surrendered ? null : pirates.attack(s);
       if (next) {
@@ -463,7 +509,9 @@ function finishPart(s: CombatState): void {
   if (s.acting < s.order.length - 1) { s.acting++; return; }
   s.acting = 0;
   if (s.step === "manoeuvre") { resolveMovement(s); s.step = "attack"; s.struck = []; }
-  else if (s.step === "attack") s.step = "actions";
+  else if (s.step === "dogfight") { resolveDogfight(s); s.step = "attack"; s.struck = []; }
+  // A dogfight round has no Actions step: six seconds is no time for repairs, locks or a jump.
+  else if (s.step === "attack") { if (s.dogfight?.on) endRound(s); else s.step = "actions"; }
   else if (s.step === "actions") endRound(s);
 }
 
@@ -473,22 +521,127 @@ function beginRound(s: CombatState): void {
   else orderBy(s);
   const keep = s.turns.player.intent;
   s.turns = { player: freshTurn(), pirate: freshTurn() };
+  // Missiles not yet seen may be picked up at the start of each round: Average (8+) Electronics (sensors) (Core p173).
+  for (const v of s.salvos.filter((x) => !x.seen)) {
+    const tgt = s.ships[other(v.from)], c = tgt.crew.sensors;
+    const r = check(s, c.name, "Electronics (sensors): spot incoming missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: tgt.sensorDM }, sensorsHit(tgt)], 8);
+    if (r.effect! >= 0) { v.seen = true; say(s, other(v.from), `${c.name} picks up ${v.missiles} missile${v.missiles === 1 ? "" : "s"} inbound.`, r, "missile"); }
+  }
+  // A turret reloaded in the last Actions step is busy this round: no attacks, no reactions (Core p172).
+  for (const side of ["player", "pirate"] as Side[]) for (const m of s.ships[side].mounts) if (m.reloading === s.round) s.turns[side].used.push(m.id);
   // The player's last choice of movement carries over (Done keeps it), with the Thrust held back clipped to what there is.
   s.turns.player.intent = { move: keep.move, keep: Math.min(keep.keep, thrustNow(s, "player")), aid: false };
-  s.step = "manoeuvre";
+  // Within Close or Adjacent, ships that can both manoeuvre dogfight (Core pp173-174).
+  const was = !!s.dogfight?.on, on = inDogfight(s);
+  if (on && !was) say(s, "both", "Inside 10 km: a dogfight, in six-second rounds, pilot against pilot.", undefined, "move");
+  if (!on && was) say(s, "both", "Out of the dogfight: back to six-minute rounds.", undefined, "move");
+  s.dogfight = on ? { on: true, winner: was ? s.dogfight!.winner : null, margin: was ? s.dogfight!.margin : 0 } : { on: false, winner: null, margin: 0 };
+  s.step = on ? "dogfight" : "manoeuvre";
   s.acting = 0;
 }
 
+/** Whether the ships are dogfighting: within Close or Adjacent, not docked, and both still able and willing to manoeuvre. */
+function inDogfight(s: CombatState): boolean {
+  return (s.range === "close" || s.range === "adjacent") && !s.docked && !s.surrendered && thrustNow(s, "player") > 0 && thrustNow(s, "pirate") > 0;
+}
+
+/** Dogfighting DMs for a ship's size (Core p174): -1 from 50 tons, -2 from 100, and -1 more for every 100 tons beyond. */
+function sizeDM(tons: number): number {
+  return tons >= 100 ? -2 - Math.floor((tons - 100) / 100) : tons >= 50 ? -1 : 0;
+}
+
+/**
+ * A dogfight round (Core p174): opposed Pilot checks, +1 for each point of Thrust put into the dogfight (what
+ * isn't kept back for evasive action), the size DMs, and last round's winner adding their margin. The winner
+ * gets DM+2 to attacks this round and the loser DM-2; on a draw fixed mounts can't bear. Breaking away (to Short)
+ * needs more Thrust than the enemy, or the enemy letting you go. The winner chooses Close or Adjacent, and pirates
+ * who win with more Thrust than their target clamp on (High Guard p125).
+ */
+function resolveDogfight(s: CombatState): void {
+  const df = s.dogfight!;
+  const T = { player: thrustNow(s, "player"), pirate: thrustNow(s, "pirate") };
+  const dms = (side: Side) => {
+    const t = s.turns[side].intent, kept = Math.min(t.keep, T[side]);
+    s.turns[side].evade = kept;
+    return [
+      { label: "Pilot + DEX", dm: s.ships[side].crew.pilot.dm },
+      { label: `${s.ships[side].tons} tons`, dm: sizeDM(s.ships[side].tons) },
+      { label: "Thrust put in", dm: T[side] - kept },
+      { label: "last round's lead", dm: df.winner === side ? df.margin : 0 },
+      ...mdriveDM(s.ships[side]),
+    ];
+  };
+  const a = check(s, s.ships.player.crew.pilot.name, "Pilot: dogfight", dms("player"), 8);
+  const b = check(s, s.ships.pirate.crew.pilot.name, "Pilot: dogfight", dms("pirate"), 8);
+  const diff = a.total - b.total;
+  // The lead carried into the next round is this round's own difference, without the lead it was given (it doesn't snowball).
+  const lead = df.winner === "player" ? df.margin : df.winner === "pirate" ? -df.margin : 0, own = diff - lead;
+  df.winner = diff > 0 ? "player" : diff < 0 ? "pirate" : null;
+  df.margin = df.winner === "player" ? Math.max(0, own) : df.winner === "pirate" ? Math.max(0, -own) : 0;
+  say(s, "both", df.winner ? `${df.winner === "player" ? `${s.ships.player.crew.pilot.name} outflies them` : "They outfly us"} (${Math.max(a.total, b.total)} against ${Math.min(a.total, b.total)}): DM+2 to the winner's attacks, DM−2 to the loser's.` : `Neither pilot gains the edge (${a.total} each): fixed mounts can't bear this round.`, a, "move");
+  // Breaking away: more Thrust than the other, or the other letting you go (as one with no gun left to hold you with does).
+  const intent = { player: s.turns.player.intent, pirate: s.turns.pirate.intent };
+  const armed = (side: Side) => s.ships[side].mounts.some((m) => canFire(s.ships[side], m) && m.groups.some((g) => !g.sand));
+  for (const side of ["player", "pirate"] as Side[]) {
+    if (intent[side].move !== "open") continue;
+    const o = other(side);
+    if (T[side] > T[o] || intent[o].move === "open" || !armed(o)) {
+      s.range = "short"; s.bank = 0; s.moved = s.minutes;
+      say(s, side, `${side === "player" ? "We break" : "They break"} out of the dogfight: the range opens to Short.`, undefined, "move");
+      return;
+    }
+    say(s, side, `${side === "player" ? "We try" : "They try"} to break away but can't outrun ${side === "player" ? "them" : "us"}.`, undefined, "move");
+  }
+  if (!df.winner) return;
+  const w = intent[df.winner], was = s.range;
+  if (w.move === "close" && s.range === "close") s.range = "adjacent";
+  else if (w.move === "open" && s.range === "adjacent") s.range = "close";
+  if (s.range !== was) { s.moved = s.minutes; say(s, df.winner, `${df.winner === "player" ? "We take" : "They take"} it to ${BAND_NAME[s.range]}.`, undefined, "move"); }
+  // Pirates who win alongside, with more Thrust than their target, clamp on.
+  if (df.winner === "pirate" && intent.pirate.board && s.range === "adjacent" && T.pirate > T.player) {
+    s.docked = true; s.moved = s.minutes;
+    say(s, "pirate", "They match every turn and clamp on.", undefined, "dock");
+  }
+}
+
 function endRound(s: CombatState): void {
-  s.minutes += 6;
-  for (const side of ["player", "pirate"] as Side[]) s.overload[side].thrust = 0;
-  for (const v of s.salvos) v.roundsLeft--;
+  // Six minutes a round, or six seconds in a dogfight (Core p174).
+  const length = s.dogfight?.on ? 0.1 : 6;
+  s.minutes = Math.round((s.minutes + length) * 10) / 10;
+  for (const side of ["player", "pirate"] as Side[]) {
+    // An overloaded drive gives its Thrust in the round after the check (Core p171).
+    const o = s.overload[side];
+    o.thrust = o.next ?? 0;
+    o.next = 0;
+    // Patches made under fire give way after 1D hours (Core p172): the hit is back.
+    const sh = s.ships[side];
+    for (const m of sh.mounts) {
+      if (m.patchUntil === undefined || m.patchUntil > s.minutes || !m.patchedFrom) continue;
+      m.state = m.patchedFrom; delete m.patchedFrom; delete m.patchUntil;
+      say(s, side, `${side === "player" ? "Our" : "Their"} patch on ${m.label} gives way: ${m.state === "damaged" ? "damaged" : "out"} again.`, undefined, "crit");
+    }
+    // Fuel leaking (Core p170): Severity 1, 1D tons an hour (a tenth of that a round); Severity 2, 1D tons a round.
+    const leak = sh.crits.fuel ?? 0;
+    if (sh.fuelTons && (leak === 1 || leak === 2)) {
+      const tons = (leak === 1 ? d6(s) / 10 : d6(s)) * (length / 6);
+      sh.fuelLost = Math.min(1, sh.fuelLost + tons / sh.fuelTons);
+    }
+    for (const [loc, until] of Object.entries(sh.patchUntil ?? {}) as [Location, number][]) {
+      if (until > s.minutes) continue;
+      delete sh.patchUntil![loc];
+      sh.crits[loc] = Math.max(sh.crits[loc] ?? 0, sh.patched?.[loc] ?? 1);
+      if (loc === "sensors" && sh.crits[loc]! >= 2) s.locks[side] = false;
+      say(s, side, `${side === "player" ? "Our" : "Their"} patch on the ${LOCATION_NAME[loc].toLowerCase()} gives way: Severity ${sh.crits[loc]} again.`, undefined, "crit");
+    }
+  }
+  // Missiles in flight are minutes away: a six-second round doesn't bring them nearer.
+  if (!s.dogfight?.on) for (const v of s.salvos) v.roundsLeft--;
   s.salvos = s.salvos.filter((v) => v.missiles > 0 && v.roundsLeft > -1);
   // Boarding under way: a round nearer the fight being settled.
   if (s.boarding && --s.boarding.rounds <= 0) settleBoarding(s);
   if (s.outcome) return;
   // Pirates on the run with nobody after them are soon gone (the fight needn't wait for Distant).
-  if (s.fleeing && !s.docked) {
+  if (s.fleeing && !s.docked && !s.dogfight?.on) {
     s.unchased = s.turns.player.intent.move === "close" ? 0 : s.unchased + 1;
     if (s.unchased >= 2) { say(s, "pirate", "They run, and nobody follows: they're soon off the scopes.", undefined, "end"); s.outcome = "pirates fled"; return; }
   }
@@ -507,7 +660,8 @@ function resolveMovement(s: CombatState): void {
   let net = 0;
   for (const side of ["player", "pirate"] as Side[]) {
     const t = s.turns[side].intent, spend = Math.max(0, thrust[side] - t.keep - (t.aid ? 1 : 0));
-    s.turns[side].evade = Math.min(t.keep, thrust[side]);
+    // Any Thrust not spent on movement or aiding the gunners can dodge (Core pp166, 171).
+    s.turns[side].evade = Math.max(0, thrust[side] - (t.move === "hold" ? 0 : spend) - (t.aid ? 1 : 0));
     net += t.move === "close" ? spend : t.move === "open" ? -spend : 0;
     if (t.aid && thrust[side] > 0) {
       const c = s.ships[side].crew.pilot;
@@ -517,7 +671,8 @@ function resolveMovement(s: CombatState): void {
     }
   }
   if (s.docked) { s.bank = 0; return; }
-  s.bank = Math.sign(net) !== Math.sign(s.bank) ? net : s.bank + net;
+  // Thrust builds up over rounds (Core p166); it is lost only when the movement turns the other way.
+  if (net !== 0) s.bank = Math.sign(net) !== Math.sign(s.bank) ? net : s.bank + net;
   const was = s.range;
   for (;;) {
     const cost = MOVE_COST[s.range];
@@ -528,9 +683,11 @@ function resolveMovement(s: CombatState): void {
     }
     break;
   }
-  if (s.range !== was) s.moved = s.round;
+  // Alongside, there's nowhere closer to go: Thrust spent closing in only holds the range.
+  if (s.range === "adjacent" && s.bank > 0) s.bank = 0;
+  if (s.range !== was) s.moved = s.minutes;
   if (s.range !== was) say(s, "both", `The range ${bandIndex(s.range) < bandIndex(was) ? "closes" : "opens"} to ${BAND_NAME[s.range]}.`, undefined, "move");
-  else if (net) say(s, "both", `${net > 0 ? "Closing" : "Opening"}: ${Math.abs(s.bank)} of ${MOVE_COST[s.range]} Thrust to the next band.`, undefined, "move");
+  else if (net && s.bank) say(s, "both", `${net > 0 ? "Closing" : "Opening"}: ${Math.abs(s.bank)} of ${MOVE_COST[s.range]} Thrust to the next band.`, undefined, "move");
   // Locks lost when the range opens past what a damaged sensor suite can see.
   for (const side of ["player", "pirate"] as Side[]) if (s.locks[side] && bandIndex(s.range) > sensorReach(s.ships[side])) { s.locks[side] = false; say(s, side, `${side === "player" ? "Our" : "Their"} sensor lock is lost at this range.`); }
 }
@@ -575,6 +732,7 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
     { label: "pilot's aid", dm: s.turns[side].aidDM },
     { label: "called shot", dm: p.called ? -2 : 0 },
     { label: "weapon damaged", dm: m.state === "damaged" ? -1 : 0 },
+    { label: "dogfight", dm: s.dogfight?.on && s.dogfight.winner ? (s.dogfight.winner === side ? 2 : -2) : 0 },
   ];
   let sandArmour = 0;
   if (re.how === "evade" && s.turns[tgt].evade > 0) {
@@ -612,10 +770,13 @@ function launch(s: CombatState, side: Side, m: Mount, pirates: PirateMind): void
   s.turns[side].used.push(m.id);
   const sh = s.ships[side], n = Math.min(m.missiles, m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0));
   m.missiles -= n;
-  const v: Salvo = { id: `v${s.rolls}${side[1]}`, from: side, missiles: n, roundsLeft: MISSILE_FLIGHT[s.range], far: s.range === "distant", tl: sh.tl, seen: false };
+  // Everything a ship launches at one target in a round is one salvo (Core p172).
+  const same = s.salvos.find((x) => x.from === side && x.round === s.round && x.roundsLeft === MISSILE_FLIGHT[s.range]);
+  if (same) { same.missiles += n; say(s, side, `${n} more missile${n === 1 ? "" : "s"} join the salvo: ${same.missiles} in all.`, undefined, "missile"); return; }
+  const v: Salvo = { id: `v${s.rolls}${side[1]}`, from: side, missiles: n, roundsLeft: MISSILE_FLIGHT[s.range], far: s.range === "distant", tl: sh.tl, seen: false, round: s.round };
   // The target's sensors: Routine (6+) to see the launch (Core p173).
   const tgt = s.ships[other(side)].crew.sensors;
-  const seen = check(s, tgt.name, "Electronics (sensors): detect the launch", [{ label: "Electronics + INT", dm: tgt.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }], 6);
+  const seen = check(s, tgt.name, "Electronics (sensors): detect the launch", [{ label: "Electronics + INT", dm: tgt.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }, sensorsHit(s.ships[other(side)])], 6);
   v.seen = seen.effect! >= 0;
   s.salvos.push(v);
   say(s, side, `${side === "player" ? "We" : "They"} launch ${n} missile${n === 1 ? "" : "s"}${v.roundsLeft ? `: ${v.roundsLeft} round${v.roundsLeft === 1 ? "" : "s"} to impact` : ""}.${v.seen ? "" : " The launch goes unseen."}`, seen, "missile");
@@ -626,6 +787,8 @@ function launch(s: CombatState, side: Side, m: Mount, pirates: PirateMind): void
 function strike(s: CombatState, v: Salvo, pirates: PirateMind): void {
   s.struck.push(v.id);
   const p: Pending = { from: v.from, salvo: v.id };
+  // Missiles nobody saw coming can't be shot down or dodged (Core pp172-173).
+  if (!v.seen) { say(s, "both", `Missiles out of nowhere: ${v.missiles} strike ${v.from === "pirate" ? "us" : "them"} unseen.`, undefined, "missile"); strikeResolve(s, v, { how: "none" }); return; }
   if (v.from === "pirate") { s.pending = p; return; }
   strikeResolve(s, v, pirates.react(s, p));
 }
@@ -637,7 +800,7 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
     s.turns[tgt].used.push(m.id);
     const lasers = m.groups.filter((x) => x.laser).reduce((t, x) => t + x.count, 0);
     const r = check(s, g.name, "Gunner: point defence", [{ label: "Gunner + DEX", dm: g.dm }, { label: "lasers in the turret", dm: lasers - 1 }], 8);
-    const down = Math.max(0, Math.min(v.missiles, r.effect! + (r.effect! >= 0 ? 1 : 0)));
+    const down = Math.max(0, Math.min(v.missiles, r.effect!));
     v.missiles -= down;
     say(s, tgt, down ? `${g.name}'s point defence shoots down ${down} missile${down === 1 ? "" : "s"}.` : `${g.name}'s point defence misses.`, r, "pd");
   }
@@ -656,7 +819,8 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
   if (r.effect! < 0) { say(s, v.from, "The missiles miss.", r, "miss"); return; }
   const dmg = Math.max(0, sum(roll(s, 4)) - target.armour) * Math.min(v.missiles, Math.max(1, r.effect!));
   say(s, v.from, `The missiles strike: ${dmg} damage.`, r, dmg ? "hit" : "miss");
-  damage(s, tgt, dmg, 0, null);
+  // Effect 6+ with damage done is a critical hit, as for any attack (Core p168).
+  damage(s, tgt, dmg, r.effect! >= 6 && dmg > 0 ? r.effect! - 5 : 0, null);
 }
 
 // ---- Damage -----------------------------------------------------------------------
@@ -676,37 +840,74 @@ function damage(s: CombatState, side: Side, dmg: number, severity: number, calle
   }
 }
 
+/** What a critical hit at each Severity leaves standing (Core pp169-170), for the damage report. */
+const STANDING: Readonly<Record<Location, readonly string[]>> = {
+  sensors: ["DM−2 to sensor checks", "blind beyond Medium", "blind beyond Short", "blind beyond Close", "blind beyond Adjacent", "destroyed"],
+  power: ["output down 10%", "output down 20%", "output halved", "no power: drives and weapons dead", "no power", "wrecked"],
+  fuel: ["leaking 1D tons an hour", "leaking 1D tons a round", "a tenth or more lost", "a tank destroyed", "a tank destroyed", "a tank destroyed"],
+  weapon: ["a weapon damaged", "a weapon knocked out", "a weapon destroyed", "a weapon blown apart", "a weapon blown apart", "a weapon blown apart"],
+  armour: ["holed", "holed", "torn", "torn", "torn away in places", "torn away in places"],
+  hull: ["strained", "buckled", "buckled", "broken in places", "broken in places", "broken in places"],
+  mdrive: ["DM−1 to handling", "Thrust −1, DM−1 to handling", "Thrust −2, DM−1 to handling", "Thrust −3, DM−1 to handling", "out: Thrust 0", "wrecked"],
+  cargo: ["some cargo spoilt", "cargo spoilt", "cargo wrecked", "the hold wrecked", "the hold wrecked", "the hold wrecked"],
+  jdrive: ["DM−2 to jump", "disabled", "destroyed", "destroyed", "destroyed", "destroyed"],
+  crew: ["one aboard hurt", "life support failing", "several aboard hurt", "life support failing", "everyone aboard hurt", "life support failed"],
+  bridge: ["a station knocked out", "the computer rebooting", "computer bandwidth halved", "a station destroyed", "the computer destroyed", "a station destroyed"],
+};
+export const critEffect = (loc: Location, severity: number): string => STANDING[loc][Math.max(1, Math.min(6, severity)) - 1]!;
+
 /** A critical hit (Core pp168-170): where (2D, or the called shot's choice), and its effects at that Severity. */
 function critical(s: CombatState, side: Side, severity: number, called: Location | null): void {
   const sh = s.ships[side];
   let loc: Location = called ?? LOCATIONS[sum(roll(s, 2)) - 2]!;
+  // No weapon left to hit: roll the location again (Core p169).
+  for (let k = 0; k < 20 && loc === "weapon" && !sh.mounts.some((m) => m.state !== "destroyed"); k++) loc = LOCATIONS[sum(roll(s, 2)) - 2]!;
   if (loc === "weapon" && !sh.mounts.some((m) => m.state !== "destroyed")) loc = "hull";
-  const before = sh.crits[loc] ?? 0;
+  // A location patched up and holding is still as damaged underneath: a new hit carries on from there, and blows the patch.
+  const held = sh.patchUntil?.[loc] !== undefined ? sh.patched?.[loc] ?? 0 : 0;
+  if (sh.patchUntil?.[loc] !== undefined) delete sh.patchUntil[loc];
+  const before = Math.max(sh.crits[loc] ?? 0, held);
   if (before >= 6) { const extra = sum(roll(s, 6)); say(s, side, `${LOCATION_NAME[loc]} is already wrecked: ${extra} more damage.`, undefined, "crit"); damage(s, side, extra, 0, null); return; }
   const sev = Math.min(6, Math.max(severity, before + 1));
   sh.crits[loc] = sev;
   delete s.repairs[`${side}|${loc}`];
   const who = side === "player" ? "Our" : "Their";
-  const hullMore = (n: number) => { sh.hull = Math.max(0, sh.hull - n); if (sh.hull <= 0) { s.outcome = side === "player" ? "destroyed" : "pirates destroyed"; } };
+  // "Hull Severity increased by +n" (Core p170): the Hull location's Severity goes up, and a Hull hit does that many dice.
+  const hullSev = (n: number) => { if (!s.outcome) critical(s, side, Math.min(6, Math.max(sh.crits.hull ?? 0, sh.patched?.hull ?? 0) + n), "hull"); };
   let text = "";
   switch (loc) {
-    case "sensors": text = ["DM−2 to sensor checks", "blind beyond Medium", "blind beyond Short", "blind beyond Close", "blind beyond Adjacent", "sensors destroyed"][sev - 1]!; if (sev >= 2) s.locks[side] = false; break;
-    case "power": text = ["power down 10%", "power down 20%", "power halved", "no power: drives and weapons dead", "no power, and hull damage", "plant wrecked, hull damage"][sev - 1]!; if (sev >= 5) hullMore(sev === 5 ? 1 : d6(s)); break;
-    case "fuel": { const lost = [0.02, 0.05, d6(s) * 0.1, 1, 1, 1][sev - 1]!; sh.fuelLost = Math.min(1, sh.fuelLost + lost); text = sev >= 4 ? "a tank destroyed" : `fuel leaking (${Math.round(lost * 100)}% lost)`; if (sev >= 5) hullMore(sev === 5 ? 1 : d6(s)); break; }
-    case "weapon": {
-      const live = sh.mounts.filter((m) => m.state !== "destroyed"), m = live[Math.floor((d6(s) - 1) * live.length / 6)]!;
-      m.state = sev === 1 ? (m.state === "ok" ? "damaged" : m.state) : sev === 2 ? "disabled" : "destroyed";
-      text = `${m.label} ${m.state === "damaged" ? "damaged (DM−1)" : m.state === "disabled" ? "knocked out" : "destroyed"}${sev >= 4 ? ", and it explodes" : ""}`;
-      if (sev >= 4) hullMore(1);
+    case "sensors": text = ["DM−2 to sensor checks", "blind beyond Medium", "blind beyond Short", "blind beyond Close", "blind beyond Adjacent", "sensors destroyed"][sev - 1]!; if (bandIndex(s.range) > sensorReach(sh)) s.locks[side] = false; break;
+    case "power": text = ["power down 10%", "power down 20%", "power halved", "no power: drives and weapons dead", "no power, and the hull hit", "no power, and the hull hit hard"][sev - 1]!; if (sev >= 5) hullSev(sev === 5 ? 1 : d6(s)); break;
+    case "fuel": {
+      // Severity 1 leaks 1D tons an hour and 2 a round, until mended (endRound); 3 loses 1D x 10% at once; 4+ a tank.
+      const once = sev === 3 ? d6(s) * 0.1 : sev >= 4 ? 1 : 0;
+      sh.fuelLost = Math.min(1, sh.fuelLost + once);
+      text = sev === 1 ? "a leak: 1D tons an hour" : sev === 2 ? "a bad leak: 1D tons a round" : sev === 3 ? `${Math.round(once * 100)}% of the fuel lost` : "a fuel tank destroyed";
+      if (sev >= 5) hullSev(sev === 5 ? 1 : d6(s));
       break;
     }
-    case "armour": { const lose = [1, Math.ceil(d6(s) / 2), d6(s), d6(s), sum(roll(s, 2)), sum(roll(s, 2))][sev - 1]!; sh.armour = Math.max(0, sh.armour - lose); text = `armour down ${lose} (now ${sh.armour})`; if (sev >= 5) hullMore(1); break; }
-    case "hull": { const extra = sum(roll(s, sev)); text = `the structure buckles: ${extra} more damage`; hullMore(extra); break; }
-    case "mdrive": text = sev === 1 ? "DM−1 to handling" : sev <= 4 ? `Thrust down to ${thrustNow(s, side)}` : sev === 5 ? "the drive is out: Thrust 0" : "the drive is wrecked, and hull damage"; if (sev === 6) hullMore(1); break;
-    case "cargo": { const lost = [0.1, d6(s) * 0.1, sum(roll(s, 2)) * 0.1, 1, 1, 1][sev - 1]!; sh.cargoLost = Math.min(1, sh.cargoLost + lost); text = lost >= 1 ? "the cargo is lost" : `${Math.round(lost * 100)}% of the cargo lost`; if (sev >= 5) hullMore(1); break; }
-    case "jdrive": text = ["DM−2 to jump", "jump drive disabled", "jump drive destroyed", "jump drive destroyed, hull damage", "jump drive destroyed, hull damage", "jump drive destroyed, hull damage"][sev - 1]!; if (sev >= 4) hullMore(1); break;
+    case "weapon": {
+      // A random weapon each: damaged, disabled, destroyed; from Severity 4 one explodes, at 5 D3 of them, at 6 1D (Core p170).
+      const n = sev === 5 ? Math.ceil(d6(s) / 2) : sev === 6 ? d6(s) : 1, hit: string[] = [];
+      for (let k = 0; k < n; k++) {
+        const live = sh.mounts.filter((m) => m.state !== "destroyed");
+        if (!live.length) break;
+        const m = live[Math.floor((d6(s) - 1) * live.length / 6)]!;
+        m.state = sev === 1 ? (m.state === "ok" ? "damaged" : m.state) : sev === 2 ? "disabled" : "destroyed";
+        delete m.patchedFrom; delete m.patchUntil;
+        hit.push(`${m.label} ${m.state === "damaged" ? "damaged (DM−1)" : m.state === "disabled" ? "knocked out" : sev >= 4 ? "explodes" : "destroyed"}`);
+      }
+      text = hit.join(", ");
+      if (sev >= 4) hullSev(1);
+      break;
+    }
+    case "armour": { const lose = [1, Math.ceil(d6(s) / 2), d6(s), d6(s), sum(roll(s, 2)), sum(roll(s, 2))][sev - 1]!; sh.armour = Math.max(0, sh.armour - lose); text = `armour down ${lose} (now ${sh.armour})`; if (sev >= 5) hullSev(1); break; }
+    case "hull": { const extra = sum(roll(s, sev)); text = `the structure buckles: ${extra} more damage`; damage(s, side, extra, 0, null); break; }
+    case "mdrive": text = sev === 1 ? "DM−1 to handling" : sev <= 4 ? `Thrust down to ${thrustNow(s, side)}` : sev === 5 ? "the drive is out: Thrust 0" : "the drive is out, and the hull hit"; if (sev === 6) hullSev(1); break;
+    case "cargo": { const lost = [0.1, d6(s) * 0.1, sum(roll(s, 2)) * 0.1, 1, 1, 1][sev - 1]!; sh.cargoLost = Math.min(1, sh.cargoLost + lost); text = lost >= 1 ? "the cargo is lost" : `${Math.round(lost * 100)}% of the cargo lost`; if (sev >= 5) hullSev(1); break; }
+    case "jdrive": text = ["DM−2 to jump", "jump drive disabled", "jump drive destroyed", "jump drive destroyed, the hull hit", "jump drive destroyed, the hull hit", "jump drive destroyed, the hull hit"][sev - 1]!; if (sev >= 4) hullSev(1); break;
     case "crew": { const n = sev === 1 ? 1 : sev === 3 ? d6(s) : sev === 5 ? sh.crew.aboard : 0; sh.hurt += n; text = n ? `${n === sh.crew.aboard ? "everyone aboard" : `${n} aboard`} hurt` : `life support failing`; break; }
-    case "bridge": text = ["a bridge station knocked out", "the computer reboots", "computer bandwidth halved", "a station destroyed, its operator hurt", "the computer destroyed", "a station destroyed, hull damage"][sev - 1]!; if (sev === 4 || sev === 6) sh.hurt++; if (sev === 6) hullMore(1); break;
+    case "bridge": text = ["a bridge station knocked out", "the computer reboots", "computer bandwidth halved", "a station destroyed, its operator hurt", "the computer destroyed", "a station destroyed, hull damage"][sev - 1]!; if (sev === 4 || sev === 6) sh.hurt++; if (sev === 6) hullSev(1); break;
   }
   say(s, side, `Critical hit! ${who} ${LOCATION_NAME[loc].toLowerCase()}, Severity ${sev}: ${text}.`, undefined, "crit");
   if (s.outcome === (side === "player" ? "destroyed" : "pirates destroyed")) say(s, side, `${who} ship breaks up.`, undefined, "end");
@@ -714,10 +915,13 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
 
 // ---- Actions ----------------------------------------------------------------------
 
+/** Sensors hit (Core p170): DM-2 to every check that uses them. */
+const sensorsHit = (sh: CombatShip) => ({ label: "sensors damaged", dm: (sh.crits.sensors ?? 0) >= 1 ? -2 : 0 });
+
 function sensorLock(s: CombatState, side: Side): void {
   s.turns[side].sensors = true;
   const sh = s.ships[side], c = sh.crew.sensors;
-  const r = check(s, c.name, "Electronics (sensors): sensor lock", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: sh.sensorDM }, { label: "sensors damaged", dm: (sh.crits.sensors ?? 0) >= 1 ? -2 : 0 }], 8);
+  const r = check(s, c.name, "Electronics (sensors): sensor lock", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: sh.sensorDM }, sensorsHit(sh)], 8);
   s.locks[side] = r.effect! >= 0;
   say(s, side, s.locks[side] ? `${c.name} has a lock: DM+2 to ${side === "player" ? "our" : "their"} attacks.` : `${c.name} can't hold a lock.`, r);
 }
@@ -725,8 +929,8 @@ function sensorLock(s: CombatState, side: Side): void {
 function breakLock(s: CombatState, side: Side): void {
   s.turns[side].sensors = true;
   const me = s.ships[side].crew.sensors, them = s.ships[other(side)].crew.sensors;
-  const a = check(s, me.name, "Electronics (sensors): break their lock", [{ label: "Electronics + INT", dm: me.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }], 8);
-  const b = check(s, them.name, "Electronics (sensors): hold the lock", [{ label: "Electronics + INT", dm: them.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }], 8);
+  const a = check(s, me.name, "Electronics (sensors): break their lock", [{ label: "Electronics + INT", dm: me.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side])], 8);
+  const b = check(s, them.name, "Electronics (sensors): hold the lock", [{ label: "Electronics + INT", dm: them.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }, sensorsHit(s.ships[other(side)])], 8);
   const broke = a.total > b.total;
   if (broke) s.locks[other(side)] = false;
   say(s, side, broke ? `${me.name} breaks their lock (${a.total} against ${b.total}).` : `${me.name} can't shake their lock (${a.total} against ${b.total}).`, a);
@@ -737,19 +941,22 @@ function jam(s: CombatState, side: Side, salvoId: string): void {
   const v = s.salvos.find((x) => x.id === salvoId);
   if (!v) return;
   const c = s.ships[side].crew.sensors;
-  const r = check(s, c.name, "Electronics (sensors): jam missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }], 10);
+  const r = check(s, c.name, "Electronics (sensors): jam missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side])], 10);
   const lost = Math.max(0, Math.min(v.missiles, r.effect!));
   v.missiles -= lost;
   say(s, side, lost ? `${c.name} jams ${lost} of the missiles.` : `${c.name} can't jam the missiles.`, r);
   if (v.missiles <= 0) s.salvos = s.salvos.filter((x) => x !== v);
 }
 
-/** A repair under fire (Core p172): Engineer 8+ at DM − Severity, +1 for each round already spent on it; it holds for the fight. */
+/** A repair under fire (Core p172): Engineer 8+ at DM − Severity, +1 for each round already spent on it; it holds for 1D hours. */
 function repair(s: CombatState, side: Side, loc: Location): void {
   s.turns[side].engineer = true;
   const sh = s.ships[side], c = sh.crew.engineer, sev = sh.crits[loc] ?? 0, key = `${side}|${loc}`;
   const r = check(s, c.name, `Engineer: repair the ${LOCATION_NAME[loc].toLowerCase()}`, [{ label: "Engineer + INT", dm: c.dm }, { label: `Severity ${sev}`, dm: -sev }, { label: "work so far", dm: s.repairs[key] ?? 0 }], 8);
   if (r.effect! >= 0) {
+    sh.patched = { ...sh.patched, [loc]: Math.max(sev, sh.patched?.[loc] ?? 0) };
+    // It holds for 1D hours (Core p172), and then the hit is back (endRound).
+    sh.patchUntil = { ...sh.patchUntil, [loc]: s.minutes + d6(s) * 60 };
     delete sh.crits[loc];
     delete s.repairs[key];
     say(s, side, `${c.name} patches the ${LOCATION_NAME[loc].toLowerCase()}: working again, for now.`, r);
@@ -763,8 +970,8 @@ function fixMount(s: CombatState, side: Side, mountId: string): void {
   s.turns[side].engineer = true;
   const sh = s.ships[side], m = sh.mounts.find((x) => x.id === mountId)!, c = sh.crew.engineer;
   const r = check(s, c.name, `Engineer: repair ${m.label}`, [{ label: "Engineer + INT", dm: c.dm }, { label: "damage", dm: m.state === "damaged" ? -1 : -2 }], 8);
-  if (r.effect! >= 0) m.state = "ok";
-  say(s, side, r.effect! >= 0 ? `${c.name} gets ${m.label} working.` : `${c.name} can't fix ${m.label} yet.`, r);
+  if (r.effect! >= 0 && (m.state === "damaged" || m.state === "disabled")) { m.patchedFrom = m.state; m.patchUntil = s.minutes + d6(s) * 60; m.state = "ok"; }
+  say(s, side, r.effect! >= 0 ? `${c.name} gets ${m.label} working, for now.` : `${c.name} can't fix ${m.label} yet.`, r);
 }
 
 function overload(s: CombatState, side: Side): void {
@@ -772,7 +979,7 @@ function overload(s: CombatState, side: Side): void {
   const sh = s.ships[side], c = sh.crew.engineer, o = s.overload[side];
   const r = check(s, c.name, "Engineer (m-drive): overload the drive", [{ label: "Engineer + INT", dm: c.dm }, { label: "tried before", dm: -2 * o.tries }], 10);
   o.tries++;
-  if (r.effect! >= 0) { o.thrust = 1; say(s, side, `${c.name} pushes the drive past its rating: +1 Thrust next round.`, r); }
+  if (r.effect! >= 0) { o.next = 1; say(s, side, `${c.name} pushes the drive past its rating: +1 Thrust next round.`, r); }
   else if (r.effect! <= -6) { say(s, side, `${c.name} pushes the drive too far.`, r); critical(s, side, 1, "mdrive"); }
   else say(s, side, `${c.name} can't get more out of the drive.`, r);
 }
@@ -785,54 +992,128 @@ function rally(s: CombatState, side: Side): void {
   say(s, side, `${c.name} rallies the crew: Initiative ${sign(r.effect!)} next round.`, r);
 }
 
-function reload(s: CombatState, side: Side, mountId: string): void {
-  const m = s.ships[side].mounts.find((x) => x.id === mountId)!;
-  m.missiles = 12;
-  s.turns[side].used.push(m.id);
-  say(s, side, `${m.label} reloaded.`);
+/** What a turret holds full: 12 missiles a rack, 20 sand canisters (Core p168; High Guard p28). */
+const fullOf = (m: Mount) => ({ missiles: 12 * m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0), sand: m.groups.some((g) => g.sand) ? 20 : 0 });
+
+/** Whether a turret could be reloaded now: below full, and something in the magazine to load. */
+function reloadable(sh: CombatShip, m: Mount): boolean {
+  const full = fullOf(m), st = sh.stores ?? { sand: 0, missiles: 0 };
+  return m.state !== "destroyed" && ((m.missiles < full.missiles && st.missiles > 0) || (m.sand < full.sand && st.sand > 0));
 }
 
-/** Jumping out (Core p171): Astrogation and Engineer (j-drive), each a level harder in a hurry (10+). */
+/** Reload a turret from the magazine (Core p172): it can't fire or react next round. */
+function reload(s: CombatState, side: Side, mountId: string): void {
+  const sh = s.ships[side], m = sh.mounts.find((x) => x.id === mountId)!, full = fullOf(m);
+  const st = sh.stores ?? { sand: 0, missiles: 0 };
+  const missiles = Math.min(full.missiles - m.missiles, st.missiles), sand = Math.min(full.sand - m.sand, st.sand);
+  m.missiles += Math.max(0, missiles); m.sand += Math.max(0, sand);
+  sh.stores = { missiles: st.missiles - Math.max(0, missiles), sand: st.sand - Math.max(0, sand) };
+  m.reloading = s.round + 1;
+  say(s, side, `${m.label} reloaded${missiles > 0 ? `: ${m.missiles} missiles` : ""}${sand > 0 ? `${missiles > 0 ? "," : ":"} ${m.sand} sand canisters` : ""}. It's busy next round.`);
+}
+
+/** Why the ship can't jump out now, if it can't: the jump drive out, no power to divert to it, or the fuel gone (Core pp157, 170). */
+function jumpBlocked(s: CombatState): string | null {
+  const me = s.ships.player;
+  if ((me.crits.jdrive ?? 0) >= 2) return "The jump drive is out";
+  if ((me.crits.power ?? 0) >= 4) return "No power for the jump drive";
+  if (s.jumpFuel && s.jumpFuel.aboard * (1 - me.fuelLost) < s.jumpFuel.need) return `Not enough fuel left for the jump (${s.jumpFuel.need} t)`;
+  return null;
+}
+
+/**
+ * Jumping out (Core p171): as in normal conditions, but in a hurry, a level harder on the checks (DM-2), within
+ * the round. The drive fires and the fight is over; how the jump goes (and any misjump) is rolled as the jump
+ * is made (combat/game.ts, the terminal's engageJump), with the hurry and any damage to the drive against it.
+ */
 function jump(s: CombatState): void {
+  if (jumpBlocked(s)) return;
   s.turns.player.engineer = true;
-  const sh = s.ships.player, c = sh.crew.engineer;
-  const r = check(s, c.name, "Engineer (j-drive): jump in a hurry", [{ label: "Engineer + EDU", dm: c.dm }, { label: "jump drive damaged", dm: (sh.crits.jdrive ?? 0) >= 1 ? -2 : 0 }], 10);
-  if (r.effect! >= 0) { say(s, "player", "The jump drive fires: we're gone.", r, "end"); s.outcome = "jumped"; }
-  else say(s, "player", `${c.name} can't bring the jump drive up in time.`, r);
+  say(s, "player", `${s.ships.player.crew.engineer.name} fires the jump drive in a hurry: we're gone.`, undefined, "end");
+  s.outcome = "jumped";
 }
 
 // ---- Boarding and the end ---------------------------------------------------------
 
-/** The pirates dock (combat/pirates.ts decides when): the boarding fight is settled 2D rounds later. */
+/**
+ * The pirates dock (combat/pirates.ts decides when). A willing or helpless ship: a Routine (6+) Pilot check
+ * (Core p152). One still under power: they need more Thrust than it has (High Guard p125), then opposed Pilot
+ * checks, theirs at DM-2 (Core p166). Docking is a manoeuvre and costs them a point of Thrust. The boarders go
+ * across in the Actions step (Core p175: board()).
+ */
 export function dock(s: CombatState): void {
   if (s.docked) return;
   const me = s.ships.player.crew.pilot, them = s.ships.pirate.crew.pilot;
-  const willing = s.surrendered || thrustNow(s, "player") === 0;
-  if (!willing) {
+  const theirs = thrustNow(s, "pirate"), ours = thrustNow(s, "player");
+  if (theirs < 1) return;
+  s.turns.pirate.evade = Math.max(0, s.turns.pirate.evade - 1);
+  const willing = s.surrendered || ours === 0;
+  if (willing) {
+    const r = check(s, them.name, "Pilot: dock", [{ label: "Pilot + DEX", dm: them.dm }, ...mdriveDM(s.ships.pirate)], 6);
+    if (r.effect! < 0) { say(s, "pirate", "They try to come alongside and miss the mate.", r, "dock"); return; }
+    say(s, "pirate", "They come alongside and clamp on.", r, "dock");
+  } else {
+    if (theirs <= ours) { say(s, "pirate", "They try to close and clamp on, but can't match our manoeuvres.", undefined, "dock"); return; }
     const a = check(s, them.name, "Pilot: dock with an unwilling ship", [{ label: "Pilot + DEX", dm: them.dm }, { label: "unwilling target", dm: -2 }, ...mdriveDM(s.ships.pirate)], 8);
     const b = check(s, me.name, "Pilot: keep them off", [{ label: "Pilot + DEX", dm: me.dm }, ...mdriveDM(s.ships.player)], 8);
     if (a.total <= b.total) { say(s, "pirate", `They try to dock; ${me.name} keeps them off (${b.total} against ${a.total}).`, a, "dock"); return; }
     say(s, "pirate", `They match our course and clamp on (${a.total} against ${b.total}).`, a, "dock");
-  } else say(s, "pirate", "They come alongside and clamp on.", undefined, "dock");
+  }
   s.docked = true;
+}
+
+/** Boarders go across, in the Actions step (Core p175): the fight aboard is settled 2D rounds later. */
+export function board(s: CombatState): void {
+  if (!s.docked || s.boarding) return;
   s.boarding = { rounds: sum(roll(s, 2)), dm: 0 };
   say(s, "pirate", `Boarders cutting in: the fight aboard is settled in ${s.boarding.rounds} rounds.`);
 }
 
-/** The Core Rulebook's quick boarding rule (p175): the boarders' 2D + DMs less the crew's. */
+/**
+ * The Core Rulebook's quick boarding rule (p175): both sides 2D + DMs, the defender's total off the attacker's.
+ * Personal armour and weapons aren't modelled, so their DMs (Superior Armour, Superior Weaponry) never apply.
+ */
 function settleBoarding(s: CombatState): void {
   const us = s.ships.player.crew, them = s.ships.pirate.crew;
-  const atk = [{ label: "boarders' skill", dm: them.boarders.dm > us.boarders.dm ? 2 : 0 }, { label: "numbers", dm: them.fighters >= 2 * Math.max(1, us.fighters) ? 3 : them.fighters > us.fighters ? 1 : 0 }, { label: "the fight so far", dm: s.boarding!.dm > 0 ? 2 : 0 }];
-  const def = [{ label: "defenders' skill", dm: us.boarders.dm > them.boarders.dm ? 2 : 0 }, { label: "numbers", dm: us.fighters >= 2 * Math.max(1, them.fighters) ? 3 : us.fighters > them.fighters ? 1 : 0 }, { label: "no marines", dm: us.fighters === 0 ? -2 : 0 }, { label: "the fight so far", dm: s.boarding!.dm < 0 ? 2 : 0 }];
+  const ourMarines = us.marines ?? 0;
+  const atk = [
+    { label: "boarders' skill", dm: them.boarders.dm > us.boarders.dm ? 2 : 0 },
+    { label: "numbers", dm: them.fighters >= 2 * Math.max(1, us.fighters) ? 3 : them.fighters > us.fighters ? 1 : 0 },
+    { label: "the fight so far", dm: s.boarding!.dm > 0 ? 2 : 0 },
+  ];
+  const def = [
+    { label: "defenders' skill", dm: us.boarders.dm > them.boarders.dm ? 2 : 0 },
+    { label: "numbers", dm: us.fighters >= 2 * Math.max(1, them.fighters) ? 3 : us.fighters > them.fighters ? 1 : 0 },
+    { label: "no marines on duty", dm: ourMarines === 0 ? -2 : 0 },
+    { label: "the fight so far", dm: s.boarding!.dm < 0 ? 2 : 0 },
+  ];
   const a = check(s, "the boarders", "Boarding action", atk, 0), d = check(s, us.boarders.name, "Repel boarders", def, 0);
   const diff = a.total - d.total;
   say(s, "both", `The fight aboard: boarders ${a.total} against our ${d.total}.`, a);
+  if (diff <= -7) {
+    // Soundly beaten, with their ship docked to ours: we may board them in turn at DM+4.
+    say(s, "player", "The boarders are routed, and our people go after them across the docking tube.", undefined, "end");
+    const ours = check(s, us.boarders.name, "Counter-boarding", [...def.slice(0, 2), { label: "they were routed", dm: 4 }], 0);
+    const theirs = check(s, "their crew", "Hold their ship", [{ label: "numbers", dm: 0 }], 0);
+    if (ours.total - theirs.total >= 4) { say(s, "player", "We take their ship: her crew surrender.", ours, "end"); s.outcome = "pirates disabled"; }
+    else { say(s, "player", "They cut the docking tube and run.", ours, "end"); s.outcome = "boarders repelled"; }
+    return;
+  }
   if (diff <= -4) { say(s, "player", "The boarders are thrown back to their ship; they cast off and run.", undefined, "end"); s.outcome = "boarders repelled"; return; }
-  if (diff >= 4) { const hurt = d6(s); s.ships.player.hull = Math.max(1, s.ships.player.hull - hurt); say(s, "pirate", "The boarders take the ship.", undefined, "end"); s.outcome = "boarded"; return; }
+  if (diff >= 7) { say(s, "pirate", "The boarders storm the ship and take it at once.", undefined, "end"); s.outcome = "boarded"; return; }
+  if (diff >= 4) {
+    // In, at 1D damage ignoring armour; the ship is theirs after 2D rounds of pacification.
+    const pacify = sum(roll(s, 2));
+    say(s, "pirate", `The boarders are in: ${pacify} rounds of fighting through the ship before it's theirs.`, undefined, "end");
+    damage(s, "player", d6(s), 0, null);
+    s.minutes += pacify * 6;
+    if (!s.outcome) s.outcome = "boarded";
+    return;
+  }
   const loss = diff !== 0 ? sum(roll(s, 2)) : 0;
-  if (loss) s.ships.player.hull = Math.max(1, s.ships.player.hull - loss);
   s.boarding = { rounds: d6(s), dm: diff };
   say(s, "both", `The fighting goes on${loss ? `, the ship taking ${loss} damage` : ""}: settled again in ${s.boarding.rounds} rounds.`);
+  if (loss) damage(s, "player", loss, 0, null);
 }
 
 /** Whether a side is out of it: no hull, or no drive and no weapons. */
@@ -855,6 +1136,8 @@ export const pirateActions = {
   lockOn: (s: CombatState) => sensorLock(s, "pirate"),
   breakOurs: (s: CombatState) => breakLock(s, "pirate"),
   fixIt: (s: CombatState, loc: Location) => repair(s, "pirate", loc),
+  jamIt: (s: CombatState, salvoId: string) => jam(s, "pirate", salvoId),
+  board: (s: CombatState) => board(s),
 };
 
 /** Help for combat/pirates.ts. */

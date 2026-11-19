@@ -23,6 +23,9 @@ const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
 /** One animation on the plot: what, from which side, how long, and when it began. */
 interface Fx { kind: NonNullable<LogLine["fx"]>; side: Side | "both"; ms: number; start: number }
 
+/** The fight's time so far: minutes, with seconds once a dogfight has run. */
+const clock = (minutes: number) => { const s = Math.round(minutes * 60); return s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s / 60} minutes`; };
+
 export function mountCombat(onAct: (id: string) => void, onClose: () => void): CombatView {
   const view = document.createElement("section");
   view.className = "view combat-view";
@@ -141,7 +144,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void): C
     c.font = "12px Segoe UI, sans-serif";
     c.fillStyle = "rgba(207,232,255,0.8)";
     const whose = s.step === "hail" ? "" : s.outcome ? "" : ` · ${s.order[s.acting] === "player" ? "our" : "their"} part`;
-    c.fillText(s.outcome ? "The fight is over" : s.step === "hail" ? "They hail us" : `Round ${s.round} · ${STEP_NAME[s.step]}${whose} · ${s.minutes} minutes in`, 12, H - 10);
+    c.fillText(s.outcome ? "The fight is over" : s.step === "hail" ? "They hail us" : `${s.dogfight?.on ? "Dogfight · " : ""}Round ${s.round} · ${STEP_NAME[s.step]}${whose} · ${clock(s.minutes)} in`, 12, H - 10);
   };
   raf = requestAnimationFrame(draw);
 
@@ -186,7 +189,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void): C
     const who = s.pending ? `${incoming}: react?` : s.step === "hail" ? "They hail us" : s.outcome ? "" : s.order[s.acting] === "player" ? `${STEP_NAME[s.step]} step: our move` : `${STEP_NAME[s.step]} step: their move`;
     const groups = { react: acts.filter((a) => a.group === "react"), step: acts.filter((a) => a.group === "step"), always: acts.filter((a) => a.group === "always") };
     side.innerHTML = `<h2>Weapons <span class="red-alert">Red alert</span></h2>
-      <p class="combat-range">${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${v.missiles} missile${v.missiles === 1 ? "" : "s"} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
+      <p class="combat-range">${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${v.missiles} missile${v.missiles === 1 ? "" : "s"} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
       ${s.outcome ? `<div class="event court"><p class="world"><b>${esc(OUTCOME_TEXT[s.outcome])}</b></p><p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
       ${who ? `<h3>${esc(who)}</h3>` : ""}
       <div class="combat-actions">

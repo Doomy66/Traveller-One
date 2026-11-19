@@ -9,8 +9,10 @@
  *   shot) until it is out, then at the weapons; further off, plain shots. They
  *   never fire missiles at Short or closer, where a stray hit could wreck what
  *   they came for. They stop firing the moment the ship surrenders or they dock.
- * - They dock once alongside (Adjacent), and the boarding is settled by the
- *   Core Rulebook's quick rule.
+ * - They dock once alongside (Adjacent) with a ship that has surrendered, can't
+ *   manoeuvre or is down to 60% of its hull (forcing the dock); one still under
+ *   power and in fair shape they stay on, shooting at its drive.
+ *   The boarding is settled by the Core Rulebook's quick rule.
  * - They lock their sensors on first, and repair what is hit.
  * - They break off, and run for good, when their hull is below two-thirds, their
  *   drive or every weapon is out, or they are clearly outgunned and already hurt.
@@ -21,10 +23,10 @@
  *   fire anyway.
  */
 import { LOCATIONS, type Location } from "./ships";
-import { breakOff, dock, helpers, pirateActions, type CombatState, type Pending, type PirateMind, type Reaction } from "./engine";
+import { breakOff, dock, helpers, pirateActions, pointDefence, type CombatState, type Pending, type PirateMind, type Reaction } from "./engine";
 
 const { thrustNow, canFire, inRange, bandIndex, sensorReach } = helpers;
-const { lockOn, breakOurs, fixIt } = pirateActions;
+const { lockOn, breakOurs, fixIt, jamIt, board } = pirateActions;
 
 /** What a ship's guns are worth at this range: dice a round, as a rough measure of who outguns whom. */
 function firepower(s: CombatState, side: "player" | "pirate"): number {
@@ -46,20 +48,34 @@ function demand(s: CombatState): void {
 function holdFire(s: CombatState): boolean | "away" {
   if (s.fleeing && bandIndex(s.range) > bandIndex("medium")) return "away";
   const them = s.ships.player, close = bandIndex(s.range) <= bandIndex("short");
-  const hurt = them.hull <= them.hullMax * 0.6, driveOut = thrustNow(s, "player") === 0;
+  // A small ship's hull gives way fast once it's holed (each Hull hit is dice of damage, and every tenth lost brings
+  // another hit), so they stop early: from 70% at range, and from 40% even up close, where they board instead.
+  const hurt = them.hull <= them.hullMax * 0.7, driveOut = thrustNow(s, "player") === 0;
   const gunsOut = !them.mounts.some((m) => canFire(them, m) && m.groups.some((g) => !g.sand));
-  return (hurt && !close) || (close && driveOut && gunsOut) || (hurt && them.hull <= them.hullMax * 0.3 && driveOut);
+  return (hurt && !close) || (close && driveOut && gunsOut) || them.hull <= them.hullMax * 0.4;
 }
 
 export const PIRATES: PirateMind = {
   manoeuvre(s) {
     const t = s.turns.pirate.intent, thrust = thrustNow(s, "pirate");
     if (s.fleeing) { s.turns.pirate.intent = { move: "open", keep: 0, aid: false }; return; }
+    if (s.dogfight?.on) {
+      // A dogfight: everything into it (a point kept to dodge if there's plenty). They press in to clamp on a ship
+      // they mean to board and can outfly; otherwise they hold the range and shoot at its drive.
+      const them = s.ships.player;
+      const board = them.hull <= them.hullMax * 0.7 && thrust > thrustNow(s, "player");
+      s.turns.pirate.intent = { move: board ? "close" : "hold", keep: thrust >= 3 ? 1 : 0, aid: false, board };
+      return;
+    }
     void t;
     if (s.range === "adjacent") {
-      // Alongside: hold here and clamp on.
-      s.turns.pirate.intent = { move: "hold", keep: Math.min(1, thrust), aid: false };
-      dock(s);
+      // Alongside. They board a ship that has surrendered or can't manoeuvre (docs/design.md), and force a dock
+      // (opposed Pilot checks) on one they've hurt badly enough: shooting more would only wreck the prize. A ship
+      // still under power and in fair shape they stay on, matching its moves and shooting at its drive.
+      const them = s.ships.player;
+      const boardNow = s.surrendered || thrustNow(s, "player") === 0 || them.hull <= them.hullMax * 0.7;
+      s.turns.pirate.intent = { move: boardNow ? "hold" : "close", keep: Math.min(1, thrust), aid: false };
+      if (boardNow) dock(s);
       return;
     }
     // Close in; once within weapons range, keep a point back to dodge.
@@ -75,6 +91,7 @@ export const PIRATES: PirateMind = {
     const driveOut = thrustNow(s, "player") === 0;
     for (const [i, m] of sh.mounts.entries()) {
       if (used.includes(m.id) || sanded.includes(m.id) || !canFire(sh, m) || !sh.crew.gunners[i]) continue;
+      if (m.fixed && s.dogfight?.on && !s.dogfight.winner) continue;
       // A laser kept back for point defence if missiles are on their way in.
       if (s.salvos.some((v) => v.from === "player" && v.seen) && m.groups.some((g) => g.laser) && sh.mounts.filter((x) => !used.includes(x.id) && x.groups.some((g) => g.laser)).length === 1) continue;
       for (const [k, g] of m.groups.entries()) {
@@ -94,11 +111,15 @@ export const PIRATES: PirateMind = {
 
   actions(s) {
     const sh = s.ships.pirate;
-    // The sensor operator: a lock, else break ours, else jam what's coming.
-    if (!s.locks.pirate && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
+    // Docked: the boarders go across (Core p175).
+    if (s.docked && !s.boarding) board(s);
+    // The sensor operator: jam missiles they've seen coming, else a lock, else break ours.
+    const incoming = s.salvos.find((v) => v.from === "player" && v.seen);
+    if (incoming) jamIt(s, incoming.id);
+    else if (!s.locks.pirate && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
     else if (s.locks.player) breakOurs(s);
     // The engineer: the worst of what's broken.
-    const worst = (LOCATIONS.filter((l) => l !== "hull" && l !== "cargo" && l !== "fuel" && l !== "crew" && (sh.crits[l] ?? 0) > 0) as Location[])
+    const worst = (LOCATIONS.filter((l) => l !== "hull" && l !== "cargo" && l !== "fuel" && l !== "crew" && l !== "weapon" && !(l === "jdrive" && (sh.crits[l] ?? 0) >= 3) && (sh.crits[l] ?? 0) > 0) as Location[])
       .sort((a, b) => (sh.crits[b] ?? 0) - (sh.crits[a] ?? 0))[0];
     if (worst) fixIt(s, worst);
   },
@@ -107,7 +128,7 @@ export const PIRATES: PirateMind = {
     const me = s.ships.pirate, turn = s.turns.pirate;
     const manned = me.mounts.filter((m, i) => canFire(me, m) && me.crew.gunners[i]);
     if (p.salvo) {
-      const pd = manned.find((m) => !turn.used.includes(m.id) && !turn.sanded.includes(m.id) && m.groups.some((g) => g.laser));
+      const pd = manned.find((m) => !turn.used.includes(m.id) && !turn.sanded.includes(m.id) && pointDefence(m));
       if (pd) return { how: "pd", mount: pd.id };
       return turn.evade > 0 ? { how: "evade" } : { how: "none" };
     }
@@ -135,6 +156,9 @@ export const PIRATES: PirateMind = {
     else if (!armed) breakOff(s, "with their guns out");
     else if (hurt && firepower(s, "player") > 2 * firepower(s, "pirate")) breakOff(s, "outgunned");
     // A chase that gains nothing in an hour (ten rounds) isn't worth it: a ship as fast as theirs can't be caught.
-    else if (s.round - s.moved >= 10 && s.turns.player.intent.move === "open" && !s.docked) breakOff(s, "the chase going nowhere");
+    else if (s.minutes - s.moved >= 60 && s.turns.player.intent.move === "open" && !s.docked) breakOff(s, "the chase going nowhere");
+    // Holding their fire and unable to board (a ship as nimble as theirs can't be clamped on to): nothing more to gain.
+    // (Ten rounds without getting anywhere; in a dogfight, five six-second rounds.)
+    else if (s.minutes - s.moved >= (s.dogfight?.on ? 0.5 : 60) && !s.docked && holdFire(s) === true) breakOff(s, "unable to take her");
   },
 };

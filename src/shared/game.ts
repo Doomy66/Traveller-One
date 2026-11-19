@@ -228,7 +228,9 @@ export interface ShipState {
   /** From before encounters were rolled by the hour; no longer used. */
   encounterDay?: number;
   /** An encounter waiting on the captain: a distress call or a find to salvage. */
-  event?: { id: string; kind: "distress" | "salvage"; title: string; text: string; dm?: number; pod?: boolean };
+  event?: { id: string; kind: "distress" | "salvage"; title: string; text: string; dm?: number; pod?: boolean;
+    /** A beaten pirate ship (encounters.ts pirateSalvage): a wreck to strip or a prize, with her turrets and their price new. */
+    pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[] } };
   /** A black-market contact at this port (trade/contraband.ts): found by the crew's Streetwise, or a fixer hired. Gone on leaving. */
   blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean };
   /** Caught with contraband: the court's sentence, waiting to be heard. */
@@ -431,6 +433,8 @@ const listeners = new Set<(s: GameState) => void>();
  * the time spent paused, so it all carries on from where it stopped.
  */
 export function setPaused(g: GameState, on: boolean): GameState {
+  // A fight holds the clock (combat/game.ts): it moves on six minutes a round, and runs again when the fight is over.
+  if (!on && g.ship.combat && !g.ship.combat.outcome) return g;
   const at = g.ship.pausedAt;
   if (on) return at !== undefined ? g : { ...g, ship: { ...g.ship, pausedAt: Date.now() } };
   if (at === undefined) return g;
@@ -444,6 +448,23 @@ export function setPaused(g: GameState, on: boolean): GameState {
     ...(s.idleSince !== undefined ? { idleSince: s.idleSince + d } : {}),
   };
   syncPause(null);
+  return { ...g, ship };
+}
+
+/**
+ * Move the game on by some hours at once, as if they had passed in real time: a trip, the ship's
+ * tasks and the idle clock all carry on that much further (a fight's rounds, with the clock held).
+ */
+export function passTime(g: GameState, hours: number): GameState {
+  if (hours <= 0) return g;
+  const ms = hours * 3_600_000, s = g.ship;
+  const t = s.trip, b = s.busy;
+  const ship: ShipState = {
+    ...s,
+    ...(t ? { trip: { ...t, realStart: t.realStart - ms * (t.realMs / Math.max(1, t.hours * 3_600_000)) } } : {}),
+    ...(b ? { busy: { ...b, originReal: b.originReal - ms / Math.max(1e-6, b.rate) } } : {}),
+    ...(s.idleSince !== undefined ? { idleSince: s.idleSince - ms } : {}),
+  };
   return { ...g, ship };
 }
 
@@ -733,7 +754,42 @@ export interface Indicator {
   parts?: { value: number; colour: "level" | string }[];
 }
 
+/** In a fight, the bars read the fight's own damage: hull, guns, critical hits, fuel and cargo lost. */
+function combatIndicator(station: string, g: GameState): Indicator | null {
+  const c = g.ship.combat;
+  if (!c) return null;
+  const me = c.ships.player, them = c.ships.pirate;
+  const crits = Object.entries(me.crits).filter(([, v]) => (v ?? 0) > 0) as [string, number][];
+  switch (station) {
+    case "piloting":
+      return { value: me.hull / me.hullMax, text: `Hull ${me.hull} of ${me.hullMax}${(me.crits.mdrive ?? 0) > 0 ? ", drive hit" : ""}` };
+    case "gunnery": {
+      const worth = (m: (typeof me.mounts)[number]) => (m.state === "ok" ? 1 : m.state === "damaged" ? 0.5 : 0);
+      const armed = me.mounts.filter((m) => m.groups.some((x) => !x.sand));
+      const value = armed.length ? armed.reduce((t, m) => t + worth(m), 0) / armed.length : 0;
+      const range = c.range === "veryLong" ? "Very Long" : c.range[0]!.toUpperCase() + c.range.slice(1);
+      return { value, text: c.outcome ? "Fight over" : `Red alert: ${them.name} at ${range} range` };
+    }
+    case "engineering": {
+      const worst = crits.reduce((t, [, v]) => t + v, 0);
+      return { value: 1 - worst / 8, text: crits.length ? `${crits.length} critical hit${crits.length === 1 ? "" : "s"}, Severity ${worst} in all` : "No critical hits" };
+    }
+    case "astrogation": {
+      const left = g.ship.fuel * (1 - me.fuelLost);
+      return { value: left / SHIP.fuelCapacity, text: `Fuel ${Math.round(left)} of ${SHIP.fuelCapacity} t${me.fuelLost > 0 ? `, ${Math.round(me.fuelLost * 100)}% lost` : ""}` };
+    }
+    case "comms": {
+      const tons = (g.ship.hold.reduce((t, l) => t + l.tons, 0) + g.ship.spares) * (1 - me.cargoLost);
+      return { value: tons / SHIP.cargoCapacity, text: `Cargo ${Math.round(tons)} of ${SHIP.cargoCapacity} t${me.cargoLost > 0 ? `, ${Math.round(me.cargoLost * 100)}% lost` : ""}` };
+    }
+    default:
+      return null;
+  }
+}
+
 export function indicatorFor(station: string, g: GameState): Indicator {
+  const fight = combatIndicator(station, g);
+  if (fight) return fight;
   const s = g.ship;
   switch (station) {
     case "astrogation":

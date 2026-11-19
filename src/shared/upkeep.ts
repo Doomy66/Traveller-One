@@ -60,13 +60,20 @@ export interface Fault {
   /** What broke, as the crew would put it. */
   text: string;
   since: string;
+  /** How bad (a critical hit's Severity; wear and tear is 1): it counts against the repair's Effect for spare parts (Core p159). */
+  severity?: number;
+  /** For a weapon: which turret. */
+  mount?: string;
+  /** Destroyed, not broken: spare parts can't mend it; it is replaced at a shipyard, at this price (Cr) (Core p159). */
+  destroyed?: boolean;
+  replaceCost?: number;
 }
 
 export const FAULT_TEXT: Record<FaultKind, string> = {
   mdrive: "Manoeuvre drive damaged: Thrust -1, Pilot checks DM-1",
   jdrive: "Jump drive disabled: no jumps until it is repaired",
   weapon: "A weapon is faulty: DM-1 to attacks with it",
-  power: "Power plant damaged: power -25%, the crew taking radiation",
+  power: "Power plant damaged: power -10%",
 };
 
 /** What broke, in a few words, for the log. */
@@ -234,6 +241,7 @@ function sparesFor(effect: number): number {
 export function repair(g: GameState, crew: readonly CrewMember[], faultId: string, attempt: number): { g: GameState; text: string } {
   const f = (g.ship.faults ?? []).find((x) => x.id === faultId);
   if (!f) return { g, text: "" };
+  if (f.destroyed) return { g, text: "Destroyed: it has to be replaced at a shipyard." };
   const r = repairerFor(crew, f.kind);
   const d = dice(g.ship.crewSeed, faultId, "repair", attempt);
   // 1D hours, as a span of time (rules.ts spanD), seeded like the roll.
@@ -246,7 +254,8 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   if (effect < 0) {
     return { g: addTask(g, { label, hours, repairing: faultId, log: `${g.date} ${name} spent ${hours} h on the ${FAULT_NAME[f.kind]} and could not fix it (${r.label} check failed by ${-effect}).` }), text };
   }
-  const need = sparesFor(effect);
+  // The worse the damage, the more parts it takes: Severity past the first counts against the Effect (Core p159).
+  const need = sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1));
   if (need > g.ship.spares) {
     return { g: addTask(g, { label, hours, repairing: faultId, log: `${g.date} ${name} found the fault in the ${FAULT_NAME[f.kind]}, but mending it needs ${need} t of spare parts and the ship had ${g.ship.spares} t.` }), text };
   }
@@ -294,4 +303,19 @@ export function chance(dm: number, target = 8): number {
   let n = 0;
   for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b + dm >= target) n++;
   return n / 36;
+}
+
+/**
+ * Replace a destroyed part at a shipyard (Core p159: destroyed equipment is replaced, not repaired): its price,
+ * and 1D days in the yard as a task.
+ */
+export function replaceAtYard(g: GameState, faultId: string): GameState | null {
+  const f = (g.ship.faults ?? []).find((x) => x.id === faultId);
+  if (!f || !f.destroyed) return null;
+  const cost = f.replaceCost ?? 0;
+  if (g.ship.credits < cost) return null;
+  const days = 1 + Math.floor(rng(g.ship.crewSeed, faultId, "replace")() * 6);
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost } },
+    { label: `Replacing the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}`, hours: days * 24, fixFault: faultId, repairing: faultId,
+      log: `${g.date} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: Cr${cost.toLocaleString()}, ${days} day${days === 1 ? "" : "s"}.` });
 }

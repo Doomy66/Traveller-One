@@ -27,6 +27,9 @@ import { starportOf } from "../shared/starport";
 import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, type Location } from "../shared/travel";
 import { contactsIn, contactPosition, kmBetween, type Contact } from "../shared/traffic";
 import { buildShips } from "./ships";
+import { buildPirate } from "./pirate";
+import { buildRedAlert } from "./redalert";
+import { BAND_NAME } from "../shared/combat/ships";
 import { buildHighport } from "./highport";
 import { BODY_BEARING, nearestFirst } from "./space";
 import { buildStreaks } from "./streaks";
@@ -518,6 +521,9 @@ async function main(): Promise<void> {
     const belt = buildBelt(scene, space.addOutside);
     // Other ships outside the windows: the traffic within short range (shared/traffic.ts); and how many the sensors hold.
     const shipsOut = buildShips(scene, space.addOutside);
+    // In a fight: the pirate ship outside at its true size for the range, and the lamps at red alert.
+    const pirateOut = buildPirate(scene, space.addOutside);
+    const redAlert = buildRedAlert(scene, lights);
     let sensorCount = 0;
 
     // The system as it was when the state last changed (a trip is played
@@ -694,6 +700,7 @@ async function main(): Promise<void> {
         space.setBodyAngle(bodyAngle);
         highport.setAngle(bodyAngle);
         shipsOut.setAngle(bodyAngle);
+        pirateOut.setAngle(bodyAngle);
 
         // Under way to somewhere still too small to make out: a marker over it, with its distance.
         const toBody = tr ? round(bodyAt(tr.to, v.s.bodies)) : null;
@@ -793,6 +800,11 @@ async function main(): Promise<void> {
       }
       // Traffic in sensor range (shared/traffic.ts).
       if (sensorCount && !j) body += `<div class="trip">Sensors · ${sensorCount} contact${sensorCount === 1 ? "" : "s"} within 50,000 km</div>`;
+      // A fight: red alert, who and how far, until it is stood down at Weapons.
+      const fight = g.ship.combat;
+      if (fight) body += fight.outcome
+        ? `<div class="pay">Fight over: see Weapons</div>`
+        : `<div class="alert">Red alert · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range · see Weapons</div>`;
       // An encounter waiting on the captain (Piloting deals with it).
       if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see Piloting</div>`;
       if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see Piloting</div>`;
@@ -831,7 +843,11 @@ async function main(): Promise<void> {
       // pointer-down by one listener on the panel (below), so a redraw mid-click cannot lose them.
       // Pause is the P key (or the terminal header's button); the HUD shows it only while paused, with a button to carry on.
       const paused = g.ship.pausedAt !== undefined;
-      const pauseBar = paused ? `<div class="pausebar on"><b>Paused</b>
+      // A fight holds the clock: it moves on six minutes a round, and nothing is fast-forwarded until it's over.
+      const fighting = !!fight && !fight.outcome;
+      if (fighting) body = body.replace(/\s*<button type="button" (?:id="ff"|class="ffk"|id="ffrefine")[^>]*>[^<]*<\/button>/g, "");
+      const pauseBar = fighting ? `<div class="pausebar on"><b>Clock held</b> six minutes a round, round ${fight.round || 1}</div>`
+        : paused ? `<div class="pausebar on"><b>Paused</b>
         <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button></div>` : "";
       const html = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${pauseBar}${body}`;
       if (html !== shownHud) { where.innerHTML = html; shownHud = html; }
@@ -894,6 +910,8 @@ async function main(): Promise<void> {
     }, 2000);
     const apply = (g: GameState) => {
       latest = g;
+      pirateOut.set(g.ship.combat ?? null);
+      redAlert.set(!!g.ship.combat && !g.ship.combat.outcome);
       applyFaults(g);
       showLeds(g);
       showWhere(g);
