@@ -33,6 +33,7 @@
 import { foeOf, outcomeWords, type FoeId } from "./foes";
 import { BANDS, BAND_NAME, LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
 import { hurtPhys, physDown } from "../injury";
+import { flightRounds, warheadOf, type Warhead } from "./ordnance";
 
 export type Side = "player" | "pirate";
 export type Step = "hail" | "manoeuvre" | "dogfight" | "attack" | "actions" | "over";
@@ -70,6 +71,10 @@ export interface Salvo {
   seen: boolean;
   /** The round it was launched: everything a ship launches at one target in a round is one salvo (Core p172). */
   round?: number;
+  /** What it is (ordnance.ts): standard missiles if not said. */
+  warhead?: string;
+  /** Rounds it has flown: missiles thin out by half every five (High Guard p37); torpedoes and long range missiles don't. */
+  flown?: number;
 }
 
 export interface Intent { move: "close" | "open" | "hold"; keep: number; aid: boolean; /** In a dogfight, the pirates mean to clamp on if they win the round. */ board?: boolean }
@@ -94,6 +99,11 @@ export interface Turn {
   sensors: boolean;
   engineer: boolean;
   captain: boolean;
+  /** Screens angled this round (High Guard p41: once a round); point defence batteries' Intercept left this round. */
+  screened?: boolean;
+  pdPool?: number;
+  /** Tried to break a tractor beam this round. */
+  pulled?: boolean;
 }
 
 export type Outcome =
@@ -197,6 +207,12 @@ export interface CombatState {
   canJump: boolean;
   /** Game minutes the fight has taken (six a round). */
   minutes: number;
+  /** A tractor beam (a repulsor bay, High Guard p34): the side holding the other, and with which mount. */
+  tractor?: { by: Side; mount: string };
+  /** The round a side last used electronic warfare (antiradiation torpedoes home on it). */
+  ew?: Partial<Record<Side, number>>;
+  /** The round a jumpbreaker missile hit us: DM-8 to a jump this round or next (High Guard p37). */
+  jumpbreaker?: number;
   /** A round has ended: the pirates look at how it's going before the next. */
   reviewDue: boolean;
   /** The round the range last changed, or the fight began. */
@@ -259,9 +275,43 @@ function ionPower(sh: CombatShip): { drive: number; weapons: number } | null {
 export function thrustNow(s: CombatState, side: Side): number {
   const sh = s.ships[side], m = sh.crits.mdrive ?? 0, p = sh.crits.power ?? 0;
   if (m >= 5 || p >= 4) return 0;
-  const t = Math.max(0, sh.thrust - Math.max(0, Math.min(3, m - 1))) + s.overload[side].thrust;
+  // Held in a tractor beam: no Thrust of its own to spend (High Guard p34).
+  if (s.tractor && s.tractor.by !== side) return 0;
+  // A black globe flickering costs Thrust; full on, the ship can't manoeuvre at all (High Guard p43).
+  const globe = sh.globe?.flicker ?? 0;
+  if (globe >= 6) return 0;
+  const t = Math.max(0, sh.thrust - Math.max(0, Math.min(3, m - 1)) - globe) + s.overload[side].thrust;
   const ion = ionPower(sh);
   return ion ? Math.min(t, ion.drive) : t;
+}
+
+/** DM-1 to everything a ship's crew do for every 10% of its hull lost to radiation weapons (40% shielded): High Guard p31. */
+export const radDM = (sh: CombatShip): { label: string; dm: number } => ({ label: "radiation sickness", dm: -Math.floor(sh.radLost ?? 0) });
+
+/** A black globe's DM to the ship's sensors while it flickers (High Guard p43). */
+const globeSensorDM = (sh: CombatShip) => ({ label: "black globe", dm: -Math.min(5, sh.globe?.flicker ?? 0) });
+
+/** What size of target a heavy weapon struggles with (High Guard pp32, 34), and a spinal mount up close. */
+function heavyDMs(s: CombatState, side: Side, m: Mount, g: WeaponGroup): { label: string; dm: number }[] {
+  const me = s.ships[side], tons = s.ships[other(side)].tons, out: { label: string; dm: number }[] = [];
+  if (m.bay && !g.missile) out.push({ label: "bay weapon on a small target", dm: tons <= 100 ? -4 : tons <= 2000 ? -2 : 0 });
+  if (m.spinal) {
+    out.push({ label: "spinal mount on a small target", dm: tons <= 5000 ? -8 : tons <= 10000 ? -4 : 0 });
+    const row = me.tons < 10000 ? 0 : me.tons < 50000 ? 1 : me.tons < 250000 ? 2 : 3;
+    const near = s.range === "adjacent" ? [-4, -6, -8, -10] : s.range === "close" ? [-2, -4, -6, -8] : s.range === "short" ? [-1, -2, -4, -6] : [0, 0, 0, 0];
+    out.push({ label: `spinal mount at ${BAND_NAME[s.range]}`, dm: near[row]! });
+  }
+  if (g.bombard && thrustNow(s, other(side)) > 0) out.push({ label: g.bombard <= -12 ? "Orbital Bombardment against a ship" : "Orbital Strike against a ship", dm: g.bombard });
+  return out;
+}
+
+/** Why a weapon can't be fired at the enemy now, if it can't: out of rounds, a spinal mount at a small, moving ship, a repulsor (which holds, not fires). */
+export function cantFire(s: CombatState, side: Side, m: Mount, g: WeaponGroup): string | null {
+  if (m.shots !== undefined && m.shots <= 0) return "Out of ammunition";
+  if (g.repulsor) return "A repulsor: it deflects salvos or holds a ship";
+  if ((s.ships[side].globe?.flicker ?? 0) >= 6) return "The black globe is full on";
+  if (m.spinal && s.ships[other(side)].tons < 2000 && thrustNow(s, other(side)) > 0) return "A spinal mount can't hit a manoeuvring ship under 2,000 tons";
+  return null;
 }
 
 /** The furthest band a ship's sensors can still see (Sensors critical hits, Core p170). */
@@ -359,15 +409,31 @@ export function actions(s: CombatState): Action[] {
   const me = s.ships.player, turn = s.turns.player, out: Action[] = [];
   if (s.pending) {
     const p = s.pending;
-    const missile = !!p.salvo, laser = !missile && p.mount ? groupOf(s, p) ?.laser : false;
+    const missile = !!p.salvo, grp = !missile && p.mount ? groupOf(s, p) : undefined;
+    const w = missile ? warheadOf(s.salvos.find((v) => v.id === p.salvo)?.warhead) : undefined;
+    const laser = grp?.laser || !!w?.laser;
+    // Screens (High Guard p41): meson screens against a meson gun, nuclear dampers against fusion weapons and nuclear warheads.
+    const screen = grp?.meson ? "meson" : grp?.fusion || w?.nuclear ? "damper" : null;
+    if (screen && (me.screens?.[screen] ?? 0) > 0) {
+      const sc = me.crew.screens ?? me.crew.gunners.find((x) => !!x) ?? me.crew.pilot, dd = !!w?.dd;
+      out.push({ id: "react:screen", label: `Angle the ${screen === "meson" ? "meson screens" : "nuclear dampers"}`, detail: `${sc.name}: Gunner (screen) 8+; ${screen === "meson" ? "2D × 10 a screen" : dd ? "1DD for every five dampers" : "2D a damper"} × Effect off the damage, and no radiation`, group: "react",
+        ...(turn.screened ? { disabled: "The screens have been angled this round" } : dd && (me.screens?.damper ?? 0) < 5 ? { disabled: "Against a Destructive warhead it takes five dampers" } : {}) });
+    }
     if (turn.evade > 0) out.push({ id: "react:evade", label: `Evasive action (${turn.evade} Thrust kept)`, detail: `Their attack takes DM−${Math.max(0, me.crew.pilot.skill)} (${me.crew.pilot.name}'s Pilot)`, group: "react" });
     for (const [i, m] of me.mounts.entries()) {
       if (!canFire(me, m)) continue;
       const g = me.crew.gunners[i];
       if (!g) continue;
       if (laser && m.groups.some((x) => x.sand)) {
-        const why = m.sand <= 0 ? "No sand left" : turn.used.includes(m.id) ? "The turret has already fired this round: one weapon type a round" : null;
+        const why = m.sand <= 0 ? "No sand left" : (me.noSandUntil ?? 0) >= s.round ? "A shockwave scattered the sand" : turn.used.includes(m.id) ? "The turret has already fired this round: one weapon type a round" : null;
         out.push({ id: `react:sand:${m.id}`, label: `Sand from ${m.label}`, detail: `${g.name}: Gunner check; 1D + Effect more armour against this laser (${m.sand} canisters)${hasGuns(m) && !turn.sanded.includes(m.id) ? `. The turret's ${gunsOf(m)} can't fire this round` : ""}`, group: "react", ...(why ? { disabled: why } : {}) });
+      }
+      // Anti-torpedo missiles, in the Reaction step against torpedoes (High Guard p36): 1D + Effect of them gone.
+      if (missile && w?.torpedo && m.groups.some((x) => x.missile) && warheadIn(m).antiTorpedo && m.missiles > 0) {
+        out.push({ id: `react:antitorp:${m.id}`, label: `Anti-torpedo missiles: ${m.label}`, detail: `${g.name}; 1D + Effect torpedoes taken out (${m.missiles} left)`, group: "react", ...(turn.used.includes(m.id) ? { disabled: "The launcher has been used this round" } : {}) });
+      }
+      if (missile && m.groups.some((x) => x.repulsor)) {
+        out.push({ id: `react:repulse:${m.id}`, label: `Repulsor: ${m.label}`, detail: `${g.name}: Gunner (capital) 8+; 1D × Effect${m.groups[0]!.repulsor!.mult > 1 ? ` × ${m.groups[0]!.repulsor!.mult}` : ""} of the salvo pushed away`, group: "react", ...(turn.used.includes(m.id) ? { disabled: "The repulsor has been used this round" } : {}) });
       }
       if (missile && pointDefence(m)) {
         const why = turn.used.includes(m.id) ? "The turret has already been used this round" : turn.sanded.includes(m.id) ? "The turret has cast sand this round: one weapon type a round" : null;
@@ -385,6 +451,9 @@ export function actions(s: CombatState): Action[] {
   }
   if (s.order[s.acting] !== "player") return [];
   const thrust = thrustNow(s, "player");
+  if ((s.step === "manoeuvre" || s.step === "dogfight") && s.tractor?.by === "pirate") {
+    out.push({ id: "breakfree", label: "Break free of the tractor beam", detail: `${me.crew.pilot.name}: Pilot, opposed by their beam's operator`, group: "step", ...(turn.pulled ? { disabled: "Tried this round" } : {}) });
+  }
   if (s.step === "manoeuvre") {
     const t = turn.intent, moving = Math.max(0, thrust - t.keep - (t.aid ? 1 : 0));
     const mv = (m: Intent["move"], label: string, detail: string) => out.push({ id: `move:${m}`, label: `${t.move === m ? "● " : ""}${label}`, detail, group: "step" });
@@ -415,12 +484,23 @@ export function actions(s: CombatState): Action[] {
       for (const [k, grp] of m.groups.entries()) {
         if (grp.sand) continue;
         if (grp.missile) {
-          out.push({ id: `launch:${m.id}:${k}`, label: `${m.label}: launch missiles`, detail: `${g.name}; ${m.missiles} left; ${MISSILE_FLIGHT[s.range] ? `${MISSILE_FLIGHT[s.range]} round${MISSILE_FLIGHT[s.range] === 1 ? "" : "s"} to arrive` : "strikes at once"}`, group: "step", ...(m.missiles <= 0 ? { disabled: "Empty: reload in the Actions step" } : {}) });
+          const wh = warheadIn(m), flight = flightRounds(wh.thrust, s.range), kind = wh.torpedo ? "torpedoes" : "missiles";
+          const why = m.missiles <= 0 ? "Empty: reload in the Actions step" : (me.globe?.flicker ?? 0) >= 6 ? "The black globe is full on" : null;
+          out.push({ id: `launch:${m.id}:${k}`, label: `${m.label}: launch ${wh.key === "standard" || wh.key === "t:standard" ? kind : `${wh.label.toLowerCase()}s`}`, detail: `${g.name}; ${m.missiles} left; ${flight ? `${flight} round${flight === 1 ? "" : "s"} to arrive` : "strikes at once"}`, group: "step", ...(why ? { disabled: why } : {}) });
+          // Fragmentation missiles at an incoming missile salvo (High Guard p37).
+          if (wh.frag && !why) for (const v of s.salvos.filter((x) => x.from === "pirate" && x.seen && !warheadOf(x.warhead).torpedo))
+            out.push({ id: `launch:${m.id}:${k}:${v.id}`, label: `${m.label}: ${wh.label.toLowerCase()}s at the incoming salvo (${v.missiles})`, detail: wh.antiTorpedo ? "1D + Effect torpedoes taken out" : "A missile taken out for each of ours", group: "step" });
           continue;
         }
-        const reach = inRange(grp, s.range);
-        out.push({ id: `fire:${m.id}:${k}`, label: `${m.label}: fire ${grp.count > 1 ? `${grp.count} ` : ""}${grp.label}${grp.count > 1 ? "s" : ""}`, detail: `${g.name}, Gunner ${g.dm >= 0 ? "+" : ""}${g.dm}; ${grp.dice}D damage`, group: "step", ...(reach ? {} : { disabled: `Out of range (${BAND_NAME[grp.range!]} at most)` }) });
-        if (reach && bandIndex(s.range) <= bandIndex("short")) {
+        if (grp.repulsor) {
+          // The repulsor as a tractor beam (High Guard p34): a hit holds a ship up to its size; she can't use her Thrust.
+          const them = s.ships.pirate, why = s.tractor ? "Already holding them" : bandIndex(s.range) > bandIndex("short") ? "Out of range (Short at most)" : them.tons > Math.min(grp.repulsor.holds, me.tons) ? `She's too big to hold (${Math.min(grp.repulsor.holds, me.tons)} t at most)` : null;
+          out.push({ id: `tractor:${m.id}:${k}`, label: `${m.label}: tractor beam`, detail: `${g.name}: an attack that does no damage; she's held, unable to use her Thrust, until she breaks free`, group: "step", ...(why ? { disabled: why } : {}) });
+          continue;
+        }
+        const reach = inRange(grp, s.range), why = cantFire(s, "player", m, grp);
+        out.push({ id: `fire:${m.id}:${k}`, label: `${m.label}: fire ${grp.count > 1 ? `${grp.count} ` : ""}${grp.label}${grp.count > 1 ? "s" : ""}`, detail: `${g.name}, Gunner ${g.dm >= 0 ? "+" : ""}${g.dm}; ${grp.dice}D damage${grp.multiple > 1 ? ` ×${grp.multiple}` : ""}${m.shots !== undefined ? `; ${m.shots} rounds left` : ""}`, group: "step", ...(why ? { disabled: why } : reach ? {} : { disabled: `Out of range (${BAND_NAME[grp.range!]} at most)` }) });
+        if (reach && !why && !m.spinal && !m.bay && bandIndex(s.range) <= bandIndex("short")) {
           out.push({ id: `called:${m.id}:${k}:mdrive`, label: `${m.label}: aim at their drive`, detail: "Called shot, DM−2: a critical hit lands on the manoeuvre drive", group: "step" });
           out.push({ id: `called:${m.id}:${k}:weapon`, label: `${m.label}: aim at their weapons`, detail: "Called shot, DM−2: a critical hit lands on a weapon", group: "step" });
         }
@@ -430,7 +510,7 @@ export function actions(s: CombatState): Action[] {
   if (s.step === "actions") {
     const c = me.crew;
     if (!turn.sensors && (me.crits.power ?? 0) < 4) {
-      if (!s.locks.player) out.push({ id: "lock", label: "Sensor lock", detail: `${c.sensors.name}: Electronics (sensors) 8+; DM+2 to our attacks while it holds`, group: "step", ...(bandIndex(s.range) > sensorReach(me) ? { disabled: "The sensors can't see that far" } : {}) });
+      if (!s.locks.player) out.push({ id: "lock", label: "Sensor lock", detail: `${c.sensors.name}: Electronics (sensors) 8+; DM+2 to our attacks while it holds`, group: "step", ...((me.globe?.flicker ?? 0) >= 6 ? { disabled: "Blind inside the black globe" } : bandIndex(s.range) > sensorReach(me) ? { disabled: "The sensors can't see that far" } : {}) });
       if (s.locks.pirate) out.push({ id: "breaklock", label: "Break their lock", detail: `${c.sensors.name}: opposed Electronics (sensors)`, group: "step" });
       for (const v of s.salvos.filter((x) => x.from === "pirate" && x.seen)) out.push({ id: `ew:${v.id}`, label: `Jam the incoming missiles (${v.missiles})`, detail: `${c.sensors.name}: Electronics (sensors) 10+; Effect missiles lost`, group: "step" });
     }
@@ -446,10 +526,16 @@ export function actions(s: CombatState): Action[] {
         out.push({ id: "jump", label: "Jump out", detail: "The jump in a hurry: a level harder (DM−2) than usual, with the risk of a misjump; the fight ends", group: "step", ...(why ? { disabled: why } : {}) });
       }
     }
+    if (me.globe) {
+      const f = me.globe.flicker, rate = (n: number) => (n === 0 ? "off" : n === 6 ? "full on" : `flicker ${n}`);
+      for (const n of [0, 1, 2, 3, 4, 5, 6]) if (n !== f) out.push({ id: `globe:${n}`, label: `Black globe: ${rate(n)}`, detail: n === 0 ? `The capacitors discharge ${me.globe.discharge} a round (${me.globe.stored} of ${me.globe.capacity} held)` : n === 6 ? "Every attack absorbed; no manoeuvring, sensors or attacks" : `Attacks absorbed on ${7 - n}+; Thrust and sensors −${n}`, group: "step" });
+    }
     if (!turn.captain) out.push({ id: "rally", label: "Rally the crew", detail: `${c.leadership.name}: Leadership; its Effect adds to next round's Initiative`, group: "step" });
-    for (const m of me.mounts.filter((x) => reloadable(me, x) && x.reloading !== s.round + 1)) {
-      const st = me.stores ?? { sand: 0, missiles: 0 };
-      out.push({ id: `reload:${m.id}`, label: `Reload ${m.label}`, detail: `From the magazine (${[m.groups.some((g) => g.missile) ? `${st.missiles} missiles` : "", m.groups.some((g) => g.sand) ? `${st.sand} sand canisters` : ""].filter(Boolean).join(", ")}); it can't fire or react next round`, group: "step" });
+    for (const m of me.mounts.filter((x) => x.state !== "destroyed" && x.reloading !== s.round + 1)) {
+      for (const key of reloadsFor(me, m)) {
+        const st = me.stores ?? { sand: 0, missiles: 0 }, what = key === "sand" ? `${st.sand} sand canisters` : `${storeOf(me, key)} ${warheadOf(key).label.toLowerCase()}s`;
+        out.push({ id: `reload:${m.id}:${key}`, label: `Reload ${m.label}${key === "sand" ? " with sand" : key === "standard" || key === "t:standard" ? "" : ` with ${warheadOf(key).label.toLowerCase()}s`}`, detail: `From the magazine (${what}); it can't fire or react next round`, group: "step" });
+      }
     }
   }
   out.push({ id: "done", label: "Done", detail: `End the ${STEP_NAME[s.step]} step`, group: "step" });
@@ -523,9 +609,16 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
     }
     case "launch": {
       const m = me.mounts.find((x) => x.id === a)!;
-      launch(s, "player", m, pirates);
+      launch(s, "player", m, pirates, c);
       return run(s, pirates);
     }
+    case "tractor": {
+      const m = me.mounts.find((x) => x.id === a)!;
+      tractorBeam(s, "player", m);
+      return run(s, pirates);
+    }
+    case "breakfree": breakFree(s, "player"); return s;
+    case "globe": if (me.globe!.flicker === 6 && Number(a) < 6) me.globe!.offRound = s.round + 1; me.globe!.flicker = Number(a); say(s, "player", Number(a) === 0 ? "We switch the black globe off." : Number(a) === 6 ? "We switch the black globe full on." : `The black globe flickers at rate ${a}.`); return s;
     case "lock": sensorLock(s, "player"); return s;
     case "breaklock": breakLock(s, "player"); return s;
     case "ew": jam(s, "player", a!); return s;
@@ -534,7 +627,7 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
     case "overload": overload(s, "player"); return s;
     case "jump": jump(s); return s;
     case "rally": rally(s, "player"); return s;
-    case "reload": reload(s, "player", a!); return s;
+    case "reload": reload(s, "player", a!, b); return s;
     case "done": finishPart(s); return run(s, pirates);
     default: return s;
   }
@@ -544,7 +637,7 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
 export interface PirateMind {
   manoeuvre(s: CombatState): void;
   /** Their next attack this step, or null when they have finished firing. */
-  attack(s: CombatState): { mount: string; group: number; called: Location | null; launch?: boolean } | null;
+  attack(s: CombatState): { mount: string; group: number; called: Location | null; launch?: boolean; tractor?: boolean } | null;
   actions(s: CombatState): void;
   react(s: CombatState, p: Pending): Reaction;
   /** At the end of each round: whether they break off. */
@@ -584,12 +677,13 @@ export function run(s: CombatState, pirates: PirateMind): CombatState {
     }
     const side = s.order[s.acting];
     if (side === "player") return s;
-    if (s.step === "manoeuvre" || s.step === "dogfight") pirates.manoeuvre(s);
+    if (s.step === "manoeuvre" || s.step === "dogfight") { if (s.tractor?.by === "player") breakFree(s, "pirate"); pirates.manoeuvre(s); }
     else if (s.step === "attack") {
       const next = s.docked || s.surrendered ? null : pirates.attack(s);
       if (next) {
         const m = s.ships.pirate.mounts.find((x) => x.id === next.mount)!;
-        if (next.launch) launch(s, "pirate", m, pirates); else attack(s, "pirate", m, next.group, next.called, pirates);
+        if (next.tractor) tractorBeam(s, "pirate", m);
+        else if (next.launch) launch(s, "pirate", m, pirates); else attack(s, "pirate", m, next.group, next.called, pirates);
         continue;
       }
     } else if (s.step === "actions") pirates.actions(s);
@@ -621,6 +715,9 @@ function beginRound(s: CombatState): void {
     const r = check(s, c.name, "Electronics (sensors): spot incoming missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: tgt.sensorDM }, sensorsHit(tgt)], 8);
     if (r.effect! >= 0) { v.seen = true; say(s, other(v.from), `${c.name} picks up ${v.missiles} missile${v.missiles === 1 ? "" : "s"} inbound.`, r, "missile"); }
   }
+  // The other side's black globe, if it has one: flickering at rate 3 while the capacitors have room, else off (house rule).
+  const pg = s.ships.pirate.globe;
+  if (pg) pg.flicker = pg.stored < pg.capacity * 0.5 ? 3 : 0;
   // A turret reloaded in the last Actions step is busy this round: no attacks, no reactions (Core p172).
   for (const side of ["player", "pirate"] as Side[]) for (const m of s.ships[side].mounts) if (m.reloading === s.round) s.turns[side].used.push(m.id);
   // The player's last choice of movement carries over (Done keeps it), with the Thrust held back clipped to what there is.
@@ -662,7 +759,7 @@ function resolveDogfight(s: CombatState): void {
       { label: `${s.ships[side].tons} tons`, dm: sizeDM(s.ships[side].tons) },
       { label: "Thrust put in", dm: T[side] - kept },
       { label: "last round's lead", dm: df.winner === side ? df.margin : 0 },
-      ...mdriveDM(s.ships[side]),
+      ...mdriveDM(s.ships[side]), radDM(s.ships[side]),
     ];
   };
   const a = check(s, s.ships.player.crew.pilot.name, "Pilot: dogfight", dms("player"), 8);
@@ -734,8 +831,21 @@ function endRound(s: CombatState): void {
       say(s, side, `${side === "player" ? "Our" : "Their"} patch on the ${LOCATION_NAME[loc].toLowerCase()} gives way: Severity ${sh.crits[loc]} again.`, undefined, "crit");
     }
   }
-  // Missiles in flight are minutes away: a six-second round doesn't bring them nearer.
-  if (!s.dogfight?.on) for (const v of s.salvos) v.roundsLeft--;
+  // Missiles in flight are minutes away: a six-second round doesn't bring them nearer. Every five rounds of flight
+  // a missile salvo thins to half (High Guard p37); torpedoes and long range missiles don't.
+  if (!s.dogfight?.on) for (const v of s.salvos) {
+    v.roundsLeft--;
+    v.flown = (v.flown ?? 0) + 1;
+    const w = warheadOf(v.warhead);
+    if (v.flown % 5 === 0 && !w.torpedo && !w.longRange && v.missiles > 1) { v.missiles = Math.floor(v.missiles / 2); say(s, v.from, `Five rounds out, guidance fails on half the salvo: ${v.missiles} left.`, undefined, "missile"); }
+  }
+  // A black globe switched off discharges its capacitors (High Guard p43).
+  for (const side of ["player", "pirate"] as Side[]) { const g = s.ships[side].globe; if (g && g.flicker === 0 && g.stored > 0) g.stored = Math.max(0, g.stored - g.discharge); }
+  // A tractor beam lets go when its bay can't hold any longer, or the range opens past Short.
+  if (s.tractor) {
+    const h = s.ships[s.tractor.by], m = h.mounts.find((x) => x.id === s.tractor!.mount);
+    if (!m || !canFire(h, m) || bandIndex(s.range) > bandIndex("short")) { say(s, s.tractor.by, "The tractor beam lets go.", undefined, "move"); s.tractor = undefined; }
+  }
   s.salvos = s.salvos.filter((v) => v.missiles > 0 && v.roundsLeft > -1);
   // Boarding under way: a round nearer the fight being settled.
   if (s.boarding && --s.boarding.rounds <= 0) settleBoarding(s);
@@ -757,12 +867,14 @@ function endRound(s: CombatState): void {
 /** Both ships' Thrust on movement, netted and banked against the band's cost (Core p165). */
 function resolveMovement(s: CombatState): void {
   const thrust = { player: thrustNow(s, "player"), pirate: thrustNow(s, "pirate") };
-  let net = 0;
+  let net = 0, tow = 0;
   for (const side of ["player", "pirate"] as Side[]) {
     const t = s.turns[side].intent, spend = Math.max(0, thrust[side] - t.keep - (t.aid ? 1 : 0));
     // Any Thrust not spent on movement or aiding the gunners can dodge (Core pp166, 171).
     s.turns[side].evade = Math.max(0, thrust[side] - (t.move === "hold" ? 0 : spend) - (t.aid ? 1 : 0));
     net += t.move === "close" ? spend : t.move === "open" ? -spend : 0;
+    // Holding the other in a tractor beam: she moves as the holder wants, as if with Thrust 1 (High Guard p34).
+    if (s.tractor?.by === side) tow = t.move === "close" ? 1 : t.move === "open" ? -1 : 0;
     if (t.aid && thrust[side] > 0) {
       const c = s.ships[side].crew.pilot;
       const r = check(s, c.name, "Pilot: aid the gunners", [{ label: "Pilot + DEX", dm: c.dm }, ...mdriveDM(s.ships[side])], 8);
@@ -771,6 +883,8 @@ function resolveMovement(s: CombatState): void {
     }
   }
   if (s.docked) { s.bank = 0; return; }
+  // The two held together by a tractor beam: the range changes only as the holder tows her, at Thrust 1.
+  if (s.tractor) net = tow;
   // Thrust builds up over rounds (Core p166); it is lost only when the movement turns the other way.
   if (net !== 0) s.bank = Math.sign(net) !== Math.sign(s.bank) ? net : s.bank + net;
   const was = s.range;
@@ -805,11 +919,12 @@ const mdriveDM = (sh: CombatShip) => ((sh.crits.mdrive ?? 0) >= 1 ? [{ label: "d
 
 // ---- Attacks ----------------------------------------------------------------------
 
-export interface Reaction { how: "none" | "evade" | "sand" | "pd"; mount?: string }
+export interface Reaction { how: "none" | "evade" | "sand" | "pd" | "repulse" | "screen" | "antitorp"; mount?: string }
 
 /** Declare an attack by a mount: the target reacts (the player is asked; the pirates decide), then it is rolled. */
 function attack(s: CombatState, side: Side, m: Mount, group: number, called: Location | null, pirates: PirateMind): void {
   s.turns[side].used.push(m.id);
+  if (m.shots !== undefined) m.shots = Math.max(0, m.shots - 1);
   const p: Pending = { from: side, mount: m.id, group, called };
   if (side === "pirate") { s.pending = p; return; } // the player reacts first (actions() offers the choices)
   resolvePending(s, pirates.react(s, p), p);
@@ -836,6 +951,8 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
     // Ship software (Core p161): Fire Control's DM to a gunner's attack (the round's first), the target's Evade against it.
     ...(sh.fireControl && !s.turns[side].fcUsed ? [{ label: `Fire Control/${sh.fireControl}`, dm: sh.fireControl }] : []),
     ...(target.evade ? [{ label: `target's Evade/${target.evade}`, dm: -target.evade }] : []),
+    ...heavyDMs(s, side, m, g), radDM(sh),
+    ...(target.globe?.offRound === s.round ? [{ label: "her vector tracked under the globe", dm: 2 }] : []),
   ];
   if (sh.fireControl) s.turns[side].fcUsed = true;
   let sandArmour = 0;
@@ -844,10 +961,12 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
     dms.push({ label: "evasive action", dm: -Math.max(0, target.crew.pilot.skill) });
     say(s, tgt, `${target.crew.pilot.name} throws the ship into evasive action.`);
   }
-  if (re.how === "sand" && g.laser && !s.turns[tgt].used.includes(re.mount!)) sandArmour = sand(s, tgt, re.mount!);
+  if (re.how === "sand" && g.laser && !s.turns[tgt].used.includes(re.mount!) && (target.noSandUntil ?? 0) < s.round) sandArmour = sand(s, tgt, re.mount!);
   const r = check(s, gunner.name, `${g.label} at ${tgt === "player" ? "us" : "them"}`, dms, 8);
   if (r.effect! < 0) { say(s, side, `${sh.name === s.ships.player.name ? "Our" : "Their"} ${g.label.toLowerCase()} misses.`, r, "miss"); return; }
   const dice = roll(s, g.dice), extra = (g.count - 1) * g.dice;
+  // A black globe takes the whole blow into its capacitors (High Guard p42).
+  if (absorbed(s, tgt, (sum(dice) + extra + r.effect!) * g.multiple, `${side === "player" ? "our" : "their"} ${g.label.toLowerCase()}`)) return;
   if (g.ion) {
     // Ion (High Guard p30): armour ignored, the damage taken off the target's Power until she has finished her next
     // actions (the end of next round, here), or for D3 rounds on an Effect of 6+.
@@ -860,11 +979,55 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
     say(s, side, `${side === "player" ? "Our" : "Their"} ion cannon hits: ${drain} Power drained${target.power ? ` of ${Math.round(target.power.available)}` : ""}${rounds > 1 ? `, for ${rounds} rounds` : ""}.${left ? ` ${tgt === "player" ? "Our" : "Their"} ${left.drive <= 0 ? "drive goes dead" : left.drive < target.thrust ? `drive drops to Thrust ${left.drive}` : "drive holds"}${dark >= target.mounts.length ? " and the guns go dark" : dark ? `, and ${dark} of ${target.mounts.length} mounts lose power` : ""}.` : ""}`, r, "hit");
     return;
   }
-  const armour = Math.max(0, target.armour + sandArmour - g.ap);
+  // Armour: a meson gun ignores it; a spinal particle or railgun loses a share of its damage a point instead (High Guard p36).
   const raw = sum(dice) + extra + r.effect!;
-  const dmg = Math.max(0, raw - armour) * g.multiple;
-  say(s, side, `${side === "player" ? "Our" : "Their"} ${g.label.toLowerCase()} hits: ${sum(dice)}${extra ? ` + ${extra}` : ""} + ${r.effect} Effect − ${armour} armour = ${dmg} damage${g.multiple > 1 ? ` (×${g.multiple})` : ""}.`, r, dmg ? "hit" : "miss");
-  damage(s, tgt, dmg, r.effect! >= 6 && dmg > 0 ? r.effect! - 5 : 0, p.called ?? null);
+  const armour = g.meson || g.armourPct ? 0 : Math.max(0, target.armour + sandArmour - g.ap);
+  const pct = g.armourPct ? Math.min(100, g.armourPct * (target.armour + sandArmour)) : 0;
+  let before = pct ? Math.round(raw * (1 - pct / 100)) : Math.max(0, raw - armour);
+  // Screens angled against it (High Guard p41): a meson screen against a meson gun, a nuclear damper against a fusion weapon.
+  const screen = re.how === "screen" ? screenOff(s, tgt, g.meson ? "meson" : g.fusion ? "damper" : null) : null;
+  if (screen) before = Math.max(0, before - screen.cut);
+  const dmg = before * g.multiple;
+  say(s, side, `${side === "player" ? "Our" : "Their"} ${g.label.toLowerCase()} hits: ${sum(dice)}${extra ? ` + ${extra}` : ""} + ${r.effect} Effect${g.meson ? " (armour no use against it)" : pct ? ` − ${pct}% for armour` : ` − ${armour} armour`}${screen ? ` − ${screen.cut} screened` : ""} = ${dmg} damage${g.multiple > 1 ? ` (×${g.multiple})` : ""}.`, r, dmg ? "hit" : "miss");
+  damage(s, tgt, dmg, r.effect! >= 6 && dmg > 0 ? r.effect! - 5 : 0, p.called ?? null, g.radiation && !screen?.clean ? (g.meson ? "meson" : "radiation") : undefined);
+}
+
+/**
+ * Screens angled against an attack (High Guard p41): a Gunner (screen) check, once a round; on success the damage
+ * after armour is cut by the screens' dice × the Effect (meson screens 2D × 10 each, nuclear dampers 2D each), and
+ * the Radiation trait goes. Null if the ship has none of the right kind, or has angled them already.
+ */
+function screenOff(s: CombatState, side: Side, kind: "meson" | "damper" | null, destructive = false): { cut: number; clean: boolean } | null {
+  const sh = s.ships[side], n = kind ? sh.screens?.[kind] ?? 0 : 0;
+  if (!kind || !n || s.turns[side].screened) return null;
+  // Against Destructive warheads, nuclear dampers count in fives: 1DD each five (High Guard p41).
+  if (destructive && n < 5) return null;
+  s.turns[side].screened = true;
+  const c = sh.crew.screens ?? sh.crew.gunners.find((x) => !!x) ?? sh.crew.pilot;
+  const r = check(s, c.name, "Gunner (screen): angle the screens", [{ label: "Gunner + DEX", dm: c.dm }, radDM(sh)], 8);
+  if (r.effect! < 0) { say(s, side, `${c.name} can't bring the ${kind === "meson" ? "meson screens" : "nuclear dampers"} to bear.`, r); return null; }
+  const cut = (destructive ? sum(roll(s, Math.floor(n / 5))) * 10 : sum(roll(s, 2 * n)) * (kind === "meson" ? 10 : 1)) * r.effect!;
+  say(s, side, `${c.name} angles the ${kind === "meson" ? "meson screen" : "nuclear damper"}${n > 1 ? "s" : ""}: ${cut} damage stopped, and no radiation.`, r);
+  return { cut, clean: true };
+}
+
+/**
+ * A black globe (High Guard pp42-43): full on, it takes every attack; flickering, an attack on 1D at or over 7 −
+ * the flicker rate. What it takes goes into the capacitors, the whole of it; past what they hold, the ship explodes.
+ */
+function absorbed(s: CombatState, side: Side, dmg: number, what: string): boolean {
+  const g = s.ships[side].globe;
+  if (!g || g.flicker <= 0) return false;
+  if (g.flicker < 6 && d6(s) < 7 - g.flicker) return false;
+  g.stored += dmg;
+  if (g.stored > g.capacity) {
+    say(s, side, `The black globe takes ${what} (${dmg}), past what the capacitors hold: ${side === "player" ? "our" : "their"} ship blows apart.`, undefined, "end");
+    s.ships[side].hull = 0;
+    s.outcome = side === "player" ? "destroyed" : "pirates destroyed";
+    return true;
+  }
+  say(s, side, `The black globe swallows ${what}: ${dmg} into the capacitors (${g.stored} of ${g.capacity}).`, undefined, "miss");
+  return true;
 }
 
 /** Sand against a laser (Core p171): a Gunner check; 1D + Effect more armour against this attack. */
@@ -882,21 +1045,65 @@ function sand(s: CombatState, side: Side, mountId: string): number {
 
 // ---- Missiles ----------------------------------------------------------------------
 
-function launch(s: CombatState, side: Side, m: Mount, pirates: PirateMind): void {
+/** What a mount has loaded, said briefly: sand, its missiles or torpedoes (and their type), rounds left. */
+export function ammoText(m: Mount): string {
+  const parts: string[] = [];
+  if (m.groups.some((g) => g.sand)) parts.push(`sand ${m.sand}`);
+  if (m.groups.some((g) => g.missile)) {
+    const w = warheadIn(m), plain = w.key === "standard" || w.key === "t:standard";
+    parts.push(`${plain ? (w.torpedo ? "torpedoes" : "missiles") : `${w.label.toLowerCase()}s`} ${m.missiles}`);
+  }
+  if (m.shots !== undefined) parts.push(`rounds ${m.shots}`);
+  return parts.join(", ");
+}
+
+/** The ship's defences beyond its mounts, said briefly: point defence batteries, screens, a black globe. */
+export function defencesText(sh: CombatShip): string {
+  const parts: string[] = [];
+  for (const b of sh.batteries ?? []) parts.push(`${b.label}${b.gauss ? ` (${b.rounds ?? 12} rounds)` : ""}`);
+  if (sh.screens?.meson) parts.push(`${sh.screens.meson} meson screen${sh.screens.meson > 1 ? "s" : ""}`);
+  if (sh.screens?.damper) parts.push(`${sh.screens.damper} nuclear damper${sh.screens.damper > 1 ? "s" : ""}`);
+  if (sh.globe) parts.push(`black globe ${sh.globe.flicker === 0 ? "off" : sh.globe.flicker === 6 ? "full on" : `flicker ${sh.globe.flicker}`}, ${sh.globe.stored} of ${sh.globe.capacity} in the capacitors`);
+  return parts.join("; ");
+}
+
+/** What a launcher holds: its own load's type (standard missiles, or torpedoes for a torpedo launcher). */
+export const warheadIn = (m: Mount): Warhead => warheadOf(m.warhead ?? (m.groups.some((g) => g.torpedo) ? "t:standard" : m.groups.some((g) => g.kinetic) ? "kinetic" : "standard"));
+
+/**
+ * A launch (Core p172; High Guard pp36-40): everything a ship launches at one target in a round is one salvo, of one
+ * type. A salvo takes rounds to arrive by its Thrust and the range. Anti-torpedo and fragmentation missiles may be
+ * fired at an incoming salvo instead (`at`): they meet it at once.
+ */
+function launch(s: CombatState, side: Side, m: Mount, pirates: PirateMind, at?: string): void {
   s.turns[side].used.push(m.id);
   const sh = s.ships[side], n = Math.min(m.missiles, m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0));
+  const w = warheadIn(m), what = w.torpedo ? "torpedo" : "missile", plural = (k: number) => `${k} ${w.key === "standard" || w.key === "t:standard" ? "" : `${w.label.replace(/ (Missile|Torpedo)$/, "").toLowerCase()} `}${what}${k === 1 ? "" : w.torpedo ? "es" : "s"}`;
   m.missiles -= n;
-  // Everything a ship launches at one target in a round is one salvo (Core p172).
-  const same = s.salvos.find((x) => x.from === side && x.round === s.round && x.roundsLeft === MISSILE_FLIGHT[s.range]);
-  if (same) { same.missiles += n; say(s, side, `${n} more missile${n === 1 ? "" : "s"} join the salvo: ${same.missiles} in all.`, undefined, "missile"); return; }
-  const v: Salvo = { id: `v${s.rolls}${side[1]}`, from: side, missiles: n, roundsLeft: MISSILE_FLIGHT[s.range], far: s.range === "distant", tl: sh.tl, seen: false, round: s.round };
+  if (at) { interceptSalvo(s, side, w, n, at); return; }
+  const rounds = flightRounds(w.thrust, s.range);
+  const same = s.salvos.find((x) => x.from === side && x.round === s.round && x.roundsLeft === rounds && (x.warhead ?? "standard") === w.key);
+  if (same) { same.missiles += n; say(s, side, `${plural(n)} more join the salvo: ${same.missiles} in all.`, undefined, "missile"); return; }
+  const v: Salvo = { id: `v${s.rolls}${side[1]}`, from: side, missiles: n, roundsLeft: rounds, far: s.range === "distant", tl: sh.tl, seen: false, round: s.round, ...(w.key !== "standard" ? { warhead: w.key } : {}) };
   // The target's sensors: Routine (6+) to see the launch (Core p173).
   const tgt = s.ships[other(side)].crew.sensors;
   const seen = check(s, tgt.name, "Electronics (sensors): detect the launch", [{ label: "Electronics + INT", dm: tgt.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }, sensorsHit(s.ships[other(side)])], 6);
   v.seen = seen.effect! >= 0;
   s.salvos.push(v);
-  say(s, side, `${side === "player" ? "We" : "They"} launch ${n} missile${n === 1 ? "" : "s"}${v.roundsLeft ? `: ${v.roundsLeft} round${v.roundsLeft === 1 ? "" : "s"} to impact` : ""}.${v.seen ? "" : " The launch goes unseen."}`, seen, "missile");
+  say(s, side, `${side === "player" ? "We" : "They"} launch ${plural(n)}${v.roundsLeft ? `: ${v.roundsLeft} round${v.roundsLeft === 1 ? "" : "s"} to impact` : ""}.${v.seen ? "" : " The launch goes unseen."}`, seen, "missile");
   if (v.roundsLeft <= 0) strike(s, v, pirates);
+}
+
+/** Anti-torpedo missiles take 1D + Effect torpedoes out of a salvo; fragmentation missiles a missile each (High Guard pp36-37). */
+function interceptSalvo(s: CombatState, side: Side, w: Warhead, n: number, salvoId: string): void {
+  const v = s.salvos.find((x) => x.id === salvoId);
+  if (!v) return;
+  const r = check(s, `${side === "player" ? "our" : "their"} ${w.label.toLowerCase()}s`, "Intercept the salvo", [{ label: `${n} missiles`, dm: n }], 8);
+  if (r.effect! < 0) { say(s, side, `The ${w.label.toLowerCase()}s miss the incoming salvo.`, r, "pd"); return; }
+  const down = Math.min(v.missiles, w.antiTorpedo ? d6(s) + r.effect! : n);
+  v.missiles -= down;
+  say(s, side, `The ${w.label.toLowerCase()}s break up the incoming salvo: ${down} gone, ${v.missiles} left.`, r, "pd");
+  if (v.missiles <= 0) s.salvos = s.salvos.filter((x) => x !== v);
 }
 
 /** A salvo arrives: the target may fight it with point defence or dodge (the player is asked). */
@@ -909,45 +1116,123 @@ function strike(s: CombatState, v: Salvo, pirates: PirateMind): void {
   strikeResolve(s, v, pirates.react(s, p));
 }
 
+/**
+ * Point defence batteries (High Guard p41): their Intercept is rolled once a round and spent on the salvos that
+ * reach the ship, a missile apiece; gauss batteries at DM-2 against Thrust 12-14 and DM-6 against 15+, and 12
+ * rounds of fire each. A torpedo takes two; decoys, multiple warheads and bomb-pumped torpedoes DM-2 a battery.
+ */
+function batteries(s: CombatState, side: Side, v: Salvo, w: Warhead): void {
+  const sh = s.ships[side], list = (sh.batteries ?? []).filter((b) => !b.gauss || (b.rounds ?? 0) > 0);
+  if (!list.length || (sh.crits.power ?? 0) >= 4 || (sh.globe?.flicker ?? 0) >= 6) return;
+  const turn = s.turns[side];
+  if (turn.pdPool === undefined) {
+    turn.pdPool = 0;
+    for (const b of list) {
+      const dm = b.gauss ? (w.thrust >= 15 ? -6 : w.thrust >= 12 ? -2 : 0) : 0;
+      turn.pdPool += Math.max(0, sum(roll(s, b.dice)) + dm);
+      if (b.gauss) b.rounds = (b.rounds ?? 12) - 1;
+    }
+  }
+  const pool = Math.max(0, turn.pdPool + (w.pdDM ?? 0) * list.length);
+  const down = Math.min(v.missiles, w.torpedo ? Math.floor(pool / 2) : pool);
+  if (down <= 0) return;
+  v.missiles -= down;
+  turn.pdPool = Math.max(0, turn.pdPool - down * (w.torpedo ? 2 : 1));
+  say(s, side, `${side === "player" ? "Our" : "Their"} point defence batteries shoot down ${down} ${down === 1 ? (w.torpedo ? "torpedo" : "missile") : w.torpedo ? "torpedoes" : "missiles"}.`, undefined, "pd");
+}
+
 function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
-  const tgt = other(v.from), target = s.ships[tgt];
+  const tgt = other(v.from), target = s.ships[tgt], w = warheadOf(v.warhead);
+  const halve = (n: number) => (w.torpedo ? Math.floor(n / 2) : n);
   if (re.how === "pd" && re.mount && !s.turns[tgt].used.includes(re.mount) && !s.turns[tgt].sanded.includes(re.mount)) {
     const m = target.mounts.find((x) => x.id === re.mount)!, g = target.crew.gunners[target.mounts.indexOf(m)] ?? target.crew.pilot;
     s.turns[tgt].used.push(m.id);
     const lasers = m.groups.filter((x) => x.laser).reduce((t, x) => t + x.count, 0);
-    const r = check(s, g.name, "Gunner: point defence", [{ label: "Gunner + DEX", dm: g.dm }, { label: "lasers in the turret", dm: lasers - 1 }], 8);
-    const down = Math.max(0, Math.min(v.missiles, r.effect!));
+    const r = check(s, g.name, "Gunner: point defence", [{ label: "Gunner + DEX", dm: g.dm }, { label: "lasers in the turret", dm: lasers - 1 }, ...(w.pdDM ? [{ label: w.label, dm: w.pdDM }] : []), radDM(target)], 8);
+    // Torpedoes are tougher: half the Effect (High Guard p39).
+    const down = Math.max(0, Math.min(v.missiles, halve(r.effect!)));
     v.missiles -= down;
-    say(s, tgt, down ? `${g.name}'s point defence shoots down ${down} missile${down === 1 ? "" : "s"}.` : `${g.name}'s point defence misses.`, r, "pd");
+    say(s, tgt, down ? `${g.name}'s point defence shoots down ${down} ${down === 1 ? (w.torpedo ? "torpedo" : "missile") : w.torpedo ? "torpedoes" : "missiles"}.` : `${g.name}'s point defence misses.`, r, "pd");
   }
-  if (v.missiles <= 0) { say(s, "both", "The salvo is gone."); s.salvos = s.salvos.filter((x) => x !== v); return; }
+  // A repulsor bay pushes the salvo away: 1D × Effect, ×2 for a medium bay, ×5 for a large (High Guard p34).
+  if (re.how === "repulse" && re.mount && !s.turns[tgt].used.includes(re.mount)) {
+    const m = target.mounts.find((x) => x.id === re.mount)!, g = target.crew.gunners[target.mounts.indexOf(m)] ?? target.crew.pilot, rep = m.groups[0]!.repulsor!;
+    s.turns[tgt].used.push(m.id);
+    const r = check(s, g.name, "Gunner (capital): repulsor", [{ label: "Gunner + DEX", dm: g.dm }, radDM(target)], 8);
+    const down = r.effect! >= 0 ? Math.min(v.missiles, halve(d6(s) * r.effect! * rep.mult)) : 0;
+    v.missiles -= down;
+    say(s, tgt, down ? `${g.name}'s repulsor flings away ${down} of the salvo.` : `${g.name}'s repulsor can't get a grip on the salvo.`, r, "pd");
+  }
+  if (re.how === "antitorp" && re.mount && w.torpedo && !s.turns[tgt].used.includes(re.mount)) {
+    const m = target.mounts.find((x) => x.id === re.mount)!, n = Math.min(m.missiles, m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0));
+    s.turns[tgt].used.push(m.id); m.missiles -= n;
+    interceptSalvo(s, tgt, warheadIn(m), n, v.id);
+  }
+  // Batteries act on an attack once it is detected (High Guard p41): not on missiles nobody saw coming.
+  if (v.missiles > 0 && s.salvos.includes(v) && v.seen) batteries(s, tgt, v, w);
+  if (v.missiles <= 0 || !s.salvos.includes(v)) { say(s, "both", "The salvo is gone."); s.salvos = s.salvos.filter((x) => x !== v); return; }
+  // Antiradiation torpedoes home on electronic warfare: only a ship that used it this round or last can be hit (p39).
+  const ewNow = (s.ew?.[tgt] ?? -9) >= s.round - 1;
+  if (w.antirad && !ewNow) { say(s, v.from, "The antiradiation torpedoes find no emissions to home on, and go wide.", undefined, "miss"); s.salvos = s.salvos.filter((x) => x !== v); return; }
+  const count = v.missiles * (w.multi ? 3 : 1);
   const dms = [
-    { label: `${v.missiles} missile${v.missiles === 1 ? "" : "s"}`, dm: v.missiles },
-    { label: "Smart", dm: Math.max(1, Math.min(6, v.tl - target.tl)) * (bandIndex(s.range) <= bandIndex("close") ? 0 : 1) },
+    { label: `${count} ${w.multi ? "warheads" : w.torpedo ? "torpedoes" : "missiles"}`, dm: count },
+    { label: "Smart", dm: w.bombard ? 0 : Math.max(1, Math.min(6, v.tl - target.tl)) * (bandIndex(s.range) <= bandIndex("close") ? 0 : 1) },
     { label: "launched at Distant", dm: v.far ? -2 : 0 },
     ...(target.evade ? [{ label: `Evade/${target.evade}`, dm: -target.evade }] : []),
+    // Torpedoes are made for big ships (p39); ortillery for ground targets (p30); antiradiation homes hard (p39).
+    ...(w.torpedo && target.tons < 2000 ? [{ label: "torpedoes on a small ship", dm: -2 }] : []),
+    ...(w.bombard && thrustNow(s, tgt) > 0 ? [{ label: "Orbital Strike against a ship", dm: w.bombard }] : []),
+    ...(w.antirad ? [{ label: "homing on our emissions", dm: 6 }] : []),
   ];
   if (re.how === "evade" && s.turns[tgt].evade > 0) {
     s.turns[tgt].evade--;
     dms.push({ label: "evasive action", dm: -Math.max(0, target.crew.pilot.skill) });
   }
-  const r = check(s, "the salvo", "Missiles strike", dms, 8);
+  // Sand against a bomb-pumped torpedo's laser (p39).
+  const sandArmour = re.how === "sand" && w.laser && re.mount && (target.noSandUntil ?? 0) < s.round ? sand(s, tgt, re.mount) : 0;
+  const r = check(s, "the salvo", `${w.torpedo ? "Torpedoes" : "Missiles"} strike`, dms, 8);
   s.salvos = s.salvos.filter((x) => x !== v);
-  if (r.effect! < 0) { say(s, v.from, "The missiles miss.", r, "miss"); return; }
-  const dmg = Math.max(0, sum(roll(s, 4)) - target.armour) * Math.min(v.missiles, Math.max(1, r.effect!));
-  say(s, v.from, `The missiles strike: ${dmg} damage.`, r, dmg ? "hit" : "miss");
+  if (r.effect! < 0) { say(s, v.from, `The ${w.torpedo ? "torpedoes" : "missiles"} miss.`, r, "miss"); return; }
+  const hits = Math.min(count, Math.max(1, r.effect!));
+  // Ion warheads drain Power instead (pp37, 39): 2D × 5 (torpedoes 4D × 10) × the Effect.
+  if (w.ion) {
+    const drain = sum(roll(s, w.ion.dice)) * w.ion.times * r.effect!, rounds = r.effect! >= 6 ? Math.ceil(d6(s) / 2) : 1;
+    if (absorbed(s, tgt, drain, "the ion warheads")) return;
+    target.ionDrain = (target.ionDrain ?? 0) + drain;
+    target.ionUntil = Math.max(target.ionUntil ?? 0, s.round + rounds);
+    say(s, v.from, `The ion warheads burst: ${drain} Power drained, for ${rounds} round${rounds === 1 ? "" : "s"}.`, r, "hit");
+    return;
+  }
+  // Jumpbreakers and shockwaves do no damage: DM-8 to a jump this round or next; no sand this round or next.
+  if (w.jumpbreaker) { if (tgt === "player") s.jumpbreaker = s.round; say(s, v.from, "The jumpbreakers burst: space twists round the ship, DM−8 to any jump this round or next.", r, "hit"); return; }
+  if (w.shockwave) { target.noSandUntil = s.round + 1; say(s, v.from, "The shockwave warheads burst: the sand clouds are scattered, no use this round or next.", r, "hit"); return; }
+  const one = sum(roll(s, w.dice)) * (w.dd ? 10 : 1);
+  if (absorbed(s, tgt, one * hits, `the ${w.torpedo ? "torpedoes" : "missiles"}`)) return;
+  // A nuclear damper angled at nuclear warheads: 2D × the Effect a damper (every five, 1DD against Destructive ones).
+  const screen = re.how === "screen" && w.nuclear ? screenOff(s, tgt, "damper", !!w.dd) : null;
+  const armour = Math.max(0, target.armour + sandArmour - (w.ap ?? 0));
+  const each = Math.max(0, one - armour - (screen ? Math.ceil(screen.cut / hits) : 0));
+  const dmg = each * hits;
+  say(s, v.from, `The ${w.torpedo ? "torpedoes" : "missiles"} strike: ${dmg} damage.`, r, dmg ? "hit" : "miss");
   // Effect 6+ with damage done is a critical hit, as for any attack (Core p168).
-  damage(s, tgt, dmg, r.effect! >= 6 && dmg > 0 ? r.effect! - 5 : 0, null);
+  damage(s, tgt, dmg, r.effect! >= 6 && dmg > 0 ? r.effect! - 5 : 0, null, w.radiation && !screen ? "radiation" : undefined);
 }
 
 // ---- Damage -----------------------------------------------------------------------
 
 /** Hull damage, and the critical hits it brings: one of `severity` (or none), and Severity 1 for every further 10% lost. */
-function damage(s: CombatState, side: Side, dmg: number, severity: number, called: Location | null): void {
+function damage(s: CombatState, side: Side, dmg: number, severity: number, called: Location | null, rad?: "radiation" | "meson"): void {
   const sh = s.ships[side];
   // A wreck takes no more.
   if (sh.hull <= 0) return;
   if (dmg <= 0 && !severity) return;
+  // Radiation (High Guard p31): the hull it takes counts against the crew, a tenth at a time (shielded, 40%, but not against mesons).
+  if (rad && dmg > 0) {
+    const was = Math.floor(sh.radLost ?? 0);
+    sh.radLost = (sh.radLost ?? 0) + Math.min(dmg, sh.hull) / (sh.hullMax * (sh.shielded && rad !== "meson" ? 0.4 : 0.1));
+    if (Math.floor(sh.radLost) > was) say(s, side, `Radiation floods ${side === "player" ? "our" : "their"} ship: the crew sicken (DM−${Math.floor(sh.radLost)} to everything).`, undefined, "crit");
+  }
   const tenthsBefore = Math.floor(((sh.hullMax - sh.hull) / sh.hullMax) * 10);
   sh.hull = Math.max(0, sh.hull - dmg);
   const tenthsAfter = Math.floor(((sh.hullMax - sh.hull) / sh.hullMax) * 10);
@@ -1122,9 +1407,11 @@ const sensorsHit = (sh: CombatShip) => ({ label: "sensors damaged", dm: (sh.crit
 
 function sensorLock(s: CombatState, side: Side): void {
   s.turns[side].sensors = true;
-  const sh = s.ships[side], c = sh.crew.sensors;
-  const r = check(s, c.name, "Electronics (sensors): sensor lock", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: sh.sensorDM }, sensorsHit(sh)], 8);
-  s.locks[side] = r.effect! >= 0;
+  const sh = s.ships[side], c = sh.crew.sensors, them = s.ships[other(side)];
+  const r = check(s, c.name, "Electronics (sensors): sensor lock", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: sh.sensorDM }, sensorsHit(sh),
+    { label: "their stealth", dm: them.stealthDM ?? 0 }, globeSensorDM(sh), radDM(sh)], 8);
+  // A ship inside a black globe full on gives sensors nothing to lock on to (High Guard p43).
+  s.locks[side] = r.effect! >= 0 && (them.globe?.flicker ?? 0) < 6;
   say(s, side, s.locks[side] ? `${c.name} has a lock: DM+2 to ${side === "player" ? "our" : "their"} attacks.` : `${c.name} can't hold a lock.`, r);
 }
 
@@ -1143,7 +1430,8 @@ function jam(s: CombatState, side: Side, salvoId: string): void {
   const v = s.salvos.find((x) => x.id === salvoId);
   if (!v) return;
   const c = s.ships[side].crew.sensors;
-  const r = check(s, c.name, "Electronics (sensors): jam missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side])], 10);
+  (s.ew ??= {})[side] = s.round;
+  const r = check(s, c.name, "Electronics (sensors): jam missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side]), globeSensorDM(s.ships[side]), radDM(s.ships[side])], 10);
   const lost = Math.max(0, Math.min(v.missiles, r.effect!));
   v.missiles -= lost;
   say(s, side, lost ? `${c.name} jams ${lost} of the missiles.` : `${c.name} can't jam the missiles.`, r);
@@ -1154,7 +1442,7 @@ function jam(s: CombatState, side: Side, salvoId: string): void {
 function repair(s: CombatState, side: Side, loc: Location): void {
   s.turns[side].engineer = true;
   const sh = s.ships[side], c = sh.crew.engineer, sev = sh.crits[loc] ?? 0, key = `${side}|${loc}`;
-  const r = check(s, c.name, `Engineer: repair the ${LOCATION_NAME[loc].toLowerCase()}`, [{ label: "Engineer + INT", dm: c.dm }, { label: `Severity ${sev}`, dm: -sev }, { label: "work so far", dm: s.repairs[key] ?? 0 }], 8);
+  const r = check(s, c.name, `Engineer: repair the ${LOCATION_NAME[loc].toLowerCase()}`, [{ label: "Engineer + INT", dm: c.dm }, { label: `Severity ${sev}`, dm: -sev }, { label: "work so far", dm: s.repairs[key] ?? 0 }, radDM(sh)], 8);
   if (r.effect! >= 0) {
     sh.patched = { ...sh.patched, [loc]: Math.max(sev, sh.patched?.[loc] ?? 0) };
     // It holds for 1D hours (Core p172), and then the hit is back (endRound).
@@ -1189,35 +1477,96 @@ function overload(s: CombatState, side: Side): void {
 function rally(s: CombatState, side: Side): void {
   s.turns[side].captain = true;
   const c = s.ships[side].crew.leadership;
-  const r = check(s, c.name, "Leadership", [{ label: "Leadership + SOC", dm: c.dm }], 8);
+  const r = check(s, c.name, "Leadership", [{ label: "Leadership + SOC", dm: c.dm }, radDM(s.ships[side])], 8);
   s.rally[side] = r.effect!;
   say(s, side, `${c.name} rallies the crew: Initiative ${sign(r.effect!)} next round.`, r);
 }
 
-/** What a turret holds full: 12 missiles a rack, 20 sand canisters (Core p168; High Guard p28). */
-const fullOf = (m: Mount) => ({ missiles: 12 * m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0), sand: m.groups.some((g) => g.sand) ? 20 : 0 });
+/** What a mount holds full: its missiles or torpedoes (12 a rack, or its own magazine), 20 sand canisters (Core p168; High Guard p28). */
+const fullOf = (m: Mount) => ({ missiles: m.cap ?? 12 * m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0), sand: m.groups.some((g) => g.sand) ? 20 : 0 });
 
-/** Whether a turret could be reloaded now: below full, and something in the magazine to load. */
-function reloadable(sh: CombatShip, m: Mount): boolean {
-  const full = fullOf(m), st = sh.stores ?? { sand: 0, missiles: 0 };
-  return m.state !== "destroyed" && ((m.missiles < full.missiles && st.missiles > 0) || (m.sand < full.sand && st.sand > 0));
+/** How many of a type the magazine holds (ordnance.ts keys; standard missiles are counted apart). */
+export function storeOf(sh: CombatShip, key: string): number {
+  const st = sh.stores ?? { sand: 0, missiles: 0 };
+  return key === "sand" ? st.sand : key === "standard" ? st.missiles : st.ord?.[key] ?? 0;
+}
+function storeAdd(sh: CombatShip, key: string, n: number): void {
+  const st = (sh.stores ??= { sand: 0, missiles: 0 });
+  if (key === "sand") st.sand += n;
+  else if (key === "standard") st.missiles += n;
+  else st.ord = { ...(st.ord ?? {}), [key]: (st.ord?.[key] ?? 0) + n };
 }
 
-/** Reload a turret from the magazine (Core p172): it can't fire or react next round. */
-function reload(s: CombatState, side: Side, mountId: string): void {
+/**
+ * What a mount could be reloaded with now: sand, and the missiles (or torpedoes, for a torpedo launcher) in the
+ * magazine; the type already in it, or, empty, any. A different type swaps out what's left.
+ */
+function reloadsFor(sh: CombatShip, m: Mount): string[] {
+  if (m.state === "destroyed") return [];
+  const out: string[] = [], full = fullOf(m);
+  if (m.sand < full.sand && storeOf(sh, "sand") > 0) out.push("sand");
+  const launcher = m.groups.find((g) => g.missile);
+  if (launcher && !launcher.kinetic) {
+    const have = warheadIn(m).key;
+    const keys = ["standard", ...Object.keys(sh.stores?.ord ?? {})].filter((k) => storeOf(sh, k) > 0 && !!warheadOf(k).torpedo === !!launcher.torpedo && k !== "kinetic");
+    for (const k of keys) if (k !== have || m.missiles < full.missiles) out.push(k);
+  }
+  return out;
+}
+
+/** Reload a mount from the magazine (Core p172): it can't fire or react next round. */
+function reload(s: CombatState, side: Side, mountId: string, key?: string): void {
   const sh = s.ships[side], m = sh.mounts.find((x) => x.id === mountId)!, full = fullOf(m);
-  const st = sh.stores ?? { sand: 0, missiles: 0 };
-  const missiles = Math.min(full.missiles - m.missiles, st.missiles), sand = Math.min(full.sand - m.sand, st.sand);
-  m.missiles += Math.max(0, missiles); m.sand += Math.max(0, sand);
-  sh.stores = { missiles: st.missiles - Math.max(0, missiles), sand: st.sand - Math.max(0, sand) };
+  const k = key ?? reloadsFor(sh, m)[0];
+  if (!k) return;
+  if (k === "sand") {
+    const n = Math.min(full.sand - m.sand, storeOf(sh, "sand"));
+    m.sand += n; storeAdd(sh, "sand", -n);
+    say(s, side, `${m.label} reloaded: ${m.sand} sand canisters. It's busy next round.`);
+  } else {
+    // Another type: what's left of the old goes back to the magazine.
+    if (warheadIn(m).key !== k && m.missiles > 0) { storeAdd(sh, warheadIn(m).key, m.missiles); m.missiles = 0; }
+    const n = Math.min(full.missiles - m.missiles, storeOf(sh, k));
+    m.missiles += n; storeAdd(sh, k, -n);
+    m.warhead = k;
+    say(s, side, `${m.label} reloaded: ${m.missiles} ${warheadOf(k).label.toLowerCase()}s. It's busy next round.`);
+  }
   m.reloading = s.round + 1;
-  say(s, side, `${m.label} reloaded${missiles > 0 ? `: ${m.missiles} missiles` : ""}${sand > 0 ? `${missiles > 0 ? "," : ":"} ${m.sand} sand canisters` : ""}. It's busy next round.`);
+}
+
+/**
+ * The tractor beam (a repulsor bay, High Guard p34): an attack roll that does no damage; on a hit the target is
+ * held, unable to spend her Thrust, and the holder may move her as if with Thrust 1.
+ */
+function tractorBeam(s: CombatState, side: Side, m: Mount): void {
+  s.turns[side].used.push(m.id);
+  const sh = s.ships[side], gunner = sh.crew.gunners[sh.mounts.indexOf(m)] ?? sh.crew.pilot, them = s.ships[other(side)];
+  const r = check(s, gunner.name, "Gunner (capital): tractor beam", [{ label: "Gunner + DEX", dm: gunner.dm }, { label: `${BAND_NAME[s.range]} range`, dm: RANGE_DM[s.range] },
+    { label: "target's evade", dm: -(them.evade ?? 0) }, radDM(sh)], 8);
+  if (r.effect! < 0) { say(s, side, `${side === "player" ? "Our" : "Their"} tractor beam slides off.`, r, "miss"); return; }
+  s.tractor = { by: side, mount: m.id };
+  if (s.dogfight) s.dogfight.on = false;
+  say(s, side, `${side === "player" ? "Our tractor beam locks on to them" : "Their tractor beam locks on to us"}: ${side === "player" ? "they" : "we"} can't manoeuvre.`, r, "hit");
+}
+
+/** Breaking a tractor beam's hold (High Guard p34): Pilot against the operator's Gunner (capital), DM-2 for a large bay. */
+function breakFree(s: CombatState, side: Side): void {
+  const t = s.tractor;
+  if (!t || t.by === side || s.turns[side].pulled) return;
+  s.turns[side].pulled = true;
+  const holder = s.ships[t.by], m = holder.mounts.find((x) => x.id === t.mount), op = (m && holder.crew.gunners[holder.mounts.indexOf(m)]) ?? holder.crew.pilot;
+  const me = s.ships[side].crew.pilot;
+  const a = check(s, me.name, "Pilot: break the tractor beam", [{ label: "Pilot + DEX", dm: me.dm }, { label: "a large bay's beam", dm: (m?.groups[0]?.repulsor?.mult ?? 1) >= 5 ? -2 : 0 }, ...mdriveDM(s.ships[side]), radDM(s.ships[side])], 8);
+  const b = check(s, op.name, "Gunner (capital): hold the beam", [{ label: "Gunner + DEX", dm: op.dm }, radDM(holder)], 8);
+  if (a.total > b.total) { s.tractor = undefined; say(s, side, `${side === "player" ? "We tear" : "They tear"} free of the tractor beam (${a.total} against ${b.total}).`, a, "move"); }
+  else say(s, side, `${side === "player" ? "We can't" : "They can't"} break the tractor beam (${a.total} against ${b.total}).`, a, "move");
 }
 
 /** Why the ship can't jump out now, if it can't: the jump drive out, no power to divert to it, or the fuel gone (Core pp157, 170). */
 function jumpBlocked(s: CombatState): string | null {
   const me = s.ships.player;
   if ((me.crits.jdrive ?? 0) >= 2) return "The jump drive is out";
+  if ((me.globe?.flicker ?? 0) >= 6) return "No jumping inside the black globe";
   if ((me.crits.power ?? 0) >= 4) return "No power for the jump drive";
   if (s.jumpFuel && s.jumpFuel.aboard * (1 - me.fuelLost) < s.jumpFuel.need) return `Not enough fuel left for the jump (${s.jumpFuel.need} t)`;
   return null;
@@ -1345,5 +1694,27 @@ export const pirateActions = {
 };
 
 /** Help for combat/pirates.ts. */
-export const helpers = { thrustNow, canFire, inRange, bandIndex, sensorReach, RANGE_DM, MISSILE_FLIGHT, check, say };
+export const helpers = { thrustNow, canFire, inRange, bandIndex, sensorReach, RANGE_DM, MISSILE_FLIGHT, check, say, cantFire, warheadIn };
+
+/**
+ * The best reaction for the other side to an attack on it (combat/pirates.ts, targets.ts), beyond point defence,
+ * sand and dodging: screens against a meson gun, a fusion weapon or nuclear warheads; a repulsor or anti-torpedo
+ * missiles against a salvo. Null if none applies.
+ */
+export function heavyReaction(s: CombatState, p: Pending): Reaction | null {
+  const me = s.ships.pirate, turn = s.turns.pirate;
+  const manned = me.mounts.filter((m, i) => canFire(me, m) && me.crew.gunners[i] && !turn.used.includes(m.id));
+  if (p.salvo) {
+    const w = warheadOf(s.salvos.find((v) => v.id === p.salvo)?.warhead);
+    const rep = manned.find((m) => m.groups.some((g) => g.repulsor));
+    if (rep) return { how: "repulse", mount: rep.id };
+    const at = w.torpedo ? manned.find((m) => m.missiles > 0 && warheadIn(m).antiTorpedo) : undefined;
+    if (at) return { how: "antitorp", mount: at.id };
+    if (w.nuclear && (me.screens?.damper ?? 0) >= (w.dd ? 5 : 1) && !turn.screened) return { how: "screen" };
+    return null;
+  }
+  const g = s.ships.player.mounts.find((m) => m.id === p.mount)?.groups[p.group ?? 0];
+  if (!turn.screened && ((g?.meson && (me.screens?.meson ?? 0) > 0) || (g?.fusion && (me.screens?.damper ?? 0) > 0))) return { how: "screen" };
+  return null;
+}
 export type { Hand };

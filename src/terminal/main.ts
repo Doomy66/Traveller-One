@@ -30,7 +30,8 @@ import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance } from "../shared/combat/game";
 import { reportAttack, lawNow, watchText, watchElsewhere, lawShips, authorityOf, migrateLaw } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
-import { critEffect, thrustNow, repairable, outcomeText, type CombatState } from "../shared/combat/engine";
+import { critEffect, thrustNow, repairable, outcomeText, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
+import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
 import {
@@ -487,6 +488,8 @@ function standDown(g: GameState): GameState {
   return engageJump(after, u, here, next, plot.target, { insideShadow, extra: [
     { label: "in a hurry, in a fight", dm: -2 },
     ...((c.ships.player.crits.jdrive ?? 0) === 1 ? [{ label: "jump drive damaged", dm: -2 }] : []),
+    // A jumpbreaker missile's hit, this round or last (High Guard p37).
+    ...(c.jumpbreaker !== undefined && c.jumpbreaker >= c.round - 1 ? [{ label: "jumpbreaker", dm: -8 }] : []),
   ] });
 }
 
@@ -1733,15 +1736,16 @@ function weaponsStatusHtml(g: GameState): string {
   const range = (r: string | null) => r ? BAND_NAME[r as Band] : "special";
   const rows = sh.mounts.map((m, i) => {
     const gunner = sh.crew.gunners[i];
-    const ammo = [m.groups.some((x) => x.sand) ? `sand ${m.sand}` : "", m.groups.some((x) => x.missile) ? `missiles ${m.missiles}` : ""].filter(Boolean).join(", ");
-    return `<tr><td>${esc(m.label)}</td><td>${m.groups.map((x) => `${x.count > 1 ? `${x.count} × ` : ""}${esc(x.label)}${x.sand ? "" : ` <span class="m">${range(x.range)}${x.dice ? `, ${x.dice}D` : ""}</span>`}`).join("<br>") || "empty"}</td>
+    const ammo = ammoText(m);
+    return `<tr><td>${esc(m.label)}</td><td>${m.groups.map((x) => `${x.count > 1 ? `${x.count} × ` : ""}${esc(x.label)}${x.sand ? "" : ` <span class="m">${range(x.range)}${x.dice ? `, ${x.dice}D${x.multiple > 1 ? ` ×${x.multiple}` : ""}` : ""}</span>`}`).join("<br>") || "empty"}</td>
       <td>${gunner ? `${esc(gunner.name)} <span class="m">Gunner ${gunner.dm >= 0 ? "+" : ""}${gunner.dm}</span>` : `<span class="loss">nobody</span>`}</td><td>${ammo || "—"}</td>
       <td>${m.state === "ok" ? "ready" : `<span class="loss">${m.state}</span>`}</td></tr>`;
   }).join("");
   const st = sh.stores ?? { sand: 0, missiles: 0 };
   return `<h3 style="margin-top:0">Our weapons</h3>
     ${sh.mounts.length ? `<table class="trade"><tr><th>Mount</th><th>Weapons</th><th>Gunner</th><th>Loaded</th><th>State</th></tr>${rows}</table>` : `<p class="note">The ship carries no weapons.</p>`}
-    <p class="m">Magazine: ${st.sand} sand canisters, ${st.missiles} missiles · Fire Control/${sh.fireControl ?? 0} · Evade/${sh.evade ?? 0} · armour ${sh.armour} · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)})</p>`;
+    ${defencesText(sh) ? `<p class="m">Defences: ${esc(defencesText(sh))}</p>` : ""}
+    <p class="m">Magazine: ${st.sand} sand canisters, ${st.missiles} missiles${Object.entries(st.ord ?? {}).filter(([, n]) => n > 0).map(([k, n]) => `, ${n} ${esc(warheadOf(k).label.toLowerCase())}s`).join("")} · Fire Control/${sh.fireControl ?? 0} · Evade/${sh.evade ?? 0} · armour ${sh.armour} · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)})</p>`;
 }
 
 /** What came of the last fight, shown at Weapons until dismissed. */

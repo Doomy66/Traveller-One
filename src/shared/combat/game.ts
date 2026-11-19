@@ -15,11 +15,10 @@ import type { CrewMember } from "../crew";
 import { setPaused, passTime, stopFastForward, type GameState, type Lot, type ShipState } from "../game";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
-import { TURRET_WEAPONS } from "@shipdesign/rules/weapons";
 import { act, actions, run, startCombat, outcomeText, playerOpens, type CombatState } from "./engine";
 import { foeOf, type FoeId } from "./foes";
 import { contactShip, mindOf } from "./targets";
-import { pirateShip, playerShip, type Band } from "./ships";
+import { mountPrice, pirateShip, playerShip, type Band } from "./ships";
 import { cargoTons } from "../trade/market";
 import { levelOf } from "../software";
 import { piracyCourt } from "../trade/contraband";
@@ -315,12 +314,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   const prizeable = foe.id !== "merchant" && foe.id !== "patrol";
   if ((o === "pirates destroyed" || (o === "pirates disabled" && prizeable)) && !ship.event) {
     const prize = o === "pirates disabled", victim = !!c.lawful;
-    const mountCost = (n: number) => (n >= 3 ? 1 : n === 2 ? 0.5 : 0.2);
-    const turrets = them.mounts.map((m) => {
-      const weapons = m.groups.reduce((t, x) => t + x.count, 0);
-      const mcr = m.groups.reduce((t, x) => t + (x.kind === "barbette" ? 5 : TURRET_WEAPONS[x.kind].cost) * x.count, 0) + mountCost(weapons);
-      return { label: m.label, value: Math.round(mcr * 1_000_000), state: m.state };
-    });
+    const turrets = them.mounts.map((m) => ({ label: m.label, value: mountPrice(m), state: m.state }));
     ship.event = { id: `${g.at}|${c.seed}|pirate`, kind: "salvage", title: prize ? `Prize: the ${them.type} ${them.name}` : `Salvage: the ${them.type} ${them.name}`,
       pirate: { prize, ship: `${them.type} ${them.name}`, turrets, ...(victim ? { victim } : {}) },
       text: prize ? `The ${them.name} is crippled and her crew have surrendered. Taking her means a bounty for the crew and a finder's share when the authorities impound the ship.`

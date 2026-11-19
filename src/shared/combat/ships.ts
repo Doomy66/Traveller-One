@@ -16,8 +16,11 @@
 import { FOES, type Foe } from "./foes";
 import { parse } from "@shipdesign/io/save";
 import { sheet } from "@shipdesign/engine/sheet";
+import { CAPACITORS } from "@shipdesign/rules/screens";
+import { STEALTH_TYPES } from "@shipdesign/rules/hull";
 import type { Design } from "@shipdesign/engine/design";
-import { TURRET_WEAPONS, type TurretWeapon } from "@shipdesign/rules/weapons";
+import { BARBETTES, BAY_SIZES, BAY_WEAPONS, POINT_DEFENCE, SPINAL_WEAPONS, TURRET_WEAPONS, type TurretWeapon } from "@shipdesign/rules/weapons";
+import { ordnanceKey } from "./ordnance";
 import { DESIGNS } from "../ship";
 import { skillOf, type CrewMember } from "../crew";
 import { seatsFor, roleStation } from "../looks";
@@ -51,7 +54,30 @@ export interface WeaponGroup {
   sand: boolean;
   /** An ion weapon (High Guard p30): a hit ignores armour and drains the target's Power instead of its hull. */
   ion?: boolean;
+  /** What one costs new, MCr (a turret weapon's is in the table). */
+  mcr?: number;
+  /** Radiation (High Guard p31): the crew suffer, DM-1 to everything for every 10% of the hull it takes (40% shielded). */
+  radiation?: boolean;
+  /** A meson gun: armour and radiation shielding are nothing to it; meson screens are. */
+  meson?: boolean;
+  /** A fusion weapon: nuclear dampers work against it. */
+  fusion?: boolean;
+  /** Orbital Bombardment DM-12, Orbital Strike DM-8, against a ship that can manoeuvre (High Guard p30). */
+  bombard?: number;
+  /** A spinal particle (3) or railgun (2): damage less this % a point of armour, instead of the armour. */
+  armourPct?: number;
+  /** A torpedo launcher (missile is set too), and an orbital strike missile bay's kinetic missiles. */
+  torpedo?: boolean;
+  kinetic?: boolean;
+  /** A repulsor bay (High Guard p34): deflects salvos (1D × Effect × mult missiles), or holds a ship up to `holds` tons. */
+  repulsor?: { mult: number; holds: number };
 }
+
+/** A point defence battery (High Guard p41): Intercept dice against salvos, no gunner; gauss ones 12 rounds of fire. */
+export interface Battery { label: string; dice: number; gauss: boolean; rounds?: number }
+
+/** The magazine: sand canisters, standard missiles, and other missiles and torpedoes by type (ordnance.ts keys). */
+export interface Stores { sand: number; missiles: number; ord?: Record<string, number> }
 
 /** A turret, fixed mount or barbette: one gunner, one type firing a round. */
 export interface Mount {
@@ -70,6 +96,13 @@ export interface Mount {
   fixed?: boolean;
   /** A weapon bay (High Guard p31): its magazine is its own, not shared out with the turrets'. */
   bay?: boolean;
+  /** A spinal mount (High Guard p34). */
+  spinal?: boolean;
+  /** Missiles (or torpedoes) it holds full; what type is loaded (ordnance.ts; standard if not said). */
+  cap?: number;
+  warhead?: string;
+  /** Attacks left, for a weapon with only so many rounds (railguns, mass drivers). */
+  shots?: number;
   /** Damaged by a critical hit: DM-1 (a Severity 1 weapon hit), out of action, or gone. */
   state: "ok" | "damaged" | "disabled" | "destroyed";
 }
@@ -98,6 +131,8 @@ export interface Crew {
   marines?: number;
   /** The best at a boarding fight: Gun Combat or Melee and the characteristic. */
   boarders: Hand;
+  /** Who angles the screens (Gunner (screen), High Guard p41), if the ship has any. */
+  screens?: Hand;
 }
 
 /** For each duty, who aboard could take it, best first: whoever is next when the one doing it goes down. */
@@ -169,8 +204,20 @@ export interface CombatShip {
   /** Ship software (Core p161): Fire Control/n, DM+n to the gunners' attacks each round; Evade/n, DM-n to every attack on the ship. */
   fireControl?: number;
   evade?: number;
-  /** Reloads in the magazine: sand canisters and missiles beyond those in the turrets. */
-  stores?: { sand: number; missiles: number };
+  /** Reloads in the magazine: sand canisters and missiles beyond those in the turrets, and other ordnance by type. */
+  stores?: Stores;
+  /** Point defence batteries, and screens (High Guard pp40-43): meson screens and nuclear dampers. */
+  batteries?: Battery[];
+  screens?: { meson: number; damper: number };
+  /** A black globe generator (High Guard p42): capacitors (points of damage), what they hold, and the flicker rate (0 off, 6 on). */
+  globe?: { capacity: number; stored: number; flicker: number; discharge: number; offRound?: number };
+  /** Radiation shielding (High Guard p31), and the hull lost to radiation weapons: unshielded (meson) and shielded. */
+  shielded?: boolean;
+  radLost?: number;
+  /** Stealth (High Guard p15): DM against the enemy's sensor checks on the ship. */
+  stealthDM?: number;
+  /** Hit by a shockwave missile: no sand until the end of this round. */
+  noSandUntil?: number;
   /** Who is aboard (the player's ship), and the damage crew hits did to each of them (injury.ts lands it after the fight). */
   people?: string[];
   injuries?: { name: string; dmg: number }[];
@@ -201,7 +248,8 @@ function groupOf(kind: TurretWeapon, count: number): WeaponGroup {
   const ap = r.traits.map((t) => /AP (\d+)/.exec(t)?.[1]).find(Boolean);
   const range = r.range === "special" ? null : (r.range as Band);
   return {
-    kind, label: r.label, count, range, dice: dice ? Number(dice) : 0,
+    kind, label: r.label, count, range, dice: dice ? Number(dice) : 0, mcr: r.cost,
+    ...(r.traits.includes("Radiation") ? { radiation: true } : {}), ...(kind === "fusionGun" ? { fusion: true } : {}),
     hitDM: kind === "pulseLaser" ? 2 : kind === "beamLaser" ? 4 : kind === "laserDrill" ? -3 : 0,
     ap: ap ? Number(ap) : 0, multiple: 1,
     laser: kind === "pulseLaser" || kind === "beamLaser", missile: kind === "missileRack", sand: kind === "sandcaster",
@@ -211,14 +259,46 @@ function groupOf(kind: TurretWeapon, count: number): WeaponGroup {
 /** A weapon group for a turret weapon (pirates' own fittings). */
 export const groupOfWeapon = (kind: TurretWeapon, count: number): WeaponGroup => groupOf(kind, count);
 
-/** The mounts a design carries: turrets and fixed mounts (each weapon type a group), and barbettes. */
-function mountsOf(design: Design, armEmpty: boolean): { mounts: Mount[]; stores: { sand: number; missiles: number } } {
-  const out: Mount[] = [];
+/** A heavy weapon's group (a barbette, bay or spinal mount): one weapon, its damage multiple and traits. */
+function heavy(label: string, dice: number, range: Band, multiple: number, mcr: number, traits: Partial<WeaponGroup> = {}): WeaponGroup {
+  return { kind: "barbette", label, count: 1, range, dice, hitDM: 0, ap: 0, multiple, laser: false, missile: false, sand: false, mcr, ...traits };
+}
+
+/** A launcher's group: `n` missiles (or torpedoes) a salvo. */
+function launcher(label: string, n: number, mcr: number, torpedo = false, kinetic = false): WeaponGroup {
+  return { ...groupOf("missileRack", n), label, count: n, mcr, ...(torpedo ? { torpedo: true, dice: 6 } : {}), ...(kinetic ? { kinetic: true, dice: 3 } : {}) };
+}
+
+/** Traits as High Guard prints them, for a heavy weapon's group. */
+function traitsOf(traits: readonly string[]): Partial<WeaponGroup> {
+  const ap = traits.map((t) => /AP (\d+)/.exec(t)?.[1]).find(Boolean);
+  return {
+    ...(ap ? { ap: Number(ap) } : {}),
+    ...(traits.includes("AP ∞") || traits.includes("AP") ? { meson: true } : {}),
+    ...(traits.includes("Radiation") ? { radiation: true } : {}),
+    ...(traits.includes("Ion") ? { ion: true } : {}),
+    ...(traits.includes("Orbital Bombardment") ? { bombard: -12 } : traits.includes("Orbital Strike") ? { bombard: -8 } : {}),
+  };
+}
+
+/**
+ * The mounts a design carries (High Guard pp27-41): turrets and fixed mounts (each weapon type a group), barbettes,
+ * bays of every size and weapon, spinal mounts; and apart from the mounts, point defence batteries and screens.
+ */
+function mountsOf(design: Design, armEmpty: boolean): { mounts: Mount[]; stores: Stores; batteries: Battery[]; screens: { meson: number; damper: number } } {
+  const out: Mount[] = [], batteries: Battery[] = [], screens = { meson: 0, damper: 0 };
   const sandHeld = (design.ordnance ?? []).reduce((t, o) => t + ("canister" in o ? o.count : 0), 0);
-  const missilesHeld = (design.ordnance ?? []).reduce((t, o) => t + ("missile" in o ? o.count : 0), 0);
+  // Ordnance bought beyond the launchers' own loads: standard missiles, and every other type by its key (ordnance.ts).
+  const ord: Record<string, number> = {};
+  for (const o of design.ordnance ?? []) if (!("canister" in o)) { const k = ordnanceKey(o); ord[k] = (ord[k] ?? 0) + o.count; }
+  const missilesHeld = ord.standard ?? 0;
+  delete ord.standard;
+  const add = (m: Omit<Mount, "id" | "sand" | "missiles" | "state"> & Partial<Pick<Mount, "missiles">>) =>
+    out.push({ id: `m${out.length}`, sand: 0, missiles: 0, state: "ok", ...m });
   for (const w of design.weapons ?? []) {
     const n = "quantity" in w && w.quantity ? w.quantity : 1;
     for (let k = 0; k < n; k++) {
+      const no = out.length + 1;
       if (w.kind === "turret") {
         let weapons = [...(w.weapons ?? [])];
         if (!weapons.length && armEmpty) weapons = ["pulseLaser", "sandcaster"];
@@ -226,47 +306,63 @@ function mountsOf(design: Design, armEmpty: boolean): { mounts: Mount[]; stores:
         const counts = new Map<TurretWeapon, number>();
         for (const x of weapons) counts.set(x, (counts.get(x) ?? 0) + 1);
         const groups = [...counts].map(([kind, c]) => groupOf(kind, c));
-        const label = `${w.mount === "fixed" ? "Fixed mount" : `${w.mount[0]!.toUpperCase()}${w.mount.slice(1)} turret`} ${out.length + 1}`;
-        out.push({ id: `m${out.length}`, label, groups, sand: 0, missiles: 0, state: "ok", ...(w.mount === "fixed" ? { fixed: true } : {}) });
-      } else if (w.kind === "barbette" && (w.weapon === "plasma" || w.weapon === "fusion" || w.weapon === "railgun")) {
-        // More barbettes (High Guard p29), Medium range, ×3: plasma 4D AP 2, fusion 5D AP 3, railgun 3D AP 5.
-        const [label, dice, ap] = w.weapon === "plasma" ? ["Plasma barbette", 4, 2] as const : w.weapon === "fusion" ? ["Fusion barbette", 5, 3] as const : ["Railgun barbette", 3, 5] as const;
-        out.push({ id: `m${out.length}`, label: `Barbette ${out.length + 1}`, groups: [{ kind: "barbette", label, count: 1, range: "medium", dice, hitDM: 0, ap, multiple: 3,
-          laser: false, missile: false, sand: false }], sand: 0, missiles: 0, state: "ok" });
-      } else if (w.kind === "bay" && (w.size === "small" || w.size === "medium")) {
-        // Weapon bays (High Guard p31): damage ×10 for a small bay, ×20 for a medium; a missile bay launches
-        // 12 or 24 missiles at a time (missiles take no multiple), with enough for six salvos.
-        const small = w.size === "small", mult = small ? 10 : 20, label = `${small ? "Small" : "Medium"} bay ${out.length + 1}`;
-        const direct = (name: string, dice: number, range: Band, ap: number, ion = false) => out.push({ id: `m${out.length}`, label, bay: true,
-          groups: [{ kind: "barbette", label: name, count: 1, range, dice, hitDM: 0, ap, multiple: mult, laser: false, missile: false, sand: false, ...(ion ? { ion: true } : {}) }],
-          sand: 0, missiles: 0, state: "ok" });
-        if (w.weapon === "particleBeam") direct("Particle beam bay", 6, "veryLong", 0);
-        else if (w.weapon === "ionCannon") direct("Ion cannon bay", small ? 6 : 8, "medium", 0, true);
-        else if (w.weapon === "fusionGun") direct("Fusion gun bay", small ? 6 : 7, "medium", 6);
-        else if (w.weapon === "missile") {
-          const n = small ? 12 : 24;
-          out.push({ id: `m${out.length}`, label, bay: true, groups: [{ ...groupOf("missileRack", n), label: "Missile bay" }], sand: 0, missiles: n * 6, state: "ok" });
+        const label = `${w.mount === "fixed" ? "Fixed mount" : `${w.mount[0]!.toUpperCase()}${w.mount.slice(1)} turret`} ${no}`;
+        add({ label, groups, ...(w.mount === "fixed" ? { fixed: true } : {}), ...(groups.some((g) => g.missile) ? { cap: 12 * groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0) } : {}) });
+      } else if (w.kind === "barbette") {
+        // Barbettes (High Guard pp29-31): damage after armour ×3. Lasers keep their DM to hit; missiles five a salvo
+        // (25 held), torpedoes one (3 held); a railgun has 12 attacks.
+        const r = BARBETTES[w.weapon], dice = Number(/^(\d+)D/.exec(r.damage)?.[1] ?? 0), label = `Barbette ${no}`;
+        if (w.weapon === "missile") add({ label, groups: [launcher("Missile barbette", 5, r.cost)], cap: 25, missiles: 25 });
+        else if (w.weapon === "torpedo") add({ label, groups: [launcher("Torpedo barbette", 1, r.cost, true)], cap: 3, missiles: 3, warhead: "t:standard" });
+        else {
+          const laser = w.weapon === "pulseLaser" || w.weapon === "beamLaser";
+          add({ label, groups: [heavy(r.label, dice, r.range as Band, 3, r.cost, {
+            ...traitsOf(r.traits), ...(laser ? { laser: true, hitDM: w.weapon === "pulseLaser" ? 2 : 4 } : {}), ...(w.weapon === "fusion" ? { fusion: true } : {}) })],
+            ...(w.weapon === "railgun" ? { shots: 12 } : {}) });
         }
-      } else if (w.kind === "barbette" && w.weapon === "ionCannon") {
-        // The ion cannon barbette (High Guard p29): Medium range, 7D, ×3, and the Ion trait.
-        out.push({ id: `m${out.length}`, label: `Barbette ${out.length + 1}`, groups: [{
-          kind: "barbette", label: "Ion cannon barbette", count: 1, range: "medium", dice: 7, hitDM: 0, ap: 0, multiple: 3,
-          laser: false, missile: false, sand: false, ion: true }], sand: 0, missiles: 0, state: "ok" });
-      } else if (w.kind === "barbette" && (w.weapon === "pulseLaser" || w.weapon === "beamLaser" || w.weapon === "particle")) {
-        // The direct-fire barbettes; damage after armour ×3 (High Guard p29).
-        const base = groupOf(w.weapon === "particle" ? "particleBeam" : w.weapon, 1);
-        const dice = w.weapon === "pulseLaser" ? 3 : w.weapon === "beamLaser" ? 2 : 4;
-        out.push({ id: `m${out.length}`, label: `Barbette ${out.length + 1}`, groups: [{ ...base, kind: "barbette", label: `${base.label} barbette`, dice, multiple: 3 }], sand: 0, missiles: 0, state: "ok" });
+      } else if (w.kind === "bay") {
+        // Weapon bays (High Guard pp31-34): ×10, ×20, ×100. Missile bays 12, 24 or 120 a salvo, torpedo bays 3, 6
+        // or 30, each with 12 salvos; railgun bays 12 attacks, mass drivers 6. A repulsor deflects salvos or holds a ship.
+        const r = BAY_WEAPONS[w.size][w.weapon], mult = BAY_SIZES[w.size].damageMultiple, size = w.size;
+        const label = `${size[0]!.toUpperCase()}${size.slice(1)} bay ${no}`, dice = Number(/^(\d+)D/.exec(r.damage)?.[1] ?? 0);
+        const salvo = (a: number, b: number, c: number) => (size === "small" ? a : size === "medium" ? b : c);
+        if (w.weapon === "missile" || w.weapon === "orbitalStrikeMissile") {
+          const per = salvo(12, 24, 120), kinetic = w.weapon === "orbitalStrikeMissile";
+          add({ label, bay: true, groups: [launcher(kinetic ? "Orbital strike missile bay" : "Missile bay", per, r.cost, false, kinetic)], cap: per * 12, missiles: per * 12, ...(kinetic ? { warhead: "kinetic" } : {}) });
+        } else if (w.weapon === "torpedo") {
+          const per = salvo(3, 6, 30);
+          add({ label, bay: true, groups: [launcher("Torpedo bay", per, r.cost, true)], cap: per * 12, missiles: per * 12, warhead: "t:standard" });
+        } else if (w.weapon === "repulsor") {
+          add({ label, bay: true, groups: [heavy("Repulsor bay", 0, "short", 1, r.cost, { repulsor: { mult: salvo(1, 2, 5), holds: salvo(100, 200, 800) } })] });
+        } else {
+          add({ label, bay: true, groups: [heavy(r.label, dice, r.range as Band, mult, r.cost, { ...traitsOf(r.traits), ...(w.weapon === "fusionGun" ? { fusion: true } : {}) })],
+            ...(w.weapon === "railgun" ? { shots: 12 } : w.weapon === "massDriver" || w.weapon === "orbitalStrikeMassDriver" ? { shots: 6 } : {}) });
+        }
+      } else if (w.kind === "spinal") {
+        // A spinal mount (High Guard pp34-36): its damage per multiple of its base size, ×1,000. A particle spinal
+        // loses 3% a point of armour instead of the armour itself, a railgun 2%; a railgun has 5 rounds.
+        const r = SPINAL_WEAPONS[w.weapon], mult = Math.max(1, w.multiple);
+        add({ label: `Spinal mount ${no}`, spinal: true, groups: [heavy(`${r.label}${mult > 1 ? ` (${mult}×)` : ""}`, r.damageDice * mult, r.range as Band, 1000, r.cost * mult, {
+          ...traitsOf(r.traits), ...(w.weapon === "particle" ? { armourPct: 3 } : w.weapon === "railgun" ? { armourPct: 2, ap: 0 } : {}) })],
+          ...(w.weapon === "railgun" ? { shots: 5 } : {}) });
+      } else if (w.kind === "pointDefence") {
+        // Point defence batteries (p41): no gunner, they thin every salvo that reaches the ship by their Intercept.
+        const r = POINT_DEFENCE[w.battery][w.type], dice = Number(/(\d+)D/.exec(r.intercept)?.[1] ?? 2);
+        batteries.push({ label: `${r.label.replace("Point Defence ", "Point defence ").replace(" Battery", " battery")}${n > 1 ? ` ${k + 1}` : ""}`, dice, gauss: w.battery === "gauss", ...(w.battery === "gauss" ? { rounds: 12 } : {}) });
+      } else if (w.kind === "screen") {
+        if (w.screen === "mesonScreen") screens.meson++; else screens.damper++;
       }
     }
   }
-  // Sand and missiles shared out among the mounts that use them: 20 canisters and 12 missiles a turret at most.
-  const sanders = out.filter((m) => m.groups.some((g) => g.sand)), racks = out.filter((m) => !m.bay && m.groups.some((g) => g.missile));
+  // Sand and missiles shared out among the turrets that use them: 20 canisters and 12 missiles a rack at most.
+  // (Barbettes and bays come loaded with their own.)
+  const sanders = out.filter((m) => m.groups.some((g) => g.sand)), turretRacks = out.filter((m) => !m.bay && !m.spinal && !/^Barbette/.test(m.label) && m.groups.some((g) => g.missile));
   for (const m of sanders) m.sand = Math.min(20, Math.ceil((sandHeld || 20 * sanders.length) / sanders.length));
-  for (const m of racks) m.missiles = Math.min(12, Math.ceil((missilesHeld || 12 * racks.length) / racks.length));
+  for (const m of turretRacks) m.missiles = Math.min(m.cap ?? 12, Math.ceil((missilesHeld || (m.cap ?? 12) * turretRacks.length) / turretRacks.length));
   // Whatever the design carries beyond that is in the magazine, for reloading (Core p172).
-  const loaded = (k: "sand" | "missiles") => out.reduce((t, m) => t + m[k], 0);
-  return { mounts: out, stores: { sand: Math.max(0, sandHeld - loaded("sand")), missiles: Math.max(0, missilesHeld - loaded("missiles")) } };
+  const loadedSand = out.reduce((t, m) => t + m.sand, 0), loadedMissiles = turretRacks.reduce((t, m) => t + m.missiles, 0);
+  return { mounts: out, batteries, screens,
+    stores: { sand: Math.max(0, sandHeld - loadedSand), missiles: Math.max(0, missilesHeld - loadedMissiles), ...(Object.keys(ord).length ? { ord } : {}) } };
 }
 
 export function shipOfDesign(design: Design, name: string, armEmpty: boolean): Omit<CombatShip, "crew"> {
@@ -281,10 +377,27 @@ export function shipOfDesign(design: Design, name: string, armEmpty: boolean): O
       return { available: s.powerAvailable, basic, perThrust, rest: Math.max(0, all - basic - perThrust * thrust) };
     })(),
     armour: s.armourProtection, armourMax: s.armourProtection, thrust, sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,
-    ...(() => { const m = mountsOf(design, armEmpty); return { mounts: m.mounts, stores: m.stores }; })(), hold: s.cargoTons, crits: {}, fuelLost: 0, cargoLost: 0, hurt: 0,
+    ...(() => {
+      const m = mountsOf(design, armEmpty);
+      return { mounts: m.mounts, stores: m.stores, ...(m.batteries.length ? { batteries: m.batteries } : {}), ...(m.screens.meson || m.screens.damper ? { screens: m.screens } : {}) };
+    })(),
+    ...(design.hull.options?.includes("radiationShielding") ? { shielded: true } : {}),
+    ...(design.hull.stealth ? { stealthDM: STEALTH_TYPES[design.hull.stealth].dm } : {}),
+    ...(design.weapons?.some((w) => w.kind === "blackGlobe") ? { globe: globeOf(design, s) } : {}),
+    hold: s.cargoTons, crits: {}, fuelLost: 0, cargoLost: 0, hurt: 0,
     fireControl: design.software?.find((x) => x.software === "fireControl")?.level ?? 0,
     evade: design.software?.find((x) => x.software === "evade")?.level ?? 0,
   };
+}
+
+/**
+ * A black globe's capacitors (High Guard pp42-43): a fifth of the jump drive's tons and any bought, 50 points of
+ * damage a ton; switched off, they discharge 1% of the ship's tons × 10% of the power plant's tons a round.
+ */
+function globeOf(design: Design, s: ReturnType<typeof sheet>): NonNullable<CombatShip["globe"]> {
+  const tonsOf = (key: string) => s.lines.filter((l) => l.key === key).reduce((t, l) => t + (l.tons ?? 0), 0);
+  const capacitorTons = tonsOf("jump") * CAPACITORS.fromJumpDrive + (design.extraCapacitorTons ?? 0);
+  return { capacity: Math.round(capacitorTons * CAPACITORS.absorbsPerTon), stored: 0, flicker: 0, discharge: Math.max(1, Math.round(s.hullTons * 0.01 * tonsOf("powerPlant") * 0.1)) };
 }
 
 /** A crew member's DM for a skill: their level (−3 untrained) plus the best of these characteristics' DMs. */
@@ -353,6 +466,7 @@ export function playerCrew(crew: readonly CrewMember[], mounts: number): Crew {
     leadership: handOf(captain, "Leadership", undefined, ["SOC"]),
     aboard: crew.length, fighters: crew.filter(canFight).length, marines: crew.filter((m) => postsOf(m).includes("marine")).length,
     boarders: crew.map(boarderHand).reduce((a, b) => (b.dm > a.dm ? b : a), { name: "nobody", dm: -3, skill: -3 }),
+    screens: bestHand(crew, "Gunner", "screen", ["DEX"]),
   };
 }
 
@@ -414,11 +528,13 @@ export function playerShip(designText: string, name: string, crew: readonly Crew
   return ship;
 }
 
-/** What a mount and its weapons cost new, Cr (High Guard p28; a barbette about MCr5). */
+/** What a mount and its weapons cost new, Cr (High Guard pp28-36: the turret, or a barbette's, bay's or spinal's own price). */
 export function mountPrice(m: Mount): number {
+  const heavy = m.bay || m.spinal || m.groups.some((x) => x.kind === "barbette" || x.torpedo || x.label.includes("barbette"));
+  if (heavy) return Math.round(m.groups.reduce((t, x) => t + (x.mcr ?? 5), 0) * 1_000_000);
   const weapons = m.groups.reduce((t, x) => t + x.count, 0);
   const mount = m.fixed ? 0.1 : weapons >= 3 ? 1 : weapons === 2 ? 0.5 : 0.2;
-  const mcr = m.groups.reduce((t, x) => t + (x.kind === "barbette" ? 5 : TURRET_WEAPONS[x.kind].cost) * x.count, 0) + mount;
+  const mcr = m.groups.reduce((t, x) => t + (x.mcr ?? (x.kind === "barbette" ? 5 : TURRET_WEAPONS[x.kind].cost)) * x.count, 0) + mount;
   return Math.round(mcr * 1_000_000);
 }
 

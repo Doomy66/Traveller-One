@@ -9,7 +9,7 @@
  * every change to the game, which would restart the animations, so the page
  * puts this view's own elements back each time and calls update().
  */
-import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, type Action, type CombatState, type LogLine, type Side } from "../shared/combat/engine";
+import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, ammoText, defencesText, type Action, type CombatState, type LogLine, type Side } from "../shared/combat/engine";
 import { BANDS, BAND_NAME, LOCATION_NAME, type Band, type Location } from "../shared/combat/ships";
 import { drawRings, plotRadius } from "./rangeplot";
 
@@ -183,12 +183,16 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
   const shipPanel = (s: CombatState, who: Side) => {
     const sh = s.ships[who], ours = who === "player";
     const crits = (Object.entries(sh.crits) as [Location, number][]).filter(([, v]) => v > 0);
-    const mounts = sh.mounts.map((m) => `${esc(m.label)}${m.state !== "ok" ? ` <span class="loss">${m.state}</span>` : ""}${m.sand ? ` <span class="m">sand ${m.sand}</span>` : ""}${m.groups.some((g) => g.missile) ? ` <span class="m">missiles ${m.missiles}</span>` : ""}`).join("<br>");
+    const mounts = sh.mounts.map((m) => `${esc(m.label)}${m.state !== "ok" ? ` <span class="loss">${m.state}</span>` : ""}${ammoText(m) ? ` <span class="m">${esc(ammoText(m))}</span>` : ""}`).join("<br>");
+    const defences = defencesText(sh), held = s.tractor && s.tractor.by !== who;
     return `<div class="cship ${who}"><p class="world"><b>${esc(sh.name)}</b> <span class="m">${esc(sh.type)}, ${sh.tons} t</span></p>
       <dl><dt>Hull</dt><dd>${sh.hull} of ${sh.hullMax}</dd><dt>Armour</dt><dd>${sh.armour}</dd>
         <dt>Thrust</dt><dd>${thrustNow(s, who)}${ours && s.turns.player.evade ? ` <span class="m">${s.turns.player.evade} kept to dodge</span>` : ""}</dd>
         <dt>Lock</dt><dd>${s.locks[who] ? `on ${ours ? "them" : "us"}` : "none"}</dd>
         ${mounts ? `<dt>Weapons</dt><dd>${mounts}</dd>` : ""}
+        ${defences ? `<dt>Defences</dt><dd>${esc(defences)}</dd>` : ""}
+        ${held ? `<dt>Held</dt><dd><span class="loss">in ${ours ? "their" : "our"} tractor beam</span></dd>` : ""}
+        ${sh.radLost && Math.floor(sh.radLost) ? `<dt>Radiation</dt><dd><span class="loss">DM−${Math.floor(sh.radLost)} to everything</span></dd>` : ""}
         ${crits.length ? `<dt>Damage</dt><dd>${crits.map(([k, v]) => `<span class="loss">${LOCATION_NAME[k]} ${v}</span>`).join(", ")}</dd>` : ""}
         ${ours && sh.down?.length ? `<dt>Down</dt><dd><span class="loss">${sh.down.map(esc).join(", ")}</span></dd>` : ""}</dl></div>`;
   };

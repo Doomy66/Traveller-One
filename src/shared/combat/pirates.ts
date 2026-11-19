@@ -24,15 +24,15 @@
  */
 import { foeOf } from "./foes";
 import { LOCATIONS, type Location } from "./ships";
-import { breakOff, dock, helpers, pirateActions, pointDefence, type CombatState, type Pending, type PirateMind, type Reaction } from "./engine";
+import { breakOff, dock, heavyReaction, helpers, pirateActions, pointDefence, type CombatState, type Pending, type PirateMind, type Reaction } from "./engine";
 
-const { thrustNow, canFire, inRange, bandIndex, sensorReach } = helpers;
+const { thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire } = helpers;
 const { lockOn, breakOurs, fixIt, jamIt, board } = pirateActions;
 
 /** What a ship's guns are worth at this range: dice a round, as a rough measure of who outguns whom. */
 function firepower(s: CombatState, side: "player" | "pirate"): number {
   const sh = s.ships[side];
-  return sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.missile ? 4 : inRange(g, s.range) || g.range !== null ? g.dice * g.count : 0), 0), 0);
+  return sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.missile ? 4 * g.count : inRange(g, s.range) || g.range !== null ? g.dice * g.count * g.multiple : 0), 0), 0);
 }
 
 /** Holding fire, they call again for the ship to heave to: once a round. */
@@ -102,11 +102,18 @@ export const PIRATES: PirateMind = {
       if (s.salvos.some((v) => v.from === "player" && v.seen) && m.groups.some((g) => g.laser) && sh.mounts.filter((x) => !used.includes(x.id) && x.groups.some((g) => g.laser)).length === 1) continue;
       for (const [k, g] of m.groups.entries()) {
         if (g.sand) continue;
-        if (g.missile) {
-          if (!close && m.missiles > 0) return { mount: m.id, group: k, called: null, launch: true };
+        // A tractor beam on a ship they can hold: then they can board at leisure (High Guard p34).
+        if (g.repulsor) {
+          if (!s.tractor && bandIndex(s.range) <= bandIndex("short") && them.tons <= Math.min(g.repulsor.holds, sh.tons)) return { mount: m.id, group: k, called: null, tractor: true };
           continue;
         }
-        if (!inRange(g, s.range)) continue;
+        if (g.missile) {
+          // Anti-torpedo missiles are kept for torpedoes.
+          if (!close && m.missiles > 0 && !helpers.warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true };
+          continue;
+        }
+        // Ortillery weapons are no use against a ship under way; nor a weapon out of rounds, or a spinal mount on a small ship.
+        if (!inRange(g, s.range) || cantFire(s, "pirate", m, g) || g.bombard) continue;
         // Up close, shots to disable: the drive until it's out, then the guns.
         const called: Location | null = close ? (driveOut ? "weapon" : "mdrive") : null;
         return { mount: m.id, group: k, called };
@@ -132,6 +139,8 @@ export const PIRATES: PirateMind = {
 
   react(s, p: Pending): Reaction {
     const me = s.ships.pirate, turn = s.turns.pirate;
+    const heavy = heavyReaction(s, p);
+    if (heavy && (heavy.how !== "repulse" || !me.mounts.some((m, i) => canFire(me, m) && me.crew.gunners[i] && !turn.used.includes(m.id) && pointDefence(m)))) return heavy;
     const manned = me.mounts.filter((m, i) => canFire(me, m) && me.crew.gunners[i]);
     if (p.salvo) {
       const pd = manned.find((m) => !turn.used.includes(m.id) && !turn.sanded.includes(m.id) && pointDefence(m));

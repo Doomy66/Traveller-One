@@ -80,7 +80,7 @@ export function contactShip(c: { name: string; kind: ContactKind }, r: () => num
 }
 
 const armed = (sh: CombatShip) => sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
-const guns = (sh: CombatShip) => sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.sand ? 0 : g.missile ? 4 : g.dice * g.count), 0), 0);
+const guns = (sh: CombatShip) => sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.sand || g.repulsor ? 0 : g.missile ? 4 * g.count : g.dice * g.count * g.multiple), 0), 0);
 
 /** A merchant runs from the first shot (or a demand refused): said once. */
 function run(s: CombatState, text: string): void {
@@ -105,8 +105,8 @@ export const MERCHANT: PirateMind = {
       if (m.fixed && s.dogfight?.on && !s.dogfight.winner) continue;
       for (const [k, g] of m.groups.entries()) {
         if (g.sand) continue;
-        if (g.missile) { if (m.missiles > 0) return { mount: m.id, group: k, called: null, launch: true }; continue; }
-        if (inRange(g, s.range)) return { mount: m.id, group: k, called: null };
+        if (g.missile) { if (m.missiles > 0 && !helpers.warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true }; continue; }
+        if (inRange(g, s.range) && !helpers.cantFire(s, "pirate", m, g) && !g.bombard) return { mount: m.id, group: k, called: null };
       }
     }
     return null;
