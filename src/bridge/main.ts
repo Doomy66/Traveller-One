@@ -23,6 +23,8 @@ import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
 import { lookOf, wildLookOf, surfaceWorker, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
+import { planetDetail } from "@planethex/gen/detail";
+import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starportOf } from "../shared/starport";
 import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, type Location } from "../shared/travel";
 import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } from "../shared/traffic";
@@ -632,6 +634,8 @@ async function main(): Promise<void> {
 
     let shownAt = "";
     let landedShown = false, landedKey = "";
+    /** The look the landed view shows (its ground's place on the world, for the sun). */
+    let landedLook: WorldLook | null = null;
     // Which way the ship faces. Setting out, it turns to face where it is going
     // (the world it leaves swings away behind); under way it keeps facing
     // forward, speeding up and slowing down; through the second half, as it slows,
@@ -766,14 +770,17 @@ async function main(): Promise<void> {
         const key = `${g.at}|${v.body.key}`;
         if (isLanded && site && v.body.seed && v.body.uwp) {
           const wk = buildWildLook(key, site, v.s.system, v.body);
-          space.setLanded(null);
-          void looks.get(wk)!.then((lk) => { if (landedShown && landedKey === landedNow) space.setLanded(lk); })
+          space.setLanded(null); landedLook = null;
+          void looks.get(wk)!.then((lk) => { if (landedShown && landedKey === landedNow) { space.setLanded(lk); landedLook = lk; } })
             .catch((err) => console.warn("[bridge] wild ground", err));
-        } else if (isLanded && looks.has(key)) void looks.get(key)!.then((lk) => space.setLanded(lk));
-        else space.setLanded(null);
+        } else if (isLanded && looks.has(key)) void looks.get(key)!.then((lk) => { space.setLanded(lk); landedLook = lk; });
+        else { space.setLanded(null); landedLook = null; }
       }
       if (isLanded) space.setNear(0);
-      space.setTime((dayOf(now(g).date) * 24) + now(g).hour);
+      const hoursNow = (dayOf(now(g).date) * 24) + now(g).hour;
+      space.setTime(hoursNow);
+      // Landed: the sun where the world's own day puts it over the ground.
+      if (isLanded && landedLook) space.setLandedSun(sunOver(landedLook, v.body, v.s.system, hoursNow));
     });
 
     // The bridge HUD: which system, where in it, and when; under way, the
@@ -1141,3 +1148,32 @@ main().catch((err) => {
   loading.textContent = `Failed to start: ${err instanceof Error ? err.message : String(err)}`;
   console.error(err);
 });
+
+
+/** A world's axial tilt (radians) and year (hours), from PlanetHex: kept, as they never change. */
+const skyOf = new Map<string, { tilt: number; yearH: number }>();
+
+/**
+ * Where the sun is over landed ground (house rule on the usual sky geometry): its hour angle from the world's own
+ * day (rotationHours) and the ground's longitude, its declination from the axial tilt and where in the year the
+ * world is, and so its height and bearing at the ground's latitude. In the scene's frame: y up, z the way the ship
+ * faces (the ground's faceBearing, clockwise from north).
+ */
+function sunOver(look: WorldLook, body: Body, system: ReturnType<typeof systemOfWorld>["system"], hours: number): B.Vector3 {
+  const ground = look.port;
+  const lat = ground?.lat ?? 0, lon = ground?.lon ?? 0, face = ground?.faceBearing ?? 0;
+  let sky = skyOf.get(`${body.key}|${body.seed}`);
+  if (!sky) {
+    const orbit = body.kind === "moon" && body.parent ? body.parent.orbit : body.orbit;
+    const tilt = body.seed && body.uwp ? planetDetail(body.seed, body.uwp, worldSettings(system, orbit.index)).axialTiltDeg : 0;
+    sky = { tilt: (tilt * Math.PI) / 180, yearH: Math.max(24, periodDaysOf(system, orbit.au) * 24) };
+    skyOf.set(`${body.key}|${body.seed}`, sky);
+  }
+  const H = (2 * Math.PI * hours) / Math.max(1, Math.abs(look.rotationHours)) + lon;
+  const dec = sky.tilt * Math.sin((2 * Math.PI * hours) / sky.yearH);
+  const east = -Math.cos(dec) * Math.sin(H);
+  const north = Math.sin(dec) * Math.cos(lat) - Math.cos(dec) * Math.cos(H) * Math.sin(lat);
+  const up = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H);
+  const bearing = Math.atan2(east, north) - face, flat = Math.hypot(east, north);
+  return new B.Vector3(flat * Math.sin(bearing), up, flat * Math.cos(bearing));
+}

@@ -28,7 +28,7 @@ import { hostileFor, foeOf } from "../shared/combat/foes";
 import { startPirates, startAttack, combatAct, combatActions, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance } from "../shared/combat/game";
-import { reportAttack, lawNow, watchText, lawShips } from "../shared/law";
+import { reportAttack, lawNow, watchText, watchElsewhere, lawShips, authorityOf, migrateLaw } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { critEffect, thrustNow, repairable, outcomeText, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
@@ -324,7 +324,7 @@ function startFight(g: GameState, extra: number, how: PirateStart = {}): GameSta
   const illegal = u ? contrabandAboard(g, hereOf(u, g)).map((l) => l.d66) : [];
   const here = u ? hereOf(u, g) : undefined;
   return startPirates(g, crew, extra, { canJump: jumpReady(g), ...(jumpFuelNeed !== undefined ? { jumpFuel: jumpFuelNeed } : {}), illegal,
-    ...(here ? { law: { at: here.at, where: here.name, level: here.profile.law } } : {}), ...how });
+    ...(here ? { law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u!) } } : {}), ...how });
 }
 
 /** Why we can't pick a fight with a contact now, if we can't. */
@@ -347,7 +347,7 @@ function attackContact(c: Contact, km: number, how: "demand" | "fire", bearing: 
   const next = g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
   const range = (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band;
   writeGame(startAttack(g, crew, c, range, how, { canJump: jumpReady(g), ...(next ? { jumpFuel: jumpFuel(parsecs(here, next)) } : {}),
-    law: { at: here.at, where: here.name, level: here.profile.law }, bearing }));
+    law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u) }, bearing }));
   switchTo("gunnery");
 }
 
@@ -422,7 +422,7 @@ function keepAlongside(): void {
 /** The heavier ships the law sends once its usual ones have been beaten (law.ts lawShips), for a fight's start. */
 function lawFleet(g: GameState): { ships?: { name: string; weight: number }[]; temper?: { holdAt: number; stopAt: number; breakOff: number } } {
   // Warships sent after a ship that has beaten the law's own: they fire everything, and stop only when she surrenders.
-  const ships = lawShips(g);
+  const ships = universe ? lawShips(g, hereOf(universe, g)) : null;
   return ships ? { ships, temper: { holdAt: 0, stopAt: 0, breakOff: 0.2 } } : {};
 }
 
@@ -469,8 +469,9 @@ function standDown(g: GameState): GameState {
       distress = hers >= 8 && hers > ours;
     }
     const witnesses = bystanders(after).filter((b) => b.id !== c.contact && Math.hypot(b.dx, b.dy) <= 50_000).length;
-    const last = lawNow(after).lastAttack, lastAt = last ? u.byHex.get(last.at) : undefined;
-    const r = reportAttack(after, { at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: `${them.type} ${them.name}`,
+    // Reported to whoever's space it happened in (law.ts): the last attack in their space, for "moving on".
+    const auth = authorityOf(here, u), last = lawNow(after, auth).lastAttack, lastAt = last ? u.byHex.get(last.at) : undefined;
+    const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: `${them.type} ${them.name}`,
       survived, distress, witnesses, named: !after.ship.dark, circumstance: attackCircumstance(c), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}) });
     after = { ...r.g, ship: { ...r.g.ship, log: [...r.lines.map((l) => `${after.date} ${l}`).reverse(), ...(r.g.ship.log ?? [])].slice(0, 500) } };
   }
@@ -818,7 +819,8 @@ function piloting(): () => void {
       <dt>Shipyard</dt><dd>${port.shipyard}</dd>
       <dt>Repairs</dt><dd>${port.repair}</dd>
       ${here.bases ? `<dt>Bases</dt><dd>${esc(here.bases)}</dd>` : ""}
-      <dt>Watch lists</dt><dd>${(() => { const w = watchText(g); return w ? `<span class="loss">${esc(w)}</span>` : "not on them"; })()}</dd>
+      <dt>Authority</dt><dd>${esc(authorityOf(here, u).name.replace(/^the /, "The "))}</dd>
+      <dt>Watch lists</dt><dd>${(() => { const w = watchText(g, here); return w ? `<span class="loss">${esc(w)}</span>` : "not on them"; })()}${watchElsewhere(g, here).map((e) => `<br><span class="m">${esc(e.name.replace(/^the /, "The "))}: ${esc(e.text)}</span>`).join("")}</dd>
       <dt>Law Level</dt><dd>${here.profile.law}${exiled ? ` <span class="loss">we are exiled from ${esc(here.name)}</span>` : here.profile.law > 0 ? ` <span class="m">police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach</span>` : ""}</dd>
     </dl>`;
 
@@ -1383,7 +1385,7 @@ function comms(): () => void {
     const c = contactAt(g, here), sw = streetwise(crew), fixer = fixerAt(here, period);
     const hidden = (g.ship.quirks ?? []).includes("smuggling");
     const risk = `<p>Law Level <b>${law}</b>. Banned here: the illegal goods (throughout the Imperium)${law >= 3 ? ", and Advanced Weapons (military weapons, banned from Law Level 3)" : ""}.
-      The police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach to the starport; a search finds contraband ${Math.round(searchChance(g) * 100)}% of the time${hidden ? " (the concealed compartments help)" : ""}.</p>`;
+      The police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach to the starport; a search finds contraband ${Math.round(searchChance(g, here) * 100)}% of the time${hidden ? " (the concealed compartments help)" : ""}.</p>`;
     let contact: string;
     if (c && finding(g)) contact = `<p>${c.via === "fixer" ? "Meeting the fixer" : `${esc(c.who)} is asking around for a supplier`}. The bridge HUD can fast-forward.</p>`;
     else if (c?.found) contact = `<p>${c.via === "fixer" ? `Our fixer (Streetwise ${c.skill}) deals for us: +${(c.skill ?? 0) + FIXER.dm} on the price roll, and takes ${FIXER.cut * 100}% of every deal` : `${esc(c.who)} found a supplier; ${esc(ours.name)} deals for us`}. The contact lasts until the ship leaves port.</p>`;
@@ -3035,6 +3037,8 @@ const showPay = () => {
 loadUniverse().then(async (u) => {
   universe = u;
   game = startState(u);
+  // An old save's single record of the law goes to the authority where it began (law.ts).
+  if (game.ship.law) { game = migrateLaw(game, u); writeGame(game); }
   showWhere();
   // The crew: rolled once by Char-Gen from the game's seed, then kept.
   // Only a new game, with no crew stored at all, is crewed by Char-Gen: a crew that has been let go stays gone.

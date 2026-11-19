@@ -276,7 +276,7 @@ function search(g: GameState, w: World, dm: number, d: Dice): { found: boolean; 
   if (!contrabandAboard(g, w).length) return { found: false, text: "found nothing" };
   const hidden = (g.ship.quirks ?? []).includes("smuggling") ? SEARCH.compartments : 0;
   // A ship on an Advisory gets a closer look (the Drinaxian Companion p76).
-  return d.roll(2) + dm + hidden + advisoryDM(g) >= SEARCH.target ? { found: true, text: "found it" }
+  return d.roll(2) + dm + hidden + advisoryDM(g, w) >= SEARCH.target ? { found: true, text: "found it" }
     : { found: false, text: hidden ? "missed what was in the concealed compartments" : "missed what we were carrying" };
 }
 
@@ -355,13 +355,13 @@ function arrest(g: GameState, c: { court: Court; seize: number[] }, line: string
 
 /** The chance (0 to 1) the police check a ship on its first approach: 2D at or under the Law Level. */
 export function checkChance(g: GameState, w: World): number {
-  const suspicious = ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) + advisoryDM(g);
+  const suspicious = ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) + advisoryDM(g, w);
   return 1 - chance2D(-suspicious, w.profile.law + 1);
 }
 
 /** The chance (0 to 1) a search finds contraband aboard. */
-export function searchChance(g: GameState, dm = 0): number {
-  return chance2D(dm + advisoryDM(g) + ((g.ship.quirks ?? []).includes("smuggling") ? SEARCH.compartments : 0), SEARCH.target);
+export function searchChance(g: GameState, w: World, dm = 0): number {
+  return chance2D(dm + advisoryDM(g, w) + ((g.ship.quirks ?? []).includes("smuggling") ? SEARCH.compartments : 0), SEARCH.target);
 }
 
 /**
@@ -377,7 +377,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   const log: string[] = [];
   // Named on the watch lists (law.ts, the Drinaxian Companion p77): arrest on arrival, unless an Average (8+)
   // Deception or Diplomat check at DM-6 talks the crew past it. Backwater ports (D, E, X) seldom read the lists.
-  const warned = warningOf(g), cls = starportOf(w.uwp, w.seed).cls;
+  const warned = warningOf(g, w), cls = starportOf(w.uwp, w.seed).cls;
   if (warned && (cls === "A" || cls === "B" || cls === "C" || (cls === "D" && d.roll(2) >= 8))) {
     const dc = bestAt(crew, "Deception", ["INT", "SOC"]), dp = bestAt(crew, "Diplomat", ["SOC", "EDU"]);
     const t = dc.dm >= dp.dm ? { ...dc, skill: "Deception" } : { ...dp, skill: "Diplomat" };
@@ -390,11 +390,11 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
     }
   }
   let searched = customs;
-  if (g.ship.lawSeen !== g.at && law > 0 && d.roll(2) - ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) - advisoryDM(g) <= law) {
+  if (g.ship.lawSeen !== g.at && law > 0 && d.roll(2) - ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) - advisoryDM(g, w) <= law) {
     const a = bestAt(crew, "Admin", ["EDU"]), s = bestAt(crew, "Streetwise", ["INT"]);
     const t = a.dm >= s.dm ? { ...a, skill: "Admin" } : { ...s, skill: "Streetwise" };
     // An Advisory: explaining ourselves is harder (DM-1 to -4).
-    if (d.roll(2) + t.dm - advisoryDM(g) >= 8) log.push(`${w.name}'s police checked the ship on approach; ${t.m?.name ?? "the captain"}'s ${t.skill} satisfied them.`);
+    if (d.roll(2) + t.dm - advisoryDM(g, w) >= 8) log.push(`${w.name}'s police checked the ship on approach; ${t.m?.name ?? "the captain"}'s ${t.skill} satisfied them.`);
     else { log.push(`${w.name}'s police checked the ship on approach and weren't satisfied: they searched it.`); searched = true; }
   }
   if (!searched) return log.length ? { log } : undefined;

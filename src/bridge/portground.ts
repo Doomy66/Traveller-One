@@ -61,6 +61,11 @@ export interface PortGround {
   faceBearing: number;
   /** The world's radius, km, for the ground's curve. */
   radiusKm: number;
+  /** Where on the world it is, radians: latitude, and longitude from PlanetHex's zero (for the sun in its sky). */
+  lat: number;
+  lon: number;
+  /** Down in the wilds (not at a port): on the shore, on the ice, or afloat just off a coast too rough to land on. */
+  wild?: "shore" | "ice" | "water";
 }
 
 const RINGS = 72, SEGMENTS = 128;
@@ -88,6 +93,8 @@ function unitOf(s: string): number {
 const FAR_FROM_PORT = Math.cos((20 * Math.PI) / 180);
 /** Dry enough to set down on at the shore: about 5 m above the sea on a size-8 world. */
 const SHORE_DRY = 0.00025;
+/** How rough is too rough to set down on: metres of rise over 100 m, north and east together. */
+const ROUGH_M = 20;
 
 /**
  * The grid cell to land in the wilds: coastal land for "shore", open sea for "ice". Well away from
@@ -203,7 +210,7 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
 
   let centre = surface.grid.cells[site.cell]!.centre as V3;
   // Landed in the wilds: the spot is settled here, and the port's own search below is skipped.
-  let placed = false;
+  let placed = false, afloat = false;
   const wilds = where === "port" ? [] : wildCell(surface.grid, surface.heights, sea, surface.caps, site.cell, where, seed) ?? [];
   const wild = wilds[0] ?? null;
   if (wild !== null) centre = surface.grid.cells[wild]!.centre as V3;
@@ -230,7 +237,7 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
       // A little way along the coast each way, the water's edge again on the same bearing, and a few
       // hundred metres in from it: the flattest dry ground of those, nearest the first.
       const ground = (q: V3) => Math.max(sea, heightAt(q, fine));
-      let best: { p: V3; score: number } | null = null;
+      let best: { p: V3; score: number; rise: number } | null = null;
       for (const off of [0, -0.6, 0.6, -1.2, 1.2, -1.8, 1.8]) {
         const p = off ? along(shore, Math.abs(off), seaward + (off > 0 ? Math.PI / 2 : -Math.PI / 2)) : shore;
         let edge: V3 | null = null;
@@ -247,10 +254,18 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
           // The rise over 100 m north and east, m: 5 m of it counts as much as 10 km along the coast.
           const rise = (Math.abs(ground(along(q, 0.1, 0)) - h) + Math.abs(ground(along(q, 0.1, Math.PI / 2)) - h)) * metres;
           const score = Math.abs(off) * 0.5 + Math.abs(d - 0.3) * 2 + rise / 5;
-          if (!best || score < best.score) best = { p: q, score };
+          if (!best || score < best.score) best = { p: q, score, rise };
         }
       }
-      if (best) { centre = best.p; placed = true; }
+      // Gentle enough (less than about 20 m of rise over 100 m, north and east together: a 1 in 10 slope): down on the shore. A rough coast (cliffs,
+      // rocks, no flat ground at the water's edge): down on the water instead, a few hundred metres off it.
+      if (best && best.rise <= ROUGH_M) { centre = best.p; placed = true; }
+      else {
+        for (const d of [0.25, 0.4, 0.6, 1]) {
+          const q = along(shore, d, seaward);
+          if (heightAt(q, fine) <= sea - 0.0002) { centre = q; placed = true; afloat = true; break; }
+        }
+      }
     }
     }
     if (!placed) centre = surface.grid.cells[site.cell]!.centre as V3;
@@ -333,7 +348,8 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
 
   // Metres above the port's ground; the sea where the ground is below it. At the shore the ship stands
   // a few metres above the water; on the ice the frozen sea is flat at sea level, under the ship.
-  const base = frozen ? Math.max(raw[0]!, sea) : Math.max(raw[0]!, sea + (where === "shore" ? SHORE_DRY : 0.001));
+  // Afloat, the ship rides on the sea itself.
+  const base = afloat ? sea : frozen ? Math.max(raw[0]!, sea) : Math.max(raw[0]!, sea + (where === "shore" ? SHORE_DRY : 0.001));
   const heightM = new Float32Array(count);
   let seaNear = false;
   for (let i = 0; i < count; i++) {
@@ -369,6 +385,7 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
   return {
     rings: RINGS, segments: SEGMENTS, radiiKm, heightM, colour,
     seaM: seaNear ? (sea - base) * metres : null, seaColour: [seaRgb[0], seaRgb[1], seaRgb[2]],
-    faceBearing, radiusKm,
+    faceBearing, radiusKm, lat: Math.asin(Math.max(-1, Math.min(1, centre[1]))), lon: Math.atan2(centre[2], centre[0]),
+    ...(where === "port" ? {} : { wild: afloat ? "water" as const : where }),
   };
 }

@@ -136,7 +136,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
   let s: GameState = stored;
   const logAt = (g: GameState, line: string) => [`${current.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
   // Hunters sent after us (law.ts), searching within 3 parsecs of where they were sent: their tons.
-  const hunting = pirates ? huntersNear(s, (hex) => { const h = u.byHex.get(hex); return h ? parsecs(w, h) : 99; }) : 0;
+  const hunting = pirates ? huntersNear(s, w, (hex) => { const h = u.byHex.get(hex); return h ? parsecs(w, h) : 99; }) : 0;
   for (let hour = Math.max(last + 1, thisHour - 72); hour <= thisHour; hour++) {
     // House rule: an hour's chance of their finding us, 1% for each 100 tons of them (a corvette: about one day in four).
     const hr = rng(stored.at, hour, "hunters");
@@ -179,7 +179,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       case "patron": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship hailed us with a business proposition; nothing came of it.") } }; break;
       case "police": {
         // Named on the watch lists (law.ts): they come to arrest us, and a fight starts with their hail.
-        if (pirates && warningOf(s)) return { state: pirates(s, hour, "arrest"), happened: true };
+        if (pirates && warningOf(s, w)) return { state: pirates(s, hour, "arrest"), happened: true };
         // Carrying contraband: they may board and search (contraband.ts); caught, the court's case waits on the captain.
         const boarded = policeBoard(s, w, { d6: () => d6(r), roll: (n) => Array.from({ length: n }, () => d6(r)).reduce((a, b) => a + b, 0) }, current.date);
         if (boarded) { s = boarded; if (boarded.ship.court) return { state: s, happened: true }; break; }

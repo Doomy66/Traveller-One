@@ -41,7 +41,7 @@ import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
 import { fuelPlanFor, plotFuelledCourse } from "../route";
 import { trafficOf } from "../traffic";
 import { arrivalsAt } from "../lanes";
-import { advisoryDM, lawNow } from "../law";
+import { advisoryDM, authorityOf, lawNow, withLaw } from "../law";
 
 // ---- Dice, seeded -------------------------------------------------------------
 
@@ -477,11 +477,12 @@ export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMem
 /** Stolen goods sold openly: maybe questions, and an Advisory (Drinaxian Companion p76: "attracted suspicion recently"). */
 function stolenSale(g: GameState, w: World, what: string): GameState {
   const d = dice(w.at, g.date, g.hour.toFixed(3), what, "stolen");
-  const roll = d.roll(2) + advisoryDM(g);
+  const roll = d.roll(2) + advisoryDM(g, w);
   if (roll < 10) return g;
-  const law = lawNow(g), dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), months = d.roll(1);
+  const auth = authorityOf(w), law = lawNow(g, auth), dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), months = d.roll(1);
   const until = addDays(g.date, months * 28);
-  return { ...g, ship: { ...g.ship, law: { ...law, advisory: { dm, until: law.advisory && dayOf(law.advisory.until) > dayOf(until) ? law.advisory.until : until } },
+  const listed = withLaw(g, auth, { ...law, advisory: { dm, until: law.advisory && dayOf(law.advisory.until) > dayOf(until) ? law.advisory.until : until } });
+  return { ...listed, ship: { ...listed.ship,
     log: logged(g, `The buyer asked where the ${what} came from, with no papers for it: a ship of our description is on the watch lists (Advisory DM+${dm}).`) } };
 }
 

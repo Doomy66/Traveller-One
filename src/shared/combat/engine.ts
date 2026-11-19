@@ -152,8 +152,8 @@ export interface CombatState {
   lawful?: boolean;
   /** Where the other ship lies from ours (radians, east 0, north a quarter turn): a contact's bearing, for the plot. */
   bearing?: number;
-  /** Whose law it was broken under, if a patrol makes an arrest: the world (hex, name) and its Law Level. */
-  law?: { at: string; where: string; level: number };
+  /** Whose law it was broken under, if a patrol makes an arrest: the world (hex, name), its Law Level and its authority (law.ts). */
+  law?: { at: string; where: string; level: number; auth?: import("../law").Authority };
   /**
    * A dogfight (Core pp173-174): within Close or Adjacent, six-second rounds of opposed Pilot checks instead of
    * the three steps. Who won the last round, and by how much (carried into the next round's check).

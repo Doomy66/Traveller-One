@@ -246,7 +246,9 @@ export interface ShipState {
   /** Contacts in the traffic we have fought (gone from it: run off, taken or wrecked), and those we have hailed (they named themselves). */
   gone?: string[];
   hailed?: string[];
-  /** What the law makes of our piracy (law.ts): PRI, the watch lists, bounties and hunters. */
+  /** What each authority's law makes of our piracy (law.ts), by its key: PRI, the watch lists, bounties and hunters. */
+  laws?: Record<string, import("./law").Law>;
+  /** An old save's single record of the law, before each authority kept its own (law.ts migrateLaw). */
   law?: import("./law").Law;
   /** The transponder switched off: running dark (yellow alert on the bridge). */
   dark?: boolean;

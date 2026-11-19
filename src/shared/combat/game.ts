@@ -24,7 +24,7 @@ import { cargoTons } from "../trade/market";
 import { levelOf } from "../software";
 import { piracyCourt } from "../trade/contraband";
 import type { ContactKind } from "../traffic";
-import { lawNow } from "../law";
+import { lawNow, withLaw } from "../law";
 
 /** A fight's own dice, from where and when it began. */
 function seedOf(g: GameState, extra = 0): number {
@@ -53,7 +53,7 @@ export interface PirateStart {
   /** Goods (D66) aboard that are contraband here: what a patrol's search finds. */
   illegal?: number[];
   /** Whose law it is here (the world, and its Law Level): an arrest goes before its court. */
-  law?: { at: string; where: string; level: number };
+  law?: { at: string; where: string; level: number; auth?: import("../law").Authority };
   /** Ships for the foe other than its usual ones (law.ts lawShips: heavier ones sent after us), and a temper of their own. */
   ships?: { name: string; weight: number }[];
   temper?: import("./foes").Temper;
@@ -97,7 +97,7 @@ export interface AttackStart {
   canJump?: boolean;
   jumpFuel?: number;
   /** Whose law it is here (the world, and its Law Level): a patrol's arrest goes before its court. */
-  law?: { at: string; where: string; level: number };
+  law?: { at: string; where: string; level: number; auth?: import("../law").Authority };
   /** Where she lies from us (radians, east 0, north a quarter turn), for the plot. */
   bearing?: number;
 }
@@ -284,7 +284,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     const fired = c.log.some((l) => l.side === "player" && (l.fx === "shot" || l.fx === "hit" || l.fx === "missile"));
     const hit = c.log.some((l) => l.side === "player" && l.fx === "hit");
     // Arrested in a fight we started: for that. Come for by the law (the watch lists): for what the Warning names.
-    const warned = lawNow(g).warning;
+    const warned = lawNow(g, c.law.auth ?? "Im").warning;
     const what = c.by === "player" ? `${fired ? "firing on" : "threatening"} the ${them.type} ${them.name}` : warned ? `piracy: ${warned.why}` : "piracy";
     const violence = Math.max(hit ? 3 : fired ? 1 : 0, c.by === "player" || !warned ? 0 : warned.violence >= 4 ? 3 : warned.violence >= 0 ? 1 : 0);
     // Caught in the act (a fight we started) is proven; arrested on a Warning is not, yet.
@@ -328,9 +328,9 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
         : `The ${them.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` };
   }
   // The law's own ship beaten: it will send heavier ones (law.ts lawShips).
-  if ((foe.id === "patrol" || foe.id === "hunters") && (o === "pirates destroyed" || o === "pirates disabled")) {
-    const law = lawNow({ ...g, ship }), beaten = (law.beaten ?? 0) + 1;
-    ship.law = { ...law, beaten };
+  if ((foe.id === "patrol" || foe.id === "hunters") && (o === "pirates destroyed" || o === "pirates disabled") && c.law?.auth) {
+    const auth = c.law.auth, law = lawNow({ ...g, ship }, auth), beaten = (law.beaten ?? 0) + 1;
+    ship = withLaw({ ...g, ship }, auth, { ...law, beaten }).ship;
     lines.push(beaten === 1 ? "The law has lost a ship to us: next time it will send warships, not patrol boats."
       : beaten === 3 ? "The law has lost three ships to us: frigates and battle cruisers will be next."
       : beaten === 5 ? "The law has lost five ships to us: a light cruiser is coming."

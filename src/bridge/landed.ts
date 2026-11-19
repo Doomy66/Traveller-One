@@ -28,6 +28,11 @@ const GROUND_Y = -6;
 const PAD: [number, number] = [3, 30];
 /** The apron: level out to APRON_M, back to the ground's own shape by BLEND_M. */
 const APRON_M = 560, BLEND_M = 1150;
+/**
+ * The levelled ground round the ship: a port's apron, or in the wilds only the ship's own footing (else a beach
+ * 300 m from the water would be levelled flat out past it, burying the sea under dry ground).
+ */
+const levelOf = (g: PortGround): [number, number] => (g.wild ? [25, 90] : [APRON_M, BLEND_M]);
 /** Beyond this the ground is drawn pulled in towards the eye (see above). */
 const FAR_M = 15_000, PULLED_TO_M = 18_500;
 const EYE = new B.Vector3(3.2, 1.5, 0);
@@ -73,7 +78,7 @@ function planetoidGround(seed: number, tint: B.Color3): PortGround {
       colour.set([tint.r, tint.g, tint.b].map((c) => Math.max(0, Math.min(255, Math.round(c * 255 * shade)))), i * 3);
     }
   }
-  return { rings, segments, radiiKm, heightM, colour, seaM: null, seaColour: [0, 0, 0], faceBearing: 0, radiusKm };
+  return { rings, segments, radiiKm, heightM, colour, seaM: null, seaColour: [0, 0, 0], faceBearing: 0, radiusKm, lat: 0, lon: 0 };
 }
 
 /** Ground height (m, above the port) at a point from the port's centre (m: x to starboard, z ahead), from the rings. */
@@ -95,7 +100,7 @@ function groundAt(g: PortGround, xM: number, zM: number): number {
 function drawnY(g: PortGround, xM: number, zM: number): number {
   const d = Math.hypot(xM - PAD[0], zM - PAD[1]);
   const curve = (d * d) / (2 * g.radiusKm * 1000);
-  return GROUND_Y + groundAt(g, xM - PAD[0], zM - PAD[1]) * smooth(APRON_M, BLEND_M, d) - curve;
+  return GROUND_Y + groundAt(g, xM - PAD[0], zM - PAD[1]) * smooth(...levelOf(g), d) - curve;
 }
 
 /** The ground as a mesh, and the sea's, from the rings. */
@@ -160,7 +165,7 @@ function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.
   };
   const ground = build("landedGroundMesh", (i, x, z) => {
     const d = Math.hypot(x - PAD[0], z - PAD[1]);
-    return GROUND_Y + g.heightM[i]! * smooth(APRON_M, BLEND_M, d) - (d * d) / (2 * g.radiusKm * 1000);
+    return GROUND_Y + g.heightM[i]! * smooth(...levelOf(g), d) - (d * d) / (2 * g.radiusKm * 1000);
   }, true);
   ground.material = mat;
   ground.receiveShadows = true;
@@ -525,7 +530,7 @@ function glassMaterial(scene: B.Scene): B.StandardMaterial {
   return m;
 }
 
-export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): { dome: B.Mesh; meshes: B.AbstractMesh[]; show(look: WorldLook | null): void } {
+export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): { dome: B.Mesh; meshes: B.AbstractMesh[]; show(look: WorldLook | null): void; setSun(altitude: number): void } {
   const root = new B.TransformNode("landed", scene);
   const pbr = (name: string, rgb: [number, number, number], metal = 0, rough = 0.85) => {
     const m = new B.PBRMaterial(name, scene);
@@ -600,48 +605,67 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   const fogWas = { mode: scene.fogMode, start: scene.fogStart, end: scene.fogEnd, colour: scene.fogColor.clone() };
 
   root.setEnabled(false);
+  /** The look shown, the sun's height its sky was last painted for (radians), and painting it. */
+  let shownLook: WorldLook | null = null, paintedAlt = NaN;
+  const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
+  /**
+   * The sky for the sun's height (house rule on how it looks): the air's own colours by day; at twilight (the sun
+   * within about 8 degrees of the horizon) a darker zenith and a warm horizon; at night all but clear, so the stars
+   * show through, and the light and haze dim with it. Without air (0-1) the sky is always night: black, with stars.
+   */
+  const paint = (look: WorldLook, alt: number) => {
+    // Sky by atmosphere code: 0-1 none, 2-3 very thin, 4-5 thin, 6-9 standard to dense, A+ exotic.
+    const a = look.atmosphere;
+    const [zen, hor, alphaDay]: [number[], number[], number] =
+      a <= 1 ? [[0, 0, 0], [0, 0, 0], 0]
+      : a <= 3 ? [[20, 30, 60], [90, 110, 150], 0.55]
+      : a <= 5 ? [[40, 80, 150], [150, 180, 215], 0.8]
+      : a <= 9 ? [[46, 100, 190], [160, 192, 228], 1]
+      : [[140, 110, 60], [210, 180, 120], 1];
+    const day = smooth(-0.1, 0.14, alt), twilight = Math.max(0, 1 - Math.abs(alt) / 0.14);
+    const zenNow = mix([4, 6, 14], zen, day), horNow = mix(mix([8, 12, 24], hor, day), [250, 160, 100], twilight * 0.35);
+    const alpha = alphaDay > 0 ? alphaDay * (0.06 + 0.94 * day) : 0;
+    const ctx = skyTex.getContext() as unknown as CanvasRenderingContext2D;
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    ctx.clearRect(0, 0, 16, 256);
+    grad.addColorStop(0, `rgba(${zenNow.map(Math.round).join(",")},${alpha})`);
+    grad.addColorStop(0.5, `rgba(${horNow.map(Math.round).join(",")},${Math.min(1, alpha + twilight * 0.3 * (alphaDay > 0 ? 1 : 0))})`);
+    grad.addColorStop(1, `rgba(${horNow.map(Math.round).join(",")},${alpha})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 16, 256);
+    skyTex.update();
+    skyTex.level = 0.75;
+    dome.setEnabled(alpha > 0.01);
+    // The skylight: the sky's own colour from above, the ground's from below; faint without air, and at night.
+    const [zr, zg, zb] = zen.map((v) => v / 255) as [number, number, number];
+    skylight.diffuse = alphaDay > 0 ? new B.Color3(0.45 + zr * 0.5, 0.45 + zg * 0.5, 0.45 + zb * 0.5) : new B.Color3(0.5, 0.5, 0.55);
+    skylight.groundColor = look.ground.scale(0.6);
+    skylight.intensity = (alphaDay > 0 ? 0.55 * alphaDay + 0.15 : 0.12) * (0.12 + 0.88 * day);
+    // Haze at the far edge, the colour of the horizon; none without air.
+    if (alphaDay > 0) {
+      const [hr, hg, hb] = horNow.map((v) => v / 255) as [number, number, number];
+      scene.fogMode = B.Scene.FOGMODE_LINEAR;
+      scene.fogColor = new B.Color3(hr * 0.75, hg * 0.75, hb * 0.75);
+      scene.fogStart = a <= 5 ? 9000 : 5000;
+      scene.fogEnd = PULLED_TO_M + 1500;
+    } else scene.fogMode = B.Scene.FOGMODE_NONE;
+    paintedAlt = alt;
+  };
   return {
     dome,
     meshes: [dome],
+    setSun(alt) {
+      if (shownLook && !(Math.abs(alt - paintedAlt) < 0.004)) paint(shownLook, alt);
+    },
     show(look) {
       root.setEnabled(look !== null);
       skylight.setEnabled(look !== null);
+      shownLook = look;
       if (!look) {
         scene.fogMode = fogWas.mode;
         return;
       }
-      // Sky by atmosphere code: 0-1 none, 2-3 very thin, 4-5 thin, 6-9 standard to dense, A+ exotic.
-      const a = look.atmosphere;
-      const [zen, hor, alpha] =
-        a <= 1 ? ["0,0,0", "0,0,0", 0]
-        : a <= 3 ? ["20,30,60", "90,110,150", 0.55]
-        : a <= 5 ? ["40,80,150", "150,180,215", 0.8]
-        : a <= 9 ? ["46,100,190", "160,192,228", 1]
-        : ["140,110,60", "210,180,120", 1];
-      const ctx = skyTex.getContext() as unknown as CanvasRenderingContext2D;
-      const grad = ctx.createLinearGradient(0, 0, 0, 256);
-      ctx.clearRect(0, 0, 16, 256);
-      grad.addColorStop(0, `rgba(${zen},${alpha})`);
-      grad.addColorStop(0.5, `rgba(${hor},${alpha})`);
-      grad.addColorStop(1, `rgba(${hor},${alpha})`);
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 16, 256);
-      skyTex.update();
-      skyTex.level = 0.75;
-      dome.setEnabled(alpha > 0);
-      // The skylight: the sky's own colour from above, the ground's from below; faint without air.
-      const [zr, zg, zb] = zen.split(",").map((v) => Number(v) / 255) as [number, number, number];
-      skylight.diffuse = alpha > 0 ? new B.Color3(0.45 + zr * 0.5, 0.45 + zg * 0.5, 0.45 + zb * 0.5) : new B.Color3(0.5, 0.5, 0.55);
-      skylight.groundColor = look.ground.scale(0.6);
-      skylight.intensity = alpha > 0 ? 0.55 * alpha + 0.15 : 0.12;
-      // Haze at the far edge, the colour of the horizon; none without air.
-      if (alpha > 0) {
-        const [hr, hg, hb] = hor.split(",").map((v) => Number(v) / 255) as [number, number, number];
-        scene.fogMode = B.Scene.FOGMODE_LINEAR;
-        scene.fogColor = new B.Color3(hr * 0.75, hg * 0.75, hb * 0.75);
-        scene.fogStart = a <= 5 ? 9000 : 5000;
-        scene.fogEnd = PULLED_TO_M + 1500;
-      } else scene.fogMode = B.Scene.FOGMODE_NONE;
+      paint(look, Number.isNaN(paintedAlt) ? 1 : paintedAlt);
 
       // The ground and the port: built once for each world.
       if (builtFor === look) return;

@@ -24,6 +24,8 @@ export interface Space {
   setPort(on: boolean): void;
   /** On the ground at a starport: ground, sky and port lights instead of the world in space. */
   setLanded(look: WorldLook | null): void;
+  /** Landed: where the sun is in the sky (a unit vector towards it, in the scene's frame: y up, z ahead). */
+  setLandedSun(toSun: B.Vector3): void;
   /**
    * Which way the ship is facing, as a turn of everything outside about the
    * vertical: the sky, the stars and the sun swing round as the ship turns.
@@ -102,6 +104,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sky.rotationQuaternion = B.Quaternion.RotationAxis(B.Axis.Y, theta).multiply(B.Quaternion.FromEulerVector(skyBase));
     for (const m of stars) m.rotation.y = theta;
     sunDisc.position.copyFrom(B.Vector3.TransformCoordinates(sunDiscBase, B.Matrix.RotationY(theta)));
+    applyLandedSun();
   };
   let shadowsAllowed = true;
   let interiorSun = true;
@@ -109,7 +112,23 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   let lastTheta = NaN;
   /** Point the world's own sun; set once the world is built. */
   let aimWorldSun = () => {};
+  /** Landed: the sun where the world's day puts it (towards it, in the scene's frame), and how much daylight. */
+  let landedSun: { toSun: B.Vector3; day: number } | null = null;
+  const applyLandedSun = () => {
+    if (!landedSun) return;
+    const dir = landedSun.toSun.scale(-1);
+    sun.direction.copyFrom(dir);
+    sun.position.copyFrom(dir.scale(-30).add(new B.Vector3(3.2, 1, 1.6)));
+    sunOutside.direction.copyFrom(dir);
+    sunOutside.intensity = 4.2 * landedSun.day;
+    const inside = Math.max(0, Math.min(1, (-dir.z + 0.15) / 0.5));
+    sun.intensity = 4.2 * inside * landedSun.day;
+    sun.shadowEnabled = shadowsAllowed && inside * landedSun.day > 0.05;
+    sunDisc.position.copyFrom(landedSun.toSun.scale(7000));
+    sunDisc.setEnabled(!inJump && landedSun.toSun.y > -0.03);
+  };
   const turnSun = (theta: number) => {
+    if (landedSun) { lastTheta = theta; applyLandedSun(); return; }
     if (theta === lastTheta) return;
     lastTheta = theta;
     const dir = B.Vector3.TransformNormal(sunDir, B.Matrix.RotationY(theta));
@@ -172,6 +191,15 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sunWorld.specular = c;
   };
   const port = buildDownport(scene, world.mesh);
+  /** Landed: the look and the sun's height, for whether the stars and space's own sky show. */
+  let landedLook: WorldLook | null = null, landedAlt = 1;
+  const showNightSky = () => {
+    // Stars without air, or at night (the sun more than about 5 degrees down); space's backdrop too, under thick
+    // air only at night (by day the sky is opaque and would only show through the haze).
+    const night = landedAlt < -0.09;
+    for (const s of stars) s.setEnabled(!inJump && (!landedLook || landedLook.atmosphere < 2 || night));
+    sky.setEnabled(!inJump && (!landedLook || landedLook.atmosphere < 6 || night));
+  };
   // On the ground at a starport (landed.ts): the world's own ground from PlanetHex, the port and its town.
   const landed = buildLanded(scene, addOutside);
   // The landed view's haze is scene fog: nothing in space is to be fogged.
@@ -190,9 +218,26 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     setPort: port.setOn,
     setLanded(look) {
       landed.show(look);
-      for (const s of stars) s.setEnabled(!look || look.atmosphere < 2);
-      // Under standard air or thicker the sky is opaque: space's own backdrop would only show through the haze.
-      sky.setEnabled(!look || look.atmosphere < 6);
+      landedLook = look;
+      if (!look && landedSun) {
+        // Back to space: the sun as it was, by the ship's heading.
+        landedSun = null;
+        sunOutside.intensity = 4.2;
+        sunDisc.setEnabled(!inJump);
+        lastTheta = NaN;
+        turnFar(heading);
+        turnSun(heading);
+      }
+      showNightSky();
+    },
+    setLandedSun(toSun) {
+      // The daylight: full with the sun 8 degrees up, none 3 degrees below the horizon.
+      const alt = Math.asin(Math.max(-1, Math.min(1, toSun.y)));
+      landedSun = { toSun: toSun.normalizeToNew(), day: Math.max(0, Math.min(1, (alt + 0.05) / 0.19)) };
+      landedAlt = alt;
+      applyLandedSun();
+      landed.setSun(alt);
+      showNightSky();
     },
     setHeading(theta) { if (theta !== heading) turnFar(theta); turnSun(theta); },
     setBodyAngle(theta) { world.setAngle(theta); aimWorldSun(); },
