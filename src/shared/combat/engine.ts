@@ -90,6 +90,13 @@ export interface Turn {
   aidDM: number;
   /** Fire Control spent this round: its DM goes to the first attack (Core p161). */
   fcUsed?: boolean;
+  /**
+   * Fire Control's automated attacks this round (Core p161): the computer fires an unmanned turret for each point
+   * of its level, and what is left of it can still be a DM to an attack (Fire Control/2: two automated attacks, or
+   * DM+2, or one automated attack and DM+1). The mounts it mans this round.
+   */
+  fcSpent?: number;
+  auto?: string[];
   /** Mounts that have fired, launched, reloaded or been used for point defence this round. */
   used: string[];
   /**
@@ -152,6 +159,8 @@ export interface CombatState {
   heldClock?: boolean;
   /** Our name as pirates, as a merchant we call on to heave to weighs it (law.ts nameYieldDM). */
   nameDM?: number;
+  /** A fight we started that a letter of marque covers (marque.ts coverOf): whose letter, and the enemy's. */
+  marque?: { issuer: string; enemy: string };
   /** The side that caught the other unawares: DM+6 to its first Initiative (house rule on Core p165's surprise). */
   surprise?: Side;
   /** Who the other ship is (foes.ts): pirates if not said. */
@@ -486,14 +495,16 @@ export function actions(s: CombatState): Action[] {
       if (turn.used.includes(m.id)) continue;
       if (!canFire(me, m)) continue;
       if (m.fixed && s.dogfight?.on && !s.dogfight.winner) { out.push({ id: `none:${m.id}`, label: `${m.label}: can't bear`, detail: "A drawn dogfight: fixed mounts can't be brought to bear", group: "step", disabled: "No angle" }); continue; }
-      if (!g) { out.push({ id: `none:${m.id}`, label: `${m.label}: nobody to man it`, group: "step", disabled: "No gunner" }); continue; }
+      const fcLeft = turn.fcUsed ? 0 : (me.fireControl ?? 0) - (turn.fcSpent ?? 0);
+      if (!g && fcLeft <= 0) { out.push({ id: `none:${m.id}`, label: `${m.label}: nobody to man it`, group: "step", disabled: me.fireControl ? "No gunner, and Fire Control has nothing left this round" : "No gunner" }); continue; }
+      const g0 = g ?? autoHand(me);
       if (turn.sanded.includes(m.id) && hasGuns(m)) { out.push({ id: `none:${m.id}`, label: `${m.label}: cast sand this round`, detail: "A turret uses one weapon type a round", group: "step", disabled: "Sand used" }); continue; }
       for (const [k, grp] of m.groups.entries()) {
         if (grp.sand) continue;
         if (grp.missile) {
           const wh = warheadIn(m), flight = flightRounds(wh.thrust, s.range), kind = wh.torpedo ? "torpedoes" : "missiles";
           const why = m.missiles <= 0 ? "Empty: reload in the Actions step" : (me.globe?.flicker ?? 0) >= 6 ? "The black globe is full on" : null;
-          out.push({ id: `launch:${m.id}:${k}`, label: `${m.label}: launch ${wh.key === "standard" || wh.key === "t:standard" ? kind : `${wh.label.toLowerCase()}s`}`, detail: `${g.name}; ${m.missiles} left; ${flight ? `${flight} round${flight === 1 ? "" : "s"} to arrive` : "strikes at once"}`, group: "step", ...(why ? { disabled: why } : {}) });
+          out.push({ id: `launch:${m.id}:${k}`, label: `${m.label}: launch ${wh.key === "standard" || wh.key === "t:standard" ? kind : `${wh.label.toLowerCase()}s`}`, detail: `${g0.name}${g ? "" : " (automated)"}; ${m.missiles} left; ${flight ? `${flight} round${flight === 1 ? "" : "s"} to arrive` : "strikes at once"}`, group: "step", ...(why ? { disabled: why } : {}) });
           // Fragmentation missiles at an incoming missile salvo (High Guard p37).
           if (wh.frag && !why) for (const v of s.salvos.filter((x) => x.from === "pirate" && x.seen && !warheadOf(x.warhead).torpedo))
             out.push({ id: `launch:${m.id}:${k}:${v.id}`, label: `${m.label}: ${wh.label.toLowerCase()}s at the incoming salvo (${v.missiles})`, detail: wh.antiTorpedo ? "1D + Effect torpedoes taken out" : "A missile taken out for each of ours", group: "step" });
@@ -502,11 +513,11 @@ export function actions(s: CombatState): Action[] {
         if (grp.repulsor) {
           // The repulsor as a tractor beam (High Guard p34): a hit holds a ship up to its size; she can't use her Thrust.
           const them = s.ships.pirate, why = s.tractor ? "Already holding them" : bandIndex(s.range) > bandIndex("short") ? "Out of range (Short at most)" : them.tons > Math.min(grp.repulsor.holds, me.tons) ? `She's too big to hold (${Math.min(grp.repulsor.holds, me.tons)} t at most)` : null;
-          out.push({ id: `tractor:${m.id}:${k}`, label: `${m.label}: tractor beam`, detail: `${g.name}: an attack that does no damage; she's held, unable to use her Thrust, until she breaks free`, group: "step", ...(why ? { disabled: why } : {}) });
+          out.push({ id: `tractor:${m.id}:${k}`, label: `${m.label}: tractor beam`, detail: `${g0.name}: an attack that does no damage; she's held, unable to use her Thrust, until she breaks free`, group: "step", ...(why ? { disabled: why } : {}) });
           continue;
         }
         const reach = inRange(grp, s.range), why = cantFire(s, "player", m, grp);
-        out.push({ id: `fire:${m.id}:${k}`, label: `${m.label}: fire ${grp.count > 1 ? `${grp.count} ` : ""}${grp.label}${grp.count > 1 ? "s" : ""}`, detail: `${g.name}, Gunner ${g.dm >= 0 ? "+" : ""}${g.dm}; ${grp.dice}D damage${grp.multiple > 1 ? ` ×${grp.multiple}` : ""}${m.shots !== undefined ? `; ${m.shots} rounds left` : ""}`, group: "step", ...(why ? { disabled: why } : reach ? {} : { disabled: `Out of range (${BAND_NAME[grp.range!]} at most)` }) });
+        out.push({ id: `fire:${m.id}:${k}`, label: `${m.label}: fire ${grp.count > 1 ? `${grp.count} ` : ""}${grp.label}${grp.count > 1 ? "s" : ""}`, detail: `${g ? `${g.name}, Gunner ${g.dm >= 0 ? "+" : ""}${g.dm}` : `${g0.name}, automated (a point of it)`}; ${grp.dice}D damage${grp.multiple > 1 ? ` ×${grp.multiple}` : ""}${m.shots !== undefined ? `; ${m.shots} rounds left` : ""}`, group: "step", ...(why ? { disabled: why } : reach ? {} : { disabled: `Out of range (${BAND_NAME[grp.range!]} at most)` }) });
         if (reach && !why && !m.spinal && !m.bay && bandIndex(s.range) <= bandIndex("short")) {
           out.push({ id: `called:${m.id}:${k}:mdrive`, label: `${m.label}: aim at their drive`, detail: "Called shot, DM−2: a critical hit lands on the manoeuvre drive", group: "step" });
           out.push({ id: `called:${m.id}:${k}:weapon`, label: `${m.label}: aim at their weapons`, detail: "Called shot, DM−2: a critical hit lands on a weapon", group: "step" });
@@ -611,16 +622,19 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
     case "aid": turn.intent.aid = !turn.intent.aid; return s;
     case "fire": case "called": {
       const m = me.mounts.find((x) => x.id === a)!;
+      automate(s, "player", m);
       attack(s, "player", m, Number(b), kind === "called" ? (c as Location) : null, pirates);
       return run(s, pirates);
     }
     case "launch": {
       const m = me.mounts.find((x) => x.id === a)!;
+      automate(s, "player", m);
       launch(s, "player", m, pirates, c);
       return run(s, pirates);
     }
     case "tractor": {
       const m = me.mounts.find((x) => x.id === a)!;
+      automate(s, "player", m);
       tractorBeam(s, "player", m);
       return run(s, pirates);
     }
@@ -944,8 +958,12 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
   if (p.salvo) { strikeResolve(s, s.salvos.find((v) => v.id === p.salvo)!, re); return; }
   const side = p.from, tgt = other(side), sh = s.ships[side], target = s.ships[tgt];
   const m = sh.mounts.find((x) => x.id === p.mount)!, g = m.groups[p.group!]!;
-  const gunner = sh.crew.gunners[sh.mounts.indexOf(m)] ?? sh.crew.pilot;
-  const afc = sh.soft?.afc ?? 0, useFC = !!sh.fireControl && !s.turns[side].fcUsed && sh.fireControl > afc;
+  const gunner = gunnerOf(s, side, m);
+  // Fire Control's DM: what is left of it after any automated attacks this round (Core p161).
+  const fcLeft = sh.fireControl ? sh.fireControl - (s.turns[side].fcSpent ?? 0) : 0;
+  // It goes to a crewed attack: the computer's own shots take none of it, so its points can all go on them.
+  const automated = (s.turns[side].auto ?? []).includes(m.id);
+  const afc = sh.soft?.afc ?? 0, useFC = !automated && fcLeft > 0 && !s.turns[side].fcUsed && fcLeft > afc;
   const dms = [
     { label: "Gunner + DEX", dm: gunner.dm },
     { label: `${BAND_NAME[s.range]} range`, dm: RANGE_DM[s.range] },
@@ -958,7 +976,7 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
     { label: "dogfight", dm: s.dogfight?.on && s.dogfight.winner ? (s.dogfight.winner === side ? 2 : -2) : 0 },
     // Ship software: Fire Control's DM to a gunner's attack (the round's first: Core p161), or Advanced Fire Control's to
     // every attack (High Guard p73), whichever is the better (they don't stack); the target's Evade against it.
-    ...(useFC ? [{ label: `Fire Control/${sh.fireControl}`, dm: sh.fireControl! }] : afc ? [{ label: `Advanced Fire Control/${afc}`, dm: afc }] : []),
+    ...(useFC ? [{ label: `Fire Control/${sh.fireControl}${fcLeft < sh.fireControl! ? ` (${fcLeft} left)` : ""}`, dm: fcLeft }] : afc ? [{ label: `Advanced Fire Control/${afc}`, dm: afc }] : []),
     ...(target.evade ? [{ label: `target's Evade/${target.evade}`, dm: -target.evade }] : []),
     ...heavyDMs(s, side, m, g), radDM(sh),
     ...(target.globe?.offRound === s.round ? [{ label: "her vector tracked under the globe", dm: 2 }] : []),
@@ -1042,7 +1060,7 @@ function absorbed(s: CombatState, side: Side, dmg: number, what: string): boolea
 /** Sand against a laser (Core p171): a Gunner check; 1D + Effect more armour against this attack. */
 function sand(s: CombatState, side: Side, mountId: string): number {
   const sh = s.ships[side], m = sh.mounts.find((x) => x.id === mountId)!;
-  const g = sh.crew.gunners[sh.mounts.indexOf(m)] ?? sh.crew.pilot;
+  const g = gunnerOf(s, side, m);
   if (!s.turns[side].sanded.includes(m.id)) s.turns[side].sanded.push(m.id);
   m.sand--;
   const r = check(s, g.name, "Gunner: sand", [{ label: "Gunner + DEX", dm: g.dm }], 8);
@@ -1423,6 +1441,25 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
 
 // ---- Actions ----------------------------------------------------------------------
 
+/** Fire Control manning a turret (Core p161): the computer, firing with no skill of its own. */
+const autoHand = (sh: CombatShip) => ({ name: `Fire Control/${sh.fireControl ?? 0}`, dm: 0, skill: 0 });
+
+/** Who fires a mount this round: its gunner; Fire Control if it manned it; else the pilot (an unmanned mount the other side fires). */
+function gunnerOf(s: CombatState, side: Side, m: Mount) {
+  const sh = s.ships[side];
+  return sh.crew.gunners[sh.mounts.indexOf(m)] ?? ((s.turns[side].auto ?? []).includes(m.id) ? autoHand(sh) : sh.crew.pilot);
+}
+
+/** A mount nobody mans, fired this round by Fire Control: a point of it spent (Core p161). */
+function automate(s: CombatState, side: Side, m: Mount): void {
+  const sh = s.ships[side], t = s.turns[side];
+  if (sh.crew.gunners[sh.mounts.indexOf(m)] || (t.auto ?? []).includes(m.id)) return;
+  if (t.fcUsed || (sh.fireControl ?? 0) - (t.fcSpent ?? 0) <= 0) return;
+  t.fcSpent = (t.fcSpent ?? 0) + 1;
+  t.auto = [...(t.auto ?? []), m.id];
+  say(s, side, `Fire Control takes ${m.label}, with nobody to man it.`);
+}
+
 /** Electronic Warfare software (High Guard p74): its level as a DM to every electronic warfare check made from the ship. */
 const ewDM = (sh: CombatShip) => ({ label: `Electronic Warfare/${sh.soft?.ew ?? 0}`, dm: sh.soft?.ew ?? 0 });
 
@@ -1566,7 +1603,7 @@ function reload(s: CombatState, side: Side, mountId: string, key?: string): void
  */
 function tractorBeam(s: CombatState, side: Side, m: Mount): void {
   s.turns[side].used.push(m.id);
-  const sh = s.ships[side], gunner = sh.crew.gunners[sh.mounts.indexOf(m)] ?? sh.crew.pilot, them = s.ships[other(side)];
+  const sh = s.ships[side], gunner = gunnerOf(s, side, m), them = s.ships[other(side)];
   const r = check(s, gunner.name, "Gunner (capital): tractor beam", [{ label: "Gunner + DEX", dm: gunner.dm }, { label: `${BAND_NAME[s.range]} range`, dm: RANGE_DM[s.range] },
     { label: "target's evade", dm: -(them.evade ?? 0) }, radDM(sh)], 8);
   if (r.effect! < 0) { say(s, side, `${side === "player" ? "Our" : "Their"} tractor beam slides off.`, r, "miss"); return; }

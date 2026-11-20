@@ -10,6 +10,8 @@
  *   lost, critical hits as faults, fuel and cargo lost, and if the pirates won,
  *   the cargo their hold will take and a quarter of the credits.
  */
+import { marqueNow, voidMarque, powers } from "../marque";
+import { DESIGNS, shipOf } from "../ship";
 import { readShipChoice, SHIP } from "../ship";
 import { handFor, type CrewMember } from "../crew";
 import { setPaused, passTime, stopFastForward, type GameState, type Lot, type ShipState } from "../game";
@@ -99,6 +101,8 @@ export interface AttackStart {
   law?: { at: string; where: string; level: number; auth?: import("../law").Authority };
   /** Where she lies from us (radians, east 0, north a quarter turn), for the plot. */
   bearing?: number;
+  /** A letter of marque covers it (marque.ts coverOf): whose, and the enemy's. */
+  marque?: { issuer: string; enemy: string };
 }
 
 /**
@@ -116,8 +120,11 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   player.fuelTons = g.ship.fuel;
   const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
   const canJump = opts.canJump ?? (clear && !!g.ship.plot && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive"));
+  // A lawful ship attacked under a letter of marque that doesn't cover her: the letter is void (marque.ts).
+  if (target.lawful && marqueNow(g) && !opts.marque) g = voidMarque(g, `we attacked the ${target.ship.type} ${target.ship.name}, which it doesn't cover`);
   const begun: CombatState = { ...startCombat({ player, pirate: target.ship, seed, range, canJump, foe: target.foe, by: "player" }),
     heldClock: g.ship.pausedAt === undefined, contact: contact.id, lawful: target.lawful,
+    ...(opts.marque && target.lawful ? { marque: opts.marque } : {}),
     ...(nameYieldDM(g) ? { nameDM: nameYieldDM(g) } : {}),
     cause: `${how === "fire" ? "We opened fire on" : "We called on"} the ${target.ship.type} ${target.ship.name}`,
     ...(opts.law ? { law: opts.law } : {}), ...(opts.bearing !== undefined ? { bearing: opts.bearing } : {}), ...(opts.jumpFuel !== undefined ? { jumpFuel: { need: opts.jumpFuel, aboard: g.ship.fuel } } : {}) };
@@ -288,27 +295,28 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     const what = c.by === "player" ? `${fired ? "firing on" : "threatening"} the ${them.type} ${them.name}` : warned ? `piracy: ${warned.why}` : "piracy";
     const violence = Math.max(hit ? 3 : fired ? 1 : 0, c.by === "player" || !warned ? 0 : warned.violence >= 4 ? 3 : warned.violence >= 0 ? 1 : 0);
     // Caught in the act (a fight we started) is proven; arrested on a Warning is not, yet.
-    ship.court = piracyCourt(g, c.law, what, violence, foe.id === "hunters" ? "Arrested by pirate hunters" : "Arrested by the system patrol", c.by === "player");
+    // A letter of marque covering it (or the Warning's attack), and not the Imperium's court: tried as raiders.
+    const raider = (!!c.marque || (c.by !== "player" && !!warned?.marque)) && (c.law.auth?.id ?? "Im") !== "Im";
+    ship.court = piracyCourt(g, c.law, what, violence, foe.id === "hunters" ? "Arrested by pirate hunters" : "Arrested by the system patrol", c.by === "player", raider);
     lines.push(`Arrested, and held for ${c.law.where}'s court.`);
   }
+  // Under a letter of marque, a merchant that yielded (or was crippled) can be taken whole as a prize, or looted: the
+  // captain's choice, at Piloting (marque.ts).
+  const offer = c.marque && (o === "yielded" || (o === "pirates disabled" && foe.id === "merchant")) && !ship.event;
+  if (offer) {
+    const entry = DESIGNS.find((d) => d.name === them.type);
+    const value = entry ? Math.round(shipOf(entry.text, them.name).cost * 1_000_000) : them.tons * 100_000;
+    ship.event = { id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `Prize: the ${them.type} ${them.name}`,
+      text: `The ${them.name} has struck to us under ${powers(c.marque!.issuer)} letter. Take her whole as a prize (two of the crew sail her to one of ${powers(c.marque!.issuer)} prize courts), or board her and take what our hold will carry.`,
+      prizeOffer: { name: them.name, type: them.type, tons: them.tons, value, condition: Math.max(0, them.hull / them.hullMax), cargo: them.cargo ?? [],
+        purse: them.purse ?? 0, issuer: c.marque!.issuer, enemy: c.marque!.enemy } };
+    lines.push(`The ${them.name} is ours to take as a prize, or to loot (Piloting).`);
+  }
   // A ship that yielded to us (or was crippled and gave up): we board her and take what our hold will carry, and her safe.
-  if ((o === "yielded" || (o === "pirates disabled" && foe.id === "merchant")) && them.cargo) {
-    const room = Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons({ ...g, ship })));
-    const worth = (d66: number) => GOODS.find((x) => x.d66 === d66)?.base ?? 0;
-    let left = room;
-    const took: string[] = [], hold: Lot[] = [...ship.hold];
-    for (const l of [...them.cargo].sort((a, b) => worth(b.d66) - worth(a.d66))) {
-      const tons = Math.min(l.tons, left);
-      if (tons <= 0) continue;
-      left -= tons;
-      hold.push({ kind: "goods", d66: l.d66, name: l.name, tons, paid: 0, from: g.at, bought: g.date, stolen: true });
-      took.push(`${tons} t of ${l.name}`);
-    }
-    const carried = them.cargo.reduce((t, l) => t + l.tons, 0), purse = them.purse ?? 0;
-    ship = { ...ship, hold, credits: ship.credits + purse };
-    if (purse) took.push(`Cr${purse.toLocaleString()} from her safe`);
-    const list = took.length > 1 ? `${took.slice(0, -1).join(", ")} and ${took[took.length - 1]}` : took[0] ?? "nothing";
-    lines.push(`We boarded the ${them.name} and took ${list}${carried > room ? `; our hold had room for ${room} t of her ${carried} t` : ""}.`);
+  if (!offer && (o === "yielded" || (o === "pirates disabled" && foe.id === "merchant")) && them.cargo) {
+    const r = boardAndLoot({ ...g, ship }, { name: them.name, cargo: them.cargo, purse: them.purse ?? 0 });
+    ship = r.ship;
+    lines.push(r.line);
   }
   // A beaten ship: a wreck to strip, or, a pirate disabled and her crew surrendered, a prize (encounters.ts pirateSalvage).
   // A patrol or merchant disabled is no prize of ours; a wreck is ours to strip, with no claim to register for one we attacked.
@@ -346,6 +354,37 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
  * harmed and only cargo taken -4; shots fired but nothing hit -2; some violence 0; her badly damaged or
  * disabled +1; destroyed +4. A patrol fired on is worse: +2.
  */
+/**
+ * Board a ship that struck to us and take what our hold will carry, the most valuable first, and her safe. Under a
+ * letter of marque the goods are marked as its issuer's prize goods: they sell openly in its space (marque.ts).
+ */
+export function boardAndLoot(g: GameState, them: { name: string; cargo: readonly { d66: number; name: string; tons: number }[]; purse: number }, marque?: string): { ship: GameState["ship"]; line: string } {
+  const room = Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons(g)));
+  const worth = (d66: number) => GOODS.find((x) => x.d66 === d66)?.base ?? 0;
+  let left = room;
+  const took: string[] = [], hold: Lot[] = [...g.ship.hold];
+  for (const l of [...them.cargo].sort((a, b) => worth(b.d66) - worth(a.d66))) {
+    const tons = Math.min(l.tons, left);
+    if (tons <= 0) continue;
+    left -= tons;
+    hold.push({ kind: "goods", d66: l.d66, name: l.name, tons, paid: 0, from: g.at, bought: g.date, stolen: true, ...(marque ? { marque } : {}) });
+    took.push(`${tons} t of ${l.name}`);
+  }
+  const carried = them.cargo.reduce((t, l) => t + l.tons, 0);
+  if (them.purse) took.push(`Cr${them.purse.toLocaleString()} from her safe`);
+  const list = took.length > 1 ? `${took.slice(0, -1).join(", ")} and ${took[took.length - 1]}` : took[0] ?? "nothing";
+  return { ship: { ...g.ship, hold, credits: g.ship.credits + them.purse },
+    line: `We boarded the ${them.name} and took ${list}${carried > room ? `; our hold had room for ${room} t of her ${carried} t` : ""}.` };
+}
+
+/** The prize offered, looted instead (marque.ts): her cargo and safe, marked as the issuer's prize goods. */
+export function lootPrize(g: GameState): GameState {
+  const o = g.ship.event?.prizeOffer;
+  if (!o) return g;
+  const r = boardAndLoot(g, { name: o.name, cargo: o.cargo, purse: o.purse }, o.issuer);
+  return { ...g, ship: { ...r.ship, event: undefined, log: [`${g.date} ${r.line}`, ...(r.ship.log ?? [])].slice(0, 500) } };
+}
+
 /** What paying off a yielded ship's crew costs: Cr2,000 a head. */
 export const hushCost = (c: CombatState) => 2_000 * c.ships.pirate.crew.aboard;
 

@@ -33,6 +33,8 @@ const DESIGNER_POSTS: Readonly<Record<string, string>> = {
 
 /** One crew member, as much of the Char-Gen character as the game uses. */
 export interface CrewMember {
+  /** Aboard a prize as her prize crew (marque.ts): the prize's name. Off the bridge and out of fights until she is delivered. */
+  away?: string;
   /** Their main role, "" if they hold none (crew can be aboard without one). */
   post: string;
   postName: string;

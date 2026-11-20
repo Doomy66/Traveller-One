@@ -186,8 +186,10 @@ export function rollFor(m: Person, st: StationId): number {
 export function seatsFor<P extends Person>(crew: readonly P[]): Partial<Record<SeatId, number>> {
   const taken = new Set<number>();
   const out: Partial<Record<SeatId, number>> = {};
+  // Anyone away (a prize crew: marque.ts) sits nowhere.
+  for (const [k, m] of crew.entries()) if ((m as { away?: string }).away) taken.add(k);
   for (const [k, m] of crew.entries()) {
-    if (m.seat && out[m.seat] === undefined) { out[m.seat] = k; taken.add(k); }
+    if (m.seat && out[m.seat] === undefined && !taken.has(k)) { out[m.seat] = k; taken.add(k); }
   }
   for (const st of FILL_ORDER) {
     if (out[st] !== undefined) continue;

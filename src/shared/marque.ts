@@ -1,0 +1,207 @@
+/**
+ * Letters of marque and prizes (house rules after the Drinaxian Companion pp65-66 and 73, which describe commerce
+ * raiding, prize crews and letters of marque but give no rules for them).
+ *
+ * Letters:
+ * - The great powers grant letters against their rivals: the Imperium against the Zhodani and the Sword Worlds, the
+ *   Sword Worlds against the Imperium and the Darrians, the Darrians against the Sword Worlds, the Zhodani against
+ *   the Imperium. A letter is asked for at a class A or B starport of the power (Broker): Cr50,000 if granted, an
+ *   Average (8+) Diplomat (SOC or EDU) or Admin (EDU) check, 1D days of seeing the right people. It lasts a year.
+ *   A power with a Warning out on the ship won't grant one; refused, the ship can ask again after four weeks.
+ * - It covers an attack on a ship whose home is the enemy's (a lane trader's world she comes from, else the world
+ *   whose system she is met in), in the enemy's space, with our transponder on (a raider declares herself: p65).
+ *   Any other attack on a lawful ship while holding one voids it.
+ * - What it gives: goods taken in a covered attack sell openly in the issuer's space, no questions asked; prizes
+ *   taken in one are bought by the issuer's prize court; and caught by the enemy, its court treats the crew as
+ *   raiders rather than pirates, DM-2 on the sentence (the Imperium is unimpressed: p73, none in its courts).
+ *
+ * Prizes:
+ * - A merchant that yields to a covered attack, or is crippled by one, can be taken whole instead of looted. Two of
+ *   the crew go aboard her as the prize crew (those not at a bridge console, the least skilled at the posts we need
+ *   first): they are off the bridge and out of fights until she is delivered. Two prizes at most, and at least two
+ *   crew left aboard. She keeps company with the ship wherever it goes.
+ * - At a class A or B starport of the issuing power, the prize court condemns her (1D days): half her value new,
+ *   for the damage she took, and her cargo at what it fetches there. The prize crew come back aboard.
+ */
+import { addDays, addTask, withHud, type GameState } from "./game";
+import { dayOf, type Universe, type World } from "./universe";
+import { POWERS, authorityOf, warningOf, type Authority } from "./law";
+import { starportOf } from "./starport";
+import { skillOf, type CrewMember } from "./crew";
+import { seatsFor } from "./looks";
+import { GOODS } from "./trade/tables";
+
+/** Who grants letters against whom (authority ids: law.ts authorityOf). */
+export const ENEMIES: Readonly<Record<string, readonly string[]>> = { Im: ["Zh", "Sw"], Sw: ["Im", "Da"], Da: ["Sw"], Zh: ["Im"] };
+export const MARQUE_FEE = 50_000;
+const MARQUE_DAYS = 365, RETRY_DAYS = 28;
+export const PRIZE_CREW = 2, MAX_PRIZES = 2;
+export const SEEKING = "Seeking a letter of marque";
+export const PRIZE_COURT = "Before the prize court";
+
+export interface Marque { issuer: string; name: string; against: string[]; granted: string; until: string }
+export interface Prize {
+  id: string; name: string; type: string; tons: number;
+  /** Cr new, and her hull left (0 to 1). */
+  value: number; condition: number;
+  cargo: { d66: number; name: string; tons: number }[];
+  /** Whose letter she was taken under, and whose she was. */
+  issuer: string; enemy: string;
+  taken: string;
+  /** The prize crew aboard her (crew names). */
+  crew: string[];
+}
+/** What a fight leaves to take as a prize (combat/game.ts closeCombat). */
+export interface PrizeOffer { name: string; type: string; tons: number; value: number; condition: number;
+  cargo: { d66: number; name: string; tons: number }[]; purse: number; issuer: string; enemy: string }
+
+const powerName = (id: string) => POWERS.find(([p]) => p === id)?.[1] ?? id;
+/** "the Imperium's", "the Sword Worlds'". */
+export const powers = (id: string) => { const n = powerName(id); return n.endsWith("s") ? `${n}'` : `${n}'s`; };
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const logged = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
+
+function dice(...parts: (string | number)[]) {
+  let h = 2166136261;
+  for (const ch of parts.join("|")) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return Math.floor((((h ^= h >>> 16) >>> 0) / 4294967296) * 6) + 1; };
+}
+
+/** The letter in force, if any. */
+export function marqueNow(g: GameState): Marque | null {
+  const m = g.ship.marque;
+  return m && dayOf(g.date) < dayOf(m.until) ? m : null;
+}
+
+/** The letters a world's power grants, and why the ship can't have one here now (null: it can ask). */
+export function marqueHere(g: GameState, w: World): { issuer: string; name: string; against: string[]; why: string | null } | null {
+  const auth = authorityOf(w), against = ENEMIES[auth.id];
+  if (!against) return null;
+  const cls = starportOf(w.uwp, w.seed).cls;
+  const tried = g.ship.marqueTried?.[auth.id];
+  const why = cls !== "A" && cls !== "B" ? "Letters are granted at class A and B starports"
+    : marqueNow(g) ? `We hold a letter already, from ${marqueNow(g)!.name}`
+    : warningOf(g, w) ? `${cap(auth.name)} has a Warning out on us: no letter while it stands`
+    : tried && dayOf(g.date) < dayOf(tried) + RETRY_DAYS ? `Refused on ${tried}: ask again from ${addDays(tried, RETRY_DAYS)}`
+    : g.ship.credits < MARQUE_FEE ? "Not enough credits for the fee"
+    : null;
+  return { issuer: auth.id, name: auth.name, against: [...against], why };
+}
+
+/** Who asks: the best at Diplomat (SOC or EDU) or Admin (EDU). */
+export function marqueHand(crew: readonly CrewMember[]): { who?: CrewMember; skill: string; dm: number } {
+  let best: { who?: CrewMember; skill: string; dm: number } = { skill: "Diplomat", dm: -3 };
+  for (const m of crew) {
+    const dip = Math.max(-3, skillOf(m, "Diplomat")) + Math.max(m.dm.SOC, m.dm.EDU), adm = Math.max(-3, skillOf(m, "Admin")) + m.dm.EDU;
+    if (dip > best.dm) best = { who: m, skill: "Diplomat", dm: dip };
+    if (adm > best.dm) best = { who: m, skill: "Admin", dm: adm };
+  }
+  return best;
+}
+
+/** Ask for a letter of marque here: the check made now, the days it takes as a task; granted, the fee paid. */
+export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember[]): GameState {
+  const h = marqueHere(g, w);
+  if (!h || h.why) throw new Error(h?.why ?? `${w.name}'s government grants no letters of marque.`);
+  const d = dice(w.at, g.date, g.hour.toFixed(3), "marque"), hand = marqueHand(crew);
+  const a = d(), b = d(), total = a + b + hand.dm, days = d();
+  const against = h.against.map(powerName).join(" and ");
+  const ok = total >= 8;
+  const line = ok
+    ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year: Cr${MARQUE_FEE.toLocaleString()} (${hand.who?.name ?? "the captain"}'s ${hand.skill}, 2D ${a + b} ${hand.dm >= 0 ? "+" : "−"} ${Math.abs(hand.dm)} = ${total} vs 8+).`
+    : `${cap(h.name)} refused us a letter of marque (${hand.who?.name ?? "the captain"}'s ${hand.skill}, 2D ${a + b} ${hand.dm >= 0 ? "+" : "−"} ${Math.abs(hand.dm)} = ${total} vs 8+): we may ask again in four weeks.`;
+  const next: GameState = ok
+    ? { ...g, ship: { ...g.ship, credits: g.ship.credits - MARQUE_FEE, marque: { issuer: h.issuer, name: h.name, against: h.against, granted: g.date, until: addDays(g.date, MARQUE_DAYS) } } }
+    : { ...g, ship: { ...g.ship, marqueTried: { ...g.ship.marqueTried, [h.issuer]: g.date } } };
+  return withHud(addTask(next, { label: SEEKING, hours: days * 24, log: `${g.date} ${line}` }), [line], true);
+}
+
+/** Whose a contact is: a lane trader's home world's power, else the power whose system she is met in. */
+export function ownerOf(c: { fleet?: { from: string } }, here: World, u: Universe): Authority {
+  const home = c.fleet ? u.byHex.get(c.fleet.from) : undefined;
+  return authorityOf(home ?? here, u);
+}
+
+/** Whether a letter covers an attack on a contact here, now: whose letter and against whom, or null. */
+export function coverOf(g: GameState, u: Universe, here: World, c: { fleet?: { from: string } }): { issuer: string; enemy: string } | null {
+  const m = marqueNow(g);
+  if (!m || g.ship.dark) return null;
+  const space = authorityOf(here, u).id, owner = ownerOf(c, here, u).id;
+  return m.against.includes(space) && m.against.includes(owner) ? { issuer: m.issuer, enemy: owner } : null;
+}
+
+/** An attack the letter doesn't cover, on a lawful ship: the letter is void. */
+export function voidMarque(g: GameState, why: string): GameState {
+  const m = marqueNow(g);
+  if (!m) return g;
+  const { marque: _m, ...ship } = g.ship;
+  return { ...g, ship: { ...ship, log: logged(g, `${cap(powers(m.issuer))} letter of marque is void: ${why}.`) } };
+}
+
+/** Two crew for a prize: not at a bridge console, the least skilled at the posts first; null if too few would be left. */
+export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null {
+  const aboard = crew.filter((m) => !m.away);
+  if (aboard.length - PRIZE_CREW < 2) return null;
+  const seated = new Set(Object.values(seatsFor(aboard)).map((k) => aboard[k!]));
+  // Those the ship can best spare: not at a console, holding no post it can't do without, the least skilled.
+  const vital = new Set(["captain", "pilot", "astrogator", "engineer", "medic", "pilot-astrogator", "astrogator-engineer", "captain-pilot"]);
+  const posts = (m: CrewMember) => [m.post, ...(m.posts ?? [])];
+  const worth = (m: CrewMember) => (seated.has(m) ? 100 : 0) + (posts(m).some((p) => vital.has(p)) ? 20 : 0)
+    + Math.max(0, skillOf(m, "Pilot")) + Math.max(0, skillOf(m, "Engineer")) + Math.max(0, skillOf(m, "Gunner"));
+  return [...aboard].sort((a, b) => worth(a) - worth(b)).slice(0, PRIZE_CREW);
+}
+
+/** Why a prize can't be taken now, or null. */
+export function prizeBar(g: GameState, crew: readonly CrewMember[]): string | null {
+  if ((g.ship.prizes ?? []).length >= MAX_PRIZES) return `Two prizes in company already: deliver one first`;
+  if (!prizeCrewFrom(crew)) return "Too few crew aboard to spare a prize crew of two";
+  return null;
+}
+
+/** Take the offered ship as a prize: her prize crew sent aboard (the crew returned, to be saved by the caller). */
+export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameState; crew: CrewMember[] } {
+  const ev = g.ship.event, o = ev?.prizeOffer;
+  if (!ev || !o) return { g, crew: [...crew] };
+  const why = prizeBar(g, crew);
+  if (why) throw new Error(why);
+  const party = prizeCrewFrom(crew)!;
+  const prize: Prize = { id: `${ev.id}|prize`, name: o.name, type: o.type, tons: o.tons, value: o.value, condition: o.condition, cargo: o.cargo,
+    issuer: o.issuer, enemy: o.enemy, taken: g.date, crew: party.map((m) => m.name) };
+  const nextCrew = crew.map((m) => (party.includes(m) ? { ...m, away: o.name } : m));
+  const line = `Took the ${o.type} ${o.name} as a prize under ${powers(o.issuer)} letter: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until one of ${powers(o.issuer)} prize courts condemns her.`;
+  return { g: withHud({ ...g, ship: { ...g.ship, event: undefined, prizes: [...(g.ship.prizes ?? []), prize], log: logged(g, line) } }, [line]), crew: nextCrew };
+}
+
+/** Whether a prize court sits here for a prize: a class A or B starport of the power whose letter she was taken under. */
+export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null {
+  if (authorityOf(w).id !== p.issuer) return `Only ${powers(p.issuer)} prize courts condemn her`;
+  const cls = starportOf(w.uwp, w.seed).cls;
+  if (cls !== "A" && cls !== "B") return "Prize courts sit at class A and B starports";
+  if (g.ship.loc.mode !== "docked" && !(g.ship.loc.mode === "landed" && !g.ship.loc.site)) return "Dock or land at the starport first";
+  return null;
+}
+
+/** What the prize court pays for her: half her value new, for her damage; her cargo at what it fetches here. */
+export function prizeAward(p: Prize, cargoValue: (c: Prize["cargo"][number]) => number): { ship: number; cargo: number; total: number } {
+  const ship = Math.round(p.value * 0.5 * Math.max(0.2, p.condition) / 1000) * 1000;
+  const cargo = Math.round(p.cargo.reduce((t, c) => t + cargoValue(c), 0) / 1000) * 1000;
+  return { ship, cargo, total: ship + cargo };
+}
+
+/** The prize court condemns her: the award paid, her prize crew back aboard (the crew returned, to be saved by the caller). */
+export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[], id: string, cargoValue: (c: Prize["cargo"][number]) => number): { g: GameState; crew: CrewMember[] } {
+  const p = (g.ship.prizes ?? []).find((x) => x.id === id);
+  if (!p) return { g, crew: [...crew] };
+  const why = prizeCourtHere(g, w, p);
+  if (why) throw new Error(why);
+  const a = prizeAward(p, cargoValue);
+  const back = crew.map((m) => (p.crew.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
+  const line = `${w.name}'s prize court condemned the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
+  const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
+  return { g: addTask(next, { label: PRIZE_COURT, hours: dice(p.id, "court")() * 24 }), crew: back };
+}
+
+/** A cargo's worth at base price, for a prize's list (the court pays what it fetches at the port). */
+export const cargoBase = (c: { d66: number; tons: number }) => (GOODS.find((x) => x.d66 === c.d66)?.base ?? 0) * c.tons;
+
+export { powerName };

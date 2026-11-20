@@ -391,17 +391,19 @@ function courtCase(g: GameState, w: World, how: string, d: Dice, found?: readonl
  * check's Effect. Nothing is seized; the lenient setting stops at a fine or exile.
  */
 export function piracyCourt(g: GameState, law: { at: string; where: string; level: number }, what: string, violence: number,
-  how = "Arrested by the system patrol", proven = true): Court {
+  how = "Arrested by the system patrol", proven = true, marque = false): Court {
   const d = dice(law.at, g.date, g.hour.toFixed(3), "piracy");
   const crew = readCrew(g.ship.crewSeed) ?? [];
   const adv = bestAt(crew, "Advocate", ["EDU"]);
   const effect = adv.m && skillOf(adv.m, "Advocate") >= 0 ? Math.max(0, d.roll(2) + adv.dm - 8) : 0;
   // Arrested on a Warning, not caught in the act: "known but not yet proven" (Drinaxian Companion p77), DM-4.
-  const half = Math.floor(law.level / 2), roll = d.roll(2), doubt = proven ? 0 : 4, total = roll + half + violence - effect - doubt;
+  // Raiders under a letter of marque, tried as combatants rather than pirates (marque.ts): DM-2 (not in the Imperium's courts).
+  const raider = marque ? 2 : 0;
+  const half = Math.floor(law.level / 2), roll = d.roll(2), doubt = proven ? 0 : 4, total = roll + half + violence - effect - doubt - raider;
   const lenient = readSettings().lenientSentences;
   return {
     id: `${law.at}|${g.date}|${g.hour.toFixed(3)}|piracy`, at: law.at, where: law.where, what, tons: 0, how,
-    roll: `2D ${roll} + ${half} (half the Law Level ${law.level})${violence ? ` + ${violence} (${violence >= 3 ? "shots that hit" : "shots fired"})` : ""}${doubt ? ` − ${doubt} (not proven)` : ""}${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
+    roll: `2D ${roll} + ${half} (half the Law Level ${law.level})${violence ? ` + ${violence} (${violence >= 3 ? "shots that hit" : "shots fired"})` : ""}${doubt ? ` − ${doubt} (not proven)` : ""}${raider ? ` − ${raider} (a letter of marque)` : ""}${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
     options: sentences(total, 1, d, lenient),
   };
 }
@@ -450,7 +452,8 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
     const roll = d.roll(2) + t.dm - 6;
     if (roll >= 8) log.push(`${w.name} has us on its watch list (a Warning, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`);
     else {
-      const court = piracyCourt(g, { at: w.at, where: w.name, level: law }, `piracy: ${warned.why}`, warned.violence >= 4 ? 3 : warned.violence >= 0 ? 1 : 0, "Arrested by the port police on arrival", false);
+      const court = piracyCourt(g, { at: w.at, where: w.name, level: law }, `piracy: ${warned.why}`, warned.violence >= 4 ? 3 : warned.violence >= 0 ? 1 : 0, "Arrested by the port police on arrival", false,
+        !!warned.marque && authorityOf(w).id !== "Im");
       log.push(`${w.name} has us on its watch list (a Warning, for ${warned.why}): the port police arrested the crew on arrival (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${w.name}'s court.`);
       return { log, court };
     }

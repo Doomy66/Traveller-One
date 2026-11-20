@@ -1,3 +1,4 @@
+import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE } from "../shared/marque";
 import { STATIONS, station, type StationId } from "../shared/stations";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, storeUniverse, clearStoredUniverse, storedUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
@@ -30,7 +31,7 @@ import { mountCombat, type CombatView } from "./combatview";
 import { hostileFor, foeOf } from "../shared/combat/foes";
 import { startPirates, startAttack, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
-import { attackCircumstance } from "../shared/combat/game";
+import { attackCircumstance, lootPrize } from "../shared/combat/game";
 import { reportAttack, lawNow, watchText, watchElsewhere, lawShips, authorityOf, migrateLaw, nameDM, nameText } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { critEffect, thrustNow, repairable, outcomeText, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
@@ -355,7 +356,8 @@ function attackContact(c: Contact, km: number, how: "demand" | "fire", bearing: 
   const next = g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
   const range = (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band;
   writeGame(startAttack(g, crew, c, range, how, { canJump: jumpReady(g), ...(next ? { jumpFuel: jumpFuel(parsecs(here, next)) } : {}),
-    law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u) }, bearing }));
+    law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u) }, bearing,
+    ...((() => { const m = coverOf(g, u, here, c); return m ? { marque: m } : {}; })()) }));
   switchTo("gunnery");
 }
 
@@ -562,7 +564,7 @@ function standDown(g: GameState): GameState {
     // Reported to whoever's space it happened in (law.ts): the last attack in their space, for "moving on".
     const auth = authorityOf(here, u), last = lawNow(after, auth).lastAttack, lastAt = last ? u.byHex.get(last.at) : undefined;
     const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: `${them.type} ${them.name}`,
-      survived, distress, witnesses, named: !after.ship.dark, circumstance: attackCircumstance(c), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}) });
+      survived, distress, witnesses, named: !after.ship.dark, circumstance: attackCircumstance(c), ...(c.marque ? { marque: true } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}) });
     after = { ...r.g, ship: { ...r.g.ship, log: [...r.lines.map((l) => `${after.date} ${l}`).reverse(), ...(r.g.ship.log ?? [])].slice(0, 500) } };
   }
   const plot = g.ship.plot, u = universe;
@@ -935,8 +937,10 @@ function piloting(): () => void {
     ${eventResult.lines.map((l) => `<p>${esc(l)}</p>`).join("")}
     <button type="button" class="small" id="ev-ok">OK</button>${eventResult.until !== undefined ? ` <span class="m">The clock moves on to the end of the ${esc(eventResult.work ?? "work")}${eventResult.hours ? `, ${hoursText(eventResult.hours)}` : ""}.</span>` : ""}</div>` : "";
   const eventHtml = resultHtml + (ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
-    ${ev.kind === "distress" ? `<button type="button" class="act" id="ev-answer">Answer it</button>` : `<button type="button" class="act" id="ev-salvage">${ev.pirate?.prize ? "Take her as a prize" : "Salvage it"}</button>`}
-    <button type="button" class="small" id="ev-ignore">${ev.kind === "distress" ? "Ignore it" : "Leave it"}</button></div>` : "");
+    ${ev.prizeOffer ? (() => { const why = prizeBar(g, crew); return `<button type="button" class="act" id="ev-takeprize" ${why ? `disabled title="${esc(why)}"` : ""}>Take her as a prize</button>
+      <button type="button" class="act" id="ev-loot">Loot her</button>${why ? `<p class="note">${esc(why)}.</p>` : `<p class="m">Prize crew: ${esc(prizeCrewFrom(crew)!.map((m) => m.name).join(" and "))}. She's worth about Cr${Math.round(ev.prizeOffer.value * 0.5 * Math.max(0.2, ev.prizeOffer.condition) / 1000) * 1000 > 0 ? (Math.round(ev.prizeOffer.value * 0.5 * Math.max(0.2, ev.prizeOffer.condition) / 1000) * 1000).toLocaleString() : "0"} to a prize court, and her cargo (${ev.prizeOffer.cargo.reduce((t, x) => t + x.tons, 0)} t) about Cr${Math.round(ev.prizeOffer.cargo.reduce((t, x) => t + cargoBase(x), 0)).toLocaleString()} at base prices.</p>`}`; })()
+    : ev.kind === "distress" ? `<button type="button" class="act" id="ev-answer">Answer it</button>` : `<button type="button" class="act" id="ev-salvage">${ev.pirate?.prize ? "Take her as a prize" : "Salvage it"}</button>`}
+    <button type="button" class="small" id="ev-ignore">${ev.kind === "distress" ? "Ignore it" : ev.prizeOffer ? "Let her go" : "Leave it"}</button></div>` : "");
   // Caught with contraband (contraband.ts): the court's sentence, a choice where it gives one.
   const ct = g.ship.court;
   const courtHtml = ct ? `<div class="event court"><p class="world"><b>Before ${esc(ct.where)}'s court</b></p>
@@ -1155,6 +1159,15 @@ function piloting(): () => void {
     wireSystemFinder(side);
     side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent((g) => answerDistress(g, (x) => startFight(x, 7, { range: "close", cause: "A pirate's trap", surprise: true }))));
     side.querySelector<HTMLButtonElement>("#ev-salvage")?.addEventListener("click", () => settleEvent((g) => salvage(g, u)));
+    side.querySelector<HTMLButtonElement>("#ev-loot")?.addEventListener("click", () => settleEvent(lootPrize));
+    side.querySelector<HTMLButtonElement>("#ev-takeprize")?.addEventListener("click", () => {
+      try {
+        const r = takePrize(game!, crew);
+        crew = r.crew;
+        writeCrew(game!.ship.crewSeed, crew);
+        settleEvent(() => r.g);
+      } catch (err) { alert(err instanceof Error ? err.message : String(err)); }
+    });
     side.querySelector<HTMLButtonElement>("#ev-ignore")?.addEventListener("click", () => settleEvent(ignoreEvent));
     side.querySelector<HTMLButtonElement>("#ev-ok")?.addEventListener("click", () => {
       // The time the work takes passes now: the clock fast-forwards to its end (if it is still going).
@@ -1351,7 +1364,7 @@ function wireLedger(root: HTMLElement, g: GameState): void {
 }
 
 /** Which of the Broker panels is shown: kept while the station is redrawn or revisited. */
-type CommsPanel = "market" | "black" | "freight" | "passengers" | "yard";
+type CommsPanel = "market" | "black" | "freight" | "passengers" | "yard" | "marque";
 
 let commsPanel: CommsPanel = "market";
 
@@ -1562,6 +1575,28 @@ function comms(): () => void {
     ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
 
   // The black market (contraband.ts): find a supplier or hire a fixer, then buy and sell what is banned here.
+  // Letters of marque and prizes (marque.ts): the letter held, asking for one here, and the prize court.
+  const marqueHtml = (() => {
+    const m = marqueNow(g), h = marqueHere(g, here), hand = marqueHand(crew), prizes = g.ship.prizes ?? [];
+    const cargoHere = (c: { d66: number; name: string; tons: number }) => (trading ? saleValue(g, u, here, crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: g.date }).total : cargoBase(c));
+    const letter = m ? `<p>We hold <b>${esc(powers(m.issuer))} letter of marque</b> against ${esc(m.against.map(powerName).join(" and "))}, granted ${m.granted}, until ${m.until}.</p>
+      <p class="m">It covers attacks on their ships (a lane trader's home world, else the system she is met in) in their space, with our transponder on. Any other attack on a lawful ship voids it.</p>`
+      : `<p>We hold no letter of marque.</p>`;
+    const ask = !h ? `<p class="note">${esc(here.name)} answers to ${esc(authorityOf(here, u).name)}, which grants no letters of marque. The Imperium grants them against the Zhodani and the Sword Worlds; the Sword Worlds against the Imperium and the Darrians; the Darrians against the Sword Worlds; the Zhodani against the Imperium.</p>`
+      : `<p><button type="button" class="act" id="mq-apply" ${h.why || !atMarket(g) ? `disabled title="${esc(h.why ?? "Dock or land at the starport first")}"` : ""}>Ask ${esc(h.name)} for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
+        <span class="m">Cr${MARQUE_FEE.toLocaleString()} if granted, 1D days; ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}: ${Math.round(chance2D(hand.dm, 8) * 100)}% to be granted</span></p>
+        ${h.why ? `<p class="note">${esc(h.why)}.</p>` : ""}`;
+    const prizeRows = prizes.map((p) => {
+      const why = prizeCourtHere(g, here, p), a = prizeAward(p, why ? cargoBase : cargoHere);
+      return `<tr><td>${esc(p.type)} ${esc(p.name)}<span class="m">taken ${p.taken} under ${esc(powers(p.issuer))} letter · ${Math.round(p.condition * 100)}% sound · prize crew ${esc(p.crew.join(" and "))}</span></td>
+        <td>${p.cargo.length ? esc(p.cargo.map((c) => `${c.tons} t ${c.name}`).join(", ")) : "no cargo"}</td><td class="num">Cr${a.total.toLocaleString()}<span class="m">${why ? "about, at base prices" : "here"}</span></td>
+        <td class="num"><button type="button" class="small" data-prizecourt="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Prize court</button></td></tr>`;
+    }).join("");
+    return `<h3 style="margin-top:0">Letters of marque</h3>${letter}${ask}
+      <h3>Prizes in company</h3>
+      ${prizes.length ? `<table class="trade"><tr><th>Prize</th><th>Cargo</th><th class="num">Award</th><th></th></tr>${prizeRows}</table>` : `<p class="note">None. A merchant that strikes to an attack a letter covers can be taken whole (Piloting, after the fight): two of the crew sail her as the prize crew.</p>`}
+      <p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying half her value new for her damage, and her cargo at what it fetches there, in 1D days. Goods looted under a letter sell openly in its issuer's space. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p>`;
+  })();
   const blackHtml = (() => {
     const head = `<h3 style="margin-top:0">Black market${trading ? ` at ${esc(here.name)}` : ""}</h3>`;
     if (!trading) return `${head}<p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to look for the black market." : `${esc(here.name)} has no starport.`}</p>`;
@@ -1764,6 +1799,7 @@ function comms(): () => void {
     { id: "black", label: "Black market", html: blackHtml },
     { id: "freight", label: "Freight and mail", html: `${freightHtml || `<h3 style="margin-top:0">Freight and mail</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport for freight and mail." : `${esc(here.name)} has no starport.`}</p>`}${holdHtml}` },
     { id: "passengers", label: "Passengers", html: passengersHtml },
+    { id: "marque", label: "Letters of marque", html: marqueHtml },
     { id: "yard", label: "Shipyard", html: yardHtml || `<h3 style="margin-top:0">Shipyard</h3><p class="note">${atMarket(g) ? `${esc(here.name)} has no shipyard: class A and B starports have one.` : "Dock at the highport or land at a class A or B starport to visit its shipyard."}</p>` },
   ];
   const shown = panels.find((x) => x.id === commsPanel) ?? panels[0]!;
@@ -1883,6 +1919,15 @@ function comms(): () => void {
     } else if (el.dataset.stow) {
       const [i, to] = el.dataset.stow.split(":");
       act(() => stow(game!, Number(i), to as "hold" | "compartment" | "fuel"));
+    } else if (el.id === "mq-apply") {
+      act(() => applyForMarque(game!, here, crew));
+    } else if (el.dataset.prizecourt) {
+      try {
+        const r = condemnPrize(game!, here, crew, el.dataset.prizecourt, (c) => saleValue(game!, u, here, crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: game!.date }).total);
+        crew = r.crew;
+        writeCrew(game!.ship.crewSeed, crew);
+        writeGame(r.g);
+      } catch (err) { alert(err instanceof Error ? err.message : String(err)); }
     } else if (el.id === "bm-look") {
       act(() => lookForSupplier(game!, here, crew));
     } else if (el.dataset.doctor) {
@@ -2292,14 +2337,14 @@ function office(): () => void {
         const lockedHeld = roster.slots.filter((y) => y.locked && y.member === i).length;
         const warn = s.locked && lockedHeld > 1 ? ` <span class="soon" title="${esc(m.name)} fills ${lockedHeld} of the ${esc(SHIP.type)} design's own roles; the crew rules expect one person to each">⚠ ${lockedHeld} design roles</span>` : "";
         const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
-        return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}${woundText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
           <td class="num">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${portOnly}>Replace</button>${remove}</td></tr>`;
       }).join("")}
       ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No role: assign them to one above, or let them go at a starport</td></tr>` : ""}
       ${roster.spare.map((i) => {
         const m = crew[i]!;
-        return `<tr data-i="${i}" class="spare"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${woundText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}" class="spare"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
           <td class="num"><button type="button" class="small" data-letgo="${i}" ${portOnly}>Let go</button></td></tr>`;
       }).join("")}
@@ -3358,6 +3403,9 @@ const healTick = () => {
 };
 
 /** A wounded member's state, for the crew list: what's left of STR, DEX and END. */
+/** A crew member away as a prize crew (marque.ts), for the crew list. */
+const awayText = (m: CrewMember) => (m.away ? `<span class="m">aboard the prize ${esc(m.away)}: off the bridge and out of fights until she is delivered</span>` : "");
+
 const woundText = (m: CrewMember) => {
   if (!m.wounds) return "";
   const c = currentPhys(m), p = physOf(m);

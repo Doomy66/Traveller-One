@@ -56,6 +56,7 @@ export interface PendingEvent {
   pod?: boolean;
   /** A beaten pirate ship: a wreck to strip, or (disabled, her crew surrendered) a prize; her turrets and what they're worth new (Cr). */
   pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[]; victim?: boolean };
+  prizeOffer?: import("./marque").PrizeOffer;
 }
 
 /**

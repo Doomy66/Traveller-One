@@ -210,7 +210,9 @@ export type Lot =
       /** Taken from a ship we boarded (combat/game.ts), not bought. */
       stolen?: boolean;
       /** Stowed out of sight (trade/contraband.ts): in a concealed compartment, or a fuel tank compartment. Not in the hold. */
-      hidden?: "compartment" | "fuel" }
+      hidden?: "compartment" | "fuel";
+      /** Taken in an attack a letter of marque covered (marque.ts): whose (an authority id); it sells openly in its space. */
+      marque?: string }
   | { kind: "freight"; id: string; tons: number; from: string; to: string; fee: number; due: string }
   | { kind: "mail"; id: string; tons: number; containers: number; from: string; to: string; fee: number };
 
@@ -261,7 +263,9 @@ export interface ShipState {
     /** A beaten pirate ship (encounters.ts pirateSalvage): a wreck to strip or a prize, with her turrets and their price new. */
     pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[];
       /** A lawful ship we destroyed ourselves: no claim to register. */
-      victim?: boolean } };
+      victim?: boolean };
+    /** A ship that yielded to an attack a letter of marque covered (marque.ts): to take as a prize, or loot. */
+    prizeOffer?: import("./marque").PrizeOffer };
   /** A black-market contact at this port (trade/contraband.ts): found by the crew's Streetwise, or a fixer hired. Gone on leaving. */
   blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean };
   /** An arrangement with a starport's police (contraband.ts arrangePolice): its world's hex, and the date it lapses. */
@@ -316,6 +320,10 @@ export interface ShipState {
   software?: Partial<Record<string, number>>;
   /** Packages the captain has switched off, to give their bandwidth to others (software.ts). */
   softwareOff?: string[];
+  /** A letter of marque (marque.ts): whose, against whom, until when; when each power last refused one; prizes in company. */
+  marque?: import("./marque").Marque;
+  marqueTried?: Record<string, string>;
+  prizes?: import("./marque").Prize[];
   /** The ship's name as a pirate (law.ts): where her known attacks put it, -4 (hero-outlaws) to +8, as of a date. */
   pirateName?: { value: number; date: string; /** Known attacks that made it: a name takes two at least. */ count?: number };
   /** The next pay day (imperial date): salaries fall due every four weeks (payroll.ts). */

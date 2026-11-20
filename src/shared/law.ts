@@ -32,7 +32,7 @@ import { SHIP } from "./ship";
 export interface Authority { id: string; name: string }
 
 /** The great powers, by the start of their allegiance codes ("ImDd", "SwCf", "DaCf", "ZhCo" and so on). */
-const POWERS: [string, string][] = [["Im", "the Imperium"], ["Sw", "the Sword Worlds"], ["Da", "the Darrian Confederation"], ["Zh", "the Zhodani Consulate"]];
+export const POWERS: [string, string][] = [["Im", "the Imperium"], ["Sw", "the Sword Worlds"], ["Da", "the Darrian Confederation"], ["Zh", "the Zhodani Consulate"]];
 
 /** Whose law holds at a world: a great power, another polity by its allegiance, or an independent world its own. */
 export function authorityOf(w: World, u?: Universe): Authority {
@@ -99,7 +99,7 @@ export interface Law {
   pri: number;
   since?: string;
   advisory?: { dm: number; until: string };
-  warning?: { until: string; why: string; violence: number };
+  warning?: { until: string; why: string; violence: number; /** For an attack a letter of marque covered (marque.ts). */ marque?: boolean };
   /** The latest bounty on "any proven pirate", Cr. */
   bounty?: number;
   /** Ships sent to hunt the pirates: how many tons, until when, and from where they search (hex, and its name). */
@@ -190,6 +190,8 @@ export interface Attack {
   named: boolean;
   /** The Circumstance DM (p70): -4 nobody harmed, only cargo taken, up to +4 significant casualties. */
   circumstance: number;
+  /** A letter of marque covered it (marque.ts): the Warning says so, for the court. */
+  marque?: boolean;
   /** Parsecs from the last attack, if there was one. */
   parsecs?: number;
 }
@@ -208,7 +210,8 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   if (a.named) {
     const months = d3(r) + 3, until = addDays(g.date, months * MONTH);
     const violence = Math.max(law.warning?.violence ?? -4, a.circumstance);
-    law.warning = { until: law.warning && dayOf(law.warning.until) > dayOf(until) ? law.warning.until : until, why: `the attack on the ${a.victim} at ${a.where}`, violence };
+    law.warning = { until: law.warning && dayOf(law.warning.until) > dayOf(until) ? law.warning.until : until, why: `the attack on the ${a.victim} at ${a.where}`, violence,
+      ...((a.marque && (law.warning?.marque ?? true)) ? { marque: true } : {}) };
     lines.push(`The attack is known (${how}), and our transponder named us: a Warning on ${their} watch lists, for ${months} months. Its ports will try to arrest us; its patrols will try to stop us.`);
   } else {
     const dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), months = d6(r), until = addDays(g.date, months * MONTH);

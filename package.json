@@ -10,7 +10,8 @@
     "web": "vite",
     "build": "tsc --noEmit && vite build",
     "start": "npm run build && electron .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "save": "node scripts/read-save.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "9.33.1",

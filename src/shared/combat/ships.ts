@@ -522,10 +522,12 @@ export function playerShip(designText: string, name: string, crew: readonly Crew
   const design = parse(designText)!;
   const base = shipOfDesign(design, name, false);
   // Anyone already out cold from old wounds takes no duty; they are still aboard, and can be hurt again.
-  const standing = crew.filter((m) => !unconscious(m)), out = crew.filter((m) => unconscious(m)).map((m) => m.name);
+  // Anyone away aboard a prize (marque.ts) is not in the fight.
+  const here = crew.filter((m) => !m.away);
+  const standing = here.filter((m) => !unconscious(m)), out = here.filter((m) => unconscious(m)).map((m) => m.name);
   const ship: CombatShip = {
-    ...base, crew: { ...playerCrew(standing, base.mounts.length), aboard: crew.length }, people: crew.map((m) => m.name), injuries: [],
-    roster: rosterOf(crew, standing), ...(out.length ? { down: out } : {}),
+    ...base, crew: { ...playerCrew(standing, base.mounts.length), aboard: here.length }, people: here.map((m) => m.name), injuries: [],
+    roster: rosterOf(here, standing), ...(out.length ? { down: out } : {}),
   };
   // The software the computer runs now (software.ts runningSoftware: the design's and what was bought, as far as the
   // bandwidth goes, less what is switched off), in place of the design's own.

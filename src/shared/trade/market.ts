@@ -472,7 +472,8 @@ export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMem
     log: logged(g, `Sold ${lot.tons} t of ${lot.name} at ${w.name} for Cr${v.total.toLocaleString()}${v.spoiled ? ` (${v.spoiled}% spoiled in the tainted bay)` : ""} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } };
   // Stolen goods sold openly, with no papers: on 2D + the Advisory DM 10+, the buyer asks questions, and a ship of our
   // description lands on the watch lists (law.ts; the black market asks none).
-  const asked = lot.stolen ? stolenSale(sold, w, lot.name) : sold;
+  // Taken under a letter of marque, it sells openly in its issuer's space (marque.ts).
+  const asked = lot.stolen && !(lot.marque && lot.marque === authorityOf(w).id) ? stolenSale(sold, w, lot.name) : sold;
   return addTask(asked, { label: `Selling ${lot.name}`, hours: spanD(1) });
 }
 
