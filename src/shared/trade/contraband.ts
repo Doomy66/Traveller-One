@@ -47,9 +47,9 @@ import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Goo
 import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, periodOf, prospectFrom, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
 import { spanD } from "../rules";
-import { skillOf, readCrew, type CrewMember } from "../crew";
+import { skillOf, readCrew, handFor, type CrewMember } from "../crew";
 import { readSettings } from "../settings";
-import { advisoryDM, warningOf } from "../law";
+import { advisoryDM, authorityOf, lawNow, warningOf, withLaw } from "../law";
 import { starportOf } from "../starport";
 
 /** A search finds contraband on 8+; concealed compartments DM-4; an informer's tip DM+2. */
@@ -59,6 +59,9 @@ export const FIXER = { dm: 2, cut: 0.2 };
 /** The tasks of finding a contact. */
 export const LOOKING = "Looking for a black market";
 export const MEETING = "Meeting a fixer";
+/** The tasks of bribing officials (house rules below). */
+export const DOCTORING = "Doctoring the watch lists";
+export const ARRANGING = "Arranging the port police";
 
 type Dice = { d6: () => number; roll: (n: number) => number };
 
@@ -375,6 +378,11 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   const law = w.profile.law;
   const d = dice(g.at, g.date, g.hour.toFixed(3), "law");
   const log: string[] = [];
+  // An arrangement with this port's police: no arrest on the watch lists, no check, no search.
+  if (arrangedAt(g, w)) {
+    const why = [warningOf(g, w) ? "the Warning on the watch lists" : "", contrabandAboard(g, w).length ? "what's in the hold" : ""].filter(Boolean).join(" and ");
+    return { log: [`${w.name}'s port police waved us through as arranged${why ? ` (never mind ${why})` : ""}.`] };
+  }
   // Named on the watch lists (law.ts, the Drinaxian Companion p77): arrest on arrival, unless an Average (8+)
   // Deception or Diplomat check at DM-6 talks the crew past it. Backwater ports (D, E, X) seldom read the lists.
   const warned = warningOf(g, w), cls = starportOf(w.uwp, w.seed).cls;
@@ -472,4 +480,117 @@ export function serve(g: GameState, choice: number): GameState {
       return { ...base, ship: { ...ship, ended: { date: g.date, where: c.where, why: sentenceText(s, c.where).replace(/: the end.*$/, "") },
         log: line(`${c.where}'s court: ${sentenceText(s, c.where).replace(/: the end.*$/, "").toLowerCase()} for smuggling. The ship's story ends here.`) } };
   }
+}
+
+// ---- Bribing officials (house rules) -----------------------------------------------
+//
+// The Drinaxian Companion (p77) says suborned port staff can "doctor" the watch lists, so a ship's Advisories and
+// Warnings are deleted or missed, and that intimidation and bribery of the "you didn't see us do that" sort can work;
+// the Core Rulebook puts bribery under Persuade. The rest is house rules: a black-market contact finds the official;
+// the crew's best at Persuade (INT or SOC), or a hired fixer if the captain chooses (Streetwise + 2, for 20% on top), make an Average (8+) check,
+// harder the higher the Law Level. Failing, the official won't do it and nothing is paid; badly failing (Effect -6 or
+// worse), the official reports the attempt: the bribe is gone and a ship of our description is on the lists.
+
+/** Who does the bribing from the crew: the best at Persuade (INT or SOC), their DM, and what it is made of ("Fenus Ashham: Persuade 2, SOC +1 (+3)"). */
+export function briber(crew: readonly CrewMember[]): { name: string; dm: number; text: string } {
+  const p = handFor(crew, "Persuade", ["INT", "SOC"]);
+  return p ? { name: p.name, dm: p.dm, text: p.text } : { name: "Nobody", dm: -3, text: "nobody aboard (−3)" };
+}
+
+/** The hired fixer, if there is one here, as a briber: Streetwise and +2 for knowing who's who; they take their 20% on top. */
+export function fixerBriber(g: GameState, w: World): { name: string; dm: number; text: string } | null {
+  const c = contactAt(g, w);
+  if (c?.via !== "fixer") return null;
+  const dm = (c.skill ?? 0) + FIXER.dm;
+  return { name: "the fixer", dm, text: `the fixer: Streetwise ${c.skill ?? 0}, +${FIXER.dm} for knowing who's who (+${dm}), for ${FIXER.cut * 100}% on top` };
+}
+
+/** Who talks to the official: the crew's best, or the fixer if asked for (and hired). The fixer's cut goes on the price. */
+function talker(g: GameState, w: World, crew: readonly CrewMember[], viaFixer: boolean): { name: string; dm: number; cut: number; skill: string } {
+  const f = viaFixer ? fixerBriber(g, w) : null;
+  return f ? { name: f.name, dm: f.dm, cut: FIXER.cut, skill: "Streetwise" } : { ...briber(crew), cut: 0, skill: "Persuade" };
+}
+
+/** The Law Level's DM on a bribe: the stricter the world, the warier its officials. */
+export const bribeLawDM = (w: World) => -Math.floor(w.profile.law / 3);
+
+/** What there is to doctor on this world's authority's lists, and what it costs: an Advisory, Cr5,000 a point of its DM; a Warning, Cr50,000 and Cr10,000 for each step of violence in it; more the stricter the world. */
+export function doctorable(g: GameState, w: World): { what: "warning" | "advisory"; label: string; cost: number; dm: number }[] {
+  const law = lawNow(g, authorityOf(w)), scale = 1 + w.profile.law / 5, out: { what: "warning" | "advisory"; label: string; cost: number; dm: number }[] = [];
+  if (law.warning) out.push({ what: "warning", label: `the Warning, for ${law.warning.why}`, cost: Math.round((50_000 + 10_000 * Math.max(0, law.warning.violence)) * scale), dm: bribeLawDM(w) - 2 });
+  if (law.advisory) out.push({ what: "advisory", label: `the Advisory (DM+${law.advisory.dm})`, cost: Math.round(5_000 * law.advisory.dm * scale), dm: bribeLawDM(w) });
+  return out;
+}
+
+/** Reported for trying to bribe an official: a ship of our description on the lists, one point more for 1D months. */
+function reported(g: GameState, w: World, months: number): GameState {
+  const auth = authorityOf(w), law = lawNow(g, auth), dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), until = addDays(g.date, months * 28);
+  return withLaw(g, auth, { ...law, advisory: { dm, until: law.advisory && dayNo(law.advisory.until) > dayNo(until) ? law.advisory.until : until } });
+}
+
+/**
+ * Have an official doctor the watch lists (house rule): the entry is deleted at the source, so every port of this
+ * world's authority stops seeing it; its hunters and its Piracy Response Indicator are as they were. 1D days.
+ */
+export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[], what: "warning" | "advisory", viaFixer = false): GameState {
+  if (!dealing(g, w)) throw new Error("Find the black market first: it knows who can be bought.");
+  const found = doctorable(g, w).find((e) => e.what === what);
+  if (!found) throw new Error("There is nothing of that on the lists here.");
+  const b = talker(g, w, crew, viaFixer), entry = { ...found, cost: Math.round(found.cost * (1 + b.cut)) };
+  if (entry.cost > g.ship.credits) throw new Error(`That costs Cr${entry.cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
+  const d = dice(w.at, g.date, g.hour.toFixed(3), "doctor", what);
+  const roll = d.roll(2), total = roll + b.dm + entry.dm, effect = total - 8, days = d.roll(1), end = addDays(g.date, days);
+  const auth = authorityOf(w), law = lawNow(g, auth);
+  let next: GameState, line: string;
+  if (effect >= 0) {
+    const { [what]: _gone, ...kept } = law;
+    void _gone;
+    next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost } }, auth, kept);
+    line = `${end} For Cr${entry.cost.toLocaleString()}, an official at ${w.name} saw to it that ${entry.label} went missing from ${auth.name}'s watch lists (${b.name}'s ${b.skill}, ${total}).`;
+  } else if (effect <= -6) {
+    const months = d.roll(1);
+    next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost } }, w, months);
+    line = `${end} The official at ${w.name} took Cr${entry.cost.toLocaleString()} and reported us: a ship of our description is on ${auth.name}'s watch lists for trying to bribe an officer (${b.name}'s ${b.skill}, ${total}).`;
+  } else {
+    next = g;
+    line = `${end} The official at ${w.name} wouldn't touch the watch lists, and kept clear of us (${b.name}'s ${b.skill}, ${total}, needed 8).`;
+  }
+  return addTask(next, { label: DOCTORING, hours: days * 24, log: line });
+}
+
+/** What an arrangement with this port's police costs: Cr6,000 a Law Level, for three months. */
+export const policeCost = (w: World) => 6_000 * w.profile.law;
+const ARRANGED_DAYS = 3 * 28;
+
+/** Whether the ship has an arrangement with this world's port police now. */
+export function arrangedAt(g: GameState, w: World): string | null {
+  const until = g.ship.arranged?.[w.at];
+  return until && dayNo(until) >= dayNo(g.date) ? until : null;
+}
+const dayNo = (date: string) => { const m = /^(\d+)-(\d+)$/.exec(date); return m ? Number(m[2]) * 365 + Number(m[1]) : 0; };
+
+/**
+ * An arrangement with the port police (house rule): for three months, arriving at this starport, the ship is waved
+ * through: no arrest on the watch lists, no check on approach, no search. 1D hours to set up.
+ */
+export function arrangePolice(g: GameState, w: World, crew: readonly CrewMember[], viaFixer = false): GameState {
+  if (!dealing(g, w)) throw new Error("Find the black market first: it knows who can be bought.");
+  const b = talker(g, w, crew, viaFixer), cost = Math.round(policeCost(w) * (1 + b.cut));
+  if (cost > g.ship.credits) throw new Error(`That costs Cr${cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
+  const d = dice(w.at, g.date, g.hour.toFixed(3), "police");
+  const roll = d.roll(2), total = roll + b.dm + bribeLawDM(w), effect = total - 8;
+  const auth = authorityOf(w);
+  let next: GameState, line: string;
+  if (effect >= 0) {
+    const until = addDays(g.date, ARRANGED_DAYS);
+    next = { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, arranged: { ...(g.ship.arranged ?? {}), [w.at]: until } } };
+    line = `${g.date} For Cr${cost.toLocaleString()}, ${w.name}'s port police will wave us through until ${until}: no checks, no searches, whatever the lists say (${b.name}'s ${b.skill}, ${total}).`;
+  } else if (effect <= -6) {
+    next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost } }, w, d.roll(1));
+    line = `${g.date} The police officer at ${w.name} took Cr${cost.toLocaleString()} and reported us: a ship of our description is on ${auth.name}'s watch lists for trying to bribe the police (${b.name}'s ${b.skill}, ${total}).`;
+  } else {
+    next = g;
+    line = `${g.date} ${w.name}'s port police wouldn't be bought (${b.name}'s ${b.skill}, ${total}, needed 8).`;
+  }
+  return addTask(next, { label: ARRANGING, hours: spanD(1), log: line });
 }

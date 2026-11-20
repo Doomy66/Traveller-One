@@ -371,6 +371,21 @@ function summarise(t: Traveller, post: string, postName: string, level: number):
 }
 
 /** A crew member's level in a skill (a speciality if named, else their best), or -3 if untrained. */
+/**
+ * The crew member best at a check, and what makes up their DM: the skill's level (-3 untrained) and the better of
+ * the characteristics' DMs. "Fenus Ashham: Persuade 2, SOC +1 (+3)", for the screens.
+ */
+export function handFor(crew: readonly CrewMember[], skill: string, stats: (keyof CrewMember["dm"])[]): { name: string; skill: number; stat: string; statDM: number; dm: number; text: string } | null {
+  let best: { name: string; skill: number; stat: string; statDM: number; dm: number } | null = null;
+  for (const m of crew) {
+    const level = skillOf(m, skill), stat = stats.reduce((a, b) => (m.dm[b] > m.dm[a] ? b : a)), dm = level + m.dm[stat];
+    if (!best || dm > best.dm) best = { name: m.name, skill: level, stat, statDM: m.dm[stat], dm };
+  }
+  if (!best) return null;
+  const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
+  return { ...best, text: `${best.name}: ${skill} ${best.skill < 0 ? "untrained (−3)" : best.skill}, ${best.stat} ${sign(best.statDM)} (${sign(best.dm)})` };
+}
+
 export function skillOf(m: CrewMember | undefined, name: string, spec?: string): number {
   const s = m?.skills[name];
   if (!s) return -3;

@@ -9,6 +9,7 @@
  * every change to the game, which would restart the animations, so the page
  * puts this view's own elements back each time and calls update().
  */
+import { hushCost } from "../shared/combat/game";
 import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, ammoText, defencesText, type Action, type CombatState, type LogLine, type Side } from "../shared/combat/engine";
 import { BANDS, BAND_NAME, LOCATION_NAME, type Band, type Location } from "../shared/combat/ships";
 import { drawRings, plotRadius } from "./rangeplot";
@@ -35,7 +36,8 @@ interface Fx { kind: NonNullable<LogLine["fx"]>; side: Side | "both"; ms: number
 /** The fight's time so far: minutes, with seconds once a dogfight has run. */
 const clock = (minutes: number) => { const s = Math.round(minutes * 60); return s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s / 60} minutes`; };
 
-export function mountCombat(onAct: (id: string) => void, onClose: () => void, traffic: () => Bystander[] = () => []): CombatView {
+export function mountCombat(onAct: (id: string) => void, onClose: () => void, traffic: () => Bystander[] = () => [], credits: () => number = () => 0,
+  hushers: () => { pay: string; threat: string } = () => ({ pay: "", threat: "" })): CombatView {
   const view = document.createElement("section");
   view.className = "view combat-view";
   const canvas = document.createElement("canvas");
@@ -196,6 +198,18 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
         ${crits.length ? `<dt>Damage</dt><dd>${crits.map(([k, v]) => `<span class="loss">${LOCATION_NAME[k]} ${v}</span>`).join(", ")}</dd>` : ""}
         ${ours && sh.down?.length ? `<dt>Down</dt><dd><span class="loss">${sh.down.map(esc).join(", ")}</span></dd>` : ""}</dl></div>`;
   };
+  // A lawful ship that yielded to us: her crew can be paid off or threatened so she doesn't report it (combat/game.ts hushCrew).
+  const hushHtml = (s: CombatState) => {
+    if (s.outcome !== "yielded" || s.by !== "player" || !s.lawful) return "";
+    if (s.hush) return `<p class="m">${s.hush.ok ? "She won't report the attack, though any distress call that got out and any ship that saw still count." : "Her crew will talk."}</p>`;
+    const cost = hushCost(s), poor = cost > credits(), who = hushers();
+    return `<p>So she doesn't report it, one try, against her captain's 2D+1:</p>
+      <p><button type="button" class="small" data-act="hush:pay" ${poor ? `disabled title="The account has Cr${credits().toLocaleString()}"` : ""}>Pay her crew off · Cr${cost.toLocaleString()}</button>
+        <span class="m">${esc(who.pay)}, +2 for paying</span></p>
+      <p><button type="button" class="small" data-act="hush:threat">Threaten them</button>
+        <span class="m">${esc(who.threat)}</span></p>
+      <p class="m">Her distress call, if she ran, and other ships that saw still count.</p>`;
+  };
   const button = (a: Action) => `<button type="button" class="${a.id === "done" ? "act" : a.id === "surrender" ? "small danger" : a.group === "react" ? "act react" : "small"}" data-act="${esc(a.id)}" ${a.disabled ? `disabled title="${esc(a.disabled)}"` : ""}>${esc(a.label)}${a.detail ? `<span class="m">${esc(a.detail)}</span>` : ""}</button>`;
 
   const update = (s: CombatState, acts: Action[]) => {
@@ -216,7 +230,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     const groups = { react: acts.filter((a) => a.group === "react"), step: acts.filter((a) => a.group === "step"), always: acts.filter((a) => a.group === "always") };
     side.innerHTML = `<h2>Weapons <span class="red-alert">Red alert</span></h2>
       <p class="combat-range">${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${v.missiles} missile${v.missiles === 1 ? "" : "s"} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
-      ${s.outcome ? `<div class="event court"><p class="world"><b>${esc(outcomeText(s))}</b></p><p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
+      ${s.outcome ? `<div class="event court"><p class="world"><b>${esc(outcomeText(s))}</b></p>${hushHtml(s)}<p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
       ${who ? `<h3>${esc(who)}</h3>` : ""}
       <div class="combat-actions">
         ${groups.react.map(button).join("")}

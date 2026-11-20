@@ -213,6 +213,8 @@ export interface CombatState {
   ew?: Partial<Record<Side, number>>;
   /** The round a jumpbreaker missile hit us: DM-8 to a jump this round or next (High Guard p37). */
   jumpbreaker?: number;
+  /** A ship that yielded to us, her crew paid off or threatened into silence (combat/game.ts hushCrew): whether it worked, and what it cost. */
+  hush?: { how: "pay" | "threat"; ok: boolean; cost: number };
   /** A round has ended: the pirates look at how it's going before the next. */
   reviewDue: boolean;
   /** The round the range last changed, or the fight began. */

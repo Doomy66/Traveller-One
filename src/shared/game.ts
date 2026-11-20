@@ -258,6 +258,8 @@ export interface ShipState {
       victim?: boolean } };
   /** A black-market contact at this port (trade/contraband.ts): found by the crew's Streetwise, or a fixer hired. Gone on leaving. */
   blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean };
+  /** An arrangement with a starport's police (contraband.ts arrangePolice): its world's hex, and the date it lapses. */
+  arranged?: Record<string, string>;
   /** Caught with contraband: the court's sentence, waiting to be heard. */
   court?: Court;
   /** A fight under way (combat/engine.ts): the clock waits on it, a round of six minutes at a time. */

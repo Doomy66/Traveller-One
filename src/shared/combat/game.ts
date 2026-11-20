@@ -11,7 +11,7 @@
  *   the cargo their hold will take and a quarter of the credits.
  */
 import { readShipChoice, SHIP } from "../ship";
-import type { CrewMember } from "../crew";
+import { handFor, type CrewMember } from "../crew";
 import { setPaused, passTime, stopFastForward, type GameState, type Lot, type ShipState } from "../game";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
@@ -345,6 +345,40 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
  * harmed and only cargo taken -4; shots fired but nothing hit -2; some violence 0; her badly damaged or
  * disabled +1; destroyed +4. A patrol fired on is worse: +2.
  */
+/** What paying off a yielded ship's crew costs: Cr2,000 a head. */
+export const hushCost = (c: CombatState) => 2_000 * c.ships.pirate.crew.aboard;
+
+/** Who talks to a yielded crew: our best at Persuade, with INT or SOC to pay them, STR or SOC to threaten them. */
+export const hushHand = (crew: readonly CrewMember[], how: "pay" | "threat") => handFor(crew, "Persuade", how === "pay" ? ["INT", "SOC"] : ["STR", "SOC"]);
+
+/**
+ * "You didn't see us" (house rule; the Drinaxian Companion p77 speaks of intimidation and bribery of this sort): a
+ * ship that yielded to us, her crew paid off (DM+2) or threatened, so she doesn't report the attack. Our best at
+ * Persuade (INT or SOC to pay, STR or SOC to threaten) against her captain's 2D+1; ours must be higher. Paid only if
+ * they agree. Her distress call, and other ships that saw, still count (law.ts).
+ */
+export function hushCrew(g: GameState, how: "pay" | "threat", crew: readonly CrewMember[]): GameState {
+  const c = g.ship.combat;
+  if (!c || c.outcome !== "yielded" || c.by !== "player" || !c.lawful || c.hush) return g;
+  const cost = how === "pay" ? hushCost(c) : 0;
+  if (cost > g.ship.credits) return g;
+  const best = hushHand(crew, how) ?? { name: "Nobody", dm: -3 };
+  let x = (c.seed ^ 0x5bd1e995 ^ (how === "pay" ? 1 : 2)) >>> 0;
+  const d6 = () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return Math.floor((x / 4294967296) * 6) + 1; };
+  const ours = [d6(), d6()], theirs = [d6(), d6()];
+  const us = ours[0]! + ours[1]! + best.dm + (how === "pay" ? 2 : 0), them = theirs[0]! + theirs[1]! + 1, ok = us > them;
+  const name = c.ships.pirate.name;
+  const text = how === "pay"
+    ? ok ? `${best.name} pays the ${name}'s crew Cr${cost.toLocaleString()} to forget they ever saw us (${us} against ${them}): she won't report it.`
+      : `${best.name} offers the ${name}'s crew money to keep quiet; her captain won't take it (${us} against ${them}).`
+    : ok ? `${best.name} makes it plain what happens to crews who talk (${us} against ${them}): the ${name} won't report it.`
+      : `${best.name} threatens the ${name}'s crew; her captain isn't cowed (${us} against ${them}).`;
+  const roll = { who: best.name, what: how === "pay" ? "Persuade: pay them off" : "Persuade: threaten them", dice: ours,
+    dms: [{ label: "Persuade", dm: best.dm }, ...(how === "pay" ? [{ label: "paying", dm: 2 }] : [])], total: us, target: them, effect: us - them };
+  const next: CombatState = { ...c, hush: { how, ok, cost: ok ? cost : 0 }, log: [...c.log, { round: c.round, step: c.step, side: "player", text, roll }] };
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - (ok ? cost : 0), combat: next } };
+}
+
 export function attackCircumstance(c: CombatState): number {
   const them = c.ships.pirate;
   const fired = c.log.some((l) => l.side === "player" && (l.fx === "shot" || l.fx === "hit" || l.fx === "missile"));

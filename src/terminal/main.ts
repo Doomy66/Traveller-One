@@ -25,7 +25,7 @@ import { mountRangePlot } from "./rangeplot";
 import { logLine } from "./logicons";
 import { mountCombat, type CombatView } from "./combatview";
 import { hostileFor, foeOf } from "../shared/combat/foes";
-import { startPirates, startAttack, combatAct, combatActions, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
+import { startPirates, startAttack, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance } from "../shared/combat/game";
 import { reportAttack, lawNow, watchText, watchElsewhere, lawShips, authorityOf, migrateLaw } from "../shared/law";
@@ -36,6 +36,7 @@ import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
 import {
   arrivalLaw, departureLaw, exiledFrom, checkChance, searchChance, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
+  briber, fixerBriber, doctorable, doctorLists, arrangePolice, arrangedAt, policeCost, bribeLawDM, DOCTORING, ARRANGING,
   fixerAt, lookForSupplier, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, chance2D, FIXER,
 } from "../shared/trade/contraband";
@@ -460,10 +461,12 @@ function standDown(g: GameState): GameState {
   // An attack of ours on a lawful ship (law.ts): who saw, and what the authorities do about it.
   if (c?.by === "player" && c.lawful && c.outcome && c.outcome !== "jumped" && universe) {
     const u = universe, here = hereOf(u, after), them = c.ships.pirate;
-    const survived = c.outcome !== "pirates destroyed";
+    // Paid off or threatened into silence (combat/game.ts hushCrew), she doesn't report it herself.
+    const survived = c.outcome !== "pirates destroyed" && !c.hush?.ok;
     // A ship destroyed may still have got a distress call off: her Comms (2D+1, 8+) against our sensor operator's jamming.
+    // So may one we silenced afterwards, if she ran first (a merchant calls for help as she runs).
     let distress = false;
-    if (!survived) {
+    if (c.outcome === "pirates destroyed" || (c.hush?.ok && c.fleeing)) {
       let x = (c.seed ^ 0x9e3779b9) >>> 0;
       const d = () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return Math.floor((x / 4294967296) * 6) + 1; };
       const hers = d() + d() + 1, ours = d() + d() + c.ships.player.crew.sensors.dm + c.ships.player.sensorDM;
@@ -1200,6 +1203,10 @@ let yardFile: Listing | null = null;
  * within two jumps) or Route (the stops on the way to the route's end).
  */
 let routeView: "local" | "route" = "local";
+/** Who talks to officials on the Black Market tab: the crew's best, or the hired fixer when the captain picks them. */
+let bribeVia: "crew" | "fixer" = "crew";
+/** Whether the fixer does the talking: picked, hired here, and better than the crew's best (only then are they offered). */
+const fixerChosen = (g: GameState, w: World) => { const f = fixerBriber(g, w); return bribeVia === "fixer" && !!f && f.dm > briber(crew).dm; };
 
 /** The goods guides left open on the trade page ("table heading|d66"). */
 const openGuides = new Set<string>();
@@ -1419,7 +1426,31 @@ function comms(): () => void {
             <td><b>${cr(v.perTon)}</b>/t (${v.pct}%): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / l.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span></td>
             <td class="num"><button type="button" class="small" data-bmsell="${i}">Sell</button></td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
     }
-    return `${head}${risk}${contact}${goods}
+    // Officials to be bought, through the contact (contraband.ts, house rules): the watch lists doctored, the port police arranged.
+    let bribes = "";
+    if (dealing(g, here)) {
+      // The crew's best does the talking; a hired fixer who would do better is offered too, never used without asking.
+      const ours = briber(crew), fixer = fixerBriber(g, here), better = fixer && fixer.dm > ours.dm ? fixer : null;
+      const viaFixer = !!better && bribeVia === "fixer", b = viaFixer ? better! : ours, cut = viaFixer ? FIXER.cut : 0;
+      const busy = (g.ship.busy?.tasks ?? []).some((t) => t.label === DOCTORING || t.label === ARRANGING);
+      const odds = (dm: number) => `${Math.round(chance2D(b.dm + dm, 8) * 100)}%`;
+      const entries = doctorable(g, here).map((e) => ({ ...e, cost: Math.round(e.cost * (1 + cut)) }));
+      const auth = authorityOf(here, u), until = arrangedAt(g, here), cost = Math.round(policeCost(here) * (1 + cut));
+      const pickWho = (id: "crew" | "fixer", who: { text: string }) => `<label class="opt"><input type="radio" name="bribe-via" value="${id}" ${(id === "fixer") === viaFixer ? "checked" : ""}> ${esc(who.text)}</label>`;
+      const btn = (attrs: string, label: string, price: number, why: string | null) =>
+        `<button type="button" class="act" ${attrs} ${why ? `disabled title="${esc(why)}"` : price > g.ship.credits ? `disabled title="The account has ${cr(g.ship.credits)}"` : ""}>${label} · ${cr(price)}</button>`;
+      bribes = `<h3>Officials</h3>
+        <p class="m">The contact knows who can be bought. Doing the talking, our best at Persuade (INT or SOC)${better ? ", or the fixer, who would do better" : ""}:</p>
+        ${better ? `<div class="bribe-via">${pickWho("crew", ours)}${pickWho("fixer", better)}</div>` : `<p><b>${esc(ours.text)}</b></p>`}
+        <p class="m">Law Level ${here.profile.law}: DM${bribeLawDM(here) < 0 ? `−${-bribeLawDM(here)}` : "+0"}. Average (8+). Refused, nothing is paid; refused badly (Effect −6 or worse), the official keeps the money and reports us.</p>
+        ${entries.length ? entries.map((e) => `<p>${btn(`data-doctor="${e.what}"`, `Have ${esc(e.label)} doctored off ${esc(auth.name)}'s lists`, e.cost, busy ? "Already dealing with an official" : null)}
+          <span class="m">1D days; ${odds(e.dm)} chance. Gone from every port of ${esc(auth.name)}; its hunters and PRI stay as they are.</span></p>`).join("")
+          : `<p class="m">${esc(auth.name.replace(/^the /, "The "))} has nothing on us to doctor.</p>`}
+        <p>${until ? `<span class="gain">The port police here wave us through until ${until}.</span>`
+          : `${btn('id="bm-police"', "Arrange things with the port police", cost, busy ? "Already dealing with an official" : here.profile.law === 0 ? "Nothing to arrange" : null)}
+          <span class="m">1D hours; ${odds(bribeLawDM(here))} chance. For three months, arriving here: no arrest on the watch lists, no check, no search.</span>`}</p>`;
+    }
+    return `${head}${risk}${contact}${bribes}${goods}
       <p class="note">Core Rulebook pp242-245 and 256-257. Finding a supplier is an Average (8+) Streetwise check; a fixer is a local broker for illegal goods. The supplier has the illegal goods this world's trade codes make, and one more. A locally banned good sells at the higher of its Sale DM and the Law Level less the ban's level. Caught with contraband, it is seized and the court sentences: 2D + the Law Level (less a local ban's level), less an Advocate check's Effect. Searches finding it on 8+ is a house rule.</p>`;
   })();
 
@@ -1602,6 +1633,9 @@ function comms(): () => void {
     const v = (e.target as HTMLSelectElement).value;
     pickShip(v === "" ? null : `new:${v}`);
   });
+  for (const r of b.querySelectorAll<HTMLInputElement>('input[name="bribe-via"]')) {
+    r.addEventListener("change", () => { bribeVia = r.value as "crew" | "fixer"; show("comms"); });
+  }
   for (const t of b.querySelectorAll<HTMLButtonElement>("button[data-mode-view]")) {
     t.addEventListener("click", () => { routeView = t.dataset.modeView as "local" | "route"; show("comms"); });
   }
@@ -1673,6 +1707,10 @@ function comms(): () => void {
       act(() => sell(game!, u, here, crew, Number(el.dataset.sell)));
     } else if (el.id === "bm-look") {
       act(() => lookForSupplier(game!, here, crew));
+    } else if (el.dataset.doctor) {
+      act(() => doctorLists(game!, here, crew, el.dataset.doctor as "warning" | "advisory", fixerChosen(game!, here)));
+    } else if (el.id === "bm-police") {
+      act(() => arrangePolice(game!, here, crew, fixerChosen(game!, here)));
     } else if (el.id === "bm-fixer") {
       act(() => hireFixer(game!, here));
     } else if (el.dataset.bmbuy) {
@@ -1796,7 +1834,7 @@ function gunnery(): () => void {
   const fight = game!.ship.combat;
   if (fight) {
     combatUi ??= mountCombat(
-      (id) => writeGame(combatAct(game!, id)),
+      (id) => writeGame(id.startsWith("hush:") ? hushCrew(game!, id.slice(5) as "pay" | "threat", crew) : combatAct(game!, id)),
       () => {
         combatUi?.dispose(); combatUi = null;
         // What came of it (loot, damage, wounds, a wreck or a prize waiting), from the lines standing down adds to the log: shown here until OK.
@@ -1810,6 +1848,8 @@ function gunnery(): () => void {
         writeGame(after);
       },
       () => bystanders(game!),
+      () => game!.ship.credits,
+      () => ({ pay: hushHand(crew, "pay")?.text ?? "nobody aboard (−3)", threat: hushHand(crew, "threat")?.text ?? "nobody aboard (−3)" }),
     );
     content.append(combatUi.view, combatUi.side);
     combatUi.update(fight, combatActions(fight));
