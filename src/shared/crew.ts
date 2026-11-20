@@ -8,7 +8,7 @@
  * Seeded, so a game's crew is always the same people; kept in localStorage so
  * they are rolled once.
  */
-import type { StationId } from "./stations";
+
 import type { SeatId } from "./looks";
 import { rollCrewMember, crewLevel } from "@chargen/engine/crew";
 import { DEFAULT_SETTINGS } from "@chargen/engine/context";
@@ -21,8 +21,9 @@ import { SHIPS } from "@chargen/rules/equipment";
 import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
-import { rolesOf, seatsFor } from "./looks";
-export { rolesOf };
+import { rolesOf } from "./looks";
+import { bestHand, handText, skillOf, type Hand, type Stat } from "./skills";
+export { rolesOf, skillOf };
 
 /** Ship-Design's crew roles as Char-Gen's posts (Char-Gen's ui/ship-import.ts has the same table). */
 const DESIGNER_POSTS: Readonly<Record<string, string>> = {
@@ -372,40 +373,29 @@ function summarise(t: Traveller, post: string, postName: string, level: number):
   };
 }
 
-/** A crew member's level in a skill (a speciality if named, else their best), or -3 if untrained. */
 /**
- * The crew member best at a check, and what makes up their DM: the skill's level (-3 untrained) and the better of
- * the characteristics' DMs. "Fenus Ashham: Persuade 2, SOC +1 (+3)", for the screens.
+ * The crew member best at a check, and what makes up their DM (skills.ts bestHand): the skill's level (-3
+ * untrained) and the better of the characteristics' DMs. "Fenus Ashham: Persuade 2, SOC +1 (+3)", for the screens.
+ * Null with nobody aboard.
  */
-export function handFor(crew: readonly CrewMember[], skill: string, stats: (keyof CrewMember["dm"])[]): { name: string; skill: number; stat: string; statDM: number; dm: number; text: string } | null {
-  let best: { name: string; skill: number; stat: string; statDM: number; dm: number } | null = null;
-  for (const m of crew) {
-    const level = skillOf(m, skill), stat = stats.reduce((a, b) => (m.dm[b] > m.dm[a] ? b : a)), dm = level + m.dm[stat];
-    if (!best || dm > best.dm) best = { name: m.name, skill: level, stat, statDM: m.dm[stat], dm };
-  }
-  if (!best) return null;
-  const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
-  return { ...best, text: `${best.name}: ${skill} ${best.skill < 0 ? "untrained (−3)" : best.skill}, ${best.stat} ${sign(best.statDM)} (${sign(best.dm)})` };
-}
-
-export function skillOf(m: CrewMember | undefined, name: string, spec?: string): number {
-  const s = m?.skills[name];
-  if (!s) return -3;
-  if (spec !== undefined) return s.specs[spec] ?? s.level;
-  return Math.max(s.level, ...Object.values(s.specs));
+export function handFor(crew: readonly CrewMember[], skill: string, stats: Stat[]): { name: string; skill: number; stat: string; statDM: number; dm: number; text: string } | null {
+  if (!crew.length) return null;
+  const h = bestHand(crew, { skill, stats });
+  return { name: h.name, skill: h.level, stat: h.stat ?? "", statDM: h.statDM, dm: h.dm, text: handText(h) };
 }
 
 /**
- * Who does a job: whoever sits at its console (`station`), if anyone does;
- * otherwise, of the crew at its posts (or, with nobody there, anyone), the one
- * with the best roll for it, skill plus their characteristic DM.
+ * Who does a job: of the crew at its posts (or, with nobody there, anyone), the one with the best roll for it,
+ * skill plus their characteristic DM. Who sits at which console is for show (and a ship may have several of a
+ * kind): it doesn't choose who rolls.
  */
-export function bestFor(crew: readonly CrewMember[], posts: readonly string[], skill: string, spec: string | undefined,
-  stat: keyof CrewMember["dm"], station?: StationId): CrewMember | undefined {
-  // Whoever sits at the console does its work (looks.ts: someone put there by hand, else the best of its post).
-  const sits = station ? seatsFor(crew)[station] : undefined;
-  if (sits !== undefined) return crew[sits];
-  const score = (m: CrewMember) => skillOf(m, skill, spec) + (m.dm[stat] ?? 0);
+export function bestFor(crew: readonly CrewMember[], posts: readonly string[], skill: string, spec: string | undefined, stat: Stat): CrewMember | undefined {
+  return handAt(crew, posts, skill, spec, stat).m;
+}
+
+/** The same, as the hand they bring to the check (skills.ts): nobody (DM-3) with nobody aboard. */
+export function handAt(crew: readonly CrewMember[], posts: readonly string[], skill: string, spec: string | undefined, stat: Stat): Hand {
+  const way = { skill, stats: [stat], ...(spec !== undefined ? { spec } : {}) };
   const at = crew.filter((m) => rolesOf(m).some((p) => posts.includes(p)));
-  return [...(at.length ? at : crew)].sort((a, b) => score(b) - score(a))[0];
+  return bestHand(at.length ? at : crew, way);
 }

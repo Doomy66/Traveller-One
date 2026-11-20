@@ -40,6 +40,7 @@
 import { foeOf, outcomeWords, type FoeId } from "./foes";
 import { BANDS, BAND_NAME, LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
 import { hurtPhys, physDown } from "../injury";
+import { chainDM as taskChainDM } from "../skills";
 import { flightRounds, warheadOf, type Warhead } from "./ordnance";
 
 export type Side = "player" | "pirate";
@@ -1155,7 +1156,7 @@ function lostContact(s: CombatState): void {
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
 /** The task chain DM a check's Effect passes on (Core p63). */
-const chainDM = (e: number) => (e <= -6 ? -3 : e <= -2 ? -2 : e === -1 ? -1 : e === 0 ? 1 : e <= 5 ? 2 : 3);
+const chainDM = taskChainDM;
 /** A damaged manoeuvre drive's DM−1 to every check to control the ship (Core p170). */
 const mdriveDM = (sh: CombatShip) => ((sh.crits.mdrive ?? 0) >= 1 ? [{ label: "drive damaged", dm: -1 }] : []);
 

@@ -26,7 +26,8 @@ import { starportOf } from "../starport";
 import { addDays, addTask, cancelTasks, withHud, type GameState, type Lot } from "../game";
 import { spanD } from "../rules";
 import { SHIP } from "../ship";
-import { skillOf, readCrew, type CrewMember } from "../crew";
+import { readCrew, type CrewMember } from "../crew";
+import { bestHand, type Hand } from "../skills";
 import { moraleDM } from "../payroll";
 import { settleVoyages, paxRepDM } from "./paxevents";
 import {
@@ -218,11 +219,10 @@ export interface Dealer {
   cut: number;
 }
 
-/** The crew member who deals best: Broker plus the better of EDU and SOC (as the deal's roll takes them). */
-export function crewBroker(crew: readonly CrewMember[]): Dealer & { member?: CrewMember } {
-  let best: CrewMember | undefined, top = -Infinity;
-  for (const m of crew) { const s = skillOf(m, "Broker") + Math.max(m.dm.EDU, m.dm.SOC); if (s > top) { top = s; best = m; } }
-  return { name: best?.name ?? "nobody", dm: best ? skillOf(best, "Broker") : -3, cut: 0, member: best };
+/** The crew member who deals best: Broker plus the better of EDU and SOC (as the deal's roll takes them). Their DM here is the skill alone. */
+export function crewBroker(crew: readonly CrewMember[]): Dealer & { member?: CrewMember; hand: Hand } {
+  const h = bestHand(crew, { skill: "Broker", stats: ["EDU", "SOC"] });
+  return { name: h.name, dm: h.level, cut: 0, ...(h.m ? { member: h.m } : {}), hand: h };
 }
 
 /** The local broker for hire at a world this period: skill 2D/3. */
@@ -545,7 +545,7 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
   const period = periodOf(g.date);
   const taken = g.ship.market ?? {};
   const b = crewBroker(crew);
-  const charDM = b.member ? Math.max(b.member.dm.EDU, b.member.dm.SOC) : 0;
+  const charDM = b.hand.statDM;
   const soc = Math.max(0, ...crew.map((m) => m.dm.SOC));
   const hereDM = freightWorldDM(here.profile.population, here.profile.starport, here.profile.tech, here.zone);
   const today = dayOf(g.date);

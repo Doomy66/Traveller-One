@@ -247,7 +247,7 @@ export interface ShipState {
   jump?: Jump;
   /** The jump the astrogator has plotted, and whether the plot is good. */
   /** to: the next jump's hex; dest: the system the course was plotted for (further, on a course of several jumps). */
-  plot?: { to: string; dest?: string; target: string; ok: boolean; check: string };
+  plot?: { to: string; dest?: string; target: string; ok: boolean; check: string; /** The Astrogation check's Effect: the jump's task chain DM (Core p157). */ effect?: number };
   /** How the last jump went, shown on emerging. */
   lastJump?: { outcome: string; summary: string; checks: string[] };
   /** Credits in the ship's account. */

@@ -22,7 +22,8 @@
  *   as no DM). On a failure they die.
  */
 import type { CrewMember } from "../crew";
-import { skillOf, rolesOf } from "../crew";
+import { rolesOf } from "../crew";
+import { bestHand, UNTRAINED, type Way } from "../skills";
 import type { GameState, Passenger } from "../game";
 import { SHIP } from "../ship";
 import type { World } from "../universe";
@@ -63,7 +64,7 @@ export function fareFor(passage: Passage, parsecs: number): number {
 
 /** The crew's chief steward's Steward skill, -3 if nobody is trained. */
 export function stewardSkill(crew: readonly CrewMember[]): number {
-  return Math.max(-3, ...crew.map((m) => skillOf(m, "Steward")));
+  return bestHand(crew, { skill: "Steward", stats: [] }).level;
 }
 
 /** A steward looks after 10 high passengers, or 100 middle (High Guard's crew rule). */
@@ -89,13 +90,11 @@ export function stewardRoom(stewards: number, high: number, middle: number): { h
 
 /** The Effect of the crew's best Broker, Carouse or Streetwise check (Average, 8+) on a 2D roll. */
 export function findingEffect(crew: readonly CrewMember[], roll2d: number): number {
-  const best = Math.max(-3, ...crew.flatMap((m) => [
-    skillOf(m, "Broker") + Math.max(m.dm.EDU, m.dm.SOC),
-    skillOf(m, "Carouse") + m.dm.SOC,
-    skillOf(m, "Streetwise") + m.dm.INT,
-  ]));
-  return roll2d + best - 8;
+  return roll2d + Math.max(UNTRAINED, bestHand(crew, FINDING).dm) - 8;
 }
+
+/** Finding passengers (CRB p239): Broker, Carouse or Streetwise, each with its characteristic. */
+export const FINDING: readonly Way[] = [{ skill: "Broker", stats: ["EDU", "SOC"] }, { skill: "Carouse", stats: ["SOC"] }, { skill: "Streetwise", stats: ["INT"] }];
 
 /**
  * Passenger Traffic table: how many D6 of passengers for a modified 2D roll
@@ -164,7 +163,7 @@ export function berthsOf(g: GameState, crew: readonly CrewMember[]): Berths {
 
 /** Low passengers revived on arrival: 2D + the best Medic aboard (untrained, no DM), 5+ to live. */
 export function revive(crew: readonly CrewMember[], roll2d: number): boolean {
-  const medic = Math.max(0, ...crew.map((m) => skillOf(m, "Medic")));
+  const medic = Math.max(0, bestHand(crew, { skill: "Medic", stats: [] }).level);
   return roll2d + medic >= 5;
 }
 

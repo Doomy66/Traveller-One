@@ -23,7 +23,8 @@
  *   wake; the pot goes to whoever guesses right, else to the ship's steward.
  */
 import { seededRandom } from "@chargen/engine/dice";
-import { skillOf, type CrewMember } from "../crew";
+import type { CrewMember } from "../crew";
+import { bestHand, type Way } from "../skills";
 import { dayOf, parsecs, type World } from "../universe";
 import { SHIP } from "../ship";
 import { moraleDM } from "../payroll";
@@ -82,7 +83,10 @@ function withRep(g: GameState, change: number): GameState {
 }
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
-const best = (crew: readonly CrewMember[], f: (m: CrewMember) => number) => crew.reduce<{ m?: CrewMember; v: number }>((b, m) => (f(m) > b.v ? { m, v: f(m) } : b), { v: -99 });
+/** The checks' ways (skills.ts): the book's fine meal (Steward, EDU) and angry duke (Steward, SOC); a sick passenger
+ * (Medic, EDU); a fight (Steward or Leadership, SOC: house rule, the book has no fights among passengers). */
+const SERVICE: Way = { skill: "Steward", stats: ["EDU"] }, CALM: Way = { skill: "Steward", stats: ["SOC"] }, MEDIC: Way = { skill: "Medic", stats: ["EDU"] };
+const QUELL: readonly Way[] = [{ skill: "Steward", stats: ["SOC"] }, { skill: "Leadership", stats: ["SOC"] }];
 
 /** How many days a group's trip should take: a week in jump and a couple of days to and from the jump points, each jump. */
 function expectedDays(p: Passenger, worlds: (hex: string) => World | undefined): number {
@@ -101,7 +105,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
   const lines: string[] = [];
   const say = (t: string) => lines.push(`${g0.date} ${t}`);
   const stewards = stewardsOf(crew);
-  const chief = best(stewards.length ? stewards : crew, (m) => skillOf(m, "Steward") + m.dm.EDU);
+  const chief = bestHand(stewards.length ? stewards : crew, SERVICE);
   const n = aboard(g0);
   const stretched = stewardsNeeded(n.high, n.middle) > stewards.length;
   const morale = moraleDM(g0);
@@ -127,7 +131,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
     // The service: high and middle passengers.
     let serviceEffect = 0;
     if (p.passage === "high" || p.passage === "middle") {
-      const dm = (chief.m ? skillOf(chief.m, "Steward") + chief.m.dm.EDU : -3) + (stretched ? -2 : 0) + morale;
+      const dm = chief.dm + (stretched ? -2 : 0) + morale;
       serviceEffect = d.roll(2) + dm - 8;
       rep += serviceEffect >= 4 ? 0.5 : serviceEffect >= 0 ? 0.25 : serviceEffect <= -4 ? -1 : -0.5;
       say(`${people} from ${worlds(p.from)?.name ?? p.from} rated the service ${serviceEffect >= 4 ? "excellent" : serviceEffect >= 0 ? "good" : serviceEffect <= -4 ? "dreadful" : "poor"} (${chief.m ? chief.m.name : "nobody"}: Steward check, Effect ${sign(serviceEffect)}${stretched ? ", the stewards stretched" : ""}).`);
@@ -135,8 +139,8 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
     // High passengers arriving late: the angry duke.
     const days = dayOf(g0.date) - dayOf(p.boarded);
     if (p.passage === "high" && days > expectedDays(p, worlds)) {
-      const sm = best(stewards.length ? stewards : crew, (m) => skillOf(m, "Steward") + m.dm.SOC);
-      const e = d.roll(2) + (sm.m ? skillOf(sm.m, "Steward") + sm.m.dm.SOC : -3) + morale - 10;
+      const sm = bestHand(stewards.length ? stewards : crew, CALM);
+      const e = d.roll(2) + sm.dm + morale - 10;
       if (e >= 0) say(`The ${people} arrived ${days} days after boarding, later than promised: ${sm.m?.name ?? "the crew"} calmed them (Steward, Effect ${sign(e)}).`);
       else {
         rep -= 0.5;
@@ -149,7 +153,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
       const kinds = p.passage === "high" ? ["vip", "sick"] : p.passage === "middle" ? ["sick", "fight"] : ["fight", "sick"];
       const kind = kinds[d.d6() <= 3 ? 0 : 1]!;
       if (kind === "vip") {
-        const e = d.roll(2) + (chief.m ? skillOf(chief.m, "Steward") + chief.m.dm.EDU : -3) + morale - 8;
+        const e = d.roll(2) + chief.dm + morale - 8;
         if (e >= 0) {
           const tip = d.roll(1) * 1_000;
           rep += 0.5;
@@ -157,13 +161,13 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
           say(`A high passenger with exacting tastes was delighted with ${chief.m?.name ?? "the crew"}'s table (Steward, Effect ${sign(e)}): a tip of Cr${tip.toLocaleString()}.`);
         } else { rep -= 0.5; say(`A high passenger with exacting tastes found the table wanting (Steward, Effect ${sign(e)}) and said so at the port.`); }
       } else if (kind === "sick") {
-        const medic = best(crew, (m) => skillOf(m, "Medic") + m.dm.EDU);
-        const e = d.roll(2) + (medic.m ? medic.v : -3) - 8;
+        const medic = bestHand(crew, MEDIC);
+        const e = d.roll(2) + medic.dm - 8;
         if (e >= 0) say(`One of the ${people} fell ill on the way; ${medic.m?.name ?? "the crew"} saw them right (Medic, Effect ${sign(e)}).`);
         else { rep -= 1; say(`One of the ${people} fell ill on the way, and ${medic.m ? `${medic.m.name} could do little` : "nobody aboard could help"} (Medic, Effect ${sign(e)}): they left the ship angry.`); }
       } else {
-        const keeper = best(crew, (m) => Math.max(skillOf(m, "Steward"), skillOf(m, "Leadership")) + m.dm.SOC);
-        const e = d.roll(2) + (keeper.m ? keeper.v : -3) + morale - 8;
+        const keeper = bestHand(crew, QUELL);
+        const e = d.roll(2) + keeper.dm + morale - 8;
         if (e >= 0) say(`A drunken quarrel among the ${people} was settled by ${keeper.m?.name ?? "the crew"} before it came to blows (Effect ${sign(e)}).`);
         else {
           const cost = d.roll(1) * 500;

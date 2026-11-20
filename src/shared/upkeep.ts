@@ -21,7 +21,8 @@ import { seededRandom } from "@chargen/engine/dice";
 import { addDays, addTask, now, writeGame, type GameState } from "./game";
 import { dayOf } from "./universe";
 import { SHIP } from "./ship";
-import { skillOf, type CrewMember } from "./crew";
+import type { CrewMember } from "./crew";
+import { bestHand, chance as odds, type Hand, type Way } from "./skills";
 import { readSettings } from "./settings";
 import { spanD } from "./rules";
 import { storedCrew } from "./looks";
@@ -229,17 +230,19 @@ const REPAIR_SPEC: Partial<Record<FaultKind, string>> = { mdrive: "m-drive", jdr
  * in Engineer covers weapons, so they are Engineer 0 too (Core p57). Mechanic has no specialities and counts in
  * full. The hull is patched with Mechanic alone (Core p159).
  */
-export function repairerFor(crew: readonly CrewMember[], kind: FaultKind | "hull"): { who?: CrewMember; skill: number; label: string } {
+export function repairerFor(crew: readonly CrewMember[], kind: FaultKind | "hull"): { who?: CrewMember; skill: number; label: string; hand: Hand } {
   const spec = kind === "hull" ? undefined : REPAIR_SPEC[kind];
+  // Engineer in another speciality counts as Engineer 0 (Core p57).
   const eng = (m: CrewMember) => {
     const s = m.skills["Engineer"];
-    return kind === "hull" || !s ? -3 : spec ? s.specs[spec] ?? 0 : 0;
+    return !s ? -3 : spec ? s.specs[spec] ?? 0 : 0;
   };
-  const score = (m: CrewMember) => Math.max(eng(m), skillOf(m, "Mechanic"));
-  const stat = (m: CrewMember) => kind === "hull" ? Math.max(m.dm.INT, m.dm.EDU) : m.dm.EDU;
-  const who = [...crew].sort((a, b) => score(b) + stat(b) - score(a) - stat(a))[0];
-  const label = !who || kind === "hull" || skillOf(who, "Mechanic") >= eng(who) ? "Mechanic" : spec && who.skills["Engineer"]?.specs[spec] !== undefined ? `Engineer (${spec})` : "Engineer";
-  return { who, skill: who ? score(who) : -3, label };
+  // Mechanic with INT or EDU (Core p59, repairing a damaged system); Engineer with EDU (house rule: the book names no
+  // characteristic for an Engineer repair). Mechanic first, so it is the one named when the two are as good.
+  const ways: Way[] = [{ skill: "Mechanic", stats: ["INT", "EDU"] }, ...(kind === "hull" ? [] : [{ skill: "Engineer", stats: ["EDU"] as const, level: eng }])];
+  const h = bestHand(crew, ways), who = h.m;
+  const label = !who || h.skill === "Mechanic" ? "Mechanic" : spec && who.skills["Engineer"]?.specs[spec] !== undefined ? `Engineer (${spec})` : "Engineer";
+  return { ...(who ? { who } : {}), skill: h.level, label, hand: h };
 }
 
 /** Spare parts a repair takes, by the check's Effect (CRB p159; Poor Maintenance faults are Severity 1). */
@@ -258,7 +261,7 @@ export function hoursText(hours: number): string {
 function repairDM(g: GameState, r: ReturnType<typeof repairerFor>): number {
   // Auto-Repair with repair drones aboard (Core p161): its level as a DM to the repair.
   const auto = SHIP.repairDrones ? runningSoftware(g).autoRepair ?? 0 : 0;
-  return r.skill + (r.who?.dm.EDU ?? 0) + ((g.ship.quirks ?? []).includes("repairs") ? -1 : 0) + moraleDM(g) + auto;
+  return r.hand.dm + ((g.ship.quirks ?? []).includes("repairs") ? -1 : 0) + moraleDM(g) + auto;
 }
 
 /**
@@ -319,7 +322,7 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
   const r = repairerFor(crew, "hull");
   const d = dice(g.ship.crewSeed, g.date, "hull", attempt);
   let fixed = 0;
-  for (let i = 0; i < points; i++) if (d(2) + r.skill + Math.max(r.who?.dm.INT ?? 0, r.who?.dm.EDU ?? 0) + moraleDM(g) >= 6) fixed++;
+  for (let i = 0; i < points; i++) if (d(2) + r.hand.dm + moraleDM(g) >= 6) fixed++;
   return { g: addTask(g, { label: "Patching the hull", hours: points, hud: true, condition: fixed / SHIP.hullPoints, spares: -fixed,
     log: `${g.date} ${r.who?.name ?? "Nobody"} patched ${fixed} of ${points} hull points in ${points} h.` }),
     text: `${r.who?.name ?? "Nobody"} is patching the hull: ${points} hour${points === 1 ? "" : "s"}.` };
@@ -341,12 +344,8 @@ function logged(g: GameState, line: string): string[] {
   return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
 }
 
-/** The chance of making a roll: 2D + dm on target or more. */
-export function chance(dm: number, target = 8): number {
-  let n = 0;
-  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b + dm >= target) n++;
-  return n / 36;
-}
+/** The chance of making a roll: 2D + dm on target or more (skills.ts), Average (8+) unless said. */
+export const chance = (dm: number, target = 8): number => odds(dm, target);
 
 /**
  * Replace a destroyed part at a shipyard (Core p159: destroyed equipment is replaced, not repaired): its price,

@@ -52,7 +52,8 @@ import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Goo
 import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, periodOf, prospectFrom, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
 import { spanD } from "../rules";
-import { skillOf, readCrew, handFor, type CrewMember } from "../crew";
+import { readCrew, handFor, type CrewMember } from "../crew";
+import { bestHand, better, chance, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
 import { advisoryDM, authorityOf, lawNow, warningOf, withLaw } from "../law";
 import { starportOf } from "../starport";
@@ -122,12 +123,6 @@ function logged(g: GameState, line: string, date = g.date): string[] {
 
 const goodOf = (d66: number): Good => GOODS.find((x) => x.d66 === d66)!;
 
-/** The chance (0 to 1) 2D + dm comes to at least `target`. */
-export function chance2D(dm: number, target: number): number {
-  let n = 0;
-  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b + dm >= target) n++;
-  return n / 36;
-}
 
 /** Whether a world has a black market to find: a starport, and a Law Level of 1 or more. */
 export function hasBlackMarket(w: World): boolean {
@@ -149,15 +144,11 @@ export function exiledFrom(g: GameState, w: World): boolean {
   return (g.ship.exiled ?? []).includes(w.at);
 }
 
-/** The crew member best at a check: skill plus the better of the characteristics. */
-function bestAt(crew: readonly CrewMember[], skill: string, stats: (keyof CrewMember["dm"])[]): { m?: CrewMember; dm: number } {
-  let m: CrewMember | undefined, top = -Infinity;
-  for (const c of crew) { const s = skillOf(c, skill) + Math.max(...stats.map((k) => c.dm[k])); if (s > top) { top = s; m = c; } }
-  return m ? { m, dm: top } : { dm: -3 };
-}
+/** The crew member best at a check (skills.ts): skill plus the better of the characteristics. */
+const bestAt = (crew: readonly CrewMember[], skill: string, stats: Stat[]): Hand => bestHand(crew, { skill, stats });
 
 /** Who looks for the black market: the crew's best at Streetwise (EDU or SOC), and their DM. */
-export function streetwise(crew: readonly CrewMember[]): { m?: CrewMember; dm: number } {
+export function streetwise(crew: readonly CrewMember[]): Hand {
   return bestAt(crew, "Streetwise", ["EDU", "SOC"]);
 }
 
@@ -372,7 +363,7 @@ function courtCase(g: GameState, w: World, how: string, d: Dice, found?: readonl
   const banDM = Math.max(...lots.map((l) => law - (banOf(goodOf(l.d66), law) ?? 0)));
   const crew = readCrew(g.ship.crewSeed) ?? [];
   const adv = bestAt(crew, "Advocate", ["EDU"]);
-  const effect = adv.m && skillOf(adv.m, "Advocate") >= 0 ? Math.max(0, d.roll(2) + adv.dm - 8) : 0;
+  const effect = adv.m && adv.level >= 0 ? Math.max(0, d.roll(2) + adv.dm - 8) : 0;
   const roll = d.roll(2), total = roll + banDM - effect;
   const lenient = readSettings().lenientSentences;
   return {
@@ -395,7 +386,7 @@ export function piracyCourt(g: GameState, law: { at: string; where: string; leve
   const d = dice(law.at, g.date, g.hour.toFixed(3), "piracy");
   const crew = readCrew(g.ship.crewSeed) ?? [];
   const adv = bestAt(crew, "Advocate", ["EDU"]);
-  const effect = adv.m && skillOf(adv.m, "Advocate") >= 0 ? Math.max(0, d.roll(2) + adv.dm - 8) : 0;
+  const effect = adv.m && adv.level >= 0 ? Math.max(0, d.roll(2) + adv.dm - 8) : 0;
   // Arrested on a Warning, not caught in the act: "known but not yet proven" (Drinaxian Companion p77), DM-4.
   // Raiders under a letter of marque, tried as combatants rather than pirates (marque.ts): DM-2 (not in the Imperium's courts).
   const raider = marque ? 2 : 0;
@@ -418,13 +409,13 @@ function arrest(g: GameState, c: { court: Court; seize: string[] }, line: string
 /** The chance (0 to 1) the police check a ship on its first approach: 2D at or under the Law Level. */
 export function checkChance(g: GameState, w: World): number {
   const suspicious = ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) + advisoryDM(g, w);
-  return 1 - chance2D(-suspicious, w.profile.law + 1);
+  return 1 - chance(-suspicious, w.profile.law + 1);
 }
 
 /** The chance (0 to 1) a search finds contraband aboard. */
 /** The chance (0 to 1) a search finds contraband stowed in a place (the hold, a concealed or a fuel tank compartment). */
 export function searchChance(g: GameState, w: World, dm = 0, where: Stowed = "hold"): number {
-  return chance2D(dm + advisoryDM(g, w) + STOWED_DM[where], SEARCH.target);
+  return chance(dm + advisoryDM(g, w) + STOWED_DM[where], SEARCH.target);
 }
 
 /**
@@ -447,8 +438,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   // Deception or Diplomat check at DM-6 talks the crew past it. Backwater ports (D, E, X) seldom read the lists.
   const warned = warningOf(g, w), cls = starportOf(w.uwp, w.seed).cls;
   if (warned && (cls === "A" || cls === "B" || cls === "C" || (cls === "D" && d.roll(2) >= 8))) {
-    const dc = bestAt(crew, "Deception", ["INT", "SOC"]), dp = bestAt(crew, "Diplomat", ["SOC", "EDU"]);
-    const t = dc.dm >= dp.dm ? { ...dc, skill: "Deception" } : { ...dp, skill: "Diplomat" };
+    const t = better(bestAt(crew, "Deception", ["INT", "SOC"]), bestAt(crew, "Diplomat", ["SOC", "EDU"]));
     const roll = d.roll(2) + t.dm - 6;
     if (roll >= 8) log.push(`${w.name} has us on its watch list (a Warning, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`);
     else {
@@ -460,8 +450,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   }
   let searched = customs;
   if (g.ship.lawSeen !== g.at && law > 0 && d.roll(2) - ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) - advisoryDM(g, w) <= law) {
-    const a = bestAt(crew, "Admin", ["EDU"]), s = bestAt(crew, "Streetwise", ["INT"]);
-    const t = a.dm >= s.dm ? { ...a, skill: "Admin" } : { ...s, skill: "Streetwise" };
+    const t = better(bestAt(crew, "Admin", ["EDU"]), bestAt(crew, "Streetwise", ["INT"]));
     // An Advisory: explaining ourselves is harder (DM-1 to -4).
     if (d.roll(2) + t.dm - advisoryDM(g, w) >= 8) log.push(`${w.name}'s police checked the ship on approach; ${t.m?.name ?? "the captain"}'s ${t.skill} satisfied them.`);
     else { log.push(`${w.name}'s police checked the ship on approach and weren't satisfied: they searched it.`); searched = true; }

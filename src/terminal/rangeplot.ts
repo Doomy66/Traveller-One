@@ -65,6 +65,8 @@ export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[],
     ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     ctx.clearRect(0, 0, w, h);
     const cx = w / 2, cy = h / 2, rMax = Math.min(w, h) / 2 - 28;
+    // Not laid out yet (hidden, or no room): nothing to draw, but keep the loop going (a throw here stopped it for good).
+    if (rMax <= 0) { raf = requestAnimationFrame(draw); return; }
     drawRings(ctx, cx, cy, rMax);
     // The ship.
     ctx.fillStyle = "#ffffff";

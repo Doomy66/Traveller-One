@@ -1,52 +1,44 @@
 /**
- * Dice and skill checks, and the jump procedure (Mongoose Traveller 2e, as
- * the Core Rulebook has it; the arrival wording is the 2e book's, p.141):
+ * Dice, the checks (skills.ts adds them up), and the jump procedure as the Core Rulebook 2022 has it (p157), a task
+ * chain of two checks:
  *
- *   Plot     Easy (4+) Astrogation check, EDU, DM -1 per parsec. Takes 10 to
- *            60 minutes. On a failure the jump must be plotted again.
- *   Power    Average (8+) Engineer (J-drive) check, EDU, to divert power to
- *            the jump drive. Its Effect is a DM on the jump roll.
- *   Jump     2D + that Effect, -2 for unrefined fuel, -8 if still inside the
- *            hundred-diameter limit. 0 or less: misjump. 8+: accurate.
- *            Anything else: inaccurate.
- *   Arrive   Accurate: close to the target world, outside or on the verge of
- *            its hundred-diameter limit. Inaccurate: somewhere in the inner
- *            system, a long flight from the target. Misjump: 1D x 1D parsecs
- *            in a random direction.
+ *   Plot     Easy (4+) Astrogation check, EDU, DM -1 per parsec (a jump of
+ *            under a parsec counts as one). Takes 1D x 10 minutes. On a
+ *            failure the jump must be plotted again. Its Effect passes on to
+ *            the jump as a task chain DM (Core p63).
+ *   Jump     Easy (4+) Engineer (j-drive) check, EDU, with the plot's task
+ *            chain DM; DM-1 a month behind on maintenance, DM-2 using
+ *            unrefined fuel, DM-4 still within the 100-diameter limit. The
+ *            power is the plant's to give (no check: without enough the drive
+ *            can't fire).
+ *   Arrive   Success: close to the target world, on the verge of its
+ *            100-diameter limit. Failed, a misjump, by its Effect: -1, at the
+ *            target, 1D days late; -2, at the target system, 1D x 100
+ *            diameters from the target world; worse, the book's merciful
+ *            misjump, 1D x 1D parsecs in a random direction.
  *   Duration 148 + 6D hours.
  */
+
+import { checkText, skillCheck, type Check, type DM } from "./skills";
 
 export const d6 = () => 1 + Math.floor(Math.random() * 6);
 export const dice = (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0);
 
-export interface Check {
-  /** What was rolled, e.g. "Astrogation". */
-  name: string;
-  roll: number;
-  dms: { label: string; dm: number }[];
-  total: number;
-  target: number;
-  effect: number;
-  success: boolean;
+export type { Check };
+
+/** A 2D check against a target number, with its DMs (skills.ts), rolled here and now. */
+export function check(name: string, target: number, dms: DM[]): Check {
+  return skillCheck(name, dice(2), target, dms);
 }
 
-/** A 2D check against a target number, with its DMs. */
-export function check(name: string, target: number, dms: { label: string; dm: number }[]): Check {
-  const roll = dice(2);
-  const total = roll + dms.reduce((s, d) => s + d.dm, 0);
-  return { name, roll, dms, total, target, effect: total - target, success: total >= target };
-}
+/** "Astrogation (Jim McSmooth): 2D 7 +1 Astrogation +1 EDU -2 parsecs = 7 vs 4+, success (Effect +3)" */
+export const describeCheck = checkText;
 
-/** "Astrogation 2D 7 +1 skill +1 EDU -2 parsecs = 7 vs 4+: success (Effect +3)" */
-export function describeCheck(c: Check): string {
-  const dms = c.dms.filter((d) => d.dm !== 0).map((d) => `${d.dm >= 0 ? "+" : ""}${d.dm} ${d.label}`).join(" ");
-  return `${c.name}: 2D ${c.roll}${dms ? " " + dms : ""} = ${c.total} vs ${c.target}+, ${c.success ? "success" : "failure"} (Effect ${c.effect >= 0 ? "+" : ""}${c.effect})`;
-}
+/** How a jump came out (Core p157): on target; a misjump by 1 (late) or 2 (astray in the target system); or worse. */
+export type JumpOutcome = "accurate" | "late" | "astray" | "misjump";
 
-export type JumpOutcome = "accurate" | "inaccurate" | "misjump";
-
-export function jumpOutcome(total: number): JumpOutcome {
-  return total <= 0 ? "misjump" : total >= 8 ? "accurate" : "inaccurate";
+export function jumpOutcome(effect: number): JumpOutcome {
+  return effect >= 0 ? "accurate" : effect === -1 ? "late" : effect === -2 ? "astray" : "misjump";
 }
 
 /**

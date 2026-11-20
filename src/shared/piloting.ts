@@ -5,8 +5,8 @@
  * manoeuvre drive (each fault) and the Damaged thrusters quirk are DM-1 each.
  * A failure costs an hour and a hull point.
  */
-import { bestFor, type CrewMember } from "./crew";
-import { skillOf } from "./crew";
+import { handAt, type CrewMember } from "./crew";
+import { handDMs } from "./skills";
 import type { GameState } from "./game";
 import { check, describeCheck } from "./rules";
 import { moraleDM } from "./payroll";
@@ -21,11 +21,10 @@ export interface PilotResult {
 
 /** `target`: Routine (6+) at a starport; Average (8+) on unprepared ground (a Wild Refuel, refuel.ts). */
 export function pilotCheck(g: GameState, crew: readonly CrewMember[], target = 6): PilotResult {
-  const p = bestFor(crew, PILOT_POSTS, "Pilot", "spacecraft", "DEX", "piloting");
+  const p = handAt(crew, PILOT_POSTS, "Pilot", "spacecraft", "DEX");
   const faults = (g.ship.faults ?? []).filter((f) => f.kind === "mdrive").length;
-  const c = check(`Pilot (${p?.name ?? "nobody"})`, target, [
-    { label: "skill", dm: skillOf(p, "Pilot", "spacecraft") },
-    { label: "DEX", dm: p?.dm.DEX ?? 0 },
+  const c = check(`Pilot (${p.name})`, target, [
+    ...handDMs(p),
     { label: "damaged thrusters", dm: (g.ship.quirks ?? []).includes("thrusters") ? -1 : 0 },
     { label: "manoeuvre drive damaged", dm: -faults },
     { label: "crew unpaid", dm: moraleDM(g) },

@@ -39,7 +39,8 @@ import { systemOfWorld } from "./universe";
 import { bodiesOf, bodyByKey } from "./bodies";
 import { lanesOf, otherEnd, shipsForBtn, type Lane } from "./lanes";
 import { SHIP } from "./ship";
-import { bestFor, skillOf, type CrewMember } from "./crew";
+import { bestFor, type CrewMember } from "./crew";
+import { handOf, UNTRAINED } from "./skills";
 import type { GameState } from "./game";
 import { moraleDM } from "./payroll";
 import { trackEnd, trackState } from "./track";
@@ -493,7 +494,7 @@ export function identified(c: Contact, g: GameState, crew: readonly CrewMember[]
   if (c.transponder || (g.ship.hailed ?? []).includes(c.id)) return true;
   const op = sensorOperator(crew);
   // The sensor suite's DM counts on every sensor check (Core p181: Civilian -2, Military 0...).
-  const dm = skillOf(op, "Electronics", "sensors") + (op?.dm.EDU ?? 0) + c.thrust + 1 + SHIP.sensorDM
+  const dm = (op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["EDU"] }).dm : UNTRAINED) + c.thrust + 1 + SHIP.sensorDM
     + ((g.ship.quirks ?? []).includes("sensors") ? -1 : 0) + moraleDM(g);
   const r = rng(c.id, "identify");
   return Math.floor(r() * 6) + Math.floor(r() * 6) + 2 + dm >= 8;

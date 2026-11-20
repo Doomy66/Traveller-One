@@ -6,7 +6,9 @@ import { tasksLeft, type GameState } from "../shared/game";
  * Skimming a gas giant, outside the windows, while the ship's "Skimming fuel"
  * task runs (it follows the task, so a fast-forward speeds it up):
  *
- * - the dive: the giant swells as the ship falls towards it;
+ * - the dive: the giant swings round under the bow and swells until it fills
+ *   the window, its face lit, never quite reaching the ship (inside it there
+ *   would be nothing to see), until the cloud deck takes over;
  * - the skim: belly down a few hundred metres over the cloud tops, the deck in
  *   the giant's own colours racing past below, haze at the horizon, cloud
  *   streamers whipping by the canopy and a little buffeting;
@@ -274,7 +276,10 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
     wisps.start();
     active = true;
   };
+  // The giant's face, lit through the dive even on its night side: the clouds come up out of it.
+  const planetMat = space.planet.material as B.PBRMaterial | null;
   const stop = () => {
+    if (planetMat) { planetMat.emissiveColor = B.Color3.Black(); planetMat.emissiveTexture = null; }
     root.setEnabled(false);
     puffs.stop();
     wisps.stop();
@@ -310,6 +315,31 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
       // The giant swells as the ship dives, and stays until the cloud deck has wholly covered it
       // (put away sooner, it left a moment of empty space between the two).
       space.setNear(into > 0.98 ? 0 : near * (1 + 9 * down * down));
+      // Under the bow: the giant swings from where it sits in orbit to dead ahead, its top edge well above the
+      // window (the clouds fill it too, once they're up), and swells until it fills the window. It stops short of
+      // the ship: the eye inside the sphere saw empty space until the deck came up, and one straight below was
+      // hidden by the bridge's floor.
+      const axis = space.planet.parent as B.TransformNode | null;
+      if (axis && into <= 0.98) {
+        const eye = camera.globalPosition, from = axis.position.subtract(eye), dist = from.length();
+        const r0 = space.planet.getBoundingInfo().boundingBox.extendSize.x; // the sphere's own radius (the bounding sphere reaches its box's corners)
+        const most = (dist * 0.94) / 1.04 / r0, was = space.planet.scaling.x;
+        const scale = Math.min(most, was + (most - was) * smooth(0.05, 0.7, down));
+        space.planet.scaling.setAll(scale);
+        // Its limb 20 degrees above the window's middle: the centre that far below it (the angle the giant fills from the eye).
+        const a = pitch - 0.35 + Math.asin(Math.min(0.999, (r0 * scale) / dist));
+        const under = new B.Vector3(0, -Math.sin(a), Math.cos(a));
+        const swing = smooth(0.02, 0.45, down);
+        axis.position = eye.add(B.Vector3.Lerp(from.normalize(), under, swing).normalize().scale(dist));
+        // Swung under the bow it turns its night side to us (the sun stays where it was): its face glows as
+        // brightly as the cloud deck will, from early in the dive, so it reads as the giant, not as empty space,
+        // and the clouds come up out of it.
+        if (planetMat) {
+          const k = deckMat.emissiveColor.r * 1.4 * smooth(0, 0.3, down);
+          planetMat.emissiveTexture = planetMat.albedoTexture;
+          planetMat.emissiveColor = new B.Color3(k, k, k);
+        }
+      }
       deck.position.y = -6000 + 5700 * into;
       haze.position.y = deck.position.y + 900;
       // Pulled up, level over the cloud tops: the horizon across the middle of the window ahead, whichever

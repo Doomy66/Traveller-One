@@ -12,7 +12,8 @@
  * Crew hits in a fight hurt real people (combat/engine.ts); a hit that would leave nobody alive leaves the last
  * of them clinging on instead (the user's wish: deaths, but not the whole crew).
  */
-import { skillOf, type CrewMember } from "./crew";
+import type { CrewMember } from "./crew";
+import { bestHand } from "./skills";
 
 export type Phys = "STR" | "DEX" | "END";
 const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
@@ -138,6 +139,6 @@ export function healCrew(crew: readonly CrewMember[], date: string, dayOf: (d: s
 export function careFor(port: string | null, medicalBay: boolean, crew: readonly CrewMember[]): number | null {
   if (port === "A" || port === "B") return 3;
   if (port === "C" || port === "D") return 1;
-  const medic = Math.max(-3, ...crew.map((m) => skillOf(m, "Medic")));
+  const medic = bestHand(crew, { skill: "Medic", stats: [] }).level;
   return medicalBay && medic >= 0 ? medic : null;
 }

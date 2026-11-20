@@ -22,8 +22,9 @@ import type { Design } from "@shipdesign/engine/design";
 import { BARBETTES, BAY_SIZES, BAY_WEAPONS, POINT_DEFENCE, SPINAL_WEAPONS, TURRET_WEAPONS, type TurretWeapon } from "@shipdesign/rules/weapons";
 import { ordnanceKey } from "./ordnance";
 import { DESIGNS } from "../ship";
-import { skillOf, type CrewMember } from "../crew";
-import { seatsFor, roleStation } from "../looks";
+import { type CrewMember } from "../crew";
+import { rolesOf } from "../looks";
+import { handOf as handAt, skillOf } from "../skills";
 import { currentPhys, unconscious, type Phys } from "../injury";
 
 /** Range bands, nearest first (Core p165). */
@@ -422,30 +423,34 @@ function globeOf(design: Design, s: ReturnType<typeof sheet>): NonNullable<Comba
   return { capacity: Math.round(capacitorTons * CAPACITORS.absorbsPerTon), stored: 0, flicker: 0, discharge: Math.max(1, Math.round(s.hullTons * 0.01 * tonsOf("powerPlant") * 0.1)) };
 }
 
-/** A crew member's DM for a skill: their level (−3 untrained) plus the best of these characteristics' DMs. */
+/** A crew member's hand at a duty, as the fight keeps it (skills.ts handOf): their level (−3 untrained) and the best of these characteristics' DMs. */
 function handOf(m: CrewMember | undefined, skill: string, spec: string | undefined, stats: (keyof CrewMember["dm"])[]): Hand {
   if (!m) return { name: "nobody", dm: -3, skill: -3 };
-  const level = skillOf(m, skill, spec);
-  return { name: m.name, dm: level + Math.max(...stats.map((k) => m.dm[k] ?? 0)), skill: level };
+  const h = handAt(m, { skill, stats, ...(spec !== undefined ? { spec } : {}) });
+  return { name: h.name, dm: h.dm, skill: h.level };
 }
 
-/** The best aboard for a skill. */
+/** The best aboard for a skill (nobody, at -3, if nobody does better than that). */
 function bestHand(crew: readonly CrewMember[], skill: string, spec: string | undefined, stats: (keyof CrewMember["dm"])[]): Hand {
   return crew.map((m) => handOf(m, skill, spec, stats)).reduce((a, b) => (b.dm > a.dm ? b : a), { name: "nobody", dm: -3, skill: -3 });
 }
 
-const postsOf = (m: CrewMember) => [m.post, ...(m.posts ?? [])];
+const postsOf = (m: CrewMember) => rolesOf(m);
+
+/** Those holding these posts, or, with nobody holding any, the whole crew. */
+const posted = (crew: readonly CrewMember[], posts: readonly string[]) => {
+  const at = crew.filter((m) => postsOf(m).some((p) => posts.includes(p)));
+  return at.length ? at : crew;
+};
+const PILOTS = ["pilot", "captain-pilot", "pilot-astrogator", "small-craft-pilot"], ENGINEERS = ["engineer", "astrogator-engineer"];
 
 /**
- * Those who man the mounts, in order: whoever sits at Weapons, then anyone at a spare console working as
- * Weapons, then the other gunners and marines aboard, best first.
+ * Those who man the mounts, in order: the gunners and marines aboard, best first. Who sits at which console is for
+ * show (a ship may have several of a kind): it doesn't decide who mans the guns.
  */
-function gunnerOrder(crew: readonly CrewMember[], seats: ReturnType<typeof seatsFor>): CrewMember[] {
-  const atGuns = seats.gunnery === undefined ? undefined : crew[seats.gunnery];
-  const spareGunners = Object.entries(seats).filter(([seat, k]) => seat.startsWith("spare") && k !== undefined && roleStation(crew[k]!) === "gunnery").map(([, k]) => crew[k!]!);
-  return [atGuns, ...spareGunners, ...crew.filter((m) => postsOf(m).some((p) => p === "gunner" || p === "marine"))]
-    .filter((m, i, a): m is CrewMember => !!m && a.indexOf(m) === i)
-    .sort((a, b) => (a === atGuns ? -1 : b === atGuns ? 1 : handOf(b, "Gunner", "turret", ["DEX"]).dm - handOf(a, "Gunner", "turret", ["DEX"]).dm));
+function gunnerOrder(crew: readonly CrewMember[]): CrewMember[] {
+  return crew.filter((m) => postsOf(m).some((p) => p === "gunner" || p === "marine"))
+    .sort((a, b) => handOf(b, "Gunner", "turret", ["DEX"]).dm - handOf(a, "Gunner", "turret", ["DEX"]).dm);
 }
 
 /** One captain (Core p164): the crew's captain if there is one, else the best at Tactics and Leadership together; the rest after, best first. */
@@ -464,26 +469,19 @@ function boarderHand(m: CrewMember): Hand {
 const canFight = (m: CrewMember) => skillOf(m, "Gun Combat") >= 0 || skillOf(m, "Melee") >= 0;
 
 /**
- * The player's crew at their duties: whoever sits at a duty's console does it (looks.ts seatsFor,
- * spare consoles included, which work for their sitter's role), else the best aboard for it.
+ * The player's crew at their duties: the best of a duty's post holders does it (else the best aboard); who sits at
+ * which console is for show.
  */
 export function playerCrew(crew: readonly CrewMember[], mounts: number): Crew {
-  const seats = seatsFor(crew);
-  const at = (st: "piloting" | "astrogation" | "engineering" | "gunnery" | "comms" | "office") => {
-    const k = seats[st];
-    return k === undefined ? undefined : crew[k];
-  };
-  const pick = (who: CrewMember | undefined, skill: string, spec: string | undefined, stats: (keyof CrewMember["dm"])[]) =>
-    who ? handOf(who, skill, spec, stats) : bestHand(crew, skill, spec, stats);
   // Gunners: one to a mount.
-  const order = gunnerOrder(crew, seats);
+  const order = gunnerOrder(crew);
   const gunners = Array.from({ length: mounts }, (_, i) => (order[i] ? handOf(order[i], "Gunner", "turret", ["DEX"]) : null));
   const captain = commandOrder(crew)[0];
   return {
-    pilot: pick(at("piloting"), "Pilot", "spacecraft", ["DEX"]),
+    pilot: bestHand(posted(crew, PILOTS), "Pilot", "spacecraft", ["DEX"]),
     gunners,
     sensors: bestHand(crew, "Electronics", "sensors", ["INT", "EDU"]),
-    engineer: pick(at("engineering"), "Engineer", undefined, ["INT", "EDU"]),
+    engineer: bestHand(posted(crew, ENGINEERS), "Engineer", undefined, ["INT", "EDU"]),
     tactics: handOf(captain, "Tactics", "naval", ["INT"]),
     leadership: handOf(captain, "Leadership", undefined, ["SOC"]),
     aboard: crew.length, fighters: crew.filter(canFight).length, marines: crew.filter((m) => postsOf(m).includes("marine")).length,
@@ -504,7 +502,7 @@ function rosterOf(all: readonly CrewMember[], standing: readonly CrewMember[]): 
     phys: Object.fromEntries(all.map((m) => [m.name, currentPhys(m)])),
     duties: {
       pilot: best("Pilot", "spacecraft", ["DEX"]),
-      gunners: gunnerOrder(standing, seatsFor(standing)).map((m) => handOf(m, "Gunner", "turret", ["DEX"])),
+      gunners: gunnerOrder(standing).map((m) => handOf(m, "Gunner", "turret", ["DEX"])),
       sensors: best("Electronics", "sensors", ["INT", "EDU"]),
       engineer: best("Engineer", undefined, ["INT", "EDU"]),
       tactics: command.map((m) => handOf(m, "Tactics", "naval", ["INT"])),

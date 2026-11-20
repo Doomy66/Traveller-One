@@ -28,6 +28,7 @@ import { dayOf, type Universe, type World } from "./universe";
 import { POWERS, authorityOf, warningOf, type Authority } from "./law";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
+import { bestHand } from "./skills";
 import { seatsFor } from "./looks";
 import { GOODS } from "./trade/tables";
 
@@ -92,13 +93,8 @@ export function marqueHere(g: GameState, w: World): { issuer: string; name: stri
 
 /** Who asks: the best at Diplomat (SOC or EDU) or Admin (EDU). */
 export function marqueHand(crew: readonly CrewMember[]): { who?: CrewMember; skill: string; dm: number } {
-  let best: { who?: CrewMember; skill: string; dm: number } = { skill: "Diplomat", dm: -3 };
-  for (const m of crew) {
-    const dip = Math.max(-3, skillOf(m, "Diplomat")) + Math.max(m.dm.SOC, m.dm.EDU), adm = Math.max(-3, skillOf(m, "Admin")) + m.dm.EDU;
-    if (dip > best.dm) best = { who: m, skill: "Diplomat", dm: dip };
-    if (adm > best.dm) best = { who: m, skill: "Admin", dm: adm };
-  }
-  return best;
+  const h = bestHand(crew, [{ skill: "Diplomat", stats: ["SOC", "EDU"] }, { skill: "Admin", stats: ["EDU"] }]);
+  return { ...(h.m ? { who: h.m } : {}), skill: h.skill, dm: h.dm };
 }
 
 /** Ask for a letter of marque here: the check made now, the days it takes as a task; granted, the fee paid. */

@@ -1,3 +1,4 @@
+import { chance as chance2D, handOf, UNTRAINED } from "../shared/skills";
 import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, type StationId } from "../shared/stations";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, storeUniverse, clearStoredUniverse, storedUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
@@ -19,7 +20,7 @@ import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortga
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed } from "../shared/game";
-import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
+import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
 import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
@@ -42,7 +43,7 @@ import {
   arrivalLaw, departureLaw, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
   briber, fixerBriber, doctorable, doctorLists, arrangePolice, arrangedAt, policeCost, bribeLawDM, DOCTORING, ARRANGING,
   fixerAt, lookForSupplier, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
-  isContraband, contrabandAboard, chance2D, FIXER,
+  isContraband, contrabandAboard, FIXER,
 } from "../shared/trade/contraband";
 import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
 import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, aboard, type Passage } from "../shared/trade/passengers";
@@ -290,21 +291,29 @@ const jumpFuel = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
  * Jump now, from here to the next system, aimed at a body there. The rolls are made now; where the
  * ship comes out is decided, and seen a week later.
  */
+/**
+ * The conditions on a jump of so many tons of fuel (CRB p157): refined fuel if there's enough of it; if not, the
+ * unrefined goes first, and any of it in the jump (unrefined alone, or a mix) is DM-2; DM-1 a month behind on
+ * maintenance. Whether the jump uses refined fuel alone, for the tanks after.
+ */
+function jumpConditions(g: GameState, used: number): { dms: { label: string; dm: number }[]; pure: boolean; unrefined: number } {
+  const unrefined = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
+  const pure = g.ship.fuel - unrefined >= used - 1e-6;
+  const behind = maintState(g).months;
+  return { pure, unrefined, dms: [
+    ...(pure ? [] : [{ label: unrefined >= used ? "unrefined fuel" : "unrefined fuel in the mix", dm: -2 }]),
+    ...(behind ? [{ label: "maintenance behind", dm: -behind }] : []),
+  ] };
+}
+
 function engageJump(g: GameState, u: Universe, here: World, next: World, aim: string,
   hurry: { extra?: { label: string; dm: number }[]; insideShadow?: boolean } = {}): GameState {
   // The tanks as they are this moment (the idle clock has been refining).
   const gNow = clockUp(g);
   const used = jumpFuel(parsecs(here, next));
-  // Refined fuel if there's enough of it; if not, the unrefined goes first, and any of it in the jump
-  // (unrefined alone, or a mix) is DM-2 (CRB p157). Skipped maintenance counts against it too.
-  const unrefined = Math.min(gNow.ship.fuel, gNow.ship.unrefined ?? 0);
-  const pure = gNow.ship.fuel - unrefined >= used - 1e-6;
-  const behind = maintState(gNow).months;
-  const j = makeJump(u, here, next, aim, gNow.date, !!hurry.insideShadow, crew, [
-    ...(hurry.extra ?? []),
-    ...(pure ? [] : [{ label: unrefined >= used ? "unrefined fuel" : "unrefined fuel in the mix", dm: -2 }]),
-    ...(behind ? [{ label: "maintenance behind", dm: -behind }] : []),
-  ], moraleDM(gNow));
+  const { dms, pure, unrefined } = jumpConditions(gNow, used);
+  // The plot's Effect goes on to the jump as a task chain DM (CRB p157).
+  const j = makeJump(u, here, next, aim, gNow.date, !!hurry.insideShadow, crew, [...(hurry.extra ?? []), ...dms], moraleDM(gNow), gNow.ship.plot?.effect ?? 0);
   const { plot: _used, ...rest } = gNow.ship;
   // Skip through jump space (Settings, on by default): the week plays in about fifteen seconds, as the HUD's fast-forward
   // would; the clock still moves on by all of it, and the way in and out are seen as ever.
@@ -320,7 +329,7 @@ function engageJump(g: GameState, u: Universe, here: World, next: World, aim: st
  */
 function jumpReady(g: GameState): boolean {
   const u = universe, plot = g.ship.plot;
-  if (!u || !plot || g.ship.trip || !jumpDriveWorks(g)) return false;
+  if (!u || !plot || !plot.ok || g.ship.trip || !jumpDriveWorks(g)) return false;
   const next = u.byHex.get(plot.to);
   return !!next && g.ship.fuel >= jumpFuel(parsecs(hereOf(u, g), next));
 }
@@ -720,7 +729,7 @@ function astrogation(): () => void {
                  <p class="note">${esc(plotting.label)} is under way; this stops it and plots the jump here instead.</p>`
             : !plotted || !plotted.ok
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
-                 <p class="note">Easy (4+) Astrogation, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM -${next.pc}. Takes up to an hour (1D x 10 minutes).</p>`
+                 <p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes up to an hour (1D × 10 minutes). Its Effect carries into the jump's check (a task chain).</p>`
               : !isClear
                 ? `<button type="button" class="act" disabled>Inside the jump shadow</button>
                    <p class="note">Plotted. Travel clear of the jump shadows first, at Piloting.</p>`
@@ -735,7 +744,11 @@ function astrogation(): () => void {
                   ? `<button type="button" class="act" disabled>Jump drive disabled</button>
                      <p class="note">Poor maintenance broke it. Repair it at Engineering.</p>`
                   : `<button type="button" class="act" id="jump">Jump to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button>
-                   <p class="note">The engineer diverts power (Engineer (J-drive) 8+), then the jump roll: 8+ arrives on the edge of the target's jump shadow, less somewhere in the inner system, 0 or less misjumps.</p>`}`;
+                   <p class="note">${(() => {
+                     const j = jumpDMs(crew, plotted.effect ?? 0, false, jumpConditions(game!, need).dms, moraleDM(game!));
+                     const shown = j.dms.filter((x) => x.dm !== 0).map((x) => `${x.dm >= 0 ? "+" : "−"}${Math.abs(x.dm)} ${x.label}`).join(", ");
+                     return `The jump: Easy (4+) Engineer (j-drive), ${esc(j.hand.name)}: ${esc(shown)}. ${Math.round(jumpChance(j.dms) * 100)}% to arrive on target. Failed by 1, 1D days late; by 2, 1D × 100 diameters from the target; worse, a misjump of 1D × 1D parsecs.`;
+                   })()}</p>`}`;
       }
     }
     const file = u.path.split(/[\\/]/).pop() ?? "";
@@ -786,7 +799,7 @@ function astrogation(): () => void {
       // A plot already under way (to somewhere else) is dropped for this one.
       const next = course![1]!, g = cancelTasks(game!, (t) => !!t.plot);
       const p = plotJump(parsecs(here, next), crew, moraleDM(game!));
-      const plot = { to: next.at, dest: target?.at, target: aim, ok: p.ok, check: p.text };
+      const plot = { to: next.at, dest: target?.at, target: aim, ok: p.ok, check: p.text, effect: p.effect };
       const a = aimName(next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
       // On the way somewhere it is done on the way; otherwise it takes up to an hour (1D x 10 minutes), in real time.
       writeGame(g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
@@ -2459,7 +2472,7 @@ function office(): () => void {
         ${FILL_ORDER.map((st) => row(st, station(st).label, false)).join("")}
         ${spares.map((x) => row(x.seat, x.label, true)).join("")}</table>`;
     })()}
-    <p class="note">Automatic puts the best of a console's own post at it, among those not sat elsewhere. A spare console is empty until someone is put at it, and then works as the console for their role (a second pilot's is a Piloting console): its screen lights, the station's badge goes on the chair, and clicking it opens the station. Anyone can be put at any console: whoever sits at Piloting, Astrogation or Engineering makes its checks (the jump plot, the jump drive, docking and landing), so a poor choice costs. "At its work" is the console's skill plus the characteristic DM that goes with it (untrained is −3): Pilot and DEX, Astrogation and EDU, Engineer (j-drive) and EDU, Gunner and DEX, Broker and EDU or SOC, Admin and EDU.</p>
+    <p class="note">Automatic puts the best of a console's own post at it, among those not sat elsewhere. A spare console is empty until someone is put at it, and then works as the console for their role (a second pilot's is a Piloting console): its screen lights, the station's badge goes on the chair, and clicking it opens the station. Anyone can be put at any console. Seating is for show: the checks (the jump plot, the jump drive, docking and landing, the duties in a fight) are made by the best of each post's holders, else the best aboard, wherever they sit. "At its work" is the console's skill plus the characteristic DM that goes with it (untrained is −3): Pilot and DEX, Astrogation and EDU, Engineer (j-drive) and EDU, Gunner and DEX, Broker and EDU or SOC, Admin and EDU.</p>
     <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p>
     <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>
     </div>
@@ -2959,7 +2972,7 @@ function engineering(): () => void {
         : `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}${(f.severity ?? 1) > 1 ? ` · Severity ${f.severity}` : ""}</span></td>
         <td>${esc(r.who?.name ?? "Nobody")}: ${r.label} ${r.skill < 0 ? "untrained" : r.skill}, ${Math.round(repairChance(g, crew, f) * 100)}% a try${g.ship.spares < 1 ? `<span class="m loss">${g.ship.spares > 0 ? `only ${g.ship.spares} t of spares aboard` : "no spare parts aboard"}: only the better rolls need ${g.ship.spares > 0 ? "so few" : "none"}</span>` : ""}</td>
         <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, crew, f) === 0 ? `disabled title="Not without more spare parts"` : ""}>Repair</button></td></tr>`; }).join("")}
-      ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(crew, "hull"); return `${esc(h.who?.name ?? "Nobody")}: ${h.label} ${h.skill < 0 ? "untrained" : h.skill}, Routine (6+), ${Math.round(chance(h.skill + Math.max(h.who?.dm.INT ?? 0, h.who?.dm.EDU ?? 0), 6) * 100)}% a try; 1 t of spares and an hour a point`; })()}</td>
+      ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(crew, "hull"); return `${esc(h.who?.name ?? "Nobody")}: ${h.label} ${h.skill < 0 ? "untrained" : h.skill}, Routine (6+), ${Math.round(chance2D(h.hand.dm, 6) * 100)}% a try; 1 t of spares and an hour a point`; })()}</td>
         <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : g.ship.spares < 1 ? `disabled title="No spare parts aboard"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
       </table>
       <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check).</p>
@@ -3073,12 +3086,12 @@ Try anyway?`)) return;
 
   // The jump-drive check, before each jump.
   const e = jumpEngineer(crew);
-  const jdm = skillOf(e, "Engineer", "j-drive") + (e?.dm.EDU ?? 0);
+  const jdm = (e ? handOf(e, { skill: "Engineer", spec: "j-drive", stats: ["EDU"] }).dm : UNTRAINED) + moraleDM(g) + jumpConditions(g, 0).dms.reduce((t, x) => t + x.dm, 0);
   const last = g.ship.lastJump;
   content.append(b, sidePanel("Engineering", `
     ${atStation("engineering")}
     <h3>Jump drive</h3>
-    <p>Before each jump the engineer diverts power: Average (8+) Engineer (j-drive), EDU. ${esc(e?.name ?? "Nobody")} makes it ${Math.round(chance(jdm) * 100)}% of the time, and the Effect goes on the jump roll.</p>
+    <p>Each jump is an Easy (4+) Engineer (j-drive) check, EDU, with the plot's Effect carried over (DM+1 for a bare success, up to +3). ${esc(e?.name ?? "Nobody")} makes it ${Math.round(chance(jdm + 1, 4) * 100)}% of the time on a bare plot${maintState(g).months ? `, ${maintState(g).months} month${maintState(g).months === 1 ? "" : "s"} behind on maintenance` : ""}. Unrefined fuel is DM−2; jumping inside 100 diameters DM−4.</p>
     ${last ? `<h3>Last jump</h3><p>${esc(last.summary)}</p><ol class="log">${last.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>` : ""}`));
   return () => {};
 }

@@ -80,6 +80,8 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     if (!s) return;
     // The range plot: our ship at the centre, the band the fight is at shaded.
     const cx = W / 2, cy = (H - 18) / 2, rMax = Math.min(W, H - 18) / 2 - 24;
+    if (rMax <= 0) return; // not laid out yet
+
     drawRings(c, cx, cy, rMax, BAND_NAME[s.range]);
     // The rest of the system's traffic, faint (the clock is held: they keep their places).
     c.font = "10px Segoe UI, sans-serif";
