@@ -20,7 +20,7 @@
  *   the crew go aboard her as the prize crew (those not at a bridge console, the least skilled at the posts we need
  *   first): they are off the bridge and out of fights until she is delivered. Two prizes at most, and at least two
  *   crew left aboard. She keeps company with the ship wherever it goes.
- * - At a class A or B starport of the issuing power, the prize court condemns her (1D days): half her value new,
+ * - At a class A or B starport of the issuing power, the prize court condemns her (1D days): a tenth of her value new
  *   for the damage she took, and her cargo at what it fetches there. The prize crew come back aboard.
  */
 import { addDays, addTask, withHud, type GameState } from "./game";
@@ -36,6 +36,8 @@ export const ENEMIES: Readonly<Record<string, readonly string[]>> = { Im: ["Zh",
 export const MARQUE_FEE = 50_000;
 const MARQUE_DAYS = 365, RETRY_DAYS = 28;
 export const PRIZE_CREW = 2, MAX_PRIZES = 2;
+/** The prize court's award for the ship herself: this share of her value new, for her damage (her cargo is paid as well). */
+export const PRIZE_SHARE = 0.1;
 export const SEEKING = "Seeking a letter of marque";
 export const PRIZE_COURT = "Before the prize court";
 
@@ -181,9 +183,9 @@ export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null 
   return null;
 }
 
-/** What the prize court pays for her: half her value new, for her damage; her cargo at what it fetches here. */
+/** What the prize court pays for her: a share of her value new (PRIZE_SHARE), for her damage; her cargo at what it fetches here. */
 export function prizeAward(p: Prize, cargoValue: (c: Prize["cargo"][number]) => number): { ship: number; cargo: number; total: number } {
-  const ship = Math.round(p.value * 0.5 * Math.max(0.2, p.condition) / 1000) * 1000;
+  const ship = Math.round(p.value * PRIZE_SHARE * Math.max(0.2, p.condition) / 1000) * 1000;
   const cargo = Math.round(p.cargo.reduce((t, c) => t + cargoValue(c), 0) / 1000) * 1000;
   return { ship, cargo, total: ship + cargo };
 }

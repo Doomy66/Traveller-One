@@ -1,4 +1,4 @@
-import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE } from "../shared/marque";
+import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, type StationId } from "../shared/stations";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, storeUniverse, clearStoredUniverse, storedUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
@@ -938,7 +938,7 @@ function piloting(): () => void {
     <button type="button" class="small" id="ev-ok">OK</button>${eventResult.until !== undefined ? ` <span class="m">The clock moves on to the end of the ${esc(eventResult.work ?? "work")}${eventResult.hours ? `, ${hoursText(eventResult.hours)}` : ""}.</span>` : ""}</div>` : "";
   const eventHtml = resultHtml + (ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
     ${ev.prizeOffer ? (() => { const why = prizeBar(g, crew); return `<button type="button" class="act" id="ev-takeprize" ${why ? `disabled title="${esc(why)}"` : ""}>Take her as a prize</button>
-      <button type="button" class="act" id="ev-loot">Loot her</button>${why ? `<p class="note">${esc(why)}.</p>` : `<p class="m">Prize crew: ${esc(prizeCrewFrom(crew)!.map((m) => m.name).join(" and "))}. She's worth about Cr${Math.round(ev.prizeOffer.value * 0.5 * Math.max(0.2, ev.prizeOffer.condition) / 1000) * 1000 > 0 ? (Math.round(ev.prizeOffer.value * 0.5 * Math.max(0.2, ev.prizeOffer.condition) / 1000) * 1000).toLocaleString() : "0"} to a prize court, and her cargo (${ev.prizeOffer.cargo.reduce((t, x) => t + x.tons, 0)} t) about Cr${Math.round(ev.prizeOffer.cargo.reduce((t, x) => t + cargoBase(x), 0)).toLocaleString()} at base prices.</p>`}`; })()
+      <button type="button" class="act" id="ev-loot">Loot her</button>${why ? `<p class="note">${esc(why)}.</p>` : `<p class="m">Prize crew: ${esc(prizeCrewFrom(crew)!.map((m) => m.name).join(" and "))}. She's worth about Cr${(Math.round(ev.prizeOffer.value * PRIZE_SHARE * Math.max(0.2, ev.prizeOffer.condition) / 1000) * 1000).toLocaleString()} to a prize court, and her cargo (${ev.prizeOffer.cargo.reduce((t, x) => t + x.tons, 0)} t) about Cr${Math.round(ev.prizeOffer.cargo.reduce((t, x) => t + cargoBase(x), 0)).toLocaleString()} at base prices.</p>`}`; })()
     : ev.kind === "distress" ? `<button type="button" class="act" id="ev-answer">Answer it</button>` : `<button type="button" class="act" id="ev-salvage">${ev.pirate?.prize ? "Take her as a prize" : "Salvage it"}</button>`}
     <button type="button" class="small" id="ev-ignore">${ev.kind === "distress" ? "Ignore it" : ev.prizeOffer ? "Let her go" : "Leave it"}</button></div>` : "");
   // Caught with contraband (contraband.ts): the court's sentence, a choice where it gives one.
@@ -1595,7 +1595,7 @@ function comms(): () => void {
     return `<h3 style="margin-top:0">Letters of marque</h3>${letter}${ask}
       <h3>Prizes in company</h3>
       ${prizes.length ? `<table class="trade"><tr><th>Prize</th><th>Cargo</th><th class="num">Award</th><th></th></tr>${prizeRows}</table>` : `<p class="note">None. A merchant that strikes to an attack a letter covers can be taken whole (Piloting, after the fight): two of the crew sail her as the prize crew.</p>`}
-      <p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying half her value new for her damage, and her cargo at what it fetches there, in 1D days. Goods looted under a letter sell openly in its issuer's space. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p>`;
+      <p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and her cargo at what it fetches there, in 1D days. Goods looted under a letter sell openly in its issuer's space. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p>`;
   })();
   const blackHtml = (() => {
     const head = `<h3 style="margin-top:0">Black market${trading ? ` at ${esc(here.name)}` : ""}</h3>`;
