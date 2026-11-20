@@ -19,7 +19,7 @@ import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, UNIVERSE_REV_KEY 
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
-import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame } from "../shared/game";
+import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
 import { lookOf, wildLookOf, surfaceWorker, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
@@ -794,6 +794,9 @@ async function main(): Promise<void> {
     const showWhere = (g: GameState) => {
       const w = u.byHex.get(g.at);
       if (!w) return;
+      // A fast-forward under way: its button becomes a stop button (a second press stops it).
+      const ffing = fastForwarding(g);
+      const stopBtn = `<button type="button" class="ffstop" title="Stop the fast-forward: back to real time">&#x23F9;</button>`;
       const s = systemFor(g);
       const t = g.ship.trip;
       let body = `<div>${describe(g.ship.loc, s.bodies)}</div><div class="when">${whenOf(g)}</div>`;
@@ -803,7 +806,7 @@ async function main(): Promise<void> {
         body = `<div>In jump space · to ${to?.name ?? j.to}${j.aim ? `, ${j.aim}` : ""}</div><div class="when">${whenOf(g)}</div>
           <div class="trip">${JUMP_STYLES[j.style]} · ETA ${whenOf(later(g, j.hours))}</div>
           <div class="trip">emerging in <b>${hms(j.hours * (1 - jumpProgress(j)))}</b>
-            <button type="button" id="ff" title="Fast-forward to emerging">&#x23E9;</button></div>`;
+            ${ffing.jump ? stopBtn : `<button type="button" id="ff" title="Fast-forward to emerging">&#x23E9;</button>`}</div>`;
       }
       if (t) {
         const p = progress(t);
@@ -813,12 +816,12 @@ async function main(): Promise<void> {
           <div class="when">${whenOf(g)}</div>
           <div class="trip">${local ? "manoeuvring thrusters" : `${kms < 10 ? kms.toFixed(2) : kms.toFixed(1)} km/s · ${phaseOf(t, p)}`}</div>
           <div class="trip">ETA ${whenOf(later(g, t.hours))} · <b>${hms(t.hours * (1 - p))}</b> to go
-            <button type="button" id="ff" title="Fast-forward to arrival">&#x23E9;</button></div>`;
+            ${ffing.trip ? stopBtn : `<button type="button" id="ff" title="Fast-forward to arrival">&#x23E9;</button>`}</div>`;
       }
       // Everything the ship is busy with, soonest done first, each with a fast-forward to its end.
       if (g.ship.busy) {
         body += tasksLeft(g.ship.busy).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
-          <button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button></div>`).join("");
+          ${ffing.busy ? stopBtn : `<button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
       }
       // The processor refining unrefined fuel, on its own: how long until it is all done, and a button to wait for it.
       // In jump too: the jump's own fuel went at the start, and the processor works on what is left.
@@ -876,7 +879,7 @@ async function main(): Promise<void> {
       const paused = g.ship.pausedAt !== undefined;
       // A fight holds the clock: it moves on six minutes a round, and nothing is fast-forwarded until it's over.
       const fighting = !!fight && !fight.outcome;
-      if (fighting) body = body.replace(/\s*<button type="button" (?:id="ff"|class="ffk"|id="ffrefine")[^>]*>[^<]*<\/button>/g, "");
+      if (fighting) body = body.replace(/\s*<button type="button" (?:id="ff"|class="ffk"|class="ffstop"|id="ffrefine")[^>]*>[^<]*<\/button>/g, "");
       const pauseBar = fighting ? `<div class="pausebar on"><b>Clock held</b> six minutes a round, round ${fight.round || 1}</div>`
         : paused ? `<div class="pausebar on"><b>Paused</b>
         <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button></div>` : "";
@@ -893,6 +896,7 @@ async function main(): Promise<void> {
       else if (btn.id === "pay") payCrew(latest, readPayroll(latest.ship.crewSeed));
       else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
       else if (btn.id === "paymortgage") { const next = payMortgage(latest); if (next) writeGame(next); }
+      else if (btn.classList.contains("ffstop")) writeGame(stopFastForward(latest));
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
       else if (btn.id === "ff") fastForward();
       else if (btn.id === "ffrefine") {

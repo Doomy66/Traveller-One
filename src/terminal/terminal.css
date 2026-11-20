@@ -197,6 +197,8 @@ table.trade { width: 100%; }
 table.trade td { vertical-align: top; }
 table.trade .m, .route .m { display: block; color: var(--dim); font-size: 11px; }
 table.trade .best { display: block; }
+/* Dim, on the same line. */
+table.trade .mi { color: var(--dim); font-size: 11px; margin-left: 6px; }
 table.trade .more { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; }
 .gain { color: #7ddc8a; }
 .loss { color: #ff8a7a; }

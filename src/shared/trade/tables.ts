@@ -103,7 +103,7 @@ export function pctFor(table: readonly number[], result: number): number {
   return table[Math.max(0, Math.min(table.length - 1, result + 3))]!;
 }
 
-/** Freight, Cr per ton, by parsecs travelled (1 to 6). CRB p239. */
+/** Freight, Cr per ton, for a single jump of so many parsecs (1 to 6). CRB p239. */
 export const FREIGHT_RATE = [0, 1_000, 1_600, 2_600, 4_400, 8_500, 32_000];
 
 /** Freight Traffic table, CRB p241: how many D6 of lots for a modified 2D roll (1 or less to 20 or more). */

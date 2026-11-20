@@ -2,7 +2,7 @@
  * Passengers (Mongoose Traveller 2022 Core Rulebook pp238-240).
  *
  * - Four passages: high (a stateroom and a ton of luggage in the hold),
- *   middle (a stateroom), basic (two to a stateroom, or two tons of the hold
+ *   middle (a stateroom and 100 kg of luggage in the hold), basic (two to a stateroom, or two tons of the hold
  *   each once the staterooms are full) and low (a low berth).
  * - How many want passage to a world: for each passage, a 2D traffic roll
  *   on the traffic table with the book's DMs: the Effect of the crew's best
@@ -10,7 +10,8 @@
  *   both worlds' population, starport and travel zone, -1 a parsec past the
  *   first, high passage -4 and low +1; and the route's traffic DM from Far
  *   Trader's numbers, as freight has. Seeded by the worlds and the period.
- * - Fares are the book's for the parsecs travelled, all legs together, paid on
+ * - Fares are the book's for each jump on the way, added up (the table is for a
+ *   single jump), paid on
  *   boarding. Their life support is taken then too (a house rule: about half a
  *   month's, Cr500 a stateroom passenger, Cr100 a low one).
  * - Stewards (High Guard's crew rule, as Traveller-Ship-Design sizes the
@@ -30,7 +31,7 @@ export type Passage = Passenger["passage"];
 export const PASSAGES: readonly Passage[] = ["high", "middle", "basic", "low"];
 export const PASSAGE_NAME: Readonly<Record<Passage, string>> = { high: "High", middle: "Middle", basic: "Basic", low: "Low" };
 
-/** Fares, Cr a passenger, by parsecs travelled (CRB p239); the table stops at 6. */
+/** Fares, Cr a passenger, for a single jump of so many parsecs (CRB p239); the table stops at 6. */
 export const FARES: Readonly<Record<Passage, readonly number[]>> = {
   high: [0, 9_000, 14_000, 21_000, 34_000, 60_000, 210_000],
   middle: [0, 6_500, 10_000, 14_000, 23_000, 40_000, 130_000],
@@ -44,8 +45,8 @@ const PASSAGE_DM: Readonly<Record<Passage, number>> = { high: -4, middle: 0, bas
 /** Life support taken at boarding, Cr a passenger (house rule). */
 export const PASSENGER_LIFE_SUPPORT: Readonly<Record<Passage, number>> = { high: 500, middle: 500, basic: 500, low: 100 };
 
-/** Luggage in the hold, tons a passenger: high passage only. */
-export const LUGGAGE_TONS: Readonly<Record<Passage, number>> = { high: 1, middle: 0, basic: 0, low: 0 };
+/** Luggage in the hold, tons a passenger (CRB p238): a ton for high passage, 100 kg for middle; basic and low carry 10 kg with them. */
+export const LUGGAGE_TONS: Readonly<Record<Passage, number>> = { high: 1, middle: 0.1, basic: 0, low: 0 };
 
 /** A world's DM to passenger traffic (CRB): population, starport, travel zone. */
 export function passengerWorldDM(pop: number, port: string, zone: string): number {
@@ -55,7 +56,7 @@ export function passengerWorldDM(pop: number, port: string, zone: string): numbe
   return dm;
 }
 
-/** The fare for a passage over this many parsecs in all. */
+/** The fare for a passage on one jump of this many parsecs. */
 export function fareFor(passage: Passage, parsecs: number): number {
   return FARES[passage][Math.min(6, Math.max(1, parsecs))]!;
 }

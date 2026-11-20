@@ -115,15 +115,16 @@ function spaceDM(g: GameState, w: World): number {
  * hour), so a few hours in space count as much as they should: each game hour
  * away from port and out of jump may bring one, at a moment of its own within
  * the hour, when the game clock gets there, whether time is passing live or
- * being fast-forwarded (the caller stops a fast-forward when one does:
- * game.ts stopFastForward). `stored` is the state as saved, `current` the same
+ * being fast-forwarded (the caller stops a fast-forward when one needs the
+ * captain, a fight or an event to answer: game.ts stopFastForward; one that is
+ * only logged lets it run on). `stored` is the state as saved, `current` the same
  * with the clock moved on to now (game.ts now()). Hours are dealt with in
  * order, one encounter at a time, and at most the last three days' are caught
  * up after a long gap. Returns the new state and whether an encounter
- * happened, or null if nothing changed.
+ * needs the captain (`happened`), or null if nothing changed.
  */
 export function resolveEncounters(stored: GameState, current: GameState, u: Universe,
-  pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile" | "arrest" | "hunters") => GameState): { state: GameState; happened: boolean } | null {
+  pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile" | "arrest" | "hunters") => GameState): { state: GameState; happened: boolean; notice?: { title: string; lines: string[] } } | null {
   const w = u.byHex.get(stored.at);
   if (!w) return null;
   const today = dayOf(current.date), nowH = today * 24 + current.hour, thisHour = Math.floor(nowH);
@@ -171,10 +172,10 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         break;
       case "flare": s = { ...s, ship: { ...s.ship, log: logAt(s, `A solar flare: ${d6(r) * 100} rads outside; the hull's shielding took it.`) } }; break;
       case "collision": {
-        const dmg = d6(r);
-        s = { ...s, ship: { ...s.ship, condition: Math.max(0, s.ship.condition - dmg / SHIP.hullPoints),
-          log: logAt(s, `Collision with ${o.what}: ${dmg} hull point${dmg === 1 ? "" : "s"} of damage.`) } };
-        break;
+        // Damage done: the fast-forward stops, and Piloting says what happened.
+        const dmg = d6(r), text = `Collision with ${o.what}: ${dmg} hull point${dmg === 1 ? "" : "s"} of damage.`;
+        s = { ...s, ship: { ...s.ship, condition: Math.max(0, s.ship.condition - dmg / SHIP.hullPoints), log: logAt(s, text) } };
+        return { state: s, happened: true, notice: { title: "Collision", lines: [text, "The hull can be patched at Engineering, or repaired at a starport's yard."] } };
       }
       case "patron": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship hailed us with a business proposition; nothing came of it.") } }; break;
       case "police": {
@@ -206,7 +207,9 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         return { state: s, happened: true };
       }
     }
-    return { state: s, happened: true };
+    // Only logged (a sighting, a ship shadowing us, a flare, a hail, the police waving us on): nothing
+    // waits on the captain, so a fast-forward goes on; it's in the log.
+    return { state: s, happened: false };
   }
   return s === stored ? null : { state: s, happened: false };
 }

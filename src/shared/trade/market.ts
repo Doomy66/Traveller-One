@@ -414,11 +414,11 @@ export function prospects(u: Universe, here: World, good: Good, paid: number, de
 
 /** Tons in the hold. */
 export function cargoTons(g: GameState): number {
-  // High passengers' luggage travels in the hold, a ton each.
+  // Passengers' luggage travels in the hold: a ton each for high passage, 100 kg for middle.
   const n = aboard(g);
   // Basic passengers bedded down in the hold take two tons each.
-  return g.ship.hold.reduce((s, l) => s + l.tons, 0) + (g.ship.spares ?? 0) + PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0)
-    + basicInHold(g) * BASIC_HOLD_TONS;
+  return Math.round((g.ship.hold.reduce((s, l) => s + l.tons, 0) + (g.ship.spares ?? 0) + PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0)
+    + basicInHold(g) * BASIC_HOLD_TONS) * 10) / 10;
 }
 
 /** Keep only this period's market records. */
@@ -514,7 +514,7 @@ export interface Route {
   /** The course: the jumps it takes and each leg's parsecs. */
   jumps: number;
   legs: number[];
-  /** Freight pay a ton: the book's rate for the parsecs travelled, all legs together. */
+  /** Freight pay a ton: the book's rate for each jump on the way, added up (CRB p239: the table is for a single jump). */
   rate: number;
   /** Tons of freight on offer: every lot the book's rolls give, added up, less what the ship has taken this period. */
   freight: number;
@@ -562,9 +562,9 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
     .filter((x): x is { w: World; pc: number; course: World[] } => !!x.course && x.course.length - 1 <= FREIGHT_JUMPS)
     .sort((a, c) => a.course.length - c.course.length || a.pc - c.pc || a.w.name.localeCompare(c.w.name))
     .map(({ w, pc, course }) => {
-      // Paid by the parsecs travelled, all the legs together, at the book's rate for that distance (6 pc at most, the table's end).
+      // Paid jump by jump at the book's rate for each jump's parsecs (CRB p239: "for a single jump"), added up.
       const legs = course.slice(1).map((s, i) => parsecs(course[i]!, s));
-      const rate = FREIGHT_RATE[Math.min(6, Math.max(1, legs.reduce((t, l) => t + l, 0)))]!;
+      const rate = legs.reduce((t, l) => t + FREIGHT_RATE[Math.min(6, Math.max(1, l))]!, 0);
       const d = dice(here.at, w.at, period, "freight");
       const btn = btnOf(here, w, pc);
       // The broker's Average (8+) check, its Effect a DM to the traffic.
@@ -595,11 +595,11 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       // The ship's name with passengers counts with those who pay for service: high and middle.
       const rep = paxRepDM(g);
       const wanting = trafficFor(pTraffic, (n) => pd.roll(n), { high: rep, middle: rep });
-      const travelled = legs.reduce((t, l) => t + l, 0);
       const passengers = {} as Record<Passage, number>, fares = {} as Record<Passage, number>;
       for (const p of PASSAGES) {
         passengers[p] = Math.max(0, wanting[p] - (taken[paxKey(here, w, period, p)] ?? 0));
-        fares[p] = fareFor(p, travelled);
+        // A fare for each jump on the way (CRB p238: the cost "is for a single jump").
+        fares[p] = legs.reduce((t, l) => t + fareFor(p, l), 0);
       }
       return { to: w, parsecs: pc, jumps: legs.length, legs, rate, freight: shunned ? 0 : freight, btn, label: routeLabel(btn), lots: shunned ? [] : lots.sort((x, y) => y.tons - x.tons), ...(mail ? { mail } : {}), passengers, fares };
     });
@@ -634,7 +634,7 @@ export function board(g: GameState, here: World, route: Route, want: Record<Pass
   if ((n.high || n.middle) && needed > b.stewards) throw new Error(b.stewards
     ? `A steward looks after 10 high or 100 middle passengers: ${needed} would be needed, and ${b.stewards} ${b.stewards === 1 ? "is" : "are"} aboard.`
     : "High and middle passengers need a steward: nobody holds the steward post (Admin can give someone the role).");
-  const luggage = PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0) + basicHold * BASIC_HOLD_TONS;
+  const luggage = Math.round((PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0) + basicHold * BASIC_HOLD_TONS) * 10) / 10;
   if (cargoTons(g) + luggage > SHIP.cargoCapacity) throw new Error(`They take ${luggage} t of the hold${basicHold ? ` (${basicHold} basic passenger${basicHold === 1 ? "" : "s"} bedded down there)` : ""}; it has room for ${SHIP.cargoCapacity - cargoTons(g)}.`);
   const period = periodOf(g.date);
   const market = prune(g.ship.market ?? {}, period);

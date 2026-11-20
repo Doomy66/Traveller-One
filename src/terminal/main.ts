@@ -40,7 +40,7 @@ import {
   isContraband, contrabandAboard, chance2D, FIXER,
 } from "../shared/trade/contraband";
 import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
-import { PASSAGES, PASSAGE_NAME, berthsOf, stewardsOf, type Passage } from "../shared/trade/passengers";
+import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, type Passage } from "../shared/trade/passengers";
 import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents";
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
@@ -1216,7 +1216,7 @@ function comms(): () => void {
   const local = localBroker(here, period);
   const hired = !!g.ship.market?.[`${here.at}|${period}|broker`];
   const used = cargoTons(g);
-  const free = SHIP.cargoCapacity - used;
+  const free = Math.floor(SHIP.cargoCapacity - used + 1e-9);
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   const jumpsText = (p: Prospect) => `${p.jumps} jump${p.jumps === 1 ? "" : "s"}`;
   /** "+Cr9,000", "−Cr2,000" */
@@ -1359,7 +1359,7 @@ function comms(): () => void {
         : good.illegal ? blackProspects(u, here, good, l.paid, ours) : prospects(u, here, good, l.paid, dealerFor, spoil);
       return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search would find it">contraband here</span>` : ""}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
-        <td>${banned && trading ? `<span class="m">Black market only here.</span><br>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "-"}${cr(Math.abs(gain))}</span> in all<br>` : ""}${hint(best, good)}</td>
+        <td>${banned && trading ? `<span class="m">Black market only here.</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / l.tons))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>` : ""}${hint(best, good)}</td>
         <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}${inSpace(g) ? `<button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button>` : ""}</td></tr>`;
     }
     const to = u.byHex.get(l.to)?.name ?? l.to;
@@ -1372,12 +1372,12 @@ function comms(): () => void {
   // Passengers aboard, and the berths: staterooms (less the crew's) and low berths.
   const berths = berthsOf(g, crew);
   const pax = g.ship.passengers ?? [];
-  const highLuggage = pax.filter((p) => p.passage === "high").reduce((s, p) => s + p.count, 0);
+  const highLuggage = Math.round(pax.reduce((s, p) => s + p.count * LUGGAGE_TONS[p.passage], 0) * 10) / 10;
   const basicHeld = pax.reduce((s, p) => s + (p.inHold ?? 0), 0);
   const holdHtml = `
     <h3>Hold · ${used} of ${SHIP.cargoCapacity} t${contrabandAboard(g, here).length ? ` <span class="loss">· ${contrabandAboard(g, here).reduce((s, l) => s + l.tons, 0)} t contraband here</span>` : ""}</h3>
     ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">Empty.</p>`}
-    ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of high passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
+    ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
 
   // The black market (contraband.ts): find a supplier or hire a fixer, then buy and sell what is banned here.
   const blackHtml = (() => {
@@ -1416,7 +1416,7 @@ function comms(): () => void {
       goods += `<h3>Contraband aboard</h3>${mine.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th>Offered here</th><th></th></tr>
         ${mine.map(({ l, i }) => { if (l.kind !== "goods") return ""; const v = blackSaleValue(g, here, crew, l), gain = v.total - l.paid * l.tons;
           return `<tr><td>${esc(l.name)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.paid)}</td>
-            <td><b>${cr(v.perTon)}</b>/t (${v.pct}%): <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "-"}${cr(Math.abs(gain))}</span> in all</td>
+            <td><b>${cr(v.perTon)}</b>/t (${v.pct}%): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / l.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span></td>
             <td class="num"><button type="button" class="small" data-bmsell="${i}">Sell</button></td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
     }
     return `${head}${risk}${contact}${goods}
@@ -1440,7 +1440,7 @@ function comms(): () => void {
           ${r.mail ? `<label class="mail ${r.mail.containers * 5 > free ? "m" : ""}"><input type="checkbox" data-route="${k}" value="mail" data-tons="${r.mail.containers * 5}" ${r.mail.containers * 5 > free ? `disabled title="No room in the hold"` : ""}> Mail, ${r.mail.containers} × 5 t · ${cr(r.mail.fee)}</label>` : ""}</div>
           <button type="button" class="small" data-load="${k}" disabled>Load</button> <span class="m" data-room="${k}">${free} t free in the hold</span>` : `<p class="note">No freight or mail for ${esc(r.to.name)} this period.</p>`}
       </div>`).join("") : routeMode ? (routePath ? `<p class="note">No starport on the route within two jumps.</p>` : "") : `<p class="note">No starport within two jumps.</p>`}
-      <p class="note">Take as many tons of freight as you like, up to what is on offer. It is due within ${FREIGHT_DAYS} days for each jump on the way, and is delivered and paid for when you dock or land at its destination. Worlds up to two jumps away are listed, along courses the ship can refuel on; freight pays the book's rate for the parsecs travelled in all (2 + 2 pc pays the 4 pc rate), and the further the destination, the less freight there is (DM-1 a parsec past the first). Mail must all be taken, or none.</p>
+      <p class="note">Take as many tons of freight as you like, up to what is on offer. It is due within ${FREIGHT_DAYS} days for each jump on the way, and is delivered and paid for when you dock or land at its destination. Worlds up to two jumps away are listed, along courses the ship can refuel on; freight pays the book's rate for each jump on the way (2 + 2 pc pays the 2 pc rate twice), and the further the destination, the less freight there is (DM-1 a parsec past the first). Mail must all be taken, or none.</p>
       ${g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > dayOf(g.date) ? `<p class="loss">No mail until ${g.ship.noMailUntil}: the ship dumped the mail.</p>` : ""}
       ${(g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > dayOf(g.date)) ? `<p class="loss">No freight from ${esc(here.name)} until ${(g.ship.shunned ?? []).find((s) => s.at === here.at)!.until}: the ship dumped a shipper's cargo.</p>` : ""}`;
   }
@@ -1472,7 +1472,7 @@ function comms(): () => void {
     const wanted = listed.filter(({ r }) => PASSAGES.some((p) => r.passengers[p]));
     const routeNote = aheadNote("Passengers", routes);
     const cell = (r: Route, k: number, p: Passage) => r.passengers[p]
-      ? `<td class="num"><input type="number" class="tons" min="0" max="${r.passengers[p]}" value="0" data-proute="${k}" data-pax="${p}"> <span class="m">of ${r.passengers[p]} · ${cr(r.fares[p])}</span></td>`
+      ? `<td class="num"><input type="number" class="tons" min="0" max="${r.passengers[p]}" value="0" data-proute="${k}" data-pax="${p}"> <span class="m">of ${r.passengers[p]} · ${cr(r.fares[p])} each</span></td>`
       : `<td class="num"><span class="m">none</span></td>`;
     const table = paxRoute && !routePath ? "" : wanted.length ? `<table class="trade pax"><tr><th>Destination</th>${PASSAGES.map((p) => `<th class="num">${PASSAGE_NAME[p]}</th>`).join("")}<th></th></tr>
       ${wanted.map(({ r, k }) => `<tr><td><b>${esc(r.to.name)}</b><span class="m">${r.jumps === 1 ? `1 jump, ${r.parsecs} pc` : `${r.jumps} jumps (${r.legs.join(" + ")} pc)`} · ${r.label}</span></td>
@@ -1480,7 +1480,7 @@ function comms(): () => void {
       : `<p class="note">${listed.length ? "Nobody wants passage to these worlds this period." : paxRoute ? "No starport on the route within two jumps." : `No starport within two jumps.`}</p>`;
     return `${top}<h3>Wanting passage from ${esc(here.name)}</h3>${bar}${routeNote}${table}
       ${listed.length > wanted.length ? `<p class="m">${listed.length - wanted.length} more within reach with nobody wanting passage this period.</p>` : ""}
-      <p class="note">Passengers: fares are the book's for the parsecs travelled, paid on boarding, less their life support (Cr500 each in a stateroom, Cr100 in a low berth). High and middle passage take a stateroom each, basic two to a stateroom (or, once they are full, two tons of the hold each), low a low berth; high passengers bring a ton of luggage each. High and middle passengers need stewards: one for every 10 high and every 100 middle (High Guard's crew rule). They leave when you dock or land at their world. The traffic is the book's roll for each passage, with the route's DM: it changes each period.</p>`;
+      <p class="note">Passengers: fares are the book's for each jump on the way, added up, paid on boarding, less their life support (Cr500 each in a stateroom, Cr100 in a low berth). High and middle passage take a stateroom each, basic two to a stateroom (or, once they are full, two tons of the hold each), low a low berth; high passengers bring a ton of luggage each and middle passengers 100 kg, in the hold. High and middle passengers need stewards: one for every 10 high and every 100 middle (High Guard's crew rule). They leave when you dock or land at their world. The traffic is the book's roll for each passage, with the route's DM: it changes each period.</p>`;
   })();
 
   // The shipyard: class A and B starports, docked or landed. New ships are named afresh at each yard and period.
@@ -2947,7 +2947,7 @@ const deliverHere = () => {
 
 /**
  * Space encounters as game time passes (encounters.ts): each comes up at its
- * own hour, live or fast-forwarded; when one does, a fast-forward stops there.
+ * own hour, live or fast-forwarded; when one needs the captain (a fight, or an event to answer), a fast-forward stops there.
  */
 const encounterTick = () => {
   if (!game || !universe || game.ship.pausedAt !== undefined) return;
@@ -2956,8 +2956,11 @@ const encounterTick = () => {
     : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g) }
     : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g) } : {}));
   if (!met) return;
-  // An encounter stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).
+  // An encounter that needs the captain stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).
+  // One only logged (a sighting, a flare...) lets it run on.
   game = met.happened ? stopFastForward(met.state) : met.state;
+  // A collision's report, shown at Piloting until it is dismissed.
+  if (met.notice) eventResult = met.notice;
   writeGame(game);
   if (game.ship.combat) switchTo("gunnery");
 };

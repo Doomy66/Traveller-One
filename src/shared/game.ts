@@ -131,6 +131,16 @@ export function tasksLeft(b: Busy, at = gameNow()): (Task & { left: number; end:
  * or the ship's tasks go back to real time from this moment, nothing lost and
  * nothing skipped.
  */
+/** What is being fast-forwarded now: the trip, the jump, the tasks (and so which HUD buttons stop it). */
+export function fastForwarding(g: GameState): { trip: boolean; jump: boolean; busy: boolean } {
+  const t = g.ship.trip, j = g.ship.jump, b = g.ship.busy;
+  return {
+    trip: !!t && t.km >= 1000 && t.realMs < Math.round(t.hours * 3_600_000) * 0.99 && progress(t) < 1,
+    jump: !!j && j.realMs < j.hours * 3_600_000 * 0.99 && jumpProgress(j) < 1,
+    busy: !!b && (b.rate !== 1 || b.ffUntil !== undefined),
+  };
+}
+
 export function stopFastForward(g: GameState): GameState {
   let ship = g.ship;
   const t = ship.trip;
@@ -139,6 +149,15 @@ export function stopFastForward(g: GameState): GameState {
     if (t.km >= 1000 && t.realMs < natural * 0.99) {
       const p = progress(t);
       ship = { ...ship, trip: { ...t, realMs: natural, realStart: gameNow() - p * natural } };
+    }
+  }
+  // Jump space back to its own pace, from where it has got to.
+  const j = ship.jump;
+  if (j) {
+    const natural = j.hours * 3_600_000;
+    if (j.realMs < natural * 0.99) {
+      const p = jumpProgress(j);
+      ship = { ...ship, jump: { ...j, realMs: natural, realStart: gameNow() - p * natural } };
     }
   }
   const b = ship.busy;
