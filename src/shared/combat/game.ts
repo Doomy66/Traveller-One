@@ -20,10 +20,10 @@ import { foeOf, type FoeId } from "./foes";
 import { contactShip, mindOf } from "./targets";
 import { mountPrice, pirateShip, playerShip, type Band } from "./ships";
 import { cargoTons } from "../trade/market";
-import { levelOf } from "../software";
+import { runningSoftware } from "../software";
 import { piracyCourt } from "../trade/contraband";
 import type { ContactKind } from "../traffic";
-import { lawNow, withLaw } from "../law";
+import { lawNow, withLaw, nameYieldDM } from "../law";
 
 /** A fight's own dice, from where and when it began. */
 function seedOf(g: GameState, extra = 0): number {
@@ -75,7 +75,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const seed = seedOf(g, extra);
   const rnd = randomFrom(seed);
   const choice = readShipChoice();
-  const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: { fireControl: levelOf(g, "fireControl"), evade: levelOf(g, "evade") } });
+  const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   player.fuelTons = g.ship.fuel;
   const foe = how.ships ? { ...foeOf(how.foe), ships: how.ships, ...(how.temper ? { temper: how.temper } : {}) } : foeOf(how.foe);
   const pirate = pirateShip(rnd, foe);
@@ -112,12 +112,13 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   const seed = seedOf(g, h >>> 0);
   const target = contactShip(contact, randomFrom(h >>> 0));
   const choice = readShipChoice();
-  const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: { fireControl: levelOf(g, "fireControl"), evade: levelOf(g, "evade") } });
+  const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   player.fuelTons = g.ship.fuel;
   const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
   const canJump = opts.canJump ?? (clear && !!g.ship.plot && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive"));
   const begun: CombatState = { ...startCombat({ player, pirate: target.ship, seed, range, canJump, foe: target.foe, by: "player" }),
     heldClock: g.ship.pausedAt === undefined, contact: contact.id, lawful: target.lawful,
+    ...(nameYieldDM(g) ? { nameDM: nameYieldDM(g) } : {}),
     cause: `${how === "fire" ? "We opened fire on" : "We called on"} the ${target.ship.type} ${target.ship.name}`,
     ...(opts.law ? { law: opts.law } : {}), ...(opts.bearing !== undefined ? { bearing: opts.bearing } : {}), ...(opts.jumpFuel !== undefined ? { jumpFuel: { need: opts.jumpFuel, aboard: g.ship.fuel } } : {}) };
   const combat = playerOpens(begun, how, mindOf(begun));

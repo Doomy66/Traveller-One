@@ -252,7 +252,7 @@ export interface Trip {
    * The law on arrival at a starport (trade/contraband.ts arrivalLaw), rolled on setting off: lines for
    * the log, hours of a police search (a task on arrival), and a court case if contraband was found.
    */
-  law?: { log: string[]; searchHours?: number; court?: import("./game").Court; seize?: number[] };
+  law?: { log: string[]; searchHours?: number; court?: import("./game").Court; seize?: (string | number)[] };
   /**
    * A rendezvous (chase.ts): a planned path in the frame of the body she moves with, which brings the ship to
    * where another is going to be, at her speed.

@@ -75,6 +75,8 @@ export interface Salvo {
   warhead?: string;
   /** Rounds it has flown: missiles thin out by half every five (High Guard p37); torpedoes and long range missiles don't. */
   flown?: number;
+  /** An electronic warfare action has been made against it: only one may be (High Guard p75). */
+  jammed?: boolean;
 }
 
 export interface Intent { move: "close" | "open" | "hold"; keep: number; aid: boolean; /** In a dogfight, the pirates mean to clamp on if they win the round. */ board?: boolean }
@@ -148,6 +150,8 @@ export interface Pending {
 export interface CombatState {
   /** Whether the fight paused the game's clock (and so starts it again when it's over), and how it began. */
   heldClock?: boolean;
+  /** Our name as pirates, as a merchant we call on to heave to weighs it (law.ts nameYieldDM). */
+  nameDM?: number;
   /** The side that caught the other unawares: DM+6 to its first Initiative (house rule on Core p165's surprise). */
   surprise?: Side;
   /** Who the other ship is (foes.ts): pirates if not said. */
@@ -380,7 +384,8 @@ function rollInitiative(s: CombatState): void {
   for (const side of ["player", "pirate"] as Side[]) {
     const sh = s.ships[side], c = sh.crew;
     // The captain may make a Tactics (naval) check (Core p165): one who has the skill does, and its Effect counts in full.
-    const tDM = c.tactics.skill >= 0 ? check(s, c.tactics.name, "Tactics (naval)", [{ label: "Tactics + INT", dm: c.tactics.dm }], 8).effect! : 0;
+    const battle = sh.soft?.battle ?? 0;
+    const tDM = c.tactics.skill >= 0 || battle ? check(s, c.tactics.name, "Tactics (naval)", [{ label: "Tactics + INT", dm: c.tactics.dm }, ...(battle ? [{ label: `Battle System/${battle}`, dm: battle }] : [])], 8).effect! : 0;
     const r = check(s, c.pilot.name, "Initiative", [{ label: "Pilot", dm: Math.max(-3, c.pilot.skill) }, { label: "Thrust", dm: thrustNow(s, side) }, { label: "Tactics Effect", dm: tDM },
       { label: "surprise", dm: s.surprise === side ? 6 : 0 }], 0);
     s.initiative[side] = r.total;
@@ -514,7 +519,7 @@ export function actions(s: CombatState): Action[] {
     if (!turn.sensors && (me.crits.power ?? 0) < 4) {
       if (!s.locks.player) out.push({ id: "lock", label: "Sensor lock", detail: `${c.sensors.name}: Electronics (sensors) 8+; DM+2 to our attacks while it holds`, group: "step", ...((me.globe?.flicker ?? 0) >= 6 ? { disabled: "Blind inside the black globe" } : bandIndex(s.range) > sensorReach(me) ? { disabled: "The sensors can't see that far" } : {}) });
       if (s.locks.pirate) out.push({ id: "breaklock", label: "Break their lock", detail: `${c.sensors.name}: opposed Electronics (sensors)`, group: "step" });
-      for (const v of s.salvos.filter((x) => x.from === "pirate" && x.seen)) out.push({ id: `ew:${v.id}`, label: `Jam the incoming missiles (${v.missiles})`, detail: `${c.sensors.name}: Electronics (sensors) 10+; Effect missiles lost`, group: "step" });
+      for (const v of s.salvos.filter((x) => x.from === "pirate" && x.seen && !x.jammed)) out.push({ id: `ew:${v.id}`, label: `Jam the incoming missiles (${v.missiles})`, detail: `${c.sensors.name}: Electronics (sensors) 10+; Effect missiles lost`, group: "step" });
     }
     if (!turn.engineer) {
       for (const loc of LOCATIONS) {
@@ -940,6 +945,7 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
   const side = p.from, tgt = other(side), sh = s.ships[side], target = s.ships[tgt];
   const m = sh.mounts.find((x) => x.id === p.mount)!, g = m.groups[p.group!]!;
   const gunner = sh.crew.gunners[sh.mounts.indexOf(m)] ?? sh.crew.pilot;
+  const afc = sh.soft?.afc ?? 0, useFC = !!sh.fireControl && !s.turns[side].fcUsed && sh.fireControl > afc;
   const dms = [
     { label: "Gunner + DEX", dm: gunner.dm },
     { label: `${BAND_NAME[s.range]} range`, dm: RANGE_DM[s.range] },
@@ -950,13 +956,14 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
     { label: "called shot", dm: p.called ? -2 : 0 },
     { label: "weapon damaged", dm: m.state === "damaged" ? -1 : 0 },
     { label: "dogfight", dm: s.dogfight?.on && s.dogfight.winner ? (s.dogfight.winner === side ? 2 : -2) : 0 },
-    // Ship software (Core p161): Fire Control's DM to a gunner's attack (the round's first), the target's Evade against it.
-    ...(sh.fireControl && !s.turns[side].fcUsed ? [{ label: `Fire Control/${sh.fireControl}`, dm: sh.fireControl }] : []),
+    // Ship software: Fire Control's DM to a gunner's attack (the round's first: Core p161), or Advanced Fire Control's to
+    // every attack (High Guard p73), whichever is the better (they don't stack); the target's Evade against it.
+    ...(useFC ? [{ label: `Fire Control/${sh.fireControl}`, dm: sh.fireControl! }] : afc ? [{ label: `Advanced Fire Control/${afc}`, dm: afc }] : []),
     ...(target.evade ? [{ label: `target's Evade/${target.evade}`, dm: -target.evade }] : []),
     ...heavyDMs(s, side, m, g), radDM(sh),
     ...(target.globe?.offRound === s.round ? [{ label: "her vector tracked under the globe", dm: 2 }] : []),
   ];
-  if (sh.fireControl) s.turns[side].fcUsed = true;
+  if (useFC) s.turns[side].fcUsed = true;
   let sandArmour = 0;
   if (re.how === "evade" && s.turns[tgt].evade > 0) {
     s.turns[tgt].evade--;
@@ -1145,6 +1152,17 @@ function batteries(s: CombatState, side: Side, v: Salvo, w: Warhead): void {
 
 function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
   const tgt = other(v.from), target = s.ships[tgt], w = warheadOf(v.warhead);
+  // Broad Spectrum EW (High Guard p74): the target's computer jams any salvo within Long range not already jammed, by
+  // itself: Electronics (sensors) 10+ with no crew skill, the sensors' DMs only; its Effect is missiles lost.
+  if (target.soft?.bsew && !v.jammed && bandIndex(s.range) <= bandIndex("long") && v.missiles > 0) {
+    v.jammed = true;
+    (s.ew ??= {})[tgt] = s.round;
+    const r = check(s, "the computer", "Broad Spectrum EW: jam missiles", [{ label: "sensor suite", dm: target.sensorDM }, sensorsHit(target), globeSensorDM(target), radDM(target)], 10);
+    const lost = Math.max(0, Math.min(v.missiles, r.effect!));
+    v.missiles -= lost;
+    say(s, tgt, lost ? `${tgt === "player" ? "Our" : "Their"} Broad Spectrum EW jams ${lost} of the missiles.` : `${tgt === "player" ? "Our" : "Their"} Broad Spectrum EW can't jam the missiles.`, r);
+    if (v.missiles <= 0) { say(s, "both", "The salvo is gone."); s.salvos = s.salvos.filter((x) => x !== v); return; }
+  }
   const halve = (n: number) => (w.torpedo ? Math.floor(n / 2) : n);
   if (re.how === "pd" && re.mount && !s.turns[tgt].used.includes(re.mount) && !s.turns[tgt].sanded.includes(re.mount)) {
     const m = target.mounts.find((x) => x.id === re.mount)!, g = target.crew.gunners[target.mounts.indexOf(m)] ?? target.crew.pilot;
@@ -1181,6 +1199,7 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
     { label: `${count} ${w.multi ? "warheads" : w.torpedo ? "torpedoes" : "missiles"}`, dm: count },
     { label: "Smart", dm: w.bombard ? 0 : Math.max(1, Math.min(6, v.tl - target.tl)) * (bandIndex(s.range) <= bandIndex("close") ? 0 : 1) },
     { label: "launched at Distant", dm: v.far ? -2 : 0 },
+    ...(s.ships[v.from].soft?.launch ? [{ label: `Launch Solution/${s.ships[v.from].soft!.launch}`, dm: s.ships[v.from].soft!.launch! }] : []),
     ...(target.evade ? [{ label: `Evade/${target.evade}`, dm: -target.evade }] : []),
     // Torpedoes are made for big ships (p39); ortillery for ground targets (p30); antiradiation homes hard (p39).
     ...(w.torpedo && target.tons < 2000 ? [{ label: "torpedoes on a small ship", dm: -2 }] : []),
@@ -1404,6 +1423,9 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
 
 // ---- Actions ----------------------------------------------------------------------
 
+/** Electronic Warfare software (High Guard p74): its level as a DM to every electronic warfare check made from the ship. */
+const ewDM = (sh: CombatShip) => ({ label: `Electronic Warfare/${sh.soft?.ew ?? 0}`, dm: sh.soft?.ew ?? 0 });
+
 /** Sensors hit (Core p170): DM-2 to every check that uses them. */
 const sensorsHit = (sh: CombatShip) => ({ label: "sensors damaged", dm: (sh.crits.sensors ?? 0) >= 1 ? -2 : 0 });
 
@@ -1420,8 +1442,8 @@ function sensorLock(s: CombatState, side: Side): void {
 function breakLock(s: CombatState, side: Side): void {
   s.turns[side].sensors = true;
   const me = s.ships[side].crew.sensors, them = s.ships[other(side)].crew.sensors;
-  const a = check(s, me.name, "Electronics (sensors): break their lock", [{ label: "Electronics + INT", dm: me.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side])], 8);
-  const b = check(s, them.name, "Electronics (sensors): hold the lock", [{ label: "Electronics + INT", dm: them.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }, sensorsHit(s.ships[other(side)])], 8);
+  const a = check(s, me.name, "Electronics (sensors): break their lock", [{ label: "Electronics + INT", dm: me.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side]), ewDM(s.ships[side])], 8);
+  const b = check(s, them.name, "Electronics (sensors): hold the lock", [{ label: "Electronics + INT", dm: them.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }, sensorsHit(s.ships[other(side)]), ewDM(s.ships[other(side)])], 8);
   const broke = a.total > b.total;
   if (broke) s.locks[other(side)] = false;
   say(s, side, broke ? `${me.name} breaks their lock (${a.total} against ${b.total}).` : `${me.name} can't shake their lock (${a.total} against ${b.total}).`, a);
@@ -1433,7 +1455,8 @@ function jam(s: CombatState, side: Side, salvoId: string): void {
   if (!v) return;
   const c = s.ships[side].crew.sensors;
   (s.ew ??= {})[side] = s.round;
-  const r = check(s, c.name, "Electronics (sensors): jam missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side]), globeSensorDM(s.ships[side]), radDM(s.ships[side])], 10);
+  v.jammed = true;
+  const r = check(s, c.name, "Electronics (sensors): jam missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side]), globeSensorDM(s.ships[side]), radDM(s.ships[side]), ewDM(s.ships[side])], 10);
   const lost = Math.max(0, Math.min(v.missiles, r.effect!));
   v.missiles -= lost;
   say(s, side, lost ? `${c.name} jams ${lost} of the missiles.` : `${c.name} can't jam the missiles.`, r);
@@ -1444,7 +1467,8 @@ function jam(s: CombatState, side: Side, salvoId: string): void {
 function repair(s: CombatState, side: Side, loc: Location): void {
   s.turns[side].engineer = true;
   const sh = s.ships[side], c = sh.crew.engineer, sev = sh.crits[loc] ?? 0, key = `${side}|${loc}`;
-  const r = check(s, c.name, `Engineer: repair the ${LOCATION_NAME[loc].toLowerCase()}`, [{ label: "Engineer + INT", dm: c.dm }, { label: `Severity ${sev}`, dm: -sev }, { label: "work so far", dm: s.repairs[key] ?? 0 }, radDM(sh)], 8);
+  const r = check(s, c.name, `Engineer: repair the ${LOCATION_NAME[loc].toLowerCase()}`, [{ label: "Engineer + INT", dm: c.dm }, { label: `Severity ${sev}`, dm: -sev }, { label: "work so far", dm: s.repairs[key] ?? 0 }, radDM(sh),
+    ...(sh.soft?.autoRepair ? [{ label: `Auto-Repair/${sh.soft.autoRepair} and the drones`, dm: sh.soft.autoRepair }] : [])], 8);
   if (r.effect! >= 0) {
     sh.patched = { ...sh.patched, [loc]: Math.max(sev, sh.patched?.[loc] ?? 0) };
     // It holds for 1D hours (Core p172), and then the hit is back (endRound).

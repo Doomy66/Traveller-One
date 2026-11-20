@@ -31,14 +31,14 @@ import { hostileFor, foeOf } from "../shared/combat/foes";
 import { startPirates, startAttack, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance } from "../shared/combat/game";
-import { reportAttack, lawNow, watchText, watchElsewhere, lawShips, authorityOf, migrateLaw } from "../shared/law";
+import { reportAttack, lawNow, watchText, watchElsewhere, lawShips, authorityOf, migrateLaw, nameDM, nameText } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { critEffect, thrustNow, repairable, outcomeText, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
 import {
-  arrivalLaw, departureLaw, exiledFrom, checkChance, searchChance, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
+  arrivalLaw, departureLaw, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
   briber, fixerBriber, doctorable, doctorLists, arrangePolice, arrangedAt, policeCost, bribeLawDM, DOCTORING, ARRANGING,
   fixerAt, lookForSupplier, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, chance2D, FIXER,
@@ -56,7 +56,7 @@ import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
 import { fuelPlanFor, plotFuelledCourse } from "../shared/route";
-import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, levelOf, type ForSale } from "../shared/software";
+import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, runningSoftware, setSoftwareOn, SOFTWARE_DOES, ownedOf, type ForSale } from "../shared/software";
 import { fitOf, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
@@ -914,6 +914,7 @@ function piloting(): () => void {
       ${here.bases ? `<dt>Bases</dt><dd>${esc(here.bases)}</dd>` : ""}
       <dt>Authority</dt><dd>${esc(authorityOf(here, u).name.replace(/^the /, "The "))}</dd>
       <dt>Watch lists</dt><dd>${(() => { const w = watchText(g, here); return w ? `<span class="loss">${esc(w)}</span>` : "not on them"; })()}${watchElsewhere(g, here).map((e) => `<br><span class="m">${esc(e.name.replace(/^the /, "The "))}: ${esc(e.text)}</span>`).join("")}</dd>
+      ${g.ship.pirateName ? `<dt>Our name</dt><dd>${(() => { const dm = nameDM(g); return dm ? `<span class="${dm < 0 ? "gain" : "loss"}">${esc(nameText(g))}</span> <span class="m">DM${dm > 0 ? "+" : "−"}${Math.abs(dm)} on the authorities' response to an attack; merchants we call on to heave to are ${dm < 0 ? "readier" : "less ready"} to</span>` : `${esc(nameText(g))} <span class="m">as pirates: how our known attacks went decides it</span>`; })()}</dd>` : ""}
       <dt>Law Level</dt><dd>${here.profile.law}${exiled ? ` <span class="loss">we are exiled from ${esc(here.name)}</span>` : here.profile.law > 0 ? ` <span class="m">police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach</span>` : ""}</dd>
     </dl>`;
 
@@ -1510,7 +1511,16 @@ function comms(): () => void {
     marketHtml = `<h3 style="margin-top:0">Market</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to trade." : `${esc(here.name)} has no starport to trade at.`}</p>`;
   }
 
-  // The hold: goods (with what they fetch here and nearby), freight and mail.
+  // The hold: goods (with what they fetch here and nearby), freight and mail; goods stowed in hidden compartments too.
+  const comp = compartmentsOf(g);
+  const stowButtons = (l: Extract<typeof g.ship.hold[number], { kind: "goods" }>, i: number) => {
+    const out: string[] = [];
+    const fuelShut = comp.fuelOpen ? "" : ` disabled title="Only with the tanks a quarter full or less"`;
+    if (l.hidden) out.push(`<button type="button" class="small" data-stow="${i}:hold"${l.hidden === "fuel" ? fuelShut : ""}>Bring out</button>`);
+    if (l.hidden !== "compartment" && comp.concealed) out.push(`<button type="button" class="small" data-stow="${i}:compartment" ${comp.inConcealed >= comp.concealed ? `disabled title="The concealed compartments are full"` : `title="Stow it in the concealed compartments: DM-4 to a search"`}>Conceal</button>`);
+    if (l.hidden !== "fuel" && comp.fuel) out.push(`<button type="button" class="small" data-stow="${i}:fuel" ${!comp.fuelOpen ? fuelShut : comp.inFuel >= comp.fuel ? `disabled title="The fuel tank compartments are full"` : `title="Stow it in a fuel tank compartment: DM-6 to a search"`}>In the tanks</button>`);
+    return out.join("");
+  };
   const holdRows = g.ship.hold.map((l, i) => {
     if (l.kind === "goods") {
       const good = GOODS.find((x) => x.d66 === l.d66)!;
@@ -1525,10 +1535,10 @@ function comms(): () => void {
           ? routeStops.map((w, i) => blackProspectAt(here, w, i + 1, good, l.paid, ours)).filter((p): p is Prospect => !!p && p.profit > 0).sort((a, b) => b.profit - a.profit || a.jumps - b.jumps)
           : onRoute(good, l.paid, spoil)
         : good.illegal ? blackProspects(u, here, good, l.paid, ours) : prospects(u, here, good, l.paid, dealerFor, spoil);
-      return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search would find it">contraband here</span>` : ""}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
+      return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search ${l.hidden ? "might" : "would"} find it">contraband here</span>` : ""}${l.hidden ? ` <span class="gain">${l.hidden === "fuel" ? "in a fuel tank compartment" : "concealed"}</span>` : ""}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
         <td>${banned && trading ? `<span class="m">Black market only here.</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / l.tons))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>` : ""}${hint(best, good)}</td>
-        <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}${inSpace(g) ? `<button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button>` : ""}</td></tr>`;
+        <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}${inSpace(g) ? `<button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button>` : ""}${stowButtons(l, i)}</td></tr>`;
     }
     const to = u.byHex.get(l.to)?.name ?? l.to;
     const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : "Freight";
@@ -1543,8 +1553,12 @@ function comms(): () => void {
   const highLuggage = Math.round(pax.reduce((s, p) => s + p.count * LUGGAGE_TONS[p.passage], 0) * 10) / 10;
   const basicHeld = pax.reduce((s, p) => s + (p.inHold ?? 0), 0);
   const holdHtml = `
-    <h3>Hold · ${used} of ${SHIP.cargoCapacity} t${contrabandAboard(g, here).length ? ` <span class="loss">· ${contrabandAboard(g, here).reduce((s, l) => s + l.tons, 0)} t contraband here</span>` : ""}</h3>
+    <h3>Hold · ${used} of ${SHIP.cargoCapacity} t${(() => {
+      const cb = contrabandAboard(g, here), open = cb.filter((l) => !l.hidden).reduce((s, l) => s + l.tons, 0), hid = cb.filter((l) => l.hidden).reduce((s, l) => s + l.tons, 0);
+      return `${open ? ` <span class="loss">· ${open} t contraband here</span>` : ""}${hid ? ` <span class="gain">· ${hid} t of it stowed out of sight</span>` : ""}`;
+    })()}</h3>
     ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">Empty.</p>`}
+    ${comp.concealed || comp.fuel ? `<p class="m">Hidden compartments: ${[comp.concealed ? `concealed ${comp.inConcealed} of ${comp.concealed} t (DM−4 to a search)` : "", comp.fuel ? `fuel tank ${comp.inFuel} of ${comp.fuel} t (DM−6; reached only with the tanks a quarter full or less${comp.fuelOpen ? "" : ", shut now"})` : ""].filter(Boolean).join(" · ")}. What is stowed there takes no room in the hold.</p>` : ""}
     ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
 
   // The black market (contraband.ts): find a supplier or hire a fixer, then buy and sell what is banned here.
@@ -1554,9 +1568,9 @@ function comms(): () => void {
     const law = here.profile.law;
     if (!hasBlackMarket(here)) return `${head}<p class="note">Law Level 0: nothing is enforced at ${esc(here.name)}, so there is no black market to find.</p>`;
     const c = contactAt(g, here), sw = streetwise(crew), fixer = fixerAt(here, period);
-    const hidden = (g.ship.quirks ?? []).includes("smuggling");
+    const pct = (where: "hold" | "compartment" | "fuel") => `${Math.round(searchChance(g, here, 0, where) * 100)}%`;
     const risk = `<p>Law Level <b>${law}</b>. Banned here: the illegal goods (throughout the Imperium)${law >= 3 ? ", and Advanced Weapons (military weapons, banned from Law Level 3)" : ""}.
-      The police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach to the starport; a search finds contraband ${Math.round(searchChance(g, here) * 100)}% of the time${hidden ? " (the concealed compartments help)" : ""}.</p>`;
+      The police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach to the starport; a search finds contraband in the hold ${pct("hold")} of the time${comp.concealed ? `, in the concealed compartments ${pct("compartment")}` : ""}${comp.fuel ? `, in the fuel tank compartments ${pct("fuel")}` : ""}.</p>`;
     let contact: string;
     if (c && finding(g)) contact = `<p>${c.via === "fixer" ? "Meeting the fixer" : `${esc(c.who)} is asking around for a supplier`}. The bridge HUD can fast-forward.</p>`;
     else if (c?.found) contact = `<p>${c.via === "fixer" ? `Our fixer (Streetwise ${c.skill}) deals for us: +${(c.skill ?? 0) + FIXER.dm} on the price roll, and takes ${FIXER.cut * 100}% of every deal` : `${esc(c.who)} found a supplier; ${esc(ours.name)} deals for us`}. The contact lasts until the ship leaves port.</p>`;
@@ -1866,6 +1880,9 @@ function comms(): () => void {
       if (n > 0) act(() => buy(game!, u, here, crew, Number(el.dataset.buy), Math.floor(n)));
     } else if (el.dataset.sell) {
       act(() => sell(game!, u, here, crew, Number(el.dataset.sell)));
+    } else if (el.dataset.stow) {
+      const [i, to] = el.dataset.stow.split(":");
+      act(() => stow(game!, Number(i), to as "hold" | "compartment" | "fuel"));
     } else if (el.id === "bm-look") {
       act(() => lookForSupplier(game!, here, crew));
     } else if (el.dataset.doctor) {
@@ -1931,7 +1948,7 @@ function bystanders(g: GameState): { id: string; dx: number; dy: number; label: 
 /** Our ship's weapons, under the range plot when there's no fight: each mount, its gunner, ammunition and state, and the software. */
 function weaponsStatusHtml(g: GameState): string {
   const choice = readShipChoice();
-  const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: { fireControl: levelOf(g, "fireControl"), evade: levelOf(g, "evade") } });
+  const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   const range = (r: string | null) => r ? BAND_NAME[r as Band] : "special";
   const rows = sh.mounts.map((m, i) => {
     const gunner = sh.crew.gunners[i];
@@ -2573,7 +2590,9 @@ let refitDraft: { base: string; fit: Fit } | null = null;
 /** What the refit checks against: the yard here (or this world's TL, to plan by), the hold, the berths, the account. */
 function refitContext(g: GameState, here: World): RefitContext {
   const be = berthsOf(g, crew);
+  const comp = compartmentsOf(g);
   return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here), cargo: cargoTons(g), fuel: g.ship.fuel,
+    inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
     rooms: be.crewRooms + be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length };
 }
 
@@ -2619,6 +2638,7 @@ function refitHtml(g: GameState, here: World): string {
     <p>Sensors <select data-rf="sensors">${SENSOR_GRADES.map((s) => opt(s, `${SENSORS[s].label} · ${dm(SENSORS[s].dm)} · ${SENSORS[s].tons} t, ${SENSORS[s].power} power · ${mcr(SENSORS[s].cost)}`, f.sensors === s, SENSORS[s].tl)).join("")}</select></p>
     ${design.computer ? `<p>Computer <select data-rf="proc">${computersFor(design).map((c) => opt(String(c.processing), `${c.label} · ${mcr(c.cost)}`, f.processing === c.processing, c.tl)).join("")}</select>
       <label class="m"><input type="checkbox" data-rf="fib"${f.fib ? " checked" : ""}> hardened (fib) against ion weapons, +50%</label></p>` : ""}
+    <p><label><input type="checkbox" data-rf="drones"${f.repairDrones ? " checked" : ""}> Repair drones</label> <span class="m">1% of the hull, MCr0.2 a ton, TL10 · Auto-Repair software needs them</span></p>
     <h3>Fuel kit</h3>
     <p><label><input type="checkbox" data-rf="scoops"${f.scoops ? " checked" : ""}> Fuel scoops</label> <span class="m">${design.hull.configuration === "streamlined" ? "free on a streamlined hull" : "MCr1, no tons"}</span></p>
     <p>Fuel processor ${num("processor", f.processorTons)} t <span class="m">each ton refines 20 t a day · MCr0.05 and 1 power a ton</span></p>
@@ -2627,13 +2647,17 @@ function refitHtml(g: GameState, here: World): string {
     <p>Staterooms ${num("staterooms", f.staterooms)} <span class="m">4 t, MCr0.5 each</span></p>
     <p>Low berths ${num("low", f.lowBerths)} <span class="m">0.5 t, MCr0.05 each</span></p>
     <p>Medical bays ${num("med", f.medicalBays, 3)} <span class="m">4 t, MCr2, 1 power each: the wounded get care in flight</span></p>
+    <h3>Hidden compartments</h3>
+    <p>Concealed ${num("concealed", f.concealedTons, Math.floor(SHIP.tons * 0.05))} t <span class="m">up to 5% of the hull (${Math.floor(SHIP.tons * 0.05)} t) · Cr20,000 a ton · DM−4 to a search for what is stowed there</span></p>
+    <p>In the fuel tanks ${num("fuelcomp", f.fuelCompartmentTons)} t <span class="m">their tons come out of the fuel tanks · Cr4,000 a ton · DM−6 to a search · reached only with the tanks a quarter full or less</span></p>
+    <p class="note">High Guard pp50 and 62. Stow contraband in them from the hold, at Broker.</p>
     <h3>The refit</h3>
     ${q.jobs.length ? `<table class="trade"><tr><th>Work</th><th>In</th><th>Out</th><th class="num">Cost</th></tr>
       ${q.jobs.map((j) => `<tr><td>${CAT_LABEL[j.cat]}</td><td>${j.fit.map(esc).join(", ") || "—"}</td><td>${j.out.map(esc).join(", ") || "—"}</td><td class="num">${cr(j.cost)}</td></tr>`).join("")}
       <tr><td colspan="3"><b>${q.days} day${q.days === 1 ? "" : "s"} in the yard</b>${ctx.surcharge > 1 ? ` <span class="loss">(+10%: the bank has flagged the ship)</span>` : ""}</td><td class="num"><b>${cr(q.cost)}</b></td></tr></table>
       <table class="trade"><tr><th>The ship</th><th class="num">Now</th><th class="num">After</th></tr>
-        ${row("Cargo hold", `${q.before.cargoTons} t`, `${q.after.cargoTons} t`)}
-        ${row("Fuel tanks", `${q.before.fuel.total} t`, `${q.after.fuel.total} t`)}
+        ${row("Cargo hold", `${q.hold[0]} t`, `${q.hold[1]} t`)}
+        ${row("Fuel tanks", `${q.tanks[0]} t`, `${q.tanks[1]} t`)}
         ${row("Power, running (the plant makes)", `${q.power[0]} (${q.before.powerAvailable})`, `${q.power[1]} (${q.after.powerAvailable})`)}
         ${row("Staterooms · low berths", `${design.staterooms ?? 0} · ${design.lowBerths ?? 0}`, `${q.design.staterooms ?? 0} · ${q.design.lowBerths ?? 0}`)}
         ${roles.filter((l) => crewOf(q.before, l) !== crewOf(q.after, l)).map((l) => row(`Crew: ${esc(l)}`, crewOf(q.before, l), crewOf(q.after, l))).join("")}
@@ -2672,12 +2696,15 @@ function wireRefit(b: HTMLElement, here: World): void {
     else if (k === "sensors") f.sensors = v as Fit["sensors"];
     else if (k === "proc") f.processing = Number(v);
     else if (k === "fib") f.fib = (el as HTMLInputElement).checked;
+    else if (k === "drones") f.repairDrones = (el as HTMLInputElement).checked;
     else if (k === "scoops") f.scoops = (el as HTMLInputElement).checked;
     else if (k === "processor") f.processorTons = n;
     else if (k === "tank") f.extraFuelTons = n;
     else if (k === "staterooms") f.staterooms = n;
     else if (k === "low") f.lowBerths = n;
     else if (k === "med") f.medicalBays = Math.min(3, n);
+    else if (k === "concealed") f.concealedTons = Math.min(Math.floor(SHIP.tons * 0.05), n);
+    else if (k === "fuelcomp") f.fuelCompartmentTons = n;
     else if (k === "reset") refitDraft = null;
     else if (k === "order") {
       const design = parseDesign(readShipChoice().design)!, g = game!;
@@ -2840,13 +2867,18 @@ function engineering(): () => void {
     ${(() => {
       const sold = atPort && /^[AB]/.test(here.uwp ?? ""), tl = worldTL(here.uwp ?? "");
       const offers = sold ? softwareOffers(g, tl, sur) : [];
-      return `<p>Computer: Processing ${SHIP.processing}, ${bandwidthUsed(g)} of it in use · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)} to every sensor check)</p>
-      <p>Aboard: ${softwareAboard(g).map(esc).join(", ") || "none"}</p>
+      const aboard = softwareAboard(g);
+      return `<p>Computer: Processing ${SHIP.processing}, ${bandwidthUsed(g)} of it in use · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)} to every sensor check)${SHIP.repairDrones ? " · repair drones aboard" : ""}</p>
+      <table class="trade"><tr><th>Aboard</th><th>In a fight</th><th></th></tr>
+        ${aboard.map((x) => `<tr><td>${esc(x.label)}${x.runs ? "" : `<span class="m loss">not running: ${esc(x.why ?? "")}</span>`}</td>
+          <td>${x.pkg ? `<span class="m">${esc(SOFTWARE_DOES[x.pkg](ownedOf(g, x.pkg)))}${x.pkg === "autoRepair" && !SHIP.repairDrones ? " (no repair drones aboard: it does nothing)" : ""}</span>` : `<span class="m">nothing in a fight</span>`}</td>
+          <td class="num">${x.pkg ? `<button type="button" class="small" data-softrun="${x.pkg}:${x.why === "switched off" ? 1 : 0}">${x.why === "switched off" ? "Switch on" : "Switch off"}</button>` : ""}</td></tr>`).join("")}</table>
+      <p class="note">Each package runs, in the order listed, if the computer has the bandwidth for it beside the rest. Switch one off to make room for another: Fire Control and Advanced Fire Control don't add together.</p>
       ${sold ? `<table class="trade"><tr><th>For sale</th><th class="num">TL</th><th class="num">Bandwidth</th><th class="num">Price</th><th></th></tr>
-        ${offers.map((o) => `<tr><td>${esc(o.label)}<span class="m">${o.pkg === "fireControl" ? `DM+${o.level} to a gunner's attack each round` : `DM−${o.level} to every attack on the ship`}</span></td><td class="num">${o.tl}</td><td class="num">${o.bandwidth}</td><td class="num">${cr(o.cost)}</td>
+        ${offers.map((o) => `<tr><td>${esc(o.label)}<span class="m">${esc(o.does)}${o.displaces ? `<span class="loss"> · would stop ${esc(o.displaces.join(" and "))} running</span>` : ""}</span></td><td class="num">${o.tl}</td><td class="num">${o.bandwidth}</td><td class="num">${cr(o.cost)}</td>
           <td class="num"><button type="button" class="small" data-software="${o.pkg}:${o.level}" ${o.why ? `disabled title="${esc(o.why)}"` : ""}>Buy</button></td></tr>`).join("")}</table>
-        <p class="note">A new level replaces the old. Everything but Jump Control shares the computer's Processing (Core p161).</p>`
-        : `<p class="note">Ship software (Fire Control, Evade) is sold at class A and B starports.</p>`}`;
+        <p class="note">A new level replaces the old. Everything but Jump Control shares the computer's Processing (Core p161, High Guard pp72-75). Auto-Repair needs repair drones: fit them above.</p>`
+        : `<p class="note">Ship software is sold at class A and B starports.</p>`}`;
     })()}
     </div>`);
   wireRefit(b, here);
@@ -2884,6 +2916,9 @@ Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthi
 
 Cr${q.cost.toLocaleString()}, and ${hoursText(q.hours)} in the yard.`)) return;
       const next = yardRepair(game!, sur); if (next) writeGame(next);
+    } else if (el.dataset.softrun) {
+      const [pkg, on] = el.dataset.softrun.split(":");
+      writeGame(setSoftwareOn(game!, pkg as ForSale, on === "1"));
     } else if (el.dataset.software) {
       const [pkg, level] = el.dataset.software.split(":");
       const o = softwareOffers(game!, worldTL(here.uwp ?? ""), sur).find((x) => x.pkg === pkg && x.level === Number(level));

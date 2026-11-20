@@ -53,7 +53,7 @@ export type QuirkId = "blacklisted" | "wellMaintained" | "smuggling" | "tainted"
 export const QUIRKS: Record<number, { id: QuirkId; name: string; effect: string }> = {
   2: { id: "blacklisted", name: "Black-listed", effect: "DM-1 to Broker checks; at a Red Zone or Law Level 9+ port, held 1D days on 8+ unless a fine is paid" },
   3: { id: "wellMaintained", name: "Well maintained", effect: "maintenance costs half" },
-  4: { id: "smuggling", name: "Concealed smuggling compartments", effect: "for later, with the black market" },
+  4: { id: "smuggling", name: "Concealed smuggling compartments", effect: "concealed compartments of 2% of the hull, on no plan: DM-4 to a search for what is stowed in them" },
   5: { id: "tainted", name: "Tainted cargo bay", effect: "food, drink, live animals and medical goods lose 1D x 10% of their value" },
   6: { id: "sensors", name: "Damaged sensors", effect: "DM-1 to Electronics (sensors): identifying ships in traffic" },
   7: { id: "repairs", name: "Awkward to repair", effect: "DM-1 to repairs" },
@@ -184,7 +184,8 @@ export function noTradeIn(g: GameState): string | null {
 
 /** Why what is in the hold (goods, freight, mail, spare parts) won't move to a new ship, or null if it fits its hold. */
 export function holdWontFit(g: GameState, ship: Ship): string | null {
-  const tons = cargoTons(g);
+  // What was stowed in hidden compartments comes out into the new ship's hold.
+  const tons = cargoTons(g) + g.ship.hold.reduce((s, l) => s + (l.kind === "goods" && l.hidden ? l.tons : 0), 0);
   return tons > ship.cargoCapacity ? `The hold has ${tons} t aboard and the ${ship.type}'s hold takes ${ship.cargoCapacity} t: sell, deliver or dump ${tons - ship.cargoCapacity} t first.` : null;
 }
 
@@ -243,6 +244,7 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   // The additional shares (Settings) were the old ship's: the new one starts without any.
   const next: GameState = { ...g, ship: { ...ship, extraShares: undefined, refitValue: undefined, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date,
+    hold: ship.hold.map((x) => (x.kind === "goods" && x.hidden ? (({ hidden: _h, ...rest }) => rest)(x) : x)),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
     log: [`${g.date} Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`, ...(g.ship.log ?? [])].slice(0, 500) } };
   return next;

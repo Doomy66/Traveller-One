@@ -43,6 +43,10 @@ export interface Ship {
   /** Tons an hour the power plant burns, running (its fuel lasts the weeks the design says). */
   plantFuelPerHour: number;
   cargoCapacity: number;
+  /** Tons of concealed compartments (High Guard p62: up to 5% of the hull, DM-4 to search for them), and of fuel tank
+   * compartments (p50: floating in the fuel tanks, DM-6, reached only with the tanks three-quarters empty). */
+  concealedTons: number;
+  fuelCompartmentTons: number;
   /** Can skim a gas giant. */
   fuelScoops: boolean;
   /** Tons of fuel processor: each refines 20 tons of skimmed fuel a day. */
@@ -61,6 +65,8 @@ export interface Ship {
   lowBerths: number;
   /** The passengers the design was drawn up for (Ship-Design: they size its stewards); a guide, not a limit. */
   designedFor: { high: number; middle: number; low: number };
+  /** Repair drones aboard (High Guard p55): Auto-Repair software needs them (software.ts). */
+  repairDrones: boolean;
   /** A medical bay aboard (Ship-Design's flat system): with a medic, the wounded get medical care in flight. */
   medicalBay: boolean;
   /** The sensor suite, and the DM it gives every sensor check (Core p181). */
@@ -87,6 +93,15 @@ function jumpOf(d: Design): number {
   return j === undefined ? 0 : typeof j === "number" ? j : j.rating;
 }
 
+/** Tons of a per-ton system in a design. */
+const perTonOf = (d: Design, k: string) => (d.systems ?? []).reduce((t, x) => t + ("perTon" in x && x.perTon === k ? x.tons ?? 0 : 0), 0);
+
+/** The hold, the fuel tanks and the hidden compartments of a design, the fuel tank compartments in the tanks (above). */
+export function holdAndTanks(d: Design, s: ReturnType<typeof sheet>): { cargoCapacity: number; fuelCapacity: number; concealedTons: number; fuelCompartmentTons: number } {
+  const fuelCompartmentTons = perTonOf(d, "fuelTankCompartment");
+  return { cargoCapacity: s.cargoTons + fuelCompartmentTons, fuelCapacity: s.fuel.total - fuelCompartmentTons, concealedTons: perTonOf(d, "concealedCompartment"), fuelCompartmentTons };
+}
+
 /** A design's summary (throws if the text is not a design). */
 export function shipOf(text: string, name: string): Ship {
   return shipFrom(text, name);
@@ -108,9 +123,10 @@ function shipFrom(text: string, name: string): Ship {
     maintenance: s.maintenanceCost,
     tl: s.tl,
     power: s.powerAvailable,
-    fuelCapacity: s.fuel.total,
+    // Fuel tank compartments float in the tanks (High Guard p50: their tonnage comes from the fuel, not the hull);
+    // Ship-Design takes them from the hull like any system, so they are given back to the hold and taken from the tanks.
+    ...holdAndTanks(design, s),
     plantFuelPerHour: design.powerPlant.weeks > 0 ? s.fuel.powerPlant / (design.powerPlant.weeks * 7 * 24) : 0,
-    cargoCapacity: s.cargoTons,
     fuelScoops: (design.systems ?? []).some((x) => "fuelScoops" in x),
     processorTons: (design.systems ?? []).reduce(
       (t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
@@ -123,6 +139,7 @@ function shipFrom(text: string, name: string): Ship {
     lowBerths: design.lowBerths ?? 0,
     designedFor: { high: s.passengers.high, middle: s.passengers.middle, low: s.passengers.low },
     medicalBay: (design.systems ?? []).some((x) => "flat" in x && x.flat === "medicalBay"),
+    repairDrones: (design.systems ?? []).some((x) => "perTon" in x && x.perTon === "repairDrones"),
     sensors: design.sensors ?? "basic",
     sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,
     processing: s.software.processing,

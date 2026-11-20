@@ -114,7 +114,7 @@ export const MERCHANT: PirateMind = {
 
   actions(s) {
     const sh = s.ships.pirate;
-    const incoming = s.salvos.find((v) => v.from === "player" && v.seen);
+    const incoming = s.salvos.find((v) => v.from === "player" && v.seen && !v.jammed);
     if (incoming) jamIt(s, incoming.id);
     else if (!s.locks.pirate && armed(sh) && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
     const worst = (LOCATIONS.filter((l) => l !== "hull" && l !== "cargo" && l !== "fuel" && l !== "crew" && l !== "weapon" && !(l === "jdrive" && (sh.crits[l] ?? 0) >= 3) && (sh.crits[l] ?? 0) > 0) as Location[])
@@ -156,6 +156,8 @@ export const MERCHANT: PirateMind = {
       { label: "we outgun her two to one", dm: theirs > 0 && ourGuns >= 2 * theirs ? 1 : 0 },
       { label: "her drive is the better", dm: thrustNow(s, "pirate") > thrustNow(s, "player") ? -2 : 0 },
       { label: "we're unarmed", dm: ourGuns === 0 ? -4 : 0 },
+      // Our name as pirates (law.ts nameYieldDM), carried into the fight from the game.
+      ...(s.nameDM ? [{ label: s.nameDM > 0 ? "our name for letting crews go" : "our name for violence", dm: s.nameDM }] : []),
     ], 8);
     if (r.effect! >= 0) { say(s, "pirate", `"Don't shoot. We're cutting our drive." The ${sh.name} heaves to.`, r, "end"); return true; }
     say(s, "pirate", "No answer, then her drive lights: she runs, calling for help on every channel.", r, "move");

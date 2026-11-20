@@ -127,7 +127,7 @@ export const PIRATES: PirateMind = {
     // Docked: the boarders go across (Core p175).
     if (s.docked && !s.boarding) board(s);
     // The sensor operator: jam missiles they've seen coming, else a lock, else break ours.
-    const incoming = s.salvos.find((v) => v.from === "player" && v.seen);
+    const incoming = s.salvos.find((v) => v.from === "player" && v.seen && !v.jammed);
     if (incoming) jamIt(s, incoming.id);
     else if (!s.locks.pirate && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
     else if (s.locks.player) breakOurs(s);

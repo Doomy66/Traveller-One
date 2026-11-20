@@ -1,81 +1,129 @@
 /**
- * Ship software (Core p161): what the computer runs, and buying more at a class A or B starport.
+ * Ship software (Core p161, High Guard pp72-75): what the computer runs, and buying more at a class A or B starport
+ * (Engineering's Refits and software tab).
  *
- * The design carries its packages (Ship-Design); Fire Control and Evade can be bought or upgraded since, a new
- * level replacing the old. What is bought is the crew's and goes with them to a new ship; what came with a ship
- * stays with her. A bought package runs only if the computer has the bandwidth for it beside the rest: if it
- * doesn't fit, it doesn't run (the ship's own level of it, if she came with one, runs instead). A package needs the world's tech level to be had there, and room on the computer:
- * everything but Jump Control shares its Processing as bandwidth. The price is the book's for that level.
+ * The design carries its packages (Ship-Design); those the game's combat uses can be bought or upgraded since, a new
+ * level replacing the old: Fire Control and Evade (Core), and from High Guard Advanced Fire Control, Launch
+ * Solution, Electronic Warfare, Broad Spectrum EW, Battle System, Auto-Repair (it needs repair drones), Virtual
+ * Gunner and Virtual Crew. (Point Defence, Battle Network and Screen Optimiser work with other ships or screens the
+ * game's fights don't have; Anti-Hijack, Conscious Intelligence and the rest do nothing in it yet.)
+ *
+ * What is bought is the crew's and goes with them to a new ship; what came with a ship stays with her. Everything
+ * but Jump Control shares the computer's Processing as bandwidth: each package runs, in the order listed, if there is
+ * room for it beside what runs already (else the ship's own lower level of it, if that fits). A package can be
+ * switched off to make room for another (Fire Control and Advanced Fire Control don't add together, so running both
+ * wastes the bandwidth). A package needs the world's tech level to be had there. The price is the book's.
  */
-import { SOFTWARE } from "@shipdesign/rules/software";
+import { SOFTWARE, type SoftwarePackage } from "@shipdesign/rules/software";
 import { SHIP } from "./ship";
 import type { GameState } from "./game";
 
-export type ForSale = "fireControl" | "evade";
-export const FOR_SALE: readonly ForSale[] = ["fireControl", "evade"];
+export type ForSale = "fireControl" | "evade" | "advancedFireControl" | "launchSolution" | "electronicWarfare" | "broadSpectrumEw"
+  | "battleSystem" | "autoRepair" | "virtualGunner" | "virtualCrew";
+/** In the order the computer loads them. */
+export const FOR_SALE: readonly ForSale[] = ["fireControl", "evade", "advancedFireControl", "launchSolution", "electronicWarfare",
+  "broadSpectrumEw", "battleSystem", "autoRepair", "virtualGunner", "virtualCrew"];
 
-const bandwidthOf = (pkg: string, level: number) => {
-  const fam = SOFTWARE[pkg as keyof typeof SOFTWARE];
-  return level > 0 ? fam?.levels[level - fam.firstLevel]?.bandwidth ?? 0 : 0;
+/** What each does in a fight, for the shop and the list aboard. */
+export const SOFTWARE_DOES: Record<ForSale, (level: number) => string> = {
+  fireControl: (n) => `DM+${n} to a gunner's attack each round`,
+  evade: (n) => `DM−${n} to every attack on the ship`,
+  advancedFireControl: (n) => `DM+${n} to every attack by the ship's weapons (not with Fire Control's)`,
+  launchSolution: (n) => `DM+${n} to the ship's missile and torpedo salvoes`,
+  electronicWarfare: (n) => `DM+${n} to the sensor operator's electronic warfare (jamming missiles, breaking locks)`,
+  broadSpectrumEw: () => "jams every enemy salvo within Long range by itself (Electronics 10+, the sensors' DM only)",
+  battleSystem: (n) => `DM+${n} to the captain's Tactics (naval) check`,
+  autoRepair: (n) => `DM+${n} to repairs, in a fight and out of one, with repair drones aboard`,
+  virtualGunner: (n) => `mans any turret without a better gunner, at Gunner ${n}`,
+  virtualCrew: (n) => `takes up to five pilot, gunner or sensor posts nobody better holds, at skill ${n}`,
 };
 
-/** The level of a package the ship came with (0 if none). */
-const builtLevel = (pkg: ForSale) => SHIP.software.find((x) => x.software === pkg)?.level ?? 0;
+/** None of a package. */
+export const NONE = -1;
 
-/** The bandwidth the software takes (Jump Control apart, which is weighed on its own), Fire Control and Evade at these levels. */
-function used(levels: Record<ForSale, number>): number {
-  let total = 0;
-  for (const x of SHIP.software) {
-    if (x.software === "jumpControl" || (FOR_SALE as readonly string[]).includes(x.software)) continue;
-    total += bandwidthOf(x.software, x.level);
-  }
-  for (const pkg of FOR_SALE) total += bandwidthOf(pkg, levels[pkg]);
-  return total;
+const familyOf = (p: string) => SOFTWARE[p as SoftwarePackage];
+const ruleAt = (p: string, level: number) => {
+  const f = familyOf(p);
+  return f && level >= f.firstLevel ? f.levels[level - f.firstLevel] : undefined;
+};
+const bandwidthOf = (p: string, level: number) => ruleAt(p, level)?.bandwidth ?? 0;
+/** A package at a level, as the book names it: "Fire Control/2", "Broad Spectrum EW". */
+export const softwareLabel = (p: ForSale, level: number) => ruleAt(p, level)?.label ?? familyOf(p)!.label;
+
+/** The level of a package the ship came with (NONE if none). */
+const builtLevel = (p: ForSale) => SHIP.software.find((x) => x.software === p)?.level ?? NONE;
+/** The level bought since (NONE if none). */
+const boughtLevel = (g: GameState, p: ForSale) => g.ship.software?.[p] ?? NONE;
+
+/** A package's level owned: the ship's own, or what was bought, whichever is higher (whether or not it runs). */
+export function ownedOf(g: GameState, p: ForSale): number {
+  return Math.max(builtLevel(p), boughtLevel(g, p));
 }
 
-/** What the computer runs of Fire Control and Evade: what was bought if it fits beside the rest, else the ship's own. */
-function running(g: GameState): Record<ForSale, number> {
-  const out = { fireControl: builtLevel("fireControl"), evade: builtLevel("evade") };
-  for (const pkg of FOR_SALE) {
-    const lv = g.ship.software?.[pkg] ?? 0;
-    if (lv > out[pkg] && used({ ...out, [pkg]: lv }) <= SHIP.processing) out[pkg] = lv;
+/** Whether the captain has switched a package off. */
+export const switchedOff = (g: GameState, p: ForSale) => (g.ship.softwareOff ?? []).includes(p);
+
+/** The bandwidth the design's other packages take (Jump Control apart, which is weighed on its own). */
+function baseBandwidth(): number {
+  return SHIP.software.reduce((t, x) => t + (x.software === "jumpControl" || (FOR_SALE as readonly string[]).includes(x.software) ? 0 : bandwidthOf(x.software, x.level)), 0);
+}
+
+/** What the computer runs of the packages for sale, by level (absent: not running), with one package changed if asked. */
+function running(g: GameState, swap?: { pkg: ForSale; level: number }): Partial<Record<ForSale, number>> {
+  const out: Partial<Record<ForSale, number>> = {};
+  let used = baseBandwidth();
+  for (const p of FOR_SALE) {
+    if (switchedOff(g, p) && swap?.pkg !== p) continue;
+    const tries = swap?.pkg === p ? [swap.level] : [...new Set([ownedOf(g, p), builtLevel(p)])].filter((l) => l !== NONE && ruleAt(p, l));
+    for (const l of tries) {
+      const bw = bandwidthOf(p, l);
+      if (used + bw <= SHIP.processing) { out[p] = l; used += bw; break; }
+    }
   }
   return out;
 }
 
-/** A package's level running now (what combat uses): the ship's own, or what was bought, as far as the computer can run it. */
-export function levelOf(g: GameState, pkg: ForSale): number {
-  return running(g)[pkg];
+/** The packages running now, by level: what combat uses (combat/ships.ts playerShip). */
+export function runningSoftware(g: GameState): Partial<Record<ForSale, number>> {
+  return running(g);
 }
 
-/** A package's level owned: the ship's own, or what was bought, whichever is higher (whether or not the computer can run it). */
-export function ownedOf(g: GameState, pkg: ForSale): number {
-  return Math.max(builtLevel(pkg), g.ship.software?.[pkg] ?? 0);
+/** A package's level running now, or 0 (Fire Control and Evade, whose first level is 1). */
+export function levelOf(g: GameState, p: ForSale): number {
+  return running(g)[p] ?? 0;
 }
 
 /** The bandwidth the software running takes (Jump Control apart), or with a package at a given level. */
 export function bandwidthUsed(g: GameState, swap?: { pkg: ForSale; level: number }): number {
-  const levels = running(g);
-  if (swap) levels[swap.pkg] = swap.level;
-  return used(levels);
+  const r = running(g, swap);
+  return baseBandwidth() + FOR_SALE.reduce((t, p) => t + (r[p] !== undefined ? bandwidthOf(p, r[p]!) : 0), 0);
 }
 
-/** Everything aboard, by name: "Fire Control/1", "Library"... */
-export function softwareAboard(g: GameState): string[] {
-  const out: string[] = [];
+/** Everything aboard, by name, with whether it runs: "Fire Control/1", "Library", "Evade/2 (switched off)"... */
+export function softwareAboard(g: GameState): { pkg?: ForSale; label: string; runs: boolean; why?: string }[] {
+  const out: { pkg?: ForSale; label: string; runs: boolean; why?: string }[] = [];
+  const r = running(g);
   for (const x of SHIP.software) {
-    const fam = SOFTWARE[x.software as keyof typeof SOFTWARE];
-    if (!fam) continue;
-    const lv = (FOR_SALE as readonly string[]).includes(x.software) ? levelOf(g, x.software as ForSale) : x.level;
-    out.push(fam.levels[Math.max(0, lv - fam.firstLevel)]?.label ?? fam.label);
+    if ((FOR_SALE as readonly string[]).includes(x.software)) continue;
+    const f = familyOf(x.software);
+    if (f) out.push({ label: f.levels[Math.max(0, x.level - f.firstLevel)]?.label ?? f.label, runs: true });
   }
-  for (const pkg of FOR_SALE) if (!SHIP.software.some((x) => x.software === pkg) && levelOf(g, pkg) > 0) out.push(`${SOFTWARE[pkg].label}/${levelOf(g, pkg)}`);
-  // Bought, but more than this computer can run beside the rest.
-  for (const pkg of FOR_SALE) {
-    const own = ownedOf(g, pkg);
-    if (own > levelOf(g, pkg)) out.push(`${SOFTWARE[pkg].label}/${own} owned, not run: needs ${bandwidthOf(pkg, own)} bandwidth, and Processing ${SHIP.processing} hasn't the room`);
+  for (const p of FOR_SALE) {
+    const own = ownedOf(g, p);
+    if (own === NONE) continue;
+    const at = r[p];
+    out.push({ pkg: p, label: softwareLabel(p, own), runs: at === own,
+      ...(at === own ? {} : switchedOff(g, p) ? { why: "switched off" }
+        : at !== undefined ? { why: `running at ${softwareLabel(p, at)}: no room on the computer for more` }
+        : { why: `needs ${bandwidthOf(p, own)} bandwidth, and Processing ${SHIP.processing} hasn't the room` }) });
   }
   return out;
+}
+
+/** Switch a package on or off. */
+export function setSoftwareOn(g: GameState, p: ForSale, on: boolean): GameState {
+  const off = (g.ship.softwareOff ?? []).filter((x) => x !== p);
+  return { ...g, ship: { ...g.ship, softwareOff: on ? (off.length ? off : undefined) : [...off, p] } };
 }
 
 /** A world's tech level, from its UWP (the digit after the dash, in eHex). */
@@ -84,22 +132,28 @@ export function worldTL(uwp: string): number {
   return Math.max(0, "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ".indexOf(c.toUpperCase()));
 }
 
-export interface Offer { pkg: ForSale; level: number; label: string; tl: number; bandwidth: number; cost: number; why?: string }
+export interface Offer { pkg: ForSale; level: number; label: string; does: string; tl: number; bandwidth: number; cost: number; why?: string;
+  /** Packages that run now and wouldn't beside it (they come later in the computer's order). */
+  displaces?: string[] }
 
 /** The levels on offer above what's aboard, each with its price (Cr) and why it can't be had, if it can't. */
 export function softwareOffers(g: GameState, tl: number, surcharge = 1): Offer[] {
   const out: Offer[] = [];
-  for (const pkg of FOR_SALE) {
-    const fam = SOFTWARE[pkg];
+  for (const p of FOR_SALE) {
+    const fam = familyOf(p)!;
     for (const [k, rule] of fam.levels.entries()) {
       const level = k + fam.firstLevel;
-      if (level <= ownedOf(g, pkg)) continue;
+      if (level <= ownedOf(g, p)) continue;
       const cost = Math.round(rule.cost * 1_000_000 * surcharge);
-      const room = SHIP.processing - bandwidthUsed(g, { pkg, level });
+      // Whether it would run: loaded in its place in the order, beside what comes before it.
+      const now = running(g), withIt = running(g, { pkg: p, level });
+      const fits = withIt[p] === level;
+      const displaces = FOR_SALE.filter((q) => q !== p && now[q] !== undefined && withIt[q] === undefined).map((q) => softwareLabel(q, now[q]!));
       const why = rule.tl > tl ? `Needs TL${rule.tl}; this world is TL${tl}`
-        : room < 0 ? `Needs ${rule.bandwidth} bandwidth; the computer is ${-room} short (Processing ${SHIP.processing})`
+        : !fits ? `Needs ${rule.bandwidth} bandwidth; the computer (Processing ${SHIP.processing}) hasn't the room beside what runs before it`
+        : p === "autoRepair" && !SHIP.repairDrones ? "Needs repair drones aboard (a refit)"
         : cost > g.ship.credits ? "Not enough credits" : undefined;
-      out.push({ pkg, level, label: rule.label, tl: rule.tl, bandwidth: rule.bandwidth, cost, ...(why ? { why } : {}) });
+      out.push({ pkg: p, level, label: rule.label, does: SOFTWARE_DOES[p](level), tl: rule.tl, bandwidth: rule.bandwidth, cost, ...(why ? { why } : {}), ...(displaces.length && !why ? { displaces } : {}) });
     }
   }
   return out;

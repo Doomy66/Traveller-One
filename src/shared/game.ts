@@ -208,7 +208,9 @@ export interface Passenger {
 export type Lot =
   | { kind: "goods"; d66: number; name: string; tons: number; /** Cr per ton, broker's cut included. */ paid: number; from: string; bought: string;
       /** Taken from a ship we boarded (combat/game.ts), not bought. */
-      stolen?: boolean }
+      stolen?: boolean;
+      /** Stowed out of sight (trade/contraband.ts): in a concealed compartment, or a fuel tank compartment. Not in the hold. */
+      hidden?: "compartment" | "fuel" }
   | { kind: "freight"; id: string; tons: number; from: string; to: string; fee: number; due: string }
   | { kind: "mail"; id: string; tons: number; containers: number; from: string; to: string; fee: number };
 
@@ -311,7 +313,11 @@ export interface ShipState {
   /** The ship's own units of the pot (funds.ts): what the account held when pooling began. */
   fundUnits?: number;
   /** Ship software bought since the ship was built (software.ts): the level of each package, over the design's. */
-  software?: Partial<Record<"evade" | "fireControl", number>>;
+  software?: Partial<Record<string, number>>;
+  /** Packages the captain has switched off, to give their bandwidth to others (software.ts). */
+  softwareOff?: string[];
+  /** The ship's name as a pirate (law.ts): where her known attacks put it, -4 (hero-outlaws) to +8, as of a date. */
+  pirateName?: { value: number; date: string; /** Known attacks that made it: a name takes two at least. */ count?: number };
   /** The next pay day (imperial date): salaries fall due every four weeks (payroll.ts). */
   payDue: string;
   /** The next mortgage payment (every four weeks), and what has been repaid so far, Cr (mortgage.ts). */
@@ -725,7 +731,8 @@ export function settled(g: GameState): GameState | null {
   // The law on arrival (trade/contraband.ts): checked, searched, and anything found seized for the court.
   if (t.law) log = [...t.law.log.map((l) => `${moved.date} ${l}`).reverse(), ...(log ?? [])].slice(0, 500);
   const seize = new Set(t.law?.seize ?? []);
-  const hold = seize.size ? ship.hold.filter((l) => !(l.kind === "goods" && seize.has(l.d66))) : ship.hold;
+  // By good and where it was stowed (a number: an older save's, by good alone).
+  const hold = seize.size ? ship.hold.filter((l) => !(l.kind === "goods" && (seize.has(`${l.d66}|${l.hidden ?? "hold"}`) || seize.has(l.d66)))) : ship.hold;
   const condition = t.damage ? Math.max(0, ship.condition - t.damage / SHIP.hullPoints) : ship.condition;
   let arrived: GameState = { ...moved, ship: { ...ship, loc: t.to, condition, log, hold, ...(t.law?.court ? { court: t.law.court } : {}) } };
   // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.

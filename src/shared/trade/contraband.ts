@@ -33,7 +33,12 @@
  *   the system's Law Level, and search it. An informer has the port police
  *   search the ship as it leaves (DM+2).
  * - A search finds contraband on 8+ (house rule: the book has no search
- *   roll), DM-4 with concealed smuggling compartments.
+ *   roll). Goods stowed out of sight are harder to find (High Guard): one roll
+ *   for the whole search, DM-4 against a concealed compartment (p62, up to 5% of
+ *   the hull) and DM-6 against a fuel tank compartment (p50, in the tanks, and
+ *   reached only with them three-quarters empty). Only what is found is seized,
+ *   and only that is before the court. An older ship's "concealed smuggling
+ *   compartments" quirk is concealed compartments of 2% of the hull.
  * - Caught: the contraband is seized and the court sentences on 2D + the Law
  *   Level less the ban's level, less the Effect of the crew's Advocate check
  *   (CRB p257). Where the court gives a choice (prison, exile or a fine) the
@@ -52,8 +57,54 @@ import { readSettings } from "../settings";
 import { advisoryDM, authorityOf, lawNow, warningOf, withLaw } from "../law";
 import { starportOf } from "../starport";
 
-/** A search finds contraband on 8+; concealed compartments DM-4; an informer's tip DM+2. */
-export const SEARCH = { target: 8, compartments: -4, informer: 2 };
+/** A search finds contraband on 8+; in a concealed compartment DM-4, a fuel tank compartment DM-6; an informer's tip DM+2. */
+export const SEARCH = { target: 8, compartments: -4, fuelCompartments: -6, informer: 2 };
+
+/** Where a lot is: in the hold, or stowed in a hidden compartment. */
+export type Stowed = "hold" | "compartment" | "fuel";
+export const STOWED_DM: Record<Stowed, number> = { hold: 0, compartment: SEARCH.compartments, fuel: SEARCH.fuelCompartments };
+const stowedOf = (l: Lot): Stowed => (l.kind === "goods" && l.hidden) || "hold";
+
+/** The hidden compartments aboard: tons of each and how much is stowed in them, and whether the fuel tank ones can be reached. */
+export function compartmentsOf(g: GameState): { concealed: number; fuel: number; inConcealed: number; inFuel: number; fuelOpen: boolean } {
+  // The quirk's compartments, on no plan (shipyard.ts): 2% of the hull.
+  const quirk = (g.ship.quirks ?? []).includes("smuggling") ? Math.max(1, Math.round(SHIP.tons * 0.02)) : 0;
+  const tonsIn = (k: Stowed) => g.ship.hold.reduce((t, l) => t + (stowedOf(l) === k ? l.tons : 0), 0);
+  return { concealed: SHIP.concealedTons + quirk, fuel: SHIP.fuelCompartmentTons, inConcealed: tonsIn("compartment"), inFuel: tonsIn("fuel"),
+    fuelOpen: g.ship.fuel <= SHIP.fuelCapacity * 0.25 + 1e-9 };
+}
+
+/**
+ * Stow goods out of sight, or bring them back into the hold: as much of a lot as there is room for (the rest stays
+ * where it was, as a lot of its own). Throws, saying why, if none can be moved.
+ */
+export function stow(g: GameState, index: number, to: Stowed): GameState {
+  const lot = g.ship.hold[index];
+  if (!lot || lot.kind !== "goods") throw new Error("Only goods can be stowed.");
+  const from = stowedOf(lot);
+  if (from === to) return g;
+  const c = compartmentsOf(g);
+  if ((from === "fuel" || to === "fuel") && !c.fuelOpen) throw new Error("The fuel tank compartments can only be reached with the tanks a quarter full or less.");
+  const room = to === "compartment" ? c.concealed - c.inConcealed : to === "fuel" ? c.fuel - c.inFuel : SHIP.cargoCapacity - cargoTons(g);
+  const tons = Math.min(lot.tons, Math.floor(room * 10) / 10);
+  if (tons <= 0) throw new Error(to === "hold" ? "The hold is full." : to === "fuel" ? "The fuel tank compartments are full." : "The concealed compartments are full.");
+  const { hidden: _h, ...plain } = lot;
+  const moved = { ...plain, tons, ...(to === "hold" ? {} : { hidden: to }) };
+  const left = Math.round((lot.tons - tons) * 10) / 10;
+  const hold = [...g.ship.hold];
+  hold.splice(index, 1, moved, ...(left > 0 ? [{ ...lot, tons: left }] : []));
+  // Back with the rest of the same lot where it went (bought together, at one price), as one lot again.
+  const same = (a: Lot, b: Lot) => a !== b && a.kind === "goods" && b.kind === "goods" && a.d66 === b.d66 && a.paid === b.paid && a.from === b.from
+    && a.bought === b.bought && !!a.stolen === !!b.stolen && stowedOf(a) === stowedOf(b);
+  const twin = hold.findIndex((x) => same(x, moved));
+  if (twin >= 0) {
+    const t = hold[twin] as Extract<Lot, { kind: "goods" }>;
+    hold[twin] = { ...t, tons: Math.round((t.tons + tons) * 10) / 10 };
+    hold.splice(hold.indexOf(moved), 1);
+  }
+  const where = to === "hold" ? "into the hold" : to === "fuel" ? "in a fuel tank compartment" : "in the concealed compartments";
+  return { ...g, ship: { ...g.ship, hold, log: logged(g, `Stowed ${tons} t of ${lot.name} ${where}.`) } };
+}
 /** A fixer: DM+2 to the deal, 20% of it. */
 export const FIXER = { dm: 2, cut: 0.2 };
 /** The tasks of finding a contact. */
@@ -243,6 +294,7 @@ export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], i
   if (!lot || lot.kind !== "goods") return g;
   if (!dealing(g, w)) throw new Error("Find the black market first.");
   if (!isContraband(lot, w)) throw new Error(`${lot.name} is legal at ${w.name}: sell it on the open market.`);
+  if (lot.hidden === "fuel" && !compartmentsOf(g).fuelOpen) throw new Error(`The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.`);
   const v = blackSaleValue(g, w, crew, lot);
   const gain = v.total - lot.paid * lot.tons;
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index),
@@ -274,13 +326,18 @@ export function blackProspects(u: Universe, here: World, good: Good, paid: numbe
 
 // ---- The law ----------------------------------------------------------------------
 
-/** A search: on 8+ (DM-4 with concealed compartments) it finds whatever contraband is aboard. */
-function search(g: GameState, w: World, dm: number, d: Dice): { found: boolean; text: string } {
-  if (!contrabandAboard(g, w).length) return { found: false, text: "found nothing" };
-  const hidden = (g.ship.quirks ?? []).includes("smuggling") ? SEARCH.compartments : 0;
-  // A ship on an Advisory gets a closer look (the Drinaxian Companion p76).
-  return d.roll(2) + dm + hidden + advisoryDM(g, w) >= SEARCH.target ? { found: true, text: "found it" }
-    : { found: false, text: hidden ? "missed what was in the concealed compartments" : "missed what we were carrying" };
+/**
+ * A search: one roll of 2D for the whole ship; contraband in the hold is found on 8+, in a concealed compartment at
+ * DM-4, in a fuel tank compartment at DM-6. A ship on an Advisory gets a closer look (the Drinaxian Companion p76).
+ * What is found, lot by lot, and what was missed.
+ */
+function search(g: GameState, w: World, dm: number, d: Dice): { found: boolean; lots: Extract<Lot, { kind: "goods" }>[]; text: string } {
+  const all = contrabandAboard(g, w);
+  if (!all.length) return { found: false, lots: [], text: "found nothing" };
+  const roll = d.roll(2) + dm + advisoryDM(g, w);
+  const lots = all.filter((l) => roll + STOWED_DM[stowedOf(l)] >= SEARCH.target);
+  const missed = all.filter((l) => !lots.includes(l)), hid = missed.every((l) => stowedOf(l) !== "hold");
+  return { found: lots.length > 0, lots, text: lots.length ? "found it" : hid ? "missed what was stowed in the hidden compartments" : "missed what we were carrying" };
 }
 
 /** "12 t of Illegal Drugs and 3 t of Advanced Weapons" */
@@ -307,9 +364,9 @@ function sentences(total: number, tons: number, d: Dice, lenient: boolean): Sent
   return [{ k: "death" }];
 }
 
-/** Caught: the case against the ship, the sentence rolled; and what is seized (the d66s of the contraband). */
-function courtCase(g: GameState, w: World, how: string, d: Dice): { court: Court; seize: number[] } {
-  const lots = contrabandAboard(g, w);
+/** Caught: the case against the ship, the sentence rolled, on what was found; and what is seized (each good, and where it was stowed). */
+function courtCase(g: GameState, w: World, how: string, d: Dice, found?: readonly Extract<Lot, { kind: "goods" }>[]): { court: Court; seize: string[] } {
+  const lots = found?.length ? [...found] : contrabandAboard(g, w);
   const law = w.profile.law;
   const tons = lots.reduce((s, l) => s + l.tons, 0);
   const banDM = Math.max(...lots.map((l) => law - (banOf(goodOf(l.d66), law) ?? 0)));
@@ -319,7 +376,7 @@ function courtCase(g: GameState, w: World, how: string, d: Dice): { court: Court
   const roll = d.roll(2), total = roll + banDM - effect;
   const lenient = readSettings().lenientSentences;
   return {
-    seize: [...new Set(lots.map((l) => l.d66))],
+    seize: [...new Set(lots.map((l) => `${l.d66}|${stowedOf(l)}`))],
     court: {
       id: `${w.at}|${g.date}|${g.hour.toFixed(3)}`, at: w.at, where: w.name, what: whatOf(lots), tons, how,
       roll: `2D ${roll} + ${banDM} (Law Level ${law}${banDM !== law ? `, less the ban's ${law - banDM}` : ""})${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
@@ -350,9 +407,9 @@ export function piracyCourt(g: GameState, law: { at: string; where: string; leve
 }
 
 /** Caught: the contraband seized, and the case waiting on the captain. */
-function arrest(g: GameState, c: { court: Court; seize: number[] }, line: string, date = g.date): GameState {
+function arrest(g: GameState, c: { court: Court; seize: string[] }, line: string, date = g.date): GameState {
   const seize = new Set(c.seize);
-  return { ...g, ship: { ...g.ship, court: c.court, hold: g.ship.hold.filter((l) => !(l.kind === "goods" && seize.has(l.d66))),
+  return { ...g, ship: { ...g.ship, court: c.court, hold: g.ship.hold.filter((l) => !(l.kind === "goods" && seize.has(`${l.d66}|${stowedOf(l)}`))),
     log: logged(g, line, date) } };
 }
 
@@ -363,8 +420,9 @@ export function checkChance(g: GameState, w: World): number {
 }
 
 /** The chance (0 to 1) a search finds contraband aboard. */
-export function searchChance(g: GameState, w: World, dm = 0): number {
-  return chance2D(dm + advisoryDM(g, w) + ((g.ship.quirks ?? []).includes("smuggling") ? SEARCH.compartments : 0), SEARCH.target);
+/** The chance (0 to 1) a search finds contraband stowed in a place (the hold, a concealed or a fuel tank compartment). */
+export function searchChance(g: GameState, w: World, dm = 0, where: Stowed = "hold"): number {
+  return chance2D(dm + advisoryDM(g, w) + STOWED_DM[where], SEARCH.target);
 }
 
 /**
@@ -413,9 +471,15 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
     if (contrabandAboard(g, w).length || !customs) log.push(`${who} searched the ship and ${r.text}.`);
     return { log, ...(hours ? { searchHours: hours } : {}) };
   }
-  const c = courtCase(g, w, `${who} searched the ship on arrival at ${w.name}`, d);
-  log.push(`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.`);
+  const c = courtCase(g, w, `${who} searched the ship on arrival at ${w.name}`, d, r.lots);
+  log.push(`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`);
   return { log, court: c.court, seize: c.seize, ...(hours ? { searchHours: hours } : {}) };
+}
+
+/** What a search that found something missed, stowed out of sight: " They missed the 4 t of ... in the hidden compartments." */
+function missedText(g: GameState, w: World, found: readonly Lot[]): string {
+  const missed = contrabandAboard(g, w).filter((l) => !found.includes(l));
+  return missed.length ? ` They missed the ${whatOf(missed)} in the hidden compartments.` : "";
 }
 
 /** Leaving port with an informer's fixer behind: the port police search the ship first (DM+2). Null if nobody informed. */
@@ -426,8 +490,8 @@ export function departureLaw(g: GameState, u: Universe): GameState | null {
   const r = search(g, w, SEARCH.informer, d);
   const g2: GameState = { ...g, ship: { ...g.ship, blackMarket: undefined } };
   if (!r.found) return { ...g2, ship: { ...g2.ship, log: logged(g, `The port police searched the ship as we made ready to leave: someone tipped them off. They ${r.text}.`) } };
-  const cc = courtCase(g, w, "Tipped off by our fixer, the port police searched the ship as it made ready to leave", d);
-  return arrest(g2, cc, `The port police, tipped off by our fixer, searched the ship as we made ready to leave and found ${cc.court.what}: seized, and the case goes before ${w.name}'s court.`);
+  const cc = courtCase(g, w, "Tipped off by our fixer, the port police searched the ship as it made ready to leave", d, r.lots);
+  return arrest(g2, cc, `The port police, tipped off by our fixer, searched the ship as we made ready to leave and found ${cc.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`);
 }
 
 /** Police met in space: a ship carrying contraband is boarded on 2D at or under the Law Level, and searched. Null if not. */
@@ -435,8 +499,8 @@ export function policeBoard(g: GameState, w: World, d: Dice, date: string): Game
   if (!contrabandAboard(g, w).length || d.roll(2) > w.profile.law) return null;
   const r = search(g, w, 0, d);
   if (!r.found) return { ...g, ship: { ...g.ship, log: logged(g, `A police vessel boarded and searched us. They ${r.text}.`, date) } };
-  const cc = courtCase(g, w, "A police vessel boarded and searched the ship", d);
-  return arrest(g, cc, `A police vessel boarded and searched us, and found ${cc.court.what}: seized, and the case goes before ${w.name}'s court.`, date);
+  const cc = courtCase(g, w, "A police vessel boarded and searched the ship", d, r.lots);
+  return arrest(g, cc, `A police vessel boarded and searched us, and found ${cc.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`, date);
 }
 
 /** A sentence, for the court's card and the log. */

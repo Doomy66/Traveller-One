@@ -16,6 +16,7 @@
  *
  * Rolls are seeded by the game and the period, so reloading changes nothing.
  */
+import { runningSoftware } from "./software";
 import { seededRandom } from "@chargen/engine/dice";
 import { addDays, addTask, now, writeGame, type GameState } from "./game";
 import { dayOf } from "./universe";
@@ -255,7 +256,9 @@ export function hoursText(hours: number): string {
 
 /** The DM a repair is rolled with: the repairer's skill and EDU, an awkward ship's quirk, and the crew's morale. */
 function repairDM(g: GameState, r: ReturnType<typeof repairerFor>): number {
-  return r.skill + (r.who?.dm.EDU ?? 0) + ((g.ship.quirks ?? []).includes("repairs") ? -1 : 0) + moraleDM(g);
+  // Auto-Repair with repair drones aboard (Core p161): its level as a DM to the repair.
+  const auto = SHIP.repairDrones ? runningSoftware(g).autoRepair ?? 0 : 0;
+  return r.skill + (r.who?.dm.EDU ?? 0) + ((g.ship.quirks ?? []).includes("repairs") ? -1 : 0) + moraleDM(g) + auto;
 }
 
 /**

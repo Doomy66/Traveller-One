@@ -204,6 +204,13 @@ export interface CombatShip {
   /** Ship software (Core p161): Fire Control/n, DM+n to the gunners' attacks each round; Evade/n, DM-n to every attack on the ship. */
   fireControl?: number;
   evade?: number;
+  /**
+   * High Guard's software (pp72-75), by level: Advanced Fire Control (DM to every attack, not with Fire Control's),
+   * Launch Solution (DM to our salvoes), Electronic Warfare (DM to our electronic warfare), Broad Spectrum EW (jams
+   * every salvo within Long range by itself), Battle System (DM to Tactics), Auto-Repair (DM to repairs; repair
+   * drones aboard). Virtual Gunner and Virtual Crew take posts, so they show in the crew (playerShip).
+   */
+  soft?: { afc?: number; launch?: number; ew?: number; bsew?: boolean; battle?: number; autoRepair?: number };
   /** Reloads in the magazine: sand canisters and missiles beyond those in the turrets, and other ordnance by type. */
   stores?: Stores;
   /** Point defence batteries, and screens (High Guard pp40-43): meson screens and nuclear dampers. */
@@ -387,7 +394,22 @@ export function shipOfDesign(design: Design, name: string, armEmpty: boolean): O
     hold: s.cargoTons, crits: {}, fuelLost: 0, cargoLost: 0, hurt: 0,
     fireControl: design.software?.find((x) => x.software === "fireControl")?.level ?? 0,
     evade: design.software?.find((x) => x.software === "evade")?.level ?? 0,
+    ...softOf((p) => { const x = design.software?.find((y) => y.software === p); return x ? x.level ?? 0 : undefined; },
+      (design.systems ?? []).some((x) => "perTon" in x && x.perTon === "repairDrones")),
   };
+}
+
+/** High Guard's software in a fight, from the levels a ship runs (undefined: not run). */
+function softOf(level: (p: string) => number | undefined, drones: boolean): { soft?: NonNullable<CombatShip["soft"]> } {
+  const soft: NonNullable<CombatShip["soft"]> = {};
+  const n = (p: string) => level(p);
+  if (n("advancedFireControl")) soft.afc = n("advancedFireControl");
+  if (n("launchSolution")) soft.launch = n("launchSolution");
+  if (n("electronicWarfare")) soft.ew = n("electronicWarfare");
+  if (n("broadSpectrumEw") !== undefined) soft.bsew = true;
+  if (n("battleSystem")) soft.battle = n("battleSystem");
+  if (n("autoRepair") && drones) soft.autoRepair = n("autoRepair");
+  return Object.keys(soft).length ? { soft } : {};
 }
 
 /**
@@ -496,7 +518,7 @@ function rosterOf(all: readonly CrewMember[], standing: readonly CrewMember[]): 
 
 /** The player's ship for a fight: its design, with the damage it already carries (hull lost, faults). */
 export function playerShip(designText: string, name: string, crew: readonly CrewMember[],
-  wear: { hullLost: number; faults: readonly (string | { kind: string; mount?: string; destroyed?: boolean })[]; software?: { fireControl?: number; evade?: number } }): CombatShip {
+  wear: { hullLost: number; faults: readonly (string | { kind: string; mount?: string; destroyed?: boolean })[]; software?: Partial<Record<string, number>> }): CombatShip {
   const design = parse(designText)!;
   const base = shipOfDesign(design, name, false);
   // Anyone already out cold from old wounds takes no duty; they are still aboard, and can be hurt again.
@@ -505,9 +527,27 @@ export function playerShip(designText: string, name: string, crew: readonly Crew
     ...base, crew: { ...playerCrew(standing, base.mounts.length), aboard: crew.length }, people: crew.map((m) => m.name), injuries: [],
     roster: rosterOf(crew, standing), ...(out.length ? { down: out } : {}),
   };
-  // Software bought since the ship was built (software.ts).
-  ship.fireControl = Math.max(ship.fireControl ?? 0, wear.software?.fireControl ?? 0);
-  ship.evade = Math.max(ship.evade ?? 0, wear.software?.evade ?? 0);
+  // The software the computer runs now (software.ts runningSoftware: the design's and what was bought, as far as the
+  // bandwidth goes, less what is switched off), in place of the design's own.
+  if (wear.software) {
+    const run = wear.software;
+    ship.fireControl = run.fireControl ?? 0;
+    ship.evade = run.evade ?? 0;
+    const soft = softOf((p) => run[p], (design.systems ?? []).some((x) => "perTon" in x && x.perTon === "repairDrones")).soft;
+    if (soft) ship.soft = soft; else delete ship.soft;
+    // Virtual Gunner (any number of turrets) and Virtual Crew (up to five posts): they take a post where nobody aboard
+    // is better at it, at the package's level as skill and DM (High Guard p75).
+    const virtual = (name: string, n: number) => ({ name, dm: n, skill: n });
+    const better = (h: { skill: number; dm: number } | null, n: number) => !h || h.dm < n;
+    const vg = run.virtualGunner, vc = run.virtualCrew;
+    if (vg !== undefined) ship.crew.gunners = ship.crew.gunners.map((h) => (better(h, vg) ? virtual(`Virtual Gunner/${vg}`, vg) : h));
+    if (vc !== undefined) {
+      let left = 5;
+      if (better(ship.crew.pilot, vc)) { ship.crew.pilot = virtual(`Virtual Crew/${vc}`, vc); left--; }
+      if (left && better(ship.crew.sensors, vc)) { ship.crew.sensors = virtual(`Virtual Crew/${vc}`, vc); left--; }
+      ship.crew.gunners = ship.crew.gunners.map((h) => (left > 0 && better(h, vc) ? (left--, virtual(`Virtual Crew/${vc}`, vc)) : h));
+    }
+  }
   ship.hull = Math.max(1, ship.hullMax - wear.hullLost);
   // Faults stand for critical hits already taken (upkeep.ts; combat/game.ts): each drive fault a point of Thrust
   // (Severity 2 for one, up to 5 for none left), the jump drive disabled (or destroyed), a turret damaged or gone.

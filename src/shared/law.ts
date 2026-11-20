@@ -12,6 +12,13 @@
  *   the Action table (2D + PRI): bounties, agents, and from 10 ships sent to hunt the pirates for months. PRI goes
  *   down 1 every 2D weeks; an attack 6+ parsecs from the last may persuade them the trouble has moved on (p71).
  * - Hunters search near where they were sent: each hour within 3 parsecs of it, a chance of meeting them.
+ * - The ship's name as a pirate (the Drinaxian Companion pp69-70, house rules on how it is earned): every attack that
+ *   becomes known moves it towards that attack's Circumstance DM (0.6 of the old and 0.4 of the new), and it drifts
+ *   back towards nothing by a point every 90 days; it takes two known attacks to make one. One name for every authority: word of a ship travels. It is the
+ *   Circumstance table's DM on the response to each attack: −1 to −4 as "good guys" (from −1 down), +2 for a
+ *   reputation for violence (from +2), +4 for an extremely bad one (from +3.5). Merchants called on to heave to
+ *   weigh it too (house rule): a lenient name makes yielding the safer course, DM+1 or +2; a violent one makes
+ *   running it, DM−2.
  * - Each authority keeps its own (house rule): the Imperium, the Sword Worlds, the Darrians, the Zhodani, other
  *   polities by their allegiance, and each independent or client world on its own. A crime is theirs whose space it
  *   was committed in, whoever the victim; their watch lists, PRI, bounties, hunters and warships act only in their
@@ -34,6 +41,33 @@ export function authorityOf(w: World, u?: Universe): Authority {
   // Non-aligned, client states and the unclaimed: each world answers for itself.
   if (!a || /^(Na|Cs|--|XX)/.test(a)) return { id: `@${w.at}`, name: w.name };
   return { id: a, name: u?.allegianceNames.get(a) ?? a };
+}
+
+/** The ship's name as a pirate now, after drifting back towards nothing a point every 90 days. */
+export function nameNow(g: GameState): number {
+  const n = g.ship.pirateName;
+  if (!n) return 0;
+  const drift = Math.max(0, dayOf(g.date) - dayOf(n.date)) / 90;
+  return Math.sign(n.value) * Math.max(0, Math.abs(n.value) - drift);
+}
+
+/** The Circumstance table's DM for it (p70): −1 to −4 as "good guys", +2 for violence, +4 extremely bad. */
+export function nameDM(g: GameState): number {
+  if ((g.ship.pirateName?.count ?? 0) < 2) return 0;
+  const v = nameNow(g);
+  return v <= -1 ? -Math.min(4, Math.floor(-v)) : v >= 3.5 ? 4 : v >= 2 ? 2 : 0;
+}
+
+/** Words for it. */
+export function nameText(g: GameState): string {
+  const dm = nameDM(g);
+  return dm <= -4 ? "hero-outlaws" : dm <= -2 ? "gentlemen of fortune" : dm === -1 ? "decent robbers" : dm >= 4 ? "butchers" : dm >= 2 ? "violent" : "no name to speak of";
+}
+
+/** The DM a merchant called on to heave to takes from it (house rule): a lenient name +1 or +2, a violent one −2. */
+export function nameYieldDM(g: GameState): number {
+  const dm = nameDM(g);
+  return dm < 0 ? Math.min(2, -dm) : dm > 0 ? -2 : 0;
 }
 
 /** The ship's record with one authority, as stored (old saves kept a single record: see migrateLaw). */
@@ -187,12 +221,17 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     law.pri -= drop;
     lines.push(`Far from our last attack: ${their} authorities think the trouble has moved on (PRI −${drop}).`);
   }
-  // The response (pp69-70).
-  const dice = d6(r) + d6(r), total = dice + portDM(a.port) + a.circumstance + law.pri;
+  // The response (pp69-70), with the name the ship had made before this attack (the Circumstance table's last rows).
+  const name = nameDM(g);
+  const dice = d6(r) + d6(r), total = dice + portDM(a.port) + a.circumstance + name + law.pri;
+  // The attack, known, moves the ship's name.
+  const before = nameText(g), value = Math.max(-4, Math.min(8, nameNow(g) * 0.6 + a.circumstance * 0.4));
+  g = { ...g, ship: { ...g.ship, pirateName: { value, date: g.date, count: (g.ship.pirateName?.count ?? 0) + 1 } } };
+  if (nameText(g) !== before) lines.push(`Word of the ship gets about: ${nameText(g) === "no name to speak of" ? "she has no name to speak of now" : `her name now is as ${nameText(g)}`} (DM${nameDM(g) >= 0 ? "+" : "−"}${Math.abs(nameDM(g))} on the authorities' response to an attack).`);
   law.lastAttack = { at: a.at, date: g.date };
   law.since = g.date;
   if (total < 12) {
-    lines.push(`No response: ${their} authorities let it pass (2D ${dice} + port ${portDM(a.port)} + circumstances ${a.circumstance} + PRI ${law.pri} = ${total}; 12+ provokes one).`);
+    lines.push(`No response: ${their} authorities let it pass (2D ${dice} + port ${portDM(a.port)} + circumstances ${a.circumstance}${name ? ` + our name ${name}` : ""} + PRI ${law.pri} = ${total}; 12+ provokes one).`);
     return { g: withLaw(g, a.auth, law), lines };
   }
   const act = d6(r) + d6(r) + law.pri;

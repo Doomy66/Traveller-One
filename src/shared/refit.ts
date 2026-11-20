@@ -10,7 +10,8 @@
  *
  * What the game offers, because it is what the game models: turrets (their weapons, single to double to triple,
  * pop-up, or a barbette in their place) on the hardpoints, the sensors, the computer, the fuel kit (scoops, processor,
- * extra tankage), and the accommodation (staterooms, low berths, a medical bay). House rules on what the book leaves
+ * extra tankage), the accommodation (staterooms, low berths, a medical bay), and hidden compartments (concealed
+ * ones, up to 5% of the hull, and fuel tank compartments, which take their tons from the tanks: ship.ts holdAndTanks). House rules on what the book leaves
  * open: the yard's tech level caps anything newly fitted; each kind of work is charged as one job (1.1 times what is
  * fitted, or a tenth of what comes out if nothing goes in); nothing is paid back for parts taken out; a refit's time
  * is a tenth of the ship's own build time (Ship-Design's construction days), whatever is done.
@@ -20,15 +21,16 @@
  */
 import { sheet, type Sheet } from "@shipdesign/engine/sheet";
 import { addTask, type GameState } from "./game";
+import { holdAndTanks } from "./ship";
 import type { Design, WeaponChoice, SystemChoice } from "@shipdesign/engine/design";
 import {
   BARBETTES, COMPUTERS, computerRule, FLAT_SYSTEMS, FUEL_SCOOPS, HARDENED_SYSTEMS, JUMP_CONTROL_SPECIALISATION,
-  LOW_BERTH, MOUNTS, PER_TON_SYSTEMS, POP_UP_MOUNTING, SENSORS, STATEROOM, TURRET_WEAPONS,
+  LOW_BERTH, MOUNTS, PER_TON_SYSTEMS, repairDroneTons, POP_UP_MOUNTING, SENSORS, STATEROOM, TURRET_WEAPONS,
   type BarbetteWeapon, type MountKind, type SensorGrade, type TurretWeapon,
 } from "@shipdesign/rules/index";
 
-export type Cat = "weapons" | "sensors" | "computer" | "fuel" | "berths";
-export const CAT_LABEL: Record<Cat, string> = { weapons: "Weapons", sensors: "Sensors", computer: "Computer", fuel: "Fuel kit", berths: "Accommodation" };
+export type Cat = "weapons" | "sensors" | "computer" | "drones" | "fuel" | "berths" | "hidden";
+export const CAT_LABEL: Record<Cat, string> = { weapons: "Weapons", sensors: "Sensors", computer: "Computer", drones: "Repair drones", fuel: "Fuel kit", berths: "Accommodation", hidden: "Hidden compartments" };
 
 /** A kind of component aboard: how many (or tons), what one costs (MCr), its tech level. */
 interface Part { cat: Cat; id: string; label: string; n: number; cost: number; tl: number; unit?: string }
@@ -51,6 +53,11 @@ export interface Fit {
   staterooms: number;
   lowBerths: number;
   medicalBays: number;
+  /** Hidden compartments: concealed (tons, up to 5% of the hull) and in the fuel tanks (tons). */
+  concealedTons: number;
+  fuelCompartmentTons: number;
+  /** Repair drones (High Guard p55): 1% of the hull; Auto-Repair software needs them. */
+  repairDrones: boolean;
 }
 
 const turretOrBarbette = (w: WeaponChoice) => w.kind === "turret" || w.kind === "barbette";
@@ -77,6 +84,9 @@ export function fitOf(d: Design): Fit {
     staterooms: d.staterooms ?? 0,
     lowBerths: d.lowBerths ?? 0,
     medicalBays: sys.reduce((t, x) => t + ("flat" in x && x.flat === "medicalBay" ? x.quantity ?? 1 : 0), 0),
+    concealedTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "concealedCompartment" ? x.tons ?? 0 : 0), 0),
+    fuelCompartmentTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "fuelTankCompartment" ? x.tons ?? 0 : 0), 0),
+    repairDrones: sys.some((x) => "perTon" in x && x.perTon === "repairDrones"),
   };
 }
 
@@ -92,10 +102,14 @@ export function withFit(d: Design, f: Fit): Design {
     else weapons.push(w);
   }
   if (!placed) weapons.unshift(...fitted);
-  const systems: SystemChoice[] = (d.systems ?? []).filter((x) => !("fuelScoops" in x) && !("perTon" in x && x.perTon === "fuelProcessor") && !("flat" in x && x.flat === "medicalBay"));
+  const systems: SystemChoice[] = (d.systems ?? []).filter((x) => !("fuelScoops" in x) && !("perTon" in x && (x.perTon === "fuelProcessor" || x.perTon === "concealedCompartment" || x.perTon === "fuelTankCompartment" || x.perTon === "repairDrones")) && !("flat" in x && x.flat === "medicalBay"));
   if (f.scoops) systems.push({ fuelScoops: true });
   if (f.processorTons > 0) systems.push({ perTon: "fuelProcessor", tons: f.processorTons });
   if (f.medicalBays > 0) systems.push({ flat: "medicalBay", ...(f.medicalBays > 1 ? { quantity: f.medicalBays } : {}) });
+  if (f.concealedTons > 0) systems.push({ perTon: "concealedCompartment", tons: f.concealedTons });
+  if (f.fuelCompartmentTons > 0) systems.push({ perTon: "fuelTankCompartment", tons: f.fuelCompartmentTons });
+  // Sized by the rules (1% of the hull, a ton at least), as the designer leaves them.
+  if (f.repairDrones) systems.push((d.systems ?? []).find((x) => "perTon" in x && x.perTon === "repairDrones") ?? { perTon: "repairDrones" });
   const { weapons: _w, systems: _s, extraFuelTons: _e, staterooms: _r, lowBerths: _l, sensors: _n, ...rest } = d;
   return {
     ...rest,
@@ -141,6 +155,12 @@ function partsOf(d: Design): Part[] {
   if (f.staterooms > 0) add({ cat: "berths", id: "stateroom", label: STATEROOM.label, cost: STATEROOM.cost, tl: 0 }, f.staterooms);
   if (f.lowBerths > 0) add({ cat: "berths", id: "lowBerth", label: LOW_BERTH.label, cost: LOW_BERTH.cost, tl: 0 }, f.lowBerths);
   if (f.medicalBays > 0) add({ cat: "berths", id: "medicalBay", label: FLAT_SYSTEMS.medicalBay.label, cost: FLAT_SYSTEMS.medicalBay.cost, tl: FLAT_SYSTEMS.medicalBay.tl ?? 0 }, f.medicalBays);
+  if (f.repairDrones) {
+    const tons = (d.systems ?? []).reduce((t, x) => t + ("perTon" in x && x.perTon === "repairDrones" ? x.tons ?? 0 : 0), 0) || repairDroneTons(d.hull.tons);
+    add({ cat: "drones", id: `drones:${tons}`, label: `${tons} t of repair drones`, cost: tons * PER_TON_SYSTEMS.repairDrones.costPerTon, tl: PER_TON_SYSTEMS.repairDrones.tl ?? 0 });
+  }
+  if (f.concealedTons > 0) add({ cat: "hidden", id: "concealed", label: "concealed compartment", cost: PER_TON_SYSTEMS.concealedCompartment.costPerTon, tl: 0, unit: "t" }, f.concealedTons);
+  if (f.fuelCompartmentTons > 0) add({ cat: "hidden", id: "fuelCompartment", label: "fuel tank compartment", cost: PER_TON_SYSTEMS.fuelTankCompartment.costPerTon, tl: 0, unit: "t" }, f.fuelCompartmentTons);
   return [...out.values()];
 }
 
@@ -161,6 +181,10 @@ export interface RefitContext {
   low: number;
   /** Weapon faults outstanding (a damaged or destroyed mount). */
   weaponFaults: number;
+  /** Tons stowed in the concealed and the fuel tank compartments, and the concealed tons the ship has off its plan (a quirk). */
+  inConcealed: number;
+  inFuel: number;
+  quirkConcealed: number;
 }
 
 export interface Job { cat: Cat; fit: string[]; out: string[]; cost: number }
@@ -180,6 +204,9 @@ export interface Quote {
   design: Design;
   /** Running power needed (not jumping) before and after. */
   power: [number, number];
+  /** The hold and the tanks before and after, with the fuel tank compartments in the tanks (ship.ts holdAndTanks). */
+  hold: [number, number];
+  tanks: [number, number];
 }
 
 const running = (s: Sheet) => s.powerRequirements.filter((p) => !p.whenJumping).reduce((t, p) => t + p.power, 0);
@@ -206,7 +233,7 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   }
   const design: Design = { ...next0, tl };
   const before = sheet(d), after = sheet(design);
-  const list: Job[] = (["weapons", "sensors", "computer", "fuel", "berths"] as Cat[]).filter((c) => jobs.has(c)).map((c) => {
+  const list: Job[] = (["weapons", "sensors", "computer", "drones", "fuel", "berths", "hidden"] as Cat[]).filter((c) => jobs.has(c)).map((c) => {
     const j = jobs.get(c)!;
     // Removing and installing: 1.1 times the new; only removing: a tenth of the old.
     const mcr = j.fit.length ? j.fitCr * 1.1 : j.outCr * 0.1;
@@ -219,14 +246,18 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   for (const p of after.problems) if (p.severity === "error" && !old.has(p.message)) why.push(p.message);
   const power: [number, number] = [running(before), running(after)];
   if (power[1] > after.powerAvailable && power[1] > power[0]) why.push(`Everything running would need ${power[1]} power; the plant makes ${after.powerAvailable}.`);
-  if (ctx.cargo > after.cargoTons + 1e-9) why.push(`The hold carries ${ctx.cargo} t; the refit leaves room for ${after.cargoTons} t.`);
+  const capWas = holdAndTanks(d, before), capNow = holdAndTanks(design, after);
+  if (ctx.cargo > capNow.cargoCapacity + 1e-9) why.push(`The hold carries ${ctx.cargo} t; the refit leaves room for ${capNow.cargoCapacity} t.`);
+  if (ctx.inConcealed > capNow.concealedTons + ctx.quirkConcealed + 1e-9) why.push(`${ctx.inConcealed} t is stowed in the concealed compartments; the refit leaves ${capNow.concealedTons + ctx.quirkConcealed} t of them. Bring some out first.`);
+  if (ctx.inFuel > capNow.fuelCompartmentTons + 1e-9) why.push(`${ctx.inFuel} t is stowed in the fuel tank compartments; the refit leaves ${capNow.fuelCompartmentTons} t of them. Bring some out first.`);
+  if (capNow.fuelCompartmentTons > capWas.fuelCompartmentTons && capNow.fuelCapacity < 1) why.push("The fuel tank compartments would leave no room for fuel.");
   if (ctx.rooms > (design.staterooms ?? 0)) why.push(`The crew and passengers aboard need ${ctx.rooms} staterooms; the refit leaves ${design.staterooms ?? 0}.`);
   if (ctx.low > (design.lowBerths ?? 0)) why.push(`${ctx.low} low passengers are aboard; the refit leaves ${design.lowBerths ?? 0} low berths.`);
   if (ctx.weaponFaults && jobs.has("weapons")) why.push("A weapon is damaged or destroyed: repair or replace it before refitting the weapons.");
   if (list.length && cost > ctx.credits) why.push(`The account is Cr${(cost - ctx.credits).toLocaleString()} short.`);
   const notes: string[] = [];
-  if (ctx.fuel > after.fuel.total + 1e-9) notes.push(`${Math.round(ctx.fuel - after.fuel.total)} t of fuel will be pumped out: the tanks hold ${after.fuel.total} t after.`);
-  return { jobs: list, cost, days, why, notes, before, after, design, power };
+  if (ctx.fuel > capNow.fuelCapacity + 1e-9) notes.push(`${Math.round(ctx.fuel - capNow.fuelCapacity)} t of fuel will be pumped out: the tanks hold ${capNow.fuelCapacity} t after.`);
+  return { jobs: list, cost, days, why, notes, before, after, design, power, hold: [capWas.cargoCapacity, capNow.cargoCapacity], tanks: [capWas.fuelCapacity, capNow.fuelCapacity] };
 }
 
 /** The mounts a hardpoint can take, the weapons a turret can carry, the computers a refit can fit (the same kind as now). */
@@ -253,7 +284,7 @@ export function refitting(g: GameState): boolean {
 export function orderRefit(g: GameState, q: Quote, shipCostMCr: number, where: string): GameState {
   const price = g.ship.price ?? Math.round(shipCostMCr * 1_000_000);
   const refitValue = (g.ship.refitValue ?? 0) + Math.round((q.after.purchaseCost - q.before.purchaseCost) * 1_000_000);
-  const fuel = Math.min(g.ship.fuel, q.after.fuel.total), unrefined = Math.min(g.ship.unrefined ?? 0, fuel);
+  const fuel = Math.min(g.ship.fuel, q.tanks[1]), unrefined = Math.min(g.ship.unrefined ?? 0, fuel);
   const what = q.jobs.map((j) => `${CAT_LABEL[j.cat].toLowerCase()} (${[j.fit.length ? `fitted ${j.fit.join(", ")}` : "", j.out.length ? `took out ${j.out.join(", ")}` : ""].filter(Boolean).join("; ")})`).join(", ");
   const log = `${g.date} Ordered a refit at ${where}: ${what}. Cr${q.cost.toLocaleString()}, ${q.days} day${q.days === 1 ? "" : "s"} in the yard.`;
   return addTask({ ...g, ship: { ...g.ship, price, refitValue, fuel, ...(g.ship.unrefined !== undefined ? { unrefined } : {}),

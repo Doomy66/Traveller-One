@@ -417,7 +417,8 @@ export function cargoTons(g: GameState): number {
   // Passengers' luggage travels in the hold: a ton each for high passage, 100 kg for middle.
   const n = aboard(g);
   // Basic passengers bedded down in the hold take two tons each.
-  return Math.round((g.ship.hold.reduce((s, l) => s + l.tons, 0) + (g.ship.spares ?? 0) + PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0)
+  // Goods stowed in hidden compartments (contraband.ts) take none of it.
+  return Math.round((g.ship.hold.reduce((s, l) => s + (l.kind === "goods" && l.hidden ? 0 : l.tons), 0) + (g.ship.spares ?? 0) + PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0)
     + basicInHold(g) * BASIC_HOLD_TONS) * 10) / 10;
 }
 
@@ -464,6 +465,7 @@ export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMem
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") return g;
   if (banOf(GOODS.find((x) => x.d66 === lot.d66)!, w.profile.law) !== null) throw new Error(`${lot.name} can't be sold openly at ${w.name}: only on the black market.`);
+  if (lot.hidden === "fuel" && g.ship.fuel > SHIP.fuelCapacity * 0.25 + 1e-9) throw new Error(`The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.`);
   const v = saleValue(g, u, w, crew, lot);
   const gain = v.total - lot.paid * lot.tons;
   const sold: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index), tradedAt: tradedHere(g, w),
