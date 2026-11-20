@@ -94,6 +94,8 @@ export interface Task {
   spares?: number;
   condition?: number;
   log?: string;
+  /** Its outcome rests on a crew member's check (a repair, a skim): its log line goes up on the bridge HUD when it ends (withHud). */
+  hud?: boolean;
 }
 
 export interface Busy {
@@ -137,7 +139,9 @@ export function fastForwarding(g: GameState): { trip: boolean; jump: boolean; bu
   return {
     trip: !!t && t.km >= 1000 && t.realMs < Math.round(t.hours * 3_600_000) * 0.99 && progress(t) < 1,
     jump: !!j && j.realMs < j.hours * 3_600_000 * 0.99 && jumpProgress(j) < 1,
-    busy: !!b && (b.rate !== 1 || b.ffUntil !== undefined),
+    // Only until it has reached where it was going: then the busy clock is back to real time (busyHours), whatever the
+    // state still says, and the HUD shows the fast-forward buttons again (it used to keep the stop button up).
+    busy: !!b && (b.ffUntil !== undefined ? busyHours(b) < b.ffUntil - 1e-6 : b.rate !== 1),
   };
 }
 
@@ -335,6 +339,11 @@ export interface ShipState {
   fuel: number;
   /** How much of it is unrefined (DM-2 on the jump roll while there is any). */
   unrefined?: number;
+  /**
+   * What the crew's checks just made of things (house rule): the latest action's outcomes that rest on a skill
+   * roll, shown on the bridge HUD until the next is done (withHud) or dismissed.
+   */
+  hud?: string[];
   /** Busy where it is: refuelling, refining, dealing. */
   busy?: Busy;
   /**
@@ -537,20 +546,44 @@ export function addDays(date: string, days: number): string {
 }
 
 /**
+ * Berthed at a starport, nothing under way: docked, or landed at its port (not out in the wilds). The port's
+ * power and services, paid for in the berthing fee, run the ship, so the plant burns no fuel (house rule).
+ */
+export function berthed(g: GameState): boolean {
+  const l = g.ship.loc;
+  return !g.ship.trip && !g.ship.jump && (l.mode === "docked" || (l.mode === "landed" && !l.site));
+}
+
+/**
  * The state some hours later: the clock on, the power plant's fuel burnt
- * meanwhile (unrefined first), and the fuel processor refining whatever
- * unrefined fuel is left, on its own, at 20 tons a day for each ton of
- * processor (High Guard), wherever the ship is.
+ * meanwhile (unrefined first; none while berthed at a starport), and the fuel
+ * processor refining whatever unrefined fuel is left, on its own, at 20 tons
+ * a day for each ton of processor (High Guard), wherever the ship is.
  */
 export function later(g: GameState, hours: number): GameState {
   const total = g.hour + hours;
   const days = Math.floor(total / 24);
   const h = Math.max(0, hours);
-  const burnt = Math.min(g.ship.fuel, h * SHIP.plantFuelPerHour);
+  const burnt = berthed(g) ? 0 : Math.min(g.ship.fuel, h * SHIP.plantFuelPerHour);
   const raw = Math.max(0, (g.ship.unrefined ?? 0) - burnt);
   const refined = Math.min(raw, h * refineRate());
   return { ...g, date: addDays(g.date, days), hour: total - days * 24,
     ship: { ...g.ship, fuel: g.ship.fuel - burnt, unrefined: raw - refined } };
+}
+
+/** Lines as the HUD shows them: without the date the log puts first. */
+const hudLine = (l: string) => l.replace(/^\d{3}-\d{4} /, "");
+
+/**
+ * Put outcomes that rest on the crew's skill on the bridge HUD (ship.hud): added to what is there, or, with `fresh`,
+ * in place of it (a new action is done: the last one's outcomes go). They stay until the next action is done or the
+ * HUD's notice is dismissed.
+ */
+export function withHud(g: GameState, lines: readonly string[], fresh = false): GameState {
+  const was = fresh ? [] : g.ship.hud ?? [];
+  const next = [...was, ...lines.map(hudLine).filter((l) => l && !was.includes(hudLine(l)))].slice(-12);
+  if (!next.length) { if (!g.ship.hud) return g; const { hud: _h, ...ship } = g.ship; return { ...g, ship }; }
+  return { ...g, ship: { ...g.ship, hud: next } };
 }
 
 export const WAIT_REFINING = "Waiting for the fuel to refine";
@@ -643,12 +676,13 @@ export function settled(g: GameState): GameState | null {
     // Out of jump space, wherever the rolls put the ship. The clock moves on first, so the week's
     // fuel burn and refining are kept (taking the ship from before it would undo them).
     const moved = later(g, j.hours);
-    const { jump: _done, ...ship } = moved.ship;
+    // A ship we had targeted (chase.ts) was in the system we left: she goes from our list with it.
+    const { jump: _done, target: _t, chase: _c, ...ship } = moved.ship;
     const a = j.arrival;
-    return {
+    return withHud({
       ...moved, at: a.at,
       ship: { ...ship, loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks } },
-    };
+    }, [a.summary, ...a.checks], true);
   }
   const b = g.ship.busy;
   if (b) {
@@ -671,15 +705,20 @@ export function settled(g: GameState): GameState | null {
       log: [...done.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500),
       ...(plot ? { plot } : {}),
     };
-    if (rest.length) return { ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } };
+    // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
+    const hudDone = done.filter((k) => k.hud && k.log).map((k) => k.log!);
+    const shown = (s: GameState) => (hudDone.length ? withHud(s, hudDone, true) : s);
+    if (rest.length) return shown({ ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } });
     const { busy: _done, ...ship } = at.ship;
-    return { ...at, ship: { ...ship, ...results } };
+    return shown({ ...at, ship: { ...ship, ...results } });
   }
   const t = g.ship.trip;
   if (!t || progress(t) < 1) return null;
   // The clock first, then the ship as it is after it (the trip's fuel burn and refining kept).
   const moved = later(g, t.hours);
-  const { trip: _done, ...ship } = moved.ship;
+  // Docked or landed, we have given up on any ship we had targeted (chase.ts): she leaves our list.
+  const berthing = t.to.mode === "docked" || t.to.mode === "landed";
+  const { trip: _done, ...ship } = berthing ? (({ target: _t, chase: _c, ...rest }) => rest)(moved.ship) : moved.ship;
   // A landing's Pilot check: logged, and a failure has knocked the hull about.
   let log = t.check ? [`${moved.date} Landing: ${t.check}${t.damage ? `; a hard landing, ${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : ""}.`, ...(ship.log ?? [])].slice(0, 500) : ship.log;
   if (t.tcLog) log = [`${moved.date} ${t.tcLog}`, ...(log ?? [])].slice(0, 500);
@@ -689,6 +728,11 @@ export function settled(g: GameState): GameState | null {
   const hold = seize.size ? ship.hold.filter((l) => !(l.kind === "goods" && seize.has(l.d66))) : ship.hold;
   const condition = t.damage ? Math.max(0, ship.condition - t.damage / SHIP.hullPoints) : ship.condition;
   let arrived: GameState = { ...moved, ship: { ...ship, loc: t.to, condition, log, hold, ...(t.law?.court ? { court: t.law.court } : {}) } };
+  // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.
+  arrived = withHud(arrived, [
+    ...(t.check ? [`Landing: ${t.check}${t.damage ? `; a hard landing, ${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : ""}.`] : []),
+    ...(t.law?.log ?? []),
+  ], true);
   if (t.law?.searchHours) arrived = addTask(arrived, { label: "Searched by the port police", hours: t.law.searchHours });
   // Customs inspect the ship once it is in: the ship can't leave until they are done.
   return t.customs ? addTask(arrived, { label: "Customs inspection", hours: 1 + dice(1) }) : arrived;

@@ -41,6 +41,16 @@ export interface WorldLook {
   /** The starport's class (A to X) and the world's population digit, for what stands round the ship when landed. */
   portClass: string;
   population: number;
+  /** The world's own number for its starport's look (from its PlanetHex seed), and its tech level. */
+  portSeed: number;
+  tl: number;
+}
+
+/** A number from a world's seed, the same every time: what its starports look like. */
+export function portSeedOf(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  return (h >>> 0) % 2147483647;
 }
 
 const PLATE = 1024;
@@ -222,6 +232,7 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promi
     surface, scale: Math.max(0.35, Math.min(1.25, km / 12800)), rim, belt,
     primary: system.stars.primary, rotationHours: detail.rotationHours, diameterKm: km,
     atmosphere: atm, ground, port: plate.port, portClass: w.uwp![0] ?? "X", population: profile?.population ?? 0,
+    portSeed: portSeedOf(w.seed), tl: profile?.tech ?? 8,
   };
 }
 
@@ -283,7 +294,7 @@ function giantLook(scene: B.Scene, system: StarSystem, g: Body): WorldLook {
   return {
     surface: tex, scale: Math.max(0.35, Math.min(2.2, km / 12800)), rim: large ? new B.Color3(0.6, 0.5, 0.35) : new B.Color3(0.35, 0.55, 0.9),
     belt: false, primary: system.stars.primary, rotationHours: 10, diameterKm: km,
-    atmosphere: 15, ground: new B.Color3(0.5, 0.45, 0.4), port: null, portClass: "X", population: 0,
+    atmosphere: 15, ground: new B.Color3(0.5, 0.45, 0.4), port: null, portClass: "X", population: 0, portSeed: 0, tl: 0,
   };
 }
 /** Light colour for a star's spectral class. */

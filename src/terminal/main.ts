@@ -17,7 +17,7 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now } from "../shared/game";
+import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
@@ -432,7 +432,14 @@ const chaseLog = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.shi
  */
 const chaseTick = () => {
   const g = game, u = universe, tg = g?.ship.target;
-  if (!g || !u || !tg || g.ship.combat || g.ship.jump || g.at !== tg.at) return;
+  if (!g || !u || !tg || g.ship.combat || g.ship.jump) return;
+  // In another system: she's no longer ours to follow (a save from before jumping dropped her).
+  if (g.at !== tg.at) {
+    const { target: _t, chase: _c, ...ship } = g.ship;
+    game = { ...g, ship };
+    writeGame(game);
+    return;
+  }
   const { hr } = nowSystem(g);
   const known = identified({ id: tg.id, transponder: tg.transponder } as Contact, g, crew);
   const who = known ? `The ${tg.name}` : "The ship we were following", her = known ? `the ${tg.name}` : "the ship";
@@ -842,7 +849,8 @@ function piloting(): () => void {
     // Under way: anywhere but where it's already going, as a change of course (not mid-docking or landing).
     if (trip) {
       if (samePlace(trip.to, to, bodies)) return "";
-      if (trip.km < LOCAL_KM) return `<button type="button" class="act" disabled>${label}</button>`;
+      // Mid-docking or landing (a short hop to a berth), not keeping station on a ship or closing on her.
+      if (trip.km < LOCAL_KM && !trip.escort && !trip.path) return `<button type="button" class="act" disabled title="Docking or landing: wait until it's done">${label}</button>`;
       return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}">${label} · ${travelLabel(changeCourse(trip, to, system, bodies).hours)}</button>`;
     }
     if (samePlace(loc, to, bodies)) return "";
@@ -973,13 +981,13 @@ function piloting(): () => void {
     const blocked = gNow.ship.combat ? "In a fight: the ship manoeuvres at Weapons"
       : gNow.ship.court && !tNow ? "The court must be heard first"
       : !tNow && holdsShip(gNow) ? `Busy: ${busyText(gNow)}`
-      : tNow && tNow.km < LOCAL_KM && !tNow.escort ? "Docking or landing: wait until it's done"
+      : tNow && tNow.km < LOCAL_KM && !tNow.escort && !tNow.path ? "Docking or landing: wait until it's done"
       : !tNow && (loc.mode === "docked" || loc.mode === "landed") ? "From a berth: lift off or undock first"
       : null;
     let act = "";
     if (!isTarget) {
       act = `<button type="button" class="act" data-target="${esc(id)}">Target her</button>
-        <p class="m">Her course from now on is fixed: she stays in our list, where she is, until she docks, lands or jumps out, or we drop her.</p>`;
+        <p class="m">Her course from now on is fixed: she stays in our list, where she is, until she docks, lands or jumps out, or we drop her or set another course.</p>`;
     } else {
       const end = tg!.track.end;
       const ends = end.kind === "jump" ? `She jumps out at the limit ${when(end.at)}.` : end.kind === "dock" ? `She docks at ${esc(end.where ?? "the highport")} ${when(end.at)}.`
@@ -1000,7 +1008,8 @@ function piloting(): () => void {
       else if (stage === "close") act = `<p>A kilometre off her, keeping station. Hail her, or worse, at Weapons.</p>`;
       else if (stage === "hailed") act = `<p>She has hailed us: answer above.</p>`;
       act += `<p class="m">${ends}</p>
-        ${ch ? `<button type="button" class="small" id="chase-off">Break off the chase</button> ` : ""}<button type="button" class="small" id="target-drop">Drop the target</button>`;
+        ${ch ? `<button type="button" class="small" id="chase-off">Break off the chase</button>` : `<button type="button" class="small" id="target-drop">Drop the target</button>`}
+        <p class="m">Setting any other course gives her up too.</p>`;
     }
     return `<p class="world"><b>${known ? esc(c.name) : "Unidentified ship"}</b>${known ? ` <span class="m">${esc(c.kind)}, ${c.tons} t</span>` : ""}${isTarget ? ` <span class="m">targeted</span>` : ""}</p>
       <dl><dt>From ship</dt><dd>${kmLabel(km)} <span class="m">${rangeBand(km)}</span></dd>
@@ -1042,6 +1051,8 @@ function piloting(): () => void {
         <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t${fuelSplit(g)}</dd>
         <dt>Credits</dt><dd>Cr${g.ship.credits.toLocaleString()}</dd>
       </dl>
+      ${game!.ship.chase && game!.ship.target ? `<p>Chasing the ${esc(game!.ship.target.name)}. <button type="button" class="small" id="chase-off-ship">Break off the chase</button></p>
+        <p class="m">Or set another course: that gives her up too.</p>` : ""}
       ${hereActions}
       <h3>Starport at ${esc(here.name)}</h3>${portInfo}
       ${picked ? "" : `<h3>Go somewhere</h3><p class="note">Click a world, gas giant, moon or the highport to go there: into orbit, to land at its starport, or to dock; or a ship, to chase her. Moons and the highport show once zoomed in.</p>`}
@@ -1089,8 +1100,9 @@ function piloting(): () => void {
         // Show the ship and where it's going, both in view, as the course is set.
         frameCourse(positionOf(to, system, bodies));
         const next = tNow ? newCourse(gNow, trip) : setOff(gNow, trip);
-        const { chase: _ended, ...ship } = next.ship;
-        writeGame({ ...next, ship });
+        // Another course gives up on any ship we had targeted: the chase and the target both end.
+        const { chase: _ended, target: dropped, ...ship } = next.ship;
+        writeGame({ ...next, ship: { ...ship, ...(dropped ? { log: chaseLog(next, `Gave up on the ${dropped.name}.`) } : {}) } });
       });
     }
     // The picked ship: target her, intercept her, close in, break off, drop her; and our answer to her hail.
@@ -1116,10 +1128,10 @@ function piloting(): () => void {
       return { ...r, ship: { ...r.ship, log: chaseLog(r, `Set an intercept on the ${tg.name}: beside her in ${travelLabel(ch.hours!)}.`) } };
     }));
     side.querySelector<HTMLButtonElement>("#close-in")?.addEventListener("click", () => chaseAct((g) => closeIn(g)));
-    side.querySelector<HTMLButtonElement>("#chase-off")?.addEventListener("click", () => chaseAct((g) => {
+    for (const b of side.querySelectorAll<HTMLButtonElement>("#chase-off, #chase-off-ship")) b.addEventListener("click", () => chaseAct((g) => {
       const s = g.ship.trip && (g.ship.trip.path || g.ship.trip.escort) ? stopHere(g) : g;
-      const { chase: _c, ...ship } = s.ship;
-      return { ...s, ship: { ...ship, log: chaseLog(s, "Broke off the chase.") } };
+      const { chase: _c, target: tg, ...ship } = s.ship;
+      return { ...s, ship: { ...ship, log: chaseLog(s, `Broke off the chase${tg ? ` of the ${tg.name}` : ""}.`) } };
     }));
     side.querySelector<HTMLButtonElement>("#target-drop")?.addEventListener("click", () => chaseAct((g) => {
       const s = g.ship.trip && (g.ship.trip.path || g.ship.trip.escort) ? stopHere(g) : g;
@@ -2543,7 +2555,7 @@ function wireFuel(root: HTMLElement, opts: readonly FuelOption[]): void {
       // Skimming a gas giant is a Pilot check: a failure costs an hour and a hull point (piloting.ts).
       const skim = o.task === "Skimming fuel" ? pilotCheck(g1, crew) : null;
       writeGame(addTask(g1, { label: o.task, hours: o.hours() + (skim && !skim.ok ? 1 : 0), fuel: o.fuel, unrefined: o.unrefined,
-        ...(skim ? { log: `${g1.date} Skimming: ${skim.text}${skim.ok ? "" : "; buffeted hard, 1 hull point lost"}.`, ...(skim.ok ? {} : { condition: -1 / SHIP.hullPoints }) } : {}) }));
+        ...(skim ? { hud: true, log: `${g1.date} Skimming: ${skim.text}${skim.ok ? "" : "; buffeted hard, 1 hull point lost"}.`, ...(skim.ok ? {} : { condition: -1 / SHIP.hullPoints }) } : {}) }));
     });
   }
 }
@@ -3435,6 +3447,8 @@ loadUniverse().then(async (u) => {
   // An old save's single record of the law goes to the authority where it began (law.ts).
   if (game.ship.law) { game = migrateLaw(game, u); writeGame(game); }
   // A chase from before targets were kept (chase.ts): dropped; any course it set is flown to its end.
+  // A save from before docking or landing dropped the target: berthed, with no chase under way, she goes.
+  if (game.ship.target && !game.ship.chase && berthed(game)) { const { target: _t, ...ship } = game.ship; game = { ...game, ship }; writeGame(game); }
   if (game.ship.chase && !("stage" in game.ship.chase)) { const { chase: _old, ...ship } = game.ship; game = { ...game, ship }; writeGame(game); }
   showWhere();
   // The crew: rolled once by Char-Gen from the game's seed, then kept.

@@ -292,14 +292,14 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   const span = hoursText(hours);
   const text = `${name} is on it: ${span}. The bridge HUD can fast-forward; the outcome goes in the log.`;
   if (effect < 0) {
-    return { g: addTask(g, { label, hours, repairing: faultId, log: `${g.date} ${name} spent ${span} on the ${FAULT_NAME[f.kind]} and could not fix it (${r.label} check failed by ${-effect}).` }), text };
+    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${name} spent ${span} on the ${FAULT_NAME[f.kind]} and could not fix it (${r.label} check failed by ${-effect}).` }), text };
   }
   // The worse the damage, the more parts it takes: Severity past the first counts against the Effect (Core p159).
   const need = sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1));
   if (need > g.ship.spares) {
-    return { g: addTask(g, { label, hours, repairing: faultId, log: `${g.date} ${name} found the fault in the ${FAULT_NAME[f.kind]}, but mending it needs ${need} t of spare parts and the ship had ${g.ship.spares} t.` }), text };
+    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${name} found the fault in the ${FAULT_NAME[f.kind]}, but mending it needs ${need} t of spare parts and the ship had ${g.ship.spares} t.` }), text };
   }
-  return { g: addTask(g, { label, hours, repairing: faultId, fixFault: faultId, spares: -need,
+  return { g: addTask(g, { label, hours, hud: true, repairing: faultId, fixFault: faultId, spares: -need,
     log: `${g.date} ${name} repaired the ${FAULT_NAME[f.kind]} in ${span}${need ? `, using ${need} t of spares` : ", a clean job that needed no spares"}.` }), text };
 }
 
@@ -317,7 +317,7 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
   const d = dice(g.ship.crewSeed, g.date, "hull", attempt);
   let fixed = 0;
   for (let i = 0; i < points; i++) if (d(2) + r.skill + Math.max(r.who?.dm.INT ?? 0, r.who?.dm.EDU ?? 0) + moraleDM(g) >= 6) fixed++;
-  return { g: addTask(g, { label: "Patching the hull", hours: points, condition: fixed / SHIP.hullPoints, spares: -fixed,
+  return { g: addTask(g, { label: "Patching the hull", hours: points, hud: true, condition: fixed / SHIP.hullPoints, spares: -fixed,
     log: `${g.date} ${r.who?.name ?? "Nobody"} patched ${fixed} of ${points} hull points in ${points} h.` }),
     text: `${r.who?.name ?? "Nobody"} is patching the hull: ${points} hour${points === 1 ? "" : "s"}.` };
 }

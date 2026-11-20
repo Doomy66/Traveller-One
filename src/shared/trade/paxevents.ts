@@ -27,7 +27,7 @@ import { skillOf, type CrewMember } from "../crew";
 import { dayOf, parsecs, type World } from "../universe";
 import { SHIP } from "../ship";
 import { moraleDM } from "../payroll";
-import type { GameState, Passenger } from "../game";
+import { withHud, type GameState, type Passenger } from "../game";
 import { aboard, stewardsNeeded, stewardsOf, PASSAGE_NAME } from "./passengers";
 
 /** The ship's standing with passengers. `value` was set on `date`; it drifts back towards 0 from then. */
@@ -179,7 +179,10 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
   if (!lines.length) return g;
   const was = paxRepNow(g0), now = paxRepNow(g);
   if (Math.trunc(was) !== Math.trunc(now)) say(`The ship's name with passengers is now ${paxRepText(g)} (DM${sign(Math.trunc(now))} to high and middle passengers).`);
-  return { ...g, ship: { ...g.ship, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, 500) } };
+  // On the bridge HUD with the rest of the arrival: everything here rests on the crew's checks, bar the lottery.
+  const hudLines = lines.filter((l) => !l.includes("lottery"));
+  const logged = { ...g, ship: { ...g.ship, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, 500) } };
+  return withHud(logged, hudLines);
 }
 
 /** Grant or refuse the waiting refund (Broker page). Refusing costs the ship's name a point. */

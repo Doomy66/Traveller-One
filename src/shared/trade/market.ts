@@ -23,7 +23,7 @@ import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "../uni
 import { bodiesOf, portOf } from "../bodies";
 import { bodyAt } from "../travel";
 import { starportOf } from "../starport";
-import { addDays, addTask, cancelTasks, type GameState, type Lot } from "../game";
+import { addDays, addTask, cancelTasks, withHud, type GameState, type Lot } from "../game";
 import { spanD } from "../rules";
 import { SHIP } from "../ship";
 import { skillOf, readCrew, type CrewMember } from "../crew";
@@ -834,9 +834,11 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
         log = [`${g0.date} ${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} disembarked at ${here.name}.`, ...log];
       }
     }
+    // The revivals rest on the Medic aboard: on the bridge HUD with the rest of the arrival.
+    const revived = log.slice(0, log.length - (g0.ship.log ?? []).length).filter((l) => l.includes("low passenger"));
     // How their trip went: the service, any event, the ship's name with passengers (paxevents.ts).
     g = settleVoyages({ ...g0, ship: { ...g0.ship, log: log.slice(0, 500) } }, here, crew, leaving, lost, (h) => u.byHex.get(h));
-    g = { ...g, ship: { ...g.ship, passengers: (g.ship.passengers ?? []).filter((p) => !leaving.includes(p)) } };
+    g = withHud({ ...g, ship: { ...g.ship, passengers: (g.ship.passengers ?? []).filter((p) => !leaving.includes(p)) } }, [...revived].reverse());
   }
   const due = g.ship.hold.filter((l) => l.kind !== "goods" && l.to === g.at);
   if (!due.length) return leaving.length ? g : null;

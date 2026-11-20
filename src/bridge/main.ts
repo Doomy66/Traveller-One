@@ -19,13 +19,14 @@ import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, UNIVERSE_REV_KEY 
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
-import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward } from "../shared/game";
+import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
-import { lookOf, wildLookOf, surfaceWorker, type WorldLook } from "./world";
+import { lookOf, wildLookOf, surfaceWorker, portSeedOf, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
 import { planetDetail } from "@planethex/gen/detail";
 import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starportOf } from "../shared/starport";
+import { parseUwp } from "@planethex/planet";
 import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, shipPlace, type Location } from "../shared/travel";
 import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } from "../shared/traffic";
 import { buildShips } from "./ships";
@@ -515,8 +516,8 @@ async function main(): Promise<void> {
       preview = { style: previewNext, seed: Math.random() * 1000, start: performance.now(), ms: 15000 };
       previewNext = (previewNext + 1) % JUMP_STYLES.length;
     });
-    const highport = buildHighport(scene);
-    for (const m of highport.root.getChildMeshes()) space.addOutside(m);
+    const highport = buildHighport(scene, space.addOutside);
+    if (import.meta.env.DEV) (window as unknown as { __highport: unknown }).__highport = highport;
     if (DEV_OLD.has("windows")) (scene.getMaterialByName("hpWindows") as B.StandardMaterial).disableLighting = false;
     const streaks = buildStreaks(scene);
     const skim = buildSkim(scene, space, camera, windowMiddle(camera.position, shell.glass, layout.view.pitch));
@@ -755,6 +756,11 @@ async function main(): Promise<void> {
       streaks.setSpeed(kms <= 0 ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)));
       const f = t ? tripAlong(t, p) : 0;
       const docked = t ? (t.from.mode === "docked" && f < 0.002) || (t.to.mode === "docked" && f > 0.998) : g.ship.loc.mode === "docked";
+      // Each world's highport its own (highport.ts), built when first docked at.
+      if (docked) {
+        const hw = u.byHex.get(g.at), prof = hw ? parseUwp(hw.uwp) : null;
+        if (hw) highport.setStation({ seed: portSeedOf(hw.seed), cls: starportOf(hw.uwp, hw.seed).cls, pop: prof?.population ?? 0, tl: prof?.tech ?? 8 });
+      }
       highport.setVisible(docked);
       // The downport, seen from the highport or from orbit round the main world.
       const atMain = v.body.main && !t && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "orbit");
@@ -796,7 +802,7 @@ async function main(): Promise<void> {
       if (!w) return;
       // A fast-forward under way: its button becomes a stop button (a second press stops it).
       const ffing = fastForwarding(g);
-      const stopBtn = `<button type="button" class="ffstop" title="Stop the fast-forward: back to real time">&#x23F9;</button>`;
+      const stopBtn = `<button type="button" class="ffstop" title="Stop the fast-forward: back to real time"><span class="sq"></span></button>`;
       const s = systemFor(g);
       const t = g.ship.trip;
       let body = `<div>${describe(g.ship.loc, s.bodies)}</div><div class="when">${whenOf(g)}</div>`;
@@ -818,10 +824,11 @@ async function main(): Promise<void> {
           <div class="trip">ETA ${whenOf(later(g, t.hours))} · <b>${hms(t.hours * (1 - p))}</b> to go
             ${ffing.trip ? stopBtn : `<button type="button" id="ff" title="Fast-forward to arrival">&#x23E9;</button>`}</div>`;
       }
-      // Everything the ship is busy with, soonest done first, each with a fast-forward to its end.
+      // Everything the ship is busy with, soonest done first, each with a fast-forward to its end. While one runs, the
+      // stop button stands on those it skips through (up to the one picked); those after keep their fast-forward.
       if (g.ship.busy) {
         body += tasksLeft(g.ship.busy).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
-          ${ffing.busy ? stopBtn : `<button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
+          ${ffing.busy && k.end <= (g.ship.busy!.ffUntil ?? Infinity) + 1e-6 ? stopBtn : `<button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
       }
       // The processor refining unrefined fuel, on its own: how long until it is all done, and a button to wait for it.
       // In jump too: the jump's own fuel went at the start, and the processor works on what is left.
@@ -845,6 +852,8 @@ async function main(): Promise<void> {
       if (g.ship.chase?.stage === "hailed" && g.ship.target) body += `<div class="pay">&#x26A0; The ${g.ship.target.name} hails us: answer at Piloting</div>`;
       if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see Piloting</div>`;
       if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${g.ship.ended.why}</div>`;
+      // What the crew's checks made of the last action (game.ts withHud): kept until the next is done, or dismissed.
+      if (g.ship.hud?.length) body += `<div class="notes"><button type="button" id="hudx" title="Dismiss">&#x2715;</button>${g.ship.hud.map((l) => `<div>${l.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</div>`).join("")}</div>`;
       // Passengers aboard, by passage.
       const pax = g.ship.passengers ?? [];
       if (pax.length) {
@@ -881,7 +890,7 @@ async function main(): Promise<void> {
       const paused = g.ship.pausedAt !== undefined;
       // A fight holds the clock: it moves on six minutes a round, and nothing is fast-forwarded until it's over.
       const fighting = !!fight && !fight.outcome;
-      if (fighting) body = body.replace(/\s*<button type="button" (?:id="ff"|class="ffk"|class="ffstop"|id="ffrefine")[^>]*>[^<]*<\/button>/g, "");
+      if (fighting) body = body.replace(/\s*<button type="button" (?:id="ff"|class="ffk"|class="ffstop"|id="ffrefine")[^>]*>(?:<span class="sq"><\/span>|[^<]*)<\/button>/g, "");
       const pauseBar = fighting ? `<div class="pausebar on"><b>Clock held</b> six minutes a round, round ${fight.round || 1}</div>`
         : paused ? `<div class="pausebar on"><b>Paused</b>
         <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button></div>` : "";
@@ -899,6 +908,7 @@ async function main(): Promise<void> {
       else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
       else if (btn.id === "paymortgage") { const next = payMortgage(latest); if (next) writeGame(next); }
       else if (btn.classList.contains("ffstop")) writeGame(stopFastForward(latest));
+      else if (btn.id === "hudx") writeGame(withHud(latest, [], true));
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
       else if (btn.id === "ff") fastForward();
       else if (btn.id === "ffrefine") {
