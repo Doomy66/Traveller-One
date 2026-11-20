@@ -16,6 +16,8 @@
  * - They lock their sensors on first, and repair what is hit.
  * - They break off, and run for good, when their hull is below two-thirds, their
  *   drive or every weapon is out, or they are clearly outgunned and already hurt.
+ * - In a group, each ship fights on her own as above. Fighters and small craft (no boarders aboard) never dock:
+ *   they shoot. Once half of a group is destroyed or disabled, the rest break off.
  * - Reactions: point defence against missiles, evasive action with the Thrust
  *   they kept, and sand against lasers. A turret uses one weapon type a round
  *   (Core p169), so sand from a turret that has yet to fire costs them its shot:
@@ -65,7 +67,7 @@ export const PIRATES: PirateMind = {
       // A dogfight: everything into it (a point kept to dodge if there's plenty). They press in to clamp on a ship
       // they mean to board and can outfly; otherwise they hold the range and shoot at its drive.
       const them = s.ships.player;
-      const board = them.hull <= them.hullMax * Math.max(0.4, (s.temper ?? foeOf(s.foe).temper).holdAt) && thrust > thrustNow(s, "player");
+      const board = s.ships.pirate.crew.fighters > 0 && them.hull <= them.hullMax * Math.max(0.4, (s.temper ?? foeOf(s.foe).temper).holdAt) && thrust > thrustNow(s, "player");
       s.turns.pirate.intent = { move: board ? "close" : "hold", keep: thrust >= 3 ? 1 : 0, aid: false, board };
       return;
     }
@@ -76,8 +78,10 @@ export const PIRATES: PirateMind = {
       // still under power and in fair shape they stay on, matching its moves and shooting at its drive.
       const them = s.ships.player;
       const boardNow = s.surrendered || thrustNow(s, "player") === 0 || them.hull <= them.hullMax * Math.max(0.4, (s.temper ?? foeOf(s.foe).temper).holdAt);
+      // A fighter has nobody to send across: she holds alongside and shoots.
+      const boarders = s.ships.pirate.crew.fighters > 0;
       s.turns.pirate.intent = { move: boardNow ? "hold" : "close", keep: Math.min(1, thrust), aid: false };
-      if (boardNow) dock(s);
+      if (boardNow && boarders) dock(s);
       return;
     }
     // Close in; once within weapons range, keep a point back to dodge.
@@ -88,7 +92,8 @@ export const PIRATES: PirateMind = {
   attack(s) {
     const hold = holdFire(s);
     if (hold === "away") return null;
-    if (hold) { demand(s); return null; }
+    // Running, they don't call on us to heave to: they just don't shoot.
+    if (hold) { if (!s.fleeing) demand(s); return null; }
     const sh = s.ships.pirate, { used, sanded } = s.turns.pirate, close = bandIndex(s.range) <= bandIndex("short");
     const driveOut = thrustNow(s, "player") === 0;
     // Once the target is hurt, those after a prize fire one aimed shot a round, not every turret: enough to stop it.
@@ -99,7 +104,7 @@ export const PIRATES: PirateMind = {
       if (used.includes(m.id) || sanded.includes(m.id) || !canFire(sh, m) || !sh.crew.gunners[i]) continue;
       if (m.fixed && s.dogfight?.on && !s.dogfight.winner) continue;
       // A laser kept back for point defence if missiles are on their way in.
-      if (s.salvos.some((v) => v.from === "player" && v.seen) && m.groups.some((g) => g.laser) && sh.mounts.filter((x) => !used.includes(x.id) && x.groups.some((g) => g.laser)).length === 1) continue;
+      if (s.salvos.some((v) => v.from === "player" && v.seen && (v.foe ?? s.focus) === s.focus) && m.groups.some((g) => g.laser) && sh.mounts.filter((x) => !used.includes(x.id) && x.groups.some((g) => g.laser)).length === 1) continue;
       for (const [k, g] of m.groups.entries()) {
         if (g.sand) continue;
         // A tractor beam on a ship they can hold: then they can board at leisure (High Guard p34).
@@ -127,7 +132,7 @@ export const PIRATES: PirateMind = {
     // Docked: the boarders go across (Core p175).
     if (s.docked && !s.boarding) board(s);
     // The sensor operator: jam missiles they've seen coming, else a lock, else break ours.
-    const incoming = s.salvos.find((v) => v.from === "player" && v.seen && !v.jammed);
+    const incoming = s.salvos.find((v) => v.from === "player" && v.seen && !v.jammed && (v.foe ?? s.focus) === s.focus);
     if (incoming) jamIt(s, incoming.id);
     else if (!s.locks.pirate && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
     else if (s.locks.player) breakOurs(s);
@@ -152,8 +157,8 @@ export const PIRATES: PirateMind = {
       const sand = manned.find((m) => !turn.used.includes(m.id) && m.groups.some((x) => x.sand) && m.sand > 0);
       if (sand) {
         // Sand from a turret still to fire this round costs its shot.
-        const mine = s.order.indexOf("pirate");
-        const shotToCome = s.step === "attack" && (s.acting < mine || s.order[s.acting] === "pirate") && !turn.sanded.includes(sand.id)
+        const mine = s.order.indexOf(s.focus ?? "e0");
+        const shotToCome = s.step === "attack" && (s.acting < mine || s.order[s.acting] === (s.focus ?? "e0")) && !turn.sanded.includes(sand.id)
           && sand.groups.some((x) => !x.sand) && !holdFire(s);
         if (!shotToCome || me.hull <= me.hullMax * 0.8 || p.called || s.fleeing) return { how: "sand", mount: sand.id };
       }
@@ -166,7 +171,11 @@ export const PIRATES: PirateMind = {
     const sh = s.ships.pirate;
     const hurt = sh.hull < sh.hullMax;
     const armed = sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
-    if (sh.hull < sh.hullMax * (s.temper ?? foeOf(s.foe).temper).breakOff) breakOff(s, "with their hull holed");
+    // A group that has lost half its number to us has had enough.
+    const lost = (s.fallen ?? []).filter((f) => f.outcome === "pirates destroyed" || f.outcome === "pirates disabled").length;
+    const group = (s.fallen ?? []).length + 1 + (s.wing ?? []).length;
+    if (lost && lost * 2 >= group) breakOff(s, `with ${lost === 1 ? "one" : lost} of their ${group} lost`);
+    else if (sh.hull < sh.hullMax * (s.temper ?? foeOf(s.foe).temper).breakOff) breakOff(s, "with their hull holed");
     else if ((sh.crits.mdrive ?? 0) >= 2) breakOff(s, "with their drive damaged");
     else if (!armed) breakOff(s, "with their guns out");
     else if (hurt && firepower(s, "player") > 2 * firepower(s, "pirate")) breakOff(s, "outgunned");

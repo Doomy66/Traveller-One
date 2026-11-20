@@ -843,7 +843,7 @@ async function main(): Promise<void> {
       const fight = g.ship.combat;
       if (fight) body += fight.outcome
         ? `<div class="pay">Fight over: see Weapons</div>`
-        : `<div class="alert">Red alert · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range · see Weapons</div>`;
+        : `<div class="alert">${fight.training ? "Combat training" : "Red alert"} · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range${fight.wing?.length ? `, and ${fight.wing.length} more` : ""} · see Weapons</div>`;
       // Running dark: yellow alert, until the transponder is back on (Weapons).
       if (g.ship.dark && !(fight && !fight.outcome)) body += `<div class="alert yellow">Yellow alert · running dark, transponder off · see Weapons</div>`;
       // An encounter waiting on the captain (Piloting deals with it).

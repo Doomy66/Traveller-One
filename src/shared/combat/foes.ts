@@ -11,6 +11,11 @@
  * - patrols: to search the ship; they seize contraband and fine, more if resisted;
  * - rebels: supplies (spare parts, half the fuel) and a quarter of the credits; amateurs, quick to quit;
  * - terrorists: to do harm; they never hold their fire, and a ship that gives in pays a ransom.
+ *
+ * Groups (house rule): some come with more than one ship (ships.ts wingOf): another of the band, the armed small
+ * craft their ship carries launched as fighters, or a flight of fighters with a patrol. None of it swamps a weak
+ * ship: the group's strength (firepower times toughness, ships.ts strengthOf) is held to a share of ours (`budget`).
+ * The first ship always comes, as she always has; only those with her are held back.
  */
 import { parsecs, type Universe, type World } from "../universe";
 
@@ -51,6 +56,12 @@ export interface Foe {
   refuse?: string;
   /** Outcomes said their own way, "{ship}" for her name (combat/engine.ts outcomeText). */
   outcomes?: Partial<Record<string, string>>;
+  /**
+   * Who comes with the first ship: the chance of each further ship of theirs, one after another; the armed small
+   * craft she carries, launched; a flight of fighters (a design, the chance, how many). The group's strength at most
+   * `budget` times ours.
+   */
+  group?: { budget: number; more?: number[]; craft?: boolean; flight?: { name: string; chance: number; min: number; max: number; callsign: string } };
 }
 
 const PIRATE_SHIPS = [{ name: "Free Trader", weight: 4 }, { name: "Scout/Courier", weight: 3 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }, { name: "Corsair", weight: 1 }];
@@ -63,6 +74,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     comply: "They take as much cargo as they can carry and a quarter of the credits; no shots fired",
     ships: PIRATE_SHIPS, names: ["Black Margin", "Lucky Strike", "Fair Wind", "Quiet Profit", "Red Ledger", "Last Chance", "Rimward Wolf", "Silent Partner", "Cutthroat Bargain", "Night Errand"],
     skill: 1, better: 0.4, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 2 / 3 }, take: { cargo: true, credits: 0.25 },
+    group: { budget: 1.5, more: [0.25, 0.1], craft: true },
   },
   vargr: {
     id: "vargr", label: "Vargr corsairs", they: "the corsairs", craft: "the corsair",
@@ -71,6 +83,8 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     ships: [{ name: "Corsair", weight: 3 }, { name: "Free Trader", weight: 2 }, { name: "Far Trader", weight: 1 }],
     names: ["Ghaerrou's Fang", "Rrugz", "Kforuzeng", "Aeknou Raider", "Thirsting Moon", "Uerrgh", "Long Hunt", "Gvoerz"],
     skill: 1, better: 0.5, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.5 },
+    // A pack: Vargr corsairs seldom hunt alone.
+    group: { budget: 2, more: [0.5, 0.3], craft: true },
   },
   raiders: {
     id: "raiders", label: "Raiders", they: "the raiders", craft: "the raider",
@@ -79,6 +93,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     ships: [{ name: "Corsair", weight: 2 }, { name: "Free Trader", weight: 2 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }],
     names: ["Iron Debt", "Grey Hound", "Harrow", "Starless", "Takeback", "Wolf's Share", "Unpaid Bill"],
     skill: 1, better: 0.5, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.5 },
+    group: { budget: 1.5, more: [0.3, 0.1], craft: true },
   },
   zhodani: {
     id: "zhodani", label: "a Zhodani patrol", they: "the Zhodani", craft: "the Zhodani patrol ship",
@@ -88,6 +103,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     ships: [{ name: "Patrol Corvette", weight: 1 }],
     names: ["Iezhdiapr", "Chtiavlats", "Shtiaplqie", "Zdiedl", "Vlezhdia", "Tlianzh"],
     skill: 2, better: 0.5, temper: { holdAt: 1, stopAt: 0.4, breakOff: 1 / 3, volley: 1 }, take: { cargo: false, credits: 0, search: true },
+    group: { budget: 3, flight: { name: "Kia Heavy Fighter", chance: 0.35, min: 2, max: 3, callsign: "Iezhd" } },
   },
   swordWorlds: {
     id: "swordWorlds", label: "a Sword Worlds patrol", they: "the Sword Worlders", craft: "the Sword Worlds patrol ship",
@@ -97,6 +113,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     ships: [{ name: "Patrol Corvette", weight: 1 }],
     names: ["Hrafnkel", "Sigurd's Oath", "Tyrfing", "Gram", "Skofnung", "Hjalmar", "Dainsleif"],
     skill: 2, better: 0.5, temper: { holdAt: 1, stopAt: 0.4, breakOff: 1 / 3, volley: 1 }, take: { cargo: false, credits: 0, search: true },
+    group: { budget: 3, flight: { name: "Wasp Heavy Fighter", chance: 0.35, min: 2, max: 3, callsign: "Valkyrie" } },
   },
   rebels: {
     id: "rebels", label: "Rebels", they: "the rebels", craft: "the rebel ship",
@@ -105,6 +122,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     ships: [{ name: "Free Trader", weight: 3 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }],
     names: ["Liberty", "Free Voice", "Long March", "Dawn Rising", "The People's Due", "Unbowed"],
     skill: 1, better: 0.25, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.75 }, take: { cargo: false, credits: 0.25, spares: true, fuel: 0.5 },
+    group: { budget: 1.2, more: [0.15] },
   },
   terrorists: {
     id: "terrorists", label: "Terrorists", they: "the terrorists", craft: "the terrorists' ship",
@@ -141,6 +159,8 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     ships: [{ name: "Modular Cutter", weight: 2 }, { name: "Patrol Corvette", weight: 1 }],
     names: ["Vigilant", "Steadfast", "Warden", "Lawgiver", "Sentinel", "Keeper", "Constant", "Resolute"], skill: 2, better: 0.5,
     temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.25, volley: 2 }, take: { cargo: false, credits: 0, arrest: true },
+    // The system's own fighters, up from the highport, with the patrol ship.
+    group: { budget: 3, flight: { name: "Rampart Light Fighter", chance: 0.3, min: 2, max: 4, callsign: "Lance" } },
     outcomes: {
       surrendered: "We surrendered; the patrol boarded and arrested the crew.",
       boarded: "The patrol's marines fought their way aboard and arrested the crew.",
@@ -160,6 +180,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     ships: [{ name: "Patrol Corvette", weight: 3 }, { name: "Corsair", weight: 1 }, { name: "Gazelle", weight: 1 }],
     names: ["Retribution", "Long Arm", "Justice Done", "Nemesis", "Hound of Rhylanor", "Steel Warrant", "Pursuit"],
     skill: 2, better: 0.6, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.3, volley: 2 }, take: { cargo: false, credits: 0, arrest: true },
+    group: { budget: 3, more: [0.35], craft: true },
     outcomes: {
       surrendered: "We surrendered; the hunters boarded and arrested the crew.",
       boarded: "The hunters fought their way aboard and arrested the crew.",

@@ -13,7 +13,7 @@ import { lurk, LURKING } from "../shared/lurk";
 import { gameNow } from "../shared/clock";
 import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
-import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
+import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
@@ -28,11 +28,11 @@ import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
 import { logLine } from "./logicons";
 import { mountCombat, type CombatView } from "./combatview";
-import { hostileFor, foeOf } from "../shared/combat/foes";
-import { startPirates, startAttack, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart } from "../shared/combat/game";
+import { hostileFor, foeOf, type FoeId } from "../shared/combat/foes";
+import { startPirates, startAttack, startTraining, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart, type Training } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance, lootPrize } from "../shared/combat/game";
-import { reportAttack, lawNow, watchText, watchElsewhere, lawShips, authorityOf, migrateLaw, nameDM, nameText } from "../shared/law";
+import { reportAttack, lawNow, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { critEffect, thrustNow, repairable, outcomeText, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
@@ -510,9 +510,10 @@ function closeIn(g: GameState): GameState {
 }
 
 /** The heavier ships the law sends once its usual ones have been beaten (law.ts lawShips), for a fight's start. */
-function lawFleet(g: GameState): { ships?: { name: string; weight: number }[]; temper?: { holdAt: number; stopAt: number; breakOff: number } } {
+function lawFleet(g: GameState, tier?: number): { ships?: { name: string; weight: number }[]; temper?: { holdAt: number; stopAt: number; breakOff: number } } {
   // Warships sent after a ship that has beaten the law's own: they fire everything, and stop only when she surrenders.
-  const ships = universe ? lawShips(g, hereOf(universe, g)) : null;
+  // A tier (Test combat): 0 the usual ships, 1 to 3 the heavier ones.
+  const ships = tier !== undefined ? (tier > 0 ? LAW_TIERS[tier - 1]! : null) : universe ? lawShips(g, hereOf(universe, g)) : null;
   return ships ? { ships, temper: { holdAt: 0, stopAt: 0, breakOff: 0.2 } } : {};
 }
 
@@ -522,21 +523,98 @@ function seededRandom(n: number): () => number {
   return () => ((x = Math.imul(x ^ (x >>> 15), 2246822519) ^ (x + 0x6d2b79f5)) >>> 0) / 4294967296;
 }
 
-/** Developing: a pirate attack now (the Weapons screen's Test combat button): an ambush, or one time in three a distress call's trap. */
-function testCombat(): void {
+/** Combat training's choices (Weapons): who they are, how it starts, the range, their crews and their ships. Kept while the game runs. */
+const TRAIN_FOES: [FoeId, string][] = [["pirates", "Pirates"], ["vargr", "Vargr corsairs"], ["raiders", "Raiders"], ["zhodani", "A Zhodani patrol"],
+  ["swordWorlds", "A Sword Worlds patrol"], ["rebels", "Rebels"], ["terrorists", "Terrorists"], ["patrol", "The system patrol"], ["hunters", "Pirate hunters"],
+  ["merchant", "A merchant: runs, and yields when hurt"]];
+const trainPick: { foe: FoeId; start: Training["start"]; range: string; chosen: boolean; rows: { design: string; count: number }[]; group: "" | "force" | "none"; tier: number; skill: string } =
+  { foe: "pirates", start: "hail", range: "", chosen: false, rows: [{ design: "Free Trader", count: 1 }], group: "", tier: 0, skill: "" };
+
+/** The Combat training sheet (Weapons): drawn when something on it changes, not on the panel's timer. */
+function trainingHtml(): string {
+  const p = trainPick, law = p.foe === "patrol" || p.foe === "hunters";
+  const opt = (v: string, label: string, on: string) => `<option value="${esc(v)}" ${v === on ? "selected" : ""}>${esc(label)}</option>`;
+  const sizes: [string, (t: number) => boolean][] = [["Small craft and fighters", (t) => t < 100], ["Ships", (t) => t >= 100 && t <= 2000], ["Capital ships", (t) => t > 2000]];
+  const designs = (on: string) => sizes.map(([l, f]) => `<optgroup label="${l}">${DESIGNS.filter((d) => f(d.tons)).map((d) => opt(d.name, `${d.name} · ${d.tons.toLocaleString()} t`, on)).join("")}</optgroup>`).join("");
+  const total = p.rows.reduce((t, r) => t + r.count, 0);
+  const starts: [Training["start"], string][] = [["hail", "They hail us"], ["trap", "A trap: they spring it at Close, catching us unawares"], ["demand", "We call on them to heave to"], ["fire", "We open fire without warning"]];
+  const tiers: [string, string][] = [["0", "Their usual ones"], ["1", "Escorts and a mercenary cruiser"], ["2", "Frigates and a battle cruiser"], ["3", "A light cruiser"]];
+  const skills: [string, string][] = [["", "As theirs would be"], ["0", "Green (skill 0)"], ["1", "Trained (skill 1)"], ["2", "Veterans (skill 2)"], ["3", "Elite (skill 3)"]];
+  return `<h3 style="margin-top:0">Combat training</h3>
+    <p class="note">A simulation: the ${esc(SHIP.name)} as she is now (her hull, damage, crew and software) against whoever is chosen. Nothing in it touches the game: no damage, wounds, fuel, ammunition, money, cargo or law is kept, and no time passes. There's no jumping out of it.</p>
+    <fieldset><legend>Them</legend>
+      <label class="row">Who they are <select id="tr-foe">${TRAIN_FOES.map(([v, l]) => opt(v, l, p.foe)).join("")}</select></label>
+      <label class="row">How it starts <select id="tr-start">${starts.map(([v, l]) => opt(v, l, p.start)).join("")}</select></label>
+      <label class="row">Range <select id="tr-range">${opt("", p.start === "trap" ? "Close" : "Medium", p.range)}${(["adjacent", "close", "short", "medium", "long", "veryLong", "distant"] as Band[]).map((b) => opt(b, BAND_NAME[b], p.range)).join("")}</select></label>
+      <label class="row">Their crews <select id="tr-skill">${skills.map(([v, l]) => opt(v, l, p.skill)).join("")}</select></label>
+    </fieldset>
+    <fieldset><legend>Their ships</legend>
+      <label class="row"><input type="radio" name="tr-ships" value="come" ${p.chosen ? "" : "checked"}> As they'd come</label>
+      ${p.chosen ? "" : `<label class="row">Group <select id="tr-group">${opt("", "As the dice and our strength say", p.group)}${opt("force", "A group, whatever our strength", p.group)}${opt("none", "One ship only", p.group)}</select></label>
+        ${law ? `<label class="row">Their ships <select id="tr-tier">${tiers.map(([v, l]) => opt(v, l, String(p.tier))).join("")}</select></label>` : ""}`}
+      <label class="row"><input type="radio" name="tr-ships" value="chosen" ${p.chosen ? "checked" : ""}> These ships</label>
+      ${p.chosen ? `${p.rows.map((r, i) => `<div class="row" style="display:flex;gap:6px;align-items:center;margin:4px 0">
+          <select data-tr-design="${i}">${designs(r.design)}</select>
+          <input type="number" min="1" max="12" value="${r.count}" data-tr-count="${i}" style="width:4em" aria-label="How many">
+          ${p.rows.length > 1 ? `<button type="button" class="small" data-tr-del="${i}" title="Take this line out">×</button>` : ""}</div>`).join("")}
+        ${p.rows.length < 6 && total < 12 ? `<button type="button" class="small" id="tr-add">Add another design</button>` : ""}
+        <p class="m">${total} ship${total === 1 ? "" : "s"}, 12 at most. Small craft come as fighters (a pilot and gunners, nobody to board with); ships with crews to board.</p>` : ""}
+    </fieldset>
+    <p><button type="button" class="act" id="tr-go">Start training</button></p>`;
+}
+
+/** Combat training's sheet wired once (Weapons): each change kept, and the sheet drawn again. */
+function wireTraining(sheet: HTMLElement, redraw: () => void): void {
+  sheet.addEventListener("change", (e) => {
+    const el = e.target as HTMLInputElement, p = trainPick;
+    if (el.id === "tr-foe") { p.foe = el.value as FoeId; p.tier = 0; }
+    else if (el.id === "tr-start") p.start = el.value as Training["start"];
+    else if (el.id === "tr-range") p.range = el.value;
+    else if (el.id === "tr-skill") p.skill = el.value;
+    else if (el.id === "tr-group") p.group = el.value as "" | "force" | "none";
+    else if (el.id === "tr-tier") p.tier = Number(el.value);
+    else if (el.name === "tr-ships") p.chosen = el.value === "chosen";
+    else if (el.dataset.trDesign) p.rows[Number(el.dataset.trDesign)]!.design = el.value;
+    else if (el.dataset.trCount) p.rows[Number(el.dataset.trCount)]!.count = Math.max(1, Math.min(12, Math.round(Number(el.value)) || 1));
+    else return;
+    redraw();
+  });
+  sheet.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
+    if (!b) return;
+    if (b.id === "tr-add") { trainPick.rows.push({ design: trainPick.rows.at(-1)?.design ?? "Free Trader", count: 1 }); redraw(); }
+    else if (b.dataset.trDel) { trainPick.rows.splice(Number(b.dataset.trDel), 1); redraw(); }
+    else if (b.id === "tr-go") startTrainingNow();
+  });
+}
+
+/** Combat training begins (combat/game.ts startTraining): fought at Weapons like any fight. */
+function startTrainingNow(): void {
+  if (!game || game.ship.combat) return;
+  const p = trainPick;
+  writeGame(startTraining(game, crew, { foe: p.foe, start: p.start, ...(p.range ? { range: p.range as Band } : {}),
+    ...(p.chosen ? { ships: p.rows.map((r) => ({ ...r })) } : { ...(p.group ? { group: p.group } : {}), ...(p.tier ? { tier: p.tier } : {}) }),
+    ...(p.skill !== "" ? { skill: Number(p.skill) } : {}) }, Date.now() % 1_000_000));
+  switchTo("gunnery");
+}
+
+/** Developing (window.__pirates() in the console): a real fight now, as an encounter would start one. */
+function devFight(): void {
   if (!game || game.ship.combat || game.ship.jump) return;
+  const seed = Date.now() % 100_000;
   const trap = Math.random() < 1 / 3;
-  // Otherwise pirates or, half the time, a hostile vessel for where the ship is.
   const hostile = !trap && Math.random() < 0.5 && universe ? hostileFor(universe, hereOf(universe, game), Math.random) : null;
-  writeGame(trap ? startFight(game, Date.now() % 100_000, { range: "close", cause: "A pirate's trap (test)", surprise: true })
-    : hostile ? startFight(game, Date.now() % 100_000, { foe: hostile, cause: `${foeOf(hostile).label} (test)` })
-    : startFight(game, Date.now() % 100_000, { cause: "Pirates (test)" }));
+  writeGame(trap ? startFight(game, seed, { range: "close", cause: "A pirate's trap (test)", surprise: true })
+    : hostile ? startFight(game, seed, { foe: hostile, cause: `${foeOf(hostile).label} (test)` })
+    : startFight(game, seed, { cause: "Pirates (test)" }));
   switchTo("gunnery");
 }
 
 /** The fight stood down at Weapons: its outcome applied; jumped out, the jump made. */
 function standDown(g: GameState): GameState {
   const c = g.ship.combat;
+  // Training touches nothing: put away, and that's all.
+  if (c?.training) return closeCombat(g);
   let after = closeCombat(g);
   // The fight's wounds on the crew (injury.ts): the dead leave it, never all of them.
   const hits = c?.ships.player.injuries ?? [];
@@ -2047,7 +2125,7 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
  * comes later.
  */
 /** Weapons's main view: the range plot, or the list of the system's traffic. Kept while the station is revisited. */
-let gunSheet: "plot" | "traffic" = "plot";
+let gunSheet: "plot" | "traffic" | "training" = "plot";
 
 /** The longest "until one comes" wait: a fortnight. */
 const LURK_MAX = 14 * 24;
@@ -2093,6 +2171,13 @@ function gunnery(): () => void {
         combatUi?.dispose(); combatUi = null;
         // What came of it (loot, damage, wounds, a wreck or a prize waiting), from the lines standing down adds to the log: shown here until OK.
         const before = game!, c = before.ship.combat, after = standDown(before);
+        if (c?.training) {
+          const how: Record<string, string> = { "pirates destroyed": "was destroyed", "pirates disabled": "was disabled", "pirates fled": "broke off", "boarders repelled": "cast off", yielded: "struck", escaped: "lost us" };
+          fightResult = { title: `Combat training: ${c.outcome ? outcomeText(c) : "called off"}`, lines: [...(c.fallen ?? []).map((f) => `${f.ship.name} (${f.ship.type}) ${how[f.outcome] ?? "left the fight"}.`),
+            `${c.round} round${c.round === 1 ? "" : "s"}. A simulation: the ship, the crew, the money and the clock are as they were.`] };
+          writeGame(after);
+          return;
+        }
         const old = before.ship.log ?? [], log = after.ship.log ?? [];
         const added = old.length ? log.slice(0, Math.max(0, log.indexOf(old[0]!))) : log;
         const title = c?.outcome ? outcomeText(c) : "The fight is over";
@@ -2126,11 +2211,13 @@ function gunnery(): () => void {
   sheet.className = "panel-body sheet";
   view.append(sheet);
   const showSheet = () => {
-    sheet.hidden = gunSheet !== "traffic";
+    sheet.hidden = gunSheet === "plot";
     const canvas = view.querySelector("canvas");
-    if (canvas) canvas.style.visibility = gunSheet === "traffic" ? "hidden" : "";
+    if (canvas) canvas.style.visibility = gunSheet !== "plot" ? "hidden" : "";
     if (gunSheet === "traffic") sheet.innerHTML = game!.ship.jump ? `<p class="note">In jump space: nothing to see.</p>` : trafficHtml(u, here, game!);
+    if (gunSheet === "training") sheet.innerHTML = trainingHtml();
   };
+  wireTraining(sheet, () => { if (gunSheet === "training") sheet.innerHTML = trainingHtml(); });
   const kmText = (km: number) => km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km` : `${Math.round(km).toLocaleString()} km`;
   // The system as it is now, and the traffic this watch (changes every six game hours).
   let key = "", contacts: Contact[] = [], sys: { system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
@@ -2181,7 +2268,7 @@ function gunnery(): () => void {
         })()}`;
     })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In jump space: nothing to see."}</p>`;
     side.innerHTML = `<h2>Weapons</h2>
-      <nav class="subtabs"><button type="button" data-gsheet="plot" class="${gunSheet === "plot" ? "on" : ""}">Range plot</button><button type="button" data-gsheet="traffic" class="${gunSheet === "traffic" ? "on" : ""}">Traffic</button></nav>
+      <nav class="subtabs"><button type="button" data-gsheet="plot" class="${gunSheet === "plot" ? "on" : ""}">Range plot</button><button type="button" data-gsheet="traffic" class="${gunSheet === "traffic" ? "on" : ""}">Traffic</button><button type="button" data-gsheet="training" class="${gunSheet === "training" ? "on" : ""}">Combat training</button></nav>
       ${atStation("gunnery")}
       <div class="${game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
         <button type="button" class="small" id="transponder">${game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>
@@ -2192,10 +2279,7 @@ function gunnery(): () => void {
       ${detail}
       ${list.length ? `<h3>Ships within 300,000 km</h3><ol class="contacts">${list.map(({ c, km, known }) =>
         `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${known ? esc(c.name) : "<span class=\"loss\">Unidentified</span>"} <span class="m">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}
-      ${import.meta.env.DEV ? `<h3>Developing</h3>
-        <button type="button" class="act" id="testcombat" ${game!.ship.jump ? "disabled" : ""}>Test combat</button>
-        <p class="note">Starts a fight now, as an encounter would: one time in three a false distress call's trap at Close; otherwise pirates, or half the time a hostile vessel for where the ship is (a patrol, corsairs, raiders, rebels or terrorists).</p>` : ""}`;
-    side.querySelector<HTMLButtonElement>("#testcombat")?.addEventListener("click", testCombat);
+      `;
     for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-lurk]")) b.addEventListener("click", () => lieInWait(Number(b.dataset.lurk)));
     side.querySelector<HTMLButtonElement>("#fight-ok")?.addEventListener("click", () => { fightResult = null; showSide(gunTarget); });
     side.querySelector<HTMLButtonElement>("#transponder")?.addEventListener("click", () => {
@@ -2214,7 +2298,7 @@ function gunnery(): () => void {
       attackContact(pick.c, pick.km, b.dataset.attack as "demand" | "fire", Math.atan2(pick.dy, pick.dx));
     });
     for (const t of side.querySelectorAll<HTMLButtonElement>("button[data-gsheet]")) {
-      t.addEventListener("click", () => { gunSheet = t.dataset.gsheet as "plot" | "traffic"; showSheet(); showSide(gunTarget); });
+      t.addEventListener("click", () => { gunSheet = t.dataset.gsheet as "plot" | "traffic" | "training"; showSheet(); showSide(gunTarget); });
     }
   };
   const plot = mountRangePlot(view, () => inGame() ? relative().map(({ c, dx, dy, known }) => ({
@@ -3045,6 +3129,14 @@ function gameSettings(): string {
       <div id="g-shipask" hidden></div>
       <p class="m">${esc(SHIP.type)}: ${SHIP.tons.toLocaleString()} t, Thrust ${SHIP.thrust}, Jump-${SHIP.jump}, fuel ${SHIP.fuelCapacity} t, cargo ${SHIP.cargoCapacity} t${SHIP.streamlined ? ", streamlined" : ""}${SHIP.fuelScoops ? ", fuel scoops" : ""}. Another design reloads both windows. Nobody is hired for it: crew whose post it still has keep it, its other posts show as vacant in Admin (Hire, at a starport), and crew it has no post for wait there for another post or to be let go.</p>
     </fieldset>
+    <fieldset><legend>Quirks</legend>
+      ${Object.values(QUIRKS).map((q) => {
+        const on = (g.ship.quirks ?? []).includes(q.id);
+        const why = q.id === "computer" && !stepComputer(choice.design, on ? -1 : 1) ? (on ? "Her computer is the smallest of its kind already" : "Her computer is the best of its kind already") : "";
+        return `<label class="row" title="${esc(why || q.effect)}"><input type="checkbox" data-quirk="${q.id}" ${on ? "checked" : ""} ${why ? "disabled" : ""}> ${esc(q.name)} <span class="m">${esc(q.effect)}</span></label>`;
+      }).join("")}
+      <p class="m">The Spacecraft Quirks table's Trader column (an older ship's). They belong to this ship: buying another at a yard, or picking a new ship above, gives her the new ship's quirks. An upgraded computer changes the design (her computer one up, or back down), and reloads both windows; severely damaged takes 10% off the hull when it is ticked (repairs put it back).</p>
+    </fieldset>
     <fieldset><legend>Date and time</legend>
       <label class="row">Imperial date <input type="text" id="g-date" value="${g.date}" size="9"></label>
       <label class="row">Time <input type="time" id="g-time" value="${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}"></label>
@@ -3230,6 +3322,21 @@ ${SHIP.name}, its crew, its money and everything done so far will be lost. This 
     await clearStoredUniverse();
     location.reload();
   });
+  // Quirks: ticked on or off. An upgraded computer is in the design; concealed compartments can't go with goods in them.
+  b.querySelectorAll<HTMLInputElement>("input[data-quirk]").forEach((box) => box.addEventListener("change", () => {
+    const id = box.dataset.quirk as QuirkId, on = box.checked, g = game!;
+    const quirks = on ? [...(g.ship.quirks ?? []), id] : (g.ship.quirks ?? []).filter((q) => q !== id);
+    if (!on && id === "smuggling") {
+      const c = compartmentsOf(g), left = c.concealed - Math.max(1, Math.round(SHIP.tons * 0.02));
+      if (c.inConcealed > left + 1e-9) { alert(`${c.inConcealed} t is stowed in the concealed compartments, which would leave ${left} t of them. Bring some out first (Broker).`); box.checked = true; return; }
+    }
+    const condition = on && id === "damaged" ? Math.max(0.3, (g.ship.condition ?? 1) - 0.1) : g.ship.condition;
+    writeGame({ ...g, ship: { ...g.ship, quirks, ...(condition !== undefined ? { condition } : {}) } });
+    if (id === "computer") {
+      const design = stepComputer(readShipChoice().design, on ? 1 : -1);
+      if (design) { writeShipChoice({ design }); location.reload(); }
+    }
+  }));
   // Funds: typed with thousands separators, kept as they are typed.
   moneyInput($<HTMLInputElement>("g-repaid"), (v) => writeGame({ ...game!, ship: { ...game!.ship, mortgageRepaid: Math.max(0, v) } }));
   moneyInput($<HTMLInputElement>("g-credits"), (v) => writeGame({ ...game!, ship: { ...game!.ship, credits: v } }));
@@ -3563,8 +3670,8 @@ loadUniverse().then(async (u) => {
   showPay();
   // A pooling setting changed (from the settings page, when there is one): put in or pay back.
   window.addEventListener("storage", (e) => { if (e.key === SETTINGS_KEY) { poolFunds(); show(current); } });
-  // Developing: start a pirate attack from the console (window.__pirates()).
-  if (import.meta.env.DEV) (window as unknown as { __pirates: () => void }).__pirates = testCombat;
+  // Developing: start a real pirate attack from the console (window.__pirates()).
+  if (import.meta.env.DEV) (window as unknown as { __pirates: () => void }).__pirates = devFight;
   // Developing: pick a ship on Piloting's map by id, as a click on her would.
   if (import.meta.env.DEV) (window as unknown as { __pickContact: (id: string) => void }).__pickContact = (id) => { pilotContact = id; show(current); };
   // Developing: the game as the terminal holds it, and setting it (tests of the chase and the like).

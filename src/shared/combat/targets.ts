@@ -114,7 +114,7 @@ export const MERCHANT: PirateMind = {
 
   actions(s) {
     const sh = s.ships.pirate;
-    const incoming = s.salvos.find((v) => v.from === "player" && v.seen && !v.jammed);
+    const incoming = s.salvos.find((v) => v.from === "player" && v.seen && !v.jammed && (v.foe ?? s.focus) === s.focus);
     if (incoming) jamIt(s, incoming.id);
     else if (!s.locks.pirate && armed(sh) && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
     const worst = (LOCATIONS.filter((l) => l !== "hull" && l !== "cargo" && l !== "fuel" && l !== "crew" && l !== "weapon" && !(l === "jdrive" && (sh.crits[l] ?? 0) >= 3) && (sh.crits[l] ?? 0) > 0) as Location[])

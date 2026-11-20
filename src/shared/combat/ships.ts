@@ -590,10 +590,19 @@ export function pirateShip(r: () => number, foe: Foe = FOES.pirates): CombatShip
   let x = r() * total, pick = ships[0]!;
   for (const p of ships) { if ((x -= p.weight) < 0) { pick = p; break; } }
   const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(pick.name.toLowerCase())) ?? DESIGNS.find((d) => /free trader/i.test(d.name))!;
-  const design = parse(entry.text)!;
-  const base = shipOfDesign(design, foe.names[Math.floor(r() * foe.names.length)]!, true);
+  return crewedShip(entry.text, foe.names[Math.floor(r() * foe.names.length)] ?? "", foe, r, true);
+}
+
+/**
+ * A ship of a design, crewed for their side: a crew at the foe's skill (and one better at its odds), a
+ * characteristic DM of 0 or +1, and raiders aboard to board and to crew a prize (a patrol cutter's marines too).
+ * `armEmpty`: an unarmed design armed as pirates arm her, with a double turret (a pulse laser and a sandcaster).
+ */
+export function crewedShip(text: string, name: string, foe: Foe, r: () => number, armEmpty: boolean): CombatShip {
+  const design = parse(text)!;
+  const base = shipOfDesign(design, name, armEmpty);
   // An unarmed design is armed by its pirates: a double turret, a pulse laser and a sandcaster.
-  if (!base.mounts.length) base.mounts.push({ id: "m0", label: "Double turret 1", groups: [groupOfWeapon("pulseLaser", 1), groupOfWeapon("sandcaster", 1)], sand: 20, missiles: 0, state: "ok" });
+  if (armEmpty && !base.mounts.length) base.mounts.push({ id: "m0", label: "Double turret 1", groups: [groupOfWeapon("pulseLaser", 1), groupOfWeapon("sandcaster", 1)], sand: 20, missiles: 0, state: "ok" });
   // A crew at skill 1 or 2, with a characteristic DM of 0 or +1; raiders aboard to board and to crew a prize.
   const hand = (name: string): Hand => { const skill = foe.skill + (r() < foe.better ? 1 : 0), dm = skill + (r() < 0.4 ? 1 : 0); return { name, dm, skill }; };
   const raiders = 4 + Math.floor(r() * 6);
@@ -605,4 +614,79 @@ export function pirateShip(r: () => number, foe: Foe = FOES.pirates): CombatShip
       aboard: raiders + 3 + base.mounts.length, fighters: raiders, marines: raiders, boarders: hand("their boarders"),
     },
   };
+}
+
+/**
+ * A rough measure of a ship's fighting strength (house rule, for sizing a group: foes.ts): her firepower (dice of
+ * damage a round, a missile rack counted as 4) and one, times what it takes to stop her (her hull, and ten for each
+ * point of armour, which turns light weapons away).
+ */
+export function strengthOf(sh: Pick<CombatShip, "mounts" | "hullMax" | "armour">): number {
+  const fp = sh.mounts.reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.sand ? 0 : g.missile ? 4 * g.count : g.dice * g.count * g.multiple), 0), 0);
+  return (fp + 1) * (sh.hullMax + 10 * sh.armour);
+}
+
+/** A small craft (a fighter, an armed pinnace) on their side: a pilot and a gunner a mount, nobody to board with. Null if she is unarmed. */
+export function craftShip(text: string, name: string, foe: Foe, r: () => number): CombatShip | null {
+  const design = parse(text);
+  if (!design) return null;
+  const base = shipOfDesign(design, name, false);
+  if (!base.mounts.length) return null;
+  const hand = (who: string): Hand => { const skill = foe.skill + (r() < foe.better ? 1 : 0), dm = skill + (r() < 0.4 ? 1 : 0); return { name: who, dm, skill }; };
+  const pilot = hand("her pilot");
+  return {
+    ...base,
+    crew: { pilot, gunners: base.mounts.map((_, i) => (i === 0 && base.tons <= 20 ? pilot : hand(`her gunner${base.mounts.length > 1 ? ` ${i + 1}` : ""}`))),
+      sensors: pilot, engineer: pilot, tactics: pilot, leadership: pilot, aboard: 1 + base.mounts.length, fighters: 0, marines: 0, boarders: pilot },
+  };
+}
+
+/** The design a carried craft's label names (a small craft), if the designer has her. */
+function craftDesign(label: string): { name: string; text: string } | undefined {
+  const l = label.toLowerCase();
+  return DESIGNS.filter((d) => d.tons < 100).sort((a, b) => b.name.length - a.name.length).find((d) => l.includes(d.name.toLowerCase()) || d.name.toLowerCase() === l);
+}
+
+/**
+ * The rest of a group (foes.ts `group`), after the first ship: more ships of the band, then the armed small craft
+ * the first carries (up to four, launched as fighters), then a flight of fighters. Each only while the group's
+ * strength stays within its budget of ours (`force`, for Test combat: every chance taken, no budget).
+ */
+export function wingOf(r: () => number, foe: Foe, lead: CombatShip, ours: number, force = false): CombatShip[] {
+  const g = foe.group;
+  if (!g) return [];
+  const budget = force ? Infinity : g.budget * Math.max(1, ours);
+  let total = strengthOf(lead);
+  const out: CombatShip[] = [], names = new Set([lead.name]);
+  const fits = (sh: CombatShip) => { const x = strengthOf(sh); if (total + x > budget) return false; total += x; return true; };
+  const named = (sh: CombatShip) => { let n = sh.name, k = 2; while (names.has(n)) n = `${sh.name} ${["II", "III", "IV", "V"][k++ - 2] ?? k}`; names.add(n); return { ...sh, name: n }; };
+  for (const [i, p] of (g.more ?? []).entries()) {
+    if (!(force && i === 0) && r() >= p) break;
+    const sh = named(pirateShip(r, foe));
+    if (!fits(sh)) break;
+    out.push(sh);
+  }
+  if (g.craft) {
+    const design = parse(DESIGNS.find((d) => d.name === lead.type)?.text ?? "");
+    for (const c of design?.craft ?? []) {
+      if (c.kind !== "smallCraft") continue;
+      const d = craftDesign(c.label);
+      if (!d) continue;
+      for (let k = 0; k < Math.min(c.quantity ?? 1, 4); k++) {
+        const sh = craftShip(d.text, `${lead.name}'s ${c.label.toLowerCase()}${(c.quantity ?? 1) > 1 ? ` ${k + 1}` : ""}`, foe, r);
+        if (!sh || !fits(sh)) break;
+        out.push(sh);
+      }
+    }
+  }
+  if (g.flight && (force || r() < g.flight.chance)) {
+    const f = g.flight, d = DESIGNS.find((x) => x.name === f.name);
+    const n = f.min + Math.floor(r() * (f.max - f.min + 1));
+    for (let k = 0; d && k < n; k++) {
+      const sh = craftShip(d.text, `${f.callsign} ${k + 1}`, foe, r);
+      if (!sh || !fits(sh)) break;
+      out.push(sh);
+    }
+  }
+  return out;
 }

@@ -157,11 +157,15 @@ export function lawShips(g: GameState, w: World): { name: string; weight: number
   const l = lawNow(g, authorityOf(w)), tons = (l.hunters ?? []).reduce((t, h) => t + h.tons, 0);
   const b = l.beaten ?? 0;
   const tier = Math.max(b >= 5 ? 3 : b >= 3 ? 2 : b >= 1 ? 1 : 0, tons >= 3000 ? 2 : tons >= 1000 ? 1 : 0);
-  if (tier === 0) return null;
-  if (tier === 1) return [{ name: "Gazelle Close Escort", weight: 3 }, { name: "Destroyer Escort", weight: 2 }, { name: "Broadsword Mercenary Cruiser", weight: 1 }];
-  if (tier === 2) return [{ name: "Kinunir Battle Cruiser", weight: 2 }, { name: "Musuna Frigate", weight: 2 }, { name: "Destroyer Escort", weight: 1 }];
-  return [{ name: "Shibash Light Cruiser", weight: 1 }, { name: "Kinunir Battle Cruiser", weight: 1 }];
+  return tier === 0 ? null : LAW_TIERS[tier - 1]!;
 }
+
+/** The heavier ships by tier (lawShips): one, three and five of the law's ships beaten (or the hunters' tonnage). */
+export const LAW_TIERS: readonly { name: string; weight: number }[][] = [
+  [{ name: "Gazelle Close Escort", weight: 3 }, { name: "Destroyer Escort", weight: 2 }, { name: "Broadsword Mercenary Cruiser", weight: 1 }],
+  [{ name: "Kinunir Battle Cruiser", weight: 2 }, { name: "Musuna Frigate", weight: 2 }, { name: "Destroyer Escort", weight: 1 }],
+  [{ name: "Shibash Light Cruiser", weight: 1 }, { name: "Kinunir Battle Cruiser", weight: 1 }],
+];
 
 /** The Advisory DM against the ship at a world's ports (0 to 4): what our attacks there earned, and +1 for a design built for piracy (p76). */
 export const advisoryDM = (g: GameState, w: World) => Math.min(4, (lawNow(g, authorityOf(w)).advisory?.dm ?? 0) + (SHIP.piratical ? 1 : 0));

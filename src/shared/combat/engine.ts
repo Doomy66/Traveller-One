@@ -29,6 +29,13 @@
  * - It ends when one side is destroyed or disabled, the pirates break off out
  *   of sensor range, the player escapes (out of range, or by jump), surrenders,
  *   or loses a boarding (the Core Rulebook's quick rule, p175).
+ * - Several ships on their side (a group, or fighters launched: foes.ts): each has its own range to us, Initiative,
+ *   sensor locks, dogfight and boarding, and acts in its own place in the order. The engine fights one of them at a
+ *   time (the one "in focus", in ships.pirate and the fields beside it); the others wait in `wing`, swapped in to act,
+ *   and the player's target is swapped in for the player's part. Our ship acts once a round for all of them: one
+ *   manoeuvre (against them all), each mount firing once, at whichever is targeted. A ship of theirs out of it
+ *   (destroyed, disabled, fled, struck, lost) leaves the fight; it ends when the last does. Dogfights only when every
+ *   one of them is within Close (house rule: six-second rounds for some and six-minute for others can't be run).
  */
 import { foeOf, outcomeWords, type FoeId } from "./foes";
 import { BANDS, BAND_NAME, LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
@@ -53,6 +60,8 @@ export interface LogLine {
   round: number;
   step: Step;
   side: Side | "both";
+  /** Which of their ships it concerns (a group: its key), for the plot and the log. */
+  foe?: string;
   text: string;
   roll?: Roll;
   /** For the range plot's animations. */
@@ -77,6 +86,8 @@ export interface Salvo {
   flown?: number;
   /** An electronic warfare action has been made against it: only one may be (High Guard p75). */
   jammed?: boolean;
+  /** Which of their ships it is from, or aimed at (a group's key); the one in focus if not said. */
+  foe?: string;
 }
 
 export interface Intent { move: "close" | "open" | "hold"; keep: number; aid: boolean; /** In a dogfight, the pirates mean to clamp on if they win the round. */ board?: boolean }
@@ -157,6 +168,8 @@ export interface Pending {
 export interface CombatState {
   /** Whether the fight paused the game's clock (and so starts it again when it's over), and how it began. */
   heldClock?: boolean;
+  /** Combat training (combat/game.ts startTraining): a simulation; nothing in it touches the game. */
+  training?: boolean;
   /** Our name as pirates, as a merchant we call on to heave to weighs it (law.ts nameYieldDM). */
   nameDM?: number;
   /** A fight we started that a letter of marque covers (marque.ts coverOf): whose letter, and the enemy's. */
@@ -187,8 +200,18 @@ export interface CombatState {
   rolls: number;
   round: number;
   step: Step;
-  /** Who is acting in this step (index into order), and who has finished it. */
-  order: Side[];
+  /** Who is acting in this step (index into order): "player", or one of their ships by its key. */
+  order: string[];
+  /**
+   * Their ships (docs/design.md, fleets). The one in focus (in ships.pirate and the per-ship fields below: range,
+   * bank, moved, initiative and rally of theirs, their turn, the locks, their overload, dogfight, tractor, fleeing,
+   * unchased, docked, boarding, their repairs, bearing) and its key ("e0" the first); the others with their own
+   * fields, waiting; the player's target; and those out of the fight, and how.
+   */
+  focus?: string;
+  wing?: Pair[];
+  target?: string;
+  fallen?: { key: string; ship: CombatShip; outcome: Outcome }[];
   acting: number;
   initiative: Record<Side, number>;
   /** Leadership's Effect, for next round's Initiative. */
@@ -234,7 +257,32 @@ export interface CombatState {
   moved: number;
   /** Rounds the pirates have been running with the player not chasing: two, and they're gone. */
   unchased: number;
+  /** Rounds they have been running with neither ship gaining on the other and nobody hit: ten, and they slip away. */
+  stale?: number;
   outcome: Outcome | null;
+}
+
+/** A ship of theirs not in focus: everything that is hers alone in the fight (CombatState.focus). */
+export interface Pair {
+  key: string;
+  ship: CombatShip;
+  range: Band;
+  bank: number;
+  moved: number;
+  initiative: number;
+  rally: number;
+  turn: Turn;
+  locks: Record<Side, boolean>;
+  overload: { thrust: number; next?: number; tries: number };
+  dogfight?: { on: boolean; winner: Side | null; margin: number };
+  tractor?: { by: Side; mount: string };
+  fleeing: boolean;
+  unchased: number;
+  stale?: number;
+  docked: boolean;
+  boarding: { rounds: number; dm: number } | null;
+  repairs: Record<string, number>;
+  bearing?: number;
 }
 
 /** Thrust to change band from each band (Core p165). */
@@ -266,8 +314,102 @@ function check(s: CombatState, who: string, what: string, dms: { label: string; 
 }
 
 function say(s: CombatState, side: Side | "both", text: string, roll?: Roll, fx?: LogLine["fx"]): void {
-  s.log.push({ round: s.round, step: s.step, side, text, ...(roll ? { roll } : {}), ...(fx ? { fx } : {}) });
+  s.log.push({ round: s.round, step: s.step, side, text, ...(roll ? { roll } : {}), ...(fx ? { fx } : {}), ...(s.focus ? { foe: s.focus } : {}) });
 }
+
+// ---- Their ships: the one in focus and the rest ---------------------------------------
+
+/** Outcomes that are one of their ships out of the fight (the rest fight on), not the fight's end for us. */
+const ENEMY_OUT: ReadonlySet<Outcome> = new Set<Outcome>(["pirates fled", "pirates disabled", "pirates destroyed", "boarders repelled", "yielded", "escaped"]);
+
+/** A fight saved before there were groups: its one ship is "e0". */
+function migrate(s: CombatState): void {
+  if (s.focus) return;
+  s.focus = "e0";
+  s.order = s.order.map((k) => (k === "pirate" ? "e0" : k));
+  for (const v of s.salvos) v.foe ??= "e0";
+}
+
+/** The ship in focus, and what is hers alone, as a Pair. */
+function pairOf(s: CombatState): Pair {
+  const repairs: Record<string, number> = {};
+  for (const [k, v] of Object.entries(s.repairs)) if (k.startsWith("pirate|")) repairs[k] = v;
+  return {
+    key: s.focus ?? "e0", ship: s.ships.pirate, range: s.range, bank: s.bank, moved: s.moved, initiative: s.initiative.pirate, rally: s.rally.pirate,
+    turn: s.turns.pirate, locks: { ...s.locks }, overload: s.overload.pirate, fleeing: s.fleeing, unchased: s.unchased, docked: s.docked, boarding: s.boarding, repairs,
+    ...(s.dogfight ? { dogfight: s.dogfight } : {}), ...(s.tractor ? { tractor: s.tractor } : {}), ...(s.bearing !== undefined ? { bearing: s.bearing } : {}),
+    ...(s.stale ? { stale: s.stale } : {}),
+  };
+}
+
+/** A ship of theirs put in focus. */
+function applyPair(s: CombatState, p: Pair): void {
+  s.focus = p.key;
+  s.ships.pirate = p.ship;
+  s.range = p.range; s.bank = p.bank; s.moved = p.moved;
+  s.initiative.pirate = p.initiative; s.rally.pirate = p.rally;
+  s.turns.pirate = p.turn; s.locks = { ...p.locks }; s.overload.pirate = p.overload;
+  s.fleeing = p.fleeing; s.unchased = p.unchased; s.docked = p.docked; s.boarding = p.boarding;
+  for (const k of Object.keys(s.repairs)) if (k.startsWith("pirate|")) delete s.repairs[k];
+  Object.assign(s.repairs, p.repairs);
+  if (p.dogfight) s.dogfight = p.dogfight; else delete s.dogfight;
+  if (p.tractor) s.tractor = p.tractor; else delete s.tractor;
+  if (p.bearing !== undefined) s.bearing = p.bearing; else delete s.bearing;
+  if (p.stale) s.stale = p.stale; else delete s.stale;
+}
+
+/** Whether a ship of theirs (by key) is still in the fight. */
+export const inFight = (s: CombatState, key: string) => key === (s.focus ?? "e0") || (s.wing ?? []).some((p) => p.key === key);
+
+/** Their ships still in the fight, by key, in order. */
+export const enemyKeys = (s: CombatState): string[] => [s.focus ?? "e0", ...(s.wing ?? []).map((p) => p.key)].sort();
+
+/** Put one of their ships in focus (the one in focus now waits in the wing). */
+export function focusOn(s: CombatState, key: string): void {
+  if (key === s.focus) return;
+  const i = (s.wing ?? []).findIndex((p) => p.key === key);
+  if (i < 0) return;
+  const now = pairOf(s), next = s.wing![i]!;
+  s.wing![i] = now;
+  applyPair(s, next);
+}
+
+/** The ship in focus is out of the fight (its outcome in s.outcome): kept among the fallen, and the next put in focus. False if she was the last. */
+function dropFocused(s: CombatState): boolean {
+  if (!s.wing?.length || !s.outcome) return false;
+  const gone = s.focus ?? "e0";
+  (s.fallen ??= []).push({ key: gone, ship: s.ships.pirate, outcome: s.outcome });
+  // Missiles to and from her are lost with her (house rule: nobody is guiding them).
+  s.salvos = s.salvos.filter((v) => (v.foe ?? gone) !== gone);
+  const next = s.wing.shift()!;
+  applyPair(s, next);
+  if (s.target === gone) s.target = next.key;
+  s.outcome = null;
+  const n = 1 + s.wing.length;
+  say(s, "both", n === 1 ? `One of them left: the ${s.ships.pirate.name}.` : `${n} of them left.`);
+  return true;
+}
+
+/** Each of their ships in turn, in focus: what is done to or by her. One out of it is dropped; the fight over, it stops. The focus is put back. */
+function eachEnemy(s: CombatState, f: () => void): void {
+  const back = s.focus;
+  for (const key of enemyKeys(s)) {
+    if (!inFight(s, key)) continue;
+    focusOn(s, key);
+    f();
+    if (s.outcome) { if (ENEMY_OUT.has(s.outcome) && dropFocused(s)) continue; return; }
+  }
+  if (back && inFight(s, back)) focusOn(s, back);
+}
+
+/** For the player's part: the ship they are targeting in focus. */
+function aim(s: CombatState): void {
+  if (!s.target || !inFight(s, s.target)) s.target = s.focus;
+  focusOn(s, s.target!);
+}
+
+/** Whether any of their ships is running. */
+const anyFleeing = (s: CombatState) => s.fleeing || (s.wing ?? []).some((p) => p.fleeing);
 
 // ---- The ships' state ---------------------------------------------------------
 
@@ -370,27 +512,47 @@ export interface Start {
   foe?: FoeId;
   /** We start it (a ship picked out of the traffic): no hail from them; playerOpens() makes the opening. */
   by?: "player";
+  /** More ships on their side (foes.ts groupOf): another of the band, or fighters launched. At the same range. */
+  wing?: CombatShip[];
+  /** Where the first lies from us (radians), for the plot; the others spread round it. */
+  bearing?: number;
 }
 
 /** A fight, at its hail: the pirates call on the ship to heave to. */
 export function startCombat(st: Start): CombatState {
   const s: CombatState = {
-    seed: st.seed >>> 0, rolls: 0, round: 0, step: "hail", order: ["player", "pirate"], acting: 0,
+    seed: st.seed >>> 0, rolls: 0, round: 0, step: "hail", order: ["player", "e0"], acting: 0, focus: "e0",
     initiative: { player: 0, pirate: 0 }, rally: { player: 0, pirate: 0 },
     range: st.range, bank: 0, ships: { player: st.player, pirate: st.pirate },
     turns: { player: freshTurn(), pirate: freshTurn() }, locks: { player: false, pirate: false },
     salvos: [], struck: [], pending: null, log: [], fleeing: false, surrendered: false, docked: false, boarding: null,
     repairs: {}, overload: { player: { thrust: 0, tries: 0 }, pirate: { thrust: 0, tries: 0 } }, canJump: st.canJump, minutes: 0, reviewDue: false, moved: 0, unchased: 0, outcome: null,
     ...(st.surprise ? { surprise: st.surprise } : {}), ...(st.foe ? { foe: st.foe } : {}), ...(st.by ? { by: st.by } : {}),
+    ...(st.bearing !== undefined ? { bearing: st.bearing } : {}),
   };
+  if (st.wing?.length) {
+    const b0 = st.bearing ?? ((s.seed % 360) * Math.PI) / 180;
+    s.wing = st.wing.map((ship, i) => ({ key: `e${i + 1}`, ship, range: st.range, bank: 0, moved: 0, initiative: 0, rally: 0, turn: freshTurn(),
+      locks: { player: false, pirate: false }, overload: { thrust: 0, tries: 0 }, fleeing: false, unchased: 0, docked: false, boarding: null, repairs: {},
+      bearing: b0 + (i % 2 ? -1 : 1) * 0.22 * Math.ceil((i + 1) / 2) }));
+    s.order = ["player", "e0", ...s.wing.map((p) => p.key)];
+    s.bearing = b0;
+  }
   if (st.by === "player") return s;
-  say(s, "pirate", `A ship at ${BAND_NAME[st.range]} range, ${st.pirate.name} (${st.pirate.type}, ${st.pirate.tons} t), hails: "${foeOf(st.foe).hail}"`, undefined, "move");
+  const more = st.wing?.length ? ` With her: ${st.wing.map((w) => `${w.name} (${w.type}, ${w.tons} t)`).join(", ")}.` : "";
+  say(s, "pirate", `A ship at ${BAND_NAME[st.range]} range, ${st.pirate.name} (${st.pirate.type}, ${st.pirate.tons} t), hails: "${foeOf(st.foe).hail}"${more}`, undefined, "move");
   return s;
 }
 
 /** Initiative for both, at the first round: 2D + Pilot + Thrust, and the captain's Tactics (naval) Effect (Core p165). */
 function rollInitiative(s: CombatState): void {
-  for (const side of ["player", "pirate"] as Side[]) {
+  initiativeFor(s, "player");
+  eachEnemy(s, () => initiativeFor(s, "pirate"));
+  orderBy(s);
+}
+
+function initiativeFor(s: CombatState, side: Side): void {
+  {
     const sh = s.ships[side], c = sh.crew;
     // The captain may make a Tactics (naval) check (Core p165): one who has the skill does, and its Effect counts in full.
     const battle = sh.soft?.battle ?? 0;
@@ -398,14 +560,16 @@ function rollInitiative(s: CombatState): void {
     const r = check(s, c.pilot.name, "Initiative", [{ label: "Pilot", dm: Math.max(-3, c.pilot.skill) }, { label: "Thrust", dm: thrustNow(s, side) }, { label: "Tactics Effect", dm: tDM },
       { label: "surprise", dm: s.surprise === side ? 6 : 0 }], 0);
     s.initiative[side] = r.total;
-    say(s, side, `${side === "player" ? "Our" : "Their"} Initiative: ${r.total}.`, r);
+    say(s, side, `${side === "player" ? "Our" : s.wing?.length ? `The ${sh.name}'s` : "Their"} Initiative: ${r.total}.`, r);
   }
-  orderBy(s);
 }
 
+/** Who acts when: by Initiative (and Leadership's rally), us first on a tie. */
 function orderBy(s: CombatState): void {
-  const p = s.initiative.player + s.rally.player, q = s.initiative.pirate + s.rally.pirate;
-  s.order = p >= q ? ["player", "pirate"] : ["pirate", "player"];
+  const list = [{ key: "player", v: s.initiative.player + s.rally.player, us: 1 }, { key: s.focus ?? "e0", v: s.initiative.pirate + s.rally.pirate, us: 0 },
+    ...(s.wing ?? []).map((p) => ({ key: p.key, v: p.initiative + p.rally, us: 0 }))];
+  list.sort((a, b) => b.v - a.v || b.us - a.us || a.key.localeCompare(b.key));
+  s.order = list.map((x) => x.key);
 }
 
 // ---- What the player can do ------------------------------------------------------
@@ -414,8 +578,8 @@ export interface Action {
   id: string;
   label: string;
   detail?: string;
-  /** Grouped in the panel: the step's own, reactions, or always there. */
-  group: "step" | "react" | "always";
+  /** Grouped in the panel: the step's own, reactions, always there, or another of their ships to target. */
+  group: "step" | "react" | "always" | "target";
   disabled?: string;
 }
 
@@ -557,9 +721,12 @@ export function actions(s: CombatState): Action[] {
     }
   }
   out.push({ id: "done", label: "Done", detail: `End the ${STEP_NAME[s.step]} step`, group: "step" });
+  // Another of their ships to aim at: our attacks, lock and called shots go at the one targeted.
+  for (const p of s.wing ?? []) out.push({ id: `target:${p.key}`, label: `Target the ${p.ship.name}`,
+    detail: `${p.ship.type}, ${BAND_NAME[p.range]}${p.docked ? ", docked" : ""}; hull ${p.ship.hull} of ${p.ship.hullMax}${p.fleeing ? "; running" : ""}${p.locks.player ? "; locked on" : ""}`, group: "target" });
   // A fight we started on a ship that only wants to get away: we can let her go. Anyone else we can only surrender to.
   // They're running: we can stop chasing (a chase at equal Thrust goes on for ever otherwise).
-  if (s.fleeing && !(s.by === "player" && s.foe === "merchant")) out.push({ id: "letgo", label: "Let them go", detail: "Stop the chase: they get away", group: "always" });
+  if (anyFleeing(s) && !(s.by === "player" && s.foe === "merchant")) out.push({ id: "letgo", label: s.wing?.length ? "Let those running go" : "Let them go", detail: "Stop the chase: they get away", group: "always" });
   if (s.by === "player" && s.foe === "merchant") out.push({ id: "calloff", label: "Break off the attack", detail: `Let the ${s.ships.pirate.name} go`, group: "always" });
   else if (!s.surrendered) out.push({ id: "surrender", label: "Surrender", detail: foeOf(s.foe).take.arrest ? "Cut the drive: they board and arrest the crew" : "Heave to: they board and take what they want", group: "always" });
   return out;
@@ -591,6 +758,7 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
   if (actions(s0).find((x) => x.id === id)?.disabled) return s0;
   const s = structuredClone(s0) as CombatState;
   if (s.outcome) return s;
+  migrate(s);
   const turn = s.turns.player, me = s.ships.player;
   const [kind, a, b, c] = id.split(":");
   if (s.pending) {
@@ -610,8 +778,13 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
       s.outcome = "surrendered";
       return s;
     case "letgo":
-      say(s, "player", "We let them go.", undefined, "end");
-      s.outcome = "pirates fled";
+      say(s, "player", s.wing?.length ? "We let those running go." : "We let them go.", undefined, "end");
+      eachEnemy(s, () => { if (s.fleeing) s.outcome = "pirates fled"; });
+      return run(s, pirates);
+    case "target":
+      focusOn(s, a!);
+      s.target = a;
+      say(s, "player", `We target the ${s.ships.pirate.name}.`);
       return s;
     case "calloff":
       say(s, "player", "We break off the attack.", undefined, "end");
@@ -679,7 +852,8 @@ export function playerOpens(s0: CombatState, how: "demand" | "fire", mind: Pirat
     s.surprise = "player";
   } else {
     say(s, "player", `We call on the ${them.name} (${them.type}, ${them.tons} t) to heave to, at ${BAND_NAME[s.range]} range.`, undefined, "move");
-    if (mind.answer) { if (mind.answer(s)) { s.outcome = "yielded"; return s; } }
+    // She heaves to; in a group, the others fight on.
+    if (mind.answer) { if (mind.answer(s)) { s.outcome = "yielded"; if (!dropFocused(s)) return s; } }
     else say(s, "pirate", foeOf(s.foe).refuse ?? "They refuse.", undefined, "move");
   }
   s.turns.player.intent.move = "close";
@@ -689,15 +863,28 @@ export function playerOpens(s0: CombatState, how: "demand" | "fire", mind: Pirat
 
 /** Run the fight on: the pirates' turns, salvos striking, steps ending, until the player has a choice to make. */
 export function run(s: CombatState, pirates: PirateMind): CombatState {
-  for (let guard = 0; guard < 200 && !s.outcome && !s.pending && s.step !== "hail"; guard++) {
-    if (s.reviewDue) { s.reviewDue = false; pirates.review(s); continue; }
+  migrate(s);
+  for (let guard = 0; guard < 1000; guard++) {
+    // One of theirs out of it, with others left: she leaves the fight, and it goes on.
+    if (s.outcome) { if (ENEMY_OUT.has(s.outcome) && dropFocused(s)) continue; break; }
+    if (s.pending || s.step === "hail") break;
+    if (s.reviewDue) { s.reviewDue = false; eachEnemy(s, () => pirates.review(s)); continue; }
     // Salvos that arrive this round strike at the start of the Attack step.
     if (s.step === "attack") {
       const due = s.salvos.find((v) => v.roundsLeft <= 0 && !s.struck.includes(v.id));
-      if (due) { strike(s, due, pirates); continue; }
+      if (due) {
+        const k = due.foe ?? s.focus ?? "e0";
+        if (!inFight(s, k)) { s.salvos = s.salvos.filter((v) => v !== due); continue; }
+        focusOn(s, k);
+        strike(s, due, pirates);
+        continue;
+      }
     }
-    const side = s.order[s.acting];
-    if (side === "player") return s;
+    const side = s.order[s.acting]!;
+    if (side === "player") { aim(s); return s; }
+    // One of theirs gone since the order was set: her part is skipped.
+    if (!inFight(s, side)) { finishPart(s); continue; }
+    focusOn(s, side);
     if (s.step === "manoeuvre" || s.step === "dogfight") { if (s.tractor?.by === "player") breakFree(s, "pirate"); pirates.manoeuvre(s); }
     else if (s.step === "attack") {
       const next = s.docked || s.surrendered ? null : pirates.attack(s);
@@ -717,8 +904,14 @@ export function run(s: CombatState, pirates: PirateMind): CombatState {
 function finishPart(s: CombatState): void {
   if (s.acting < s.order.length - 1) { s.acting++; return; }
   s.acting = 0;
-  if (s.step === "manoeuvre") { resolveMovement(s); s.step = "attack"; s.struck = []; }
-  else if (s.step === "dogfight") { resolveDogfight(s); s.step = "attack"; s.struck = []; }
+  if (s.step === "manoeuvre" || s.step === "dogfight") {
+    // Each of theirs against us: our movement counts against each (our own part, the aid to the gunners, once).
+    let first = true;
+    const dog = s.step === "dogfight";
+    eachEnemy(s, () => { if (dog) resolveDogfight(s, first); else resolveMovement(s, first); first = false; });
+    if (s.outcome) return;
+    s.step = "attack"; s.struck = [];
+  }
   // A dogfight round has no Actions step: six seconds is no time for repairs, locks or a jump.
   else if (s.step === "attack") { if (s.dogfight?.on) endRound(s); else s.step = "actions"; }
   else if (s.step === "actions") endRound(s);
@@ -729,25 +922,34 @@ function beginRound(s: CombatState): void {
   if (s.round === 1) rollInitiative(s);
   else orderBy(s);
   const keep = s.turns.player.intent;
-  s.turns = { player: freshTurn(), pirate: freshTurn() };
-  // Missiles not yet seen may be picked up at the start of each round: Average (8+) Electronics (sensors) (Core p173).
-  for (const v of s.salvos.filter((x) => !x.seen)) {
-    const tgt = s.ships[other(v.from)], c = tgt.crew.sensors;
-    const r = check(s, c.name, "Electronics (sensors): spot incoming missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: tgt.sensorDM }, sensorsHit(tgt)], 8);
-    if (r.effect! >= 0) { v.seen = true; say(s, other(v.from), `${c.name} picks up ${v.missiles} missile${v.missiles === 1 ? "" : "s"} inbound.`, r, "missile"); }
-  }
-  // The other side's black globe, if it has one: flickering at rate 3 while the capacitors have room, else off (house rule).
-  const pg = s.ships.pirate.globe;
-  if (pg) pg.flicker = pg.stored < pg.capacity * 0.5 ? 3 : 0;
+  s.turns.player = freshTurn();
   // A turret reloaded in the last Actions step is busy this round: no attacks, no reactions (Core p172).
-  for (const side of ["player", "pirate"] as Side[]) for (const m of s.ships[side].mounts) if (m.reloading === s.round) s.turns[side].used.push(m.id);
+  for (const m of s.ships.player.mounts) if (m.reloading === s.round) s.turns.player.used.push(m.id);
   // The player's last choice of movement carries over (Done keeps it), with the Thrust held back clipped to what there is.
   s.turns.player.intent = { move: keep.move, keep: Math.min(keep.keep, thrustNow(s, "player")), aid: false };
-  // Within Close or Adjacent, ships that can both manoeuvre dogfight (Core pp173-174).
-  const was = !!s.dogfight?.on, on = inDogfight(s);
-  if (on && !was) say(s, "both", "Inside 10 km: a dogfight, in six-second rounds, pilot against pilot.", undefined, "move");
+  // Within Close or Adjacent, ships that can both manoeuvre dogfight (Core pp173-174): all of theirs, or none.
+  const was = !!s.dogfight?.on;
+  let on = true;
+  eachEnemy(s, () => {
+    s.turns.pirate = freshTurn();
+    // Missiles not yet seen may be picked up at the start of each round: Average (8+) Electronics (sensors) (Core p173).
+    for (const v of s.salvos.filter((x) => !x.seen && (x.foe ?? s.focus) === s.focus)) {
+      const tgt = s.ships[other(v.from)], c = tgt.crew.sensors;
+      const r = check(s, c.name, "Electronics (sensors): spot incoming missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: tgt.sensorDM }, sensorsHit(tgt)], 8);
+      if (r.effect! >= 0) { v.seen = true; say(s, other(v.from), `${c.name} picks up ${v.missiles} missile${v.missiles === 1 ? "" : "s"} inbound.`, r, "missile"); }
+    }
+    // Their black globe, if they have one: flickering at rate 3 while the capacitors have room, else off (house rule).
+    const pg = s.ships.pirate.globe;
+    if (pg) pg.flicker = pg.stored < pg.capacity * 0.5 ? 3 : 0;
+    for (const m of s.ships.pirate.mounts) if (m.reloading === s.round) s.turns.pirate.used.push(m.id);
+    if (!inDogfight(s)) on = false;
+  });
+  if (on && !was) say(s, "both", s.wing?.length ? "All of them inside 10 km: a dogfight, in six-second rounds, pilot against pilot." : "Inside 10 km: a dogfight, in six-second rounds, pilot against pilot.", undefined, "move");
   if (!on && was) say(s, "both", "Out of the dogfight: back to six-minute rounds.", undefined, "move");
-  s.dogfight = on ? { on: true, winner: was ? s.dogfight!.winner : null, margin: was ? s.dogfight!.margin : 0 } : { on: false, winner: null, margin: 0 };
+  eachEnemy(s, () => {
+    const had = s.dogfight?.on ? s.dogfight : null;
+    s.dogfight = on ? { on: true, winner: had ? had.winner : null, margin: had ? had.margin : 0 } : { on: false, winner: null, margin: 0 };
+  });
   s.step = on ? "dogfight" : "manoeuvre";
   s.acting = 0;
 }
@@ -769,7 +971,7 @@ function sizeDM(tons: number): number {
  * needs more Thrust than the enemy, or the enemy letting you go. The winner chooses Close or Adjacent, and pirates
  * who win with more Thrust than their target clamp on (High Guard p125).
  */
-function resolveDogfight(s: CombatState): void {
+function resolveDogfight(s: CombatState, _first = true): void {
   const df = s.dogfight!;
   const T = { player: thrustNow(s, "player"), pirate: thrustNow(s, "pirate") };
   const dms = (side: Side) => {
@@ -820,7 +1022,52 @@ function endRound(s: CombatState): void {
   // Six minutes a round, or six seconds in a dogfight (Core p174).
   const length = s.dogfight?.on ? 0.1 : 6;
   s.minutes = Math.round((s.minutes + length) * 10) / 10;
-  for (const side of ["player", "pirate"] as Side[]) {
+  sideTick(s, "player", length);
+  // Missiles in flight are minutes away: a six-second round doesn't bring them nearer. Every five rounds of flight
+  // a missile salvo thins to half (High Guard p37); torpedoes and long range missiles don't.
+  if (!s.dogfight?.on) for (const v of s.salvos) {
+    v.roundsLeft--;
+    v.flown = (v.flown ?? 0) + 1;
+    const w = warheadOf(v.warhead);
+    if (v.flown % 5 === 0 && !w.torpedo && !w.longRange && v.missiles > 1) { v.missiles = Math.floor(v.missiles / 2); say(s, v.from, `Five rounds out, guidance fails on half the salvo: ${v.missiles} left.`, undefined, "missile"); }
+  }
+  s.salvos = s.salvos.filter((v) => v.missiles > 0 && v.roundsLeft > -1);
+  // Each of theirs: her own round's end, against us.
+  eachEnemy(s, () => {
+    sideTick(s, "pirate", length);
+    // A tractor beam lets go when its bay can't hold any longer, or the range opens past Short.
+    if (s.tractor) {
+      const h = s.ships[s.tractor.by], m = h.mounts.find((x) => x.id === s.tractor!.mount);
+      if (!m || !canFire(h, m) || bandIndex(s.range) > bandIndex("short")) { say(s, s.tractor.by, "The tractor beam lets go.", undefined, "move"); s.tractor = undefined; }
+    }
+    // Boarding under way: a round nearer the fight being settled.
+    if (s.boarding && --s.boarding.rounds <= 0) settleBoarding(s);
+    if (s.outcome) return;
+    // Pirates on the run with nobody after them are soon gone (the fight needn't wait for Distant).
+    if (s.fleeing && !s.docked && !s.dogfight?.on) {
+      s.unchased = s.turns.player.intent.move === "close" ? 0 : s.unchased + 1;
+      if (s.unchased >= 2) { say(s, "pirate", "They run, and nobody follows: they're soon off the scopes.", undefined, "end"); s.outcome = "pirates fled"; return; }
+    }
+    // Running, chased by a ship as fast as she is, with nobody landing a hit: the chase can't end, so after ten rounds she
+    // slips away (house rule: a stalemate would otherwise last for ever).
+    if (s.fleeing && !s.docked) {
+      const gained = s.moved >= s.minutes - length - 1e-9;
+      const hit = s.log.some((l) => l.round === s.round && (l.fx === "hit" || l.fx === "crit") && (l.foe ?? s.focus) === s.focus);
+      s.stale = gained || hit ? 0 : (s.stale ?? 0) + 1;
+      if (s.stale >= 10) { say(s, "pirate", "Neither ship gains on the other, and nobody lands a hit: in the end they slip away.", undefined, "end"); s.outcome = "pirates fled"; return; }
+    }
+    checkEnd(s);
+  });
+  if (s.outcome) return;
+  beginRound(s);
+  s.rally.player = 0;
+  eachEnemy(s, () => { s.rally.pirate = 0; });
+  s.reviewDue = true;
+}
+
+/** A side's own end of the round: an ion drain clearing, an overload's Thrust, patches giving way, fuel leaking, a black globe discharging. */
+function sideTick(s: CombatState, side: Side, length: number): void {
+  {
     // An ion drain wears off once its round is done (High Guard p30).
     const sh0 = s.ships[side];
     if (sh0.ionDrain && (sh0.ionUntil ?? 0) <= s.round) {
@@ -852,51 +1099,25 @@ function endRound(s: CombatState): void {
       say(s, side, `${side === "player" ? "Our" : "Their"} patch on the ${LOCATION_NAME[loc].toLowerCase()} gives way: Severity ${sh.crits[loc]} again.`, undefined, "crit");
     }
   }
-  // Missiles in flight are minutes away: a six-second round doesn't bring them nearer. Every five rounds of flight
-  // a missile salvo thins to half (High Guard p37); torpedoes and long range missiles don't.
-  if (!s.dogfight?.on) for (const v of s.salvos) {
-    v.roundsLeft--;
-    v.flown = (v.flown ?? 0) + 1;
-    const w = warheadOf(v.warhead);
-    if (v.flown % 5 === 0 && !w.torpedo && !w.longRange && v.missiles > 1) { v.missiles = Math.floor(v.missiles / 2); say(s, v.from, `Five rounds out, guidance fails on half the salvo: ${v.missiles} left.`, undefined, "missile"); }
-  }
   // A black globe switched off discharges its capacitors (High Guard p43).
-  for (const side of ["player", "pirate"] as Side[]) { const g = s.ships[side].globe; if (g && g.flicker === 0 && g.stored > 0) g.stored = Math.max(0, g.stored - g.discharge); }
-  // A tractor beam lets go when its bay can't hold any longer, or the range opens past Short.
-  if (s.tractor) {
-    const h = s.ships[s.tractor.by], m = h.mounts.find((x) => x.id === s.tractor!.mount);
-    if (!m || !canFire(h, m) || bandIndex(s.range) > bandIndex("short")) { say(s, s.tractor.by, "The tractor beam lets go.", undefined, "move"); s.tractor = undefined; }
-  }
-  s.salvos = s.salvos.filter((v) => v.missiles > 0 && v.roundsLeft > -1);
-  // Boarding under way: a round nearer the fight being settled.
-  if (s.boarding && --s.boarding.rounds <= 0) settleBoarding(s);
-  if (s.outcome) return;
-  // Pirates on the run with nobody after them are soon gone (the fight needn't wait for Distant).
-  if (s.fleeing && !s.docked && !s.dogfight?.on) {
-    s.unchased = s.turns.player.intent.move === "close" ? 0 : s.unchased + 1;
-    if (s.unchased >= 2) { say(s, "pirate", "They run, and nobody follows: they're soon off the scopes.", undefined, "end"); s.outcome = "pirates fled"; return; }
-  }
-  checkEnd(s);
-  if (s.outcome) return;
-  beginRound(s);
-  s.rally = { player: 0, pirate: 0 };
-  s.reviewDue = true;
+  const g = s.ships[side].globe;
+  if (g && g.flicker === 0 && g.stored > 0) g.stored = Math.max(0, g.stored - g.discharge);
 }
 
 // ---- Manoeuvre --------------------------------------------------------------------
 
 /** Both ships' Thrust on movement, netted and banked against the band's cost (Core p165). */
-function resolveMovement(s: CombatState): void {
+function resolveMovement(s: CombatState, first = true): void {
   const thrust = { player: thrustNow(s, "player"), pirate: thrustNow(s, "pirate") };
   let net = 0, tow = 0;
   for (const side of ["player", "pirate"] as Side[]) {
     const t = s.turns[side].intent, spend = Math.max(0, thrust[side] - t.keep - (t.aid ? 1 : 0));
-    // Any Thrust not spent on movement or aiding the gunners can dodge (Core pp166, 171).
-    s.turns[side].evade = Math.max(0, thrust[side] - (t.move === "hold" ? 0 : spend) - (t.aid ? 1 : 0));
+    // Any Thrust not spent on movement or aiding the gunners can dodge (Core pp166, 171). Ours is worked out once, against the first of theirs.
+    if (side === "pirate" || first) s.turns[side].evade = Math.max(0, thrust[side] - (t.move === "hold" ? 0 : spend) - (t.aid ? 1 : 0));
     net += t.move === "close" ? spend : t.move === "open" ? -spend : 0;
     // Holding the other in a tractor beam: she moves as the holder wants, as if with Thrust 1 (High Guard p34).
     if (s.tractor?.by === side) tow = t.move === "close" ? 1 : t.move === "open" ? -1 : 0;
-    if (t.aid && thrust[side] > 0) {
+    if (t.aid && thrust[side] > 0 && (side === "pirate" || first)) {
       const c = s.ships[side].crew.pilot;
       const r = check(s, c.name, "Pilot: aid the gunners", [{ label: "Pilot + DEX", dm: c.dm }, ...mdriveDM(s.ships[side])], 8);
       s.turns[side].aidDM = chainDM(r.effect!);
@@ -1109,9 +1330,9 @@ function launch(s: CombatState, side: Side, m: Mount, pirates: PirateMind, at?: 
   m.missiles -= n;
   if (at) { interceptSalvo(s, side, w, n, at); return; }
   const rounds = flightRounds(w.thrust, s.range);
-  const same = s.salvos.find((x) => x.from === side && x.round === s.round && x.roundsLeft === rounds && (x.warhead ?? "standard") === w.key);
+  const same = s.salvos.find((x) => x.from === side && x.round === s.round && x.roundsLeft === rounds && (x.warhead ?? "standard") === w.key && (x.foe ?? s.focus) === s.focus);
   if (same) { same.missiles += n; say(s, side, `${plural(n)} more join the salvo: ${same.missiles} in all.`, undefined, "missile"); return; }
-  const v: Salvo = { id: `v${s.rolls}${side[1]}`, from: side, missiles: n, roundsLeft: rounds, far: s.range === "distant", tl: sh.tl, seen: false, round: s.round, ...(w.key !== "standard" ? { warhead: w.key } : {}) };
+  const v: Salvo = { id: `v${s.rolls}${side[1]}`, from: side, missiles: n, roundsLeft: rounds, far: s.range === "distant", tl: sh.tl, seen: false, round: s.round, ...(w.key !== "standard" ? { warhead: w.key } : {}), ...(s.focus ? { foe: s.focus } : {}) };
   // The target's sensors: Routine (6+) to see the launch (Core p173).
   const tgt = s.ships[other(side)].crew.sensors;
   const seen = check(s, tgt.name, "Electronics (sensors): detect the launch", [{ label: "Electronics + INT", dm: tgt.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }, sensorsHit(s.ships[other(side)])], 6);
@@ -1657,6 +1878,8 @@ function jump(s: CombatState): void {
  */
 export function dock(s: CombatState): void {
   if (s.docked) return;
+  // One ship at a time alongside: another of theirs is docked already.
+  if ((s.wing ?? []).some((p) => p.docked)) return;
   const me = s.ships.player.crew.pilot, them = s.ships.pirate.crew.pilot;
   const theirs = thrustNow(s, "pirate"), ours = thrustNow(s, "player");
   if (theirs < 1) return;
@@ -1758,6 +1981,11 @@ export const pirateActions = {
 
 /** Help for combat/pirates.ts. */
 export const helpers = { thrustNow, canFire, inRange, bandIndex, sensorReach, RANGE_DM, MISSILE_FLIGHT, check, say, cantFire, warheadIn };
+
+/** Their ships in the fight, each with her own range and state (the one in focus from the fight's own fields), for the screen. */
+export function enemiesOf(s: CombatState): Pair[] {
+  return [pairOf(s), ...(s.wing ?? [])].sort((a, b) => a.key.localeCompare(b.key));
+}
 
 /**
  * The best reaction for the other side to an attack on it (combat/pirates.ts, targets.ts), beyond point defence,

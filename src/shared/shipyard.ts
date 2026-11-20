@@ -28,6 +28,8 @@
  */
 import { seededRandom } from "@chargen/engine/dice";
 import { DESIGNS, shipOf, type Ship } from "./ship";
+import { parse, serialise } from "@shipdesign/io/save";
+import { COMPUTERS } from "@shipdesign/rules/index";
 import { addDays, type GameState } from "./game";
 import type { World } from "./universe";
 import { mortgageState, MORTGAGE_DAYS, PAYMENT_SHARE, SHARE_CR } from "./mortgage";
@@ -61,7 +63,7 @@ export const QUIRKS: Record<number, { id: QuirkId; name: string; effect: string 
   9: { id: "damaged", name: "Severely damaged", effect: "hull 10% down" },
   10: { id: "thrusters", name: "Damaged thrusters", effect: "DM-1 to Pilot checks (landing, skimming)" },
   11: { id: "famous", name: "Famous trader", effect: "DM+1 to passenger and freight traffic, and to deals where it has traded before" },
-  12: { id: "computer", name: "Upgraded computer", effect: "none yet" },
+  12: { id: "computer", name: "Upgraded computer", effect: "the computer is the next one up (Computer/5 to /10, and so on): more bandwidth for software" },
 };
 
 export interface Listing {
@@ -118,13 +120,34 @@ function usedShip(w: World, per: number, k: number, ageDM: number, rough: boolea
     const id = QUIRKS[d6() + d6()]!.id;
     if (!quirks.includes(id)) quirks.push(id);
   }
+  // Upgraded computer: the next one up of the same kind, built into her design (none past the best: no quirk).
+  let text: string | undefined, ship = pick.ship;
+  if (quirks.includes("computer")) {
+    text = stepComputer(DESIGNS[pick.i]!.text, 1) ?? undefined;
+    if (text) ship = shipOf(text, DESIGNS[pick.i]!.name);
+    else quirks.splice(quirks.indexOf("computer"), 1);
+  }
   let condition = rough ? 0.7 + Math.round(r() * 25) / 100 : 1;
   if (quirks.includes("damaged")) condition = Math.max(0.3, condition - 0.1);
   const faultKinds: FaultKind[] = ["mdrive", "jdrive", "power"];
   const faults: FaultKind[] = rough ? Array.from({ length: 1 + Math.floor(r() * 2) }, () => faultKinds[Math.floor(r() * faultKinds.length)]!) : [];
   const full = Math.round(pick.ship.cost * 1_000_000);
-  return { name: shipName(rng(w.at, per, "yard", k, "name")), design: pick.i, ship: pick.ship, id: `${w.at}|${per}|${k}`, isNew: false, age, discount: band.discount,
+  return { name: shipName(rng(w.at, per, "yard", k, "name")), design: pick.i, ...(text ? { text } : {}), ship, id: `${w.at}|${per}|${k}`, isNew: false, age, discount: band.discount,
     quirks, condition, faults: [...new Set(faults)], price: Math.round(full * (1 - band.discount)) };
+}
+
+/**
+ * A design with its computer one up (the Spacecraft Quirks table's 12, Trader: "upgrade computer to next best type"),
+ * or one down (the quirk taken off in Settings), keeping its /bis and /fib; null if it has none, or none further that
+ * way. The yard prices an upgraded ship as her design, unupgraded.
+ */
+export function stepComputer(text: string, step: 1 | -1): string | null {
+  const d = parse(text);
+  if (!d?.computer) return null;
+  const c = d.computer, core = c.core === true;
+  const next = COMPUTERS.filter((r) => r.core === core && (step > 0 ? r.processing > c.processing : r.processing < c.processing))
+    .sort((a, b) => step * (a.processing - b.processing))[0];
+  return next ? serialise({ ...d, computer: { ...c, processing: next.processing } }) : null;
 }
 
 /** The yard at a world this period, or null if it has none (class C and below). */
