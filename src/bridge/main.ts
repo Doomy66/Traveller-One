@@ -26,7 +26,7 @@ import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
 import { planetDetail } from "@planethex/gen/detail";
 import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starportOf } from "../shared/starport";
-import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, type Location } from "../shared/travel";
+import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, shipPlace, type Location } from "../shared/travel";
 import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } from "../shared/traffic";
 import { buildShips } from "./ships";
 import { buildPirate } from "./pirate";
@@ -841,6 +841,8 @@ async function main(): Promise<void> {
       if (g.ship.dark && !(fight && !fight.outcome)) body += `<div class="alert yellow">Yellow alert · running dark, transponder off · see Weapons</div>`;
       // An encounter waiting on the captain (Piloting deals with it).
       if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see Piloting</div>`;
+      // The ship we're closing on has hailed us (chase.ts): our answer is given at Piloting.
+      if (g.ship.chase?.stage === "hailed" && g.ship.target) body += `<div class="pay">&#x26A0; The ${g.ship.target.name} hails us: answer at Piloting</div>`;
       if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see Piloting</div>`;
       if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${g.ship.ended.why}</div>`;
       // Passengers aboard, by passage.
@@ -940,7 +942,7 @@ async function main(): Promise<void> {
       const gNow = now(g), hr = trafficHour(gNow, dayOf);
       const key = `${g.at}|${Math.floor(hr / 6)}`;
       if (key !== trafficKey) { trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow, dayOf); }
-      const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : positionOf(g.ship.loc, s.system, s.bodies);
+      const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : shipPlace(g.ship.loc, s.system, s.bodies);
       const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies), hr)) }));
       shipsOut.set(km.filter((x) => x.km <= 1_250).map((x) => ({ thrusting: x.c.thrust > 0, kind: x.c.kind, tons: x.c.tons, id: x.c.id })));
       sensorCount = km.filter((x) => x.km <= 50_000).length;

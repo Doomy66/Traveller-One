@@ -273,7 +273,9 @@ export interface ShipState {
   law?: import("./law").Law;
   /** The transponder switched off: running dark (yellow alert on the bridge). */
   dark?: boolean;
-  /** A ship being chased from Piloting (chase.ts): the time skip stops once she is in range. */
+  /** A ship targeted from Piloting (chase.ts): her course fixed, kept in the traffic until it ends or she's dropped. */
+  target?: import("./chase").Target;
+  /** Chasing the target (chase.ts): the intercept, keeping station, closing in. */
   chase?: import("./chase").Chase;
   /** The ship's name with passengers, and a refund a passenger demands of the captain (trade/paxevents.ts). */
   paxRep?: { value: number; date: string };

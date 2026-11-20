@@ -33,6 +33,11 @@ export interface SystemViewOptions {
   onContact?: (id: string | null) => void;
   /** A ship to mark as picked or chased, from the start. */
   contact?: string | null;
+  /**
+   * Courses to draw, asked every frame (chase.ts): the target's predicted track, our intercept, as lines of points
+   * (AU); a mark where they meet. Dashed if asked.
+   */
+  courses?: () => { points: { x: number; y: number }[]; colour: string; dash?: boolean; mark?: { x: number; y: number; label: string } }[];
   /** Keep the view (centre, zoom, turn and tilt) from one drawing of this map to the next: the same key, the same view. */
   keep?: string;
 }
@@ -369,6 +374,26 @@ export function mountSystemView(
         if (n.more) { ctx.fillStyle = "#9fb3c8"; ctx.fillText(` +${n.more} more`, n.x + n.w, n.y); }
       }
       ctx.globalAlpha = 1;
+    }
+
+    // Courses (a chase): lines through their points, and a ringed mark where they meet.
+    if (opts.courses) {
+      ctx.font = "10px Segoe UI, sans-serif";
+      for (const c of opts.courses()) {
+        if (c.points.length > 1) {
+          ctx.strokeStyle = c.colour; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.8;
+          if (c.dash) ctx.setLineDash([4, 5]);
+          ctx.beginPath();
+          c.points.forEach((q, i) => { const [x, y] = project(q.x, q.y); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+          ctx.stroke();
+          ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.lineWidth = 1;
+        }
+        if (c.mark) {
+          const [x, y] = project(c.mark.x, c.mark.y);
+          ctx.strokeStyle = c.colour; ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = c.colour; ctx.fillText(c.mark.label, x + 8, y - 6);
+        }
+      }
     }
 
     // The ship, and a line to the body picked; neither on another system's map.

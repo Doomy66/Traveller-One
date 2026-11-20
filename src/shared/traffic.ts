@@ -42,6 +42,8 @@ import { SHIP } from "./ship";
 import { bestFor, skillOf, type CrewMember } from "./crew";
 import type { GameState } from "./game";
 import { moraleDM } from "./payroll";
+import { trackEnd, trackState } from "./track";
+import { targetContact } from "./chase";
 
 // ---- Dice -------------------------------------------------------------------
 
@@ -140,6 +142,8 @@ export interface Contact {
   fleet?: { lane: string; bound: string; from: string };
   /** G of thrust in use now (0 coasting, in orbit or docked). */
   thrust: number;
+  /** A targeted ship (chase.ts): her course, fixed, which every screen reads in place of `place`. */
+  track?: import("./track").Track;
   /** Where: around a body (with an offset, km, and a bearing), or between two places, part-way. */
   place: { body: string; mode: Location["mode"] | "skim"; km: number; bearing: number; rel?: { x: number; y: number } }
     | { from: { body: string; mode: Location["mode"]; rel?: { x: number; y: number } }; to: { body: string; mode: Location["mode"]; rel?: { x: number; y: number } }; along: number;
@@ -212,6 +216,15 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     return { x: c.x - b.x, y: c.y - b.y };
   };
   const kept = <L extends { body: string; mode: string }>(l: L, at: number): L => (l.mode === "clear" ? { ...l, rel: limitOf(l.body, at) } : l);
+  // A ship placed round a body is that far above it, not from its centre: above the surface in orbit or skimming (a
+  // gas giant is tens of thousands of km across), round the highport's orbit when docked there.
+  const highport = bodies.find((b) => b.kind === "highport");
+  const lifted = (pl: Contact["place"]): Contact["place"] => {
+    if ("from" in pl || pl.mode === "clear") return pl;
+    if (pl.mode === "docked") return { ...pl, km: (highport?.orbitKm ?? 0) + pl.km };
+    const b = bodyByKey(bodies, pl.body) ?? (pl.body === "main" ? main : undefined);
+    return b ? { ...pl, km: b.diameterKm / 2 + pl.km } : pl;
+  };
   for (let i = 0; i < n; i++) {
     // This place's stay now: its length and clock are the place's own, so ships come and go one at a time.
     const sr = rng(w.at, i, "stay"), life = 12 + sr() * 36, start0 = sr() * life;
@@ -303,7 +316,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       const from = runAt >= 0 && run <= life ? runAt : end - run;
       place.phase = -from / run;
     }
-    out.push({ id, name, kind, tons: spec.tons, mission, thrust, transponder, place });
+    out.push({ id, name, kind, tons: spec.tons, mission, thrust, transponder, place: lifted(place) });
   }
   // The lanes' traders here now, as many as there's room for (the same ones each time: those here longest first).
   // Their runs to and from the jump limit take as long as it is far, at their own Thrust.
@@ -325,14 +338,15 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       const a = limitOf(main.key, began), km = Math.hypot(a.x, a.y) * AU_KM, run = runHours(km, f.thrust, place.to.mode === "clear");
       place.phase = f.runFrom / run - hours / run;
     }
-    out.push({ id: f.id, name, kind: f.kind, tons: KINDS[f.kind].tons, mission: f.mission, thrust: f.thrust, transponder: f.transponder, place, fleet: f.fleet });
+    out.push({ id: f.id, name, kind: f.kind, tons: KINDS[f.kind].tons, mission: f.mission, thrust: f.thrust, transponder: f.transponder, place: lifted(place), fleet: f.fleet });
   }
-  // A ship we're chasing stays in the traffic past her watch (chase.ts), until she's fought.
-  const ch = g.ship.chase?.contact;
-  // (A chase saved before jump limits were kept gets hers now.)
-  if (ch && ch.id.startsWith(`${w.at}|`) && !out.some((c) => c.id === ch.id) && !(g.ship.gone ?? []).includes(ch.id)) {
-    const p = ch.place;
-    out.push({ ...ch, place: "from" in p ? { ...p, from: p.from.rel ? p.from : kept(p.from, hours), to: p.to.rel ? p.to : kept(p.to, hours) } : p.rel ? p : kept(p, hours) });
+  // The targeted ship (chase.ts): on her own fixed course, in place of the traffic's, until it ends (she docks, lands
+  // or jumps) or she's fought; nothing in the traffic moves her or takes her away.
+  const tg = g.ship.target;
+  if (tg && tg.at === w.at) {
+    const mine = out.filter((c) => c.id !== tg.id);
+    if (!(g.ship.gone ?? []).includes(tg.id) && trackState(tg.track, hours)) mine.push(targetContact(tg, hours));
+    return mine;
   }
   return out;
 }
@@ -418,6 +432,11 @@ function runOf(c: Contact, a: { x: number; y: number }, b: { x: number; y: numbe
  * where it was placed for the watch. (A run starts over once done: the traffic keeps coming.)
  */
 export function contactPosition(c: Contact, positionOf: (l: Location) => { x: number; y: number }, hours?: number): { x: number; y: number } {
+  // A targeted ship: her fixed course, from her frame body.
+  if (c.track) {
+    const F = positionOf({ mode: "orbit", body: c.track.frame } as Location), s = trackState(c.track, hours ?? 0) ?? trackState(c.track, trackEnd(c.track));
+    return s ? { x: F.x + s.p[0] / AU_KM, y: F.y + s.p[1] / AU_KM } : F;
+  }
   if ("from" in c.place) {
     const p = c.place;
     const a = positionOf(p.from as Location), b = positionOf(p.to as Location);
@@ -432,44 +451,6 @@ export function contactPosition(c: Contact, positionOf: (l: Location) => { x: nu
   const turning = hours !== undefined && (c.place.mode === "orbit" || c.place.mode === "skim");
   const bearing = c.place.bearing + (turning ? (hours! / Math.max(1.5, c.place.km / 4000)) * Math.PI * 2 : 0);
   return { x: base.x + Math.cos(bearing) * au, y: base.y + Math.sin(bearing) * au };
-}
-
-/**
- * Where a contact will be from the hour `now` on (chase.ts): her run played forward without starting over. One
- * coming in stays where she stops; one going out to jump is gone (null) once she reaches the jump limit.
- */
-export function contactTrack(c: Contact, positionOf: (l: Location) => { x: number; y: number }, now: number): (hours: number) => { x: number; y: number } | null {
-  if (!("from" in c.place) || !c.place.period) return (h) => contactPosition(c, positionOf, h);
-  const p = c.place;
-  const a = positionOf(p.from as Location), b = positionOf(p.to as Location);
-  const run = runOf(c, a, b);
-  const f0 = p.once ? Math.max(0, Math.min(1, now / run.hours + (p.phase ?? 0))) : (((now / run.hours + (p.phase ?? 0)) % 1) + 1) % 1;
-  return (h) => {
-    const f = f0 + (h - now) / run.hours;
-    if (f >= 1) return run.out ? null : b;
-    const s = run.s(Math.max(0, f));
-    return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s };
-  };
-}
-
-/**
- * Her run now, for keeping alongside her (chase.ts): where it starts and ends, whether it's out to jump, how far
- * through it she is (0-1 of its time), and how long it takes. Null if she isn't under way.
- */
-export function runNow(c: Contact, positionOf: (l: Location) => { x: number; y: number }, now: number):
-  { from: Location; to: Location; out: boolean; f0: number; hours: number } | null {
-  if (!("from" in c.place) || !c.place.period) return null;
-  const p = c.place, a = positionOf(p.from as Location), b = positionOf(p.to as Location);
-  const run = runOf(c, a, b);
-  const f0 = p.once ? Math.max(0, Math.min(1, now / run.hours + (p.phase ?? 0))) : (((now / run.hours + (p.phase ?? 0)) % 1) + 1) % 1;
-  return { from: p.from as Location, to: p.to as Location, out: run.out, f0, hours: run.hours };
-}
-
-/** The body a contact moves with: where she is going, or where she is (a highport's world, not the highport). */
-export function contactFrame(c: Contact): Location {
-  const at = "from" in c.place ? c.place.to : c.place;
-  const mode = at.mode === "skim" ? "orbit" : at.mode;
-  return { mode: mode === "docked" ? "orbit" : mode, body: mode === "docked" ? "main" : at.body } as Location;
 }
 
 /** The game hour from the epoch, for contactPosition: the clock as it is now. */

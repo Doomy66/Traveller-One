@@ -15,6 +15,7 @@ import { hoursStraight, hoursToStop } from "@planethex/gen/travel";
 import { SHIP } from "./ship";
 import { bodyByKey, type Body } from "./bodies";
 import { gameNow } from "./clock";
+import { trackEnd, trackState } from "./track";
 
 /**
  * docked: at the highport. landed: at a world's or moon's starport.
@@ -151,6 +152,21 @@ export function positionOf(loc: Location, system: StarSystem, bodies: readonly B
   return { x: body.x, y: body.y };
 }
 
+/** How high our own ship holds in orbit: a point over the body, this far above its surface (km). */
+export const ORBIT_KM = 1_000;
+
+/**
+ * Where our own ship is, AU: as positionOf, but in orbit it sits ORBIT_KM above the body's surface (east of it,
+ * held there), not at its centre: other ships in orbit or
+ * skimming are above the surface too, so a gas giant's skimmers come within range as they pass.
+ */
+export function shipPlace(loc: Location, system: StarSystem, bodies: readonly Body[]): { x: number; y: number } {
+  const p = positionOf(loc, system, bodies);
+  if (loc.mode !== "orbit" || loc.rel) return p;
+  const at = bodyAt(loc, bodies), round = at.kind === "highport" && at.parent ? at.parent : at;
+  return { x: p.x + (round.diameterKm / 2 + ORBIT_KM) / AU_KM, y: p.y };
+}
+
 /** Hours from one place to another, at the ship's Thrust. */
 export function tripHours(from: Location, to: Location, system: StarSystem, bodies: readonly Body[]): number {
   const a = positionOf(from, system, bodies), b = positionOf(to, system, bodies);
@@ -238,36 +254,68 @@ export interface Trip {
    */
   law?: { log: string[]; searchHours?: number; court?: import("./game").Court; seize?: number[] };
   /**
-   * A rendezvous (chase.ts): two burns, each half the trip, at constant thrust in a set direction, that bring the
-   * ship to where another is going to be, at her speed. In the frame of the body she moves with (a body key):
-   * where the ship starts (km from the body), its speed then (km/h), and the two thrusts (km/h²).
+   * A rendezvous (chase.ts): a planned path in the frame of the body she moves with, which brings the ship to
+   * where another is going to be, at her speed.
    */
   path?: Path;
-  /**
-   * Alongside another ship to the end of her run (chase.ts): the trip is her run, from its start (from) to its
-   * end (to), and we join it this far through (0-1 of its time), speeding up and slowing down as she does, or
-   * burning all the way out to the jump limit.
-   */
+  /** Alongside another ship (an old save's way of it: chase.ts now keeps station with `escort`). */
   follow?: { f0: number; out: boolean };
+  /**
+   * Keeping station on another ship (chase.ts): her course (the Track), the game hour the trip began, and where
+   * we sit from her (km, in the track's frame): `off0`, closing to `off1` over `closeHours` if we are closing in.
+   */
+  escort?: { track: import("./track").Track; t0: number; off0: [number, number]; off1?: [number, number]; closeHours?: number };
 }
 
+/**
+ * A planned path (chase.ts), in the frame of a body (its key): where the ship starts (km from the body) and its
+ * speed then (km/h). Either two burns, the first for `s` of the whole (`total` hours: half, in an old save) and the
+ * second for the rest, each a constant thrust (km/h²); or a thrust changing steadily, `c` at the start plus `d` an
+ * hour (the energy-optimal rendezvous). A trip may fly only part of it, from `t0` hours in.
+ */
 export interface Path {
   frame: string;
   p0: [number, number];
   v0: [number, number];
   a1: [number, number];
   a2: [number, number];
+  s?: number;
+  total?: number;
+  t0?: number;
+  c?: [number, number];
+  d?: [number, number];
 }
 
-/** Where along a planned path the ship is, t hours in (of a trip `hours` long): km from the frame body, and km/h. */
+/** Where along a planned path the ship is, t hours into a trip `hours` long: km from the frame body, and km/h. */
 export function pathState(path: Path, hours: number, t: number): { p: [number, number]; v: [number, number] } {
-  const h = hours / 2, t1 = Math.min(t, h), t2 = Math.max(0, t - h);
+  const tau = (path.t0 ?? 0) + t;
+  if (path.c && path.d) {
+    const { p0, v0, c, d } = path, at = (k: 0 | 1) => ({
+      p: p0[k] + v0[k] * tau + (c[k] * tau * tau) / 2 + (d[k] * tau * tau * tau) / 6,
+      v: v0[k] + c[k] * tau + (d[k] * tau * tau) / 2,
+    });
+    const x = at(0), y = at(1);
+    return { p: [x.p, y.p], v: [x.v, y.v] };
+  }
+  const h = (path.total ?? hours) * (path.s ?? 0.5), t1 = Math.min(tau, h), t2 = Math.max(0, tau - h);
   const at = (k: 0 | 1) => {
     const pm = path.p0[k] + path.v0[k] * t1 + (path.a1[k] * t1 * t1) / 2, vm = path.v0[k] + path.a1[k] * t1;
     return { p: pm + vm * t2 + (path.a2[k] * t2 * t2) / 2, v: vm + path.a2[k] * t2 };
   };
   const x = at(0), y = at(1);
   return { p: [x.p, y.p], v: [x.v, y.v] };
+}
+
+/** Where we are keeping station, t hours into the trip: km from the track's frame body, and km/h. */
+export function escortState(e: NonNullable<Trip["escort"]>, t: number): { p: [number, number]; v: [number, number] } {
+  const her = trackState(e.track, e.t0 + t) ?? trackState(e.track, Math.min(e.t0 + t, trackEnd(e.track) - 1e-6)) ?? { p: [0, 0] as [number, number], v: [0, 0] as [number, number] };
+  let off = e.off0, dOff: [number, number] = [0, 0];
+  if (e.off1 && e.closeHours) {
+    const f = Math.min(1, Math.max(0, t / e.closeHours)), s = along(f), ds = f < 1 ? (f < 0.5 ? 4 * f : 4 * (1 - f)) / e.closeHours : 0;
+    off = [e.off0[0] + (e.off1[0] - e.off0[0]) * s, e.off0[1] + (e.off1[1] - e.off0[1]) * s];
+    dOff = [(e.off1[0] - e.off0[0]) * ds, (e.off1[1] - e.off0[1]) * ds];
+  }
+  return { p: [her.p[0] + off[0], her.p[1] + off[1]], v: [her.v[0] + dOff[0], her.v[1] + dOff[1]] };
 }
 
 /** The body a path is kept by: its world when it's the highport. */
@@ -279,6 +327,7 @@ function frameBody(path: Path, bodies: readonly Body[]): Body {
 /** The ship's velocity part-way through a trip, km/h, map axes. */
 export function tripVelocity(trip: Trip, p: number, system: StarSystem, bodies: readonly Body[]): [number, number] {
   if (trip.path) return pathState(trip.path, trip.hours, p * trip.hours).v;
+  if (trip.escort) return escortState(trip.escort, p * trip.hours).v;
   const a = positionOf(trip.from, system, bodies), b = positionOf(trip.to, system, bodies);
   const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, kmh = speedKms(trip, p) * 3600;
   return [((b.x - a.x) / len) * kmh, ((b.y - a.y) / len) * kmh];
@@ -289,8 +338,8 @@ export function tripVelocity(trip: Trip, p: number, system: StarSystem, bodies: 
  * frame body). Like any other, it plays in real time.
  */
 export function pathTrip(from: Location, to: Location, path: Path, hours: number): Trip {
-  const end = pathState(path, hours, hours).p;
-  const km = Math.hypot(end[0] - path.p0[0], end[1] - path.p0[1]);
+  const start = pathState(path, hours, 0).p, end = pathState(path, hours, hours).p;
+  const km = Math.hypot(end[0] - start[0], end[1] - start[1]);
   const realMs = km < LOCAL_KM ? Math.min(20_000, hours * 3_600_000) : Math.round(hours * 3_600_000);
   return { from, to, hours, realStart: gameNow(), realMs, km, path };
 }
@@ -374,6 +423,10 @@ export function tripPosition(trip: Trip, p: number, system: StarSystem, bodies: 
     const f = frameBody(trip.path, bodies), s = pathState(trip.path, trip.hours, p * trip.hours).p;
     return { x: f.x + s[0] / AU_KM, y: f.y + s[1] / AU_KM };
   }
+  if (trip.escort) {
+    const f = frameBody({ frame: trip.escort.track.frame } as Path, bodies), s = escortState(trip.escort, p * trip.hours).p;
+    return { x: f.x + s[0] / AU_KM, y: f.y + s[1] / AU_KM };
+  }
   const a = positionOf(trip.from, system, bodies), b = positionOf(trip.to, system, bodies);
   const s = tripAlong(trip, p);
   return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s };
@@ -406,6 +459,7 @@ export function tripAlong(trip: Trip, p: number): number {
 /** Current speed, km/s, part-way through a trip. */
 export function speedKms(trip: Trip, p: number): number {
   if (trip.path) { const v = pathState(trip.path, trip.hours, p * trip.hours).v; return Math.hypot(v[0], v[1]) / 3600; }
+  if (trip.escort) { const v = escortState(trip.escort, p * trip.hours).v; return Math.hypot(v[0], v[1]) / 3600; }
   if (trip.follow) {
     // Her speed: the run's length times how fast she moves along it.
     const { f0, out } = trip.follow, f = f0 + p * (1 - f0), runHours = trip.hours / Math.max(1e-6, 1 - f0);
@@ -418,8 +472,9 @@ export function speedKms(trip: Trip, p: number): number {
 }
 
 /** Accelerating or braking, part-way through a trip. */
-export function phaseOf(trip: Trip, p: number): "accelerating" | "braking" | "matching her course" | "alongside her" {
+export function phaseOf(trip: Trip, p: number): "accelerating" | "braking" | "matching her course" | "alongside her" | "closing in on her" {
   if (trip.path) return p < 0.5 ? "accelerating" : "matching her course";
+  if (trip.escort) return trip.escort.off1 && p < 1 ? "closing in on her" : "alongside her";
   if (trip.follow) return "alongside her";
   return burnsAll(trip) || p < 0.5 ? "accelerating" : "braking";
 }
