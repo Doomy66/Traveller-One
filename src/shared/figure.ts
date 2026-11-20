@@ -47,6 +47,16 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
 }
 
+/** The average colour of a skin texture's skin (its warm pixels: not the grey underwear, which the uniform covers). */
+function skinAverage(d: Uint8ClampedArray): [number, number, number] {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let p = 0; p < d.length; p += 64) {
+    if (d[p]! < d[p + 2]! + 30) continue;
+    r += d[p]!; g += d[p + 1]!; b += d[p + 2]!; n++;
+  }
+  return n ? [r / n, g / n, b / n] : [170, 118, 82];
+}
+
 /** Which part of the body a vertex is, by the bone that moves it most. */
 function partOf(bone: string): "skin" | "boots" | "uniform" {
   if (/^(Head|neck_01)$/.test(bone) || /hand|thumb|index|middle|ring|pinky/.test(bone)) return "skin";
@@ -102,10 +112,21 @@ export class Figures {
       const url = DIR + SKIN_FILE[look.body][look.skin];
       if (!this.images.has(url)) this.images.set(url, loadImage(url));
       ctx.drawImage(await this.images.get(url)!, 0, 0, size, size);
-      ctx.globalCompositeOperation = "multiply";
-      ctx.fillStyle = look.skinTint;
-      ctx.fillRect(0, 0, size, size);
-      ctx.globalCompositeOperation = "source-over";
+      // The skin recoloured to the person's tone: each pixel scaled by the tone over the texture's average skin, so
+      // the shading and detail stay and the skin can come out paler or darker than the texture (white: left as is).
+      // (Worked on a canvas kept on the CPU: reading pixels back from a GPU canvas stalls a small graphics card for seconds.)
+      if (look.skinTint.toLowerCase() !== "#ffffff") {
+        const cpu = document.createElement("canvas");
+        cpu.width = cpu.height = size;
+        const cc = cpu.getContext("2d", { willReadFrequently: true })!;
+        cc.drawImage(await this.images.get(url)!, 0, 0, size, size);
+        const img = cc.getImageData(0, 0, size, size), d = img.data;
+        const avg = skinAverage(d), tone = [1, 3, 5].map((i) => parseInt(look.skinTint.slice(i, i + 2), 16));
+        const k = tone.map((c, i) => c / avg[i]!);
+        for (let p = 0; p < d.length; p += 4) { d[p] = Math.min(255, d[p]! * k[0]!); d[p + 1] = Math.min(255, d[p + 1]! * k[1]!); d[p + 2] = Math.min(255, d[p + 2]! * k[2]!); }
+        cc.putImageData(img, 0, 0);
+        ctx.drawImage(cpu, 0, 0);
+      }
       const uv = mesh.getVerticesData(B.VertexBuffer.UVKind)!;
       const bi = mesh.getVerticesData(B.VertexBuffer.MatricesIndicesKind)!;
       const bw = mesh.getVerticesData(B.VertexBuffer.MatricesWeightsKind)!;
@@ -198,6 +219,7 @@ export class Figures {
     // Hair, in the rest pose, then fixed to the head so it moves with it.
     const head = bones.get("Head")!;
     if (look.head) await this.animalHead(look.head, name, bones.get(HEADS[look.head].bone)!, skeleton, meshes);
+    const beardColour = look.beardColour ? B.Color3.FromHexString(look.beardColour).toLinearSpace() : hairColour;
     for (const h of look.head ? [] : [look.hair, ...(look.beard ? ["Hair_Beard"] : [])]) {
       const hi = this.hairs.get(h)!.instantiateModelsToScene((n) => `${n}-${name}`, true);
       const hroot = hi.rootNodes[0] as B.TransformNode;
@@ -208,7 +230,7 @@ export class Figures {
         m.setParent(head);
         m.isPickable = false;
         const mat = m.material as B.PBRMaterial | null;
-        if (mat) { mat.albedoTexture = null; mat.albedoColor = hairColour; }
+        if (mat) { mat.albedoTexture = null; mat.albedoColor = h === "Hair_Beard" ? beardColour : hairColour; }
         meshes.push(m);
       }
       hroot.dispose(true);

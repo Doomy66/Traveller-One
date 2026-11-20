@@ -5,7 +5,7 @@
  *
  * The figures are Quaternius's two base bodies (public/assets/crew), so a
  * look is a choice among what they offer: male or female body, one of two
- * skin textures with a tint, a hairstyle, hair colour (greying with age), and
+ * skin textures recoloured to a skin tone (very pale to very dark), a hairstyle, hair colour (greying with age), and
  * a uniform colour by department. Seeded by the person, so it never changes.
  */
 import type { StationId } from "./stations";
@@ -39,11 +39,13 @@ export function isSpare(seat: SeatId): seat is `spare${number}` {
 export interface Look {
   body: "Male" | "Female";
   skin: "Dark" | "Light";
-  /** Multiplied over the skin texture: varies the two textures into a range. */
+  /** The skin's tone: the texture's skin is recoloured to it, its shading kept (figure.ts). White for none (Aslan, Vargr). */
   skinTint: string;
   hair: string;
   beard: boolean;
   hairColour: string;
+  /** The beard's, where it isn't the hair's: natural, under dyed hair. */
+  beardColour?: string;
   uniform: string;
   /** An Aslan's or a Vargr's head (figure.ts HEADS), in place of the human one; none for a human. */
   head?: "lion" | "lioness" | "wolf";
@@ -68,11 +70,18 @@ function picker(key: string): <T>(list: readonly T[]) => T {
 // Long hair is cut for the female head and sits badly on the male one.
 const HAIR_MALE = ["Hair_SimpleParted", "Hair_Buzzed"];
 const HAIR_FEMALE = ["Hair_Long", "Hair_Buns", "Hair_BuzzedFemale", "Hair_SimpleParted"];
+/** Hair dye: vivid colours, and the bleached and silvered. */
+const DYES = ["#2a5bd7", "#1e9a9a", "#1f8a4c", "#6a3bb5", "#c0307a", "#e27ab0", "#b0182e", "#e6e2d6", "#b8bcc4", "#d0642a", "#a68fd4", "#3fb8e0"];
 const HAIR_COLOURS = ["#1b1410", "#2e1f16", "#4a2e1c", "#6b4226", "#8a5a2b", "#b88a4a", "#d2b06a", "#7a2e14"];
-const SKIN = {
-  Dark: ["#ffffff", "#e9d8cc", "#c9ab98", "#a8836e"],
-  Light: ["#ffffff", "#f4e2d6", "#e8c9b0", "#d6ab8c"],
-} as const;
+/**
+ * Skin tones, very pale to very dark, as the texture's average skin should come out (the textures themselves are
+ * a mid tan, about #aa7652). The middle of the range a little more often than either end.
+ */
+const SKIN_TONES: readonly { tone: string; weight: number }[] = [
+  { tone: "#dcae94", weight: 2 }, { tone: "#d6a688", weight: 3 }, { tone: "#c49270", weight: 3 }, { tone: "#b6825e", weight: 3 },
+  { tone: "#aa7652", weight: 3 }, { tone: "#966846", weight: 3 }, { tone: "#80563a", weight: 3 }, { tone: "#6a462e", weight: 3 },
+  { tone: "#543624", weight: 3 }, { tone: "#40281c", weight: 2 }, { tone: "#301e16", weight: 2 },
+];
 
 /** Uniform colours by department. */
 export const UNIFORM_BY_POST: Readonly<Record<string, string>> = {
@@ -109,10 +118,19 @@ export function lookOf(p: Person): Look {
   }
   const skin = pick(["Dark", "Light"] as const);
   const hair = pick(body === "Male" ? HAIR_MALE : HAIR_FEMALE);
+  const beard = body === "Male" && hair !== "Hair_Long" && pick([true, false, false]);
+  const hairIndex = HAIR_COLOURS.indexOf(pick(HAIR_COLOURS));
+  // The skin tone drawn last, so everything drawn before it stays as it was.
+  const toneIndex = (() => { let x = pick(Array.from({ length: 1000 }, (_, i) => i)) / 1000 * SKIN_TONES.reduce((t, s) => t + s.weight, 0);
+    for (const [i, s] of SKIN_TONES.entries()) if ((x -= s.weight) < 0) return i; return 4; })();
+  // Darker skins have dark hair: black to dark brown.
+  const natural = aged(HAIR_COLOURS[toneIndex >= 7 ? hairIndex % 3 : hairIndex]!, p.age);
+  // Dyed hair, on dice of its own: a quarter of the young, fewer with age (no grey shows through it). The beard stays natural.
+  const dyeChance = p.age < 30 ? 0.25 : p.age < 45 ? 0.15 : p.age < 60 ? 0.08 : 0.04;
+  const dye = picker(`${personKey(p)}|dye`);
+  const dyed = dye(Array.from({ length: 100 }, (_, i) => i)) < dyeChance * 100 ? dye(DYES) : null;
   return {
-    body, skin, skinTint: pick(SKIN[skin]), hair,
-    beard: body === "Male" && hair !== "Hair_Long" && pick([true, false, false]),
-    hairColour: aged(pick(HAIR_COLOURS), p.age),
+    body, skin, skinTint: SKIN_TONES[toneIndex]!.tone, hair, beard, hairColour: dyed ?? natural, ...(dyed && beard ? { beardColour: natural } : {}),
     uniform: UNIFORM_BY_POST[p.post] ?? "#3c3f46",
   };
 }
