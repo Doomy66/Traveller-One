@@ -1,10 +1,10 @@
 import { STATIONS, station, type StationId } from "../shared/stations";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, storeUniverse, clearStoredUniverse, storedUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
-import { DESIGNS, readShipChoice, writeShipChoice, SHIP_KEY } from "../shared/ship";
+import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
 import { subsectorLetter } from "@planethex/location";
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, SHIP, type GameState } from "../shared/game";
-import { maintState, payMaintenance, overhaul, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
+import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
 import { clearOf, clearFrom, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, type Location, type Path, type Trip } from "../shared/travel";
 import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, type Target, type Chase } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
@@ -44,7 +44,7 @@ import {
   isContraband, contrabandAboard, chance2D, FIXER,
 } from "../shared/trade/contraband";
 import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
-import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, type Passage } from "../shared/trade/passengers";
+import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, aboard, type Passage } from "../shared/trade/passengers";
 import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents";
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
@@ -57,6 +57,9 @@ import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
 import { fuelPlanFor, plotFuelledCourse } from "../shared/route";
 import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, levelOf, type ForSale } from "../shared/software";
+import { fitOf, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
+import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
+import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
 import { applyWounds, healCrew, careFor, currentPhys, physOf, unconscious } from "../shared/injury";
 import { mountSystemView, frameCourse, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
@@ -2548,6 +2551,142 @@ function wireFuel(root: HTMLElement, opts: readonly FuelOption[]): void {
 /** The last repair's outcome, kept across the redraw the repair causes. */
 let repairNote = "";
 
+// ---- Engineering: refits ------------------------------------------------------
+
+type EngTab = "ship" | "refits";
+let engTab: EngTab = "ship";
+/** The refit being planned, over the design it was planned on (dropped if the design changes). */
+let refitDraft: { base: string; fit: Fit } | null = null;
+
+/** What the refit checks against: the yard here (or this world's TL, to plan by), the hold, the berths, the account. */
+function refitContext(g: GameState, here: World): RefitContext {
+  const be = berthsOf(g, crew);
+  return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here), cargo: cargoTons(g), fuel: g.ship.fuel,
+    rooms: be.crewRooms + be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length };
+}
+
+/** Why no refit can be ordered here and now, if it can't. */
+function refitBar(g: GameState, here: World): string | null {
+  if (g.ship.trip || g.ship.jump) return "Not while under way.";
+  if (!(atMarket(g) && canTrade(here) && hasShipyard(here.profile.starport))) return "Refits are done at a shipyard: docked or landed at a class A or B starport.";
+  if (refitting(g)) return "The yard is already at work on the ship.";
+  if (overhauling(g)) return "Not during the annual overhaul.";
+  return null;
+}
+
+function refitHtml(g: GameState, here: World): string {
+  const choice = readShipChoice(), design = parseDesign(choice.design)!;
+  if (!refitDraft || refitDraft.base !== choice.design) refitDraft = { base: choice.design, fit: fitOf(design) };
+  const f = refitDraft.fit, ctx = refitContext(g, here), q = quoteRefit(design, f, ctx), bar = refitBar(g, here);
+  const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
+  const mcr = (n: number) => cr(n * 1_000_000);
+  const opt = (v: string, label: string, on: boolean, tl?: number) => `<option value="${v}"${on ? " selected" : ""}>${esc(label)}${tl && tl > ctx.tl ? ` (TL${tl}: not here)` : ""}</option>`;
+  const others = (design.weapons ?? []).filter((w) => w.kind !== "turret" && w.kind !== "barbette");
+  const hp = q.after.hardpoints;
+  const rows = f.mounts.map((m, i) => {
+    const kind = m.kind === "turret" ? m.mount : "barbette";
+    const mountSel = `<select data-rf="mount:${i}">${MOUNT_KINDS.map((k) => opt(k, `${MOUNTS[k].label} · ${mcr(MOUNTS[k].cost)}`, kind === k, MOUNTS[k].tl)).join("")}${opt("barbette", "Barbette (5 t)", kind === "barbette")}</select>`;
+    const weapons = m.kind === "turret"
+      ? Array.from({ length: MOUNTS[m.mount].weapons }, (_, k) => `<select data-rf="w:${i}:${k}">${opt("", "empty", !m.weapons[k])}${TURRET_WEAPON_KINDS.map((w) => opt(w, `${TURRET_WEAPONS[w].label} · ${mcr(TURRET_WEAPONS[w].cost)}`, m.weapons[k] === w, TURRET_WEAPONS[w].tl)).join("")}</select>`).join(" ")
+      : `<select data-rf="bw:${i}">${BARBETTE_KINDS.map((w) => opt(w, `${BARBETTES[w].label} · ${mcr(BARBETTES[w].cost)}`, m.weapon === w, BARBETTES[w].tl)).join("")}</select>`;
+    const pop = m.kind === "turret" ? `<label class="m"><input type="checkbox" data-rf="pop:${i}"${m.popUp ? " checked" : ""}> pop-up</label>` : "";
+    return `<tr><td>${i + 1}</td><td>${mountSel}</td><td>${weapons}</td><td>${pop}</td><td class="num"><button type="button" class="small" data-rf="del:${i}">Remove</button></td></tr>`;
+  }).join("");
+  const num = (id: string, v: number, max?: number) => `<input type="number" class="tons" data-rf="${id}" min="0" step="1"${max !== undefined ? ` max="${max}"` : ""} value="${v}">`;
+  const row = (label: string, a: string | number, b: string | number) => `<tr><td>${label}</td><td class="num">${a}</td><td class="num">${a === b ? b : `<b>${b}</b>`}</td></tr>`;
+  const roles = [...new Set([...q.before.crew, ...q.after.crew].map((c) => c.label))];
+  const crewOf = (s: typeof q.before, l: string) => s.crew.filter((c) => c.label === l).reduce((t, c) => t + c.count, 0);
+  const dm = (n: number) => `DM${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
+  return `
+    <p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. The work takes a tenth of the ship's build time, however much is done. Hull, armour, drives and power plant can't be changed.</p>
+    <h3>Hardpoints <span class="m">${hp.used} of ${hp.available} ${hp.firmpoints ? "firmpoints" : "hardpoints"} in use after</span></h3>
+    ${f.mounts.length ? `<table class="trade refit"><tr><th>#</th><th>Mount</th><th>Weapons</th><th></th><th></th></tr>${rows}</table>` : `<p class="note">No turrets or barbettes.</p>`}
+    <p><button type="button" class="small" data-rf="add" ${hp.used >= hp.available ? `disabled title="Every hardpoint is in use"` : ""}>Add a turret</button>
+      ${others.length ? `<span class="m">Also aboard, not refitted here: ${others.map((w) => esc(w.kind === "bay" ? `${w.size} bay` : w.kind === "pointDefence" ? "point defence" : w.kind === "blackGlobe" ? "black globe" : w.kind)).join(", ")}</span>` : ""}</p>
+    <h3>Sensors and computer</h3>
+    <p>Sensors <select data-rf="sensors">${SENSOR_GRADES.map((s) => opt(s, `${SENSORS[s].label} · ${dm(SENSORS[s].dm)} · ${SENSORS[s].tons} t, ${SENSORS[s].power} power · ${mcr(SENSORS[s].cost)}`, f.sensors === s, SENSORS[s].tl)).join("")}</select></p>
+    ${design.computer ? `<p>Computer <select data-rf="proc">${computersFor(design).map((c) => opt(String(c.processing), `${c.label} · ${mcr(c.cost)}`, f.processing === c.processing, c.tl)).join("")}</select>
+      <label class="m"><input type="checkbox" data-rf="fib"${f.fib ? " checked" : ""}> hardened (fib) against ion weapons, +50%</label></p>` : ""}
+    <h3>Fuel kit</h3>
+    <p><label><input type="checkbox" data-rf="scoops"${f.scoops ? " checked" : ""}> Fuel scoops</label> <span class="m">${design.hull.configuration === "streamlined" ? "free on a streamlined hull" : "MCr1, no tons"}</span></p>
+    <p>Fuel processor ${num("processor", f.processorTons)} t <span class="m">each ton refines 20 t a day · MCr0.05 and 1 power a ton</span></p>
+    <p>Extra tankage ${num("tank", f.extraFuelTons)} t <span class="m">over what the drives and plant need · only the tons</span></p>
+    <h3>Accommodation</h3>
+    <p>Staterooms ${num("staterooms", f.staterooms)} <span class="m">4 t, MCr0.5 each</span></p>
+    <p>Low berths ${num("low", f.lowBerths)} <span class="m">0.5 t, MCr0.05 each</span></p>
+    <p>Medical bays ${num("med", f.medicalBays, 3)} <span class="m">4 t, MCr2, 1 power each: the wounded get care in flight</span></p>
+    <h3>The refit</h3>
+    ${q.jobs.length ? `<table class="trade"><tr><th>Work</th><th>In</th><th>Out</th><th class="num">Cost</th></tr>
+      ${q.jobs.map((j) => `<tr><td>${CAT_LABEL[j.cat]}</td><td>${j.fit.map(esc).join(", ") || "—"}</td><td>${j.out.map(esc).join(", ") || "—"}</td><td class="num">${cr(j.cost)}</td></tr>`).join("")}
+      <tr><td colspan="3"><b>${q.days} day${q.days === 1 ? "" : "s"} in the yard</b>${ctx.surcharge > 1 ? ` <span class="loss">(+10%: the bank has flagged the ship)</span>` : ""}</td><td class="num"><b>${cr(q.cost)}</b></td></tr></table>
+      <table class="trade"><tr><th>The ship</th><th class="num">Now</th><th class="num">After</th></tr>
+        ${row("Cargo hold", `${q.before.cargoTons} t`, `${q.after.cargoTons} t`)}
+        ${row("Fuel tanks", `${q.before.fuel.total} t`, `${q.after.fuel.total} t`)}
+        ${row("Power, running (the plant makes)", `${q.power[0]} (${q.before.powerAvailable})`, `${q.power[1]} (${q.after.powerAvailable})`)}
+        ${row("Staterooms · low berths", `${design.staterooms ?? 0} · ${design.lowBerths ?? 0}`, `${q.design.staterooms ?? 0} · ${q.design.lowBerths ?? 0}`)}
+        ${roles.filter((l) => crewOf(q.before, l) !== crewOf(q.after, l)).map((l) => row(`Crew: ${esc(l)}`, crewOf(q.before, l), crewOf(q.after, l))).join("")}
+        ${row("Worth", mcr(q.before.purchaseCost), mcr(q.after.purchaseCost))}
+        ${row("Maintenance, four weeks", cr(q.before.maintenanceCost), cr(q.after.maintenanceCost))}
+      </table>
+      ${q.why.map((w) => `<p class="loss">${esc(w)}</p>`).join("")}${q.notes.map((w) => `<p class="m">${esc(w)}</p>`).join("")}
+      ${bar ? `<p class="note">${esc(bar)}</p>` : ""}
+      <p><button type="button" class="act" data-rf="order" ${bar || q.why.length ? "disabled" : ""}>Order the refit · ${cr(q.cost)}</button>
+        <button type="button" class="small" data-rf="reset">Start again</button></p>
+      <p class="note">The mortgage stays on what the ship was bought for; what the refit adds to her worth counts when she is traded in. New posts (another gunner) show as vacant in Admin.</p>`
+      : `<p class="note">Change something above to see what it costs. ${bar ? esc(bar) : ""}</p>`}`;
+}
+
+/** Wire the refit planner: every change redraws it; ordering pays, books the yard, saves the design and reloads. */
+function wireRefit(b: HTMLElement, here: World): void {
+  const box = b.querySelector<HTMLElement>("#refit");
+  if (!box) return;
+  const redraw = () => { box.innerHTML = refitHtml(game!, here); };
+  const change = (el: HTMLInputElement | HTMLSelectElement | HTMLButtonElement) => {
+    const key = el.dataset.rf;
+    if (!key || !refitDraft) return;
+    const f = refitDraft.fit, [k, a, c] = key.split(":"), i = Number(a), v = el.value;
+    const n = Math.max(0, Math.floor(Number(v) || 0));
+    if (k === "mount") {
+      const m = f.mounts[i]!;
+      if (v === "barbette") f.mounts[i] = { kind: "barbette", weapon: "pulseLaser" };
+      else { const was = m.kind === "turret" ? m.weapons : []; f.mounts[i] = { kind: "turret", mount: v as MountKind, weapons: was.slice(0, MOUNTS[v as MountKind].weapons), popUp: m.kind === "turret" && m.popUp }; }
+    } else if (k === "w") {
+      const m = f.mounts[i]!;
+      if (m.kind === "turret") { const w: (TurretWeapon | "")[] = [...m.weapons]; w[Number(c)] = v as TurretWeapon | ""; m.weapons = w.filter((x): x is TurretWeapon => !!x); }
+    } else if (k === "bw") f.mounts[i] = { kind: "barbette", weapon: v as BarbetteWeapon };
+    else if (k === "pop") { const m = f.mounts[i]!; if (m.kind === "turret") m.popUp = (el as HTMLInputElement).checked; }
+    else if (k === "del") f.mounts.splice(i, 1);
+    else if (k === "add") f.mounts.push({ kind: "turret", mount: "single", weapons: [], popUp: false });
+    else if (k === "sensors") f.sensors = v as Fit["sensors"];
+    else if (k === "proc") f.processing = Number(v);
+    else if (k === "fib") f.fib = (el as HTMLInputElement).checked;
+    else if (k === "scoops") f.scoops = (el as HTMLInputElement).checked;
+    else if (k === "processor") f.processorTons = n;
+    else if (k === "tank") f.extraFuelTons = n;
+    else if (k === "staterooms") f.staterooms = n;
+    else if (k === "low") f.lowBerths = n;
+    else if (k === "med") f.medicalBays = Math.min(3, n);
+    else if (k === "reset") refitDraft = null;
+    else if (k === "order") {
+      const design = parseDesign(readShipChoice().design)!, g = game!;
+      const q = quoteRefit(design, f, refitContext(g, here));
+      if (refitBar(g, here) || q.why.length || !q.jobs.length) return;
+      if (!confirm(`Order the refit?
+
+${q.jobs.map((j) => `${CAT_LABEL[j.cat]}: ${[...j.fit.map((x) => `in ${x}`), ...j.out.map((x) => `out ${x}`)].join(", ")}`).join("\n")}
+
+Cr${q.cost.toLocaleString()}, and ${q.days} day${q.days === 1 ? "" : "s"} in the yard. Both windows reload with the refitted ship.`)) return;
+      writeGame(orderRefit(g, q, SHIP.cost, here.name));
+      refitDraft = null;
+      writeShipChoice({ design: serialiseDesign(q.design) }); location.reload();
+      return;
+    }
+    redraw();
+  };
+  box.addEventListener("change", (e) => { const el = (e.target as HTMLElement).closest<HTMLInputElement | HTMLSelectElement>("[data-rf]"); if (el && el.tagName !== "BUTTON") change(el); });
+  box.addEventListener("click", (e) => { const el = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-rf]"); if (el && !el.disabled) change(el); });
+}
+
 /** Engineering: the ship's status and maintenance desk. */
 /** In a fight, Engineering's damage report: what has been hit, how badly, what it does, and what is being done about it. */
 function damageReport(c: CombatState): string {
@@ -2627,8 +2766,12 @@ function engineering(): () => void {
     ? `<p class="loss">While maintenance is skipped, every period rolls 2D + ${ms.risk}: on 8+ something breaks (${Math.round(chance(ms.risk) * 100)}% next period).</p>`
     : "";
 
+  const etab = (id: EngTab, label: string) => `<button type="button" data-etab="${id}" class="${engTab === id ? "on" : ""}">${label}</button>`;
+  const eshown = (id: EngTab) => (engTab === id ? "" : " hidden");
   const b = body(`${g.ship.combat ? damageReport(g.ship.combat) : ""}
-    <h3${g.ship.combat ? "" : ` style="margin-top:0"`}>${esc(SHIP.type)} · ${esc(SHIP.name)}</h3>
+    <nav class="subtabs">${etab("ship", "Ship")}${etab("refits", "Refits and software")}</nav>
+    <div data-etab-panel="ship"${eshown("ship")}>
+    <h3 style="margin-top:0">${esc(SHIP.type)} · ${esc(SHIP.name)}</h3>
     <dl class="status">
       <dt>Hull</dt><dd>${SHIP.tons.toLocaleString()} t, TL${SHIP.tl}${SHIP.streamlined ? ", streamlined" : ""} · ${SHIP.hullPoints - lost} of ${SHIP.hullPoints} hull points</dd>
       <dt>Manoeuvre drive</dt><dd>Thrust ${SHIP.thrust}${SHIP.thrust < SHIP.baseThrust ? ` <span class="loss">(of ${SHIP.baseThrust}: damaged)</span>` : ""}</dd>
@@ -2672,6 +2815,15 @@ function engineering(): () => void {
     <p class="${g.ship.spares < 1 ? "loss" : ""}">Aboard: <b>${g.ship.spares} t</b>${g.ship.spares < 1 ? " (repairs need up to a ton each, a hull point a ton)" : ""} · ${free} t free in the hold</p>
     ${atPort ? `<p><input type="number" class="tons" id="sparetons" min="0.2" step="0.2" value="1" max="${free}"> t at ${cr(SPARES_PRICE * sur)} a ton
       <button type="button" class="small" id="buyspares" ${free >= 0.2 ? "" : "disabled"}>Buy</button></p>` : `<p class="note">Sold at starports.</p>`}
+    <h3>Running costs, every four weeks</h3>
+    <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
+      <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${crew.length} crew</span></dd>
+      <dt>Mortgage</dt><dd>${cr((mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</dd>
+      <dt>Total</dt><dd><b>${cr(pay + upkeepCost(g) + (mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</b></dd></dl>
+    <p class="note">Maintenance and life support are one bill. Berthing is charged weekly while docked or landed at a starport (see the log).</p>
+    </div>
+    <div data-etab-panel="refits"${eshown("refits")}>
+    <div id="refit">${refitHtml(g, here)}</div>
     <h3>Software</h3>
     ${(() => {
       const sold = atPort && /^[AB]/.test(here.uwp ?? ""), tl = worldTL(here.uwp ?? "");
@@ -2684,12 +2836,15 @@ function engineering(): () => void {
         <p class="note">A new level replaces the old. Everything but Jump Control shares the computer's Processing (Core p161).</p>`
         : `<p class="note">Ship software (Fire Control, Evade) is sold at class A and B starports.</p>`}`;
     })()}
-    <h3>Running costs, every four weeks</h3>
-    <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
-      <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${crew.length} crew</span></dd>
-      <dt>Mortgage</dt><dd>${cr((mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</dd>
-      <dt>Total</dt><dd><b>${cr(pay + upkeepCost(g) + (mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</b></dd></dl>
-    <p class="note">Maintenance and life support are one bill. Berthing is charged weekly while docked or landed at a starport (see the log).</p>`);
+    </div>`);
+  wireRefit(b, here);
+  for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-etab]")) {
+    t.addEventListener("click", () => {
+      engTab = t.dataset.etab as EngTab;
+      for (const x of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-etab]")) x.classList.toggle("on", x === t);
+      for (const panel of b.querySelectorAll<HTMLElement>("[data-etab-panel]")) panel.hidden = panel.dataset.etabPanel !== engTab;
+    });
+  }
 
   repairNote = "";
   let attempt = 0;
@@ -2795,6 +2950,7 @@ function gameSettings(): string {
       </select></label>
       <button type="button" class="small" id="g-loadship">Load a .ship file...</button>
       <input type="file" id="g-shipfile" accept=".ship,.json,application/json" hidden>
+      <div id="g-shipask" hidden></div>
       <p class="m">${esc(SHIP.type)}: ${SHIP.tons.toLocaleString()} t, Thrust ${SHIP.thrust}, Jump-${SHIP.jump}, fuel ${SHIP.fuelCapacity} t, cargo ${SHIP.cargoCapacity} t${SHIP.streamlined ? ", streamlined" : ""}${SHIP.fuelScoops ? ", fuel scoops" : ""}. Another design reloads both windows. Nobody is hired for it: crew whose post it still has keep it, its other posts show as vacant in Admin (Hire, at a starport), and crew it has no post for wait there for another post or to be let go.</p>
     </fieldset>
     <fieldset><legend>Date and time</legend>
@@ -2892,28 +3048,42 @@ ${SHIP.name}, its crew, its money and everything done so far will be lost. This 
     const name = (e.target as HTMLInputElement).value.trim();
     if (name) { writeShipChoice({ name }); location.reload(); }
   });
+  // Another design: a modification of this ship (her price, mortgage and shares stay as they are) or a new ship.
+  const ask = $("g-shipask");
+  const askKind = (design: string, label: string) => {
+    let read: string;
+    try { read = shipOf(design, SHIP.name).type; } catch (err) { alert(err instanceof Error ? err.message : String(err)); return; }
+    ask.hidden = false;
+    ask.innerHTML = `<p>Is <b>${esc(label || read)}</b> a modification of the ${esc(SHIP.type)}, or a new ship?</p>
+      <p><button type="button" class="small" data-kind="mod">A modification</button> <button type="button" class="small" data-kind="new">A new ship</button> <button type="button" class="small" data-kind="cancel">Cancel</button></p>
+      <p class="note">A modification keeps the ship's price, mortgage, ship shares, quirks and what refits have added to her worth: only the design changes. A new ship is priced at its design's cost, with no quirks and none of the old ship's additional shares; the mortgage is worked out again on that price.</p>`;
+    ask.onclick = (ev) => {
+      const kind = (ev.target as HTMLElement).closest<HTMLButtonElement>("button[data-kind]")?.dataset.kind;
+      if (!kind) return;
+      if (kind === "cancel") { ask.hidden = true; ask.innerHTML = ""; $<HTMLSelectElement>("g-design").value = String(DESIGNS.findIndex((d) => d.text === readShipChoice().design)); return; }
+      if (kind === "mod") {
+        // The mortgage is lent on the price: pinned at what it is now, so the new design's cost changes nothing.
+        writeGame({ ...game!, ship: { ...game!.ship, price: game!.ship.price ?? Math.round(SHIP.cost * 1_000_000) } });
+      } else {
+        // Picked here, not bought: the design's own price, no quirks, and none of the old ship's additional shares.
+        const { price: _p, quirks: _q, extraShares: _x, refitValue: _v, ...rest } = (game!.ship.repossessed ? freshMortgage(game!) : game!).ship;
+        writeGame({ ...game!, ship: rest });
+      }
+      try { writeShipChoice({ design }); location.reload(); } catch (err) { alert(err instanceof Error ? err.message : String(err)); }
+    };
+  };
   $<HTMLSelectElement>("g-design").addEventListener("change", (e) => {
     const i = Number((e.target as HTMLSelectElement).value);
-    if (i >= 0) {
-      // Picked here, not bought: the design's own price, no quirks, and none of the old ship's additional shares.
-      const { price: _p, quirks: _q, extraShares: _x, ...rest } = (game!.ship.repossessed ? freshMortgage(game!) : game!).ship;
-      writeGame({ ...game!, ship: rest });
-      writeShipChoice({ design: DESIGNS[i]!.text }); location.reload();
-    }
+    if (i >= 0) askKind(DESIGNS[i]!.text, DESIGNS[i]!.name);
   });
   const shipFile = $<HTMLInputElement>("g-shipfile");
   $("g-loadship").addEventListener("click", () => shipFile.click());
   shipFile.addEventListener("change", async () => {
     const f = shipFile.files?.[0];
     if (!f) return;
-    try {
-      const design = await f.text();
-      // A new ship: the old one's additional shares go with it.
-      const g0 = game!.ship.repossessed ? freshMortgage(game!) : game!;
-      const { extraShares: _x, ...ship } = g0.ship;
-      writeGame({ ...g0, ship });
-      writeShipChoice({ design }); location.reload();
-    } catch (err) { alert(err instanceof Error ? err.message : String(err)); }
+    const design = await f.text();
+    shipFile.value = "";
+    askKind(design, "");
   });
   // Date and time.
   const setWhen = () => {

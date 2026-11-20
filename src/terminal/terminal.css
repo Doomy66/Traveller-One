@@ -196,6 +196,8 @@ fieldset button.small { margin: 4px 6px 4px 0; }
 table.trade { width: 100%; }
 table.trade td { vertical-align: top; }
 table.trade .m, .route .m { display: block; color: var(--dim); font-size: 11px; }
+table.refit label.m { display: inline; white-space: nowrap; }
+table.refit select { margin: 1px 0; max-width: 100%; }
 table.trade .best { display: block; }
 /* Dim, on the same line. */
 table.trade .mi { color: var(--dim); font-size: 11px; margin-left: 6px; }

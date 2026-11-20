@@ -321,6 +321,8 @@ export interface ShipState {
   extraShares?: number;
   /** What the ship cost when bought (a used one less than new), Cr; unset, the design's price. */
   price?: number;
+  /** What refits have added to the ship's worth since (less what they took off), Cr (refit.ts): not on the mortgage. */
+  refitValue?: number;
   /** Quirks an older ship came with (shipyard.ts). */
   quirks?: import("./shipyard").QuirkId[];
   /** Refinancing: payments scaled by `factor`, `extra` Cr added to what is owed in all, how many times. */

@@ -212,7 +212,7 @@ export function repossessIfDue(g: GameState, w: World): GameState | null {
   const m = mortgageState(g);
   if (m.demandDays === undefined || m.demandDays >= 0 || !bankPort(w)) return null;
   if (g.ship.loc.mode !== "docked" && g.ship.loc.mode !== "landed") return null;
-  const sale = Math.round(m.price * REPO_SALE);
+  const sale = Math.round((m.price + (g.ship.refitValue ?? 0)) * REPO_SALE);
   const debt = m.principalLeft + m.fees;
   const over = Math.max(0, sale - debt);
   // The ship shares pooled into it went with the sale.

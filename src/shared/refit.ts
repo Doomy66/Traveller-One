@@ -1,0 +1,262 @@
+/**
+ * Refitting the ship at a shipyard (High Guard 2022, Refitting Ships): the minor refits, which change the ship's
+ * fittings without touching what she is built round.
+ *
+ * The book: refits take place at class A or B starports. A major refit (power plant, drives, spinal mounts, launch
+ * tubes) is out of the game's hands; armour and anything built into the hull can't be changed at all. A minor refit
+ * changes anything else: removing a component costs a tenth of what it cost, removing it and installing a new one
+ * 1.1 times the new one's price, and the work takes a tenth of the time it would take to build a ship of that size;
+ * several jobs run at once, so a refit takes as long as its longest. A component may grow only into free tonnage.
+ *
+ * What the game offers, because it is what the game models: turrets (their weapons, single to double to triple,
+ * pop-up, or a barbette in their place) on the hardpoints, the sensors, the computer, the fuel kit (scoops, processor,
+ * extra tankage), and the accommodation (staterooms, low berths, a medical bay). House rules on what the book leaves
+ * open: the yard's tech level caps anything newly fitted; each kind of work is charged as one job (1.1 times what is
+ * fitted, or a tenth of what comes out if nothing goes in); nothing is paid back for parts taken out; a refit's time
+ * is a tenth of the ship's own build time (Ship-Design's construction days), whatever is done.
+ *
+ * The refit is a change to the design (Ship-Design), worked out again by its engine: a refit it rejects (too many
+ * tons, too many mounts for the hardpoints), or that leaves the power plant short, can't be ordered.
+ */
+import { sheet, type Sheet } from "@shipdesign/engine/sheet";
+import { addTask, type GameState } from "./game";
+import type { Design, WeaponChoice, SystemChoice } from "@shipdesign/engine/design";
+import {
+  BARBETTES, COMPUTERS, computerRule, FLAT_SYSTEMS, FUEL_SCOOPS, HARDENED_SYSTEMS, JUMP_CONTROL_SPECIALISATION,
+  LOW_BERTH, MOUNTS, PER_TON_SYSTEMS, POP_UP_MOUNTING, SENSORS, STATEROOM, TURRET_WEAPONS,
+  type BarbetteWeapon, type MountKind, type SensorGrade, type TurretWeapon,
+} from "@shipdesign/rules/index";
+
+export type Cat = "weapons" | "sensors" | "computer" | "fuel" | "berths";
+export const CAT_LABEL: Record<Cat, string> = { weapons: "Weapons", sensors: "Sensors", computer: "Computer", fuel: "Fuel kit", berths: "Accommodation" };
+
+/** A kind of component aboard: how many (or tons), what one costs (MCr), its tech level. */
+interface Part { cat: Cat; id: string; label: string; n: number; cost: number; tl: number; unit?: string }
+
+/** One hardpoint's fitting, as the refit edits it. */
+export type Fitting =
+  | { kind: "turret"; mount: MountKind; weapons: TurretWeapon[]; popUp: boolean }
+  | { kind: "barbette"; weapon: BarbetteWeapon };
+
+/** What a refit can change: the hardpoints' fittings (other weapons stay as they are), and the rest. */
+export interface Fit {
+  mounts: Fitting[];
+  sensors: SensorGrade;
+  /** Processing; the computer stays a core or not, and keeps its bis. */
+  processing: number;
+  fib: boolean;
+  scoops: boolean;
+  processorTons: number;
+  extraFuelTons: number;
+  staterooms: number;
+  lowBerths: number;
+  medicalBays: number;
+}
+
+const turretOrBarbette = (w: WeaponChoice) => w.kind === "turret" || w.kind === "barbette";
+
+/** A design's fit, each turret and barbette on its own hardpoint. */
+export function fitOf(d: Design): Fit {
+  const mounts: Fitting[] = [];
+  for (const w of d.weapons ?? []) {
+    const n = "quantity" in w && w.quantity ? w.quantity : 1;
+    for (let k = 0; k < n; k++) {
+      if (w.kind === "turret") mounts.push({ kind: "turret", mount: w.mount, weapons: [...(w.weapons ?? [])], popUp: w.popUp === true });
+      else if (w.kind === "barbette") mounts.push({ kind: "barbette", weapon: w.weapon });
+    }
+  }
+  const sys = d.systems ?? [];
+  return {
+    mounts,
+    sensors: d.sensors ?? "basic",
+    processing: d.computer?.processing ?? 0,
+    fib: d.computer?.fib === true,
+    scoops: sys.some((x) => "fuelScoops" in x),
+    processorTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
+    extraFuelTons: d.extraFuelTons ?? 0,
+    staterooms: d.staterooms ?? 0,
+    lowBerths: d.lowBerths ?? 0,
+    medicalBays: sys.reduce((t, x) => t + ("flat" in x && x.flat === "medicalBay" ? x.quantity ?? 1 : 0), 0),
+  };
+}
+
+/** The design with a fit applied: turrets and barbettes replaced by the fit's (where the first of them stood), the rest kept. */
+export function withFit(d: Design, f: Fit): Design {
+  const weapons: WeaponChoice[] = [];
+  let placed = false;
+  const fitted: WeaponChoice[] = f.mounts.map((m) => m.kind === "turret"
+    ? { kind: "turret", mount: m.mount, ...(m.weapons.length ? { weapons: [...m.weapons] } : {}), ...(m.popUp ? { popUp: true } : {}) }
+    : { kind: "barbette", weapon: m.weapon });
+  for (const w of d.weapons ?? []) {
+    if (turretOrBarbette(w)) { if (!placed) { weapons.push(...fitted); placed = true; } }
+    else weapons.push(w);
+  }
+  if (!placed) weapons.unshift(...fitted);
+  const systems: SystemChoice[] = (d.systems ?? []).filter((x) => !("fuelScoops" in x) && !("perTon" in x && x.perTon === "fuelProcessor") && !("flat" in x && x.flat === "medicalBay"));
+  if (f.scoops) systems.push({ fuelScoops: true });
+  if (f.processorTons > 0) systems.push({ perTon: "fuelProcessor", tons: f.processorTons });
+  if (f.medicalBays > 0) systems.push({ flat: "medicalBay", ...(f.medicalBays > 1 ? { quantity: f.medicalBays } : {}) });
+  const { weapons: _w, systems: _s, extraFuelTons: _e, staterooms: _r, lowBerths: _l, sensors: _n, ...rest } = d;
+  return {
+    ...rest,
+    ...(weapons.length ? { weapons } : {}),
+    ...(f.sensors !== "basic" ? { sensors: f.sensors } : {}),
+    ...(d.computer ? { computer: (({ fib: _f, ...c }) => ({ ...c, processing: f.processing, ...(f.fib ? { fib: true } : {}) }))(d.computer) } : {}),
+    ...(systems.length ? { systems } : {}),
+    ...(f.extraFuelTons > 0 ? { extraFuelTons: f.extraFuelTons } : {}),
+    ...(f.staterooms > 0 ? { staterooms: f.staterooms } : {}),
+    ...(f.lowBerths > 0 ? { lowBerths: f.lowBerths } : {}),
+  };
+}
+
+/** Everything a refit can touch, as parts. */
+function partsOf(d: Design): Part[] {
+  const out = new Map<string, Part>();
+  const add = (p: Omit<Part, "n">, n = 1) => { const was = out.get(p.id); if (was) was.n += n; else out.set(p.id, { ...p, n }); };
+  for (const m of fitOf(d).mounts) {
+    if (m.kind === "turret") {
+      const r = MOUNTS[m.mount];
+      add({ cat: "weapons", id: `mount:${m.mount}`, label: r.label, cost: r.cost, tl: r.tl ?? 0 });
+      if (m.popUp) add({ cat: "weapons", id: "popUp", label: POP_UP_MOUNTING.label, cost: POP_UP_MOUNTING.cost, tl: POP_UP_MOUNTING.tl });
+      for (const w of m.weapons) { const r2 = TURRET_WEAPONS[w]; add({ cat: "weapons", id: `w:${w}`, label: r2.label, cost: r2.cost, tl: r2.tl }); }
+    } else {
+      const r = BARBETTES[m.weapon];
+      add({ cat: "weapons", id: `b:${m.weapon}`, label: r.label, cost: r.cost, tl: r.tl });
+    }
+  }
+  const s = SENSORS[d.sensors ?? "basic"];
+  if ((d.sensors ?? "basic") !== "basic") add({ cat: "sensors", id: `sensors:${d.sensors}`, label: `${s.label} sensors`, cost: s.cost, tl: s.tl });
+  if (d.computer) {
+    const r = computerRule(d.computer.processing, d.computer.core === true);
+    if (r) {
+      const factor = 1 + (d.computer.bis ? JUMP_CONTROL_SPECIALISATION.costFactor : 0) + (d.computer.fib ? HARDENED_SYSTEMS.costFactor : 0);
+      add({ cat: "computer", id: `computer:${r.label}:${d.computer.bis ? "bis" : ""}${d.computer.fib ? "fib" : ""}`,
+        label: `${r.label}${d.computer.bis ? "bis" : ""}${d.computer.fib ? "fib" : ""}`, cost: r.cost * factor, tl: r.tl });
+    }
+  }
+  const f = fitOf(d), streamlined = d.hull.configuration === "streamlined";
+  if (f.scoops) add({ cat: "fuel", id: "scoops", label: FUEL_SCOOPS.label, cost: streamlined ? 0 : FUEL_SCOOPS.cost, tl: 0 });
+  if (f.processorTons > 0) add({ cat: "fuel", id: "processor", label: "fuel processor", cost: PER_TON_SYSTEMS.fuelProcessor.costPerTon, tl: PER_TON_SYSTEMS.fuelProcessor.tl ?? 0, unit: "t" }, f.processorTons);
+  if (f.extraFuelTons > 0) add({ cat: "fuel", id: "tank", label: "extra fuel tankage", cost: 0, tl: 0, unit: "t" }, f.extraFuelTons);
+  if (f.staterooms > 0) add({ cat: "berths", id: "stateroom", label: STATEROOM.label, cost: STATEROOM.cost, tl: 0 }, f.staterooms);
+  if (f.lowBerths > 0) add({ cat: "berths", id: "lowBerth", label: LOW_BERTH.label, cost: LOW_BERTH.cost, tl: 0 }, f.lowBerths);
+  if (f.medicalBays > 0) add({ cat: "berths", id: "medicalBay", label: FLAT_SYSTEMS.medicalBay.label, cost: FLAT_SYSTEMS.medicalBay.cost, tl: FLAT_SYSTEMS.medicalBay.tl ?? 0 }, f.medicalBays);
+  return [...out.values()];
+}
+
+const partText = (p: Part, n: number) => p.unit ? `${n} ${p.unit} ${p.label}` : `${n > 1 ? `${n} × ` : ""}${p.label}`;
+
+/** The game's side of a refit: what is aboard that has to fit afterwards, and what the yard and the account allow. */
+export interface RefitContext {
+  /** The yard's tech level. */
+  tl: number;
+  credits: number;
+  /** Services cost more at this starport (a flagged ship: 1.1). */
+  surcharge: number;
+  /** Tons in the hold now (cargo, spares, luggage, basic passengers bedded there). */
+  cargo: number;
+  fuel: number;
+  /** Staterooms the crew and the passengers aboard take, and low passengers aboard. */
+  rooms: number;
+  low: number;
+  /** Weapon faults outstanding (a damaged or destroyed mount). */
+  weaponFaults: number;
+}
+
+export interface Job { cat: Cat; fit: string[]; out: string[]; cost: number }
+
+export interface Quote {
+  jobs: Job[];
+  /** Cr, all told. */
+  cost: number;
+  days: number;
+  /** Why it can't be ordered (empty: it can). */
+  why: string[];
+  /** Said, but no bar: fuel pumped out. */
+  notes: string[];
+  before: Sheet;
+  after: Sheet;
+  /** The design to save: the fit, at the higher of the ship's tech level and its newest part's. */
+  design: Design;
+  /** Running power needed (not jumping) before and after. */
+  power: [number, number];
+}
+
+const running = (s: Sheet) => s.powerRequirements.filter((p) => !p.whenJumping).reduce((t, p) => t + p.power, 0);
+
+/** A refit's bill, time and checks: from a design to the same design with another fit. */
+export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
+  const was = partsOf(d), next0 = withFit(d, f), now = partsOf(next0);
+  const jobs = new Map<Cat, { fit: string[]; out: string[]; fitCr: number; outCr: number }>();
+  const job = (c: Cat) => { let j = jobs.get(c); if (!j) jobs.set(c, (j = { fit: [], out: [], fitCr: 0, outCr: 0 })); return j; };
+  let tl = d.tl;
+  const why: string[] = [];
+  for (const p of now) {
+    const n = p.n - (was.find((x) => x.id === p.id)?.n ?? 0);
+    if (n <= 0) continue;
+    const j = job(p.cat);
+    j.fit.push(partText(p, n)); j.fitCr += p.cost * n; tl = Math.max(tl, p.tl);
+    if (p.tl > ctx.tl) why.push(`${p.label} is TL${p.tl}; this yard is TL${ctx.tl}.`);
+  }
+  for (const p of was) {
+    const n = p.n - (now.find((x) => x.id === p.id)?.n ?? 0);
+    if (n <= 0) continue;
+    const j = job(p.cat);
+    j.out.push(partText(p, n)); j.outCr += p.cost * n;
+  }
+  const design: Design = { ...next0, tl };
+  const before = sheet(d), after = sheet(design);
+  const list: Job[] = (["weapons", "sensors", "computer", "fuel", "berths"] as Cat[]).filter((c) => jobs.has(c)).map((c) => {
+    const j = jobs.get(c)!;
+    // Removing and installing: 1.1 times the new; only removing: a tenth of the old.
+    const mcr = j.fit.length ? j.fitCr * 1.1 : j.outCr * 0.1;
+    return { cat: c, fit: j.fit, out: j.out, cost: Math.round(mcr * 1_000_000 * ctx.surcharge) };
+  });
+  const cost = list.reduce((t, j) => t + j.cost, 0);
+  const days = list.length ? Math.max(1, Math.ceil(before.constructionDays / 10)) : 0;
+  // The design engine's own checks: anything it now rejects that it didn't before.
+  const old = new Set(before.problems.filter((p) => p.severity === "error").map((p) => p.message));
+  for (const p of after.problems) if (p.severity === "error" && !old.has(p.message)) why.push(p.message);
+  const power: [number, number] = [running(before), running(after)];
+  if (power[1] > after.powerAvailable && power[1] > power[0]) why.push(`Everything running would need ${power[1]} power; the plant makes ${after.powerAvailable}.`);
+  if (ctx.cargo > after.cargoTons + 1e-9) why.push(`The hold carries ${ctx.cargo} t; the refit leaves room for ${after.cargoTons} t.`);
+  if (ctx.rooms > (design.staterooms ?? 0)) why.push(`The crew and passengers aboard need ${ctx.rooms} staterooms; the refit leaves ${design.staterooms ?? 0}.`);
+  if (ctx.low > (design.lowBerths ?? 0)) why.push(`${ctx.low} low passengers are aboard; the refit leaves ${design.lowBerths ?? 0} low berths.`);
+  if (ctx.weaponFaults && jobs.has("weapons")) why.push("A weapon is damaged or destroyed: repair or replace it before refitting the weapons.");
+  if (list.length && cost > ctx.credits) why.push(`The account is Cr${(cost - ctx.credits).toLocaleString()} short.`);
+  const notes: string[] = [];
+  if (ctx.fuel > after.fuel.total + 1e-9) notes.push(`${Math.round(ctx.fuel - after.fuel.total)} t of fuel will be pumped out: the tanks hold ${after.fuel.total} t after.`);
+  return { jobs: list, cost, days, why, notes, before, after, design, power };
+}
+
+/** The mounts a hardpoint can take, the weapons a turret can carry, the computers a refit can fit (the same kind as now). */
+export const MOUNT_KINDS: readonly MountKind[] = ["fixed", "single", "double", "triple"];
+export const TURRET_WEAPON_KINDS = Object.keys(TURRET_WEAPONS) as TurretWeapon[];
+export const BARBETTE_KINDS = Object.keys(BARBETTES) as BarbetteWeapon[];
+export const SENSOR_GRADES = Object.keys(SENSORS) as SensorGrade[];
+export const computersFor = (d: Design) => COMPUTERS.filter((c) => c.core === (d.computer?.core === true));
+export { MOUNTS, TURRET_WEAPONS, BARBETTES, SENSORS };
+
+/** The task while the yard works: the ship stays put until it is done (the bridge HUD can fast-forward it). */
+export const REFITTING = "Refitting at the shipyard";
+
+export function refitting(g: GameState): boolean {
+  return (g.ship.busy?.tasks ?? []).some((t) => t.label === REFITTING);
+}
+
+/**
+ * Order a refit: paid now, the ship in the yard for its days. The mortgage stays on the price the ship was bought
+ * at (pinned here if it was the design's); what the refit adds to (or takes off) the ship's worth is kept apart, for
+ * the yard's trade-in and a repossession's sale. Fuel the new tanks can't hold is pumped out. The caller then saves
+ * the new design (writeShipChoice) and reloads both windows.
+ */
+export function orderRefit(g: GameState, q: Quote, shipCostMCr: number, where: string): GameState {
+  const price = g.ship.price ?? Math.round(shipCostMCr * 1_000_000);
+  const refitValue = (g.ship.refitValue ?? 0) + Math.round((q.after.purchaseCost - q.before.purchaseCost) * 1_000_000);
+  const fuel = Math.min(g.ship.fuel, q.after.fuel.total), unrefined = Math.min(g.ship.unrefined ?? 0, fuel);
+  const what = q.jobs.map((j) => `${CAT_LABEL[j.cat].toLowerCase()} (${[j.fit.length ? `fitted ${j.fit.join(", ")}` : "", j.out.length ? `took out ${j.out.join(", ")}` : ""].filter(Boolean).join("; ")})`).join(", ");
+  const log = `${g.date} Ordered a refit at ${where}: ${what}. Cr${q.cost.toLocaleString()}, ${q.days} day${q.days === 1 ? "" : "s"} in the yard.`;
+  return addTask({ ...g, ship: { ...g.ship, price, refitValue, fuel, ...(g.ship.unrefined !== undefined ? { unrefined } : {}),
+    credits: g.ship.credits - q.cost, log: [log, ...(g.ship.log ?? [])].slice(0, 500) } },
+    { label: REFITTING, hours: q.days * 24, log: `${g.date} The refit at ${where} is done.` });
+}

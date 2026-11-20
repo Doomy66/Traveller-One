@@ -199,7 +199,7 @@ export function designText(l: Listing): string {
 }
 
 /**
- * What the yard gives for the ship now: 75% of its price, less what is still
+ * What the yard gives for the ship now: 75% of its price (and of what refits added), less what is still
  * owed on it. The ship shares pooled into it go on to the new ship, so they
  * come out of this one: the bank is owed its loan as if they had never been
  * in it (what is left of it, plus their worth), and the new ship's mortgage
@@ -207,7 +207,7 @@ export function designText(l: Listing): string {
  */
 export function tradeIn(g: GameState): { value: number; owed: number; net: number; shares: number; sharesCr: number } {
   const m = mortgageState(g);
-  const value = Math.round(m.price * 0.75);
+  const value = Math.round((m.price + (g.ship.refitValue ?? 0)) * 0.75);
   // Only the crew's pooled shares go on to the new ship (out of this one, so the bank is owed them back);
   // the additional shares set in Settings stay with this ship and go with it.
   const crew = crewPooledShares(g);
@@ -241,7 +241,7 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
   const { mortgageRefi: _r, repossessed: _p, ...ship } = g.ship;
   // The additional shares (Settings) were the old ship's: the new one starts without any.
-  const next: GameState = { ...g, ship: { ...ship, extraShares: undefined, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
+  const next: GameState = { ...g, ship: { ...ship, extraShares: undefined, refitValue: undefined, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date,
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
     log: [`${g.date} Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`, ...(g.ship.log ?? [])].slice(0, 500) } };
