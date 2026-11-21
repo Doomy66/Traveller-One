@@ -458,10 +458,11 @@ export const RESALE_DAYS = 28;
 /**
  * Why a lot can't be sold here yet, or null. The book's trade is buying in one market and selling in another (Core
  * p241, the Trade Checklist: "Travel to another market"); a price turned down means another buyer or a month's wait
- * (p243). So goods bought at a world can't be sold back there for 28 days. Goods taken, not bought (stolen), can.
+ * (p243). So goods bought at a world can't be sold back there for 28 days. Goods not bought, taken (stolen) or
+ * salvaged (nothing paid), can.
  */
 export function resaleBlock(g: GameState, w: World, lot: Lot): string | null {
-  if (lot.kind !== "goods" || lot.stolen || lot.from !== w.at) return null;
+  if (lot.kind !== "goods" || lot.stolen || lot.paid <= 0 || lot.from !== w.at) return null;
   const left = RESALE_DAYS - (dayOf(g.date) - dayOf(lot.bought));
   return left > 0 ? `Bought here on ${lot.bought}: goods are sold in another market, or back here after a month (${left} day${left === 1 ? "" : "s"} more).` : null;
 }

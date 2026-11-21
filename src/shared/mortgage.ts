@@ -149,6 +149,16 @@ function cleared(g: GameState, what: string): GameState {
   return { ...state, ship: { ...state.ship, log: logged(g, `${what}: the ${SHIP.type} is ours${spent ? `, and the ${spent} ship share${spent === 1 ? "" : "s"} pooled into it are spent: whoever leaves takes Cr1,000,000 a share of theirs from the account` : ""}.`) } };
 }
 
+/**
+ * Ship shares pooled into the ship can cover what is left of the loan with no payment made (a new hire's shares,
+ * say): it is settled then as by a last payment, and the shares become their owners' stakes (funds.ts). Null if
+ * it is still owed, or was settled already.
+ */
+export function settleIfPaid(g: GameState): GameState | null {
+  if (g.ship.mortgageCleared || g.ship.repossessed) return null;
+  return mortgageState(g).paidOff ? cleared(g, "The ship shares pooled into it cover what is left of the mortgage") : null;
+}
+
 /** What paying off the mortgage now takes: what is left of the loan itself (no interest to come), and any late fees. */
 export function payoffAmount(g: GameState): number {
   const m = mortgageState(g);

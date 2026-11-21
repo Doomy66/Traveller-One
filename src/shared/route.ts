@@ -1,12 +1,12 @@
 /**
  * Courses between systems: fewest jumps, each within the drive, and, when
  * fuel is planned for, only what the tanks allow with refuelling where the
- * ship can (starport fuel, or a gas giant to skim with scoops). Used by
+ * ship can (starport fuel, a gas giant to skim with scoops, or water in the wilds of the main world). Used by
  * Astrogation's star map and by Broker's goods guide (markets two jumps out).
  */
 import { parsecs, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
-import { portFuel } from "./refuel";
+import { portFuel, wildAtUwp } from "./refuel";
 import type { GameState } from "./game";
 
 /** What a course must allow for fuel: the tanks, what each parsec burns, and where the ship can fill up. */
@@ -29,7 +29,8 @@ export interface FuelPlan {
 export function fuelPlanFor(_g: GameState): FuelPlan {
   return {
     capacity: SHIP.fuelCapacity, start: SHIP.fuelCapacity, perParsec: 0.1 * SHIP.tons,
-    canRefuel: (w) => !!portFuel(w.profile.starport) || (SHIP.fuelScoops && w.pbg.gasGiants > 0),
+    // Starport fuel, a gas giant to skim, or water to take on in the wilds of the main world (refuel.ts).
+    canRefuel: (w) => !!portFuel(w.profile.starport) || (SHIP.fuelScoops && w.pbg.gasGiants > 0) || wildAtUwp(w.uwp),
   };
 }
 

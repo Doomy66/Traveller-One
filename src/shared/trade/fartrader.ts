@@ -39,21 +39,31 @@ const EXTREME = ["As", "De", "Fl", "IC", "Na", "Va", "Wa", "He", "Oc"];
 const NO_ONE = new Set(["--", "----", "??", "Xx"]);
 const NON_ALIGNED = new Set(["Na", "Ns", "Va", "Cs", "Hc", "Kc", "NaHu", "NaHv", "NaDr", "NaVa", "NaAs", "NaXx", "NaXX", "NaSo", "NaZh",
   "VaEx", "CsCa", "CsHv", "CsIm", "CsMP", "CsVa", "CsZh", "CsRe", "CsMo", "CsRr", "CsTw", "Wild"]);
-/** PyRoute's sameAligned groups, as families: the Imperium (Im.., I0-I5), the Aslan (As.., A0-A9), and so on. */
-const FAMILY: [string, (a: string) => boolean][] = [
-  ["Im", (a) => a.startsWith("Im") || /^I[0-5]$/.test(a)],
-  ["As", (a) => a.startsWith("As") || /^A[0-9]$/.test(a)],
-  ["Cr", (a) => a === "Cr" || a === "CrRg"],
-  ["Kr", (a) => a === "Kr" || a === "KrPr"],
-  ["Hv", (a) => a.startsWith("Hv")],
-  ["JP", (a) => a.startsWith("J")],
-  ["Zh", (a) => a.startsWith("Zh")],
-];
+/** PyRoute's sameAligned groups, code for code (PyRoute/Allies/AllyGen.py): allegiances that are one another's allies. */
+const SAME_ALIGNED: readonly ReadonlySet<string>[] = [
+  ["Im", "ImAp", "ImDa", "ImDc", "ImDd", "ImDg", "ImDi", "ImDs", "ImDv", "ImLa", "ImLc", "ImLu", "ImSy", "ImVd", "I0", "I1", "I2", "I3", "I4", "I5"],
+  ["As", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "TE", "Of", "If", "AsIf", "AsMw", "AsOf", "AsSc", "AsSF", "AsT0", "AsT1", "AsT2",
+    "AsT3", "AsT4", "AsT5", "AsT6", "AsT7", "AsT8", "AsT9", "AsTA", "AsTv", "AsTz", "AsVc", "AsWc", "AsXX"],
+  ["Cr", "CrRg"],
+  ["Kr", "KrPr"],
+  ["Hv", "HvFd", "H1", "H2", "H3", "H4", "H5", "H6", "H?", "Hf"],
+  ["JP", "J-", "Jh", "Hl", "JuPr", "JAOz", "JAsi", "JCoK", "JHhk", "JLum", "JMen", "JPSt", "JRar", "JUkh", "JuHl", "JuRu", "JVug"],
+  ["Ke", "KoEm"],
+  ["K1"], ["K2"], ["K3"], ["K4"], ["KC"],
+  ["Kk", "KkTw", "KO"],
+  ["So", "SoCf", "SoBF", "SoCT", "SoFr", "SoHn", "SoKv", "SoNS", "SoQu", "SoRD", "SoRz", "SoWu"],
+  ["Lp", "CoLp"],
+  ["Vd", "VDeG"],
+  ["Vo", "VOpA"],
+  ["Vx", "VAsP"],
+  ["V9", "VInL"],
+  ["Zh", "ZhAx", "ZhCa", "ZhCh", "ZhCo", "ZhIa", "ZhIN", "ZhJp", "ZhMe", "ZhOb", "ZhSh", "ZhVQ"],
+].map((g) => new Set(g));
 
-/** Allies (PyRoute are_allies): the same allegiance, or the same family of them; never the non-aligned. */
+/** Allies (PyRoute are_allies): the same allegiance, or both in one of its groups; never the non-aligned. */
 function allied(a: string, b: string): boolean {
   if (!a || !b || NO_ONE.has(a) || NO_ONE.has(b) || NON_ALIGNED.has(a) || NON_ALIGNED.has(b)) return false;
-  return a === b || FAMILY.some(([, f]) => f(a) && f(b));
+  return a === b || SAME_ALIGNED.some((g) => g.has(a) && g.has(b));
 }
 
 /** The distance penalty: 1 parsec 0, 2 -1, 3-5 -2, 6-9 -3, 10-19 -4, 20-29 -5, ... */

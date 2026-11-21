@@ -16,7 +16,7 @@ import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
-import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
+import { mortgageState, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed } from "../shared/game";
@@ -53,7 +53,7 @@ import { dayOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
 import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, SPARE_SEATS, bridgeForShip, bridgeOf } from "../shared/bridges";
-import { syncPooled, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey, moveFunds } from "../shared/funds";
+import { SHARE_CR, syncPooled, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey, moveFunds } from "../shared/funds";
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
@@ -645,7 +645,7 @@ function standDown(g: GameState): GameState {
   if (hits.length) {
     const w = applyWounds(crew, hits, after.date);
     // First aid as the fight ends (injury.ts): once for each of the wounded.
-    const fa = firstAid(w.crew, hits.map((h) => h.name), after.date, () => Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2);
+    const fa = firstAid(w.crew, hits, after.date, () => Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2);
     const r = { crew: fa.crew, lines: [...w.lines, ...fa.lines] };
     crew = r.crew;
     writeCrew(after.ship.crewSeed, crew);
@@ -724,6 +724,8 @@ function astrogation(): () => void {
       } else {
         const legs = course.slice(1).map((s, i) => ({ to: s, pc: parsecs(course[i]!, s) }));
         const next = legs[0]!;
+        // An aim left from a plot to another system names no body here: the main world instead.
+        if (!jumpTargets(u, next.to, g0.date).some((b) => (b.main ? "main" : b.key) === aim)) aim = "main";
         const need = fuelPerJump(next.pc);
         const plotted = g0.ship.plot && g0.ship.plot.to === next.to.at && g0.ship.plot.target === aim ? g0.ship.plot : null;
         const enough = game!.ship.fuel >= need;
@@ -2428,7 +2430,7 @@ function benefitText(m: CrewMember): string {
     spent ? (left ? `${left} ship share${left === 1 ? "" : "s"} left` : "") : b.shipShares ? `${b.shipShares} ship share${b.shipShares === 1 ? "" : "s"}` : "",
     spent ? `${spent} ship share${spent === 1 ? "" : "s"} spent on a ship` : "",
     // A stake in the paid-off ship (funds.ts): paid out from the account on leaving.
-    game?.ship.paidShares?.[memberKey(m)] ? `a stake of ${game.ship.paidShares[memberKey(m)]} share${game.ship.paidShares[memberKey(m)] === 1 ? "" : "s"} in this ship: Cr${(game.ship.paidShares[memberKey(m)]! * 1_000_000).toLocaleString()} from the account on leaving` : "",
+    game?.ship.paidShares?.[memberKey(m)] ? `a stake of ${game.ship.paidShares[memberKey(m)]} share${game.ship.paidShares[memberKey(m)] === 1 ? "" : "s"} in this ship: Cr${(game.ship.paidShares[memberKey(m)]! * SHARE_CR).toLocaleString()} from the account on leaving` : "",
     b.cash ? `Cr${b.cash.toLocaleString()}` : "",
     b.pension ? `pension Cr${b.pension.toLocaleString()} a year` : "",
     b.tas ? "TAS member" : "",
@@ -3013,7 +3015,8 @@ function engineering(): () => void {
   const at = bodyAt(g.ship.loc, bodies);
   // Flagged by the bank, services at Imperial A and B starports cost 10% more.
   const sur = surchargeAt(g, here);
-  const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main), sur);
+  // Engineering buys fuel at the port; skimming a gas giant and pumping water in the wilds are flown, at Piloting.
+  const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main), sur).filter((o) => o.task === "Refuelling");
   // Fuel only: what is on its way into the tanks and when, and when the processor will have refined it all.
   const unref = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
   const incoming = g.ship.busy ? tasksLeft(g.ship.busy).filter((t) => (t.fuel ?? 0) > 0) : [];
@@ -3030,7 +3033,7 @@ function engineering(): () => void {
     ${unref > 0.5 ? `<p class="note">A jump uses refined fuel if there is enough; any unrefined in it is DM-2 on the jump roll.</p>` : ""}
     ${fuel.length ? fuelButtons(fuel) : incoming.length ? ""
       : g.ship.fuel >= SHIP.fuelCapacity - 0.5 ? `<p class="note">The tanks are full.</p>`
-      : `<p class="note">No fuel here. Class A and B starports sell refined fuel, C and D unrefined; a gas giant can be skimmed with fuel scoops.</p>`}`;
+      : `<p class="note">No fuel to buy here. Class A and B starports sell refined fuel, C and D unrefined. Skimming a gas giant or taking on water in the wilds is done at Piloting.</p>`}`;
 
   const maintHtml = ms.months
     ? `<p class="pay due">Maintenance ${ms.months === 1 ? "due" : `skipped ${ms.months} periods`}${ms.days < 0 ? ` since ${ms.due}` : " today"}: <b>${cr(ms.owed)}</b>
@@ -3709,8 +3712,10 @@ const walkOff = () => {
 /** Bring the crew's pooled benefits into line with who is aboard and the settings. */
 const poolFunds = () => {
   if (!game || !crew.length) return;
-  const next = syncPooled(game, crew);
-  if (next) { game = next; writeGame(next); }
+  const synced = syncPooled(game, crew) ?? game;
+  // New hires' shares can cover what is left of the mortgage: settled then, the stakes recorded (mortgage.ts).
+  const next = settleIfPaid(synced) ?? synced;
+  if (next !== game) { game = next; writeGame(next); }
 };
 
 /** Pay owed: paid at once with auto-pay on, else shown in the header with a Pay button. */

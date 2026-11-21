@@ -979,9 +979,10 @@ function sizeDM(tons: number): number {
 function resolveDogfight(s: CombatState, _first = true): void {
   const df = s.dogfight!;
   const T = { player: thrustNow(s, "player"), pirate: thrustNow(s, "pirate") };
+  /** The Thrust a side keeps back for evasion this round (its intent, as far as its Thrust allows), set on its turn. */
+  const keepEvade = (side: Side): number => (s.turns[side].evade = Math.min(s.turns[side].intent.keep, T[side]));
   const dms = (side: Side) => {
-    const t = s.turns[side].intent, kept = Math.min(t.keep, T[side]);
-    s.turns[side].evade = kept;
+    const kept = keepEvade(side);
     return [
       { label: "Pilot + DEX", dm: s.ships[side].crew.pilot.dm },
       { label: `${s.ships[side].tons} tons`, dm: sizeDM(s.ships[side].tons) },
@@ -998,7 +999,7 @@ function resolveDogfight(s: CombatState, _first = true): void {
   const intent = { player: s.turns.player.intent, pirate: s.turns.pirate.intent };
   if (caught) {
     const w = other(caught);
-    dms(w); s.turns[caught].evade = 0;
+    keepEvade(w); s.turns[caught].evade = 0;
     df.winner = w; df.margin = 0;
     say(s, "both", `${caught === "player" ? "Caught unawares, we can't contest it" : "Caught unawares, they can't contest it"}: ${w === "player" ? `${s.ships.player.crew.pilot.name} has the edge` : "they have the edge"} this round, DM+2 to the winner's attacks, DM−2 to the loser's.`, undefined, "move");
   } else {

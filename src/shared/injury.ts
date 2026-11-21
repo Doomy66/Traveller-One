@@ -13,7 +13,7 @@
  * of them clinging on instead (the user's wish: deaths, but not the whole crew).
  */
 import type { CrewMember } from "./crew";
-import { bestHand } from "./skills";
+import { bestHand, handDMs, skillCheck, checkText } from "./skills";
 
 export type Phys = "STR" | "DEX" | "END";
 const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
@@ -110,23 +110,30 @@ export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: 
  * Failed, it restores nothing (house reading: the book's "minimum of one point" taken as a success's). The book gives
  * the minute after the injury; a fight's six-minute rounds leave no such moment, so it is given as the fight ends
  * (house rule). The points go where they do most good: making whole first the characteristic nearest whole, so
- * fewer need surgery (all three damaged) or keep someone down. `roll` gives 2D.
+ * fewer need surgery (all three damaged) or keep someone down. It treats the fight's injuries only: no more points
+ * back than the patient took in it (older wounds are for healing, below). With nobody conscious, nobody gives it.
+ * `hits` are the fight's injuries (several to one person are added up); `roll` gives 2D.
  */
-export function firstAid(crew: readonly CrewMember[], names: readonly string[], date: string, roll: () => number): { crew: CrewMember[]; lines: string[] } {
+export function firstAid(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, roll: () => number): { crew: CrewMember[]; lines: string[] } {
   let out = [...crew];
   const lines: string[] = [];
-  for (const name of new Set(names)) {
+  const taken = new Map<string, number>();
+  for (const x of hits) if (x.dmg > 0) taken.set(x.name, (taken.get(x.name) ?? 0) + x.dmg);
+  for (const [name, dmg] of taken) {
     const i = out.findIndex((m) => m.name === name), m = out[i];
     if (!m?.wounds) continue;
     // Who gives it: the best Medic not out of it (the patient too, if no one else can).
-    const h = bestHand(out.filter((x) => !unconscious(x)), { skill: "Medic", stats: ["EDU"] });
-    const effect = roll() + h.dm - 8;
-    if (effect < 0) { lines.push(`${h.m ? h.m.name : "Nobody"}'s first aid did ${name} no good (Medic, Effect ${effect}).`); continue; }
+    const awake = out.filter((x) => !unconscious(x));
+    if (!awake.length) { lines.push(`Nobody was fit to give ${name} first aid.`); continue; }
+    const h = bestHand(awake, { skill: "Medic", stats: ["EDU"] });
+    const c = skillCheck(`First aid for ${name} (${h.name})`, roll(), 8, handDMs(h));
+    if (!c.success) { lines.push(`${checkText(c)}: no good.`); continue; }
     const left = { STR: m.wounds.STR, DEX: m.wounds.DEX, END: m.wounds.END };
-    let pts = Math.max(1, effect);
+    const back = Math.min(dmg, Math.max(1, c.effect));
+    let pts = back;
     for (const k of (["STR", "DEX", "END"] as Phys[]).filter((x) => left[x] > 0).sort((a, b) => left[a] - left[b])) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; }
     out[i] = withWounds(m, left, m.wounds.since ?? date);
-    lines.push(`${h.m ? h.m.name : "Someone"} gave ${name} first aid (Medic, Effect +${effect}): ${Math.max(1, effect) - pts} point${Math.max(1, effect) - pts === 1 ? "" : "s"} back.`);
+    lines.push(`${checkText(c)}: ${back - pts} point${back - pts === 1 ? "" : "s"} back.`);
   }
   return { crew: out, lines };
 }

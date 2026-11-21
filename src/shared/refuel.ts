@@ -40,6 +40,14 @@ const digit = (uwp: string, i: number) => Math.max(0, EHEX.indexOf((uwp[i] ?? "0
 /** Fuel Transfer Units (Drinax p75): one for each full 25 tons of fuel tankage, at least one. */
 export const ftu = () => Math.max(1, Math.floor(SHIP.fuelCapacity / 25));
 
+/**
+ * Whether a main world can be wild-refuelled, from its UWP alone (for the course planner, which can't generate every
+ * system it looks at): as wildWater, a world with water or ice and no good port, Law Level under 6, a streamlined hull.
+ */
+export function wildAtUwp(uwp: string): boolean {
+  return digit(uwp, 1) > 0 && digit(uwp, 3) >= 1 && !"ABCF".includes(uwp[0]!.toUpperCase()) && digit(uwp, 6) < 6 && SHIP.streamlined;
+}
+
 /** Whether a body can be wild-refuelled, and if so from water or ice; or why not. */
 export function wildWater(b: Body, system: StarSystem): { kind: "water" | "ice" } | { why: string } | null {
   if (!b.uwp || !b.seed || (b.kind !== "world" && b.kind !== "moon") || digit(b.uwp, 1) === 0) return null;
