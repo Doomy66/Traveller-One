@@ -374,6 +374,16 @@ function summarise(t: Traveller, post: string, postName: string, level: number):
 }
 
 /**
+ * A crew member's highest Naval or Scout rank (the mail roll, Core p241), from their Char-Gen sheet ("Navy (Line/
+ * Crew), 7 terms, rank O6 Admiral": 6). 0 for anyone who never served in either.
+ */
+export function serviceRank(m: CrewMember): number {
+  let best = 0;
+  for (const x of (m.sheet ?? "").matchAll(/\b(Navy|Scout)s?\b[^;\n]*?rank O?(\d+)/gi)) best = Math.max(best, Number(x[2]));
+  return best;
+}
+
+/**
  * The crew member best at a check, and what makes up their DM (skills.ts bestHand): the skill's level (-3
  * untrained) and the better of the characteristics' DMs. "Fenus Ashham: Persuade 2, SOC +1 (+3)", for the screens.
  * Null with nobody aboard.

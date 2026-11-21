@@ -26,13 +26,14 @@ import { starportOf } from "../starport";
 import { addDays, addTask, cancelTasks, withHud, type GameState, type Lot } from "../game";
 import { spanD } from "../rules";
 import { SHIP } from "../ship";
-import { readCrew, type CrewMember } from "../crew";
+import { readCrew, serviceRank, type CrewMember } from "../crew";
+import { characteristicDM } from "@chargen/rules/tables";
 import { bestHand, type Hand } from "../skills";
 import { moraleDM } from "../payroll";
 import { settleVoyages, paxRepDM } from "./paxevents";
 import {
   PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, PASSENGER_LIFE_SUPPORT, aboard, berthsOf, fareFor, findingEffect, passengerWorldDM,
-  revive, stewardSkill, stewardsNeeded, trafficFor, basicInHold, BASIC_HOLD_TONS, type Passage,
+  revive, stewardSkill, stewardsCover, trafficFor, basicInHold, BASIC_HOLD_TONS, type Passage,
 } from "./passengers";
 import {
   GOODS, PURCHASE_PCT, SALE_PCT, pctFor, FREIGHT_RATE, freightLotDice, LOTS, freightWorldDM, mailTrafficDM, MAIL,
@@ -218,6 +219,9 @@ export interface Dealer {
   /** Their cut of the gross: 10% for a local broker. */
   cut: number;
 }
+
+/** Finding freight (Core p240): Average (8+) Broker (EDU or SOC) or Streetwise (INT, as for passengers). */
+const FREIGHT_FINDING = [{ skill: "Broker", stats: ["EDU", "SOC"] as const }, { skill: "Streetwise", stats: ["INT"] as const }];
 
 /** The crew member who deals best: Broker plus the better of EDU and SOC (as the deal's roll takes them). Their DM here is the skill alone. */
 export function crewBroker(crew: readonly CrewMember[]): Dealer & { member?: CrewMember; hand: Hand } {
@@ -544,9 +548,11 @@ export const FREIGHT_DAYS = 21;
 export function routesFrom(u: Universe, here: World, g: GameState, crew: readonly CrewMember[]): Route[] {
   const period = periodOf(g.date);
   const taken = g.ship.market ?? {};
-  const b = crewBroker(crew);
-  const charDM = b.hand.statDM;
-  const soc = Math.max(0, ...crew.map((m) => m.dm.SOC));
+  // Finding freight: Average (8+) Broker or Streetwise (Core p240); the mail: + the highest Naval or Scout rank and
+  // the highest SOC DM, whatever it is (p241).
+  const finder = bestHand(crew, FREIGHT_FINDING);
+  const soc = crew.length ? Math.max(...crew.map((m) => m.dm.SOC)) : 0;
+  const rank = Math.max(0, ...crew.map(serviceRank));
   const hereDM = freightWorldDM(here.profile.population, here.profile.starport, here.profile.tech, here.zone);
   const today = dayOf(g.date);
   const shunned = (g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > today);
@@ -571,7 +577,7 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       const d = dice(here.at, w.at, period, "freight");
       const btn = btnOf(here, w, pc);
       // The broker's Average (8+) check, its Effect a DM to the traffic.
-      const effect = d.roll(2) + b.dm + charDM + moraleDM(g) - 8;
+      const effect = d.roll(2) + finder.dm + moraleDM(g) - 8;
       const traffic = hereDM + freightWorldDM(w.profile.population, w.profile.starport, w.profile.tech, w.zone) - (pc - 1) + routeTrafficDM(btn) + fame(g);
       // The book's major, minor and incidental lots, rolled as it says, then simply added up:
       // the ship takes as many tons as it wants of the total.
@@ -586,7 +592,7 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       }
       const freight = Math.max(0, lots.reduce((t, l) => t + l.tons, 0) - (taken[freightKey(here, w, period)] ?? 0));
       // Mail: 2D + the traffic DM banded + armed + low tech + SOC, on 12+.
-      const m = d.roll(2) + mailTrafficDM(traffic + effect) + (SHIP.armed ? 2 : 0) + (here.profile.tech <= 5 ? -4 : 0) + soc;
+      const m = d.roll(2) + mailTrafficDM(traffic + effect) + (SHIP.armed ? 2 : 0) + (here.profile.tech <= 5 ? -4 : 0) + soc + rank;
       const mailId = `${here.at}>${w.at}|${period}|mail`;
       const containers = d.roll(1);
       const mail = m >= MAIL.target && !taken[`taken|${mailId}`] && !noMail ? { id: mailId, containers, fee: containers * MAIL.fee } : undefined;
@@ -632,11 +638,10 @@ export function board(g: GameState, here: World, route: Route, want: Record<Pass
   const beds = (b.freeRooms - rooms) * 2 + (inRoomsNow % 2);
   const basicHold = Math.max(0, n.basic - beds);
   if (n.low > b.freeLow) throw new Error(`They need ${n.low} low berth${n.low === 1 ? "" : "s"}; ${b.freeLow === 0 ? "none are" : b.freeLow === 1 ? "1 is" : `${b.freeLow} are`} free.`);
-  // A steward for every 10 high passengers and every 100 middle (High Guard's crew rule).
-  const needed = stewardsNeeded(b.high + n.high, b.middle + n.middle);
-  if ((n.high || n.middle) && needed > b.stewards) throw new Error(b.stewards
-    ? `A steward looks after 10 high or 100 middle passengers: ${needed} would be needed, and ${b.stewards} ${b.stewards === 1 ? "is" : "are"} aboard.`
-    : "High and middle passengers need a steward: nobody holds the steward post (Admin can give someone the role).");
+  // A level of Steward for every 10 high passengers and every 100 middle; Steward 0 serves 10 middle (Core p158).
+  if ((n.high || n.middle) && !stewardsCover(b.service, b.high + n.high, b.middle + n.middle)) throw new Error(b.stewards
+    ? `A level of Steward looks after 10 high or 100 middle passengers (Steward 0, 10 middle): the stewards' ${b.service.levels} level${b.service.levels === 1 ? "" : "s"}${b.service.zeros ? ` and ${b.service.zeros} at Steward 0` : ""} can't serve ${b.high + n.high} high and ${b.middle + n.middle} middle.`
+    : "High and middle passengers need a steward: nobody holds the steward post (Admin can give someone the role)."); 
   const luggage = Math.round((PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0) + basicHold * BASIC_HOLD_TONS) * 10) / 10;
   if (cargoTons(g) + luggage > SHIP.cargoCapacity) throw new Error(`They take ${luggage} t of the hold${basicHold ? ` (${basicHold} basic passenger${basicHold === 1 ? "" : "s"} bedded down there)` : ""}; it has room for ${SHIP.cargoCapacity - cargoTons(g)}.`);
   const period = periodOf(g.date);
@@ -799,7 +804,8 @@ export function berth(g: GameState, u: Universe): GameState | null {
   const again = b && b.at === g.at;
   // Every week that has run out is paid for, however long the stay ran on (a long task, a spell in prison).
   const weeks = again ? Math.floor((dayOf(g.date) - dayOf(b.until)) / 7) + 1 : 1;
-  const cost = rate * dice(g.at, g.date, g.hour.toFixed(2), "berth").roll(weeks);
+  // The berthing cost: rolled once for each starport and kept (Core p257), due weekly.
+  const cost = rate * dice(g.at, name, cls, "berth").roll(1) * weeks;
   const span = weeks === 1 ? "week" : `${weeks} weeks`;
   let log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 500) : g.ship.log;
   let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, until: again ? addDays(b.until, weeks * 7) : addDays(g.date, 7) }, credits: g.ship.credits - cost, log } };
@@ -830,7 +836,8 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
     for (const p of leaving) {
       if (p.passage === "low") {
         const d = dice(p.id, "revive");
-        const died = Array.from({ length: p.count }, () => !revive(crew, d.roll(2))).filter(Boolean).length;
+        // Each passenger's END (2D, as anyone's: Core p13) gives its DM; then the Medic's check.
+        const died = Array.from({ length: p.count }, () => { const end = characteristicDM(d.roll(2)); return !revive(crew, d.roll(2), end, SHIP.tl); }).filter(Boolean).length;
         lost.set(p.id, died);
         log = [`${g0.date} ${p.count} low passenger${p.count === 1 ? "" : "s"} revived at ${here.name}${died ? `: ${died} did not survive` : ", all alive"}.`, ...log];
       } else {

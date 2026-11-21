@@ -29,7 +29,7 @@ import { dayOf, parsecs, type World } from "../universe";
 import { SHIP } from "../ship";
 import { moraleDM } from "../payroll";
 import { withHud, type GameState, type Passenger } from "../game";
-import { aboard, stewardsNeeded, stewardsOf, PASSAGE_NAME } from "./passengers";
+import { aboard, serviceOf, stewardsCover, stewardsOf, PASSAGE_NAME } from "./passengers";
 
 /** The ship's standing with passengers. `value` was set on `date`; it drifts back towards 0 from then. */
 export interface PaxRep { value: number; date: string }
@@ -107,7 +107,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
   const stewards = stewardsOf(crew);
   const chief = bestHand(stewards.length ? stewards : crew, SERVICE);
   const n = aboard(g0);
-  const stretched = stewardsNeeded(n.high, n.middle) > stewards.length;
+  const stretched = !stewardsCover(serviceOf(crew), n.high, n.middle);
   const morale = moraleDM(g0);
   // The reputation moves once for all who leave here: what each group made of its trip, added up and
   // held to a point down or half a point up, so one bad arrival hurts but doesn't ruin the ship's name.
@@ -118,12 +118,23 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
     if (p.passage === "low") {
       const lost = died.get(p.id) ?? 0;
       if (lost) repAll -= 0.5;
-      // The lottery: each bets on how many won't wake.
+      // The lottery (Core p158): the captain puts in Cr10 a low passage, each passenger guesses how many will survive,
+      // and the steward runs it. A winner among the dead, the captain collects; nobody right, it stays with the captain
+      // (house rule: the book doesn't say).
       if (p.count >= 2) {
         const r = seededRandom(dice(p.id, "lottery").roll(6) * 7919 + p.count);
+        const alive = p.count - lost, pot = 10 * p.count;
         const guesses = Array.from({ length: p.count }, () => Math.floor(r() * (p.count + 1)));
-        const winners = guesses.filter((x) => x === lost).length;
-        say(`The low passengers' lottery on how many would not wake (${lost}): ${winners ? `${winners === 1 ? "one of them" : `${winners} of them`} guessed right and ${winners === 1 ? "takes" : "share"} the pot` : `nobody guessed right; the pot goes to ${chief.m && stewards.includes(chief.m) ? chief.m.name : "the ship's steward"}`}.`);
+        // Who didn't wake, at random among them.
+        const order = Array.from({ length: p.count }, (_, i) => i).sort(() => r() - 0.5), dead = new Set(order.slice(0, lost));
+        const right = guesses.map((x, i) => (x === alive ? i : -1)).filter((i) => i >= 0), living = right.filter((i) => !dead.has(i));
+        const paidOut = right.length ? Math.round((pot * living.length) / right.length) : 0;
+        if (paidOut) g = { ...g, ship: { ...g.ship, credits: g.ship.credits - paidOut } };
+        const runs = chief.m && stewards.includes(chief.m) ? chief.m.name : "the ship's steward";
+        say(`The low passengers' lottery on how many would survive (${alive}), run by ${runs}, Cr${pot} from the captain: ${
+          !right.length ? "nobody guessed right, and the pot stays with the captain"
+          : !living.length ? `${right.length === 1 ? "the winner" : "every winner"} was among the dead, and the captain collects`
+          : `${living.length === 1 ? "one of them" : `${living.length} of them`} guessed right and ${living.length === 1 ? "takes" : "share"} Cr${paidOut}${right.length > living.length ? " (the captain keeps the dead winners' shares)" : ""}`}.`);
       }
       continue;
     }

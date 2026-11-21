@@ -14,16 +14,16 @@
  *   single jump), paid on
  *   boarding. Their life support is taken then too (a house rule: about half a
  *   month's, Cr500 a stateroom passenger, Cr100 a low one).
- * - Stewards (High Guard's crew rule, as Traveller-Ship-Design sizes the
- *   crew): a steward for every 10 high passengers and every 100 middle, so
- *   the crew holding the steward post set how many can be carried.
+ * - Stewards (Core p158): a level of Steward for every 10 high passengers and
+ *   for every 100 middle, and someone with Steward 0 can serve 10 middle; the
+ *   levels of the crew holding the steward post set how many can be carried.
  * - They leave at their destination's starport. Low passengers are revived
- *   first: 2D + the best Medic aboard, 5+ (the classic rule; untrained counts
- *   as no DM). On a failure they die.
+ *   first: Routine (6+) Medic, INT, with each one's END DM, DM+1 on a TL12+
+ *   ship (Core p158; revive below). On a failure they die.
  */
 import type { CrewMember } from "../crew";
-import { rolesOf } from "../crew";
-import { bestHand, UNTRAINED, type Way } from "../skills";
+import { rolesOf, skillOf } from "../crew";
+import { bestHand, chance, handDMs, skillCheck, UNTRAINED, type DM, type Way } from "../skills";
 import type { GameState, Passenger } from "../game";
 import { SHIP } from "../ship";
 import type { World } from "../universe";
@@ -67,24 +67,34 @@ export function stewardSkill(crew: readonly CrewMember[]): number {
   return bestHand(crew, { skill: "Steward", stats: [] }).level;
 }
 
-/** A steward looks after 10 high passengers, or 100 middle (High Guard's crew rule). */
-export const STEWARD_LOOKS_AFTER = { high: 10, middle: 100 };
+/** A level of Steward looks after 10 high passengers, or 100 middle; Steward 0, 10 middle (Core p158). */
+export const STEWARD_LOOKS_AFTER = { high: 10, middle: 100, middleAt0: 10 };
 
 /** The crew holding the steward post. */
 export function stewardsOf(crew: readonly CrewMember[]): CrewMember[] {
   return crew.filter((m) => rolesOf(m).includes("steward"));
 }
 
-/** Stewards needed for this many high and middle passengers: one per 10 high, plus one per 100 middle. */
-export function stewardsNeeded(high: number, middle: number): number {
-  return Math.ceil(high / STEWARD_LOOKS_AFTER.high) + Math.ceil(middle / STEWARD_LOOKS_AFTER.middle);
+/** The stewards' service: their Steward levels added up, and how many of them have Steward 0. */
+export interface Service { levels: number; zeros: number }
+export function serviceOf(crew: readonly CrewMember[]): Service {
+  const s = stewardsOf(crew);
+  return { levels: s.reduce((t, m) => t + Math.max(0, skillOf(m, "Steward")), 0), zeros: s.filter((m) => skillOf(m, "Steward") === 0).length };
+}
+
+/** Whether the stewards can look after so many high and middle passengers: a level each 10 high, then a level each 100 middle (Steward 0, 10 middle). */
+export function stewardsCover(sv: Service, high: number, middle: number): boolean {
+  const forHigh = Math.ceil(high / STEWARD_LOOKS_AFTER.high);
+  return forHigh <= sv.levels && middle <= (sv.levels - forHigh) * STEWARD_LOOKS_AFTER.middle + sv.zeros * STEWARD_LOOKS_AFTER.middleAt0;
 }
 
 /** How many more high, and how many more middle, passengers the stewards can take on, with those aboard. */
-export function stewardRoom(stewards: number, high: number, middle: number): { high: number; middle: number } {
+export function stewardRoom(sv: Service, high: number, middle: number): { high: number; middle: number } {
+  const forMiddle = Math.max(0, Math.ceil((middle - sv.zeros * STEWARD_LOOKS_AFTER.middleAt0) / STEWARD_LOOKS_AFTER.middle));
+  const forHigh = Math.ceil(high / STEWARD_LOOKS_AFTER.high);
   return {
-    high: Math.max(0, (stewards - Math.ceil(middle / STEWARD_LOOKS_AFTER.middle)) * STEWARD_LOOKS_AFTER.high - high),
-    middle: Math.max(0, (stewards - Math.ceil(high / STEWARD_LOOKS_AFTER.high)) * STEWARD_LOOKS_AFTER.middle - middle),
+    high: Math.max(0, (sv.levels - forMiddle) * STEWARD_LOOKS_AFTER.high - high),
+    middle: forHigh > sv.levels ? 0 : Math.max(0, (sv.levels - forHigh) * STEWARD_LOOKS_AFTER.middle + sv.zeros * STEWARD_LOOKS_AFTER.middleAt0 - middle),
   };
 }
 
@@ -125,10 +135,11 @@ export interface Berths {
   freeRooms: number;
   lowBerths: number;
   freeLow: number;
-  /** High and middle passengers aboard, the stewards (crew holding the post), and how many more of each they can take on. */
+  /** High and middle passengers aboard, the stewards (crew holding the post) and their service, and how many more of each they can take on. */
   high: number;
   middle: number;
   stewards: number;
+  service: Service;
   room: { high: number; middle: number };
 }
 
@@ -157,15 +168,25 @@ export function berthsOf(g: GameState, crew: readonly CrewMember[]): Berths {
     staterooms: SHIP.staterooms, crewRooms, passengerRooms,
     freeRooms: Math.max(0, SHIP.staterooms - crewRooms - passengerRooms),
     lowBerths: SHIP.lowBerths, freeLow: Math.max(0, SHIP.lowBerths - n.low),
-    high: n.high, middle: n.middle, stewards: stewardsOf(crew).length, room: stewardRoom(stewardsOf(crew).length, n.high, n.middle),
+    high: n.high, middle: n.middle, stewards: stewardsOf(crew).length, service: serviceOf(crew), room: stewardRoom(serviceOf(crew), n.high, n.middle),
   };
 }
 
-/** Low passengers revived on arrival: 2D + the best Medic aboard (untrained, no DM), 5+ to live. */
-export function revive(crew: readonly CrewMember[], roll2d: number): boolean {
-  const medic = Math.max(0, bestHand(crew, { skill: "Medic", stats: [] }).level);
-  return roll2d + medic >= 5;
+/**
+ * Opening a low berth (Core p158): a Routine (6+) Medic check, INT, by the best Medic aboard (untrained -3), with the
+ * passenger's END DM, DM+1 on a ship of TL12 or more; failed, the passenger does not survive. (The book's DM-2 for a
+ * non-human and DM-1 for an emergency low berth don't arise: passengers are taken as human, and travel in the ship's
+ * own low berths.)
+ */
+export const REVIVE_TARGET = 6;
+export function reviveDMs(crew: readonly CrewMember[], endDM: number, shipTL: number): DM[] {
+  return [...handDMs(bestHand(crew, { skill: "Medic", stats: ["INT"] })), { label: "the passenger's END", dm: endDM }, ...(shipTL >= 12 ? [{ label: "TL12+ ship", dm: 1 }] : [])];
 }
+export function revive(crew: readonly CrewMember[], roll2d: number, endDM: number, shipTL: number): boolean {
+  return skillCheck("Medic: revive", roll2d, REVIVE_TARGET, reviveDMs(crew, endDM, shipTL)).success;
+}
+/** The chance a low passenger of average END (DM+0) survives revival. */
+export const reviveChance = (crew: readonly CrewMember[], shipTL: number) => chance(reviveDMs(crew, 0, shipTL).reduce((t, d) => t + d.dm, 0), REVIVE_TARGET);
 
 /** Short words for a group: "3 high", "1 low". */
 export function groupText(p: Passenger): string {

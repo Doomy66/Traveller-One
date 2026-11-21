@@ -175,7 +175,7 @@ export interface CombatState {
   nameDM?: number;
   /** A fight we started that a letter of marque covers (marque.ts coverOf): whose letter, and the enemy's. */
   marque?: { issuer: string; enemy: string };
-  /** The side that caught the other unawares: DM+6 to its first Initiative (house rule on Core p165's surprise). */
+  /** The side that caught the other unawares: the other can take no actions in the first round (Core p165). */
   surprise?: Side;
   /** Who the other ship is (foes.ts): pirates if not said. */
   foe?: FoeId;
@@ -559,7 +559,7 @@ function initiativeFor(s: CombatState, side: Side): void {
     const battle = sh.soft?.battle ?? 0;
     const tDM = c.tactics.skill >= 0 || battle ? check(s, c.tactics.name, "Tactics (naval)", [{ label: "Tactics + INT", dm: c.tactics.dm }, ...(battle ? [{ label: `Battle System/${battle}`, dm: battle }] : [])], 8).effect! : 0;
     const r = check(s, c.pilot.name, "Initiative", [{ label: "Pilot", dm: Math.max(-3, c.pilot.skill) }, { label: "Thrust", dm: thrustNow(s, side) }, { label: "Tactics Effect", dm: tDM },
-      { label: "surprise", dm: s.surprise === side ? 6 : 0 }], 0);
+    ], 0);
     s.initiative[side] = r.total;
     say(s, side, `${side === "player" ? "Our" : s.wing?.length ? `The ${sh.name}'s` : "Their"} Initiative: ${r.total}.`, r);
   }
@@ -843,7 +843,7 @@ export interface PirateMind {
 
 /**
  * A fight we start (combat/targets.ts), on a ship out of the traffic: we call on her to heave to, or open fire
- * without a word, catching her unawares (DM+6 to our first Initiative). Then the rounds run as any fight's.
+ * without a word, catching her unawares: she can take no actions in the first round (Core p165). Then the rounds run as any fight's.
  */
 export function playerOpens(s0: CombatState, how: "demand" | "fire", mind: PirateMind): CombatState {
   const s = structuredClone(s0) as CombatState;
@@ -882,10 +882,12 @@ export function run(s: CombatState, pirates: PirateMind): CombatState {
       }
     }
     const side = s.order[s.acting]!;
-    if (side === "player") { aim(s); return s; }
+    // Caught unawares (Core p165): no actions in the first round; the part is passed over.
+    if (side === "player") { if (surprised(s, "player")) { finishPart(s); continue; } aim(s); return s; }
     // One of theirs gone since the order was set: her part is skipped.
     if (!inFight(s, side)) { finishPart(s); continue; }
     focusOn(s, side);
+    if (surprised(s, "pirate")) { finishPart(s); continue; }
     if (s.step === "manoeuvre" || s.step === "dogfight") { if (s.tractor?.by === "player") breakFree(s, "pirate"); pirates.manoeuvre(s); }
     else if (s.step === "attack") {
       const next = s.docked || s.surrendered ? null : pirates.attack(s);
@@ -922,12 +924,14 @@ function beginRound(s: CombatState): void {
   s.round++;
   if (s.round === 1) rollInitiative(s);
   else orderBy(s);
+  if (s.round === 1 && s.surprise) say(s, "both", s.surprise === "pirate" ? "Caught unawares: we can take no actions this round." : "Caught unawares: they can take no actions this round.", undefined, "move");
   const keep = s.turns.player.intent;
   s.turns.player = freshTurn();
   // A turret reloaded in the last Actions step is busy this round: no attacks, no reactions (Core p172).
   for (const m of s.ships.player.mounts) if (m.reloading === s.round) s.turns.player.used.push(m.id);
-  // The player's last choice of movement carries over (Done keeps it), with the Thrust held back clipped to what there is.
-  s.turns.player.intent = { move: keep.move, keep: Math.min(keep.keep, thrustNow(s, "player")), aid: false };
+  // The player's last choice of movement carries over (Done keeps it), with the Thrust held back clipped to what there is;
+  // caught unawares, the ship does nothing this round.
+  s.turns.player.intent = surprised(s, "player") ? { move: "hold", keep: 0, aid: false } : { move: keep.move, keep: Math.min(keep.keep, thrustNow(s, "player")), aid: false };
   // Within Close or Adjacent, ships that can both manoeuvre dogfight (Core pp173-174): all of theirs, or none.
   const was = !!s.dogfight?.on;
   let on = true;
@@ -983,6 +987,8 @@ function resolveDogfight(s: CombatState, _first = true): void {
       { label: `${s.ships[side].tons} tons`, dm: sizeDM(s.ships[side].tons) },
       { label: "Thrust put in", dm: T[side] - kept },
       { label: "last round's lead", dm: df.winner === side ? df.margin : 0 },
+      // Several of theirs in the dogfight (they all are, or none is): DM-1 to ours for each after the first (Core p174).
+      { label: "more enemies in the dogfight", dm: side === "player" ? -(s.wing?.length ?? 0) : 0 },
       ...mdriveDM(s.ships[side]), radDM(s.ships[side]),
     ];
   };
@@ -1169,8 +1175,14 @@ function attack(s: CombatState, side: Side, m: Mount, group: number, called: Loc
   s.turns[side].used.push(m.id);
   if (m.shots !== undefined) m.shots = Math.max(0, m.shots - 1);
   const p: Pending = { from: side, mount: m.id, group, called };
-  if (side === "pirate") { s.pending = p; return; } // the player reacts first (actions() offers the choices)
-  resolvePending(s, pirates.react(s, p), p);
+  // The player reacts first (actions() offers the choices); caught unawares, nobody reacts in the first round.
+  if (side === "pirate") { if (surprised(s, "player")) resolvePending(s, { how: "none" }, p); else s.pending = p; return; }
+  resolvePending(s, surprised(s, "pirate") ? { how: "none" } : pirates.react(s, p), p);
+}
+
+/** A side caught unawares, in the first round: it takes no actions, and doesn't react (Core p165). */
+function surprised(s: CombatState, side: Side): boolean {
+  return s.round === 1 && !!s.surprise && s.surprise !== side;
 }
 
 /** Roll an attack, the target's reaction applied: hit, damage, critical hits. */
@@ -1361,8 +1373,8 @@ function strike(s: CombatState, v: Salvo, pirates: PirateMind): void {
   const p: Pending = { from: v.from, salvo: v.id };
   // Missiles nobody saw coming can't be shot down or dodged (Core pp172-173).
   if (!v.seen) { say(s, "both", `Missiles out of nowhere: ${v.missiles} strike ${v.from === "pirate" ? "us" : "them"} unseen.`, undefined, "missile"); strikeResolve(s, v, { how: "none" }); return; }
-  if (v.from === "pirate") { s.pending = p; return; }
-  strikeResolve(s, v, pirates.react(s, p));
+  if (v.from === "pirate") { if (surprised(s, "player")) strikeResolve(s, v, { how: "none" }); else s.pending = p; return; }
+  strikeResolve(s, v, surprised(s, "pirate") ? { how: "none" } : pirates.react(s, p));
 }
 
 /**

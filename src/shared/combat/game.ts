@@ -24,7 +24,7 @@ import { wingOf, mountPrice, pirateShip, playerShip, strengthOf, craftShip, crew
 import { shipName } from "../traffic";
 import { cargoTons } from "../trade/market";
 import { runningSoftware } from "../software";
-import { piracyCourt } from "../trade/contraband";
+import { piracyCourt, violenceOf } from "../trade/contraband";
 import type { ContactKind } from "../traffic";
 import { lawNow, withLaw, nameYieldDM, LAW_TIERS } from "../law";
 
@@ -48,7 +48,7 @@ export interface PirateStart {
   canJump?: boolean;
   /** The fuel that jump would take (tons): what the hits cost must leave enough. */
   jumpFuel?: number;
-  /** The pirates caught the ship unawares (the trap behind a false distress call): DM+6 to their first Initiative. */
+  /** The pirates caught the ship unawares (the trap behind a false distress call): we can take no actions in the first round (Core p165). */
   surprise?: boolean;
   /** Who they are (foes.ts): pirates if not said. */
   foe?: FoeId;
@@ -376,7 +376,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     // Arrested in a fight we started: for that. Come for by the law (the watch lists): for what the Warning names.
     const warned = lawNow(g, c.law.auth ?? "Im").warning;
     const what = c.by === "player" ? `${fired ? "firing on" : "threatening"} the ${them.type} ${them.name}` : warned ? `piracy: ${warned.why}` : "piracy";
-    const violence = Math.max(hit ? 3 : fired ? 1 : 0, c.by === "player" || !warned ? 0 : warned.violence >= 4 ? 3 : warned.violence >= 0 ? 1 : 0);
+    const violence = Math.max(c.outcome === "pirates destroyed" ? 4 : hit ? 3 : fired ? 1 : 0, c.by === "player" || !warned ? 0 : violenceOf(warned.violence));
     // Caught in the act (a fight we started) is proven; arrested on a Warning is not, yet.
     // A letter of marque covering it (or the Warning's attack), and not the Imperium's court: tried as raiders.
     const raider = (!!c.marque || (c.by !== "player" && !!warned?.marque)) && (c.law.auth?.id ?? "Im") !== "Im";

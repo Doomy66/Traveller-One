@@ -75,7 +75,7 @@ export const FAULT_TEXT: Record<FaultKind, string> = {
   mdrive: "Manoeuvre drive damaged: Thrust -1, Pilot checks DM-1",
   jdrive: "Jump drive disabled: no jumps until it is repaired",
   weapon: "A weapon is faulty: DM-1 to attacks with it",
-  power: "Power plant damaged: power -10%",
+  power: "Power plant damaged: power -25%",
 };
 
 /** What broke, in a few words, for the log. */
@@ -164,6 +164,15 @@ export function hasShipyard(port: string): boolean {
 }
 
 /**
+ * The repairs a starport can do (Core p257): class A to C everything ("Repair"), class D the hull only ("Limited
+ * repair facilities can only fix Hull damage"), E and X none. Replacing destroyed parts, the annual overhaul and
+ * refits are a shipyard's (A and B).
+ */
+export function repairsAt(port: string): "full" | "hull" | null {
+  return port === "A" || port === "B" || port === "C" ? "full" : port === "D" ? "hull" : null;
+}
+
+/**
  * The Poor Maintenance rolls for every period that has passed with maintenance
  * skipped (the first skipped period itself is free): 2D + DM on 8+ breaks
  * something. Returns the new state, or null if there was nothing to roll.
@@ -213,6 +222,28 @@ export function thrustNow(g: GameState): number {
 /** Whether the jump drive can be used. */
 export function jumpDriveWorks(g: GameState): boolean {
   return !(g.ship.faults ?? []).some((f) => f.kind === "jdrive");
+}
+
+/**
+ * What the power plant puts out now: its rating less the worst of its faults. Battle damage by its Severity
+ * (Core p170: 10%, 20%, half, then nothing); a Poor Maintenance fault, a quarter (Core p154).
+ */
+export function powerNow(g: GameState): number {
+  const cut = Math.max(0, ...(g.ship.faults ?? []).filter((f) => f.kind === "power")
+    .map((f) => (f.severity ? [0.1, 0.2, 0.5, 1, 1, 1][Math.min(6, Math.max(1, f.severity)) - 1]! : 0.25)));
+  return SHIP.power * (1 - cut);
+}
+
+/**
+ * Power to fire the jump drive (Core p151: 10% of the hull's tonnage times the drive's jump rating, only as it jumps).
+ * Everything else can be shut down for it (the book's "jump dimming"); without enough the drive can't be activated.
+ */
+export const jumpPowerNeed = () => 0.1 * SHIP.tons * SHIP.jump;
+
+/** Why the plant can't fire the jump drive now, or null if it can. */
+export function jumpPowerShort(g: GameState): string | null {
+  const p = powerNow(g), need = jumpPowerNeed();
+  return p + 1e-9 < need ? `Not enough power for the jump drive: the plant gives ${Math.round(p)} of the ${Math.round(need)} it needs` : null;
 }
 
 /** Keep the ship's working figures in line with its faults (both windows call this on every change). */
@@ -371,9 +402,9 @@ export const YARD_LABOUR = 0.1;
  * (a ton a hull point, a ton per point of Severity for a fault) and 10% on top for the labour. A yard team patches
  * four hull points an hour and takes two hours over each fault.
  */
-export function yardRepairQuote(g: GameState, surcharge = 1): { cost: number; hours: number; hull: number; faults: Fault[] } {
+export function yardRepairQuote(g: GameState, surcharge = 1, hullOnly = false): { cost: number; hours: number; hull: number; faults: Fault[] } {
   const hull = hullLost(g);
-  const faults = (g.ship.faults ?? []).filter((f) => !f.destroyed);
+  const faults = hullOnly ? [] : (g.ship.faults ?? []).filter((f) => !f.destroyed);
   const tons = hull + faults.reduce((t, f) => t + Math.max(1, f.severity ?? 1), 0);
   const cost = Math.round(tons * SPARES_PRICE * (1 + YARD_LABOUR) * surcharge);
   const hours = Math.max(1, Math.ceil(hull / 4) + 2 * faults.length);
@@ -381,12 +412,12 @@ export function yardRepairQuote(g: GameState, surcharge = 1): { cost: number; ho
 }
 
 /** Have the shipyard do the repairs (yardRepairQuote): paid now, done as a task the HUD can fast-forward. */
-export function yardRepair(g: GameState, surcharge = 1): GameState | null {
-  const q = yardRepairQuote(g, surcharge);
+export function yardRepair(g: GameState, surcharge = 1, hullOnly = false): GameState | null {
+  const q = yardRepairQuote(g, surcharge, hullOnly);
   if ((!q.hull && !q.faults.length) || g.ship.credits < q.cost) return null;
   const what = [q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - q.cost } }, {
     label: "Shipyard repairs", hours: q.hours, condition: q.hull / SHIP.hullPoints, fixFaults: q.faults.map((f) => f.id),
-    log: `${g.date} The shipyard repaired ${what}: Cr${q.cost.toLocaleString()}, ${hoursText(q.hours)}.`,
+    log: `${g.date} The starport's yard repaired ${what}: Cr${q.cost.toLocaleString()}, ${hoursText(q.hours)}.`,
   });
 }

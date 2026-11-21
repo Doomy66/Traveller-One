@@ -139,6 +139,8 @@ export interface Contact {
   /** "inbound from Jenghe", "in orbit", "skimming", "on patrol"... */
   mission: string;
   transponder: boolean;
+  /** Her TL, for the sensors (High Guard p76): the system's own (house rule: the book gives traffic no TL). */
+  tl?: number;
   /** A trader working a lane (lanes.ts): the same ship from system to system, the lane's two worlds (hexes), where she is bound. */
   fleet?: { lane: string; bound: string; from: string };
   /** G of thrust in use now (0 coasting, in orbit or docked). */
@@ -317,7 +319,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       const from = runAt >= 0 && run <= life ? runAt : end - run;
       place.phase = -from / run;
     }
-    out.push({ id, name, kind, tons: spec.tons, mission, thrust, transponder, place: lifted(place) });
+    out.push({ id, name, kind, tons: spec.tons, mission, thrust, transponder, place: lifted(place), tl: w.profile.tech });
   }
   // The lanes' traders here now, as many as there's room for (the same ones each time: those here longest first).
   // Their runs to and from the jump limit take as long as it is far, at their own Thrust.
@@ -339,7 +341,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       const a = limitOf(main.key, began), km = Math.hypot(a.x, a.y) * AU_KM, run = runHours(km, f.thrust, place.to.mode === "clear");
       place.phase = f.runFrom / run - hours / run;
     }
-    out.push({ id: f.id, name, kind: f.kind, tons: KINDS[f.kind].tons, mission: f.mission, thrust: f.thrust, transponder: f.transponder, place: lifted(place), fleet: f.fleet });
+    out.push({ id: f.id, name, kind: f.kind, tons: KINDS[f.kind].tons, mission: f.mission, thrust: f.thrust, transponder: f.transponder, place: lifted(place), fleet: f.fleet, tl: w.profile.tech });
   }
   // The targeted ship (chase.ts): on her own fixed course, in place of the traffic's, until it ends (she docks, lands
   // or jumps) or she's fought; nothing in the traffic moves her or takes her away.
@@ -494,7 +496,10 @@ export function identified(c: Contact, g: GameState, crew: readonly CrewMember[]
   if (c.transponder || (g.ship.hailed ?? []).includes(c.id)) return true;
   const op = sensorOperator(crew);
   // The sensor suite's DM counts on every sensor check (Core p181: Civilian -2, Military 0...).
+  // The Initial Detection DMs (High Guard p76): her Thrust, her power plant (+1), our sensors, and +1 for each TL we
+  // are above her.
   const dm = (op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["EDU"] }).dm : UNTRAINED) + c.thrust + 1 + SHIP.sensorDM
+    + Math.max(0, SHIP.tl - (c.tl ?? SHIP.tl))
     + ((g.ship.quirks ?? []).includes("sensors") ? -1 : 0) + moraleDM(g);
   const r = rng(c.id, "identify");
   return Math.floor(r() * 6) + Math.floor(r() * 6) + 2 + dm >= 8;

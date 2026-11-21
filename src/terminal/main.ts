@@ -6,7 +6,7 @@ import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../s
 import { subsectorLetter } from "@planethex/location";
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, SHIP, type GameState } from "../shared/game";
-import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
+import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
 import { clearOf, clearFrom, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, type Location, type Path, type Trip } from "../shared/travel";
 import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, type Target, type Chase } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
@@ -16,7 +16,7 @@ import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
-import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
+import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed } from "../shared/game";
@@ -24,7 +24,7 @@ import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } fr
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
 import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
-import { pilotCheck } from "../shared/piloting";
+import { pilotCheck, LANDING, DOCKING, SKIMMING, WILD_LANDING, UNHURRIED } from "../shared/piloting";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
 import { logLine } from "./logicons";
@@ -42,11 +42,11 @@ import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shar
 import {
   arrivalLaw, departureLaw, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
   briber, fixerBriber, doctorable, doctorLists, arrangePolice, arrangedAt, policeCost, bribeLawDM, DOCTORING, ARRANGING,
-  fixerAt, lookForSupplier, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
-  isContraband, contrabandAboard, FIXER,
+  fixerAt, lookForSupplier, searchParty, streetwiseOf, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
+  isContraband, contrabandAboard, FIXER, portSupplierDM, supplierTries, supplierDM,
 } from "../shared/trade/contraband";
 import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
-import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, aboard, type Passage } from "../shared/trade/passengers";
+import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, aboard, reviveChance, type Passage } from "../shared/trade/passengers";
 import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents";
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
 import { dayOf } from "../shared/universe";
@@ -62,7 +62,7 @@ import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, ru
 import { fitOf, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
-import { applyWounds, healCrew, careFor, currentPhys, physOf, unconscious } from "../shared/injury";
+import { applyWounds, healCrew, careFor, surgeonFor, currentPhys, physOf, unconscious } from "../shared/injury";
 import { mountSystemView, frameCourse, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
@@ -314,7 +314,16 @@ function engageJump(g: GameState, u: Universe, here: World, next: World, aim: st
   const { dms, pure, unrefined } = jumpConditions(gNow, used);
   // The plot's Effect goes on to the jump as a task chain DM (CRB p157).
   const j = makeJump(u, here, next, aim, gNow.date, !!hurry.insideShadow, crew, [...(hurry.extra ?? []), ...dms], moraleDM(gNow), gNow.ship.plot?.effect ?? 0);
-  const { plot: _used, ...rest } = gNow.ship;
+  // Skipping on debts (Core p153): whether the bank's tracers find the ship where she comes out, rolled now with the rest.
+  let skip = gNow.ship.skip;
+  if (skipping(gNow)) {
+    skip ??= { from: here.at, name: SHIP.name, refit: gNow.ship.refitValue ?? 0 };
+    const at = u.byHex.get(j.arrival.at) ?? next, from = u.byHex.get(skip.found ?? skip.from) ?? here;
+    const h = huntCheck({ ...gNow, ship: { ...gNow.ship, skip } }, from, at, parsecs(from, at), Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2);
+    j.arrival = { ...j.arrival, checks: [...j.arrival.checks, h.text], ...(h.found ? { hunted: true } : {}) };
+  } else skip = undefined;
+  const { plot: _used, skip: _s, ...rest0 } = gNow.ship;
+  const rest = { ...rest0, ...(skip ? { skip } : {}) };
   // Skip through jump space (Settings, on by default): the week plays in about fifteen seconds, as the HUD's fast-forward
   // would; the clock still moves on by all of it, and the way in and out are seen as ever.
   const jump0 = startJump(next.at, j.arrival, j.hours);
@@ -329,7 +338,7 @@ function engageJump(g: GameState, u: Universe, here: World, next: World, aim: st
  */
 function jumpReady(g: GameState): boolean {
   const u = universe, plot = g.ship.plot;
-  if (!u || !plot || !plot.ok || g.ship.trip || !jumpDriveWorks(g)) return false;
+  if (!u || !plot || !plot.ok || g.ship.trip || !jumpDriveWorks(g) || jumpPowerShort(g)) return false;
   const next = u.byHex.get(plot.to);
   return !!next && g.ship.fuel >= jumpFuel(parsecs(hereOf(u, g), next));
 }
@@ -743,6 +752,9 @@ function astrogation(): () => void {
                 : !jumpDriveWorks(game!)
                   ? `<button type="button" class="act" disabled>Jump drive disabled</button>
                      <p class="note">Poor maintenance broke it. Repair it at Engineering.</p>`
+                : jumpPowerShort(game!)
+                  ? `<button type="button" class="act" disabled>Not enough power</button>
+                     <p class="note">${esc(jumpPowerShort(game!)!)}. Repair the power plant at Engineering.</p>`
                   : `<button type="button" class="act" id="jump">Jump to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button>
                    <p class="note">${(() => {
                      const j = jumpDMs(crew, plotted.effect ?? 0, false, jumpConditions(game!, need).dms, moraleDM(game!));
@@ -1190,8 +1202,13 @@ function piloting(): () => void {
         // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
         // On unprepared ground (a Wild Refuel) it is Average (8+), and a failure costs 1D hull points.
         if (to.mode === "landed") {
-          const c = pilotCheck(gNow, crew, to.site ? 8 : 6);
+          const c = to.site ? pilotCheck(gNow, crew, WILD_LANDING) : pilotCheck(gNow, crew, LANDING, [UNHURRIED]);
           trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: to.site ? Math.floor(Math.random() * 6) + 1 : 1, hours: trip.hours + 1 }) };
+        }
+        // Docking at the highport: Routine (6+) Pilot (Core p152); a failure, a second approach (house rule).
+        if (to.mode === "docked") {
+          const c = pilotCheck(gNow, crew, DOCKING);
+          trip = { ...trip, check: c.text, docking: true, ...(c.ok ? {} : { hours: trip.hours + 0.5 }) };
         }
         // Show the ship and where it's going, both in view, as the course is set.
         frameCourse(positionOf(to, system, bodies));
@@ -1351,7 +1368,7 @@ function mortgageHtml(g: GameState): string {
   const atBank = !!here && bankPort(here) && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site));
   const t = refinanceTerms(g);
   const warn = mg.demandBy
-    ? `<p class="loss"><b>Final demand.</b> Pay everything owed, ${cr(mg.owed)}, by ${mg.demandBy} (${(mg.demandDays ?? 0) >= 0 ? `${mg.demandDays} days` : "past due"}), or the bank repossesses the ship at the next class A or B starport. Refinancing also stops it.</p>`
+    ? `<p class="loss"><b>Final demand.</b> Pay everything owed, ${cr(mg.owed)}, by ${mg.demandBy} (${(mg.demandDays ?? 0) >= 0 ? `${mg.demandDays} days` : "past due"}), or we are skipping on our debts: in each new system we jump to the bank's tracers may find us (2D 8+, Core p153), and if they do, the ship is repossessed when she berths at a starport there. Refinancing also stops it.${game!.ship.hunted && (mg.demandDays ?? 0) < 0 ? ` <b>The tracers found us at ${esc(universe?.byHex.get(game!.ship.hunted.at)?.name ?? game!.ship.hunted.at)}.</b>` : ""}</p>`
     : mg.flagged ? `<p class="loss">The bank has flagged the ship: ${mg.months} payments behind. At Imperial class A and B starports services cost 10% more and there are no freight or mail contracts. A third missed payment brings a final demand (${DEMAND_DAYS} days to pay).</p>`
     : mg.months ? `<p class="loss">A payment is late: a late fee of 10% is added. Two behind, the bank flags the ship.</p>` : "";
   const refi = `<p>${atBank
@@ -1701,8 +1718,19 @@ function comms(): () => void {
     if (c && finding(g)) contact = `<p>${c.via === "fixer" ? "Meeting the fixer" : `${esc(c.who)} is asking around for a supplier`}. The bridge HUD can fast-forward.</p>`;
     else if (c?.found) contact = `<p>${c.via === "fixer" ? `Our fixer (Streetwise ${c.skill}) deals for us: +${(c.skill ?? 0) + FIXER.dm} on the price roll, and takes ${FIXER.cut * 100}% of every deal` : `${esc(c.who)} found a supplier; ${esc(ours.name)} deals for us`}. The contact lasts until the ship leaves port.</p>`;
     else contact = `${c ? `<p class="loss">${esc(c.who)} found no black market last time.</p>` : ""}
+      ${(() => {
+        // Who to send: anyone aboard, each on their own (the best ticked unless chosen); the order they count as tries in.
+        const all = crew.map((m) => ({ m, h: streetwiseOf(m) })).sort((a, b) => b.h.dm - a.h.dm);
+        const picked = bmPicked.size ? [...bmPicked] : all.slice(0, 1).map((x) => x.m.name);
+        const party = searchParty(g, here, crew, picked);
+        const rows = all.map(({ m, h }) => { const p = party.find((x) => x.m === m);
+          return `<label class="row"><input type="checkbox" data-bmwho="${esc(m.name)}" ${p ? "checked" : ""}> ${esc(m.name)} <span class="m">Streetwise ${h.level < 0 ? "untrained" : h.level}, ${h.stat} ${h.statDM >= 0 ? "+" : "−"}${Math.abs(h.statDM)}${p ? ` · ${Math.round(p.chance * 100)}%` : ""}</span></label>`; }).join("");
+        const any = 1 - party.reduce((q, p) => q * (1 - p.chance), 1);
+        return `<details${bmPicked.size ? " open" : ""}><summary>Who goes: ${esc(party.map((p) => p.m.name).join(", ") || "nobody")} · ${Math.round(any * 100)}% that one of them finds one</summary>
+          ${rows}<p class="note">Each searches on their own, all at once: DM−1 for every search made at ${esc(here.name)} earlier this month (each of them counts for any search after). The first to find a supplier ends the search.</p></details>`;
+      })()}
       <p><button type="button" class="act" id="bm-look">Look for a supplier · 1D days</button>
-        <span class="m">${esc(sw.m?.name ?? "Nobody")}, Streetwise ${sw.dm >= 0 ? "+" : ""}${sw.dm} with EDU or SOC: ${Math.round(chance2D(sw.dm, 8) * 100)}% to find one</span></p>
+        <span class="m">${esc(sw.m?.name ?? "Nobody")}, Streetwise ${sw.dm >= 0 ? "+" : ""}${sw.dm} with EDU or SOC${portSupplierDM(here) ? `, +${portSupplierDM(here)} for the starport` : ""}${supplierTries(g, here) ? `, −${supplierTries(g, here)} for the tries this month` : ""}: ${Math.round(chance2D(supplierDM(g, here, crew), 8) * 100)}% to find one</span></p>
       <p><button type="button" class="act" id="bm-fixer">Hire a fixer · 1D hours</button>
         <span class="m">Streetwise ${fixer.skill}, +${FIXER.dm} for knowing the trade; takes ${FIXER.cut * 100}% of every deal. Fixers have been known to inform on their clients.</span></p>`;
     let goods = "";
@@ -1790,14 +1818,14 @@ function comms(): () => void {
         <dt>Takes</dt><dd>${berths.freeRooms} high or middle passenger${berths.freeRooms === 1 ? "" : "s"}, or ${berths.freeRooms * 2} basic <span class="m">and ${holdBeds} more basic bedded down in the hold, 2 t each</span></dd>
         <dt>Low berths</dt><dd><b>${berths.freeLow}</b> free of ${berths.lowBerths}</dd>
         <dt>Stewards</dt><dd>${stewards.length ? stewards.map((m) => `${esc(m.name)} <span class="m">Steward ${Math.max(0, skillOf(m, "Steward"))}</span>`).join(", ") : `<span class="loss">nobody holds the steward post</span>`}</dd>
-        <dt>They can take</dt><dd>${berths.stewards ? `<b>${berths.room.high}</b> more high <span class="m">or</span> <b>${berths.room.middle}</b> more middle <span class="m">each steward looks after 10 high or 100 middle passengers</span>` : `<span class="loss">no high or middle passengers: they need a steward</span>`}</dd>
+        <dt>They can take</dt><dd>${berths.stewards ? `<b>${berths.room.high}</b> more high <span class="m">or</span> <b>${berths.room.middle}</b> more middle <span class="m">a level of Steward looks after 10 high or 100 middle passengers; Steward 0, 10 middle</span>` : `<span class="loss">no high or middle passengers: they need a steward</span>`}</dd>
         <dt>Aboard</dt><dd>${PASSAGES.filter((p) => n[p]).map((p) => `${n[p]} ${p}`).join(", ") || "nobody"}</dd>
         <dt>Reputation</dt><dd><b>${paxRepText(g)}</b> <span class="m">${paxRepDM(g) ? `DM${paxRepDM(g) > 0 ? "+" : ""}${paxRepDM(g)} to high and middle passengers wanting passage` : "no DM to passengers wanting passage"}; good service raises it, poor service and trouble lower it, and it fades back over a few months</span></dd>
         ${df.high || df.middle || df.low ? `<dt>Designed for</dt><dd>${PASSAGES.filter((p) => p !== "basic" && df[p as "high" | "middle" | "low"]).map((p) => `${df[p as "high" | "middle" | "low"]} ${p}`).join(", ")} <span class="m">the ${esc(SHIP.type)}'s plan, which sized its stewards: a guide, not a limit</span></dd>` : ""}
       </dl>
       ${pax.length ? `<table class="trade"><tr><th>Passage</th><th class="num">Aboard</th><th class="num">Fare paid</th><th>For</th></tr>
         ${pax.map((p) => `<tr><td>${PASSAGE_NAME[p.passage]}<span class="m">from ${esc(u.byHex.get(p.from)?.name ?? p.from)}, ${p.boarded}</span></td><td class="num">${p.count}${p.inHold ? `<span class="m">${p.inHold} in the hold</span>` : ""}</td>
-          <td class="num">${cr(p.fare)}</td><td>${esc(u.byHex.get(p.to)?.name ?? p.to)}<span class="m">${p.passage === "low" ? "revived on arrival: 2D + Medic, 5+" : "leave on docking or landing there"}</span></td></tr>`).join("")}</table>` : ""}`;
+          <td class="num">${cr(p.fare)}</td><td>${esc(u.byHex.get(p.to)?.name ?? p.to)}<span class="m">${p.passage === "low" ? `revived on arrival: Routine (6+) Medic, INT, with their END; about ${Math.round(reviveChance(crew, SHIP.tl) * 100)}% each` : "leave on docking or landing there"}</span></td></tr>`).join("")}</table>` : ""}`;
     if (!trading) return `${top}<h3>Wanting passage</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to take on passengers." : `${esc(here.name)} has no starport.`}</p>`;
     const paxRoute = routeMode, bar = modeBar;
     const listed = onView(routes);
@@ -1967,6 +1995,15 @@ function comms(): () => void {
   const act = (f: () => GameState) => {
     try { writeGame(f()); } catch (err) { msg.hidden = false; msg.textContent = err instanceof Error ? err.message : String(err); b.scrollTop = 0; }
   };
+  // Who goes looking for the black market: ticked on or off, and the panel drawn again with their odds.
+  b.addEventListener("change", (e) => {
+    const who = (e.target as HTMLInputElement).dataset?.bmwho;
+    if (who === undefined) return;
+    const box = e.target as HTMLInputElement;
+    if (!bmPicked.size) for (const x of b.querySelectorAll<HTMLInputElement>("input[data-bmwho]")) if (x !== box && x.checked) bmPicked.add(x.dataset.bmwho!);
+    if (box.checked) bmPicked.add(who); else bmPicked.delete(who);
+    show(current);
+  });
   // The tons chosen for each destination against the room in the hold.
   b.addEventListener("input", (e) => {
     const k = (e.target as HTMLElement).dataset.route;
@@ -2020,7 +2057,7 @@ function comms(): () => void {
         writeGame(r.g);
       } catch (err) { alert(err instanceof Error ? err.message : String(err)); }
     } else if (el.id === "bm-look") {
-      act(() => lookForSupplier(game!, here, crew));
+      act(() => lookForSupplier(game!, here, crew, [...bmPicked]));
     } else if (el.dataset.doctor) {
       act(() => doctorLists(game!, here, crew, el.dataset.doctor as "warning" | "advisory", fixerChosen(game!, here)));
     } else if (el.id === "bm-police") {
@@ -2139,6 +2176,8 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
  */
 /** Weapons's main view: the range plot, or the list of the system's traffic. Kept while the station is revisited. */
 let gunSheet: "plot" | "traffic" | "training" = "plot";
+/** Who the captain sends to look for the black market (Broker), by name: empty, the crew's best. */
+const bmPicked = new Set<string>();
 
 /** The longest "until one comes" wait: a fortnight. */
 const LURK_MAX = 14 * 24;
@@ -2277,7 +2316,7 @@ function gunnery(): () => void {
           return `<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="act" data-hail="${esc(c.id)}">Hail</button>
             <button type="button" class="act" data-attack="demand"${dis}>Demand they heave to</button>
             <button type="button" class="act danger" data-attack="fire"${dis}>Open fire</button></div>
-            ${why ? `<p class="note">${esc(why)}.</p>` : `<p class="note">Demanding: a merchant may heave to, or run. Opening fire without warning catches her unawares (DM+6 to our first Initiative). A patrol fights, and arrests; attacking a lawful ship is piracy. A ship running dark with no reason to may be a pirate, and fair game.</p>`}`;
+            ${why ? `<p class="note">${esc(why)}.</p>` : `<p class="note">Demanding: a merchant may heave to, or run. Opening fire without warning catches her unawares: she can take no actions in the first round. A patrol fights, and arrests; attacking a lawful ship is piracy. A ship running dark with no reason to may be a pirate, and fair game.</p>`}`;
         })()}`;
     })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In jump space: nothing to see."}</p>`;
     side.innerHTML = `<h2>Weapons</h2>
@@ -2712,7 +2751,7 @@ function wireFuel(root: HTMLElement, opts: readonly FuelOption[]): void {
       if (!o || o.blocked) return;
       const g1 = { ...game!, ship: { ...game!.ship, credits: game!.ship.credits - o.cost } };
       // Skimming a gas giant is a Pilot check: a failure costs an hour and a hull point (piloting.ts).
-      const skim = o.task === "Skimming fuel" ? pilotCheck(g1, crew) : null;
+      const skim = o.task === "Skimming fuel" ? pilotCheck(g1, crew, SKIMMING) : null;
       writeGame(addTask(g1, { label: o.task, hours: o.hours() + (skim && !skim.ok ? 1 : 0), fuel: o.fuel, unrefined: o.unrefined,
         ...(skim ? { hud: true, log: `${g1.date} Skimming: ${skim.text}${skim.ok ? "" : "; buffeted hard, 1 hull point lost"}.`, ...(skim.ok ? {} : { condition: -1 / SHIP.hullPoints }) } : {}) }));
     });
@@ -2908,6 +2947,8 @@ function engineering(): () => void {
   const ms = maintState(g);
   const atPort = atMarket(g) && canTrade(here);
   const yard = atPort && hasShipyard(here.profile.starport);
+  // Repairs (Core p257): A to C everything, D the hull only.
+  const fixes = atPort ? repairsAt(here.profile.starport) : null;
   const faults = g.ship.faults ?? [];
   const lost = hullLost(g);
   const used = cargoTons(g), free = SHIP.cargoCapacity - used;
@@ -2957,7 +2998,7 @@ function engineering(): () => void {
       <dt>Hull</dt><dd>${SHIP.tons.toLocaleString()} t, TL${SHIP.tl}${SHIP.streamlined ? ", streamlined" : ""} · ${SHIP.hullPoints - lost} of ${SHIP.hullPoints} hull points</dd>
       <dt>Manoeuvre drive</dt><dd>Thrust ${SHIP.thrust}${SHIP.thrust < SHIP.baseThrust ? ` <span class="loss">(of ${SHIP.baseThrust}: damaged)</span>` : ""}</dd>
       <dt>Jump drive</dt><dd>Jump-${SHIP.jump}${jumpDriveWorks(g) ? "" : ` <span class="loss">disabled</span>`}</dd>
-      <dt>Power plant</dt><dd>${SHIP.power} Power${faults.some((f) => f.kind === "power") ? ` <span class="loss">(damaged: -25%)</span>` : ""}</dd>
+      <dt>Power plant</dt><dd>${powerNow(g) < SHIP.power ? `${Math.round(powerNow(g))} of ${SHIP.power} Power <span class="loss">(damaged)</span>` : `${SHIP.power} Power`}; the jump drive needs ${Math.round(jumpPowerNeed())} to fire${jumpPowerShort(g) ? ` <span class="loss">: not enough</span>` : ""}</dd>
       <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t: ${Math.round(g.ship.fuel - Math.min(g.ship.fuel, g.ship.unrefined ?? 0))} t refined, ${Math.round(Math.min(g.ship.fuel, g.ship.unrefined ?? 0))} t unrefined</dd>
       <dt>Fuel kit</dt><dd>${[SHIP.fuelScoops ? "fuel scoops" : "", SHIP.processorTons ? `${SHIP.processorTons} t processor (${SHIP.processorTons * 20} t a day)` : ""].filter(Boolean).join(", ") || "none"}</dd>
       <dt>Hold</dt><dd>${used} of ${SHIP.cargoCapacity} t, ${g.ship.spares} t of it spare parts</dd>
@@ -2976,11 +3017,11 @@ function engineering(): () => void {
         <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : g.ship.spares < 1 ? `disabled title="No spare parts aboard"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
       </table>
       <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check).</p>
-      ${(() => { const q = yardRepairQuote(g, sur); if (!q.hull && !q.faults.length) return "";
-        return yard ? `<p class="pay">Or have the shipyard do it: ${[q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}, <b>${cr(q.cost)}</b>, ${hoursText(q.hours)}
+      ${(() => { const q = yardRepairQuote(g, sur, fixes === "hull"); if (!q.hull && !q.faults.length) return fixes === "hull" && (g.ship.faults ?? []).length ? `<p class="note">${esc(here.name)}'s starport (class D) has limited repair facilities: the hull only.</p>` : "";
+        return fixes ? `<p class="pay">Or have the starport's yard do it${fixes === "hull" ? " (class D: the hull only)" : ""}: ${[q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}, <b>${cr(q.cost)}</b>, ${hoursText(q.hours)}
           <button type="button" class="act" id="yardrepair" ${moving ? `disabled title="Not while under way"` : (g.ship.busy?.tasks ?? []).some((k) => k.label === "Shipyard repairs") ? `disabled title="Under way now"` : g.ship.credits < q.cost ? `disabled title="Not enough credits"` : ""}>Shipyard repairs</button></p>
           <p class="note">The yard supplies the parts (at the spares price, plus 10% for the work) and its own people: no spares from the hold, no rolls. Destroyed parts are replaced separately.</p>`
-          : `<p class="note">A shipyard (class A or B starport) can do all of this for a price.</p>`; })()}
+          : `<p class="note">A starport can do this for a price: class A to C everything, class D the hull only.</p>`; })()}
       ` : `<p class="note">No faults reported.</p>`}
     ${repairNote ? `<p class="m">${esc(repairNote)}</p>` : ""}
     <h3>Maintenance</h3>
@@ -3053,11 +3094,11 @@ Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthi
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#sparetons")!.value) * 10) / 10;
       const next = buySpares(game!, t, free, sur); if (next) writeGame(next);
     } else if (el.id === "yardrepair") {
-      const q = yardRepairQuote(game!, sur);
-      if (!confirm(`Have the shipyard repair the ship?
+      const hullOnly = repairsAt(hereOf(universe!, game!).profile.starport) === "hull", q = yardRepairQuote(game!, sur, hullOnly);
+      if (!confirm(`Have the starport's yard repair the ship${hullOnly ? "'s hull" : ""}?
 
 Cr${q.cost.toLocaleString()}, and ${hoursText(q.hours)} in the yard.`)) return;
-      const next = yardRepair(game!, sur); if (next) writeGame(next);
+      const next = yardRepair(game!, sur, hullOnly); if (next) writeGame(next);
     } else if (el.dataset.softrun) {
       const [pkg, on] = el.dataset.softrun.split(":");
       writeGame(setSoftwareOn(game!, pkg as ForSale, on === "1"));
@@ -3515,7 +3556,7 @@ const healTick = () => {
   const inPort = !game.ship.trip && (game.ship.loc.mode === "docked" || (game.ship.loc.mode === "landed" && !game.ship.loc.site));
   const port = inPort && universe ? (hereOf(universe, game).uwp[0] ?? "X") : null;
   const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
-  const r = healCrew(crew, game.date, dayOf, careFor(port, SHIP.medicalBay, crew), roll);
+  const r = healCrew(crew, game.date, dayOf, careFor(port, SHIP.medicalBay, crew), roll, surgeonFor(port, SHIP.medicalBay, crew));
   if (!r) return;
   crew = r.crew;
   writeCrew(game.ship.crewSeed, crew);

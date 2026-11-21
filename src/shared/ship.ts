@@ -127,7 +127,8 @@ function shipFrom(text: string, name: string): Ship {
     // Ship-Design takes them from the hull like any system, so they are given back to the hold and taken from the tanks.
     ...holdAndTanks(design, s),
     plantFuelPerHour: design.powerPlant.weeks > 0 ? s.fuel.powerPlant / (design.powerPlant.weeks * 7 * 24) : 0,
-    fuelScoops: (design.systems ?? []).some((x) => "fuelScoops" in x),
+    // Streamlined ships have fuel scoops built in (Core p185); others only if the design fits them.
+    fuelScoops: design.hull.configuration === "streamlined" || (design.systems ?? []).some((x) => "fuelScoops" in x),
     processorTons: (design.systems ?? []).reduce(
       (t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
     streamlined: design.hull.configuration === "streamlined",

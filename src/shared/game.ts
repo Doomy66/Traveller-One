@@ -38,7 +38,9 @@ export interface Jump {
   /** The hex it was plotted for. */
   to: string;
   /** Where it really comes out, decided by the rolls when it set out (see rules.ts). */
-  arrival: { at: string; loc: Location; outcome: string; summary: string; checks: string[] };
+  arrival: { at: string; loc: Location; outcome: string; summary: string; checks: string[];
+    /** Skipping on debts (mortgage.ts huntCheck): the bank's tracers find the ship there. */
+    hunted?: boolean };
   hours: number;
   /** When it plays from and for how long; a fast-forward moves these. */
   realStart: number;
@@ -248,6 +250,12 @@ export interface ShipState {
   /** The jump the astrogator has plotted, and whether the plot is good. */
   /** to: the next jump's hex; dest: the system the course was plotted for (further, on a course of several jumps). */
   plot?: { to: string; dest?: string; target: string; ok: boolean; check: string; /** The Astrogation check's Effect: the jump's task chain DM (Core p157). */ effect?: number };
+  /** Skipping on debts (mortgage.ts): where she skipped from (and her name and refits then), and where she was last found. */
+  skip?: { from: string; name: string; refit?: number; found?: string };
+  /** Found by the bank's tracers: in which system, and when. */
+  hunted?: { at: string; date: string };
+  /** The systems she has arrived in, latest first (the last 40). */
+  arrivals?: { at: string; date: string }[];
   /** How the last jump went, shown on emerging. */
   lastJump?: { outcome: string; summary: string; checks: string[] };
   /** Credits in the ship's account. */
@@ -268,6 +276,8 @@ export interface ShipState {
     prizeOffer?: import("./marque").PrizeOffer };
   /** A black-market contact at this port (trade/contraband.ts): found by the crew's Streetwise, or a fixer hired. Gone on leaving. */
   blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean };
+  /** Tries made to find a black-market supplier, by world and four-week period (Core p241: DM-1 a try that month). */
+  supplierTries?: Record<string, number>;
   /** An arrangement with a starport's police (contraband.ts arrangePolice): its world's hex, and the date it lapses. */
   arranged?: Record<string, string>;
   /** Caught with contraband: the court's sentence, waiting to be heard. */
@@ -693,10 +703,14 @@ export function settled(g: GameState): GameState | null {
     // A ship we had targeted (chase.ts) was in the system we left: she goes from our list with it.
     const { jump: _done, target: _t, chase: _c, ...ship } = moved.ship;
     const a = j.arrival;
+    // Arrivals kept (the last 40), for skipping on debts (mortgage.ts); found by the bank's tracers, they know where she is.
+    const arrivals = [{ at: a.at, date: moved.date }, ...(ship.arrivals ?? [])].slice(0, 40);
+    const found = a.hunted ? { hunted: { at: a.at, date: moved.date }, skip: { ...(ship.skip ?? { from: g.at, name: SHIP.name }), found: a.at } } : {};
     return withHud({
       ...moved, at: a.at,
-      ship: { ...ship, loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks } },
-    }, [a.summary, ...a.checks], true);
+      ship: { ...ship, ...found, arrivals, loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks },
+        ...(a.hunted ? { log: [`${moved.date} The bank's tracers have found the ship at this system: berthing at any starport here, she will be repossessed.`, ...(ship.log ?? [])].slice(0, 500) } : {}) },
+    }, [a.summary, ...a.checks, ...(a.hunted ? ["The bank's tracers have found us here: berth at a starport in this system and the ship is repossessed."] : [])], true);
   }
   const b = g.ship.busy;
   if (b) {
@@ -734,7 +748,8 @@ export function settled(g: GameState): GameState | null {
   const berthing = t.to.mode === "docked" || t.to.mode === "landed";
   const { trip: _done, ...ship } = berthing ? (({ target: _t, chase: _c, ...rest }) => rest)(moved.ship) : moved.ship;
   // A landing's Pilot check: logged, and a failure has knocked the hull about.
-  let log = t.check ? [`${moved.date} Landing: ${t.check}${t.damage ? `; a hard landing, ${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : ""}.`, ...(ship.log ?? [])].slice(0, 500) : ship.log;
+  const checkLine = t.check ? `${t.docking ? "Docking" : "Landing"}: ${t.check}${t.damage ? `; a hard landing, ${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : t.docking && /failure/.test(t.check) ? "; a missed approach, half an hour lost" : ""}.` : "";
+  let log = t.check ? [`${moved.date} ${checkLine}`, ...(ship.log ?? [])].slice(0, 500) : ship.log;
   if (t.tcLog) log = [`${moved.date} ${t.tcLog}`, ...(log ?? [])].slice(0, 500);
   // The law on arrival (trade/contraband.ts): checked, searched, and anything found seized for the court.
   if (t.law) log = [...t.law.log.map((l) => `${moved.date} ${l}`).reverse(), ...(log ?? [])].slice(0, 500);
@@ -745,7 +760,7 @@ export function settled(g: GameState): GameState | null {
   let arrived: GameState = { ...moved, ship: { ...ship, loc: t.to, condition, log, hold, ...(t.law?.court ? { court: t.law.court } : {}) } };
   // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.
   arrived = withHud(arrived, [
-    ...(t.check ? [`Landing: ${t.check}${t.damage ? `; a hard landing, ${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : ""}.`] : []),
+    ...(t.check ? [checkLine] : []),
     ...(t.law?.log ?? []),
   ], true);
   if (t.law?.searchHours) arrived = addTask(arrived, { label: "Searched by the port police", hours: t.law.searchHours });
@@ -836,7 +851,16 @@ export function loadGameText(text: string): void {
 /** The saved state, or a new game at Regina (else the first class A port). */
 export function startState(u: Universe): GameState {
   const saved = readGame();
-  if (saved && u.byHex.has(saved.at)) return saved;
+  if (saved && u.byHex.has(saved.at)) {
+    // Docked at a highport the world turns out not to have (they were rolled afresh, 20 November 2026): down at its port.
+    const w = u.byHex.get(saved.at)!;
+    if (!starportOf(w.uwp, w.seed).highport) {
+      const off = (l: Location): Location => (l.mode === "docked" ? { mode: "landed", body: "main" } : l);
+      const ship = { ...saved.ship, loc: off(saved.ship.loc), ...(saved.ship.trip ? { trip: { ...saved.ship.trip, to: off(saved.ship.trip.to) } } : {}) };
+      if (ship.loc !== saved.ship.loc || ship.trip?.to !== saved.ship.trip?.to) { const g = { ...saved, ship }; writeGame(g); return g; }
+    }
+    return saved;
+  }
   const start = u.byHex.get("1910") ?? u.worlds.find((w) => w.profile.starport === "A") ?? u.worlds[0]!;
   // A new game starts docked at the highport where there is one.
   const loc: Location = starportOf(start.uwp, start.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };

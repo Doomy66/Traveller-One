@@ -16,14 +16,15 @@
  * shares, smaller payments and less left to pay; a shareholder leaving, the
  * other way.
  *
- * Falling behind (a house rule; the book only says the bank will act):
+ * Falling behind (house rules where the book is silent, and its Skipping on Debts, p153):
  * - each payment missed costs a late fee of 10% of it;
  * - two behind, the bank flags the ship: at Imperial class A and B starports
  *   services cost 10% more and there are no freight or mail contracts;
  * - three behind, a final demand: everything owed within 28 days;
- * - ignored, the ship is repossessed at the next class A or B starport and
- *   sold, half its price, the bank taking what it is owed and the rest going
- *   to the ship's account.
+ * - ignored, the crew are skipping on their debts (p153): for each new system the
+ *   ship jumps to, 2D + DMs, on 8+ the bank's tracers find her there; berthing at any
+ *   starport in that system, she is repossessed and sold, half its price, the bank
+ *   taking what it is owed and the rest going to the ship's account.
  * Paying all that is owed clears it. So does refinancing, at a class A or B
  * starport: the arrears and fees and a charge are
  * rolled into the loan (the charge 2% of what is left), and the payments drop by a quarter, so there are more
@@ -202,15 +203,45 @@ export function refinance(g: GameState): GameState {
     log: logged(g, `Refinanced the mortgage: Cr${(m.fees + t.charge).toLocaleString()} added, payments now Cr${t.payment.toLocaleString()}.`) } };
 }
 
+/** Past the final demand: the crew are skipping on their debts (Core p153). */
+export function skipping(g: GameState): boolean {
+  const m = mortgageState(g);
+  return m.demandDays !== undefined && m.demandDays < 0;
+}
+
 /**
- * Past the final demand and at a bank port: the ship is impounded and sold.
- * The bank takes what it is owed; anything over goes to the account. Null if
- * it doesn't happen here and now.
+ * Whether the bank's tracers find the ship in the system she jumps to (Core p153, Skipping on Debts): 2D + DMs, 8+.
+ * DM-1 a parsec from where she skipped from or was last found; changes to the ship -1 to -6 (house values: renamed
+ * -1, refitted -2, running dark -2); +1 per MCr10 of her value; +2 for a system visited more than once in three
+ * months; how long overdue (the book's table reads "months" where weeks must be meant: under 4 weeks -4, 4 to 24
+ * +4, 25 to 52 +2, longer +0); and the Law Level there, less 5. `from`: where she skipped from or was last found.
+ */
+export function huntCheck(g: GameState, from: World, to: World, parsecsTo: number, r2D: number): { found: boolean; text: string } {
+  const m = mortgageState(g), skip = g.ship.skip;
+  const weeks = Math.max(0, -m.days) / 7;
+  const changes = -Math.min(6, (skip && skip.name !== SHIP.name ? 1 : 0) + (skip && (skip.refit ?? 0) !== (g.ship.refitValue ?? 0) ? 2 : 0) + (g.ship.dark ? 2 : 0));
+  const since = dayOf(g.date) - 84, visits = (g.ship.arrivals ?? []).filter((a) => a.at === to.at && dayOf(a.date) >= since).length;
+  const dms = [
+    { label: `${parsecsTo} parsecs from ${from.name}`, dm: -parsecsTo },
+    { label: "changes to the ship", dm: changes },
+    { label: "her value", dm: Math.floor((m.price + (g.ship.refitValue ?? 0)) / 10_000_000) },
+    { label: "visited more than once lately", dm: visits >= 2 ? 2 : 0 },
+    { label: "how long overdue", dm: weeks < 4 ? -4 : weeks <= 24 ? 4 : weeks <= 52 ? 2 : 0 },
+    { label: "Law Level less 5", dm: to.profile.law - 5 },
+  ].filter((d) => d.dm !== 0);
+  const total = r2D + dms.reduce((t, d) => t + d.dm, 0);
+  return { found: total >= 8, text: `Skipping on debts: 2D ${r2D}${dms.map((d) => ` ${d.dm >= 0 ? "+" : "−"}${Math.abs(d.dm)} ${d.label}`).join("")} = ${total} vs 8+` };
+}
+
+/**
+ * Past the final demand, found by the bank's tracers in this system, and berthed at a starport here: the ship is
+ * impounded and sold. The bank takes what it is owed; anything over goes to the account. Null if it doesn't happen
+ * here and now.
  */
 export function repossessIfDue(g: GameState, w: World): GameState | null {
   if (g.ship.repossessed || g.ship.trip || g.ship.jump) return null;
   const m = mortgageState(g);
-  if (m.demandDays === undefined || m.demandDays >= 0 || !bankPort(w)) return null;
+  if (m.demandDays === undefined || m.demandDays >= 0 || g.ship.hunted?.at !== w.at) return null;
   if (g.ship.loc.mode !== "docked" && g.ship.loc.mode !== "landed") return null;
   const sale = Math.round((m.price + (g.ship.refitValue ?? 0)) * REPO_SALE);
   const debt = m.principalLeft + m.fees;

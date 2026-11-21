@@ -53,7 +53,7 @@ import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, periodOf, prospe
 import { SHIP } from "../ship";
 import { spanD } from "../rules";
 import { readCrew, handFor, type CrewMember } from "../crew";
-import { bestHand, better, chance, type Hand, type Stat } from "../skills";
+import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
 import { advisoryDM, authorityOf, lawNow, warningOf, withLaw } from "../law";
 import { starportOf } from "../starport";
@@ -170,19 +170,53 @@ export function dealing(g: GameState, w: World): boolean {
   return !!contactAt(g, w)?.found && !finding(g);
 }
 
-/** Ask around for a black-market supplier: Streetwise 8+, 1D days. Throws if there is none to find. */
-export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMember[]): GameState {
+/** The starport's DM to finding a supplier (Core p241): A +6, B +4, C +2. */
+export const portSupplierDM = (w: World) => ({ A: 6, B: 4, C: 2 } as Record<string, number>)[w.profile.starport] ?? 0;
+
+/** Tries already made to find a black-market supplier at a world this month (four-week period). */
+const triesKey = (g: GameState, w: World) => `${w.at}|${periodOf(g.date)}`;
+export const supplierTries = (g: GameState, w: World) => g.ship.supplierTries?.[triesKey(g, w)] ?? 0;
+
+/** The DM the crew's Streetwise is rolled with to find a black-market supplier here now: the starport's, less a point a try this month. */
+export const supplierDM = (g: GameState, w: World, crew: readonly CrewMember[]) => streetwise(crew).dm + portSupplierDM(w) - supplierTries(g, w);
+
+/** A crew member's hand at finding a black-market supplier: Streetwise with EDU or SOC (Core p241). */
+export const streetwiseOf = (m: CrewMember): Hand => handOf(m, { skill: "Streetwise", stats: ["EDU", "SOC"] });
+
+/**
+ * Who goes looking (best first), and each one's DM and chance: their Streetwise, the starport's DM, and DM-1 for every
+ * search made here earlier this month. Those who go together search at the same time, each on their own: none of them
+ * is an earlier try for another, but each counts as one for any search after.
+ */
+export function searchParty(g: GameState, w: World, crew: readonly CrewMember[], names?: readonly string[]): { m: CrewMember; hand: Hand; dm: number; chance: number }[] {
+  const picked = names?.length ? crew.filter((m) => names.includes(m.name)) : [...(streetwise(crew).m ? [streetwise(crew).m!] : [])];
+  const before = supplierTries(g, w), port = portSupplierDM(w);
+  return picked.map((m) => ({ m, hand: streetwiseOf(m) })).sort((a, b) => b.hand.dm - a.hand.dm)
+    .map((x) => { const dm = x.hand.dm + port - before; return { ...x, dm, chance: chance(dm, 8) }; });
+}
+
+/**
+ * Ask around for a black-market supplier (Core p241): Average (8+) Streetwise, EDU or SOC, 1D days, with the
+ * starport's DM and DM-1 for each search already made there this month. Several of the crew may go at once, each
+ * searching on their own; the first to find one ends the search, else it ends when the last gives up. `names`: who goes (the crew's best if not said). Throws if there is none to find.
+ */
+export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMember[], names?: readonly string[]): GameState {
   if (!hasBlackMarket(w)) throw new Error(`${w.name} has no black market to find.`);
   if (finding(g)) throw new Error("Someone is already finding one.");
-  const s = streetwise(crew);
+  const party = searchParty(g, w, crew, names);
+  if (!party.length) throw new Error("Nobody to send.");
   const d = dice(w.at, g.date, g.hour.toFixed(3), "streetwise");
-  const roll = d.roll(2), days = d.roll(1), found = roll + s.dm >= 8;
-  const who = s.m?.name ?? "Nobody";
-  const end = addDays(g.date, days);
-  return addTask({ ...g, ship: { ...g.ship, blackMarket: { at: w.at, via: "crew", found, who } } }, {
+  const tries = party.map((p) => { const roll = d.roll(2), days = d.roll(1); return { ...p, total: roll + p.dm, days, found: roll + p.dm >= 8 }; });
+  const finder = tries.filter((t) => t.found).sort((a, b) => a.days - b.days)[0];
+  const days = finder ? finder.days : Math.max(...tries.map((t) => t.days));
+  const end = addDays(g.date, days), names2 = tries.map((t) => t.m.name);
+  const who = finder ? finder.m.name : names2.length > 1 ? `${names2.slice(0, -1).join(", ")} and ${names2.at(-1)}` : names2[0]!;
+  const rolls = tries.map((t) => `${tries.length > 1 ? `${t.m.name} ` : ""}${t.total}`).join(", ");
+  const kept = { ...(g.ship.supplierTries ?? {}), [triesKey(g, w)]: supplierTries(g, w) + tries.length };
+  return addTask({ ...g, ship: { ...g.ship, supplierTries: kept, blackMarket: { at: w.at, via: "crew", found: !!finder, who } } }, {
     label: LOOKING, hours: days * 24,
-    log: found ? `${end} ${who} found a black-market supplier at ${w.name} after ${days} day${days === 1 ? "" : "s"} asking around (Streetwise ${roll + s.dm}).`
-      : `${end} ${who} asked around ${w.name} for ${days} day${days === 1 ? "" : "s"} and found no black market (Streetwise ${roll + s.dm}, needed 8).`,
+    log: finder ? `${end} ${who} found a black-market supplier at ${w.name} after ${days} day${days === 1 ? "" : "s"} asking around (Streetwise ${rolls}; 8 needed).`
+      : `${end} ${who} asked around ${w.name} for ${days} day${days === 1 ? "" : "s"} and found no black market (Streetwise ${rolls}; 8 needed).`,
   });
 }
 
@@ -377,10 +411,15 @@ function courtCase(g: GameState, w: World, how: string, d: Dice, found?: readonl
 }
 
 /**
- * Arrested by a patrol for attacking a ship (combat/game.ts; house rule until the law has its own rules): the
- * book's sentence table (CRB p257) on 2D + half the Law Level + 1 if we fired, + 3 if we hit, less an Advocate
- * check's Effect. Nothing is seized; the lenient setting stops at a fine or exile.
+ * Arrested by a patrol for attacking a ship (combat/game.ts): the book's sentence table (CRB p257) on 2D + the
+ * crime's set DM, Law Level -3 to +0, less an Advocate check's Effect. Piracy isn't among the book's crimes, so
+ * what was done is taken as the nearest of them (house rule): robbery with no shots fired as Destruction of Property
+ * (LL-3), shots fired or hits as Assault (LL-2), a ship destroyed as Murder (LL+0). `violence`: 0 no shots, 1 fired,
+ * 3 hits, 4 a ship destroyed. Nothing is seized; the lenient setting stops at a fine or exile.
  */
+/** A Warning's Circumstance DM (law.ts) as the court's measure of what was done: destroyed 4, harm done 3, shots fired 1, none 0. */
+export const violenceOf = (circumstance: number) => (circumstance >= 4 ? 4 : circumstance >= 0 ? 3 : circumstance >= -2 ? 1 : 0);
+
 export function piracyCourt(g: GameState, law: { at: string; where: string; level: number }, what: string, violence: number,
   how = "Arrested by the system patrol", proven = true, marque = false): Court {
   const d = dice(law.at, g.date, g.hour.toFixed(3), "piracy");
@@ -390,11 +429,12 @@ export function piracyCourt(g: GameState, law: { at: string; where: string; leve
   // Arrested on a Warning, not caught in the act: "known but not yet proven" (Drinaxian Companion p77), DM-4.
   // Raiders under a letter of marque, tried as combatants rather than pirates (marque.ts): DM-2 (not in the Imperium's courts).
   const raider = marque ? 2 : 0;
-  const half = Math.floor(law.level / 2), roll = d.roll(2), doubt = proven ? 0 : 4, total = roll + half + violence - effect - doubt - raider;
+  const crime = violence >= 4 ? { dm: 0, name: "murder" } : violence >= 1 ? { dm: -2, name: "assault" } : { dm: -3, name: "robbery, as destruction of property" };
+  const roll = d.roll(2), doubt = proven ? 0 : 4, total = roll + law.level + crime.dm - effect - doubt - raider;
   const lenient = readSettings().lenientSentences;
   return {
     id: `${law.at}|${g.date}|${g.hour.toFixed(3)}|piracy`, at: law.at, where: law.where, what, tons: 0, how,
-    roll: `2D ${roll} + ${half} (half the Law Level ${law.level})${violence ? ` + ${violence} (${violence >= 3 ? "shots that hit" : "shots fired"})` : ""}${doubt ? ` − ${doubt} (not proven)` : ""}${raider ? ` − ${raider} (a letter of marque)` : ""}${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
+    roll: `2D ${roll} + ${law.level} (Law Level) ${crime.dm < 0 ? `− ${-crime.dm}` : "+ 0"} (${crime.name})${doubt ? ` − ${doubt} (not proven)` : ""}${raider ? ` − ${raider} (a letter of marque)` : ""}${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
     options: sentences(total, 1, d, lenient),
   };
 }
@@ -442,7 +482,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
     const roll = d.roll(2) + t.dm - 6;
     if (roll >= 8) log.push(`${w.name} has us on its watch list (a Warning, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`);
     else {
-      const court = piracyCourt(g, { at: w.at, where: w.name, level: law }, `piracy: ${warned.why}`, warned.violence >= 4 ? 3 : warned.violence >= 0 ? 1 : 0, "Arrested by the port police on arrival", false,
+      const court = piracyCourt(g, { at: w.at, where: w.name, level: law }, `piracy: ${warned.why}`, violenceOf(warned.violence), "Arrested by the port police on arrival", false,
         !!warned.marque && authorityOf(w).id !== "Im");
       log.push(`${w.name} has us on its watch list (a Warning, for ${warned.why}): the port police arrested the crew on arrival (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${w.name}'s court.`);
       return { log, court };
