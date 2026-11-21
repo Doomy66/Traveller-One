@@ -18,7 +18,7 @@ import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type Qu
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
-import { fuelOptions, wildWater, ftu, type FuelOption } from "../shared/refuel";
+import { fuelOptions, fuelAt, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
@@ -62,7 +62,7 @@ import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, ru
 import { fitOf, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
-import { applyWounds, healCrew, careFor, surgeonFor, currentPhys, physOf, unconscious } from "../shared/injury";
+import { applyWounds, firstAid, healCrew, careFor, surgeonFor, currentPhys, physOf, unconscious } from "../shared/injury";
 import { mountSystemView, frameCourse, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
@@ -262,12 +262,18 @@ function worldInfo(u: Universe, w: World): string {
     </dl>`;
 }
 
-/** Where a ship can refuel: a gas giant to skim, or a port that sells fuel. */
-function refuel(w: World): string {
-  const port = w.profile.starport;
-  const sells = port === "A" || port === "B" ? "refined fuel at the port" : port === "C" || port === "D" ? "unrefined fuel at the port" : "";
-  const skim = w.pbg.gasGiants > 0 ? "gas giant to skim" : "";
-  return [sells, skim].filter(Boolean).join(", ") || "none";
+/**
+ * Where this ship can refuel (refuel.ts fuelAt): at the body `key` in the system (the Arrive at choice: "main" for
+ * the main world), or with no key, anywhere in it. Refined where it is sold; otherwise what there is of Unrefined
+ * (a port that sells it), Wild Refuelling (water or ice where wildWater allows it: hydrographics 1+, no good port,
+ * Law Level under 6, a streamlined hull) and Gas Giant (one to skim, with fuel scoops); or No Fuel.
+ */
+function refuel(w: World, key?: string): string {
+  const u = universe!, date = game!.date, { system } = systemOfWorld(u, w, date), bodies = jumpTargets(u, w, date);
+  const at = key === undefined ? bodies : [bodyByKey(bodies, key)].filter((b): b is NonNullable<typeof b> => !!b);
+  const has = new Set(at.flatMap((b) => fuelAt(b, system)));
+  if (has.has("Refined")) return "Refined";
+  return (["Unrefined", "Wild Refuelling", "Gas Giant"] as const).filter((x) => has.has(x)).join(", ") || "No Fuel";
 }
 
 // ---- Astrogation ---------------------------------------------------------
@@ -637,7 +643,10 @@ function standDown(g: GameState): GameState {
   // The fight's wounds on the crew (injury.ts): the dead leave it, never all of them.
   const hits = c?.ships.player.injuries ?? [];
   if (hits.length) {
-    const r = applyWounds(crew, hits, after.date);
+    const w = applyWounds(crew, hits, after.date);
+    // First aid as the fight ends (injury.ts): once for each of the wounded.
+    const fa = firstAid(w.crew, hits.map((h) => h.name), after.date, () => Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2);
+    const r = { crew: fa.crew, lines: [...w.lines, ...fa.lines] };
     crew = r.crew;
     writeCrew(after.ship.crewSeed, crew);
     after = { ...after, ship: { ...after.ship, log: [...r.lines.map((l) => `${after.date} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, 500) } };
@@ -702,6 +711,8 @@ function astrogation(): () => void {
   const render = (target: World | null, course: World[] | null) => {
     astroTarget = target?.at ?? null;
     let plot = `<p class="note">Click a system, or find one by name, to plot a course. Drag to pan, wheel to zoom.</p>`;
+    // With a course: the next jump's card (its aim and its Plot or Jump button), shown first, and the stops on the way.
+    let card = "", stops = "";
     if (target) {
       const d = parsecs(here, target);
       if (!course) {
@@ -719,14 +730,22 @@ function astrogation(): () => void {
         const plotting = (game!.ship.busy?.tasks ?? []).find((t) => t.plot);
         plot = `
           <dl><dt>Distance</dt><dd>${d} pc</dd>
-            <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd>
-            <dt>Next jump</dt><dd>J-${next.pc} to ${esc(next.to.name)}, ${need} t fuel</dd></dl>
-          ${legs.length > 1 ? `<ol class="legs">${legs.map((l) => `<li>${esc(l.to.name)} <span class="m">J-${l.pc} · refuel: ${refuel(l.to)}</span></li>`).join("")}</ol>` : ""}
-          <h3>Arrive at${next.to !== target ? ` ${esc(next.to.name)}` : ""}</h3>
-          ${next.to !== target ? `<button type="button" class="small" id="viewnext" data-at="${next.to.at}">View ${esc(next.to.name)}'s system map</button>` : ""}
+            <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd></dl>`;
+        // Each stop on the way, the destination last: opened, the system's details and its map; the next one open.
+        stops = `<h3>Stops</h3><ol class="stops">${legs.map((l, i) => `<li><details${i === 0 ? " open" : ""}>
+            <summary><b>${esc(l.to.name)}</b>${l.to === target ? " (destination)" : ""} <span class="m">J-${l.pc} · ${fuelPerJump(l.pc)} t · refuel: ${refuel(l.to)}</span></summary>
+            ${worldInfo(u, l.to)}
+            <button type="button" class="small viewstop" data-at="${l.to.at}">View ${esc(l.to.name)}'s system map</button>
+          </details></li>`).join("")}</ol>`;
+        card = `
+          <div class="nextjump">
+          <h3>Next jump</h3>
+          <p class="world"><b>J-${next.pc} to ${esc(next.to.name)}</b> <span class="m">${need} t fuel${legs.length > 1 ? ` · 1 of ${legs.length}` : ""}</span></p>
+          <label class="m" for="aim">Arrive at</label>
           <select id="aim" class="aim">${jumpTargets(u, next.to, g0.date).map((b) =>
             `<option value="${b.main ? "main" : b.key}" ${((b.main ? "main" : b.key) === aim) ? "selected" : ""}>${esc(b.name)}${b.main ? " (main world)" : b.kind === "giant" ? " (gas giant)" : b.kind === "moon" ? " (moon)" : ""}</option>`).join("")}
           </select>
+          <p class="m">Fuel there: ${refuel(next.to, aim)}</p>
           ${plotted ? `<p class="roll ${plotted.ok ? "ok" : "bad"}">${esc(plotted.check)}</p>` : ""}
           ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${Math.round(game!.ship.fuel)} t. The course can be plotted, but refuel before jumping.</p>` : ""}
           ${plotting && plotting.plot!.to === next.to.at && plotting.plot!.target === aim
@@ -738,7 +757,7 @@ function astrogation(): () => void {
                  <p class="note">${esc(plotting.label)} is under way; this stops it and plots the jump here instead.</p>`
             : !plotted || !plotted.ok
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
-                 <p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes up to an hour (1D × 10 minutes). Its Effect carries into the jump's check (a task chain).</p>`
+                 <details class="why"><summary>Why?</summary><p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes up to an hour (1D × 10 minutes). Its Effect carries into the jump's check (a task chain).</p></details>`
               : !isClear
                 ? `<button type="button" class="act" disabled>Inside the jump shadow</button>
                    <p class="note">Plotted. Travel clear of the jump shadows first, at Piloting.</p>`
@@ -756,30 +775,34 @@ function astrogation(): () => void {
                   ? `<button type="button" class="act" disabled>Not enough power</button>
                      <p class="note">${esc(jumpPowerShort(game!)!)}. Repair the power plant at Engineering.</p>`
                   : `<button type="button" class="act" id="jump">Jump to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button>
-                   <p class="note">${(() => {
+                   <details class="why"><summary>Why?</summary><p class="note">${(() => {
                      const j = jumpDMs(crew, plotted.effect ?? 0, false, jumpConditions(game!, need).dms, moraleDM(game!));
                      const shown = j.dms.filter((x) => x.dm !== 0).map((x) => `${x.dm >= 0 ? "+" : "−"}${Math.abs(x.dm)} ${x.label}`).join(", ");
                      return `The jump: Easy (4+) Engineer (j-drive), ${esc(j.hand.name)}: ${esc(shown)}. ${Math.round(jumpChance(j.dms) * 100)}% to arrive on target. Failed by 1, 1D days late; by 2, 1D × 100 diameters from the target; worse, a misjump of 1D × 1D parsecs.`;
-                   })()}</p>`}`;
+                   })()}</p></details>`}
+          </div>`;
       }
     }
     const file = u.path.split(/[\\/]/).pop() ?? "";
     // With a destination picked, it and the course come first, the current system below them.
-    const currentHtml = `<h3>Current system</h3>${worldInfo(u, here)}
+    // With a course plotted, the current system folds away below it.
+    const currentHtml = `${card ? `<details class="fold"><summary>Current system: ${esc(here.name)}</summary>` : "<h3>Current system</h3>"}${worldInfo(u, here)}
       <h3>Fuel</h3>
       <dl><dt>In tanks</dt><dd>${Math.round(game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>In this system</dt><dd>${refuel(here)}</dd>
         <dt>Credits</dt><dd>Cr${game!.ship.credits.toLocaleString()}</dd></dl>
-      <p class="note">Refuel at Piloting: docked or landed at a starport, or in orbit round a gas giant.</p>`;
+      <p class="note">Refuel at Piloting: docked or landed at a starport, or in orbit round a gas giant.</p>${card ? "</details>" : ""}`;
     const courseHtml = `<h3>Course</h3>
       <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
       <datalist id="worlds">${[...u.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("")}</datalist>
-      ${plot}`;
+      ${plot}${stops}`;
     side.innerHTML = `
       <h2>Astrogation</h2>
       ${atStation("astrogation")}
-      ${g0.ship.lastJump ? `<h3>Last jump</h3><p class="world"><b>${esc(g0.ship.lastJump.summary)}</b></p>
-        ${g0.ship.lastJump.checks.map((c) => `<p class="roll">${esc(c)}</p>`).join("")}` : ""}
-      ${target ? `<h3>Destination</h3>${worldInfo(u, target)}<button type="button" class="small" id="viewsys">View its system map</button>${courseHtml}${currentHtml}` : `${currentHtml}${courseHtml}`}
+      ${card}
+      ${g0.ship.lastJump ? `<details class="fold"><summary>Last jump: ${esc(g0.ship.lastJump.summary)}</summary>
+        ${g0.ship.lastJump.checks.map((c) => `<p class="roll">${esc(c)}</p>`).join("")}</details>` : ""}
+      ${card ? `${courseHtml}${currentHtml}`
+        : target ? `<h3>Destination</h3>${worldInfo(u, target)}<button type="button" class="small" id="viewsys">View its system map</button>${courseHtml}${currentHtml}` : `${currentHtml}${courseHtml}`}
       <p class="note">${esc(u.name)}, read from ${esc(file)}. No hex grid is drawn; jumps are still counted in hexes.</p>`;
     const find = side.querySelector<HTMLInputElement>("#find")!;
     const go = () => {
@@ -794,9 +817,9 @@ function astrogation(): () => void {
     find.addEventListener("change", go);
     find.addEventListener("keydown", (e) => { find.setCustomValidity(""); if (e.key === "Enter") go(); });
     side.querySelector<HTMLButtonElement>("#viewsys")?.addEventListener("click", () => { if (target) { pilotView = target.at === game!.at ? null : target.at; switchTo("piloting"); } });
-    // The next stop on a course of several jumps: the system the jump is aimed into.
-    side.querySelector<HTMLButtonElement>("#viewnext")?.addEventListener("click", (e) => {
-      const at = (e.currentTarget as HTMLButtonElement).dataset.at!;
+    // A stop on the course: its system map, at Piloting.
+    for (const b of side.querySelectorAll<HTMLButtonElement>(".viewstop")) b.addEventListener("click", () => {
+      const at = b.dataset.at!;
       pilotView = at === game!.at ? null : at; switchTo("piloting");
     });
     side.querySelector<HTMLSelectElement>("#aim")?.addEventListener("change", (e) => {

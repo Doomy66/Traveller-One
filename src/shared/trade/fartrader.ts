@@ -32,11 +32,28 @@ export function wtnOf(w: World): number {
 }
 
 const codes = (w: World) => new Set(w.trade.map((t) => t.code));
-const EXTREME = ["As", "De", "Fl", "IC", "Na", "Va", "Wa"];
+/** PyRoute's extreme worlds, which need food (Ic is the book's IC; He and Oc aren't Mongoose codes, kept to match). */
+const EXTREME = ["As", "De", "Fl", "IC", "Na", "Va", "Wa", "He", "Oc"];
 
-/** Allies: the same allegiance, or both Imperial ("Im", "ImDd" and so on). */
+/** PyRoute's AllyGen: no allegiance, and the non-aligned and client states, are nobody's allies, not even each other's. */
+const NO_ONE = new Set(["--", "----", "??", "Xx"]);
+const NON_ALIGNED = new Set(["Na", "Ns", "Va", "Cs", "Hc", "Kc", "NaHu", "NaHv", "NaDr", "NaVa", "NaAs", "NaXx", "NaXX", "NaSo", "NaZh",
+  "VaEx", "CsCa", "CsHv", "CsIm", "CsMP", "CsVa", "CsZh", "CsRe", "CsMo", "CsRr", "CsTw", "Wild"]);
+/** PyRoute's sameAligned groups, as families: the Imperium (Im.., I0-I5), the Aslan (As.., A0-A9), and so on. */
+const FAMILY: [string, (a: string) => boolean][] = [
+  ["Im", (a) => a.startsWith("Im") || /^I[0-5]$/.test(a)],
+  ["As", (a) => a.startsWith("As") || /^A[0-9]$/.test(a)],
+  ["Cr", (a) => a === "Cr" || a === "CrRg"],
+  ["Kr", (a) => a === "Kr" || a === "KrPr"],
+  ["Hv", (a) => a.startsWith("Hv")],
+  ["JP", (a) => a.startsWith("J")],
+  ["Zh", (a) => a.startsWith("Zh")],
+];
+
+/** Allies (PyRoute are_allies): the same allegiance, or the same family of them; never the non-aligned. */
 function allied(a: string, b: string): boolean {
-  return a === b || (a.startsWith("Im") && b.startsWith("Im"));
+  if (!a || !b || NO_ONE.has(a) || NO_ONE.has(b) || NON_ALIGNED.has(a) || NON_ALIGNED.has(b)) return false;
+  return a === b || FAMILY.some(([, f]) => f(a) && f(b));
 }
 
 /** The distance penalty: 1 parsec 0, 2 -1, 3-5 -2, 6-9 -3, 10-19 -4, 20-29 -5, ... */
@@ -49,7 +66,8 @@ function distanceMod(parsecs: number): number {
 /** Bilateral Trade Number between two worlds, the given distance apart. */
 export function btnOf(a: World, b: World, parsecs: number): number {
   const wa = wtnOf(a), wb = wtnOf(b);
-  let btn = wa + wb + (allied(a.allegiance, b.allegiance) ? 0 : -1);
+  // PyRoute: -1 between those not allies, and a further -1 if either is in the Wilds.
+  let btn = wa + wb + (allied(a.allegiance, b.allegiance) ? 0 : -1) + (a.allegiance === "Wild" || b.allegiance === "Wild" ? -1 : 0);
   const ca = codes(a), cb = codes(b);
   // Agricultural worlds feed those that need food (non-agricultural and hostile worlds).
   const needsAg = (c: Set<string>) => EXTREME.some((x) => c.has(x));

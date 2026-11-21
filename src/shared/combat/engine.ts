@@ -992,6 +992,16 @@ function resolveDogfight(s: CombatState, _first = true): void {
       ...mdriveDM(s.ships[side]), radDM(s.ships[side]),
     ];
   };
+  // Caught unawares in the first round, a side takes no actions or reactions (Core p165): it doesn't contest the
+  // dogfight, so the other side has the edge this round, with no lead carried on, and it can't break away.
+  const caught: Side | null = surprised(s, "player") ? "player" : surprised(s, "pirate") ? "pirate" : null;
+  const intent = { player: s.turns.player.intent, pirate: s.turns.pirate.intent };
+  if (caught) {
+    const w = other(caught);
+    dms(w); s.turns[caught].evade = 0;
+    df.winner = w; df.margin = 0;
+    say(s, "both", `${caught === "player" ? "Caught unawares, we can't contest it" : "Caught unawares, they can't contest it"}: ${w === "player" ? `${s.ships.player.crew.pilot.name} has the edge` : "they have the edge"} this round, DM+2 to the winner's attacks, DM−2 to the loser's.`, undefined, "move");
+  } else {
   const a = check(s, s.ships.player.crew.pilot.name, "Pilot: dogfight", dms("player"), 8);
   const b = check(s, s.ships.pirate.crew.pilot.name, "Pilot: dogfight", dms("pirate"), 8);
   const diff = a.total - b.total;
@@ -1000,11 +1010,11 @@ function resolveDogfight(s: CombatState, _first = true): void {
   df.winner = diff > 0 ? "player" : diff < 0 ? "pirate" : null;
   df.margin = df.winner === "player" ? Math.max(0, own) : df.winner === "pirate" ? Math.max(0, -own) : 0;
   say(s, "both", df.winner ? `${df.winner === "player" ? `${s.ships.player.crew.pilot.name} outflies them` : "They outfly us"} (${Math.max(a.total, b.total)} against ${Math.min(a.total, b.total)}): DM+2 to the winner's attacks, DM−2 to the loser's.` : `Neither pilot gains the edge (${a.total} each): fixed mounts can't bear this round.`, a, "move");
+  }
   // Breaking away: more Thrust than the other, or the other letting you go (as one with no gun left to hold you with does).
-  const intent = { player: s.turns.player.intent, pirate: s.turns.pirate.intent };
   const armed = (side: Side) => s.ships[side].mounts.some((m) => canFire(s.ships[side], m) && m.groups.some((g) => !g.sand));
   for (const side of ["player", "pirate"] as Side[]) {
-    if (intent[side].move !== "open") continue;
+    if (intent[side].move !== "open" || side === caught) continue;
     const o = other(side);
     if (T[side] > T[o] || intent[o].move === "open" || !armed(o)) {
       s.range = "short"; s.bank = 0; s.moved = s.minutes;

@@ -126,3 +126,13 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
 
 /** Where the ship can refuel in a system, in a few words (for Astrogation's route). */
 export { portFuel };
+
+/**
+ * What fuel this ship can take on at a body, for Astrogation: Refined or Unrefined from its port, Wild Refuelling
+ * (wildWater allows it there), Gas Giant (one to skim, with fuel scoops).
+ */
+export function fuelAt(b: Body, system: StarSystem): ("Refined" | "Unrefined" | "Wild Refuelling" | "Gas Giant")[] {
+  if (b.kind === "giant") return SHIP.fuelScoops ? ["Gas Giant"] : [];
+  const port = portOf(b), sells = port ? portFuel(port) : null, wild = wildWater(b, system);
+  return [...(sells ? [sells === "refined" ? "Refined" as const : "Unrefined" as const] : []), ...(wild && "kind" in wild ? ["Wild Refuelling" as const] : [])];
+}

@@ -105,6 +105,33 @@ export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: 
 }
 
 /**
+ * First aid for those hurt in a fight (Core p82): an Average (8+) Medic check (EDU) by the best Medic still on their
+ * feet (a medikit is taken to be aboard), once for each of the wounded, restoring its Effect in points (at least one).
+ * Failed, it restores nothing (house reading: the book's "minimum of one point" taken as a success's). The book gives
+ * the minute after the injury; a fight's six-minute rounds leave no such moment, so it is given as the fight ends
+ * (house rule). The points go where they do most good: making whole first the characteristic nearest whole, so
+ * fewer need surgery (all three damaged) or keep someone down. `roll` gives 2D.
+ */
+export function firstAid(crew: readonly CrewMember[], names: readonly string[], date: string, roll: () => number): { crew: CrewMember[]; lines: string[] } {
+  let out = [...crew];
+  const lines: string[] = [];
+  for (const name of new Set(names)) {
+    const i = out.findIndex((m) => m.name === name), m = out[i];
+    if (!m?.wounds) continue;
+    // Who gives it: the best Medic not out of it (the patient too, if no one else can).
+    const h = bestHand(out.filter((x) => !unconscious(x)), { skill: "Medic", stats: ["EDU"] });
+    const effect = roll() + h.dm - 8;
+    if (effect < 0) { lines.push(`${h.m ? h.m.name : "Nobody"}'s first aid did ${name} no good (Medic, Effect ${effect}).`); continue; }
+    const left = { STR: m.wounds.STR, DEX: m.wounds.DEX, END: m.wounds.END };
+    let pts = Math.max(1, effect);
+    for (const k of (["STR", "DEX", "END"] as Phys[]).filter((x) => left[x] > 0).sort((a, b) => left[a] - left[b])) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; }
+    out[i] = withWounds(m, left, m.wounds.since ?? date);
+    lines.push(`${h.m ? h.m.name : "Someone"} gave ${name} first aid (Medic, Effect +${effect}): ${Math.max(1, effect) - pts} point${Math.max(1, effect) - pts === 1 ? "" : "s"} back.`);
+  }
+  return { crew: out, lines };
+}
+
+/**
  * Healing as days pass (Core p82): each wounded member heals for each whole day since their wounds were last
  * looked at. `care` is the Medic skill of whoever gives medical care (careFor), or null for natural healing;
  * `surgeon` the DM (Medic and EDU) of whoever can operate there (surgeonFor), or null; `roll` gives 1D.
