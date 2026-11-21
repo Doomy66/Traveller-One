@@ -49,7 +49,7 @@
 import { parsecs, type Universe, type World } from "../universe";
 import { addDays, addTask, fastForwardTo, type Court, type GameState, type Lot, type Sentence } from "../game";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
-import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, periodOf, prospectFrom, type Dealer, type Offer, type Prospect } from "./market";
+import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, periodOf, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
 import { spanD } from "../rules";
 import { readCrew, handFor, type CrewMember } from "../crew";
@@ -319,6 +319,8 @@ export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], i
   if (!lot || lot.kind !== "goods") return g;
   if (!dealing(g, w)) throw new Error("Find the black market first.");
   if (!isContraband(lot, w)) throw new Error(`${lot.name} is legal at ${w.name}: sell it on the open market.`);
+  const again = resaleBlock(g, w, lot);
+  if (again) throw new Error(again);
   if (lot.hidden === "fuel" && !compartmentsOf(g).fuelOpen) throw new Error(`The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.`);
   const v = blackSaleValue(g, w, crew, lot);
   const gain = v.total - lot.paid * lot.tons;

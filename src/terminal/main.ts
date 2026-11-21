@@ -23,7 +23,7 @@ import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCo
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck, LANDING, DOCKING, SKIMMING, WILD_LANDING, UNHURRIED } from "../shared/piloting";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
@@ -790,7 +790,7 @@ function astrogation(): () => void {
       <h3>Fuel</h3>
       <dl><dt>In tanks</dt><dd>${Math.round(game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>In this system</dt><dd>${refuel(here)}</dd>
         <dt>Credits</dt><dd>Cr${game!.ship.credits.toLocaleString()}</dd></dl>
-      <p class="note">Refuel at Piloting: docked or landed at a starport, or in orbit round a gas giant.</p>${card ? "</details>" : ""}`;
+      <p class="note">Buy fuel at Engineering, docked or landed at a starport; skim a gas giant or take on water in the wilds at Piloting.</p>${card ? "</details>" : ""}`;
     const courseHtml = `<h3>Course</h3>
       <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
       <datalist id="worlds">${[...u.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("")}</datalist>
@@ -1056,7 +1056,8 @@ function piloting(): () => void {
   })();
   const shadowNames = [clear.insideStar ? "the star's" : "", ...clear.inside.map((b) => `${esc(b.name)}'s`)]
     .filter(Boolean).join(", ") || "none";
-  const fuel = trip ? [] : fuelOptions(g, loc, at, main, surchargeAt(g, here));
+  // Fuel the pilot takes on: skimming a gas giant (a Pilot check) and water from the wilds. Buying it at the port is Engineering's.
+  const fuel = trip ? [] : fuelOptions(g, loc, at, main, surchargeAt(g, here)).filter((o) => o.task !== "Refuelling");
   // An encounter waiting on the captain (encounters.ts): answer or salvage, or leave it.
   const ev = g.ship.event;
   const resultHtml = !ev && eventResult ? `<div class="event"><p class="world"><b>${esc(eventResult.title)}</b></p>
@@ -1669,7 +1670,9 @@ function comms(): () => void {
     if (l.kind === "goods") {
       const good = GOODS.find((x) => x.d66 === l.d66)!;
       const banned = isContraband(l, here);
-      const v = trading && !banned ? saleValue(g, u, here, crew, l) : null;
+      // Bought here: not for sale back here for a month (market.ts resaleBlock).
+      const again = resaleBlock(g, here, l);
+      const v = trading && !banned && !again ? saleValue(g, u, here, crew, l) : null;
       const gain = v ? v.total - l.paid * l.tons : 0;
       // Where it should sell: Local, the best within two jumps; Route, the stops on the way (black markets for illegal goods).
       // Against what was paid for it, with what has spoiled in a tainted bay (already rolled for a lot aboard).
@@ -1681,7 +1684,7 @@ function comms(): () => void {
         : good.illegal ? blackProspects(u, here, good, l.paid, ours) : prospects(u, here, good, l.paid, dealerFor, spoil);
       return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search ${l.hidden ? "might" : "would"} find it">contraband here</span>` : ""}${l.hidden ? ` <span class="gain">${l.hidden === "fuel" ? "in a fuel tank compartment" : "concealed"}</span>` : ""}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
-        <td>${banned && trading ? `<span class="m">Black market only here.</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / l.tons))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>` : ""}${hint(best, good)}</td>
+        <td>${banned && trading ? `<span class="m">Black market only here.</span>` : ""}${again && trading && !banned ? `<span class="m">${esc(again)}</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / l.tons))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>` : ""}${hint(best, good)}</td>
         <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}${inSpace(g) ? `<button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button>` : ""}${stowButtons(l, i)}</td></tr>`;
     }
     const to = u.byHex.get(l.to)?.name ?? l.to;
@@ -1773,10 +1776,10 @@ function comms(): () => void {
       </table>`;
       const mine = g.ship.hold.map((l, i) => ({ l, i })).filter(({ l }) => isContraband(l, here));
       goods += `<h3>Contraband aboard</h3>${mine.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th>Offered here</th><th></th></tr>
-        ${mine.map(({ l, i }) => { if (l.kind !== "goods") return ""; const v = blackSaleValue(g, here, crew, l), gain = v.total - l.paid * l.tons;
+        ${mine.map(({ l, i }) => { if (l.kind !== "goods") return ""; const v = blackSaleValue(g, here, crew, l), gain = v.total - l.paid * l.tons, again = resaleBlock(g, here, l);
           return `<tr><td>${esc(l.name)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.paid)}</td>
-            <td><b>${cr(v.perTon)}</b>/t (${v.pct}%): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / l.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span></td>
-            <td class="num"><button type="button" class="small" data-bmsell="${i}">Sell</button></td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
+            <td>${again ? `<span class="m">${esc(again)}</span>` : `<b>${cr(v.perTon)}</b>/t (${v.pct}%): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / l.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>`}</td>
+            <td class="num">${again ? "" : `<button type="button" class="small" data-bmsell="${i}">Sell</button>`}</td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
     }
     // Officials to be bought, through the contact (contraband.ts, house rules): the watch lists doctored, the port police arranged.
     let bribes = "";
