@@ -24,14 +24,17 @@ const HAIRS = ["Hair_SimpleParted", "Hair_Buzzed", "Hair_Long", "Hair_Buns", "Ha
  * painted look (scripts/heads). The lion's is the head as the animal holds it, on the body's Head bone (the head
  * joint at the origin), its neck and mane curled down behind to the shoulders; the lioness's and wolf's are head and
  * neck, the neck bent upright, on the neck bone (the neck's base at the origin). Muzzle along +Z, up +Y; each at this
- * offset (metres), tilt (radians, nose down positive) and scale, set so the eyes are level with a human's. The body's
- * own head goes (and its neck, for those on the neck bone).
+ * offset (metres), tilt (radians, nose down positive) and scale, set so the eyes are level with a human's; `female`
+ * overrides them on the female body (narrower in the shoulders and neck). The body's own head goes (and its neck, for
+ * those on the neck bone).
  */
-export const HEADS = {
+export const HEADS: Record<"lion" | "lioness" | "wolf", HeadFit & { file: string; bone: string; female?: Partial<HeadFit> }> = {
   lion: { file: "Head_Lion.glb", bone: "Head", at: [0, 0.06, 0], tilt: 0, yaw: -0.2, scale: 1.05 },
   lioness: { file: "Head_Lioness.glb", bone: "neck_01", at: [0, -0.01, -0.03], tilt: 0.1, yaw: 0, scale: 0.78 },
-  wolf: { file: "Head_Wolf.glb", bone: "neck_01", at: [0, -0.05, -0.04], tilt: 0.1, yaw: 0, scale: 0.85 },
-} as const;
+  wolf: { file: "Head_Wolf.glb", bone: "neck_01", at: [0, -0.055, -0.035], tilt: 0, yaw: 0, scale: 0.88,
+    female: { at: [0, -0.055, 0.015], scale: 0.78 } },
+};
+interface HeadFit { at: readonly [number, number, number]; tilt: number; yaw: number; scale: number }
 
 export interface Figure {
   /** The figure's root: parent it where it should be. */
@@ -87,6 +90,19 @@ export class Figures {
       HAIRS.forEach((h, i) => this.hairs.set(h, hairs[i]!));
     })();
     return this.loaded;
+  }
+
+  private coats = new Map<string, B.PBRMaterial>();
+  /** A coat's material (looks.ts VARGR_COATS): the head's own with Vargr_Coat_<coat>.jpg for its colour. */
+  private coatMaterial(base: B.PBRMaterial, coat: string): B.PBRMaterial {
+    let m = this.coats.get(coat);
+    if (!m) {
+      m = base.clone(`coat-${coat}`);
+      // glTF's own textures aren't flipped; this one is laid on the same UVs.
+      m.albedoTexture = new B.Texture(`${DIR}Vargr_Coat_${coat}.jpg`, this.scene, false, false);
+      this.coats.set(coat, m);
+    }
+    return m;
   }
 
   /** An animal head's model, loaded once. */
@@ -218,7 +234,7 @@ export class Figures {
     }
     // Hair, in the rest pose, then fixed to the head so it moves with it.
     const head = bones.get("Head")!;
-    if (look.head) await this.animalHead(look.head, name, bones.get(HEADS[look.head].bone)!, skeleton, meshes);
+    if (look.head) await this.animalHead(look.head, name, bones.get(HEADS[look.head].bone)!, skeleton, meshes, look.coat, look.body);
     const beardColour = look.beardColour ? B.Color3.FromHexString(look.beardColour).toLinearSpace() : hairColour;
     for (const h of look.head ? [] : [look.hair, ...(look.beard ? ["Hair_Beard"] : [])]) {
       const hi = this.hairs.get(h)!.instantiateModelsToScene((n) => `${n}-${name}`, true);
@@ -281,7 +297,7 @@ export class Figures {
    * An Aslan's or a Vargr's head and neck in place of the human ones: the body's own head and neck (the triangles
    * their bones move, on a copy of the shared geometry), eyes and eyebrows go, and the animal's is fixed to the neck.
    */
-  private async animalHead(kind: keyof typeof HEADS, name: string, neck: B.TransformNode, skeleton: B.Skeleton, meshes: B.AbstractMesh[]): Promise<void> {
+  private async animalHead(kind: keyof typeof HEADS, name: string, neck: B.TransformNode, skeleton: B.Skeleton, meshes: B.AbstractMesh[], coat?: string, body: Look["body"] = "Male"): Promise<void> {
     const onNeck = HEADS[kind].bone === "neck_01";
     const gone = new Set(skeleton.bones.flatMap((b, i) => (b.name === "Head" || (onNeck && b.name === "neck_01") ? [i] : [])));
     for (const m of [...meshes]) {
@@ -298,7 +314,7 @@ export class Figures {
       for (let i = 0; i < idx.length; i += 3) if (!onHead(idx[i]!) || !onHead(idx[i + 1]!) || !onHead(idx[i + 2]!)) kept.push(idx[i]!, idx[i + 1]!, idx[i + 2]!);
       m.setIndices(kept);
     }
-    const c = await this.headOf(kind), h = HEADS[kind];
+    const c = await this.headOf(kind), h = { ...HEADS[kind], ...(body === "Female" ? HEADS[kind].female : {}) };
     const inst = c.instantiateModelsToScene((n) => `${n}-${name}`, false);
     for (const m of (inst.rootNodes[0] as B.TransformNode).getChildMeshes(false)) {
       // Straight onto the bone, in its own frame (glTF's both: up +Y, forward +Z), then placed.
@@ -310,6 +326,8 @@ export class Figures {
       m.isPickable = false;
       m.receiveShadows = true;
       m.metadata = { animalHead: true };
+      // A Vargr's coat: the head's material with the coat's texture, made once for each coat and kept.
+      if (coat && m.material) m.material = this.coatMaterial(m.material as B.PBRMaterial, coat);
       meshes.push(m);
     }
     (inst.rootNodes[0] as B.TransformNode).dispose(true);

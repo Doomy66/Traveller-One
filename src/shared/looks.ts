@@ -51,6 +51,8 @@ export interface Look {
   head?: "lion" | "lioness" | "wolf";
   /** Their fur's colour, painted over the hands (and whatever else of the body's skin shows). */
   fur?: string;
+  /** A Vargr's coat (VARGR_COATS): the wolf head's fur recoloured, the hands to match. None: as modelled. */
+  coat?: string;
 }
 
 /** The person's key: the same as crew.ts's (name, UPP, age). */
@@ -102,18 +104,31 @@ function aged(hex: string, age: number): string {
   return `#${c.map((v) => Math.round(v + (target - v) * grey).toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Fur, painted over the hands (the head is the animal's own): tawny for Aslan, mid to dark grey for Vargr. */
-const FUR = { aslan: ["#b98a4e", "#a87a42", "#c49558"], vargr: ["#5e5f63", "#505155", "#6a6b6f"] } as const;
+/** Fur, painted over the hands (the head is the animal's own): tawny for Aslan. */
+const FUR = { aslan: ["#b98a4e", "#a87a42", "#c49558"] } as const;
+/**
+ * Vargr coats (2026-11-21): the wolf head's texture recoloured (scripts/heads/coats.py, Vargr_Coat_<key>.jpg; natural
+ * is the head's own), the hands the coat's average colour. More often the natural grey-and-tan and grey, then brown,
+ * less often black, red or cream.
+ */
+export const VARGR_COATS: readonly { key: string; hand: string }[] = [
+  { key: "natural", hand: "#817666" }, { key: "natural", hand: "#817666" }, { key: "natural", hand: "#817666" },
+  { key: "grey", hand: "#878685" }, { key: "grey", hand: "#878685" }, { key: "grey", hand: "#878685" },
+  { key: "brown", hand: "#765f48" }, { key: "brown", hand: "#765f48" },
+  { key: "black", hand: "#393736" }, { key: "red", hand: "#996f50" }, { key: "cream", hand: "#cbc0b0" },
+];
 
 export function lookOf(p: Person): Look {
   const pick = picker(personKey(p));
   const body: Look["body"] = /^f/i.test(p.gender) ? "Female" : /^m/i.test(p.gender) ? "Male" : pick(["Male", "Female"] as const);
-  // Aslan (a lion's head, a lioness's for a woman) and Vargr (a grey wolf's): no hair or beard, fur on the hands.
+  // Aslan (a lion's head, a lioness's for a woman) and Vargr (a wolf's, in one of the coats): no hair or beard, fur on the hands.
   const kind = /aslan/i.test(p.species) ? "aslan" : /vargr/i.test(p.species) ? "vargr" : null;
   if (kind) {
+    const coat = kind === "vargr" ? pick(VARGR_COATS) : null;
     return {
-      body, skin: "Light", skinTint: "#ffffff", fur: pick(FUR[kind]), hair: "", beard: false, hairColour: "#000000",
+      body, skin: "Light", skinTint: "#ffffff", fur: coat ? coat.hand : pick(FUR.aslan), hair: "", beard: false, hairColour: "#000000",
       uniform: UNIFORM_BY_POST[p.post] ?? "#3c3f46", head: kind === "vargr" ? "wolf" : body === "Female" ? "lioness" : "lion",
+      ...(coat && coat.key !== "natural" ? { coat: coat.key } : {}),
     };
   }
   const skin = pick(["Dark", "Light"] as const);

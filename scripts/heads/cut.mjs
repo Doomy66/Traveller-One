@@ -5,7 +5,8 @@
 // no normal or roughness maps.
 //   node scripts/heads/cut.mjs <animal.glb> <out.glb> <neckBase> <head> <height> [soft] [bend]
 // How public/assets/crew/Head_*.glb were made (from the Sketchfab GLBs in LICENSE-heads.txt, not kept here):
-//   RECOLOUR=1 grey_wolf_rebuilt.glb Head_Wolf.glb Neck1_13 Head_2 0.42
+//   (Head_Wolf.glb was made this way until 21 November 2026, from grey_wolf_rebuilt.glb with RECOLOUR=1; it is now
+//   the Wolf King, made in Blender by bend.py.)
 //   lioness.glb Head_Lioness.glb Neck1_05 Head_08 0.4
 import { readGlb, worlds, placed, writeGlb, mul } from "./glb.mjs";
 import { execFileSync } from "node:child_process";

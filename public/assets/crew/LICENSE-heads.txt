@@ -1,8 +1,10 @@
-Aslan and Vargr heads (Head_Lion.glb, Head_Lioness.glb, Head_Wolf.glb)
+Aslan and Vargr heads (Head_Lion.glb, Head_Lioness.glb, Head_Wolf.glb, Vargr_Coat_*.jpg)
 
-Each is the head and neck of a free animal model from Sketchfab: the neck bent
-upright, cut off at the shoulders, the whiskers taken off, and the fur texture
-softened to a painted look (scripts/heads/cut.mjs).
+Each is the head and neck of a free animal model: the neck bent upright, cut off
+at the shoulders, and the fur texture softened to a painted look. The lion and
+lioness are from Sketchfab (scripts/heads/cut.mjs, whiskers taken off); the wolf
+from CGTrader (scripts/heads/bend.py in Blender), its coat colours recoloured
+from its texture (scripts/heads/coats.py).
 
 Head_Lion.glb
   "Lion" by kenchoo, https://sketchfab.com/3d-models/lion-66be3258e2d64f32af2b73b2ecd47637
@@ -15,7 +17,7 @@ Head_Lioness.glb
   Licence: Creative Commons Attribution-NonCommercial 4.0 (CC BY-NC 4.0),
   https://creativecommons.org/licenses/by-nc/4.0/
 
-Head_Wolf.glb
-  "Grey Wolf Rebuilt" by kenchoo, https://sketchfab.com/3d-models/grey-wolf-rebuilt-c0fd1738fa31413b906e2914f5a332b9
-  a rigged rebuild of "Grey Wolf" by Xfdfgd, https://sketchfab.com/3d-models/grey-wolf-6a9f281a9fb344f3a7b8bcab3c6f4c9a
-  Licence: Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+Head_Wolf.glb, Vargr_Coat_*.jpg
+  "Wolf King" by mdikramul115, https://www.cgtrader.com/free-3d-models/animal/mammal/wolf-king-8a9a9e58-ea52-4928-b435-bd21bce75e9d
+  Licence: CGTrader Royalty Free License (no AI), free for personal and commercial use,
+  https://www.cgtrader.com/pages/terms-and-conditions
