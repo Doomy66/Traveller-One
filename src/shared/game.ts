@@ -320,6 +320,11 @@ export interface ShipState {
   pausedAt?: number;
   /** The starport the ship has paid berthing at, and the date it is paid until, while it stays (market.ts berth()). */
   berth?: { at: string; until: string } | string;
+  /**
+   * Ship shares each crew member had pooled into this ship when its mortgage was paid off, by member (funds.ts): their
+   * stake in it, kept through a trade-in. Leaving, they take Cr1,000,000 a share from the account.
+   */
+  paidShares?: Record<string, number>;
   /** Ship shares each crew member has spent on a ship (pooled when it was paid off, sold or repossessed), by member (funds.ts). */
   spentShares?: Record<string, number>;
   /** Each crew member's holding in the ship from their pooled benefits (funds.ts), by member. */

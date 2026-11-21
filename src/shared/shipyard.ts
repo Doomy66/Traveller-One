@@ -263,6 +263,7 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   if (credits < 0) throw new Error(`The old ship still owes Cr${t.owed.toLocaleString()} and fetches Cr${t.value.toLocaleString()}: the account is Cr${(-credits).toLocaleString()} short.`);
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
   // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
+  // Stakes in a paid-off ship (funds.ts paidShares) carry over: what it fetched went into the account, which pays them out.
   const { mortgageRefi: _r, repossessed: _p, ...ship } = g.ship;
   // The additional shares (Settings) were the old ship's: the new one starts without any.
   const next: GameState = { ...g, ship: { ...ship, extraShares: undefined, refitValue: undefined, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),

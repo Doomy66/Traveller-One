@@ -32,7 +32,7 @@
  */
 import { addDays, now, type GameState } from "./game";
 import { SHIP } from "./ship";
-import { pooledShares, spendShares } from "./funds";
+import { pooledShares, spendShares, SHARE_CR } from "./funds";
 import { readSettings } from "./settings";
 import { dayOf, type World } from "./universe";
 
@@ -40,8 +40,8 @@ export const MORTGAGE_DAYS = 28;
 /** Payments over the term, and what each is of the amount lent. */
 export const MORTGAGE_PAYMENTS = 480;
 export const PAYMENT_SHARE = 1 / 240;
-/** What a ship share is worth against the price, Cr. */
-export const SHARE_CR = 1_000_000;
+/** What a ship share is worth against the price, Cr (funds.ts). */
+export { SHARE_CR };
 /** A missed payment's late fee, as part of the payment. */
 export const LATE_FEE = 0.1;
 /** What a flagged ship pays for services at Imperial A and B starports. */
@@ -145,8 +145,8 @@ export function payMortgage(g: GameState, onTime = false): GameState | null {
 
 /** The mortgage settled for good: the ship shares pooled into it are spent. */
 function cleared(g: GameState, what: string): GameState {
-  const { state, spent } = spendShares({ ...g, ship: { ...g.ship, mortgageCleared: g.date } });
-  return { ...state, ship: { ...state.ship, log: logged(g, `${what}: the ${SHIP.type} is ours${spent ? `, and the ${spent} ship share${spent === 1 ? "" : "s"} pooled into it are spent` : ""}.`) } };
+  const { state, spent } = spendShares({ ...g, ship: { ...g.ship, mortgageCleared: g.date } }, true);
+  return { ...state, ship: { ...state.ship, log: logged(g, `${what}: the ${SHIP.type} is ours${spent ? `, and the ${spent} ship share${spent === 1 ? "" : "s"} pooled into it are spent: whoever leaves takes Cr1,000,000 a share of theirs from the account` : ""}.`) } };
 }
 
 /** What paying off the mortgage now takes: what is left of the loan itself (no interest to come), and any late fees. */

@@ -16,12 +16,18 @@
  * from their owners for good (ship.spentShares), so they can't count against
  * another ship. Shares never pooled into this ship (pooling off) are kept.
  *
+ * Once the mortgage is paid off, the shares spent on it are their owners' stake in the ship (ship.paidShares):
+ * leaving, they take its worth from the account, Cr1,000,000 a share (house rule), or as much as the account holds.
+ *
  * Turning a setting off cashes everyone out; turning it on buys them in, the
  * same as leaving and joining.
  */
 import type { GameState } from "./game";
 import { shareCount, type CrewMember } from "./crew";
 import { readSettings } from "./settings";
+
+/** What a ship share is worth against the price, Cr. */
+export const SHARE_CR = 1_000_000;
 
 /** A crew member's holding in the ship. */
 export interface Holding {
@@ -68,17 +74,21 @@ export function sharesLeft(g: GameState, m: CrewMember): number {
 /**
  * Spend the pooled ship shares on the ship: it is paid off, sold or
  * repossessed. Those who pooled them into it lose them for good; shares not
- * pooled are kept, and so is the cash pooled.
+ * pooled are kept, and so is the cash pooled. Paid off (`paidOff`), the shares
+ * become their owners' stake in the ship, paid out when they leave (syncPooled).
  */
-export function spendShares(g: GameState): { state: GameState; spent: number } {
-  const spentShares = { ...(g.ship.spentShares ?? {}) };
+export function spendShares(g: GameState, paidOff = false): { state: GameState; spent: number } {
+  const spentShares = { ...(g.ship.spentShares ?? {}) }, paidShares = { ...(g.ship.paidShares ?? {}) };
   const pooled: Record<string, Holding> = {};
   let spent = 0;
   for (const [key, h] of Object.entries(g.ship.pooled ?? {})) {
-    if (h.shares > 0) { spentShares[key] = (spentShares[key] ?? 0) + h.shares; spent += h.shares; }
+    if (h.shares > 0) {
+      spentShares[key] = (spentShares[key] ?? 0) + h.shares; spent += h.shares;
+      if (paidOff) paidShares[key] = (paidShares[key] ?? 0) + h.shares;
+    }
     if (h.units) pooled[key] = { ...h, shares: 0 };
   }
-  return spent ? { state: { ...g, ship: { ...g.ship, pooled, spentShares } }, spent } : { state: g, spent: 0 };
+  return spent ? { state: { ...g, ship: { ...g.ship, pooled, spentShares, ...(paidOff ? { paidShares } : {}) } }, spent } : { state: g, spent: 0 };
 }
 
 /** Ship shares pooled by the crew. */
@@ -140,8 +150,19 @@ export function syncPooled(g: GameState, crew: readonly CrewMember[]): GameState
     if (s.poolShipShares && h.shares !== shares && shares > 0) { h.shares = shares; changed = true; }
     if (h.units || h.shares) next[key] = h;
   }
+  // Those with a stake in the paid-off ship who have left take its worth from the account, as much as it holds.
+  const paidShares = { ...(g.ship.paidShares ?? {}) }, lines: string[] = [];
+  for (const [key, n] of Object.entries(paidShares)) {
+    if (aboard.has(key)) continue;
+    delete paidShares[key];
+    changed = true;
+    const due = n * SHARE_CR, paid = Math.min(due, Math.max(0, credits));
+    credits -= paid;
+    const name = key.split("|")[0];
+    lines.push(`${g.date} ${name} took Cr${paid.toLocaleString()} from the account for ${n} ship share${n === 1 ? "" : "s"} in the ship${paid < due ? ` (Cr${due.toLocaleString()} due; the account held no more)` : ""}.`);
+  }
   if (!changed) return null;
-  return { ...g, ship: { ...g.ship, pooled: next, fundUnits: ownUnits, credits } };
+  return { ...g, ship: { ...g.ship, pooled: next, fundUnits: ownUnits, credits, paidShares, ...(lines.length ? { log: [...lines, ...(g.ship.log ?? [])].slice(0, 500) } : {}) } };
 }
 
 /**

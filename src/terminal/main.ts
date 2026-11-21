@@ -2424,6 +2424,8 @@ function benefitText(m: CrewMember): string {
   const parts = [
     spent ? (left ? `${left} ship share${left === 1 ? "" : "s"} left` : "") : b.shipShares ? `${b.shipShares} ship share${b.shipShares === 1 ? "" : "s"}` : "",
     spent ? `${spent} ship share${spent === 1 ? "" : "s"} spent on a ship` : "",
+    // A stake in the paid-off ship (funds.ts): paid out from the account on leaving.
+    game?.ship.paidShares?.[memberKey(m)] ? `a stake of ${game.ship.paidShares[memberKey(m)]} share${game.ship.paidShares[memberKey(m)] === 1 ? "" : "s"} in this ship: Cr${(game.ship.paidShares[memberKey(m)]! * 1_000_000).toLocaleString()} from the account on leaving` : "",
     b.cash ? `Cr${b.cash.toLocaleString()}` : "",
     b.pension ? `pension Cr${b.pension.toLocaleString()} a year` : "",
     b.tas ? "TAS member" : "",
