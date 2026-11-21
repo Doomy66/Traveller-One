@@ -1,9 +1,15 @@
 # A head and neck for a crew figure from a static (unrigged) animal, in Blender, as Head_*.glb:
-#   blender -b --factory-startup -P scripts/heads/bend.py -- <animal.fbx> <softened texture> <out.glb> <preview dir> '<json>'
+#   blender -b --factory-startup -P scripts/heads/bend.py -- <animal.fbx|.obj> <softened texture> <out.glb> <preview dir> '<json>'
+# The model as side.py loads it ("turn", "scale"); its side view (side.py, side_grid.py) gives the numbers.
 # The model's side view gives the cuts, in metres as (forward, up): forward is the model's -Y (its head that way), up Z.
 # - "head": a line behind the ears and under the chin. In front of it, the head: rigid, never bent.
 # - "base": a line across the neck, square to it, high enough to leave the chest out. Behind and below it, everything goes.
 # "stretch" lengthens the neck that is left (the head moved up with it, not scaled).
+# "jaw": an open mouth closed first: { "hinge": [u, v], "below": v, "angle": degrees, "back": metres }: what is below
+# "below" and in front of the hinge (eased in over 4 cm) turned up about the hinge, and drawn back so the lower lip
+# tucks behind the upper.
+# "squeeze": cheeks pulled in: { "fwd": [u0, u1], "up": [v0, v1], "keep": half-width, "k": 0-1 }: within that box
+# (eased over 1.5 cm at its edges), what stands out beyond "keep" either side is brought in to "k" of it.
 # An armature: a neck bone from the base's middle to the head line's, a head bone on from there. The neck bone turns
 # the neck upright as one piece (keeping its bulk behind the head, where a person's skull would be); the head bone
 # turns back as much, so the head stays level as modelled. The bend itself is a band "band" metres deep just behind
@@ -14,15 +20,12 @@ import bpy, sys, json, math, os
 from mathutils import Vector, Matrix
 
 argv = sys.argv[sys.argv.index("--") + 1:]
-fbx, tex, out, previews, cfg = argv[0], argv[1], argv[2], argv[3], json.loads(argv[4])
+src, tex, out, previews, cfg = argv[0], argv[1], argv[2], argv[3], json.loads(argv[4])
 HEIGHT, BAND, TAPER, STRETCH = cfg.get("height", 0.42), cfg.get("band", 0.03), cfg.get("taper", 1.0), cfg.get("stretch", 1.0)
 
-bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.fbx(filepath=fbx)
-ob = [o for o in bpy.context.scene.objects if o.type == "MESH"][0]
-bpy.context.view_layer.objects.active = ob
-ob.select_set(True)
-bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from side import load
+ob = load(src, cfg)
 
 W = lambda u, v: Vector((0.0, -u, v))  # side view (forward, up) to Blender world
 def line(L, towards):
@@ -34,6 +37,30 @@ mid = lambda L: ((L[0][0] + L[1][0]) / 2, (L[0][1] + L[1][1]) / 2)
 Hc, Bc = mid(cfg["head"]), mid(cfg["base"])
 dHead, dBase = line(cfg["head"], (Hc[0] + 1, Hc[1])), line(cfg["base"], Hc)
 uv = lambda co: (-co.y, co.z)
+
+# An open mouth closed: the lower jaw turned up about its hinge.
+if "jaw" in cfg:
+    J = cfg["jaw"]; hu, hv = J["hinge"]; a = math.radians(J["angle"])
+    for v in ob.data.vertices:
+        u_, v_ = uv(v.co)
+        if v_ >= J["below"] or u_ <= hu: continue
+        f = min(1.0, (u_ - hu) / 0.04); e = f * f * (3 - 2 * f) * a
+        du, dv = u_ - hu, v_ - hv
+        nu, nv_ = hu + du * math.cos(e) - dv * math.sin(e), hv + du * math.sin(e) + dv * math.cos(e)
+        nu -= J.get("back", 0.0) * (e / a if a else 0)
+        v.co.y, v.co.z = -nu, nv_
+    ob.data.update()
+if "squeeze" in cfg:
+    Q = cfg["squeeze"]; (a0, a1), (b0, b1) = Q["fwd"], Q["up"]
+    edge = lambda x, lo, hi: max(0.0, min(1.0, (x - lo) / 0.015, (hi - x) / 0.015))
+    for v in ob.data.vertices:
+        u_, v_ = uv(v.co)
+        w = min(edge(u_, a0, a1), edge(v_, b0, b1))
+        if w <= 0 or abs(v.co.x) <= Q["keep"]: continue
+        w = w * w * (3 - 2 * w)
+        x = abs(v.co.x); nx = Q["keep"] + (x - Q["keep"]) * Q["k"]
+        v.co.x = math.copysign(x + (nx - x) * w, v.co.x)
+    ob.data.update()
 
 # Cut clean along the base line (a plane square to the side view), dropping what is behind and below it.
 import bmesh
@@ -84,6 +111,7 @@ def world_rot(pb, angle):
     R = Matrix.Translation(pb.head) @ Matrix.Rotation(angle, 4, "X") @ Matrix.Translation(-pb.head)
     pb.matrix = R @ pb.matrix
     bpy.context.view_layer.update()
+ang *= cfg.get("bendScale", 1.0)
 world_rot(pn, -ang)
 world_rot(ph, ang)
 # A short neck (cut high, to leave the chest out) stretched along its length to stand tall enough: STRETCH.
@@ -93,7 +121,13 @@ bpy.ops.object.mode_set(mode="OBJECT")
 mod = ob.modifiers.new("Bend", "ARMATURE"); mod.object = rig
 cs = ob.modifiers.new("Smooth", "CORRECTIVE_SMOOTH"); cs.vertex_group = "Band"; cs.iterations = cfg.get("smooth", 8); cs.use_only_smooth = True
 bpy.context.view_layer.objects.active = ob
+# Tracked through the bend, to check the head stays level: the nose tip and the highest point (an ear tip).
+_nose = max(range(len(ob.data.vertices)), key=lambda i: uv(ob.data.vertices[i].co)[0])
+_ear = max(range(len(ob.data.vertices)), key=lambda i: uv(ob.data.vertices[i].co)[1])
+_before = [uv(ob.data.vertices[i].co) for i in (_nose, _ear)]
 bpy.ops.object.modifier_apply(modifier="Bend")
+_after = [uv(ob.data.vertices[i].co) for i in (_nose, _ear)]
+print("TRACK nose", [round(x, 3) for x in _before[0]], "->", [round(x, 3) for x in _after[0]], "ear", [round(x, 3) for x in _before[1]], "->", [round(x, 3) for x in _after[1]])
 bpy.ops.object.modifier_apply(modifier="Smooth")
 bpy.data.objects.remove(rig)
 for g in list(ob.vertex_groups): ob.vertex_groups.remove(g)
