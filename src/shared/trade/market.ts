@@ -535,8 +535,11 @@ export interface Route {
   fares: Record<Passage, number>;
 }
 
-/** How far out freight and mail are offered: worlds this many jumps away, along a course the fuel allows. */
-export const FREIGHT_JUMPS = 2;
+/**
+ * How far out freight, mail and passengers are offered: worlds one jump away, as the book prices and rolls them
+ * ("for a single jump", Core p237). Two jumps were offered until 21 November 2026 (a house rule).
+ */
+export const FREIGHT_JUMPS = 1;
 
 /** Days allowed to deliver freight, for each jump on the way: a week in jump, and two more to reach port. */
 export const FREIGHT_DAYS = 21;
@@ -557,7 +560,7 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
   const today = dayOf(g.date);
   const shunned = (g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > today);
   const noMail = !!g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > today;
-  // Worlds the ship can reach in up to two jumps, refuelling on the way where it can.
+  // Worlds the ship can reach in one jump (FREIGHT_JUMPS).
   const reach = Math.max(1, SHIP.jump);
   const fuel = fuelPlanFor(g);
   return u.worlds
@@ -623,27 +626,38 @@ function paxKey(here: World, to: World, period: number, p: Passage): string {
  * Take passengers aboard for a destination: their fares are paid now, less
  * their life support. Throws, saying why, if they can't all be taken.
  */
+/**
+ * Why the ship can't take on these passengers as well as those aboard (staterooms, low berths, stewards, the hold
+ * for luggage and basic passengers bedded down there), or null if it can; and how many basic ones would go in the
+ * hold. Boarding and Broker's sliders both ask this, so what the sliders allow can always board.
+ */
+export function boardingBlock(g: GameState, crew: readonly CrewMember[], n: Record<Passage, number>, extraTons = 0): { why: string | null; basicHold: number } {
+  const b = berthsOf(g, crew);
+  // High and middle passengers need a stateroom each; basic ones double up in what is left (a spare bed
+  // beside a basic passenger already aboard too), and the rest bed down in the hold, two tons each.
+  const rooms = n.high + n.middle;
+  if (rooms > b.freeRooms) return { why: `High and middle passengers need a stateroom each: ${rooms} wanted, ${b.freeRooms === 0 ? "none" : b.freeRooms} free.`, basicHold: 0 };
+  const inRoomsNow = aboard(g).basic - basicInHold(g);
+  const beds = (b.freeRooms - rooms) * 2 + (inRoomsNow % 2);
+  const basicHold = Math.max(0, n.basic - beds);
+  if (n.low > b.freeLow) return { why: `They need ${n.low} low berth${n.low === 1 ? "" : "s"}; ${b.freeLow === 0 ? "none are" : b.freeLow === 1 ? "1 is" : `${b.freeLow} are`} free.`, basicHold };
+  // A level of Steward for every 10 high passengers and every 100 middle; Steward 0 serves 10 middle (Core p158).
+  if ((n.high || n.middle) && !stewardsCover(b.service, b.high + n.high, b.middle + n.middle)) return { why: b.stewards
+    ? `A level of Steward looks after 10 high or 100 middle passengers (Steward 0, 10 middle): the stewards' ${b.service.levels} level${b.service.levels === 1 ? "" : "s"}${b.service.zeros ? ` and ${b.service.zeros} at Steward 0` : ""} can't serve ${b.high + n.high} high and ${b.middle + n.middle} middle.`
+    : "High and middle passengers need a steward: nobody holds the steward post (Admin can give someone the role).", basicHold };
+  const luggage = Math.round((PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0) + basicHold * BASIC_HOLD_TONS) * 10) / 10;
+  if (cargoTons(g) + luggage + extraTons > SHIP.cargoCapacity) return { why: `They take ${luggage} t of the hold${basicHold ? ` (${basicHold} basic passenger${basicHold === 1 ? "" : "s"} bedded down there)` : ""}; it has room for ${SHIP.cargoCapacity - cargoTons(g) - extraTons}.`, basicHold };
+  return { why: null, basicHold };
+}
+
 export function board(g: GameState, here: World, route: Route, want: Record<Passage, number>, crew: readonly CrewMember[]): GameState {
   const n = {} as Record<Passage, number>;
   for (const p of PASSAGES) n[p] = Math.max(0, Math.floor(want[p] || 0));
   const total = PASSAGES.reduce((s, p) => s + n[p], 0);
   if (!total) return g;
   for (const p of PASSAGES) if (n[p] > route.passengers[p]) throw new Error(`Only ${route.passengers[p]} want ${p} passage to ${route.to.name}.`);
-  const b = berthsOf(g, crew);
-  // High and middle passengers need a stateroom each; basic ones double up in what is left (a spare bed
-  // beside a basic passenger already aboard too), and the rest bed down in the hold, two tons each.
-  const rooms = n.high + n.middle;
-  if (rooms > b.freeRooms) throw new Error(`High and middle passengers need a stateroom each: ${rooms} wanted, ${b.freeRooms === 0 ? "none" : b.freeRooms} free.`);
-  const inRoomsNow = aboard(g).basic - basicInHold(g);
-  const beds = (b.freeRooms - rooms) * 2 + (inRoomsNow % 2);
-  const basicHold = Math.max(0, n.basic - beds);
-  if (n.low > b.freeLow) throw new Error(`They need ${n.low} low berth${n.low === 1 ? "" : "s"}; ${b.freeLow === 0 ? "none are" : b.freeLow === 1 ? "1 is" : `${b.freeLow} are`} free.`);
-  // A level of Steward for every 10 high passengers and every 100 middle; Steward 0 serves 10 middle (Core p158).
-  if ((n.high || n.middle) && !stewardsCover(b.service, b.high + n.high, b.middle + n.middle)) throw new Error(b.stewards
-    ? `A level of Steward looks after 10 high or 100 middle passengers (Steward 0, 10 middle): the stewards' ${b.service.levels} level${b.service.levels === 1 ? "" : "s"}${b.service.zeros ? ` and ${b.service.zeros} at Steward 0` : ""} can't serve ${b.high + n.high} high and ${b.middle + n.middle} middle.`
-    : "High and middle passengers need a steward: nobody holds the steward post (Admin can give someone the role)."); 
-  const luggage = Math.round((PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0) + basicHold * BASIC_HOLD_TONS) * 10) / 10;
-  if (cargoTons(g) + luggage > SHIP.cargoCapacity) throw new Error(`They take ${luggage} t of the hold${basicHold ? ` (${basicHold} basic passenger${basicHold === 1 ? "" : "s"} bedded down there)` : ""}; it has room for ${SHIP.cargoCapacity - cargoTons(g)}.`);
+  const { why, basicHold } = boardingBlock(g, crew, n);
+  if (why) throw new Error(why);
   const period = periodOf(g.date);
   const market = prune(g.ship.market ?? {}, period);
   const groups = PASSAGES.filter((p) => n[p] > 0).map((p) => {

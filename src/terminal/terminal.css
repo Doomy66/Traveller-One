@@ -209,6 +209,9 @@ table.trade tr.sold td { opacity: 0.45; }
 input.find { width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 6px 8px; background: #0b1118; color: inherit; border: 1px solid #2a3a4a; border-radius: 4px; font: inherit; }
 p.funds input.money { width: 110px; text-align: right; background: #07111c; color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 2px 4px; margin-right: 4px; }
 p.funds .m { margin-left: 6px; }
+input.slider { width: 140px; vertical-align: middle; accent-color: var(--accent); margin-right: 6px; }
+input.slider.pax { width: 64px; margin-right: 2px; }
+input.slider + output { display: inline-block; min-width: 2.2em; text-align: right; color: var(--accent); font-variant-numeric: tabular-nums; margin-right: 4px; }
 input.tons { width: 54px; background: #07111c; color: var(--text); border: 1px solid var(--line); border-radius: 3px; padding: 2px 4px; margin-right: 4px; }
 .route { border-top: 1px solid var(--line); padding: 6px 0; }
 .route .m { display: inline; }

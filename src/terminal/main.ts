@@ -23,7 +23,7 @@ import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCo
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck, LANDING, DOCKING, SKIMMING, WILD_LANDING, UNHURRIED } from "../shared/piloting";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
@@ -1582,13 +1582,13 @@ function comms(): () => void {
     .sort((a, b) => b.profit - a.profit || a.jumps - b.jumps);
   const routeMode = routeView === "route";
   const modeBar = `<div class="modes"><button type="button" data-mode-view="local" class="${routeMode ? "" : "on"}">Local</button><button type="button" data-mode-view="route" class="${routeMode ? "on" : ""}">Route${routeDest && routeDest !== here ? ` to ${esc(routeDest.name)}` : ""}</button></div>`;
-  // Freight and passengers: the destinations listed, Local (all within two jumps) or Route (the stops on the way, in order).
+  // Freight and passengers: the destinations listed, Local (all within one jump) or Route (the next stop on the way).
   const onView = (list: Route[]) => list.map((r, k) => ({ r, k }))
     .filter(({ r }) => !routeMode || routeStops.includes(r.to))
     .sort((x, y) => routeMode ? routeStops.indexOf(x.r.to) - routeStops.indexOf(y.r.to) : 0);
   const aheadNote = (what: string, list: Route[]) => routeMode
     ? routePath
-      ? `<p class="note">On the way to ${esc(routeDest!.name)}: ${routeStops.map((w) => esc(w.name)).join(" → ")}.${routeStops.some((w) => !list.some((r) => r.to === w)) ? ` ${what} go no more than two jumps ahead: the stops further on come up as the ship gets nearer.` : ""}</p>`
+      ? `<p class="note">On the way to ${esc(routeDest!.name)}: ${routeStops.map((w) => esc(w.name)).join(" → ")}.${routeStops.some((w) => !list.some((r) => r.to === w)) ? ` ${what} go only one jump ahead: the stops further on come up as the ship gets there.` : ""}</p>`
       : `<p class="loss">${routeDest && routeDest !== here ? `No course to ${esc(routeDest.name)} that the fuel allows.` : "No route: plot a course, or pick a destination, in Astrogation."}</p>`
     : "";
   if (trading) {
@@ -1795,12 +1795,12 @@ function comms(): () => void {
       ${contractsRefused(g, here) ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: no freight or mail contracts at Imperial class A and B starports until it is paid up.</p>` : ""}
       ${onView(routes).length ? onView(routes).map(({ r, k }) => `<div class="route">
         <p class="world"><b>${esc(r.to.name)}</b> <span class="m">${r.jumps === 1 ? `1 jump, ${r.parsecs} pc` : `${r.jumps} jumps (${r.legs.join(" + ")} pc)`} · ${r.label} · ${cr(r.rate)}/t · due in ${FREIGHT_DAYS * r.jumps} days</span></p>
-        ${r.freight || r.mail ? `<div class="lots">${r.freight ? (() => { const fits = Math.min(r.freight, Math.max(0, free)); return `<label class="${fits ? "" : "m"}"><input type="number" class="tons" min="0" max="${fits}" value="0" data-route="${k}" data-tons="1" data-freight ${fits ? "" : `disabled title="No room in the hold"`}>
+        ${r.freight || r.mail ? `<div class="lots">${r.freight ? (() => { const fits = Math.min(r.freight, Math.max(0, free)); return `<label class="${fits ? "" : "m"}"><input type="range" class="slider" min="0" max="${fits}" step="1" value="0" data-route="${k}" data-tons="1" data-freight ${fits ? "" : `disabled title="No room in the hold"`}><output>0</output>
             t of ${r.freight} t of freight, ${cr(r.rate)} a ton</label>`; })() : ""}
           ${r.mail ? `<label class="mail ${r.mail.containers * 5 > free ? "m" : ""}"><input type="checkbox" data-route="${k}" value="mail" data-tons="${r.mail.containers * 5}" ${r.mail.containers * 5 > free ? `disabled title="No room in the hold"` : ""}> Mail, ${r.mail.containers} × 5 t · ${cr(r.mail.fee)}</label>` : ""}</div>
           <button type="button" class="small" data-load="${k}" disabled>Load</button> <span class="m" data-room="${k}">${free} t free in the hold</span>` : `<p class="note">No freight or mail for ${esc(r.to.name)} this period.</p>`}
-      </div>`).join("") : routeMode ? (routePath ? `<p class="note">No starport on the route within two jumps.</p>` : "") : `<p class="note">No starport within two jumps.</p>`}
-      <p class="note">Take as many tons of freight as you like, up to what is on offer. It is due within ${FREIGHT_DAYS} days for each jump on the way, and is delivered and paid for when you dock or land at its destination. Worlds up to two jumps away are listed, along courses the ship can refuel on; freight pays the book's rate for each jump on the way (2 + 2 pc pays the 2 pc rate twice), and the further the destination, the less freight there is (DM-1 a parsec past the first). Mail must all be taken, or none.</p>
+      </div>`).join("") : routeMode ? (routePath ? `<p class="note">No starport at the next stop on the route.</p>` : "") : `<p class="note">No starport within one jump.</p>`}
+      <p class="note">Take as many tons of freight as you like, up to what is on offer. It is due within ${FREIGHT_DAYS} days, and is delivered and paid for when you dock or land at its destination. Worlds one jump away are listed (the book's freight and fares are for a single jump); the further the destination, the dearer the rate and the less freight there is (DM-1 a parsec past the first). Mail must all be taken, or none.</p>
       ${g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > dayOf(g.date) ? `<p class="loss">No mail until ${g.ship.noMailUntil}: the ship dumped the mail.</p>` : ""}
       ${(g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > dayOf(g.date)) ? `<p class="loss">No freight from ${esc(here.name)} until ${(g.ship.shunned ?? []).find((s) => s.at === here.at)!.until}: the ship dumped a shipper's cargo.</p>` : ""}`;
   }
@@ -1832,12 +1832,12 @@ function comms(): () => void {
     const wanted = listed.filter(({ r }) => PASSAGES.some((p) => r.passengers[p]));
     const routeNote = aheadNote("Passengers", routes);
     const cell = (r: Route, k: number, p: Passage) => r.passengers[p]
-      ? `<td class="num"><input type="number" class="tons" min="0" max="${r.passengers[p]}" value="0" data-proute="${k}" data-pax="${p}"> <span class="m">of ${r.passengers[p]} · ${cr(r.fares[p])} each</span></td>`
+      ? `<td class="num"><input type="range" class="slider pax" min="0" max="${r.passengers[p]}" step="1" value="0" data-proute="${k}" data-pax="${p}"><output>0</output> <span class="m">of ${r.passengers[p]} · ${cr(r.fares[p])} each</span></td>`
       : `<td class="num"><span class="m">none</span></td>`;
     const table = paxRoute && !routePath ? "" : wanted.length ? `<table class="trade pax"><tr><th>Destination</th>${PASSAGES.map((p) => `<th class="num">${PASSAGE_NAME[p]}</th>`).join("")}<th></th></tr>
       ${wanted.map(({ r, k }) => `<tr><td><b>${esc(r.to.name)}</b><span class="m">${r.jumps === 1 ? `1 jump, ${r.parsecs} pc` : `${r.jumps} jumps (${r.legs.join(" + ")} pc)`} · ${r.label}</span></td>
         ${PASSAGES.map((p) => cell(r, k, p)).join("")}<td class="num"><button type="button" class="small" data-board="${k}">Board</button></td></tr>`).join("")}</table>`
-      : `<p class="note">${listed.length ? "Nobody wants passage to these worlds this period." : paxRoute ? "No starport on the route within two jumps." : `No starport within two jumps.`}</p>`;
+      : `<p class="note">${listed.length ? "Nobody wants passage to these worlds this period." : paxRoute ? "No starport at the next stop on the route." : `No starport within one jump.`}</p>`;
     return `${top}<h3>Wanting passage from ${esc(here.name)}</h3>${bar}${routeNote}${table}
       ${listed.length > wanted.length ? `<p class="m">${listed.length - wanted.length} more within reach with nobody wanting passage this period.</p>` : ""}
       <p class="note">Passengers: fares are the book's for each jump on the way, added up, paid on boarding, less their life support (Cr500 each in a stateroom, Cr100 in a low berth). High and middle passage take a stateroom each, basic two to a stateroom (or, once they are full, two tons of the hold each), low a low berth; high passengers bring a ton of luggage each and middle passengers 100 kg, in the hold. High and middle passengers need stewards: one for every 10 high and every 100 middle (High Guard's crew rule). They leave when you dock or land at their world. The traffic is the book's roll for each passage, with the route's DM: it changes each period.</p>`;
@@ -2003,6 +2003,30 @@ function comms(): () => void {
     if (!bmPicked.size) for (const x of b.querySelectorAll<HTMLInputElement>("input[data-bmwho]")) if (x !== box && x.checked) bmPicked.add(x.dataset.bmwho!);
     if (box.checked) bmPicked.add(who); else bmPicked.delete(who);
     show(current);
+  });
+  // The sliders stop where the ship can't take more: freight and mail, the room in the hold, all the destinations'
+  // together; passengers, every class and destination together, as boarding would check them (market.ts
+  // boardingBlock): the staterooms the high, middle and basic share, the stewards, the low berths, the hold.
+  const clampSlider = (el: HTMLInputElement) => {
+    const g = game!, free = SHIP.cargoCapacity - cargoTons(g);
+    const value = (x: HTMLInputElement) => (x === el ? 0 : x.type === "checkbox" ? (x.checked ? Number(x.dataset.tons) : 0) : Math.floor(Number(x.value) || 0) * Number(x.dataset.tons ?? 1));
+    let v = Math.floor(Number(el.value) || 0);
+    if (el.dataset.route !== undefined) {
+      const others = [...b.querySelectorAll<HTMLInputElement>("input[data-route]")].reduce((t, x) => t + value(x), 0);
+      if (el.type === "checkbox") { if (el.checked && others + Number(el.dataset.tons) > free) el.checked = false; return; }
+      v = Math.max(0, Math.min(v, Math.floor(free - others)));
+    } else if (el.dataset.pax) {
+      const want = () => { const n = { high: 0, middle: 0, basic: 0, low: 0 } as Record<Passage, number>;
+        for (const x of b.querySelectorAll<HTMLInputElement>("input[data-pax]")) n[x.dataset.pax as Passage] += x === el ? v : Math.floor(Number(x.value) || 0);
+        return n; };
+      while (v > 0 && boardingBlock(g, crew, want()).why) v--;
+    }
+    el.value = String(v);
+    if (el.nextElementSibling?.tagName === "OUTPUT") el.nextElementSibling.textContent = String(v);
+  };
+  b.addEventListener("input", (e) => {
+    const el = e.target as HTMLInputElement;
+    if (el.type === "range" || (el.type === "checkbox" && el.dataset.route !== undefined)) clampSlider(el);
   });
   // The tons chosen for each destination against the room in the hold.
   b.addEventListener("input", (e) => {
