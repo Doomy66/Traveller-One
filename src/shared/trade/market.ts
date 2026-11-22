@@ -102,6 +102,20 @@ export function dmFor(list: Good["buy"], codes: Set<Code>): number {
   return v.length ? Math.max(...v) : 0;
 }
 
+/**
+ * The starport the ship is trading at, as a key: the main world's (docked at its highport, which counts as the world
+ * it orbits, or landed there) is the system's hex; another world's or moon's is the hex and that body ("1910/o4m1").
+ * Each starport has its own brokers: its own price rolls and local broker, and goods bought there can't be sold back
+ * there for 28 days (resaleBlock). The market's goods and freight are the system's.
+ */
+export function portAt(u: Universe, g: GameState, w: World): string {
+  const l = g.ship.loc;
+  if (l.mode !== "landed" || l.site) return w.at;
+  const { system, names } = systemOfWorld(u, w, g.date);
+  const b = bodyAt(l, bodiesOf(system, names, starportOf(w.uwp, w.seed).highport));
+  return b.main ? w.at : `${w.at}/${b.key}`;
+}
+
 /** Whether a world has a starport to trade at. */
 export function canTrade(w: World): boolean {
   return "ABCDE".includes(w.profile.starport);
@@ -229,9 +243,9 @@ export function crewBroker(crew: readonly CrewMember[]): Dealer & { member?: Cre
   return { name: h.name, dm: h.level, cut: 0, ...(h.m ? { member: h.m } : {}), hand: h };
 }
 
-/** The local broker for hire at a world this period: skill 2D/3. */
-export function localBroker(w: World, period: number): Dealer & { skill: number } {
-  const skill = Math.floor(dice(w.at, period, "broker").roll(2) / 3);
+/** The local broker for hire at a starport (portAt; the main world's by default) this period: skill 2D/3. */
+export function localBroker(w: World, period: number, port = w.at): Dealer & { skill: number } {
+  const skill = Math.floor(dice(port, period, "broker").roll(2) / 3);
   return { name: `a local broker (Broker ${skill})`, dm: skill + LOCAL_BROKER.dm, cut: LOCAL_BROKER.cut, skill };
 }
 
@@ -247,10 +261,10 @@ export function crewDealerAt(g: GameState, w: World, crew: readonly CrewMember[]
   return { ...d, dm: d.dm + moraleDM(g) + quirkDM(g, w) };
 }
 
-/** Who deals for the ship at this world now: the local broker if one is hired (who doesn't care about the crew's pay), else the crew's. */
-export function dealerAt(g: GameState, w: World, crew: readonly CrewMember[]): Dealer {
-  if (!g.ship.market?.[`${w.at}|${periodOf(g.date)}|broker`]) return crewDealerAt(g, w, crew);
-  const d = localBroker(w, periodOf(g.date));
+/** Who deals for the ship at this starport now: the local broker if one is hired there (who doesn't care about the crew's pay), else the crew's. */
+export function dealerAt(g: GameState, w: World, crew: readonly CrewMember[], port = w.at): Dealer {
+  if (!g.ship.market?.[`${port}|${periodOf(g.date)}|broker`]) return crewDealerAt(g, w, crew);
+  const d = localBroker(w, periodOf(g.date), port);
   return { ...d, dm: d.dm + quirkDM(g, w) };
 }
 
@@ -288,15 +302,15 @@ export function saleDM(u: Universe, w: World, good: Good, dealer: Dealer): numbe
   return dealer.dm + dmFor(good.sell, codes) - dmFor(good.buy, codes) - SUPPLIER_BROKER + laneDM(u, w).sell;
 }
 
-/** What the supplier asks, % of base. */
-export function purchasePct(u: Universe, w: World, period: number, good: Good, dealer: Dealer): number {
-  const r = dice(w.at, period, "buy", good.d66).roll(3);
+/** What the supplier asks at a starport (portAt), % of base. */
+export function purchasePct(u: Universe, w: World, period: number, good: Good, dealer: Dealer, port = w.at): number {
+  const r = dice(port, period, "buy", good.d66).roll(3);
   return pctFor(PURCHASE_PCT, r + purchaseDM(u, w, good, dealer));
 }
 
-/** What a buyer offers, % of base. */
-export function salePct(u: Universe, w: World, period: number, good: Good, dealer: Dealer): number {
-  const r = dice(w.at, period, "sell", good.d66).roll(3);
+/** What a buyer offers at a starport (portAt), % of base. */
+export function salePct(u: Universe, w: World, period: number, good: Good, dealer: Dealer, port = w.at): number {
+  const r = dice(port, period, "sell", good.d66).roll(3);
   return pctFor(SALE_PCT, r + saleDM(u, w, good, dealer));
 }
 
@@ -438,14 +452,14 @@ export function buy(g: GameState, u: Universe, w: World, crew: readonly CrewMemb
   if (!offer || offer.tons <= 0) throw new Error("The supplier has none left.");
   if (tons > offer.tons) throw new Error(`The supplier has only ${offer.tons} tons.`);
   if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`);
-  const dealer = dealerAt(g, w, crew);
-  const perTon = Math.round(offer.good.base * purchasePct(u, w, period, offer.good, dealer) / 100);
+  const port = portAt(u, g, w), dealer = dealerAt(g, w, crew, port);
+  const perTon = Math.round(offer.good.base * purchasePct(u, w, period, offer.good, dealer, port) / 100);
   const cost = Math.round(perTon * tons * (1 + dealer.cut));
   if (cost > g.ship.credits) throw new Error(`That costs Cr${cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
   const market = prune(g.ship.market ?? {}, period);
   const key = `${w.at}|${period}|bought|${d66}`;
   market[key] = (market[key] ?? 0) + tons;
-  const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date };
+  const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(port !== w.at ? { port } : {}) };
   // Negotiating the deal is a Broker check, 1D hours (CRB p66).
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, market, hold: [...g.ship.hold, lot], tradedAt: tradedHere(g, w),
     log: logged(g, `Bought ${tons} t of ${offer.good.name} at ${w.name} for Cr${cost.toLocaleString()}.`) } },
@@ -458,21 +472,22 @@ export const RESALE_DAYS = 28;
 /**
  * Why a lot can't be sold here yet, or null. The book's trade is buying in one market and selling in another (Core
  * p241, the Trade Checklist: "Travel to another market"); a price turned down means another buyer or a month's wait
- * (p243). So goods bought at a world can't be sold back there for 28 days. Goods not bought, taken (stolen) or
- * salvaged (nothing paid), can.
+ * (p243). So goods bought at a starport can't be sold back there for 28 days: the same planet (its highport counts
+ * as it), not the whole system, so another world's or moon's starport in the system will buy them. Goods not bought,
+ * taken (stolen) or salvaged (nothing paid), can. `port` is where the ship is now (portAt).
  */
-export function resaleBlock(g: GameState, w: World, lot: Lot): string | null {
-  if (lot.kind !== "goods" || lot.stolen || lot.paid <= 0 || lot.from !== w.at) return null;
+export function resaleBlock(g: GameState, w: World, lot: Lot, port = w.at): string | null {
+  if (lot.kind !== "goods" || lot.stolen || lot.paid <= 0 || (lot.port ?? lot.from) !== port) return null;
   const left = RESALE_DAYS - (dayOf(g.date) - dayOf(lot.bought));
-  return left > 0 ? `Bought here on ${lot.bought}: goods are sold in another market, or back here after a month (${left} day${left === 1 ? "" : "s"} more).` : null;
+  return left > 0 ? `Bought here on ${lot.bought}: goods are sold at another starport (another world or moon in this system, or another system), or back here after a month (${left} day${left === 1 ? "" : "s"} more).` : null;
 }
 
 /** What a lot of goods would fetch here now: Cr, after any broker's cut. */
 export function saleValue(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], lot: Lot): { perTon: number; total: number; pct: number; spoiled: number } {
   if (lot.kind !== "goods") return { perTon: 0, total: 0, pct: 0, spoiled: 0 };
   const good = GOODS.find((x) => x.d66 === lot.d66)!;
-  const dealer = dealerAt(g, w, crew);
-  const pct = salePct(u, w, periodOf(g.date), good, dealer);
+  const port = portAt(u, g, w), dealer = dealerAt(g, w, crew, port);
+  const pct = salePct(u, w, periodOf(g.date), good, dealer, port);
   // What has spoiled in a tainted bay is worth nothing.
   const spoiled = spoiledPct(g, lot);
   const perTon = Math.round(good.base * pct / 100 * (1 - spoiled / 100));
@@ -484,7 +499,7 @@ export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMem
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") return g;
   if (banOf(GOODS.find((x) => x.d66 === lot.d66)!, w.profile.law) !== null) throw new Error(`${lot.name} can't be sold openly at ${w.name}: only on the black market.`);
-  const again = resaleBlock(g, w, lot);
+  const again = resaleBlock(g, w, lot, portAt(u, g, w));
   if (again) throw new Error(again);
   if (lot.hidden === "fuel" && g.ship.fuel > SHIP.fuelCapacity * 0.25 + 1e-9) throw new Error(`The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.`);
   const v = saleValue(g, u, w, crew, lot);
@@ -511,10 +526,10 @@ function stolenSale(g: GameState, w: World, what: string): GameState {
 }
 
 /** Hire (or let go) the local broker at this world for the period. */
-export function setLocalBroker(g: GameState, w: World, on: boolean): GameState {
+export function setLocalBroker(g: GameState, w: World, on: boolean, port = w.at): GameState {
   const period = periodOf(g.date);
   const market = prune(g.ship.market ?? {}, period);
-  if (on) market[`${w.at}|${period}|broker`] = 1; else delete market[`${w.at}|${period}|broker`];
+  if (on) market[`${port}|${period}|broker`] = 1; else delete market[`${port}|${period}|broker`];
   return { ...g, ship: { ...g.ship, market } };
 }
 

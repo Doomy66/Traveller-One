@@ -19,11 +19,11 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { addTask, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed } from "../shared/game";
+import { addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
-import { periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck, LANDING, DOCKING, SKIMMING, WILD_LANDING, UNHURRIED } from "../shared/piloting";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
@@ -70,6 +70,7 @@ import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starsLabel } from "@planethex/gen/star";
 import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import { kmText } from "../shared/distance";
+import { helpHtml, helpContents } from "./help";
 import { travelLabel } from "@planethex/gen/travel";
 
 /**
@@ -1440,7 +1441,7 @@ let settingsGameOpen = false;
 const STATION_BY_NAME: Readonly<Record<string, string>> = {
   Astrogation: "astrogation", Piloting: "piloting", Broker: "comms", Weapons: "gunnery", Engineering: "engineering", Admin: "office", Settings: "settings",
 };
-const GO_TO = /\b(at|from|in|to) (Astrogation|Piloting|Broker|Weapons|Engineering|Admin|Settings)\b/g;
+const GO_TO = /\b(at|from|in|to)\s+(Astrogation|Piloting|Broker|Weapons|Engineering|Admin|Settings)\b/g;
 
 /**
  * A station named in a panel's text ("Repair it at Engineering", "waiting at Piloting") becomes a link that opens it,
@@ -1461,7 +1462,7 @@ function linkStations(root: HTMLElement): void {
     const text = t.nodeValue ?? "", frag = document.createDocumentFragment();
     let last = 0;
     for (const m of text.matchAll(GO_TO)) {
-      const id = STATION_BY_NAME[m[2]!]!, at = m.index! + m[1]!.length + 1;
+      const id = STATION_BY_NAME[m[2]!]!, at = m.index! + m[0].length - m[2]!.length;
       if (id === current) continue;
       frag.append(text.slice(last, at));
       const a = document.createElement("a");
@@ -1643,10 +1644,12 @@ function comms(): () => void {
   const g = game!, u = universe!, here = hereOf(u, g);
   const period = periodOf(g.date);
   const trading = atMarket(g) && canTrade(here);
-  const dealer = dealerAt(g, here, crew);
+  // This starport (the highport is its planet's): its own brokers, prices and local broker (market.ts portAt).
+  const port = portAt(u, g, here);
+  const dealer = dealerAt(g, here, crew, port);
   const ours = crewBroker(crew);
-  const local = localBroker(here, period);
-  const hired = !!g.ship.market?.[`${here.at}|${period}|broker`];
+  const local = localBroker(here, period, port);
+  const hired = !!g.ship.market?.[`${port}|${period}|broker`];
   const used = cargoTons(g);
   const free = Math.floor(SHIP.cargoCapacity - used + 1e-9);
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
@@ -1735,7 +1738,7 @@ function comms(): () => void {
     : "";
   if (trading) {
     const offers = marketOf(here, period, g.ship.market).map((o) => {
-      const pct = purchasePct(u, here, period, o.good, dealer);
+      const pct = purchasePct(u, here, period, o.good, dealer, port);
       // What a ton costs in all: the asking price and any local broker's cut, as buy() charges it.
       const price = Math.round(o.good.base * pct / 100 * (1 + dealer.cut));
       // Local: the best buyers within two jumps; Route: the best on the way to the route's end. A tainted bay's spoilage is expected, not yet rolled.
@@ -1789,7 +1792,7 @@ function comms(): () => void {
       const good = GOODS.find((x) => x.d66 === l.d66)!;
       const banned = isContraband(l, here);
       // Bought here: not for sale back here for a month (market.ts resaleBlock).
-      const again = resaleBlock(g, here, l);
+      const again = resaleBlock(g, here, l, port);
       const v = trading && !banned && !again ? saleValue(g, u, here, crew, l) : null;
       const gain = v ? v.total - l.paid * l.tons : 0;
       // Where it should sell: Local, the best within two jumps; Route, the stops on the way (black markets for illegal goods).
@@ -1881,7 +1884,7 @@ function comms(): () => void {
     if (dealing(g, here)) {
       const bd = blackDealer(g, here, crew);
       const offers = blackMarketOf(here, period, g.ship.market).map((o) => {
-        const pct = blackPurchasePct(here, period, o.good, bd);
+        const pct = blackPurchasePct(here, period, o.good, bd, port);
         const price = Math.round(o.good.base * pct / 100 * (1 + bd.cut));
         const can = Math.max(0, Math.min(o.tons, free, Math.floor(g.ship.credits / price)));
         return { ...o, pct, price, can, best: blackProspects(u, here, o.good, price, ours) };
@@ -1894,7 +1897,7 @@ function comms(): () => void {
       </table>`;
       const mine = g.ship.hold.map((l, i) => ({ l, i })).filter(({ l }) => isContraband(l, here));
       goods += `<h3>Contraband aboard</h3>${mine.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th>Offered here</th><th></th></tr>
-        ${mine.map(({ l, i }) => { if (l.kind !== "goods") return ""; const v = blackSaleValue(g, here, crew, l), gain = v.total - l.paid * l.tons, again = resaleBlock(g, here, l);
+        ${mine.map(({ l, i }) => { if (l.kind !== "goods") return ""; const v = blackSaleValue(g, here, crew, l, port), gain = v.total - l.paid * l.tons, again = resaleBlock(g, here, l, port);
           return `<tr><td>${esc(l.name)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.paid)}</td>
             <td>${again ? `<span class="m">${esc(again)}</span>` : `<b>${cr(v.perTon)}</b>/t (${v.pct}%): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / l.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>`}</td>
             <td class="num">${again ? "" : `<button type="button" class="small" data-bmsell="${i}">Sell</button>`}</td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
@@ -2235,9 +2238,9 @@ function comms(): () => void {
       act(() => hireFixer(game!, here));
     } else if (el.dataset.bmbuy) {
       const n = Number(b.querySelector<HTMLInputElement>(`input[data-bmd66="${el.dataset.bmbuy}"]`)?.value ?? 0);
-      if (n > 0) act(() => buyBlack(game!, here, crew, Number(el.dataset.bmbuy), Math.floor(n)));
+      if (n > 0) act(() => buyBlack(game!, here, crew, Number(el.dataset.bmbuy), Math.floor(n), port));
     } else if (el.dataset.bmsell) {
-      act(() => sellBlack(game!, here, crew, Number(el.dataset.bmsell)));
+      act(() => sellBlack(game!, here, crew, Number(el.dataset.bmsell), port));
     } else if (el.dataset.board) {
       const k = Number(el.dataset.board);
       const want = {} as Record<Passage, number>;
@@ -2261,7 +2264,7 @@ function comms(): () => void {
     <h3>Hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${used} t</dd><dt>Credits</dt><dd>${cr(g.ship.credits)}</dd></dl>
     <h3>Log</h3>${g.ship.log?.length ? `<ol class="log">${g.ship.log.slice(0, 12).map((l) => logLine(l, esc)).join("")}</ol><p class="note">The full log is in Admin.</p>` : `<p class="note">Nothing yet.</p>`}`);
   side.querySelector<HTMLInputElement>("#hire-broker")?.addEventListener("change", (e) => {
-    writeGame(setLocalBroker(game!, here, (e.target as HTMLInputElement).checked));
+    writeGame(setLocalBroker(game!, here, (e.target as HTMLInputElement).checked, port));
   });
   content.append(b, side);
   return () => {};
@@ -2591,7 +2594,9 @@ function fullRecord(m: CrewMember): string {
 }
 
 /** The Admin tab shown: kept while the station is redrawn or revisited. */
-type OfficeTab = "accounts" | "crew" | "log";
+type OfficeTab = "accounts" | "crew" | "log" | "help";
+/** Where the Help page was read to, kept while other tabs and stations are shown, so it opens there again. */
+let helpScroll = 0;
 let officeTab: OfficeTab = "accounts";
 
 function office(): () => void {
@@ -2636,7 +2641,7 @@ function office(): () => void {
   // Three tabs: the accounts, the crew, and the ship's log (newest first).
   const tab = (id: OfficeTab, label: string) => `<button type="button" data-otab="${id}" class="${officeTab === id ? "on" : ""}">${label}</button>`;
   const shown = (id: OfficeTab) => (officeTab === id ? "" : " hidden");
-  const b = body(`<nav class="subtabs">${tab("accounts", "Accounts")}${tab("crew", "Crew")}${tab("log", "Ship's log")}</nav>
+  const b = body(`<nav class="subtabs">${tab("accounts", "Accounts")}${tab("crew", "Crew")}${tab("log", "Ship's log")}${tab("help", "Help")}</nav>
     <div class="otab" data-otab-panel="accounts"${shown("accounts")}>
     <h3 class="top">Account</h3>
     ${ledgerHtml(g)}
@@ -2715,7 +2720,8 @@ function office(): () => void {
     <h3 class="top">Ship's log</h3>
     ${g.ship.log?.length ? `<ol class="log full">${g.ship.log.map((l) => logLine(l, esc)).join("")}</ol>` : `<p class="note">Nothing logged yet.</p>`}
     <p class="note">Most recent first; the last 500 entries are kept.</p>
-    </div>`);
+    </div>
+    <div class="otab" data-otab-panel="help"${shown("help")}>${helpHtml()}</div>`);
   // Who sits where: putting someone at a console moves them from any other; Automatic hands it back to the game.
   for (const sel of b.querySelectorAll<HTMLSelectElement>("select[data-seat]")) {
     sel.addEventListener("change", () => {
@@ -2735,6 +2741,8 @@ function office(): () => void {
       officeTab = t.dataset.otab as OfficeTab;
       for (const x of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-otab]")) x.classList.toggle("on", x === t);
       for (const panel of b.querySelectorAll<HTMLElement>("[data-otab-panel]")) panel.hidden = panel.dataset.otabPanel !== officeTab;
+      // Help opens where it was left; the other tabs at their tops.
+      b.scrollTop = officeTab === "help" ? helpScroll : 0;
       sideForTab();
     });
   }
@@ -2930,10 +2938,21 @@ function office(): () => void {
   const logSide = () => {
     side.innerHTML = `<h2>Admin</h2><p class="note">The ship's log, newest first: ${(g.ship.log ?? []).length} ${(g.ship.log ?? []).length === 1 ? "entry" : "entries"} (the last 500 are kept).</p>`;
   };
-  const sideForTab = () => (officeTab === "accounts" ? accountsSide() : officeTab === "log" ? logSide() : crew[0] ? showMember(crew[0]) : undefined);
+  /** Help: its contents, each a link to its section. */
+  const helpSide = () => {
+    side.innerHTML = `<h2>Admin</h2>${helpContents()}`;
+    for (const a of side.querySelectorAll<HTMLAnchorElement>("a[data-help]")) a.addEventListener("click", (e) => {
+      e.preventDefault();
+      b.querySelector(`#help-${a.dataset.help}`)?.scrollIntoView({ block: "start" });
+    });
+  };
+  const sideForTab = () => (officeTab === "accounts" ? accountsSide() : officeTab === "log" ? logSide() : officeTab === "help" ? helpSide() : crew[0] ? showMember(crew[0]) : undefined);
   wireLedger(b, g);
   content.append(b, side);
   sideForTab();
+  // Where the Help page is read to, remembered as it scrolls, and gone back to when Admin is opened on it again.
+  b.addEventListener("scroll", () => { if (officeTab === "help") helpScroll = b.scrollTop; });
+  if (officeTab === "help") b.scrollTop = helpScroll;
   return () => {};
 }
 
@@ -3725,6 +3744,8 @@ window.addEventListener("keydown", (e) => {
   if (s) switchTo(s.id);
   if (e.key === "0") show("settings");
   if (e.key === "p" || e.key === "P") togglePause();
+  // F: fast-forward what comes next, or stop the fast-forward under way, as on the bridge.
+  if ((e.key === "f" || e.key === "F") && game) { const next = fastForwardNext(game); if (next) writeGame(next); }
   if (e.key === "Escape" && embedded) parent.postMessage("close-terminal", "*");
 });
 

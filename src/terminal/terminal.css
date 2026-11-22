@@ -153,6 +153,15 @@ dd .m { font-family: "Segoe UI", system-ui, sans-serif; color: var(--dim); margi
 .nextjump .m, .stops .m { color: var(--dim); font-size: 12px; margin-left: 6px; }
 .nextjump label.m { display: block; margin: 6px 0 2px; }
 details.fold, details.why { margin: 8px 0; }
+/* Admin's Help: how to play, a section after another, with its contents in the side panel. */
+section.help { max-width: 760px; line-height: 1.5; }
+section.help p, section.help li { color: var(--text); font-size: 13px; }
+section.help ul, section.help ol { padding-left: 20px; }
+section.help li { margin: 4px 0; }
+ol.help-contents { padding-left: 20px; margin: 6px 0; }
+ol.help-contents li { margin: 4px 0; }
+ol.help-contents a { color: var(--accent); text-decoration: none; }
+ol.help-contents a:hover { text-decoration: underline; }
 /* The rules behind a screen, folded under "How this works": one click away, not in the way. */
 details.how { margin-top: 14px; }
 details.how .note { margin-top: 6px; }

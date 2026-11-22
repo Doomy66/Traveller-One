@@ -20,7 +20,7 @@ import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, UNIVERSE_REV_KEY 
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
-import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud } from "../shared/game";
+import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
 import { lookOf, wildLookOf, surfaceWorker, portSeedOf, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
@@ -477,6 +477,8 @@ async function main(): Promise<void> {
     }
     if (e.key === "h" || e.key === "H") { hudOn = !hudOn; hud.hidden = !hudOn; }
     if (e.key === "p" || e.key === "P") { const g = readGame(); if (g) writeGame(setPaused(g, g.ship.pausedAt === undefined)); }
+    // F: fast-forward what comes next, or stop the fast-forward under way (game.ts fastForwardNext).
+    if (e.key === "f" || e.key === "F") { const g = readGame(), next = g && fastForwardNext(g); if (next) writeGame(next); }
     if (e.key === "c" || e.key === "C") setCrew(CREW_MODES[(CREW_MODES.indexOf(crewMode) + 1) % CREW_MODES.length]!);
     if (e.key === "Escape") closeOverlay();
     const st = STATIONS.find((s) => s.key === e.key);

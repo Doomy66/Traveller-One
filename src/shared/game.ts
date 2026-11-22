@@ -209,6 +209,8 @@ export interface Passenger {
 
 export type Lot =
   | { kind: "goods"; d66: number; name: string; tons: number; /** Cr per ton, broker's cut included. */ paid: number; from: string; bought: string;
+      /** The starport it was bought at (trade/market.ts portAt): its system's hex, or that and the body. */
+      port?: string;
       /** Taken from a ship we boarded (combat/game.ts), not bought. */
       stolen?: boolean;
       /** Stowed out of sight (trade/contraband.ts): in a concealed compartment, or a fuel tank compartment. Not in the hold. */
@@ -955,4 +957,37 @@ export function indicatorFor(station: string, g: GameState): Indicator {
     default:
       return { value: 0, text: "" };
   }
+}
+
+/**
+ * The F key: fast-forward whatever comes next, as the bridge's fast-forward buttons do; pressed again while one runs,
+ * it stops it. In jump space, on to emerging (in about fifteen seconds); under way, on to arrival (about four); else
+ * the soonest of the work under way; else waiting while the fuel processor refines the fuel. The clock moves on by all
+ * of it. Null if there is nothing to fast-forward, or in a fight.
+ */
+export function fastForwardNext(g: GameState): GameState | null {
+  if (g.ship.combat) return null;
+  const ff = fastForwarding(g);
+  if (ff.trip || ff.jump || ff.busy) return stopFastForward(g);
+  const t = g.ship.trip, j = g.ship.jump;
+  if (j) {
+    const p0 = jumpProgress(j);
+    if (p0 >= 0.999 || jumpRemainingMs(j) < 16000) return null;
+    const realMs = 15000 / (1 - p0);
+    return { ...g, ship: { ...g.ship, jump: { ...j, realMs, realStart: gameNow() - p0 * realMs } } };
+  }
+  if (t) {
+    const p0 = progress(t);
+    if (p0 >= 0.999) return null;
+    const realMs = 4000 / (1 - p0);
+    return { ...g, ship: { ...g.ship, trip: { ...t, realMs, realStart: gameNow() - p0 * realMs } } };
+  }
+  const soonest = g.ship.busy ? tasksLeft(g.ship.busy)[0] : undefined;
+  if (soonest) return fastForwardTo(g, soonest.end);
+  if (refiningHours(now(g)) > 0) {
+    const waiting = waitForRefining(g);
+    const task = waiting.ship.busy?.tasks.find((k) => k.label === WAIT_REFINING);
+    return task ? fastForwardTo(waiting, task.startH + task.hours) : waiting;
+  }
+  return null;
 }

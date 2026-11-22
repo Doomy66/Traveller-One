@@ -1,0 +1,183 @@
+/**
+ * Admin's Help tab: how to play. What the game has and how to use it, station by station, in plain words; no tables
+ * of figures (the screens and their "How this works" folds give those). A station named in the text ("at Piloting")
+ * becomes a link to it (main.ts linkStations).
+ */
+
+/** The guide's sections: an id for the contents list, a title, and what it says. */
+export const HELP: readonly { id: string; title: string; html: string }[] = [
+  {
+    id: "start", title: "Getting started", html: `
+      <p>You run a small merchant ship and its crew in the Spinward Marches, by the Mongoose Traveller rules. The ship
+      comes with a mortgage, and every four weeks there are salaries, maintenance and a mortgage payment to meet. Make
+      the ship pay its way: carry cargo, freight, mail and passengers between the stars, and decide how honest to be
+      about it.</p>
+      <p>There are two windows. The <b>bridge</b> is the 3D view: the crew at their consoles, the view outside and a
+      notice panel at the top right. The <b>terminal</b> holds a screen for each station. Click a console on the
+      bridge, or press its number, to open its screen.</p>
+      <p>The clock runs in real time. Press <b>P</b>, or the Pause button at the top of the terminal, to stop it.</p>
+      <p><b>Fast-forward</b> saves waiting. Anything that takes time shows in the notice panel on the bridge with a
+      fast-forward button (&#x23E9;): a trip under way, a jump, and work such as refuelling, repairs, plotting a jump
+      or loading cargo. Press the button, or <b>F</b> in either window, and it plays out in a few seconds: a trip in
+      about four, a jump in about fifteen, and work straight to its end. The clock moves on by the whole time, so
+      bills fall due and things happen on the way just as they would have. Press <b>F</b> again, or the stop button
+      that takes the fast-forward's place, to go back to real time. In a fight the clock is held and there is
+      nothing to fast-forward.</p>
+      <p>To save or load a game, or start a new one, open Settings and then "Change the game".</p>`,
+  },
+  {
+    id: "bridge", title: "The bridge", html: `
+      <ul>
+        <li>Drag to look round. Click a console, or press <b>1</b> to <b>6</b>, to open that station. <b>Esc</b>
+        closes the terminal when it opens over the bridge, and <b>F11</b> goes full screen.</li>
+        <li>The notice panel shows where the ship is, the date and time, and what is going on: a trip under way, pay
+        or a mortgage payment due (with a Pay button), a fight, an encounter. "See Weapons" and the like open that
+        station, and the fast-forward buttons (&#x23E9;) play out what is under way (see Getting started).</li>
+        <li>A red alert means a fight. A yellow alert means the transponder is off and the ship is running dark.</li>
+        <li><b>Q</b> changes the graphics quality, <b>C</b> how the crew are shown, and <b>H</b> shows the graphics
+        readout. The layout of the bridge and the graphics are in Settings.</li>
+      </ul>`,
+  },
+  {
+    id: "piloting", title: "Getting about: Piloting", html: `
+      <p>Piloting shows the star system. Click a world, moon, gas giant or the highport to go there: into orbit, to
+      land at its starport, or to dock at the highport. Only a streamlined ship can land where there is air.
+      Landing and docking are Pilot checks, and a bad landing can cost a hull point.</p>
+      <ul>
+        <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is.</li>
+        <li><b>Fuel from the wild:</b> with fuel scoops, go into orbit round a gas giant to skim it (a difficult Pilot
+        check). On a world or moon with water or ice and no good port, "Land for wild refuelling" sets down in the
+        wilds to pump water aboard. Both give unrefined fuel.</li>
+        <li><b>Other ships</b> show on the map. Click one to chase it; it may hail you, and the encounter is played at
+        Weapons.</li>
+        <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection.</li>
+        <li><b>Encounters</b> (a distress call, a wreck to salvage) and a court hearing wait at the top of Piloting
+        for your answer.</li>
+        <li>The find box at the bottom shows another system's map, to look at but not to fly to.</li>
+      </ul>`,
+  },
+  {
+    id: "jump", title: "Jumping: Astrogation", html: `
+      <p>Astrogation shows the sector. Click a system, or find one by name, and the course appears: the fewest jumps
+      the drive and the fuel allow, refuelling on the way where it can. Each stop opens to show its world, and what
+      fuel there is: refined, unrefined, wild refuelling or a gas giant.</p>
+      <ol>
+        <li>Pick where in the next system to arrive under "Arrive at": the main world, a moon or a gas giant. "Fuel
+        there" says what you can get at that body.</li>
+        <li><b>Plot the jump.</b> The astrogator makes an Astrogation check, which takes up to an hour. A good plot
+        helps the jump that follows.</li>
+        <li><b>Jump</b>, once clear of the jump shadows and with fuel enough. The engineer makes a check. Fail, and the
+        ship may arrive a few days late, far from the target, or misjump. Unrefined fuel makes the jump harder.</li>
+      </ol>
+      <p>A jump takes a week. Settings can skip through jump space in a few seconds instead. Freight, mail and
+      passengers are booked one jump at a time.</p>`,
+  },
+  {
+    id: "engineering", title: "The ship: Engineering", html: `
+      <ul>
+        <li><b>Fuel:</b> buy it here, docked or landed at a starport. Class A and B ports sell refined fuel; C and D
+        only unrefined. A fuel processor, if the ship has one, refines what is in the tanks.</li>
+        <li><b>Maintenance</b> falls due every four weeks. Skip it and things start to break. A yearly overhaul is due
+        at a class A or B shipyard; it keeps the ship in the yard for two weeks.</li>
+        <li><b>Faults</b> show here. The engineers repair them with spare parts from the hold, or a starport's yard
+        does the work for a price. Buy spare parts here at a starport.</li>
+        <li><b>Refits and software:</b> plan a minor refit (turrets, sensors, computer, fuel, cargo, staterooms) and
+        have a class A or B yard fit it. Buy software for the ship's computer.</li>
+      </ul>`,
+  },
+  {
+    id: "trade", title: "Making money: Broker", html: `
+      <ul>
+        <li><b>Market:</b> what the supplier here sells and at what price, and what each good should fetch at the
+        best markets nearby, or on the way along your plotted route. Pick the tons with the slider; the Buy button
+        shows the cost. Your cargo is listed below, with what it would sell for here.</li>
+        <li>Goods sell in another market, not where you bought them: they can't be sold at the same world (its
+        highport or downport) for a month. Another world or moon in the same system will do.</li>
+        <li>Each starport has its own brokers and prices. You can hire a local broker for a better deal, at a cut of
+        every deal.</li>
+        <li><b>Freight and mail:</b> contracts to the worlds a jump away, paid on delivery. Freight is due within
+        three weeks; mail must be taken all or none. Deliver late or dump it, and the shippers remember.</li>
+        <li><b>Passengers:</b> high and middle passage need a stateroom each and enough stewards; basic passengers
+        double up or bed down in the hold; low passengers go in low berths. Good service builds the ship's name with
+        passengers, and late arrivals or poor service cost it.</li>
+        <li><b>Shipyard</b> (class A and B ports): buy another ship, trading this one in.</li>
+        <li><b>Black market:</b> send crew to find a supplier (Streetwise), or hire a fixer. It deals in what is banned
+        here. Hide contraband in concealed compartments, if the ship has them, against searches.</li>
+        <li><b>Letters of marque</b> let you take enemy ships as prizes, and a prize court pays for them.</li>
+      </ul>`,
+  },
+  {
+    id: "crew", title: "The crew: Admin", html: `
+      <ul>
+        <li><b>Crew:</b> each post and who holds it. One person can hold several roles. Pick a role-holder to see
+        their record. At a starport you can hire for a vacant post, replace someone (a list of applicants appears) or
+        let someone go. A character saved from Traveller Char-Gen can join too.</li>
+        <li>Who rolls a check is the best of those holding the post for it, or anyone aboard if nobody does. Who sits
+        at which console is set under "Who sits where".</li>
+        <li><b>Pay</b> falls due every four weeks. Unpaid crew are unhappy, which makes all their checks harder, and
+        they may walk off at the next starport.</li>
+        <li><b>Wounds:</b> after a fight the best medic gives first aid. The wounded heal day by day, faster with
+        medical care at a starport or in the ship's medical bay, if she has one; the badly hurt need surgery.</li>
+      </ul>`,
+  },
+  {
+    id: "money", title: "The money: Admin", html: `
+      <ul>
+        <li><b>Accounts</b> shows the ship's account and how it has moved, with the side panel summing up what is due
+        now and next. Deposit or withdraw money for anything that happens outside the game.</li>
+        <li><b>The mortgage:</b> pay what is due, pay it all off, or refinance. Miss payments and the bank flags the
+        ship, then makes a final demand. Ignore that and its tracers hunt the ship down; found at a starport, she is
+        repossessed.</li>
+        <li><b>The crew's benefits:</b> their mustering-out ship shares can count against the mortgage, and their
+        cash can be pooled into the account (Settings). They take their part with them when they leave.</li>
+        <li>Salaries, maintenance and the mortgage can be paid automatically (Settings).</li>
+      </ul>`,
+  },
+  {
+    id: "weapons", title: "Ships and fights: Weapons", html: `
+      <ul>
+        <li><b>Range plot:</b> the ships round you out to 300,000 km. Click one for what the sensors know of her, and to
+        hail her, demand she heave to, or open fire. Attacking a lawful ship is piracy: the law will want you.</li>
+        <li><b>Transponder:</b> switch it off to run dark. Nobody can name the ship, but no starport will clear her to
+        dock or land.</li>
+        <li><b>Lie in wait</b> holds the ship where she is until a ship comes in range.</li>
+        <li><b>Traffic</b> lists the ships coming and going in the system.</li>
+        <li><b>In a fight</b> the clock holds, and each round you choose the crew's actions: manoeuvre, fire, react to
+        incoming fire, repair, board, run or jump out. When it ends, stand down to see what came of it.</li>
+        <li><b>Combat training</b> sets up a practice fight of your choosing. Nothing that happens in it counts.</li>
+      </ul>`,
+  },
+  {
+    id: "law", title: "The law", html: `
+      <p>Each world has its own laws. Banned goods can be found in a search, at the starport or by a patrol. Piracy,
+      once known, puts the ship on the watch lists: warnings, bounties, and patrols sent to find her. Arrested, the
+      crew go before a court, and an Advocate can help. Each power keeps its own records: what you did in one realm
+      may not follow you into another. The "Lenient courts" setting keeps sentences to fines and exile.</p>`,
+  },
+  {
+    id: "settings", title: "Settings", html: `
+      <p>Graphics, the bridge layout, how the crew are shown, jump space, the terminal window, automatic payments,
+      pooling the crew's benefits and the courts are all in Settings. Under "Change the game" you can change the ship
+      and its quirks, the date and place, and the money, or save, load and start a game.</p>`,
+  },
+  {
+    id: "keys", title: "Keys", html: `
+      <ul>
+        <li><b>1</b> to <b>6</b>: Astrogation, Piloting, Broker, Weapons, Engineering, Admin. <b>0</b> (in the terminal):
+        Settings.</li>
+        <li><b>P</b>: pause or carry on. <b>F</b>: fast-forward what comes next, or stop the fast-forward.
+        <b>Esc</b>: close the terminal over the bridge.</li>
+        <li>On the bridge: <b>Q</b> graphics quality, <b>C</b> crew, <b>H</b> graphics readout, <b>F11</b> full screen.</li>
+      </ul>`,
+  },
+];
+
+/** The guide for the Help tab, a section after another. */
+export function helpHtml(): string {
+  return HELP.map((s, i) => `<section class="help" id="help-${s.id}"><h3${i ? "" : ` class="top"`}>${s.title}</h3>${s.html}</section>`).join("");
+}
+
+/** The contents, for the side panel: each section's title, to jump to it. */
+export function helpContents(): string {
+  return `<h3>How to play</h3><ol class="help-contents">${HELP.map((s) => `<li><a href="#" data-help="${s.id}">${s.title}</a></li>`).join("")}</ol>`;
+}

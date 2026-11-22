@@ -272,28 +272,28 @@ export function blackSaleDM(good: Good, w: World): number {
 }
 
 /** What the black-market supplier asks, % of base. */
-export function blackPurchasePct(w: World, period: number, good: Good, dealer: Dealer): number {
+export function blackPurchasePct(w: World, period: number, good: Good, dealer: Dealer, port = w.at): number {
   const codes = codesOf(w);
-  const r = dice(w.at, period, "black buy", good.d66).roll(3);
+  const r = dice(port, period, "black buy", good.d66).roll(3);
   return pctFor(PURCHASE_PCT, r + dealer.dm + dmFor(good.buy, codes) - dmFor(good.sell, codes) - SUPPLIER_BROKER);
 }
 
 /** What a black-market buyer offers, % of base. */
-export function blackSalePct(w: World, period: number, good: Good, dealer: Dealer): number {
-  const r = dice(w.at, period, "black sell", good.d66).roll(3);
+export function blackSalePct(w: World, period: number, good: Good, dealer: Dealer, port = w.at): number {
+  const r = dice(port, period, "black sell", good.d66).roll(3);
   return pctFor(SALE_PCT, r + dealer.dm + blackSaleDM(good, w) - SUPPLIER_BROKER);
 }
 
 /** What a lot of contraband fetches on the black market here now, after any cut. */
-export function blackSaleValue(g: GameState, w: World, crew: readonly CrewMember[], lot: Extract<Lot, { kind: "goods" }>): { perTon: number; total: number; pct: number } {
+export function blackSaleValue(g: GameState, w: World, crew: readonly CrewMember[], lot: Extract<Lot, { kind: "goods" }>, port = w.at): { perTon: number; total: number; pct: number } {
   const dealer = blackDealer(g, w, crew);
-  const pct = blackSalePct(w, periodOf(g.date), goodOf(lot.d66), dealer);
+  const pct = blackSalePct(w, periodOf(g.date), goodOf(lot.d66), dealer, port);
   const perTon = Math.round(goodOf(lot.d66).base * pct / 100);
   return { perTon, total: Math.round(perTon * lot.tons * (1 - dealer.cut)), pct };
 }
 
 /** Buy contraband from the black market here. Throws, saying why, if it cannot. */
-export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d66: number, tons: number): GameState {
+export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d66: number, tons: number, port = w.at): GameState {
   if (!dealing(g, w)) throw new Error("Find the black market first.");
   const period = periodOf(g.date);
   const offer = blackMarketOf(w, period, g.ship.market).find((o) => o.good.d66 === d66);
@@ -301,28 +301,28 @@ export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d6
   if (tons > offer.tons) throw new Error(`The supplier has only ${offer.tons} tons.`);
   if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`);
   const dealer = blackDealer(g, w, crew);
-  const perTon = Math.round(offer.good.base * blackPurchasePct(w, period, offer.good, dealer) / 100);
+  const perTon = Math.round(offer.good.base * blackPurchasePct(w, period, offer.good, dealer, port) / 100);
   const cost = Math.round(perTon * tons * (1 + dealer.cut));
   if (cost > g.ship.credits) throw new Error(`That costs Cr${cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
   const market = Object.fromEntries(Object.entries(g.ship.market ?? {}).filter(([k]) => k.includes(`|${period}|`)));
   const key = `${w.at}|${period}|black|${d66}`;
   market[key] = (market[key] ?? 0) + tons;
-  const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date };
+  const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(port !== w.at ? { port } : {}) };
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, market, hold: [...g.ship.hold, lot],
     log: logged(g, `Bought ${tons} t of ${offer.good.name} on the black market at ${w.name} for Cr${cost.toLocaleString()}.`) } },
     { label: `Buying ${offer.good.name}`, hours: spanD(1) });
 }
 
 /** Sell a lot of contraband on the black market here. */
-export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], index: number): GameState {
+export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], index: number, port = w.at): GameState {
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") return g;
   if (!dealing(g, w)) throw new Error("Find the black market first.");
   if (!isContraband(lot, w)) throw new Error(`${lot.name} is legal at ${w.name}: sell it on the open market.`);
-  const again = resaleBlock(g, w, lot);
+  const again = resaleBlock(g, w, lot, port);
   if (again) throw new Error(again);
   if (lot.hidden === "fuel" && !compartmentsOf(g).fuelOpen) throw new Error(`The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.`);
-  const v = blackSaleValue(g, w, crew, lot);
+  const v = blackSaleValue(g, w, crew, lot, port);
   const gain = v.total - lot.paid * lot.tons;
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index),
     log: logged(g, `Sold ${lot.tons} t of ${lot.name} on the black market at ${w.name} for Cr${v.total.toLocaleString()} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } },
