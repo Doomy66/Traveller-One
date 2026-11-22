@@ -1477,7 +1477,17 @@ function linkStations(root: HTMLElement): void {
     t.replaceWith(frag);
   }
 }
-new MutationObserver(() => { showWhyNot(content); linkStations(content); }).observe(content, { childList: true, subtree: true });
+/** "How this works" folds left open (by the start of what they say), kept open when their panel is drawn again. */
+const openHow = new Set<string>();
+function keepHowOpen(root: HTMLElement): void {
+  for (const d of root.querySelectorAll<HTMLDetailsElement>("details.how:not([data-kept])")) {
+    d.dataset.kept = "1";
+    const key = (d.querySelector(".note")?.textContent ?? "").slice(0, 60);
+    if (openHow.has(key)) d.open = true;
+    d.addEventListener("toggle", () => { if (d.open) openHow.add(key); else openHow.delete(key); });
+  }
+}
+new MutationObserver(() => { showWhyNot(content); linkStations(content); keepHowOpen(content); }).observe(content, { childList: true, subtree: true });
 content.addEventListener("click", (e) => {
   const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.go");
   if (!a) return;
@@ -1523,7 +1533,7 @@ function mortgageHtml(g: GameState): string {
     <p><button type="button" class="small" id="payoff" ${g.ship.credits >= payoffAmount(g) ? "" : `disabled title="The account is ${cr(payoffAmount(g) - g.ship.credits)} short"`}>Pay off</button>
       <span class="m">${g.ship.credits >= payoffAmount(g) ? `settles the loan now for ${cr(payoffAmount(g))}.` : `the account is ${cr(payoffAmount(g) - g.ship.credits)} short of the ${cr(payoffAmount(g))} it takes.`}</span></p>
     ${refi}
-    <p class="note">Every four weeks, 1/240 of what was lent (Core Rulebook). More ship shares aboard, smaller payments; a shareholder leaving, larger.${mg.refinanced ? ` Refinanced ${mg.refinanced} time${mg.refinanced === 1 ? "" : "s"}.` : ""} Automatic payment is ${readSettings().autoPayMortgage ? "on" : "off"} (Settings).</p>`;
+    <details class="why how"><summary>How this works</summary><p class="note">Every four weeks, 1/240 of what was lent (Core Rulebook). More ship shares aboard, smaller payments; a shareholder leaving, larger.${mg.refinanced ? ` Refinanced ${mg.refinanced} time${mg.refinanced === 1 ? "" : "s"}.` : ""} Automatic payment is ${readSettings().autoPayMortgage ? "on" : "off"} (Settings).</p></details>`;
 }
 
 /** The chart's size, in its own units (it scales to the panel's width). */
@@ -1759,7 +1769,7 @@ function comms(): () => void {
             ${o.can >= 1 && o.best[0] ? `<span class="m">${o.can} t: expected about ${money(o.best[0].profit * o.can)}, could be ${money(o.best[0].low * o.can)} to ${money(o.best[0].high * o.can)}</span>` : ""}</td></tr>`).join("")}
       </table>
       <p class="note">Trade lanes at ${esc(here.name)}: ${esc(laneHere.label)}, ${laneNote(laneHere)} (a house rule: busy lanes bring goods in and buyers well supplied; quiet ones leave a world short).</p>
-      <p class="note">Prices are ${esc(dealer.name)}'s, this period (${PERIOD_DAYS} days). "Expected" is the average of the price roll ${esc(ours.name)} would get at that world's starport, with that world's trade codes and lanes, after what a tainted bay would spoil, against what a ton costs here in all; the real offer is rolled when you get there, and swings a long way either side: half the time it falls in the range shown, and the chance says how often it covers the cost. The profit is before fuel, berthing and the time it takes. A poor offer can be waited out: prices change every period. Ordered by the expected profit with the hold space and credits you have.</p>`;
+      <details class="why how"><summary>How this works</summary><p class="note">Prices are ${esc(dealer.name)}'s, this period (${PERIOD_DAYS} days). "Expected" is the average of the price roll ${esc(ours.name)} would get at that world's starport, with that world's trade codes and lanes, after what a tainted bay would spoil, against what a ton costs here in all; the real offer is rolled when you get there, and swings a long way either side: half the time it falls in the range shown, and the chance says how often it covers the cost. The profit is before fuel, berthing and the time it takes. A poor offer can be waited out: prices change every period. Ordered by the expected profit with the hold space and credits you have.</p></details>`;
   } else {
     marketHtml = `<h3 class="top">Market</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to trade." : `${esc(here.name)} has no starport to trade at.`}</p>`;
   }
@@ -1837,7 +1847,7 @@ function comms(): () => void {
     return `<h3 class="top">Letters of marque</h3>${letter}${ask}
       <h3>Prizes in company</h3>
       ${prizes.length ? `<table class="trade"><tr><th>Prize</th><th>Cargo</th><th class="num">Award</th><th></th></tr>${prizeRows}</table>` : `<p class="note">None. A merchant that strikes to an attack a letter covers can be taken whole (Piloting, after the fight): two of the crew sail her as the prize crew.</p>`}
-      <p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and her cargo at what it fetches there, in 1D days. Goods looted under a letter sell openly in its issuer's space. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p>`;
+      <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and her cargo at what it fetches there, in 1D days. Goods looted under a letter sell openly in its issuer's space. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
   })();
   const blackHtml = (() => {
     const head = `<h3 class="top">Black market${trading ? ` at ${esc(here.name)}` : ""}</h3>`;
@@ -1914,7 +1924,7 @@ function comms(): () => void {
           <span class="m">1D hours; ${odds(bribeLawDM(here))} chance. For three months, arriving here: no arrest on the watch lists, no check, no search.</span>`}</p>`;
     }
     return `${head}${risk}${contact}${bribes}${goods}
-      <p class="note">Core Rulebook pp242-245 and 256-257. Finding a supplier is an Average (8+) Streetwise check; a fixer is a local broker for illegal goods. The supplier has the illegal goods this world's trade codes make, and one more. A locally banned good sells at the higher of its Sale DM and the Law Level less the ban's level. Caught with contraband, it is seized and the court sentences: 2D + the Law Level (less a local ban's level), less an Advocate check's Effect. Searches finding it on 8+ is a house rule.</p>`;
+      <details class="why how"><summary>How this works</summary><p class="note">Core Rulebook pp242-245 and 256-257. Finding a supplier is an Average (8+) Streetwise check; a fixer is a local broker for illegal goods. The supplier has the illegal goods this world's trade codes make, and one more. A locally banned good sells at the higher of its Sale DM and the Law Level less the ban's level. Caught with contraband, it is seized and the court sentences: 2D + the Law Level (less a local ban's level), less an Advocate check's Effect. Searches finding it on 8+ is a house rule.</p></details>`;
   })();
 
   // Freight and mail to each world within a jump.
@@ -1934,7 +1944,7 @@ function comms(): () => void {
           ${r.mail ? `<label class="mail ${r.mail.containers * 5 > free ? "m" : ""}"><input type="checkbox" data-route="${k}" value="mail" data-tons="${r.mail.containers * 5}" ${r.mail.containers * 5 > free ? `disabled title="No room in the hold"` : ""}> Mail, ${r.mail.containers} × 5 t · ${cr(r.mail.fee)}</label>` : ""}</div>
           <button type="button" class="small" data-load="${k}" disabled>Load</button> <span class="m" data-room="${k}">${free} t free in the hold</span>` : `<p class="note">No freight or mail for ${esc(r.to.name)} this period.</p>`}
       </div>`).join("") : routeMode ? (routePath ? `<p class="note">No starport at the next stop on the route.</p>` : "") : `<p class="note">No starport within one jump.</p>`}
-      <p class="note">Take as many tons of freight as you like, up to what is on offer. It is due within ${FREIGHT_DAYS} days, and is delivered and paid for when you dock or land at its destination. Worlds one jump away are listed (the book's freight and fares are for a single jump); the further the destination, the dearer the rate and the less freight there is (DM−1 a parsec past the first). Mail must all be taken, or none.</p>
+      <details class="why how"><summary>How this works</summary><p class="note">Take as many tons of freight as you like, up to what is on offer. It is due within ${FREIGHT_DAYS} days, and is delivered and paid for when you dock or land at its destination. Worlds one jump away are listed (the book's freight and fares are for a single jump); the further the destination, the dearer the rate and the less freight there is (DM−1 a parsec past the first). Mail must all be taken, or none.</p></details>
       ${g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > dayOf(g.date) ? `<p class="loss">No mail until ${g.ship.noMailUntil}: the ship dumped the mail.</p>` : ""}
       ${(g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > dayOf(g.date)) ? `<p class="loss">No freight from ${esc(here.name)} until ${(g.ship.shunned ?? []).find((s) => s.at === here.at)!.until}: the ship dumped a shipper's cargo.</p>` : ""}`;
   }
@@ -1974,7 +1984,7 @@ function comms(): () => void {
       : `<p class="note">${listed.length ? "Nobody wants passage to these worlds this period." : paxRoute ? "No starport at the next stop on the route." : `No starport within one jump.`}</p>`;
     return `${top}<h3>Wanting passage from ${esc(here.name)}</h3>${bar}${routeNote}${table}
       ${listed.length > wanted.length ? `<p class="m">${listed.length - wanted.length} more within reach with nobody wanting passage this period.</p>` : ""}
-      <p class="note">Passengers: fares are the book's for each jump on the way, added up, paid on boarding, less their life support (Cr500 each in a stateroom, Cr100 in a low berth). High and middle passage take a stateroom each, basic two to a stateroom (or, once they are full, two tons of the hold each), low a low berth; high passengers bring a ton of luggage each and middle passengers 100 kg, in the hold. High and middle passengers need stewards: one for every 10 high and every 100 middle (High Guard's crew rule). They leave when you dock or land at their world. The traffic is the book's roll for each passage, with the route's DM: it changes each period.</p>`;
+      <details class="why how"><summary>How this works</summary><p class="note">Passengers: fares are the book's for each jump on the way, added up, paid on boarding, less their life support (Cr500 each in a stateroom, Cr100 in a low berth). High and middle passage take a stateroom each, basic two to a stateroom (or, once they are full, two tons of the hold each), low a low berth; high passengers bring a ton of luggage each and middle passengers 100 kg, in the hold. High and middle passengers need stewards: one for every 10 high and every 100 middle (High Guard's crew rule). They leave when you dock or land at their world. The traffic is the book's roll for each passage, with the route's DM: it changes each period.</p></details>`;
   })();
 
   // The shipyard: class A and B starports, docked or landed. New ships are named afresh at each yard and period.
@@ -2046,14 +2056,14 @@ function comms(): () => void {
       <p class="note">Core Rulebook p188: class A yards build any ship; older ships come with a discount by age and quirks (hover a quirk for what it does). What is for sale changes every four weeks. Class A has a few well-kept ships, class B older ones needing repair.</p>`;
   }
 
-  // The panels: the market (and the hold), the black market, freight and mail, passengers, and the shipyard.
+  // The panels: the open trades first (the market and the hold, freight and mail, passengers, the shipyard), then the black market and letters of marque.
   const panels: { id: CommsPanel; label: string; html: string }[] = [
     { id: "market", label: "Market", html: `${marketHtml}${holdHtml}` },
-    { id: "black", label: "Black market", html: blackHtml },
     { id: "freight", label: "Freight and mail", html: `${freightHtml || `<h3 class="top">Freight and mail</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport for freight and mail." : `${esc(here.name)} has no starport.`}</p>`}${holdHtml}` },
     { id: "passengers", label: "Passengers", html: passengersHtml },
-    { id: "marque", label: "Letters of marque", html: marqueHtml },
     { id: "yard", label: "Shipyard", html: yardHtml || `<h3 class="top">Shipyard</h3><p class="note">${atMarket(g) ? `${esc(here.name)} has no shipyard: class A and B starports have one.` : "Dock at the highport or land at a class A or B starport to visit its shipyard."}</p>` },
+    { id: "black", label: "Black market", html: blackHtml },
+    { id: "marque", label: "Letters of marque", html: marqueHtml },
   ];
   const shown = panels.find((x) => x.id === commsPanel) ?? panels[0]!;
   // A passenger's demand for a refund, waiting on the captain (paxevents.ts).
@@ -2324,7 +2334,7 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
         <td>${c.transponder ? "on" : `<span class="loss">off</span>`}</td>
         <td class="num">${band}<span class="m">${kmText(km)}</span></td><td>${detailAt(band)}</td><td>${known ? esc(c.mission) : "unknown"}</td></tr>`).join("")}</table>`
       : `<p class="note">No ships in the system.</p>`}
-    <p class="note">Traffic follows the trade routes (Far Trader's route classes: a minor route brings about a ship a day, a major one fifty) and gathers where the Core Rulebook says ships do: the main world and its highport, the jump limit, gas giants and belts (p155). Range bands and what the sensors make out at each are the Core Rulebook's (p160); identifying a ship is High Guard's check (p77). The traffic changes every six hours.</p>`;
+    <details class="why how"><summary>How this works</summary><p class="note">Traffic follows the trade routes (Far Trader's route classes: a minor route brings about a ship a day, a major one fifty) and gathers where the Core Rulebook says ships do: the main world and its highport, the jump limit, gas giants and belts (p155). Range bands and what the sensors make out at each are the Core Rulebook's (p160); identifying a ship is High Guard's check (p77). The traffic changes every six hours.</p></details>`;
 }
 
 /**
@@ -2413,7 +2423,15 @@ function gunnery(): () => void {
   const status = document.createElement("div");
   status.className = "weapons-status";
   status.innerHTML = weaponsStatusHtml(game!);
-  outer.append(view, status);
+  // The tabs switch what the main view shows, so they sit over it.
+  const tabsNav = document.createElement("nav");
+  tabsNav.className = "subtabs weapons-tabs";
+  const drawTabs = () => {
+    tabsNav.innerHTML = ([["plot", "Range plot"], ["traffic", "Traffic"], ["training", "Combat training"]] as const)
+      .map(([id, label]) => `<button type="button" data-gsheet="${id}" class="${gunSheet === id ? "on" : ""}">${label}</button>`).join("");
+  };
+  drawTabs();
+  outer.append(tabsNav, view, status);
   const side = sidePanel("Weapons", "");
   content.append(outer, side);
   // The traffic list, in the plot's place when it is picked (gunSheet).
@@ -2428,6 +2446,13 @@ function gunnery(): () => void {
     if (gunSheet === "training") sheet.innerHTML = trainingHtml();
   };
   wireTraining(sheet, () => { if (gunSheet === "training") sheet.innerHTML = trainingHtml(); });
+  tabsNav.addEventListener("click", (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-gsheet]");
+    if (!t) return;
+    gunSheet = t.dataset.gsheet as "plot" | "traffic" | "training";
+    drawTabs();
+    showSheet();
+  });
   // The system as it is now, and the traffic this watch (changes every six game hours).
   let key = "", contacts: Contact[] = [], sys: { system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
   const refresh = () => {
@@ -2480,7 +2505,6 @@ function gunnery(): () => void {
         })()}`;
     })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In jump space: nothing to see."}</p>`;
     const html = `<h2>Weapons</h2>
-      <nav class="subtabs"><button type="button" data-gsheet="plot" class="${gunSheet === "plot" ? "on" : ""}">Range plot</button><button type="button" data-gsheet="traffic" class="${gunSheet === "traffic" ? "on" : ""}">Traffic</button><button type="button" data-gsheet="training" class="${gunSheet === "training" ? "on" : ""}">Combat training</button></nav>
       ${atStation("gunnery")}
       <div class="${game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
         <button type="button" class="small" id="transponder">${game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>
@@ -2521,9 +2545,7 @@ function gunnery(): () => void {
       if (b.dataset.attack === "fire" && !confirm(`Open fire on ${pick.known ? `the ${pick.c.name}` : "the unidentified contact"} without warning?`)) return;
       attackContact(pick.c, pick.km, b.dataset.attack as "demand" | "fire", Math.atan2(pick.dy, pick.dx));
     });
-    for (const t of side.querySelectorAll<HTMLButtonElement>("button[data-gsheet]")) {
-      t.addEventListener("click", () => { gunSheet = t.dataset.gsheet as "plot" | "traffic" | "training"; showSheet(); showSide(gunTarget); });
-    }
+
   };
   const plot = mountRangePlot(view, () => inGame() ? relative().map(({ c, dx, dy, known }) => ({
     id: c.id, dx, dy, label: known ? c.name : "?",
@@ -2685,8 +2707,8 @@ function office(): () => void {
         ${FILL_ORDER.map((st) => row(st, station(st).label, false)).join("")}
         ${spares.map((x) => row(x.seat, x.label, true)).join("")}</table>`;
     })()}
-    <p class="note">Automatic puts the best of a console's own post at it, among those not sat elsewhere. A spare console is empty until someone is put at it, and then works as the console for their role (a second pilot's is a Piloting console): its screen lights, the station's badge goes on the chair, and clicking it opens the station. Anyone can be put at any console. Seating is for show: the checks (the jump plot, the jump drive, docking and landing, the duties in a fight) are made by the best of each post's holders, else the best aboard, wherever they sit. "At its work" is the console's skill plus the characteristic DM that goes with it (untrained is −3): Pilot and DEX, Astrogation and EDU, Engineer (j-drive) and EDU, Gunner and DEX, Broker and EDU or SOC, Admin and EDU.</p>
-    <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p>
+    <details class="why how"><summary>How this works</summary><p class="note">Automatic puts the best of a console's own post at it, among those not sat elsewhere. A spare console is empty until someone is put at it, and then works as the console for their role (a second pilot's is a Piloting console): its screen lights, the station's badge goes on the chair, and clicking it opens the station. Anyone can be put at any console. Seating is for show: the checks (the jump plot, the jump drive, docking and landing, the duties in a fight) are made by the best of each post's holders, else the best aboard, wherever they sit. "At its work" is the console's skill plus the characteristic DM that goes with it (untrained is −3): Pilot and DEX, Astrogation and EDU, Engineer (j-drive) and EDU, Gunner and DEX, Broker and EDU or SOC, Admin and EDU.</p>
+    <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p></details>
     <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>
     </div>
     <div class="otab" data-otab-panel="log"${shown("log")}>
@@ -3002,7 +3024,7 @@ function refitHtml(g: GameState, here: World): string {
   const crewOf = (s: typeof q.before, l: string) => s.crew.filter((c) => c.label === l).reduce((t, c) => t + c.count, 0);
   const dm = (n: number) => `DM${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
   return `
-    <p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. The work takes a tenth of the ship's build time, however much is done. Hull, armour, drives and power plant can't be changed.</p>
+    <details class="why how"><summary>How this works</summary><p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. The work takes a tenth of the ship's build time, however much is done. Hull, armour, drives and power plant can't be changed.</p></details>
     <h3>Hardpoints <span class="m">${hp.used} of ${hp.available} ${hp.firmpoints ? "firmpoints" : "hardpoints"} in use after</span></h3>
     ${f.mounts.length ? `<table class="trade refit"><tr><th>#</th><th>Mount</th><th>Weapons</th><th></th><th></th></tr>${rows}</table>` : `<p class="note">No turrets or barbettes.</p>`}
     <p><button type="button" class="small" data-rf="add" ${hp.used >= hp.available ? `disabled title="Every hardpoint is in use"` : ""}>Add a turret</button>
@@ -3223,7 +3245,7 @@ function engineering(): () => void {
         ? ` <span class="loss">(${ms.overhaulLate} four-week period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>`
         : ` <span class="${ms.overhaulDays <= 28 ? "soon" : ""}">(${ms.overhaulDays === 0 ? "today" : `in ${ms.overhaulDays} day${ms.overhaulDays === 1 ? "" : "s"}`})</span>`}.
       ${yard ? `<button type="button" class="small" id="overhaul" ${(g.ship.busy?.tasks ?? []).some((t) => t.label === "Annual overhaul") ? "disabled title=\"Under way now\"" : ""}>Overhaul here · ${cr((ms.owed || upkeepCost(g)) * sur)} · two weeks</button>` : ""}</p>
-    <p class="note">The overhaul keeps the ship in the yard for two weeks (Classic Traveller's figure; the 2022 books give none). Berthing is charged weekly meanwhile; the bridge HUD can fast-forward it.</p>
+    <details class="why how"><summary>How this works</summary><p class="note">The overhaul keeps the ship in the yard for two weeks (Classic Traveller's figure; the 2022 books give none). Berthing is charged weekly meanwhile; the bridge HUD can fast-forward it.</p></details>
     ${sur > 1 ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: services at this starport cost 10% more.</p>` : ""}
     <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
     <h3>Spare parts</h3>
