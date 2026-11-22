@@ -61,7 +61,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "jump", title: "Jumping: Astrogation", html: `
       <p>Astrogation shows the sector. Click a system, or find one by name, and the course appears: the fewest jumps
       the drive and the fuel allow, refuelling on the way where it can. Each stop opens to show its world, and what
-      fuel there is: refined, unrefined, wild refuelling or a gas giant.</p>
+      fuel there is: refined, unrefined, wild refuelling or a gas giant. The buttons at the top right colour the map by
+      star, population, trade or Law Level; Political colours each system by who holds it and sizes it by population.</p>
       <ol>
         <li>Pick where in the next system to arrive under "Arrive at": the main world, a moon or a gas giant. "Fuel
         there" says what you can get at that body.</li>
