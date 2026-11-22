@@ -269,7 +269,9 @@ async function main(): Promise<void> {
   const gl = (engine as B.Engine)._gl as WebGL2RenderingContext | undefined;
   const dbg = gl?.getExtension("WEBGL_debug_renderer_info");
   const gpuName = dbg && gl ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : engine.getGlInfo().renderer;
-  let hudOn = true;
+  // Hidden until H shows it: it is for checking the graphics, not for play.
+  let hudOn = false;
+  hud.hidden = true;
   let hudAcc = 0;
   scene.onAfterRenderObservable.add(() => {
     hudAcc += engine.getDeltaTime();
@@ -279,7 +281,7 @@ async function main(): Promise<void> {
       `${engine.getFps().toFixed(0)} fps   ${engine.getRenderWidth()}x${engine.getRenderHeight()}\n` +
       `WebGL2 · ${gpuName}\n` +
       `Quality: ${quality}   (Q to change, H hides this)   Crew: ${crewMode} (C)\n` +
-      `Drag to look · click a console or press 1-5 · Esc closes · F11 full screen`;
+      `Drag to look · click a console or press 1-6 · Esc closes · F11 full screen`;
   });
 
   // Developing: every 10 s, the frame rate and what the frame is spent on, to the dev server's console (electron/main.cjs).
@@ -980,7 +982,6 @@ async function main(): Promise<void> {
     (window as unknown as { __setGame: (g: GameState) => void }).__setGame = writeGame;
   }).catch((err) => console.error("[bridge] universe", err));
   loading.remove();
-  hud.hidden = false;
   window.addEventListener("resize", () => engine.resize());
 }
 
@@ -1063,12 +1064,12 @@ function clamp(v: number, lo: number, hi: number): number {
 function setupStations(scene: B.Scene, consoles: Console[]): void {
   // The spare consoles too: one with someone at it opens their role's station (its metadata says which; none while empty).
   const meshes = [...consoles.flatMap((c) => c.meshes), ...spareConsoles.flatMap((sp) => [sp.screen, sp.pick])];
+  let hovered: StationId | null = null;
+  let downAt: { x: number; y: number } | null = null;
   const highlight = new B.HighlightLayer("hover", scene, { mainTextureRatio: 0.5 });
   highlight.innerGlow = false;
   highlight.blurHorizontalSize = 0.6;
   highlight.blurVerticalSize = 0.6;
-  let hovered: StationId | null = null;
-  let downAt: { x: number; y: number } | null = null;
   const pickable = new Set(meshes);
 
   const setHover = (id: StationId | null, x = 0, y = 0) => {
@@ -1077,6 +1078,9 @@ function setupStations(scene: B.Scene, consoles: Console[]): void {
       if (id) {
         const colour = B.Color3.FromHexString(station(id).colour);
         for (const m of meshes) if ((m.metadata as { station?: StationId } | null)?.station === id && m.isVisible) highlight.addMesh(m, colour);
+        // The station's badge, a see-through plate where a console's back faces the player (the Cockpit's side
+        // consoles), would show the glow of the console behind it through its clear parts and wash the icon out.
+        for (const m of scene.meshes) if (m.name === `badge-${id}`) highlight.addExcludedMesh(m as B.Mesh);
       }
       hovered = id;
     }

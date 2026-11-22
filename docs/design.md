@@ -139,6 +139,17 @@ In a fight the bars read the fight's own damage until it is stood down: Piloting
 
 Sensors have no terminal of their own. How much space they get in Piloting and Weapons depends on how much room those screens need for their main job.
 
+Interface conventions (from a review of the whole interface, 2026-11-22):
+- Big buttons are sentence case, dimmed when they can't be pressed, and no wider than 380 px in the main panels; several side by side sit in a row, each as wide as its label.
+- A disabled button's reason is written under it, not only in its tooltip (one watcher on the terminal adds it to any disabled button with a title).
+- What came of an action, or why it couldn't be done, is one message line at the top of the panel (red for a failure), never a pop-up alert.
+- Headings in the main panels are the same small dim capitals as the side panels'. Minus signs are − (Cr, DMs), ellipses …, and the pay cycle is "every four weeks".
+- The side column is 510 px wide (a station that needs more, up to 40%).
+- Piloting puts what needs the captain (a court, an encounter) and the moves first, then the selected body, the ship, the system and the starport. Astrogation with no destination puts the find box first.
+- The Weapons side panel redraws only when what it shows changes; the ranges and bearing are updated in place every two seconds.
+- The terminal header's pay, maintenance and mortgage notices match the bridge HUD's words and figures. Settings shows the running clock, and Lenient courts sits under Law.
+- On the bridge, a hovered console glows round its edges in its station's colour. Where a console's back faces the player (the Cockpit's side consoles) its badge is a see-through plate on the pedestal, and the glow of the console behind showed through it and washed out the icon: the badge is kept out of the glow. (A tint, a mesh outline and edge lines were tried in its place and dropped.) The graphics readout starts hidden (H shows it). A won fight's result box is amber, red only for a loss.
+
 ## Skills and crew
 
 There is no separate player character. The crew are the player characters, all played by one person, who can treat whichever crew member they like best as their own. Skills belong to characters, so it matters who acts at each station: each check uses the skill of the crew member at that station.
@@ -402,7 +413,9 @@ Every skill check outside ship combat goes through one module. It picks who make
 
 ## To do
 
-Nothing outstanding. (Char-Gen rolls only Humans, Aslan and Vargr, its Glorious Empire setting the same two non-human species, and all three have their figures.)
+- Review ship shares as a whole (2026-11-22): the rules have grown piece by piece and may have got in a muddle. As they stand: before the ship is paid off, pooled shares cut the loan at MCr1 each, and a shareholder leaving takes theirs and the loan goes back up; at payoff they become stakes, and anyone leaving takes MCr1 a share in cash, though the ship would fetch 75% of its price; the additional shares in Settings count against the loan but belong to nobody; trading in carries an unpaid ship's shares to the new mortgage, a paid-off ship's stakes over as cash claims; pooled credits are a separate pot of units. Ships paid off before stakes were recorded (21 November 2026) have none. The user is to say how shares should work first.
+
+(Char-Gen rolls only Humans, Aslan and Vargr, its Glorious Empire setting the same two non-human species, and all three have their figures.)
 
 Looked at in play and found right (20 November 2026): the ship's turn through a fast-forwarded trip, skimming, the asteroid belt, the collision notice, lying in wait, ports in daylight, the frame rate.
 
