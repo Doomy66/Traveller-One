@@ -202,7 +202,8 @@ export const foeOf = (id: string | undefined): Foe => FOES[(id ?? "pirates") as 
  */
 export function hostileFor(u: Universe, w: World, r: () => number): FoeId {
   const near = (prefixes: string[]) => u.worlds.some((x) => prefixes.some((p) => x.allegiance.startsWith(p)) && parsecs(w, x) <= 3);
-  const row = Number(w.at.slice(2));
+  // Its row: the home sector's own, and in the whole galaxy, counted on from it (a sector coreward is 40 rows less).
+  const row = w.hex.row;
   const weights: [FoeId, number][] = [
     ["zhodani", near(["Zh", "CsZh"]) ? 4 : 0],
     ["swordWorlds", near(["Sw"]) ? 4 : 0],

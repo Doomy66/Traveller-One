@@ -1,9 +1,9 @@
 import { chance as chance2D, handOf, UNTRAINED } from "../shared/skills";
 import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
-import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
+import { joinKeptSectors, forgetFetchedSectors, GALAXY_REV_KEY } from "../shared/universe";
+import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
-import { subsectorLetter } from "@planethex/location";
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
@@ -94,6 +94,12 @@ pauseBtn.addEventListener("click", togglePause);
 document.getElementById("shipname")!.innerHTML = `${esc(SHIP.type.toUpperCase())} <b>${esc(SHIP.name.toUpperCase())}</b>`;
 // A new ship or universe, chosen in either window: start again from it.
 window.addEventListener("storage", (e) => { if (e.key === SHIP_KEY || e.key === UNIVERSE_REV_KEY) location.reload(); });
+// The whole galaxy grown by the bridge (universe.ts growGalaxy): the new sectors joined here in place, and the station
+// drawn again if it shows the map (Astrogation) or picks places from it (Settings).
+window.addEventListener("storage", (e) => {
+  if (e.key !== GALAXY_REV_KEY || !universe) return;
+  void joinKeptSectors(universe).then((joined) => { if (joined.length && (current === "astrogation" || current === "settings")) show(current); });
+});
 /** In the header, from every station: pay owed, with a button to pay it. */
 const payBadge = document.createElement("span");
 payBadge.id = "paydue";
@@ -3528,7 +3534,6 @@ function gameSettings(): string {
   const here = hereOf(u, g);
   const choice = readShipChoice();
   const known = DESIGNS.findIndex((d) => d.text === choice.design);
-  const letters = [...u.subsectorNames.keys()].sort();
   // The running clock, as the HUD shows it, not the time last saved.
   const t = now(g), h = Math.floor(t.hour), m = Math.floor((t.hour - h) * 60);
   return `
@@ -3561,8 +3566,9 @@ function gameSettings(): string {
       <button type="button" class="small" id="g-loaduni">Load a PlanetHex file…</button>
       <input type="file" id="g-unifile" accept=".sector,.subsector,.json" hidden>
       <button type="button" class="small" id="g-tmuni">Import from Traveller Map…</button>
+      <button type="button" class="small" id="g-forget">Forget fetched sectors</button>
       <button type="button" class="small" data-app="planethex">Open PlanetHex</button>
-      <label class="row">Subsector <select id="g-sub">${letters.map((l) => `<option value="${l}" ${l === subsectorLetter(here.hex) ? "selected" : ""}>${l} · ${esc(u.subsectorNames.get(l) ?? "")}</option>`).join("")}</select></label>
+      <label class="row">Subsector <select id="g-sub">${subsectorChoices(u).map((c) => `<option value="${esc(c.key)}" ${c.key === subsectorKey(u, here) ? "selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>
       <label class="row">System <select id="g-sys"></select></label>
       <label class="row">Place <select id="g-place"></select></label>
       <button type="button" class="act" id="g-move">Move the ship there</button>
@@ -3631,6 +3637,16 @@ The game being played now is replaced. Save it first if you want to keep it.`)) 
       if (/No handler registered/.test(String(err))) file.click();
       else say(`Could not load: ${err instanceof Error ? err.message : String(err)}`);
     }
+  });
+  // The sectors kept from travellermap.com (universe.ts forgetFetchedSectors): gone, to be fetched afresh.
+  $<HTMLButtonElement>("g-forget").addEventListener("click", async () => {
+    const galaxy = !!u.galaxy;
+    const more = galaxy ? "\n\nThe whole galaxy is made of them, so the game goes back to the default sector file (or asks for a sector): import it again on Settings, under Where." : "";
+    if (!confirm(`Forget every sector fetched from travellermap.com? They are fetched again when needed.${more}\n\nThe game in play, its crew and the settings are kept.`)) return;
+    try {
+      await forgetFetchedSectors();
+      location.reload();
+    } catch (err) { showMessage(`Could not forget the sectors: ${errText(err)}`); }
   });
   // A new game: everything about this one goes (game.ts newGame), and both windows start afresh.
   $<HTMLButtonElement>("g-new").addEventListener("click", () => {
@@ -3704,7 +3720,7 @@ ${SHIP.name}, its crew, its money and everything done so far will be lost. This 
     place.innerHTML = places.map((p, i) => `<option value="${i}" ${p.key === atNow ? "selected" : ""}>${esc(p.label)}</option>`).join("");
   };
   const fillSystems = () => {
-    const ws = u.worlds.filter((w) => subsectorLetter(w.hex) === sub.value).sort((a, c) => a.at.localeCompare(c.at));
+    const ws = u.worlds.filter((w) => subsectorKey(u, w) === sub.value).sort((a, c) => a.at.localeCompare(c.at));
     sys.innerHTML = ws.map((w) => `<option value="${w.at}" ${w.at === game!.at ? "selected" : ""}>${w.at} ${esc(w.name)} · ${w.uwp}</option>`).join("");
     fillPlaces();
   };
@@ -3738,7 +3754,7 @@ ${SHIP.name}, its crew, its money and everything done so far will be lost. This 
     try {
       const got = await pickUniverse((t) => showMessage(t, false), u.name);
       if (!got) return;
-      moveInto(fromText(got.text, got.path));
+      moveInto(await universeFrom(got.text, got.path));
       await storeUniverse(got.path, got.text);
       location.reload();
     } catch (err) { showMessage(`Could not import from travellermap.com: ${errText(err)}`); }

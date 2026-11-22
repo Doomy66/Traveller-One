@@ -86,7 +86,8 @@ export function spaceOf(w: World): { label: string; dm: number } {
 const cache = new Map<string, Traffic>();
 
 export function trafficOf(u: Universe, w: World): Traffic {
-  const hit = cache.get(w.at);
+  // Kept by world, and by how many worlds there are: the whole galaxy grows in place, and a border world's lanes with it.
+  const key = `${u.worlds.length}|${w.at}`, hit = cache.get(key);
   if (hit) return hit;
   // The trade lanes (lanes.ts): the same ones the star map draws and the markets feel, held to what each port can
   // turn round (fan sanity checks: tens a day at a busy A port, about one a month at an E).
@@ -98,7 +99,7 @@ export function trafficOf(u: Universe, w: World): Traffic {
   const patrols = "ABC".includes(w.profile.starport) ? Math.round(arrivals / 10) : 0;
   const local = Math.max(0, pop - 4) * 2 + ("AB".includes(w.profile.starport) ? 2 : 0) + (/N/.test(w.bases) ? 3 : 0) + (/S/.test(w.bases) ? 1 : 0) + patrols;
   const t = { arrivals, routes, local, patrols, space: spaceOf(w) };
-  cache.set(w.at, t);
+  cache.set(key, t);
   return t;
 }
 

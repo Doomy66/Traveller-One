@@ -260,7 +260,9 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   if (lastView && lastView.at === here.at) ({ cx, cy, scale } = lastView);
   const toScreen = (x: number, y: number): [number, number] => [w / 2 + (x - cx) * scale, h / 2 + (y - cy) * scale];
   const places = new Map(u.worlds.map((world) => [world, placeOf(world)]));
-  const screenOf = (world: World) => { const [x, y] = places.get(world)!; return toScreen(x, y); };
+  /** Where a world is drawn: worked out once, and for a world joined since the map was shown (the whole galaxy grows). */
+  const placed = (world: World) => { let p = places.get(world); if (!p) { p = placeOf(world); places.set(world, p); } return p; };
+  const screenOf = (world: World) => { const [x, y] = placed(world); return toScreen(x, y); };
 
   const resize = () => {
     const r = host.getBoundingClientRect();
@@ -299,17 +301,20 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   resize();
 
   // Territory: a soft blob per world, drawn small and scaled up so it blurs.
+  // Over every sector loaded (the whole galaxy has several), from its top left corner, a hex in from the worlds.
   const territory = document.createElement("canvas");
+  const xs = [...places.values()].map((p) => p[0]), ys = [...places.values()].map((p) => p[1]);
+  const tx0 = Math.min(0, ...xs) - 1, ty0 = Math.min(0, ...ys) - 1;
   {
     const px = 6; // pixels per hex radius on the territory canvas
-    const [maxX, maxY] = [1.5 * 32 + 2, ROOT3 * 41 + 2];
+    const [maxX, maxY] = [Math.max(1.5 * 32, ...xs) + 2 - tx0, Math.max(ROOT3 * 40, ...ys) + 2 - ty0];
     territory.width = Math.ceil(maxX * px);
     territory.height = Math.ceil(maxY * px);
     const t = territory.getContext("2d")!;
     for (const world of u.worlds) {
       const c = polityColour(world.allegiance);
       if (!c) continue;
-      const [x, y] = places.get(world)!;
+      const [x0, y0] = places.get(world)!, x = x0 - tx0 - 1, y = y0 - ty0 - 1;
       const g = t.createRadialGradient(x * px + px, y * px + px, 0, x * px + px, y * px + px, 2.6 * px);
       g.addColorStop(0, `rgba(${c},0.2)`);
       g.addColorStop(1, `rgba(${c},0)`);
@@ -332,7 +337,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     }
 
     // Territory, stretched to the view.
-    const [ox, oy] = toScreen(-1, -1);
+    const [ox, oy] = toScreen(tx0, ty0);
     c.imageSmoothingEnabled = true;
     // Fainter when the dots' colours show something else, so the two don't fight.
     c.globalAlpha = view === "star" ? 1 : 0.45;
@@ -344,10 +349,23 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       c.textAlign = "center";
       c.font = `600 ${Math.max(14, scale * 0.9)}px Segoe UI, sans-serif`;
       c.fillStyle = "rgba(160,190,230,0.13)";
-      for (const [letter, name] of u.subsectorNames) {
-        const i = letter.charCodeAt(0) - 65;
-        const [x, y] = toScreen(1.5 * ((i % 4) * 8 + 3.5), ROOT3 * (Math.floor(i / 4) * 10 + 4.75));
-        c.fillText(name.toUpperCase(), x, y);
+      // Each sector's, where it lies (the whole galaxy has several), and its name larger still when zoomed far out.
+      const secs = u.galaxy?.sectors ?? [{ dx: 0, dy: 0, name: u.name, subsectorNames: u.subsectorNames }];
+      for (const s of secs) {
+        for (const [letter, name] of s.subsectorNames) {
+          const i = letter.charCodeAt(0) - 65;
+          const [x, y] = toScreen(1.5 * ((i % 4) * 8 + 3.5 + s.dx), ROOT3 * (Math.floor(i / 4) * 10 + 4.75 + s.dy));
+          if (x < -400 || x > w + 400 || y < -100 || y > h + 100) continue;
+          c.fillText(name.toUpperCase(), x, y);
+        }
+      }
+      if (u.galaxy && scale < 14) {
+        c.font = `700 ${Math.max(22, scale * 2.4)}px Segoe UI, sans-serif`;
+        c.fillStyle = "rgba(160,190,230,0.2)";
+        for (const s of u.galaxy.sectors) {
+          const [x, y] = toScreen(1.5 * (15.5 + s.dx), ROOT3 * (19.75 + s.dy));
+          c.fillText(s.name.toUpperCase(), x, y);
+        }
       }
     }
 
@@ -548,7 +566,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     select(s, centre = false) {
       target = s && s !== here ? s : null;
       course = target ? courseTo(target) : null;
-      if (target && centre) [cx, cy] = places.get(target)!;
+      if (target && centre) [cx, cy] = placed(target);
       dirty = true;
       opts.onSelect(target, course);
     },

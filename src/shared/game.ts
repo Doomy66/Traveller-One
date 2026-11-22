@@ -7,7 +7,7 @@
  * for; the hour is the game's own, so bodies move as the hours pass.
  */
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR, dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
-import { remarksOf, type Universe, type World } from "./universe";
+import { inHomeSector, remarksOf, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
 import { progress, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
@@ -887,12 +887,14 @@ export function startState(u: Universe): GameState {
   }
   const people = (w: World) => w.profile.population * 10 + w.pbg.multiplier;
   const most = (ws: readonly World[]) => ws.reduce<World | undefined>((a, w) => (!a || people(w) > people(a) ? w : a), undefined);
-  const portA = u.worlds.filter((w) => w.profile.starport === "A");
+  // In the whole galaxy, in the home sector (the one picked).
+  const home = u.worlds.filter((w) => inHomeSector(u, w));
+  const portA = home.filter((w) => w.profile.starport === "A");
   const richCapital = (w: World) => {
     const r = remarksOf(u, w);
     return r.some((x) => x === "Cp" || x === "Cx" || x === "Cs") && (r.includes("Ri") || w.trade.some((t) => t.code === "Ri"));
   };
-  const start = most(portA.filter(richCapital)) ?? most(portA) ?? most(u.worlds)!;
+  const start = most(portA.filter(richCapital)) ?? most(portA) ?? most(home)!;
   // A new game starts docked at the highport where there is one.
   const loc: Location = starportOf(start.uwp, start.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
   // The crew are paid four weeks after the game begins, and every four weeks after.

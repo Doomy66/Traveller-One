@@ -16,7 +16,7 @@ import { portOf } from "../shared/bodies";
 import { mortgageState, payMortgage } from "../shared/mortgage";
 import { storedCrew, seatsFor, roleStation, type Person } from "../shared/looks";
 import { CREW_KEY } from "../shared/payroll";
-import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, UNIVERSE_REV_KEY } from "../shared/universe";
+import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, growGalaxy, joinKeptSectors, GALAXY_REV_KEY, UNIVERSE_REV_KEY } from "../shared/universe";
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
@@ -504,8 +504,9 @@ async function main(): Promise<void> {
   note.className = "universe-note";
   note.hidden = true;
   document.body.append(note);
-  loadUniverse((t) => { note.textContent = t; note.hidden = false; }).then(async (u) => {
-    note.remove();
+  const say = (t: string) => { note.textContent = t; note.classList.remove("failed"); note.hidden = false; };
+  loadUniverse(say).then(async (u) => {
+    note.hidden = true;
     stage(`universe read: ${u.name}, ${u.worlds.length} worlds`);
     const jumpSpace = buildJumpSpace(scene);
     glow.addExcludedMesh(jumpSpace.mesh);
@@ -953,6 +954,26 @@ async function main(): Promise<void> {
       for (const sp of spareConsoles) if (sp.station) showIndicator(sp, indicatorFor(sp.station, g));
     };
     let latest = startState(u);
+    // The whole galaxy (universe.ts growGalaxy): the sector the ship is in, or during a jump the one she comes out in,
+    // has its neighbours fetched if they aren't loaded, quietly, and joined to the map in place: nothing reloads, and a
+    // jump's week gives it time. The terminal is told and joins them too. Not in a fight; once for each place.
+    let grownAt = "", growing = false;
+    const grow = (g: GameState) => {
+      const at = g.ship.jump ? g.ship.jump.arrival.at : g.at;
+      if (!u.galaxy || growing || g.ship.combat || at === grownAt) return;
+      growing = true;
+      growGalaxy(u, at).then((joined) => {
+        grownAt = at; growing = false;
+        if (joined.length) console.log(`[bridge] galaxy joined: ${joined.join(", ")}`);
+      }).catch((err) => {
+        growing = false; grownAt = at;
+        console.warn("[bridge] galaxy", err);
+        say(`The sectors round about couldn't be fetched from travellermap.com (${err instanceof Error ? err.message : String(err)}): the ship can't jump into them yet.`);
+        setTimeout(() => { note.hidden = true; }, 10_000);
+      });
+    };
+    // Sectors another window joined (a Settings import grows the galaxy too): joined here as well.
+    window.addEventListener("storage", (e) => { if (e.key === GALAXY_REV_KEY) void joinKeptSectors(u); });
     // Every two seconds: which ships are near enough to see, and how many the sensors hold (contacts change each six-hour watch).
     let trafficKey = "", contacts: Contact[] = [];
     setInterval(() => {
@@ -979,6 +1000,8 @@ async function main(): Promise<void> {
     };
     apply(latest);
     onGame(apply);
+    grow(latest);
+    onGame(grow);
     // The crew in their chairs, and again whenever the terminal changes them.
     // The crew take shadows but cast none: the chairs hide most of them, and
     // skinned figures in the shadow map cost frame rate for little to see.

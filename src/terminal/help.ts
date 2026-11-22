@@ -189,7 +189,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       opens it in your browser, to work on the sector's worlds (notes you save there show after a detailed scan).
       The first time the game is run without a sector file, it asks which published sector to play in and fetches it
       from travellermap.com, or takes a PlanetHex file of your own (with a button to open PlanetHex to make one). Under Where, Import from Traveller Map picks another, and Load a PlanetHex file uses one
-      of your own. If the new map has no world where the ship is, she is left in empty space by the nearest world it
+      of your own. Tick <b>Whole galaxy</b> there and the sectors round about join the map too: the eight round the one
+      you pick at once, and more as the ship travels: during a jump into a new sector the game fetches the sectors round
+      it, quietly, so they're there when she comes out. Forget fetched sectors, under Where,
+      throws away every sector kept from travellermap.com, to fetch them afresh. If the new map has no world where the ship is, she is left in empty space by the nearest world it
       has, and you can move her under Where.</p>`,
   },
   {

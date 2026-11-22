@@ -36,7 +36,8 @@ export function portCap(w: World): number {
 }
 
 const MAX_PC = 4;
-const cache = new WeakMap<Universe, { all: Lane[]; byWorld: Map<string, Lane[]> }>();
+/** By universe, and worked out again when its worlds grow (the whole galaxy joins sectors in place: universe.ts). */
+const cache = new WeakMap<Universe, { n: number; all: Lane[]; byWorld: Map<string, Lane[]> }>();
 
 function build(u: Universe) {
   const ws = u.worlds, n = ws.length;
@@ -101,7 +102,7 @@ function build(u: Universe) {
 
 function lanes(u: Universe) {
   let hit = cache.get(u);
-  if (!hit) { hit = build(u); cache.set(u, hit); }
+  if (!hit || hit.n !== u.worlds.length) { hit = { n: u.worlds.length, ...build(u) }; cache.set(u, hit); }
   return hit;
 }
 

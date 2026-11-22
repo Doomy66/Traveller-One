@@ -11,7 +11,10 @@ import { SISTER_APPS } from "./stations";
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** What was chosen: a published sector to fetch, or a file's text (checked already). */
-export type Chosen = { kind: "sector"; sector: CataloguedSector } | { kind: "file"; name: string; text: string };
+export type Chosen = { kind: "sector"; sector: CataloguedSector; galaxy: boolean } | { kind: "file"; name: string; text: string };
+
+/** The whole-galaxy setting, kept for the next time the dialog is shown. */
+const GALAXY_KEY = "traveller1.wholeGalaxy";
 
 /**
  * Ask which universe to play in; resolves with the choice. On a first run it can't be dismissed (there is nothing to
@@ -33,11 +36,15 @@ export function chooseSector(sectors: readonly CataloguedSector[], start: string
       dialog.first-run button.quiet { color: #cfe6f5; background: transparent; border: 1px solid rgba(95, 212, 255, 0.35); }
       dialog.first-run .err { color: #ff8a7a; }
       dialog.first-run .m { color: #8aa4b8; font-size: 12px; }
+      dialog.first-run label.whole { display: block; margin: 8px 0 0; }
+      dialog.first-run label.whole .m { display: block; margin-left: 22px; }
     </style>
     <h2>Choose a sector</h2>
     <p>Play in one of the published sectors of the Third Imperium (1105), fetched from travellermap.com and kept on
       this computer.</p>
     ${sectors.length ? `<select size="10" aria-label="Sector">${sectors.map((s) => `<option value="${esc(s.abbreviation)}"${s.abbreviation === start ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select>
+    <label class="whole"><input type="checkbox" name="galaxy"> Whole galaxy <span class="m">the sectors round about join the
+      map too, the eight round this one now and more as the ship reaches them, each fetched once</span></label>
     <p><button type="button" data-act="go">${cancellable ? "Import" : "Start"}</button></p>` : `<p class="err">${esc(offline || "travellermap.com listed no sectors.")}</p>`}
     <h3>Or one of your own</h3>
     <p class="m">A sector or subsector made in PlanetHex, generated or imported there and worked on: its worlds, and any
@@ -49,7 +56,8 @@ export function chooseSector(sectors: readonly CataloguedSector[], start: string
     <p class="m">Another can be chosen later, on Settings under Where.</p>`;
   document.body.append(dialog);
   const select = dialog.querySelector("select"), file = dialog.querySelector<HTMLInputElement>("input[type=file]")!;
-  const err = dialog.querySelector<HTMLElement>(".err")!;
+  const err = dialog.querySelector<HTMLElement>(".err")!, galaxy = dialog.querySelector<HTMLInputElement>("input[name=galaxy]");
+  try { if (galaxy) galaxy.checked = localStorage.getItem(GALAXY_KEY) === "on"; } catch { /* no storage */ }
   dialog.showModal();
   select?.querySelector("option[selected]")?.scrollIntoView({ block: "center" });
   select?.focus();
@@ -57,7 +65,10 @@ export function chooseSector(sectors: readonly CataloguedSector[], start: string
     const done = (c: Chosen | null) => { dialog.close(); dialog.remove(); resolve(c); };
     const go = () => {
       const s = sectors.find((x) => x.abbreviation === select?.value);
-      if (s) done({ kind: "sector", sector: s });
+      if (!s) return;
+      const whole = !!galaxy?.checked;
+      try { localStorage.setItem(GALAXY_KEY, whole ? "on" : "off"); } catch { /* no storage */ }
+      done({ kind: "sector", sector: s, galaxy: whole });
     };
     // Esc: only where it can be called off.
     dialog.addEventListener("cancel", (e) => { e.preventDefault(); if (cancellable) done(null); });
