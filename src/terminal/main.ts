@@ -69,6 +69,7 @@ import { uwpBreakdown } from "@planethex/gen/describe";
 import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starsLabel } from "@planethex/gen/star";
 import { AU_KM, kmLabel } from "@planethex/gen/jump";
+import { kmText } from "../shared/distance";
 import { travelLabel } from "@planethex/gen/travel";
 
 /**
@@ -749,7 +750,7 @@ function astrogation(): () => void {
           </select>
           <p class="m">Fuel there: ${refuel(next.to, aim)}</p>
           ${plotted ? `<p class="roll ${plotted.ok ? "ok" : "bad"}">${esc(plotted.check)}</p>` : ""}
-          ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${Math.round(game!.ship.fuel)} t. The course can be plotted, but refuel before jumping.</p>` : ""}
+          ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${Math.round(game!.ship.fuel)} t. The course can be plotted; buy fuel at Engineering, or skim or take on water at Piloting, before jumping.</p>` : ""}
           ${plotting && plotting.plot!.to === next.to.at && plotting.plot!.target === aim
               ? `<button type="button" class="act" disabled>${esc(plotting.label)}…</button>
                  <button type="button" class="small" id="cancelplot">Cancel the plot</button>
@@ -1416,7 +1417,73 @@ function showWhyNot(root: ParentNode): void {
     b.after(s);
   }
 }
-new MutationObserver(() => showWhyNot(content)).observe(content, { childList: true, subtree: true });
+/** "Buy 58 t · Cr26,100": a Buy button's words, saying how much and what it costs. */
+function buyLabel(tons: number, perTon: number): string {
+  return tons > 0 ? `Buy ${Math.round(tons * 10) / 10} t · Cr${Math.round(tons * perTon).toLocaleString()}` : "Buy";
+}
+/** A slider for how many tons of a good to buy (`attr` names its good), up to what the ship can take; starting there. */
+function tonsSlider(attr: string, d66: number, can: number, perTon: number): string {
+  return `<input type="range" class="slider" min="1" max="${Math.max(1, can)}" step="1" value="${Math.max(1, can)}" data-${attr}="${d66}" data-price="${perTon}" ${can < 1 ? "disabled" : ""}><output>${Math.max(can, 0)}</output>`;
+}
+/** A slider moved: its number beside it, and the Buy button after it saying how much and what it costs. */
+function updateBuyLabel(el: HTMLInputElement): void {
+  if (el.nextElementSibling?.tagName === "OUTPUT") el.nextElementSibling.textContent = el.value;
+  let btn = el.nextElementSibling;
+  while (btn && btn.tagName !== "BUTTON") btn = btn.nextElementSibling;
+  if (btn) btn.textContent = buyLabel(Number(el.value), Number(el.dataset.price));
+}
+
+/** Whether Settings' "Change the game" section was left open, kept across redraws. */
+let settingsGameOpen = false;
+
+/** The stations by the names the text uses, for linkStations. */
+const STATION_BY_NAME: Readonly<Record<string, string>> = {
+  Astrogation: "astrogation", Piloting: "piloting", Broker: "comms", Weapons: "gunnery", Engineering: "engineering", Admin: "office", Settings: "settings",
+};
+const GO_TO = /\b(at|from|in|to) (Astrogation|Piloting|Broker|Weapons|Engineering|Admin|Settings)\b/g;
+
+/**
+ * A station named in a panel's text ("Repair it at Engineering", "waiting at Piloting") becomes a link that opens it,
+ * whenever a panel is drawn. Not in buttons, headings or form controls, and not the station already shown.
+ */
+function linkStations(root: HTMLElement): void {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => {
+      const p = n.parentElement;
+      if (!p || p.closest("button, a, nav, header, h2, h3, legend, label, select, option, textarea, script, style")) return NodeFilter.FILTER_REJECT;
+      GO_TO.lastIndex = 0;
+      return GO_TO.test(n.nodeValue ?? "") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
+  });
+  const found: Text[] = [];
+  while (walker.nextNode()) found.push(walker.currentNode as Text);
+  for (const t of found) {
+    const text = t.nodeValue ?? "", frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of text.matchAll(GO_TO)) {
+      const id = STATION_BY_NAME[m[2]!]!, at = m.index! + m[1]!.length + 1;
+      if (id === current) continue;
+      frag.append(text.slice(last, at));
+      const a = document.createElement("a");
+      a.href = "#";
+      a.className = "go";
+      a.dataset.go = id;
+      a.textContent = m[2]!;
+      frag.append(a);
+      last = at + m[2]!.length;
+    }
+    if (!last) continue;
+    frag.append(text.slice(last));
+    t.replaceWith(frag);
+  }
+}
+new MutationObserver(() => { showWhyNot(content); linkStations(content); }).observe(content, { childList: true, subtree: true });
+content.addEventListener("click", (e) => {
+  const a = (e.target as HTMLElement).closest<HTMLAnchorElement>("a.go");
+  if (!a) return;
+  e.preventDefault();
+  if (a.dataset.go === "settings") show("settings"); else switchTo(a.dataset.go as StationId);
+});
 
 /** Faults as a yard lists them. */
 const FAULT_LABEL: Record<string, string> = { mdrive: "manoeuvre drive", jdrive: "jump drive", power: "power plant", weapon: "a weapon" };
@@ -1687,8 +1754,8 @@ function comms(): () => void {
           <td class="num">${o.tons || "sold out"}</td>
           <td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td>
           <td>${hint(o.best, o.good)}</td>
-          <td class="num"><input type="number" class="tons" min="1" max="${Math.max(1, o.can)}" value="${Math.max(1, o.can)}" data-d66="${o.good.d66}" ${o.can < 1 ? "disabled" : ""}>
-            <button type="button" class="small" data-buy="${o.good.d66}" ${o.can < 1 ? `disabled title="${!o.tons ? "Sold out" : free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>Buy</button>
+          <td class="num">${tonsSlider("d66", o.good.d66, o.can, o.price)}
+            <button type="button" class="small" data-buy="${o.good.d66}" ${o.can < 1 ? `disabled title="${!o.tons ? "Sold out" : free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>${buyLabel(o.can, o.price)}</button>
             ${o.can >= 1 && o.best[0] ? `<span class="m">${o.can} t: expected about ${money(o.best[0].profit * o.can)}, could be ${money(o.best[0].low * o.can)} to ${money(o.best[0].high * o.can)}</span>` : ""}</td></tr>`).join("")}
       </table>
       <p class="note">Trade lanes at ${esc(here.name)}: ${esc(laneHere.label)}, ${laneNote(laneHere)} (a house rule: busy lanes bring goods in and buyers well supplied; quiet ones leave a world short).</p>
@@ -1812,8 +1879,8 @@ function comms(): () => void {
       goods = `<table class="trade"><tr><th>Goods</th><th class="num">Tons</th><th class="num">Asking / t</th><th>Expected on black markets nearby</th><th></th></tr>
         ${offers.map((o) => `<tr class="${o.tons ? "" : "sold"}"><td>${esc(o.good.name)} ${infoBtn(o.good)}<span class="m">base ${cr(o.good.base)}</span></td>
           <td class="num">${o.tons || "sold out"}</td><td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td><td>${hint(o.best, o.good)}</td>
-          <td class="num"><input type="number" class="tons" min="1" max="${Math.max(1, o.can)}" value="${Math.max(1, o.can)}" data-bmd66="${o.good.d66}" ${o.can < 1 ? "disabled" : ""}>
-            <button type="button" class="small" data-bmbuy="${o.good.d66}" ${o.can < 1 ? `disabled title="${!o.tons ? "Sold out" : free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>Buy</button></td></tr>`).join("")}
+          <td class="num">${tonsSlider("bmd66", o.good.d66, o.can, o.price)}
+            <button type="button" class="small" data-bmbuy="${o.good.d66}" ${o.can < 1 ? `disabled title="${!o.tons ? "Sold out" : free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>${buyLabel(o.can, o.price)}</button></td></tr>`).join("")}
       </table>`;
       const mine = g.ship.hold.map((l, i) => ({ l, i })).filter(({ l }) => isContraband(l, here));
       goods += `<h3>Contraband aboard</h3>${mine.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th>Offered here</th><th></th></tr>
@@ -2093,6 +2160,8 @@ function comms(): () => void {
   b.addEventListener("input", (e) => {
     const el = e.target as HTMLInputElement;
     if (el.type === "range" || (el.type === "checkbox" && el.dataset.route !== undefined)) clampSlider(el);
+    // A goods slider: its Buy button says how much and what it costs.
+    if (el.dataset.price) updateBuyLabel(el);
   });
   // The tons chosen for each destination against the room in the hold.
   b.addEventListener("input", (e) => {
@@ -2130,7 +2199,7 @@ function comms(): () => void {
       const l = game!.ship.hold[Number(el.dataset.dump)];
       if (l && confirm(`Dump ${l.kind === "mail" ? "the mail" : l.kind === "goods" ? `${l.tons} t of ${l.name}` : `${l.tons} t of freight`}?\n\n${dumpCost(l).text}`)) act(() => dump(game!, u, Number(el.dataset.dump)));
     } else if (el.dataset.buy) {
-      const n = Number(b.querySelector<HTMLInputElement>(`input.tons[data-d66="${el.dataset.buy}"]`)?.value ?? 0);
+      const n = Number(b.querySelector<HTMLInputElement>(`input[data-d66="${el.dataset.buy}"]`)?.value ?? 0);
       if (n > 0) act(() => buy(game!, u, here, crew, Number(el.dataset.buy), Math.floor(n)));
     } else if (el.dataset.sell) {
       act(() => sell(game!, u, here, crew, Number(el.dataset.sell)));
@@ -2155,7 +2224,7 @@ function comms(): () => void {
     } else if (el.id === "bm-fixer") {
       act(() => hireFixer(game!, here));
     } else if (el.dataset.bmbuy) {
-      const n = Number(b.querySelector<HTMLInputElement>(`input.tons[data-bmd66="${el.dataset.bmbuy}"]`)?.value ?? 0);
+      const n = Number(b.querySelector<HTMLInputElement>(`input[data-bmd66="${el.dataset.bmbuy}"]`)?.value ?? 0);
       if (n > 0) act(() => buyBlack(game!, here, crew, Number(el.dataset.bmbuy), Math.floor(n)));
     } else if (el.dataset.bmsell) {
       act(() => sellBlack(game!, here, crew, Number(el.dataset.bmsell)));
@@ -2246,7 +2315,6 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
     return { c, km, band: rangeBand(km), known: identified(c, g, crew) };
   }).sort((a, b) => a.km - b.km);
   const op = sensorOperator(crew);
-  const kmText = (km: number) => km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km` : `${Math.round(km).toLocaleString()} km`;
   const inSystem = Math.round(t.arrivals * 1.5 + t.local);
   return `<h3 class="top">Traffic at ${esc(here.name)}</h3>
     <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes${t.routes.length ? ` (${t.routes.length} route${t.routes.length === 1 ? "" : "s"}: ${t.routes.slice(0, 4).map((r) => `${esc(r.world.name)}, ${routeLabel(r.btn)}`).join("; ")}${t.routes.length > 4 ? "; …" : ""})` : ": none regular"}, and ${t.local} local craft work the system: about ${inSystem} in the system at once${inSystem > list.length ? `, ${list.length} of them tracked here` : ""}. ${esc(t.space.label)}.</p>
@@ -2360,7 +2428,6 @@ function gunnery(): () => void {
     if (gunSheet === "training") sheet.innerHTML = trainingHtml();
   };
   wireTraining(sheet, () => { if (gunSheet === "training") sheet.innerHTML = trainingHtml(); });
-  const kmText = (km: number) => km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km` : `${Math.round(km).toLocaleString()} km`;
   // The system as it is now, and the traffic this watch (changes every six game hours).
   let key = "", contacts: Contact[] = [], sys: { system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
   const refresh = () => {
@@ -2534,7 +2601,7 @@ function office(): () => void {
     const opts = crew.map((m, i) => ({ m, i })).filter(({ m, i }) => i !== s.member && !rolesOf(m).includes(s.post))
       .map(({ m, i }) => { const lv = levelFor(m, s.post); return `<option value="${i}">${esc(m.name)} (${lv < 0 ? "untrained" : `skill ${lv}`})</option>`; }).join("");
     const filled = s.member !== null;
-    return `<select class="assign" data-slotpick="${k}" data-filled="${filled ? 1 : ""}"><option value="" selected></option>${opts}</select><button type="button" class="small" data-slotassign="${k}" ${filled ? `title="Blank takes ${esc(crew[s.member!]!.name)} off this role"` : `disabled title="Pick someone first"`}>Assign</button>`;
+    return `<select class="assign" data-slotpick="${k}" data-filled="${filled ? 1 : ""}"><option value="" selected>${filled ? "Nobody" : "Choose…"}</option>${opts}</select><button type="button" class="small" data-slotassign="${k}" ${filled ? `title="Blank takes ${esc(crew[s.member!]!.name)} off this role"` : `disabled title="Pick someone first"`}>Assign</button>`;
   };
   const roleCell = (s: (typeof roster.slots)[number]) => `${esc(s.postName)}${s.locked ? ` <span class="m lock" title="The ship design's own role: it can't be removed">&#x1F512;</span>` : ""}`;
   const ps = payState(g, pay);
@@ -2573,7 +2640,7 @@ function office(): () => void {
         const remove = s.locked ? "" : `<button type="button" class="small" data-removerole="${s.extra}" title="Remove this added role">Remove role</button>`;
         if (s.member === null) {
           return `<tr class="vacant"><td>${roleCell(s)}</td><td colspan="5"><i>Vacant</i></td><td></td>
-            <td class="num">${crewChoice(k)}<button type="button" class="small" data-fill="${k}" ${portOnly}>Hire</button>${remove}</td></tr>`;
+            <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-fill="${k}" ${portOnly}>Hire</button>${remove}</div></td></tr>`;
         }
         const i = s.member, m = crew[i]!, lv = levelFor(m, s.post);
         // The design's crew list expects a person to each of its roles: a gentle warning when one fills several.
@@ -2582,7 +2649,7 @@ function office(): () => void {
         const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
         return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
-          <td class="num">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${portOnly}>Replace</button>${remove}</td></tr>`;
+          <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${portOnly}>Replace</button>${remove}</div></td></tr>`;
       }).join("")}
       ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No role: assign them to one above, or let them go at a starport</td></tr>` : ""}
       ${roster.spare.map((i) => {
@@ -2646,6 +2713,7 @@ function office(): () => void {
       officeTab = t.dataset.otab as OfficeTab;
       for (const x of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-otab]")) x.classList.toggle("on", x === t);
       for (const panel of b.querySelectorAll<HTMLElement>("[data-otab-panel]")) panel.hidden = panel.dataset.otabPanel !== officeTab;
+      sideForTab();
     });
   }
   const side = sidePanel("Admin", `<p class="note">Select a crew member.</p>`);
@@ -2824,9 +2892,26 @@ function office(): () => void {
     const m = crew[Number(img.dataset.face)];
     if (m) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
   }
+  /** Accounts: the money at a glance, what is due now and what falls due next. */
+  const accountsSide = () => {
+    const mg = mortgageState(g), ms = maintState(g), upkeep = upkeepCost(g);
+    const due = (amount: number, now: boolean, when: string) => (now ? `<span class="loss">Cr${amount.toLocaleString()} due now</span>` : `Cr${amount.toLocaleString()} on ${when}`);
+    side.innerHTML = `<h2>Admin</h2>
+      <h3>Money</h3>
+      <dl><dt>In the account</dt><dd>Cr${g.ship.credits.toLocaleString()}</dd>
+        <dt>Salaries</dt><dd>${ps.months ? `<span class="loss">${owedText(ps)} due now</span>` : due(pay, false, ps.due)}</dd>
+        <dt>Maintenance</dt><dd>${due(ms.months ? ms.owed : upkeep, ms.months > 0, ms.due)}</dd>
+        <dt>Mortgage</dt><dd>${mg.paidOff ? "paid off" : due(mg.months ? mg.owed : mg.payment, mg.months > 0, mg.due)}</dd>
+        <dt>Every four weeks</dt><dd>Cr${(pay + upkeep + (mg.paidOff ? 0 : mg.payment)).toLocaleString()}</dd></dl>
+      <p class="note">Salaries, maintenance and life support, and the mortgage: what the ship must earn every four weeks before any profit.</p>`;
+  };
+  const logSide = () => {
+    side.innerHTML = `<h2>Admin</h2><p class="note">The ship's log, newest first: ${(g.ship.log ?? []).length} ${(g.ship.log ?? []).length === 1 ? "entry" : "entries"} (the last 500 are kept).</p>`;
+  };
+  const sideForTab = () => (officeTab === "accounts" ? accountsSide() : officeTab === "log" ? logSide() : crew[0] ? showMember(crew[0]) : undefined);
   wireLedger(b, g);
   content.append(b, side);
-  if (crew[0]) showMember(crew[0]);
+  sideForTab();
   return () => {};
 }
 
@@ -3143,8 +3228,9 @@ function engineering(): () => void {
     <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
     <h3>Spare parts</h3>
     <p class="${g.ship.spares < 1 ? "soon" : ""}">Aboard: <b>${g.ship.spares} t</b>${g.ship.spares < 1 ? " (repairs need up to a ton each, a hull point a ton)" : ""} · ${free} t free in the hold</p>
-    ${atPort ? `<p><input type="number" class="tons" id="sparetons" min="0.2" step="0.2" value="1" max="${free}"> t at ${cr(SPARES_PRICE * sur)} a ton
-      <button type="button" class="small" id="buyspares" ${free >= 0.2 ? "" : "disabled"}>Buy</button></p>` : `<p class="note">Sold at starports.</p>`}
+    ${atPort ? (() => { const most = Math.floor(free * 5) / 5, start = Math.min(1, most), price = SPARES_PRICE * sur;
+      return `<p><input type="range" class="slider" id="sparetons" min="0.2" step="0.2" max="${Math.max(0.2, most)}" value="${Math.max(0.2, start)}" data-price="${price}" ${most >= 0.2 ? "" : "disabled"}><output>${Math.max(0.2, start)}</output> t at ${cr(price)} a ton
+      <button type="button" class="small" id="buyspares" ${most >= 0.2 ? "" : `disabled title="The hold is full"`}>${buyLabel(Math.max(0.2, start), price)}</button></p>`; })() : `<p class="note">Sold at starports.</p>`}
     <h3>Running costs, every four weeks</h3>
     <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
       <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${crew.length} crew</span></dd>
@@ -3185,6 +3271,7 @@ function engineering(): () => void {
   let attempt = 0;
   const msg = (t: string) => { repairNote = t; };
   wireFuel(b, fuel);
+  b.querySelector<HTMLInputElement>("#sparetons")?.addEventListener("input", (e) => updateBuyLabel(e.target as HTMLInputElement));
   b.addEventListener("click", (e) => {
     const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
     if (!el || el.disabled) return;
@@ -3280,7 +3367,6 @@ function gameSettings(): string {
   // The running clock, as the HUD shows it, not the time last saved.
   const t = now(g), h = Math.floor(t.hour), m = Math.floor((t.hour - h) * 60);
   return `
-    <h3 class="top">Game</h3>
     <fieldset><legend>Ship</legend>
       <label class="row">Name <input type="text" id="g-name" value="${esc(SHIP.name)}" maxlength="40"></label>
       <label class="row">Design <select id="g-design">
@@ -3544,9 +3630,9 @@ function settingsPanel(): () => void {
     `<label class="opt"><input type="radio" name="${key}" value="${value}" ${String(s[key]) === String(value) ? "checked" : ""}> ${label}${note ? `<span class="m">${note}</span>` : ""}</label>`;
   const check = (key: keyof Settings, label: string, note: string) =>
     `<label class="opt"><input type="checkbox" name="${key}" ${s[key] ? "checked" : ""}> ${label}<span class="m">${note}</span></label>`;
+  // The player's preferences first; the controls that change the game itself (ship, date, place, funds, saves) folded below.
   const b = body(`
-    ${universe && game ? gameSettings() : ""}
-    <h3>Bridge</h3>
+    <h3 class="top">Bridge</h3>
     <fieldset><legend>Graphics quality</legend>
       ${radio("quality", "high", "High", "shadows, ambient occlusion, glow, anti-aliasing")}
       ${radio("quality", "medium", "Medium", "lighter shadows, no ambient occlusion")}
@@ -3580,7 +3666,9 @@ function settingsPanel(): () => void {
     <h3>Law</h3>
     <fieldset>
       ${check("lenientSentences", "Lenient courts", "a smuggler caught is fined or exiled, never worse; off, the book's sentences, prison, life and death among them")}
-    </fieldset>`);
+    </fieldset>
+    ${universe && game ? `<details class="fold game-fold"${settingsGameOpen ? " open" : ""}><summary>Change the game: the ship, quirks, date and time, where, funds, saved games, a new game</summary>${gameSettings()}</details>` : ""}`);
+  b.querySelector<HTMLDetailsElement>("details.game-fold")?.addEventListener("toggle", (e) => { settingsGameOpen = (e.target as HTMLDetailsElement).open; });
   if (universe && game) wireGameSettings(b);
   b.addEventListener("change", (e) => {
     const input = e.target as HTMLInputElement;

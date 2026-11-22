@@ -6,6 +6,8 @@
  * on the same plot (combatview.ts), with these rings and this scale.
  */
 
+import { kmText } from "../shared/distance";
+
 /** A contact as the plot shows it: where it is from the ship (km, east and north), and how to draw it. */
 export interface PlotContact {
   id: string;
@@ -39,9 +41,10 @@ export function drawRings(ctx: CanvasRenderingContext2D, cx: number, cy: number,
     ctx.strokeStyle = b.name === "Medium" || b.name === "Long" ? "rgba(255,138,122,0.45)" : "rgba(95,212,255,0.25)";
     ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = b.name === shade ? "#ff9a9a" : "rgba(160,190,215,0.7)";
-    // Labels fanned round the rings, so the close-set outer ones don't overlap.
-    const at = ((62 - i * 9) * Math.PI) / 180;
-    ctx.fillText(`${b.name} ${b.km >= 1000 ? `${b.km / 1000}k` : b.km} km`, cx + r * Math.cos(at) + 3, cy - r * Math.sin(at) - 3);
+    // Labels up one line from the centre, each just inside its ring: the rings are at least 14 px apart there, more
+    // than a label is tall, so they stack without overlapping (fanned at different angles, the long ones collided).
+    const at = (78 * Math.PI) / 180;
+    ctx.fillText(`${b.name} ${kmText(b.km)}`, cx + r * Math.cos(at) + 4, cy - r * Math.sin(at) + 11);
   }
   ctx.strokeStyle = "rgba(95,212,255,0.12)";
   ctx.beginPath(); ctx.moveTo(cx - rMax, cy); ctx.lineTo(cx + rMax, cy); ctx.moveTo(cx, cy - rMax); ctx.lineTo(cx, cy + rMax); ctx.stroke();
@@ -73,6 +76,8 @@ export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[],
     ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 4, cy + 4); ctx.lineTo(cx - 4, cy + 4); ctx.closePath(); ctx.fill();
     // The contacts.
     drawn = [];
+    // Contacts' names nudged down where they would land on one already written (ships alongside one another).
+    const labelled: { x: number; y: number; w: number }[] = [];
     for (const c of contacts()) {
       const km = Math.hypot(c.dx, c.dy);
       if (km > MAX_KM) continue;
@@ -88,7 +93,11 @@ export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[],
         ctx.lineWidth = 1;
       }
       ctx.fillStyle = "rgba(207,232,255,0.8)";
-      ctx.fillText(c.label, x + 8, y + 4);
+      const lw = ctx.measureText(c.label).width;
+      let ly = y + 4;
+      for (let k = 0; k < 8 && labelled.some((o) => Math.abs(o.y - ly) < 11 && x + 8 < o.x + o.w && o.x < x + 8 + lw); k++) ly += 12;
+      labelled.push({ x: x + 8, y: ly, w: lw });
+      ctx.fillText(c.label, x + 8, ly);
     }
     if (!drawn.length) {
       ctx.fillStyle = "rgba(160,190,215,0.7)"; ctx.font = "12px Segoe UI, sans-serif";

@@ -146,6 +146,9 @@ html, body {
 
 /* Every button on the HUD takes clicks, whatever its name (the panel itself lets them through to the view). */
 #where button { pointer-events: auto; }
+/* A station named in a notice opens it. */
+#where button.golink { padding: 0; background: none; border: none; color: inherit; font: inherit; text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+#where button.golink:hover { text-decoration-style: solid; }
 
 /* Pause (P): a small button in the HUD, and "Paused" while it is. */
 #where .pausebar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 2px 0; }

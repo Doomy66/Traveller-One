@@ -1,5 +1,6 @@
 import * as B from "@babylonjs/core";
 import { gameNow } from "../shared/clock";
+import { kmText } from "../shared/distance";
 import { STATIONS, station, type StationId } from "../shared/stations";
 import { LAYOUTS } from "./layouts";
 import { bridgeOf } from "../shared/bridges";
@@ -793,7 +794,6 @@ async function main(): Promise<void> {
 
     // The bridge HUD: which system, where in it, and when; under way, the
     // destination, speed, ETA and time to go, with a fast-forward.
-    const kmText = (km: number) => km >= 1e6 ? `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km` : `${Math.round(km).toLocaleString()} km`;
     const hms = (hours: number) => {
       const sec = Math.max(0, Math.round(hours * 3600));
       const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = sec % 60;
@@ -844,15 +844,15 @@ async function main(): Promise<void> {
       // A fight: red alert, who and how far, until it is stood down at Weapons.
       const fight = g.ship.combat;
       if (fight) body += fight.outcome
-        ? `<div class="pay">Fight over: see Weapons</div>`
-        : `<div class="alert">${fight.training ? "Combat training" : "Red alert"} · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range${fight.wing?.length ? `, and ${fight.wing.length} more` : ""} · see Weapons</div>`;
+        ? `<div class="pay">Fight over: see <button type="button" class="golink" data-go="gunnery">Weapons</button></div>`
+        : `<div class="alert">${fight.training ? "Combat training" : "Red alert"} · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range${fight.wing?.length ? `, and ${fight.wing.length} more` : ""} · see <button type="button" class="golink" data-go="gunnery">Weapons</button></div>`;
       // Running dark: yellow alert, until the transponder is back on (Weapons).
-      if (g.ship.dark && !(fight && !fight.outcome)) body += `<div class="alert yellow">Yellow alert · running dark, transponder off · see Weapons</div>`;
+      if (g.ship.dark && !(fight && !fight.outcome)) body += `<div class="alert yellow">Yellow alert · running dark, transponder off · see <button type="button" class="golink" data-go="gunnery">Weapons</button></div>`;
       // An encounter waiting on the captain (Piloting deals with it).
-      if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see Piloting</div>`;
+      if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
       // The ship we're closing on has hailed us (chase.ts): our answer is given at Piloting.
-      if (g.ship.chase?.stage === "hailed" && g.ship.target) body += `<div class="pay">&#x26A0; The ${g.ship.target.name} hails us: answer at Piloting</div>`;
-      if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see Piloting</div>`;
+      if (g.ship.chase?.stage === "hailed" && g.ship.target) body += `<div class="pay">&#x26A0; The ${g.ship.target.name} hails us: answer at <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
+      if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
       if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${g.ship.ended.why}</div>`;
       // What the crew's checks made of the last action (game.ts withHud): kept until the next is done, or dismissed.
       if (g.ship.hud?.length) body += `<div class="notes"><button type="button" id="hudx" title="Dismiss">&#x2715;</button>${g.ship.hud.map((l) => `<div>${l.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</div>`).join("")}</div>`;
@@ -905,7 +905,9 @@ async function main(): Promise<void> {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
       if (!btn || btn.disabled || e.button !== 0) return;
       e.preventDefault();
-      if (btn.id === "pause") writeGame(setPaused(latest, latest.ship.pausedAt === undefined));
+      // A station named in a notice: open it.
+      if (btn.dataset.go) void openStation(btn.dataset.go as StationId);
+      else if (btn.id === "pause") writeGame(setPaused(latest, latest.ship.pausedAt === undefined));
       else if (btn.id === "pay") payCrew(latest, readPayroll(latest.ship.crewSeed));
       else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
       else if (btn.id === "paymortgage") { const next = payMortgage(latest); if (next) writeGame(next); }

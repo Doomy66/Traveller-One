@@ -145,6 +145,11 @@ Interface conventions (from a review of the whole interface, 2026-11-22):
 - What came of an action, or why it couldn't be done, is one message line at the top of the panel (red for a failure), never a pop-up alert.
 - Headings in the main panels are the same small dim capitals as the side panels'. Minus signs are − (Cr, DMs), ellipses …, and the pay cycle is "every four weeks".
 - The side column is 510 px wide (a station that needs more, up to 40%).
+- A station named in a panel's text ("Repair it at Engineering", "waiting at Piloting") is a link that opens it, and the bridge HUD's "see Weapons", "see Piloting" and "answer at Piloting" open those stations.
+- How many tons: a slider for goods (open and black market), freight, passengers and spare parts alike; Buy says how much and what it costs ("Buy 58 t · Cr26,100").
+- Admin's side panel follows the tab: the money on Accounts (the account, what is due now and next, and what the ship must earn every four weeks), a crew member on Crew, a word on the log. The crew table's role picker says what its blank means (Choose… or Nobody) and its controls wrap at the right.
+- Settings opens on the player's preferences (bridge, ship's business, law); the controls that change the game itself (ship, quirks, date and time, where, funds, saved games, a new game) are folded under "Change the game".
+- Distances are written one way (shared/distance.ts): metres under a kilometre, full kilometres to a million, then "1.1M km". The range plot's ring labels stand up one line from the centre, clear of each other, and contacts' names are nudged apart where ships lie together.
 - Piloting puts what needs the captain (a court, an encounter) and the moves first, then the selected body, the ship, the system and the starport. Astrogation with no destination puts the find box first.
 - The Weapons side panel redraws only when what it shows changes; the ranges and bearing are updated in place every two seconds.
 - The terminal header's pay, maintenance and mortgage notices match the bridge HUD's words and figures. Settings shows the running clock, and Lenient courts sits under Law.
