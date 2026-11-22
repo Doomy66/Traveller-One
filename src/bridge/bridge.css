@@ -27,6 +27,22 @@ html, body {
   background: #000;
 }
 
+.universe-note {
+  position: fixed;
+  left: 50%;
+  top: 40%;
+  transform: translateX(-50%);
+  max-width: 640px;
+  padding: 14px 20px;
+  font-size: 15px;
+  letter-spacing: 0.05em;
+  text-align: center;
+  color: #5fd4ff;
+  background: rgba(0, 8, 16, 0.85);
+  border: 1px solid rgba(95, 212, 255, 0.35);
+}
+.universe-note.failed { color: #ff8a7a; border-color: rgba(255, 138, 122, 0.5); }
+
 #hud {
   position: fixed;
   top: 10px;

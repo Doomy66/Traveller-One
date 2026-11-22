@@ -24,8 +24,8 @@ export function station(id: StationId): Station {
 /** Exposed by electron/preload.cjs; undefined in a plain browser. */
 export interface TravellerBridge {
   hasSecondScreen(): Promise<boolean>;
-  /** The PlanetHex .sector or .subsector document the game is played in. */
-  readUniverse(): Promise<{ path: string; text: string }>;
+  /** The PlanetHex .sector or .subsector document the game is played in, or null where the default file isn't there. */
+  readUniverse(): Promise<{ path: string; text: string } | null>;
   /** Open a station in the terminal window; `anyScreen` opens the window on the main monitor if there is no second. */
   openTerminal(station: StationId | null, anyScreen?: boolean): void;
   /** Close the terminal window, if it is open. */
@@ -39,7 +39,16 @@ export interface TravellerBridge {
   saveGame(text: string, name: string): Promise<string | null>;
   /** A saved game the player picks, or null if cancelled. */
   loadGame(): Promise<{ path: string; text: string } | null>;
+  /** Open PlanetHex or CharGen in the system's browser (an app started before this was added hasn't it). */
+  openApp?(which: SisterApp): void;
 }
+
+/** The sister apps the game is built on, published on GitHub Pages. */
+export const SISTER_APPS = {
+  planethex: { name: "PlanetHex", url: "https://doomy66.github.io/PlanetHex/" },
+  chargen: { name: "CharGen", url: "https://doomy66.github.io/Traveller-Char-Gen/" },
+} as const;
+export type SisterApp = keyof typeof SISTER_APPS;
 
 declare global {
   interface Window {

@@ -499,7 +499,13 @@ async function main(): Promise<void> {
 
   // The world outside: wherever the ship is, made by PlanetHex. Rebuilt when
   // the ship jumps (from either window).
-  loadUniverse().then(async (u) => {
+  // A first run fetches the sector (universe.ts): what it is doing, over the bridge, until it is done or has failed.
+  const note = document.createElement("div");
+  note.className = "universe-note";
+  note.hidden = true;
+  document.body.append(note);
+  loadUniverse((t) => { note.textContent = t; note.hidden = false; }).then(async (u) => {
+    note.remove();
     stage(`universe read: ${u.name}, ${u.worlds.length} worlds`);
     const jumpSpace = buildJumpSpace(scene);
     glow.addExcludedMesh(jumpSpace.mesh);
@@ -984,7 +990,12 @@ async function main(): Promise<void> {
     watchTrips(() => latest, showWhere);
     // Test hook: change the game state as if a terminal had (capture script).
     (window as unknown as { __setGame: (g: GameState) => void }).__setGame = writeGame;
-  }).catch((err) => console.error("[bridge] universe", err));
+  }).catch((err) => {
+    console.error("[bridge] universe", err);
+    note.textContent = err instanceof Error ? err.message : String(err);
+    note.classList.add("failed");
+    note.hidden = false;
+  });
   loading.remove();
   window.addEventListener("resize", () => engine.resize());
 }

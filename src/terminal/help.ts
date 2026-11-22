@@ -42,7 +42,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "piloting", title: "Getting about: Piloting", html: `
       <p>Piloting shows the star system. Click a world, moon, gas giant or the highport to go there: into orbit, to
       land at its starport, or to dock at the highport. Only a streamlined ship can land where there is air.
-      Landing and docking are Pilot checks, and a bad landing can cost a hull point.</p>
+      Landing and docking are Pilot checks, and a bad landing can cost a hull point. The wheel or the Zoom slider at
+      the top right zooms the map (Astrogation's star map has one too).</p>
       <ul>
         <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is.</li>
         <li><b>Fuel from the wild:</b> with fuel scoops, go into orbit round a gas giant to skim it (a difficult Pilot
@@ -111,7 +112,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ul>
         <li><b>Crew:</b> each post and who holds it. One person can hold several roles. Pick a role-holder to see
         their record. At a starport you can hire for a vacant post, replace someone (a list of applicants appears) or
-        let someone go. A character saved from Traveller Char-Gen can join too.</li>
+        let someone go. A character saved from Traveller Char-Gen can join too: Open CharGen, by the Crew heading,
+        opens it in your browser.</li>
         <li>Who rolls a check is the best of those holding the post for it, or anyone aboard if nobody does. Who sits
         at which console is set under "Who sits where".</li>
         <li><b>Pay</b> falls due every four weeks. Unpaid crew are unhappy, which makes all their checks harder, and
@@ -145,6 +147,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         an icosahedron laid flat), with its clouds and its starport marked, what it is like, its profile
         digit by digit, and, for a system's main world, its starport and trade. At a moon, the moon; at a gas giant,
         the giant.</li>
+        <li><b>Detailed scan:</b> on the Planet tab, from orbit (or docked at the highport) or further out within 50,000 km of a world, press Detailed scan. Landed, the ship is too close to see the world whole. The sensor
+        operator (or whoever is best at Electronics (sensors)) takes 10 to 60 minutes over it, as a ship's task you can
+        fast-forward. If it works, the world's cities appear on its map, named, in PlanetHex's colours (the starport red, cities teal), and are listed with their
+        people on the right. A scan holds for 28 days; after that it can be made again. If it fails, try again.
+        It also shows any notes written on the world in PlanetHex (its points of interest marked as notes), as pale
+        dots on the map and listed with what they say; a note is added in PlanetHex and saved into the sector file.</li>
         <li><b>What the sensors show</b> of a ship depends on how far off she is and what sensors the ship has: close in,
         her class, tonnage and weapons; further out, her rough size and whether she is armed; at the edge, little more
         than that she is there and whether her drive is lit. Better sensor suites see more: a densitometer how full her
@@ -177,7 +185,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "settings", title: "Settings", html: `
       <p>Graphics, the bridge layout, how the crew are shown, jump space, the terminal window, automatic payments,
       pooling the crew's benefits and the courts are all in Settings. Under "Change the game" you can change the ship
-      and its quirks, the date and place, and the money, or save, load and start a game.</p>`,
+      and its quirks, the date and place, and the money, or save, load and start a game. Under Where, Open PlanetHex
+      opens it in your browser, to work on the sector's worlds (notes you save there show after a detailed scan).
+      The first time the game is run without a sector file, it asks which published sector to play in and fetches it
+      from travellermap.com, or takes a PlanetHex file of your own (with a button to open PlanetHex to make one). Under Where, Import from Traveller Map picks another, and Load a PlanetHex file uses one
+      of your own. If the new map has no world where the ship is, she is left in empty space by the nearest world it
+      has, and you can move her under Where.</p>`,
   },
   {
     id: "keys", title: "Keys", html: `

@@ -9,7 +9,11 @@ import { describeUwp, uwpBreakdown } from "@planethex/gen/describe";
 import { worldSettings, type StarSystem } from "@planethex/gen/system";
 import { starsLabel } from "@planethex/gen/star";
 import { ICO_EDGE_ANGLE, niceDistance } from "@planethex/ui/scale";
-import type { PlateDone, PlateJob } from "../bridge/world.worker";
+import { compactNumber } from "@planethex/gen/detail";
+import { latticeRefPosition } from "@planethex/grid/coord";
+import { faceWeights, ICO_FACES } from "@planethex/grid/icosahedron";
+import type { Planet } from "@planethex/planet";
+import type { Place, PlateDone, PlateJob } from "../bridge/world.worker";
 import type { Body } from "../shared/bodies";
 import { bodyAt } from "../shared/travel";
 import { starportOf } from "../shared/starport";
@@ -18,6 +22,7 @@ import type { Universe, World } from "../shared/universe";
 import { portOf } from "../shared/bodies";
 import { authorityOf, watchText } from "../shared/law";
 import { GOODS, banOf } from "../shared/trade/tables";
+import { SCAN_DAYS, SCAN_RANGE_KM, SCAN_TARGET, type lastScan } from "../shared/scan";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -110,6 +115,23 @@ const TILE = 256;
 const tiles = new Map<string, HTMLCanvasElement>();
 /** Where each world's starport falls on the net, net units (from the first tile drawn of it). */
 const ports = new Map<string, [number, number][]>();
+/** Each world's settlements (the surface worker's, from the first tile drawn of it), biggest first. */
+const places = new Map<string, Place[]>();
+/** The worlds whose detailed scan holds (scan.ts): their settlements are shown. Set by the station (showScans). */
+let scanned = new Set<string>();
+/** Paints the map on show, again (a scan has come in or gone stale). */
+let repaint: (() => void) | null = null;
+
+/** The worlds whose scan holds now: the map shows their settlements, repainted if that has changed. */
+export function showScans(seeds: readonly string[]): void {
+  const next = new Set(seeds);
+  if (next.size === scanned.size && [...next].every((s) => scanned.has(s))) return;
+  scanned = next;
+  repaint?.();
+}
+
+/** A world's settlements, once its first tile has been drawn: null until then. */
+export const placesOf = (seed: string): Place[] | null => places.get(seed) ?? null;
 
 /**
  * The world as PlanetHex maps it (ui/map.ts): the icosahedron's twenty faces unfolded into the zigzag net, every pixel
@@ -118,7 +140,7 @@ const ports = new Map<string, [number, number][]>();
  * moves the map and a double-click fits it again. Each level is drawn afresh at the detail its pixels can show, never by
  * stretching a picture, in tiles the surface worker draws one at a time, nearest the middle first, and that are kept.
  */
-export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null): void {
+export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null, notes: readonly Note[] = []): void {
   const box = root.querySelector<HTMLElement>(".planet-map");
   if (!box || g.ship.jump) return;
   const b = planetShown(g, bodies, pick);
@@ -203,14 +225,48 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = "#e8f0f8";
       ctx.strokeText(text, bx, by - t - 4 * dpr()); ctx.fillText(text, bx, by - t - 4 * dpr());
     }
+    // Its settlements, once a detailed scan has found them: a square and a name each (the starport has its own ring).
+    if (scanned.has(seed)) {
+      const s = 3.5 * dpr();
+      ctx.font = `${Math.round(11 * dpr())}px Segoe UI, sans-serif`;
+      for (const p of places.get(seed) ?? []) {
+        if (p.port) continue;
+        for (const [nx, ny] of p.at) {
+          const [x, y] = to(nx, ny);
+          if (x < -50 || y < -20 || x > w + 50 || y > h + 20) continue;
+          ctx.fillStyle = "#000"; ctx.fillRect(x - s - 1, y - s - 1, 2 * s + 2, 2 * s + 2);
+          ctx.fillStyle = POI_COLOUR.city; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
+          ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)";
+          ctx.strokeText(p.name, x + s * 2, y + s);
+          ctx.fillText(p.name, x + s * 2, y + s);
+        }
+      }
+    }
+    // The notes somebody put on it in PlanetHex, once scanned: a dot and a name each, in PlanetHex's colour for them.
+    if (scanned.has(seed)) {
+      const s = 4 * dpr();
+      ctx.font = `${Math.round(11 * dpr())}px Segoe UI, sans-serif`;
+      for (const n of notes) {
+        for (const [nx, ny] of n.at) {
+          const [x, y] = to(nx, ny);
+          if (x < -50 || y < -20 || x > w + 50 || y > h + 20) continue;
+          ctx.beginPath(); ctx.arc(x, y, s, 0, Math.PI * 2);
+          ctx.fillStyle = POI_COLOUR.comment; ctx.fill();
+          ctx.lineWidth = 1.5 * dpr(); ctx.strokeStyle = "#000"; ctx.stroke();
+          ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)";
+          ctx.strokeText(n.name, x + s * 2, y + s * 0.8);
+          ctx.fillText(n.name, x + s * 2, y + s * 0.8);
+        }
+      }
+    }
     // The starport: a ring and its name, wherever it falls on the net.
     const r = 7 * dpr();
     for (const [nx, ny] of ports.get(seed) ?? []) {
       const [x, y] = to(nx, ny);
       ctx.lineWidth = 2 * dpr();
       ctx.strokeStyle = "#000"; ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = "#ffd25a"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = "#ffd25a"; ctx.beginPath(); ctx.arc(x, y, r / 3, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = POI_COLOUR.starport; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = POI_COLOUR.starport; ctx.beginPath(); ctx.arc(x, y, r / 3, 0, Math.PI * 2); ctx.fill();
       ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
       ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)";
       ctx.strokeText(label, x + r * 1.6, y + r * 0.6);
@@ -240,8 +296,11 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
     const tv: NetView = { x: (tx * TILE) / v.px, y: (ty * TILE) / v.px, px: v.px };
     // The clouds thin as the map is zoomed in, gone by eight times, so a close view shows the ground.
     const cloudOpacity = Math.max(0, 1 - Math.log2(ZOOMS[state().level]!) / 3);
-    const job: PlateJob = { id: ++jobs, seed, uwp: b.uwp!, name: b.name, settings, width: TILE, height: TILE, view: tv, clouds: 0, net: true, mark: !ports.has(seed) && !!portOf(b), cloudOpacity };
-    if (job.mark) ports.set(seed, []);
+    // The first tile of a world also finds its starport and settlements.
+    const first = !ports.has(seed);
+    const job: PlateJob = { id: ++jobs, seed, uwp: b.uwp!, name: b.name, settings, width: TILE, height: TILE, view: tv, clouds: 0, net: true,
+      mark: first && !!portOf(b), places: first, cloudOpacity };
+    if (first) ports.set(seed, []);
     new Promise<PlateDone>((done) => { waiting.set(job.id, done); worker.postMessage(job); }).then((d) => {
       pending.delete(key);
       if (d.error || !d.colour) { box.innerHTML = `<p class="note">The surface couldn't be drawn: ${esc(d.error ?? "nothing came back")}.</p>`; return; }
@@ -252,6 +311,7 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       tiles.set(key, tile);
       if (tiles.size > 600) tiles.delete(tiles.keys().next().value!);
       if (job.mark) ports.set(seed, (d.marks ?? []).map(([x, y]) => [tv.x + x / tv.px, tv.y + y / tv.px]));
+      if (job.places) places.set(seed, d.places ?? []);
       paint();
       drawNext();
     });
@@ -298,7 +358,65 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
   watch.observe(box);
   size();
   showZoom();
+  repaint = paint;
   paint();
+}
+
+/** Where the station stands on a world's detailed scan: its last, one under way, how far off it is, and who would make it. */
+export interface ScanView { /** The world's notes from PlanetHex (notesOf). */ notes: readonly Note[]; last: ReturnType<typeof lastScan>; busy: boolean; km: number; op: string; dm: number; /** Landed on it, or below orbit: too close to see it whole. */ close: boolean }
+
+/** PlanetHex's colours for its points of interest (ui/globe.ts): the starport red, a city teal. */
+const POI_COLOUR = { starport: "#ff4d47", city: "#4fd1c5", comment: "#d7dde6" } as const;
+
+/** A note somebody put on the world in PlanetHex (a "comment" point of interest), and where it falls on the net. */
+export interface Note { name: string; text: string; at: [number, number][] }
+
+/** A face's corners on the net, by its place on the icosahedron (PlanetHex grid.ts netTriangle). */
+function netCorners(f: number): readonly (readonly [number, number])[] {
+  const { group, column: k } = ICO_FACES[f]!;
+  return group === "north-cap" ? [[k + 0.5, 0], [k, SQ], [k + 1, SQ]]
+    : group === "north-band" ? [[k, SQ], [k + 0.5, 2 * SQ], [k + 1, SQ]]
+    : group === "south-band" ? [[k + 0.5, 2 * SQ], [k + 1.5, 2 * SQ], [k + 1, SQ]]
+    : [[k + 1, 3 * SQ], [k + 1.5, 2 * SQ], [k + 0.5, 2 * SQ]];
+}
+
+/** The notes on a world saved in PlanetHex: its "comment" points of interest, placed on the net (twice on a seam). */
+export function notesOf(saved: Planet | undefined): Note[] {
+  return (saved?.pois ?? []).filter((p) => p.kind === "comment").map((p) => {
+    const v = latticeRefPosition(p.ref), at: [number, number][] = [];
+    for (let f = 0; f < 20; f++) {
+      const w = faceWeights(f, v);
+      if (!w || w.some((x) => x < -1e-6)) continue;
+      const [a, b, c] = netCorners(f);
+      at.push([w[0] * a![0] + w[1] * b![0] + w[2] * c![0], w[0] * a![1] + w[1] * b![1] + w[2] * c![1]]);
+    }
+    return { name: p.name, text: p.narrative, at };
+  });
+}
+
+const signed = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
+
+/**
+ * The detailed scan (scan.ts): the button to make one, one under way, or what a scan that holds has found (the
+ * world's settlements, biggest first).
+ */
+function scanHtml(b: Body, s: ScanView): string {
+  const head = `<h3>Detailed scan</h3>`;
+  if (s.busy) return `${head}<p class="soon">Scanning ${esc(b.name)}…</p>`;
+  if (s.last?.holds) {
+    const list = placesOf(b.seed!);
+    const found = list === null ? `<p class="note">Reading the scan…</p>`
+      : list.length ? `<dl>${list.map((p) => `<dt><span class="poi-key" style="background:${p.port ? POI_COLOUR.starport : POI_COLOUR.city}"></span>${p.port ? `Starport ${esc(portOf(b) ?? "")}` : esc(p.name)}</dt><dd>${p.people > 0 ? `about ${compactNumber(p.people)}` : "a few"}</dd>`).join("")}</dl>`
+      : `<p>No settlements: nobody lives there.</p>`;
+    const notes = s.notes.length ? `<dl class="notes">${s.notes.map((n) => `<dt><span class="poi-key" style="background:${POI_COLOUR.comment}"></span>${esc(n.name)}</dt>${n.text ? `<dd>${esc(n.text)}</dd>` : ""}`).join("")}</dl>` : "";
+    return `${head}<p class="m">Scanned ${s.last.date}; good until ${s.last.until}.</p>${found}${notes}`;
+  }
+  const far = s.km > SCAN_RANGE_KM, close = s.close;
+  return `${head}
+    ${s.last && !s.last.ok ? `<p class="loss">The scan on ${s.last.date} made nothing of it.</p>` : s.last ? `<p class="m">The scan of ${s.last.date} is out of date.</p>` : ""}
+    <p class="m">Routine (${SCAN_TARGET}+) Electronics (sensors), INT or EDU, 1D × 10 minutes: ${esc(s.op)} (DM${signed(s.dm)}). It shows the world's settlements on the map, for ${SCAN_DAYS} days.</p>
+    <p><button type="button" id="scan"${far || close ? " disabled" : ""}>Detailed scan</button>${close ? ` <span class="m">Too close: it is scanned from orbit, or from further out within sensor range.</span>`
+      : far ? ` <span class="m">Out of sensor range: get within ${SCAN_RANGE_KM.toLocaleString("en-GB")} km.</span>` : ""}</p>`;
 }
 
 /**
@@ -306,7 +424,7 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
  * (its Law Level, what can't be sold openly there, whose authority it is under and whether we're on its watch lists),
  * its travel zone; at a gas giant, skimming.
  */
-export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[]): string {
+export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[], scan: ScanView): string {
   if (g.ship.jump) return `<h2>Sensors</h2><p class="note">In jump space.</p>`;
   if (b.kind === "giant") return `<h2>Sensors</h2><h3>${esc(b.name)}</h3>${aboutHtml(u, here, system, bodies, b)}<p>${fuelScoops ? "The ship's fuel scoops can skim unrefined fuel from it, in orbit (Piloting)" : "The ship has no fuel scoops to skim it"}.</p>`;
   const main = !!b.main, cls = main ? here.uwp[0]! : portOf(b);
@@ -315,6 +433,7 @@ export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, 
   const banned = GOODS.filter((x) => !x.illegal && banOf(x, law) !== null).map((x) => x.name);
   const auth = authorityOf(here, u), watch = watchText(g, here);
   return `<h2>Sensors</h2>
+    ${b.uwp && b.seed ? scanHtml(b, scan) : ""}
     ${aboutHtml(u, here, system, bodies, b)}
     <h3>Starport</h3>
     ${cls && "ABCDEFGH".includes(cls) ? `<dl>

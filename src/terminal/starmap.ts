@@ -271,7 +271,29 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (scale === 30) scale = Math.min(w / 13, h / 19); // about a subsector across
     dirty = true;
+    showZoom();
   };
+
+  // The zoom slider, under the view buttons: as far out and in as the wheel goes, evenly in log space, about the middle
+  // of the map. The times shown are against a subsector across the map.
+  const MIN_SCALE = 5, MAX_SCALE = 140;
+  const zoomBox = document.createElement("label");
+  zoomBox.className = "map-zoom-ctl star-zoom";
+  zoomBox.innerHTML = `Zoom <input type="range" min="0" max="1000" step="1" aria-label="Zoom"> <output></output>`;
+  host.append(zoomBox);
+  for (const ev of ["pointerdown", "pointerup", "wheel"]) zoomBox.addEventListener(ev, (e) => e.stopPropagation());
+  const zoomIn = zoomBox.querySelector("input")!, zoomOut = zoomBox.querySelector("output")!;
+  const LO = Math.log(MIN_SCALE), HI = Math.log(MAX_SCALE);
+  function showZoom(): void {
+    if (document.activeElement !== zoomIn) zoomIn.value = String(Math.round(((Math.log(scale) - LO) / (HI - LO)) * 1000));
+    const z = scale / Math.max(1e-6, Math.min(w / 13, h / 19));
+    zoomOut.textContent = `×${z < 10 ? z.toFixed(1) : Math.round(z)}`;
+  }
+  zoomIn.addEventListener("input", () => {
+    scale = Math.exp(LO + (Number(zoomIn.value) / 1000) * (HI - LO));
+    dirty = true;
+    showZoom();
+  });
   const ro = new ResizeObserver(resize);
   ro.observe(host);
   resize();
@@ -515,13 +537,14 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     const mx = e.clientX - r.left, my = e.clientY - r.top;
     // Zoom about the pointer.
     const wx = cx + (mx - w / 2) / scale, wy = cy + (my - h / 2) / scale;
-    scale = Math.min(140, Math.max(5, scale * Math.pow(1.0015, -e.deltaY)));
+    scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale * Math.pow(1.0015, -e.deltaY)));
     cx = wx - (mx - w / 2) / scale; cy = wy - (my - h / 2) / scale;
     dirty = true;
+    showZoom();
   }, { passive: false });
 
   return {
-    dispose() { lastView = { at: here.at, cx, cy, scale }; cancelAnimationFrame(raf); ro.disconnect(); canvas.remove(); key.remove(); views.remove(); },
+    dispose() { lastView = { at: here.at, cx, cy, scale }; cancelAnimationFrame(raf); ro.disconnect(); canvas.remove(); key.remove(); views.remove(); zoomBox.remove(); },
     select(s, centre = false) {
       target = s && s !== here ? s : null;
       course = target ? courseTo(target) : null;

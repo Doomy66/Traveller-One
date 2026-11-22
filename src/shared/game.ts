@@ -7,7 +7,7 @@
  * for; the hour is the game's own, so bodies move as the hours pass.
  */
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR, dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
-import type { Universe } from "./universe";
+import { remarksOf, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
 import { progress, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
@@ -86,6 +86,8 @@ export interface Task {
   unrefined?: number;
   /** Other results, when done: a plotted jump, a fault fixed, spare parts used, hull mended, a line for the log. */
   plot?: ShipState["plot"];
+  /** A detailed sensor scan of a world (scan.ts), recorded when done: the world's seed and whether it found anything. */
+  scan?: { seed: string; ok: boolean };
   /** Can be finished on the way (plotting a jump): it doesn't stop the ship leaving, and is done when it sets off. */
   onTheWay?: boolean;
   fixFault?: string;
@@ -252,6 +254,8 @@ export interface ShipState {
   /** The jump the astrogator has plotted, and whether the plot is good. */
   /** to: the next jump's hex; dest: the system the course was plotted for (further, on a course of several jumps). */
   plot?: { to: string; dest?: string; target: string; ok: boolean; check: string; /** The Astrogation check's Effect: the jump's task chain DM (Core p157). */ effect?: number };
+  /** The last detailed sensor scan of each world scanned (scan.ts), by its seed: when, and whether it succeeded. */
+  scans?: { seed: string; date: string; ok: boolean }[];
   /** Skipping on debts (mortgage.ts): where she skipped from (and her name and refits then), and where she was last found. */
   skip?: { from: string; name: string; refit?: number; found?: string };
   /** Found by the bank's tracers: in which system, and when. */
@@ -667,6 +671,13 @@ export function cancelTasks(g: GameState, drop: (t: Task) => boolean): GameState
   return { ...moved, ship };
 }
 
+/** The ship's scans with those of finished tasks recorded (dated `date`), the latest of each world kept: none if none finished. */
+function scansAfter(scans: ShipState["scans"], done: readonly Task[], date: string): Pick<ShipState, "scans"> {
+  const now = done.filter((k) => k.scan).map((k) => ({ seed: k.scan!.seed, date, ok: k.scan!.ok }));
+  if (!now.length) return {};
+  return { scans: [...now, ...(scans ?? []).filter((s) => !now.some((x) => x.seed === s.seed))].slice(0, 200) };
+}
+
 /** Whether something the ship is busy with keeps it where it is (plotting a jump doesn't). */
 export function holdsShip(g: GameState): boolean {
   // A plot started before plots were marked to finish on the way counts as one too.
@@ -685,7 +696,7 @@ export function setOff(g: GameState, trip: Trip): GameState {
   const moved = later(g, ran);
   const plot = [...b.tasks].reverse().find((k) => k.plot)?.plot;
   const { busy: _done, ...ship } = moved.ship;
-  return { ...moved, ship: { ...ship, ...(plot ? { plot } : {}), trip,
+  return { ...moved, ship: { ...ship, ...(plot ? { plot } : {}), ...scansAfter(ship.scans, b.tasks, moved.date), trip,
     log: [...b.tasks.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500) } };
 }
 
@@ -739,6 +750,7 @@ export function settled(g: GameState): GameState | null {
       faults: (g.ship.faults ?? []).filter((f) => !fixed.has(f.id)),
       log: [...done.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500),
       ...(plot ? { plot } : {}),
+      ...scansAfter(g.ship.scans, done, at.date),
     };
     // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
     const hudDone = done.filter((k) => k.hud && k.log).map((k) => k.log!);
@@ -855,7 +867,12 @@ export function loadGameText(text: string): void {
   try { localStorage.setItem(NEW_GAME_KEY, String(Date.now())); } catch { /* no storage */ }
 }
 
-/** The saved state, or a new game at Regina (else the first class A port). */
+/**
+ * The saved state, or a new game at the sector's most populous Rich capital with a class A port (a subsector, domain
+ * or sector capital by its published remarks: Cp, Cx, Cs; Rich by its remarks or its trade codes): Regina, in the
+ * Spinward Marches. Without one, its most populous class A port; else its most populous world. Population is the
+ * profile's digit, then the PBG's multiplier.
+ */
 export function startState(u: Universe): GameState {
   const saved = readGame();
   if (saved && u.byHex.has(saved.at)) {
@@ -868,7 +885,14 @@ export function startState(u: Universe): GameState {
     }
     return saved;
   }
-  const start = u.byHex.get("1910") ?? u.worlds.find((w) => w.profile.starport === "A") ?? u.worlds[0]!;
+  const people = (w: World) => w.profile.population * 10 + w.pbg.multiplier;
+  const most = (ws: readonly World[]) => ws.reduce<World | undefined>((a, w) => (!a || people(w) > people(a) ? w : a), undefined);
+  const portA = u.worlds.filter((w) => w.profile.starport === "A");
+  const richCapital = (w: World) => {
+    const r = remarksOf(u, w);
+    return r.some((x) => x === "Cp" || x === "Cx" || x === "Cs") && (r.includes("Ri") || w.trade.some((t) => t.code === "Ri"));
+  };
+  const start = most(portA.filter(richCapital)) ?? most(portA) ?? most(u.worlds)!;
   // A new game starts docked at the highport where there is one.
   const loc: Location = starportOf(start.uwp, start.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
   // The crew are paid four weeks after the game begins, and every four weeks after.

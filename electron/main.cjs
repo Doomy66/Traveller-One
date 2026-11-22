@@ -1,7 +1,7 @@
 // Electron main process: the bridge on the primary monitor, the terminal on
 // the second one if there is one. With one monitor the bridge shows the
 // terminal over itself instead (handled in the page).
-const { app, BrowserWindow, screen, ipcMain, dialog } = require("electron");
+const { app, BrowserWindow, screen, ipcMain, dialog, shell } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { universePath } = require("./universe-path.cjs");
@@ -126,13 +126,22 @@ app.whenReady().then(() => {
   }
 });
 
-// The PlanetHex document the game is played in.
+// The PlanetHex document the game is played in; null where the file isn't there (a first run fetches the sector).
 ipcMain.handle("read-universe", async () => {
   const file = universePath();
-  return { path: file, text: await fs.readFile(file, "utf8") };
+  try {
+    return { path: file, text: await fs.readFile(file, "utf8") };
+  } catch (err) {
+    if (err && err.code === "ENOENT") return null;
+    throw err;
+  }
 });
 
 ipcMain.handle("has-second-screen", () => secondDisplay() !== undefined);
+
+// The sister apps, opened in the player's own browser (where their file pickers work): only these, by name.
+const APPS = { planethex: "https://doomy66.github.io/PlanetHex/", chargen: "https://doomy66.github.io/Traveller-Char-Gen/" };
+ipcMain.on("open-app", (_e, which) => { if (Object.hasOwn(APPS, which)) void shell.openExternal(APPS[which]); });
 
 // Saved games: files the player keeps, in Documents\TravellerOne unless they choose elsewhere.
 const savesFolder = () => path.join(app.getPath("documents"), "TravellerOne");

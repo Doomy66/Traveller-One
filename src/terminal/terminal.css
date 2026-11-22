@@ -422,6 +422,15 @@ table.shipdetail .sub { display: block; color: var(--dim); font-size: 11px; }
 .map-help label { display: flex; gap: 8px; align-items: center; }
 .map-help input.map-zoom { width: 220px; accent-color: var(--accent); }
 .map-help output { min-width: 3.5em; color: var(--accent); font-variant-numeric: tabular-nums; }
+/* The maps' zoom sliders, over their top right corners (systemview.ts, starmap.ts). */
+.map-zoom-ctl { position: absolute; top: 10px; right: 12px; z-index: 1; display: flex; gap: 8px; align-items: center; font-size: 12px;
+  color: var(--dim); padding: 4px 10px; background: rgba(2, 6, 12, 0.7); border: 1px solid var(--line); }
+.map-zoom-ctl input { width: 180px; accent-color: var(--accent); }
+.map-zoom-ctl output { min-width: 4em; color: var(--accent); font-variant-numeric: tabular-nums; }
+/* On the star map, under its view buttons. */
+.map-zoom-ctl.star-zoom { top: 52px; right: 10px; z-index: 2; border-radius: 6px; }
+/* A settlement's colour on the map, by its name in the scan's list (PlanetHex's: starport red, city teal). */
+.poi-key { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border: 1px solid #000; vertical-align: 1px; }
 .view .planet-map canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: transparent; }
 .planet-said { line-height: 1.5; }
 .weapons-plot { position: relative; min-height: 0; }

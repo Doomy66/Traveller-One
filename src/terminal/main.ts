@@ -1,13 +1,13 @@
 import { chance as chance2D, handOf, UNTRAINED } from "../shared/skills";
 import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
-import { STATIONS, station, type StationId } from "../shared/stations";
-import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, storeUniverse, clearStoredUniverse, storedUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
+import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
+import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
 import { subsectorLetter } from "@planethex/location";
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
-import { clearOf, clearFrom, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, type Location, type Path, type Trip } from "../shared/travel";
+import { clearOf, clearFrom, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
 import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, type Target, type Chase } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { lurk, LURKING } from "../shared/lurk";
@@ -19,7 +19,7 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed } from "../shared/game";
+import { addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
@@ -49,7 +49,7 @@ import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeB
 import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, aboard, reviveChance, type Passage } from "../shared/trade/passengers";
 import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents";
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
-import { dayOf } from "../shared/universe";
+import { dayOf, savedWorldOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
 import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, SPARE_SEATS, bridgeForShip, bridgeOf } from "../shared/bridges";
@@ -72,7 +72,8 @@ import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import { kmText } from "../shared/distance";
 import { scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
 import { helpHtml, helpContents } from "./help";
-import { planetHtml, drawPlanetMap, planetShown, planetSideHtml, bodiesHtml } from "./planetview";
+import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, type ScanView } from "./planetview";
+import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
 
 /**
@@ -83,6 +84,8 @@ const params = new URLSearchParams(location.search);
 const embedded = params.get("embedded") === "1";
 const tabs = document.getElementById("tabs")!;
 const content = document.getElementById("content")!;
+/** What the universe's loading is doing (a first run fetches the sector: universe.ts), shown until it is read. */
+let universeNote = "Reading the universe…";
 const closeBtn = document.getElementById("close") as HTMLButtonElement;
 const where = document.getElementById("where")!;
 const pauseBtn = document.getElementById("pause") as HTMLButtonElement;
@@ -196,7 +199,7 @@ function showStation(id: Tab | null): void {
   }
   if (!universe || !game) {
     content.className = "standby";
-    content.textContent = "Reading the universe…";
+    content.textContent = universeNote;
     return;
   }
   unmount = PANELS[id]();
@@ -2463,7 +2466,8 @@ function gunnery(): () => void {
       const g = game!, { system, names } = systemOfWorld(u, here, g.date, g.hour);
       const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
       sheet.innerHTML = planetHtml(u, here, g, system, bodies, planetPick);
-      drawPlanetMap(sheet, g, system, bodies, planetPick);
+      const shown = planetShown(g, bodies, planetPick);
+      drawPlanetMap(sheet, g, system, bodies, planetPick, notesOf(shown.seed ? savedWorldOf(u, here, shown.seed) : undefined));
     }
   };
   wireTraining(sheet, () => { if (gunSheet === "training") sheet.innerHTML = trainingHtml(); });
@@ -2560,8 +2564,30 @@ function gunnery(): () => void {
   const showSide = (id: string | null) => {
     // Each tab's own right panel and lower strip.
     if (gunSheet === "planet") {
-      const { system, bodies } = systemNow(), shown = planetShown(game!, bodies, planetPick);
-      writeLive(side, planetSideHtml(u, here, game!, shown, SHIP.fuelScoops, system, bodies), sideShape);
+      const g = game!, { system, bodies } = systemNow(), shown = planetShown(g, bodies, planetPick);
+      // The detailed scan (scan.ts): the worlds whose scan holds show their settlements on the map.
+      showScans(bodies.filter((b) => b.seed && lastScan(g.ship.scans, b.seed, g.date)?.holds).map((b) => b.seed!));
+      const seed = shown.seed ?? "", op = sensorOperator(crew);
+      const opHand = op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["INT", "EDU"] }) : null;
+      const sensorsDM = SHIP.sensorDM + ((g.ship.quirks ?? []).includes("sensors") ? -1 : 0) + moraleDM(g);
+      const centre = ourState(g, system, bodies, shown.key).p, km = Math.max(0, Math.hypot(centre[0], centre[1]) - shown.diameterKm / 2);
+      // Scanned from orbit or further out, never closer: docked at its highport is in orbit; landed on it, or on the way
+      // down below orbit, is too close.
+      const loc = g.ship.loc, docked = !g.ship.trip && loc.mode === "docked" && planetHere(g, bodies) === shown;
+      const scan: ScanView = {
+        notes: notesOf(seed ? savedWorldOf(u, here, seed) : undefined),
+        last: lastScan(g.ship.scans, seed, g.date),
+        busy: (g.ship.busy?.tasks ?? []).some((t) => t.scan?.seed === seed),
+        km, close: !docked && km < ORBIT_KM / 2,
+        op: opHand?.name ?? "nobody", dm: (opHand?.dm ?? UNTRAINED) + sensorsDM,
+      };
+      if (writeLive(side, planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan), sideShape)) {
+        side.querySelector<HTMLButtonElement>("#scan")?.addEventListener("click", () => {
+          const g2 = game!, s = worldScan(shown.name, crew, SHIP.sensorDM, (g2.ship.quirks ?? []).includes("sensors"), moraleDM(g2));
+          const line = `${s.check}: ${s.ok ? "its settlements are on the Planet map" : "nothing to be made of it"}.`;
+          writeGame(addTask(g2, { label: `Scanning ${shown.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok }, onTheWay: true, hud: true, log: `${g2.date} ${line}` }));
+        });
+      }
       if (writeLive(status, game!.ship.jump ? `<p class="note">In jump space.</p>` : bodiesHtml(game!, bodies, shown), lowShape)) {
         for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; showSheet(); showSide(gunTarget); });
       }
@@ -2759,7 +2785,7 @@ function office(): () => void {
     <p>${settings.poolCredits ? `The crew's mustering-out cash bought them <b>${Math.round(crewPart(g) * 100)}%</b> of the ship's account (a unit is worth Cr${unitValue(g).toFixed(2)}). Each takes their part of the account with them when they leave, profit or loss.` : "The crew keep their mustering-out cash: pooling credits is off."}</p>
     </div>
     <div class="otab" data-otab-panel="crew"${shown("crew")}>
-    <h3 class="top">Crew</h3>
+    <h3 class="top">Crew <button type="button" class="small" data-app="chargen">Open CharGen</button></h3>
     <table class="crew"><tr><th>Post</th><th>Name</th><th>Species</th><th class="num">Age</th><th>UPP</th><th class="num">Post skill</th><th class="num">Cr / 4 weeks</th><th></th></tr>
       ${roster.slots.map((s, k) => {
         const remove = s.locked ? "" : `<button type="button" class="small" data-removerole="${s.extra}" title="Remove this added role">Remove role</button>`;
@@ -3534,7 +3560,8 @@ function gameSettings(): string {
       <p class="m">Universe: <b>${esc(u.name)}</b> · ${esc(u.path)}</p>
       <button type="button" class="small" id="g-loaduni">Load a PlanetHex file…</button>
       <input type="file" id="g-unifile" accept=".sector,.subsector,.json" hidden>
-      <button type="button" class="small" id="g-defaultuni" hidden>Use the default file</button>
+      <button type="button" class="small" id="g-tmuni">Import from Traveller Map…</button>
+      <button type="button" class="small" data-app="planethex">Open PlanetHex</button>
       <label class="row">Subsector <select id="g-sub">${letters.map((l) => `<option value="${l}" ${l === subsectorLetter(here.hex) ? "selected" : ""}>${l} · ${esc(u.subsectorNames.get(l) ?? "")}</option>`).join("")}</select></label>
       <label class="row">System <select id="g-sys"></select></label>
       <label class="row">Place <select id="g-place"></select></label>
@@ -3556,7 +3583,7 @@ function gameSettings(): string {
     </fieldset>
     <fieldset><legend>New game</legend>
       <button type="button" class="act" id="g-new">Start a new game</button>
-      <p class="m">The ship, its crew, the money and the voyage so far are lost: a new game begins at Regina in a Far Trader with a newly rolled crew. Settings and the universe file are kept.</p>
+      <p class="m">The ship, its crew, the money and the voyage so far are lost: a new game begins in a Far Trader with a newly rolled crew, at the sector's most populous rich capital with a class A starport (Regina, in the Spinward Marches). Settings and the universe file are kept.</p>
     </fieldset>`;
 }
 
@@ -3693,7 +3720,6 @@ ${SHIP.name}, its crew, its money and everything done so far will be lost. This 
   // Universe: a PlanetHex file, kept for both windows.
   const uniFile = $<HTMLInputElement>("g-unifile");
   $("g-loaduni").addEventListener("click", () => uniFile.click());
-  void storedUniverse().then((s) => { $("g-defaultuni").hidden = !s; }).catch(() => {});
   uniFile.addEventListener("change", async () => {
     const f = uniFile.files?.[0];
     if (!f) return;
@@ -3704,9 +3730,19 @@ ${SHIP.name}, its crew, its money and everything done so far will be lost. This 
       location.reload();
     } catch (err) { showMessage(errText(err)); }
   });
-  $("g-defaultuni").addEventListener("click", async () => {
-    await clearStoredUniverse();
-    location.reload();
+  // A published sector picked from travellermap.com's list, this one picked to begin with, or a file of the player's own
+  // (universe.ts pickUniverse).
+  $<HTMLButtonElement>("g-tmuni").addEventListener("click", async (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    btn.disabled = true;
+    try {
+      const got = await pickUniverse((t) => showMessage(t, false), u.name);
+      if (!got) return;
+      moveInto(fromText(got.text, got.path));
+      await storeUniverse(got.path, got.text);
+      location.reload();
+    } catch (err) { showMessage(`Could not import from travellermap.com: ${errText(err)}`); }
+    finally { btn.disabled = false; }
   });
   // Quirks: ticked on or off. An upgraded computer is in the design; concealed compartments can't go with goods in them.
   b.querySelectorAll<HTMLInputElement>("input[data-quirk]").forEach((box) => box.addEventListener("change", () => {
@@ -3752,15 +3788,23 @@ function moneyInput(box: HTMLInputElement, commit: (v: number) => void): void {
   });
 }
 
-/** Put the ship somewhere in a new universe: the same hex if it has a world there, else its first class A port. */
+/**
+ * A new universe file without the ship's world at her hex (no world there, or another: a different sector has its own
+ * at the same hex numbers): she is put in empty space, clear of the jump shadow of the nearest world it has (the game has no empty hexes to be in), with anything under way dropped, and the player told
+ * so (the bridge HUD, the log, and the terminal once it has reloaded): they can move her on Settings, under Where.
+ */
+const MOVED_NOTE_KEY = "traveller1.movedNote";
 function moveInto(nu: Universe): void {
   const g = game!;
-  if (nu.byHex.has(g.at)) return;
-  const w = nu.worlds.find((x) => x.profile.starport === "A") ?? nu.worlds[0];
+  const old = universe?.byHex.get(g.at), there = nu.byHex.get(g.at);
+  if (there && (!old || there.name === old.name)) return;
+  const w = old ? [...nu.worlds].sort((a, b) => parsecs(old, a) - parsecs(old, b))[0] : nu.worlds[0];
   if (!w) throw new Error("That file has no worlds in it.");
-  const { trip: _t, jump: _j, plot: _p, ...ship } = g.ship;
-  const loc: Location = starportOf(w.uwp, w.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
-  writeGame({ ...g, at: w.at, ship: { ...ship, loc } });
+  const { trip: _t, jump: _j, plot: _p, combat: _c, chase: _ch, target: _tg, ...ship } = g.ship;
+  const loc: Location = { mode: "clear", body: "main" };
+  const note = `The new map doesn't have ${old ? old.name : "her world"} at hex ${g.at}, so the ship is in empty space, clear of ${w.name}'s jump shadow. To put her somewhere else, use Settings, under Where.`;
+  sessionStorage.setItem(MOVED_NOTE_KEY, note);
+  writeGame(withHud({ ...g, at: w.at, ship: { ...ship, loc, log: [`${g.date} ${note}`, ...(ship.log ?? [])].slice(0, 500) } }, [note], true));
 }
 
 function settingsPanel(): () => void {
@@ -3829,6 +3873,15 @@ function settingsPanel(): () => void {
 const PANELS: Record<StationId, () => () => void> = { astrogation, piloting, comms, gunnery, engineering, office };
 
 // ---- Wiring ---------------------------------------------------------------
+
+// PlanetHex and CharGen (the Where settings, the Crew tab): opened in the system's browser, or a new tab in a plain one.
+document.addEventListener("click", (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-app]");
+  const which = btn?.dataset.app as SisterApp | undefined;
+  if (!which || !(which in SISTER_APPS)) return;
+  if (window.traveller?.openApp) window.traveller.openApp(which);
+  else window.open(SISTER_APPS[which].url, "_blank", "noopener");
+});
 
 window.addEventListener("keydown", (e) => {
   // Typing in a box (tons, names, dates, a search): the keys are the box's, not shortcuts.
@@ -4028,7 +4081,7 @@ const showPay = () => {
   payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => { const next = payMaintenance(game!); if (next) writeGame(next); });
 };
 
-loadUniverse().then(async (u) => {
+loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "standby"; content.textContent = t; } }).then(async (u) => {
   universe = u;
   game = startState(u);
   // An old save's single record of the law goes to the authority where it began (law.ts).
@@ -4065,6 +4118,10 @@ loadUniverse().then(async (u) => {
   upkeep();
   show(current);
   showPay();
+  // Moved into empty space by a new universe file (moveInto): said once, now the terminal has reloaded, on Settings
+  // where the file was loaded (and where she can be moved).
+  const moved = sessionStorage.getItem(MOVED_NOTE_KEY);
+  if (moved) { sessionStorage.removeItem(MOVED_NOTE_KEY); show("settings"); showMessage(moved, false); }
   // A pooling setting changed (from the settings page, when there is one): put in or pay back.
   window.addEventListener("storage", (e) => { if (e.key === SETTINGS_KEY) { poolFunds(); show(current); } });
   // Developing: start a real pirate attack from the console (window.__pirates()).

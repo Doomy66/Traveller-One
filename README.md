@@ -19,7 +19,9 @@ It needs these beside it:
 - A PlanetHex `.sector` or `.subsector` file to play in. By default
   `%USERPROFILE%\OneDrive\Games\Traveller\PlanetHex.Saves\Spinward Marches.sector`;
   set `TRAVELLER_UNIVERSE` to use another. The file is read from disk and never copied
-  into this repository.
+  into this repository. Without one, the first run asks which published sector to play in
+  (the Spinward Marches to begin with), fetches it from travellermap.com (as PlanetHex's
+  importer does) and keeps it on the player's machine.
 
 ```bash
 npm install

@@ -84,7 +84,34 @@ export function mountSystemView(
   const view = { cx: 0, cy: 0, scale: 1, angle: 0, tilt: 0 };
   // Eased towards these, so zooming and centring glide.
   const goal = { ...view };
-  const fitSystem = () => { goal.cx = 0; goal.cy = 0; goal.scale = (Math.min(w, h) * 0.46) / (maxAu * 1.05); };
+  /** Pixels per AU with the whole system in view. */
+  const fitScale = () => (Math.min(w, h) * 0.46) / (maxAu * 1.05);
+  const fitSystem = () => { goal.cx = 0; goal.cy = 0; goal.scale = fitScale(); };
+  /** The closest the map zooms in, pixels per AU. */
+  const MAX_SCALE = 5e8;
+
+  // The zoom slider, over the map's top right corner: from half the whole system to as close as the wheel goes, evenly
+  // in log space, about the middle of the view; it follows the wheel, a double-click and the keys. The times shown are
+  // against the whole system in view.
+  const zoomBox = document.createElement("label");
+  zoomBox.className = "map-zoom-ctl";
+  zoomBox.innerHTML = `Zoom <input type="range" min="0" max="1000" step="1" aria-label="Zoom"> <output></output>`;
+  host.append(zoomBox);
+  const zoomIn = zoomBox.querySelector("input")!, zoomOut = zoomBox.querySelector("output")!;
+  const zoomRange = () => { const lo = Math.log(fitScale() / 2), hi = Math.log(MAX_SCALE); return { lo, hi: Math.max(hi, lo + 1) }; };
+  let sliding = false;
+  zoomIn.addEventListener("pointerdown", () => { sliding = true; });
+  zoomIn.addEventListener("pointerup", () => { sliding = false; });
+  zoomIn.addEventListener("input", () => {
+    const { lo, hi } = zoomRange();
+    goal.scale = Math.exp(lo + (Number(zoomIn.value) / 1000) * (hi - lo));
+  });
+  const showZoom = () => {
+    const { lo, hi } = zoomRange(), z = goal.scale / fitScale();
+    if (!sliding && document.activeElement !== zoomIn) zoomIn.value = String(Math.round(((Math.log(goal.scale) - lo) / (hi - lo)) * 1000));
+    const text = `×${z < 10 ? z.toFixed(1) : Math.round(z).toLocaleString("en-GB")}`;
+    if (zoomOut.textContent !== text) zoomOut.textContent = text;
+  };
 
   /** Map (AU) to screen. */
   const project = (x: number, y: number): [number, number] => {
@@ -164,6 +191,7 @@ export function mountSystemView(
     view.scale = Math.exp(Math.log(view.scale) + (Math.log(goal.scale) - Math.log(view.scale)) * k);
     view.angle += (goal.angle - view.angle) * k;
     view.tilt += (goal.tilt - view.tilt) * k;
+    showZoom();
 
     ctx.clearRect(0, 0, w, h);
     // Labels drawn this frame (bodies first), so traffic names keep clear of them.
@@ -523,7 +551,7 @@ export function mountSystemView(
     const mx = e.clientX - r.left, my = e.clientY - r.top;
     // Zoom about the pointer: keep the map point under it where it is.
     const [ax, ay] = unproject(mx, my);
-    view.scale = goal.scale = Math.max(1, Math.min(5e8, goal.scale * Math.pow(1.0018, -e.deltaY)));
+    view.scale = goal.scale = Math.max(1, Math.min(MAX_SCALE, goal.scale * Math.pow(1.0018, -e.deltaY)));
     const [bx, by] = unproject(mx, my);
     view.cx = goal.cx = goal.cx + (ax - bx);
     view.cy = goal.cy = goal.cy + (ay - by);
@@ -536,6 +564,6 @@ export function mountSystemView(
 
   return () => {
     if (opts.keep) kept = { key: opts.keep, view: { ...goal } };
-    cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener("keydown", keys); canvas.remove();
+    cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener("keydown", keys); canvas.remove(); zoomBox.remove();
   };
 }

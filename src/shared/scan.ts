@@ -21,6 +21,12 @@
 import type { Contact, RangeBand } from "./traffic";
 import { contactShip } from "./combat/targets";
 import { randomFrom } from "./combat/game";
+import { sensorOperator } from "./traffic";
+import type { CrewMember } from "./crew";
+import { handOf, handDMs, nobody } from "./skills";
+import { check, describeCheck, spanD } from "./rules";
+import { addDays } from "./game";
+import { dayOf } from "./universe";
 
 export type Detail = "None" | "Minimal" | "Limited" | "Full";
 export type SensorKind = "visual" | "thermal" | "em" | "active" | "passive" | "nas" | "densitometer";
@@ -94,4 +100,45 @@ export function scanOf(c: Contact, band: RangeBand, kinds: readonly SensorKind[]
     else if (d === "Minimal") lines.push({ label: "Aboard", text: n ? "people aboard" : "nobody" });
   }
   return { level, by, lines };
+}
+
+/* A world's detailed scan ------------------------------------------------------------------------------------------ */
+
+/**
+ * A detailed sensor scan of a world (Core p67, Electronics (sensors): "Making a Detailed Sensor Scan", Routine (6+),
+ * 1D x 10 minutes, INT or EDU), by the sensor operator, else whoever is best at Electronics (sensors). Its DMs are
+ * the operator's, the sensor suite's (Core p181), the damaged-sensors quirk's, and the crew's morale. A success
+ * shows the world's settlements on its map: where PlanetHex puts them and what they are called (house rule: the
+ * book gives the check, not what it finds; the cities are what a world's surface shows of its people).
+ *
+ * It has to be within sight: the Sensor Target table (Core p160) shows nothing past Very Long range, so the ship
+ * must be within 50,000 km of the world's surface; and it is made from orbit or further out, never closer (landed,
+ * the ship sees only what is round it). What it found is good for 28 days (house rule): after that the
+ * picture is old and the scan wants doing again.
+ */
+export const SCAN_TARGET = 6;
+export const SCAN_RANGE_KM = 50_000;
+export const SCAN_DAYS = 28;
+
+export interface WorldScan { ok: boolean; check: string; minutes: number; who: string }
+
+export function worldScan(world: string, crew: readonly CrewMember[], sensorDM: number, damaged: boolean, crewDM: number): WorldScan {
+  const op = sensorOperator(crew);
+  const hand = op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["INT", "EDU"] }) : nobody("Electronics");
+  const c = check(`Detailed sensor scan of ${world} (${hand.name})`, SCAN_TARGET, [
+    ...handDMs(hand),
+    { label: "sensors", dm: sensorDM },
+    { label: "damaged sensors", dm: damaged ? -1 : 0 },
+    { label: "crew unpaid", dm: crewDM },
+  ]);
+  return { ok: c.success, check: describeCheck(c), minutes: spanD(1) * 10, who: hand.name };
+}
+
+/** The last scan of a world: when, whether it succeeded, and until when a success holds (28 days on). */
+export function lastScan(scans: readonly { seed: string; date: string; ok: boolean }[] | undefined, seed: string, today: string):
+  { date: string; ok: boolean; until: string; holds: boolean } | null {
+  const s = (scans ?? []).find((x) => x.seed === seed);
+  if (!s) return null;
+  const until = addDays(s.date, SCAN_DAYS);
+  return { date: s.date, ok: s.ok, until, holds: s.ok && dayOf(today) <= dayOf(until) };
 }

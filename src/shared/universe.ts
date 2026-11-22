@@ -8,13 +8,17 @@
  */
 import { parseSectorDoc, sectorOf, type SectorDoc } from "@planethex/sector";
 import { parseSubsectorDoc, savedSystem, subsectorOf, type SubsectorDoc } from "@planethex/subsector";
-import { newSystemDoc, systemOf } from "@planethex/system";
+import { newSystemDoc, savedWorld, systemOf } from "@planethex/system";
+import type { Planet } from "@planethex/planet";
 import { namesOf, type StarSystem, type SystemNames } from "@planethex/gen/system";
 import { pbgOf, type Route, type SubsectorWorld } from "@planethex/gen/subsector";
 import { starsFor, starsLabel } from "@planethex/gen/star";
 import { hexDistance, subsectorLetter } from "@planethex/location";
 import type { BorderPath, ChartedMap } from "@planethex/charted-map";
 import { dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
+import { fetchCatalogue, fetchMetadata, fetchSectorTable, MILIEU, type CataloguedSector } from "@planethex/io/travellermap";
+import { importSector } from "@planethex/io/charted";
+import { chooseSector } from "./firstrun";
 
 export type World = SubsectorWorld;
 
@@ -40,21 +44,79 @@ export interface Universe {
 
 let loading: Promise<Universe> | null = null;
 
-/** The universe, read once per page. */
-export function loadUniverse(): Promise<Universe> {
-  loading ??= read().then(({ path, text }) => fromText(text, path));
+/**
+ * The universe, read once per page. `say` hears what is happening while it takes a while (a first run, fetching the
+ * sector from travellermap.com).
+ */
+export function loadUniverse(say: (text: string) => void = () => {}): Promise<Universe> {
+  loading ??= read(say).then(({ path, text }) => fromText(text, path));
   return loading;
 }
 
-async function read(): Promise<{ path: string; text: string }> {
-  // A file loaded on the Settings tab comes first.
+async function read(say: (text: string) => void): Promise<{ path: string; text: string }> {
+  // A file loaded on the Settings tab (or fetched on a first run) comes first.
   const stored = await storedUniverse().catch(() => null);
   if (stored) return stored;
+  // Then the default file on disk, where there is one.
+  const local = await defaultFile().catch(() => null);
+  if (local) return local;
+  // A first run with neither: a sector the player picks, from travellermap.com, kept for next time.
+  return fetchDefaultSector(say);
+}
+
+/** The default universe file, or null where there is none: from Electron, or the dev server in a plain browser. */
+async function defaultFile(): Promise<{ path: string; text: string } | null> {
   if (window.traveller) return window.traveller.readUniverse();
-  // Browser-only mode: the dev server hands the file over.
   const res = await fetch("/universe");
-  if (!res.ok) throw new Error(`No universe file: ${await res.text()}`);
+  if (!res.ok || !/json/.test(res.headers.get("Content-Type") ?? "")) return null;
   return { path: decodeURIComponent(res.headers.get("X-Universe-Path") ?? "universe"), text: await res.text() };
+}
+
+/** The sector picked to begin with on a first run, by its travellermap.com abbreviation. */
+const DEFAULT_SECTOR = "Spin";
+
+/**
+ * The first run's universe (pickUniverse), kept for next time as if loaded on Settings. A published sector's data is
+ * Mongoose Publishing's, published on travellermap.com under their Fair Use Policy, and is not ours to ship: the game
+ * carries no sector, and what is fetched stays on the player's machine.
+ */
+async function fetchDefaultSector(say: (text: string) => void): Promise<{ path: string; text: string }> {
+  try {
+    const got = await pickUniverse((t) => say(`First run: ${t}`), DEFAULT_SECTOR, false);
+    if (!got) throw new Error("nothing was chosen");
+    await storeUniverse(got.path, got.text);
+    return got;
+  } catch (err) {
+    throw new Error(`There is no universe file yet, and the sector couldn't be fetched from travellermap.com (${err instanceof Error ? err.message : String(err)}). Check the internet connection and start again.`);
+  }
+}
+
+/**
+ * The universe the player picks (firstrun.ts): one of the published sectors travellermap.com lists (`start`, a
+ * travellermap.com abbreviation or a sector's name, picked to begin with), fetched and made into a PlanetHex sector
+ * document as PlanetHex's own importer does (ui/importer.ts: the official catalogue, the sector's world table and its
+ * metadata, io/charted.ts importSector); or a PlanetHex file of their own. With travellermap.com out of reach, only a
+ * file can be picked. Its text, not yet kept: the first run keeps it, and so does Settings once the ship has a place in
+ * it. Null if the player thought better of it (`cancellable`: not on a first run).
+ */
+export async function pickUniverse(say: (text: string) => void, start: string, cancellable = true): Promise<{ path: string; text: string } | null> {
+  say("Asking travellermap.com which sectors there are…");
+  let sectors: CataloguedSector[] = [], offline = "";
+  try {
+    sectors = await fetchCatalogue();
+  } catch (err) {
+    offline = `travellermap.com can't be reached (${err instanceof Error ? err.message : String(err)}), so only a file of your own can be picked. Check the internet connection and start again to see the published sectors.`;
+  }
+  say("Choose a sector.");
+  const first = sectors.find((s) => s.abbreviation === start || s.name === start) ?? sectors.find((s) => s.abbreviation === DEFAULT_SECTOR) ?? sectors[0];
+  const chosen = await chooseSector(sectors, first?.abbreviation ?? "", cancellable, (text, name) => void fromText(text, name), offline);
+  if (!chosen) return null;
+  if (chosen.kind === "file") return { path: chosen.name, text: chosen.text };
+  const sector = chosen.sector;
+  say(`Fetching ${sector.name} from travellermap.com…`);
+  const [table, meta] = await Promise.all([fetchSectorTable(sector.abbreviation), fetchMetadata(sector.abbreviation)]);
+  const { doc } = importSector(table.rows, { origin: "travellermap", sector: sector.name, abbreviation: sector.abbreviation, x: sector.x, y: sector.y, milieu: MILIEU }, meta);
+  return { path: `${sector.name} (travellermap.com)`, text: JSON.stringify(doc) };
 }
 
 // ---- A universe file loaded on the Settings tab -------------------------------
@@ -184,6 +246,27 @@ export function systemOfWorld(u: Universe, w: World, date: string, hour = 0): Sy
   const view = { system, names: namesOf(system, w.name) };
   systems.set(key, view);
   return view;
+}
+
+/**
+ * A world of a system as somebody worked it up in PlanetHex and saved it in the universe document (its system carries
+ * it, by seed: PlanetHex AppSpec 4.1.2), with what they wrote on it: its points of interest, its notes among them.
+ * Undefined for a world nobody has touched.
+ */
+export function savedWorldOf(u: Universe, w: World, seed: string): Planet | undefined {
+  const doc = u.subsectorDocs.get(subsectorLetter(w.hex));
+  const sys = doc && savedSystem(doc, w.at);
+  return sys ? savedWorld(sys, seed) : undefined;
+}
+
+/**
+ * A world's published remarks (the T5 Second Survey's: "Ri Pa Ph An Cp" for Regina), as PlanetHex's import keeps them,
+ * in its hex's note in the sector document ("Published remarks: ..."; io/charted.ts). None for a generated world.
+ */
+export function remarksOf(u: Universe, w: World): string[] {
+  const note = u.subsectorDocs.get(subsectorLetter(w.hex))?.overrides.find((o) => o.at === w.at)?.note ?? "";
+  const m = /Published remarks:\s*(.*)/.exec(note);
+  return m ? m[1]!.trim().split(/\s+/) : [];
 }
 
 /** Days since the PlanetHex epoch for an imperial date string. */

@@ -17,6 +17,7 @@ import { buildSurface, shaderFor } from "@planethex/surface";
 import { cloudAt } from "@planethex/gen/cloud";
 import { locate, faceWeights, ICO_FACES, ICO_VERTICES } from "@planethex/grid/icosahedron";
 import { starportSite } from "@planethex/gen/site";
+import { populationShares, settlementCount, settlementNames, settlementSites } from "@planethex/gen/settle";
 import { openHeightField, type OpenHeightField } from "@planethex/gen/field";
 import { isIced } from "@planethex/gen/ice";
 import { parseRgb } from "@planethex/ui/colour";
@@ -42,6 +43,11 @@ export interface PlateJob {
   /** With `net`: find its starport (PlanetHex's site, gen/site.ts) and say where it falls on the net. */
   mark?: boolean;
   /**
+   * With `net`: find its settlements (PlanetHex gen/settle.ts, as its map places them: one for each point of the
+   * population digit, the starport the first of them when `mark` says there is one) and say where they fall on the net.
+   */
+  places?: boolean;
+  /**
    * With `net`: the picture's height in pixels (its width is `width`), and the part of the net it shows: net units
    * (a face edge is 1; the net is 5.5 by 3 x 0.866) at its top left corner, and pixels to a net unit. The ground is
    * worked out to the depth those pixels can show, however far in.
@@ -58,6 +64,8 @@ export interface PlateJob {
   wild?: "shore" | "ice";
 }
 
+export interface Place { name: string; people: number; port: boolean; at: [number, number][] }
+
 export interface PlateDone {
   id: number;
   /** RGBA, width x width/2 (for a net, width x `height`). */
@@ -66,6 +74,8 @@ export interface PlateDone {
   height?: number;
   /** Where a net's starport falls, pixels (twice where it sits on a seam the net cuts open). */
   marks?: [number, number][];
+  /** A net's settlements, biggest first (`places`): names, people, and where each falls, in net units (twice on a seam). */
+  places?: Place[];
   /** The cloud layer's alpha, clouds x clouds/2, or none for a world without cloud. */
   cloud?: ArrayBuffer | null;
   diameterKm?: number | null;
@@ -171,7 +181,7 @@ let deep: { key: string; field: OpenHeightField; cache: Map<number, number> } | 
  */
 /** The last world drawn as a net, kept: a map comes in many tiles, and building the world each time was most of the work. */
 let netWorld: { key: string; detail: ReturnType<typeof planetDetail>; surface: ReturnType<typeof buildSurface>; shade: ReturnType<typeof shaderFor>;
-  site: ReturnType<typeof starportSite> | undefined } | null = null;
+  site: ReturnType<typeof starportSite> | undefined; places?: Place[] } | null = null;
 
 function drawNet(job: PlateJob): PlateDone {
   const t0 = performance.now();
@@ -264,7 +274,34 @@ function drawNet(job: PlateJob): PlateDone {
       marks.push([((w[0] * a[0] + w[1] * b[0] + w[2] * cc[0]) - view.x) * px, ((w[0] * a[1] + w[1] * b[1] + w[2] * cc[1]) - view.y) * px]);
     }
   }
-  return { id: job.id, colour: colour.buffer, height, marks, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours, ms: performance.now() - t0 };
+  // Its settlements, placed as PlanetHex's map places them (main.ts placeCities): the starport the first city, the rest
+  // spread over the most habitable ground around it, named in the world's one voice, sharing its people by rank.
+  let places: Place[] | undefined;
+  if (job.places) {
+    if (!netWorld.places) {
+      if (netWorld.site === undefined) netWorld.site = starportSite(surface.grid, surface.heights, surface.seaLevel);
+      const port = job.mark ? netWorld.site : null;
+      const wanted = settlementCount(parseInt(job.uwp[4] ?? "0", 16) || 0);
+      const taken = port ? [port.cell] : [];
+      const sites = wanted ? settlementSites(surface.grid, surface.heights, surface.seaLevel, surface.biome, surface.caps, wanted - taken.length, taken) : [];
+      const shares = populationShares(wanted, detail.population ?? 0), names = settlementNames(job.seed, wanted);
+      const onNet = (cell: number): [number, number][] => {
+        const c = surface.grid.cells[cell]!.centre, at: [number, number][] = [];
+        for (let f = 0; f < 20; f++) {
+          const w = faceWeights(f, c);
+          if (!w || w.some((x) => x < -1e-6)) continue;
+          const [a, b, cc] = tris[f]!;
+          at.push([w[0] * a[0] + w[1] * b[0] + w[2] * cc[0], w[0] * a[1] + w[1] * b[1] + w[2] * cc[1]]);
+        }
+        return at;
+      };
+      netWorld.places = [...taken, ...sites].map((cell, rank) => ({
+        name: rank < taken.length ? "Starport" : names[rank] ?? "", people: shares[rank] ?? 0, port: rank < taken.length, at: onNet(cell),
+      }));
+    }
+    places = netWorld.places;
+  }
+  return { id: job.id, colour: colour.buffer, height, marks, places, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours, ms: performance.now() - t0 };
 }
 
 const scope = self as unknown as {

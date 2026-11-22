@@ -13,4 +13,6 @@ contextBridge.exposeInMainWorld("traveller", {
   // Save and load games as files, through the system's own dialogs: resolves to the file's path (and text), or null if cancelled.
   saveGame: (text, name) => ipcRenderer.invoke("save-game", text, name),
   loadGame: () => ipcRenderer.invoke("load-game"),
+  // Open PlanetHex or CharGen in the system's browser.
+  openApp: (which) => ipcRenderer.send("open-app", which),
 });
