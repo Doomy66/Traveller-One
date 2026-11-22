@@ -15,7 +15,9 @@ import { planetDetail } from "@planethex/gen/detail";
 import { newPlanet } from "@planethex/planet";
 import { buildSurface, shaderFor } from "@planethex/surface";
 import { cloudAt } from "@planethex/gen/cloud";
-import { locate } from "@planethex/grid/icosahedron";
+import { locate, faceWeights, ICO_FACES, ICO_VERTICES } from "@planethex/grid/icosahedron";
+import { starportSite } from "@planethex/gen/site";
+import { openHeightField, type OpenHeightField } from "@planethex/gen/field";
 import { isIced } from "@planethex/gen/ice";
 import { parseRgb } from "@planethex/ui/colour";
 import { portGround, type PortGround } from "./portground";
@@ -32,6 +34,23 @@ export interface PlateJob {
   /** The ground round its starport too, for the landed view (portground.ts): the main world only. */
   port?: boolean;
   /**
+   * The surface as PlanetHex's segmented map instead (Sensors' Planet tab): the icosahedron's twenty faces unfolded
+   * into its zigzag net, `width` pixels across, every pixel sampled from the height field (no hexes), clouds laid on,
+   * and outside the net transparent.
+   */
+  net?: boolean;
+  /** With `net`: find its starport (PlanetHex's site, gen/site.ts) and say where it falls on the net. */
+  mark?: boolean;
+  /**
+   * With `net`: the picture's height in pixels (its width is `width`), and the part of the net it shows: net units
+   * (a face edge is 1; the net is 5.5 by 3 x 0.866) at its top left corner, and pixels to a net unit. The ground is
+   * worked out to the depth those pixels can show, however far in.
+   */
+  height?: number;
+  view?: { x: number; y: number; px: number };
+  /** With `net`: how much of the cloud cover to lay over it, 0 to 1 (thinned as the map is zoomed in, to show the ground). */
+  cloudOpacity?: number;
+  /**
    * Only the ground for a landing in the wilds (portground.ts: at the water's edge, or out on a frozen
    * sea), into `port`, and no surface: asked for when the ship sets down there, the world's surface
    * having been drawn already.
@@ -41,8 +60,12 @@ export interface PlateJob {
 
 export interface PlateDone {
   id: number;
-  /** RGBA, width x width/2. */
+  /** RGBA, width x width/2 (for a net, width x `height`). */
   colour?: ArrayBuffer;
+  /** A net's height in pixels. */
+  height?: number;
+  /** Where a net's starport falls, pixels (twice where it sits on a seam the net cuts open). */
+  marks?: [number, number][];
   /** The cloud layer's alpha, clouds x clouds/2, or none for a world without cloud. */
   cloud?: ArrayBuffer | null;
   diameterKm?: number | null;
@@ -124,6 +147,126 @@ function draw(job: PlateJob): PlateDone {
   };
 }
 
+/** Each face's corners in the unfolded net (PlanetHex grid.ts netTriangle): 5.5 face edges wide, three rows of triangles. */
+const H = Math.sqrt(3) / 2, NET_W = 5.5, NET_H = 3 * H;
+function netTriangle(f: number): [[number, number], [number, number], [number, number]] {
+  const { group, column: k } = ICO_FACES[f]!;
+  switch (group) {
+    case "north-cap": return [[k + 0.5, 0], [k, H], [k + 1, H]];
+    case "north-band": return [[k, H], [k + 0.5, 2 * H], [k + 1, H]];
+    case "south-band": return [[k + 0.5, 2 * H], [k + 1.5, 2 * H], [k + 1, H]];
+    default: return [[k + 1, 3 * H], [k + 1.5, 2 * H], [k + 0.5, 2 * H]];
+  }
+}
+
+/** The open-ended field for a world (PlanetHex gen/field.ts), kept while the same world is asked for again. */
+let deep: { key: string; field: OpenHeightField; cache: Map<number, number> } | null = null;
+
+/**
+ * PlanetHex's segmented map (its ui/map.ts net) as pixels, any part of it at any size: for each pixel, the face whose
+ * net triangle holds it, its weights over that face's corners, and from them the lattice point and the direction on
+ * the sphere. The ground is worked out to the depth the pixels can show: from the world's built field while that is
+ * fine enough (128 steps a face edge), and past that from its open-ended field, the same heights carried on down
+ * (as PlanetHex's own close-up view does), so zooming in shows new detail rather than a stretched picture.
+ */
+/** The last world drawn as a net, kept: a map comes in many tiles, and building the world each time was most of the work. */
+let netWorld: { key: string; detail: ReturnType<typeof planetDetail>; surface: ReturnType<typeof buildSurface>; shade: ReturnType<typeof shaderFor>;
+  site: ReturnType<typeof starportSite> | undefined } | null = null;
+
+function drawNet(job: PlateJob): PlateDone {
+  const t0 = performance.now();
+  const wkey = `${job.seed}|${job.uwp}|${job.settings.orbitAu}|${job.settings.luminosity}`;
+  if (netWorld?.key !== wkey) {
+    const detail0 = planetDetail(job.seed, job.uwp, job.settings);
+    const planet = Object.assign(newPlanet(job.seed), { name: job.name, uwp: job.uwp }, job.settings);
+    const surface0 = buildSurface(planet, detail0, 12);
+    netWorld = { key: wkey, detail: detail0, surface: surface0, shade: shaderFor(surface0, "orbital"), site: undefined };
+  }
+  const { detail, surface, shade } = netWorld;
+  const width = job.width, height = job.height ?? Math.round((width * NET_H) / NET_W);
+  const view = job.view ?? { x: 0, y: 0, px: width / NET_W };
+  const px = view.px;
+  const built = surface.field.latticeSize;
+  // Lattice steps a face edge: a power of two at or above the pixels a face edge is drawn across.
+  let size = built;
+  while (size < px && size < 1 << 16) size *= 2;
+  const fine = size > built;
+  if (fine) {
+    const key = `${job.seed}|${surface.options.roughness}|${surface.options.persistence}`;
+    if (deep?.key !== key) deep = { key, field: openHeightField(job.seed, surface.options), cache: new Map() };
+    if (deep.cache.size > 4_000_000) deep.cache.clear();
+  }
+  const open = deep?.field, cache = deep?.cache;
+  const span = size + 1;
+  const heightAt = (f: number, i: number, j: number): number => {
+    if (!fine) return surface.field.sample(f, i, j, size);
+    const k = (f * span + i) * span + j;
+    let h = cache!.get(k);
+    if (h === undefined) { h = open!.heightAt(f, size, i, j); cache!.set(k, h); }
+    return h;
+  };
+  const tris = ICO_FACES.map((_, f) => netTriangle(f));
+  const corners = ICO_FACES.map((face) => face.corners.map((v) => ICO_VERTICES[v]!));
+  const colour = new Uint8ClampedArray(new ArrayBuffer(width * height * 4));
+  const shades = new Map<number, readonly [number, number, number]>();
+  const cloudK = 0.86 * (job.cloudOpacity ?? 1), clouds = surface.clouds.cover > 0.01 && cloudK > 0.01;
+  for (let y = 0; y < height; y++) {
+    const ny = view.y + (y + 0.5) / px;
+    if (ny < 0 || ny > NET_H) continue;
+    for (let x = 0; x < width; x++) {
+      const nx = view.x + (x + 0.5) / px;
+      if (nx < 0 || nx > NET_W) continue;
+      for (let f = 0; f < 20; f++) {
+        const [a, b, c] = tris[f]!;
+        const d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+        const w0 = ((b[1] - c[1]) * (nx - c[0]) + (c[0] - b[0]) * (ny - c[1])) / d;
+        const w1 = ((c[1] - a[1]) * (nx - c[0]) + (a[0] - c[0]) * (ny - c[1])) / d;
+        const w2 = 1 - w0 - w1;
+        if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
+        // The lattice point (weights are [(size-i)/size, (i-j)/size, j/size]) and the height there, between its three nearest.
+        const fi = (1 - w0) * size, fj = w2 * size;
+        const i0 = Math.min(size - 1, Math.max(0, Math.floor(fi))), j0 = Math.min(i0, Math.max(0, Math.floor(fj)));
+        const u = clamp01(fi - i0), v = clamp01(fj - j0);
+        let h = v > u
+          ? (1 - v) * heightAt(f, i0, j0) + (v - u) * heightAt(f, i0, j0 + 1) + u * heightAt(f, i0 + 1, j0 + 1)
+          : (1 - u) * heightAt(f, i0, j0) + (u - v) * heightAt(f, i0 + 1, j0) + v * heightAt(f, i0 + 1, j0 + 1);
+        h = h < 0 ? 0 : h > 1 ? 1 : h;
+        // The direction on the sphere: for the latitude (ice, the shading) and the clouds.
+        const [A, B, C] = corners[f]!;
+        const p0 = w0 * A![0] + w1 * B![0] + w2 * C![0], p1 = w0 * A![1] + w1 * B![1] + w2 * C![1], p2 = w0 * A![2] + w1 * B![2] + w2 * C![2];
+        const len = Math.hypot(p0, p1, p2), sinLat = p1 / len;
+        const iced = isIced(surface.caps, sinLat);
+        // Colours kept by height and latitude, both finely enough that no band or step shows however far in.
+        const key = (Math.round(h * 4096) * 2048 + Math.round((sinLat + 1) * 1023)) * 2 + (iced ? 1 : 0);
+        let rgb = shades.get(key);
+        if (!rgb) { rgb = parseRgb(shade(h, sinLat, iced)); shades.set(key, rgb); }
+        let r = rgb[0], g = rgb[1], bl = rgb[2];
+        if (clouds) {
+          const cv = Math.max(0, Math.min(1, cloudAt(surface.clouds, [p0 / len, p1 / len, p2 / len]))) * cloudK;
+          r += (255 - r) * cv; g += (255 - g) * cv; bl += (255 - bl) * cv;
+        }
+        const p = (y * width + x) * 4;
+        colour[p] = r; colour[p + 1] = g; colour[p + 2] = bl; colour[p + 3] = 255;
+        break;
+      }
+    }
+  }
+  // The starport: PlanetHex's site for it, placed on every face of the net it falls on, in the picture's pixels.
+  const marks: [number, number][] = [];
+  if (job.mark && netWorld.site === undefined) netWorld.site = starportSite(surface.grid, surface.heights, surface.seaLevel);
+  const site = job.mark ? netWorld.site : null;
+  if (site) {
+    const c = surface.grid.cells[site.cell]!.centre;
+    for (let f = 0; f < 20; f++) {
+      const w = faceWeights(f, c);
+      if (!w || w.some((x) => x < -1e-6)) continue;
+      const [a, b, cc] = tris[f]!;
+      marks.push([((w[0] * a[0] + w[1] * b[0] + w[2] * cc[0]) - view.x) * px, ((w[0] * a[1] + w[1] * b[1] + w[2] * cc[1]) - view.y) * px]);
+    }
+  }
+  return { id: job.id, colour: colour.buffer, height, marks, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours, ms: performance.now() - t0 };
+}
+
 const scope = self as unknown as {
   onmessage: ((e: MessageEvent<PlateJob>) => void) | null;
   postMessage(message: PlateDone, transfer: Transferable[]): void;
@@ -138,6 +281,7 @@ scope.onmessage = (e) => {
       scope.postMessage({ id: job.id, port: g, ms: performance.now() - t0 }, g ? [g.radiiKm.buffer, g.heightM.buffer, g.colour.buffer] : []);
       return;
     }
+    if (job.net) { const n = drawNet(job); scope.postMessage(n, [n.colour!]); return; }
     const done = draw(job);
     const p = done.port;
     scope.postMessage(done, [done.colour!, ...(done.cloud ? [done.cloud] : []), ...(p ? [p.radiiKm.buffer, p.heightM.buffer, p.colour.buffer] : [])]);

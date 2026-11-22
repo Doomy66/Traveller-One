@@ -843,13 +843,13 @@ async function main(): Promise<void> {
       }
       // Traffic in sensor range (shared/traffic.ts).
       if (sensorCount && !j) body += `<div class="trip">Sensors · ${sensorCount} contact${sensorCount === 1 ? "" : "s"} within 50,000 km</div>`;
-      // A fight: red alert, who and how far, until it is stood down at Weapons.
+      // A fight: red alert, who and how far, until it is stood down at Sensors.
       const fight = g.ship.combat;
       if (fight) body += fight.outcome
-        ? `<div class="pay">Fight over: see <button type="button" class="golink" data-go="gunnery">Weapons</button></div>`
-        : `<div class="alert">${fight.training ? "Combat training" : "Red alert"} · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range${fight.wing?.length ? `, and ${fight.wing.length} more` : ""} · see <button type="button" class="golink" data-go="gunnery">Weapons</button></div>`;
+        ? `<div class="pay">Fight over: see <button type="button" class="golink" data-go="gunnery">Sensors</button></div>`
+        : `<div class="alert">${fight.training ? "Combat training" : "Red alert"} · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range${fight.wing?.length ? `, and ${fight.wing.length} more` : ""} · see <button type="button" class="golink" data-go="gunnery">Sensors</button></div>`;
       // Running dark: yellow alert, until the transponder is back on (Weapons).
-      if (g.ship.dark && !(fight && !fight.outcome)) body += `<div class="alert yellow">Yellow alert · running dark, transponder off · see <button type="button" class="golink" data-go="gunnery">Weapons</button></div>`;
+      if (g.ship.dark && !(fight && !fight.outcome)) body += `<div class="alert yellow">Yellow alert · running dark, transponder off · see <button type="button" class="golink" data-go="gunnery">Sensors</button></div>`;
       // An encounter waiting on the captain (Piloting deals with it).
       if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
       // The ship we're closing on has hailed us (chase.ts): our answer is given at Piloting.

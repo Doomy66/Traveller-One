@@ -45,7 +45,7 @@ import {
   fixerAt, lookForSupplier, searchParty, streetwiseOf, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, FIXER, portSupplierDM, supplierTries, supplierDM,
 } from "../shared/trade/contraband";
-import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeBand, detailAt, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
+import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeBand, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
 import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, aboard, reviveChance, type Passage } from "../shared/trade/passengers";
 import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents";
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
@@ -70,7 +70,9 @@ import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starsLabel } from "@planethex/gen/star";
 import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import { kmText } from "../shared/distance";
+import { scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
 import { helpHtml, helpContents } from "./help";
+import { planetHtml, drawPlanetMap, planetShown, planetSideHtml, bodiesHtml } from "./planetview";
 import { travelLabel } from "@planethex/gen/travel";
 
 /**
@@ -351,7 +353,7 @@ function jumpReady(g: GameState): boolean {
   return !!next && g.ship.fuel >= jumpFuel(parsecs(hereOf(u, g), next));
 }
 
-/** Pirates attack: the fight starts (the clock held); it is fought at Weapons. */
+/** Pirates attack: the fight starts (the clock held); it is fought at Sensors. */
 function startFight(g: GameState, extra: number, how: PirateStart = {}): GameState {
   const u = universe, next = u && g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
   const jumpFuelNeed = u && next ? jumpFuel(parsecs(hereOf(u, g), next)) : undefined;
@@ -374,7 +376,7 @@ function attackBlocked(g: GameState, c: Contact, km: number): string | null {
   return null;
 }
 
-/** We pick a fight with a contact (combat/targets.ts): the fight starts at her range, the clock held; it is fought at Weapons. */
+/** We pick a fight with a contact (combat/targets.ts): the fight starts at her range, the clock held; it is fought at Sensors. */
 function attackContact(c: Contact, km: number, how: "demand" | "fire", bearing: number): void {
   const g = game, u = universe;
   if (!g || !u || attackBlocked(g, c, km)) return;
@@ -488,9 +490,9 @@ const chaseTick = () => {
   if (ch.stage === "to-range" && ch.path && ch.hours !== undefined && ch.rangeAt !== undefined) {
     const trip = interceptPart(ch.path, ch.rangeAt, ch.hours - ch.rangeAt);
     const km = Math.hypot(...((): Vec => { const her = trackState(tg.track, hr), us = pathState({ ...ch.path!, t0: 0 }, ch.hours!, ch.rangeAt!).p; return her ? [us[0] - her.p[0], us[1] - her.p[1]] : [0, 0]; })());
-    next = setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "to-meet" }, log: chaseLog(g, `${known ? who : "The ship we're chasing"} is within range, ${Math.round(km).toLocaleString()} km: closing to keep station beside her. Hail her at Weapons.`) } }, trip);
+    next = setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "to-meet" }, log: chaseLog(g, `${known ? who : "The ship we're chasing"} is within range, ${Math.round(km).toLocaleString()} km: closing to keep station beside her. Hail her at Sensors.`) } }, trip);
   } else if (ch.stage === "to-meet") {
-    next = setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "alongside" }, log: chaseLog(g, `Alongside ${her}, keeping station ${Math.round(Math.hypot(...ch.off)).toLocaleString()} km off. Close in from Piloting, or hail her at Weapons.`) } }, escortTrip(tg, hr, ch.off));
+    next = setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "alongside" }, log: chaseLog(g, `Alongside ${her}, keeping station ${Math.round(Math.hypot(...ch.off)).toLocaleString()} km off. Close in from Piloting, or hail her at Sensors.`) } }, escortTrip(tg, hr, ch.off));
   } else if (ch.stage === "closing") {
     // Closed in: a kilometre off, or (she got nervous) part of the way, where she hails us.
     next = setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: ch.hail ? "hailed" : "close" }, log: chaseLog(g, ch.hail ? `${who} hails us as we close: ${ch.hail}` : `Closed in on ${her}, a kilometre off.`) } }, escortTrip(tg, hr, ch.off));
@@ -549,14 +551,14 @@ function seededRandom(n: number): () => number {
   return () => ((x = Math.imul(x ^ (x >>> 15), 2246822519) ^ (x + 0x6d2b79f5)) >>> 0) / 4294967296;
 }
 
-/** Combat training's choices (Weapons): who they are, how it starts, the range, their crews and their ships. Kept while the game runs. */
+/** Combat training's choices (Sensors): who they are, how it starts, the range, their crews and their ships. Kept while the game runs. */
 const TRAIN_FOES: [FoeId, string][] = [["pirates", "Pirates"], ["vargr", "Vargr corsairs"], ["raiders", "Raiders"], ["zhodani", "A Zhodani patrol"],
   ["swordWorlds", "A Sword Worlds patrol"], ["rebels", "Rebels"], ["terrorists", "Terrorists"], ["patrol", "The system patrol"], ["hunters", "Pirate hunters"],
   ["merchant", "A merchant: runs, and yields when hurt"]];
 const trainPick: { foe: FoeId; start: Training["start"]; range: string; chosen: boolean; rows: { design: string; count: number }[]; group: "" | "force" | "none"; tier: number; skill: string } =
   { foe: "pirates", start: "hail", range: "", chosen: false, rows: [{ design: "Free Trader", count: 1 }], group: "", tier: 0, skill: "" };
 
-/** The Combat training sheet (Weapons): drawn when something on it changes, not on the panel's timer. */
+/** The Combat training sheet (Sensors): drawn when something on it changes, not on the panel's timer. */
 function trainingHtml(): string {
   const p = trainPick, law = p.foe === "patrol" || p.foe === "hunters";
   const opt = (v: string, label: string, on: string) => `<option value="${esc(v)}" ${v === on ? "selected" : ""}>${esc(label)}</option>`;
@@ -589,7 +591,7 @@ function trainingHtml(): string {
     <p><button type="button" class="act" id="tr-go">Start training</button></p>`;
 }
 
-/** Combat training's sheet wired once (Weapons): each change kept, and the sheet drawn again. */
+/** Combat training's sheet wired once (Sensors): each change kept, and the sheet drawn again. */
 function wireTraining(sheet: HTMLElement, redraw: () => void): void {
   sheet.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement, p = trainPick;
@@ -614,7 +616,7 @@ function wireTraining(sheet: HTMLElement, redraw: () => void): void {
   });
 }
 
-/** Combat training begins (combat/game.ts startTraining): fought at Weapons like any fight. */
+/** Combat training begins (combat/game.ts startTraining): fought at Sensors like any fight. */
 function startTrainingNow(): void {
   if (!game || game.ship.combat) return;
   const p = trainPick;
@@ -636,7 +638,7 @@ function devFight(): void {
   switchTo("gunnery");
 }
 
-/** The fight stood down at Weapons: its outcome applied; jumped out, the jump made. */
+/** The fight stood down at Sensors: its outcome applied; jumped out, the jump made. */
 function standDown(g: GameState): GameState {
   const c = g.ship.combat;
   // Training touches nothing: put away, and that's all.
@@ -770,8 +772,8 @@ function astrogation(): () => void {
                 : !enough
                   ? `<button type="button" class="act" disabled>Not enough fuel: need ${need} t</button>`
                 : game!.ship.combat
-                  ? `<button type="button" class="act" disabled>Red alert: jump from Weapons</button>
-                     <p class="note">In a fight, the jump is made from the Weapons station's Actions step (Astrogation and Engineer, each 10+).</p>`
+                  ? `<button type="button" class="act" disabled>Red alert: jump from Sensors</button>
+                     <p class="note">In a fight, the jump is made from the Sensors station's Actions step (Astrogation and Engineer, each 10+).</p>`
                 : !jumpDriveWorks(game!)
                   ? `<button type="button" class="act" disabled>Jump drive disabled</button>
                      <p class="note">Poor maintenance broke it. Repair it at Engineering.</p>`
@@ -977,7 +979,7 @@ function piloting(): () => void {
   const go = (to: Location, label: string) => {
     const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
     if (exiled && toPort) return `<button type="button" class="act" disabled title="Exiled from ${esc(here.name)}: its traffic control turns the ship away">${label}</button>`;
-    if (g.ship.dark && toPort) return `<button type="button" class="act" disabled title="Running dark: traffic control won't clear a ship with its transponder off (switch it on at Weapons)">${label}</button>`;
+    if (g.ship.dark && toPort) return `<button type="button" class="act" disabled title="Running dark: traffic control won't clear a ship with its transponder off (switch it on at Sensors)">${label}</button>`;
     // Under way: anywhere but where it's already going, as a change of course (not mid-docking or landing).
     if (trip) {
       if (samePlace(trip.to, to, bodies)) return "";
@@ -1114,7 +1116,7 @@ function piloting(): () => void {
     const km = kmBetween(shipNow(), contactPosition(c, (l) => positionOf(l, system, bodies), hr));
     const when = (h: number) => whenOf(later(now(gNow), Math.max(0, h - hr)));
     const tNow = gNow.ship.trip, ch = isTarget ? gNow.ship.chase : undefined;
-    const blocked = gNow.ship.combat ? "In a fight: the ship manoeuvres at Weapons"
+    const blocked = gNow.ship.combat ? "In a fight: the ship manoeuvres at Sensors"
       : gNow.ship.court && !tNow ? "The court must be heard first"
       : !tNow && holdsShip(gNow) ? `Busy: ${busyText(gNow)}`
       : tNow && tNow.km < LOCAL_KM && !tNow.escort && !tNow.path ? "Docking or landing: wait until it's done"
@@ -1136,12 +1138,12 @@ function piloting(): () => void {
           : `<button type="button" class="act" data-intercept="1">Intercept · ${travelLabel((ic as { hours: number }).hours)}</button>
              <p class="m">${(ic as { rangeAt: number }).rangeAt > 0 ? `Within range (${CHASE_RANGE_KM.toLocaleString()} km) ${when(hr + (ic as { rangeAt: number }).rangeAt)}: a time skip stops there. ` : ""}Beside her, matching her course, ${when(hr + (ic as { hours: number }).hours)}.</p>`;
       } else if (stage === "to-range") act = `<p>Intercepting: within range ${when((ch.start ?? hr) + (ch.rangeAt ?? 0))} (a time skip stops there), beside her ${when((ch.start ?? hr) + (ch.hours ?? 0))}.</p>`;
-      else if (stage === "to-meet") act = `<p>Within range, closing to keep station beside her: there ${when((ch.start ?? hr) + (ch.hours ?? 0))}. Hail her at Weapons.</p>`;
+      else if (stage === "to-meet") act = `<p>Within range, closing to keep station beside her: there ${when((ch.start ?? hr) + (ch.hours ?? 0))}. Hail her at Sensors.</p>`;
       else if (stage === "alongside") act = `<p>Keeping station on her, ${kmLabel(Math.hypot(...ch.off))} off.</p>
         <button type="button" class="act" id="close-in">Close in · ${travelLabel(closeHours(Math.hypot(...ch.off)))}</button>
         <p class="m">To a kilometre off. She may not like it, and hail us.</p>`;
       else if (stage === "closing") act = `<p>Closing in on her.</p>`;
-      else if (stage === "close") act = `<p>A kilometre off her, keeping station. Hail her, or worse, at Weapons.</p>`;
+      else if (stage === "close") act = `<p>A kilometre off her, keeping station. Hail her, or worse, at Sensors.</p>`;
       else if (stage === "hailed") act = `<p>She has hailed us: answer above.</p>`;
       act += `<p class="m">${ends}</p>
         ${ch ? `<button type="button" class="small" id="chase-off">Break off the chase</button>` : `<button type="button" class="small" id="target-drop">Drop the target</button>`}
@@ -1161,7 +1163,7 @@ function piloting(): () => void {
     if (ch?.stage !== "hailed" || !tg) return "";
     return `<div class="event"><p class="world"><b>The ${esc(tg.name)} hails us</b></p><p>${esc(ch.hail ?? "")}</p>
       <button type="button" class="small" id="hail-letgo">Let her go</button> <button type="button" class="act" id="hail-encounter">Begin the encounter</button>
-      <p class="m">Letting her go ends the chase here. The encounter is at Weapons: hail her, demand she heave to, or open fire.</p></div>`;
+      <p class="m">Letting her go ends the chase here. The encounter is at Sensors: hail her, demand she heave to, or open fire.</p></div>`;
   };
 
   const render = (sel: Body | null) => {
@@ -1195,7 +1197,7 @@ function piloting(): () => void {
       <p class="note">System generated by PlanetHex from ${esc(here.name)}'s seed and published profile, as at ${whenOf(g)}. Moon orbits and the highport are placed by the game.</p>`;
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-mode]")) {
       btn.addEventListener("click", () => {
-        // In a fight the ship manoeuvres at Weapons, round by round.
+        // In a fight the ship manoeuvres at Sensors, round by round.
         if (game!.ship.combat) return;
         const rel = btn.dataset.rx !== undefined ? { x: Number(btn.dataset.rx), y: Number(btn.dataset.ry) } : null;
         const kept = rel ? bodies.find((b) => b.key === btn.dataset.body) : undefined;
@@ -1439,9 +1441,9 @@ let settingsGameOpen = false;
 
 /** The stations by the names the text uses, for linkStations. */
 const STATION_BY_NAME: Readonly<Record<string, string>> = {
-  Astrogation: "astrogation", Piloting: "piloting", Broker: "comms", Weapons: "gunnery", Engineering: "engineering", Admin: "office", Settings: "settings",
+  Astrogation: "astrogation", Piloting: "piloting", Broker: "comms", Sensors: "gunnery", Engineering: "engineering", Admin: "office", Settings: "settings",
 };
-const GO_TO = /\b(at|from|in|to)\s+(Astrogation|Piloting|Broker|Weapons|Engineering|Admin|Settings)\b/g;
+const GO_TO = /\b(at|from|in|to)\s+(Astrogation|Piloting|Broker|Sensors|Engineering|Admin|Settings)\b/g;
 
 /**
  * A station named in a panel's text ("Repair it at Engineering", "waiting at Piloting") becomes a link that opens it,
@@ -2309,16 +2311,23 @@ function weaponsStatusHtml(g: GameState): string {
     <p class="m">Magazine: ${st.sand} sand canisters, ${st.missiles} missiles${Object.entries(st.ord ?? {}).filter(([, n]) => n > 0).map(([k, n]) => `, ${n} ${esc(warheadOf(k).label.toLowerCase())}s`).join("")} · Fire Control/${sh.fireControl ?? 0} · Evade/${sh.evade ?? 0} · armour ${sh.armour} · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)})</p>`;
 }
 
-/** What came of the last fight, shown at Weapons until dismissed. */
+/** Our weapons in a line, for under a picked ship's reading: "Our weapons: Double turret 1 (Pulse Laser, Sandcaster), ready". */
+function weaponsLine(g: GameState): string {
+  const choice = readShipChoice();
+  const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
+  if (!sh.mounts.length) return "Our weapons: none.";
+  return `Our weapons: ${sh.mounts.map((m) => `${m.label} (${m.groups.map((x) => x.label).join(", ")}), ${m.state === "ok" ? "ready" : m.state}`).join("; ")}. With no ship picked, the full list is here.`;
+}
+
+/** What came of the last fight, shown at Sensors until dismissed. */
 let fightResult: { title: string; lines: string[] } | null = null;
 
-/** The contact picked on the Weapons plot, kept while the station is redrawn; and her answer if we hailed her. */
+/** The contact picked on the Sensors plot, kept while the station is redrawn; and her answer if we hailed her. */
 let gunTarget: string | null = null;
 let gunHail: { id: string; text: string } | null = null;
 
 /** Traffic: the system's shipping (traffic.ts), and what the sensors make of each contact from where the ship is. */
 function trafficHtml(u: Universe, here: World, g: GameState): string {
-  const t = trafficOf(u, here);
   const { system, names } = systemOfWorld(u, here, g.date, g.hour);
   const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
   const shipAt = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : shipPlace(g.ship.loc, system, bodies);
@@ -2327,15 +2336,13 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
     const km = kmBetween(shipAt, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
     return { c, km, band: rangeBand(km), known: identified(c, g, crew) };
   }).sort((a, b) => a.km - b.km);
-  const op = sensorOperator(crew);
-  const inSystem = Math.round(t.arrivals * 1.5 + t.local);
   return `<h3 class="top">Traffic at ${esc(here.name)}</h3>
-    <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes${t.routes.length ? ` (${t.routes.length} route${t.routes.length === 1 ? "" : "s"}: ${t.routes.slice(0, 4).map((r) => `${esc(r.world.name)}, ${routeLabel(r.btn)}`).join("; ")}${t.routes.length > 4 ? "; …" : ""})` : ": none regular"}, and ${t.local} local craft work the system: about ${inSystem} in the system at once${inSystem > list.length ? `, ${list.length} of them tracked here` : ""}. ${esc(t.space.label)}.</p>
-    <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}${(g.ship.quirks ?? []).includes("sensors") ? "; the sensors are damaged (DM−1)" : ""}. Ships with their transponders on name themselves; the rest take an Average (8+) Electronics (sensors) check to identify.</p>
-    ${list.length ? `<table class="trade"><tr><th>Contact</th><th>Transponder</th><th class="num">Range</th><th>Sensors show</th><th>Doing</th></tr>
-      ${list.map(({ c, km, band, known }) => `<tr><td>${known ? `<b>${esc(c.name)}</b><span class="m">${esc(c.kind)}, ${c.tons} t</span>` : `<span class="loss">Unidentified</span><span class="m">${c.thrust ? `drive lit, ${c.thrust} G` : "drives cold"}</span>`}</td>
+    <p class="m">Click a ship for what the sensors make of her.</p>
+    
+    ${list.length ? `<table class="trade traffic"><tr><th>Contact</th><th>Transponder</th><th class="num">Range</th><th>Sensor detail</th><th>Doing</th></tr>
+      ${list.map(({ c, km, band, known }) => `<tr data-contact="${esc(c.id)}" class="${c.id === gunTarget ? "on" : ""}"><td>${known ? `<b>${esc(c.name)}</b><span class="m">${esc(c.kind)}, ${c.tons} t</span>` : `<span class="loss">Unidentified</span><span class="m">${c.thrust ? `drive lit, ${c.thrust} G` : "drives cold"}</span>`}</td>
         <td>${c.transponder ? "on" : `<span class="loss">off</span>`}</td>
-        <td class="num">${band}<span class="m">${kmText(km)}</span></td><td>${detailAt(band)}</td><td>${known ? esc(c.mission) : "unknown"}</td></tr>`).join("")}</table>`
+        <td class="num">${band}<span class="m">${kmText(km)}</span></td><td>${scanOf(c, band, sensorKinds(SHIP.sensors, !!g.ship.dark)).level}</td><td>${known ? esc(c.mission) : "unknown"}</td></tr>`).join("")}</table>`
       : `<p class="note">No ships in the system.</p>`}
     <details class="why how"><summary>How this works</summary><p class="note">Traffic follows the trade routes (Far Trader's route classes: a minor route brings about a ship a day, a major one fifty) and gathers where the Core Rulebook says ships do: the main world and its highport, the jump limit, gas giants and belts (p155). Range bands and what the sensors make out at each are the Core Rulebook's (p160); identifying a ship is High Guard's check (p77). The traffic changes every six hours.</p></details>`;
 }
@@ -2345,15 +2352,17 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
  * Distant range; click one for what is known of it. Weapons stay safe: combat
  * comes later.
  */
-/** Weapons's main view: the range plot, or the list of the system's traffic. Kept while the station is revisited. */
-let gunSheet: "plot" | "traffic" | "training" = "plot";
+/** Sensors' main view: the range plot, or the list of the system's traffic. Kept while the station is revisited. */
+let gunSheet: "plot" | "traffic" | "training" | "planet" = "plot";
+/** The body picked on the Planet tab (its key), kept while the station is revisited; none, the one the ship is at. */
+let planetPick: string | null = null, planetPickAt = "";
 /** Who the captain sends to look for the black market (Broker), by name: empty, the crew's best. */
 const bmPicked = new Set<string>();
 
 /** The longest "until one comes" wait: a fortnight. */
 const LURK_MAX = 14 * 24;
 
-/** Lying in wait, at Weapons (lurk.ts): until a ship comes within range, or a day, or six hours. */
+/** Lying in wait, at Sensors (lurk.ts): until a ship comes within range, or a day, or six hours. */
 function lurkHtml(): string {
   const g = game!;
   const why = g.ship.combat ? "In a fight" : g.ship.jump ? "In jump space" : g.ship.trip ? "Under way: stop somewhere first" : holdsShip(g) ? `Busy: ${busyText(g)}` : null;
@@ -2419,6 +2428,8 @@ function gunnery(): () => void {
   }
   if (combatUi) { combatUi.dispose(); combatUi = null; }
   const u = universe!, here = hereOf(u, game!);
+  // A body picked on the Planet tab belongs to its system: in another, the tab starts with where the ship is.
+  if (planetPickAt !== here.at) { planetPick = null; planetPickAt = here.at; }
   const outer = document.createElement("section");
   outer.className = "view weapons-view";
   const view = document.createElement("div");
@@ -2430,12 +2441,12 @@ function gunnery(): () => void {
   const tabsNav = document.createElement("nav");
   tabsNav.className = "subtabs weapons-tabs";
   const drawTabs = () => {
-    tabsNav.innerHTML = ([["plot", "Range plot"], ["traffic", "Traffic"], ["training", "Combat training"]] as const)
+    tabsNav.innerHTML = ([["plot", "Local"], ["planet", "Planet"], ["traffic", "Traffic"], ["training", "Combat training"]] as const)
       .map(([id, label]) => `<button type="button" data-gsheet="${id}" class="${gunSheet === id ? "on" : ""}">${label}</button>`).join("");
   };
   drawTabs();
   outer.append(tabsNav, view, status);
-  const side = sidePanel("Weapons", "");
+  const side = sidePanel("Sensors", "");
   content.append(outer, side);
   // The traffic list, in the plot's place when it is picked (gunSheet).
   const sheet = document.createElement("div");
@@ -2447,14 +2458,31 @@ function gunnery(): () => void {
     if (canvas) canvas.style.visibility = gunSheet !== "plot" ? "hidden" : "";
     if (gunSheet === "traffic") sheet.innerHTML = game!.ship.jump ? `<p class="note">In jump space: nothing to see.</p>` : trafficHtml(u, here, game!);
     if (gunSheet === "training") sheet.innerHTML = trainingHtml();
+    // The world the ship is at, in detail (planetview.ts): its map drawn by the surface worker as soon as it is ready.
+    if (gunSheet === "planet") {
+      const g = game!, { system, names } = systemOfWorld(u, here, g.date, g.hour);
+      const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+      sheet.innerHTML = planetHtml(u, here, g, system, bodies, planetPick);
+      drawPlanetMap(sheet, g, system, bodies, planetPick);
+    }
   };
   wireTraining(sheet, () => { if (gunSheet === "training") sheet.innerHTML = trainingHtml(); });
   tabsNav.addEventListener("click", (e) => {
     const t = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-gsheet]");
     if (!t) return;
-    gunSheet = t.dataset.gsheet as "plot" | "traffic" | "training";
+    gunSheet = t.dataset.gsheet as "plot" | "traffic" | "training" | "planet";
     drawTabs();
     showSheet();
+    showSide(gunTarget);
+  });
+  // Picking a ship in the traffic list: her reading in the lower strip.
+  sheet.addEventListener("click", (e) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>("tr[data-contact]");
+    if (!row || gunSheet !== "traffic") return;
+    gunTarget = row.dataset.contact!;
+    plot.select(gunTarget);
+    for (const r of sheet.querySelectorAll("tr[data-contact]")) r.classList.toggle("on", r === row);
+    showSide(gunTarget);
   });
   // The system as it is now, and the traffic this watch (changes every six game hours).
   let key = "", contacts: Contact[] = [], sys: { system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
@@ -2481,21 +2509,103 @@ function gunnery(): () => void {
   const inGame = () => !game!.ship.jump;
   /** The figures that move on their own (data-live spans), and the panel's last drawing with them taken out. */
   const LIVE = /(<span[^>]*data-live="[^"]*"[^>]*>)[^<]*(<\/span>)/g, LIVE_VALUE = /<span[^>]*data-live="([^"]*)"[^>]*>([^<]*)<\/span>/g;
-  let sideShape = "";
+  const sideShape = { shape: "" }, lowShape = { shape: "" };
+  /**
+   * A panel drawn again: in full when what it shows has changed, else only its moving figures (ranges, bearing) written
+   * in place, so buttons, tooltips and focus survive and a click mid-update isn't lost. True if it was drawn in full.
+   */
+  const writeLive = (el: HTMLElement, html: string, last: { shape: string }): boolean => {
+    const shape = html.replace(LIVE, "$1$2");
+    if (shape === last.shape && el.firstChild) {
+      for (const m of html.matchAll(LIVE_VALUE)) {
+        const x = el.querySelector(`[data-live="${m[1]}"]`);
+        if (x && x.textContent !== m[2]) x.textContent = m[2]!;
+      }
+      return false;
+    }
+    last.shape = shape;
+    el.innerHTML = html;
+    return true;
+  };
+  /** The orders on a picked ship (Hail, Demand, Open fire), wherever her reading is drawn. */
+  const wireOrders = (root: HTMLElement) => {
+    root.querySelector<HTMLButtonElement>("button[data-hail]")?.addEventListener("click", () => {
+      const pick = relative().find((x) => x.c.id === gunTarget);
+      if (pick) hailContact(pick.c, pick.km);
+    });
+    for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-attack]")) b.addEventListener("click", () => {
+      const pick = relative().find((x) => x.c.id === gunTarget);
+      if (!pick || b.disabled) return;
+      if (b.dataset.attack === "fire" && !confirm(`Open fire on ${pick.known ? `the ${pick.c.name}` : "the unidentified contact"} without warning?`)) return;
+      attackContact(pick.c, pick.km, b.dataset.attack as "demand" | "fire", Math.atan2(pick.dy, pick.dx));
+    });
+  };
+  /** The system's bodies now, for the Planet tab's panels. */
+  const systemNow = () => { const g = game!, { system, names } = systemOfWorld(u, here, g.date, g.hour); return { system, bodies: bodiesOf(system, names, starportOf(here.uwp, here.seed).highport) }; };
+  /** The Combat training tab's right panel: our ship as she would fight. */
+  const readinessHtml = () => {
+    const g = game!, choice = readShipChoice();
+    const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
+    const gunners = sh.crew.gunners.filter(Boolean).length;
+    return `<h2>Sensors</h2><h3>Our ship, ready to fight</h3>
+      <dl><dt>Hull</dt><dd>${sh.hull} of ${sh.hullMax} points</dd>
+        <dt>Armour</dt><dd>${sh.armour}</dd><dt>Thrust</dt><dd>${sh.thrust} G</dd>
+        <dt>Sensors</dt><dd>${esc(SHIP.sensors)} (DM${sh.sensorDM >= 0 ? "+" : "−"}${Math.abs(sh.sensorDM)})</dd>
+        <dt>Software</dt><dd>Fire Control/${sh.fireControl ?? 0}, Evade/${sh.evade ?? 0}</dd>
+        <dt>Guns manned</dt><dd>${gunners} of ${sh.mounts.length}</dd>
+        <dt>Pilot</dt><dd>${esc(sh.crew.pilot.name)} <span class="m">DM${sh.crew.pilot.dm >= 0 ? "+" : "−"}${Math.abs(sh.crew.pilot.dm)}</span></dd>
+        <dt>Sensors op</dt><dd>${esc(sh.crew.sensors.name)} <span class="m">DM${sh.crew.sensors.dm >= 0 ? "+" : "−"}${Math.abs(sh.crew.sensors.dm)}</span></dd></dl>
+      <p class="note">A practice fight changes nothing: the ship, the crew, the money and the clock are as they were afterwards.</p>`;
+  };
   const showSide = (id: string | null) => {
+    // Each tab's own right panel and lower strip.
+    if (gunSheet === "planet") {
+      const { system, bodies } = systemNow(), shown = planetShown(game!, bodies, planetPick);
+      writeLive(side, planetSideHtml(u, here, game!, shown, SHIP.fuelScoops, system, bodies), sideShape);
+      if (writeLive(status, game!.ship.jump ? `<p class="note">In jump space.</p>` : bodiesHtml(game!, bodies, shown), lowShape)) {
+        for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; showSheet(); showSide(gunTarget); });
+      }
+      return;
+    }
+    if (gunSheet === "training") {
+      writeLive(side, readinessHtml(), sideShape);
+      writeLive(status, weaponsStatusHtml(game!), lowShape);
+      return;
+    }
+    if (gunSheet === "traffic") {
+      const t = trafficOf(u, here), op = sensorOperator(crew);
+      const pickT = relative().find((x) => x.c.id === id);
+      writeLive(side, `<h2>Sensors</h2>${atStation("gunnery")}<h3>Traffic at ${esc(here.name)}</h3>
+        <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes, and ${t.local} local craft work the system.</p>
+        ${t.routes.length ? `<dl>${t.routes.map((r) => `<dt>${esc(r.world.name)}</dt><dd>${esc(routeLabel(r.btn))}</dd>`).join("")}</dl>` : `<p class="note">No regular trade routes.</p>`}
+        <p>${esc(t.space.label)}.</p>
+        <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}. Ships with their transponders on name themselves; the rest take an Average (8+) Electronics (sensors) check to identify.</p>`, sideShape);
+      void pickT;
+      // The lower strip: the ship picked in the list, as on Local.
+      return void showLocal(id, true);
+    }
+    showLocal(id, false);
+  };
+  const showLocal = (id: string | null, lowerOnly: boolean) => {
     const list = inGame() ? relative().filter((x) => x.km <= 300_000).sort((a, b) => a.km - b.km) : [];
     const pick = list.find((x) => x.c.id === id);
     const detail = pick ? (() => {
       const { c, km, known, dx, dy } = pick, band = rangeBand(km);
       const bearing = Math.round(((90 - (Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360);
-      return `<h3>Contact</h3>
+      return `<div class="cblock"><h3>Contact</h3>
         <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known ? ` <span class="m">${esc(c.kind)}</span>` : ""}</p>
         <dl><dt>Range</dt><dd><span data-live="d-range">${band}, ${kmText(km)}</span></dd><dt>Bearing</dt><dd><span data-live="d-bearing">${String(bearing).padStart(3, "0")}°</span></dd>
           <dt>Transponder</dt><dd>${c.transponder ? "on" : "off"}</dd>
-          ${known ? `<dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd><dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}
-          <dt>Drive</dt><dd>${c.thrust ? `lit, ${c.thrust} G` : "cold"}</dd>
-          <dt>Sensors show</dt><dd>${detailAt(band)}</dd></dl>
+          ${known ? `<dt>Class</dt><dd>${esc(c.kind)}</dd><dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd><dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}</dl></div>
+        ${(() => {
+          // What the sensors make of her (scan.ts, Core p160): the detail at this range, and what it shows.
+          const sc = scanOf(c, band, sensorKinds(SHIP.sensors, !!game!.ship.dark));
+          const lines = sc.lines.filter((l) => !(known && (l.label === "Tonnage" || l.label === "Class")));
+          return `<div class="cblock"><h3>Sensors</h3><p class="m">${sc.level === "None" ? "Nothing at this range." : `${sc.level} detail, from the ${SENSOR_NAME[sc.by!]}${game!.ship.dark ? " (radar and lidar passive while running dark)" : ""}.`}</p>
+            ${lines.length ? `<dl>${lines.map((l) => `<dt>${esc(l.label)}</dt><dd>${esc(l.text)}</dd>`).join("")}</dl>` : ""}`;
+        })()}
         ${known ? "" : `<p class="note">No transponder, and the sensors couldn't identify it (Average (8+) Electronics (sensors)). Hail her, or it may become clear closer in.</p>`}
+        </div><div class="cblock"><h3>Orders</h3>
         ${gunHail?.id === c.id ? `<p class="m">${esc(gunHail.text)}</p>` : ""}
         <p class="note">${band === "Medium" || band === "Long" || band === "Short" || band === "Close" || band === "Adjacent" ? "Within the turrets' working range." : "Beyond the turrets' working range (Medium to Long)."}</p>
         ${(() => {
@@ -2505,9 +2615,9 @@ function gunnery(): () => void {
             <button type="button" class="act" data-attack="demand"${dis}>Demand they heave to</button>
             <button type="button" class="act danger" data-attack="fire"${dis}>Open fire</button></div>
             ${why ? `<p class="note">${esc(why)}.</p>` : `<p class="note">Demanding: a merchant may heave to, or run. Opening fire without warning catches her unawares: she can take no actions in the first round. A patrol fights, and arrests; attacking a lawful ship is piracy. A ship running dark with no reason to may be a pirate, and fair game.</p>`}`;
-        })()}`;
+        })()}</div>`;
     })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In jump space: nothing to see."}</p>`;
-    const html = `<h2>Weapons</h2>
+    const html = `<h2>Sensors</h2>
       ${atStation("gunnery")}
       <div class="${game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
         <button type="button" class="small" id="transponder">${game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>
@@ -2521,16 +2631,13 @@ function gunnery(): () => void {
       `;
     // Every couple of seconds only the ranges and bearing move: when nothing else has changed, just those figures
     // are written, in place, so buttons, tooltips and focus survive and a click mid-update isn't lost.
-    const shape = html.replace(LIVE, "$1$2");
-    if (shape === sideShape && side.firstChild) {
-      for (const m of html.matchAll(LIVE_VALUE)) {
-        const el = side.querySelector(`[data-live="${m[1]}"]`);
-        if (el && el.textContent !== m[2]) el.textContent = m[2]!;
-      }
-      return;
-    }
-    sideShape = shape;
-    side.innerHTML = html;
+    // The lower strip: the picked ship's reading across the width, our weapons in a line beneath; with none picked, our
+    // weapons in full.
+    const low = pick ? `<div class="contact-strip">${detail}</div><p class="m weapons-line">${esc(weaponsLine(game!))}</p>`
+      : lowerOnly ? `<p class="note">Click a ship in the list for what the sensors make of her.</p>` : weaponsStatusHtml(game!);
+    if (writeLive(status, low, lowShape)) wireOrders(status);
+    if (lowerOnly || !writeLive(side, html, sideShape)) return;
+    wireOrders(side);
     for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-lurk]")) b.addEventListener("click", () => lieInWait(Number(b.dataset.lurk)));
     side.querySelector<HTMLButtonElement>("#fight-ok")?.addEventListener("click", () => { fightResult = null; showSide(gunTarget); });
     side.querySelector<HTMLButtonElement>("#transponder")?.addEventListener("click", () => {
@@ -2539,15 +2646,6 @@ function gunnery(): () => void {
       showSide(gunTarget);
     });
     for (const li of side.querySelectorAll<HTMLElement>("li[data-contact]")) li.addEventListener("click", () => { gunTarget = li.dataset.contact!; plot.select(gunTarget); showSide(gunTarget); });
-    side.querySelector<HTMLButtonElement>("button[data-hail]")?.addEventListener("click", () => {
-      if (!pick) return;
-      hailContact(pick.c, pick.km);
-    });
-    for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-attack]")) b.addEventListener("click", () => {
-      if (!pick || b.disabled) return;
-      if (b.dataset.attack === "fire" && !confirm(`Open fire on ${pick.known ? `the ${pick.c.name}` : "the unidentified contact"} without warning?`)) return;
-      attackContact(pick.c, pick.km, b.dataset.attack as "demand" | "fire", Math.atan2(pick.dy, pick.dx));
-    });
 
   };
   const plot = mountRangePlot(view, () => inGame() ? relative().map(({ c, dx, dy, known }) => ({
@@ -3171,7 +3269,7 @@ function damageReport(c: CombatState): string {
     </dl>
     ${rows.length ? `<table class="faults damage">
       <tr><th>Hit</th><th>How bad</th><th>Effect</th><th>Status</th></tr>${rows.join("")}</table>` : `<p class="note">No critical hits.</p>`}
-    <p class="note">Repairs in the fight are ordered from Weapons, in the Actions step: the engineer's check is at DM−Severity, each failed try adding +1 to the next. A patch holds for 1D hours; the damage stays until it is properly repaired.</p>`;
+    <p class="note">Repairs in the fight are ordered from Sensors, in the Actions step: the engineer's check is at DM−Severity, each failed try adding +1 to the next. A patch holds for 1D hours; the damage stays until it is properly repaired.</p>`;
 }
 
 function engineering(): () => void {

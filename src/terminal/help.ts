@@ -31,7 +31,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li>Drag to look round. Click a console, or press <b>1</b> to <b>6</b>, to open that station. <b>Esc</b>
         closes the terminal when it opens over the bridge, and <b>F11</b> goes full screen.</li>
         <li>The notice panel shows where the ship is, the date and time, and what is going on: a trip under way, pay
-        or a mortgage payment due (with a Pay button), a fight, an encounter. "See Weapons" and the like open that
+        or a mortgage payment due (with a Pay button), a fight, an encounter. "See Sensors" and the like open that
         station, and the fast-forward buttons (&#x23E9;) play out what is under way (see Getting started).</li>
         <li>A red alert means a fight. A yellow alert means the transponder is off and the ship is running dark.</li>
         <li><b>Q</b> changes the graphics quality, <b>C</b> how the crew are shown, and <b>H</b> shows the graphics
@@ -49,7 +49,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         check). On a world or moon with water or ice and no good port, "Land for wild refuelling" sets down in the
         wilds to pump water aboard. Both give unrefined fuel.</li>
         <li><b>Other ships</b> show on the map. Click one to chase it; it may hail you, and the encounter is played at
-        Weapons.</li>
+        Sensors.</li>
         <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection.</li>
         <li><b>Encounters</b> (a distress call, a wreck to salvage) and a court hearing wait at the top of Piloting
         for your answer.</li>
@@ -134,9 +134,23 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       </ul>`,
   },
   {
-    id: "weapons", title: "Ships and fights: Weapons", html: `
+    id: "weapons", title: "Ships and fights: Sensors", html: `
       <ul>
-        <li><b>Range plot:</b> the ships round you out to 300,000 km. Click one for what the sensors know of her, and to
+        <li>The console is worked by the best sensor operator aboard, or a gunner if there is none.</li>
+        <li>The right-hand panel and the strip along the bottom follow the tab. On Local they show the picked ship's
+        reading and the orders you can give her; on Planet, the world's starport and law, and the system's worlds to
+        pick from; on Traffic, the system's trade routes, and the ship picked in the list; on Combat training, how ready
+        the ship is to fight, and her weapons.</li>
+        <li><b>Planet:</b> the world the ship is at: its map, segmented as PlanetHex draws it (the twenty faces of
+        an icosahedron laid flat), with its clouds and its starport marked, what it is like, its profile
+        digit by digit, and, for a system's main world, its starport and trade. At a moon, the moon; at a gas giant,
+        the giant.</li>
+        <li><b>What the sensors show</b> of a ship depends on how far off she is and what sensors the ship has: close in,
+        her class, tonnage and weapons; further out, her rough size and whether she is armed; at the edge, little more
+        than that she is there and whether her drive is lit. Better sensor suites see more: a densitometer how full her
+        hold is, a neural activity scanner how many are aboard. Running dark, the radar only listens and sees less.
+        Who she is takes her transponder, a hail, or the sensor operator's check.</li>
+        <li><b>Local:</b> the plot of the ships round you out to 300,000 km. Click one for what the sensors know of her, and to
         hail her, demand she heave to, or open fire. Attacking a lawful ship is piracy: the law will want you.</li>
         <li><b>Transponder:</b> switch it off to run dark. Nobody can name the ship, but no starport will clear her to
         dock or land.</li>
@@ -168,7 +182,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "keys", title: "Keys", html: `
       <ul>
-        <li><b>1</b> to <b>6</b>: Astrogation, Piloting, Broker, Weapons, Engineering, Admin. <b>0</b> (in the terminal):
+        <li><b>1</b> to <b>6</b>: Astrogation, Piloting, Broker, Sensors, Engineering, Admin. <b>0</b> (in the terminal):
         Settings.</li>
         <li><b>P</b>: pause or carry on. <b>F</b>: fast-forward what comes next, or stop the fast-forward.
         <b>Esc</b>: close the terminal over the bridge.</li>

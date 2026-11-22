@@ -1,6 +1,6 @@
 /**
  * Lying in wait (house rule): the ship holds where it is, and the clock runs on until a ship comes within Very
- * Long range (50,000 km: near enough to hail or fight at Weapons), or the wait runs out. Worked out in advance
+ * Long range (50,000 km: near enough to hail or fight at Sensors), or the wait runs out. Worked out in advance
  * from the traffic (traffic.ts), which is fixed by the clock, so the wait is exactly as long as it needs to be;
  * then the time is passed as a task the bridge can fast-forward. Ships already within range when the wait
  * begins don't count: only new arrivals do.

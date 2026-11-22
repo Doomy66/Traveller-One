@@ -98,7 +98,7 @@ const comms: ScreenPainter = (ctx, w, h, t) => {
 
 const gunnery: ScreenPainter = (ctx, w, h, t) => {
   const c = "#ff6b6b";
-  frame(ctx, w, h, c, "Weapons / Sensors");
+  frame(ctx, w, h, c, "Sensors / Weapons");
   const cx = w / 2, cy = h * 0.58, r = Math.min(w, h) * 0.36;
   ctx.strokeStyle = c;
   ctx.lineWidth = 2;

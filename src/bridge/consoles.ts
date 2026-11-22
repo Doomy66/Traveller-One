@@ -440,7 +440,7 @@ function badge(scene: B.Scene, id: StationId): B.Mesh {
   ctx.font = "bold 50px 'Segoe UI', sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  // Longer names (WEAPONS) narrowed to fit the plate.
+  // Longer names (SENSORS) narrowed to fit the plate.
   ctx.fillText(SHORT[id], size / 2, 204, size - 48);
   tex.update();
 
@@ -458,7 +458,7 @@ function badge(scene: B.Scene, id: StationId): B.Mesh {
 
 /** The badges' names: short enough to read across the bridge. */
 const SHORT: Record<StationId, string> = {
-  piloting: "PILOT", astrogation: "ASTRO", comms: "BROKER", gunnery: "WEAPONS", engineering: "ENG", office: "ADMIN",
+  piloting: "PILOT", astrogation: "ASTRO", comms: "BROKER", gunnery: "SENSORS", engineering: "ENG", office: "ADMIN",
 };
 
 /** Line icons for the badges, drawn round (0, 0) within about 60 px. */
@@ -487,12 +487,12 @@ const ICONS: Record<StationId, (c: CanvasRenderingContext2D) => void> = {
       c.beginPath(); c.moveTo(x - 22, 8); c.lineTo(x + 22, 8); c.arc(x, 8, 22, 0, Math.PI); c.closePath(); c.stroke();
     }
   },
-  // Cross-hairs, for weapons.
+  // A sensor scope: range rings, the sweep, and two contacts.
   gunnery: (c) => {
-    c.beginPath(); c.arc(0, 0, 40, 0, Math.PI * 2); c.stroke();
-    c.beginPath(); c.moveTo(0, -60); c.lineTo(0, -18); c.moveTo(0, 18); c.lineTo(0, 60);
-    c.moveTo(-60, 0); c.lineTo(-18, 0); c.moveTo(18, 0); c.lineTo(60, 0); c.stroke();
+    for (const r of [56, 34]) { c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke(); }
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(40, -40); c.stroke();
     c.beginPath(); c.arc(0, 0, 6, 0, Math.PI * 2); c.fill();
+    for (const [x, y] of [[-26, -20], [18, 30]] as const) { c.beginPath(); c.arc(x, y, 6, 0, Math.PI * 2); c.fill(); }
   },
   // A gear.
   engineering: (c) => {

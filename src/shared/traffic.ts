@@ -471,17 +471,6 @@ export function rangeBand(km: number): RangeBand {
     : km <= 25_000 ? "Long" : km <= 50_000 ? "Very Long" : "Distant";
 }
 
-/** What a civilian sensor suite (visual, thermal, EM, radar) can make of a contact at a range band (after Core p160). */
-export function detailAt(band: RangeBand): string {
-  switch (band) {
-    case "Adjacent": case "Close": return "fine detail";
-    case "Short": return "shape and structure, heat sources";
-    case "Medium": case "Long": return "shape, hot and cold spots";
-    case "Very Long": return "basic outline";
-    default: return "a blip";
-  }
-}
-
 /** Who reads the sensors: the sensor operator, else whoever is best at Electronics (sensors). */
 export function sensorOperator(crew: readonly CrewMember[]): CrewMember | undefined {
   return bestFor(crew, ["sensor-operator"], "Electronics", "sensors", "EDU");

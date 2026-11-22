@@ -1,0 +1,342 @@
+/**
+ * Sensors' Planet tab: the world (or moon, or gas giant) the ship is at, in detail. A world's surface is drawn as a
+ * flat map, by the same PlanetHex worker the bridge uses for the view outside (bridge/world.worker.ts), with its cloud
+ * cover over it; beside it, what PlanetHex makes of the world from its seed and profile: a description, its profile
+ * digit by digit, and its physical details. The main world adds its starport, trade codes, bases and allegiance.
+ */
+import { planetDetail } from "@planethex/gen/detail";
+import { describeUwp, uwpBreakdown } from "@planethex/gen/describe";
+import { worldSettings, type StarSystem } from "@planethex/gen/system";
+import { starsLabel } from "@planethex/gen/star";
+import { ICO_EDGE_ANGLE, niceDistance } from "@planethex/ui/scale";
+import type { PlateDone, PlateJob } from "../bridge/world.worker";
+import type { Body } from "../shared/bodies";
+import { bodyAt } from "../shared/travel";
+import { starportOf } from "../shared/starport";
+import type { GameState } from "../shared/game";
+import type { Universe, World } from "../shared/universe";
+import { portOf } from "../shared/bodies";
+import { authorityOf, watchText } from "../shared/law";
+import { GOODS, banOf } from "../shared/trade/tables";
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** The net's corners, as PlanetHex lays them out (grid.ts netTriangle): 5.5 face edges wide, three rows of triangles. */
+const SQ = Math.sqrt(3) / 2;
+const NET: readonly (readonly [number, number])[][] = Array.from({ length: 20 }, (_, f) => {
+  const k = f % 5, row = Math.floor(f / 5);
+  return row === 0 ? [[k + 0.5, 0], [k, SQ], [k + 1, SQ]]
+    : row === 1 ? [[k, SQ], [k + 0.5, 2 * SQ], [k + 1, SQ]]
+    : row === 2 ? [[k + 0.5, 2 * SQ], [k + 1.5, 2 * SQ], [k + 1, SQ]]
+    : [[k + 1, 3 * SQ], [k + 1.5, 2 * SQ], [k + 0.5, 2 * SQ]];
+});
+
+/** The body the ship is at: what it is docked, landed, in orbit or holding near (the highport's world for the highport). */
+export function planetHere(g: GameState, bodies: readonly Body[]): Body {
+  const at = bodyAt(g.ship.loc, bodies);
+  return at.kind === "highport" && at.parent ? at.parent : at;
+}
+
+/** The body the Planet tab shows: one picked in its list (by key), else the one the ship is at. */
+export function planetShown(g: GameState, bodies: readonly Body[], pick: string | null): Body {
+  return (pick ? bodies.find((b) => b.key === pick && b.kind !== "highport") : undefined) ?? planetHere(g, bodies);
+}
+
+/** The page for the body: its name and its map, the whole width (filled by drawPlanetMap); what is known of it is on the right. */
+export function planetHtml(u: Universe, here: World, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null): string {
+  void u; void system;
+  if (g.ship.jump) return `<p class="note">In jump space: no world to see.</p>`;
+  const b = planetShown(g, bodies, pick);
+  if (b.kind === "giant") return `<div class="planet"><h3 class="top">${esc(b.name)}</h3><p class="note">A gas giant has no surface to map.</p></div>`;
+  if (!b.uwp || !b.seed) return `<div class="planet"><h3 class="top">${esc(b.name)}</h3><p class="note">Nothing more is known of it.</p></div>`;
+  const zone = b.main && here.zone === "A" ? "Amber zone" : b.main && here.zone === "R" ? "Red zone" : "";
+  return `<div class="planet">
+    <h3 class="top">${esc(b.name)} <span class="uwp">${esc(b.uwp)}</span>${zone ? ` <span class="zone ${here.zone}">${zone}</span>` : ""}</h3>
+    <div class="planet-map" data-seed="${esc(b.seed)}"><p class="note">Drawing the surface…</p></div>
+    <p class="m map-help"><label>Zoom <input type="range" class="map-zoom" min="0" max="7" step="1" value="0"> <output class="map-zoom-at">×1</output></label>
+      <span>Wheel to zoom, drag to move, double-click to see it all.</span></p>
+  </div>`;
+}
+
+/** What is known of the body: PlanetHex's description, its profile digit by digit, its physical details, and a main world's place in the stars. */
+function aboutHtml(u: Universe, here: World, system: StarSystem, bodies: readonly Body[], b: Body): string {
+  if (b.kind === "giant") {
+    const moons = bodies.filter((m) => m.kind === "moon" && m.parent === b).length;
+    return `<p>A gas giant, ${Math.round(b.diameterKm).toLocaleString()} km across, ${b.orbit.au.toFixed(2)} AU from its star, with ${moons} moon${moons === 1 ? "" : "s"}.</p>`;
+  }
+  if (!b.uwp || !b.seed) return "";
+  const detail = planetDetail(b.seed, b.uwp, worldSettings(system, b.orbit.index));
+  const said = describeUwp(b.uwp, detail);
+  const rows = uwpBreakdown(b.uwp, detail) ?? [];
+  return `${said ? `<p class="planet-said">${esc(said)}</p>` : ""}
+    <h3>Profile</h3><dl>${rows.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.digit)} <span class="m">${esc(r.meaning)}</span></dd>`).join("")}</dl>
+    <h3>Physical</h3><dl>${detail.rows.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.text)}</dd>`).join("")}
+      <dt>Orbit</dt><dd>${b.kind === "moon" && b.parent ? `round ${esc(b.parent.name)}, ${Math.round(b.orbitKm ?? 0).toLocaleString()} km out` : `${b.orbit.au.toFixed(2)} AU from its star`}</dd></dl>
+    ${b.main ? `<h3>In the stars</h3><dl>
+      <dt>Trade</dt><dd>${here.trade.map((t) => esc(t.label)).join(", ") || "—"}</dd>
+      ${here.bases ? `<dt>Bases</dt><dd>${esc(here.bases)}</dd>` : ""}
+      <dt>Allegiance</dt><dd>${esc(u.allegianceNames.get(here.allegiance) ?? here.allegiance)}</dd>
+      <dt>Stars</dt><dd>${starsLabel(here.stars)}</dd>
+      <dt>Gas giants</dt><dd>${here.pbg.gasGiants}</dd></dl>` : ""}`;
+}
+
+let jobs = 0;
+const waiting = new Map<number, (d: PlateDone) => void>();
+/**
+ * Surface workers, one for each of the processor's cores bar one (four at most): a map's tiles are drawn several at a
+ * time. Each keeps the world it last drew, so a world's tiles go on going to the workers that have it.
+ */
+const POOL = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+const workers: { w: Worker; busy: boolean }[] = [];
+function idleWorker(): { w: Worker; busy: boolean } | null {
+  while (workers.length < POOL) {
+    const w = new Worker(new URL("../bridge/world.worker.ts", import.meta.url), { type: "module" });
+    const slot = { w, busy: false };
+    w.onmessage = (e: MessageEvent<PlateDone>) => { slot.busy = false; waiting.get(e.data.id)?.(e.data); waiting.delete(e.data.id); };
+    workers.push(slot);
+  }
+  return workers.find((x) => !x.busy) ?? null;
+}
+
+/** A view of the net: net units at the picture's top left corner, and pixels to a net unit (a face edge). */
+interface NetView { x: number; y: number; px: number }
+const NET_W = 5.5, NET_H = 3 * SQ;
+/** The zoom levels, times the fitted view: PlanetHex's round figures, 1, 2 and 5 times a power of ten. */
+const ZOOMS = [1, 2, 5, 10, 20, 50, 100, 200] as const;
+/** Each world's view, by seed, kept for the session: its zoom level and the net point at the middle of the picture. */
+const views = new Map<string, { level: number; cx: number; cy: number }>();
+/** A tile of the map, pixels square: each zoom level is drawn in these and they are kept, so moving about and coming back costs nothing. */
+const TILE = 256;
+const tiles = new Map<string, HTMLCanvasElement>();
+/** Where each world's starport falls on the net, net units (from the first tile drawn of it). */
+const ports = new Map<string, [number, number][]>();
+
+/**
+ * The world as PlanetHex maps it (ui/map.ts): the icosahedron's twenty faces unfolded into the zigzag net, every pixel
+ * of ground drawn rather than hexes. It fits the panel, at the panel's own pixels. The zoom goes in PlanetHex's round
+ * steps (1, 2, 5, 10, 20, 50, 100, 200 times): the wheel steps it about the pointer, the slider about the middle, a drag
+ * moves the map and a double-click fits it again. Each level is drawn afresh at the detail its pixels can show, never by
+ * stretching a picture, in tiles the surface worker draws one at a time, nearest the middle first, and that are kept.
+ */
+export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null): void {
+  const box = root.querySelector<HTMLElement>(".planet-map");
+  if (!box || g.ship.jump) return;
+  const b = planetShown(g, bodies, pick);
+  if (!b.seed || !b.uwp || box.dataset.seed !== b.seed) return;
+  const seed = b.seed, settings = worldSettings(system, b.orbit.index), label = `Starport ${portOf(b) ?? ""}`.trim();
+  const canvas = document.createElement("canvas"), busy = document.createElement("p");
+  busy.className = "map-busy";
+  busy.textContent = "Drawing…";
+  box.replaceChildren(canvas, busy);
+  const dpr = () => window.devicePixelRatio || 1;
+  let w = 0, h = 0, fitPx = 1;
+  /** Tiles asked for and not yet back. */
+  const pending = new Set<string>();
+  const slider = root.querySelector<HTMLInputElement>(".map-zoom"), zoomAt = root.querySelector<HTMLOutputElement>(".map-zoom-at");
+  if (slider) { slider.min = "0"; slider.max = String(ZOOMS.length - 1); slider.step = "1"; }
+
+  const state = () => views.get(seed) ?? { level: 0, cx: NET_W / 2, cy: NET_H / 2 };
+  /** The view now: its pixels to a net unit, and its top left corner on a whole pixel (so tiles meet exactly). */
+  const viewNow = (): NetView => {
+    const s0 = state(), px = fitPx * ZOOMS[s0.level]!;
+    return { x: Math.round(s0.cx * px - w / 2) / px, y: Math.round(s0.cy * px - h / 2) / px, px };
+  };
+  /** The middle kept on the net: the picture never runs off it further than the fitted view does. */
+  const held = (level: number, cx: number, cy: number) => {
+    const px = fitPx * ZOOMS[level]!, hw = w / 2 / px, hh = h / 2 / px;
+    return {
+      level,
+      cx: hw * 2 >= NET_W ? NET_W / 2 : Math.max(hw, Math.min(NET_W - hw, cx)),
+      cy: hh * 2 >= NET_H ? NET_H / 2 : Math.max(hh, Math.min(NET_H - hh, cy)),
+    };
+  };
+  const showZoom = () => {
+    const z = ZOOMS[state().level]!;
+    if (zoomAt) zoomAt.textContent = `×${z}`;
+    if (slider) slider.value = String(state().level);
+  };
+  const keyOf = (px: number, tx: number, ty: number) => `${seed}|${px.toFixed(4)}|${tx}|${ty}`;
+
+  /** The tiles the view needs, on the net: the ones still to draw, nearest the middle first. */
+  const needed = (v: NetView) => {
+    const x0 = Math.round(v.x * v.px), y0 = Math.round(v.y * v.px), all: { tx: number; ty: number; d: number }[] = [];
+    const maxX = NET_W * v.px, maxY = NET_H * v.px;
+    for (let ty = Math.floor(Math.max(0, y0) / TILE); ty * TILE < Math.min(maxY, y0 + h); ty++) {
+      for (let tx = Math.floor(Math.max(0, x0) / TILE); tx * TILE < Math.min(maxX, x0 + w); tx++) {
+        all.push({ tx, ty, d: Math.hypot((tx + 0.5) * TILE - (x0 + w / 2), (ty + 0.5) * TILE - (y0 + h / 2)) });
+      }
+    }
+    return { x0, y0, all: all.sort((a, z) => a.d - z.d) };
+  };
+
+  /** The picture from the tiles drawn so far, with the faces' edges, the starport and the scale over them. */
+  const paint = () => {
+    if (!box.isConnected || !w || !h) return;
+    const v = viewNow(), { x0, y0, all } = needed(v);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const ctx = canvas.getContext("2d")!;
+    ctx.clearRect(0, 0, w, h);
+    let missing = 0;
+    for (const t of all) {
+      const tile = tiles.get(keyOf(v.px, t.tx, t.ty));
+      if (tile) ctx.drawImage(tile, t.tx * TILE - x0, t.ty * TILE - y0); else missing++;
+    }
+    busy.hidden = missing === 0;
+    const to = (x: number, y: number): [number, number] => [(x - v.x) * v.px, (y - v.y) * v.px];
+    // The faces' edges, faint, as PlanetHex draws them over its map.
+    ctx.strokeStyle = "rgba(255,255,255,0.18)";
+    ctx.lineWidth = Math.max(1, dpr());
+    for (const tri of NET) { ctx.beginPath(); for (const [x, y] of tri) ctx.lineTo(...to(x, y)); ctx.closePath(); ctx.stroke(); }
+    // The scale: a bar about a fifth of the picture wide, in a round number of km (PlanetHex's). A face edge is the arc
+    // between two corners of the icosahedron, its angle times the world's radius; true along the faces' middles, the
+    // net stretching a little towards their corners.
+    const kmPerPx = (ICO_EDGE_ANGLE * (b.diameterKm / 2)) / v.px;
+    if (kmPerPx > 0 && Number.isFinite(kmPerPx)) {
+      const km = niceDistance(w * 0.2 * kmPerPx), len = km / kmPerPx, bx = 14 * dpr(), by = h - 14 * dpr(), t = 6 * dpr();
+      const text = km >= 1 ? `${km.toLocaleString("en-GB")} km` : `${Math.round(km * 1000)} m`;
+      ctx.lineCap = "square";
+      for (const [colour, width] of [["rgba(0,0,0,0.75)", 4 * dpr()], ["#e8f0f8", 1.6 * dpr()]] as const) {
+        ctx.strokeStyle = colour; ctx.lineWidth = width;
+        ctx.beginPath(); ctx.moveTo(bx, by - t); ctx.lineTo(bx, by); ctx.lineTo(bx + len, by); ctx.lineTo(bx + len, by - t); ctx.stroke();
+      }
+      ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
+      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = "#e8f0f8";
+      ctx.strokeText(text, bx, by - t - 4 * dpr()); ctx.fillText(text, bx, by - t - 4 * dpr());
+    }
+    // The starport: a ring and its name, wherever it falls on the net.
+    const r = 7 * dpr();
+    for (const [nx, ny] of ports.get(seed) ?? []) {
+      const [x, y] = to(nx, ny);
+      ctx.lineWidth = 2 * dpr();
+      ctx.strokeStyle = "#000"; ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "#ffd25a"; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "#ffd25a"; ctx.beginPath(); ctx.arc(x, y, r / 3, 0, Math.PI * 2); ctx.fill();
+      ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
+      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)";
+      ctx.strokeText(label, x + r * 1.6, y + r * 0.6);
+      ctx.fillText(label, x + r * 1.6, y + r * 0.6);
+    }
+    if (missing) drawNext();
+  };
+
+  /**
+   * Hand the missing tiles the view needs to the idle workers, nearest the middle first: as many at once as there are
+   * workers, and no more, so a view moved meanwhile is served next. Each painted as it comes back.
+   */
+  const drawNext = () => {
+    if (!box.isConnected) return;
+    const v = viewNow();
+    for (const next of needed(v).all) {
+      const key = keyOf(v.px, next.tx, next.ty);
+      if (tiles.has(key) || pending.has(key)) continue;
+      const slot = idleWorker();
+      if (!slot) return;
+      slot.busy = true;
+      pending.add(key);
+      drawTile(slot.w, key, next.tx, next.ty, v);
+    }
+  };
+  const drawTile = (worker: Worker, key: string, tx: number, ty: number, v: NetView) => {
+    const tv: NetView = { x: (tx * TILE) / v.px, y: (ty * TILE) / v.px, px: v.px };
+    // The clouds thin as the map is zoomed in, gone by eight times, so a close view shows the ground.
+    const cloudOpacity = Math.max(0, 1 - Math.log2(ZOOMS[state().level]!) / 3);
+    const job: PlateJob = { id: ++jobs, seed, uwp: b.uwp!, name: b.name, settings, width: TILE, height: TILE, view: tv, clouds: 0, net: true, mark: !ports.has(seed) && !!portOf(b), cloudOpacity };
+    if (job.mark) ports.set(seed, []);
+    new Promise<PlateDone>((done) => { waiting.set(job.id, done); worker.postMessage(job); }).then((d) => {
+      pending.delete(key);
+      if (d.error || !d.colour) { box.innerHTML = `<p class="note">The surface couldn't be drawn: ${esc(d.error ?? "nothing came back")}.</p>`; return; }
+      const tile = document.createElement("canvas");
+      tile.width = TILE; tile.height = TILE;
+      tile.getContext("2d")!.putImageData(new ImageData(new Uint8ClampedArray(d.colour), TILE, TILE), 0, 0);
+      // Kept, the oldest let go past a few hundred.
+      tiles.set(key, tile);
+      if (tiles.size > 600) tiles.delete(tiles.keys().next().value!);
+      if (job.mark) ports.set(seed, (d.marks ?? []).map(([x, y]) => [tv.x + x / tv.px, tv.y + y / tv.px]));
+      paint();
+      drawNext();
+    });
+  };
+
+  /** The picture as big as the panel, in device pixels; the fitted zoom worked out again. */
+  const size = () => {
+    const nw = Math.round(box.clientWidth * dpr()), nh = Math.round(box.clientHeight * dpr());
+    if (nw === w && nh === h) return false;
+    w = nw; h = nh; fitPx = Math.min(w / NET_W, h / NET_H);
+    const s0 = views.get(seed);
+    if (s0) views.set(seed, held(s0.level, s0.cx, s0.cy));
+    return true;
+  };
+  /** Zoom to a level, keeping the net point at picture pixel (sx, sy) where it is. */
+  const zoomTo = (level: number, sx: number, sy: number) => {
+    level = Math.max(0, Math.min(ZOOMS.length - 1, level));
+    const s0 = state();
+    if (level === s0.level) return;
+    const v = viewNow(), nx = v.x + sx / v.px, ny = v.y + sy / v.px, px = fitPx * ZOOMS[level]!;
+    views.set(seed, held(level, nx - sx / px + w / 2 / px, ny - sy / px + h / 2 / px));
+    showZoom();
+    paint();
+  };
+
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    zoomTo(state().level + (e.deltaY < 0 ? 1 : -1), (e.clientX - rect.left) * dpr(), (e.clientY - rect.top) * dpr());
+  }, { passive: false });
+  slider?.addEventListener("input", () => zoomTo(Number(slider.value), w / 2, h / 2));
+  let drag: { x: number; y: number; cx: number; cy: number } | null = null;
+  canvas.addEventListener("pointerdown", (e) => { const s0 = state(); drag = { x: e.clientX, y: e.clientY, cx: s0.cx, cy: s0.cy }; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const px = viewNow().px, s0 = state();
+    views.set(seed, held(s0.level, drag.cx - ((e.clientX - drag.x) * dpr()) / px, drag.cy - ((e.clientY - drag.y) * dpr()) / px));
+    paint();
+  });
+  canvas.addEventListener("pointerup", () => { drag = null; });
+  canvas.addEventListener("dblclick", () => { views.delete(seed); showZoom(); paint(); });
+  // The panel resized (the window, the side column): fitted and drawn again.
+  const watch = new ResizeObserver(() => { if (!box.isConnected) { watch.disconnect(); return; } if (size()) paint(); });
+  watch.observe(box);
+  size();
+  showZoom();
+  paint();
+}
+
+/**
+ * The right panel on the Planet tab: what the body shown means to the ship. Its starport and what it offers, its law
+ * (its Law Level, what can't be sold openly there, whose authority it is under and whether we're on its watch lists),
+ * its travel zone; at a gas giant, skimming.
+ */
+export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[]): string {
+  if (g.ship.jump) return `<h2>Sensors</h2><p class="note">In jump space.</p>`;
+  if (b.kind === "giant") return `<h2>Sensors</h2><h3>${esc(b.name)}</h3>${aboutHtml(u, here, system, bodies, b)}<p>${fuelScoops ? "The ship's fuel scoops can skim unrefined fuel from it, in orbit (Piloting)" : "The ship has no fuel scoops to skim it"}.</p>`;
+  const main = !!b.main, cls = main ? here.uwp[0]! : portOf(b);
+  const sp = main ? starportOf(here.uwp, here.seed) : null;
+  const law = main ? here.profile.law : Math.max(0, "0123456789ABCDEFGHJ".indexOf((b.uwp ?? "")[6] ?? "0"));
+  const banned = GOODS.filter((x) => !x.illegal && banOf(x, law) !== null).map((x) => x.name);
+  const auth = authorityOf(here, u), watch = watchText(g, here);
+  return `<h2>Sensors</h2>
+    ${aboutHtml(u, here, system, bodies, b)}
+    <h3>Starport</h3>
+    ${cls && "ABCDEFGH".includes(cls) ? `<dl>
+      <dt>Class</dt><dd>${esc(cls)}${sp ? `, ${sp.quality.toLowerCase()}` : ""}${sp?.highport ? ", with a highport" : ""}</dd>
+      ${sp ? `<dt>Fuel</dt><dd>${sp.fuel === "none" ? "none" : sp.fuel === "refined" ? "refined and unrefined" : "unrefined"}</dd>
+      <dt>Shipyard</dt><dd>${esc(sp.shipyard)}</dd><dt>Repairs</dt><dd>${esc(sp.repair)}</dd>` : `<dt>Fuel</dt><dd>${"CDFG".includes(cls) ? "unrefined" : cls === "A" || cls === "B" ? "refined and unrefined" : "none"}</dd>`}
+    </dl>` : `<p class="note">No starport.</p>`}
+    <h3>Law</h3>
+    <dl><dt>Law Level</dt><dd>${law}</dd>
+      <dt>Authority</dt><dd>${esc(auth.name)}</dd>
+      <dt>Banned</dt><dd>${banned.length ? esc(banned.join(", ")) + ", and all illegal goods" : "only illegal goods"}</dd>
+      <dt>Watch lists</dt><dd>${watch ? `<span class="loss">${esc(watch)}</span>` : "not on them"}</dd>
+      ${main && here.zone ? `<dt>Travel zone</dt><dd>${here.zone === "R" ? '<span class="loss">Red</span>' : '<span class="soon">Amber</span>'}</dd>` : ""}</dl>`;
+}
+
+/** The lower strip on the Planet tab: the system's bodies, the one shown marked; each can be picked to see it. */
+export function bodiesHtml(g: GameState, bodies: readonly Body[], shown: Body): string {
+  const here = planetHere(g, bodies);
+  const list = bodies.filter((b) => b.kind === "world" || b.kind === "giant" || b.kind === "moon" || (b.kind === "belt" && b.main));
+  const kind = (b: Body) => (b.main ? "main world" : b.kind === "giant" ? "gas giant" : b.kind === "moon" ? `moon of ${b.parent?.name ?? "a giant"}` : b.kind === "belt" ? "belt" : "world");
+  return `<h3 class="top">The system's worlds</h3><ol class="bodies">${list.map((b) => {
+    const port = portOf(b);
+    return `<li data-body="${esc(b.key)}" class="${b === shown ? "on" : ""}">${esc(b.name)} <span class="m">${kind(b)}${port ? `, port ${port}` : ""}${b === here ? " · the ship is here" : ""}</span></li>`;
+  }).join("")}</ol>`;
+}

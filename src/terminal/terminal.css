@@ -411,9 +411,36 @@ table.shipdetail .sub { display: block; color: var(--dim); font-size: 11px; }
 .combat-view { display: grid; grid-template-rows: 1fr minmax(130px, 27%); }
 .weapons-view { display: grid; grid-template-rows: auto 1fr minmax(130px, 27%); }
 .weapons-tabs { margin: 0; padding: 8px 14px 0; background: var(--bg); }
+/* Sensors' Planet tab: the surface as a flat map, then the world's description and details in two columns. */
+/* The map fills the panel below its name: the picture is drawn at the panel's own size (planetview.ts). */
+.planet { max-width: 100%; height: 100%; display: flex; flex-direction: column; }
+.planet-map { flex: 1; min-height: 0; position: relative; margin: 6px 0 4px; }
+.planet-map canvas { touch-action: none; cursor: grab; }
+.planet-map canvas:active { cursor: grabbing; }
+.map-busy { position: absolute; top: 6px; right: 8px; margin: 0; font-size: 11px; color: var(--dim); }
+.map-help { margin: 0; display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+.map-help label { display: flex; gap: 8px; align-items: center; }
+.map-help input.map-zoom { width: 220px; accent-color: var(--accent); }
+.map-help output { min-width: 3.5em; color: var(--accent); font-variant-numeric: tabular-nums; }
+.view .planet-map canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: transparent; }
+.planet-said { line-height: 1.5; }
 .weapons-plot { position: relative; min-height: 0; }
 .weapons-plot .sheet { position: absolute; inset: 0; }
 .weapons-status { overflow: auto; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; }
+/* A picked ship's reading across the lower strip: who she is, what the sensors show, and the orders, side by side. */
+.weapons-status h3 { margin: 14px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
+.weapons-status h3.top { margin-top: 0; }
+.contact-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; }
+.contact-strip .cblock h3 { margin-top: 0; }
+.contact-strip .acts .act { margin-top: 4px; }
+.weapons-line { margin: 8px 0 0; border-top: 1px solid var(--line); padding-top: 6px; }
+/* The Planet tab's list of the system's worlds, and the traffic list: pick one. */
+ol.bodies { list-style: none; padding: 0; margin: 4px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 16px; font-size: 13px; }
+ol.bodies li { padding: 3px 6px; border-radius: 3px; cursor: pointer; }
+ol.bodies li:hover, table.traffic tr[data-contact]:hover td { background: rgba(95, 212, 255, 0.08); }
+ol.bodies li.on, table.traffic tr.on td { background: rgba(125, 255, 176, 0.12); }
+ol.bodies .m { color: var(--dim); font-size: 11px; margin-left: 4px; }
+table.traffic tr[data-contact] { cursor: pointer; }
 .combat-view canvas { position: relative; inset: auto; width: 100%; height: 100%; }
 .combat-log { overflow: auto; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; }
 .combat-log .cl { display: grid; grid-template-columns: 52px 1fr; gap: 8px; padding: 3px 0; border-bottom: 1px solid rgba(120,150,180,0.08); }

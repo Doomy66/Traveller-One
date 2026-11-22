@@ -159,8 +159,8 @@ export const STATION_POSTS: Readonly<Record<StationId, readonly string[]>> = {
   piloting: ["pilot", "captain-pilot", "pilot-astrogator", "small-craft-pilot"],
   astrogation: ["astrogator", "pilot-astrogator", "astrogator-engineer"],
   engineering: ["engineer", "astrogator-engineer", "maintenance"],
-  gunnery: ["gunner", "marine"],
-  comms: ["sensor-operator", "steward", "administrator", "officer", "captain"],
+  gunnery: ["sensor-operator", "gunner", "marine"],
+  comms: ["steward", "administrator", "officer", "captain"],
   office: ["captain", "administrator", "officer", "medic", "steward", "scientist", "maintenance"],
 };
 
@@ -178,7 +178,7 @@ const STATION_ROLL: Readonly<Record<StationId, { skill: string; spec?: string; s
   piloting: { skill: "Pilot", spec: "spacecraft", stats: ["DEX"] },
   astrogation: { skill: "Astrogation", stats: ["EDU"] },
   engineering: { skill: "Engineer", spec: "j-drive", stats: ["EDU"] },
-  gunnery: { skill: "Gunner", spec: "turret", stats: ["DEX"] },
+  gunnery: { skill: "Electronics", spec: "sensors", stats: ["INT"] },
   comms: { skill: "Broker", stats: ["EDU", "SOC"] },
   office: { skill: "Admin", stats: ["EDU"] },
 };

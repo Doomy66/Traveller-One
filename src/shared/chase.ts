@@ -24,7 +24,7 @@ import { along, LOCAL_KM, pathState, positionOf, type Location, type Path } from
 import { trackEnd, trackState, type Leg, type Track, type Vec } from "./track";
 import type { Contact } from "./traffic";
 
-/** Near enough to fight: the most Weapons will start a fight at (Very Long). */
+/** Near enough to fight: the most Sensors will start a fight at (Very Long). */
 export const CHASE_RANGE_KM = 50_000;
 /** Where we keep station on her: a few thousand km off (Medium range), until we close in. */
 export const STANDOFF_KM = 5_000;

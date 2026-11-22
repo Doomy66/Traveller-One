@@ -64,7 +64,7 @@ export interface PirateStart {
 }
 
 /** Mulberry32 from a seed: close seeds still give unrelated ships. */
-function randomFrom(seed: number): () => number {
+export function randomFrom(seed: number): () => number {
   let r = seed >>> 0;
   return () => {
     r = (r + 0x6d2b79f5) >>> 0;
@@ -99,7 +99,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   return { ...held, ship: { ...held.ship, combat, log: logged(g, `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${pirate.type} ${pirate.name}${others} hailed us at ${range === "veryLong" ? "Very Long" : range[0]!.toUpperCase() + range.slice(1)} range. Red alert.`) } };
 }
 
-/** Combat training (Weapons): who they are, how it starts, at what range, their ships and their crews. */
+/** Combat training (Sensors): who they are, how it starts, at what range, their ships and their crews. */
 export interface Training {
   /** Who they are, and so how they fight (foes.ts). */
   foe: FoeId;
