@@ -149,10 +149,15 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   },
   {
     id: "law", title: "The law", html: `
-      <p>Each world has its own laws. Banned goods can be found in a search, at the starport or by a patrol. Piracy,
-      once known, puts the ship on the watch lists: warnings, bounties, and patrols sent to find her. Arrested, the
-      crew go before a court, and an Advocate can help. Each power keeps its own records: what you did in one realm
-      may not follow you into another. The "Lenient courts" setting keeps sentences to fines and exile.</p>`,
+      <p><b>What is banned</b> depends on the world: each has its own Law Level, which sets what can't be carried or
+      sold openly there and how closely the port and its patrols look. Banned goods found in a search are seized, and
+      the crew go before that world's court.</p>
+      <p><b>Who remembers what you did</b> goes by power, not by world. The Imperium keeps one record for all its
+      worlds; so do the Sword Worlds, the Darrian Confederation and the Zhodani Consulate. Any other state keeps its
+      own, and each independent or client world keeps its own. A crime belongs to the power whose space it was done
+      in. Piracy, once known, puts the ship on that power's watch lists, with bounties and patrols sent to find her,
+      but only in its own space: what you did in one realm doesn't follow you into another. (A ship built for the trade, a corsair or one with a breaching tube, barbettes or bays, is under suspicion everywhere.) Arrested, the crew go
+      before a court, and an Advocate can help. The "Lenient courts" setting keeps sentences to fines and exile.</p>`,
   },
   {
     id: "settings", title: "Settings", html: `
