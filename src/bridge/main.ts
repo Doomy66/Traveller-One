@@ -20,7 +20,7 @@ import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, growGalaxy, joinK
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
-import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext } from "../shared/game";
+import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
 import { lookOf, wildLookOf, surfaceWorker, portSeedOf, type WorldLook } from "./world";
 import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
@@ -930,7 +930,7 @@ async function main(): Promise<void> {
       if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
       if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${g.ship.ended.why}</div>`;
       // What the crew's checks made of the last action (game.ts withHud): kept until the next is done, or dismissed.
-      if (g.ship.hud?.length) body += `<div class="notes"><button type="button" id="hudx" title="Dismiss">&#x2715;</button>${g.ship.hud.map((l) => `<div>${l.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</div>`).join("")}</div>`;
+      if (g.ship.hud?.length) body += `<div class="notes"><button type="button" id="hudx" title="Dismiss">&#x2715;</button>${g.ship.hud.map((l) => `<div>${l.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`).replace(HULL_LOSS, (m) => `<span class="loss">${m}</span>`)}</div>`).join("")}</div>`;
       // Passengers aboard, by passage.
       const pax = g.ship.passengers ?? [];
       if (pax.length) {

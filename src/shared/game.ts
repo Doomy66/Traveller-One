@@ -7,6 +7,7 @@
  * for; the hour is the game's own, so bodies move as the hours pass.
  */
 import type { LandingMark } from "./landing";
+import type { FoundBase } from "./corsair";
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR, dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
 import { inHomeSector, remarksOf, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
@@ -88,7 +89,7 @@ export interface Task {
   /** Other results, when done: a plotted jump, a fault fixed, spare parts used, hull mended, a line for the log. */
   plot?: ShipState["plot"];
   /** A detailed sensor scan of a world (scan.ts), recorded when done: the world's seed and whether it found anything. */
-  scan?: { seed: string; ok: boolean };
+  scan?: { seed: string; ok: boolean; base?: FoundBase };
   /** Can be finished on the way (plotting a jump): it doesn't stop the ship leaving, and is done when it sets off. */
   onTheWay?: boolean;
   fixFault?: string;
@@ -264,6 +265,8 @@ export interface ShipState {
   scans?: { seed: string; date: string; ok: boolean }[];
   /** A landing site marked on a world's Planet map (landing.ts): Piloting can land there. */
   mark?: LandingMark;
+  /** Hidden corsair bases the ship's scans have found (corsair.ts): known for good. */
+  corsairs?: FoundBase[];
   /** Skipping on debts (mortgage.ts): where she skipped from (and her name and refits then), and where she was last found. */
   skip?: { from: string; name: string; refit?: number; found?: string };
   /** Found by the bank's tracers: in which system, and when. */
@@ -617,6 +620,9 @@ export function later(g: GameState, hours: number): GameState {
 /** Lines as the HUD shows them: without the date the log puts first. */
 const hudLine = (l: string) => l.replace(/^\d{3}-\d{4} /, "");
 
+/** Hull points lost, as the lines that report it put it ("1 hull point lost", "6 hull points of damage", "cost 10 hull points"): the HUD shows them in red. */
+export const HULL_LOSS = /\d+ hull points? (?:lost|of damage)|(?<=cost )\d+ hull points?/g;
+
 /**
  * Put outcomes that rest on the crew's skill on the bridge HUD (ship.hud): added to what is there, or, with `fresh`,
  * in place of it (a new action is done: the last one's outcomes go). They stay until the next action is done or the
@@ -679,11 +685,17 @@ export function cancelTasks(g: GameState, drop: (t: Task) => boolean): GameState
   return { ...moved, ship };
 }
 
-/** The ship's scans with those of finished tasks recorded (dated `date`), the latest of each world kept: none if none finished. */
-function scansAfter(scans: ShipState["scans"], done: readonly Task[], date: string): Pick<ShipState, "scans"> {
+/**
+ * The ship's scans with those of finished tasks recorded (dated `date`), the latest of each world kept, and any hidden
+ * corsair base they found (corsair.ts): none if none finished.
+ */
+function scansAfter(ship: ShipState, done: readonly Task[], date: string): Pick<ShipState, "scans" | "corsairs"> {
   const now = done.filter((k) => k.scan).map((k) => ({ seed: k.scan!.seed, date, ok: k.scan!.ok }));
   if (!now.length) return {};
-  return { scans: [...now, ...(scans ?? []).filter((s) => !now.some((x) => x.seed === s.seed))].slice(0, 200) };
+  const found = done.flatMap((k) => (k.scan?.base ? [{ ...k.scan.base, date }] : []))
+    .filter((b) => !(ship.corsairs ?? []).some((c) => c.at === b.at && c.seed === b.seed));
+  return { scans: [...now, ...(ship.scans ?? []).filter((s) => !now.some((x) => x.seed === s.seed))].slice(0, 200),
+    ...(found.length ? { corsairs: [...(ship.corsairs ?? []), ...found] } : {}) };
 }
 
 /** Whether something the ship is busy with keeps it where it is (plotting a jump doesn't). */
@@ -704,7 +716,7 @@ export function setOff(g: GameState, trip: Trip): GameState {
   const moved = later(g, ran);
   const plot = [...b.tasks].reverse().find((k) => k.plot)?.plot;
   const { busy: _done, ...ship } = moved.ship;
-  return { ...moved, ship: { ...ship, ...(plot ? { plot } : {}), ...scansAfter(ship.scans, b.tasks, moved.date), trip,
+  return { ...moved, ship: { ...ship, ...(plot ? { plot } : {}), ...scansAfter(ship, b.tasks, moved.date), trip,
     log: [...b.tasks.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500) } };
 }
 
@@ -758,7 +770,7 @@ export function settled(g: GameState): GameState | null {
       faults: (g.ship.faults ?? []).filter((f) => !fixed.has(f.id)),
       log: [...done.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500),
       ...(plot ? { plot } : {}),
-      ...scansAfter(g.ship.scans, done, at.date),
+      ...scansAfter(g.ship, done, at.date),
     };
     // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
     const hudDone = done.filter((k) => k.hud && k.log).map((k) => k.log!);

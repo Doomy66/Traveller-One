@@ -48,6 +48,8 @@ export interface PlateJob {
    * population digit, the starport the first of them when `mark` says there is one) and say where they fall on the net.
    */
   places?: boolean;
+  /** With `net`: where a hidden corsair base is on it (shared/corsair.ts), into `base`. */
+  base?: boolean;
   /**
    * With `net`: the picture's height in pixels (its width is `width`), and the part of the net it shows: net units
    * (a face edge is 1; the net is 5.5 by 3 x 0.866) at its top left corner, and pixels to a net unit. The ground is
@@ -84,6 +86,8 @@ export interface PlateDone {
   marks?: [number, number][];
   /** A net's settlements, biggest first (`places`): names, people, and where each falls, in net units (twice on a seam). */
   places?: Place[];
+  /** A hidden corsair base's spot (`base`), in net units (twice on a seam), or none where there is no land. */
+  base?: [number, number][];
   /** The cloud layer's alpha, clouds x clouds/2, or none for a world without cloud. */
   cloud?: ArrayBuffer | null;
   diameterKm?: number | null;
@@ -167,6 +171,16 @@ function draw(job: PlateJob): PlateDone {
   };
 }
 
+const dotOf = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+/** A number from 0 to 1 from a string, the same every time. */
+function unitOf(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
 /** Each face's corners in the unfolded net (PlanetHex grid.ts netTriangle): 5.5 face edges wide, three rows of triangles. */
 const H = Math.sqrt(3) / 2, NET_W = 5.5, NET_H = 3 * H;
 function netTriangle(f: number): [[number, number], [number, number], [number, number]] {
@@ -191,7 +205,7 @@ let deep: { key: string; field: OpenHeightField; cache: Map<number, number> } | 
  */
 /** The last world drawn as a net, kept: a map comes in many tiles, and building the world each time was most of the work. */
 let netWorld: { key: string; detail: ReturnType<typeof planetDetail>; surface: ReturnType<typeof buildSurface>; shade: ReturnType<typeof shaderFor>;
-  site: ReturnType<typeof starportSite> | undefined; places?: Place[] } | null = null;
+  site: ReturnType<typeof starportSite> | undefined; places?: Place[]; base?: [number, number][] } | null = null;
 
 function drawNet(job: PlateJob): PlateDone {
   const t0 = performance.now();
@@ -311,7 +325,35 @@ function drawNet(job: PlateJob): PlateDone {
     }
     places = netWorld.places;
   }
-  return { id: job.id, colour: colour.buffer, height, marks, places, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours, ms: performance.now() - t0 };
+  // A hidden corsair base (shared/corsair.ts): on land, the roughest third of it, well away from the port (20 degrees of
+  // arc, if any is that far), one of those from the seed. House rule on where: hidden in broken ground, as the
+  // Drinaxian Companion's example (p81) is in a crater's wall.
+  let base: [number, number][] | undefined;
+  if (job.base) {
+    if (!netWorld.base) {
+      if (netWorld.site === undefined) netWorld.site = starportSite(surface.grid, surface.heights, surface.seaLevel);
+      const cells = surface.grid.cells, hs = surface.heights, sea = surface.seaLevel;
+      const portAt = netWorld.site ? cells[netWorld.site.cell]!.centre : null;
+      const far = (id: number) => !portAt || dotOf(cells[id]!.centre, portAt) < Math.cos((20 * Math.PI) / 180);
+      let land = cells.filter((c) => hs[c.id]! > sea).map((c) => ({ id: c.id, rough: Math.max(0, ...c.neighbours.map((n) => Math.abs(hs[n]! - hs[c.id]!))) }));
+      if (land.some((c) => far(c.id))) land = land.filter((c) => far(c.id));
+      land.sort((a, b) => b.rough - a.rough || a.id - b.id);
+      const pool = land.slice(0, Math.max(1, Math.ceil(land.length / 3)));
+      const pick = pool.length ? pool[Math.floor(unitOf(`${job.seed}|corsair|spot`) * pool.length)]! : null;
+      netWorld.base = [];
+      if (pick) {
+        const c = cells[pick.id]!.centre;
+        for (let f = 0; f < 20; f++) {
+          const w = faceWeights(f, c);
+          if (!w || w.some((x) => x < -1e-6)) continue;
+          const [a, b, cc] = tris[f]!;
+          netWorld.base.push([w[0] * a[0] + w[1] * b[0] + w[2] * cc[0], w[0] * a[1] + w[1] * b[1] + w[2] * cc[1]]);
+        }
+      }
+    }
+    base = netWorld.base;
+  }
+  return { id: job.id, colour: colour.buffer, height, marks, places, base, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours, ms: performance.now() - t0 };
 }
 
 const scope = self as unknown as {

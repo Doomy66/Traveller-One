@@ -1,0 +1,66 @@
+/**
+ * Hidden corsair bases (the user's design, 23 November 2026). The starport table (Core Rulebook 2022 pp257-259) rolls
+ * for a Corsair Base (C) at class D (12+), E and X (10+), DM+2 at Law Level 0 and DM-2 at Law Level 2+: enough to
+ * refuel and maintain corsair ships, and where their raids are staged from. Rolled here once for each such world, from
+ * its seed, so every game and both windows agree; one the published data already lists (its bases include C) is
+ * known, and none is rolled. One that turns up is hidden: on any body of the system with ground to build on (the book:
+ * "at the starport or nearby in the system"), picked from the seed, at a spot the surface worker picks (rough ground,
+ * well away from the port: world.worker.ts). A detailed scan of that body (scan.ts) finds it on Effect 4+ (house
+ * rule), and once found it is known for good (ship.corsairs).
+ */
+import type { World } from "./universe";
+import type { Body } from "./bodies";
+import type { GameState } from "./game";
+
+/**
+ * Landed at a corsair base's landing field, stopped there. What it offers (the book: "enough to refuel and maintain
+ * corsair ships", CRB p259; the rest house rules, the user's first): its black market at once, no Streetwise roll, no
+ * days spent looking and no fixer (the user's rule); unrefined fuel at Cr100 a ton, as at a class C or D port; and a
+ * yard that repairs everything a class A to C starport's does, at the same price. No open market, no law, no customs.
+ */
+export function atCorsairBase(g: GameState): boolean {
+  const l = g.ship.loc;
+  return !g.ship.trip && !g.ship.jump && l.mode === "landed" && l.site === "spot" && !!l.spot?.base;
+}
+
+/** The corsair base's target on the starport table, by class; none at A to C. */
+const TARGET: Readonly<Record<string, number>> = { D: 12, E: 10, X: 10 };
+
+/** The scan's Effect that finds a hidden base (house rule). */
+export const BASE_EFFECT = 4;
+
+/** A number from 0 to 1 from a string, the same every time. */
+function unitOf(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const d6 = (key: string) => 1 + Math.floor(unitOf(key) * 6);
+
+/** Whether the world's system has a hidden corsair base: the book's roll, from its seed. */
+export function hasHiddenBase(w: World): boolean {
+  const target = TARGET[w.profile.starport.toUpperCase()];
+  if (!target || /C/.test(w.bases ?? "")) return false;
+  const law = w.profile.law, dm = law === 0 ? 2 : law >= 2 ? -2 : 0;
+  return d6(`${w.seed}|corsair|1`) + d6(`${w.seed}|corsair|2`) + dm >= target;
+}
+
+/** A body with ground to build on: a world or moon with a surface (not a belt, a gas giant or a station). */
+export const hasGround = (b: Body): boolean =>
+  !!b.seed && !!b.uwp && (b.kind === "world" || b.kind === "moon") && parseInt(b.uwp[1] ?? "0", 16) > 0;
+
+/** The body the system's hidden corsair base is on, or null if it has none. */
+export function hiddenBaseBody(w: World, bodies: readonly Body[]): Body | null {
+  if (!hasHiddenBase(w)) return null;
+  const ground = bodies.filter(hasGround);
+  if (!ground.length) return null;
+  return ground[Math.floor(unitOf(`${w.seed}|corsair|where`) * ground.length)]!;
+}
+
+/**
+ * A hidden base the ship has found: in which system, on which body (its key and seed), and when; and where its landing
+ * field is on the Planet map (net units), once the surface worker has placed it, so Piloting can land there.
+ */
+export interface FoundBase { at: string; body: string; seed: string; name: string; date: string; x?: number; y?: number }

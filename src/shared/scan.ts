@@ -120,7 +120,7 @@ export const SCAN_TARGET = 6;
 export const SCAN_RANGE_KM = 50_000;
 export const SCAN_DAYS = 28;
 
-export interface WorldScan { ok: boolean; check: string; minutes: number; who: string }
+export interface WorldScan { ok: boolean; effect: number; check: string; minutes: number; who: string }
 
 export function worldScan(world: string, crew: readonly CrewMember[], sensorDM: number, damaged: boolean, crewDM: number): WorldScan {
   const op = sensorOperator(crew);
@@ -131,7 +131,7 @@ export function worldScan(world: string, crew: readonly CrewMember[], sensorDM: 
     { label: "damaged sensors", dm: damaged ? -1 : 0 },
     { label: "crew unpaid", dm: crewDM },
   ]);
-  return { ok: c.success, check: describeCheck(c), minutes: spanD(1) * 10, who: hand.name };
+  return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 10, who: hand.name };
 }
 
 /** The last scan of a world: when, whether it succeeded, and until when a success holds (28 days on). */

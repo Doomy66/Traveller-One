@@ -57,6 +57,7 @@ import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skill
 import { readSettings } from "../settings";
 import { advisoryDM, authorityOf, lawNow, warningOf, withLaw } from "../law";
 import { starportOf } from "../starport";
+import { atCorsairBase } from "../corsair";
 
 /** A search finds contraband on 8+; in a concealed compartment DM-4, a fuel tank compartment DM-6; an informer's tip DM+2. */
 export const SEARCH = { target: 8, compartments: -4, fuelCompartments: -6, informer: 2 };
@@ -156,6 +157,8 @@ export function streetwise(crew: readonly CrewMember[]): Hand {
 
 /** The ship's black-market contact at this world, if it has one (found or not). */
 export function contactAt(g: GameState, w: World): GameState["ship"]["blackMarket"] {
+  // At a corsair base the black market is open at once (corsair.ts, the user's rule): our broker deals.
+  if (g.at === w.at && atCorsairBase(g)) return { at: w.at, via: "crew", found: true, who: "the corsair base" };
   const c = g.ship.blackMarket;
   return c && c.at === w.at ? c : undefined;
 }

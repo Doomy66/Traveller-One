@@ -20,7 +20,7 @@
  * (24, 51) still only shadow the ship and break off.
  * Rolls are seeded by the system and the day.
  */
-import { addTask, type GameState, type Lot } from "./game";
+import { addTask, withHud, HULL_LOSS, type GameState, type Lot } from "./game";
 import { dayOf, parsecs, type Universe, type World } from "./universe";
 import { spaceOf } from "./traffic";
 import { starportOf } from "./starport";
@@ -175,7 +175,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       case "collision": {
         // Damage done: the fast-forward stops, and Piloting says what happened.
         const dmg = d6(r), text = `Collision with ${o.what}: ${dmg} hull point${dmg === 1 ? "" : "s"} of damage.`;
-        s = { ...s, ship: { ...s.ship, condition: Math.max(0, s.ship.condition - dmg / SHIP.hullPoints), log: logAt(s, text) } };
+        s = withHud({ ...s, ship: { ...s.ship, condition: Math.max(0, s.ship.condition - dmg / SHIP.hullPoints), log: logAt(s, text) } }, [text]);
         return { state: s, happened: true, notice: { title: "Collision", lines: [text, "The hull can be patched at Engineering, or repaired at a starport's yard."] } };
       }
       case "patron": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship hailed us with a business proposition; nothing came of it.") } }; break;
@@ -289,7 +289,7 @@ export function salvage(g: GameState, u: Universe): GameState {
     else { const cr = (d6(r) + d6(r)) * 1_000_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`a repairable ship: the salvage claim sold for Cr${cr.toLocaleString()}`); }
   }
   const line = `Salvaged ${e.title.replace(/^Salvage: /, "").replace(/^A /, "the ").toLowerCase()}: ${found.join("; ")}. Claim registered with ${here} starport.`;
-  return spend({ ...g, ship: { ...ship, log: logged(g, line) } }, "Salvaging", spanD(1) + 1);
+  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1) + 1);
 }
 
 /**
@@ -334,5 +334,10 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
   else if (n <= 9) { const sp = Math.min(d6(r), Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons({ ...g, ship })))); if (sp > 0) { ship = { ...ship, spares: (ship.spares ?? 0) + sp }; found.push(`${sp} t of spare parts`); } }
   else { const c = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + c }; found.push(`fittings (computers, an air/raft) worth ${cr(c)}`); }
   const line = `Salvaged the wreck of the ${p.ship}: ${found.join("; ") || "nothing worth taking"}.${p.victim ? "" : ` Claim registered with ${here} starport.`}`;
-  return spend({ ...g, ship: { ...ship, log: logged(g, line) } }, "Salvaging", spanD(1) + 1);
+  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1) + 1);
+}
+
+/** A line that reports hull points lost goes on the HUD too, where they show in red. */
+function hullHud(g: GameState, line: string): GameState {
+  return line.match(HULL_LOSS) ? withHud(g, [line]) : g;
 }

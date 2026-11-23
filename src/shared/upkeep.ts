@@ -412,12 +412,12 @@ export function yardRepairQuote(g: GameState, surcharge = 1, hullOnly = false): 
 }
 
 /** Have the shipyard do the repairs (yardRepairQuote): paid now, done as a task the HUD can fast-forward. */
-export function yardRepair(g: GameState, surcharge = 1, hullOnly = false): GameState | null {
+export function yardRepair(g: GameState, surcharge = 1, hullOnly = false, yard = "the starport's yard"): GameState | null {
   const q = yardRepairQuote(g, surcharge, hullOnly);
   if ((!q.hull && !q.faults.length) || g.ship.credits < q.cost) return null;
   const what = [q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - q.cost } }, {
     label: "Shipyard repairs", hours: q.hours, condition: q.hull / SHIP.hullPoints, fixFaults: q.faults.map((f) => f.id),
-    log: `${g.date} The starport's yard repaired ${what}: Cr${q.cost.toLocaleString()}, ${hoursText(q.hours)}.`,
+    log: `${g.date} ${yard[0]!.toUpperCase()}${yard.slice(1)} repaired ${what}: Cr${q.cost.toLocaleString()}, ${hoursText(q.hours)}.`,
   });
 }

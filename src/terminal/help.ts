@@ -161,7 +161,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Detailed scan:</b> on the Planet tab, from orbit (or docked at the highport) or further out within 50,000 km of a world, press Detailed scan. Landed, the ship is too close to see the world whole. The sensor
         operator (or whoever is best at Electronics (sensors)) takes 10 to 60 minutes over it, as a ship's task you can
         fast-forward. If it works, the world's cities appear on its map, named, in PlanetHex's colours (the starport red, cities teal), and are listed with their
-        people on the right. Click one in the list, or a note, and the map goes to it, zoomed in, with a ring round it. A scan holds for 28 days; after that it can be made again. If it fails, try again.
+        people on the right. Click one in the list, or a note, and the map goes to it, zoomed in, with a ring round it. A scan with Effect 4+ also finds a hidden
+        corsair base, if one is on that body: the book rolls for them at class D, E and X ports. A found base stays on the
+        map for good, and Piloting offers to land at it (or click its diamond on the map to mark it); its landing field
+        is a Routine (6+) landing, as at a starport. A scan holds for 28 days; after that it can be made again. If it fails, try again.
         It also shows any notes written on the world in PlanetHex (its points of interest marked as notes), as pale
         dots on the map and listed with what they say; a note is added in PlanetHex and saved into the sector file.</li>
         <li><b>What the sensors show</b> of a ship depends on how far off she is and what sensors the ship has: close in,

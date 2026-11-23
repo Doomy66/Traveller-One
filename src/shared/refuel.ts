@@ -100,7 +100,9 @@ function pending(g: GameState): number {
 export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined, surcharge = 1): FuelOption[] {
   const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - pending(g)) * 10) / 10);
   const out: FuelOption[] = [];
-  const port = loc.mode === "docked" ? main && portOf(main) : loc.mode === "landed" && !loc.site ? portOf(at) : null;
+  // A corsair base's landing field (corsair.ts): unrefined fuel, as at a class D port.
+  const port = loc.mode === "docked" ? main && portOf(main) : loc.mode === "landed" && !loc.site ? portOf(at)
+    : loc.mode === "landed" && loc.site === "spot" && loc.spot?.base ? "D" : null;
   if (port && room > 0.5) {
     for (const kind of gradesAt(port)) {
       const cost = Math.round(room * PRICE[kind] * surcharge);

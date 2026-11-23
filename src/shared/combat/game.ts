@@ -14,7 +14,7 @@ import { marqueNow, voidMarque, powers } from "../marque";
 import { DESIGNS, shipOf } from "../ship";
 import { readShipChoice, SHIP } from "../ship";
 import { handFor, type CrewMember } from "../crew";
-import { setPaused, passTime, stopFastForward, type GameState, type Lot, type ShipState } from "../game";
+import { setPaused, passTime, stopFastForward, withHud, HULL_LOSS, type GameState, type Lot, type ShipState } from "../game";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, playerOpens, type CombatState } from "./engine";
@@ -439,7 +439,9 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   }
   if (o === "destroyed") ship.ended = { date: g.date, where: g.at, why: foe.id === "pirates" ? `destroyed by pirates (the ${them.type} ${them.name})` : `destroyed in a fight with the ${them.type} ${them.name}` };
   ship.log = logged(g, `${o ? outcomeText(c) : "The fight ended."}${c.round ? ` ${c.round} round${c.round === 1 ? "" : "s"}, ${fightTime(c.minutes + (c.dogfight?.on ? 0.1 : 6))}.` : ""}`, ...lines);
-  return { ...g, ship };
+  // The hull points lost go on the HUD, in red.
+  const hull = lines.filter((l) => l.match(HULL_LOSS));
+  return hull.length ? withHud({ ...g, ship }, hull) : { ...g, ship };
 }
 
 /**

@@ -44,6 +44,7 @@ import { fuelPlanFor, plotFuelledCourse } from "../route";
 import { trafficOf } from "../traffic";
 import { arrivalsAt } from "../lanes";
 import { advisoryDM, authorityOf, lawNow, withLaw } from "../law";
+import { atCorsairBase } from "../corsair";
 
 // ---- Dice, seeded -------------------------------------------------------------
 
@@ -110,6 +111,8 @@ export function dmFor(list: Good["buy"], codes: Set<Code>): number {
  */
 export function portAt(u: Universe, g: GameState, w: World): string {
   const l = g.ship.loc;
+  // A corsair base's dealers are its own (corsair.ts).
+  if (l.mode === "landed" && l.site === "spot" && l.spot?.base) return `${w.at}/${l.body}/base`;
   if (l.mode !== "landed" || l.site) return w.at;
   const { system, names } = systemOfWorld(u, w, g.date);
   const b = bodyAt(l, bodiesOf(system, names, starportOf(w.uwp, w.seed).highport));
@@ -178,7 +181,6 @@ export function laneWhy(l: LaneDM, side: "buy" | "sell"): string {
 export function atMarket(g: GameState): boolean {
   return !g.ship.trip && !g.ship.jump && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site));
 }
-
 export interface Offer {
   good: Good;
   /** Tons the supplier has left this period. */
@@ -190,9 +192,13 @@ export interface Offer {
  * Trade good its trade codes produce, and as many random rolls on the table
  * again as its Population digit. Less on small worlds, more on big ones.
  */
-export function marketOf(w: World, period: number, bought: Record<string, number> = {}): Offer[] {
-  const pop = w.profile.population;
+export function marketOf(w: World, period: number, bought: Record<string, number> = {}, port = w.at): Offer[] {
+  // A corsair base's dealers (portAt) have little (house rule, the user's): the world's goods, none of its extra
+  // rolls, and tons as a small world's (DM-3); its own stock, rolled and bought from apart from the starport's.
+  const base = port.endsWith("/base");
+  const pop = base ? 0 : w.profile.population;
   const codes = codesOf(w);
+  const at = base ? port : w.at;
   const count = new Map<number, number>();
   // Goods banned here (Advanced Weapons at Law Level 3 and up) are the black market's.
   const banned = (d66: number) => banOf(GOODS.find((g) => g.d66 === d66)!, w.profile.law) !== null;
@@ -210,13 +216,13 @@ export function marketOf(w: World, period: number, bought: Record<string, number
   const out: Offer[] = [];
   for (const [d66, n] of count) {
     const good = GOODS.find((g) => g.d66 === d66)!;
-    const q = dice(w.at, period, "tons", d66);
+    const q = dice(at, period, "tons", d66);
     let tons = 0;
     for (let k = 0; k < n; k++) {
       const roll = q.roll(good.tons.dice) + (pop <= 3 ? -3 : pop >= 9 ? 3 : 0);
       tons += Math.max(0, roll) * good.tons.times;
     }
-    const taken = bought[`${w.at}|${period}|bought|${d66}`] ?? 0;
+    const taken = bought[`${at}|${period}|bought|${d66}`] ?? 0;
     // Sold out to the ship, it stays on the list with none left.
     if (tons > taken || taken) out.push({ good, tons: Math.max(0, tons - taken) });
   }
@@ -448,16 +454,17 @@ function prune(market: Record<string, number>, period: number): Record<string, n
 /** Buy tons of a good here at the supplier's price. Throws, saying why, if it cannot. */
 export function buy(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], d66: number, tons: number): GameState {
   const period = periodOf(g.date);
-  const offer = marketOf(w, period, g.ship.market).find((o) => o.good.d66 === d66);
+  const port = portAt(u, g, w);
+  const offer = marketOf(w, period, g.ship.market, port).find((o) => o.good.d66 === d66);
   if (!offer || offer.tons <= 0) throw new Error("The supplier has none left.");
   if (tons > offer.tons) throw new Error(`The supplier has only ${offer.tons} tons.`);
   if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`);
-  const port = portAt(u, g, w), dealer = dealerAt(g, w, crew, port);
+  const dealer = dealerAt(g, w, crew, port);
   const perTon = Math.round(offer.good.base * purchasePct(u, w, period, offer.good, dealer, port) / 100);
   const cost = Math.round(perTon * tons * (1 + dealer.cut));
   if (cost > g.ship.credits) throw new Error(`That costs Cr${cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
   const market = prune(g.ship.market ?? {}, period);
-  const key = `${w.at}|${period}|bought|${d66}`;
+  const key = `${port.endsWith("/base") ? port : w.at}|${period}|bought|${d66}`;
   market[key] = (market[key] ?? 0) + tons;
   const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(port !== w.at ? { port } : {}) };
   // Negotiating the deal is a Broker check, 1D hours (CRB p66).
@@ -509,7 +516,8 @@ export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMem
   // Stolen goods sold openly, with no papers: on 2D + the Advisory DM 10+, the buyer asks questions, and a ship of our
   // description lands on the watch lists (law.ts; the black market asks none).
   // Taken under a letter of marque, it sells openly in its issuer's space (marque.ts).
-  const asked = lot.stolen && !(lot.marque && lot.marque === authorityOf(w).id) ? stolenSale(sold, w, lot.name) : sold;
+  // At a corsair base nobody asks (corsair.ts).
+  const asked = lot.stolen && !(lot.marque && lot.marque === authorityOf(w).id) && !atCorsairBase(g) ? stolenSale(sold, w, lot.name) : sold;
   return addTask(asked, { label: `Selling ${lot.name}`, hours: spanD(1) });
 }
 
@@ -582,6 +590,10 @@ export const FREIGHT_DAYS = 21;
  */
 export function routesFrom(u: Universe, here: World, g: GameState, crew: readonly CrewMember[]): Route[] {
   const period = periodOf(g.date);
+  // At a corsair base (house rule, the user's): a few passengers, its traffic as a population 1 world's with a class X port
+  // (DM-7) and a quarter of what that gives;
+  // no freight or mail, which go through the starport.
+  const base = atCorsairBase(g);
   const taken = g.ship.market ?? {};
   // Finding freight: Average (8+) Broker or Streetwise (Core p240); the mail: + the highest Naval or Scout rank and
   // the highest SOC DM, whatever it is (p241).
@@ -634,18 +646,19 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       // Passengers: a traffic roll for each passage, with the book's DMs and the route's.
       const pd = dice(here.at, w.at, period, "passengers");
       const pTraffic = findingEffect(crew, pd.roll(2)) + moraleDM(g) + Math.max(0, stewardSkill(crew))
-        + passengerWorldDM(here.profile.population, here.profile.starport, here.zone)
+        + (base ? passengerWorldDM(1, "X", here.zone) : passengerWorldDM(here.profile.population, here.profile.starport, here.zone))
         + passengerWorldDM(w.profile.population, w.profile.starport, w.zone) - (pc - 1) + routeTrafficDM(btn) + fame(g);
       // The ship's name with passengers counts with those who pay for service: high and middle.
       const rep = paxRepDM(g);
       const wanting = trafficFor(pTraffic, (n) => pd.roll(n), { high: rep, middle: rep });
       const passengers = {} as Record<Passage, number>, fares = {} as Record<Passage, number>;
       for (const p of PASSAGES) {
-        passengers[p] = Math.max(0, wanting[p] - (taken[paxKey(here, w, period, p)] ?? 0));
+        // At a corsair base, a quarter of what the roll gives: few go there to travel on.
+        passengers[p] = Math.max(0, (base ? Math.floor(wanting[p] / 4) : wanting[p]) - (taken[paxKey(here, w, period, p)] ?? 0));
         // A fare for each jump on the way (CRB p238: the cost "is for a single jump").
         fares[p] = legs.reduce((t, l) => t + fareFor(p, l), 0);
       }
-      return { to: w, parsecs: pc, jumps: legs.length, legs, rate, freight: shunned ? 0 : freight, btn, label: routeLabel(btn), lots: shunned ? [] : lots.sort((x, y) => y.tons - x.tons), ...(mail ? { mail } : {}), passengers, fares };
+      return { to: w, parsecs: pc, jumps: legs.length, legs, rate, freight: shunned || base ? 0 : freight, btn, label: routeLabel(btn), lots: shunned || base ? [] : lots.sort((x, y) => y.tons - x.tons), ...(mail && !base ? { mail } : {}), passengers, fares };
     });
 }
 

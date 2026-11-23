@@ -111,6 +111,7 @@ html, body {
   border: 1px solid rgba(255, 201, 107, 0.45); border-radius: 3px; background: rgba(40, 30, 10, 0.55);
   font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; line-height: 1.35; color: #f3dfb8; }
 #where .notes div + div { margin-top: 3px; }
+#where .notes .loss { color: #ff6b6b; font-weight: bold; }
 #where .notes #hudx { position: absolute; top: 3px; right: 3px; padding: 0 4px; background: transparent; border: none; color: #c8a96a; cursor: pointer; font-size: 12px; }
 #where .notes #hudx:hover { color: #fff; }
 #where #ff, #where .ffk, #where #ffrefine, #where .ffstop {

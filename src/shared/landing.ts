@@ -19,9 +19,11 @@ export interface LandingMark extends SpotTerrain {
   y: number;
   /** The Pilot check to set down there. */
   target: LandingTarget;
+  /** A corsair base's landing field (corsair.ts): a prepared pad, Routine (6+) as at a starport. */
+  base?: boolean;
 }
 
-export type LandingTarget = 8 | 10 | 12;
+export type LandingTarget = 6 | 8 | 10 | 12;
 
 /** Rise over 100 m (m) up to which the ground counts as flat (8+), then rough (10+); steeper, 12+. House rule. */
 const FLAT_M = 10, ROUGH_M = 30;
@@ -31,7 +33,7 @@ export function landingTarget(t: SpotTerrain): LandingTarget {
   return t.riseM <= FLAT_M ? 8 : t.riseM <= ROUGH_M ? 10 : 12;
 }
 
-export const TARGET_NAME: Record<LandingTarget, string> = { 8: "Average (8+)", 10: "Difficult (10+)", 12: "Very Difficult (12+)" };
+export const TARGET_NAME: Record<LandingTarget, string> = { 6: "Routine (6+)", 8: "Average (8+)", 10: "Difficult (10+)", 12: "Very Difficult (12+)" };
 
 /** What the ground there is, in a few words. */
 export function groundText(t: SpotTerrain): string {

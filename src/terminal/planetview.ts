@@ -156,6 +156,18 @@ export async function probeSpot(b: Body, system: StarSystem, x: number, y: numbe
   return done.terrain ?? null;
 }
 
+/** Where a hidden corsair base is on each world that has one (the worker's, shared/corsair.ts), by seed: net units. */
+const bases = new Map<string, [number, number][]>();
+export const baseOf = (seed: string): [number, number][] | null => bases.get(seed) ?? null;
+/** The worlds whose hidden corsair base the ship has found: the map shows it. Set by the station (showFoundBases). */
+let foundBases = new Set<string>();
+export function showFoundBases(seeds: readonly string[]): void {
+  const next = new Set(seeds);
+  if (next.size === foundBases.size && [...next].every((s) => foundBases.has(s))) return;
+  foundBases = next;
+  repaint?.();
+}
+
 /** A world's settlements, once its first tile has been drawn: null until then. */
 export const placesOf = (seed: string): Place[] | null => places.get(seed) ?? null;
 
@@ -167,7 +179,7 @@ export const placesOf = (seed: string): Place[] | null => places.get(seed) ?? nu
  * stretching a picture, in tiles the surface worker draws one at a time, nearest the middle first, and that are kept.
  */
 export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null, notes: readonly Note[] = [],
-  landing: { mark?: { x: number; y: number } | null; onPick?: (x: number, y: number) => void } = {}): void {
+  landing: { mark?: { x: number; y: number } | null; onPick?: (x: number, y: number, base?: boolean) => void; base?: boolean } = {}): void {
   const box = root.querySelector<HTMLElement>(".planet-map");
   if (!box || g.ship.jump) return;
   const b = planetShown(g, bodies, pick);
@@ -299,6 +311,18 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       ctx.strokeText(label, x + r * 1.6, y + r * 0.6);
       ctx.fillText(label, x + r * 1.6, y + r * 0.6);
     }
+    // A hidden corsair base, once a scan has found it (corsair.ts): a diamond and its name.
+    if (foundBases.has(seed)) {
+      const s = 7 * dpr();
+      ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
+      for (const [nx, ny] of bases.get(seed) ?? []) {
+        const [x, y] = to(nx, ny);
+        ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s, y); ctx.closePath();
+        ctx.fillStyle = BASE_COLOUR; ctx.fill(); ctx.lineWidth = 2 * dpr(); ctx.strokeStyle = "#000"; ctx.stroke();
+        ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = BASE_COLOUR;
+        ctx.strokeText("Corsair base", x + s * 1.6, y + s * 0.5); ctx.fillText("Corsair base", x + s * 1.6, y + s * 0.5);
+      }
+    }
     // The landing site marked for the pilot (landing.ts): a ring with cross hairs and its name.
     if (landing.mark) {
       const [x, y] = to(landing.mark.x, landing.mark.y), r = 9 * dpr();
@@ -349,7 +373,7 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
     // The first tile of a world also finds its starport and settlements.
     const first = !ports.has(seed);
     const job: PlateJob = { id: ++jobs, seed, uwp: b.uwp!, name: b.name, settings, width: TILE, height: TILE, view: tv, clouds: 0, net: true,
-      mark: first && !!portOf(b), places: first, cloudOpacity };
+      mark: first && !!portOf(b), places: first, cloudOpacity, ...(landing.base && !bases.has(seed) ? { base: true } : {}) };
     if (first) ports.set(seed, []);
     new Promise<PlateDone>((done) => { waiting.set(job.id, done); worker.postMessage(job); }).then((d) => {
       pending.delete(key);
@@ -362,6 +386,7 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       if (tiles.size > 600) tiles.delete(tiles.keys().next().value!);
       if (job.mark) ports.set(seed, (d.marks ?? []).map(([x, y]) => [tv.x + x / tv.px, tv.y + y / tv.px]));
       if (job.places) places.set(seed, d.places ?? []);
+      if (job.base && d.base) bases.set(seed, d.base);
       paint();
       drawNext();
     });
@@ -412,7 +437,10 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       const rect = canvas.getBoundingClientRect(), v = viewNow();
       const nx = v.x + ((e.clientX - rect.left) * dpr()) / v.px, ny = v.y + ((e.clientY - rect.top) * dpr()) / v.px;
       const pick = landing.onPick;
-      if (nx >= 0 && ny >= 0 && nx <= NET_W && ny <= NET_H) pickWait = setTimeout(() => pick(nx, ny), 280);
+      // On a found corsair base's diamond (within a dozen pixels): its landing field, not the ground beside it.
+      const pad = foundBases.has(seed) ? (baseOf(seed) ?? []).find(([bx, by]) => Math.hypot(bx - nx, by - ny) * v.px / dpr() <= 12) : undefined;
+      if (pad) pickWait = setTimeout(() => pick(pad[0], pad[1], true), 280);
+      else if (nx >= 0 && ny >= 0 && nx <= NET_W && ny <= NET_H) pickWait = setTimeout(() => pick(nx, ny), 280);
     }
     drag = null;
   });
@@ -438,6 +466,8 @@ export interface ScanView { /** The world's notes from PlanetHex (notesOf). */ n
 
 /** The landing site's colour on the map: amber, apart from PlanetHex's own. */
 const MARK_COLOUR = "#ffb347";
+/** A found corsair base's: violet, apart from the rest. */
+const BASE_COLOUR = "#c77dff";
 
 /** PlanetHex's colours for its points of interest (ui/globe.ts): the starport red, a city teal. */
 const POI_COLOUR = { starport: "#ff4d47", city: "#4fd1c5", comment: "#d7dde6" } as const;
@@ -489,7 +519,7 @@ function scanHtml(b: Body, s: ScanView): string {
   return `${head}
     ${s.last && !s.last.ok ? `<p class="loss">The scan on ${s.last.date} made nothing of it.</p>` : s.last ? `<p class="m">The scan of ${s.last.date} is out of date.</p>` : ""}
     <p class="m">Routine (${SCAN_TARGET}+) Electronics (sensors), INT or EDU, 1D × 10 minutes: ${esc(s.op)} (DM${signed(s.dm)}). It shows the world's settlements on the map, for ${SCAN_DAYS} days.</p>
-    <p><button type="button" id="scan"${far || close ? " disabled" : ""}>Detailed scan</button>${close ? ` <span class="m">Too close: it is scanned from orbit, or from further out within sensor range.</span>`
+    <p><button type="button" id="scan" class="small"${far || close ? " disabled" : ""}>Detailed scan</button>${close ? ` <span class="m">Too close: it is scanned from orbit, or from further out within sensor range.</span>`
       : far ? ` <span class="m">Out of sensor range: get within ${SCAN_RANGE_KM.toLocaleString("en-GB")} km.</span>` : ""}</p>`;
 }
 
@@ -499,18 +529,32 @@ function scanHtml(b: Body, s: ScanView): string {
  * its travel zone; at a gas giant, skimming.
  */
 /** The landing site on the side panel: the one marked on this body, if any; a reading under way; why the ship can't land on it. */
-export interface LandingView { mark: LandingMark | null; reading: boolean; cannot: string | null }
+export interface LandingView {
+  mark: LandingMark | null; reading: boolean; cannot: string | null;
+  /** A hidden corsair base found on this body: when, and where on the map (null until the worker has placed it). */
+  base?: { date: string; at: [number, number][] | null } | null;
+}
 
 /** The Landing site section: what the ground is where it's marked, the pilot's check, and clearing it. */
 function landingHtml(b: Body, l: LandingView): string {
+  // A corsair base found here: where, and marking its landing field for the pilot.
+  const at = l.base?.at?.[0];
+  const base = l.base ? `<h3>Corsair base</h3>
+    <dl><dt${at ? ` class="goto" data-at="${at[0].toFixed(5)},${at[1].toFixed(5)}" title="Show on the map"` : ""}><span class="poi-key" style="background:${BASE_COLOUR}"></span>Corsair base</dt><dd>hidden; found ${esc(l.base.date)}</dd></dl>
+    <p class="m">Enough to refuel and maintain corsair ships (CRB p259), and where their raids are staged from. Its landing field is a prepared pad: Routine (6+), as at a starport.</p>
+    ${at && !l.mark?.base ? `<p><button type="button" id="mark-base" class="small">Mark it for landing</button></p>` : ""}` : "";
+  return base + landingSite(b, l);
+}
+
+function landingSite(b: Body, l: LandingView): string {
   const head = `<h3>Landing site</h3>`;
   if (l.cannot) return `${head}<p class="note">${esc(l.cannot)}.</p>`;
   if (l.reading) return `${head}<p class="soon">Reading the ground…</p>`;
   if (!l.mark) return `${head}<p class="m">Click the map to mark a landing site on ${esc(b.name)}. The pilot can then set down there (Piloting).</p>`;
   const t: SpotTerrain = l.mark;
-  return `${head}<dl><dt><span class="poi-key" style="background:${MARK_COLOUR}"></span>Ground</dt><dd>${esc(groundText(t))}</dd>
+  return `${head}<dl><dt><span class="poi-key" style="background:${MARK_COLOUR}"></span>Ground</dt><dd>${l.mark.base ? "the corsair base's landing field" : esc(groundText(t))}</dd>
     <dt>Pilot check</dt><dd>${TARGET_NAME[l.mark.target]}</dd></dl>
-    <p class="m">Landing in the wild (CRB p152): ${t.water ? "a ship can come down on water" : "the rougher the ground, the harder"}. A failure costs 1D hull points. Piloting has the landing.</p>
+    <p class="m">${l.mark.base ? "A prepared pad, as at a starport (CRB p152): a failure costs a hull point and an hour" : `Landing in the wild (CRB p152): ${t.water ? "a ship can come down on water" : "the rougher the ground, the harder"}. A failure costs 1D hull points`}. Piloting has the landing.</p>
     <p><button type="button" class="small" data-at="${l.mark.x.toFixed(5)},${l.mark.y.toFixed(5)}">Show it</button> <button type="button" id="mark-clear" class="small">Clear the mark</button></p>`;
 }
 
