@@ -3015,8 +3015,15 @@ function office(): () => void {
     ${payHtml}
     <p class="note">Salaries fall due every four weeks. Automatic payment is ${readSettings().autoPaySalaries ? "on" : "off"} (Settings).</p>
     <h3>Ship shares and pooled funds</h3>
-    <p>The crew mustered out with <b>${shares}</b> ship share${shares === 1 ? "" : "s"} between them.
-      ${settings.poolShipShares ? `<b>${crewPooledShares(g)}</b> are pooled into the ship, counting against its mortgage while their owners are aboard. A ship someone owns a part of counts as shares: its price times the part paid off, a share to each MCr1.` : "They keep them: pooling ship shares is off."}
+    <p>${(() => {
+      // Paid off, the shares pooled into her are spent: they became their owners' stake in her (funds.ts spendShares).
+      const pooledNow = crewPooledShares(g);
+      if (!mortgageState(g).paidOff) return `The crew mustered out with <b>${shares}</b> ship share${shares === 1 ? "" : "s"} between them.
+        ${settings.poolShipShares ? `<b>${pooledNow}</b> are pooled into the ship, counting against its mortgage while their owners are aboard. A ship someone owns a part of counts as shares: its price times the part paid off, a share to each MCr1.` : "They keep them: pooling ship shares is off."}`;
+      const stake = crew.reduce((s, m) => s + stakeOf(g, m), 0);
+      return `The ship is paid off. ${stake ? `<b>${stake}</b> ship share${stake === 1 ? " was" : "s were"} spent on her: ${stake === 1 ? "its owner's" : "their owners'"} stake in the ship, paid out at Cr${SHARE_CR.toLocaleString()} a share from the account when ${stake === 1 ? "they leave" : "each leaves"}.` : "No ship shares were spent on her."}
+        ${shares ? `The crew hold <b>${shares}</b> more ship share${shares === 1 ? "" : "s"} of their own${settings.poolShipShares && pooledNow ? `, ${pooledNow} of them pooled towards the next ship` : ""}.` : ""}`;
+    })()}
       ${g.ship.extraShares ? `The ship also counts <b>${g.ship.extraShares.toLocaleString()}</b> additional share${g.ship.extraShares === 1 ? "" : "s"} (Settings), <b>${pooledShares(g).toLocaleString()}</b> in all.` : ""}</p>
     <p>${settings.poolCredits ? `The crew's mustering-out cash bought them <b>${Math.round(crewPart(g) * 100)}%</b> of the ship's account (a unit is worth Cr${unitValue(g).toFixed(2)}). Each takes their part of the account with them when they leave, profit or loss.` : "The crew keep their mustering-out cash: pooling credits is off."}</p>
     </div>
