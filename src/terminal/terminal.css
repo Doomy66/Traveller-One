@@ -134,6 +134,13 @@ td.num { text-align: right; font-family: Consolas, monospace; }
 .panel-body { padding: 24px; overflow: auto; background: var(--bg); }
 .panel-body h3 { margin: 22px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
 .panel-body h3.top, .side h3.top { margin-top: 0; }
+/* Broker's Contacts: looking for a contact above, the black market and contraband aboard below, each scrolling on its own. */
+.panel-body.contacts { display: flex; flex-direction: column; overflow: hidden; }
+.panel-body.contacts > nav.subtabs, .panel-body.contacts > .event, .panel-body.contacts > .msg { flex: none; }
+.contacts-top { flex: 1 1 50%; overflow: auto; min-height: 0; padding-bottom: 14px; }
+.contacts-bottom { flex: 1 1 50%; overflow: auto; min-height: 0; border-top: 1px solid var(--line); padding-top: 14px; }
+.side .contact b { display: block; }
+.side .contact .m { display: block; margin-top: 2px; }
 /* What came of something done on a panel: a result, or (.bad) why it couldn't be done (showMessage in main.ts). */
 .msg { border: 1px solid var(--line); color: var(--text); border-radius: 3px; padding: 6px 10px; margin: 0 0 12px; display: flex; gap: 10px; align-items: baseline; }
 .msg.bad { border-color: #ff8a7a; color: #ff8a7a; }

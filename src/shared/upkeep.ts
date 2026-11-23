@@ -12,7 +12,7 @@
  *   each period the annual overhaul is overdue counts as one skipped.
  * - A fault is repaired with an Engineer (or Mechanic) check, 1D hours, and
  *   spare parts by its Effect (Cr100,000 a ton, carried in the hold). Lost hull
- *   points take a Routine (6+) Mechanic check and a ton of spares each.
+ *   points take a Routine (6+) Mechanic check each and spares by its Effect.
  *
  * Rolls are seeded by the game and the period, so reloading changes nothing.
  */
@@ -345,18 +345,31 @@ export function hullLost(g: GameState): number {
   return Math.round((1 - g.ship.condition) * SHIP.hullPoints);
 }
 
-/** Patch the hull: a Routine (6+) Mechanic check and a ton of spares per point, an hour each. */
+/**
+ * Patch the hull (Core p159, 2022 update): a Routine (6+) Mechanic check an hour for each lost point, using spare
+ * parts by the Effect (the Critical Hit and Hull Repair table: a ton at Effect 0-1 down to none at 6+). The work
+ * stops when the spares run short for the roll made.
+ */
 export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: number): { g: GameState; text: string } {
   const lost = hullLost(g);
-  const points = Math.min(lost, Math.floor(g.ship.spares));
-  if (points < 1) return { g, text: lost ? "No spare parts to patch the hull with." : "" };
+  if (lost < 1) return { g, text: "" };
+  if (g.ship.spares <= 0) return { g, text: "No spare parts to patch the hull with." };
   const r = repairerFor(crew, "hull");
   const d = dice(g.ship.crewSeed, g.date, "hull", attempt);
-  let fixed = 0;
-  for (let i = 0; i < points; i++) if (d(2) + r.hand.dm + moraleDM(g) >= 6) fixed++;
-  return { g: addTask(g, { label: "Patching the hull", hours: points, hud: true, condition: fixed / SHIP.hullPoints, spares: -fixed,
-    log: `${g.date} ${r.who?.name ?? "Nobody"} patched ${fixed} of ${points} hull points in ${points} h.` }),
-    text: `${r.who?.name ?? "Nobody"} is patching the hull: ${points} hour${points === 1 ? "" : "s"}.` };
+  let fixed = 0, used = 0, hours = 0, short = false;
+  for (let i = 0; i < lost; i++) {
+    hours++;
+    const effect = d(2) + r.hand.dm + moraleDM(g) - 6;
+    if (effect < 0) continue;
+    const need = sparesFor(effect);
+    if (need > g.ship.spares - used + 1e-9) { short = true; break; }
+    used = round1(used + need);
+    fixed++;
+  }
+  const who = r.who?.name ?? "Nobody";
+  return { g: addTask(g, { label: "Patching the hull", hours, hud: true, condition: fixed / SHIP.hullPoints, spares: -used,
+    log: `${g.date} ${who} patched ${fixed} of ${lost} hull points in ${hours} h, using ${used ? `${used} t of spares` : "no spares"}${short ? "; the spares ran short" : ""}.` }),
+    text: `${who} is patching the hull: ${hours} hour${hours === 1 ? "" : "s"}.` };
 }
 
 /** Buy spare parts at a starport: they go in the hold. */
@@ -399,13 +412,13 @@ export const YARD_LABOUR = 0.1;
 /**
  * What a shipyard would charge to put the ship right (house rule: the book prices only the parts): the lost hull
  * points and every fault short of a destroyed part (those are replaced: replaceAtYard), parts at the spares price
- * (a ton a hull point, a ton per point of Severity for a fault) and 10% on top for the labour. A yard team patches
+ * (0.6 t a hull point, the table's Effect 3 for a yard team; a ton per point of Severity for a fault) and 10% on top for the labour. A yard team patches
  * four hull points an hour and takes two hours over each fault.
  */
 export function yardRepairQuote(g: GameState, surcharge = 1, hullOnly = false): { cost: number; hours: number; hull: number; faults: Fault[] } {
   const hull = hullLost(g);
   const faults = hullOnly ? [] : (g.ship.faults ?? []).filter((f) => !f.destroyed);
-  const tons = hull + faults.reduce((t, f) => t + Math.max(1, f.severity ?? 1), 0);
+  const tons = 0.6 * hull + faults.reduce((t, f) => t + Math.max(1, f.severity ?? 1), 0);
   const cost = Math.round(tons * SPARES_PRICE * (1 + YARD_LABOUR) * surcharge);
   const hours = Math.max(1, Math.ceil(hull / 4) + 2 * faults.length);
   return { cost, hours, hull, faults };

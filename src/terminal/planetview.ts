@@ -533,6 +533,9 @@ export interface LandingView {
   mark: LandingMark | null; reading: boolean; cannot: string | null;
   /** A hidden corsair base found on this body: when, and where on the map (null until the worker has placed it). */
   base?: { date: string; at: [number, number][] | null } | null;
+  /** Why the sensors can't search round the mark for a safe site now (null: they can), and their DM. */
+  search?: string | null;
+  searchDM?: number;
 }
 
 /** The Landing site section: what the ground is where it's marked, the pilot's check, and clearing it. */
@@ -552,9 +555,17 @@ function landingSite(b: Body, l: LandingView): string {
   if (l.reading) return `${head}<p class="soon">Reading the ground…</p>`;
   if (!l.mark) return `${head}<p class="m">Click the map to mark a landing site on ${esc(b.name)}. The pilot can then set down there (Piloting).</p>`;
   const t: SpotTerrain = l.mark;
-  return `${head}<dl><dt><span class="poi-key" style="background:${MARK_COLOUR}"></span>Ground</dt><dd>${l.mark.base ? "the corsair base's landing field" : esc(groundText(t))}</dd>
-    <dt>Pilot check</dt><dd>${TARGET_NAME[l.mark.target]}</dd></dl>
-    <p class="m">${l.mark.base ? "A prepared pad, as at a starport (CRB p152): a failure costs a hull point and an hour" : `Landing in the wild (CRB p152): ${t.water ? "a ship can come down on water" : "the rougher the ground, the harder"}. A failure costs 1D hull points`}. Piloting has the landing.</p>
+  const mk = l.mark, safe = !mk.base && !!mk.site;
+  const dm = (l.searchDM ?? 0) - 2 * (mk.searches ?? 0);
+  const search = mk.base ? "" : `<p><button type="button" id="site-search" class="small"${l.search ? ` disabled title="${esc(l.search)}"` : ""}>Search for a safe site</button>
+    <span class="m">${l.search ? esc(l.search) : `Difficult (10+) Electronics (sensors), DM${dm >= 0 ? "+" : ""}${dm}, 2D × 10 minutes (Companion p91)`}.</span></p>`;
+  return `${head}<dl><dt><span class="poi-key" style="background:${MARK_COLOUR}"></span>Ground</dt><dd>${mk.base ? "the corsair base's landing field" : esc(groundText(t))}</dd>
+    ${safe ? `<dt>Safe site</dt><dd>found ${esc(mk.site!)} from the mark</dd>` : mk.none ? `<dt>Searched</dt><dd>${esc(mk.none)}</dd>` : ""}
+    <dt>Pilot check</dt><dd>${safe ? TARGET_NAME[6] : TARGET_NAME[mk.target]}</dd></dl>
+    <p class="m">${mk.base ? "A prepared pad, as at a starport (CRB p152): a failure costs a hull point and an hour"
+      : safe ? "The sensors found safe ground: an ordinary landing, as at a starport (Companion p91). A failure costs a hull point and an hour"
+      : `Landing in the wild (CRB p152): ${t.water ? "a ship can come down on water" : "the rougher the ground, the harder"}. The check's Effect goes on the Wilderness Landing table (Companion p92): a bad one tilts the ship, hurts the crew, or crashes her`}. Piloting has the landing.</p>
+    ${search}
     <p><button type="button" class="small" data-at="${l.mark.x.toFixed(5)},${l.mark.y.toFixed(5)}">Show it</button> <button type="button" id="mark-clear" class="small">Clear the mark</button></p>`;
 }
 

@@ -95,6 +95,12 @@ export interface Task {
   fixFault?: string;
   /** Several faults mended at once (a shipyard's repairs). */
   fixFaults?: string[];
+  /** Skimming a gas giant: in which layer (skimming.ts: 2 Extreme Shallows, 3 Shallows, 4 Deep), for the bridge's view. */
+  layer?: 2 | 3 | 4;
+  /** A stuck ship dug free (landing.ts). */
+  unstick?: boolean;
+  /** The sensors' search for a landing site round the mark at x, y (landing.ts): how far off the site found, or none. */
+  siteSearch?: { x: number; y: number; far?: string; none?: string };
   /** The fault being worked on, whatever comes of it. */
   repairing?: string;
   spares?: number;
@@ -248,6 +254,8 @@ export interface Court {
   roll: string;
   /** The sentences the court offers: one, or a choice. */
   options: Sentence[];
+  /** A piracy case: whose law (an authority's key, law.ts) has the Warning it settles, cleared once it is heard. */
+  auth?: string;
 }
 
 /** The ship's running figures. */
@@ -265,6 +273,11 @@ export interface ShipState {
   scans?: { seed: string; date: string; ok: boolean }[];
   /** A landing site marked on a world's Planet map (landing.ts): Piloting can land there. */
   mark?: LandingMark;
+  /** Landed rough in the wild (landing.ts): tilted (the DM against lifting off), or stuck fast until dug free. */
+  tilt?: 2 | 4;
+  stuck?: boolean;
+  /** Crew hurt in a rough landing, to be put on the crew (the terminal does it, it keeps them): dice each, and how. */
+  hurt?: { dice: number; how: string };
   /** Hidden corsair bases the ship's scans have found (corsair.ts): known for good. */
   corsairs?: FoundBase[];
   /** Skipping on debts (mortgage.ts): where she skipped from (and her name and refits then), and where she was last found. */
@@ -771,6 +784,8 @@ export function settled(g: GameState): GameState | null {
       log: [...done.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500),
       ...(plot ? { plot } : {}),
       ...scansAfter(g.ship, done, at.date),
+      ...(done.some((k) => k.unstick) ? { stuck: false } : {}),
+      ...markAfter(g.ship.mark, done),
     };
     // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
     const hudDone = done.filter((k) => k.hud && k.log).map((k) => k.log!);
@@ -787,7 +802,9 @@ export function settled(g: GameState): GameState | null {
   const berthing = t.to.mode === "docked" || t.to.mode === "landed";
   const { trip: _done, ...ship } = berthing ? (({ target: _t, chase: _c, ...rest }) => rest)(moved.ship) : moved.ship;
   // A landing's Pilot check: logged, and a failure has knocked the hull about.
-  const checkLine = t.check ? `${t.docking ? "Docking" : "Landing"}: ${t.check}${t.damage ? `; a hard landing, ${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : t.docking && /failure/.test(t.check) ? "; a missed approach, half an hour lost" : ""}.` : "";
+  const w = t.wild, lost = t.damage ? `${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : "";
+  const checkLine = !t.check ? "" : w ? `Landing: ${t.check}. 2D + Effect ${w.result} on the Wilderness Landing table: ${w.text}${lost ? `, ${lost}` : ""}${w.tilt ? ` (DM-${w.tilt} to lift off)` : ""}.`
+    : `${t.docking ? "Docking" : t.liftoff ? "Lift-off" : "Landing"}: ${t.check}${t.damage ? `; ${t.liftoff ? "a scraping lift-off" : "a hard landing"}, ${lost}` : t.docking && /failure/.test(t.check) ? "; a missed approach, half an hour lost" : ""}.`;
   let log = t.check ? [`${moved.date} ${checkLine}`, ...(ship.log ?? [])].slice(0, 500) : ship.log;
   if (t.tcLog) log = [`${moved.date} ${t.tcLog}`, ...(log ?? [])].slice(0, 500);
   // The law on arrival (trade/contraband.ts): checked, searched, and anything found seized for the court.
@@ -796,7 +813,11 @@ export function settled(g: GameState): GameState | null {
   // By good and where it was stowed (a number: an older save's, by good alone).
   const hold = seize.size ? ship.hold.filter((l) => !(l.kind === "goods" && (seize.has(`${l.d66}|${l.hidden ?? "hold"}`) || seize.has(l.d66)))) : ship.hold;
   const condition = t.damage ? Math.max(0, ship.condition - t.damage / SHIP.hullPoints) : ship.condition;
-  let arrived: GameState = { ...moved, ship: { ...ship, loc: t.to, condition, log, hold, ...(t.law?.court ? { court: t.law.court } : {}) } };
+  // Lifting off leaves any tilt behind; a wild landing may leave her tilted, stuck, and the crew hurt (landing.ts).
+  const { tilt: _tilt, stuck: _stuck, ...rest } = ship;
+  const ground = t.to.mode === "landed" ? { ...(w?.tilt ? { tilt: w.tilt } : {}), ...(w?.stuck ? { stuck: true } : {}),
+    ...(w?.hurtDice ? { hurt: { dice: w.hurtDice, how: `in the landing (${w.text})` } } : {}) } : {};
+  let arrived: GameState = { ...moved, ship: { ...rest, ...ground, loc: t.to, condition, log, hold, ...(t.law?.court ? { court: t.law.court } : {}) } };
   // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.
   arrived = withHud(arrived, [
     ...(t.check ? [checkLine] : []),
@@ -805,6 +826,14 @@ export function settled(g: GameState): GameState | null {
   if (t.law?.searchHours) arrived = addTask(arrived, { label: "Searched by the port police", hours: t.law.searchHours });
   // Customs inspect the ship once it is in: the ship can't leave until they are done.
   return t.customs ? addTask(arrived, { label: "Customs inspection", hours: 1 + dice(1) }) : arrived;
+}
+
+/** A landing site search done (landing.ts): what it found, on the mark it was made round (if that is still the mark). */
+function markAfter(mark: LandingMark | undefined, done: readonly Task[]): Partial<ShipState> {
+  const s = [...done].reverse().find((k) => k.siteSearch)?.siteSearch;
+  if (!mark || !s || mark.x !== s.x || mark.y !== s.y) return {};
+  const { site: _s, none: _n, ...m } = mark;
+  return { mark: { ...m, searches: (mark.searches ?? 0) + 1, ...(s.far ? { site: s.far } : { none: s.none ?? "no safe site" }) } };
 }
 
 /**

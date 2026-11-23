@@ -6,8 +6,8 @@
  *   Cr500 a ton at class A and B, and unrefined at Cr100 there and at C and D
  *   (and at the lesser spaceports F and G); none at E, H or X. Refuelling
  *   takes 1D hours (a span: anything up to six).
- * - At a gas giant, with fuel scoops: skimmed for nothing, 1D hours, and
- *   unrefined.
+ * - At a gas giant, with fuel scoops: skimmed for nothing, unrefined, in a
+ *   layer of its atmosphere (skimming.ts: Companion pp163-164).
  * - A fuel processor refines 20 tons a day for each ton of processor. It
  *   runs on its own (game.ts, later()): unrefined fuel aboard is refined as
  *   time passes, wherever the ship is.
@@ -31,6 +31,7 @@ import { portOf } from "./bodies";
 import type { Location } from "./travel";
 import type { GameState } from "./game";
 import { spanD } from "./rules";
+import { LAYER, skimHoursTypical, type SkimLayer } from "./skimming";
 import { planetDetail } from "@planethex/gen/detail";
 import { worldSettings, type StarSystem } from "@planethex/gen/system";
 
@@ -75,6 +76,8 @@ export interface FuelOption {
   unrefined: number;
   /** Why it cannot be done, if it cannot. */
   blocked?: string;
+  /** A skim: the layer of the gas giant's atmosphere it is made in (skimming.ts skimRun rolls it). */
+  layer?: SkimLayer;
 }
 
 const PRICE = { refined: 500, unrefined: 100 } as const;
@@ -128,7 +131,12 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
     if (!SHIP.fuelScoops) {
       out.push({ label: "Skim fuel", task: "", timeText: "", hours: () => 0, cost: 0, fuel: 0, unrefined: 0, blocked: "No fuel scoops" });
     } else {
-      out.push({ label: `Skim ${Math.round(room)} t unrefined fuel`, task: "Skimming fuel", timeText: "up to 6 hours", hours: () => spanD(1), cost: 0, fuel: room, unrefined: room });
+      // In the layer of the giant's atmosphere picked (skimming.ts): the deeper, the quicker and the rougher.
+      for (const layer of [4, 3, 2] as const) {
+        const L = LAYER[layer], h = skimHoursTypical(room, layer);
+        out.push({ label: `Skim ${Math.round(room)} t unrefined fuel in the ${L.name}${L.dm ? ` (Pilot DM${L.dm})` : ""}`, task: "Skimming fuel",
+          timeText: `about ${h < 1.5 ? `${Math.max(1, Math.round(h * 60))} minutes` : `${Math.round(h)} hours`}`, hours: () => h, cost: 0, fuel: room, unrefined: room, layer });
+      }
     }
   }
   return out;

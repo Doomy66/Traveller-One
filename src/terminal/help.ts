@@ -42,16 +42,21 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "piloting", title: "Getting about: Piloting", html: `
       <p>Piloting shows the star system. Click a world, moon, gas giant or the highport to go there: into orbit, to
       land at its starport, or to dock at the highport. Only a streamlined ship can land where there is air.
-      Landing and docking are Pilot checks, and a bad landing can cost a hull point. The wheel or the Zoom slider at
+      Landing and docking are Pilot checks: a bad landing at a port costs a hull point, and one in the wild can do far worse. The wheel or the Zoom slider at
       the top right zooms the map (Astrogation's star map has one too).</p>
       <ul>
         <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is.</li>
         <li><b>Land anywhere:</b> on Sensors' Planet tab, click the map to mark a landing site. The right panel says what
         the ground is there and how hard the landing is: Average (8+) on flat ground or water, Difficult (10+) on rough
-        ground, Very Difficult (12+) on steep ground. Piloting then has "Land at the marked site"; a failed landing costs
-        1D hull points. There is no port in the wilds: no trade, fuel or crew there.</li>
-        <li><b>Fuel from the wild:</b> with fuel scoops, go into orbit round a gas giant to skim it (a difficult Pilot
-        check). On a world or moon with water or ice and no good port, "Land for wild refuelling" sets down in the
+        ground (20-50% slopes), Very Difficult (12+) on steeper ground. Piloting then has "Land at the marked site". The
+        check's Effect plus 2D goes on the Companion's Wilderness Landing table: a low result tilts the ship (harder to
+        lift off), hurts the crew, or crashes her, holed and stuck until dug free. From orbit, Search for a safe site has
+        the sensor operator look for firm ground near the mark; if one is found, the landing is an ordinary one. There is
+        no port in the wilds: no trade, fuel or crew there.</li>
+        <li><b>Fuel from the wild:</b> with fuel scoops, go into orbit round a gas giant to skim it, in the Deep (quickest,
+        Pilot DM-2), the Shallows (twice as long, DM-1) or the Extreme Shallows (ten times as long, no DM). Each layer
+        crossed, down and back up, is a Pilot check; a ship bounced back can take hull damage, more the deeper she was
+        going. On a world or moon with water or ice and no good port, "Land for wild refuelling" sets down in the
         wilds to pump water aboard. It is with the other actions on the right for the world or moon the ship is at (or the
         main world); click a body on the map to see why it can't be done there. Both give unrefined fuel.</li>
         <li><b>Other ships</b> show on the map. Click one to chase it; it may hail you, and the encounter is played at
@@ -108,8 +113,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         double up or bed down in the hold; low passengers go in low berths. Good service builds the ship's name with
         passengers, and late arrivals or poor service cost it.</li>
         <li><b>Shipyard</b> (class A and B ports): buy another ship, trading this one in.</li>
-        <li><b>Black market:</b> send crew to find a supplier (Streetwise), or hire a fixer. It deals in what is banned
-        here. Hide contraband in concealed compartments, if the ship has them, against searches.</li>
+        <li><b>Contacts:</b> on top, send crew to find a black market supplier (Streetwise), or hire a fixer; a contact
+        also knows which officials can be bought. Below, the black market deals in what is banned here, beside the
+        contraband aboard. The right panel lists the contacts made. Hide contraband in concealed compartments, if the
+        ship has them, against searches.</li>
         <li><b>Letters of marque</b> let you take enemy ships as prizes, and a prize court pays for them.</li>
       </ul>`,
   },
@@ -192,7 +199,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       worlds; so do the Sword Worlds, the Darrian Confederation and the Zhodani Consulate. Any other state keeps its
       own, and each independent or client world keeps its own. A crime belongs to the power whose space it was done
       in. Piracy, once known, puts the ship on that power's watch lists, with bounties and patrols sent to find her,
-      but only in its own space: what you did in one realm doesn't follow you into another. (A ship built for the trade, a corsair or one with a breaching tube, barbettes or bays, is under suspicion everywhere.) Arrested, the crew go
+      mostly in its own space. The world where it happened can also ask its neighbours to hand you over: a world of
+      another power within reach, with a treaty, arrests you on arrival for that world's court, and a bad enough
+      crime puts a bounty on the crew. Each starport keeps its own Law Level, often below the world's, and some have
+      no police at all; Piloting shows it. (A ship built for the trade, a corsair or one with a breaching tube, barbettes or bays, is under suspicion everywhere.) Arrested, the crew go
       before a court, and an Advocate can help. The "Lenient courts" setting keeps sentences to fines and exile.</p>`,
   },
   {

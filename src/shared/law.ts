@@ -23,9 +23,16 @@
  *   polities by their allegiance, and each independent or client world on its own. A crime is theirs whose space it
  *   was committed in, whoever the victim; their watch lists, PRI, bounties, hunters and warships act only in their
  *   own space. Raid in the Sword Worlds and the Imperium has nothing against us.
+ * - Beyond it, the Traveller Companion 2024 (pp143-144): a named attack is also a crime on the Crimes table
+ *   (piracySeverity), and the government of the world whose system it was in answers it on the Government Response
+ *   table: an extradition request to worlds within 2D parsecs, bounties and agents. A world of another authority
+ *   within that reach with an extradition treaty (2D + the two worlds' average Law Level - parsecs apart, 8+) arrests
+ *   the ship on arrival as if the Warning were its own, for the requesting world's court (extraditionAt).
+ * - A starport's own Law Level and security (Companion pp140-141, portLawOf, portSecurityOf): the port police check
+ *   ships on the port's Law Level, not the world's, and a port without a security force arrests and searches nobody.
  */
 import { addDays, type GameState } from "./game";
-import { dayOf, type Universe, type World } from "./universe";
+import { dayOf, parsecs as parsecsApart, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
 
 /** Whose law it is: an authority's key (in ShipState.laws) and what it's called. */
@@ -107,6 +114,12 @@ export interface Law {
   lastAttack?: { at: string; date: string };
   /** The law's own ships we've destroyed or disabled (patrols, hunters): each brings heavier ones (lawShips). */
   beaten?: number;
+  /**
+   * The world government's answer to a named attack (Companion p144, worldResponse): the world (hex, name, Law
+   * Level), how far its extradition request reaches (parsecs), any bounty on the crew and agents sent, and until when
+   * (the Warning's end: the warrant lapses with it).
+   */
+  wanted?: { at: string; where: string; level: number; parsecs: number; bounty?: number; agents?: number; taskForce?: boolean; until: string };
 }
 
 const MONTH = 28;
@@ -144,6 +157,7 @@ export function lawNow(g: GameState, auth: Authority | string): Law {
     ...(l.hunters?.some((h) => live(h.until)) ? { hunters: l.hunters.filter((h) => live(h.until)) } : {}),
     ...(l.lastAttack ? { lastAttack: l.lastAttack } : {}),
     ...(l.beaten ? { beaten: l.beaten } : {}),
+    ...(l.wanted && live(l.wanted.until) ? { wanted: l.wanted } : {}),
   };
 }
 
@@ -198,6 +212,8 @@ export interface Attack {
   marque?: boolean;
   /** Parsecs from the last attack, if there was one. */
   parsecs?: number;
+  /** The Law Level of the world whose system it was in, for its government's response (Companion p144). */
+  lawLevel?: number;
 }
 
 /** An attack reported (or not) to the authority whose space it was in: the watch lists, the response roll, and what comes of it. Lines for the log. */
@@ -217,6 +233,10 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     law.warning = { until: law.warning && dayOf(law.warning.until) > dayOf(until) ? law.warning.until : until, why: `the attack on the ${a.victim} at ${a.where}`, violence,
       ...((a.marque && (law.warning?.marque ?? true)) ? { marque: true } : {}) };
     lines.push(`The attack is known (${how}), and our transponder named us: a Warning on ${their} watch lists, for ${months} months. Its ports will try to arrest us; its patrols will try to stop us.`);
+    // The world's own government answers it too (Companion p144): its reach past this authority's space.
+    const wr = worldResponse(g, a, law);
+    if (wr.wanted) law.wanted = wr.wanted;
+    if (wr.line) lines.push(wr.line);
   } else {
     const dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), months = d6(r), until = addDays(g.date, months * MONTH);
     law.advisory = { dm, until: law.advisory && dayOf(law.advisory.until) > dayOf(until) ? law.advisory.until : until };
@@ -265,6 +285,119 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   return { g: withLaw(g, a.auth, law), lines };
 }
 
+/**
+ * A Warning's Circumstance DM as a measure of what was done: a ship destroyed 4, harm done 3, shots fired 1, none 0
+ * (the courts, contraband.ts piracyCourt, and the Crimes table, piracySeverity).
+ */
+export const violenceOf = (circumstance: number) => (circumstance >= 4 ? 4 : circumstance >= 0 ? 3 : circumstance >= -2 ? 1 : 0);
+
+/**
+ * Piracy on the Crimes table (Traveller Companion 2024 p143): armed robbery is Moderate (Law Level -2). A crime can be
+ * moved one category, or in extreme cases two, for aggravating circumstances: shots fired make it Serious (-1), harm
+ * done to the ship and her people Very Serious (+0, two steps: the extreme case). A crewed ship destroyed is mass
+ * murder, Appalling (+2). `violence` as violenceOf. The DM is added to the Law Level.
+ */
+export function piracySeverity(violence: number): { name: string; dm: number; what: string } {
+  if (violence >= 4) return { name: "Appalling", dm: 2, what: "mass murder, a crewed ship destroyed" };
+  if (violence >= 3) return { name: "Very Serious", dm: 0, what: "armed robbery with harm done, two steps worse" };
+  if (violence >= 1) return { name: "Serious", dm: -1, what: "armed robbery with shots fired, a step worse" };
+  return { name: "Moderate", dm: -2, what: "armed robbery" };
+}
+
+/**
+ * The world government's response to a crime whose perpetrators got away (Companion p144): 2D + its Law Level + the
+ * severity's DM. 6 or less, the warrant stands and nobody pursues; 7-9, an extradition request to worlds within 2D
+ * parsecs; 10-12 a bounty, Cr1,000 x (2D + the severity's DM); 13-15 a Large one (x5) and D3 agents; 16-18 a Huge one
+ * (x25) and agents; 19+ a Huge one and a special task force of 2D agents. House reading: each higher response
+ * includes the extradition request. The agents are recorded and shown; they don't yet come after the ship.
+ */
+function governmentResponse(r: () => number, level: number, violence: number): { text: string; wanted?: { parsecs: number; bounty?: number; agents?: number; taskForce?: boolean } } {
+  const sev = piracySeverity(violence), dice = d6(r) + d6(r), total = dice + level + sev.dm;
+  const sum = `2D ${dice} + Law Level ${level} ${sev.dm < 0 ? `− ${-sev.dm}` : `+ ${sev.dm}`} (${sev.name}: ${sev.what}) = ${total}`;
+  if (total <= 6) return { text: `no pursuit (${sum}); the warrant stands if we go back` };
+  const parsecs = d6(r) + d6(r);
+  if (total <= 9) return { text: `an extradition request to the worlds within ${parsecs} parsecs (${sum})`, wanted: { parsecs } };
+  const bounty = 1_000 * Math.max(1, d6(r) + d6(r) + sev.dm) * (total <= 12 ? 1 : total <= 15 ? 5 : 25);
+  const agents = total <= 12 ? 0 : total >= 19 ? d6(r) + d6(r) : d3(r);
+  const more = total <= 12 ? "" : total >= 19 ? `, a special task force of ${agents} agents` : `, ${agents} agent${agents === 1 ? "" : "s"} sent after us`;
+  return { text: `a bounty of Cr${bounty.toLocaleString()} on the crew${more}, and an extradition request to the worlds within ${parsecs} parsecs (${sum})`,
+    wanted: { parsecs, bounty, ...(agents ? { agents } : {}), ...(total >= 19 ? { taskForce: true } : {}) } };
+}
+
+/**
+ * A named attack answered by the government of the world whose system it was in (Companion p144), as well as by its
+ * authority's response (reportAttack). Only for a Warning (the ship named). What it wants, and a line for the log.
+ */
+export function worldResponse(g: GameState, a: Attack, law: Law): { wanted?: NonNullable<Law["wanted"]>; line?: string } {
+  if (!a.named || a.lawLevel === undefined || !law.warning) return {};
+  const r = rng(a.at, g.date, g.hour.toFixed(3), a.victim, "government");
+  const resp = governmentResponse(r, a.lawLevel, violenceOf(a.circumstance));
+  const line = `${cap(a.where)}'s government: ${resp.text}.`;
+  return resp.wanted ? { line, wanted: { at: a.at, where: a.where, level: a.lawLevel, until: law.warning.until, ...resp.wanted } } : { line };
+}
+
+/** An extradition treaty between two worlds (Companion p144): 2D + their average Law Level - parsecs apart, 8+. Seeded by the pair: it stays put. */
+export function treatyBetween(a: World, b: World): boolean {
+  const [x, y] = [a.at, b.at].sort();
+  const r = rng(x!, y!, "extradition treaty");
+  return d6(r) + d6(r) + Math.floor((a.profile.law + b.profile.law) / 2) - parsecsApart(a, b) >= 8;
+}
+
+/**
+ * Wanted at a world by another authority (Companion p144): its Warning still out, its world's extradition request
+ * reaching this far, and a treaty between the two worlds. The world whose court asks for us, its Law Level, and the
+ * Warning. Null if not.
+ */
+export function extraditionAt(g: GameState, w: World, u: Universe): { from: World; level: number; warning: NonNullable<Law["warning"]> } | null {
+  const here = authorityOf(w, u).id;
+  for (const id of Object.keys(g.ship.laws ?? {})) {
+    if (id === here) continue;
+    const l = lawNow(g, id), want = l.wanted, from = want ? u.byHex.get(want.at) : undefined;
+    if (!l.warning || !want || !from || from.at === w.at) continue;
+    if (parsecsApart(from, w) <= want.parsecs && treatyBetween(from, w)) return { from, level: want.level, warning: l.warning };
+  }
+  return null;
+}
+
+// ---- The starport's own law (Traveller Companion 2024 pp140-141) ----------------------
+
+const PORT_LAW_DM: Record<string, number> = { A: 7, B: 5, F: 5, C: 3, G: 3, D: 1, H: 1, E: 0 };
+const PORT_FORCE_DM: Record<string, number> = { A: 6, B: 3, F: 3, C: 0, G: 0, D: -3, H: -3, E: -6 };
+
+/**
+ * A starport's own Law Level (p140): the book rolls the world's Law Level - 2D + the class's DM (A +7, B +5, C +3,
+ * D +1, E 0). House rule (the user's, 2026-11-23): the port stays within 2 of its world's, so the roll's difference
+ * is halved and held to -2..+2 (a class A port as often stricter as laxer, a class E one always a little laxer), at
+ * least 0. Most ports in the Imperium are run apart from the world's government and set their own laws; the game
+ * rolls it for every port (house reading of "most"). Seeded by the world, so a port keeps it. No starport (X): the
+ * world's own.
+ */
+export const PORT_LAW_SPREAD = 2;
+export function portLawOf(w: World): number {
+  const dm = PORT_LAW_DM[w.uwp.charAt(0).toUpperCase()];
+  if (dm === undefined) return w.profile.law;
+  const r = rng(w.seed, "port law");
+  const off = Math.max(-PORT_LAW_SPREAD, Math.min(PORT_LAW_SPREAD, Math.round((dm - (d6(r) + d6(r))) / 2)));
+  return Math.max(0, w.profile.law + off);
+}
+
+/**
+ * A starport's law enforcement (p141, the Port Enforcement table): 2D + the class's DM (A +6, B +3, C 0, D -3, E -6),
+ * seeded by the world. `force`: a security force at all (3+). Without one (lawless) nobody checks, searches or
+ * arrests a ship at the port (house rule, from the table's "no formal law enforcement"). `searchDM` on a search for
+ * contraband (house rule, as the search roll is: contraband.ts): minimal -2, small -1, average 0, well-equipped +1,
+ * paramilitary +2, military +3, a private army +4.
+ */
+export function portSecurityOf(w: World): { roll: number; name: string; force: boolean; searchDM: number } {
+  const dm = PORT_FORCE_DM[w.uwp.charAt(0).toUpperCase()];
+  if (dm === undefined) return { roll: 0, name: "no starport", force: false, searchDM: 0 };
+  const r = rng(w.seed, "port enforcement"), roll = d6(r) + d6(r) + dm;
+  const [name, searchDM]: [string, number] = roll <= 0 ? ["lawless and violent", 0] : roll <= 2 ? ["lawless but harmonious", 0] : roll <= 4 ? ["a minimal security force", -2]
+    : roll <= 6 ? ["a small security force", -1] : roll <= 8 ? ["an average security force", 0] : roll <= 10 ? ["a well-equipped security force", 1]
+    : roll <= 12 ? ["a paramilitary security service", 2] : roll <= 14 ? ["a military security service", 3] : ["a private army", 4];
+  return { roll, name, force: roll >= 3, searchDM };
+}
+
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "the Imperium's", "the Sword Worlds'". */
 const possessive = (s: string) => (s.endsWith("s") ? `${s}'` : `${s}'s`);
@@ -281,6 +414,7 @@ function watchOf(l: Law): string[] {
   if (l.advisory) parts.push(`Advisory DM+${l.advisory.dm}, until ${l.advisory.until}`);
   if (l.hunters?.length) parts.push(`hunters out: ${l.hunters.map((h) => `${h.tons.toLocaleString()} t near ${h.where} until ${h.until}`).join("; ")}`);
   if (l.pri) parts.push(`PRI ${l.pri}`);
+  if (l.wanted) parts.push(`wanted by ${l.wanted.where}: extradition within ${l.wanted.parsecs} parsecs${l.wanted.bounty ? `, a Cr${l.wanted.bounty.toLocaleString()} bounty` : ""}${l.wanted.agents ? `, ${l.wanted.agents} agent${l.wanted.agents === 1 ? "" : "s"}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}, until ${l.wanted.until}`);
   return parts;
 }
 

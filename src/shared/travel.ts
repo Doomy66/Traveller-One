@@ -246,6 +246,10 @@ export interface Trip {
   damage?: number;
   /** The check was a docking's (a failure costs a second approach), not a landing's. */
   docking?: boolean;
+  /** A lift-off's check (a tilted ship, landing.ts): a failure costs an hour and a hull point. */
+  liftoff?: boolean;
+  /** A landing in the wild (landing.ts wildLanding): the table's outcome; its hull damage is in `damage`. */
+  wild?: import("./landing").WildLanding;
   /**
    * Traffic control, hailed on setting off for a starport (market.ts trafficControl): what it said, hours
    * spent holding off the port for a berth (already in hours), and whether customs inspect the ship on arrival.

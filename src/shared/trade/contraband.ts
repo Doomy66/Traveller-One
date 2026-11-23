@@ -25,22 +25,26 @@
  *
  * Getting caught:
  * - On the first approach to a starport in a system, 2D (DM-1 for a
- *   black-listed ship, as acting suspiciously) at or under the Law Level:
- *   the police check the ship. An Average (8+) Admin (EDU) or Streetwise
+ *   black-listed ship, as acting suspiciously) at or under the port's own
+ *   Law Level (Traveller Companion 2024 p140, law.ts portLawOf): the police
+ *   check the ship. A port with no security force (p141, portSecurityOf)
+ *   checks, searches and arrests nobody, and sends no customs aboard. An Average (8+) Admin (EDU) or Streetwise
  *   (INT) check satisfies them; otherwise they search it. Customs, sent
  *   aboard by traffic control, search it too.
  * - Police met in space board a ship carrying contraband on 2D at or under
  *   the system's Law Level, and search it. An informer has the port police
  *   search the ship as it leaves (DM+2).
  * - A search finds contraband on 8+ (house rule: the book has no search
- *   roll). Goods stowed out of sight are harder to find (High Guard): one roll
+ *   roll), at a starport with its security force's DM (house rule, -2 for a
+ *   minimal force to +4 for a private army). Goods stowed out of sight are harder to find (High Guard): one roll
  *   for the whole search, DM-4 against a concealed compartment (p62, up to 5% of
  *   the hull) and DM-6 against a fuel tank compartment (p50, in the tanks, and
  *   reached only with them three-quarters empty). Only what is found is seized,
  *   and only that is before the court. An older ship's "concealed smuggling
  *   compartments" quirk is concealed compartments of 2% of the hull.
- * - Caught: the contraband is seized and the court sentences on 2D + the Law
- *   Level less the ban's level, less the Effect of the crew's Advocate check
+ * - Caught: the contraband is seized and the court sentences on 2D + the
+ *   world's Law Level less the ban's level (the world's court, its ban: house
+ *   rule, as the port's own law sets only how its police work), less the Effect of the crew's Advocate check
  *   (CRB p257). Where the court gives a choice (prison, exile or a fine) the
  *   captain picks. Prison passes the months with the ship impounded; years,
  *   life or death end the game. The lenient setting caps sentences at a fine
@@ -55,8 +59,8 @@ import { spanD } from "../rules";
 import { readCrew, handFor, type CrewMember } from "../crew";
 import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
-import { advisoryDM, authorityOf, lawNow, warningOf, withLaw } from "../law";
-import { starportOf } from "../starport";
+import { advisoryDM, authorityOf, extraditionAt, lawNow, piracySeverity, portLawOf, portSecurityOf, violenceOf, warningOf, withLaw, type Authority } from "../law";
+export { violenceOf } from "../law";
 import { atCorsairBase } from "../corsair";
 
 /** A search finds contraband on 8+; in a concealed compartment DM-4, a fuel tank compartment DM-6; an informer's tip DM+2. */
@@ -416,16 +420,12 @@ function courtCase(g: GameState, w: World, how: string, d: Dice, found?: readonl
 }
 
 /**
- * Arrested by a patrol for attacking a ship (combat/game.ts): the book's sentence table (CRB p257) on 2D + the
- * crime's set DM, Law Level -3 to +0, less an Advocate check's Effect. Piracy isn't among the book's crimes, so
- * what was done is taken as the nearest of them (house rule): robbery with no shots fired as Destruction of Property
- * (LL-3), shots fired or hits as Assault (LL-2), a ship destroyed as Murder (LL+0). `violence`: 0 no shots, 1 fired,
- * 3 hits, 4 a ship destroyed. Nothing is seized; the lenient setting stops at a fine or exile.
+ * Arrested for attacking a ship (combat/game.ts, or on arrival): the book's sentence table (CRB p257) on 2D + the Law
+ * Level + the crime's DM on the Companion's Crimes table (2024 p143, law.ts piracySeverity: armed robbery -2, shots
+ * fired -1, harm done +0, a crewed ship destroyed, mass murder, +2), less an Advocate check's Effect. `violence`: 0 no
+ * shots, 1 fired, 3 hits, 4 a ship destroyed (violenceOf). Nothing is seized; the lenient setting stops at a fine or exile.
  */
-/** A Warning's Circumstance DM (law.ts) as the court's measure of what was done: destroyed 4, harm done 3, shots fired 1, none 0. */
-export const violenceOf = (circumstance: number) => (circumstance >= 4 ? 4 : circumstance >= 0 ? 3 : circumstance >= -2 ? 1 : 0);
-
-export function piracyCourt(g: GameState, law: { at: string; where: string; level: number }, what: string, violence: number,
+export function piracyCourt(g: GameState, law: { at: string; where: string; level: number; auth?: Authority }, what: string, violence: number,
   how = "Arrested by the system patrol", proven = true, marque = false): Court {
   const d = dice(law.at, g.date, g.hour.toFixed(3), "piracy");
   const crew = readCrew(g.ship.crewSeed) ?? [];
@@ -434,12 +434,12 @@ export function piracyCourt(g: GameState, law: { at: string; where: string; leve
   // Arrested on a Warning, not caught in the act: "known but not yet proven" (Drinaxian Companion p77), DM-4.
   // Raiders under a letter of marque, tried as combatants rather than pirates (marque.ts): DM-2 (not in the Imperium's courts).
   const raider = marque ? 2 : 0;
-  const crime = violence >= 4 ? { dm: 0, name: "murder" } : violence >= 1 ? { dm: -2, name: "assault" } : { dm: -3, name: "robbery, as destruction of property" };
+  const sev = piracySeverity(violence), crime = { dm: sev.dm, name: `${sev.name}: ${sev.what}` };
   const roll = d.roll(2), doubt = proven ? 0 : 4, total = roll + law.level + crime.dm - effect - doubt - raider;
   const lenient = readSettings().lenientSentences;
   return {
-    id: `${law.at}|${g.date}|${g.hour.toFixed(3)}|piracy`, at: law.at, where: law.where, what, tons: 0, how,
-    roll: `2D ${roll} + ${law.level} (Law Level) ${crime.dm < 0 ? `− ${-crime.dm}` : "+ 0"} (${crime.name})${doubt ? ` − ${doubt} (not proven)` : ""}${raider ? ` − ${raider} (a letter of marque)` : ""}${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
+    id: `${law.at}|${g.date}|${g.hour.toFixed(3)}|piracy`, at: law.at, where: law.where, what, tons: 0, how, ...(law.auth ? { auth: law.auth.id } : {}),
+    roll: `2D ${roll} + ${law.level} (Law Level) ${crime.dm < 0 ? `− ${-crime.dm}` : `+ ${crime.dm}`} (${crime.name})${doubt ? ` − ${doubt} (not proven)` : ""}${raider ? ` − ${raider} (a letter of marque)` : ""}${effect ? ` − ${effect} (${adv.m!.name}'s Advocate)` : ""} = ${total}${lenient ? "; the lenient setting caps it at a fine or exile" : ""}`,
     options: sentences(total, 1, d, lenient),
   };
 }
@@ -451,10 +451,11 @@ function arrest(g: GameState, c: { court: Court; seize: string[] }, line: string
     log: logged(g, line, date) } };
 }
 
-/** The chance (0 to 1) the police check a ship on its first approach: 2D at or under the Law Level. */
+/** The chance (0 to 1) the police check a ship on its first approach: 2D at or under the port's Law Level, with a security force to do it. */
 export function checkChance(g: GameState, w: World): number {
+  if (!portSecurityOf(w).force) return 0;
   const suspicious = ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) + advisoryDM(g, w);
-  return 1 - chance(-suspicious, w.profile.law + 1);
+  return 1 - chance(-suspicious, portLawOf(w) + 1);
 }
 
 /** The chance (0 to 1) a search finds contraband aboard. */
@@ -471,7 +472,9 @@ export function searchChance(g: GameState, w: World, dm = 0, where: Stowed = "ho
 export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[], customs: boolean): NonNullable<import("../travel").Trip["law"]> | undefined {
   const w = u.byHex.get(g.at);
   if (!w) return undefined;
-  const law = w.profile.law;
+  // The port's own law and security (Traveller Companion 2024 pp140-141, law.ts): without a security force, nobody acts.
+  const law = portLawOf(w), sec = portSecurityOf(w);
+  if (!sec.force) return undefined;
   const d = dice(g.at, g.date, g.hour.toFixed(3), "law");
   const log: string[] = [];
   // An arrangement with this port's police: no arrest on the watch lists, no check, no search.
@@ -480,16 +483,21 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
     return { log: [`${w.name}'s port police waved us through as arranged${why ? ` (never mind ${why})` : ""}.`] };
   }
   // Named on the watch lists (law.ts, the Drinaxian Companion p77): arrest on arrival, unless an Average (8+)
-  // Deception or Diplomat check at DM-6 talks the crew past it. Backwater ports (D, E, X) seldom read the lists.
-  const warned = warningOf(g, w), cls = starportOf(w.uwp, w.seed).cls;
-  if (warned && (cls === "A" || cls === "B" || cls === "C" || (cls === "D" && d.roll(2) >= 8))) {
+  // Deception or Diplomat check at DM-6 talks the crew past it. A port with a security force reads the lists
+  // (the Companion's Port Enforcement table, p141). Wanted by a world of another authority whose extradition request
+  // reaches this far, with a treaty between the two (Companion p144, law.ts extraditionAt): the same, for that
+  // world's court (house rule: the case is heard here; the ship stays put).
+  const own = warningOf(g, w), ext = own ? null : extraditionAt(g, w, u), warned = own ?? ext?.warning;
+  if (warned) {
     const t = better(bestAt(crew, "Deception", ["INT", "SOC"]), bestAt(crew, "Diplomat", ["SOC", "EDU"]));
     const roll = d.roll(2) + t.dm - 6;
-    if (roll >= 8) log.push(`${w.name} has us on its watch list (a Warning, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`);
+    const list = ext ? `an extradition request from ${ext.from.name}` : "a Warning";
+    if (roll >= 8) log.push(`${w.name} has us on its watch list (${list}, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`);
     else {
-      const court = piracyCourt(g, { at: w.at, where: w.name, level: law }, `piracy: ${warned.why}`, violenceOf(warned.violence), "Arrested by the port police on arrival", false,
-        !!warned.marque && authorityOf(w).id !== "Im");
-      log.push(`${w.name} has us on its watch list (a Warning, for ${warned.why}): the port police arrested the crew on arrival (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${w.name}'s court.`);
+      const bench = ext ? { at: ext.from.at, where: ext.from.name, level: ext.level, auth: authorityOf(ext.from) } : { at: w.at, where: w.name, level: w.profile.law, auth: authorityOf(w) };
+      const court = piracyCourt(g, bench, `piracy: ${warned.why}`, violenceOf(warned.violence), ext ? `Arrested by ${w.name}'s port police on arrival, at ${ext.from.name}'s request` : "Arrested by the port police on arrival", false,
+        !!warned.marque && authorityOf(ext?.from ?? w).id !== "Im");
+      log.push(`${w.name} has us on its watch list (${list}, for ${warned.why}): the port police arrested the crew on arrival (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${bench.where}'s court.`);
       return { log, court };
     }
   }
@@ -503,7 +511,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   if (!searched) return log.length ? { log } : undefined;
   const hours = customs ? 0 : d.roll(1) + 1;
   const who = customs ? "Customs" : "The police";
-  const r = search(g, w, 0, d);
+  const r = search(g, w, sec.searchDM, d);
   if (!r.found) {
     if (contrabandAboard(g, w).length || !customs) log.push(`${who} searched the ship and ${r.text}.`);
     return { log, ...(hours ? { searchHours: hours } : {}) };
@@ -522,9 +530,9 @@ function missedText(g: GameState, w: World, found: readonly Lot[]): string {
 /** Leaving port with an informer's fixer behind: the port police search the ship first (DM+2). Null if nobody informed. */
 export function departureLaw(g: GameState, u: Universe): GameState | null {
   const c = g.ship.blackMarket, w = u.byHex.get(g.at);
-  if (!c?.informer || c.at !== g.at || !w) return null;
+  if (!c?.informer || c.at !== g.at || !w || !portSecurityOf(w).force) return null;
   const d = dice(g.at, g.date, g.hour.toFixed(3), "informer");
-  const r = search(g, w, SEARCH.informer, d);
+  const r = search(g, w, SEARCH.informer + portSecurityOf(w).searchDM, d);
   const g2: GameState = { ...g, ship: { ...g.ship, blackMarket: undefined } };
   if (!r.found) return { ...g2, ship: { ...g2.ship, log: logged(g, `The port police searched the ship as we made ready to leave: someone tipped them off. They ${r.text}.`) } };
   const cc = courtCase(g, w, "Tipped off by our fixer, the port police searched the ship as it made ready to leave", d, r.lots);
@@ -554,32 +562,45 @@ export function sentenceText(s: Sentence, where: string): string {
 }
 
 /** Serve the sentence chosen (or the only one). */
+/** A Warning (and the warrant on it) taken off an authority's watch lists once its case is heard. */
+function settleWarning(g: GameState, auth: string): GameState {
+  const law = g.ship.laws?.[auth];
+  if (!law?.warning && !law?.wanted) return g;
+  const { warning: _w, wanted: _x, ...kept } = law;
+  return { ...g, ship: { ...g.ship, laws: { ...g.ship.laws, [auth]: kept } } };
+}
+
 export function serve(g: GameState, choice: number): GameState {
   const c = g.ship.court, s = c?.options[choice];
   if (!c || !s) return g;
-  const ship = { ...g.ship, court: undefined };
-  const base: GameState = { ...g, ship };
+  // A piracy case heard settles the Warning it was about, and any warrant from it (law.ts): tried once, not again at
+  // every port while the Warning lasts. The rest of that law (its Piracy Response Indicator, hunters, any Advisory) stays.
+  const piracy = c.id.endsWith("|piracy");
+  const g0 = piracy && c.auth ? settleWarning(g, c.auth) : g;
+  const ship = { ...g0.ship, court: undefined };
+  const base: GameState = { ...g0, ship };
+  const crime = piracy ? "piracy" : "smuggling";
   const line = (text: string) => logged(g, text);
   switch (s.k) {
     case "dismissed":
       return { ...base, ship: { ...ship, log: line(`${c.where}'s court dismissed the case against us. What was seized stays seized.`) } };
     case "fine":
-      return { ...base, ship: { ...ship, credits: ship.credits - s.cr, log: line(`${c.where}'s court fined us Cr${s.cr.toLocaleString()} for smuggling.`) } };
+      return { ...base, ship: { ...ship, credits: ship.credits - s.cr, log: line(`${c.where}'s court fined us Cr${s.cr.toLocaleString()} for ${crime}.`) } };
     case "exile": {
       const here = g.at === c.at && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site)) && !g.ship.trip;
       return { ...base, ship: { ...ship, exiled: [...new Set([...(ship.exiled ?? []), c.at])], ...(here ? { loc: { mode: "orbit", body: "main" } } : {}),
-        log: line(`${c.where}'s court exiled us for smuggling: ${here ? "escorted off-world, and " : ""}never to return.`) } };
+        log: line(`${c.where}'s court exiled us for ${crime}: ${here ? "escorted off-world, and " : ""}never to return.`) } };
     }
     case "prison": {
       const days = s.months * 30;
-      const jailed = addTask({ ...base, ship: { ...ship, log: line(`${c.where}'s court sentenced the crew to ${s.months} month${s.months === 1 ? "" : "s"} in prison for smuggling; the ship is impounded.`) } },
+      const jailed = addTask({ ...base, ship: { ...ship, log: line(`${c.where}'s court sentenced the crew to ${s.months} month${s.months === 1 ? "" : "s"} in prison for ${crime}; the ship is impounded.`) } },
         { label: `In prison at ${c.where}`, hours: days * 24, log: `${addDays(g.date, days)} Released from prison at ${c.where}, the ship with us.` });
       const t = jailed.ship.busy!.tasks.at(-1)!;
       return fastForwardTo(jailed, t.startH + t.hours);
     }
     default:
       return { ...base, ship: { ...ship, ended: { date: g.date, where: c.where, why: sentenceText(s, c.where).replace(/: the end.*$/, "") },
-        log: line(`${c.where}'s court: ${sentenceText(s, c.where).replace(/: the end.*$/, "").toLowerCase()} for smuggling. The ship's story ends here.`) } };
+        log: line(`${c.where}'s court: ${sentenceText(s, c.where).replace(/: the end.*$/, "").toLowerCase()} for ${crime}. The ship's story ends here.`) } };
   }
 }
 
@@ -659,8 +680,8 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
   return addTask(next, { label: DOCTORING, hours: days * 24, log: line });
 }
 
-/** What an arrangement with this port's police costs: Cr6,000 a Law Level, for three months. */
-export const policeCost = (w: World) => 6_000 * w.profile.law;
+/** What an arrangement with this port's police costs: Cr6,000 a Law Level (the port's own, law.ts portLawOf), for three months. */
+export const policeCost = (w: World) => 6_000 * portLawOf(w);
 const ARRANGED_DAYS = 3 * 28;
 
 /** Whether the ship has an arrangement with this world's port police now. */

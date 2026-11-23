@@ -43,7 +43,7 @@ import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
 import { fuelPlanFor, plotFuelledCourse } from "../route";
 import { trafficOf } from "../traffic";
 import { arrivalsAt } from "../lanes";
-import { advisoryDM, authorityOf, lawNow, withLaw } from "../law";
+import { advisoryDM, authorityOf, lawNow, portSecurityOf, withLaw } from "../law";
 import { atCorsairBase } from "../corsair";
 
 // ---- Dice, seeded -------------------------------------------------------------
@@ -803,7 +803,8 @@ export function dump(g: GameState, u: Universe, index: number): GameState {
  * +2 for a black-listed ship. 8 or less, cleared straight in; 9-10, hold off
  * the port for a berth (half of 1D hours, added to the trip); 11+, cleared in
  * but inspected by customs on arrival (1D+1 hours, a task). Seeded by the
- * port and the moment of asking.
+ * port and the moment of asking. A port with no security force (Traveller
+ * Companion 2024 p141, law.ts portSecurityOf) sends no customs aboard.
  */
 export function trafficControl(g: GameState, u: Universe): { log: string; hold: number; customs: boolean } | null {
   const here = u.byHex.get(g.at);
@@ -817,6 +818,7 @@ export function trafficControl(g: GameState, u: Universe): { log: string; hold: 
     const words = hold === 0.25 ? "a quarter of an hour" : hold === 0.5 ? "half an hour" : hold === 0.75 ? "three quarters of an hour" : hold === 1 ? "an hour" : `${hold} hours`;
     return { log: `${here.name} traffic control had us hold off the port for a berth, ${words}.`, hold, customs: false };
   }
+  if (!portSecurityOf(here).force) return { log: `${here.name} traffic control cleared us straight in.`, hold: 0, customs: false };
   return { log: `${here.name} traffic control cleared us in for a customs inspection.`, hold: 0, customs: true };
 }
 

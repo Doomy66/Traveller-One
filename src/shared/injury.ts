@@ -79,7 +79,7 @@ export function wound(m: CrewMember, dmg: number, date: string): { m: CrewMember
  * A fight's wounds landed on the crew: each hit on a named person. The dead leave the crew. If that would be all
  * of them, the last to fall survives on a point of END, unconscious. Returns the crew and lines for the log.
  */
-export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string): { crew: CrewMember[]; lines: string[] } {
+export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, how = "in the fight"): { crew: CrewMember[]; lines: string[] } {
   let out = [...crew];
   const lines: string[] = [];
   for (const h of hits) {
@@ -87,7 +87,7 @@ export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: 
     if (i < 0 || h.dmg <= 0) continue;
     const r = wound(out[i]!, h.dmg, date);
     if (r.dead && out.length > 1) {
-      lines.push(`${h.name} (${out[i]!.postName || "crew"}) was killed in the fight.`);
+      lines.push(`${h.name} (${out[i]!.postName || "crew"}) was killed ${how}.`);
       out = out.filter((_, k) => k !== i);
       continue;
     }

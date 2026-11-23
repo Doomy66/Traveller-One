@@ -13,6 +13,11 @@ import { tasksLeft, type GameState } from "../shared/game";
  *   the giant's own colours racing past below, haze at the horizon, cloud
  *   streamers whipping by the canopy and a little buffeting;
  * - the climb: the clouds fall away and the giant shrinks back to orbit.
+ *
+ * Each layer of the giant's atmosphere it skims in (skimming.ts, Companion p163) looks its own: the Extreme
+ * Shallows high over the deck in thin, pale streamers; the Shallows just over the cloud tops; the Deep down in
+ * the cloud itself, an overcast of the giant's paler bands closing the sky, thick cloud in its darker bands racing
+ * past, the light dimmer and the buffeting harder.
  */
 export interface Skim {
   /** Each frame: `near` is how big the body would look otherwise. */
@@ -20,6 +25,20 @@ export interface Skim {
 }
 
 const SKIM_TASK = "Skimming fuel";
+
+/** How each layer looks: where the deck sits below, the haze, the cloud streamers, the overcast above, the buffeting. */
+interface Look {
+  deckY: number; haze: number; puffs: number; wisps: number; size: number; buffet: number;
+  /** An overcast's opacity (0: open sky), and the deck's glow against the Shallows'. */
+  ceiling: number; glow: number;
+  /** The streamers' colours: pale (lifted towards white), the giant's own, or its darker bands. */
+  tint: "pale" | "own" | "dark";
+}
+const LOOKS: Record<2 | 3 | 4, Look> = {
+  2: { deckY: -1500, haze: 0.1, puffs: 140, wisps: 20, size: 0.7, buffet: 0.005, ceiling: 0, glow: 1.05, tint: "pale" },
+  3: { deckY: -300, haze: 0.18, puffs: 480, wisps: 70, size: 1, buffet: 0.012, ceiling: 0, glow: 1, tint: "own" },
+  4: { deckY: -120, haze: 0.45, puffs: 560, wisps: 120, size: 1.25, buffet: 0.022, ceiling: 0.9, glow: 0.78, tint: "dark" },
+};
 /** Real seconds the dive and the climb out take, whatever the task's length (the skim fills the rest). */
 const DIVE_S = 25, CLIMB_S = 25;
 
@@ -185,7 +204,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   haze.material = hazeMat;
 
   // Cloud streamers: puffs coming from far ahead and racing past, some right by the canopy.
-  const puffs = new B.ParticleSystem("skimPuffs", 1800, scene);
+  const puffs = new B.ParticleSystem("skimPuffs", 2000, scene);
   puffs.particleTexture = puffTexture(scene);
   puffs.blendMode = B.ParticleSystem.BLENDMODE_STANDARD;
   const emitter = new B.TransformNode("skimEmitter", scene);
@@ -221,8 +240,22 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   wisps.maxSize = 28;
   wisps.emitRate = 0;
 
+  // The Deep's overcast: a second cloud deck overhead, in the giant's paler bands, closing off the sky.
+  const ceiling = B.MeshBuilder.CreateGround("skimCeiling", { width: 80000, height: 80000 }, scene);
+  ceiling.parent = root;
+  ceiling.isPickable = false;
+  ceiling.position.y = 450;
+  const ceilingMat = new B.StandardMaterial("skimCeilingMat", scene);
+  ceilingMat.disableLighting = true;
+  ceilingMat.diffuseColor = B.Color3.Black();
+  ceilingMat.specularColor = B.Color3.Black();
+  ceilingMat.backFaceCulling = false;
+  ceilingMat.disableDepthWrite = true;
+  ceiling.material = ceilingMat;
+  ceiling.setEnabled(false);
+
   // Lit by nothing but themselves: keep them out of the glow layer, which would bloom the whole deck.
-  for (const l of scene.effectLayers) if (l instanceof B.GlowLayer) { l.addExcludedMesh(deck); l.addExcludedMesh(haze); }
+  for (const l of scene.effectLayers) if (l instanceof B.GlowLayer) { l.addExcludedMesh(deck); l.addExcludedMesh(haze); l.addExcludedMesh(ceiling); }
 
   let active = false;
   /** When this skim was first seen (ms), for the dive. */
@@ -231,6 +264,55 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   let deckTex: B.Texture | null = null;
   let shake = new B.Vector3();
   let last = performance.now();
+  let ceilingTex: B.Texture | null = null;
+  /** The stars and the sun, put out while the Deep's overcast hides them (they would show through it). */
+  let hidden: B.AbstractMesh[] = [];
+  const skyHidden = (hide: boolean) => {
+    if (hide && !hidden.length) {
+      hidden = scene.meshes.filter((m) => m.isEnabled() && /^(sky|stars|sunDisc)/.test(m.name));
+      for (const m of hidden) m.setEnabled(false);
+    } else if (!hide && hidden.length) {
+      for (const m of hidden) m.setEnabled(true);
+      hidden = [];
+    }
+  };
+  /** The giant's colours (takeColours), and the layer the look was last set for. */
+  let bands: B.Color3[] = [], avg = new B.Color3(0.5, 0.5, 0.5), baseGlow = 0.17;
+  let look: Look = LOOKS[3], lookFor: B.BaseTexture | null = null, lookLayer = 0;
+
+  /** The layer's look: the streamers' colours and size, the deck's glow, the overcast (Deep). */
+  const applyLook = (layer: 2 | 3 | 4) => {
+    look = LOOKS[layer];
+    lookLayer = layer;
+    lookFor = shownFor;
+    if (!bands.length) return;
+    const white = new B.Color3(1, 1, 1);
+    // Pale: the giant's bands lifted towards white; dark: its darker bands, deeper still.
+    const [light, dark] = look.tint === "pale" ? [vivid(B.Color3.Lerp(bands[1]!, white, 0.5)), vivid(B.Color3.Lerp(avg, white, 0.35))]
+      : look.tint === "dark" ? [vivid(bands[5]!.scale(0.85), 1.4), vivid(B.Color3.Lerp(bands[7]!, bands[3]!, 0.3).scale(0.7), 1.4)]
+      : [vivid(B.Color3.Lerp(bands[1]!, white, 0.2)), vivid(B.Color3.Lerp(bands[5]!, avg, 0.2))];
+    const a = look.tint === "dark" ? 0.45 : look.tint === "pale" ? 0.22 : 0.32;
+    for (const ps of [puffs, wisps]) {
+      ps.color1 = new B.Color4(light.r * 0.8, light.g * 0.8, light.b * 0.8, a);
+      ps.color2 = new B.Color4(dark.r * 0.8, dark.g * 0.8, dark.b * 0.8, a * 0.8);
+      ps.colorDead = new B.Color4(avg.r, avg.g, avg.b, 0);
+    }
+    puffs.minSize = 120 * look.size; puffs.maxSize = 560 * look.size;
+    wisps.minSize = 6 * look.size; wisps.maxSize = 28 * look.size;
+    const k = baseGlow * look.glow;
+    deckMat.emissiveColor = new B.Color3(k, k, k);
+    hazeMat.emissiveColor = look.tint === "dark" ? B.Color3.Lerp(avg, bands[5]!, 0.4) : B.Color3.Lerp(avg, white, look.tint === "pale" ? 0.45 : 0.25);
+    // The overcast: the deck's own clouds again, seen from below, washed towards the giant's paler bands.
+    ceiling.setEnabled(look.ceiling > 0);
+    if (look.ceiling > 0 && deckTex && !ceilingTex) {
+      ceilingTex = deckTex.clone();
+      ceilingTex.vOffset = 0.71;
+      ceilingTex.uScale = 4;
+    }
+    ceilingMat.emissiveTexture = ceilingTex;
+    const c = B.Color3.Lerp(bands[1]!, white, 0.25).scale(baseGlow * 3.2);
+    ceilingMat.emissiveColor = c;
+  };
 
   /** Take the giant's own surface and colours, once its texture is there (it may load after the skim begins). */
   const takeColours = () => {
@@ -238,6 +320,8 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
     if (surface && surface !== shownFor && surface.isReady()) {
       shownFor = surface;
       deckTex?.dispose();
+      ceilingTex?.dispose();
+      ceilingTex = null;
       // The deck painted from the giant's own bands, a few wide ones with swirls in them, so its
       // colours are the giant's (a dimmed copy of the whole surface read as mud).
       deckTex = paintDeck(scene, surface);
@@ -251,14 +335,15 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
       // Not with a repeat of the texture straight down the middle of the ship's path.
       deckTex.vOffset = 0.37;
       deckMat.emissiveTexture = deckTex;
-      const bands = bandColours(surface);
-      const avg = bands.reduce((s, c) => s.add(c), new B.Color3(0, 0, 0)).scale(1 / bands.length);
+      bands = bandColours(surface);
+      avg = bands.reduce((s, c) => s.add(c), new B.Color3(0, 0, 0)).scale(1 / bands.length);
       hazeMat.emissiveColor = B.Color3.Lerp(avg, new B.Color3(1, 1, 1), 0.25);
       // The deck's glow scaled by how bright the giant is, so it looks as bright as the giant does:
       // dimmer over a pale one (Regina-6 read a little bright at 0.17), brighter over a dark one.
       const lum = 0.2126 * avg.r + 0.7152 * avg.g + 0.0722 * avg.b;
       const k = Math.max(0.11, Math.min(0.26, (0.17 * 0.6) / Math.max(lum, 0.2)));
       deckMat.emissiveColor = new B.Color3(k, k, k);
+      baseGlow = k;
       // Cloud in the giant's colours: a pale band and a darker one, each a little brightened.
       const light = vivid(B.Color3.Lerp(bands[1]!, new B.Color3(1, 1, 1), 0.2)), dark = vivid(B.Color3.Lerp(bands[5]!, avg, 0.2));
       for (const ps of [puffs, wisps]) {
@@ -281,6 +366,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   const stop = () => {
     if (planetMat) { planetMat.emissiveColor = B.Color3.Black(); planetMat.emissiveTexture = null; }
     root.setEnabled(false);
+    skyHidden(false);
     puffs.stop();
     wisps.stop();
     camera.position.subtractInPlace(shake);
@@ -301,6 +387,9 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
         if (1 - task.left / task.hours > 0.05) seenAt -= DIVE_S * 1000;
       }
       if (!deckTex) takeColours();
+      // The layer's own look, set when it changes or the giant's colours have come in.
+      const layer = task.layer ?? 3;
+      if (layer !== lookLayer || lookFor !== shownFor) applyLook(layer);
       // The dive from when the skim began (a part-done task, picked up after a reload, is already down);
       // the climb in the last seconds before it ends, in real time (a fast-forward shortens them).
       const b = g.ship.busy!;
@@ -340,20 +429,24 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
           planetMat.emissiveColor = new B.Color3(k, k, k);
         }
       }
-      deck.position.y = -6000 + 5700 * into;
+      deck.position.y = -6000 + (6000 + look.deckY) * into;
+      ceiling.position.y = 450 + 4000 * (1 - into);
+      ceilingMat.alpha = look.ceiling * into;
+      skyHidden(look.ceiling > 0 && into > 0.7);
       haze.position.y = deck.position.y + 900;
       // Pulled up, level over the cloud tops: the horizon across the middle of the window ahead, whichever
       // bridge it is, the clouds below it and space above.
       root.rotation.x = pitch * into;
       deckMat.alpha = into;
-      hazeMat.alpha = 0.18 * into;
+      hazeMat.alpha = look.haze * into;
       // Racing aft: the texture slides under the ship.
       if (deckTex) deckTex.uOffset = (deckTex.uOffset + dt * 0.35 * into) % 1;
-      puffs.emitRate = 480 * into;
-      wisps.emitRate = 70 * into;
+      if (ceilingTex && deckTex) ceilingTex.uOffset = (deckTex.uOffset * 1.5) % 1;
+      puffs.emitRate = look.puffs * into;
+      wisps.emitRate = look.wisps * into;
       // Buffeting in the thick of it.
       camera.position.subtractInPlace(shake);
-      const k = 0.012 * into;
+      const k = look.buffet * into;
       shake = new B.Vector3((Math.random() - 0.5) * k, (Math.random() - 0.5) * k * 1.4, 0);
       camera.position.addInPlace(shake);
     },
