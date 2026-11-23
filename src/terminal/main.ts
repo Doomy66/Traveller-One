@@ -23,7 +23,7 @@ import { addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsSh
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
-import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, type Prospect, type Route } from "../shared/trade/market";
+import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, tipDM, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck, LANDING, DOCKING, WILD_LANDING, UNHURRIED } from "../shared/piloting";
 import { skimRun } from "../shared/skimming";
 import { routeLabel } from "../shared/trade/fartrader";
@@ -76,7 +76,8 @@ import { helpHtml, helpContents } from "./help";
 import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, probeSpot, baseOf, showFoundBases, type ScanView, type LandingView } from "./planetview";
 import { hiddenBaseBody, BASE_EFFECT, atCorsairBase } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
-import { d6, check, describeCheck } from "../shared/rules";
+import { d6, check, describeCheck, spanD } from "../shared/rules";
+import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, workHand, workTries, workChance, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM } from "../shared/patrons";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
 
@@ -1700,6 +1701,9 @@ let yardFile: Listing | null = null;
  * within two jumps) or Route (the stops on the way to the route's end).
  */
 let routeView: "local" | "route" = "local";
+/** Asking round for work and rumours (patrons.ts): the task's label. */
+const ASKING = "Asking round for work and rumours";
+
 /** Who talks to officials on Broker's Contacts tab: the crew's best, or the hired fixer when the captain picks them. */
 let bribeVia: "crew" | "fixer" = "crew";
 /** Whether the fixer does the talking: picked, hired here, and better than the crew's best (only then are they offered). */
@@ -1811,7 +1815,7 @@ function comms(): () => void {
     : "";
   if (trading) {
     const offers = marketOf(here, period, g.ship.market, port).map((o) => {
-      const pct = purchasePct(u, here, period, o.good, dealer, port);
+      const pct = purchasePct(u, here, period, o.good, dealer, port, tipDM(g, here, o.good.d66, "buy"));
       // What a ton costs in all: the asking price and any local broker's cut, as buy() charges it.
       const price = Math.round(o.good.base * pct / 100 * (1 + dealer.cut));
       // Local: the best buyers within two jumps; Route: the best on the way to the route's end. A tainted bay's spoilage is expected, not yet rolled.
@@ -1867,7 +1871,8 @@ function comms(): () => void {
       const banned = isContraband(l, here);
       // Bought here: not for sale back here for a month (market.ts resaleBlock).
       const again = resaleBlock(g, here, l, port);
-      const v = trading && !banned && !again ? saleValue(g, u, here, crew, l) : null;
+      // A patron's secret cargo (patrons.ts) is theirs: carried, hidden if need be, never sold.
+      const v = trading && !banned && !again && !l.mission ? saleValue(g, u, here, crew, l) : null;
       const gain = v ? v.total - l.paid * l.tons : 0;
       // Where it should sell: Local, the best within two jumps; Route, the stops on the way (black markets for illegal goods).
       // Against what was paid for it, with what has spoiled in a tainted bay (already rolled for a lot aboard).
@@ -1877,16 +1882,17 @@ function comms(): () => void {
           ? routeStops.map((w, i) => blackProspectAt(here, w, i + 1, good, l.paid, ours)).filter((p): p is Prospect => !!p && p.profit > 0).sort((a, b) => b.profit - a.profit || a.jumps - b.jumps)
           : onRoute(good, l.paid, spoil)
         : good.illegal ? blackProspects(u, here, good, l.paid, ours) : prospects(u, here, good, l.paid, dealerFor, spoil);
-      return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search ${l.hidden ? "might" : "would"} find it">contraband here</span>` : ""}${l.hidden ? ` <span class="gain">${l.hidden === "fuel" ? "in a fuel tank compartment" : "concealed"}</span>` : ""}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}</span></td><td class="num">${l.tons}</td>
+      return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search ${l.hidden ? "might" : "would"} find it">contraband here</span>` : ""}${l.hidden ? ` <span class="gain">${l.hidden === "fuel" ? "in a fuel tank compartment" : "concealed"}</span>` : ""}<span class="m">${l.mission ? `a patron's cargo for ${esc(u.byHex.get(patronOf(g, l.mission)?.mission.to ?? "")?.name ?? "delivery")}, not ours to sell` : `from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}`}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
-        <td>${banned && trading ? `<span class="m">Black market only here.</span>` : ""}${again && trading && !banned ? `<span class="m">${esc(again)}</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / l.tons))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>` : ""}${hint(best, good)}</td>
+        <td>${l.mission ? `<span class="m">Delivered for the job (Contacts).</span>` : ""}${banned && trading && !l.mission ? `<span class="m">Black market only here.</span>` : ""}${again && trading && !banned ? `<span class="m">${esc(again)}</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / l.tons))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>` : ""}${l.mission ? "" : hint(best, good)}</td>
         <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}${inSpace(g) ? `<button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button>` : ""}${stowButtons(l, i)}</td></tr>`;
     }
     const to = u.byHex.get(l.to)?.name ?? l.to;
-    const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : "Freight";
+    const job = l.kind === "freight" && l.mission ? patronOf(g, l.mission) : undefined;
+    const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : job ? `${job.who}'s cargo${l.kind === "freight" && l.dangerous ? " (dangerous)" : ""}` : "Freight";
     const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
-    return `<tr><td>${what}<span class="m">for ${esc(to)}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.fee)}<span class="m">on delivery</span></td>
-      <td>${l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? ": late, pays less" : ""}</span>` : "Flat fee, no deadline"}</td>
+    return `<tr><td>${esc(what)}<span class="m">for ${esc(to)}</span></td><td class="num">${l.tons}</td><td class="num">${cr(job ? job.mission.pay : l.fee)}<span class="m">${job ? "the job's pay" : "on delivery"}</span></td>
+      <td>${l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? (job ? ": late, the patron won't pay" : ": late, pays less") : ""}</span>` : "Flat fee, no deadline"}</td>
       <td class="num"><button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button></td></tr>`;
   }).join("");
   // Passengers aboard, and the berths: staterooms (less the crew's) and low berths.
@@ -1934,6 +1940,7 @@ function comms(): () => void {
     return `<h3>Contraband aboard</h3>${mine.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th>Offered here</th><th></th></tr>
       ${mine.map(({ l, i }) => { if (l.kind !== "goods") return "";
         const from = `<td>${esc(l.name)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}${l.hidden ? `, stowed ${l.hidden === "fuel" ? "in the fuel tanks" : "in a hidden compartment"}` : ""}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.paid)}</td>`;
+        if (l.mission) return `<tr>${from}<td><span class="m">A patron's cargo: delivered for the job, not sold.</span></td><td></td></tr>`;
         if (!offered) return `<tr>${from}<td><span class="m">${trading ? "Find a contact to sell it." : "Banned here."}</span></td><td></td></tr>`;
         const v = blackSaleValue(g, here, crew, l, port), gain = v.total - l.paid * l.tons, again = resaleBlock(g, here, l, port);
         return `<tr>${from}
@@ -1942,12 +1949,20 @@ function comms(): () => void {
   };
   const howBlack = `<details class="why how"><summary>How this works</summary><p class="note">Core Rulebook pp242-245 and 256-257. Finding a supplier is an Average (8+) Streetwise check; a fixer is a local broker for illegal goods. The supplier has the illegal goods this world's trade codes make, and one more. A locally banned good sells at the higher of its Sale DM and the Law Level less the ban's level. Caught with contraband, it is seized and the court sentences: 2D + the Law Level (less a local ban's level), less an Advocate check's Effect. Searches finding it on 8+ is a house rule.</p></details>`;
   const blackHead = `<h3 class="top">Black market${atBase ? " at the corsair base" : trading ? ` at ${esc(here.name)}` : ""}</h3>`;
+  // Asking round the startown for work and rumours (patrons.ts): Carouse or Streetwise, Average (8+), 1D hours.
+  const askHtml = (() => {
+    if (!trading) return "";
+    const hand = workHand(crew), tries = workTries(g, here), asking = (g.ship.busy?.tasks ?? []).some((t) => t.label === ASKING);
+    return `<h3 class="top">Work and rumours${atBase ? " at the corsair base" : ` at ${esc(here.name)}`}</h3>
+      <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
+        <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}: ${Math.round(workChance(g, here, crew) * 100)}% to hear something worth knowing; a good result (Effect 2+) turns up a patron with a job too.</span></p>`;
+  })();
   const blackHtml: { top: string; bottom: string } = (() => {
-    const head = `<h3 class="top">Looking for a contact${trading && !atBase ? ` at ${esc(here.name)}` : ""}</h3>`;
-    if (!trading) return { top: `${head}<p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to look for a contact." : `${esc(here.name)} has no starport.`}</p>`,
+    const head = `<h3${askHtml ? "" : ` class="top"`}>A black market contact${trading && !atBase ? ` at ${esc(here.name)}` : ""}</h3>`;
+    if (!trading) return { top: `<h3 class="top">Looking for contacts</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to look for contacts." : `${esc(here.name)} has no starport.`}</p>`,
       bottom: `${blackHead}<p class="note">Only in port.</p>${contrabandHtml(false)}${howBlack}` };
     const law = here.profile.law;
-    if (!atBase && !hasBlackMarket(here)) return { top: `${head}<p class="note">Law Level 0: nothing is enforced at ${esc(here.name)}, so there is no black market to find.</p>`,
+    if (!atBase && !hasBlackMarket(here)) return { top: `${askHtml}${head}<p class="note">Law Level 0: nothing is enforced at ${esc(here.name)}, so there is no black market to find.</p>`,
       bottom: `${blackHead}<p class="note">None: nothing is banned here, so anything sells on the open market.</p>${contrabandHtml(false)}${howBlack}` };
     const c = contactAt(g, here), sw = streetwise(crew), fixer = fixerAt(here, period);
     const sec = portSecurityOf(here);
@@ -1957,7 +1972,7 @@ function comms(): () => void {
     let contact: string;
     if (atBase) contact = `<p>The corsair base deals openly in what is illegal everywhere: no supplier to find, no fixer, no police, no search. ${esc(ours.name)} deals for us.</p>`;
     else if (c && finding(g)) contact = `<p>${c.via === "fixer" ? "Meeting the fixer" : `${esc(c.who)} is asking around for a supplier`}. The bridge HUD can fast-forward.</p>`;
-    else if (c?.found) contact = `<p>${c.via === "fixer" ? `Our fixer (Streetwise ${c.skill}) deals for us: +${(c.skill ?? 0) + FIXER.dm} on the price roll, and takes ${FIXER.cut * 100}% of every deal` : `${esc(c.who)} found a supplier; ${esc(ours.name)} deals for us`}. The contact lasts until the ship leaves port.</p>`;
+    else if (c?.found) contact = `<p>${c.via === "fixer" ? `Our fixer (Streetwise ${c.skill}) deals for us: +${(c.skill ?? 0) + FIXER.dm} on the price roll, and takes ${FIXER.cut * 100}% of every deal` : `${esc(c.who)} found a supplier; ${esc(ours.name)} deals for us`}. ${c.until ? `The contact stays until ${c.until}, in port or not.` : "The contact lasts until the ship leaves port."}</p>`;
     else contact = `${c ? `<p class="loss">${esc(c.who)} found no black market last time.</p>` : ""}
       ${(() => {
         // Who to send: anyone aboard, each on their own (the best ticked unless chosen); the order they count as tries in.
@@ -2015,7 +2030,7 @@ function comms(): () => void {
           : `${btn('id="bm-police"', "Arrange things with the port police", cost, busy ? "Already dealing with an official" : portLawOf(here) === 0 || !portSecurityOf(here).force ? "Nothing to arrange" : null)}
           <span class="m">1D hours; ${odds(bribeLawDM(here))} chance. For three months, arriving here: no arrest on the watch lists, no check, no search.</span>`}</p>`;
     }
-    return { top: `${head}${atBase ? "" : risk}${contact}${bribes}`, bottom: `${goods}${howBlack}` };
+    return { top: `${askHtml}${head}${atBase ? "" : risk}${contact}${bribes}`, bottom: `${goods}${howBlack}` };
   })();
 
   // Freight and mail to each world within a jump.
@@ -2322,6 +2337,17 @@ function comms(): () => void {
         writeCrew(game!.ship.crewSeed, crew);
         writeGame(r.g);
       } catch (err) { showMessage(errText(err)); }
+    } else if (el.id === "ask-round") {
+      // Asking round (patrons.ts): rolled now, known when the 1D hours are up; a rumour heard goes up on the HUD.
+      const g0 = game!, hand = workHand(crew), tries = workTries(g0, here);
+      const seed = `${g0.ship.crewSeed}|${here.at}|${g0.date}|${g0.hour.toFixed(3)}|ask`;
+      const c = check(`Asking round at ${here.name} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }]);
+      const r = c.success ? rumourAt(u, g0, here, seed) : null;
+      const p = c.success && c.effect >= 2 ? patronAt(u, g0, here, seed) : null;
+      const key = `${here.at}|${Math.floor(dayOf(g0.date) / CONTACT_DAYS)}`;
+      const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : ""].filter(Boolean).join(" ")}.`;
+      act(() => addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
+        { label: ASKING, hours: spanD(1), hud: true, log: `${g0.date} ${line}`, heard: { ...(r ? { rumour: r, hud: rumourHud(r) } : {}), ...(p ? { patron: p } : {}) } }));
     } else if (el.id === "bm-look") {
       act(() => lookForSupplier(game!, here, crew, [...bmPicked]));
     } else if (el.dataset.doctor) {
@@ -2352,11 +2378,27 @@ function comms(): () => void {
   const contactsSide = () => {
     const c = contactAt(g, here);
     const met = atBase ? `<p class="contact"><b>The corsair base</b><span class="m">Deals openly in what is illegal everywhere.</span></p>`
-      : c?.found ? `<p class="contact"><b>${c.via === "fixer" ? `A fixer (Streetwise ${c.skill ?? 0})` : "A supplier"}</b><span class="m">Black market goods at ${esc(here.name)}${c.via === "fixer" ? `, for ${FIXER.cut * 100}% of every deal` : `, found by ${esc(c.who)}`}. Knows which officials can be bought. Gone when the ship leaves port.</span></p>`
+      : c?.found ? `<p class="contact"><b>${c.via === "fixer" ? `A fixer (Streetwise ${c.skill ?? 0})` : "A supplier"}</b><span class="m">Black market goods at ${esc(here.name)}${c.via === "fixer" ? `, for ${FIXER.cut * 100}% of every deal` : `, found by ${esc(c.who)}`}. Knows which officials can be bought. Here until ${c.until ?? "the ship leaves port"}.</span></p>`
       : "";
+    const today = dayOf(g.date), rooms = berthsOf(g, crew).freeRooms;
+    const scannedSince = (seed: string | undefined, since: string) => !!seed && (g.ship.scans ?? []).some((x) => x.seed === seed && x.ok && dayOf(x.date) >= dayOf(since));
+    const patrons = patronsNow(g).sort((a, b) => Number(!!b.taken && !b.done) - Number(!!a.taken && !a.done) || dayOf(b.met) - dayOf(a.met));
+    const ended = { paid: `<span class="gain">Done and paid.</span>`, late: `<span class="loss">Done late: unpaid.</span>`, betrayed: `<span class="loss">It was a trap.</span>`, lost: `<span class="loss">Lost: unpaid.</span>` };
+    const patronHtml = patrons.map((p) => {
+      const m = p.mission, why = cannotTake(g, p, rooms);
+      const late = !!p.due && dayOf(p.due) < today;
+      const status = p.done ? ended[p.done]
+        : p.taken ? `<span class="${late ? "loss" : ""}">Taken ${p.taken}; due ${p.due}${late ? ": late, unpaid" : ""}.</span>${m.kind === "survey" ? ` ${scannedSince(m.seed, p.taken) ? `Scanned: report back at ${esc(p.where)}.` : `Make a Detailed Scan of ${esc(m.toName)} (Sensors).`}` : ""}`
+        : g.at === p.at ? `<button type="button" class="small" data-takejob="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Take the job</button> <button type="button" class="small" data-declinejob="${esc(p.id)}">Turn it down</button>${why ? ` <span class="m">${esc(why)}.</span>` : ""}`
+        : `<span class="m">The offer stands at ${esc(p.where)} until ${p.until}.</span>`;
+      return `<div class="contact"><b>${esc(p.who)}</b><span class="m">${esc(p.title)}, met at ${esc(p.where)} ${p.met}</span><p>${esc(missionText(p))}.</p><p>${status}</p></div>`;
+    }).join("");
+    const rumours = (g.ship.rumours ?? []).filter((r) => !r.until || dayOf(r.until) >= today);
+    const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b>${esc(u.byHex.get(r.about)?.name ?? r.about)}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : ""}</p></div>`).join("");
     return `${atStation("comms")}
-      <h3>Here</h3>${met || `<p class="note">${trading ? "No contact made here yet: look for one on the left." : "None: only in port."}</p>`}
-      <h3>Patrons</h3><p class="note">None yet. Contacts and patrons who give a rumour, a mission or a deal will be listed here.</p>`;
+      <h3>Here</h3>${met || `<p class="note">${trading ? "No black market contact made here yet." : "None: only in port."}</p>`}
+      <h3>Patrons</h3>${patronHtml || `<p class="note">None yet: ask round in port for work. A patron stays in touch for ${CONTACT_DAYS} days, or while their job runs.</p>`}
+      <h3>Rumours</h3>${rumourHtml || `<p class="note">None heard yet: ask round in port, or keep an ear open.</p>`}`;
   };
   const side = commsPanel === "black" ? sidePanel("Contacts", contactsSide()) : sidePanel("Broker", `
     ${atStation("comms")}
@@ -2367,6 +2409,14 @@ function comms(): () => void {
       <span class="m">Broker ${local.skill}, +2 for local knowledge (${local.dm >= 0 ? "+" : ""}${local.dm} in all), takes 10% of every deal at ${esc(here.name)} this period. ${local.dm > ours.dm ? "Better than the crew's." : "No better than the crew's."}</span></label>` : ""}
     <h3>Hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${used} t</dd><dt>Credits</dt><dd>${cr(g.ship.credits)}</dd></dl>
     <h3>Log</h3>${g.ship.log?.length ? `<ol class="log">${g.ship.log.slice(0, 12).map((l) => logLine(l, esc)).join("")}</ol><p class="note">The full log is in Admin.</p>` : `<p class="note">Nothing yet.</p>`}`);
+  for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-takejob]")) btn.addEventListener("click", () => { writeGame(takeJob(game!, btn.dataset.takejob!)); show("comms"); });
+  for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-declinejob]")) btn.addEventListener("click", () => { writeGame(declineJob(game!, btn.dataset.declinejob!)); show("comms"); });
+  // A rumour not wanted: struck off the list (heard again later, it comes back).
+  for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-forget]")) btn.addEventListener("click", () => {
+    const g0 = game!;
+    writeGame({ ...g0, ship: { ...g0.ship, rumours: (g0.ship.rumours ?? []).filter((r) => r.id !== btn.dataset.forget) } });
+    show("comms");
+  });
   side.querySelector<HTMLInputElement>("#hire-broker")?.addEventListener("change", (e) => {
     writeGame(setLocalBroker(game!, here, (e.target as HTMLInputElement).checked, port));
   });
@@ -3513,8 +3563,9 @@ function engineering(): () => void {
   const at = bodyAt(g.ship.loc, bodies);
   // Flagged by the bank, services at Imperial A and B starports cost 10% more (not at a corsair base).
   const sur = atBase ? 1 : surchargeAt(g, here);
-  // Engineering buys fuel at the port; skimming a gas giant and pumping water in the wilds are flown, at Piloting.
-  const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main), sur).filter((o) => o.task === "Refuelling");
+  // Engineering buys fuel at the port, and pumps water or melts ice once landed in the wilds (also at Piloting);
+  // skimming a gas giant is flown, at Piloting only.
+  const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main), sur).filter((o) => !o.layer && o.task !== "");
   // Fuel only: what is on its way into the tanks and when, and when the processor will have refined it all.
   const unref = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
   const incoming = g.ship.busy ? tasksLeft(g.ship.busy).filter((t) => (t.fuel ?? 0) > 0) : [];
@@ -3531,7 +3582,7 @@ function engineering(): () => void {
     ${unref > 0.5 ? `<p class="note">A jump uses refined fuel if there is enough; any unrefined in it is DM−2 on the jump roll.</p>` : ""}
     ${fuel.length ? fuelButtons(fuel) : incoming.length ? ""
       : g.ship.fuel >= SHIP.fuelCapacity - 0.5 ? `<p class="note">The tanks are full.</p>`
-      : `<p class="note">No fuel to buy here. Class A and B starports sell refined fuel, C and D unrefined. Skimming a gas giant or taking on water in the wilds is done at Piloting.</p>`}`;
+      : `<p class="note">No fuel to buy here. Class A and B starports sell refined fuel, C and D unrefined. Landed in the wilds by water or ice, it can be pumped aboard from here; skimming a gas giant is done at Piloting.</p>`}`;
 
   const maintHtml = ms.months
     ? `<p class="pay due">Maintenance ${ms.months === 1 ? "due" : `skipped ${ms.months} times (every four weeks)`}${ms.days < 0 ? ` since ${ms.due}` : " today"}: <b>${cr(ms.owed)}</b>
@@ -4033,6 +4084,9 @@ function settingsPanel(): () => void {
     <fieldset><legend>Crew</legend>
       ${check("showAvatars", "Show crew avatars", "on: the crew as figures in their bridge chairs, and their pictures in the ship's office; off: empty chairs and no pictures, lighter on the graphics card")}
     </fieldset>
+    <fieldset><legend>The HUD</legend>
+      ${check("hudRolls", "Show the rolls on the HUD", "on: each check's dice, DMs and Effect; off: just what came of it (success or failure, and what happened). The log keeps the rolls either way")}
+    </fieldset>
     <fieldset><legend>Jump space</legend>
       ${JUMP_STYLES.map((name, i) => radio("jumpStyle", i, name)).join("")}
       ${radio("jumpStyle", -1, "A different one each jump")}
@@ -4204,7 +4258,23 @@ const deliverHere = () => {
     writeGame(berthed);
     const b1 = berthed.ship.berth;
     // Arriving at a starport: those refusing duty go if their shares can now be paid out; then the unpaid may walk off.
-    if (b1 && typeof b1 === "object" && b1.at !== prevAt) { refusersLeave(); walkOff(); }
+    if (b1 && typeof b1 === "object" && b1.at !== prevAt) {
+      refusersLeave(); walkOff();
+      // A rumour overheard on arriving (patrons.ts, the user's rule: one in three), up on the HUD in its own colour.
+      const here = hereOf(universe, game);
+      const seed = `${game.ship.crewSeed}|${here.at}|${game.date}|overheard`;
+      let h = 0;
+      for (const c of seed) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0;
+      const r = (h % 1000) / 1000 < OVERHEARD ? rumourAt(universe, game, here, seed) : null;
+      if (r) { game = withHud(withRumour(game, r), [rumourHud(r)]); game = { ...game, ship: { ...game.ship, log: [`${game.date} Overheard at ${here.name}: ${r.text}`, ...(game.ship.log ?? [])].slice(0, 500) } }; writeGame(game); }
+    }
+  }
+  // A patron's job done here (patrons.ts): paid on time, nothing late; a job whose cargo or passenger is gone, lost.
+  const lost = lostJobs(game);
+  if (lost) { game = lost; writeGame(lost); }
+  if (atMarket(game)) {
+    const jobs = jobsHere(game, hereOf(universe, game));
+    if (jobs) { game = withHud(jobs.g, jobs.lines); writeGame(game); }
   }
   const next = deliver(game, universe);
   if (next) { game = next; writeGame(next); }
@@ -4217,6 +4287,11 @@ const deliverHere = () => {
  */
 const encounterTick = () => {
   if (!game || !universe || game.ship.pausedAt !== undefined) return;
+  // A patron's betrayal (patrons.ts, roll 66): arrived in the system the job was for, out in space, the ambush is sprung.
+  if (!game.ship.combat && game.ship.loc.mode !== "docked" && game.ship.loc.mode !== "landed") {
+    const t = springTrap(game);
+    if (t) { game = startFight(stopFastForward(t.g), t.seed, { cause: t.cause, surprise: true }); writeGame(game); switchTo("gunnery"); return; }
+  }
   const met = resolveEncounters(game, now(game), universe, (g, hour, kind) => startFight(g, hour,
     kind === "hostile" ? { foe: hostileFor(universe!, hereOf(universe!, g), seededRandom(hour)) }
     : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g) }

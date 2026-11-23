@@ -58,7 +58,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         crossed, down and back up, is a Pilot check; a ship bounced back can take hull damage, more the deeper she was
         going. On a world or moon with water or ice and no good port, "Land for wild refuelling" sets down in the
         wilds to pump water aboard. It is with the other actions on the right for the world or moon the ship is at (or the
-        main world); click a body on the map to see why it can't be done there. Both give unrefined fuel.</li>
+        main world); click a body on the map to see why it can't be done there. Once landed, the pumping can be started
+        at Piloting or Engineering. Both give unrefined fuel.</li>
         <li><b>Other ships</b> show on the map. Click one to chase it; it may hail you, and the encounter is played at
         Sensors.</li>
         <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection.</li>
@@ -113,10 +114,13 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         double up or bed down in the hold; low passengers go in low berths. Good service builds the ship's name with
         passengers, and late arrivals or poor service cost it.</li>
         <li><b>Shipyard</b> (class A and B ports): buy another ship, trading this one in.</li>
-        <li><b>Contacts:</b> on top, send crew to find a black market supplier (Streetwise), or hire a fixer; a contact
-        also knows which officials can be bought. Below, the black market deals in what is banned here, beside the
-        contraband aboard. The right panel lists the contacts made. Hide contraband in concealed compartments, if the
-        ship has them, against searches.</li>
+        <li><b>Contacts:</b> on top, ask round the startown for work and rumours (Carouse or Streetwise, 1D hours): a
+        rumour, and on a good result a patron with a well-paid job. Rumours are sometimes overheard on arriving, and
+        show in gold on the bridge HUD. Market tips are worth DM+4 on that good's price roll at that world for 28 days.
+        Below that, send crew to find a black market supplier, or hire a fixer; a contact also knows which officials
+        can be bought, and stays 28 days. Below, the black market deals in what is banned here, beside the contraband
+        aboard. The right panel lists the contacts, patrons and their jobs (taken where they were met), and rumours.
+        Beware: some patrons mean to betray you. Hide contraband in concealed compartments, if the ship has them.</li>
         <li><b>Letters of marque</b> let you take enemy ships as prizes, and a prize court pays for them.</li>
       </ul>`,
   },

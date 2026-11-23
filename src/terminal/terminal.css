@@ -139,8 +139,15 @@ td.num { text-align: right; font-family: Consolas, monospace; }
 .panel-body.contacts > nav.subtabs, .panel-body.contacts > .event, .panel-body.contacts > .msg { flex: none; }
 .contacts-top { flex: 1 1 50%; overflow: auto; min-height: 0; padding-bottom: 14px; }
 .contacts-bottom { flex: 1 1 50%; overflow: auto; min-height: 0; border-top: 1px solid var(--line); padding-top: 14px; }
+.side .contact { margin: 0 0 14px; }
 .side .contact b { display: block; }
 .side .contact .m { display: block; margin-top: 2px; }
+.side .contact p { margin: 4px 0 0; }
+.side .contact p .m { display: inline; }
+.side .contact.rumour b { color: #ffd479; padding-right: 22px; }
+.side .contact.rumour { position: relative; }
+.side .contact .forget { position: absolute; top: -2px; right: 0; background: none; border: 0; padding: 0 4px; color: var(--dim); font-size: 16px; line-height: 1; cursor: pointer; }
+.side .contact .forget:hover { color: #ff6b6b; }
 /* What came of something done on a panel: a result, or (.bad) why it couldn't be done (showMessage in main.ts). */
 .msg { border: 1px solid var(--line); color: var(--text); border-radius: 3px; padding: 6px 10px; margin: 0 0 12px; display: flex; gap: 10px; align-items: baseline; }
 .msg.bad { border-color: #ff8a7a; color: #ff8a7a; }

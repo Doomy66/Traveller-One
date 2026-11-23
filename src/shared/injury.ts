@@ -122,11 +122,11 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly { name: str
   for (const [name, dmg] of taken) {
     const i = out.findIndex((m) => m.name === name), m = out[i];
     if (!m?.wounds) continue;
-    // Who gives it: the best Medic not out of it (the patient too, if no one else can).
+    // Who gives it: the best Medic not out of it, the patient included.
     const awake = out.filter((x) => !unconscious(x));
     if (!awake.length) { lines.push(`Nobody was fit to give ${name} first aid.`); continue; }
     const h = bestHand(awake, { skill: "Medic", stats: ["EDU"] });
-    const c = skillCheck(`First aid for ${name} (${h.name})`, roll(), 8, handDMs(h));
+    const c = skillCheck(`First aid for ${name} by ${h.name === name ? "themself" : h.name}`, roll(), 8, handDMs(h));
     if (!c.success) { lines.push(`${checkText(c)}: no good.`); continue; }
     const left = { STR: m.wounds.STR, DEX: m.wounds.DEX, END: m.wounds.END };
     const back = Math.min(dmg, Math.max(1, c.effect));

@@ -10,6 +10,7 @@ import type { BridgeLayout } from "./layout";
 import { seatCrew } from "./seated";
 import { makePeople } from "./people";
 import { buildSkim } from "./skim";
+import { ping, pingFor, stoppedHere } from "./ping";
 import { merging } from "./merge";
 import { buildBelt } from "./belt";
 import { portOf } from "../shared/bodies";
@@ -41,6 +42,10 @@ import { buildStreaks } from "./streaks";
 import { nearStars, skySeed } from "../shared/sky";
 import { buildJumpSpace, JUMP_STYLES } from "./jumpspace";
 import { readSettings, writeSettings, SETTINGS_KEY, type Quality } from "../shared/settings";
+import { plainRolls } from "../shared/plainroll";
+
+/** The Settings tab's "Show the rolls on the HUD": off, the HUD gives each check's outcome without its dice. */
+let hudRolls = readSettings().hudRolls;
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
 const hud = document.getElementById("hud")!;
@@ -260,6 +265,7 @@ async function main(): Promise<void> {
     const now0 = readSettings();
     if (now0.quality !== quality) applyQuality(now0.quality);
     if (now0.showAvatars !== avatars) { avatars = now0.showAvatars; setCrew(avatars ? "people" : "off"); }
+    hudRolls = now0.hudRolls;
     // Another bridge: build it afresh.
     if (bridgeOf(SHIP, now0.bridge) !== layout.id) location.reload();
   });
@@ -930,7 +936,7 @@ async function main(): Promise<void> {
       if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
       if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${g.ship.ended.why}</div>`;
       // What the crew's checks made of the last action (game.ts withHud): kept until the next is done, or dismissed.
-      if (g.ship.hud?.length) body += `<div class="notes"><button type="button" id="hudx" title="Dismiss">&#x2715;</button>${g.ship.hud.map((l) => `<div>${l.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`).replace(HULL_LOSS, (m) => `<span class="loss">${m}</span>`)}</div>`).join("")}</div>`;
+      if (g.ship.hud?.length) body += `<div class="notes"><button type="button" id="hudx" title="Dismiss">&#x2715;</button>${g.ship.hud.map((l) => `<div${/^Rumour\b/.test(l) ? ` class="rumour"` : ""}>${(hudRolls ? l : plainRolls(l)).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`).replace(HULL_LOSS, (m) => `<span class="loss">${m}</span>`)}</div>`).join("")}</div>`;
       // Passengers aboard, by passage.
       const pax = g.ship.passengers ?? [];
       if (pax.length) {
@@ -986,7 +992,7 @@ async function main(): Promise<void> {
       else if (btn.id === "pay") payCrew(latest, readPayroll(latest.ship.crewSeed));
       else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
       else if (btn.id === "paymortgage") { const next = payMortgage(latest); if (next) writeGame(next); }
-      else if (btn.classList.contains("ffstop")) writeGame(stopFastForward(latest, true));
+      else if (btn.classList.contains("ffstop")) { stoppedHere(); writeGame(stopFastForward(latest, true)); }
       else if (btn.id === "hudx") writeGame(withHud(latest, [], true));
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
       else if (btn.id === "ff") fastForward();
@@ -1066,6 +1072,9 @@ async function main(): Promise<void> {
     };
     apply(latest);
     onGame(apply);
+    // A ping when the HUD brings damage or a fast-forward stops short (ping.ts): played here on the bridge only.
+    let heard = latest;
+    onGame((g) => { if (pingFor(heard, g)) ping(); heard = g; });
     grow(latest);
     onGame(grow);
     // The crew in their chairs, and again whenever the terminal changes them.

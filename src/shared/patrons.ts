@@ -1,0 +1,358 @@
+/**
+ * Contacts, patrons and rumours (the user's design, 23 November 2026), on Broker's Contacts tab.
+ *
+ * The book (Core Rulebook pp90-93): Patrons "employ the Travellers and give them missions", rolled on the Random
+ * Patron and Random Mission tables (d66); the reward "a few hundred or a few thousand Credits", or a favour.
+ * Gathering rumours is an Average (8+) Carouse check (p63's example: Difficult for something particular); on the
+ * street, 1D hours (p60). Allies and Contacts pass on rumours; there is no faster-than-light communication, so they
+ * are met only in the same system.
+ *
+ * The game's way of it (house rules, the user's):
+ * - Asking round the startown for work and rumours: the crew's best at Carouse (INT or SOC) or Streetwise (INT),
+ *   Average (8+), 1D hours, DM-1 for each try at that world this period. Success: a rumour; Effect 2+ a patron too.
+ * - A simple rumour may be overheard unasked, arriving at a starport (1 in 3), to show the feature is there.
+ *   New rumours go up on the bridge HUD in their own colour.
+ * - Rumours: market tips (a world short of a good pays DM+4 on the sale roll for it, or one glutted with it sells
+ *   at DM+4 on the purchase roll, for 28 days: true, and worth the trip) and corsair bases (a system said to
+ *   harbour one; true on 2D 5+, as rumours can be wrong).
+ * - Patrons are met in port only. The mission is rolled on the book's table; those the ship can't play out yet
+ *   (on the ground, or needing things not built) are rolled again. Transport goods (quickly, secretly, dangerous
+ *   ones), a person, data, or surveying a planet (a Detailed Scan of a world within two jumps, reported back to
+ *   the patron). On 66 the patron means to betray us: the job is real enough until the delivery, where an ambush
+ *   waits. The rewards are high (the user's word): several times what freight pays.
+ * - A patron stays a contact for 28 days, or while the job runs; a job taken is paid on delivery before its due
+ *   date (late, nothing).
+ */
+import { parsecs, dayOf, type Universe, type World } from "./universe";
+import { addDays, type GameState, type Lot } from "./game";
+import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
+import { dice, dmFor, codesOf, canTrade, cargoTons, TIP_DM, tipDM } from "./trade/market";
+export { TIP_DM, tipDM };
+import { hasHiddenBase } from "./corsair";
+import { SHIP } from "./ship";
+import { bestHand, chance, type Hand } from "./skills";
+import type { CrewMember } from "./crew";
+
+export const CONTACT_DAYS = 28;
+/** The chance of overhearing a rumour unasked, arriving at a starport. */
+export const OVERHEARD = 1 / 3;
+export const WORK_TARGET = 8;
+
+export type RumourKind = "market" | "base";
+
+export interface Rumour {
+  id: string;
+  heard: string;
+  /** Where it was heard (a world's name). */
+  where: string;
+  text: string;
+  kind: RumourKind;
+  /** The world it is about (hex). */
+  about: string;
+  /** A market tip: the good, and whether it sells high there ("sell") or is cheap there ("buy"); until when. */
+  d66?: number;
+  side?: "buy" | "sell";
+  until?: string;
+  /** A base rumour that is wrong. */
+  untrue?: boolean;
+}
+
+export type MissionKind = "goods" | "quick" | "secret" | "dangerous" | "person" | "data" | "survey";
+
+export interface Mission {
+  kind: MissionKind;
+  /** The book's d66 mission, as the patron puts it. */
+  text: string;
+  /** Where to: the world to deliver to, or to survey. */
+  to: string;
+  toName: string;
+  days: number;
+  pay: number;
+  tons?: number;
+  /** A secret cargo: what it really is (an illegal good's d66). */
+  d66?: number;
+  /** Roll 66: the patron means to betray us. */
+  trap?: boolean;
+  /** A survey: the world's seed (its Detailed Scan is kept by it). */
+  seed?: string;
+}
+
+export interface Patron {
+  id: string;
+  /** Where they were met (hex) and its name. */
+  at: string;
+  where: string;
+  who: string;
+  /** The Random Patron table's (CRB p93). */
+  title: string;
+  met: string;
+  /** A contact until then, unless the job runs on. */
+  until: string;
+  mission: Mission;
+  /** The job taken: when, and when it is due. */
+  taken?: string;
+  due?: string;
+  /** A survey made (the Detailed Scan of the world). */
+  surveyed?: boolean;
+  /** How it ended. */
+  done?: "paid" | "late" | "betrayed" | "lost";
+}
+
+/** The Random Patron table (CRB p93). */
+const PATRONS: Record<number, string> = {
+  11: "Assassin", 12: "Smuggler", 13: "Terrorist", 14: "Embezzler", 15: "Thief", 16: "Revolutionary",
+  21: "Clerk", 22: "Administrator", 23: "Mayor", 24: "Minor Noble", 25: "Physician", 26: "Tribal Leader",
+  31: "Diplomat", 32: "Courier", 33: "Spy", 34: "Ambassador", 35: "Noble", 36: "Police Officer",
+  41: "Merchant", 42: "Free Trader", 43: "Broker", 44: "Corporate Executive", 45: "Corporate Agent", 46: "Financier",
+  51: "Belter", 52: "Researcher", 53: "Naval Officer", 54: "Pilot", 55: "Starport Administrator", 56: "Scout",
+  61: "Alien", 62: "Playboy", 63: "Stowaway", 64: "Family Relative", 65: "Agent of a Foreign Power", 66: "Imperial Agent",
+};
+
+/** The Random Mission table's entries the ship can play out (CRB p93); the rest are rolled again. */
+const MISSIONS: Record<number, { kind: MissionKind; text: string }> = {
+  31: { kind: "goods", text: "Transport goods" },
+  32: { kind: "person", text: "Transport a person" },
+  33: { kind: "data", text: "Transport data" },
+  34: { kind: "secret", text: "Transport goods secretly" },
+  35: { kind: "quick", text: "Transport goods quickly" },
+  36: { kind: "dangerous", text: "Transport dangerous goods" },
+  52: { kind: "survey", text: "Survey a planet" },
+};
+
+const FIRST = ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Ivo", "Jarl", "Kesi", "Lio", "Mara", "Nils", "Oran", "Pell",
+  "Quin", "Rhea", "Sven", "Tamsin", "Ulla", "Vesk", "Wynn", "Yara", "Zev", "Ilse", "Corin", "Dacia", "Emeric", "Hollis"];
+const LAST = ["Ashdown", "Brannoc", "Corvane", "Dellacroix", "Esterhal", "Falke", "Grimsdale", "Harrow", "Iskander", "Juvell", "Kessler",
+  "Lindqvist", "Marrok", "Novak", "Orsini", "Pryce", "Quillon", "Reinholt", "Strand", "Tolliver", "Ulbrecht", "Varga", "Wexley", "Zorin"];
+
+type Dice = ReturnType<typeof dice>;
+/** The patron a lot in the hold is carried for, if any. */
+export const lotMission = (l: Lot): string | undefined => (l.kind === "mail" ? undefined : l.mission);
+const d66 = (d: Dice) => d.d6() * 10 + d.d6();
+/** One of a list, by three dice read as a number from 0 to 215 (even enough for short lists). */
+const pick = <T>(d: Dice, list: readonly T[]): T => list[((d.d6() - 1) * 36 + (d.d6() - 1) * 6 + d.d6() - 1) % list.length]!;
+
+/** Whose hand asks round: the crew's best at Carouse (INT or SOC) or Streetwise (INT). */
+export function workHand(crew: readonly CrewMember[]): Hand {
+  return bestHand(crew, [{ skill: "Carouse", stats: ["INT", "SOC"] }, { skill: "Streetwise", stats: ["INT"] }]);
+}
+
+/** Tries at a world this period (DM-1 each), as with finding a supplier. */
+export function workTries(g: GameState, w: World): number {
+  return g.ship.workTries?.[`${w.at}|${Math.floor(dayOf(g.date) / CONTACT_DAYS)}`] ?? 0;
+}
+
+export function workDM(g: GameState, w: World, crew: readonly CrewMember[]): number {
+  return workHand(crew).dm - workTries(g, w);
+}
+
+export const workChance = (g: GameState, w: World, crew: readonly CrewMember[]) => chance(workDM(g, w, crew), WORK_TARGET);
+
+// ---- Rumours ------------------------------------------------------------------------
+
+/** A market tip from round here (2 jumps): a world short of a good (it sells high) or glutted with one (cheap). */
+function marketRumour(u: Universe, here: World, d: Dice, date: string): Rumour | null {
+  const reach = Math.max(1, SHIP.jump) * 2;
+  const near = u.worlds.filter((w) => w !== here && canTrade(w) && parsecs(here, w) <= reach);
+  const tips: { w: World; good: Good; side: "buy" | "sell" }[] = [];
+  for (const w of near) {
+    const codes = codesOf(w);
+    for (const good of GOODS) {
+      if (good.illegal) continue;
+      const net = dmFor(good.sell, codes) - dmFor(good.buy, codes);
+      if (net >= 2) tips.push({ w, good, side: "sell" });
+      const made = good.available === "all" || good.available.some((c) => codes.has(c));
+      if (made && -net >= 2) tips.push({ w, good, side: "buy" });
+    }
+  }
+  if (!tips.length) return null;
+  const t = pick(d, tips);
+  const text = t.side === "sell" ? `${t.w.name} is short of ${t.good.name}: buyers there are paying well, for a few weeks yet.`
+    : `${t.good.name} is going cheap at ${t.w.name}: a glut, for a few weeks yet.`;
+  return { id: `${here.at}|${date}|m${t.w.at}|${t.good.d66}`, heard: date, where: here.name, text, kind: "market", about: t.w.at,
+    d66: t.good.d66, side: t.side, until: addDays(date, CONTACT_DAYS) };
+}
+
+/** A corsair base said to be somewhere near (4 parsecs): true on 2D 5+, else a system without one. */
+function baseRumour(u: Universe, here: World, d: Dice, date: string, found: ReadonlySet<string>): Rumour | null {
+  const near = u.worlds.filter((w) => parsecs(here, w) <= 4 && !found.has(w.at));
+  const real = near.filter(hasHiddenBase), none = near.filter((w) => !hasHiddenBase(w) && w !== here);
+  const untrue = d.roll(2) < 5 || !real.length;
+  const list = untrue ? none : real;
+  if (!list.length) return null;
+  const w = pick(d, list);
+  return { id: `${here.at}|${date}|b${w.at}`, heard: date, where: here.name, kind: "base", about: w.at, ...(untrue ? { untrue: true } : {}),
+    text: `Corsairs are said to come and go from somewhere in the ${w.name} system: a hidden base, for a ship whose sensors look hard enough.` };
+}
+
+/** A rumour, rolled from `seed`: a market tip, or (one in three) a corsair base. */
+export function rumourAt(u: Universe, g: GameState, here: World, seed: string): Rumour | null {
+  const d = dice(seed, "rumour");
+  const found = new Set((g.ship.corsairs ?? []).map((c) => c.at));
+  const heard = new Set((g.ship.rumours ?? []).map((r) => r.about));
+  for (let i = 0; i < 4; i++) {
+    const r = d.d6() <= 2 ? baseRumour(u, here, d, g.date, found) : marketRumour(u, here, d, g.date);
+    if (r && !heard.has(r.about)) return r;
+  }
+  return null;
+}
+
+/** Rumours newest first, the stale market tips gone (12 at most). */
+export function withRumour(g: GameState, r: Rumour): GameState {
+  const today = dayOf(g.date);
+  const kept = (g.ship.rumours ?? []).filter((x) => !x.until || dayOf(x.until) >= today);
+  return { ...g, ship: { ...g.ship, rumours: [r, ...kept].slice(0, 12) } };
+}
+
+/** The HUD's line for a rumour: "Rumour: ..." (the bridge colours it). */
+export const rumourHud = (r: Rumour) => `Rumour (${r.where}): ${r.text}`;
+
+// ---- Patrons ------------------------------------------------------------------------
+
+/** A patron met here, with a job, rolled from `seed`; null if no job here fits (nowhere to send it). */
+export function patronAt(u: Universe, g: GameState, here: World, seed: string): Patron | null {
+  const d = dice(seed, "patron");
+  const title = PATRONS[d66(d)]!;
+  let trap = false, m: { kind: MissionKind; text: string } | undefined;
+  for (let i = 0; i < 30 && !m; i++) {
+    const r = d66(d);
+    if (r === 66) trap = true;
+    m = MISSIONS[r];
+  }
+  m ??= MISSIONS[31]!;
+  const reach = Math.max(1, SHIP.jump);
+  const far = m.kind === "survey" ? reach * 2 : reach;
+  const dests = u.worlds.filter((w) => w !== here && parsecs(here, w) <= far && (m!.kind === "survey" || canTrade(w)));
+  if (!dests.length) return null;
+  const to = pick(d, dests), pc = Math.max(1, parsecs(here, to));
+  const rate = FREIGHT_RATE[Math.min(6, pc)]!;
+  const k = m.kind;
+  // Rewards high (the user's word): several times freight for goods, thousands to tens of thousands for the rest.
+  const tons = k === "secret" ? d.roll(1) * 2 : k === "goods" || k === "quick" || k === "dangerous" ? d.roll(2) * 2 : 0;
+  const mult = { goods: 4, quick: 6, dangerous: 8, secret: 12, person: 0, data: 0, survey: 0 }[k];
+  const pay = Math.round((tons * rate * mult + (k === "person" ? d.roll(2) * 10_000 : k === "data" ? d.roll(2) * 6_000 : k === "survey" ? d.roll(3) * 10_000 : d.roll(2) * 2_000)) / 100) * 100;
+  const days = k === "quick" ? 10 : k === "survey" ? 42 : 21;
+  const secret = k === "secret" ? GOODS.filter((x) => x.illegal)[d.roll(1) % 5]!.d66 : undefined;
+  const mission: Mission = { kind: k, text: m.text, to: to.at, toName: to.name, days, pay, ...(tons ? { tons } : {}), ...(secret ? { d66: secret } : {}), ...(trap ? { trap: true } : {}), ...(k === "survey" ? { seed: to.seed } : {}) };
+  return { id: `${seed}|p`, at: here.at, where: here.name, who: `${pick(d, FIRST)} ${pick(d, LAST)}`, title, met: g.date, until: addDays(g.date, CONTACT_DAYS), mission };
+}
+
+/** What the job is, in a line: "Transport goods: 8 t to Rhylanor within 21 days, Cr48,000". */
+export function missionText(p: Patron): string {
+  const m = p.mission;
+  const what = m.kind === "survey" ? `a Detailed Scan of ${m.toName}, reported back here at ${p.where}`
+    : m.kind === "person" ? `a passenger to ${m.toName} (a stateroom)` : m.kind === "data" ? `a data package to ${m.toName}`
+    : `${m.tons} t to ${m.toName}${m.kind === "secret" ? " (don't ask what: it would not pass a search)" : m.kind === "dangerous" ? " (hazardous: it may damage the ship)" : ""}`;
+  return `${m.text}: ${what}, within ${m.days} days, for Cr${m.pay.toLocaleString()}`;
+}
+
+/** The patrons still in touch: within their 28 days, or with a job running. */
+export function patronsNow(g: GameState): Patron[] {
+  const today = dayOf(g.date);
+  return (g.ship.patrons ?? []).filter((p) => (p.taken && !p.done) || dayOf(p.until) >= today);
+}
+
+/** A patron met (or a job finished): kept, the lapsed ones dropped. */
+function withPatrons(g: GameState, list: Patron[]): GameState {
+  return { ...g, ship: { ...g.ship, patrons: list } };
+}
+
+function logged(g: GameState, ...lines: string[]): string[] {
+  return [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, 500);
+}
+
+/** The patron a job is for. */
+export function patronOf(g: GameState, id: string): Patron | undefined {
+  return (g.ship.patrons ?? []).find((p) => p.id === id);
+}
+
+/**
+ * Jobs that can't be finished now: the cargo seized, dumped or sold off, the passenger gone. The patron hears of it
+ * and the job ends unpaid. Null if none.
+ */
+export function lostJobs(g: GameState): GameState | null {
+  const aboard = new Set([...g.ship.hold.map(lotMission), ...(g.ship.passengers ?? []).map((x) => x.mission)].filter(Boolean) as string[]);
+  const lost = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && p.mission.kind !== "survey" && p.mission.kind !== "data" && !aboard.has(p.id));
+  if (!lost.length) return null;
+  const ids = new Set(lost.map((p) => p.id));
+  return { ...g, ship: { ...g.ship, patrons: (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: "lost" as const, until: addDays(g.date, CONTACT_DAYS) } : p)),
+    log: logged(g, ...lost.map((p) => `The job for ${p.who} is lost: ${p.mission.kind === "person" ? "the passenger is no longer aboard" : "the cargo is no longer aboard"}.`)) } };
+}
+
+/** Why a job can't be taken now, or null. */
+export function cannotTake(g: GameState, p: Patron, freeRooms: number): string | null {
+  if (p.taken) return "Already taken";
+  if (g.at !== p.at) return `Only at ${p.where}`;
+  const m = p.mission;
+  if (m.tons && cargoTons(g) + m.tons > SHIP.cargoCapacity) return `It needs ${m.tons} t of the hold`;
+  if (m.kind === "person" && freeRooms < 1) return "It needs a free stateroom";
+  return null;
+}
+
+/** Take the job: the goods in the hold (a secret cargo as what it is), the passenger aboard. */
+export function takeJob(g: GameState, id: string): GameState {
+  const p = (g.ship.patrons ?? []).find((x) => x.id === id);
+  if (!p || p.taken) return g;
+  const m = p.mission, due = addDays(g.date, m.days);
+  let ship = { ...g.ship };
+  if (m.kind === "secret") {
+    const good = GOODS.find((x) => x.d66 === m.d66)!;
+    ship = { ...ship, hold: [...ship.hold, { kind: "goods", d66: good.d66, name: good.name, tons: m.tons!, paid: 0, from: g.at, bought: g.date, mission: p.id }] };
+  } else if (m.tons) {
+    ship = { ...ship, hold: [...ship.hold, { kind: "freight", id: `${p.id}|lot`, tons: m.tons, from: g.at, to: m.to, fee: 0, due, mission: p.id, ...(m.kind === "dangerous" ? { dangerous: true } : {}) }] };
+  } else if (m.kind === "person") {
+    ship = { ...ship, passengers: [...(ship.passengers ?? []), { id: `${p.id}|pax`, passage: "high", count: 1, from: g.at, to: m.to, fare: 0, boarded: g.date, mission: p.id }] };
+  }
+  const list = (ship.patrons ?? []).map((x) => (x.id === id ? { ...x, taken: g.date, due } : x));
+  return { ...g, ship: { ...ship, patrons: list, log: logged(g, `Took a job from ${p.who} (${p.title}): ${missionText(p)}.`) } };
+}
+
+/** Turn the job down: the patron goes. */
+export function declineJob(g: GameState, id: string): GameState {
+  const p = (g.ship.patrons ?? []).find((x) => x.id === id);
+  if (!p || p.taken) return g;
+  return withPatrons(g, (g.ship.patrons ?? []).filter((x) => x.id !== id));
+}
+
+/**
+ * Jobs done at this port (in port, at `here`): goods, a passenger or data delivered at the world they were for; a
+ * survey reported back where it was given. Paid if on time; late, nothing. A betrayal (roll 66) is sprung on the way
+ * in (springTrap), not here. Returns null if nothing is due.
+ */
+export function jobsHere(g: GameState, here: World): { g: GameState; lines: string[] } | null {
+  const today = dayOf(g.date);
+  const scanned = (seed: string, since: string) => (g.ship.scans ?? []).some((s) => s.seed === seed && s.ok && dayOf(s.date) >= dayOf(since));
+  const due = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && (p.mission.kind === "survey"
+    ? p.at === here.at && scanned(p.mission.seed ?? "", p.taken)
+    : p.mission.to === here.at && !p.mission.trap));
+  if (!due.length) return null;
+  let credits = g.ship.credits;
+  const lines: string[] = [];
+  const ids = new Set(due.map((p) => p.id));
+  for (const p of due) {
+    const late = dayOf(p.due!) < today;
+    if (!late) credits += p.mission.pay;
+    lines.push(late ? `${p.who} won't pay for the ${p.mission.text.toLowerCase()} job: it came in after ${p.due}.`
+      : `${p.mission.text} for ${p.who} done at ${here.name}: Cr${p.mission.pay.toLocaleString()} paid.`);
+  }
+  const hold = g.ship.hold.filter((l) => !(lotMission(l) !== undefined && ids.has(lotMission(l)!)));
+  const passengers = (g.ship.passengers ?? []).filter((x) => !(x.mission && ids.has(x.mission)));
+  const patrons = (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: dayOf(p.due!) < today ? "late" as const : "paid" as const, until: addDays(g.date, CONTACT_DAYS) } : p));
+  return { g: { ...g, ship: { ...g.ship, credits, hold, passengers, patrons, log: logged(g, ...lines) } }, lines };
+}
+
+/**
+ * A betrayal sprung (roll 66): arrived in the system the job was for, in space, the patron's people are waiting. The
+ * job ends (the cargo was a decoy, the passenger slips away), and the caller starts the fight. Null if none waits.
+ */
+export function springTrap(g: GameState): { g: GameState; cause: string; seed: number } | null {
+  if (g.ship.jump || g.ship.trip) return null;
+  const p = (g.ship.patrons ?? []).find((x) => x.taken && !x.done && x.mission.trap && x.mission.to === g.at);
+  if (!p) return null;
+  const hold = g.ship.hold.filter((l) => lotMission(l) !== p.id);
+  const passengers = (g.ship.passengers ?? []).filter((x) => x.mission !== p.id);
+  const patrons = (g.ship.patrons ?? []).map((x) => (x.id === p.id ? { ...x, done: "betrayed" as const } : x));
+  const line = `The job for ${p.who} was a trap: an armed ship was waiting for us at ${p.mission.toName}${p.mission.tons ? ", and the cargo is worthless ballast" : ""}.`;
+  let seed = 0;
+  for (const c of p.id) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
+  return { g: { ...g, ship: { ...g.ship, hold, passengers, patrons, log: logged(g, line) } }, cause: `An ambush: ${p.who}'s job was a trap`, seed: seed % 100_000 };
+}

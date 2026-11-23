@@ -112,6 +112,7 @@ html, body {
   font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; line-height: 1.35; color: #f3dfb8; }
 #where .notes div + div { margin-top: 3px; }
 #where .notes .loss { color: #ff6b6b; font-weight: bold; }
+#where .notes .rumour { color: #ffd479; }
 #where .notes #hudx { position: absolute; top: 3px; right: 3px; padding: 0 4px; background: transparent; border: none; color: #c8a96a; cursor: pointer; font-size: 12px; }
 #where .notes #hudx:hover { color: #fff; }
 #where #ff, #where .ffk, #where #ffrefine, #where .ffstop {

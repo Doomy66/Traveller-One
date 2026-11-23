@@ -99,6 +99,8 @@ export interface Task {
   layer?: 2 | 3 | 4;
   /** A stuck ship dug free (landing.ts). */
   unstick?: boolean;
+  /** Asking round for work and rumours (patrons.ts): what came of it, kept when done; its rumour goes up on the HUD. */
+  heard?: { rumour?: import("./patrons").Rumour; patron?: import("./patrons").Patron; hud?: string };
   /** The sensors' search for a landing site round the mark at x, y (landing.ts): how far off the site found, or none. */
   siteSearch?: { x: number; y: number; far?: string; none?: string };
   /** The fault being worked on, whatever comes of it. */
@@ -220,6 +222,8 @@ export interface Passenger {
   boarded: string;
   /** Basic passengers bedded down in the hold (2 t each) when the staterooms were full. */
   inHold?: number;
+  /** A patron's passenger (patrons.ts): paid by the job. */
+  mission?: string;
 }
 
 export type Lot =
@@ -231,8 +235,12 @@ export type Lot =
       /** Stowed out of sight (trade/contraband.ts): in a concealed compartment, or a fuel tank compartment. Not in the hold. */
       hidden?: "compartment" | "fuel";
       /** Taken in an attack a letter of marque covered (marque.ts): whose (an authority id); it sells openly in its space. */
-      marque?: string }
-  | { kind: "freight"; id: string; tons: number; from: string; to: string; fee: number; due: string }
+      marque?: string;
+      /** A patron's secret cargo (patrons.ts): theirs, not ours to sell; delivered for them. */
+      mission?: string }
+  | { kind: "freight"; id: string; tons: number; from: string; to: string; fee: number; due: string;
+      /** A patron's cargo (patrons.ts), paid by the job, not the freight rate; dangerous, it may damage the ship in jump. */
+      mission?: string; dangerous?: boolean }
   | { kind: "mail"; id: string; tons: number; containers: number; from: string; to: string; fee: number };
 
 /** A sentence the court can pass (trade/contraband.ts): the book's table, CRB p257. */
@@ -278,6 +286,10 @@ export interface ShipState {
   stuck?: boolean;
   /** Crew hurt in a rough landing, to be put on the crew (the terminal does it, it keeps them): dice each, and how. */
   hurt?: { dice: number; how: string };
+  /** Rumours heard (patrons.ts), newest first; patrons met in port, and the jobs taken from them; tries asking round. */
+  rumours?: import("./patrons").Rumour[];
+  patrons?: import("./patrons").Patron[];
+  workTries?: Record<string, number>;
   /** Hidden corsair bases the ship's scans have found (corsair.ts): known for good. */
   corsairs?: FoundBase[];
   /** Skipping on debts (mortgage.ts): where she skipped from (and her name and refits then), and where she was last found. */
@@ -305,7 +317,9 @@ export interface ShipState {
     /** A ship that yielded to an attack a letter of marque covered (marque.ts): to take as a prize, or loot. */
     prizeOffer?: import("./marque").PrizeOffer };
   /** A black-market contact at this port (trade/contraband.ts): found by the crew's Streetwise, or a fixer hired. Gone on leaving. */
-  blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean };
+  blackMarket?: { at: string; via: "crew" | "fixer"; found: boolean; who: string; skill?: number; informer?: boolean;
+    /** Found, the contact stays for 28 days (the user's rule): back at that world by then, it is still there. */
+    until?: string };
   /** Tries made to find a black-market supplier, by world and four-week period (Core p241: DM-1 a try that month). */
   supplierTries?: Record<string, number>;
   /** An arrangement with a starport's police (contraband.ts arrangePolice): its world's hex, and the date it lapses. */
@@ -757,11 +771,16 @@ export function settled(g: GameState): GameState | null {
     // Arrivals kept (the last 40), for skipping on debts (mortgage.ts); found by the bank's tracers, they know where she is.
     const arrivals = [{ at: a.at, date: moved.date }, ...(ship.arrivals ?? [])].slice(0, 40);
     const found = a.hunted ? { hunted: { at: a.at, date: moved.date }, skip: { ...(ship.skip ?? { from: g.at, name: SHIP.name }), found: a.at } } : {};
+    // A patron's dangerous cargo (patrons.ts, house rule): on 2D of 2 in a jump it does the hull 1D damage. Seeded by the jump.
+    const hazard = ship.hold.some((l) => l.kind === "freight" && l.dangerous) ? jumpHazard(j.seed) : 0;
+    const hazardLine = hazard ? `The dangerous cargo broke loose in jump: ${hazard} hull point${hazard === 1 ? "" : "s"} lost.` : "";
+    const log0 = a.hunted ? [`${moved.date} The bank's tracers have found the ship at this system: berthing at any starport here, she will be repossessed.`, ...(ship.log ?? [])] : (ship.log ?? []);
     return withHud({
       ...moved, at: a.at,
       ship: { ...ship, ...found, arrivals, loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks },
-        ...(a.hunted ? { log: [`${moved.date} The bank's tracers have found the ship at this system: berthing at any starport here, she will be repossessed.`, ...(ship.log ?? [])].slice(0, 500) } : {}) },
-    }, [a.summary, ...a.checks, ...(a.hunted ? ["The bank's tracers have found us here: berth at a starport in this system and the ship is repossessed."] : [])], true);
+        ...(hazard ? { condition: Math.max(0, ship.condition - hazard / SHIP.hullPoints) } : {}),
+        ...(a.hunted || hazard ? { log: [...(hazard ? [`${moved.date} ${hazardLine}`] : []), ...log0].slice(0, 500) } : {}) },
+    }, [a.summary, ...a.checks, ...(hazardLine ? [hazardLine] : []), ...(a.hunted ? ["The bank's tracers have found us here: berth at a starport in this system and the ship is repossessed."] : [])], true);
   }
   const b = g.ship.busy;
   if (b) {
@@ -785,10 +804,11 @@ export function settled(g: GameState): GameState | null {
       ...(plot ? { plot } : {}),
       ...scansAfter(g.ship, done, at.date),
       ...(done.some((k) => k.unstick) ? { stuck: false } : {}),
+      ...heardAfter(g.ship, done),
       ...markAfter(g.ship.mark, done),
     };
     // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
-    const hudDone = done.filter((k) => k.hud && k.log).map((k) => k.log!);
+    const hudDone = [...done.filter((k) => k.hud && k.log).map((k) => k.log!), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : []))];
     const shown = (s: GameState) => (hudDone.length ? withHud(s, hudDone, true) : s);
     if (rest.length) return shown({ ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } });
     const { busy: _done, ...ship } = at.ship;
@@ -826,6 +846,21 @@ export function settled(g: GameState): GameState | null {
   if (t.law?.searchHours) arrived = addTask(arrived, { label: "Searched by the port police", hours: t.law.searchHours });
   // Customs inspect the ship once it is in: the ship can't leave until they are done.
   return t.customs ? addTask(arrived, { label: "Customs inspection", hours: 1 + dice(1) }) : arrived;
+}
+
+/** A dangerous cargo in jump (patrons.ts): 1D hull points on 2D of 2, else 0; seeded by the jump's own seed. */
+function jumpHazard(seed: number): number {
+  let x = Math.floor(seed * 1_000_003) >>> 0;
+  const d6 = () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return 1 + Math.floor((x / 4294967296) * 6); };
+  return d6() + d6() === 2 ? d6() : 0;
+}
+
+/** Asking round done (patrons.ts): the rumour heard (newest first, 12 kept) and the patron met. */
+function heardAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> {
+  const rumours = done.flatMap((k) => (k.heard?.rumour ? [k.heard.rumour] : []));
+  const patrons = done.flatMap((k) => (k.heard?.patron ? [k.heard.patron] : []));
+  return { ...(rumours.length ? { rumours: [...rumours, ...(ship.rumours ?? [])].slice(0, 12) } : {}),
+    ...(patrons.length ? { patrons: [...(ship.patrons ?? []), ...patrons] } : {}) };
 }
 
 /** A landing site search done (landing.ts): what it found, on the mark it was made round (if that is still the mark). */

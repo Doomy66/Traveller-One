@@ -164,7 +164,7 @@ export function contactAt(g: GameState, w: World): GameState["ship"]["blackMarke
   // At a corsair base the black market is open at once (corsair.ts, the user's rule): our broker deals.
   if (g.at === w.at && atCorsairBase(g)) return { at: w.at, via: "crew", found: true, who: "the corsair base" };
   const c = g.ship.blackMarket;
-  return c && c.at === w.at ? c : undefined;
+  return c && c.at === w.at && (!c.until || dayNo(c.until) >= dayNo(g.date)) ? c : undefined;
 }
 
 /** Still finding one: asking around, or meeting the fixer. */
@@ -220,7 +220,7 @@ export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMembe
   const who = finder ? finder.m.name : names2.length > 1 ? `${names2.slice(0, -1).join(", ")} and ${names2.at(-1)}` : names2[0]!;
   const rolls = tries.map((t) => `${tries.length > 1 ? `${t.m.name} ` : ""}${t.total}`).join(", ");
   const kept = { ...(g.ship.supplierTries ?? {}), [triesKey(g, w)]: supplierTries(g, w) + tries.length };
-  return addTask({ ...g, ship: { ...g.ship, supplierTries: kept, blackMarket: { at: w.at, via: "crew", found: !!finder, who } } }, {
+  return addTask({ ...g, ship: { ...g.ship, supplierTries: kept, blackMarket: { at: w.at, via: "crew", found: !!finder, who, ...(finder ? { until: addDays(g.date, 28) } : {}) } } }, {
     label: LOOKING, hours: days * 24,
     log: finder ? `${end} ${who} found a black-market supplier at ${w.name} after ${days} day${days === 1 ? "" : "s"} asking around (Streetwise ${rolls}; 8 needed).`
       : `${end} ${who} asked around ${w.name} for ${days} day${days === 1 ? "" : "s"} and found no black market (Streetwise ${rolls}; 8 needed).`,
@@ -238,7 +238,7 @@ export function hireFixer(g: GameState, w: World): GameState {
   if (!hasBlackMarket(w)) throw new Error(`${w.name} has no black market.`);
   if (finding(g)) throw new Error("Someone is already finding one.");
   const f = fixerAt(w, periodOf(g.date));
-  return addTask({ ...g, ship: { ...g.ship, blackMarket: { at: w.at, via: "fixer", found: true, who: "the fixer", skill: f.skill, ...(f.informer ? { informer: true } : {}) } } },
+  return addTask({ ...g, ship: { ...g.ship, blackMarket: { at: w.at, via: "fixer", found: true, who: "the fixer", skill: f.skill, until: addDays(g.date, 28), ...(f.informer ? { informer: true } : {}) } } },
     { label: MEETING, hours: spanD(1), log: `${g.date} Hired a fixer at ${w.name} (Streetwise ${f.skill}): the black market is open to us, at 20% of every deal.` });
 }
 

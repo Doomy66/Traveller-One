@@ -35,11 +35,13 @@ export interface Settings {
   bridge: BridgeChoice;
   /** Courts go easy on smugglers: no sentence worse than a fine or exile. Off, the book's sentences, prison and death included. */
   lenientSentences: boolean;
+  /** The bridge HUD shows each check's dice and DMs; off, just what came of it (plainroll.ts). The log keeps them. */
+  hudRolls: boolean;
 }
 
 export const SETTINGS_KEY = "traveller1.settings";
 const KEY = SETTINGS_KEY;
-const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, lenientSentences: false, bridge: "auto" };
+const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, lenientSentences: false, hudRolls: true, bridge: "auto" };
 
 export function readSettings(): Settings {
   try {
