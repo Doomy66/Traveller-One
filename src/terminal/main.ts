@@ -72,7 +72,8 @@ import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import { kmText } from "../shared/distance";
 import { scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
 import { helpHtml, helpContents } from "./help";
-import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, type ScanView } from "./planetview";
+import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, probeSpot, type ScanView, type LandingView } from "./planetview";
+import { landingTarget, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
 
@@ -998,13 +999,21 @@ function piloting(): () => void {
       if (samePlace(trip.to, to, bodies)) return "";
       // Mid-docking or landing (a short hop to a berth), not keeping station on a ship or closing on her.
       if (trip.km < LOCAL_KM && !trip.escort && !trip.path) return `<button type="button" class="act" disabled title="Docking or landing: wait until it's done">${label}</button>`;
-      return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}">${label} · ${travelLabel(changeCourse(trip, to, system, bodies).hours)}</button>`;
+      return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${placeAttrs(to)}>${label} · ${travelLabel(changeCourse(trip, to, system, bodies).hours)}</button>`;
     }
     if (samePlace(loc, to, bodies)) return "";
     if (g.ship.court && !trip) return `<button type="button" class="act" disabled title="The court must be heard first">${label}</button>`;
     if (holdsShip(g)) return `<button type="button" class="act" disabled title="Busy: ${esc(busyText(g))}">${label}</button>`;
     const hours = tripHours(loc, to, system, bodies);
-    return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}${to.site ? ` data-site="${to.site}"` : ""}>${label} · ${travelLabel(hours)}</button>`;
+    return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}${placeAttrs(to)}>${label} · ${travelLabel(hours)}</button>`;
+  };
+  /** Landing in the wilds: where, on the button (read back by the handler below). */
+  const placeAttrs = (to: Location) => `${to.site ? ` data-site="${to.site}"` : ""}${to.spot ? ` data-sx="${to.spot.x}" data-sy="${to.spot.y}" data-st="${to.spot.target}"` : ""}`;
+  /** A landing site marked on the Planet map (landing.ts), on a body of this system: land there. */
+  const markHere = (): string => {
+    const m = g.ship.mark;
+    if (!m || m.at !== here.at || !bodyByKey(bodies, m.body)) return "";
+    return go({ mode: "landed", body: m.body, site: "spot", spot: { x: m.x, y: m.y, target: m.target } }, `Land at the marked site on ${esc(m.name)} (${TARGET_NAME[m.target]})`);
   };
   /** Wild Refuel (refuel.ts): land in the wilds on a world with water and pump it aboard, or melt its ice. */
   const wildHtml = (b: Body): string => {
@@ -1015,6 +1024,13 @@ function piloting(): () => void {
     return `${go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, "Land for wild refuelling")}
       <p class="note">${ice ? `Land out on ${esc(b.name)}'s frozen sea and melt the ice: about ${Math.round(3.5 * n)} t an hour (1D an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`
         : `Land on dry ground at the shoreline and pump water aboard: about ${6 * n} t an hour (3D3 an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`}, unrefined. Setting down on unprepared ground is an Average (8+) Pilot check: a failure costs 1D hull points.</p>`;
+  };
+  const wildOk = (b: Body) => { const w = wildWater(b, system); return !!w && "kind" in w; };
+  /** The Wild Refuel button for the quick actions, without its note; nothing once landed there. */
+  const wildHere = (b: Body | null | undefined) => {
+    if (!b || (loc.mode === "landed" && loc.site && loc.body === b.key)) return "";
+    const ice = (wildWater(b, system) as { kind: string }).kind === "ice";
+    return go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Land for wild refuelling on ${esc(b.name)}${ice ? "'s ice" : ""}`);
   };
   const canLand = (b: Body) => {
     if (!portOf(b)) return false;
@@ -1107,6 +1123,10 @@ function piloting(): () => void {
     // The main starport, wherever the ship is in the system: its highport, and its downport (a belt's is on one of its rocks).
     highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : "",
     main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : "",
+    // Wild Refuel where it's allowed: on the world or moon the ship is at (in orbit, or docked over it), else the main
+    // world. Only where it can be done: the reasons it can't are on the body's own panel (click it on the map).
+    wildHere(loc.mode === "landed" && !loc.site ? null : [round, main].find((b) => b && b.kind !== "highport" && wildOk(b)) ?? null),
+    markHere(),
     g.ship.held ? `<p class="loss">Held by the port authority: the ship is on its black list.</p>
       <button type="button" class="act" id="payfine" ${g.ship.credits >= g.ship.held.fine ? "" : "disabled title=\"Not enough credits\""}>Pay the fine · Cr${g.ship.held.fine.toLocaleString()}</button>` : "",
     g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. ${holdsShip(g) ? "The ship cannot leave until it is done; the bridge HUD can fast-forward." : "The plot is finished on the way if the ship sets off."}</p>` : "",
@@ -1215,7 +1235,8 @@ function piloting(): () => void {
         const rel = btn.dataset.rx !== undefined ? { x: Number(btn.dataset.rx), y: Number(btn.dataset.ry) } : null;
         const kept = rel ? bodies.find((b) => b.key === btn.dataset.body) : undefined;
         const to: Location = rel && kept ? { mode: "space", body: kept.key, x: kept.x + rel.x, y: kept.y + rel.y, rel }
-          : { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body!, ...(btn.dataset.site ? { site: btn.dataset.site as "shore" | "ice" } : {}) };
+          : { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body!, ...(btn.dataset.site ? { site: btn.dataset.site as "shore" | "ice" | "spot" } : {}),
+            ...(btn.dataset.sx ? { spot: { x: Number(btn.dataset.sx), y: Number(btn.dataset.sy), target: Number(btn.dataset.st) as LandingTarget } } : {}) };
         // Set out: the trip plays in real time, and settles at the destination when it ends.
         // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
         let gNow = game!;
@@ -1243,9 +1264,10 @@ function piloting(): () => void {
           gNow = { ...gNow, ship: { ...gNow.ship, lawSeen: gNow.at } };
         }
         // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
-        // On unprepared ground (a Wild Refuel) it is Average (8+), and a failure costs 1D hull points.
+        // On unprepared ground (a Wild Refuel) it is Average (8+), and a failure costs 1D hull points; at a site marked on
+        // the Planet map, as the ground there makes it (landing.ts: Average, Difficult or Very Difficult, CRB p152).
         if (to.mode === "landed") {
-          const c = to.site ? pilotCheck(gNow, crew, WILD_LANDING) : pilotCheck(gNow, crew, LANDING, [UNHURRIED]);
+          const c = to.site ? pilotCheck(gNow, crew, to.spot?.target ?? WILD_LANDING) : pilotCheck(gNow, crew, LANDING, [UNHURRIED]);
           trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: to.site ? Math.floor(Math.random() * 6) + 1 : 1, hours: trip.hours + 1 }) };
         }
         // Docking at the highport: Routine (6+) Pilot (Core p152); a failure, a second approach (house rule).
@@ -2369,6 +2391,18 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
 let gunSheet: "plot" | "traffic" | "training" | "planet" = "plot";
 /** The body picked on the Planet tab (its key), kept while the station is revisited; none, the one the ship is at. */
 let planetPick: string | null = null, planetPickAt = "";
+/** A landing site being read off the Planet map (landing.ts), until the worker answers. */
+let markReading = false;
+/**
+ * Why the ship can't land on a body anywhere it likes, or null if it can: no ground (a belt, a gas giant), or air
+ * without a streamlined hull (as at a starport: canLand).
+ */
+function cannotLandOn(b: Body): string | null {
+  if (!b.seed || !b.uwp || b.kind === "giant" || b.kind === "belt" || b.kind === "highport" || parseInt(b.uwp[1] ?? "0", 16) === 0) return `${b.name} has no ground to land on`;
+  const atm = parseUwp(b.uwp)?.atmosphere ?? 0;
+  if (atm > 0 && !SHIP.streamlined) return "The ship needs a streamlined hull to land where there is air";
+  return null;
+}
 /** Who the captain sends to look for the black market (Broker), by name: empty, the crew's best. */
 const bmPicked = new Set<string>();
 
@@ -2477,7 +2511,21 @@ function gunnery(): () => void {
       const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
       sheet.innerHTML = planetHtml(u, here, g, system, bodies, planetPick);
       const shown = planetShown(g, bodies, planetPick);
-      drawPlanetMap(sheet, g, system, bodies, planetPick, notesOf(shown.seed ? savedWorldOf(u, here, shown.seed) : undefined));
+      // A landing site (landing.ts): a click on the map reads the ground there and marks it for the pilot.
+      const m = g.ship.mark, marked = m && m.at === here.at && m.body === shown.key ? { x: m.x, y: m.y } : null;
+      drawPlanetMap(sheet, g, system, bodies, planetPick, notesOf(shown.seed ? savedWorldOf(u, here, shown.seed) : undefined), {
+        mark: marked,
+        onPick: cannotLandOn(shown) ? undefined : (x, y) => {
+          markReading = true; showSide(gunTarget);
+          void probeSpot(shown, system, x, y).then((t) => {
+            markReading = false;
+            if (!t || !game) { showSide(gunTarget); return; }
+            const mark: LandingMark = { ...t, at: here.at, body: shown.key, name: shown.name, x, y, target: landingTarget(t) };
+            writeGame({ ...game, ship: { ...game.ship, mark } });
+            showSheet(); showSide(gunTarget);
+          });
+        },
+      });
     }
   };
   wireTraining(sheet, () => { if (gunSheet === "training") sheet.innerHTML = trainingHtml(); });
@@ -2591,7 +2639,15 @@ function gunnery(): () => void {
         km, close: !docked && km < ORBIT_KM / 2,
         op: opHand?.name ?? "nobody", dm: (opHand?.dm ?? UNTRAINED) + sensorsDM,
       };
-      if (writeLive(side, planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan), sideShape)) {
+      const m = g.ship.mark, landing: LandingView = {
+        mark: m && m.at === here.at && m.body === shown.key ? m : null, reading: markReading, cannot: cannotLandOn(shown),
+      };
+      if (writeLive(side, planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing), sideShape)) {
+        side.querySelector<HTMLButtonElement>("#mark-clear")?.addEventListener("click", () => {
+          const { mark: _gone, ...ship } = game!.ship;
+          writeGame({ ...game!, ship });
+          showSheet(); showSide(gunTarget);
+        });
         side.querySelector<HTMLButtonElement>("#scan")?.addEventListener("click", () => {
           const g2 = game!, s = worldScan(shown.name, crew, SHIP.sensorDM, (g2.ship.quirks ?? []).includes("sensors"), moraleDM(g2));
           const line = `${s.check}: ${s.ok ? "its settlements are on the Planet map" : "nothing to be made of it"}.`;

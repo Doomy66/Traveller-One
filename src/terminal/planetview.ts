@@ -23,6 +23,7 @@ import { portOf } from "../shared/bodies";
 import { authorityOf, watchText } from "../shared/law";
 import { GOODS, banOf } from "../shared/trade/tables";
 import { SCAN_DAYS, SCAN_RANGE_KM, SCAN_TARGET, type lastScan } from "../shared/scan";
+import { groundText, TARGET_NAME, type LandingMark, type SpotTerrain } from "../shared/landing";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
@@ -59,7 +60,7 @@ export function planetHtml(u: Universe, here: World, g: GameState, system: StarS
     <h3 class="top">${esc(b.name)} <span class="uwp">${esc(b.uwp)}</span>${zone ? ` <span class="zone ${here.zone}">${zone}</span>` : ""}</h3>
     <div class="planet-map" data-seed="${esc(b.seed)}"><p class="note">Drawing the surface…</p></div>
     <p class="m map-help"><label>Zoom <input type="range" class="map-zoom" min="0" max="7" step="1" value="0"> <output class="map-zoom-at">×1</output></label>
-      <span>Wheel to zoom, drag to move, double-click to see it all.</span></p>
+      <span>Wheel to zoom, drag to move, double-click to see it all${b.kind === "belt" ? "" : ", click to mark a landing site"}.</span></p>
   </div>`;
 }
 
@@ -121,6 +122,17 @@ const places = new Map<string, Place[]>();
 let scanned = new Set<string>();
 /** Paints the map on show, again (a scan has come in or gone stale). */
 let repaint: (() => void) | null = null;
+/** Moves the map on show to a point of the net (goTo), zoomed in to at least ×5, and rings it for a moment. */
+let panTo: ((x: number, y: number) => void) | null = null;
+
+/** A place in the side panel's list of what the scan found (data-at, net units "x,y"): clicked, the map goes to it. */
+const atAttr = (at: readonly (readonly [number, number])[] | undefined) => (at?.[0] ? ` class="goto" data-at="${at[0][0].toFixed(5)},${at[0][1].toFixed(5)}" title="Show on the map"` : "");
+document.addEventListener("click", (e) => {
+  const el = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-at]");
+  if (!el || !panTo) return;
+  const [x, y] = el.dataset.at!.split(",").map(Number);
+  if (Number.isFinite(x) && Number.isFinite(y)) panTo(x!, y!);
+});
 
 /** The worlds whose scan holds now: the map shows their settlements, repainted if that has changed. */
 export function showScans(seeds: readonly string[]): void {
@@ -128,6 +140,20 @@ export function showScans(seeds: readonly string[]): void {
   if (next.size === scanned.size && [...next].every((s) => scanned.has(s))) return;
   scanned = next;
   repaint?.();
+}
+
+/**
+ * The ground at a point of a body's map (net units), read by a surface worker (world.worker.ts probe): for marking a
+ * landing site. Null off the net, or where there is no ground.
+ */
+export async function probeSpot(b: Body, system: StarSystem, x: number, y: number): Promise<SpotTerrain | null> {
+  if (!b.seed || !b.uwp) return null;
+  let slot = idleWorker();
+  while (!slot) { await new Promise((r) => setTimeout(r, 50)); slot = idleWorker(); }
+  slot.busy = true;
+  const job: PlateJob = { id: ++jobs, seed: b.seed, uwp: b.uwp, name: b.name, settings: worldSettings(system, (b.kind === "moon" && b.parent ? b.parent : b).orbit.index), width: 0, clouds: 0, probe: [x, y] };
+  const done = await new Promise<PlateDone>((r) => { waiting.set(job.id, r); slot!.w.postMessage(job); });
+  return done.terrain ?? null;
 }
 
 /** A world's settlements, once its first tile has been drawn: null until then. */
@@ -140,7 +166,8 @@ export const placesOf = (seed: string): Place[] | null => places.get(seed) ?? nu
  * moves the map and a double-click fits it again. Each level is drawn afresh at the detail its pixels can show, never by
  * stretching a picture, in tiles the surface worker draws one at a time, nearest the middle first, and that are kept.
  */
-export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null, notes: readonly Note[] = []): void {
+export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null, notes: readonly Note[] = [],
+  landing: { mark?: { x: number; y: number } | null; onPick?: (x: number, y: number) => void } = {}): void {
   const box = root.querySelector<HTMLElement>(".planet-map");
   if (!box || g.ship.jump) return;
   const b = planetShown(g, bodies, pick);
@@ -272,6 +299,29 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       ctx.strokeText(label, x + r * 1.6, y + r * 0.6);
       ctx.fillText(label, x + r * 1.6, y + r * 0.6);
     }
+    // The landing site marked for the pilot (landing.ts): a ring with cross hairs and its name.
+    if (landing.mark) {
+      const [x, y] = to(landing.mark.x, landing.mark.y), r = 9 * dpr();
+      ctx.lineCap = "butt";
+      for (const [colour, width] of [["rgba(0,0,0,0.85)", 4.5 * dpr()], [MARK_COLOUR, 2 * dpr()]] as const) {
+        ctx.strokeStyle = colour; ctx.lineWidth = width;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath();
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx! * r * 0.45, y + dy! * r * 0.45); ctx.lineTo(x + dx! * r * 1.6, y + dy! * r * 1.6); }
+        ctx.stroke();
+      }
+      ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
+      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = MARK_COLOUR;
+      ctx.strokeText("Landing site", x + r * 1.9, y - r * 0.6); ctx.fillText("Landing site", x + r * 1.9, y - r * 0.6);
+    }
+    // A place just picked from the list (panTo): a ring round it that fades.
+    const left = flash ? flash.until - performance.now() : 0;
+    if (flash && left > 0) {
+      const [x, y] = to(flash.x, flash.y), k = left / FLASH_MS;
+      ctx.lineWidth = 2.5 * dpr(); ctx.strokeStyle = `rgba(255,255,255,${(0.9 * k).toFixed(3)})`;
+      ctx.beginPath(); ctx.arc(x, y, (10 + 22 * (1 - k)) * dpr(), 0, Math.PI * 2); ctx.stroke();
+      requestAnimationFrame(paint);
+    } else flash = null;
     if (missing) drawNext();
   };
 
@@ -327,6 +377,8 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
     return true;
   };
   /** Zoom to a level, keeping the net point at picture pixel (sx, sy) where it is. */
+  let flash: { x: number; y: number; until: number } | null = null;
+  const FLASH_MS = 1600;
   const zoomTo = (level: number, sx: number, sy: number) => {
     level = Math.max(0, Math.min(ZOOMS.length - 1, level));
     const s0 = state();
@@ -343,27 +395,49 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
     zoomTo(state().level + (e.deltaY < 0 ? 1 : -1), (e.clientX - rect.left) * dpr(), (e.clientY - rect.top) * dpr());
   }, { passive: false });
   slider?.addEventListener("input", () => zoomTo(Number(slider.value), w / 2, h / 2));
-  let drag: { x: number; y: number; cx: number; cy: number } | null = null;
-  canvas.addEventListener("pointerdown", (e) => { const s0 = state(); drag = { x: e.clientX, y: e.clientY, cx: s0.cx, cy: s0.cy }; canvas.setPointerCapture(e.pointerId); });
+  let drag: { x: number; y: number; cx: number; cy: number; moved: boolean } | null = null;
+  let pickWait: ReturnType<typeof setTimeout> | undefined;
+  canvas.addEventListener("pointerdown", (e) => { const s0 = state(); drag = { x: e.clientX, y: e.clientY, cx: s0.cx, cy: s0.cy, moved: false }; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener("pointermove", (e) => {
     if (!drag) return;
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true;
     const px = viewNow().px, s0 = state();
     views.set(seed, held(s0.level, drag.cx - ((e.clientX - drag.x) * dpr()) / px, drag.cy - ((e.clientY - drag.y) * dpr()) / px));
     paint();
   });
-  canvas.addEventListener("pointerup", () => { drag = null; });
-  canvas.addEventListener("dblclick", () => { views.delete(seed); showZoom(); paint(); });
+  canvas.addEventListener("pointerup", (e) => {
+    // A click, not a drag: the point of the net under it, to mark a landing site there.
+    // Held a moment, so a double-click (fit the map) doesn't mark one too.
+    if (drag && !drag.moved && e.button === 0 && landing.onPick && e.detail < 2) {
+      const rect = canvas.getBoundingClientRect(), v = viewNow();
+      const nx = v.x + ((e.clientX - rect.left) * dpr()) / v.px, ny = v.y + ((e.clientY - rect.top) * dpr()) / v.px;
+      const pick = landing.onPick;
+      if (nx >= 0 && ny >= 0 && nx <= NET_W && ny <= NET_H) pickWait = setTimeout(() => pick(nx, ny), 280);
+    }
+    drag = null;
+  });
+  canvas.addEventListener("dblclick", () => { clearTimeout(pickWait); views.delete(seed); showZoom(); paint(); });
   // The panel resized (the window, the side column): fitted and drawn again.
   const watch = new ResizeObserver(() => { if (!box.isConnected) { watch.disconnect(); return; } if (size()) paint(); });
   watch.observe(box);
   size();
   showZoom();
   repaint = paint;
+  panTo = (x, y) => {
+    if (!box.isConnected) return;
+    views.set(seed, held(Math.max(state().level, 2), x, y));
+    flash = { x, y, until: performance.now() + FLASH_MS };
+    showZoom();
+    paint();
+  };
   paint();
 }
 
 /** Where the station stands on a world's detailed scan: its last, one under way, how far off it is, and who would make it. */
 export interface ScanView { /** The world's notes from PlanetHex (notesOf). */ notes: readonly Note[]; last: ReturnType<typeof lastScan>; busy: boolean; km: number; op: string; dm: number; /** Landed on it, or below orbit: too close to see it whole. */ close: boolean }
+
+/** The landing site's colour on the map: amber, apart from PlanetHex's own. */
+const MARK_COLOUR = "#ffb347";
 
 /** PlanetHex's colours for its points of interest (ui/globe.ts): the starport red, a city teal. */
 const POI_COLOUR = { starport: "#ff4d47", city: "#4fd1c5", comment: "#d7dde6" } as const;
@@ -406,9 +480,9 @@ function scanHtml(b: Body, s: ScanView): string {
   if (s.last?.holds) {
     const list = placesOf(b.seed!);
     const found = list === null ? `<p class="note">Reading the scan…</p>`
-      : list.length ? `<dl>${list.map((p) => `<dt><span class="poi-key" style="background:${p.port ? POI_COLOUR.starport : POI_COLOUR.city}"></span>${p.port ? `Starport ${esc(portOf(b) ?? "")}` : esc(p.name)}</dt><dd>${p.people > 0 ? `about ${compactNumber(p.people)}` : "a few"}</dd>`).join("")}</dl>`
+      : list.length ? `<dl>${list.map((p) => `<dt${atAttr(p.port ? ports.get(b.seed!) ?? p.at : p.at)}><span class="poi-key" style="background:${p.port ? POI_COLOUR.starport : POI_COLOUR.city}"></span>${p.port ? `Starport ${esc(portOf(b) ?? "")}` : esc(p.name)}</dt><dd>${p.people > 0 ? `about ${compactNumber(p.people)}` : "a few"}</dd>`).join("")}</dl>`
       : `<p>No settlements: nobody lives there.</p>`;
-    const notes = s.notes.length ? `<dl class="notes">${s.notes.map((n) => `<dt><span class="poi-key" style="background:${POI_COLOUR.comment}"></span>${esc(n.name)}</dt>${n.text ? `<dd>${esc(n.text)}</dd>` : ""}`).join("")}</dl>` : "";
+    const notes = s.notes.length ? `<dl class="notes">${s.notes.map((n) => `<dt${atAttr(n.at)}><span class="poi-key" style="background:${POI_COLOUR.comment}"></span>${esc(n.name)}</dt>${n.text ? `<dd>${esc(n.text)}</dd>` : ""}`).join("")}</dl>` : "";
     return `${head}<p class="m">Scanned ${s.last.date}; good until ${s.last.until}.</p>${found}${notes}`;
   }
   const far = s.km > SCAN_RANGE_KM, close = s.close;
@@ -424,7 +498,23 @@ function scanHtml(b: Body, s: ScanView): string {
  * (its Law Level, what can't be sold openly there, whose authority it is under and whether we're on its watch lists),
  * its travel zone; at a gas giant, skimming.
  */
-export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[], scan: ScanView): string {
+/** The landing site on the side panel: the one marked on this body, if any; a reading under way; why the ship can't land on it. */
+export interface LandingView { mark: LandingMark | null; reading: boolean; cannot: string | null }
+
+/** The Landing site section: what the ground is where it's marked, the pilot's check, and clearing it. */
+function landingHtml(b: Body, l: LandingView): string {
+  const head = `<h3>Landing site</h3>`;
+  if (l.cannot) return `${head}<p class="note">${esc(l.cannot)}.</p>`;
+  if (l.reading) return `${head}<p class="soon">Reading the ground…</p>`;
+  if (!l.mark) return `${head}<p class="m">Click the map to mark a landing site on ${esc(b.name)}. The pilot can then set down there (Piloting).</p>`;
+  const t: SpotTerrain = l.mark;
+  return `${head}<dl><dt><span class="poi-key" style="background:${MARK_COLOUR}"></span>Ground</dt><dd>${esc(groundText(t))}</dd>
+    <dt>Pilot check</dt><dd>${TARGET_NAME[l.mark.target]}</dd></dl>
+    <p class="m">Landing in the wild (CRB p152): ${t.water ? "a ship can come down on water" : "the rougher the ground, the harder"}. A failure costs 1D hull points. Piloting has the landing.</p>
+    <p><button type="button" class="small" data-at="${l.mark.x.toFixed(5)},${l.mark.y.toFixed(5)}">Show it</button> <button type="button" id="mark-clear" class="small">Clear the mark</button></p>`;
+}
+
+export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[], scan: ScanView, landing?: LandingView): string {
   if (g.ship.jump) return `<h2>Sensors</h2><p class="note">In jump space.</p>`;
   if (b.kind === "giant") return `<h2>Sensors</h2><h3>${esc(b.name)}</h3>${aboutHtml(u, here, system, bodies, b)}<p>${fuelScoops ? "The ship's fuel scoops can skim unrefined fuel from it, in orbit (Piloting)" : "The ship has no fuel scoops to skim it"}.</p>`;
   const main = !!b.main, cls = main ? here.uwp[0]! : portOf(b);
@@ -434,6 +524,7 @@ export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, 
   const auth = authorityOf(here, u), watch = watchText(g, here);
   return `<h2>Sensors</h2>
     ${b.uwp && b.seed ? scanHtml(b, scan) : ""}
+    ${landing && b.uwp && b.seed ? landingHtml(b, landing) : ""}
     ${aboutHtml(u, here, system, bodies, b)}
     <h3>Starport</h3>
     ${cls && "ABCDEFGH".includes(cls) ? `<dl>

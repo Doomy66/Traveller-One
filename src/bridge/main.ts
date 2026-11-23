@@ -28,7 +28,8 @@ import { planetDetail } from "@planethex/gen/detail";
 import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starportOf } from "../shared/starport";
 import { parseUwp } from "@planethex/planet";
-import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, shipPlace, type Location } from "../shared/travel";
+import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, shipPlace, LOCAL_KM, type Location } from "../shared/travel";
+import { netDirection } from "../shared/landing";
 import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } from "../shared/traffic";
 import { buildShips } from "./ships";
 import { buildPirate } from "./pirate";
@@ -594,19 +595,25 @@ async function main(): Promise<void> {
       looks.set(key, p);
       void p.then(() => lookBuilt.add(key), () => lookBuilt.add(key));
     };
-    // Landed in the wilds (Wild Refuel): the body's own look with the ground there instead of the port's,
-    // kept as "<hex>|<body>|shore" or "|ice", built when the ship sets down there. It shares the body's
-    // surface, which goes with the body's own look.
-    const buildWildLook = (base: string, site: "shore" | "ice", system: ReturnType<typeof systemOfWorld>["system"], body: Body) => {
-      const key = `${base}|${site}`;
+    // Landed in the wilds (Wild Refuel, or a spot marked on the Planet map): the body's own look with the ground there
+    // instead of the port's, kept as "<hex>|<body>|shore", "|ice" or "|spot:<x>,<y>" (wildPlace), built when the ship
+    // sets down there. It shares the body's surface, which goes with the body's own look.
+    const buildWildLook = (base: string, place: string, system: ReturnType<typeof systemOfWorld>["system"], body: Body) => {
+      const key = `${base}|${place}`;
       if (looks.has(key)) return key;
       buildLook(base, system, body);
-      const p = looks.get(base)!.then((look) => wildLookOf(system, body, look, site));
+      const [x, y] = place.startsWith("spot:") ? place.slice(5).split(",").map(Number) : [NaN, NaN];
+      const dir = Number.isFinite(x) ? netDirection(x!, y!) ?? undefined : undefined;
+      const site = place.startsWith("spot:") ? "spot" as const : place as "shore" | "ice";
+      const p = looks.get(base)!.then((look) => wildLookOf(system, body, look, site, dir));
       looks.set(key, p);
       void p.then(() => lookBuilt.add(key), () => lookBuilt.add(key));
       return key;
     };
-    const wildKey = (k: string) => k.endsWith("|shore") || k.endsWith("|ice");
+    const wildKey = (k: string) => /\|(shore|ice|spot:[^|]*)$/.test(k);
+    /** Where in the wilds a place is, as buildWildLook keys it: "shore", "ice", "spot:<x>,<y>"; or undefined at a port. */
+    const wildPlace = (l: Location | undefined): string | undefined =>
+      !l?.site ? undefined : l.site === "spot" ? (l.spot ? `spot:${l.spot.x.toFixed(5)},${l.spot.y.toFixed(5)}` : undefined) : l.site;
     let lookFor = "", shownBody = "";
     const showBody = (g: GameState, body: Body, s: NonNullable<typeof sys>) => {
       const key = `${g.at}|${body.key}`;
@@ -655,7 +662,33 @@ async function main(): Promise<void> {
     // it curves gently round to put the body where it sits in orbit (a short turn
     // at the very end looked like a manoeuvre of its own, worst on a fast-forward).
     // The sky and sun turn with it.
-    let heading = 0, tripStartHeading = 0, tripKey = "";
+    let heading = 0, tripStartHeading = 0, tripKey = "", tripFalls = false;
+    /**
+     * Landing or lifting off: a short trip (travel.ts LOCAL_KM) with the ground at one end and not the other. How far
+     * down she is, 0 in orbit (or docked) to 1 on the ground; else null. Through it: turning to face the world (to
+     * FALL_FACE), closing on it (to FALL_GROUND), then the ground, coming down a glide path DESCENT_AHEAD metres long
+     * from DESCENT_ALT up.
+     */
+    const fallOf = (tr: GameState["ship"]["trip"]): number | null => {
+      if (!tr || tr.km >= LOCAL_KM || (tr.to.mode === "landed") === (tr.from.mode === "landed")) return null;
+      return tr.to.mode === "landed" ? progress(tr) : 1 - progress(tr);
+    };
+    const FALL_FACE = 0.2, FALL_GROUND = 0.62, DESCENT_ALT = 1800, DESCENT_AHEAD = 5000;
+    let descentWas = "";
+    const setDescent = (alt: number, ahead: number, pitch: number, haze: number, clear = 0) => {
+      const k = `${alt.toFixed(1)}|${ahead.toFixed(1)}|${pitch.toFixed(4)}|${haze.toFixed(3)}|${clear.toFixed(3)}`;
+      if (k !== descentWas) { descentWas = k; space.setDescent(alt, ahead, pitch, haze, clear); }
+    };
+    /**
+     * Lifting off (the user's design, 23 November 2026), `u` 0 on the ground to 1 where space takes over: straight up
+     * LIFT_HOVER metres, then forward and up, gathering speed, the nose coming up; the sky clearing to the stars.
+     */
+    const liftOff = (u: number) => {
+      if (u < LIFT_RISE) { setDescent(LIFT_HOVER * ease(u / LIFT_RISE), 0, 0, 0); return; }
+      const v = (u - LIFT_RISE) / (1 - LIFT_RISE);
+      setDescent(LIFT_HOVER + LIFT_CLIMB * v * v, -LIFT_FORWARD * v * v, -LIFT_PITCH * ease(Math.min(1, v * 2.5)), 0, ease(Math.max(0, (v - 0.25) / 0.75)));
+    };
+    const LIFT_RISE = 0.3, LIFT_HOVER = 100, LIFT_CLIMB = 3000, LIFT_FORWARD = 6000, LIFT_PITCH = 0.42;
     // How far through the turn out and the turn in (0 to 1). They only go forward: fast-forward
     // squeezes the trip's real time, and worked out afresh from that the turn would start again.
     let turnInT = 0, turnOutT = 0, lastTurnMs = performance.now();
@@ -706,10 +739,24 @@ async function main(): Promise<void> {
       jumpLight.setEnabled(dev.old.has("jumpLight"));
       const v = viewOf(g);
       showBody(g, v.body, v.s);
+      // Landing or lifting off (a short trip with the ground at one end): how far down, 0 in orbit to 1 on the ground.
+      // Down: turning to face the world, closing on it, then coming down out of the haze onto the pad; up, the same
+      // backwards. Docking, undocking and trips elsewhere are as they were.
+      const fall = fallOf(g.ship.trip);
       {
         const tr = g.ship.trip;
         let bodyAngle = 0;
-        if (tr) {
+        if (tr && fall !== null) {
+          const key = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
+          // Down: from the heading she has, turning to face the world. Up: climbing away from it, the world astern and
+          // falling away, then swinging round to where it sits in orbit.
+          const swing = tr.to.mode === "landed" ? -BODY_BEARING : Math.PI - BODY_BEARING;
+          if (key !== tripKey) { tripKey = key; tripFalls = true; tripStartHeading = tr.to.mode === "landed" ? heading : heading - swing; }
+          const facing = ease(Math.min(1, fall / FALL_FACE));
+          heading = tripStartHeading + swing * facing;
+          bodyAngle = swing * facing;
+        } else if (tr) {
+          tripFalls = false;
           // The same trip while its ends are the same: a hold or an encounter that adds hours is not a new one.
           const key = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
           const pp = progress(tr), elapsed = pp * tr.realMs, along = tripAlong(tr, pp);
@@ -723,7 +770,8 @@ async function main(): Promise<void> {
           heading = tripStartHeading + (Math.PI - BODY_BEARING) * turnIn + BODY_BEARING * turnOut;
           bodyAngle = along < 0.5 || tr.to.mode === "clear" ? heading - tripStartHeading : heading - (tripStartHeading + Math.PI);
         } else if (tripKey) {
-          heading = tripStartHeading + Math.PI;
+          // Arrived: facing where she went (a landing or lift-off has already turned as far as it turns).
+          if (!tripFalls) heading = tripStartHeading + Math.PI;
           tripKey = "";
         }
         lastTurnMs = performance.now();
@@ -735,7 +783,7 @@ async function main(): Promise<void> {
 
         // Under way to somewhere still too small to make out: a marker over it, with its distance.
         const toBody = tr ? round(bodyAt(tr.to, v.s.bodies)) : null;
-        if (tr && toBody && tr.to.mode !== "clear" && tripAlong(tr, progress(tr)) >= 0.5) {
+        if (tr && toBody && fall === null && tr.to.mode !== "clear" && tripAlong(tr, progress(tr)) >= 0.5) {
           const centre = space.planet.parent ? (space.planet.parent as B.TransformNode).getAbsolutePosition() : space.planet.getAbsolutePosition();
           const eng = scene.getEngine();
           const sp = B.Vector3.Project(centre, B.Matrix.Identity(), scene.getTransformMatrix(),
@@ -753,6 +801,8 @@ async function main(): Promise<void> {
       const d0 = Math.max(v.body.diameterKm * 1.5, 15000);
       const nearNow = shownBody === `${g.at}|${v.body.key}` ? d0 / (d0 + v.km) : 0;
       space.setNear(nearNow);
+      // Closing on the world to land, after the turn to face it; the ground takes over at FALL_GROUND.
+      space.setApproach(fall === null ? 0 : Math.max(0, Math.min(1, (fall - FALL_FACE) / (FALL_GROUND - FALL_FACE))));
       // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts).
       skim.frame(g, nearNow);
       // At a belt: the rocks all round, and the port's rock if it has a starport (belt.ts). Only while the ship
@@ -776,11 +826,24 @@ async function main(): Promise<void> {
       highport.setVisible(docked);
       // The downport, seen from the highport or from orbit round the main world.
       const atMain = v.body.main && !t && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "orbit");
-      space.setPort(atMain && /^[A-E]/.test(v.body.uwp ?? ""));
-      // Landed: the ground and sky instead of the world from space.
+      // Coming in to land at the port: its lights dead ahead once she faces the world (lit afresh then, so they sit
+      // on the face towards her), until the ground takes over.
+      const fallSite = t && fall !== null ? wildPlace(t.to.mode === "landed" ? t.to : t.from) : undefined;
+      const portAhead = fall !== null && t!.to.mode === "landed" && !fallSite && v.body.main && fall >= FALL_FACE && fall < FALL_GROUND;
+      space.setPort((atMain && fall === null || portAhead) && /^[A-E]/.test(v.body.uwp ?? ""));
+      // Landed: the ground and sky instead of the world from space; and coming down onto it, the last of a landing.
       // In the wilds (loc.site) the ground there, built when first wanted; else the port's.
-      const isLanded = !t && g.ship.loc.mode === "landed";
-      const site = isLanded ? g.ship.loc.site : undefined;
+      // Down to the wilds (Wild Refuel): its ground built as she sets off, so it is there when she comes down to it.
+      if (fallSite && v.body.seed && v.body.uwp && fall! < FALL_GROUND) buildWildLook(`${g.at}|${v.body.key}`, fallSite, v.s.system, v.body);
+      const descending = fall !== null && fall >= FALL_GROUND;
+      const isLanded = (!t && g.ship.loc.mode === "landed") || descending;
+      const site = descending ? fallSite : isLanded ? wildPlace(g.ship.loc) : undefined;
+      if (descending && t!.to.mode !== "landed") liftOff(1 - (fall - FALL_GROUND) / (1 - FALL_GROUND));
+      else if (descending) {
+        // Down a glide path to the pad, the nose on it, flaring out at the end; out of the haze as she comes.
+        const d = (fall - FALL_GROUND) / (1 - FALL_GROUND), alt = DESCENT_ALT * Math.pow(1 - d, 1.6), ahead = DESCENT_AHEAD * Math.pow(1 - d, 1.3);
+        setDescent(alt, ahead, Math.atan2(alt, ahead + 150), Math.pow(1 - d, 2));
+      } else setDescent(0, 0, 0, 0);
       const landedNow = site ? `${shownBody}|${site}` : shownBody;
       if (isLanded !== landedShown || (isLanded && landedKey !== landedNow)) {
         landedShown = isLanded;
@@ -796,7 +859,10 @@ async function main(): Promise<void> {
       }
       if (isLanded) space.setNear(0);
       const hoursNow = (dayOf(now(g).date) * 24) + now(g).hour;
-      space.setTime(hoursNow);
+      // Landing or lifting off, the world is held where it was as she set off, so the port stays dead ahead (an hour
+      // passes in twenty seconds, and it would slide away across the face).
+      // Up, it is held where it will be in orbit, so nothing jumps on arriving.
+      space.setTime(t && fall !== null ? (t.to.mode === "landed" ? hoursNow - progress(t) * t.hours : hoursNow + (1 - progress(t)) * t.hours) : hoursNow);
       // Landed: the sun where the world's own day puts it over the ground.
       if (isLanded && landedLook) space.setLandedSun(sunOver(landedLook, v.body, v.s.system, hoursNow));
     });
@@ -920,7 +986,7 @@ async function main(): Promise<void> {
       else if (btn.id === "pay") payCrew(latest, readPayroll(latest.ship.crewSeed));
       else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
       else if (btn.id === "paymortgage") { const next = payMortgage(latest); if (next) writeGame(next); }
-      else if (btn.classList.contains("ffstop")) writeGame(stopFastForward(latest));
+      else if (btn.classList.contains("ffstop")) writeGame(stopFastForward(latest, true));
       else if (btn.id === "hudx") writeGame(withHud(latest, [], true));
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
       else if (btn.id === "ff") fastForward();

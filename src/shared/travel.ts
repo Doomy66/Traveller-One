@@ -39,9 +39,11 @@ export interface Location {
   rel?: { x: number; y: number };
   /**
    * Landed in the wilds to take on water (refuel.ts Wild Refuel), not at a port: on dry ground at the water's edge
-   * ("shore"), or out on a frozen sea ("ice").
+   * ("shore"), or out on a frozen sea ("ice"); or anywhere, at a spot marked on the Planet map ("spot": landing.ts).
    */
-  site?: "shore" | "ice";
+  site?: "shore" | "ice" | "spot";
+  /** At a "spot": where, in the Planet map's net units, and the Pilot check to set down there. */
+  spot?: { x: number; y: number; target: 8 | 10 | 12 };
 }
 
 /** A trip shorter than this goes nowhere on the map: docking, landing and the like. */
@@ -206,7 +208,7 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
   const name = bodyAt(loc, bodies).name;
   switch (loc.mode) {
     case "docked": return `Docked at ${name}`;
-    case "landed": return loc.site === "shore" ? `Landed on the shore, ${name}` : loc.site === "ice" ? `Landed on the ice, ${name}` : `Landed at ${name} starport`;
+    case "landed": return loc.site === "shore" ? `Landed on the shore, ${name}` : loc.site === "ice" ? `Landed on the ice, ${name}` : loc.site === "spot" ? `Landed in the wilds, ${name}` : `Landed at ${name} starport`;
     case "orbit": return `In orbit round ${name}`;
     case "clear": return `Clear of the jump shadows near ${name}`;
     default: return name;
@@ -216,6 +218,7 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
 /** The same place? ("main" and the main world's own key are one body.) */
 export function samePlace(a: Location, b: Location, bodies: readonly Body[]): boolean {
   if (a.mode !== b.mode || bodyAt(a, bodies) !== bodyAt(b, bodies) || (a.site ?? "") !== (b.site ?? "")) return false;
+  if (a.spot || b.spot) return !!a.spot && !!b.spot && Math.abs(a.spot.x - b.spot.x) < 1e-6 && Math.abs(a.spot.y - b.spot.y) < 1e-6;
   if (a.mode !== "space") return true;
   // Two points in open space: the same only if within a kilometre or so of each other.
   const off = (l: Location) => l.rel ?? { x: (l.x ?? 0) - bodyAt(l, bodies).x, y: (l.y ?? 0) - bodyAt(l, bodies).y };
@@ -440,7 +443,7 @@ export function destination(to: Location, bodies: readonly Body[]): string {
   const round = b.kind === "highport" && b.parent ? b.parent : b;
   switch (to.mode) {
     case "docked": return b.name;
-    case "landed": return to.site === "shore" ? `the shore of ${b.name}` : to.site === "ice" ? `the ice of ${b.name}` : `${b.name} starport`;
+    case "landed": return to.site === "shore" ? `the shore of ${b.name}` : to.site === "ice" ? `the ice of ${b.name}` : to.site === "spot" ? `the marked site on ${b.name}` : `${b.name} starport`;
     case "orbit": return `orbit round ${b.name}`;
     case "clear": return `deep space, clear of ${round.name}'s jump shadow`;
     default: return "open space";
@@ -485,8 +488,10 @@ export function phaseOf(trip: Trip, p: number): "accelerating" | "braking" | "ma
 export function manoeuvre(trip: Trip, bodies: readonly Body[]): string | null {
   if (trip.km >= LOCAL_KM) return null;
   const from = bodyAt(trip.from, bodies), to = bodyAt(trip.to, bodies);
-  if (trip.to.mode === "landed") return `Landing at ${to.name} starport`;
-  if (trip.from.mode === "landed") return `Lifting off from ${from.name} starport`;
+  // In the wilds (a Wild Refuel): on the shore, or out on the ice.
+  const wild = (loc: Location) => (loc.site === "ice" ? "the ice" : loc.site === "spot" ? "the marked site" : "the shore");
+  if (trip.to.mode === "landed") return trip.to.site ? `Landing on ${wild(trip.to)}, ${to.name}` : `Landing at ${to.name} starport`;
+  if (trip.from.mode === "landed") return trip.from.site ? `Lifting off from ${wild(trip.from)}, ${from.name}` : `Lifting off from ${from.name} starport`;
   if (trip.to.mode === "docked") return `Docking at ${to.name}`;
   if (trip.from.mode === "docked") return `Undocking from ${from.name}`;
   return `Manoeuvring to ${destination(trip.to, bodies)}`;

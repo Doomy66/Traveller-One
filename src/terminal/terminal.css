@@ -431,6 +431,9 @@ table.shipdetail .sub { display: block; color: var(--dim); font-size: 11px; }
 .map-zoom-ctl.star-zoom { top: 52px; right: 10px; z-index: 2; border-radius: 6px; }
 /* A settlement's colour on the map, by its name in the scan's list (PlanetHex's: starport red, city teal). */
 .poi-key { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border: 1px solid #000; vertical-align: 1px; }
+/* A place the scan found: click to see it on the map. */
+dt.goto { cursor: pointer; }
+dt.goto:hover { color: #fff; text-decoration: underline; }
 .view .planet-map canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: transparent; }
 .planet-said { line-height: 1.5; }
 .weapons-plot { position: relative; min-height: 0; }

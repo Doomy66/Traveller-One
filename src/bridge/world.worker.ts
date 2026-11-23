@@ -21,7 +21,8 @@ import { populationShares, settlementCount, settlementNames, settlementSites } f
 import { openHeightField, type OpenHeightField } from "@planethex/gen/field";
 import { isIced } from "@planethex/gen/ice";
 import { parseRgb } from "@planethex/ui/colour";
-import { portGround, type PortGround } from "./portground";
+import { portGround, spotTerrain, type PortGround, type SpotTerrain } from "./portground";
+import { netDirection } from "../shared/landing";
 
 export interface PlateJob {
   id: number;
@@ -61,7 +62,14 @@ export interface PlateJob {
    * sea), into `port`, and no surface: asked for when the ship sets down there, the world's surface
    * having been drawn already.
    */
-  wild?: "shore" | "ice";
+  wild?: "shore" | "ice" | "spot";
+  /** With wild "spot": where, a direction from the world's centre. */
+  spot?: [number, number, number];
+  /**
+   * Only the ground at a point of the net (net units), for a landing there (landing.ts): into `terrain`. The world's
+   * net kept for its map is used, if it is this world's.
+   */
+  probe?: [number, number];
 }
 
 export interface Place { name: string; people: number; port: boolean; at: [number, number][] }
@@ -81,6 +89,8 @@ export interface PlateDone {
   diameterKm?: number | null;
   rotationHours?: number;
   port?: PortGround | null;
+  /** The ground at a probed point (`probe`), or null off the net or with no ground to read. */
+  terrain?: SpotTerrain | null;
   ms?: number;
   error?: string;
 }
@@ -314,8 +324,16 @@ scope.onmessage = (e) => {
     if (job.wild) {
       // Only the ground for a wild landing.
       const t0 = performance.now();
-      const g = portGround(job.seed, job.uwp, job.name, job.settings, undefined, job.wild);
+      const g = portGround(job.seed, job.uwp, job.name, job.settings, undefined, job.wild, job.spot);
       scope.postMessage({ id: job.id, port: g, ms: performance.now() - t0 }, g ? [g.radiiKm.buffer, g.heightM.buffer, g.colour.buffer] : []);
+      return;
+    }
+    if (job.probe) {
+      // The ground at a point picked on the map: the world kept for the map if it is this one, else built afresh.
+      const t0 = performance.now(), wkey = `${job.seed}|${job.uwp}|${job.settings.orbitAu}|${job.settings.luminosity}`;
+      const dir = netDirection(job.probe[0], job.probe[1]);
+      const terrain = dir ? spotTerrain(job.seed, job.uwp, job.name, job.settings, dir, netWorld?.key === wkey ? netWorld.surface : undefined) : null;
+      scope.postMessage({ id: job.id, terrain, ms: performance.now() - t0 }, []);
       return;
     }
     if (job.net) { const n = drawNet(job); scope.postMessage(n, [n.colour!]); return; }

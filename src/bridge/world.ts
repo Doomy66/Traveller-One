@@ -241,16 +241,16 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promi
  * with the ground at the water's edge or out on a frozen sea (portground.ts) in place of the port's,
  * and no port or town on it. The ground is worked out in the surface worker, or here if there is none.
  */
-export async function wildLookOf(system: StarSystem, w: Body, base: WorldLook, site: "shore" | "ice"): Promise<WorldLook> {
+export async function wildLookOf(system: StarSystem, w: Body, base: WorldLook, site: "shore" | "ice" | "spot", spot?: [number, number, number]): Promise<WorldLook> {
   const wild = { ...base, port: null, portClass: "X", population: 0 };
   if (!w.seed || !w.uwp || base.belt) return wild;
   const settings = worldSettings(system, w.orbit.index);
-  const here = () => portGround(w.seed!, w.uwp!, w.name, settings, undefined, site);
+  const here = () => portGround(w.seed!, w.uwp!, w.name, settings, undefined, site, spot);
   const wk = platesOffThread();
   let ground: PortGround | null;
   if (!wk) ground = here();
   else {
-    const job: PlateJob = { id: ++plateJobs, seed: w.seed, uwp: w.uwp, name: w.name, settings, width: 0, clouds: 0, wild: site };
+    const job: PlateJob = { id: ++plateJobs, seed: w.seed, uwp: w.uwp, name: w.name, settings, width: 0, clouds: 0, wild: site, ...(spot ? { spot } : {}) };
     try {
       ground = (await new Promise<PlateDone>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); })).port ?? null;
     } catch (err) {

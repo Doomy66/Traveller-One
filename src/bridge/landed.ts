@@ -603,7 +603,10 @@ function tintPort(mats: Record<string, B.Material>, seed: number, tl: number): v
   set("hullLight", of(walls)); set("roof", of(roofs)); set("tank", of(tanks)); set("crane", of(cranes));
 }
 
-export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): { dome: B.Mesh; meshes: B.AbstractMesh[]; show(look: WorldLook | null): void; setSun(altitude: number): void } {
+export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): {
+  dome: B.Mesh; meshes: B.AbstractMesh[]; show(look: WorldLook | null): void; setSun(altitude: number): void;
+  setDescent(alt: number, ahead: number, pitch: number, haze: number, clear?: number): void;
+} {
   const root = new B.TransformNode("landed", scene);
   const shipModels = new ShipModels(scene);
   const pbr = (name: string, rgb: [number, number, number], metal = 0, rough = 0.85) => {
@@ -720,14 +723,41 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       const [hr, hg, hb] = horNow.map((v) => v / 255) as [number, number, number];
       scene.fogMode = B.Scene.FOGMODE_LINEAR;
       scene.fogColor = new B.Color3(hr * 0.75, hg * 0.75, hb * 0.75);
-      scene.fogStart = a <= 5 ? 9000 : 5000;
-      scene.fogEnd = PULLED_TO_M + 1500;
+      fogBase = [a <= 5 ? 9000 : 5000, PULLED_TO_M + 1500];
+      applyHaze();
     } else scene.fogMode = B.Scene.FOGMODE_NONE;
     paintedAlt = alt;
+  };
+  /**
+   * The ground and sea keep their place frozen (groundMeshes): worked out again from the root whenever it moves
+   * (coming down: setDescent) and once they hang from it. Else ground built partway down stayed where it was then,
+   * high up and tipped, after landing.
+   */
+  const refreeze = () => { for (const m of built) if (m.isWorldMatrixFrozen) m.freezeWorldMatrix(); };
+  // Coming down (setDescent): the haze thicker high up, as if coming down out of it.
+  // Climbing out (setDescent `clear`): the air thinning below her, the haze drawn far off and the sky fading out.
+  let fogBase: [number, number] = [5000, PULLED_TO_M + 1500], haze = 0, clear = 0;
+  const applyHaze = () => {
+    // Both ends pushed out alike as she climbs (squaring the start's factor put it past the end, fogging the bridge).
+    const k = 1 - 0.93 * haze, far = 1 / (1 - 0.9 * clear);
+    scene.fogStart = fogBase[0] * k * k * far;
+    scene.fogEnd = fogBase[1] * k * far;
   };
   return {
     dome,
     meshes: [dome],
+    setDescent(alt, ahead, pitch, h, c = 0) {
+      // The ground moved and tipped round the eye rather than the ship flown: the nose down tips the ground up into
+      // the window. (The sky dome is drawn round the eye wherever it is hung.)
+      // A point p of the ground is drawn at R(p + off - EYE) + EYE: R the tip, about the eye.
+      root.rotation.x = -pitch;
+      const tip = B.Matrix.RotationX(-pitch);
+      root.position.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(-EYE.x, -alt - EYE.y, ahead - EYE.z), tip).add(EYE));
+      refreeze();
+      if (h !== haze || c !== clear) { haze = h; clear = c; if (shownLook && shownLook.atmosphere > 1) applyHaze(); }
+      // The sky fades out as she climbs, to black and the stars (space.ts shows them).
+      dome.visibility = 1 - c;
+    },
     setSun(alt) {
       if (shownLook && !(Math.abs(alt - paintedAlt) < 0.004)) paint(shownLook, alt);
     },
@@ -753,6 +783,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       const parkedShips: Parked[] = [];
       built = [...groundMeshes(scene, ground, groundMat, seaMat, town), ...portMeshes(scene, ground, look.portClass, look.population, look.tl, seed, mats, town, parkedShips)];
       for (const m of built) { m.parent = root; addOutside(m); }
+      refreeze();
       skylight.includedOnlyMeshes = [...built];
       // The parked ships' hulls, on their legs (loaded once, then copied).
       const forLook = look;

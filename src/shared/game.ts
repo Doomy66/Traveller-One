@@ -6,6 +6,7 @@
  * The date is PlanetHex's imperial date, the one its systems are laid out
  * for; the hour is the game's own, so bodies move as the hours pass.
  */
+import type { LandingMark } from "./landing";
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR, dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
 import { inHomeSector, remarksOf, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
@@ -141,7 +142,8 @@ export function tasksLeft(b: Busy, at = gameNow()): (Task & { left: number; end:
 export function fastForwarding(g: GameState): { trip: boolean; jump: boolean; busy: boolean } {
   const t = g.ship.trip, j = g.ship.jump, b = g.ship.busy;
   return {
-    trip: !!t && t.km >= 1000 && t.realMs < Math.round(t.hours * 3_600_000) * 0.99 && progress(t) < 1,
+    // Docking, landing and lifting off play in about twenty seconds (travel.ts startTrip): fast-forwarded too.
+    trip: !!t && t.realMs < Math.round(t.hours * 3_600_000) * 0.99 && progress(t) < 1,
     jump: !!j && j.realMs < j.hours * 3_600_000 * 0.99 && jumpProgress(j) < 1,
     // Only until it has reached where it was going: then the busy clock is back to real time (busyHours), whatever the
     // state still says, and the HUD shows the fast-forward buttons again (it used to keep the stop button up).
@@ -149,12 +151,16 @@ export function fastForwarding(g: GameState): { trip: boolean; jump: boolean; bu
   };
 }
 
-export function stopFastForward(g: GameState): GameState {
+/**
+ * `local`: the player stopping it, which also puts a docking, landing or lift-off (played in about twenty seconds, as
+ * if fast-forwarded) into real time. Stopped for them (a fight, an encounter), those play on at their own pace.
+ */
+export function stopFastForward(g: GameState, local = false): GameState {
   let ship = g.ship;
   const t = ship.trip;
   if (t) {
     const natural = Math.round(t.hours * 3_600_000);
-    if (t.km >= 1000 && t.realMs < natural * 0.99) {
+    if ((local || t.km >= 1000) && t.realMs < natural * 0.99) {
       const p = progress(t);
       ship = { ...ship, trip: { ...t, realMs: natural, realStart: gameNow() - p * natural } };
     }
@@ -256,6 +262,8 @@ export interface ShipState {
   plot?: { to: string; dest?: string; target: string; ok: boolean; check: string; /** The Astrogation check's Effect: the jump's task chain DM (Core p157). */ effect?: number };
   /** The last detailed sensor scan of each world scanned (scan.ts), by its seed: when, and whether it succeeded. */
   scans?: { seed: string; date: string; ok: boolean }[];
+  /** A landing site marked on a world's Planet map (landing.ts): Piloting can land there. */
+  mark?: LandingMark;
   /** Skipping on debts (mortgage.ts): where she skipped from (and her name and refits then), and where she was last found. */
   skip?: { from: string; name: string; refit?: number; found?: string };
   /** Found by the bank's tracers: in which system, and when. */
@@ -994,7 +1002,7 @@ export function indicatorFor(station: string, g: GameState): Indicator {
 export function fastForwardNext(g: GameState): GameState | null {
   if (g.ship.combat) return null;
   const ff = fastForwarding(g);
-  if (ff.trip || ff.jump || ff.busy) return stopFastForward(g);
+  if (ff.trip || ff.jump || ff.busy) return stopFastForward(g, true);
   const t = g.ship.trip, j = g.ship.jump;
   if (j) {
     const p0 = jumpProgress(j);

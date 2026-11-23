@@ -26,6 +26,10 @@
  * - "ice": out on the frozen sea, well away from the port and from any coast; the sea
  *   is drawn as flat ice at sea level, with any land in view rising from it, and the
  *   ship faces the nearest land, else north.
+ *
+ * Or at a spot picked on the Planet map ("spot", the user's design of 23 November 2026): the ground just there,
+ * afloat if it is open sea, on the ice if the sea there is frozen. spotTerrain reads the ground at such a spot, for
+ * the pilot's check (landing.ts).
  */
 import { planetDetail } from "@planethex/gen/detail";
 import { newPlanet } from "@planethex/planet";
@@ -37,11 +41,13 @@ import { isIced } from "@planethex/gen/ice";
 import { parseRgb } from "@planethex/ui/colour";
 import type { Grid } from "@planethex/grid/grid";
 import type { IceCaps } from "@planethex/gen/ice";
+import type { SpotTerrain } from "../shared/landing";
+export type { SpotTerrain };
 
 type V3 = [number, number, number];
 
-/** Where the ship is down: at the starport, at the water's edge in the wilds, or out on a frozen sea. */
-export type GroundSite = "port" | "shore" | "ice";
+/** Where the ship is down: at the starport, at the water's edge in the wilds, out on a frozen sea, or at a spot picked on the map. */
+export type GroundSite = "port" | "shore" | "ice" | "spot";
 
 /** The ground, ring by ring: everything in plain arrays, to pass from the worker. */
 export interface PortGround {
@@ -64,8 +70,8 @@ export interface PortGround {
   /** Where on the world it is, radians: latitude, and longitude from PlanetHex's zero (for the sun in its sky). */
   lat: number;
   lon: number;
-  /** Down in the wilds (not at a port): on the shore, on the ice, or afloat just off a coast too rough to land on. */
-  wild?: "shore" | "ice" | "water";
+  /** Down in the wilds (not at a port): on the shore, on the ice, afloat (off a coast too rough to land on, or at a spot at sea), or on land at a spot. */
+  wild?: "shore" | "ice" | "water" | "land";
 }
 
 const RINGS = 72, SEGMENTS = 128;
@@ -95,6 +101,11 @@ const FAR_FROM_PORT = Math.cos((20 * Math.PI) / 180);
 const SHORE_DRY = 0.00025;
 /** How rough is too rough to set down on: metres of rise over 100 m, north and east together. */
 const ROUGH_M = 20;
+/**
+ * How high above the water is too high for "the shore": metres. Higher, the next stretch of coast is tried, and this
+ * one kept only if none is lower (New Ramma's first came out on a bluff 59 m up, the sea hidden below the window).
+ */
+const SHORE_HIGH_M = 20;
 
 /**
  * The grid cell to land in the wilds: coastal land for "shore", open sea for "ice". Well away from
@@ -146,7 +157,8 @@ function wildCell(grid: Grid, heights: Float64Array, sea: number, caps: IceCaps 
   return [...list.slice(start), ...list.slice(0, start)];
 }
 
-export function portGround(seed: string, uwp: string, name: string, settings: { orbitAu: number; luminosity: number }, surfaceIn?: Surface, where: GroundSite = "port"): PortGround | null {
+/** A world's ground as portGround and spotTerrain read it: its surface, its heights at any point, and how to walk over it. */
+function groundField(seed: string, uwp: string, name: string, settings: { orbitAu: number; luminosity: number }, surfaceIn?: Surface) {
   const detail = planetDetail(seed, uwp, settings);
   const size = parseInt(uwp[1] ?? "8", 16);
   if (!size) return null; // a planetoid belt: no surface of its own (PlanetHex draws none)
@@ -207,16 +219,43 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
   };
   /** The bearing from `c` to `q`, radians clockwise from north. */
   const bearingTo = (c: V3, q: V3) => { const { east, north } = frame(c); return Math.atan2(dot(q, east), dot(q, north)); };
+  return { surface, site, radiusKm, shade, sea, metres, heightAt, latticeFor, along, seek, bearingTo };
+}
+
+/** The ground at a spot (a direction from the world's centre), for a landing there (landing.ts SpotTerrain). */
+export function spotTerrain(seed: string, uwp: string, name: string, settings: { orbitAu: number; luminosity: number }, dir: V3, surfaceIn?: Surface): SpotTerrain | null {
+  const f = groundField(seed, uwp, name, settings, surfaceIn);
+  if (!f) return null;
+  const { sea, metres, heightAt, latticeFor, along, surface } = f;
+  const p = norm(dir), fine = latticeFor(0.05), h = heightAt(p, fine);
+  const water = sea > 0 && h <= sea, iced = water && isIced(surface.caps, p[1]);
+  const ground = (q: V3) => Math.max(sea, heightAt(q, fine));
+  const rise = water ? 0 : (Math.abs(ground(along(p, 0.1, 0)) - h) + Math.abs(ground(along(p, 0.1, Math.PI / 2)) - h)) * metres;
+  return { water, iced, aboveM: Math.max(0, (h - sea) * metres), riseM: rise };
+}
+
+export function portGround(seed: string, uwp: string, name: string, settings: { orbitAu: number; luminosity: number }, surfaceIn?: Surface, where: GroundSite = "port", spot?: V3): PortGround | null {
+  const field = groundField(seed, uwp, name, settings, surfaceIn);
+  if (!field) return null;
+  const { surface, site, radiusKm, shade, sea, metres, heightAt, latticeFor, along, seek, bearingTo } = field;
 
   let centre = surface.grid.cells[site.cell]!.centre as V3;
   // Landed in the wilds: the spot is settled here, and the port's own search below is skipped.
-  let placed = false, afloat = false;
-  const wilds = where === "port" ? [] : wildCell(surface.grid, surface.heights, sea, surface.caps, site.cell, where, seed) ?? [];
+  let placed = false, afloat = false, frozenSpot = false;
+  // At a spot picked on the map: just there. Open sea, afloat; frozen sea, on the ice.
+  if (where === "spot" && spot) {
+    centre = norm(spot);
+    placed = true;
+    if (sea > 0 && heightAt(centre, latticeFor(0.05)) <= sea) { if (isIced(surface.caps, centre[1])) frozenSpot = true; else afloat = true; }
+  }
+  const wilds = where === "port" || where === "spot" ? [] : wildCell(surface.grid, surface.heights, sea, surface.caps, site.cell, where, seed) ?? [];
   const wild = wilds[0] ?? null;
   if (wild !== null) centre = surface.grid.cells[wild]!.centre as V3;
   if (where === "shore" && wild !== null && sea > 0) {
     // A few of the candidate stretches of coast in turn, and last the port's own, until one has real water near it.
     const tries = [...wilds.slice(0, 12), site.cell].map((id) => surface.grid.cells[id]!.centre as V3);
+    // The lowest gentle spot of the coasts tried, if none is low enough; and the first place afloat off a rough one.
+    let fallback: { p: V3; above: number } | null = null, floatAt: V3 | null = null;
     for (const start of tries) {
     if (placed) break;
     centre = start;
@@ -237,7 +276,7 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
       // A little way along the coast each way, the water's edge again on the same bearing, and a few
       // hundred metres in from it: the flattest dry ground of those, nearest the first.
       const ground = (q: V3) => Math.max(sea, heightAt(q, fine));
-      let best: { p: V3; score: number; rise: number } | null = null;
+      let best: { p: V3; score: number; rise: number; above: number } | null = null;
       for (const off of [0, -0.6, 0.6, -1.2, 1.2, -1.8, 1.8]) {
         const p = off ? along(shore, Math.abs(off), seaward + (off > 0 ? Math.PI / 2 : -Math.PI / 2)) : shore;
         let edge: V3 | null = null;
@@ -247,27 +286,33 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
           for (let d = 0.05; d <= 2 && !edge; d += 0.05) if (heightAt(along(p, d, seaward), fine) <= sea) edge = along(p, d - 0.05, seaward);
         }
         if (!edge) continue;
-        for (const d of [0.3, 0.2, 0.4]) {
+        for (const d of [0.3, 0.2, 0.4, 0.15, 0.1]) {
           const q = along(edge, d, seaward + Math.PI);
           const h = heightAt(q, fine);
           if (h <= sea + SHORE_DRY) continue;
-          // The rise over 100 m north and east, m: 5 m of it counts as much as 10 km along the coast.
+          // The rise over 100 m north and east, m: 5 m of it counts as much as 10 km along the coast; and so does
+          // standing 5 m higher above the water.
           const rise = (Math.abs(ground(along(q, 0.1, 0)) - h) + Math.abs(ground(along(q, 0.1, Math.PI / 2)) - h)) * metres;
-          const score = Math.abs(off) * 0.5 + Math.abs(d - 0.3) * 2 + rise / 5;
-          if (!best || score < best.score) best = { p: q, score, rise };
+          const above = (h - sea) * metres;
+          const score = Math.abs(off) * 0.5 + Math.abs(d - 0.3) * 2 + rise / 5 + above / 5;
+          if (!best || score < best.score) best = { p: q, score, rise, above };
         }
       }
-      // Gentle enough (less than about 20 m of rise over 100 m, north and east together: a 1 in 10 slope): down on the shore. A rough coast (cliffs,
-      // rocks, no flat ground at the water's edge): down on the water instead, a few hundred metres off it.
-      if (best && best.rise <= ROUGH_M) { centre = best.p; placed = true; }
-      else {
+      // Gentle enough (less than about 20 m of rise over 100 m, north and east together: a 1 in 10 slope) and low by
+      // the water: down on the shore. Gentle but high: kept in case no coast does better. A rough coast (cliffs,
+      // rocks, no flat ground at the water's edge): the water a few hundred metres off it, in case no coast will do.
+      if (best && best.rise <= ROUGH_M && best.above <= SHORE_HIGH_M) { centre = best.p; placed = true; }
+      else if (best && best.rise <= ROUGH_M) { if (!fallback || best.above < fallback.above) fallback = { p: best.p, above: best.above }; }
+      else if (!floatAt) {
         for (const d of [0.25, 0.4, 0.6, 1]) {
           const q = along(shore, d, seaward);
-          if (heightAt(q, fine) <= sea - 0.0002) { centre = q; placed = true; afloat = true; break; }
+          if (heightAt(q, fine) <= sea - 0.0002) { floatAt = q; break; }
         }
       }
     }
     }
+    if (!placed && fallback) { centre = fallback.p; placed = true; }
+    else if (!placed && floatAt) { centre = floatAt; placed = true; afloat = true; }
     if (!placed) centre = surface.grid.cells[site.cell]!.centre as V3;
   } else if (where === "ice" && wild !== null) {
     // Out on the ice: the nearest spot that is under the sea, and all round it for a km.
@@ -326,7 +371,7 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
   const iced = (y: number) => isIced(surface.caps, y);
   const cache = new Map<number, readonly [number, number, number]>();
   // Landed on the ice, the sea is frozen wherever it lies, whatever the caps say.
-  const frozen = where === "ice";
+  const frozen = where === "ice" || frozenSpot;
   const put = (idx: number, p: V3, h: number) => {
     raw[idx] = h;
     const ice = iced(p[1]) || (frozen && h <= sea);
@@ -386,6 +431,6 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
     rings: RINGS, segments: SEGMENTS, radiiKm, heightM, colour,
     seaM: seaNear ? (sea - base) * metres : null, seaColour: [seaRgb[0], seaRgb[1], seaRgb[2]],
     faceBearing, radiusKm, lat: Math.asin(Math.max(-1, Math.min(1, centre[1]))), lon: Math.atan2(centre[2], centre[0]),
-    ...(where === "port" ? {} : { wild: afloat ? "water" as const : where }),
+    ...(where === "port" ? {} : { wild: afloat ? "water" as const : frozen ? "ice" as const : where === "spot" ? "land" as const : where }),
   };
 }

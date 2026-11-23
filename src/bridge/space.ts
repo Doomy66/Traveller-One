@@ -26,6 +26,13 @@ export interface Space {
   setLanded(look: WorldLook | null): void;
   /** Landed: where the sun is in the sky (a unit vector towards it, in the scene's frame: y up, z ahead). */
   setLandedSun(toSun: B.Vector3): void;
+  /** Coming in to land, 0 (in orbit) to 1: the world swells until its surface is just ahead. */
+  setApproach(a: number): void;
+  /**
+   * Coming down onto the ground (setLanded shown): `alt` metres up and `ahead` metres short of the pad, the nose
+   * `pitch` radians down; `haze` (0 to 1) thickens the air's haze as the ship comes out of it. All 0 on the ground.
+   */
+  setDescent(alt: number, ahead: number, pitch: number, haze: number, clear?: number): void;
   /**
    * Which way the ship is facing, as a turn of everything outside about the
    * vertical: the sky, the stars and the sun swing round as the ship turns.
@@ -192,11 +199,12 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   };
   const port = buildDownport(scene, world.mesh);
   /** Landed: the look and the sun's height, for whether the stars and space's own sky show. */
-  let landedLook: WorldLook | null = null, landedAlt = 1;
+  let landedLook: WorldLook | null = null, landedAlt = 1, clearing = 0;
   const showNightSky = () => {
     // Stars without air, or at night (the sun more than about 5 degrees down); space's backdrop too, under thick
     // air only at night (by day the sky is opaque and would only show through the haze).
-    const night = landedAlt < -0.09;
+    // Climbing out after lifting off, the air thins to space: the stars come out.
+    const night = landedAlt < -0.09 || clearing > 0.3;
     for (const s of stars) s.setEnabled(!inJump && (!landedLook || landedLook.atmosphere < 2 || night));
     sky.setEnabled(!inJump && (!landedLook || landedLook.atmosphere < 6 || night));
   };
@@ -215,6 +223,11 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   return {
     sun, sky, planet: world.mesh, excludeFromGlow: [sky, sunDisc, ...stars, landed.dome], setWorld,
     setNear: world.setNear, setTime: world.setTime,
+    setApproach: world.setApproach,
+    setDescent(alt, ahead, pitch, haze, clear = 0) {
+      landed.setDescent(alt, ahead, pitch, haze, clear);
+      if (clear !== clearing) { clearing = clear; showNightSky(); }
+    },
     setPort: port.setOn,
     setLanded(look) {
       landed.show(look);
@@ -287,6 +300,8 @@ export const BODY_BEARING = Math.atan2(BODY_AT.x, BODY_AT.z);
  * biggest gas giant's surface stays well clear of the ship and the highport.
  */
 const WORLD_GAIN = 1.8, LARGEST_WORLD = 2.5;
+/** Coming in to land: the eye, and how close the world's surface comes (scene units) before the ground takes over. */
+const SHIP_EYE = new B.Vector3(3.2, 1.3, 0), APPROACH_GAP = 250;
 
 /** A number from a string, for seeding. */
 function hashSeed(text: string): number {
@@ -454,7 +469,7 @@ function buildSunDisc(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
  */
 function buildPlanet(scene: B.Scene): {
   mesh: B.Mesh; show(look: WorldLook): void; setNear(share: number): void; setTime(hours: number): void;
-  setAngle(radians: number): void;
+  setAngle(radians: number): void; setApproach(a: number): void;
 } {
   const BASE = 2600;
   const planet = B.MeshBuilder.CreateSphere("planet", { diameter: BASE, segments: 96 }, scene);
@@ -494,10 +509,18 @@ function buildPlanet(scene: B.Scene): {
   atmo.isPickable = false;
 
   let shown: WorldLook | null = null;
-  let near = 1;
+  let near = 1, approach = 0;
   const size = () => {
     if (!shown) return;
-    planet.scaling.setAll(Math.min(LARGEST_WORLD, shown.scale * WORLD_GAIN) * near);
+    let k = Math.min(LARGEST_WORLD, shown.scale * WORLD_GAIN) * near;
+    // Coming in to land (setApproach): the world swells until its surface is a few hundred metres off, the gap
+    // closing at an even rate on a log scale, as it looks coming straight down at a steady speed.
+    if (approach > 0) {
+      const d = axis.position.subtract(SHIP_EYE).length(), r0 = (BASE / 2) * k, gap0 = Math.max(1, d - r0);
+      const gap = gap0 * Math.pow(Math.min(1, APPROACH_GAP / gap0), approach);
+      k *= (d - gap) / r0;
+    }
+    planet.scaling.setAll(k);
     // Too small to see is not drawn at all.
     planet.setEnabled(!shown.belt && shown.scale * near > 0.002);
   };
@@ -517,6 +540,7 @@ function buildPlanet(scene: B.Scene): {
       if (old && old !== look) old.surface.dispose();
     },
     setNear(share) { near = share; size(); },
+    setApproach(a) { if (a !== approach) { approach = a; size(); } },
     setTime(hours) {
       // A whole turn per local day.
       if (shown) planet.rotation.y = ((hours / shown.rotationHours) % 1) * Math.PI * 2;
@@ -569,7 +593,10 @@ function buildDownport(scene: B.Scene, planet: B.Mesh): { setOn(on: boolean): vo
     group.lookAt(centre);
     // Scale the cluster with how big the world looks (but not with the worlds' enlargement:
     // a port is a small thing on a world, and its lights swelled into orbs).
-    group.scaling.setAll(Math.max(0.2, radius / 1300 / WORLD_GAIN));
+    // Closing on it to land (setApproach), they are drawn smaller as they come nearer: they grow and spread out
+    // as the ship comes in, without swelling into orbs that fill the view.
+    const closing = Math.min(1, B.Vector3.Distance(cam(), group.position) / 2500);
+    group.scaling.setAll(Math.max(0.2, radius / 1300 / WORLD_GAIN) * Math.pow(closing, 0.8));
   });
   return { setOn(v) { on = v; } };
 }

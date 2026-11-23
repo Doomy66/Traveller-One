@@ -46,9 +46,14 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       the top right zooms the map (Astrogation's star map has one too).</p>
       <ul>
         <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is.</li>
+        <li><b>Land anywhere:</b> on Sensors' Planet tab, click the map to mark a landing site. The right panel says what
+        the ground is there and how hard the landing is: Average (8+) on flat ground or water, Difficult (10+) on rough
+        ground, Very Difficult (12+) on steep ground. Piloting then has "Land at the marked site"; a failed landing costs
+        1D hull points. There is no port in the wilds: no trade, fuel or crew there.</li>
         <li><b>Fuel from the wild:</b> with fuel scoops, go into orbit round a gas giant to skim it (a difficult Pilot
         check). On a world or moon with water or ice and no good port, "Land for wild refuelling" sets down in the
-        wilds to pump water aboard. Both give unrefined fuel.</li>
+        wilds to pump water aboard. It is with the other actions on the right for the world or moon the ship is at (or the
+        main world); click a body on the map to see why it can't be done there. Both give unrefined fuel.</li>
         <li><b>Other ships</b> show on the map. Click one to chase it; it may hail you, and the encounter is played at
         Sensors.</li>
         <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection.</li>
@@ -156,7 +161,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Detailed scan:</b> on the Planet tab, from orbit (or docked at the highport) or further out within 50,000 km of a world, press Detailed scan. Landed, the ship is too close to see the world whole. The sensor
         operator (or whoever is best at Electronics (sensors)) takes 10 to 60 minutes over it, as a ship's task you can
         fast-forward. If it works, the world's cities appear on its map, named, in PlanetHex's colours (the starport red, cities teal), and are listed with their
-        people on the right. A scan holds for 28 days; after that it can be made again. If it fails, try again.
+        people on the right. Click one in the list, or a note, and the map goes to it, zoomed in, with a ring round it. A scan holds for 28 days; after that it can be made again. If it fails, try again.
         It also shows any notes written on the world in PlanetHex (its points of interest marked as notes), as pale
         dots on the map and listed with what they say; a note is added in PlanetHex and saved into the sector file.</li>
         <li><b>What the sensors show</b> of a ship depends on how far off she is and what sensors the ship has: close in,

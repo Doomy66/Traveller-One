@@ -112,7 +112,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
     }
   }
   // Landed in the wilds: water pumped aboard, or ice melted, a few tons an hour (Drinax p75).
-  if (loc.mode === "landed" && loc.site && room > 0.5) {
+  if (loc.mode === "landed" && (loc.site === "shore" || loc.site === "ice") && room > 0.5) {
     const ice = loc.site === "ice", n = ftu();
     const d3 = () => Math.floor(Math.random() * 3) + 1, d6 = () => Math.floor(Math.random() * 6) + 1;
     const typical = (ice ? 3.5 : 6) * n;
