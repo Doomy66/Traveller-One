@@ -17,6 +17,8 @@ import type { Place, PlateDone, PlateJob } from "../bridge/world.worker";
 import type { Body } from "../shared/bodies";
 import { bodyAt } from "../shared/travel";
 import { starportOf } from "../shared/starport";
+import { portFeature } from "../shared/ports";
+import { portFuelOf } from "../shared/refuel";
 import type { GameState } from "../shared/game";
 import type { Universe, World } from "../shared/universe";
 import { portOf } from "../shared/bodies";
@@ -584,8 +586,9 @@ export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, 
     <h3>Starport</h3>
     ${cls && "ABCDEFGH".includes(cls) ? `<dl>
       <dt>Class</dt><dd>${esc(cls)}${sp ? `, ${sp.quality.toLowerCase()}` : ""}${sp?.highport ? ", with a highport" : ""}</dd>
-      ${sp ? `<dt>Fuel</dt><dd>${sp.fuel === "none" ? "none" : sp.fuel === "refined" ? "refined and unrefined" : "unrefined"}</dd>
-      <dt>Shipyard</dt><dd>${esc(sp.shipyard)}</dd><dt>Repairs</dt><dd>${esc(sp.repair)}</dd>` : `<dt>Fuel</dt><dd>${"CDFG".includes(cls) ? "unrefined" : cls === "A" || cls === "B" ? "refined and unrefined" : "none"}</dd>`}
+      ${sp ? `<dt>Fuel</dt><dd>${(() => { const f = portFuelOf(here); return !f ? "none" : f === "refined" ? "refined and unrefined" : "unrefined"; })()}</dd>
+      <dt>Shipyard</dt><dd>${esc(sp.shipyard)}</dd><dt>Repairs</dt><dd>${esc(sp.repair)}</dd>
+      ${(() => { const f = portFeature(here); return f ? `<dt>Feature</dt><dd>${esc(f.name)} <span class="m">${esc(f.text)}</span></dd>` : ""; })()}` : `<dt>Fuel</dt><dd>${"CDFG".includes(cls) ? "unrefined" : cls === "A" || cls === "B" ? "refined and unrefined" : "none"}</dd>`}
     </dl>` : `<p class="note">No starport.</p>`}
     <h3>Law</h3>
     <dl><dt>Law Level</dt><dd>${law}</dd>

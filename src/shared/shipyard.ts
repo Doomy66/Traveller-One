@@ -37,6 +37,7 @@ import { crewPooledShares } from "./funds";
 import { FAULT_TEXT, overhauling, type Fault, type FaultKind } from "./upkeep";
 import { periodOf, cargoTons } from "./trade/market";
 import { shipName } from "./traffic";
+import { shipyardLacking } from "./ports";
 
 /** The Outdated Ships table: 2D (modified) to the age band, the discount and how many quirks. */
 const OUTDATED: { min: number; years: [number, number]; discount: number; quirks: number }[] = [
@@ -154,6 +155,8 @@ export function stepComputer(text: string, step: 1 | -1): string | null {
 export function shipyardAt(g: GameState, w: World): Shipyard | null {
   const cls = w.profile.starport;
   if (cls !== "A" && cls !== "B") return null;
+  // A port short of a shipyard (ports.ts, a feature).
+  if (shipyardLacking(w)) return null;
   const per = periodOf(g.date);
   const r = rng(w.at, per, "yard-count");
   const n = Math.max(0, Math.floor(r() * 6) + 1 - (cls === "A" ? 2 : 1));

@@ -6,7 +6,7 @@
  */
 import { parsecs, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
-import { portFuel, wildAtUwp } from "./refuel";
+import { portFuelOf, wildAtUwp } from "./refuel";
 import type { GameState } from "./game";
 
 /** What a course must allow for fuel: the tanks, what each parsec burns, and where the ship can fill up. */
@@ -29,8 +29,9 @@ export interface FuelPlan {
 export function fuelPlanFor(_g: GameState): FuelPlan {
   return {
     capacity: SHIP.fuelCapacity, start: SHIP.fuelCapacity, perParsec: 0.1 * SHIP.tons,
-    // Starport fuel, a gas giant to skim, or water to take on in the wilds of the main world (refuel.ts).
-    canRefuel: (w) => !!portFuel(w.profile.starport) || (SHIP.fuelScoops && w.pbg.gasGiants > 0) || wildAtUwp(w.uwp),
+    // Starport fuel (none at a port short of it: ports.ts), a gas giant to skim, or water to take on in the wilds of
+    // the main world (refuel.ts; allowed beside a port that sells none).
+    canRefuel: (w) => { const sells = !!portFuelOf(w); return sells || (SHIP.fuelScoops && w.pbg.gasGiants > 0) || wildAtUwp(w.uwp, sells); },
   };
 }
 

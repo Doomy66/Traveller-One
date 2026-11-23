@@ -33,6 +33,8 @@ import type { GameState } from "./game";
 import { spanD } from "./rules";
 import { LAYER, skimHoursTypical, type SkimLayer } from "./skimming";
 import { planetDetail } from "@planethex/gen/detail";
+import type { World } from "./universe";
+import { portFeature, type Lacks } from "./ports";
 import { worldSettings, type StarSystem } from "@planethex/gen/system";
 
 const EHEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -45,16 +47,28 @@ export const ftu = () => Math.max(1, Math.floor(SHIP.fuelCapacity / 25));
  * Whether a main world can be wild-refuelled, from its UWP alone (for the course planner, which can't generate every
  * system it looks at): as wildWater, a world with water or ice and no good port, Law Level under 6, a streamlined hull.
  */
-export function wildAtUwp(uwp: string): boolean {
-  return digit(uwp, 1) > 0 && digit(uwp, 3) >= 1 && !"ABCF".includes(uwp[0]!.toUpperCase()) && digit(uwp, 6) < 6 && SHIP.streamlined;
+export function wildAtUwp(uwp: string, portSells = true): boolean {
+  return digit(uwp, 1) > 0 && digit(uwp, 3) >= 1 && !(portSells && "ABCF".includes(uwp[0]!.toUpperCase())) && digit(uwp, 6) < 6 && SHIP.streamlined;
+}
+
+/**
+ * The fuel a world's main starport sells, for its class (portFuel) and its feature (ports.ts): a port short of fuel
+ * sells none, one short of refined fuel only unrefined. A feature is for good, so courses and Astrogation count it.
+ */
+export function portFuelOf(w: World): "refined" | "unrefined" | null {
+  return withLack(portFuel(w.profile.starport), portFeature(w)?.lacks);
+}
+
+function withLack(sells: "refined" | "unrefined" | null, lacks: Lacks | undefined): "refined" | "unrefined" | null {
+  return lacks === "fuel" ? null : lacks === "refined" && sells === "refined" ? "unrefined" : sells;
 }
 
 /** Whether a body can be wild-refuelled, and if so from water or ice; or why not. */
-export function wildWater(b: Body, system: StarSystem): { kind: "water" | "ice" } | { why: string } | null {
+export function wildWater(b: Body, system: StarSystem, portSells = true): { kind: "water" | "ice" } | { why: string } | null {
   if (!b.uwp || !b.seed || (b.kind !== "world" && b.kind !== "moon") || digit(b.uwp, 1) === 0) return null;
   if (digit(b.uwp, 3) < 1) return null;
   const port = b.uwp[0]!.toUpperCase(), law = digit(b.uwp, 6);
-  if ("ABCF".includes(port)) return { why: `${b.name} has a ${"ABC".includes(port) ? `class ${port} starport` : "good spaceport"}: ships take on fuel there, not in the wilds` };
+  if (portSells && "ABCF".includes(port)) return { why: `${b.name} has a ${"ABC".includes(port) ? `class ${port} starport` : "good spaceport"}: ships take on fuel there, not in the wilds` };
   if (law >= 6) return { why: `${b.name}'s Law Level is ${law}: its authorities keep ships to the port` };
   if (!SHIP.streamlined) return { why: "Needs a streamlined hull to land" };
   const index = b.kind === "moon" && b.parent ? b.parent.orbit.index : b.orbit.index;
@@ -149,8 +163,10 @@ export { portFuel };
  * What fuel this ship can take on at a body, for Astrogation: Refined or Unrefined from its port, Wild Refuelling
  * (wildWater allows it there), Gas Giant (one to skim, with fuel scoops).
  */
-export function fuelAt(b: Body, system: StarSystem): ("Refined" | "Unrefined" | "Wild Refuelling" | "Gas Giant")[] {
+export function fuelAt(b: Body, system: StarSystem, mainLacks?: Lacks): ("Refined" | "Unrefined" | "Wild Refuelling" | "Gas Giant")[] {
   if (b.kind === "giant") return SHIP.fuelScoops ? ["Gas Giant"] : [];
-  const port = portOf(b), sells = port ? portFuel(port) : null, wild = wildWater(b, system);
+  // The main world's starport short of fuel or of refined fuel (ports.ts, a feature).
+  const port = portOf(b), sells = port ? withLack(portFuel(port), b.main ? mainLacks : undefined) : null;
+  const wild = wildWater(b, system, !(b.main && mainLacks === "fuel"));
   return [...(sells ? [sells === "refined" ? "Refined" as const : "Unrefined" as const] : []), ...(wild && "kind" in wild ? ["Wild Refuelling" as const] : [])];
 }

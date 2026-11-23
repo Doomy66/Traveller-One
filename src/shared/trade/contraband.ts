@@ -62,6 +62,10 @@ import { readSettings } from "../settings";
 import { advisoryDM, authorityOf, extraditionAt, lawNow, piracySeverity, portLawOf, portSecurityOf, violenceOf, warningOf, withLaw, type Authority } from "../law";
 export { violenceOf } from "../law";
 import { atCorsairBase } from "../corsair";
+import { portEffects } from "../ports";
+
+/** A military port, or a security clampdown this period (ports.ts): DM+2 to the police's check on approach and to searches. */
+const tighter = (g: GameState, w: World) => portEffects(w, periodOf(g.date)).security;
 
 /** A search finds contraband on 8+; in a concealed compartment DM-4, a fuel tank compartment DM-6; an informer's tip DM+2. */
 export const SEARCH = { target: 8, compartments: -4, fuelCompartments: -6, informer: 2 };
@@ -185,7 +189,10 @@ const triesKey = (g: GameState, w: World) => `${w.at}|${periodOf(g.date)}`;
 export const supplierTries = (g: GameState, w: World) => g.ship.supplierTries?.[triesKey(g, w)] ?? 0;
 
 /** The DM the crew's Streetwise is rolled with to find a black-market supplier here now: the starport's, less a point a try this month. */
-export const supplierDM = (g: GameState, w: World, crew: readonly CrewMember[]) => streetwise(crew).dm + portSupplierDM(w) - supplierTries(g, w);
+export const supplierDM = (g: GameState, w: World, crew: readonly CrewMember[]) => streetwise(crew).dm + portSupplierDM(w) + eventSupplierDM(g, w) - supplierTries(g, w);
+
+/** A port being rebuilt (ports.ts, event 12): workarounds round the normal channels, DM+2 to finding a supplier. */
+const eventSupplierDM = (g: GameState, w: World) => portEffects(w, periodOf(g.date)).supplierDM;
 
 /** A crew member's hand at finding a black-market supplier: Streetwise with EDU or SOC (Core p241). */
 export const streetwiseOf = (m: CrewMember): Hand => handOf(m, { skill: "Streetwise", stats: ["EDU", "SOC"] });
@@ -197,7 +204,7 @@ export const streetwiseOf = (m: CrewMember): Hand => handOf(m, { skill: "Streetw
  */
 export function searchParty(g: GameState, w: World, crew: readonly CrewMember[], names?: readonly string[]): { m: CrewMember; hand: Hand; dm: number; chance: number }[] {
   const picked = names?.length ? crew.filter((m) => names.includes(m.name)) : [...(streetwise(crew).m ? [streetwise(crew).m!] : [])];
-  const before = supplierTries(g, w), port = portSupplierDM(w);
+  const before = supplierTries(g, w), port = portSupplierDM(w) + eventSupplierDM(g, w);
   return picked.map((m) => ({ m, hand: streetwiseOf(m) })).sort((a, b) => b.hand.dm - a.hand.dm)
     .map((x) => { const dm = x.hand.dm + port - before; return { ...x, dm, chance: chance(dm, 8) }; });
 }
@@ -455,7 +462,7 @@ function arrest(g: GameState, c: { court: Court; seize: string[] }, line: string
 export function checkChance(g: GameState, w: World): number {
   if (!portSecurityOf(w).force) return 0;
   const suspicious = ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) + advisoryDM(g, w);
-  return 1 - chance(-suspicious, portLawOf(w) + 1);
+  return 1 - chance(-suspicious, portLawOf(w) + tighter(g, w) + 1);
 }
 
 /** The chance (0 to 1) a search finds contraband aboard. */
@@ -502,7 +509,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
     }
   }
   let searched = customs;
-  if (g.ship.lawSeen !== g.at && law > 0 && d.roll(2) - ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) - advisoryDM(g, w) <= law) {
+  if (g.ship.lawSeen !== g.at && law > 0 && d.roll(2) - ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) - advisoryDM(g, w) <= law + tighter(g, w)) {
     const t = better(bestAt(crew, "Admin", ["EDU"]), bestAt(crew, "Streetwise", ["INT"]));
     // An Advisory: explaining ourselves is harder (DM-1 to -4).
     if (d.roll(2) + t.dm - advisoryDM(g, w) >= 8) log.push(`${w.name}'s police checked the ship on approach; ${t.m?.name ?? "the captain"}'s ${t.skill} satisfied them.`);
@@ -511,7 +518,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   if (!searched) return log.length ? { log } : undefined;
   const hours = customs ? 0 : d.roll(1) + 1;
   const who = customs ? "Customs" : "The police";
-  const r = search(g, w, sec.searchDM, d);
+  const r = search(g, w, sec.searchDM + tighter(g, w), d);
   if (!r.found) {
     if (contrabandAboard(g, w).length || !customs) log.push(`${who} searched the ship and ${r.text}.`);
     return { log, ...(hours ? { searchHours: hours } : {}) };
@@ -532,7 +539,7 @@ export function departureLaw(g: GameState, u: Universe): GameState | null {
   const c = g.ship.blackMarket, w = u.byHex.get(g.at);
   if (!c?.informer || c.at !== g.at || !w || !portSecurityOf(w).force) return null;
   const d = dice(g.at, g.date, g.hour.toFixed(3), "informer");
-  const r = search(g, w, SEARCH.informer + portSecurityOf(w).searchDM, d);
+  const r = search(g, w, SEARCH.informer + portSecurityOf(w).searchDM + tighter(g, w), d);
   const g2: GameState = { ...g, ship: { ...g.ship, blackMarket: undefined } };
   if (!r.found) return { ...g2, ship: { ...g2.ship, log: logged(g, `The port police searched the ship as we made ready to leave: someone tipped them off. They ${r.text}.`) } };
   const cc = courtCase(g, w, "Tipped off by our fixer, the port police searched the ship as it made ready to leave", d, r.lots);

@@ -19,7 +19,7 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud } from "../shared/game";
+import { addDays, addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
@@ -77,6 +77,7 @@ import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bod
 import { hiddenBaseBody, BASE_EFFECT, atCorsairBase } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
+import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects } from "../shared/ports";
 import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, workHand, workTries, workChance, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM } from "../shared/patrons";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
@@ -289,7 +290,7 @@ function worldInfo(u: Universe, w: World): string {
 function refuel(w: World, key?: string): string {
   const u = universe!, date = game!.date, { system } = systemOfWorld(u, w, date), bodies = jumpTargets(u, w, date);
   const at = key === undefined ? bodies : [bodyByKey(bodies, key)].filter((b): b is NonNullable<typeof b> => !!b);
-  const has = new Set(at.flatMap((b) => fuelAt(b, system)));
+  const has = new Set(at.flatMap((b) => fuelAt(b, system, portFeature(w)?.lacks)));
   if (has.has("Refined")) return "Refined";
   return (["Unrefined", "Wild Refuelling", "Gas Giant"] as const).filter((x) => has.has(x)).join(", ") || "No Fuel";
 }
@@ -952,7 +953,7 @@ function systemBrowser(w: World): () => void {
       <h3>Starport</h3>
       <dl><dt>Class</dt><dd>${port.cls} <span class="m">${port.quality}</span></dd>
         <dt>Highport</dt><dd>${port.highport ? "yes" : port.cls === "X" ? "—" : "no, downport only"}</dd>
-        <dt>Fuel</dt><dd>${port.fuel}</dd><dt>Shipyard</dt><dd>${port.shipyard}</dd></dl>
+        <dt>Fuel</dt><dd>${port.fuel}${lackNote(w, "fuel")}</dd><dt>Shipyard</dt><dd>${port.shipyard}${lackNote(w, "shipyard")}</dd></dl>
       <h3>${sel ? "Selected" : "Bodies"}</h3>${info}`;
     side.querySelector<HTMLButtonElement>("#backhere")!.addEventListener("click", () => { pilotView = null; show("piloting"); });
     wireSystemFinder(side);
@@ -1027,7 +1028,7 @@ function piloting(): () => void {
   };
   /** Wild Refuel (refuel.ts): land in the wilds on a world with water and pump it aboard, or melt its ice. */
   const wildHtml = (b: Body): string => {
-    const w = wildWater(b, system);
+    const w = wildWater(b, system, !(b.main && portFeature(here)?.lacks === "fuel"));
     if (!w) return "";
     if ("why" in w) return `<button type="button" class="act" disabled title="${esc(w.why)}">Land for wild refuelling</button><p class="note">${esc(w.why)}.</p>`;
     const ice = w.kind === "ice", n = ftu();
@@ -1035,15 +1036,17 @@ function piloting(): () => void {
       <p class="note">${ice ? `Land out on ${esc(b.name)}'s frozen sea and melt the ice: about ${Math.round(3.5 * n)} t an hour (1D an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`
         : `Land on dry ground at the shoreline and pump water aboard: about ${6 * n} t an hour (3D3 an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`}, unrefined. Setting down on unprepared ground is an Average (8+) Pilot check, its Effect on the Wilderness Landing table (Companion p92): a bad one tilts the ship, hurts the crew, or crashes her.</p>`;
   };
-  const wildOk = (b: Body) => { const w = wildWater(b, system); return !!w && "kind" in w; };
+  const wildOk = (b: Body) => { const w = wildWater(b, system, !(b.main && portFeature(here)?.lacks === "fuel")); return !!w && "kind" in w; };
   /** The Wild Refuel button for the quick actions, without its note; nothing once landed there. */
   const wildHere = (b: Body | null | undefined) => {
     if (!b || (loc.mode === "landed" && loc.site && loc.body === b.key)) return "";
-    const ice = (wildWater(b, system) as { kind: string }).kind === "ice";
+    const ice = (wildWater(b, system, !(b.main && portFeature(here)?.lacks === "fuel")) as { kind: string }).kind === "ice";
     return go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Land for wild refuelling on ${esc(b.name)}${ice ? "'s ice" : ""}`);
   };
   const canLand = (b: Body) => {
     if (!portOf(b)) return false;
+    // No downport at the main world (ports.ts, a feature): ships dock at the highport.
+    if (b.main && portFeature(here)?.noDownport) return false;
     const atm = parseUwp(b.uwp ?? "")?.atmosphere ?? 0;
     return atm === 0 || SHIP.streamlined;
   };
@@ -1069,7 +1072,7 @@ function piloting(): () => void {
           ? `<dt>Orbit</dt><dd>${kmLabel(b.orbitKm ?? 0)} from ${esc(b.parent.name)}</dd>`
           : `<dt>Orbit</dt><dd>${b.orbit.au.toFixed(2)} AU, year ${Math.round(periodDaysOf(system, b.orbit.au))} days</dd>`}
         ${b.diameterKm ? `<dt>Diameter</dt><dd>${kmLabel(b.diameterKm)}</dd>` : ""}
-        ${p ? `<dt>Port</dt><dd>${p}${canLand(b) ? "" : " <span class=\"m\">needs a streamlined hull</span>"}</dd>` : ""}
+        ${p ? `<dt>Port</dt><dd>${p}${canLand(b) ? "" : b.main && portFeature(here)?.noDownport ? " <span class=\"m\">no downport: ships dock at the highport</span>" : " <span class=\"m\">needs a streamlined hull</span>"}</dd>` : ""}
         <dt>From ship</dt><dd>${dist < 1 ? "here" : kmLabel(dist)}</dd>
         ${moons.length ? `<dt>Moons</dt><dd>${moons.map((m) => esc(m.name)).join(", ")}</dd>` : ""}
         ${b.kind === "giant" ? `<dt>Fuel</dt><dd>can be skimmed</dd>` : ""}
@@ -1081,9 +1084,11 @@ function piloting(): () => void {
     <dl>
       <dt>Class</dt><dd>${port.cls} <span class="m">${port.quality}</span></dd>
       <dt>Highport</dt><dd>${port.highport ? "yes, in synchronous orbit" : port.cls === "X" ? "—" : "no, downport only"}</dd>
-      <dt>Fuel</dt><dd>${port.fuel}</dd>
-      <dt>Shipyard</dt><dd>${port.shipyard}</dd>
-      <dt>Repairs</dt><dd>${port.repair}</dd>
+      <dt>Fuel</dt><dd>${port.fuel}${lackNote(here, "fuel")}</dd>
+      <dt>Shipyard</dt><dd>${port.shipyard}${lackNote(here, "shipyard")}</dd>
+      <dt>Repairs</dt><dd>${port.repair}${lackNote(here, "repairs")}</dd>
+      ${(() => { const f = portFeature(here), e = portEvent(here, periodOf(g.date));
+        return `${f ? `<dt>Feature</dt><dd>${esc(f.name)} <span class="m">${esc(f.text)}</span></dd>` : ""}${e ? `<dt>This month</dt><dd>${esc(e.name)} <span class="m">${esc(e.text)}</span></dd>` : ""}`; })()}
       ${here.bases ? `<dt>Bases</dt><dd>${esc(here.bases)}</dd>` : ""}
       <dt>Authority</dt><dd>${esc(authorityOf(here, u).name.replace(/^the /, "The "))}</dd>
       <dt>Watch lists</dt><dd>${(() => { const w = watchText(g, here); return w ? `<span class="loss">${esc(w)}</span>` : "not on them"; })()}${watchElsewhere(g, here).map((e) => `<br><span class="m">${esc(e.name.replace(/^the /, "The "))}: ${esc(e.text)}</span>`).join("")}</dd>
@@ -2394,7 +2399,7 @@ function comms(): () => void {
       return `<div class="contact"><b>${esc(p.who)}</b><span class="m">${esc(p.title)}, met at ${esc(p.where)} ${p.met}</span><p>${esc(missionText(p))}.</p><p>${status}</p></div>`;
     }).join("");
     const rumours = (g.ship.rumours ?? []).filter((r) => !r.until || dayOf(r.until) >= today);
-    const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b>${esc(u.byHex.get(r.about)?.name ?? r.about)}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : ""}</p></div>`).join("");
+    const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b>${esc(u.byHex.get(r.about)?.name ?? r.about)}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
     return `${atStation("comms")}
       <h3>Here</h3>${met || `<p class="note">${trading ? "No black market contact made here yet." : "None: only in port."}</p>`}
       <h3>Patrons</h3>${patronHtml || `<p class="note">None yet: ask round in port for work. A patron stays in touch for ${CONTACT_DAYS} days, or while their job runs.</p>`}
@@ -2405,6 +2410,7 @@ function comms(): () => void {
     <h3>Dealing</h3>
     <p>${esc(dealer.name)} deals for the ship (${dealer.dm >= 0 ? "+" : ""}${dealer.dm} on the price roll${dealer.cut ? `, takes ${dealer.cut * 100}%` : ""}).</p>
     ${canTrade(here) ? `<p>Trade lanes: ${esc(laneHere.label)} <span class="m">${laneNote(laneHere)}</span></p>` : ""}
+    ${canTrade(here) && (portFeature(here) || portEvent(here, periodOf(g.date))) ? `<h3>The starport</h3>${portLines(here, g, true)}${port !== here.at ? `<p class="note">These are ${esc(here.name)}'s main starport's: not this one's.</p>` : ""}` : ""}
     ${trading ? `<label class="opt"><input type="checkbox" id="hire-broker" ${hired ? "checked" : ""}> Hire a local broker
       <span class="m">Broker ${local.skill}, +2 for local knowledge (${local.dm >= 0 ? "+" : ""}${local.dm} in all), takes 10% of every deal at ${esc(here.name)} this period. ${local.dm > ours.dm ? "Better than the crew's." : "No better than the crew's."}</span></label>` : ""}
     <h3>Hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${used} t</dd><dt>Credits</dt><dd>${cr(g.ship.credits)}</dd></dl>
@@ -3339,6 +3345,36 @@ function fuelSplit(g: GameState): string {
   return raw > 0.5 ? `, ${Math.round(raw)} t of it unrefined` : "";
 }
 
+/** What a port short of a service (ports.ts, a feature) means for one of its class's: " but none to sell", or "". */
+function lackNote(w: World, what: "fuel" | "shipyard" | "repairs"): string {
+  const lacks = portFeature(w)?.lacks;
+  const note = what === "fuel" ? (lacks === "fuel" ? "but none to sell" : lacks === "refined" ? "but only unrefined" : "")
+    : what === "shipyard" ? (lacks === "shipyard" ? "but none here" : "")
+    : lacks === "repairs" ? (w.profile.starport === "D" ? "but none here" : "but the hull only") : "";
+  return note ? ` <span class="loss">${note} (short of a service)</span>` : "";
+}
+
+/** A port's dearer or cheaper stores and yard work, and a missing service (ports.ts), for Engineering; "" if none. */
+function portPricesNote(fx: PortEffects): string {
+  const pct = (k: number) => `${Math.round(Math.abs(k - 1) * 100)}% ${k > 1 ? "dearer" : "cheaper"}`;
+  const parts = [fx.stores !== 1 ? `fuel and spare parts ${pct(fx.stores)}` : "", fx.yard !== 1 ? `yard work and spare parts ${pct(fx.yard)}` : "",
+    fx.lacks ? { shipyard: "no shipyard", refined: "no refined fuel", repairs: "fewer repairs than its class", fuel: "no fuel" }[fx.lacks] : ""].filter(Boolean);
+  if (!parts.length) return "";
+  const why = [fx.feature?.name, fx.event?.name].filter(Boolean).join("; ");
+  return `<p class="${fx.stores > 1 || fx.yard > 1 || fx.lacks ? "soon" : "gain"}">This port: ${parts.join(", ")} (${esc(why)}).</p>`;
+}
+
+/**
+ * A port's feature, and the event there this period if `event` (ports.ts): for Broker, and the port's details. The
+ * feature is in the navigation databases; the event is known there, or from a rumour.
+ */
+function portLines(w: World, g: GameState, event: boolean): string {
+  const f = portFeature(w), period = periodOf(g.date), e = event ? portEvent(w, period) : null;
+  const until = addDays(g.date, (period + 1) * 28 - 1 - dayOf(g.date));
+  return [f ? `<p class="port-feature"><b>${esc(f.name)}</b> <span class="m">${esc(f.text)}.</span></p>` : "",
+    e ? `<p class="port-event"><b>${esc(e.name)}</b>, until ${until} <span class="m">${esc(e.text)}.</span></p>` : ""].join("");
+}
+
 /** Buttons for what can be done about fuel. */
 function fuelButtons(opts: readonly FuelOption[]): string {
   return opts.map((o, i) => o.blocked
@@ -3379,7 +3415,9 @@ let refitDraft: { base: string; fit: Fit } | null = null;
 function refitContext(g: GameState, here: World): RefitContext {
   const be = berthsOf(g, crew);
   const comp = compartmentsOf(g);
-  return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here), cargo: cargoTons(g), fuel: g.ship.fuel,
+  // The yard's prices here (ports.ts): dearer at a private port, or with piracy in the region.
+  const yardK = atMarket(g) && !atCorsairBase(g) && universe ? portEffects(here, periodOf(g.date), portAt(universe, g, here)).yard : 1;
+  return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here) * yardK, cargo: cargoTons(g), fuel: g.ship.fuel,
     inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
     rooms: be.crewRooms + be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length };
 }
@@ -3388,6 +3426,7 @@ function refitContext(g: GameState, here: World): RefitContext {
 function refitBar(g: GameState, here: World): string | null {
   if (g.ship.trip || g.ship.jump) return "Not while under way.";
   if (!(atMarket(g) && canTrade(here) && hasShipyard(here.profile.starport))) return "Refits are done at a shipyard: docked or landed at a class A or B starport.";
+  if (shipyardLacking(here)) return `${here.name}'s starport has no shipyard (${portFeature(here)?.name}).`;
   if (refitting(g)) return "The yard is already at work on the ship.";
   if (overhauling(g)) return "Not during the annual overhaul.";
   return null;
@@ -3553,10 +3592,14 @@ function engineering(): () => void {
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   const ms = maintState(g);
   const atPort = atMarket(g) && canTrade(here);
-  const yard = atPort && hasShipyard(here.profile.starport);
-  // Repairs (Core p257): A to C everything, D the hull only; a corsair base maintains its ships (corsair.ts): everything.
   const atBase = atCorsairBase(g);
-  const fixes = atBase ? "full" : atPort ? repairsAt(here.profile.starport) : null;
+  // The port's feature and this period's event (ports.ts): dearer or cheaper stores and yard work, a missing service.
+  const fx = atPort && !atBase ? portEffects(here, periodOf(g.date), portAt(u, g, here)) : null;
+  const yard = atPort && hasShipyard(here.profile.starport) && fx?.lacks !== "shipyard";
+  // Repairs (Core p257): A to C everything, D the hull only; a corsair base maintains its ships (corsair.ts): everything.
+  // A port short of repairs (ports.ts): the hull only, or at class D none.
+  const classFixes = atPort ? repairsAt(here.profile.starport) : null;
+  const fixes = atBase ? "full" : fx?.lacks === "repairs" ? (classFixes === "full" ? "hull" : null) : classFixes;
   const yardName = atBase ? "the corsair base's yard" : "the starport's yard";
   const faults = g.ship.faults ?? [];
   const lost = hullLost(g);
@@ -3570,9 +3613,12 @@ function engineering(): () => void {
   const at = bodyAt(g.ship.loc, bodies);
   // Flagged by the bank, services at Imperial A and B starports cost 10% more (not at a corsair base).
   const sur = atBase ? 1 : surchargeAt(g, here);
+  // Stores (fuel, spare parts) and the yard (repairs, refits, the overhaul, spare parts) at the port's prices (ports.ts).
+  const surStores = sur * (fx?.stores ?? 1), surYard = sur * (fx?.yard ?? 1), surSpares = sur * (fx?.stores ?? 1) * (fx?.yard ?? 1);
   // Engineering buys fuel at the port, and pumps water or melts ice once landed in the wilds (also at Piloting);
-  // skimming a gas giant is flown, at Piloting only.
-  const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main), sur).filter((o) => !o.layer && o.task !== "");
+  // skimming a gas giant is flown, at Piloting only. A port short of fuel (ports.ts) sells none, or no refined.
+  const fuel = g.ship.trip || g.ship.jump ? [] : fuelOptions(g, g.ship.loc, at, bodies.find((x) => x.main), surStores).filter((o) => !o.layer && o.task !== "")
+    .filter((o) => o.task !== "Refuelling" || !(fx?.lacks === "fuel" || (fx?.lacks === "refined" && o.unrefined < o.fuel)));
   // Fuel only: what is on its way into the tanks and when, and when the processor will have refined it all.
   const unref = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
   const incoming = g.ship.busy ? tasksLeft(g.ship.busy).filter((t) => (t.fuel ?? 0) > 0) : [];
@@ -3629,8 +3675,8 @@ function engineering(): () => void {
         <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : g.ship.spares < 1 ? `disabled title="No spare parts aboard"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
       </table>
       <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check).</p>
-      ${(() => { const q = yardRepairQuote(g, sur, fixes === "hull"); if (!q.hull && !q.faults.length) return fixes === "hull" && (g.ship.faults ?? []).length ? `<p class="note">${esc(here.name)}'s starport (class D) has limited repair facilities: the hull only.</p>` : "";
-        return fixes ? `<p class="pay">Or have ${yardName} do it${fixes === "hull" ? " (class D: the hull only)" : ""}: ${[q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}, <b>${cr(q.cost)}</b>, ${hoursText(q.hours)}
+      ${(() => { const q = yardRepairQuote(g, surYard, fixes === "hull"); if (!q.hull && !q.faults.length) return fixes === "hull" && (g.ship.faults ?? []).length ? `<p class="note">${esc(here.name)}'s starport has limited repair facilities: the hull only.</p>` : "";
+        return fixes ? `<p class="pay">Or have ${yardName} do it${fixes === "hull" ? " (the hull only here)" : ""}: ${[q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}, <b>${cr(q.cost)}</b>, ${hoursText(q.hours)}
           <button type="button" class="act" id="yardrepair" ${moving ? `disabled title="Not while under way"` : (g.ship.busy?.tasks ?? []).some((k) => k.label === "Shipyard repairs") ? `disabled title="Under way now"` : g.ship.credits < q.cost ? `disabled title="Not enough credits"` : ""}>Shipyard repairs</button></p>
           <p class="note">The yard supplies the parts (at the spares price, plus 10% for the work) and its own people: no spares from the hold, no rolls. Destroyed parts are replaced separately.</p>`
           : `<p class="note">A starport can do this for a price: class A to C everything, class D the hull only.</p>`; })()}
@@ -3640,13 +3686,14 @@ function engineering(): () => void {
     <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate
         ? ` <span class="loss">(${ms.overhaulLate} four-week period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>`
         : ` <span class="${ms.overhaulDays <= 28 ? "soon" : ""}">(${ms.overhaulDays === 0 ? "today" : `in ${ms.overhaulDays} day${ms.overhaulDays === 1 ? "" : "s"}`})</span>`}.
-      ${yard ? `<button type="button" class="small" id="overhaul" ${(g.ship.busy?.tasks ?? []).some((t) => t.label === "Annual overhaul") ? "disabled title=\"Under way now\"" : ""}>Overhaul here · ${cr((ms.owed || upkeepCost(g)) * sur)} · two weeks</button>` : ""}</p>
+      ${yard ? `<button type="button" class="small" id="overhaul" ${(g.ship.busy?.tasks ?? []).some((t) => t.label === "Annual overhaul") ? "disabled title=\"Under way now\"" : ""}>Overhaul here · ${cr((ms.owed || upkeepCost(g)) * surYard)} · two weeks</button>` : ""}</p>
     <details class="why how"><summary>How this works</summary><p class="note">The overhaul keeps the ship in the yard for two weeks (Classic Traveller's figure; the 2022 books give none). Berthing is charged weekly meanwhile; the bridge HUD can fast-forward it.</p></details>
     ${sur > 1 ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: services at this starport cost 10% more.</p>` : ""}
+    ${fx ? portPricesNote(fx) : ""}
     <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
     <h3>Spare parts</h3>
     <p class="${g.ship.spares < 1 ? "soon" : ""}">Aboard: <b>${g.ship.spares} t</b>${g.ship.spares < 1 ? " (repairs need up to a ton each, the better the roll the less)" : ""} · ${free} t free in the hold</p>
-    ${atPort || atBase ? (() => { const most = Math.floor(free * 5) / 5, start = Math.min(1, most), price = SPARES_PRICE * sur;
+    ${atPort || atBase ? (() => { const most = Math.floor(free * 5) / 5, start = Math.min(1, most), price = Math.round(SPARES_PRICE * surSpares);
       return `<p><input type="range" class="slider" id="sparetons" min="0.2" step="0.2" max="${Math.max(0.2, most)}" value="${Math.max(0.2, start)}" data-price="${price}" ${most >= 0.2 ? "" : "disabled"}><output>${Math.max(0.2, start)}</output> t at ${cr(price)} a ton
       <button type="button" class="small" id="buyspares" ${most >= 0.2 ? "" : `disabled title="The hold is full"`}>${buyLabel(Math.max(0.2, start), price)}</button></p>`; })() : `<p class="note">Sold at starports.</p>`}
     <h3>Running costs, every four weeks</h3>
@@ -3698,20 +3745,20 @@ function engineering(): () => void {
     } else if (el.id === "paymaint") {
       const next = payMaintenance(game!); if (next) writeGame(next);
     } else if (el.id === "overhaul") {
-      const cost = Math.round((maintState(game!).owed || upkeepCost(game!)) * sur);
+      const cost = Math.round((maintState(game!).owed || upkeepCost(game!)) * surYard);
       if (!confirm(`Overhaul the ship here?
 
 Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthing is charged weekly meanwhile).`)) return;
-      const next = overhaul(game!, sur); if (next) writeGame(next);
+      const next = overhaul(game!, surYard); if (next) writeGame(next);
     } else if (el.id === "buyspares") {
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#sparetons")!.value) * 10) / 10;
-      const next = buySpares(game!, t, free, sur); if (next) writeGame(next);
+      const next = buySpares(game!, t, free, surSpares); if (next) writeGame(next);
     } else if (el.id === "yardrepair") {
-      const hullOnly = fixes === "hull", q = yardRepairQuote(game!, sur, hullOnly);
+      const hullOnly = fixes === "hull", q = yardRepairQuote(game!, surYard, hullOnly);
       if (!confirm(`Have ${yardName} repair the ship${hullOnly ? "'s hull" : ""}?
 
 Cr${q.cost.toLocaleString()}, and ${hoursText(q.hours)} in the yard.`)) return;
-      const next = yardRepair(game!, sur, hullOnly, yardName); if (next) writeGame(next);
+      const next = yardRepair(game!, surYard, hullOnly, yardName); if (next) writeGame(next);
     } else if (el.dataset.softrun) {
       const [pkg, on] = el.dataset.softrun.split(":");
       writeGame(setSoftwareOn(game!, pkg as ForSale, on === "1"));

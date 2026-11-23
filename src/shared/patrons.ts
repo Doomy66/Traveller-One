@@ -26,7 +26,8 @@
 import { parsecs, dayOf, type Universe, type World } from "./universe";
 import { addDays, type GameState, type Lot } from "./game";
 import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
-import { dice, dmFor, codesOf, canTrade, cargoTons, TIP_DM, tipDM } from "./trade/market";
+import { dice, dmFor, codesOf, canTrade, cargoTons, periodOf, TIP_DM, tipDM } from "./trade/market";
+import { portEvent, type PortEvent } from "./ports";
 export { TIP_DM, tipDM };
 import { hasHiddenBase } from "./corsair";
 import { SHIP } from "./ship";
@@ -38,7 +39,7 @@ export const CONTACT_DAYS = 28;
 export const OVERHEARD = 1 / 3;
 export const WORK_TARGET = 8;
 
-export type RumourKind = "market" | "base";
+export type RumourKind = "market" | "base" | "port";
 
 export interface Rumour {
   id: string;
@@ -184,13 +185,26 @@ function baseRumour(u: Universe, here: World, d: Dice, date: string, found: Read
     text: `Corsairs are said to come and go from somewhere in the ${w.name} system: a hidden base, for a ship whose sensors look hard enough.` };
 }
 
-/** A rumour, rolled from `seed`: a market tip, or (one in three) a corsair base. */
+/** What is going on at a starport round here (2 jumps) this period (ports.ts): true, and good until the period ends. */
+function portRumour(u: Universe, here: World, d: Dice, date: string): Rumour | null {
+  const reach = Math.max(1, SHIP.jump) * 2, period = periodOf(date);
+  const near = u.worlds.filter((w) => w !== here && canTrade(w) && parsecs(here, w) <= reach)
+    .map((w) => ({ w, e: portEvent(w, period) })).filter((x): x is { w: World; e: PortEvent } => !!x.e);
+  if (!near.length) return null;
+  const { w, e } = pick(d, near);
+  const until = addDays(date, (period + 1) * 28 - 1 - dayOf(date));
+  return { id: `${here.at}|${date}|p${w.at}|${period}`, heard: date, where: here.name, kind: "port", about: w.at, until,
+    text: `${e.name} at ${w.name}'s starport: ${e.text}.` };
+}
+
+/** A rumour, rolled from `seed`: a market tip, or (one in three) a corsair base, or (one in six) news of a port. */
 export function rumourAt(u: Universe, g: GameState, here: World, seed: string): Rumour | null {
   const d = dice(seed, "rumour");
   const found = new Set((g.ship.corsairs ?? []).map((c) => c.at));
   const heard = new Set((g.ship.rumours ?? []).map((r) => r.about));
   for (let i = 0; i < 4; i++) {
-    const r = d.d6() <= 2 ? baseRumour(u, here, d, g.date, found) : marketRumour(u, here, d, g.date);
+    const k = d.d6();
+    const r = k <= 2 ? baseRumour(u, here, d, g.date, found) : k === 3 ? portRumour(u, here, d, g.date) ?? marketRumour(u, here, d, g.date) : marketRumour(u, here, d, g.date);
     if (r && !heard.has(r.about)) return r;
   }
   return null;

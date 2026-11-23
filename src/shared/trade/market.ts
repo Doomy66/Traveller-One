@@ -45,6 +45,7 @@ import { trafficOf } from "../traffic";
 import { arrivalsAt } from "../lanes";
 import { advisoryDM, authorityOf, lawNow, portSecurityOf, withLaw } from "../law";
 import { atCorsairBase } from "../corsair";
+import { goodsFactor, portPriceDM, nexusBulkDM, portEffects, freeportFindDM, newMarketTo, nexusLotTimes } from "../ports";
 
 // ---- Dice, seeded -------------------------------------------------------------
 
@@ -222,6 +223,8 @@ export function marketOf(w: World, period: number, bought: Record<string, number
       const roll = q.roll(good.tons.dice) + (pop <= 3 ? -3 : pop >= 9 ? 3 : 0);
       tons += Math.max(0, roll) * good.tons.times;
     }
+    // The port's feature and event (ports.ts): a makeshift port's half, a boom's double, neglect's quarter...
+    tons = Math.round(tons * goodsFactor(w, period, good.available === "all", port));
     const taken = bought[`${at}|${period}|bought|${d66}`] ?? 0;
     // Sold out to the ship, it stays on the list with none left.
     if (tons > taken || taken) out.push({ good, tons: Math.max(0, tons - taken) });
@@ -311,13 +314,13 @@ export function saleDM(u: Universe, w: World, good: Good, dealer: Dealer): numbe
 /** What the supplier asks at a starport (portAt), % of base. `tip`: a market tip's DM (patrons.ts). */
 export function purchasePct(u: Universe, w: World, period: number, good: Good, dealer: Dealer, port = w.at, tip = 0): number {
   const r = dice(port, period, "buy", good.d66).roll(3);
-  return pctFor(PURCHASE_PCT, r + purchaseDM(u, w, good, dealer) + tip);
+  return pctFor(PURCHASE_PCT, r + purchaseDM(u, w, good, dealer) + tip + portPriceDM(w, period, good.d66, good.available === "all", "buy", port));
 }
 
 /** What a buyer offers at a starport (portAt), % of base. `tip`: a market tip's DM (patrons.ts). */
 export function salePct(u: Universe, w: World, period: number, good: Good, dealer: Dealer, port = w.at, tip = 0): number {
   const r = dice(port, period, "sell", good.d66).roll(3);
-  return pctFor(SALE_PCT, r + saleDM(u, w, good, dealer) + tip);
+  return pctFor(SALE_PCT, r + saleDM(u, w, good, dealer) + tip + portPriceDM(w, period, good.d66, good.available === "all", "sell", port));
 }
 
 /** The DM a market tip gives on the roll it is about (house rule, patrons.ts: rumours worth acting on). */
@@ -470,7 +473,7 @@ export function buy(g: GameState, u: Universe, w: World, crew: readonly CrewMemb
   if (tons > offer.tons) throw new Error(`The supplier has only ${offer.tons} tons.`);
   if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`);
   const dealer = dealerAt(g, w, crew, port);
-  const perTon = Math.round(offer.good.base * purchasePct(u, w, period, offer.good, dealer, port, tipDM(g, w, d66, "buy")) / 100);
+  const perTon = Math.round(offer.good.base * purchasePct(u, w, period, offer.good, dealer, port, tipDM(g, w, d66, "buy") + nexusBulkDM(w, tons, port)) / 100);
   const cost = Math.round(perTon * tons * (1 + dealer.cut));
   if (cost > g.ship.credits) throw new Error(`That costs Cr${cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
   const market = prune(g.ship.market ?? {}, period);
@@ -617,6 +620,10 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
   // Worlds the ship can reach in one jump (FREIGHT_JUMPS).
   const reach = Math.max(1, SHIP.jump);
   const fuel = fuelPlanFor(g);
+  // The port's feature and this period's event (ports.ts); a corsair base has neither.
+  const fx = portEffects(here, period, base ? `${here.at}/base` : here.at);
+  const near = u.worlds.filter((w) => w !== here && canTrade(w) && parsecs(here, w) <= reach * FREIGHT_JUMPS).map((w) => w.at);
+  const newMarket = base ? new Set<string>() : newMarketTo(here, period, near);
   return u.worlds
     .filter((w) => w !== here && canTrade(w))
     .map((w) => ({ w, pc: parsecs(here, w) }))
@@ -630,22 +637,33 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
     .map(({ w, pc, course }) => {
       // Paid jump by jump at the book's rate for each jump's parsecs (CRB p239: "for a single jump"), added up.
       const legs = course.slice(1).map((s, i) => parsecs(course[i]!, s));
-      const rate = legs.reduce((t, l) => t + FREIGHT_RATE[Math.min(6, Math.max(1, l))]!, 0);
+      // A new market (ports.ts, event 10): three times the freight there, paying 2D x 5% over the rate.
+      const opened = newMarket.has(w.at);
+      const rate = Math.round(legs.reduce((t, l) => t + FREIGHT_RATE[Math.min(6, Math.max(1, l))]!, 0) * (opened ? 1 + fx.bonus / 100 : 1));
       const d = dice(here.at, w.at, period, "freight");
       const btn = btnOf(here, w, pc);
-      // The broker's Average (8+) check, its Effect a DM to the traffic.
-      const effect = d.roll(2) + finder.dm + moraleDM(g) - 8;
+      // The broker's Average (8+) check, its Effect a DM to the traffic; the port's DMs to finding freight (ports.ts).
+      const effect = d.roll(2) + finder.dm + moraleDM(g) - 8 + fx.freightDM + (base ? 0 : freeportFindDM(here, period, w.at));
       const traffic = hereDM + freightWorldDM(w.profile.population, w.profile.starport, w.profile.tech, w.zone) - (pc - 1) + routeTrafficDM(btn) + fame(g);
       // The book's major, minor and incidental lots, rolled as it says, then simply added up:
       // the ship takes as many tons as it wants of the total.
       const lots: FreightLot[] = [];
       for (const size of ["major", "minor", "incidental"] as LotSize[]) {
         const s = LOTS[size];
-        const n = d.roll(freightLotDice(d.roll(2) + effect + s.dm + traffic));
+        // The port's (ports.ts): more lots at a trade nexus or in a boom, three times as many to a new market; bigger
+        // ones at an industrial port or a nexus (1D times each), smaller at a makeshift port or a launch facility.
+        const rolled = d.roll(freightLotDice(d.roll(2) + effect + s.dm + traffic));
+        const n = Math.round(rolled * fx.freightLots * (opened ? 3 : 1));
         for (let i = 0; i < n; i++) {
-          const tons = d.roll(s.dice) * s.times;
-          lots.push({ id: `${here.at}>${w.at}|${period}|${size}|${i}`, size, tons, fee: rate * tons });
+          const id = `${here.at}>${w.at}|${period}|${size}|${i}`;
+          const tons = Math.max(1, Math.round(d.roll(s.dice) * s.times * fx.freightTons * (fx.nexus ? nexusLotTimes(id) : 1)));
+          lots.push({ id, size, tons, fee: rate * tons });
         }
+      }
+      // An industrial port always has freight: a major lot at least.
+      if (fx.alwaysFreight && !lots.length) {
+        const id = `${here.at}>${w.at}|${period}|major|0`, tons = Math.round(d.roll(LOTS.major.dice) * LOTS.major.times * fx.freightTons);
+        lots.push({ id, size: "major", tons, fee: rate * tons });
       }
       const freight = Math.max(0, lots.reduce((t, l) => t + l.tons, 0) - (taken[freightKey(here, w, period)] ?? 0));
       // Mail: 2D + the traffic DM banded + armed + low tech + SOC, on 12+.
@@ -657,14 +675,15 @@ export function routesFrom(u: Universe, here: World, g: GameState, crew: readonl
       const pd = dice(here.at, w.at, period, "passengers");
       const pTraffic = findingEffect(crew, pd.roll(2)) + moraleDM(g) + Math.max(0, stewardSkill(crew))
         + (base ? passengerWorldDM(1, "X", here.zone) : passengerWorldDM(here.profile.population, here.profile.starport, here.zone))
-        + passengerWorldDM(w.profile.population, w.profile.starport, w.zone) - (pc - 1) + routeTrafficDM(btn) + fame(g);
+        + passengerWorldDM(w.profile.population, w.profile.starport, w.zone) - (pc - 1) + routeTrafficDM(btn) + fame(g) + fx.passengerDM;
       // The ship's name with passengers counts with those who pay for service: high and middle.
       const rep = paxRepDM(g);
       const wanting = trafficFor(pTraffic, (n) => pd.roll(n), { high: rep, middle: rep });
       const passengers = {} as Record<Passage, number>, fares = {} as Record<Passage, number>;
       for (const p of PASSAGES) {
         // At a corsair base, a quarter of what the roll gives: few go there to travel on.
-        passengers[p] = Math.max(0, (base ? Math.floor(wanting[p] / 4) : wanting[p]) - (taken[paxKey(here, w, period, p)] ?? 0));
+        // The port's (ports.ts): three times as many at a passenger port, twice in a boom, half at a launch facility.
+        passengers[p] = Math.max(0, (base ? Math.floor(wanting[p] / 4) : Math.round(wanting[p] * fx.passengers)) - (taken[paxKey(here, w, period, p)] ?? 0));
         // A fare for each jump on the way (CRB p238: the cost "is for a single jump").
         fares[p] = legs.reduce((t, l) => t + fareFor(p, l), 0);
       }

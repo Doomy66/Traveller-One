@@ -113,6 +113,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Passengers:</b> high and middle passage need a stateroom each and enough stewards; basic passengers
         double up or bed down in the hold; low passengers go in low berths. Good service builds the ship's name with
         passengers, and late arrivals or poor service cost it.</li>
+        <li><b>The starport:</b> some ports have a feature of their own for good (a trade nexus, a freeport, a passenger
+        or industrial port, one short of a service...), listed with the port's details. Some have something going on
+        for the four-week period (a boom, a traffic surge, a clampdown, piracy in the region...), shown on Broker while
+        you are in the system, and sometimes heard of as a rumour. Each changes the goods, freight, passengers, prices
+        or security there, as it says.</li>
         <li><b>Shipyard</b> (class A and B ports): buy another ship, trading this one in.</li>
         <li><b>Contacts:</b> on top, ask round the startown for work and rumours (Carouse or Streetwise, 1D hours): a
         rumour, and on a good result a patron with a well-paid job. Rumours are sometimes overheard on arriving, and
