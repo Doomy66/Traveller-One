@@ -91,6 +91,53 @@ export function spendShares(g: GameState, paidOff = false): { state: GameState; 
   return spent ? { state: { ...g, ship: { ...g.ship, pooled, spentShares, ...(paidOff ? { paidShares } : {}) } }, spent } : { state: g, spent: 0 };
 }
 
+/** A crew member's stake in the paid-off ship (ship.paidShares), in shares: 0 before it is paid off, or with none. */
+export function stakeOf(g: GameState, m: CrewMember): number {
+  return g.ship.paidShares?.[memberKey(m)] ?? 0;
+}
+
+/**
+ * Whether a crew member can leave the ship (the user's rule, 22 November 2026): anyone can, but a stakeholder in the
+ * paid-off ship is paid out Cr1,000,000 a share as they go, and can't go until the account holds it. `owed` is what
+ * others leaving at the same time take first.
+ */
+export function canLeave(g: GameState, m: CrewMember, owed = 0): boolean {
+  return stakeOf(g, m) * SHARE_CR <= Math.max(0, g.ship.credits) - owed;
+}
+
+/**
+ * Someone killed (the user's rules, 22 November 2026). Their ship shares: before the ship is paid off, they go to its
+ * additional shares, so the loan stays where it was; once it is paid off (`paidOff`), they simply go, the stake in it
+ * with no one to pay it to, and the shares counted drop by theirs. Their pooled credits stay in the account as the
+ * ship's own (their units become the ship's), so no one takes them out. No one is paid out for either.
+ */
+export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidOff: boolean): GameState {
+  if (!dead.length) return g;
+  const paidShares = { ...(g.ship.paidShares ?? {}) }, pooled = { ...(g.ship.pooled ?? {}) };
+  let moved = 0, lapsed = 0, units = 0, cr = 0;
+  for (const m of dead) {
+    const key = memberKey(m), h = pooled[key];
+    if (!paidOff) moved += sharesLeft(g, m);
+    else lapsed += paidShares[key] ?? 0;
+    delete paidShares[key];
+    if (h) { units += h.units; cr += worth(g, h); delete pooled[key]; }
+  }
+  const names = dead.map((m) => m.name).join(" and ");
+  const lines = [
+    ...(moved ? [`${g.date} ${names}'s ${moved} ship share${moved === 1 ? "" : "s"} went to the ship's additional shares.`] : []),
+    ...(lapsed ? [`${g.date} ${names}'s stake of ${lapsed} ship share${lapsed === 1 ? "" : "s"} in the paid-off ship lapses: no one is paid out for it.`] : []),
+    ...(units ? [`${g.date} ${names}'s part of the pooled account, Cr${cr.toLocaleString()}, stays in it as the ship's own.`] : []),
+  ];
+  return {
+    ...g, ship: {
+      ...g.ship, paidShares, pooled,
+      ...(units ? { fundUnits: (g.ship.fundUnits ?? 0) + units } : {}),
+      ...(moved ? { extraShares: Math.max(0, Math.round(g.ship.extraShares ?? 0)) + moved } : {}),
+      ...(lines.length ? { log: [...lines, ...(g.ship.log ?? [])].slice(0, 500) } : {}),
+    },
+  };
+}
+
 /** Ship shares pooled by the crew. */
 export function crewPooledShares(g: GameState): number {
   return Object.values(g.ship.pooled ?? {}).reduce((s, h) => s + h.shares, 0);

@@ -54,7 +54,8 @@ export const nobody = (skill: string): Hand => ({ name: "nobody", skill, level: 
 export function bestHand(crew: readonly CrewMember[], ways: Way | readonly Way[]): Hand {
   const list: readonly Way[] = Array.isArray(ways) ? ways : [ways as Way];
   let best: Hand | null = null;
-  for (const m of crew) for (const w of list) { const h = handOf(m, w); if (!best || h.dm > best.dm) best = h; }
+  // Anyone refusing duty (crew.ts refusing: a shareholder who can't be paid out) makes no checks for the ship.
+  for (const m of crew) if (!m.refusing) for (const w of list) { const h = handOf(m, w); if (!best || h.dm > best.dm) best = h; }
   return best ?? nobody(list[0]!.skill);
 }
 

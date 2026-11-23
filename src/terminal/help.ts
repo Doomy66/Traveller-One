@@ -117,6 +117,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         opens it in your browser.</li>
         <li>Who rolls a check is the best of those holding the post for it, or anyone aboard if nobody does. Who sits
         at which console is set under "Who sits where".</li>
+        <li><b>Ship shares:</b> once the ship is paid off, anyone leaving is paid Cr1,000,000 for each share they hold
+        in her. If the account can't pay it, they can't be let go or replaced; if they want to walk off, they stay
+        aboard refusing duty, on full pay, until a starport where it can. If someone is killed, their shares go to the
+        ship's additional shares (once she's paid off, they simply lapse), and their pooled credits stay in the
+        account.</li>
         <li><b>Pay</b> falls due every four weeks. Unpaid crew are unhappy, which makes all their checks harder, and
         they may walk off at the next starport.</li>
         <li><b>Wounds:</b> after a fight the best medic gives first aid. The wounded heal day by day, faster with

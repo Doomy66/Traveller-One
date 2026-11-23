@@ -53,7 +53,7 @@ import { dayOf, savedWorldOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
 import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, SPARE_SEATS, bridgeForShip, bridgeOf } from "../shared/bridges";
-import { SHARE_CR, syncPooled, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey, moveFunds } from "../shared/funds";
+import { SHARE_CR, syncPooled, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey, moveFunds, stakeOf, canLeave, estateOfTheDead } from "../shared/funds";
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
@@ -657,6 +657,10 @@ function standDown(g: GameState): GameState {
   const hits = c?.ships.player.injuries ?? [];
   if (hits.length) {
     const w = applyWounds(crew, hits, after.date);
+    // The dead's ship shares go to the ship's additional shares (once it is paid off, they just go), and their pooled
+    // credits stay as the ship's (funds.ts).
+    const left = new Set(w.crew.map(memberKey));
+    after = estateOfTheDead(after, crew.filter((m) => !left.has(memberKey(m))), mortgageState(after).paidOff);
     // First aid as the fight ends (injury.ts): once for each of the wounded.
     const fa = firstAid(w.crew, hits, after.date, () => Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2);
     const r = { crew: fa.crew, lines: [...w.lines, ...fa.lines] };
@@ -2745,6 +2749,8 @@ function office(): () => void {
   };
   // Hiring needs a port: docked at the highport or down at a starport.
   const atPort = g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site);
+  /** Letting a member go (or replacing them in their only role): a port, and their stake in the ship paid out (funds.ts). */
+  const goOnly = (m: CrewMember, leaves: boolean) => (leaves && !canLeave(g, m) ? `disabled title="${esc(cantGo(g, m))}"` : portOnly);
   const portOnly = atPort ? "" : "disabled title=\"Only at a starport: docked at the highport or landed\"";
   const extraRoles = g.ship.extraRoles ?? [];
   const roster = rosterOf(crew, extraRoles);
@@ -2806,14 +2812,14 @@ function office(): () => void {
         const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
         return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
-          <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${portOnly}>Replace</button>${remove}</div></td></tr>`;
+          <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${goOnly(m, rolesOf(m).length <= 1)}>Replace</button>${remove}</div></td></tr>`;
       }).join("")}
       ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No role: assign them to one above, or let them go at a starport</td></tr>` : ""}
       ${roster.spare.map((i) => {
         const m = crew[i]!;
         return `<tr data-i="${i}" class="spare"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
-          <td class="num"><button type="button" class="small" data-letgo="${i}" ${portOnly}>Let go</button></td></tr>`;
+          <td class="num"><button type="button" class="small" data-letgo="${i}" ${goOnly(m, true)}>Let go</button></td></tr>`;
       }).join("")}
       <tr><td colspan="6"><b>Payroll</b></td><td class="num"><b>${pay.toLocaleString()}</b></td><td></td></tr></table>
     <p><select id="addrole">${standardRoles().map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select>
@@ -2935,6 +2941,8 @@ function office(): () => void {
       // The one hired leaves the list. Replacing someone: if this was their only role they leave, and stay at the
       // port looking for a berth; if they have others, they keep those and only lose this one.
       const keeps = m && rolesOf(m).length > 1;
+      // A stakeholder in the paid-off ship goes only if the account can pay out their shares (funds.ts canLeave).
+      if (m && !keeps && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
       writePool(key, [...list.filter((c) => c !== who), ...(m && !keeps ? [m] : [])]);
       crew = i === null ? [...crew, who] : keeps ? [...crew.map((x, j) => (j === i ? takeRole(x, post) : x)), who] : crew.map((x, j) => (j === i ? who : x));
       writeCrew(g.ship.crewSeed, crew);
@@ -3021,6 +3029,7 @@ function office(): () => void {
     if (btn?.dataset.letgo) {
       // Let go at the port: they take their pooled funds and look for a berth here.
       const i = Number(btn.dataset.letgo), m = crew[i]!;
+      if (!canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
       // Someone with no role just leaves; anyone else looks for a berth here in their old line of work.
       if (!m.post) { crew = crew.filter((_, j) => j !== i); writeCrew(g.ship.crewSeed, crew); poolFunds(); show("office"); return; }
       void applicantsFor(m.post).then(({ key, list }) => {
@@ -3973,7 +3982,8 @@ const healTick = () => {
 
 /** A wounded member's state, for the crew list: what's left of STR, DEX and END. */
 /** A crew member away as a prize crew (marque.ts), for the crew list. */
-const awayText = (m: CrewMember) => (m.away ? `<span class="m">aboard the prize ${esc(m.away)}: off the bridge and out of fights until she is delivered</span>` : "");
+const awayText = (m: CrewMember) => (m.away ? `<span class="m">aboard the prize ${esc(m.away)}: off the bridge and out of fights until she is delivered</span>` : "")
+  + (m.refusing ? `<span class="m loss">wants to leave (since ${esc(m.refusing)}) but can't be paid out: refusing duty, on full pay</span>` : "");
 
 const woundText = (m: CrewMember) => {
   if (!m.wounds) return "";
@@ -3991,7 +4001,8 @@ const deliverHere = () => {
     game = berthed;
     writeGame(berthed);
     const b1 = berthed.ship.berth;
-    if (b1 && typeof b1 === "object" && b1.at !== prevAt) walkOff();
+    // Arriving at a starport: those refusing duty go if their shares can now be paid out; then the unpaid may walk off.
+    if (b1 && typeof b1 === "object" && b1.at !== prevAt) { refusersLeave(); walkOff(); }
   }
   const next = deliver(game, universe);
   if (next) { game = next; writeGame(next); }
@@ -4051,15 +4062,47 @@ const walkOff = () => {
     const r = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
     return Math.floor(r() * 6) + 1 + Math.floor(r() * 6) + 1;
   };
-  const leaving = crew.filter((m) => crewLeaves(roll2d(m), months));
-  if (!leaving.length) return;
-  const here = hereOf(universe, game).name;
-  crew = crew.filter((m) => !leaving.includes(m));
-  writeCrew(game.ship.crewSeed, crew);
-  const lines = leaving.map((m) => `${game!.date} ${m.name} (${rolesText(m)}) walked off at ${here}: ${months} months' pay owed.`);
-  game = { ...game, ship: { ...game.ship, log: [...lines, ...(game.ship.log ?? [])].slice(0, 500) } };
+  const wanting = crew.filter((m) => crewLeaves(roll2d(m), months));
+  if (!wanting.length) return;
+  settleLeavers(wanting, `${months} months' pay owed`);
+};
+
+/**
+ * Crew who want to leave (walking off unpaid, or having asked before), at a starport. They go, taking what they
+ * pooled, unless they hold a stake in the paid-off ship the account can't pay out (the user's rule, 22 November
+ * 2026): then they stay aboard refusing duty, still drawing their pay, until it can (crew.ts refusing).
+ */
+const settleLeavers = (wanting: readonly CrewMember[], why: string) => {
+  if (!game || !universe) return;
+  const g = game, here = hereOf(universe, g).name;
+  const going: CrewMember[] = [], staying = new Map<CrewMember, CrewMember>();
+  let owed = 0;
+  for (const m of wanting) {
+    if (canLeave(g, m, owed)) { going.push(m); owed += stakeOf(g, m) * SHARE_CR; }
+    else if (!m.refusing) staying.set(m, { ...m, refusing: g.date });
+  }
+  if (!going.length && !staying.size) return;
+  crew = crew.filter((m) => !going.includes(m)).map((m) => staying.get(m) ?? m);
+  writeCrew(g.ship.crewSeed, crew);
+  const lines = [
+    ...going.map((m) => `${g.date} ${m.name} (${rolesText(m)}) ${m.refusing ? `left at ${here}, the account able to pay out their ship shares at last` : `walked off at ${here}: ${why}`}.`),
+    ...[...staying.keys()].map((m) => `${g.date} ${m.name} (${rolesText(m)}) wants to leave (${why}), but the account can't pay out their ${stakeOf(g, m)} ship share${stakeOf(g, m) === 1 ? "" : "s"} (Cr${(stakeOf(g, m) * SHARE_CR).toLocaleString()}): they stay aboard, refusing duty, on full pay, until it can.`),
+  ];
+  game = { ...g, ship: { ...g.ship, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, 500) } };
   writeGame(game);
   poolFunds();
+};
+
+/** Those refusing duty, at a starport: they go if the account can now pay out their stake in the ship. */
+const refusersLeave = () => {
+  const waiting = crew.filter((m) => m.refusing);
+  if (waiting.length) settleLeavers(waiting, "still wanting to leave");
+};
+
+/** Why a stakeholder can't be let go or replaced: their shares, and what the account holds. */
+const cantGo = (g: GameState, m: CrewMember) => {
+  const n = stakeOf(g, m);
+  return `${m.name} can't be let go: their ${n} ship share${n === 1 ? "" : "s"} in the paid-off ship must be paid out as they leave, Cr${(n * SHARE_CR).toLocaleString()}, and the account holds Cr${Math.max(0, Math.round(g.ship.credits)).toLocaleString()}.`;
 };
 
 /** Bring the crew's pooled benefits into line with who is aboard and the settings. */

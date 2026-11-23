@@ -522,7 +522,8 @@ export function playerShip(designText: string, name: string, crew: readonly Crew
   // Anyone already out cold from old wounds takes no duty; they are still aboard, and can be hurt again.
   // Anyone away aboard a prize (marque.ts) is not in the fight.
   const here = crew.filter((m) => !m.away);
-  const standing = here.filter((m) => !unconscious(m)), out = here.filter((m) => unconscious(m)).map((m) => m.name);
+  // Anyone refusing duty (crew.ts refusing) is aboard, and can be hurt, but takes no part.
+  const standing = here.filter((m) => !unconscious(m) && !m.refusing), out = here.filter((m) => unconscious(m)).map((m) => m.name);
   const ship: CombatShip = {
     ...base, crew: { ...playerCrew(standing, base.mounts.length), aboard: here.length }, people: here.map((m) => m.name), injuries: [],
     roster: rosterOf(here, standing), ...(out.length ? { down: out } : {}),

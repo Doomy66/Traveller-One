@@ -36,6 +36,12 @@ const DESIGNER_POSTS: Readonly<Record<string, string>> = {
 export interface CrewMember {
   /** Aboard a prize as her prize crew (marque.ts): the prize's name. Off the bridge and out of fights until she is delivered. */
   away?: string;
+  /**
+   * Wants to leave the paid-off ship but can't: the account can't pay out their stake in it (funds.ts canLeave). The
+   * date they asked. They do no duties (no checks, no console, no part in a fight) but still draw their pay, and go
+   * at the next starport the account can pay them out at.
+   */
+  refusing?: string;
   /** Their main role, "" if they hold none (crew can be aboard without one). */
   post: string;
   postName: string;
