@@ -29,6 +29,7 @@ import { skimRun } from "../shared/skimming";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
 import { logLine } from "./logicons";
+import { watchActIcons } from "./acticons";
 import { mountCombat, type CombatView } from "./combatview";
 import { hostileFor, foeOf, type FoeId } from "../shared/combat/foes";
 import { startPirates, startAttack, startTraining, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart, type Training } from "../shared/combat/game";
@@ -139,6 +140,8 @@ for (const s of STATIONS) {
   b.addEventListener("click", () => show("settings"));
   tabs.append(b);
 }
+// Each big action button's icon, by what it does (acticons.ts).
+watchActIcons(document.body);
 
 /** The player changed station here: show it, and turn the bridge view to its console. */
 function switchTo(id: StationId): void {
@@ -785,20 +788,20 @@ function astrogation(): () => void {
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
                  <details class="why"><summary>Why?</summary><p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes up to an hour (1D × 10 minutes). Its Effect carries into the jump's check (a task chain).</p></details>`
               : !isClear
-                ? `<button type="button" class="act" disabled>Inside the jump shadow</button>
+                ? `<button type="button" class="act" data-icon="✨" disabled>Inside the jump shadow</button>
                    <p class="note">Plotted. Travel clear of the jump shadows first, at Piloting.</p>`
                 : game!.ship.busy
-                  ? `<button type="button" class="act" disabled>Busy: ${esc(busyText(game!))}</button>`
+                  ? `<button type="button" class="act" data-icon="✨" disabled>Busy: ${esc(busyText(game!))}</button>`
                 : !enough
-                  ? `<button type="button" class="act" disabled>Not enough fuel: need ${need} t</button>`
+                  ? `<button type="button" class="act" data-icon="✨" disabled>Not enough fuel: need ${need} t</button>`
                 : game!.ship.combat
-                  ? `<button type="button" class="act" disabled>Red alert: jump from Sensors</button>
+                  ? `<button type="button" class="act" data-icon="✨" disabled>Red alert: jump from Sensors</button>
                      <p class="note">In a fight, the jump is made from the Sensors station's Actions step (Astrogation and Engineer, each 10+).</p>`
                 : !jumpDriveWorks(game!)
-                  ? `<button type="button" class="act" disabled>Jump drive disabled</button>
+                  ? `<button type="button" class="act" data-icon="✨" disabled>Jump drive disabled</button>
                      <p class="note">Poor maintenance broke it. Repair it at Engineering.</p>`
                 : jumpPowerShort(game!)
-                  ? `<button type="button" class="act" disabled>Not enough power</button>
+                  ? `<button type="button" class="act" data-icon="✨" disabled>Not enough power</button>
                      <p class="note">${esc(jumpPowerShort(game!)!)}. Repair the power plant at Engineering.</p>`
                   : `<button type="button" class="act" id="jump">Jump to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button>
                    <details class="why"><summary>Why?</summary><p class="note">${(() => {
@@ -938,7 +941,7 @@ function systemBrowser(w: World): () => void {
           ${sel.diameterKm ? `<dt>Diameter</dt><dd>${kmLabel(sel.diameterKm)}</dd>` : ""}
           ${p ? `<dt>Port</dt><dd>${p}</dd>` : ""}
           ${moons.length ? `<dt>Moons</dt><dd>${moons.map((m) => esc(m.name)).join(", ")}</dd>` : ""}
-          ${sel.kind === "giant" ? `<dt>Fuel</dt><dd>can be skimmed</dd>` : ""}</dl>`;
+          ${sel.kind === "giant" ? `<dt>Fuel</dt><dd>can be skimmed</dd>` : ""}${scannedRow(sel)}</dl>`;
     })() : `<p class="note">Click a world, gas giant or moon for what is there.</p>`;
     side.innerHTML = `<h2>Piloting</h2>
       <div class="event"><p class="world"><b>Viewing ${esc(w.name)}</b> <span class="m">${w.at} · ${esc(subsectorOfWorld(u, w))} · ${parsecs(here, w)} pc away</span></p>
@@ -961,6 +964,16 @@ function systemBrowser(w: World): () => void {
   render(null);
   // No ship in this system: none is drawn, and no line to the body picked.
   return mountSystemView(view, system, bodies, { onSelect: render });
+}
+
+/**
+ * A body's detailed scan (scan.ts), on Piloting's panel for it or for the ship where she is (`named`, the body named):
+ * when, if it has been scanned; nothing if not.
+ */
+function scannedRow(b: Body, named = false): string {
+  const g = game!, s = b.seed ? lastScan(g.ship.scans, b.seed, g.date) : null;
+  if (!s?.ok) return "";
+  return `<dt>Scanned</dt><dd>${named ? `${esc(b.name)}, ` : ""}${s.date} <span class="m">${s.holds ? `settlements on the Planet map until ${s.until}` : "out of date now"}</span></dd>`;
 }
 
 function piloting(): () => void {
@@ -1030,9 +1043,9 @@ function piloting(): () => void {
   const wildHtml = (b: Body): string => {
     const w = wildWater(b, system, !(b.main && portFeature(here)?.lacks === "fuel"));
     if (!w) return "";
-    if ("why" in w) return `<button type="button" class="act" disabled title="${esc(w.why)}">Land for wild refuelling</button><p class="note">${esc(w.why)}.</p>`;
+    if ("why" in w) return `<button type="button" class="act" disabled title="${esc(w.why)}">Wild refuelling: land on ${esc(b.name)}</button><p class="note">${esc(w.why)}.</p>`;
     const ice = w.kind === "ice", n = ftu();
-    return `${go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, "Land for wild refuelling")}
+    return `${go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Wild refuelling: land on ${esc(b.name)}${ice ? "'s ice" : ""}`)}
       <p class="note">${ice ? `Land out on ${esc(b.name)}'s frozen sea and melt the ice: about ${Math.round(3.5 * n)} t an hour (1D an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`
         : `Land on dry ground at the shoreline and pump water aboard: about ${6 * n} t an hour (3D3 an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`}, unrefined. Setting down on unprepared ground is an Average (8+) Pilot check, its Effect on the Wilderness Landing table (Companion p92): a bad one tilts the ship, hurts the crew, or crashes her.</p>`;
   };
@@ -1041,7 +1054,7 @@ function piloting(): () => void {
   const wildHere = (b: Body | null | undefined) => {
     if (!b || (loc.mode === "landed" && loc.site && loc.body === b.key)) return "";
     const ice = (wildWater(b, system, !(b.main && portFeature(here)?.lacks === "fuel")) as { kind: string }).kind === "ice";
-    return go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Land for wild refuelling on ${esc(b.name)}${ice ? "'s ice" : ""}`);
+    return go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Wild refuelling: land on ${esc(b.name)}${ice ? "'s ice" : ""}`);
   };
   const canLand = (b: Body) => {
     if (!portOf(b)) return false;
@@ -1076,6 +1089,7 @@ function piloting(): () => void {
         <dt>From ship</dt><dd>${dist < 1 ? "here" : kmLabel(dist)}</dd>
         ${moons.length ? `<dt>Moons</dt><dd>${moons.map((m) => esc(m.name)).join(", ")}</dd>` : ""}
         ${b.kind === "giant" ? `<dt>Fuel</dt><dd>can be skimmed</dd>` : ""}
+        ${scannedRow(b)}
       </dl>
       ${actions}`;
   };
@@ -1124,7 +1138,7 @@ function piloting(): () => void {
   const courtHtml = ct ? `<div class="event court"><p class="world"><b>Before ${esc(ct.where)}'s court</b></p>
     <p>${ct.id.endsWith("|piracy") ? `${esc(ct.how)}, for ${esc(ct.what)}. Piracy: ${esc(ct.roll)}.` : `${esc(ct.how)} and found ${esc(ct.what)}, now seized. Smuggling: ${esc(ct.roll)}.`}</p>
     <p>${ct.options.length > 1 ? "The court lets us choose:" : "The sentence:"}</p>
-    ${ct.options.map((s, i) => `<button type="button" class="${s.k === "fine" || s.k === "dismissed" || s.k === "exile" || s.k === "prison" ? "act" : "small danger"}" data-serve="${i}" ${trip ? "disabled title=\"Heard once the ship has stopped\"" : ""}>${esc(sentenceText(s, ct.where))}</button>`).join(" ")}
+    ${ct.options.map((s, i) => `<button type="button" class="${s.k === "fine" || s.k === "dismissed" || s.k === "exile" || s.k === "prison" ? "act" : "small danger"}" data-icon="⚖️" data-serve="${i}" ${trip ? "disabled title=\"Heard once the ship has stopped\"" : ""}>${esc(sentenceText(s, ct.where))}</button>`).join(" ")}
     ${ct.options.some((s) => s.k === "fine" && s.cr > g.ship.credits) ? `<p class="note">A fine the account can't cover leaves it overdrawn.</p>` : ""}</div>` : "";
   const hereActions = courtHtml + eventHtml + (trip ? `
     <p class="world"><b>${esc(manoeuvre(trip, bodies) ?? `Under way to ${destination(trip.to, bodies)}`)}</b></p>
@@ -1234,6 +1248,7 @@ function piloting(): () => void {
         <dt>Thrust</dt><dd>${thrust} <span class="m">${esc(SHIP.type)} manoeuvre drive</span></dd>
         <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t${fuelSplit(g)}</dd>
         <dt>Credits</dt><dd>Cr${g.ship.credits.toLocaleString()}</dd>
+        ${trip ? "" : scannedRow(round, true)}
       </dl>
       <h3>System</h3>
       <p class="world"><b>${esc(names.system)}</b> <span class="uwp">${starsLabel(system.stars)}</span></p>
@@ -1608,7 +1623,7 @@ function mortgageHtml(g: GameState): string {
       <dt>To pay off now</dt><dd><b>${cr(payoffAmount(g))}</b> <span class="m">what is left of the loan, without the interest to come${mg.fees ? ", and the late fees" : ""}</span></dd>
       <dt>Still to pay</dt><dd>${cr(mg.left)} <span class="m">${mg.paymentsLeft} payments of ${cr(mg.payment)}, about ${yearsLeft >= 1 ? `${Math.round(yearsLeft)} years` : `${Math.round(yearsLeft * 12)} months`}</span></dd>
     </dl>
-    <p><button type="button" class="small" id="payoff" ${g.ship.credits >= payoffAmount(g) ? "" : `disabled title="The account is ${cr(payoffAmount(g) - g.ship.credits)} short"`}>Pay off</button>
+    <p><button type="button" class="small" id="payoff" ${g.ship.credits >= payoffAmount(g) ? "" : `disabled title="The account is ${cr(payoffAmount(g) - g.ship.credits)} short"`}>Pay off the loan</button>
       <span class="m">${g.ship.credits >= payoffAmount(g) ? `settles the loan now for ${cr(payoffAmount(g))}.` : `the account is ${cr(payoffAmount(g) - g.ship.credits)} short of the ${cr(payoffAmount(g))} it takes.`}</span></p>
     ${refi}
     <details class="why how"><summary>How this works</summary><p class="note">Every four weeks, 1/240 of what was lent (Core Rulebook). More ship shares aboard, smaller payments; a shareholder leaving, larger.${mg.refinanced ? ` Refinanced ${mg.refinanced} time${mg.refinanced === 1 ? "" : "s"}.` : ""} Automatic payment is ${readSettings().autoPayMortgage ? "on" : "off"} (Settings).</p></details>`;
@@ -2162,7 +2177,7 @@ function comms(): () => void {
         : `<p class="note">No used ships for sale this period.</p>`}
       ${yard.builds.length ? `<p><label>Built new <select id="newship"><option value=""></option>${yard.builds.map((i) => { const l = newListing(i, yardSeed); return `<option value="${i}" ${yardPick === `new:${i}` ? "selected" : ""}>${esc(l.ship.type)} · ${l.ship.tons} t · J-${l.ship.jump} · ${cr(l.price)}</option>`; }).join("")}</select></label>
         <button type="button" class="small" id="buynew" ${(() => { const w = !yardPick?.startsWith("new:") ? "Pick a design first" : blocked ?? holdWontFit(g, newListing(Number(yardPick.slice(4)), yardSeed).ship); return w ? `disabled title="${esc(w)}"` : ""; })()}>Buy new</button></p>` : `<p class="note">A class B yard builds no starships, only small craft and ships without jump drives.</p>`}
-      <p><button type="button" class="small" id="yard-load">Load a .ship design…</button>
+      <p><button type="button" class="small" id="yard-load">Design from a .ship file…</button>
         <input type="file" id="yard-file" accept=".ship,.json,application/json" hidden>
         <span class="m">a design saved from the ship designer, built new at its full price</span></p>
       ${yardFile ? (() => { const why = cannotBuild(yard, yardFile.ship); return `<p class="${yardPick === "file" ? "picked" : ""}"><span class="pickable${yardPick === "file" ? " on" : ""}" data-shippick="file"><b>${esc(yardFile.name)}</b> ${esc(yardFile.ship.type)} <span class="m">${yardFile.ship.tons.toLocaleString()} t · J-${yardFile.ship.jump} · ${yardFile.ship.thrust} G · ${yardFile.ship.cargoCapacity} t hold · ${cr(yardFile.price)}</span></span>
@@ -2878,7 +2893,7 @@ function gunnery(): () => void {
           const why = attackBlocked(game!, c, km);
           const dis = why ? ` disabled title="${esc(why)}"` : "";
           return `<div class="acts"><button type="button" class="act" data-hail="${esc(c.id)}">Hail</button>
-            <button type="button" class="act" data-attack="demand"${dis}>Demand they heave to</button>
+            <button type="button" class="act" data-attack="demand"${dis}>Order her to heave to</button>
             <button type="button" class="act danger" data-attack="fire"${dis}>Open fire</button></div>
             ${why ? `<p class="note">${esc(why)}.</p>` : `<p class="note">Demanding: a merchant may heave to, or run. Opening fire without warning catches her unawares: she can take no actions in the first round. A patrol fights, and arrests; attacking a lawful ship is piracy. A ship running dark with no reason to may be a pirate, and fair game.</p>`}`;
         })()}</div>`;
@@ -3457,28 +3472,28 @@ function refitHtml(g: GameState, here: World): string {
   const dm = (n: number) => `DM${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
   return `
     <details class="why how"><summary>How this works</summary><p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. The work takes a tenth of the ship's build time, however much is done. Hull, armour, drives and power plant can't be changed.</p></details>
-    <h3>Hardpoints <span class="m">${hp.used} of ${hp.available} ${hp.firmpoints ? "firmpoints" : "hardpoints"} in use after</span></h3>
+    <fieldset class="group"><legend>Hardpoints <span class="m">${hp.used} of ${hp.available} ${hp.firmpoints ? "firmpoints" : "hardpoints"} in use after</span></legend>
     ${f.mounts.length ? `<table class="trade refit"><tr><th>#</th><th>Mount</th><th>Weapons</th><th></th><th></th></tr>${rows}</table>` : `<p class="note">No turrets or barbettes.</p>`}
     <p><button type="button" class="small" data-rf="add" ${hp.used >= hp.available ? `disabled title="Every hardpoint is in use"` : ""}>Add a turret</button>
       ${others.length ? `<span class="m">Also aboard, not refitted here: ${others.map((w) => esc(w.kind === "bay" ? `${w.size} bay` : w.kind === "pointDefence" ? "point defence" : w.kind === "blackGlobe" ? "black globe" : w.kind)).join(", ")}</span>` : ""}</p>
-    <h3>Sensors and computer</h3>
+    </fieldset><fieldset class="group"><legend>Sensors and computer</legend>
     <p>Sensors <select data-rf="sensors">${SENSOR_GRADES.map((s) => opt(s, `${SENSORS[s].label} · ${dm(SENSORS[s].dm)} · ${SENSORS[s].tons} t, ${SENSORS[s].power} power · ${mcr(SENSORS[s].cost)}`, f.sensors === s, SENSORS[s].tl)).join("")}</select></p>
     ${design.computer ? `<p>Computer <select data-rf="proc">${computersFor(design).map((c) => opt(String(c.processing), `${c.label} · ${mcr(c.cost)}`, f.processing === c.processing, c.tl)).join("")}</select>
       <label class="m"><input type="checkbox" data-rf="fib"${f.fib ? " checked" : ""}> hardened (fib) against ion weapons, +50%</label></p>` : ""}
     <p><label><input type="checkbox" data-rf="drones"${f.repairDrones ? " checked" : ""}> Repair drones</label> <span class="m">1% of the hull, MCr0.2 a ton, TL10 · Auto-Repair software needs them</span></p>
-    <h3>Fuel kit</h3>
+    </fieldset><fieldset class="group"><legend>Fuel kit</legend>
     <p><label><input type="checkbox" data-rf="scoops"${f.scoops ? " checked" : ""}> Fuel scoops</label> <span class="m">${design.hull.configuration === "streamlined" ? "free on a streamlined hull" : "MCr1, no tons"}</span></p>
     <p>Fuel processor ${num("processor", f.processorTons)} t <span class="m">each ton refines 20 t a day · MCr0.05 and 1 power a ton</span></p>
     <p>Extra tankage ${num("tank", f.extraFuelTons)} t <span class="m">over what the drives and plant need · only the tons</span></p>
-    <h3>Accommodation</h3>
+    </fieldset><fieldset class="group"><legend>Accommodation</legend>
     <p>Staterooms ${num("staterooms", f.staterooms)} <span class="m">4 t, MCr0.5 each</span></p>
     <p>Low berths ${num("low", f.lowBerths)} <span class="m">0.5 t, MCr0.05 each</span></p>
     <p>Medical bays ${num("med", f.medicalBays, 3)} <span class="m">4 t, MCr2, 1 power each: the wounded get care in flight</span></p>
-    <h3>Hidden compartments</h3>
+    </fieldset><fieldset class="group"><legend>Hidden compartments</legend>
     <p>Concealed ${num("concealed", f.concealedTons, Math.floor(SHIP.tons * 0.05))} t <span class="m">up to 5% of the hull (${Math.floor(SHIP.tons * 0.05)} t) · Cr20,000 a ton · DM−4 to a search for what is stowed there</span></p>
     <p>In the fuel tanks ${num("fuelcomp", f.fuelCompartmentTons)} t <span class="m">their tons come out of the fuel tanks · Cr4,000 a ton · DM−6 to a search · reached only with the tanks a quarter full or less</span></p>
     <p class="note">High Guard pp50 and 62. Stow contraband in them from the hold, at Broker.</p>
-    <h3>The refit</h3>
+    </fieldset><fieldset class="group"><legend>The refit</legend>
     ${q.jobs.length ? `<table class="trade"><tr><th>Work</th><th>In</th><th>Out</th><th class="num">Cost</th></tr>
       ${q.jobs.map((j) => `<tr><td>${CAT_LABEL[j.cat]}</td><td>${j.fit.map(esc).join(", ") || "—"}</td><td>${j.out.map(esc).join(", ") || "—"}</td><td class="num">${cr(j.cost)}</td></tr>`).join("")}
       <tr><td colspan="3"><b>${q.days} day${q.days === 1 ? "" : "s"} in the yard</b>${ctx.surcharge > 1 ? ` <span class="loss">(+10%: the bank has flagged the ship)</span>` : ""}</td><td class="num"><b>${cr(q.cost)}</b></td></tr></table>
@@ -3494,9 +3509,9 @@ function refitHtml(g: GameState, here: World): string {
       ${q.why.map((w) => `<p class="loss">${esc(w)}</p>`).join("")}${q.notes.map((w) => `<p class="m">${esc(w)}</p>`).join("")}
       ${bar ? `<p class="note">${esc(bar)}</p>` : ""}
       <p><button type="button" class="act" data-rf="order" ${bar || q.why.length ? "disabled" : ""}>Order the refit · ${cr(q.cost)}</button>
-        <button type="button" class="small" data-rf="reset">Start again</button></p>
+        <button type="button" class="small" data-rf="reset">Clear the changes</button></p>
       <p class="note">The mortgage stays on what the ship was bought for; what the refit adds to her worth counts when she is traded in. New posts (another gunner) show as vacant in Admin.</p>`
-      : `<p class="note">Change something above to see what it costs. ${bar ? esc(bar) : ""}</p>`}`;
+      : `<p class="note">Change something above to see what it costs. ${bar ? esc(bar) : ""}</p>`}</fieldset>`;
 }
 
 /** Wire the refit planner: every change redraws it; ordering pays, books the yard, saves the design and reloads. */
@@ -3651,7 +3666,7 @@ function engineering(): () => void {
     <nav class="subtabs">${etab("ship", "Ship")}${etab("refits", "Refits and software")}</nav>
     <div data-etab-panel="ship"${eshown("ship")}>
     ${repairNote ? `<p class="msg">${esc(repairNote)}</p>` : ""}
-    <h3 class="top">${esc(SHIP.type)} · ${esc(SHIP.name)}</h3>
+    <fieldset class="group"><legend>${esc(SHIP.type)} · ${esc(SHIP.name)}</legend>
     <dl class="status">
       <dt>Hull</dt><dd>${SHIP.tons.toLocaleString()} t, TL${SHIP.tl}${SHIP.streamlined ? ", streamlined" : ""} · ${SHIP.hullPoints - lost} of ${SHIP.hullPoints} hull points</dd>
       <dt>Manoeuvre drive</dt><dd>Thrust ${SHIP.thrust}${SHIP.thrust < SHIP.baseThrust ? ` <span class="loss">(of ${SHIP.baseThrust}: damaged)</span>` : ""}</dd>
@@ -3660,9 +3675,9 @@ function engineering(): () => void {
       <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t: ${Math.round(g.ship.fuel - Math.min(g.ship.fuel, g.ship.unrefined ?? 0))} t refined, ${Math.round(Math.min(g.ship.fuel, g.ship.unrefined ?? 0))} t unrefined</dd>
       <dt>Fuel kit</dt><dd>${[SHIP.fuelScoops ? "fuel scoops" : "", SHIP.processorTons ? `${SHIP.processorTons} t processor (${SHIP.processorTons * 20} t a day)` : ""].filter(Boolean).join(", ") || "none"}</dd>
       <dt>Hold</dt><dd>${used} of ${SHIP.cargoCapacity} t, ${g.ship.spares} t of it spare parts</dd>
-    </dl>
-    <h3>Fuel</h3>${fuelHtml}
-    <h3>Faults</h3>
+    </dl></fieldset>
+    <fieldset class="group"><legend>Fuel</legend>${fuelHtml}</fieldset>
+    <fieldset class="group"><legend>Faults</legend>
     ${faults.length || lost ? `<table class="faults">
       ${faults.map((f) => { const r = repairerFor(crew, f.kind); return f.destroyed
         ? `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}</span></td>
@@ -3680,8 +3695,8 @@ function engineering(): () => void {
           <button type="button" class="act" id="yardrepair" ${moving ? `disabled title="Not while under way"` : (g.ship.busy?.tasks ?? []).some((k) => k.label === "Shipyard repairs") ? `disabled title="Under way now"` : g.ship.credits < q.cost ? `disabled title="Not enough credits"` : ""}>Shipyard repairs</button></p>
           <p class="note">The yard supplies the parts (at the spares price, plus 10% for the work) and its own people: no spares from the hold, no rolls. Destroyed parts are replaced separately.</p>`
           : `<p class="note">A starport can do this for a price: class A to C everything, class D the hull only.</p>`; })()}
-      ` : `<p class="note">No faults reported.</p>`}
-    <h3>Maintenance</h3>
+      ` : `<p class="note">No faults reported.</p>`}</fieldset>
+    <fieldset class="group"><legend>Maintenance</legend>
     ${maintHtml}${riskHtml}
     <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate
         ? ` <span class="loss">(${ms.overhaulLate} four-week period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>`
@@ -3691,21 +3706,21 @@ function engineering(): () => void {
     ${sur > 1 ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: services at this starport cost 10% more.</p>` : ""}
     ${fx ? portPricesNote(fx) : ""}
     <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
-    <h3>Spare parts</h3>
+    </fieldset><fieldset class="group"><legend>Spare parts</legend>
     <p class="${g.ship.spares < 1 ? "soon" : ""}">Aboard: <b>${g.ship.spares} t</b>${g.ship.spares < 1 ? " (repairs need up to a ton each, the better the roll the less)" : ""} · ${free} t free in the hold</p>
     ${atPort || atBase ? (() => { const most = Math.floor(free * 5) / 5, start = Math.min(1, most), price = Math.round(SPARES_PRICE * surSpares);
       return `<p><input type="range" class="slider" id="sparetons" min="0.2" step="0.2" max="${Math.max(0.2, most)}" value="${Math.max(0.2, start)}" data-price="${price}" ${most >= 0.2 ? "" : "disabled"}><output>${Math.max(0.2, start)}</output> t at ${cr(price)} a ton
       <button type="button" class="small" id="buyspares" ${most >= 0.2 ? "" : `disabled title="The hold is full"`}>${buyLabel(Math.max(0.2, start), price)}</button></p>`; })() : `<p class="note">Sold at starports.</p>`}
-    <h3>Running costs, every four weeks</h3>
+    </fieldset><fieldset class="group"><legend>Running costs, every four weeks</legend>
     <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
       <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${crew.length} crew</span></dd>
       <dt>Mortgage</dt><dd>${cr((mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</dd>
       <dt>Total</dt><dd><b>${cr(pay + upkeepCost(g) + (mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</b></dd></dl>
-    <p class="note">Maintenance and life support are one bill. Berthing is charged weekly while docked or landed at a starport (see the log).</p>
+    <p class="note">Maintenance and life support are one bill. Berthing is charged weekly while docked or landed at a starport (see the log).</p></fieldset>
     </div>
     <div data-etab-panel="refits"${eshown("refits")}>
     <div id="refit">${refitHtml(g, here)}</div>
-    <h3>Software</h3>
+    <fieldset class="group"><legend>Software</legend>
     ${(() => {
       const sold = atPort && /^[AB]/.test(here.uwp ?? ""), tl = worldTL(here.uwp ?? "");
       const offers = sold ? softwareOffers(g, tl, sur) : [];
@@ -3721,7 +3736,7 @@ function engineering(): () => void {
           <td class="num"><button type="button" class="small" data-software="${o.pkg}:${o.level}" ${o.why ? `disabled title="${esc(o.why)}"` : ""}>Buy</button></td></tr>`).join("")}</table>
         <p class="note">A new level replaces the old. Everything but Jump Control shares the computer's Processing (Core p161, High Guard pp72-75). Auto-Repair needs repair drones: fit them above.</p>`
         : `<p class="note">Ship software is sold at class A and B starports.</p>`}`;
-    })()}
+    })()}</fieldset>
     </div>`);
   wireRefit(b, here);
   for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-etab]")) {
@@ -3837,7 +3852,7 @@ function gameSettings(): string {
         ${known < 0 ? `<option value="-1" selected>${esc(SHIP.type)} (from a file)</option>` : ""}
         ${DESIGNS.map((d, i) => ({ d, i })).filter(({ d, i }) => d.tons >= 100 || i === known).map(({ d, i }) => `<option value="${i}" ${i === known ? "selected" : ""}>${esc(d.name)} · ${d.tons.toLocaleString()} t</option>`).join("")}
       </select></label>
-      <button type="button" class="small" id="g-loadship">Load a .ship file…</button>
+      <button type="button" class="small" id="g-loadship">Ship design from a file…</button>
       <input type="file" id="g-shipfile" accept=".ship,.json,application/json" hidden>
       <div id="g-shipask" hidden></div>
       <p class="m">${esc(SHIP.type)}: ${SHIP.tons.toLocaleString()} t, Thrust ${SHIP.thrust}, Jump-${SHIP.jump}, fuel ${SHIP.fuelCapacity} t, cargo ${SHIP.cargoCapacity} t${SHIP.streamlined ? ", streamlined" : ""}${SHIP.fuelScoops ? ", fuel scoops" : ""}. Another design reloads both windows. Nobody is hired for it: crew whose post it still has keep it, its other posts show as vacant in Admin (Hire, at a starport), and crew it has no post for wait there for another post or to be let go.</p>
@@ -3857,7 +3872,7 @@ function gameSettings(): string {
     </fieldset>
     <fieldset><legend>Where</legend>
       <p class="m">Universe: <b>${esc(u.name)}</b> · ${esc(u.path)}</p>
-      <button type="button" class="small" id="g-loaduni">Load a PlanetHex file…</button>
+      <button type="button" class="small" id="g-loaduni">Sector from a PlanetHex file…</button>
       <input type="file" id="g-unifile" accept=".sector,.subsector,.json" hidden>
       <button type="button" class="small" id="g-tmuni">Import from Traveller Map…</button>
       <button type="button" class="small" id="g-forget">Forget fetched sectors</button>
@@ -4463,9 +4478,9 @@ const showPay = () => {
   // Worded and figured as the bridge HUD has them: with automatic payment on, the mortgage goes out without late fees.
   const autoMg = readSettings().autoPayMortgage;
   payBadge.innerHTML = [
-    p.months ? `Pay due ${owedText(p)} <button type="button" id="hdr-pay" ${p.canPay ? "" : no}>Pay</button>` : "",
-    m.months ? `Maintenance due Cr${m.owed.toLocaleString()} <button type="button" id="hdr-maint" ${m.canPay ? "" : no}>Pay</button>` : "",
-    mg.months ? `Mortgage due Cr${(autoMg ? mg.owed - mg.fees : mg.owed).toLocaleString()}${autoMg ? " · paid automatically" : mg.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay</button>` : "",
+    p.months ? `Pay due ${owedText(p)} <button type="button" id="hdr-pay" ${p.canPay ? "" : no}>Pay crew</button>` : "",
+    m.months ? `Maintenance due Cr${m.owed.toLocaleString()} <button type="button" id="hdr-maint" ${m.canPay ? "" : no}>Pay maintenance</button>` : "",
+    mg.months ? `Mortgage due Cr${(autoMg ? mg.owed - mg.fees : mg.owed).toLocaleString()}${autoMg ? " · paid automatically" : mg.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
   ].filter(Boolean).join(" · ");
   payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => { const next = payMortgage(game!); if (next) writeGame(next); });
   payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => payCrew(game!, pay));

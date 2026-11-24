@@ -125,7 +125,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
       const cost = Math.round(room * PRICE[kind] * surcharge);
       const broke = cost > g.ship.credits ? { blocked: `Not enough credits: Cr${g.ship.credits.toLocaleString()}` } : {};
       out.push({
-        label: `Buy ${Math.round(room)} t ${kind} fuel, Cr${cost.toLocaleString()}`, task: "Refuelling", timeText: "up to 6 hours", hours: () => spanD(1),
+        label: `Buy: ${Math.round(room)} t ${kind} · Cr${cost.toLocaleString()}`, task: "Refuelling", timeText: "up to 6 hours", hours: () => spanD(1),
         cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke,
       });
     }
@@ -136,7 +136,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
     const d3 = () => Math.floor(Math.random() * 3) + 1, d6 = () => Math.floor(Math.random() * 6) + 1;
     const typical = (ice ? 3.5 : 6) * n;
     out.push({
-      label: `${ice ? "Melt ice" : "Pump water"}: ${Math.round(room)} t unrefined fuel`, task: ice ? "Melting ice for fuel" : "Pumping water for fuel",
+      label: `${ice ? "Melt ice" : "Pump water"}: ${Math.round(room)} t unrefined`, task: ice ? "Melting ice for fuel" : "Pumping water for fuel",
       timeText: `about ${Math.max(1, Math.round(room / typical))} hours (${ice ? "1D" : "3D3"} tons an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`,
       hours: () => room / Math.max(1, (ice ? d6() : d3() + d3() + d3()) * n), cost: 0, fuel: room, unrefined: room,
     });
@@ -148,7 +148,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
       // In the layer of the giant's atmosphere picked (skimming.ts): the deeper, the quicker and the rougher.
       for (const layer of [4, 3, 2] as const) {
         const L = LAYER[layer], h = skimHoursTypical(room, layer);
-        out.push({ label: `Skim ${Math.round(room)} t unrefined fuel in the ${L.name}${L.dm ? ` (Pilot DM${L.dm})` : ""}`, task: "Skimming fuel",
+        out.push({ label: `Skim: ${Math.round(room)} t unrefined in the ${L.name}${L.dm ? ` (Pilot DM${L.dm})` : ""}`, task: "Skimming fuel",
           timeText: `about ${h < 1.5 ? `${Math.max(1, Math.round(h * 60))} minutes` : `${Math.round(h)} hours`}`, hours: () => h, cost: 0, fuel: room, unrefined: room, layer });
       }
     }

@@ -625,7 +625,7 @@ export function actions(s: CombatState): Action[] {
     return out;
   }
   if (s.step === "hail") {
-    out.push({ id: "hail:comply", label: "Heave to", detail: foeOf(s.foe).comply, group: "step" });
+    out.push({ id: "hail:comply", label: "Give in: heave to", detail: foeOf(s.foe).comply, group: "step" });
     out.push({ id: "hail:run", label: "Run", detail: "Open the range and try to lose them", group: "step" });
     out.push({ id: "hail:fight", label: "Fight", detail: "Stand and fight", group: "step" });
     return out;

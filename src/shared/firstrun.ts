@@ -49,7 +49,7 @@ export function chooseSector(sectors: readonly CataloguedSector[], start: string
     <h3>Or one of your own</h3>
     <p class="m">A sector or subsector made in PlanetHex, generated or imported there and worked on: its worlds, and any
       notes you put on them.</p>
-    <p><button type="button" class="quiet" data-act="file">Load a PlanetHex file…</button><button type="button" class="quiet" data-act="planethex">Open PlanetHex</button>
+    <p><button type="button" class="quiet" data-act="file">Sector from a PlanetHex file…</button><button type="button" class="quiet" data-act="planethex">Open PlanetHex</button>
       <input type="file" accept=".sector,.subsector,.json" hidden></p>
     <p class="err" hidden></p>
     ${cancellable ? `<p><button type="button" class="quiet" data-act="cancel">Cancel</button></p>` : ""}

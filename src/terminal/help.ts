@@ -31,7 +31,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li>Drag to look round. Click a console, or press <b>1</b> to <b>6</b>, to open that station. <b>Esc</b>
         closes the terminal when it opens over the bridge, and <b>F11</b> goes full screen.</li>
         <li>The notice panel shows where the ship is, the date and time, and what is going on: a trip under way, pay
-        or a mortgage payment due (with a Pay button), a fight, an encounter. "See Sensors" and the like open that
+        or a mortgage payment due (each with its own Pay button), a fight, an encounter. "See Sensors" and the like open that
         station, and the fast-forward buttons (&#x23E9;) play out what is under way (see Getting started).</li>
         <li>A red alert means a fight. A yellow alert means the transponder is off and the ship is running dark.</li>
         <li><b>Q</b> changes the graphics quality, <b>C</b> how the crew are shown, and <b>H</b> shows the graphics
@@ -56,7 +56,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Fuel from the wild:</b> with fuel scoops, go into orbit round a gas giant to skim it, in the Deep (quickest,
         Pilot DM-2), the Shallows (twice as long, DM-1) or the Extreme Shallows (ten times as long, no DM). Each layer
         crossed, down and back up, is a Pilot check; a ship bounced back can take hull damage, more the deeper she was
-        going. On a world or moon with water or ice and no good port, "Land for wild refuelling" sets down in the
+        going. On a world or moon with water or ice and no good port, "Wild refuelling: land on" sets down in the
         wilds to pump water aboard. It is with the other actions on the right for the world or moon the ship is at (or the
         main world); click a body on the map to see why it can't be done there. Once landed, the pumping can be started
         at Piloting or Engineering. Both give unrefined fuel.</li>
@@ -221,7 +221,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       and its quirks, the date and place, and the money, or save, load and start a game. Under Where, Open PlanetHex
       opens it in your browser, to work on the sector's worlds (notes you save there show after a detailed scan).
       The first time the game is run without a sector file, it asks which published sector to play in and fetches it
-      from travellermap.com, or takes a PlanetHex file of your own (with a button to open PlanetHex to make one). Under Where, Import from Traveller Map picks another, and Load a PlanetHex file uses one
+      from travellermap.com, or takes a PlanetHex file of your own (with a button to open PlanetHex to make one). Under Where, Import from Traveller Map picks another, and Sector from a PlanetHex file uses one
       of your own. Tick <b>Whole galaxy</b> there and the sectors round about join the map too: the eight round the one
       you pick at once, and more as the ship travels: during a jump into a new sector the game fetches the sectors round
       it, quietly, so they're there when she comes out. Forget fetched sectors, under Where,

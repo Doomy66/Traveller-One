@@ -194,6 +194,9 @@ details.fold > summary { color: var(--accent); letter-spacing: 0.06em; }
 }
 .act:hover:not([disabled]) { background: rgba(95,212,255,0.2); }
 .act[disabled] { color: var(--dim); border-color: var(--line); background: transparent; cursor: default; opacity: 0.6; }
+/* Its icon, by what it does (acticons.ts); grey on a button that can't be pressed. */
+.act[data-icon]::before { content: attr(data-icon); margin-right: 8px; font: normal 14px/1 "Segoe UI Emoji", "Segoe UI Symbol", sans-serif; }
+.act[data-icon][disabled]::before { filter: grayscale(1); }
 /* Why a button can't be pressed, under it (disabledButton in main.ts). */
 /* A station named in the text: a link that opens it (linkStations in main.ts). */
 a.go { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
@@ -240,6 +243,11 @@ p.pay .act { margin-left: 12px; }
 
 fieldset { border: 1px solid var(--line); border-radius: 4px; margin: 0 0 14px; padding: 8px 14px 10px; max-width: 640px; }
 legend { color: var(--dim); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; padding: 0 6px; }
+/* A group box for a section of a station's panel (Engineering's): as wide as the panel, its title in the accent colour. */
+fieldset.group { max-width: none; padding: 4px 14px 12px; }
+fieldset.group > legend { color: var(--accent); font-weight: 600; letter-spacing: 0.08em; font-size: 12px; }
+fieldset.group > legend .m { text-transform: none; letter-spacing: 0; font-weight: normal; color: var(--dim); margin-left: 6px; }
+fieldset.group > :first-child + * { margin-top: 4px; }
 label.opt { display: block; padding: 5px 0; cursor: pointer; }
 label.opt input { accent-color: var(--accent); margin-right: 6px; }
 label.opt .m { display: block; margin-left: 24px; color: var(--dim); font-size: 12px; }

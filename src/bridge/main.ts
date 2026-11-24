@@ -949,12 +949,12 @@ async function main(): Promise<void> {
       const ps = payState(g, payroll);
       if (ps.months) {
         body += `<div class="pay">Pay due <b>${owedText(ps)}</b>${ps.months >= 2 ? " · crew may walk off" : " · crew unhappy"}
-          <button type="button" id="pay" ${ps.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
+          <button type="button" id="pay" ${ps.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay crew</button></div>`;
       }
       const ms = maintState(g);
       if (ms.months) {
         body += `<div class="pay">Maintenance due <b>Cr${ms.owed.toLocaleString()}</b>
-          <button type="button" id="paymaint" ${ms.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
+          <button type="button" id="paymaint" ${ms.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay maintenance</button></div>`;
       }
       const mg = mortgageState(g);
       if (g.ship.repossessed) {
@@ -963,7 +963,7 @@ async function main(): Promise<void> {
         // With automatic payment on it goes out without late fees (the bank took it on the day), so none are shown.
         const auto = readSettings().autoPayMortgage;
         body += `<div class="pay">Mortgage due <b>Cr${(auto ? mg.owed - mg.fees : mg.owed).toLocaleString()}</b>${auto ? " · paid automatically" : mg.fees ? " with late fees" : ""}
-          <button type="button" id="paymortgage" ${mg.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay</button></div>`;
+          <button type="button" id="paymortgage" ${mg.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay mortgage</button></div>`;
         if (mg.demandBy) body += `<div class="pay">Final demand: pay by ${mg.demandBy} or lose the ship</div>`;
         else if (mg.flagged) body += `<div class="pay">The bank has flagged the ship</div>`;
       }
