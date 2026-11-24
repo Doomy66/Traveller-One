@@ -22,6 +22,11 @@
  *   waits. The rewards are high (the user's word): several times what freight pays.
  * - A patron stays a contact for 28 days, or while the job runs; a job taken is paid on delivery before its due
  *   date (late, nothing).
+ * - At the bases (bases.ts, the user's design, 2026-11-24): asking round at a scout base turns up a Scout Service
+ *   survey; at a naval base, Naval Intelligence (the user's: covert, military-style work), who pay half as much
+ *   again: a sealed dispatch carried to another naval base, a quiet cargo (contraband if found), reconnaissance of
+ *   a world (a Detailed Scan), or finding a corsair base they suspect. Its jobs are taken and reported at the base,
+ *   never a trap; one let down (late, or the cargo lost) closes that power's naval bases to the ship for 84 days.
  */
 import { parsecs, dayOf, type Universe, type World } from "./universe";
 import { addDays, type GameState, type Lot } from "./game";
@@ -30,6 +35,8 @@ import { dice, dmFor, codesOf, canTrade, cargoTons, periodOf, TIP_DM, tipDM } fr
 import { portEvent, type PortEvent } from "./ports";
 export { TIP_DM, tipDM };
 import { hasHiddenBase } from "./corsair";
+import { authorityOf, POWERS } from "./law";
+import { dockedBase, hasNavalBase, type BaseKind } from "./bases";
 import { SHIP } from "./ship";
 import { bestHand, chance, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
@@ -58,7 +65,7 @@ export interface Rumour {
   untrue?: boolean;
 }
 
-export type MissionKind = "goods" | "quick" | "secret" | "dangerous" | "person" | "data" | "survey";
+export type MissionKind = "goods" | "quick" | "secret" | "dangerous" | "person" | "data" | "survey" | "courier" | "hunt";
 
 export interface Mission {
   kind: MissionKind;
@@ -77,6 +84,9 @@ export interface Mission {
   /** A survey: the world's seed (its Detailed Scan is kept by it). */
   seed?: string;
 }
+
+/** Where a patron was met and a job is reported or delivered: at the starport, or at a naval or scout base. */
+export type Where = "port" | BaseKind;
 
 export interface Patron {
   id: string;
@@ -97,7 +107,14 @@ export interface Patron {
   surveyed?: boolean;
   /** How it ended. */
   done?: "paid" | "late" | "betrayed" | "lost";
+  /** Met at a base (bases.ts): taken there, and a survey or hunt reported back there. */
+  station?: BaseKind;
+  /** Naval Intelligence's: the power (authority id) whose naval bases close to us if the job is let down. */
+  navy?: string;
 }
+
+/** How long Naval Intelligence remembers a job let down. */
+export const NAVY_BAR_DAYS = 84;
 
 /** The Random Patron table (CRB p93). */
 const PATRONS: Record<number, string> = {
@@ -147,6 +164,9 @@ export function workDM(g: GameState, w: World, crew: readonly CrewMember[]): num
 }
 
 export const workChance = (g: GameState, w: World, crew: readonly CrewMember[]) => chance(workDM(g, w, crew), WORK_TARGET);
+
+/** "the Imperium", or the authority id for another power. */
+const authorityName = (id: string) => POWERS.find(([q]) => q === id)?.[1] ?? id;
 
 // ---- Rumours ------------------------------------------------------------------------
 
@@ -223,10 +243,10 @@ export const rumourHud = (r: Rumour) => `Rumour (${r.where}): ${r.text}`;
 // ---- Patrons ------------------------------------------------------------------------
 
 /** A patron met here, with a job, rolled from `seed`; null if no job here fits (nowhere to send it). */
-export function patronAt(u: Universe, g: GameState, here: World, seed: string): Patron | null {
+export function patronAt(u: Universe, g: GameState, here: World, seed: string, scoutBase = false): Patron | null {
   const d = dice(seed, "patron");
-  const title = PATRONS[d66(d)]!;
-  let trap = false, m: { kind: MissionKind; text: string } | undefined;
+  const title = scoutBase ? "Scout Service surveyor" : PATRONS[d66(d)]!;
+  let trap = false, m: { kind: MissionKind; text: string } | undefined = scoutBase ? MISSIONS[52] : undefined;
   for (let i = 0; i < 30 && !m; i++) {
     const r = d66(d);
     if (r === 66) trap = true;
@@ -242,18 +262,67 @@ export function patronAt(u: Universe, g: GameState, here: World, seed: string): 
   const k = m.kind;
   // Rewards high (the user's word): several times freight for goods, thousands to tens of thousands for the rest.
   const tons = k === "secret" ? d.roll(1) * 2 : k === "goods" || k === "quick" || k === "dangerous" ? d.roll(2) * 2 : 0;
-  const mult = { goods: 4, quick: 6, dangerous: 8, secret: 12, person: 0, data: 0, survey: 0 }[k];
+  const mult = { goods: 4, quick: 6, dangerous: 8, secret: 12, person: 0, data: 0, survey: 0, courier: 0, hunt: 0 }[k];
   const pay = Math.round((tons * rate * mult + (k === "person" ? d.roll(2) * 10_000 : k === "data" ? d.roll(2) * 6_000 : k === "survey" ? d.roll(3) * 10_000 : d.roll(2) * 2_000)) / 100) * 100;
   const days = k === "quick" ? 10 : k === "survey" ? 42 : 21;
   const secret = k === "secret" ? GOODS.filter((x) => x.illegal)[d.roll(1) % 5]!.d66 : undefined;
   const mission: Mission = { kind: k, text: m.text, to: to.at, toName: to.name, days, pay, ...(tons ? { tons } : {}), ...(secret ? { d66: secret } : {}), ...(trap ? { trap: true } : {}), ...(k === "survey" ? { seed: to.seed } : {}) };
-  return { id: `${seed}|p`, at: here.at, where: here.name, who: `${pick(d, FIRST)} ${pick(d, LAST)}`, title, met: g.date, until: addDays(g.date, CONTACT_DAYS), mission };
+  return { id: `${seed}|p`, at: here.at, where: here.name, who: `${pick(d, FIRST)} ${pick(d, LAST)}`, title, met: g.date, until: addDays(g.date, CONTACT_DAYS), mission,
+    ...(scoutBase ? { station: "scout" as const } : {}) };
+}
+
+/**
+ * Naval Intelligence at a naval base (the user's design): a courier run to another naval base, a quiet cargo, a
+ * reconnaissance (a Detailed Scan of a world further off) or finding a corsair base they suspect. Half as much again
+ * as a startown patron pays. Null if nothing fits round here.
+ */
+export function navalPatronAt(u: Universe, g: GameState, here: World, seed: string): Patron | null {
+  const d = dice(seed, "naval patron");
+  const navy = authorityOf(here).id, reach = Math.max(1, SHIP.jump);
+  const found = new Set((g.ship.corsairs ?? []).map((c) => c.at));
+  const roll = d.d6();
+  let mission: Mission | null = null;
+  const bases = u.worlds.filter((w) => w !== here && hasNavalBase(w) && parsecs(here, w) <= reach * 2);
+  const ours = bases.filter((w) => authorityOf(w).id === navy);
+  const suspects = u.worlds.filter((w) => w !== here && parsecs(here, w) <= 4 && hasHiddenBase(w) && !found.has(w.at));
+  if (roll <= 2 && bases.length) {
+    const to = pick(d, ours.length ? ours : bases), pc = Math.max(1, parsecs(here, to));
+    mission = { kind: "courier", text: "Carry a sealed dispatch", to: to.at, toName: to.name, days: 7 + pc * 7, pay: Math.round((d.roll(2) * 5_000 + pc * 5_000) * 1.5 / 100) * 100 };
+  } else if (roll === 3) {
+    const dests = u.worlds.filter((w) => w !== here && parsecs(here, w) <= reach && canTrade(w));
+    if (dests.length) {
+      const to = pick(d, dests), pc = Math.max(1, parsecs(here, to)), tons = d.roll(1) * 2;
+      const good = GOODS.filter((x) => x.illegal)[d.roll(1) % 5]!;
+      mission = { kind: "secret", text: "Carry a quiet cargo", to: to.at, toName: to.name, days: 21, tons, d66: good.d66,
+        pay: Math.round((tons * FREIGHT_RATE[Math.min(6, pc)]! * 18 + d.roll(2) * 3_000) / 100) * 100 };
+    }
+  } else if (roll === 6 && suspects.length) {
+    const to = pick(d, suspects);
+    mission = { kind: "hunt", text: "Find a corsair base", to: to.at, toName: to.name, days: 56, pay: Math.round(d.roll(4) * 20_000 / 100) * 100 };
+  }
+  if (!mission) {
+    const far = u.worlds.filter((w) => w !== here && parsecs(here, w) <= reach * 2);
+    if (!far.length) return null;
+    const to = pick(d, far);
+    mission = { kind: "survey", text: "Reconnaissance", to: to.at, toName: to.name, days: 42, seed: to.seed, pay: Math.round(d.roll(3) * 15_000 / 100) * 100 };
+  }
+  return { id: `${seed}|n`, at: here.at, where: here.name, who: `${pick(d, FIRST)} ${pick(d, LAST)}`, title: "Naval Intelligence officer", met: g.date,
+    until: addDays(g.date, CONTACT_DAYS), mission, station: "naval", navy };
+}
+
+/** Naval Intelligence's job let down: that power's naval bases closed to the ship for NAVY_BAR_DAYS. */
+function barred(g: GameState, p: Patron): Record<string, string> | undefined {
+  if (!p.navy) return g.ship.navyBar;
+  return { ...(g.ship.navyBar ?? {}), [p.navy]: addDays(g.date, NAVY_BAR_DAYS) };
 }
 
 /** What the job is, in a line: "Transport goods: 8 t to Rhylanor within 21 days, Cr48,000". */
 export function missionText(p: Patron): string {
   const m = p.mission;
-  const what = m.kind === "survey" ? `a Detailed Scan of ${m.toName}, reported back here at ${p.where}`
+  const back = p.station ? `the ${p.station} base at ${p.where}` : p.where;
+  const what = m.kind === "survey" ? `a Detailed Scan of ${m.toName}, reported back here at ${back}`
+    : m.kind === "courier" ? `to the naval base at ${m.toName}, unopened`
+    : m.kind === "hunt" ? `the one Naval Intelligence suspects in the ${m.toName} system: find it (a Detailed Scan finds a hidden base) and report it here at ${back}`
     : m.kind === "person" ? `a passenger to ${m.toName} (a stateroom)` : m.kind === "data" ? `a data package to ${m.toName}`
     : `${m.tons} t to ${m.toName}${m.kind === "secret" ? " (don't ask what: it would not pass a search)" : m.kind === "dangerous" ? " (hazardous: it may damage the ship)" : ""}`;
   return `${m.text}: ${what}, within ${m.days} days, for Cr${m.pay.toLocaleString()}`;
@@ -285,10 +354,13 @@ export function patronOf(g: GameState, id: string): Patron | undefined {
  */
 export function lostJobs(g: GameState): GameState | null {
   const aboard = new Set([...g.ship.hold.map(lotMission), ...(g.ship.passengers ?? []).map((x) => x.mission)].filter(Boolean) as string[]);
-  const lost = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && p.mission.kind !== "survey" && p.mission.kind !== "data" && !aboard.has(p.id));
+  const kept = new Set<MissionKind>(["survey", "data", "courier", "hunt"]);
+  const lost = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && !kept.has(p.mission.kind) && !aboard.has(p.id));
   if (!lost.length) return null;
   const ids = new Set(lost.map((p) => p.id));
-  return { ...g, ship: { ...g.ship, patrons: (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: "lost" as const, until: addDays(g.date, CONTACT_DAYS) } : p)),
+  let navyBar = g.ship.navyBar;
+  for (const p of lost) navyBar = barred({ ...g, ship: { ...g.ship, navyBar } }, p);
+  return { ...g, ship: { ...g.ship, ...(navyBar ? { navyBar } : {}), patrons: (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: "lost" as const, until: addDays(g.date, CONTACT_DAYS) } : p)),
     log: logged(g, ...lost.map((p) => `The job for ${p.who} is lost: ${p.mission.kind === "person" ? "the passenger is no longer aboard" : "the cargo is no longer aboard"}.`)) } };
 }
 
@@ -296,6 +368,7 @@ export function lostJobs(g: GameState): GameState | null {
 export function cannotTake(g: GameState, p: Patron, freeRooms: number): string | null {
   if (p.taken) return "Already taken";
   if (g.at !== p.at) return `Only at ${p.where}`;
+  if (p.station && dockedBase(g) !== p.station) return `Only docked at the ${p.station} base`;
   const m = p.mission;
   if (m.tons && cargoTons(g) + m.tons > SHIP.cargoCapacity) return `It needs ${m.tons} t of the hold`;
   if (m.kind === "person" && freeRooms < 1) return "It needs a free stateroom";
@@ -332,12 +405,19 @@ export function declineJob(g: GameState, id: string): GameState {
  * survey reported back where it was given. Paid if on time; late, nothing. A betrayal (roll 66) is sprung on the way
  * in (springTrap), not here. Returns null if nothing is due.
  */
-export function jobsHere(g: GameState, here: World): { g: GameState; lines: string[] } | null {
+export function jobsHere(g: GameState, here: World, where: Where = "port"): { g: GameState; lines: string[] } | null {
   const today = dayOf(g.date);
   const scanned = (seed: string, since: string) => (g.ship.scans ?? []).some((s) => s.seed === seed && s.ok && dayOf(s.date) >= dayOf(since));
-  const due = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && (p.mission.kind === "survey"
-    ? p.at === here.at && scanned(p.mission.seed ?? "", p.taken)
-    : p.mission.to === here.at && !p.mission.trap));
+  // Reported back where the patron was met: the starport, or the base (bases.ts).
+  const back = (p: Patron) => p.at === here.at && where === (p.station ?? "port");
+  const done = (p: Patron) => {
+    const m = p.mission;
+    if (m.kind === "survey") return back(p) && scanned(m.seed ?? "", p.taken!);
+    if (m.kind === "hunt") return back(p) && (g.ship.corsairs ?? []).some((c) => c.at === m.to && dayOf(c.date) >= dayOf(p.taken!));
+    if (m.kind === "courier") return m.to === here.at && where === "naval";
+    return m.to === here.at && where === "port" && !m.trap;
+  };
+  const due = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && done(p));
   if (!due.length) return null;
   let credits = g.ship.credits;
   const lines: string[] = [];
@@ -351,7 +431,13 @@ export function jobsHere(g: GameState, here: World): { g: GameState; lines: stri
   const hold = g.ship.hold.filter((l) => !(lotMission(l) !== undefined && ids.has(lotMission(l)!)));
   const passengers = (g.ship.passengers ?? []).filter((x) => !(x.mission && ids.has(x.mission)));
   const patrons = (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: dayOf(p.due!) < today ? "late" as const : "paid" as const, until: addDays(g.date, CONTACT_DAYS) } : p));
-  return { g: { ...g, ship: { ...g.ship, credits, hold, passengers, patrons, log: logged(g, ...lines) } }, lines };
+  // Naval Intelligence let down by a late job: its naval bases close to the ship.
+  let navyBar = g.ship.navyBar;
+  for (const p of due) if (p.navy && dayOf(p.due!) < today) {
+    navyBar = barred({ ...g, ship: { ...g.ship, navyBar } }, p);
+    lines.push(`Naval Intelligence won't forget it: ${authorityName(p.navy)}'s naval bases are closed to us until ${addDays(g.date, NAVY_BAR_DAYS)}.`);
+  }
+  return { g: { ...g, ship: { ...g.ship, credits, hold, passengers, patrons, ...(navyBar ? { navyBar } : {}), log: logged(g, ...lines) } }, lines };
 }
 
 /**

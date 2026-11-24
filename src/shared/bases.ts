@@ -17,6 +17,7 @@ import type { CrewMember } from "./crew";
 import type { GameState } from "./game";
 import type { Location } from "./travel";
 import { authorityOf } from "./law";
+import { dayOf as dayOfDate } from "./universe";
 import { marqueNow } from "./marque";
 import { bodiesOf, type Body } from "./bodies";
 import { starportOf } from "./starport";
@@ -76,6 +77,9 @@ const SERVICE: Record<BaseKind, string[]> = { naval: ["navy", "marine"], scout: 
  * in that service (any navy's: the crew's records don't say whose), or a letter of marque from the world's power.
  */
 export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonly CrewMember[]): { ok: true; by: string } | { ok: false; why: string } {
+  // A Naval Intelligence job let down (patrons.ts): that power's naval bases closed to the ship for a while.
+  const barred = kind === "naval" ? g.ship.navyBar?.[authorityOf(w).id] : undefined;
+  if (barred && dayOfDate(g.date) < dayOfDate(barred)) return { ok: false, why: `Barred until ${barred}: Naval Intelligence remembers the job we let down` };
   const vet = crew.find((c) => served(c, SERVICE[kind]));
   if (vet) return { ok: true, by: `${vet.name}, ex-${kind === "naval" ? (served(vet, ["marine"]) && !served(vet, ["navy"]) ? "Marines" : "Navy") : "Scouts"}` };
   const m = marqueNow(g);
@@ -86,4 +90,44 @@ export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonl
 /** Everything in a world's system the ship can go to: its bodies, the highport if it has one, and its bases' stations. */
 export function bodiesFor(system: StarSystem, names: SystemNames, w: World): Body[] {
   return bodiesOf(system, names, starportOf(w.uwp, w.seed).highport, basesAt(w));
+}
+
+/** The base the ship is docked at now (not under way), or null. */
+export const dockedBase = (g: GameState): BaseKind | null =>
+  !g.ship.trip && !g.ship.jump && atBaseStation(g.ship.loc) ? g.ship.loc.body : null;
+
+/**
+ * The naval base's advanced hospital (CRB p259: "normally available only to naval personnel"): care as at a class A
+ * starport, docked there with someone aboard who served in the Navy or the Marines (house reading of "personnel").
+ */
+export function navalHospital(g: GameState, crew: readonly CrewMember[]): boolean {
+  return dockedBase(g) === "naval" && crew.some((c) => served(c, SERVICE.naval));
+}
+
+/** Navy-surplus weapons (CRB p259), at a naval base: this much of the yard's price, and nothing but weapons fitted. */
+export const SURPLUS_PRICE = 0.75;
+
+/**
+ * Port Enforcement DMs for the bases in the system (Companion p141): a naval or military base present +4, a naval
+ * depot +8. A military base (M) counts from the published letters, as it is no station here.
+ */
+export function baseSecurityDM(w: World): number {
+  const published = w.publishedBases ?? "";
+  if (published.includes("D")) return 8;
+  return hasNavalBase(w) || published.includes("M") ? 4 : 0;
+}
+
+/** Inspection DM+1 with a naval base present (High Guard p128): traffic control's customs roll. */
+export const baseInspectionDM = (w: World): number => (hasNavalBase(w) ? 1 : 0);
+
+/**
+ * Asking round at a base (patrons.ts): DM+2 at a scout base, where the news comes in (CRB p260: "an excellent place
+ * to pick up rumours"), and at a naval base with someone aboard who served (p259: ex-Naval Travellers meet Contacts
+ * there). House rule on the size.
+ */
+export function baseWorkDM(g: GameState, crew: readonly CrewMember[]): { dm: number; why: string } {
+  const at = dockedBase(g);
+  if (at === "scout") return { dm: 2, why: "a scout base, where the news comes in" };
+  if (at === "naval" && crew.some((c) => served(c, SERVICE.naval))) return { dm: 2, why: "old shipmates at the naval base" };
+  return { dm: 0, why: "" };
 }

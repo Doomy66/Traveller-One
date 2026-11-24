@@ -13,7 +13,7 @@ import { trackEnd, trackState, type Vec } from "../shared/track";
 import { lurk, LURKING } from "../shared/lurk";
 import { gameNow } from "../shared/clock";
 import { bodyByKey, isStation, portOf } from "../shared/bodies";
-import { atBaseStation, atStarport, baseAccess, bodiesFor } from "../shared/bases";
+import { atBaseStation, atStarport, baseAccess, baseWorkDM, basesAt, bodiesFor, dockedBase, navalHospital, SURPLUS_PRICE } from "../shared/bases";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
@@ -80,7 +80,7 @@ import { hiddenBaseBody, BASE_EFFECT, atCorsairBase } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects } from "../shared/ports";
-import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, workHand, workTries, workChance, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM } from "../shared/patrons";
+import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, workHand, workTries, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM } from "../shared/patrons";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
 
@@ -1758,6 +1758,8 @@ function comms(): () => void {
   // Landed at a corsair base (corsair.ts): a little trade, its black market at once, a few passengers; no freight.
   const atBase = atCorsairBase(g);
   const trading = (atMarket(g) && canTrade(here)) || atBase;
+  // Docked at a naval or scout base (bases.ts): asking round there, no market and no black market.
+  const station = dockedBase(g), stationName = station ? basesAt(here).find((x) => x.kind === station)?.title ?? "base" : "";
   // This starport (the highport is its planet's): its own brokers, prices and local broker (market.ts portAt).
   const port = portAt(u, g, here);
   const dealer = dealerAt(g, here, crew, port);
@@ -1988,14 +1990,18 @@ function comms(): () => void {
   const blackHead = `<h3 class="top">Black market${atBase ? " at the corsair base" : trading ? ` at ${esc(here.name)}` : ""}</h3>`;
   // Asking round the startown for work and rumours (patrons.ts): Carouse or Streetwise, Average (8+), 1D hours.
   const askHtml = (() => {
-    if (!trading) return "";
+    if (!trading && !station) return "";
     const hand = workHand(crew), tries = workTries(g, here), asking = (g.ship.busy?.tasks ?? []).some((t) => t.label === ASKING);
-    return `<h3 class="top">Work and rumours${atBase ? " at the corsair base" : ` at ${esc(here.name)}`}</h3>
+    const bdm = baseWorkDM(g, crew), chanceNow = chance2D(workDM(g, here, crew) + bdm.dm, WORK_TARGET);
+    return `<h3 class="top">Work and rumours${atBase ? " at the corsair base" : station ? ` at ${esc(here.name)} ${esc(stationName)}` : ` at ${esc(here.name)}`}</h3>
+      ${station === "naval" ? `<p class="m">Naval Intelligence finds work here for ships it trusts: couriers, quiet cargoes, reconnaissance.</p>` : station === "scout" ? `<p class="m">The news comes in through a scout base, and the Scout Service has survey contracts.</p>` : ""}
       <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
-        <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}: ${Math.round(workChance(g, here, crew) * 100)}% to hear something worth knowing; a good result (Effect 2+) turns up a patron with a job too.</span></p>`;
+        <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; a good result (Effect 2+) turns up a patron with a job too.</span></p>`;
   })();
   const blackHtml: { top: string; bottom: string } = (() => {
     const head = `<h3${askHtml ? "" : ` class="top"`}>A black market contact${trading && !atBase ? ` at ${esc(here.name)}` : ""}</h3>`;
+    if (station) return { top: `${askHtml}<p class="note">No black market at a ${esc(stationName.toLowerCase())}.</p>`,
+      bottom: `${blackHead}<p class="note">None here.</p>${contrabandHtml(false)}${howBlack}` };
     if (!trading) return { top: `<h3 class="top">Looking for contacts</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to look for contacts." : `${esc(here.name)} has no starport.`}</p>`,
       bottom: `${blackHead}<p class="note">Only in port.</p>${contrabandHtml(false)}${howBlack}` };
     const law = here.profile.law;
@@ -2378,9 +2384,11 @@ function comms(): () => void {
       // Asking round (patrons.ts): rolled now, known when the 1D hours are up; a rumour heard goes up on the HUD.
       const g0 = game!, hand = workHand(crew), tries = workTries(g0, here);
       const seed = `${g0.ship.crewSeed}|${here.at}|${g0.date}|${g0.hour.toFixed(3)}|ask`;
-      const c = check(`Asking round at ${here.name} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }]);
+      const bdm = baseWorkDM(g0, crew), station = dockedBase(g0);
+      const c = check(`Asking round at ${here.name}${station ? ` ${station === "naval" ? "naval" : "scout"} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : [])]);
       const r = c.success ? rumourAt(u, g0, here, seed) : null;
-      const p = c.success && c.effect >= 2 ? patronAt(u, g0, here, seed) : null;
+      // At a naval base, Naval Intelligence; at a scout base, a Scout Service survey; else the startown's patrons.
+      const p = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed) : patronAt(u, g0, here, seed, station === "scout");
       const key = `${here.at}|${Math.floor(dayOf(g0.date) / CONTACT_DAYS)}`;
       const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : ""].filter(Boolean).join(" ")}.`;
       act(() => addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
@@ -2433,8 +2441,8 @@ function comms(): () => void {
     const rumours = (g.ship.rumours ?? []).filter((r) => !r.until || dayOf(r.until) >= today);
     const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b>${esc(u.byHex.get(r.about)?.name ?? r.about)}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
     return `${atStation("comms")}
-      <h3>Here</h3>${met || `<p class="note">${trading ? "No black market contact made here yet." : "None: only in port."}</p>`}
-      <h3>Patrons</h3>${patronHtml || `<p class="note">None yet: ask round in port for work. A patron stays in touch for ${CONTACT_DAYS} days, or while their job runs.</p>`}
+      <h3>Here</h3>${met || `<p class="note">${trading ? "No black market contact made here yet." : station ? `None at a ${esc(stationName.toLowerCase())}.` : "None: only in port."}</p>`}
+      <h3>Patrons</h3>${patronHtml || `<p class="note">None yet: ask round in port, or at a naval or scout base, for work. A patron stays in touch for ${CONTACT_DAYS} days, or while their job runs.</p>`}
       <h3>Rumours</h3>${rumourHtml || `<p class="note">None heard yet: ask round in port, or keep an ear open.</p>`}`;
   };
   const side = commsPanel === "black" ? sidePanel("Contacts", contactsSide()) : sidePanel("Broker", `
@@ -3450,6 +3458,7 @@ function refitContext(g: GameState, here: World): RefitContext {
   // The yard's prices here (ports.ts): dearer at a private port, or with piracy in the region.
   const yardK = atMarket(g) && !atCorsairBase(g) && universe ? portEffects(here, periodOf(g.date), portAt(universe, g, here)).yard : 1;
   return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here) * yardK, cargo: cargoTons(g), fuel: g.ship.fuel,
+    ...(dockedBase(g) === "naval" ? { surplus: SURPLUS_PRICE } : {}),
     inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
     rooms: be.crewRooms + be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length };
 }
@@ -3457,8 +3466,10 @@ function refitContext(g: GameState, here: World): RefitContext {
 /** Why no refit can be ordered here and now, if it can't. */
 function refitBar(g: GameState, here: World): string | null {
   if (g.ship.trip || g.ship.jump) return "Not while under way.";
-  if (!(atMarket(g) && canTrade(here) && hasShipyard(here.profile.starport))) return "Refits are done at a shipyard: docked or landed at a class A or B starport.";
-  if (shipyardLacking(here)) return `${here.name}'s starport has no shipyard (${portFeature(here)?.name}).`;
+  // A naval base fits navy-surplus weapons (bases.ts): no shipyard needed for those.
+  const naval = dockedBase(g) === "naval";
+  if (!naval && !(atMarket(g) && canTrade(here) && hasShipyard(here.profile.starport))) return "Refits are done at a shipyard: docked or landed at a class A or B starport (or navy-surplus weapons at a naval base).";
+  if (!naval && shipyardLacking(here)) return `${here.name}'s starport has no shipyard (${portFeature(here)?.name}).`;
   if (refitting(g)) return "The yard is already at work on the ship.";
   if (overhauling(g)) return "Not during the annual overhaul.";
   return null;
@@ -4314,7 +4325,8 @@ const healTick = () => {
   if (!game || !crew.some((m) => m.wounds)) return;
   // At a starport (docked or landed), its hospital or doctor; elsewhere a medical bay and a medic, if the ship has them.
   const inPort = !game.ship.trip && atStarport(game.ship.loc);
-  const port = inPort && universe ? (hereOf(universe, game).uwp[0] ?? "X") : null;
+  // Docked at a naval base with ex-Navy aboard, its advanced hospital: care as at a class A starport (bases.ts).
+  const port = navalHospital(game, crew) ? "A" : inPort && universe ? (hereOf(universe, game).uwp[0] ?? "X") : null;
   const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
   // Aboard, a medical bay takes three patients a bay, the worst hurt first.
   const r = healCrew(crew, game.date, dayOf, careFor(port, SHIP.medicalBays, crew), roll, surgeonFor(port, SHIP.medicalBays, crew), placesFor(port, SHIP.medicalBays));
@@ -4360,8 +4372,8 @@ const deliverHere = () => {
   // A patron's job done here (patrons.ts): paid on time, nothing late; a job whose cargo or passenger is gone, lost.
   const lost = lostJobs(game);
   if (lost) { game = lost; writeGame(lost); }
-  if (atMarket(game)) {
-    const jobs = jobsHere(game, hereOf(universe, game));
+  if (atMarket(game) || dockedBase(game)) {
+    const jobs = jobsHere(game, hereOf(universe, game), dockedBase(game) ?? "port");
     if (jobs) { game = withHud(jobs.g, jobs.lines); writeGame(game); }
   }
   const next = deliver(game, universe);

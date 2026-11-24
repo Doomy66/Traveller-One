@@ -31,6 +31,7 @@
  * - A starport's own Law Level and security (Companion pp140-141, portLawOf, portSecurityOf): the port police check
  *   ships on the port's Law Level, not the world's, and a port without a security force arrests and searches nobody.
  */
+import { baseSecurityDM } from "./bases";
 import { addDays, type GameState } from "./game";
 import { dayOf, parsecs as parsecsApart, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
@@ -391,7 +392,8 @@ export function portLawOf(w: World): number {
 export function portSecurityOf(w: World): { roll: number; name: string; force: boolean; searchDM: number } {
   const dm = PORT_FORCE_DM[w.uwp.charAt(0).toUpperCase()];
   if (dm === undefined) return { roll: 0, name: "no starport", force: false, searchDM: 0 };
-  const r = rng(w.seed, "port enforcement"), roll = d6(r) + d6(r) + dm;
+  // A naval or military base in the system +4, a naval depot +8 (p141, bases.ts).
+  const r = rng(w.seed, "port enforcement"), roll = d6(r) + d6(r) + dm + baseSecurityDM(w);
   const [name, searchDM]: [string, number] = roll <= 0 ? ["lawless and violent", 0] : roll <= 2 ? ["lawless but harmonious", 0] : roll <= 4 ? ["a minimal security force", -2]
     : roll <= 6 ? ["a small security force", -1] : roll <= 8 ? ["an average security force", 0] : roll <= 10 ? ["a well-equipped security force", 1]
     : roll <= 12 ? ["a paramilitary security service", 2] : roll <= 14 ? ["a military security service", 3] : ["a private army", 4];

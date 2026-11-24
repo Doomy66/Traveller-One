@@ -48,8 +48,16 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       map for the navy, amber for the scouts. They are restricted. The ship can dock at a naval base if someone aboard
       served in the Navy or the Marines, at a scout base if someone served in the Scouts, and at either with a letter of
       marque from that world's power; otherwise the button says why not. A base is not the starport: no market, freight,
-      passengers, bank, hiring, shipyard or fuel there, and no berthing fee. From orbit round the world the bridge shows
+      passengers, bank, hiring or shipyard there, and no berthing fee. From orbit round the world the bridge shows
       the highport and the bases off in the distance; docked at one, that one is close by.</p>
+      <p>At a base: refined fuel at the starport's price (Engineering). A naval base fits navy-surplus weapons, turrets
+      and barbettes at three quarters of the yard's price (Engineering, Refits), and its hospital treats the wounded as
+      a class A starport does while someone aboard served in the Navy or the Marines. Ask round there (Broker,
+      Contacts): DM+2 at a scout base, and at a naval base with ex-Navy aboard. A scout base's patrons have survey
+      contracts; a naval base's are Naval Intelligence: a sealed dispatch to another naval base, a quiet cargo
+      (contraband if it is found, and they will deny it), reconnaissance of a world (a Detailed Scan), or finding a
+      corsair base they suspect. They pay half as much again, and a job let down (late, or the cargo lost) closes that
+      power's naval bases to the ship for 84 days. A naval base in a system makes its starport's security tighter.</p>
       <ul>
         <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is.</li>
         <li><b>Land anywhere:</b> on Sensors' Planet tab, click the map to mark a landing site. The right panel says what

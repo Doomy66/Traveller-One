@@ -119,11 +119,13 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
   const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - pending(g)) * 10) / 10);
   const out: FuelOption[] = [];
   // A corsair base's landing field (corsair.ts): unrefined fuel, as at a class D port.
-  // Docked at a base's station (bases.ts) is not the starport: none of its fuel.
-  const port = loc.mode === "docked" ? !atBaseStation(loc) && main && portOf(main) : loc.mode === "landed" && !loc.site ? portOf(at)
+  // Docked at a base's station (bases.ts): refined fuel, as the base gives its own ships (house rule: to any ship it
+  // lets dock), at the starport's price.
+  const port = loc.mode === "docked" ? (atBaseStation(loc) ? "A" : main && portOf(main)) : loc.mode === "landed" && !loc.site ? portOf(at)
     : loc.mode === "landed" && loc.site === "spot" && loc.spot?.base ? "D" : null;
   if (port && room > 0.5) {
-    for (const kind of gradesAt(port)) {
+    // A base gives refined fuel only (CRB pp259-260).
+    for (const kind of gradesAt(port).filter((k) => !atBaseStation(loc) || k === "refined")) {
       const cost = Math.round(room * PRICE[kind] * surcharge);
       const broke = cost > g.ship.credits ? { blocked: `Not enough credits: Cr${g.ship.credits.toLocaleString()}` } : {};
       out.push({

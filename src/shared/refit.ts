@@ -173,6 +173,8 @@ export interface RefitContext {
   credits: number;
   /** Services cost more at this starport (a flagged ship: 1.1). */
   surcharge: number;
+  /** At a naval base (bases.ts): navy-surplus weapons at this share of the price, and nothing else fitted. */
+  surplus?: number;
   /** Tons in the hold now (cargo, spares, luggage, basic passengers bedded there). */
   cargo: number;
   fuel: number;
@@ -237,8 +239,9 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
     const j = jobs.get(c)!;
     // Removing and installing: 1.1 times the new; only removing: a tenth of the old.
     const mcr = j.fit.length ? j.fitCr * 1.1 : j.outCr * 0.1;
-    return { cat: c, fit: j.fit, out: j.out, cost: Math.round(mcr * 1_000_000 * ctx.surcharge) };
+    return { cat: c, fit: j.fit, out: j.out, cost: Math.round(mcr * 1_000_000 * ctx.surcharge * (ctx.surplus && c === "weapons" ? ctx.surplus : 1)) };
   });
+  if (ctx.surplus && list.some((j) => j.cat !== "weapons")) why.push("A naval base fits navy-surplus weapons, turrets and barbettes only: the rest needs a shipyard.");
   const cost = list.reduce((t, j) => t + j.cost, 0);
   const days = list.length ? Math.max(1, Math.ceil(before.constructionDays / 10)) : 0;
   // The design engine's own checks: anything it now rejects that it didn't before.

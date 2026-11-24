@@ -289,6 +289,8 @@ export interface ShipState {
   /** Rumours heard (patrons.ts), newest first; patrons met in port, and the jobs taken from them; tries asking round. */
   rumours?: import("./patrons").Rumour[];
   patrons?: import("./patrons").Patron[];
+  /** Naval Intelligence let down (patrons.ts): each power's naval bases closed to the ship until then (authority id: date). */
+  navyBar?: Record<string, string>;
   workTries?: Record<string, number>;
   /** Hidden corsair bases the ship's scans have found (corsair.ts): known for good. */
   corsairs?: FoundBase[];
