@@ -12,6 +12,7 @@ import type { Universe, World } from "../shared/universe";
 import { parsecs } from "../shared/universe";
 import { plotCourse, plotFuelledCourse, type FuelPlan } from "../shared/route";
 import { allLanes } from "../shared/lanes";
+import { politiesOf } from "./polities";
 export { plotCourse, plotFuelledCourse, type FuelPlan };
 import { subsectorLetter } from "@planethex/location";
 
@@ -108,14 +109,14 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const UNALIGNED = "#8a96a6";
 /** "r,g,b" as "#rrggbb", for the dots (which add their own alpha to it). */
 const hexOf = (rgb: string) => `#${rgb.split(",").map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`;
-/** Who holds a world, as its dot's colour in the Political view: the polity's wash colour, or grey for the non-aligned. */
-const politicalColour = (w: World) => { const c = polityColour(w.allegiance); return c ? hexOf(c) : UNALIGNED; };
+/** Who holds a world, as its dot's colour in the Political view: the polity's wash colour (polities.ts), or grey for the non-aligned. */
+const politicalColour = (u: Universe, w: World) => { const g = politiesOf(u).of(w.allegiance); return g ? hexOf(g.rgb) : UNALIGNED; };
 /** A dot's size in the Political view, by the population digit (0 to A, and more): from a speck to an A port's size. */
 const popSize = (w: World) => 1.3 + Math.max(0, Math.min(11, w.profile.population)) * 0.38;
 
 /** The dot's colour for a world in a view. */
-function colourIn(view: MapView, w: World): string {
-  if (view === "political") return politicalColour(w);
+function colourIn(view: MapView, w: World, u: Universe): string {
+  if (view === "political") return politicalColour(u, w);
   if (view === "population") return POP_RAMP[Math.max(0, Math.min(10, w.profile.population))]!;
   if (view === "trade") return tradeOf(w).colour;
   if (view === "law") return LAW_RAMP[Math.max(0, Math.min(10, w.profile.law))]!;
@@ -126,17 +127,6 @@ function colourIn(view: MapView, w: World): string {
 const SPECTRAL: Record<string, string> = {
   O: "#9db4ff", B: "#aabfff", A: "#cad7ff", F: "#f6f3ff", G: "#fff1c8", K: "#ffd29a", M: "#ffb079",
 };
-
-/** Territory colours; the big four of the Marches get colours people expect. */
-function polityColour(code: string): string | null {
-  if (!code || code === "Na" || code.startsWith("Na")) return null;
-  if (code.startsWith("Im")) return "70,130,255";
-  if (code.startsWith("Zh")) return "255,80,90";
-  if (code.startsWith("Sw")) return "240,200,70";
-  if (code.startsWith("Da")) return "90,220,140";
-  const h = hash(code);
-  return `${100 + (h & 0x7f)},${100 + ((h >> 7) & 0x7f)},${100 + ((h >> 14) & 0x7f)}`;
-}
 
 
 /** Where the map was looking when last closed, so a redraw does not lose it. */
@@ -157,11 +147,10 @@ function swatch(kind: "dot" | "ring" | "dash" | "line" | "lane" | "wash" | "cour
 }
 
 /** The key's section for what the dots' colours mean in a view (the Political view names the polities on the map). */
-function colourSection(view: MapView, u?: Universe): string {
+function colourSection(view: MapView): string {
   const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
   if (view === "political") {
-    void u;
-    return `<h4>Who holds it: dot colour</h4><ul>${row(swatch("dot", "#4682ff"), "The polity's colour (Space held by, below)")}${row(swatch("dot", UNALIGNED), "Non-aligned")}</ul>
+    return `<h4>Who holds it: dot colour</h4><ul>${row(swatch("dot", "#4682ff"), "The polity's colour (Space held by, below)")}${row(swatch("dot", UNALIGNED), "Non-aligned or unknown")}</ul>
       <h4>Population: dot size</h4><ul>${[2, 5, 7, 9, 10].map((d) => row(swatch("dot", "#ffffff", Math.min(5.2, 1.3 + d * 0.38)), `${d === 10 ? "A" : d}: ${POP_TEXT[d]}`)).join("")}</ul>`;
   }
   if (view === "population") {
@@ -186,31 +175,29 @@ function colourSection(view: MapView, u?: Universe): string {
   </ul>`;
 }
 
-/** A polity family's name, for the four the washes give fixed colours (polityColour), by allegiance prefix. */
-const FAMILY: [string, string][] = [["Im", "Third Imperium"], ["Zh", "Zhodani Consulate"], ["Sw", "Sword Worlds"], ["Da", "Darrian Confederation"]];
-
 /**
- * Who holds space on the map, as the washes colour it: one row a colour (the Imperium's domains are one blue, and so
- * on), named by its family or its allegiance, most worlds first, a dozen at most.
+ * Who holds the space on screen, as the washes colour it (polities.ts: the Imperium's domains are one blue, the minor
+ * states one tan, and so on): one row a group, most worlds on screen first, ten at most.
  */
-function heldBy(u: Universe): string {
+function heldBy(u: Universe, onScreen: readonly World[]): string {
   const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
-  const groups = new Map<string, { name: string; n: number }>();
-  for (const w of u.worlds) {
-    const c = polityColour(w.allegiance);
-    if (!c) continue;
-    const g = groups.get(c) ?? { name: FAMILY.find(([p]) => w.allegiance.startsWith(p))?.[1] ?? u.allegianceNames.get(w.allegiance) ?? w.allegiance, n: 0 };
-    g.n++;
-    groups.set(c, g);
+  const blank = `<svg width="20" height="16" aria-hidden="true"></svg>`;
+  const p = politiesOf(u), groups = new Map<string, { name: string; rgb: string; n: number }>();
+  for (const w of onScreen) {
+    const g = p.of(w.allegiance);
+    if (!g) continue;
+    const s = groups.get(g.key) ?? groups.set(g.key, { name: g.name, rgb: g.rgb, n: 0 }).get(g.key)!;
+    s.n++;
   }
-  const all = [...groups].sort((a, b) => b[1].n - a[1].n), top = all.slice(0, 12);
-  return `${top.map(([c, g]) => row(swatch("wash", `rgb(${c})`), esc(g.name))).join("")}
-    ${all.length > top.length ? row(`<svg width="20" height="16" aria-hidden="true"></svg>`, `and ${all.length - top.length} more`) : ""}
-    ${row(`<svg width="20" height="16" aria-hidden="true"></svg>`, "No wash: independent")}`;
+  const all = [...groups.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)), top = all.slice(0, 10);
+  return `${top.map((g) => row(swatch("wash", `rgb(${g.rgb})`), esc(g.name))).join("")}
+    ${all.length > top.length ? row(blank, `and ${all.length - top.length} more`) : ""}
+    ${all.length ? "" : row(blank, "Nobody's: all independent here")}
+    ${row(blank, "No wash: independent or unknown")}`;
 }
 
 /** The map's key: what the colours, sizes and marks mean. Folds away; remembered per viewer. */
-function mapKey(u: Universe): HTMLElement {
+function mapKey(): HTMLElement {
   const KEY = "traveller1.starmapKey";
   const el = document.createElement("div");
   el.className = "map-key";
@@ -235,7 +222,7 @@ function mapKey(u: Universe): HTMLElement {
         ${row(swatch("course", "#ffc96b"), "Course: several jumps")}
         ${row(swatch("ring", "#ffffff"), "Your ship (pulsing)")}
       </ul>
-      <h4>Space held by</h4><ul>${heldBy(u)}</ul>
+      <h4>Space held by (on screen)</h4><ul class="map-key-held"></ul>
     </div>`;
   const toggle = el.querySelector<HTMLButtonElement>(".map-key-toggle")!;
   const set = (open: boolean) => {
@@ -255,7 +242,7 @@ function mapKey(u: Universe): HTMLElement {
 export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts: StarMapOptions): StarMap {
   const canvas = document.createElement("canvas");
   host.append(canvas);
-  const key = mapKey(u);
+  const key = mapKey();
   host.append(key);
   let view: MapView = "star";
   try { const v = localStorage.getItem(VIEW_KEY) as MapView | null; if (v && v in VIEW_NAMES) view = v; } catch { /* no storage */ }
@@ -268,7 +255,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   const setView = (v: MapView) => {
     view = v;
     for (const b of views.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(b.dataset.view === v));
-    key.querySelector(".map-key-colours")!.innerHTML = colourSection(v, u);
+    key.querySelector(".map-key-colours")!.innerHTML = colourSection(v);
     // In the Political view a dot's size is its population: the starport is its letter alone.
     key.querySelector(".map-key-port")!.textContent = v === "political" ? "Starport: letter (dot size is population here)" : "Starport: dot size and letter";
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* no storage */ }
@@ -349,8 +336,9 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     territory.width = Math.ceil(maxX * px);
     territory.height = Math.ceil(maxY * px);
     const t = territory.getContext("2d")!;
+    const held = politiesOf(u);
     for (const world of u.worlds) {
-      const c = polityColour(world.allegiance);
+      const c = held.of(world.allegiance)?.rgb;
       if (!c) continue;
       const [x0, y0] = places.get(world)!, x = x0 - tx0 - 1, y = y0 - ty0 - 1;
       const g = t.createRadialGradient(x * px + px, y * px + px, 0, x * px + px, y * px + px, 2.6 * px);
@@ -361,9 +349,21 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     }
   }
 
+  // The key's "Space held by": the groups with worlds on screen, a moment after the map stops moving.
+  const heldList = key.querySelector<HTMLUListElement>(".map-key-held")!;
+  let heldShown = "", heldTimer = 0;
+  const showHeld = () => {
+    const pad = 2.6 * scale; // a wash reaches into view from a world just off it
+    const onScreen = u.worlds.filter((world) => { const [x, y] = screenOf(world); return x > -pad && x < w + pad && y > -pad && y < h + pad; });
+    const html = heldBy(u, onScreen);
+    if (html !== heldShown) heldList.innerHTML = heldShown = html;
+  };
+  const heldLater = () => { clearTimeout(heldTimer); heldTimer = window.setTimeout(showHeld, 150); };
+
   const drawLayer = () => {
     const c = lctx;
     c.clearRect(0, 0, w, h);
+    heldLater();
 
     // Backdrop nebulae, fixed to the screen.
     for (const [fx, fy, rad, col] of [[0.72, 0.28, 0.65, "60,40,110"], [0.18, 0.82, 0.5, "20,80,110"]] as const) {
@@ -467,7 +467,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       const d = parsecs(here, world);
       const near = d <= opts.jump;
       const p = world.profile;
-      const col = colourIn(view, world);
+      const col = colourIn(view, world, u);
       const size = (view === "political" ? popSize(world) : PORT_SIZE[p.starport] ?? 2.6) * Math.min(1.4, Math.max(0.6, scale / 34));
       const g = c.createRadialGradient(x, y, 0, x, y, size * 5);
       g.addColorStop(0, col + (near ? "cc" : "70"));
@@ -536,7 +536,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       ctx.font = "600 13px Segoe UI, sans-serif";
       ctx.textAlign = "center";
       // In the Political view, who holds it too.
-      const holder = !polityColour(s.allegiance) ? "Non-aligned" : u.allegianceNames.get(s.allegiance) ?? s.allegiance;
+      const holder = u.allegianceNames.get(s.allegiance) ?? (s.allegiance && !s.allegiance.startsWith("Na") ? s.allegiance : "Non-aligned");
       const text = view === "political" ? `${s.name} (${holder})` : s.name;
       ctx.fillStyle = "#ffffff";
       ctx.fillText(text, x, y - 14);
@@ -603,7 +603,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   }, { passive: false });
 
   return {
-    dispose() { lastView = { at: here.at, cx, cy, scale }; cancelAnimationFrame(raf); ro.disconnect(); canvas.remove(); key.remove(); views.remove(); zoomBox.remove(); },
+    dispose() { lastView = { at: here.at, cx, cy, scale }; cancelAnimationFrame(raf); clearTimeout(heldTimer); ro.disconnect(); canvas.remove(); key.remove(); views.remove(); zoomBox.remove(); },
     select(s, centre = false) {
       target = s && s !== here ? s : null;
       course = target ? courseTo(target) : null;
