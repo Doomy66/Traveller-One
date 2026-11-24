@@ -6,6 +6,7 @@
  * The date is PlanetHex's imperial date, the one its systems are laid out
  * for; the hour is the game's own, so bodies move as the hours pass.
  */
+import { basesAt } from "./bases";
 import type { LandingMark } from "./landing";
 import type { FoundBase } from "./corsair";
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR, dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
@@ -963,9 +964,14 @@ export function startState(u: Universe): GameState {
   const saved = readGame();
   if (saved && u.byHex.has(saved.at)) {
     // Docked at a highport the world turns out not to have (they were rolled afresh, 20 November 2026): down at its port.
+    // Docked at a naval or scout base (bases.ts) is not the highport, and stays; at a base the world turns out not to
+    // have (its sector fetched again with the published base letters), in orbit round the world instead.
     const w = u.byHex.get(saved.at)!;
-    if (!starportOf(w.uwp, w.seed).highport) {
-      const off = (l: Location): Location => (l.mode === "docked" ? { mode: "landed", body: "main" } : l);
+    const high = starportOf(w.uwp, w.seed).highport, bases = new Set(basesAt(w).map((b) => b.kind as string));
+    if (!high || saved.ship.loc.mode === "docked" || saved.ship.trip?.to.mode === "docked") {
+      const off = (l: Location): Location => l.mode !== "docked" ? l
+        : l.body === "naval" || l.body === "scout" ? (bases.has(l.body) ? l : { mode: "orbit", body: "main" })
+        : high ? l : { mode: "landed", body: "main" };
       const ship = { ...saved.ship, loc: off(saved.ship.loc), ...(saved.ship.trip ? { trip: { ...saved.ship.trip, to: off(saved.ship.trip.to) } } : {}) };
       if (ship.loc !== saved.ship.loc || ship.trip?.to !== saved.ship.trip?.to) { const g = { ...saved, ship }; writeGame(g); return g; }
     }

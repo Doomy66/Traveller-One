@@ -129,11 +129,30 @@ export function mountSystemView(
     return [view.cx + rx * c - ry * s, view.cy + rx * s + ry * c];
   };
   /** A circle on the plane, as the ellipse it is on screen. */
+  /**
+   * A ring round (x, y), as the path to fill or stroke. One many times the screen's size (zoomed in close: a planet's
+   * orbit, a jump shadow) is not drawn whole: the canvas works its whole length out, and at a few million pixels across
+   * that took most of a second a frame. Only the part near the screen is made, as a band of the true circle closed off
+   * well outside the screen, so filling and stroking it look the same; a screen wholly inside it, a rectangle just
+   * outside the screen's edges (filled, the screen; stroked, nothing seen); one nowhere near, nothing.
+   */
   const ring = (x: number, y: number, rAu: number) => {
     const [sx, sy] = project(x, y);
-    const r = rAu * view.scale;
+    const r = rAu * view.scale, k = Math.max(0.05, Math.cos(view.tilt));
     ctx.beginPath();
-    ctx.ellipse(sx, sy, r, r * Math.cos(view.tilt), 0, 0, Math.PI * 2);
+    const diag = Math.hypot(w, h);
+    if (r < diag * 3) { ctx.ellipse(sx, sy, r, r * k, 0, 0, Math.PI * 2); return; }
+    // Worked out with the tilt taken out (y over k), where the ring is a circle.
+    const vx = w / 2 - sx, vy = (h / 2 - sy) / k, d = Math.hypot(vx, vy), rv = diag / 2 / k + 20;
+    if (d > r + rv) return;
+    if (d < r - rv) { ctx.rect(-20, -20, w + 40, h + 40); return; }
+    const tc = Math.atan2(vy, vx), span = Math.min(Math.PI, (2.5 * rv) / r), n = 64;
+    const at = (a: number, rr: number): [number, number] => [sx + Math.cos(a) * rr, sy + Math.sin(a) * rr * k];
+    for (let i = 0; i <= n; i++) { const [px, py] = at(tc - span + (2 * span * i) / n, r); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
+    const inner = Math.max(0, r - 4 * rv);
+    ctx.lineTo(...at(tc + span, inner));
+    ctx.lineTo(...at(tc - span, inner));
+    ctx.closePath();
   };
 
   const resize = () => {
@@ -214,8 +233,14 @@ export function mountSystemView(
       const ct = Math.cos(view.tilt);
       ctx.fillStyle = "rgba(125,255,176,0.05)";
       ctx.beginPath();
-      ctx.ellipse(sx, sy, r1, r1 * ct, 0, 0, Math.PI * 2);
-      ctx.ellipse(sx, sy, r0, r0 * ct, 0, 0, Math.PI * 2, true);
+      if (r1 < Math.hypot(w, h) * 3) {
+        ctx.ellipse(sx, sy, r1, r1 * ct, 0, 0, Math.PI * 2);
+        ctx.ellipse(sx, sy, r0, r0 * ct, 0, 0, Math.PI * 2, true);
+      } else {
+        // Zoomed in close, the band is far bigger than the screen (see ring): the screen tinted if it is in the band.
+        const d = Math.hypot(w / 2 - sx, (h / 2 - sy) / Math.max(0.05, ct));
+        if (d > r0 && d < r1) ctx.rect(0, 0, w, h);
+      }
       ctx.fill();
     }
 

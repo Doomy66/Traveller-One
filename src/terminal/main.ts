@@ -1,7 +1,7 @@
 import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED } from "../shared/skills";
 import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
-import { joinKeptSectors, forgetFetchedSectors, GALAXY_REV_KEY } from "../shared/universe";
+import { joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
@@ -3904,6 +3904,7 @@ function gameSettings(): string {
       <button type="button" class="small" id="g-loaduni">Sector from a PlanetHex file…</button>
       <input type="file" id="g-unifile" accept=".sector,.subsector,.json" hidden>
       <button type="button" class="small" id="g-tmuni">Import from Traveller Map…</button>
+      <button type="button" class="small" id="g-refresh" title="Fetch each sector again from travellermap.com, keeping the galaxy, the game and the ship where they are">Refresh fetched sectors</button>
       <button type="button" class="small" id="g-forget">Forget fetched sectors</button>
       <button type="button" class="small" data-app="planethex">Open PlanetHex</button>
       <label class="row">Subsector <select id="g-sub">${subsectorChoices(u).map((c) => `<option value="${esc(c.key)}" ${c.key === subsectorKey(u, here) ? "selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>
@@ -3977,6 +3978,17 @@ The game being played now is replaced. Save it first if you want to keep it.`)) 
     }
   });
   // The sectors kept from travellermap.com (universe.ts forgetFetchedSectors): gone, to be fetched afresh.
+  // Fetch the kept sectors again in place (universe.ts refreshFetchedSectors): the galaxy and the game stay as they are.
+  $<HTMLButtonElement>("g-refresh").addEventListener("click", async () => {
+    if (!confirm("Fetch every sector kept from travellermap.com again? The galaxy, the game in play, its crew and the settings are kept; the sectors are made afresh (with the published base kinds). Both windows reload.")) return;
+    const btn = $<HTMLButtonElement>("g-refresh");
+    btn.disabled = true;
+    try {
+      const names = await refreshFetchedSectors((t) => { btn.textContent = t; });
+      showMessage(names.length ? `Fetched again: ${names.join(", ")}.` : "No sectors fetched from travellermap.com to refresh.");
+      location.reload();
+    } catch (err) { btn.disabled = false; btn.textContent = "Refresh fetched sectors"; showMessage(`Could not refresh the sectors: ${errText(err)}. Nothing was changed.`); }
+  });
   $<HTMLButtonElement>("g-forget").addEventListener("click", async () => {
     const galaxy = !!u.galaxy;
     const more = galaxy ? "\n\nThe whole galaxy is made of them, so the game goes back to the default sector file (or asks for a sector): import it again on Settings, under Where." : "";

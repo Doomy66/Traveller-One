@@ -13,6 +13,7 @@ import { parsecs } from "../shared/universe";
 import { plotCourse, plotFuelledCourse, type FuelPlan } from "../shared/route";
 import { allLanes } from "../shared/lanes";
 import { politiesOf } from "./polities";
+import { basesAt } from "../shared/bases";
 export { plotCourse, plotFuelledCourse, type FuelPlan };
 import { subsectorLetter } from "@planethex/location";
 
@@ -197,6 +198,9 @@ function heldBy(u: Universe, onScreen: readonly World[]): string {
 }
 
 /** The map's key: what the colours, sizes and marks mean. Folds away; remembered per viewer. */
+/** The bases' marks (bases.ts): the navy's red star and the scouts' amber triangle, as on Piloting's map. */
+const BASE_INK = { naval: "#ff8a6b", scout: "#ffc96b" } as const;
+
 function mapKey(): HTMLElement {
   const KEY = "traveller1.starmapKey";
   const el = document.createElement("div");
@@ -214,6 +218,8 @@ function mapKey(): HTMLElement {
         ${row(swatch("dot", "#fff1c8", 3.1), "Bright: within one jump")}
         ${row(swatch("dot", "#fff1c8", 3.1, true), "Dim: further")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="9" cy="9" r="2" fill="#fff1c8"/><circle cx="15" cy="4" r="1.6" fill="rgba(200,220,255,0.75)"/></svg>`, "Small dot: gas giant to skim")}
+        ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="9" r="2" fill="#fff1c8"/><text x="1" y="8" font-size="9" fill="${BASE_INK.naval}">★</text></svg>`, "Star, top left: naval base")}
+        ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="7" r="2" fill="#fff1c8"/><text x="1" y="15" font-size="8" fill="${BASE_INK.scout}">▲</text></svg>`, "Triangle, bottom left: scout base")}
         ${row(swatch("ring", "rgba(255,190,80,0.9)"), "Amber zone")}
         ${row(swatch("ring", "rgba(255,80,80,0.95)"), "Red zone")}
         ${row(swatch("dash", "rgba(95,212,255,0.8)"), "Your jump range")}
@@ -486,6 +492,21 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
         c.fillStyle = "rgba(200,220,255,0.65)";
         c.beginPath(); c.arc(x + size * 2.4, y - size * 2.1, Math.max(1.2, size * 0.38), 0, Math.PI * 2); c.fill();
       }
+      // Its bases (bases.ts): a naval base's star top left, a scout base's triangle bottom left.
+      const bases = basesAt(world);
+      if (bases.length) {
+        const fs = Math.max(8, Math.min(15, size * 2.6));
+        c.font = `${fs}px Segoe UI Symbol, Segoe UI, sans-serif`;
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.globalAlpha = near ? 1 : 0.75;
+        for (const b of bases) {
+          c.fillStyle = BASE_INK[b.kind];
+          c.fillText(b.kind === "naval" ? "★" : "▲", x - size * 2.5, b.kind === "naval" ? y - size * 2.1 : y + size * 2.1);
+        }
+        c.globalAlpha = 1;
+        c.textBaseline = "alphabetic";
+      }
       if (labels || near) {
         const fs = Math.max(10, Math.min(14, scale * 0.34));
         const ty = y + size * 2 + Math.max(10, scale * 0.36);
@@ -537,7 +558,9 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       ctx.textAlign = "center";
       // In the Political view, who holds it too.
       const holder = u.allegianceNames.get(s.allegiance) ?? (s.allegiance && !s.allegiance.startsWith("Na") ? s.allegiance : "Non-aligned");
-      const text = view === "political" ? `${s.name} (${holder})` : s.name;
+      // And its bases by name: "Regina · Naval Base, Scout Base".
+      const named = basesAt(s).map((b) => b.title).join(", ");
+      const text = (view === "political" ? `${s.name} (${holder})` : s.name) + (named ? ` · ${named}` : "");
       ctx.fillStyle = "#ffffff";
       ctx.fillText(text, x, y - 14);
       ctx.textAlign = "start";

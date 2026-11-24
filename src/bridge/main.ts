@@ -439,6 +439,7 @@ async function main(): Promise<void> {
           ["the world", () => hide(planet)],
           ["the world's air", () => hide(named(/^atmosphere/))],
           ["the station", () => hide(named(/^hp/))],
+          ["the naval and scout bases", () => hide(named(/^(naval|scout)|^bsLight/))],
           ["the glass", () => hide(shell.glass)],
           ["traffic ships", () => hide(named(/^traffic/))],
           ["traffic ships' lamps", () => hide(named(/^traffic(Port|Stbd|Strobe|Drive)/))],

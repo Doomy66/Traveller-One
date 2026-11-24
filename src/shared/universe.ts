@@ -489,6 +489,50 @@ export async function joinKeptSectors(u: Universe): Promise<string[]> {
   return doc.level === "galaxy" ? joinSectors(u, doc.sectors) : [];
 }
 
+/** A sector fetched from travellermap.com afresh, made into a sector document as before (sectorText), its text. */
+async function fetchSectorAgain(sector: CataloguedSector): Promise<string> {
+  const [table, meta] = await Promise.all([fetchSectorTable(sector.abbreviation), fetchMetadata(sector.abbreviation)]);
+  const { doc } = importSector(table.rows, { origin: "travellermap", sector: sector.name, abbreviation: sector.abbreviation, x: sector.x, y: sector.y, milieu: MILIEU }, meta);
+  return JSON.stringify(doc);
+}
+
+/**
+ * Fetch every sector kept from travellermap.com again, in place: the same sectors, keys and hexes, so the whole galaxy,
+ * the game and the ship's place in it are kept, but each made by today's importer (PlanetHex now keeps the published
+ * base letters: bases.ts). A single sector imported from travellermap.com (the universe itself) is fetched again too;
+ * a PlanetHex file of the player's own is left alone. Both windows reload. The names of those fetched.
+ */
+export async function refreshFetchedSectors(say: (text: string) => void = () => {}): Promise<string[]> {
+  const keys = (await tx("readonly", (s) => s.getAllKeys())).filter((k): k is string => typeof k === "string" && k.startsWith("sector:"));
+  const list = await chartedSpace();
+  const done: string[] = [];
+  // Fetched first, then kept: travellermap.com out of reach part-way, nothing is half changed.
+  const fresh: [string, string][] = [];
+  for (const key of keys) {
+    const at = list.find((s) => sectorKey(s.abbreviation) === key);
+    if (!at) continue;
+    say(`Fetching ${at.name} from travellermap.com…`);
+    fresh.push([key, await fetchSectorAgain(at)]);
+    done.push(at.name);
+  }
+  const stored = await storedUniverse();
+  let single: { path: string; text: string } | null = null;
+  if (stored) {
+    const doc = JSON.parse(stored.text) as { level?: unknown; source?: { origin?: unknown; abbreviation?: unknown } };
+    const abbr = doc.level === "sector" && doc.source?.origin === "travellermap" ? doc.source.abbreviation : undefined;
+    const at = typeof abbr === "string" ? list.find((s) => s.abbreviation === abbr) : undefined;
+    if (at) {
+      say(`Fetching ${at.name} from travellermap.com…`);
+      single = { path: stored.path, text: await fetchSectorAgain(at) };
+      if (!done.includes(at.name)) done.push(at.name);
+    }
+  }
+  for (const [key, text] of fresh) await tx("readwrite", (s) => s.put(text, key));
+  if (single) await tx("readwrite", (s) => s.put(single, FILE));
+  localStorage.setItem(UNIVERSE_REV_KEY, String(Date.now()));
+  return done;
+}
+
 /**
  * Forget every sector fetched from travellermap.com, and its lists of sectors: they are fetched afresh when next needed.
  * Playing in the whole galaxy, that is the universe too (it is made of them), so the game goes back to the default

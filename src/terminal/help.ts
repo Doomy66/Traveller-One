@@ -238,7 +238,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       from travellermap.com, or takes a PlanetHex file of your own (with a button to open PlanetHex to make one). Under Where, Import from Traveller Map picks another, and Sector from a PlanetHex file uses one
       of your own. Tick <b>Whole galaxy</b> there and the sectors round about join the map too: the eight round the one
       you pick at once, and more as the ship travels: during a jump into a new sector the game fetches the sectors round
-      it, quietly, so they're there when she comes out. Forget fetched sectors, under Where,
+      it, quietly, so they're there when she comes out. Refresh fetched sectors, under Where, fetches each kept sector
+      again in place, keeping the galaxy, the game and the ship where they are (sectors fetched before 24 November 2026
+      need it to show the kinds of base). Forget fetched sectors, under Where,
       throws away every sector kept from travellermap.com, to fetch them afresh. If the new map has no world where the ship is, she is left in empty space by the nearest world it
       has, and you can move her under Where.</p>`,
   },
