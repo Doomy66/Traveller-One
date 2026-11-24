@@ -44,6 +44,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       land at its starport, or to dock at the highport. Only a streamlined ship can land where there is air.
       Landing and docking are Pilot checks: a bad landing at a port costs a hull point, and one in the wild can do far worse. The wheel or the Zoom slider at
       the top right zooms the map (Astrogation's star map has one too).</p>
+      <p>A world with a naval or scout base has it as a station of its own, further out than the highport: red on the
+      map for the navy, amber for the scouts. They are restricted. The ship can dock at a naval base if someone aboard
+      served in the Navy or the Marines, at a scout base if someone served in the Scouts, and at either with a letter of
+      marque from that world's power; otherwise the button says why not. A base is not the starport: no market, freight,
+      passengers, bank, hiring, shipyard or fuel there, and no berthing fee. From orbit round the world the bridge shows
+      the highport and the bases off in the distance; docked at one, that one is close by.</p>
       <ul>
         <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is.</li>
         <li><b>Land anywhere:</b> on Sensors' Planet tab, click the map to mark a landing site. The right panel says what

@@ -30,6 +30,7 @@
  * rolled into the loan (the charge 2% of what is left), and the payments drop by a quarter, so there are more
  * of them and more to pay in all.
  */
+import { atStarport } from "./bases";
 import { addDays, now, type GameState } from "./game";
 import { SHIP } from "./ship";
 import { pooledShares, spendShares, SHARE_CR } from "./funds";
@@ -252,7 +253,7 @@ export function repossessIfDue(g: GameState, w: World): GameState | null {
   if (g.ship.repossessed || g.ship.trip || g.ship.jump) return null;
   const m = mortgageState(g);
   if (m.demandDays === undefined || m.demandDays >= 0 || g.ship.hunted?.at !== w.at) return null;
-  if (g.ship.loc.mode !== "docked" && g.ship.loc.mode !== "landed") return null;
+  if (g.ship.loc.mode !== "landed" && !atStarport(g.ship.loc)) return null;
   const sale = Math.round((m.price + (g.ship.refitValue ?? 0)) * REPO_SALE);
   const debt = m.principalLeft + m.fees;
   const over = Math.max(0, sale - debt);

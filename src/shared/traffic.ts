@@ -28,6 +28,8 @@
  * while (half a day to two days, ships coming and going one at a time), and the
  * lanes' traders keep their schedules: the traffic never changes all at once.
  */
+import { bodiesFor } from "./bases";
+import { hasNavalBase, hasScoutBase } from "./bases";
 import { AU_KM } from "@planethex/gen/jump";
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR } from "@planethex/traveller";
 import { type Universe, type World } from "./universe";
@@ -36,7 +38,7 @@ import { portOf } from "./bodies";
 import { starportOf } from "./starport";
 import { clearOf, along, LOCAL_KM, type Location } from "./travel";
 import { systemOfWorld } from "./universe";
-import { bodiesOf, bodyByKey } from "./bodies";
+import { bodyByKey } from "./bodies";
 import { lanesOf, otherEnd, shipsForBtn, type Lane } from "./lanes";
 import { SHIP } from "./ship";
 import { bestFor, type CrewMember } from "./crew";
@@ -97,7 +99,7 @@ export function trafficOf(u: Universe, w: World): Traffic {
   const pop = w.profile.population;
   // Patrols watch busy lanes: one more for every ten ships a day, where there is a port to send them (house rule).
   const patrols = "ABC".includes(w.profile.starport) ? Math.round(arrivals / 10) : 0;
-  const local = Math.max(0, pop - 4) * 2 + ("AB".includes(w.profile.starport) ? 2 : 0) + (/N/.test(w.bases) ? 3 : 0) + (/S/.test(w.bases) ? 1 : 0) + patrols;
+  const local = Math.max(0, pop - 4) * 2 + ("AB".includes(w.profile.starport) ? 2 : 0) + (hasNavalBase(w) ? 3 : 0) + (hasScoutBase(w) ? 1 : 0) + patrols;
   const t = { arrivals, routes, local, patrols, space: spaceOf(w) };
   cache.set(key, t);
   return t;
@@ -199,7 +201,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   // Each place's dice (set for its stay in the loop below).
   let r = rng(w.at, "traffic");
   const pick = <T,>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)]!;
-  const naval = /N/.test(w.bases), scout = /S/.test(w.bases);
+  const naval = hasNavalBase(w), scout = hasScoutBase(w);
   const space = t.space.dm;
   const out: Contact[] = [];
   const names = new Set<string>();
@@ -212,7 +214,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     let held = watchSystems.get(wkey);
     if (!held) {
       const when = dateAt(g.date, today, watchStart), s = systemOfWorld(u, w, when.date, when.hour);
-      held = { ws: s.system, wb: bodiesOf(s.system, s.names, hasHigh) };
+      held = { ws: s.system, wb: bodiesFor(s.system, s.names, w) };
       if (watchSystems.size > 24) watchSystems.delete(watchSystems.keys().next().value!);
       watchSystems.set(wkey, held);
     }

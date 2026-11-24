@@ -2,10 +2,10 @@
  * Plotting and making a jump, with the rolls (rules.ts has the procedure),
  * and where the ship comes out.
  */
+import { bodiesFor } from "./bases";
 import type { Universe, World } from "./universe";
 import { systemOfWorld, parsecs } from "./universe";
 import { bodiesOf, bodyByKey, type Body } from "./bodies";
-import { starportOf } from "./starport";
 import { starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { bestFor, handAt, type CrewMember } from "./crew";
@@ -17,7 +17,7 @@ import type { Location } from "./travel";
 /** The bodies of a system a ship can aim a jump at: worlds, gas giants and moons. */
 export function jumpTargets(u: Universe, w: World, date: string): Body[] {
   const { system, names } = systemOfWorld(u, w, date);
-  return bodiesOf(system, names, starportOf(w.uwp, w.seed).highport)
+  return bodiesFor(system, names, w)
     .filter((b) => b.kind === "world" || b.kind === "giant" || b.kind === "moon" || (b.kind === "belt" && b.main));
 }
 

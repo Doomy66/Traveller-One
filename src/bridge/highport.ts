@@ -21,7 +21,15 @@ export interface Highport {
   setAngle(radians: number): void;
   /** The station for a world: built again only when it changes. */
   setStation(spec: StationSpec): void;
+  /**
+   * Seen from further off (bases.ts: in orbit, or docked at another station round the same world): on this bearing
+   * from the ship, looking as big as it would from this many metres; null puts it back close by, docked.
+   */
+  setFar(dir: B.Vector3 | null, metres?: number): void;
 }
+
+/** How far out a station seen from afar is drawn (inside the planet, which is further), scaled down to look its range. */
+export const FAR_RENDER = 3000;
 
 export interface StationSpec {
   /** The world's own number (world.ts portSeedOf). */
@@ -32,7 +40,7 @@ export interface StationSpec {
   tl: number;
 }
 
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   return () => {
     seed |= 0;
     seed = (seed + 0x6d2b79f5) | 0;
@@ -43,7 +51,7 @@ function mulberry32(seed: number): () => number {
 }
 
 /** Hull plating: panels in slightly different shades of a base colour, with seams. */
-function platingTexture(scene: B.Scene, base: [number, number, number], seed: number): B.DynamicTexture {
+export function platingTexture(scene: B.Scene, base: [number, number, number], seed: number): B.DynamicTexture {
   const size = 512;
   const tex = new B.DynamicTexture("hullPlating", { width: size, height: size }, scene, true);
   const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
@@ -65,7 +73,7 @@ function platingTexture(scene: B.Scene, base: [number, number, number], seed: nu
 }
 
 /** Rows of lit windows in a band round the middle of the texture (v 0.4 to 0.6), for the emissive layer. */
-function windowTexture(scene: B.Scene, seed: number, lit: number, warmth: number): B.DynamicTexture {
+export function windowTexture(scene: B.Scene, seed: number, lit: number, warmth: number): B.DynamicTexture {
   const w = 2048, h = 128;
   const tex = new B.DynamicTexture("hullWindows", { width: w, height: h }, scene, true);
   const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
@@ -292,7 +300,7 @@ export function buildHighport(scene: B.Scene, addOutside: (m: B.AbstractMesh) =>
 
   // Off the port bow, a little above, about 1.5 km out; tilted so the ring is seen at an angle.
   const home = new B.Vector3(-950, 160, 1250);
-  let homeNow = home.clone(), angle = 0;
+  let homeNow = home.clone(), angle = 0, far: { dir: B.Vector3; metres: number } | null = null;
   root.position.copyFrom(home);
   root.rotation.set(0.55, 0.6, 0.25);
   root.setEnabled(false);
@@ -300,13 +308,16 @@ export function buildHighport(scene: B.Scene, addOutside: (m: B.AbstractMesh) =>
   build({ seed: 1, cls: "A", pop: 8, tl: 12 });
   builtKey = "1|A|8|12";
   const place = () => {
-    root.position.copyFrom(B.Vector3.TransformCoordinates(homeNow, B.Matrix.RotationY(angle)));
+    const at = far ? far.dir.normalizeToNew().scale(FAR_RENDER) : homeNow;
+    root.position.copyFrom(B.Vector3.TransformCoordinates(at, B.Matrix.RotationY(angle)));
+    root.scaling.setAll(far ? FAR_RENDER / far.metres : 1);
     root.rotation.y = homeYaw + angle;
   };
   return {
     root,
     setVisible(on) { root.setEnabled(on); },
     setAngle(theta) { angle = theta; place(); },
+    setFar(dir, metres = 12_000) { far = dir ? { dir, metres } : null; place(); },
     setStation(spec) {
       const key = `${spec.seed}|${spec.cls}|${spec.pop}|${spec.tl}`;
       if (key === builtKey) return;

@@ -12,7 +12,8 @@ import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, 
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { lurk, LURKING } from "../shared/lurk";
 import { gameNow } from "../shared/clock";
-import { bodiesOf, bodyByKey, portOf } from "../shared/bodies";
+import { bodyByKey, isStation, portOf } from "../shared/bodies";
+import { atBaseStation, atStarport, baseAccess, bodiesFor } from "../shared/bases";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
@@ -427,13 +428,13 @@ function shipClear(g: GameState): boolean {
   if (loc.mode !== "space") return loc.mode === "clear";
   if (!u) return true;
   const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
-  return clearHere(loc, system, bodiesOf(system, names, starportOf(here.uwp, here.seed).highport));
+  return clearHere(loc, system, bodiesFor(system, names, here));
 }
 
 /** The system as it is now, for the chase's sums: its bodies, and the game hour. */
 function nowSystem(g: GameState): { system: import("@planethex/gen/system").StarSystem; bodies: Body[]; hr: number } {
   const u = universe!, here = hereOf(u, g), gNow = now(g), { system, names } = systemOfWorld(u, here, gNow.date, gNow.hour);
-  return { system, bodies: bodiesOf(system, names, starportOf(here.uwp, here.seed).highport), hr: trafficHour(gNow, dayOf) };
+  return { system, bodies: bodiesFor(system, names, here), hr: trafficHour(gNow, dayOf) };
 }
 
 /** Where our ship is and how fast it's going: km and km/h from a frame body. */
@@ -927,8 +928,8 @@ function systemBrowser(w: World): () => void {
   side.className = "side";
   content.append(view, side);
   const port = starportOf(w.uwp, w.seed);
-  const bodies = bodiesOf(system, names, port.highport);
-  const KIND: Record<string, string> = { world: "World", belt: "Asteroid belt", moon: "Moon", highport: "Orbital starport" };
+  const bodies = bodiesFor(system, names, w);
+  const KIND: Record<string, string> = { world: "World", belt: "Asteroid belt", moon: "Moon", highport: "Orbital starport", naval: "Naval station, restricted", scout: "Scout station, restricted" };
   const render = (sel: Body | null) => {
     const info = sel ? (() => {
       const c = sel.orbit.content;
@@ -992,7 +993,7 @@ function piloting(): () => void {
   content.append(view, side);
 
   const port = starportOf(here.uwp, here.seed);
-  const bodies = bodiesOf(system, names, port.highport);
+  const bodies = bodiesFor(system, names, here);
   const main = bodies.find((b) => b.main);
   const highport = bodies.find((b) => b.kind === "highport");
   const g = game!;
@@ -1011,6 +1012,11 @@ function piloting(): () => void {
   const exiled = exiledFrom(g, here);
   const go = (to: Location, label: string) => {
     const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
+    // A base's station (bases.ts): restricted, open to those who served or hold the power's letter of marque.
+    if (atBaseStation(to)) {
+      const a = baseAccess(g, here, to.body, crew);
+      if (!a.ok) return `<button type="button" class="act" disabled title="${esc(a.why)}">${label}</button>`;
+    }
     if (exiled && toPort) return `<button type="button" class="act" disabled title="Exiled from ${esc(here.name)}: its traffic control turns the ship away">${label}</button>`;
     if (g.ship.dark && toPort) return `<button type="button" class="act" disabled title="Running dark: traffic control won't clear a ship with its transponder off (switch it on at Sensors)">${label}</button>`;
     // Under way: anywhere but where it's already going, as a change of course (not mid-docking or landing).
@@ -1064,7 +1070,9 @@ function piloting(): () => void {
     return atm === 0 || SHIP.streamlined;
   };
 
-  const KIND: Record<string, string> = { world: "World", belt: "Asteroid belt", moon: "Moon", highport: "Orbital starport" };
+  const KIND: Record<string, string> = { world: "World", belt: "Asteroid belt", moon: "Moon", highport: "Orbital starport", naval: "Naval station, restricted", scout: "Scout station, restricted" };
+  /** Docking at the bases' stations (bases.ts), each its own button. */
+  const baseDocks = () => bodies.filter((b) => b.kind === "naval" || b.kind === "scout").map((b) => go({ mode: "docked", body: b.key }, `Dock at ${esc(b.name)}`)).join("");
   const bodyInfo = (b: Body): string => {
     const c = b.orbit.content;
     const dist = kmFromShip(b);
@@ -1072,9 +1080,10 @@ function piloting(): () => void {
     const moons = bodies.filter((m) => m.parent === b && m.kind === "moon");
     const p = portOf(b);
     const actions = [
-      b.kind !== "highport" ? go({ mode: "orbit", body: b.key }, `Orbit ${esc(b.name)}`) : "",
+      !isStation(b) ? go({ mode: "orbit", body: b.key }, `Orbit ${esc(b.name)}`) : "",
       canLand(b) ? go({ mode: "landed", body: b.key }, `Land at ${esc(b.name)} starport`) : "",
       (b.kind === "highport" || (b.main && highport)) ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport!.name)}`) : "",
+      b.kind === "naval" || b.kind === "scout" ? go({ mode: "docked", body: b.key }, `Dock at ${esc(b.name)}`) : "",
       wildHtml(b),
     ].join("");
     return `
@@ -1146,7 +1155,8 @@ function piloting(): () => void {
     <p class="note">The bridge HUD can fast-forward to arrival. To change course, pick somewhere else: the ship kills its speed first, so the times include that.</p>
     ${trip.km >= LOCAL_KM && trip.from.mode !== "space" ? go(trip.from, `Turn back: ${esc(destination(trip.from, bodies))}`) : ""}
     ${highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : ""}
-    ${main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : ""}` : [
+    ${main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : ""}
+    ${baseDocks()}` : [
     loc.mode === "landed" && g.ship.stuck ? `<p class="loss">Stuck fast after the crash landing: she can't lift off until she is dug free.</p>
       <button type="button" class="act" id="digfree" ${g.ship.busy?.tasks.some((k) => k.unstick) ? "disabled" : ""}>Dig her free · ${DIG_DAYS_DICE}D days</button>` : "",
     loc.mode === "landed" && !g.ship.stuck ? go({ mode: "orbit", body: at.key }, `Lift off to orbit${g.ship.tilt ? ` (tilted: DM-${g.ship.tilt} to the Pilot check)` : ""}`) : "",
@@ -1155,9 +1165,10 @@ function piloting(): () => void {
     // The main starport, wherever the ship is in the system: its highport, and its downport (a belt's is on one of its rocks).
     highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : "",
     main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : "",
+    baseDocks(),
     // Wild Refuel where it's allowed: on the world or moon the ship is at (in orbit, or docked over it), else the main
     // world. Only where it can be done: the reasons it can't are on the body's own panel (click it on the map).
-    wildHere(loc.mode === "landed" && !loc.site ? null : [round, main].find((b) => b && b.kind !== "highport" && wildOk(b)) ?? null),
+    wildHere(loc.mode === "landed" && !loc.site ? null : [round, main].find((b) => b && !isStation(b) && wildOk(b)) ?? null),
     markHere(),
     g.ship.held ? `<p class="loss">Held by the port authority: the ship is on its black list.</p>
       <button type="button" class="act" id="payfine" ${g.ship.credits >= g.ship.held.fine ? "" : "disabled title=\"Not enough credits\""}>Pay the fine · Cr${g.ship.held.fine.toLocaleString()}</button>` : "",
@@ -1279,14 +1290,20 @@ function piloting(): () => void {
         const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
         if (toPort && exiledFrom(gNow, here)) { showMessage(`${here.name} traffic control: the ship is exiled from ${here.name}. Permission to dock or land refused.`); return; }
         // Leaving port with an informer behind: the port police search the ship first (contraband.ts).
-        if (!tNow && (loc.mode === "docked" || loc.mode === "landed")) {
+        if (!tNow && atStarport(loc)) {
           const searched = departureLaw(gNow, u);
           if (searched?.ship.court) { writeGame(searched); return; }
           if (searched) gNow = searched;
         }
         let trip = tNow ? changeCourse(tNow, to, system, bodies) : startTrip(loc, to, system, bodies);
+        // Docking at a base's station: cleared in on the word of whoever gives the ship access (bases.ts).
+        if (atBaseStation(to)) {
+          const a = baseAccess(gNow, here, to.body, crew);
+          if (!a.ok) { showMessage(`${bodyAt(to, bodies).name}: ${a.why}.`); return; }
+          trip = { ...trip, tcLog: `${bodyAt(to, bodies).name} cleared us in to dock, on the word of ${a.by}.` };
+        }
         // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
-        if (to.mode === "docked" || (to.mode === "landed" && !to.site && portOf(bodyAt(to, bodies)))) {
+        else if (to.mode === "docked" || (to.mode === "landed" && !to.site && portOf(bodyAt(to, bodies)))) {
           const tc = trafficControl(gNow, u);
           if (tc) {
             const extra = tc.hold * 3_600_000;
@@ -1600,7 +1617,7 @@ function mortgageHtml(g: GameState): string {
     : `<p>The ${esc(SHIP.type)} is paid for: ${cr(mg.total)} repaid on a price of ${cr(mg.price)}${mg.shares ? `, less ${mg.shares} ship share${mg.shares === 1 ? "" : "s"}` : ""}.</p>`;
   const yearsLeft = mg.paymentsLeft * 28 / 365;
   const here = universe ? hereOf(universe, g) : null;
-  const atBank = !!here && bankPort(here) && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site));
+  const atBank = !!here && bankPort(here) && atStarport(g.ship.loc);
   const t = refinanceTerms(g);
   const warn = mg.demandBy
     ? `<p class="loss"><b>Final demand.</b> Pay everything owed, ${cr(mg.owed)}, by ${mg.demandBy} (${(mg.demandDays ?? 0) >= 0 ? `${mg.demandDays} days` : "past due"}), or we are skipping on our debts: in each new system we jump to the bank's tracers may find us (2D 8+, Core p153), and if they do, the ship is repossessed when she berths at a starport there. Refinancing also stops it.${game!.ship.hunted && (mg.demandDays ?? 0) < 0 ? ` <b>The tracers found us at ${esc(universe?.byHex.get(game!.ship.hunted.at)?.name ?? game!.ship.hunted.at)}.</b>` : ""}</p>`
@@ -2454,7 +2471,7 @@ function bystanders(g: GameState): { id: string; dx: number; dy: number; label: 
   if (bystanderCache?.key === key) return bystanderCache.list;
   const here = hereOf(u, g);
   const { system, names } = systemOfWorld(u, here, gNow.date, gNow.hour);
-  const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+  const bodies = bodiesFor(system, names, here);
   const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : shipPlace(g.ship.loc, system, bodies);
   const hr = trafficHour(gNow, dayOf);
   const list = contactsIn(u, here, bodies, gNow, dayOf).filter((c) => c.id !== g.ship.combat?.contact).map((c) => {
@@ -2502,7 +2519,7 @@ let gunHail: { id: string; text: string } | null = null;
 /** Traffic: the system's shipping (traffic.ts), and what the sensors make of each contact from where the ship is. */
 function trafficHtml(u: Universe, here: World, g: GameState): string {
   const { system, names } = systemOfWorld(u, here, g.date, g.hour);
-  const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+  const bodies = bodiesFor(system, names, here);
   const shipAt = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : shipPlace(g.ship.loc, system, bodies);
   const gNow = now(g), hr = trafficHour(gNow, dayOf);
   const list = contactsIn(u, here, bodies, gNow, dayOf).map((c) => {
@@ -2653,7 +2670,7 @@ function gunnery(): () => void {
     // The world the ship is at, in detail (planetview.ts): its map drawn by the surface worker as soon as it is ready.
     if (gunSheet === "planet") {
       const g = game!, { system, names } = systemOfWorld(u, here, g.date, g.hour);
-      const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+      const bodies = bodiesFor(system, names, here);
       sheet.innerHTML = planetHtml(u, here, g, system, bodies, planetPick);
       const shown = planetShown(g, bodies, planetPick);
       // A landing site (landing.ts): a click on the map reads the ground there and marks it for the pilot.
@@ -2703,7 +2720,7 @@ function gunnery(): () => void {
     if (k === key && sys) return;
     key = k;
     const { system, names } = systemOfWorld(u, here, g.date, g.hour);
-    sys = { system, bodies: bodiesOf(system, names, starportOf(here.uwp, here.seed).highport) };
+    sys = { system, bodies: bodiesFor(system, names, here) };
     contacts = contactsIn(u, here, sys.bodies, g, dayOf);
   };
   /** Each contact from the ship: km east and north, and the rest. */
@@ -2752,7 +2769,7 @@ function gunnery(): () => void {
     });
   };
   /** The system's bodies now, for the Planet tab's panels. */
-  const systemNow = () => { const g = game!, { system, names } = systemOfWorld(u, here, g.date, g.hour); return { system, bodies: bodiesOf(system, names, starportOf(here.uwp, here.seed).highport) }; };
+  const systemNow = () => { const g = game!, { system, names } = systemOfWorld(u, here, g.date, g.hour); return { system, bodies: bodiesFor(system, names, here) }; };
   /** The Combat training tab's right panel: our ship as she would fight. */
   const readinessHtml = () => {
     const g = game!, choice = readShipChoice();
@@ -2993,7 +3010,7 @@ function office(): () => void {
       h.shares ? `${h.shares} ship share${h.shares === 1 ? "" : "s"}` : ""].filter(Boolean).join("; ");
   };
   // Hiring needs a port: docked at the highport or down at a starport.
-  const atPort = g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site);
+  const atPort = atStarport(g.ship.loc);
   /** Letting a member go (or replacing them in their only role): a port, and their stake in the ship paid out (funds.ts). */
   const goOnly = (m: CrewMember, leaves: boolean) => (leaves && !canLeave(g, m) ? `disabled title="${esc(cantGo(g, m))}"` : portOnly);
   const portOnly = atPort ? "" : "disabled title=\"Only at a starport: docked at the highport or landed\"";
@@ -3624,7 +3641,7 @@ function engineering(): () => void {
   /** Whether a fault (or the hull) is being worked on now. */
   const working = (id: string) => (g.ship.busy?.tasks ?? []).some((t) => (id === "hull" ? t.label === "Patching the hull" : t.repairing === id));
   const { system, names } = systemOfWorld(u, here, g.date);
-  const bodies = bodiesOf(system, names, starportOf(here.uwp, here.seed).highport);
+  const bodies = bodiesFor(system, names, here);
   const at = bodyAt(g.ship.loc, bodies);
   // Flagged by the bank, services at Imperial A and B starports cost 10% more (not at a corsair base).
   const sur = atBase ? 1 : surchargeAt(g, here);
@@ -3817,11 +3834,12 @@ Try anyway?`)) return;
 /** Every place in a system the ship can be put: in orbit, landed, docked, clear of the shadows. */
 function placesIn(u: Universe, w: World, date: string): { label: string; loc: Location; key: string }[] {
   const { system, names } = systemOfWorld(u, w, date);
-  const bodies = bodiesOf(system, names, starportOf(w.uwp, w.seed).highport);
+  const bodies = bodiesFor(system, names, w);
   const out: { label: string; loc: Location; key: string }[] = [];
   const add = (loc: Location) => out.push({ label: describe(loc, bodies), loc, key: `${loc.mode}|${bodyAt(loc, bodies).key}` });
   for (const b of bodies) {
     if (b.kind === "highport") { add({ mode: "docked", body: b.key }); continue; }
+    if (isStation(b)) continue; // a base: restricted, reached from Piloting
     if (b.kind === "belt" && !b.main) continue;
     if (portOf(b)) add({ mode: "landed", body: b.key });
     add({ mode: "orbit", body: b.key });
@@ -3833,7 +3851,7 @@ function placesIn(u: Universe, w: World, date: string): { label: string; loc: Lo
 /** "landed|o3": a location as placesIn keys it, whatever body key it was saved with. */
 function placeKey(u: Universe, w: World, g: GameState): string {
   const { system, names } = systemOfWorld(u, w, g.date);
-  const bodies = bodiesOf(system, names, starportOf(w.uwp, w.seed).highport);
+  const bodies = bodiesFor(system, names, w);
   return `${g.ship.loc.mode}|${bodyAt(g.ship.loc, bodies).key}`;
 }
 
@@ -4295,7 +4313,7 @@ const upkeep = () => {
 const healTick = () => {
   if (!game || !crew.some((m) => m.wounds)) return;
   // At a starport (docked or landed), its hospital or doctor; elsewhere a medical bay and a medic, if the ship has them.
-  const inPort = !game.ship.trip && (game.ship.loc.mode === "docked" || (game.ship.loc.mode === "landed" && !game.ship.loc.site));
+  const inPort = !game.ship.trip && atStarport(game.ship.loc);
   const port = inPort && universe ? (hereOf(universe, game).uwp[0] ?? "X") : null;
   const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
   // Aboard, a medical bay takes three patients a bay, the worst hurt first.

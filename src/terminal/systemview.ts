@@ -16,7 +16,7 @@ import type { StarSystem } from "@planethex/gen/system";
 import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import { starShadowAu } from "@planethex/gen/system";
 import { diameterKm } from "@planethex/gen/star";
-import { portOf, type Body, type BodyKind } from "../shared/bodies";
+import { centreOf, isStation, portOf, type Body, type BodyKind } from "../shared/bodies";
 
 /** A starport's class letter colour, as on the star map: A and B (shipyards, refined fuel) stand out. */
 const PORT_INK: Record<string, string> = { A: "#7dffb0", B: "#5fd4ff", C: "#cfe8ff", D: "#9fb3c8", E: "#7f8fa3", F: "#9fb3c8", G: "#7f8fa3", H: "#7f8fa3" };
@@ -54,6 +54,8 @@ export function frameCourse(to: { x: number; y: number }): void {
 
 const COLOUR: Record<BodyKind | "main", string> = {
   world: "#9fd3ff", main: "#7dffb0", giant: "#ffd9a8", belt: "#a0a8b8", moon: "#c4ccd8", highport: "#ffffff",
+  // The bases' stations (bases.ts): the navy's red, the scouts' amber.
+  naval: "#ff8a6b", scout: "#ffc96b",
 };
 const SHADOW_FILL = "rgba(255,120,90,0.07)";
 const SHADOW_EDGE = "rgba(255,120,90,0.5)";
@@ -160,7 +162,7 @@ export function mountSystemView(
 
   /** How big a body is drawn: its true size when zoomed in close, a dot otherwise. */
   const sizeOf = (b: Body) => {
-    const dot = b.kind === "giant" ? 7 : b.main ? 5 : b.kind === "highport" ? 3.5 : b.kind === "moon" ? 2.5 : 3.5;
+    const dot = b.kind === "giant" ? 7 : b.main ? 5 : isStation(b) ? 3.5 : b.kind === "moon" ? 2.5 : 3.5;
     return Math.max(dot, (b.diameterKm / 2 / AU_KM) * view.scale);
   };
   /** A moon or the highport is shown once its orbit is clear of its planet's dot on screen. */
@@ -169,7 +171,7 @@ export function mountSystemView(
 
   /** Which body's name wins a contested spot on the map: lower goes first. */
   const labelRank = (b: Body) =>
-    b === selected ? 0 : b === hover ? 1 : b.main ? 2 : b.kind === "highport" ? 3
+    b === selected ? 0 : b === hover ? 1 : b.main ? 2 : isStation(b) ? 3
       : b.kind === "world" || b.kind === "belt" ? 4 : b.kind === "giant" ? 5 : 6;
 
   const scaleBar = () => {
@@ -253,7 +255,7 @@ export function mountSystemView(
     for (const b of bodies) {
       if (!b.parent || !visible(b)) continue;
       ring(b.parent.x, b.parent.y, (b.orbitKm ?? 0) / AU_KM);
-      ctx.strokeStyle = b.kind === "highport" ? "rgba(255,255,255,0.18)" : "rgba(196,204,216,0.18)";
+      ctx.strokeStyle = b.kind === "highport" ? "rgba(255,255,255,0.18)" : b.kind === "naval" ? "rgba(255,138,107,0.2)" : b.kind === "scout" ? "rgba(255,201,107,0.2)" : "rgba(196,204,216,0.18)";
       ctx.stroke();
     }
 
@@ -279,9 +281,9 @@ export function mountSystemView(
       if (x < -400 || y < -400 || x > w + 400 || y > h + 400) continue;
       const size = sizeOf(b);
       ctx.fillStyle = b.main ? COLOUR.main : COLOUR[b.kind];
-      if (b.kind === "highport") {
-        // A station: a small square.
-        ctx.strokeStyle = COLOUR.highport;
+      if (isStation(b)) {
+        // A station: a small square, in its own colour.
+        ctx.strokeStyle = COLOUR[b.kind];
         ctx.strokeRect(x - size, y - size, size * 2, size * 2);
       } else {
         ctx.beginPath(); ctx.arc(x, y, size, 0, Math.PI * 2); ctx.fill();
@@ -304,7 +306,7 @@ export function mountSystemView(
         ctx.lineWidth = 1;
       }
       dots.push({ b, x, y, r: size + (port ? 4 : 1) });
-      const labelled = b === selected || b === hover || b.main || !!port || b.kind === "giant" || b.kind === "highport"
+      const labelled = b === selected || b === hover || b.main || !!port || b.kind === "giant" || isStation(b)
         || (b.kind === "moon" && ((b.orbitKm ?? 0) / AU_KM) * view.scale > 40);
       if (labelled) labels.push({ b, x, y, size, port });
       if (b === selected) {
@@ -323,7 +325,7 @@ export function mountSystemView(
     const onDot = (self: Body, x0: number, y0: number, x1: number, y1: number) =>
       dots.some((d) => d.b !== self && d.x + d.r > x0 && d.x - d.r < x1 && d.y + d.r > y0 && d.y - d.r < y1);
     for (const { b, x, y, size, port } of labels) {
-      const fs = b.kind === "moon" || b.kind === "highport" ? 11 : 12;
+      const fs = b.kind === "moon" || isStation(b) ? 11 : 12;
       const nameFont = `${b === selected || b.main ? "600 " : ""}${fs}px Segoe UI, sans-serif`;
       const portFont = `700 ${fs}px Segoe UI, sans-serif`;
       const portText = port ? `${b.main ? "starport " : "port "}${port}` : "";
@@ -507,12 +509,12 @@ export function mountSystemView(
   const reach = (b: Body) => {
     const moons = bodies.filter((m) => m.parent === b && m.kind === "moon");
     if (moons.length) return Math.max(...moons.map((m) => (m.orbitKm ?? 0) * 2.6));
-    return Math.max(b.shadowKm * 2.4, b.kind === "moon" || b.kind === "highport" ? 20000 : 50000);
+    return Math.max(b.shadowKm * 2.4, b.kind === "moon" || isStation(b) ? 20000 : 50000);
   };
   const focusShip = () => {
     // The body the ship is at (the nearest), framed to show its shadow and the ship.
     const near = bodies.reduce((a, b) => (Math.hypot(b.x - ship.x, b.y - ship.y) < Math.hypot(a.x - ship.x, a.y - ship.y) ? b : a), main ?? bodies[0]!);
-    const at = near.kind === "highport" && near.parent ? near.parent : near;
+    const at = centreOf(near);
     const off = Math.hypot(ship.x - at.x, ship.y - at.y) * AU_KM;
     focus(at.x, at.y, Math.max(reach(at), off * 2.6));
   };

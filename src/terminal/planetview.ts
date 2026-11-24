@@ -21,7 +21,7 @@ import { portFeature } from "../shared/ports";
 import { portFuelOf } from "../shared/refuel";
 import type { GameState } from "../shared/game";
 import type { Universe, World } from "../shared/universe";
-import { portOf } from "../shared/bodies";
+import { centreOf, isStation, portOf } from "../shared/bodies";
 import { authorityOf, watchText } from "../shared/law";
 import { GOODS, banOf } from "../shared/trade/tables";
 import { SCAN_DAYS, SCAN_RANGE_KM, SCAN_TARGET, type lastScan } from "../shared/scan";
@@ -42,12 +42,12 @@ const NET: readonly (readonly [number, number])[][] = Array.from({ length: 20 },
 /** The body the ship is at: what it is docked, landed, in orbit or holding near (the highport's world for the highport). */
 export function planetHere(g: GameState, bodies: readonly Body[]): Body {
   const at = bodyAt(g.ship.loc, bodies);
-  return at.kind === "highport" && at.parent ? at.parent : at;
+  return centreOf(at);
 }
 
 /** The body the Planet tab shows: one picked in its list (by key), else the one the ship is at. */
 export function planetShown(g: GameState, bodies: readonly Body[], pick: string | null): Body {
-  return (pick ? bodies.find((b) => b.key === pick && b.kind !== "highport") : undefined) ?? planetHere(g, bodies);
+  return (pick ? bodies.find((b) => b.key === pick && !isStation(b)) : undefined) ?? planetHere(g, bodies);
 }
 
 /** The page for the body: its name and its map, the whole width (filled by drawPlanetMap); what is known of it is on the right. */

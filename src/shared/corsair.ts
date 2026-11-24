@@ -8,6 +8,7 @@
  * well away from the port: world.worker.ts). A detailed scan of that body (scan.ts) finds it on Effect 4+ (house
  * rule), and once found it is known for good (ship.corsairs).
  */
+import { publishedCorsairBase } from "./bases";
 import type { World } from "./universe";
 import type { Body } from "./bodies";
 import type { GameState } from "./game";
@@ -39,10 +40,14 @@ function unitOf(s: string): number {
 }
 const d6 = (key: string) => 1 + Math.floor(unitOf(key) * 6);
 
-/** Whether the world's system has a hidden corsair base: the book's roll, from its seed. */
+/**
+ * Whether the world's system has a hidden corsair base: one the published data lists (C), else the book's roll, from
+ * its seed. Either way the base is found by a scan, as before.
+ */
 export function hasHiddenBase(w: World): boolean {
+  if (publishedCorsairBase(w)) return true;
   const target = TARGET[w.profile.starport.toUpperCase()];
-  if (!target || /C/.test(w.bases ?? "")) return false;
+  if (!target) return false;
   const law = w.profile.law, dm = law === 0 ? 2 : law >= 2 ? -2 : 0;
   return d6(`${w.seed}|corsair|1`) + d6(`${w.seed}|corsair|2`) + dm >= target;
 }

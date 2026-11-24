@@ -18,11 +18,12 @@
  *   Trader's route numbers as the referee's DM; they are delivered and paid
  *   for automatically on arrival at the destination's starport.
  */
+import { atStarport } from "../bases";
+import { bodiesFor } from "../bases";
 import { seededRandom } from "@chargen/engine/dice";
 import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "../universe";
-import { bodiesOf, portOf } from "../bodies";
+import { portOf } from "../bodies";
 import { bodyAt } from "../travel";
-import { starportOf } from "../starport";
 import { addDays, addTask, cancelTasks, withHud, type GameState, type Lot } from "../game";
 import { spanD } from "../rules";
 import { SHIP } from "../ship";
@@ -116,7 +117,7 @@ export function portAt(u: Universe, g: GameState, w: World): string {
   if (l.mode === "landed" && l.site === "spot" && l.spot?.base) return `${w.at}/${l.body}/base`;
   if (l.mode !== "landed" || l.site) return w.at;
   const { system, names } = systemOfWorld(u, w, g.date);
-  const b = bodyAt(l, bodiesOf(system, names, starportOf(w.uwp, w.seed).highport));
+  const b = bodyAt(l, bodiesFor(system, names, w));
   return b.main ? w.at : `${w.at}/${b.key}`;
 }
 
@@ -178,9 +179,9 @@ export function laneWhy(l: LaneDM, side: "buy" | "sell"): string {
   return dm ? `${l.label} ${dm > 0 ? "+" : "−"}${Math.abs(dm)}` : "";
 }
 
-/** Where the ship can trade now: docked at the highport or landed at a starport. */
+/** Where the ship can trade now: docked at the highport or landed at a starport (not at a base's station, bases.ts). */
 export function atMarket(g: GameState): boolean {
-  return !g.ship.trip && !g.ship.jump && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site));
+  return !g.ship.trip && !g.ship.jump && atStarport(g.ship.loc);
 }
 export interface Offer {
   good: Good;
@@ -888,7 +889,7 @@ export function berth(g: GameState, u: Universe): GameState | null {
   let cls = here.uwp.charAt(0).toUpperCase(), name = here.name;
   if (g.ship.loc.mode === "landed") {
     const { system, names } = systemOfWorld(u, here, g.date);
-    const b = bodyAt(g.ship.loc, bodiesOf(system, names, starportOf(here.uwp, here.seed).highport));
+    const b = bodyAt(g.ship.loc, bodiesFor(system, names, here));
     cls = portOf(b) ?? cls;
     name = b.name;
   }

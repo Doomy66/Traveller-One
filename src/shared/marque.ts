@@ -23,6 +23,7 @@
  * - At a class A or B starport of the issuing power, the prize court condemns her (1D days): a tenth of her value new
  *   for the damage she took, and her cargo at what it fetches there. The prize crew come back aboard.
  */
+import { atStarport } from "./bases";
 import { addDays, addTask, withHud, type GameState } from "./game";
 import { dayOf, type Universe, type World } from "./universe";
 import { POWERS, authorityOf, warningOf, type Authority } from "./law";
@@ -175,7 +176,7 @@ export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null 
   if (authorityOf(w).id !== p.issuer) return `Only ${powers(p.issuer)} prize courts condemn her`;
   const cls = starportOf(w.uwp, w.seed).cls;
   if (cls !== "A" && cls !== "B") return "Prize courts sit at class A and B starports";
-  if (g.ship.loc.mode !== "docked" && !(g.ship.loc.mode === "landed" && !g.ship.loc.site)) return "Dock or land at the starport first";
+  if (!atStarport(g.ship.loc)) return "Dock or land at the starport first";
   return null;
 }
 

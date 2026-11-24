@@ -13,7 +13,7 @@ import { starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { hoursStraight, hoursToStop } from "@planethex/gen/travel";
 import { SHIP } from "./ship";
-import { bodyByKey, type Body } from "./bodies";
+import { bodyByKey, centreOf, isStation, type Body } from "./bodies";
 import { gameNow } from "./clock";
 import { trackEnd, trackState } from "./track";
 
@@ -131,21 +131,23 @@ export function clearHere(loc: Location, system: StarSystem, bodies: readonly Bo
   return !inShadow(p.x, p.y, system, bodies);
 }
 
-/** The body a location is at (the highport when docked). */
+/** The body a location is at: docked, the station it is at (a base's, by its key; otherwise the highport). */
 export function bodyAt(loc: Location, bodies: readonly Body[]): Body {
-  return bodyByKey(bodies, loc.mode === "docked" ? "highport" : loc.body)
+  const docked = loc.body === "naval" || loc.body === "scout" ? loc.body : "highport";
+  return bodyByKey(bodies, loc.mode === "docked" ? docked : loc.body)
     ?? bodyByKey(bodies, "main") ?? bodies[0]!;
 }
 
 /** Where the ship is, AU. */
 export function positionOf(loc: Location, system: StarSystem, bodies: readonly Body[]): { x: number; y: number } {
   if (loc.rel) {
-    const k = bodyByKey(bodies, loc.body), b = k?.kind === "highport" && k.parent ? k.parent : k;
+    const k = bodyByKey(bodies, loc.body), b = k && centreOf(k);
     if (b) return { x: b.x + loc.rel.x, y: b.y + loc.rel.y };
   }
   if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) return { x: loc.x, y: loc.y };
   const at = bodyAt(loc, bodies);
-  // The highport is in orbit round the main world: docked is where orbiting is.
+  // The highport is in orbit round the main world: docked there is where orbiting is. A base's station is out on its
+  // own orbit, further off (bodies.ts): docked there is where the station is.
   const body = at.kind === "highport" && at.parent ? at.parent : at;
   if (loc.mode === "clear") {
     const c = clearOf(system, bodies, body);
@@ -165,7 +167,7 @@ export const ORBIT_KM = 1_000;
 export function shipPlace(loc: Location, system: StarSystem, bodies: readonly Body[]): { x: number; y: number } {
   const p = positionOf(loc, system, bodies);
   if (loc.mode !== "orbit" || loc.rel) return p;
-  const at = bodyAt(loc, bodies), round = at.kind === "highport" && at.parent ? at.parent : at;
+  const at = bodyAt(loc, bodies), round = centreOf(at);
   return { x: p.x + (round.diameterKm / 2 + ORBIT_KM) / AU_KM, y: p.y };
 }
 
@@ -186,7 +188,7 @@ export function tripHours(from: Location, to: Location, system: StarSystem, bodi
 export function nearestBody(x: number, y: number, bodies: readonly Body[]): { body: Body; km: number } {
   let best = bodies[0]!, d = Infinity;
   for (const b of bodies) {
-    if (b.kind === "highport") continue;
+    if (isStation(b)) continue;
     const k = Math.hypot(b.x - x, b.y - y);
     if (k < d) { d = k; best = b; }
   }
@@ -330,7 +332,7 @@ export function escortState(e: NonNullable<Trip["escort"]>, t: number): { p: [nu
 /** The body a path is kept by: its world when it's the highport. */
 function frameBody(path: Path, bodies: readonly Body[]): Body {
   const b = bodyByKey(bodies, path.frame) ?? bodyByKey(bodies, "main") ?? bodies[0]!;
-  return b.kind === "highport" && b.parent ? b.parent : b;
+  return centreOf(b);
 }
 
 /** The ship's velocity part-way through a trip, km/h, map axes. */
@@ -444,7 +446,7 @@ export function tripPosition(trip: Trip, p: number, system: StarSystem, bodies: 
 /** Where a trip is going, said the way a pilot would: "Regina starport", "orbit round Regina-6", "deep space, clear of Regina's jump shadow". */
 export function destination(to: Location, bodies: readonly Body[]): string {
   const b = bodyAt(to, bodies);
-  const round = b.kind === "highport" && b.parent ? b.parent : b;
+  const round = centreOf(b);
   switch (to.mode) {
     case "docked": return b.name;
     case "landed": return to.site === "shore" ? `the shore of ${b.name}` : to.site === "ice" ? `the ice of ${b.name}` : to.site === "spot" ? (to.spot?.base ? `the corsair base on ${b.name}` : `the marked site on ${b.name}`) : `${b.name} starport`;

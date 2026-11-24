@@ -7,16 +7,19 @@
  * orbit, so the game spaces them out from the giant at a few giant-diameters
  * each and turns them with the clock, closer ones faster. The highport sits
  * in synchronous orbit, about 6.6 world radii out, turning with the world.
+ * A naval base and a scout base (bases.ts) are stations of their own further
+ * out, the scout base at 11 radii and the naval base at 18, in restricted
+ * space well clear of the port (house rule, Companion p139).
  */
 import type { StarSystem, SystemNames, Orbit, Moon } from "@planethex/gen/system";
 import { AU_KM, jumpShadowKm } from "@planethex/gen/jump";
 import { positionAu, ordinalOf, worldName, beltName, worldIn, worldSettings, moonKey } from "@planethex/gen/system";
 import { planetDetail } from "@planethex/gen/detail";
 
-export type BodyKind = "world" | "giant" | "belt" | "moon" | "highport";
+export type BodyKind = "world" | "giant" | "belt" | "moon" | "highport" | "naval" | "scout";
 
 export interface Body {
-  /** Stable within the system: "o3" for an orbit, "o7m2" for a moon, "highport". */
+  /** Stable within the system: "o3" for an orbit, "o7m2" for a moon, "highport", "naval" or "scout" for a station. */
   key: string;
   kind: BodyKind;
   /** The orbit round the star: the body's own, or its planet's for a moon or the highport. */
@@ -34,7 +37,7 @@ export interface Body {
   /** For worlds and moons: PlanetHex's seed and profile. */
   seed?: string;
   uwp?: string;
-  /** For a moon or the highport: what it orbits, and how far out, km. */
+  /** For a moon or a station: what it orbits, and how far out, km. */
   parent?: Body;
   orbitKm?: number;
   moon?: Moon;
@@ -47,7 +50,20 @@ export function unit(s: string): number {
   return (h >>> 0) / 4294967296;
 }
 
-export function bodiesOf(system: StarSystem, names: SystemNames, highport = false): Body[] {
+/** A station round the main world: the highport, a naval base or a scout base. */
+export const isStation = (b: Body): boolean => b.kind === "highport" || b.kind === "naval" || b.kind === "scout";
+
+/** The body a place is round: a station's world, else the body itself. */
+export const centreOf = (b: Body): Body => (isStation(b) && b.parent ? b.parent : b);
+
+/** A base station to put round the main world (bases.ts Base): its kind and what it is called. */
+export interface StationOf { kind: "naval" | "scout"; title: string }
+
+/** How far out each base station orbits, in the main world's radii, and failing a radius (a belt), km. */
+const STATION_RADII = { naval: 18, scout: 11 } as const;
+const STATION_KM = { naval: 60_000, scout: 35_000 } as const;
+
+export function bodiesOf(system: StarSystem, names: SystemNames, highport = false, bases: readonly StationOf[] = []): Body[] {
   const planets: Body[] = system.orbits
     .filter((o) => o.content.kind !== "empty")
     .map((o) => {
@@ -101,6 +117,21 @@ export function bodiesOf(system: StarSystem, names: SystemNames, highport = fals
       x: main.x + (Math.cos(a) * orbitKm) / AU_KM, y: main.y + (Math.sin(a) * orbitKm) / AU_KM,
       diameterKm: 0, shadowKm: 0,
     });
+  }
+  // The bases' stations: further out than the highport, each on its own bearing, going round slower the further out.
+  if (main && (main.kind === "world" || main.kind === "belt")) {
+    const m = system.mainWorld;
+    const rotation = main.kind === "world" ? planetDetail(m.seed, m.uwp, worldSettings(system)).rotationHours : 24;
+    for (const b of bases) {
+      const orbitKm = main.diameterKm > 0 ? (main.diameterKm / 2) * STATION_RADII[b.kind] : STATION_KM[b.kind];
+      const periodHours = Math.max(1, Math.abs(rotation)) * Math.pow(STATION_RADII[b.kind] / 6.6, 1.5);
+      const a = ((system.atDay * 24) / periodHours) * Math.PI * 2 + unit(`${m.seed}:${b.kind}`) * Math.PI * 2;
+      extras.push({
+        key: b.kind, kind: b.kind, orbit: main.orbit, parent: main, orbitKm, main: false, name: `${main.name} ${b.title}`,
+        x: main.x + (Math.cos(a) * orbitKm) / AU_KM, y: main.y + (Math.sin(a) * orbitKm) / AU_KM,
+        diameterKm: 0, shadowKm: 0,
+      });
+    }
   }
   return [...planets, ...extras];
 }

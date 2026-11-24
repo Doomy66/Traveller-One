@@ -1,4 +1,5 @@
 import * as B from "@babylonjs/core";
+import { bodiesFor } from "../shared/bases";
 import { gameNow } from "../shared/clock";
 import { kmText } from "../shared/distance";
 import { STATIONS, station, type StationId } from "../shared/stations";
@@ -24,7 +25,7 @@ import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
 import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
 import { lookOf, wildLookOf, surfaceWorker, portSeedOf, type WorldLook } from "./world";
-import { bodiesOf, bodyByKey, type Body } from "../shared/bodies";
+import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
 import { planetDetail } from "@planethex/gen/detail";
 import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starportOf } from "../shared/starport";
@@ -36,7 +37,8 @@ import { buildShips } from "./ships";
 import { buildPirate } from "./pirate";
 import { buildRedAlert } from "./redalert";
 import { BAND_NAME } from "../shared/combat/ships";
-import { buildHighport } from "./highport";
+import { buildHighport, type Highport } from "./highport";
+import { buildBaseStation } from "./basestation";
 import { BODY_BEARING, nearestFirst } from "./space";
 import { buildStreaks } from "./streaks";
 import { nearStars, skySeed } from "../shared/sky";
@@ -536,6 +538,21 @@ async function main(): Promise<void> {
       previewNext = (previewNext + 1) % JUMP_STYLES.length;
     });
     const highport = buildHighport(scene, space.addOutside);
+    // The bases' stations (bases.ts, basestation.ts), built when first seen.
+    const baseStations: Record<"naval" | "scout", Highport> = {
+      naval: buildBaseStation(scene, "naval", space.addOutside),
+      scout: buildBaseStation(scene, "scout", space.addOutside),
+    };
+    if (import.meta.env.DEV) (window as unknown as { __bases: unknown }).__bases = baseStations;
+    /**
+     * Where each station is seen from afar, as a bearing off the bow (inside the window, clear of the HUD), and how far
+     * off it looks (m): nearer than it really is, so each can be made out (house rule on looks).
+     */
+    const FAR_OF: Record<string, { dir: B.Vector3; metres: number }> = {
+      highport: { dir: new B.Vector3(-0.12, 0.26, 1), metres: 12_000 },
+      scout: { dir: new B.Vector3(-0.45, 0.16, 1), metres: 8_000 },
+      naval: { dir: new B.Vector3(0.25, 0.3, 1), metres: 10_000 },
+    };
     if (import.meta.env.DEV) (window as unknown as { __highport: unknown }).__highport = highport;
     if (DEV_OLD.has("windows")) (scene.getMaterialByName("hpWindows") as B.StandardMaterial).disableLighting = false;
     const streaks = buildStreaks(scene);
@@ -556,7 +573,7 @@ async function main(): Promise<void> {
       if (sys?.key === key) return sys;
       const w = u.byHex.get(g.at)!;
       const { system, names } = systemOfWorld(u, w, g.date, g.hour);
-      sys = { key, system, bodies: bodiesOf(system, names, starportOf(w.uwp, w.seed).highport) };
+      sys = { key, system, bodies: bodiesFor(system, names, w) };
       clearKm.clear();
       return sys;
     };
@@ -569,13 +586,15 @@ async function main(): Promise<void> {
         const b = round(bodyAt(loc, s.bodies));
         return Math.hypot(loc.x - b.x, loc.y - b.y) * 149_597_870.7;
       }
+      // Docked at a base's station (bases.ts): out on its own orbit, the world that far off.
+      if (loc.mode === "docked" && (loc.body === "naval" || loc.body === "scout")) return bodyAt(loc, s.bodies).orbitKm ?? 0;
       if (loc.mode !== "clear") return 0;
       const b = round(bodyAt(loc, s.bodies));
       if (!clearKm.has(b.key)) clearKm.set(b.key, clearOf(s.system, s.bodies, b).km);
       return clearKm.get(b.key)!;
     };
     // The highport is in orbit round the main world: that is what is seen.
-    const round = (b: Body) => (b.kind === "highport" && b.parent ? b.parent : b);
+    const round = (b: Body) => centreOf(b);
 
     /** Which body is outside the window, and how far off it is. */
     const viewOf = (g: GameState) => {
@@ -648,12 +667,12 @@ async function main(): Promise<void> {
         const w = u.byHex.get(hex);
         if (!w) return;
         const { system, names } = systemOfWorld(u, w, g.date, g.hour);
-        warmSys = { hex, system, bodies: bodiesOf(system, names, starportOf(w.uwp, w.seed).highport) };
+        warmSys = { hex, system, bodies: bodiesFor(system, names, w) };
       }
       const { system, bodies } = warmSys;
       const first = [j ? j.arrival.loc.body : g.ship.trip?.to.body, g.ship.loc.body]
         .flatMap((k) => { const b = k ? bodyByKey(bodies, k) : undefined; return b ? [round(b)] : []; });
-      const next = [...first, ...bodies.filter((b) => b.kind !== "highport")].find((b) => !looks.has(`${hex}|${b.key}`));
+      const next = [...first, ...bodies.filter((b) => !isStation(b))].find((b) => !looks.has(`${hex}|${b.key}`));
       if (next) buildLook(`${hex}|${next.key}`, system, next);
       dev.warmed = !next;
     }, 1500);
@@ -731,6 +750,8 @@ async function main(): Promise<void> {
         space.setLanded(null);
         landedShown = false;
         highport.setVisible(false);
+        baseStations.naval.setVisible(false);
+        baseStations.scout.setVisible(false);
         streaks.setSpeed(0);
         belt.set(0, false);
         jumpLight.diffuse = jumpSpace.glow();
@@ -784,6 +805,8 @@ async function main(): Promise<void> {
         space.setHeading(heading);
         space.setBodyAngle(bodyAngle);
         highport.setAngle(bodyAngle);
+        baseStations.naval.setAngle(bodyAngle);
+        baseStations.scout.setAngle(bodyAngle);
         shipsOut.setAngle(bodyAngle);
         pirateOut.setAngle(bodyAngle);
 
@@ -824,12 +847,28 @@ async function main(): Promise<void> {
       streaks.setSpeed(kms <= 0 ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)));
       const f = t ? tripAlong(t, p) : 0;
       const docked = t ? (t.from.mode === "docked" && f < 0.002) || (t.to.mode === "docked" && f > 0.998) : g.ship.loc.mode === "docked";
-      // Each world's highport its own (highport.ts), built when first docked at.
-      if (docked) {
+      // The stations round the main world: the one docked at close by, off the port bow; the others, while the ship
+      // is round the main world (in orbit, docked, or a short hop between them), further off on their own bearings,
+      // so orbit and docking look different (bases.ts). Each world's its own (highport.ts, basestation.ts).
+      {
+        const loc = g.ship.loc;
+        const dockedKey = (l: Location) => (l.body === "naval" || l.body === "scout" ? l.body : "highport");
+        const dockedAt = !docked ? null : t ? dockedKey(t.to.mode === "docked" && f > 0.998 ? t.to : t.from) : dockedKey(loc);
+        const roundMain = !!v.body.main && (!t || t.km < LOCAL_KM) && fall === null
+          && (t ? [t.from, t.to].every((l) => l.mode === "docked" || l.mode === "orbit") : loc.mode === "docked" || loc.mode === "orbit");
         const hw = u.byHex.get(g.at), prof = hw ? parseUwp(hw.uwp) : null;
-        if (hw) highport.setStation({ seed: portSeedOf(hw.seed), cls: starportOf(hw.uwp, hw.seed).cls, pop: prof?.population ?? 0, tl: prof?.tech ?? 8 });
+        const show = (key: string, st: Highport, spec: () => Parameters<Highport["setStation"]>[0]) => {
+          const present = v.s.bodies.some((b) => b.key === key);
+          const near = present && dockedAt === key, far = present && !near && roundMain;
+          if ((near || far) && hw) st.setStation(spec());
+          st.setFar(near ? null : FAR_OF[key]!.dir, FAR_OF[key]!.metres);
+          st.setVisible(near || far);
+        };
+        const tl = prof?.tech ?? 8;
+        show("highport", highport, () => ({ seed: portSeedOf(hw!.seed), cls: starportOf(hw!.uwp, hw!.seed).cls, pop: prof?.population ?? 0, tl }));
+        show("naval", baseStations.naval, () => ({ seed: portSeedOf(hw!.seed) ^ 0x2a2a, cls: "A", pop: 0, tl }));
+        show("scout", baseStations.scout, () => ({ seed: portSeedOf(hw!.seed) ^ 0x5c5c, cls: "B", pop: 0, tl }));
       }
-      highport.setVisible(docked);
       // The downport, seen from the highport or from orbit round the main world.
       const atMain = v.body.main && !t && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "orbit");
       // Coming in to land at the port: its lights dead ahead once she faces the world (lit afresh then, so they sit

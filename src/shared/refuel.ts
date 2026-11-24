@@ -25,6 +25,7 @@
  *   Law Level 6+, where the authorities keep ships to the port; a streamlined hull to land; and an Average (8+)
  *   Pilot check to set down on unprepared ground (piloting.ts), a failure costing 1D hull points.
  */
+import { atBaseStation } from "./bases";
 import { SHIP } from "./ship";
 import type { Body } from "./bodies";
 import { portOf } from "./bodies";
@@ -118,7 +119,8 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
   const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - pending(g)) * 10) / 10);
   const out: FuelOption[] = [];
   // A corsair base's landing field (corsair.ts): unrefined fuel, as at a class D port.
-  const port = loc.mode === "docked" ? main && portOf(main) : loc.mode === "landed" && !loc.site ? portOf(at)
+  // Docked at a base's station (bases.ts) is not the starport: none of its fuel.
+  const port = loc.mode === "docked" ? !atBaseStation(loc) && main && portOf(main) : loc.mode === "landed" && !loc.site ? portOf(at)
     : loc.mode === "landed" && loc.site === "spot" && loc.spot?.base ? "D" : null;
   if (port && room > 0.5) {
     for (const kind of gradesAt(port)) {
