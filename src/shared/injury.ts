@@ -13,7 +13,7 @@
  * of them clinging on instead (the user's wish: deaths, but not the whole crew).
  */
 import type { CrewMember } from "./crew";
-import { bestHand, handDMs, skillCheck, checkText } from "./skills";
+import { bestHand, handDMs, handOf, skillCheck, checkText } from "./skills";
 
 export type Phys = "STR" | "DEX" | "END";
 const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
@@ -104,44 +104,80 @@ export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: 
   return { crew: out, lines };
 }
 
+/** First aid must be begun within a minute of the injury (Core p82): ten six-second rounds. */
+const FIRST_AID_ROUNDS = 10;
+
 /**
- * First aid for those hurt in a fight (Core p82): an Average (8+) Medic check (EDU) by the best Medic still on their
- * feet (a medikit is taken to be aboard), once for each of the wounded, restoring its Effect in points (at least one).
- * Failed, it restores nothing (house reading: the book's "minimum of one point" taken as a success's). The book gives
- * the minute after the injury; a fight's six-minute rounds leave no such moment, so it is given as the fight ends
- * (house rule). The points go where they do most good: making whole first the characteristic nearest whole, so
- * fewer need surgery (all three damaged) or keep someone down. It treats the fight's injuries only: no more points
- * back than the patient took in it (older wounds are for healing, below). With nobody conscious, nobody gives it.
- * `hits` are the fight's injuries (several to one person are added up); `roll` gives 2D.
+ * First aid for those hurt at once, in a fight or a landing (Core p82): an Average (8+) Medic check (EDU), taking 1D
+ * rounds (Core p74: six seconds each), restoring its Effect in points (at least one); a medikit is taken to be aboard.
+ * It must be begun within one minute of the injury, so not everyone may get it. The worst hurt (most points lost) go
+ * first, the best Medic takes the first of them, the next best the next, and so on down the crew; each takes the worst
+ * still waiting as they finish (the user's order, 2026-11-24). Anyone conscious and on duty gives it, untrained at
+ * DM-3, the wounded included and to themselves. A failed attempt restores nothing (house reading: the book's "minimum
+ * of one point" taken as a success's) and may be tried again, by whoever is free next, while the minute lasts; a
+ * success can't be repeated. Anyone brought round by it lends a hand from then on. The points go where they do most
+ * good: making whole first the characteristic nearest whole, so fewer need surgery (all three damaged) or keep someone
+ * down. It treats this injury only: no more points back than the patient took in it (older wounds are for healing,
+ * below). The book gives the minute after the injury; a fight's six-minute rounds leave no such moment, so the minute
+ * is the one after it ends (house rule).
+ * `hits` are the injuries (several to one person are added up); `roll(n)` gives nD.
  */
-export function firstAid(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, roll: () => number): { crew: CrewMember[]; lines: string[] } {
+export function firstAid(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, roll: (n: number) => number): { crew: CrewMember[]; lines: string[] } {
   let out = [...crew];
   const lines: string[] = [];
   const taken = new Map<string, number>();
   for (const x of hits) if (x.dmg > 0) taken.set(x.name, (taken.get(x.name) ?? 0) + x.dmg);
-  for (const [name, dmg] of taken) {
-    const i = out.findIndex((m) => m.name === name), m = out[i];
-    if (!m?.wounds) continue;
-    // Who gives it: the best Medic not out of it, the patient included.
-    const awake = out.filter((x) => !unconscious(x));
-    if (!awake.length) { lines.push(`Nobody was fit to give ${name} first aid.`); continue; }
-    const h = bestHand(awake, { skill: "Medic", stats: ["EDU"] });
-    const c = skillCheck(`First aid for ${name} by ${h.name === name ? "themself" : h.name}`, roll(), 8, handDMs(h));
-    if (!c.success) { lines.push(`${checkText(c)}: no good.`); continue; }
-    const left = { STR: m.wounds.STR, DEX: m.wounds.DEX, END: m.wounds.END };
-    const back = Math.min(dmg, Math.max(1, c.effect));
+  const lost = (m: CrewMember) => (m.wounds ? m.wounds.STR + m.wounds.DEX + m.wounds.END : 0);
+  const member = (name: string) => out.find((m) => m.name === name);
+  // The wounded, worst first; each can be started on from `from` (the end of a failed attempt).
+  const waiting = [...taken.keys()].filter((n) => member(n)?.wounds)
+    .map((name, i) => ({ name, i, from: 0 }))
+    .sort((a, b) => lost(member(b.name)!) - lost(member(a.name)!) || taken.get(b.name)! - taken.get(a.name)! || a.i - b.i);
+  if (!waiting.length) return { crew: out, lines };
+  // Those who can give it, best first, each free from `free` rounds in.
+  const way = { skill: "Medic", stats: ["EDU"] } as const;
+  const medics = out.filter((m) => !unconscious(m) && !m.refusing).map((m) => ({ name: m.name, free: 0, dm: handOf(m, way).dm }));
+  const order = () => medics.sort((a, b) => a.free - b.free || b.dm - a.dm);
+  while (waiting.length) {
+    order();
+    const medic = medics[0];
+    if (!medic) break;
+    // The worst hurt they can start on now, or the first to be ready if none is.
+    let k = waiting.findIndex((x) => x.from <= medic.free);
+    if (k < 0) { medic.free = Math.min(...waiting.map((x) => x.from)); continue; }
+    if (medic.free >= FIRST_AID_ROUNDS) break;
+    const p = waiting.splice(k, 1)[0]!, start = medic.free, took = roll(1);
+    medic.free = start + took;
+    const i = out.findIndex((m) => m.name === p.name), m = out[i]!;
+    const h = handOf(out.find((x) => x.name === medic.name)!, way);
+    const c = skillCheck(`First aid for ${p.name} by ${medic.name === p.name ? "themself" : medic.name}`, roll(2), 8, handDMs(h));
+    if (!c.success) {
+      lines.push(`${checkText(c)}: no good.`);
+      p.from = medic.free;
+      k = waiting.findIndex((x) => lost(member(x.name)!) < lost(m));
+      waiting.splice(k < 0 ? waiting.length : k, 0, p);
+      continue;
+    }
+    const left = { STR: m.wounds!.STR, DEX: m.wounds!.DEX, END: m.wounds!.END };
+    const back = Math.min(taken.get(p.name)!, Math.max(1, c.effect));
     let pts = back;
-    for (const k of (["STR", "DEX", "END"] as Phys[]).filter((x) => left[x] > 0).sort((a, b) => left[a] - left[b])) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; }
-    out[i] = withWounds(m, left, m.wounds.since ?? date);
+    for (const s of PHYS.filter((x) => left[x] > 0).sort((a, b) => left[a] - left[b])) { const t = Math.min(left[s], pts); left[s] -= t; pts -= t; }
+    const was = unconscious(m);
+    out[i] = withWounds(m, left, m.wounds!.since ?? date);
     lines.push(`${checkText(c)}: ${back - pts} point${back - pts === 1 ? "" : "s"} back.`);
+    // Brought round, they help with the rest.
+    if (was && !unconscious(out[i]!) && !out[i]!.refusing) medics.push({ name: p.name, free: medic.free, dm: handOf(out[i]!, way).dm });
   }
+  for (const p of waiting) lines.push(medics.length ? `Nobody reached ${p.name} within the minute: no first aid.` : `Nobody was fit to give ${p.name} first aid.`);
   return { crew: out, lines };
 }
 
 /**
  * Healing as days pass (Core p82): each wounded member heals for each whole day since their wounds were last
  * looked at. `care` is the Medic skill of whoever gives medical care (careFor), or null for natural healing;
- * `surgeon` the DM (Medic and EDU) of whoever can operate there (surgeonFor), or null; `roll` gives 1D.
+ * `surgeon` the DM (Medic and EDU, and the medical bay's) of whoever can operate there (surgeonFor), or null;
+ * `places` how many can have care or surgery on a day (a medical bay's three a bay: High Guard p62; a starport's
+ * hospital or doctor takes everyone); `roll` gives 1D.
  *
  * - All three physical characteristics damaged: surgery, a day at a time where there is a hospital or sickbay, an
  *   Average (8+) Medic check (EDU): its Effect in points back (at least one), on the characteristic nearest whole, so
@@ -150,24 +186,28 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly { name: str
  *   DM a day (worse with a negative DM).
  * - One or two damaged: medical care, 3 + END DM + the doctor's Medic a day, divided evenly; or natural healing,
  *   1D + END DM a day.
+ * With fewer places than wounded, the worst hurt (most points lost) have them each day, as first aid takes them
+ * (house rule); the rest heal naturally that day.
  */
 export function healCrew(crew: readonly CrewMember[], date: string, dayOf: (d: string) => number, care: number | null, roll: (who: string, day: number) => number,
-  surgeon: number | null = null): { crew: CrewMember[]; lines: string[] } | null {
+  surgeon: number | null = null, places = Infinity): { crew: CrewMember[]; lines: string[] } | null {
   const medic = care ?? 0;
   const lines: string[] = [];
-  let changed = false;
-  const out = crew.map((m) => {
-    const w = m.wounds;
-    if (!w) return m;
-    const from = dayOf(w.since), to = dayOf(date);
-    if (to <= from) return m;
-    changed = true;
-    const left = { STR: w.STR, DEX: w.DEX, END: w.END };
-    const phys = physOf(m);
-    for (let d = from + 1; d <= to; d++) {
+  const to = dayOf(date);
+  const healing = crew.map((m, i) => ({ m, i, from: m.wounds ? dayOf(m.wounds.since) : to, left: { STR: m.wounds?.STR ?? 0, DEX: m.wounds?.DEX ?? 0, END: m.wounds?.END ?? 0 }, phys: physOf(m) }))
+    .filter((h) => h.m.wounds && h.from < to);
+  if (!healing.length) return null;
+  const lost = (h: (typeof healing)[number]) => h.left.STR + h.left.DEX + h.left.END;
+  for (let d = Math.min(...healing.map((h) => h.from)) + 1; d <= to; d++) {
+    const today = healing.filter((h) => h.from < d && lost(h) > 0);
+    if (!today.length) { if (healing.every((h) => lost(h) <= 0)) break; continue; }
+    // The places for care or surgery go to the worst hurt.
+    const placed = new Set([...today].sort((a, b) => lost(b) - lost(a) || a.i - b.i).slice(0, places));
+    for (const h of today) {
+      const { m, left, phys } = h, inCare = placed.has(h);
       const endDM = charDM(phys.END - left.END);
       if (left.STR > 0 && left.DEX > 0 && left.END > 0) {
-        if (surgeon !== null) {
+        if (surgeon !== null && inCare) {
           const effect = roll(`${m.name}|surgery`, d) + roll(`${m.name}|surgery2`, d) + surgeon - 8;
           if (effect >= 0) {
             // Back, nearest whole first, so that one is whole again as soon as can be.
@@ -182,39 +222,54 @@ export function healCrew(crew: readonly CrewMember[], date: string, dayOf: (d: s
         else { let pts = endDM; for (const k of ["STR", "DEX", "END"] as Phys[]) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; } }
         continue;
       }
-      let pts = Math.max(0, care !== null ? 3 + endDM + medic : roll(m.name, d) + endDM);
-      if (care !== null) {
+      const cared = care !== null && inCare;
+      let pts = Math.max(0, cared ? 3 + endDM + medic : roll(m.name, d) + endDM);
+      if (cared) {
         // Medical care's points are divided evenly among the damaged characteristics (Core p82): a point to each in
         // turn while any is left.
         while (pts > 0 && (left.STR > 0 || left.DEX > 0 || left.END > 0)) for (const k of ["STR", "DEX", "END"] as Phys[]) if (pts > 0 && left[k] > 0) { left[k]--; pts--; }
       } else for (const k of ["STR", "DEX", "END"] as Phys[]) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; }
     }
-    const next = withWounds(m, left, date);
-    if (!next.wounds) lines.push(`${m.name} has recovered from their wounds.`);
-    return next;
-  });
-  return changed ? { crew: out, lines } : null;
+  }
+  const out = [...crew];
+  for (const h of healing) {
+    const next = withWounds(h.m, h.left, date);
+    if (!next.wounds) lines.push(`${h.m.name} has recovered from their wounds.`);
+    out[h.i] = next;
+  }
+  return { crew: out, lines };
+}
+
+/** A medical bay treats up to three patients for each one aboard (High Guard p62: four tons each). */
+export const BAY_PLACES = 3;
+/** And gives DM+1 to Medic checks made in it (High Guard p62). */
+export const BAY_DM = 1;
+
+/** How many of the wounded can have care or surgery a day where the ship is: everyone at a starport; aboard, three a medical bay. */
+export function placesFor(port: string | null, medicalBays: number): number {
+  return port && "ABCD".includes(port) ? Infinity : medicalBays * BAY_PLACES;
 }
 
 /**
  * Who gives the wounded medical care where the ship is, as a Medic skill, or null for natural healing: a hospital
- * at a class A or B starport (Medic 3), a doctor at C or D (Medic 1), or aboard, a medical bay and a medic.
+ * at a class A or B starport (Medic 3), a doctor at C or D (Medic 1), or aboard, a medical bay and a medic who is
+ * conscious and on duty.
  */
-export function careFor(port: string | null, medicalBay: boolean, crew: readonly CrewMember[]): number | null {
+export function careFor(port: string | null, medicalBays: number, crew: readonly CrewMember[]): number | null {
   if (port === "A" || port === "B") return 3;
   if (port === "C" || port === "D") return 1;
-  const medic = bestHand(crew, { skill: "Medic", stats: [] }).level;
-  return medicalBay && medic >= 0 ? medic : null;
+  const medic = bestHand(crew.filter((m) => !unconscious(m)), { skill: "Medic", stats: [] }).level;
+  return medicalBays > 0 && medic >= 0 ? medic : null;
 }
 
 /**
  * Who can operate, as the DM to their surgery check (Medic and EDU), or null: surgery needs a hospital or sickbay
  * (Core p82). A starport's (as careFor: Medic 3 at A and B, 1 at C and D, EDU taken as +0), or aboard, the medical
- * bay and the best Medic.
+ * bay and the best Medic conscious and on duty, with the bay's DM+1 (High Guard p62).
  */
-export function surgeonFor(port: string | null, medicalBay: boolean, crew: readonly CrewMember[]): number | null {
+export function surgeonFor(port: string | null, medicalBays: number, crew: readonly CrewMember[]): number | null {
   if (port === "A" || port === "B") return 3;
   if (port === "C" || port === "D") return 1;
-  const h = bestHand(crew, { skill: "Medic", stats: ["EDU"] });
-  return medicalBay && h.m && h.level >= 0 ? h.dm : null;
+  const h = bestHand(crew.filter((m) => !unconscious(m)), { skill: "Medic", stats: ["EDU"] });
+  return medicalBays > 0 && h.m && h.level >= 0 ? h.dm + BAY_DM : null;
 }

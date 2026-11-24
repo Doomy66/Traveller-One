@@ -145,8 +145,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         account.</li>
         <li><b>Pay</b> falls due every four weeks. Unpaid crew are unhappy, which makes all their checks harder, and
         they may walk off at the next starport.</li>
-        <li><b>Wounds:</b> after a fight the best medic gives first aid. The wounded heal day by day, faster with
-        medical care at a starport or in the ship's medical bay, if she has one; the badly hurt need surgery.</li>
+        <li><b>Wounds:</b> after a fight or a rough landing, first aid must begin within a minute: the best medic takes the worst hurt, and everyone else able steps in for the rest, so not everyone gets it. The wounded heal day by day, faster with
+        medical care at a starport or in the ship's medical bay, if she has one (three patients a bay, the worst hurt first, and DM+1 to surgery there); the badly hurt need surgery.</li>
       </ul>`,
   },
   {

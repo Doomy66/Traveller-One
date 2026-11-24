@@ -63,7 +63,7 @@ import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, ru
 import { fitOf, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
-import { applyWounds, firstAid, healCrew, careFor, surgeonFor, currentPhys, physOf, unconscious } from "../shared/injury";
+import { applyWounds, firstAid, healCrew, careFor, placesFor, surgeonFor, currentPhys, physOf, unconscious } from "../shared/injury";
 import { mountSystemView, frameCourse, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
@@ -667,8 +667,8 @@ function standDown(g: GameState): GameState {
     // credits stay as the ship's (funds.ts).
     const left = new Set(w.crew.map(memberKey));
     after = estateOfTheDead(after, crew.filter((m) => !left.has(memberKey(m))), mortgageState(after).paidOff);
-    // First aid as the fight ends (injury.ts): once for each of the wounded.
-    const fa = firstAid(w.crew, hits, after.date, () => Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2);
+    // First aid as the fight ends (injury.ts): within the minute, worst hurt first, best Medic first.
+    const fa = firstAid(w.crew, hits, after.date, (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 6) + 1).reduce((a, b) => a + b, 0));
     const r = { crew: fa.crew, lines: [...w.lines, ...fa.lines] };
     crew = r.crew;
     writeCrew(after.ship.crewSeed, crew);
@@ -4251,7 +4251,7 @@ const landingHurt = () => {
   const w = applyWounds(crew, hits, game.date, h.how);
   const left = new Set(w.crew.map(memberKey));
   let after = estateOfTheDead(game, crew.filter((m) => !left.has(memberKey(m))), mortgageState(game).paidOff);
-  const fa = firstAid(w.crew, hits, after.date, () => roll(2));
+  const fa = firstAid(w.crew, hits, after.date, roll);
   crew = fa.crew;
   writeCrew(after.ship.crewSeed, crew);
   const lines = [...w.lines, ...fa.lines];
@@ -4283,7 +4283,8 @@ const healTick = () => {
   const inPort = !game.ship.trip && (game.ship.loc.mode === "docked" || (game.ship.loc.mode === "landed" && !game.ship.loc.site));
   const port = inPort && universe ? (hereOf(universe, game).uwp[0] ?? "X") : null;
   const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
-  const r = healCrew(crew, game.date, dayOf, careFor(port, SHIP.medicalBay, crew), roll, surgeonFor(port, SHIP.medicalBay, crew));
+  // Aboard, a medical bay takes three patients a bay, the worst hurt first.
+  const r = healCrew(crew, game.date, dayOf, careFor(port, SHIP.medicalBays, crew), roll, surgeonFor(port, SHIP.medicalBays, crew), placesFor(port, SHIP.medicalBays));
   if (!r) return;
   crew = r.crew;
   writeCrew(game.ship.crewSeed, crew);
