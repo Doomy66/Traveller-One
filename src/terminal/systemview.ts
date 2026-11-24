@@ -365,6 +365,30 @@ export function mountSystemView(
       }
     }
 
+    // Belts' names (a belt is its dotted ring, no dot, unless it is the main world): on the ring, in the first free
+    // spot of a few round it, clear of the other names; left out while the ring is too small to tell apart.
+    {
+      const [sx, sy] = project(0, 0), ct = Math.cos(view.tilt);
+      ctx.font = "italic 11px Segoe UI, sans-serif";
+      for (const b of bodies) {
+        if (b.kind !== "belt" || b.main) continue;
+        const r = b.orbit.au * view.scale;
+        if (r < 40) continue;
+        const lw = ctx.measureText(b.name).width, asc = 9, desc = 3;
+        for (const a of [-2.0, -1.15, -2.6, -0.55, 2.3, 0.85, Math.PI / 2, -Math.PI / 2]) {
+          const px = sx + r * Math.cos(a), py = sy + r * ct * Math.sin(a);
+          const lx = px - lw / 2, ly = py - 5;
+          if (lx < 4 || lx + lw > w - 4 || ly - asc < 4 || ly + desc > h - 4) continue;
+          if (hits(lx, ly - asc, lx + lw, ly + desc)) continue;
+          boxes.push({ x0: lx, y0: ly - asc, x1: lx + lw, y1: ly + desc });
+          taken.push({ x: lx, y: ly, w: lw, more: 0 });
+          ctx.fillStyle = "rgba(190,198,214,0.8)";
+          ctx.fillText(b.name, lx, ly);
+          break;
+        }
+      }
+    }
+
     // Other ships: small diamonds, named once zoomed in far enough to tell them apart.
     if (opts.contacts) {
       ctx.font = "10px Segoe UI, sans-serif";
