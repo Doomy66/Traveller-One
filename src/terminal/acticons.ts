@@ -9,6 +9,9 @@ const ICONS: [RegExp, string][] = [
   // Travel in the system (Piloting).
   [/^Travel clear/, "↗️"],
   [/^Turn back/, "↩️"],
+  // Docking at a base's station (bases.ts), as Astrogation marks them: the navy's star, the scouts' triangle.
+  [/^Dock at .*\b(Naval Base|Naval Depot|Clan Base|Tlaukhu Base)\b/, "⭐"],
+  [/^Dock at .*\b(Scout Base|Way Station|Exploration Base)\b/, "🔺"],
   [/^Dock\b/, "⚓"],
   [/^(Undock|Lift off)\b/, "🛫"],
   [/^Land at .* starport/, "🛬"],

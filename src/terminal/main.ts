@@ -60,7 +60,7 @@ import { SHARE_CR, syncPooled, holdingOf, worth, pooledShares, crewPooledShares,
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
-import { fuelPlanFor, plotFuelledCourse } from "../shared/route";
+import { fuelPlanFor, plotFuelledCourse, ROUTE_TARGET_KEY } from "../shared/route";
 import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, runningSoftware, setSoftwareOn, SOFTWARE_DOES, ownedOf, type ForSale } from "../shared/software";
 import { fitOf, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
@@ -738,6 +738,8 @@ function astrogation(): () => void {
 
   const render = (target: World | null, course: World[] | null) => {
     astroTarget = target?.at ?? null;
+    // Shared with the bridge, for the rumours on the route (route.ts routeStopsOf).
+    try { if (astroTarget) localStorage.setItem(ROUTE_TARGET_KEY, astroTarget); else localStorage.removeItem(ROUTE_TARGET_KEY); } catch { /* no storage */ }
     let plot = `<p class="note">Click a system, or find one by name, to plot a course. Drag to pan, wheel to zoom.</p>`;
     // With a course: the next jump's card (its aim and its Plot or Jump button), shown first, and the stops on the way.
     let card = "", stops = "";
@@ -2439,7 +2441,9 @@ function comms(): () => void {
       return `<div class="contact"><b>${esc(p.who)}</b><span class="m">${esc(p.title)}, met at ${esc(p.where)} ${p.met}</span><p>${esc(missionText(p))}.</p><p>${status}</p></div>`;
     }).join("");
     const rumours = (g.ship.rumours ?? []).filter((r) => !r.until || dayOf(r.until) >= today);
-    const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b>${esc(u.byHex.get(r.about)?.name ?? r.about)}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
+    // A rumour about a system on the route (the course plotted, or the system picked in Astrogation): its name in green.
+    const onRoute = new Set(routeStops.map((w) => w.at));
+    const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b${onRoute.has(r.about) ? ` class="on-route" title="On your route"` : ""}>${esc(u.byHex.get(r.about)?.name ?? r.about)}${onRoute.has(r.about) ? ` <span class="m">on your route</span>` : ""}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
     return `${atStation("comms")}
       <h3>Here</h3>${met || `<p class="note">${trading ? "No black market contact made here yet." : station ? `None at a ${esc(stationName.toLowerCase())}.` : "None: only in port."}</p>`}
       <h3>Patrons</h3>${patronHtml || `<p class="note">None yet: ask round in port, or at a naval or scout base, for work. A patron stays in touch for ${CONTACT_DAYS} days, or while their job runs.</p>`}

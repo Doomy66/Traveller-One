@@ -96,3 +96,23 @@ export function plotCourse(u: Universe, a: World, b: World, jump: number): World
   }
   return null;
 }
+
+/** Where the terminal keeps the system picked in Astrogation (no course plotted yet), for the bridge to read. */
+export const ROUTE_TARGET_KEY = "traveller1.astroTarget";
+
+let stopsMemo: { key: string; stops: World[] } = { key: "", stops: [] };
+/**
+ * The systems on the way, after the one the ship is in: to the course plotted (or being plotted) in Astrogation, else
+ * to the system picked there (`picked`, a hex), by the fewest jumps the fuel allows. Broker's Route view and the
+ * rumours on the route (Contacts and the bridge HUD, in green) use it.
+ */
+export function routeStopsOf(u: Universe, g: GameState, picked: string | null): World[] {
+  const plot = (g.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot ?? g.ship.plot;
+  const dest = plot ? plot.dest ?? plot.to : picked;
+  const here = u.byHex.get(g.at), to = dest ? u.byHex.get(dest) : undefined;
+  if (!here || !to || to === here) return [];
+  const key = `${here.at}|${to.at}|${SHIP.jump}|${SHIP.fuelCapacity}|${u.worlds.length}`;
+  if (stopsMemo.key !== key) stopsMemo = { key, stops: (plotFuelledCourse(u, here, to, SHIP.jump, fuelPlanFor(g)) ?? []).slice(1) };
+  return stopsMemo.stops;
+}
+

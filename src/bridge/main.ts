@@ -1,4 +1,6 @@
 import * as B from "@babylonjs/core";
+import { routeStopsOf, ROUTE_TARGET_KEY } from "../shared/route";
+import { rumourHud } from "../shared/patrons";
 import { bodiesFor } from "../shared/bases";
 import { gameNow } from "../shared/clock";
 import { kmText } from "../shared/distance";
@@ -976,7 +978,23 @@ async function main(): Promise<void> {
       if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
       if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${g.ship.ended.why}</div>`;
       // What the crew's checks made of the last action (game.ts withHud): kept until the next is done, or dismissed.
-      if (g.ship.hud?.length) body += `<div class="notes"><button type="button" id="hudx" title="Dismiss">&#x2715;</button>${g.ship.hud.map((l) => `<div${/^Rumour\b/.test(l) ? ` class="rumour"` : ""}>${(hudRolls ? l : plainRolls(l)).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`).replace(HULL_LOSS, (m) => `<span class="loss">${m}</span>`)}</div>`).join("")}</div>`;
+      if (g.ship.hud?.length) {
+        // A rumour about a system on the route (the course plotted, or the system picked in Astrogation): its name in green.
+        const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+        let picked: string | null = null;
+        try { picked = localStorage.getItem(ROUTE_TARGET_KEY); } catch { /* no storage */ }
+        const onRoute = new Set(routeStopsOf(u, g, picked).map((w) => w.at));
+        const routeName = (l: string): string | null => {
+          const r = (g.ship.rumours ?? []).find((x) => rumourHud(x) === l);
+          return r && onRoute.has(r.about) ? u.byHex.get(r.about)?.name ?? null : null;
+        };
+        body += `<div class="notes"><button type="button" id="hudx" title="Dismiss">&#x2715;</button>${g.ship.hud.map((l) => {
+          const rumour = /^Rumour\b/.test(l), name = rumour ? routeName(l) : null;
+          let html = esc(hudRolls ? l : plainRolls(l)).replace(HULL_LOSS, (m) => `<span class="loss">${m}</span>`);
+          if (name) { const n = esc(name), at = html.indexOf(n, html.indexOf(":")); if (at >= 0) html = `${html.slice(0, at)}<span class="on-route" title="On your route">${n}</span>${html.slice(at + n.length)}`; }
+          return `<div${rumour ? ` class="rumour"` : ""}>${html}</div>`;
+        }).join("")}</div>`;
+      }
       // Passengers aboard, by passage.
       const pax = g.ship.passengers ?? [];
       if (pax.length) {

@@ -138,7 +138,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         show in gold on the bridge HUD. Market tips are worth DM+4 on that good's price roll at that world for 28 days.
         Below that, send crew to find a black market supplier, or hire a fixer; a contact also knows which officials
         can be bought, and stays 28 days. Below, the black market deals in what is banned here, beside the contraband
-        aboard. The right panel lists the contacts, patrons and their jobs (taken where they were met), and rumours.
+        aboard. The right panel lists the contacts, patrons and their jobs (taken where they were met), and rumours: one
+        about a system on your route (the course plotted, or the system picked in Astrogation) has its name in green,
+        there and on the bridge HUD.
         Beware: some patrons mean to betray you. Hide contraband in concealed compartments, if the ship has them.</li>
         <li><b>Letters of marque</b> let you take enemy ships as prizes, and a prize court pays for them.</li>
       </ul>`,
