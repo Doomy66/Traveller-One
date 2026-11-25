@@ -6,11 +6,13 @@
  * The date is PlanetHex's imperial date, the one its systems are laid out
  * for; the hour is the game's own, so bodies move as the hours pass.
  */
-import { basesAt } from "./bases";
+import { basesAt, bodiesFor } from "./bases";
+import { bodyByKey } from "./bodies";
+import { hexDistance, parseSectorHex } from "@planethex/location";
 import type { LandingMark } from "./landing";
 import type { FoundBase } from "./corsair";
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR, dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
-import { inHomeSector, remarksOf, type Universe, type World } from "./universe";
+import { inHomeSector, remarksOf, systemOfWorld, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
 import { progress, fastForwardTrip, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
@@ -995,7 +997,11 @@ export function loadGameText(text: string): void {
  * profile's digit, then the PBG's multiplier.
  */
 export function startState(u: Universe): GameState {
-  const saved = readGame();
+  const read = readGame();
+  // Somewhere no longer on the charts (a sector replaced, or put back): in orbit round the nearest world, never a new game.
+  const recharted = read ? rechart(u, read) : null;
+  if (recharted) writeGame(recharted);
+  const saved = recharted ?? read;
   if (saved && u.byHex.has(saved.at)) {
     // Docked at a highport the world turns out not to have (they were rolled afresh, 20 November 2026): down at its port.
     // Docked at a naval or scout base (bases.ts) is not the highport, and stays; at a base the world turns out not to
@@ -1030,6 +1036,63 @@ export function startState(u: Universe): GameState {
     ledger: [{ h: dayFromEpoch(dateOrEpoch(u.date)) * 24, date: u.date, hour: 0, credits: fresh.credits }] } };
   writeGame(state);
   return state;
+}
+
+/**
+ * The ship somewhere the charts no longer have (a sector replaced by a PlanetHex file of the player's own,
+ * universe.ts replaceSector, or travellermap.com's put back): in orbit round the nearest world, the user's rule of 25
+ * November 2026. Her world gone, the nearest to her hex by jump distance; only the place in her system gone (the
+ * hex has another system now), her own world. A jump under way whose destination has gone comes out at the nearest
+ * world to it; a plot to somewhere gone is dropped. Logged, and on the HUD. Null if everything is where it was.
+ */
+function rechart(u: Universe, g: GameState): GameState | null {
+  const hexOf = (key: string) => {
+    const m = /^(\S+) (\d{4})$/.exec(key), local = parseSectorHex(m ? m[2]! : key);
+    if (!local || !m) return local;
+    const gs = u.galaxy?.sectors.find((s) => s.abbr === m[1]);
+    return gs ? { col: local.col + gs.dx, row: local.row + gs.dy } : null;
+  };
+  const nearest = (key: string): World | undefined => {
+    const h = hexOf(key);
+    if (!h) return u.worlds.find((w) => inHomeSector(u, w)) ?? u.worlds[0];
+    return u.worlds.reduce<World | undefined>((a, w) => (!a || hexDistance(h, w.hex) < hexDistance(h, a.hex) ? w : a), undefined);
+  };
+  const lines: string[] = [];
+  let at = g.at, ship = g.ship;
+  const orbit: Location = { mode: "orbit", body: "main" };
+  if (!u.byHex.has(at)) {
+    const w = nearest(at);
+    if (!w) return null;
+    lines.push(`The charts have changed: ${at} isn't on them now. The ship is in orbit round ${w.name}, the nearest world.`);
+    at = w.at;
+    const { trip: _t, ...rest } = ship;
+    ship = { ...rest, loc: orbit };
+  } else if (!ship.jump) {
+    const w = u.byHex.get(at)!, { system, names } = systemOfWorld(u, w, g.date, g.hour), bodies = bodiesFor(system, names, w);
+    // Docked is seen to below, as before: a highport gone puts her down at the port, a base gone in orbit.
+    const there = (l: Location) => l.mode === "docked" || !!bodyByKey(bodies, l.body);
+    const t = ship.trip;
+    if (!there(ship.loc) || (t && (!there(t.to) || !there(t.from)))) {
+      lines.push(`The charts have changed: where the ship was at ${w.name} isn't on them now. She is in orbit round ${w.name}.`);
+      const { trip: _t, ...rest } = ship;
+      ship = { ...rest, loc: orbit };
+    }
+  }
+  const j = ship.jump;
+  if (j && !u.byHex.has(j.arrival.at)) {
+    const w = nearest(j.arrival.at);
+    if (w) {
+      lines.push(`The charts have changed: ${j.arrival.at}, where the jump was going, isn't on them now. She comes out at ${w.name}, the nearest world.`);
+      ship = { ...ship, jump: { ...j, arrival: { ...j.arrival, at: w.at, loc: { mode: "clear", body: "main" } } } };
+    }
+  }
+  if (ship.plot && !u.byHex.has(ship.plot.to)) {
+    const { plot: _p, ...rest } = ship;
+    ship = rest;
+  }
+  if (at === g.at && ship === g.ship) return null;
+  const log = [...lines.map((l) => `${g.date} ${l}`), ...(ship.log ?? [])].slice(0, 500);
+  return withHud({ ...g, at, ship: { ...ship, log } }, lines);
 }
 
 /** One console's indicator: how full its LED bar is, and what it means. */

@@ -248,7 +248,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       again in place, keeping the galaxy, the game and the ship where they are (sectors fetched before 24 November 2026
       need it to show the kinds of base). Forget fetched sectors, under Where,
       throws away every sector kept from travellermap.com, to fetch them afresh. If the new map has no world where the ship is, she is left in empty space by the nearest world it
-      has, and you can move her under Where.</p>`,
+      has, and you can move her under Where.</p>
+      <p><b>A sector of your own.</b> In the whole galaxy, <b>A sector of your own</b> under Where puts a PlanetHex sector
+      file in place of one of travellermap.com's, and leaves the rest of the galaxy as it is. Foreven, for one, is left
+      for players to make: import it into PlanetHex, keep its stars where they are and roll or write the worlds, or draw
+      a different map altogether. If the ship turns out to be somewhere the new sector doesn't have, she is put in orbit
+      round the nearest world. Refresh fetched sectors or Forget fetched sectors puts travellermap.com's back.</p>`,
   },
   {
     id: "keys", title: "Keys", html: `

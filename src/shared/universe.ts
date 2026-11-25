@@ -377,6 +377,8 @@ export function dayOf(date: string): number {
 
 interface GalaxyDoc { level: "galaxy"; version: 1; home: string; sectors: string[] }
 const sectorKey = (abbr: string) => `sector:${abbr}`;
+/** Beside a sector the player has put a PlanetHex file of their own in place of: the file's name (replaceSector). */
+const ownKey = (abbr: string) => `own:${abbr}`;
 const CATALOGUE_KEY = "catalogue", CHARTED_KEY = "charted";
 
 /** travellermap.com's official sectors, fetched once and kept. */
@@ -567,9 +569,57 @@ export async function refreshFetchedSectors(say: (text: string) => void = () => 
     }
   }
   for (const [key, text] of fresh) await tx("readwrite", (s) => s.put(text, key));
+  // A sector of the player's own (replaceSector) is travellermap.com's again.
+  for (const key of keys) await tx("readwrite", (s) => s.delete(`own:${key.slice("sector:".length)}`));
   if (single) await tx("readwrite", (s) => s.put(single, FILE));
   localStorage.setItem(UNIVERSE_REV_KEY, String(Date.now()));
   return done;
+}
+
+/** The sectors a PlanetHex file of the player's own could take the place of: every one of the setting's, by name. */
+export async function replaceableSectors(): Promise<CataloguedSector[]> {
+  return [...await chartedSpace()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The sectors the player has put a PlanetHex file of their own in place of: the sector and the file's name. */
+export async function ownSectors(): Promise<{ abbr: string; path: string }[]> {
+  const keys = (await tx("readonly", (s) => s.getAllKeys())).filter((k): k is string => typeof k === "string" && k.startsWith("own:"));
+  const out: { abbr: string; path: string }[] = [];
+  for (const k of keys) {
+    const v = await tx("readonly", (s) => s.get(k) as IDBRequest<{ path?: string } | undefined>);
+    out.push({ abbr: k.slice("own:".length), path: v?.path ?? "a PlanetHex file" });
+  }
+  return out;
+}
+
+/** The travellermap.com sector a PlanetHex sector file says it was made from, if it says. */
+export function sourceSectorOf(text: string): string | undefined {
+  const doc = JSON.parse(text) as { source?: { abbreviation?: unknown } };
+  return typeof doc.source?.abbreviation === "string" ? doc.source.abbreviation : undefined;
+}
+
+/**
+ * A PlanetHex sector of the player's own in place of one of the whole galaxy's (the user's design, 25 November 2026:
+ * Foreven is meant to be the players' to make, its stars where they are and the worlds their own, or another map
+ * altogether). Kept where travellermap.com's copy was, so the rest of the galaxy stays as it is and the sector is in
+ * the galaxy now, not only when the ship comes near. Refresh fetched sectors and Forget fetched sectors put
+ * travellermap.com's back. A ship left somewhere that isn't there any more is put in orbit round the nearest world
+ * as the game loads (game.ts startState). Both windows reload. The sector's name.
+ */
+export async function replaceSector(abbr: string, path: string, text: string): Promise<string> {
+  const level = (JSON.parse(text) as { level?: unknown }).level;
+  if (level !== "sector") throw new Error(`${path} is a PlanetHex ${String(level)}, not a sector of sixteen subsectors`);
+  parseSectorDoc(text);
+  const at = (await chartedSpace()).find((s) => s.abbreviation === abbr);
+  if (!at) throw new Error(`travellermap.com doesn't list a sector ${abbr}`);
+  const stored = await storedUniverse();
+  const galaxy = stored ? (JSON.parse(stored.text) as GalaxyDoc & { level?: unknown }) : null;
+  if (!stored || galaxy?.level !== "galaxy") throw new Error("Only in the whole galaxy: import a sector from travellermap.com with Whole galaxy ticked");
+  await tx("readwrite", (s) => s.put(text, sectorKey(abbr)));
+  await tx("readwrite", (s) => s.put({ path }, ownKey(abbr)));
+  if (!galaxy.sectors.includes(abbr)) await tx("readwrite", (s) => s.put({ path: stored.path, text: JSON.stringify({ ...galaxy, sectors: [...galaxy.sectors, abbr] }) }, FILE));
+  localStorage.setItem(UNIVERSE_REV_KEY, String(Date.now()));
+  return at.name;
 }
 
 /**
@@ -580,7 +630,8 @@ export async function refreshFetchedSectors(say: (text: string) => void = () => 
  */
 export async function forgetFetchedSectors(): Promise<number> {
   const keys = await tx("readonly", (s) => s.getAllKeys());
-  const fetched = keys.filter((k) => typeof k === "string" && (k.startsWith("sector:") || k === CATALOGUE_KEY || k === CHARTED_KEY));
+  // A sector of the player's own (replaceSector) goes with them: travellermap.com's comes back when it is fetched.
+  const fetched = keys.filter((k) => typeof k === "string" && (k.startsWith("sector:") || k.startsWith("own:") || k === CATALOGUE_KEY || k === CHARTED_KEY));
   for (const k of fetched) await tx("readwrite", (s) => s.delete(k));
   const stored = await storedUniverse();
   if (stored && (JSON.parse(stored.text) as { level?: unknown }).level === "galaxy") await tx("readwrite", (s) => s.delete(FILE));

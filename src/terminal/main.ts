@@ -1,7 +1,7 @@
 import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED } from "../shared/skills";
 import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
-import { joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf } from "../shared/universe";
+import { joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
@@ -3920,6 +3920,10 @@ function gameSettings(): string {
       <button type="button" class="small" id="g-refresh" title="Fetch each sector again from travellermap.com, keeping the galaxy, the game and the ship where they are">Refresh fetched sectors</button>
       <button type="button" class="small" id="g-forget">Forget fetched sectors</button>
       <button type="button" class="small" data-app="planethex">Open PlanetHex</button>
+      ${u.galaxy ? `<label class="row">A sector of your own <select id="g-ownsec"><option>…</option></select></label>
+      <button type="button" class="small" id="g-ownload">Replace it with a PlanetHex file…</button>
+      <input type="file" id="g-ownfile" accept=".sector,.json" hidden>
+      <p class="m" id="g-ownlist">A PlanetHex sector of your own (Foreven is the players' to make) in place of travellermap.com's; the rest of the galaxy stays as it is. Refresh or Forget fetched sectors puts travellermap.com's back.</p>` : ""}
       <label class="row">Subsector <select id="g-sub">${subsectorChoices(u).map((c) => `<option value="${esc(c.key)}" ${c.key === subsectorKey(u, here) ? "selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>
       <label class="row">System <select id="g-sys"></select></label>
       <label class="row">Place <select id="g-place"></select></label>
@@ -4002,6 +4006,32 @@ The game being played now is replaced. Save it first if you want to keep it.`)) 
       location.reload();
     } catch (err) { btn.disabled = false; btn.textContent = "Refresh fetched sectors"; showMessage(`Could not refresh the sectors: ${errText(err)}. Nothing was changed.`); }
   });
+  // A sector of the player's own in place of travellermap.com's (universe.ts replaceSector): the ship's sector to begin with.
+  if (u.galaxy) {
+    const gx = u.galaxy, sel = $<HTMLSelectElement>("g-ownsec"), ownFile = $<HTMLInputElement>("g-ownfile");
+    const shipSector = (gx.sectorOf.get(game!.at) ?? gx.sectors.find((x) => x.home))?.abbr;
+    void Promise.all([replaceableSectors(), ownSectors()]).then(([list, own]) => {
+      sel.innerHTML = list.map((x) => `<option value="${esc(x.abbreviation)}" ${x.abbreviation === shipSector ? "selected" : ""}>${esc(x.name)}${own.some((o) => o.abbr === x.abbreviation) ? " (your own)" : ""}</option>`).join("");
+      if (own.length) $("g-ownlist").textContent = `Your own: ${own.map((o) => `${list.find((x) => x.abbreviation === o.abbr)?.name ?? o.abbr} (from ${o.path})`).join(", ")}. The rest are travellermap.com's. Refresh or Forget fetched sectors puts travellermap.com's back.`;
+    }).catch((err) => { $("g-ownlist").textContent = `The list of sectors couldn't be read: ${errText(err)}`; });
+    $("g-ownload").addEventListener("click", () => ownFile.click());
+    ownFile.addEventListener("change", async () => {
+      const f = ownFile.files?.[0];
+      ownFile.value = "";
+      if (!f) return;
+      try {
+        const text = await f.text(), abbr = sel.value, name = sel.selectedOptions[0]?.textContent?.replace(/ \(your own\)$/, "") ?? abbr;
+        const from = sourceSectorOf(text), made = from && from !== abbr ? `
+
+(The file says it was made from ${from}.)` : "";
+        if (!confirm(`Put ${f.name} in place of ${name}?${made}
+
+The rest of the galaxy stays as it is. If the ship is somewhere ${name} no longer has, she is put in orbit round the nearest world. Refresh or Forget fetched sectors puts travellermap.com's ${name} back. Both windows reload.`)) return;
+        await replaceSector(abbr, f.name, text);
+        location.reload();
+      } catch (err) { showMessage(`Could not use that file: ${errText(err)}. Nothing was changed.`); }
+    });
+  }
   $<HTMLButtonElement>("g-forget").addEventListener("click", async () => {
     const galaxy = !!u.galaxy;
     const more = galaxy ? "\n\nThe whole galaxy is made of them, so the game goes back to the default sector file (or asks for a sector): import it again on Settings, under Where." : "";
