@@ -86,7 +86,9 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   // ground). The world has a third, "sunWorld", below. The bridge's sun only comes in through the canopy, so it fades
   // as the ship turns its back on it (the back of the bridge is solid), and
   // its shadows go with it.
-  const sun = new B.DirectionalLight("sun", sunDir, scene);
+  // A copy: the light's direction is rewritten as the ship turns (turnSun), and sharing sunDir made each turn add to
+  // the last, spinning the sun for as long as the heading kept changing (a slow landing, a turn out or in).
+  const sun = new B.DirectionalLight("sun", sunDir.clone(), scene);
   sun.intensity = 4.2;
   const sunOutside = new B.DirectionalLight("sunOutside", sunDir.clone(), scene);
   sunOutside.intensity = 4.2;
