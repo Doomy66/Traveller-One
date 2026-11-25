@@ -20,7 +20,7 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { addDays, addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud } from "../shared/game";
+import { addDays, addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
@@ -1309,7 +1309,7 @@ function piloting(): () => void {
           const tc = trafficControl(gNow, u);
           if (tc) {
             const extra = tc.hold * 3_600_000;
-            trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.km >= LOCAL_KM ? trip.realMs + extra : Math.min(trip.realMs + extra, 40_000),
+            trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.realMs + extra,
               ...(tc.hold ? { berthHold: tc.hold } : {}), ...(tc.customs ? { customs: true } : {}) };
           }
           // The law: checked on the first approach in a visit, searched if that goes badly or customs come aboard.
@@ -1898,7 +1898,10 @@ function comms(): () => void {
 
   // The hold: goods (with what they fetch here and nearby), freight and mail; goods stowed in hidden compartments too.
   const comp = compartmentsOf(g);
+  // Customs or the port police aboard (game.ts underInspection): nothing sold, stowed or brought out until they're done.
+  const inspected = inspectionBlock(g);
   const stowButtons = (l: Extract<typeof g.ship.hold[number], { kind: "goods" }>, i: number) => {
+    if (inspected) return "";
     const out: string[] = [];
     const fuelShut = comp.fuelOpen ? "" : ` disabled title="Only with the tanks a quarter full or less"`;
     if (l.hidden) out.push(`<button type="button" class="small" data-stow="${i}:hold"${l.hidden === "fuel" ? fuelShut : ""}>Bring out</button>`);
@@ -1926,7 +1929,7 @@ function comms(): () => void {
       return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search ${l.hidden ? "might" : "would"} find it">contraband here</span>` : ""}${l.hidden ? ` <span class="gain">${l.hidden === "fuel" ? "in a fuel tank compartment" : "concealed"}</span>` : ""}<span class="m">${l.mission ? `a patron's cargo for ${esc(u.byHex.get(patronOf(g, l.mission)?.mission.to ?? "")?.name ?? "delivery")}, not ours to sell` : `from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}`}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
         <td>${l.mission ? `<span class="m">Delivered for the job (Contacts).</span>` : ""}${banned && trading && !l.mission ? `<span class="m">Black market only here.</span>` : ""}${again && trading && !banned ? `<span class="m">${esc(again)}</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / l.tons))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>` : ""}${l.mission ? "" : hint(best, good)}</td>
-        <td class="num">${v ? `<button type="button" class="small" data-sell="${i}">Sell</button>` : ""}${inSpace(g) ? `<button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button>` : ""}${stowButtons(l, i)}</td></tr>`;
+        <td class="num">${v ? `<button type="button" class="small" data-sell="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ""}>Sell</button>` : ""}${inSpace(g) ? `<button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button>` : ""}${stowButtons(l, i)}</td></tr>`;
     }
     const to = u.byHex.get(l.to)?.name ?? l.to;
     const job = l.kind === "freight" && l.mission ? patronOf(g, l.mission) : undefined;
@@ -1946,6 +1949,7 @@ function comms(): () => void {
       const cb = contrabandAboard(g, here), open = cb.filter((l) => !l.hidden).reduce((s, l) => s + l.tons, 0), hid = cb.filter((l) => l.hidden).reduce((s, l) => s + l.tons, 0);
       return `${open ? ` <span class="loss">· ${open} t contraband here</span>` : ""}${hid ? ` <span class="gain">· ${hid} t of it stowed out of sight</span>` : ""}`;
     })()}</h3>
+    ${inspected ? `<p class="loss">${esc(inspected)}: no goods sold, no freight, mail or passengers off, nothing stowed or brought out. The bridge HUD can fast-forward it.</p>` : ""}
     ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">Empty.</p>`}
     ${comp.concealed || comp.fuel ? `<p class="m">Hidden compartments: ${[comp.concealed ? `concealed ${comp.inConcealed} of ${comp.concealed} t (DM−4 to a search)` : "", comp.fuel ? `fuel tank ${comp.inFuel} of ${comp.fuel} t (DM−6; reached only with the tanks a quarter full or less${comp.fuelOpen ? "" : ", shut now"})` : ""].filter(Boolean).join(" · ")}. What is stowed there takes no room in the hold.</p>` : ""}
     ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
@@ -1986,7 +1990,7 @@ function comms(): () => void {
         const v = blackSaleValue(g, here, crew, l, port), gain = v.total - l.paid * l.tons, again = resaleBlock(g, here, l, port);
         return `<tr>${from}
           <td>${again ? `<span class="m">${esc(again)}</span>` : `<b>${cr(v.perTon)}</b>/t (${v.pct}%): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / l.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>`}</td>
-          <td class="num">${again ? "" : `<button type="button" class="small" data-bmsell="${i}">Sell</button>`}</td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
+          <td class="num">${again ? "" : `<button type="button" class="small" data-bmsell="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ""}>Sell</button>`}</td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
   };
   const howBlack = `<details class="why how"><summary>How this works</summary><p class="note">Core Rulebook pp242-245 and 256-257. Finding a supplier is an Average (8+) Streetwise check; a fixer is a local broker for illegal goods. The supplier has the illegal goods this world's trade codes make, and one more. A locally banned good sells at the higher of its Sale DM and the Law Level less the ban's level. Caught with contraband, it is seized and the court sentences: 2D + the Law Level (less a local ban's level), less an Advocate check's Effect. Searches finding it on 8+ is a house rule.</p></details>`;
   const blackHead = `<h3 class="top">Black market${atBase ? " at the corsair base" : trading ? ` at ${esc(here.name)}` : ""}</h3>`;
@@ -4201,6 +4205,9 @@ function settingsPanel(): () => void {
     <fieldset><legend>The HUD</legend>
       ${check("hudRolls", "Show the rolls on the HUD", "on: each check's dice, DMs and Effect; off: just what came of it (success or failure, and what happened). The log keeps the rolls either way")}
     </fieldset>
+    <fieldset><legend>Manoeuvres</legend>
+      ${check("fastManoeuvres", "Fast-forward manoeuvres", "on: every trip fast-forwards as it starts, a trip across the system in about four seconds and docking, landing or lifting off in about twenty; off: they play in real time until you press the HUD's fast-forward or F. The clock moves on by the whole time either way")}
+    </fieldset>
     <fieldset><legend>Jump space</legend>
       ${JUMP_STYLES.map((name, i) => radio("jumpStyle", i, name)).join("")}
       ${radio("jumpStyle", -1, "A different one each jump")}
@@ -4388,7 +4395,8 @@ const deliverHere = () => {
   // A patron's job done here (patrons.ts): paid on time, nothing late; a job whose cargo or passenger is gone, lost.
   const lost = lostJobs(game);
   if (lost) { game = lost; writeGame(lost); }
-  if (atMarket(game) || dockedBase(game)) {
+  // A job's cargo or passenger comes off the ship like any other: not while customs or the police are aboard.
+  if ((atMarket(game) || dockedBase(game)) && !inspectionBlock(game)) {
     const jobs = jobsHere(game, hereOf(universe, game), dockedBase(game) ?? "port");
     if (jobs) { game = withHud(jobs.g, jobs.lines); writeGame(game); }
   }
@@ -4498,10 +4506,44 @@ const cantGo = (g: GameState, m: CrewMember) => {
   return `${m.name} can't be let go: their ${n} ship share${n === 1 ? "" : "s"} in the paid-off ship must be paid out as they leave, Cr${(n * SHARE_CR).toLocaleString()}, and the account holds Cr${Math.max(0, Math.round(g.ship.credits)).toLocaleString()}.`;
 };
 
+/**
+ * A one-off repair to the player's save (the user's request, 2026-11-25): pooled credits turned off there before
+ * cashing out was recorded (funds.ts syncPooled) left the account, Cr97,111,784 in all, and went on no one's record.
+ * What each took, worked out from the ledger (the account at Cr242,108,254 before, Cr144,996,471 after, to the
+ * credit), becomes their own cash, so pooling again buys them in with it. Only that crew (seed 1105), only those
+ * whose record still shows what they mustered out with and who have nothing pooled now, and only once.
+ */
+const CASH_OUT_REPAIR = "cash-out 216-1108";
+const CASH_OUT_1105: [string, number, number][] = [
+  ["Niael Forrwick", 21000, 30_449_259], ["Rzuknaz", 20000, 28_999_294], ["Hwokho'ryu", 41000, 18_909_875], ["Dava Elmford", 12500, 18_124_559],
+  ["Maro Hartan", 10000, 203_176], ["Garan Brannton", 10000, 203_176], ["Corel Elmwick", 27500, 98_008], ["Unaon Kellwick", 35000, 63_291], ["Ftahftahiyryu", 30000, 61_146],
+];
+const repairCashOut = () => {
+  if (!game || game.ship.crewSeed !== 1105 || game.ship.repaired?.includes(CASH_OUT_REPAIR)) return;
+  const pooled = game.ship.pooled ?? {}, lines: string[] = [];
+  crew = crew.map((m) => {
+    const row = CASH_OUT_1105.find(([name, was]) => name === m.name && m.benefits?.cash === was);
+    if (!row || !m.benefits || (pooled[memberKey(m)]?.units ?? 0) > 0) return m;
+    lines.push(`${game!.date} ${m.name}'s record put right: Cr${row[2].toLocaleString()}, what they took from the ship's account when pooled credits were turned off on 216-1108.`);
+    return { ...m, benefits: { ...m.benefits, cash: row[2] } };
+  });
+  if (lines.length) writeCrew(game.ship.crewSeed, crew);
+  game = { ...game, ship: { ...game.ship, repaired: [...(game.ship.repaired ?? []), CASH_OUT_REPAIR], ...(lines.length ? { log: [...lines, ...(game.ship.log ?? [])].slice(0, 500) } : {}) } };
+  writeGame(game);
+};
+
 /** Bring the crew's pooled benefits into line with who is aboard and the settings. */
 const poolFunds = () => {
   if (!game || !crew.length) return;
-  const synced = syncPooled(game, crew) ?? game;
+  repairCashOut();
+  // Cashed out while still aboard (pooled credits turned off): what they took is their own cash now, so turning pooling
+  // back on buys them in with it.
+  const cashedOut = new Map<string, number>();
+  const synced = syncPooled(game, crew, cashedOut) ?? game;
+  if (cashedOut.size) {
+    crew = crew.map((m) => { const took = cashedOut.get(memberKey(m)); return took !== undefined && m.benefits ? { ...m, benefits: { ...m.benefits, cash: took } } : m; });
+    writeCrew(game.ship.crewSeed, crew);
+  }
   // New hires' shares can cover what is left of the mortgage: settled then, the stakes recorded (mortgage.ts).
   const next = settleIfPaid(synced) ?? synced;
   if (next !== game) { game = next; writeGame(next); }

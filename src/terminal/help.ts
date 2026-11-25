@@ -19,7 +19,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <p><b>Fast-forward</b> saves waiting. Anything that takes time shows in the notice panel on the bridge with a
       fast-forward button (&#x23E9;): a trip under way, a jump, and work such as refuelling, repairs, plotting a jump
       or loading cargo. Press the button, or <b>F</b> in either window, and it plays out in a few seconds: a trip in
-      about four, a jump in about fifteen, and work straight to its end. The clock moves on by the whole time, so
+      about four, docking, landing or lifting off in about twenty, a jump in about fifteen, and work straight to its
+      end. Settings has <b>Fast-forward manoeuvres</b> to do it for every trip as it starts, and <b>Skip through jump
+      space</b> for every jump. The clock moves on by the whole time, so
       bills fall due and things happen on the way just as they would have. Press <b>F</b> again, or the stop button
       that takes the fast-forward's place, to go back to real time. In a fight the clock is held and there is
       nothing to fast-forward.</p>
@@ -76,7 +78,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         at Piloting or Engineering. Both give unrefined fuel.</li>
         <li><b>Other ships</b> show on the map. Click one to chase it; it may hail you, and the encounter is played at
         Sensors.</li>
-        <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection.</li>
+        <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection. Until customs (or a police
+        search) is done the ship can't leave and nothing comes off her: no goods sold, no freight, mail or passengers
+        delivered, nothing stowed in or brought out of hidden compartments. Refuelling, hiring and asking round carry on.</li>
         <li><b>Encounters</b> (a distress call, a wreck to salvage) and a court hearing wait at the top of Piloting
         for your answer.</li>
         <li>The find box at the bottom shows another system's map, to look at but not to fly to.</li>

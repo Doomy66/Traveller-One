@@ -12,7 +12,7 @@ import type { FoundBase } from "./corsair";
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR, dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
 import { inHomeSector, remarksOf, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
-import { progress, type Location, type Trip } from "./travel";
+import { progress, fastForwardTrip, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
 import { readSettings } from "./settings";
 import { gameNow, syncPause } from "./clock";
@@ -152,7 +152,7 @@ export function tasksLeft(b: Busy, at = gameNow()): (Task & { left: number; end:
 export function fastForwarding(g: GameState): { trip: boolean; jump: boolean; busy: boolean } {
   const t = g.ship.trip, j = g.ship.jump, b = g.ship.busy;
   return {
-    // Docking, landing and lifting off play in about twenty seconds (travel.ts startTrip): fast-forwarded too.
+    // A trip played faster than its own time (the HUD's fast-forward, or the Fast-forward manoeuvres setting).
     trip: !!t && t.realMs < Math.round(t.hours * 3_600_000) * 0.99 && progress(t) < 1,
     jump: !!j && j.realMs < j.hours * 3_600_000 * 0.99 && jumpProgress(j) < 1,
     // Only until it has reached where it was going: then the busy clock is back to real time (busyHours), whatever the
@@ -162,8 +162,8 @@ export function fastForwarding(g: GameState): { trip: boolean; jump: boolean; bu
 }
 
 /**
- * `local`: the player stopping it, which also puts a docking, landing or lift-off (played in about twenty seconds, as
- * if fast-forwarded) into real time. Stopped for them (a fight, an encounter), those play on at their own pace.
+ * `local`: the player stopping it, which also puts a fast-forwarded docking, landing or lift-off into real time.
+ * Stopped for them (a fight, an encounter), those play on as they were.
  */
 export function stopFastForward(g: GameState, local = false): GameState {
   let ship = g.ship;
@@ -292,6 +292,8 @@ export interface ShipState {
   patrons?: import("./patrons").Patron[];
   /** Naval Intelligence let down (patrons.ts): each power's naval bases closed to the ship until then (authority id: date). */
   navyBar?: Record<string, string>;
+  /** One-off repairs to this save already made (by name), so none is made twice. */
+  repaired?: string[];
   workTries?: Record<string, number>;
   /** Hidden corsair bases the ship's scans have found (corsair.ts): known for good. */
   corsairs?: FoundBase[];
@@ -728,6 +730,28 @@ function scansAfter(ship: ShipState, done: readonly Task[], date: string): Pick<
     ...(found.length ? { corsairs: [...(ship.corsairs ?? []), ...found] } : {}) };
 }
 
+/** Customs going through the ship on arrival, and the port police searching her (contraband.ts arrivalLaw). */
+export const CUSTOMS = "Customs inspection", POLICE_SEARCH = "Searched by the port police";
+
+/**
+ * Customs or the port police going through the ship (house rule, the user's): until they are done she can't leave (a
+ * task, holdsShip), and nothing comes off her: no goods sold, no freight or mail delivered, no passengers ashore, and
+ * nothing moved in or out of hidden compartments. Which of them it is, or null.
+ */
+export function underInspection(g: GameState): string | null {
+  const b = g.ship.busy;
+  if (!b) return null;
+  const h = busyHours(b);
+  const t = b.tasks.find((k) => (k.label === CUSTOMS || k.label === POLICE_SEARCH) && k.startH + k.hours > h + 1e-6);
+  return t ? (t.label === CUSTOMS ? "Customs are" : "The port police are") : null;
+}
+
+/** Why nothing can come off the ship now, for a disabled button's title; null if it can. */
+export function inspectionBlock(g: GameState): string | null {
+  const who = underInspection(g);
+  return who ? `${who} going through the ship: nothing comes off her until they're done` : null;
+}
+
 /** Whether something the ship is busy with keeps it where it is (plotting a jump doesn't). */
 export function holdsShip(g: GameState): boolean {
   // A plot started before plots were marked to finish on the way counts as one too.
@@ -739,7 +763,8 @@ export function holdsShip(g: GameState): boolean {
  * as the ship leaves: its results land now, and the clock first moves on by
  * the time it had run.
  */
-export function setOff(g: GameState, trip: Trip): GameState {
+export function setOff(g: GameState, trip0: Trip): GameState {
+  const trip = paced(trip0);
   const b = g.ship.busy;
   if (!b) return { ...g, ship: { ...g.ship, trip } };
   const ran = Math.min(busyHours(b), Math.max(0, ...b.tasks.map((k) => k.startH + k.hours)));
@@ -757,7 +782,16 @@ export function setOff(g: GameState, trip: Trip): GameState {
 export function newCourse(g: GameState, trip: Trip): GameState {
   const t = g.ship.trip;
   const moved = t ? later(g, t.hours * progress(t)) : g;
-  return { ...moved, ship: { ...moved.ship, trip } };
+  return { ...moved, ship: { ...moved.ship, trip: paced(trip) } };
+}
+
+/**
+ * A manoeuvre as it starts: fast-forwarded at once with the Fast-forward manoeuvres setting on, else in real time.
+ * Keeping station beside a ship (an escort trip without a closing leg) is a day of holding, not a manoeuvre: never.
+ */
+function paced(trip: Trip): Trip {
+  if (!readSettings().fastManoeuvres || (trip.escort && !trip.escort.off1)) return trip;
+  return fastForwardTrip(trip) ?? trip;
 }
 
 /** A trip that has finished playing, settled: the ship at its destination and the clock moved on. */
@@ -846,9 +880,9 @@ export function settled(g: GameState): GameState | null {
     ...(t.check ? [checkLine] : []),
     ...(t.law?.log ?? []),
   ], true);
-  if (t.law?.searchHours) arrived = addTask(arrived, { label: "Searched by the port police", hours: t.law.searchHours });
-  // Customs inspect the ship once it is in: the ship can't leave until they are done.
-  return t.customs ? addTask(arrived, { label: "Customs inspection", hours: 1 + dice(1) }) : arrived;
+  if (t.law?.searchHours) arrived = addTask(arrived, { label: POLICE_SEARCH, hours: t.law.searchHours });
+  // Customs inspect the ship once it is in: the ship can't leave until they are done, and nothing comes off her (underInspection).
+  return t.customs ? addTask(arrived, { label: CUSTOMS, hours: 1 + dice(1) }) : arrived;
 }
 
 /** A dangerous cargo in jump (patrons.ts): 1D hull points on 2D of 2, else 0; seeded by the jump's own seed. */
@@ -1079,7 +1113,7 @@ export function indicatorFor(station: string, g: GameState): Indicator {
 
 /**
  * The F key: fast-forward whatever comes next, as the bridge's fast-forward buttons do; pressed again while one runs,
- * it stops it. In jump space, on to emerging (in about fifteen seconds); under way, on to arrival (about four); else
+ * it stops it. In jump space, on to emerging (in about fifteen seconds); under way, on to arrival (about four seconds; docking, landing or lifting off about twenty); else
  * the soonest of the work under way; else waiting while the fuel processor refines the fuel. The clock moves on by all
  * of it. Null if there is nothing to fast-forward, or in a fight.
  */
@@ -1095,10 +1129,8 @@ export function fastForwardNext(g: GameState): GameState | null {
     return { ...g, ship: { ...g.ship, jump: { ...j, realMs, realStart: gameNow() - p0 * realMs } } };
   }
   if (t) {
-    const p0 = progress(t);
-    if (p0 >= 0.999) return null;
-    const realMs = 4000 / (1 - p0);
-    return { ...g, ship: { ...g.ship, trip: { ...t, realMs, realStart: gameNow() - p0 * realMs } } };
+    const ff = fastForwardTrip(t);
+    return ff ? { ...g, ship: { ...g.ship, trip: ff } } : null;
   }
   const soonest = g.ship.busy ? tasksLeft(g.ship.busy)[0] : undefined;
   if (soonest) return fastForwardTo(g, soonest.end);

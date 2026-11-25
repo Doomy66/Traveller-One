@@ -51,7 +51,7 @@
  *   or exile.
  */
 import { parsecs, type Universe, type World } from "../universe";
-import { addDays, addTask, fastForwardTo, type Court, type GameState, type Lot, type Sentence } from "../game";
+import { addDays, addTask, fastForwardTo, inspectionBlock, type Court, type GameState, type Lot, type Sentence } from "../game";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
 import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, periodOf, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
@@ -91,6 +91,8 @@ export function compartmentsOf(g: GameState): { concealed: number; fuel: number;
 export function stow(g: GameState, index: number, to: Stowed): GameState {
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") throw new Error("Only goods can be stowed.");
+  const held = inspectionBlock(g);
+  if (held) throw new Error(`${held}, and they would see it moved.`);
   const from = stowedOf(lot);
   if (from === to) return g;
   const c = compartmentsOf(g);
@@ -331,6 +333,8 @@ export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d6
 export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], index: number, port = w.at): GameState {
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") return g;
+  const held = inspectionBlock(g);
+  if (held) throw new Error(`${held}.`);
   if (!dealing(g, w)) throw new Error("Find the black market first.");
   if (!isContraband(lot, w)) throw new Error(`${lot.name} is legal at ${w.name}: sell it on the open market.`);
   const again = resaleBlock(g, w, lot, port);

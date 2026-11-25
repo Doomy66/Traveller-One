@@ -346,25 +346,21 @@ export function tripVelocity(trip: Trip, p: number, system: StarSystem, bodies: 
 
 /**
  * A trip along a planned path (chase.ts), `hours` long, ending at the place given (in open space, kept by the
- * frame body). Like any other, it plays in real time.
+ * frame body). Like any other, it plays in real time (unless fast-forwarded).
  */
 export function pathTrip(from: Location, to: Location, path: Path, hours: number): Trip {
   const start = pathState(path, hours, 0).p, end = pathState(path, hours, hours).p;
   const km = Math.hypot(end[0] - start[0], end[1] - start[1]);
-  const realMs = km < LOCAL_KM ? Math.min(20_000, hours * 3_600_000) : Math.round(hours * 3_600_000);
-  return { from, to, hours, realStart: gameNow(), realMs, km, path };
+  return { from, to, hours, realStart: gameNow(), realMs: Math.round(hours * 3_600_000), km, path };
 }
 
 export function startTrip(from: Location, to: Location, system: StarSystem, bodies: readonly Body[]): Trip {
   const a = positionOf(from, system, bodies), b = positionOf(to, system, bodies);
   const hours = tripHours(from, to, system, bodies);
   const km = Math.hypot(a.x - b.x, a.y - b.y) * AU_KM;
-  // Real time: an hour of travel is an hour at the console (the bridge HUD can
-  // fast-forward). Docking, undocking, landing and lifting off go nowhere on
-  // the map; they play out in about twenty seconds, and the clock still moves
-  // on by the full time.
-  const realMs = km < LOCAL_KM ? Math.min(20_000, hours * 3600 * 1000) : Math.round(hours * 3600 * 1000);
-  return { from, to, hours, realStart: gameNow(), realMs, km };
+  // Real time: an hour of travel is an hour at the console, docking and landing included (the bridge HUD can
+  // fast-forward, and the Fast-forward manoeuvres setting does it as the ship sets off: game.ts setOff).
+  return { from, to, hours, realStart: gameNow(), realMs: Math.round(hours * 3_600_000), km };
 }
 
 /**
@@ -404,7 +400,21 @@ export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodie
   }
   secs += across / acc;
   const hours = secs / 3600 + (to.mode === "landed" ? LANDING_HOURS : to.mode === "docked" ? DOCKING_HOURS : 0);
-  return { ...next, hours, realMs: next.km < LOCAL_KM ? Math.min(20_000, hours * 3_600_000) : Math.round(hours * 3_600_000) };
+  return { ...next, hours, realMs: Math.round(hours * 3_600_000) };
+}
+
+/** Real ms a fast-forward plays the rest of a trip in: docking, landing or lifting off about twenty (so it can be watched), a trip across the system about four. */
+export const ffMs = (t: Trip): number => (t.km < LOCAL_KM ? 20_000 : 4000);
+
+/**
+ * The trip fast-forwarded from where it has got to: the rest of it in ffMs, the clock still moving on by all of it.
+ * Null if it is nearly over or would play no faster.
+ */
+export function fastForwardTrip(t: Trip, now = gameNow()): Trip | null {
+  const p0 = progress(t, now), ms = ffMs(t);
+  if (p0 >= 0.999 || t.realMs * (1 - p0) <= ms + 1) return null;
+  const realMs = ms / (1 - p0);
+  return { ...t, realMs, realStart: now - p0 * realMs };
 }
 
 /** How far through the trip's playing time we are, 0 to 1. */

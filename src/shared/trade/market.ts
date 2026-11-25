@@ -24,7 +24,7 @@ import { seededRandom } from "@chargen/engine/dice";
 import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "../universe";
 import { portOf } from "../bodies";
 import { bodyAt } from "../travel";
-import { addDays, addTask, cancelTasks, withHud, type GameState, type Lot } from "../game";
+import { addDays, addTask, cancelTasks, inspectionBlock, withHud, type GameState, type Lot } from "../game";
 import { spanD } from "../rules";
 import { SHIP } from "../ship";
 import { readCrew, serviceRank, type CrewMember } from "../crew";
@@ -519,6 +519,8 @@ export function saleValue(g: GameState, u: Universe, w: World, crew: readonly Cr
 export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number): GameState {
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") return g;
+  const held = inspectionBlock(g);
+  if (held) throw new Error(`${held}.`);
   if (banOf(GOODS.find((x) => x.d66 === lot.d66)!, w.profile.law) !== null) throw new Error(`${lot.name} can't be sold openly at ${w.name}: only on the black market.`);
   const again = resaleBlock(g, w, lot, portAt(u, g, w));
   if (again) throw new Error(again);
@@ -917,7 +919,8 @@ export function berth(g: GameState, u: Universe): GameState | null {
 }
 
 export function deliver(g0: GameState, u: Universe): GameState | null {
-  if (!atMarket(g0)) return null;
+  // Customs or the police aboard: passengers, freight and mail wait until they are done (game.ts underInspection).
+  if (!atMarket(g0) || inspectionBlock(g0)) return null;
   const here = u.byHex.get(g0.at);
   if (!here) return null;
   // Passengers for here leave first; low passengers are revived, and some may not live.

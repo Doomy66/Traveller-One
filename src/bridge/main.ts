@@ -32,7 +32,7 @@ import { planetDetail } from "@planethex/gen/detail";
 import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starportOf } from "../shared/starport";
 import { parseUwp } from "@planethex/planet";
-import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, shipPlace, LOCAL_KM, type Location } from "../shared/travel";
+import { bodyAt, clearOf, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, positionOf, tripPosition, shipPlace, fastForwardTrip, LOCAL_KM, type Location } from "../shared/travel";
 import { netDirection } from "../shared/landing";
 import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } from "../shared/traffic";
 import { buildShips } from "./ships";
@@ -908,7 +908,7 @@ async function main(): Promise<void> {
       if (isLanded) space.setNear(0);
       const hoursNow = (dayOf(now(g).date) * 24) + now(g).hour;
       // Landing or lifting off, the world is held where it was as she set off, so the port stays dead ahead (an hour
-      // passes in twenty seconds, and it would slide away across the face).
+      // passes, and fast-forwarded in twenty seconds it would slide away across the face).
       // Up, it is held where it will be in orbit, so nothing jumps on arriving.
       space.setTime(t && fall !== null ? (t.to.mode === "landed" ? hoursNow - progress(t) * t.hours : hoursNow + (1 - progress(t)) * t.hours) : hoursNow);
       // Landed: the sun where the world's own day puts it over the ground.
@@ -1071,11 +1071,9 @@ async function main(): Promise<void> {
           writeGame({ ...g2, ship: { ...g2.ship, jump: { ...j2, realMs, realStart: gameNow() - p0 * realMs } } });
           return;
         }
-        if (!t2) return;
-        const p0 = progress(t2);
-        if (p0 >= 0.999) return;
-        const realMs = 4000 / (1 - p0);
-        writeGame({ ...g2, ship: { ...g2.ship, trip: { ...t2, realMs, realStart: gameNow() - p0 * realMs } } });
+        // A trip: the rest in about four seconds, a docking, landing or lift-off in about twenty (travel.ts ffMs).
+        const ff = t2 && fastForwardTrip(t2);
+        if (ff) writeGame({ ...g2, ship: { ...g2.ship, trip: ff } });
     };
     // Each console's LED bar, from the ship's state.
     const showLeds = (g: GameState) => {
