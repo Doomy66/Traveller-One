@@ -18,6 +18,7 @@ import type { BorderPath, ChartedMap } from "@planethex/charted-map";
 import { dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
 import { fetchCatalogue, fetchMetadata, fetchSectorTable, MILIEU, TRAVELLER_MAP, type CataloguedSector } from "@planethex/io/travellermap";
 import { importSector } from "@planethex/io/charted";
+import { flavourFor, worldNameFor, ZHODANI } from "@planethex/gen/settle";
 import { chooseSector } from "./firstrun";
 
 export type World = SubsectorWorld;
@@ -40,6 +41,8 @@ export interface Universe {
   allegianceNames: ReadonlyMap<string, string>;
   /** The subsector documents, for systems somebody has worked on in PlanetHex. */
   subsectorDocs: ReadonlyMap<string, SubsectorDoc>;
+  /** The worlds the published map leaves unnamed, named here by PlanetHex (nameUnnamed), by `at`. */
+  namedHere: ReadonlySet<string>;
   /**
    * The whole galaxy (several sectors from travellermap.com, fetched as the ship travels): every sector loaded, the home
    * one first. The home sector's worlds are as in a one-sector universe; the others' are told apart by their sector
@@ -212,16 +215,19 @@ function fromSubsector(doc: SubsectorDoc, path: string): Universe {
 }
 
 function build(
-  name: string, path: string, date: string, worlds: readonly World[], routes: readonly Route[],
+  name: string, path: string, date: string, worlds0: readonly World[], routes: readonly Route[],
   charted: ChartedMap | undefined, docs: Map<string, SubsectorDoc>,
 ): Universe {
   const subsectorNames = new Map<string, string>();
   for (const [letter, d] of docs) subsectorNames.set(letter, d.name.trim() || `Subsector ${letter}`);
+  const named = nameUnnamed(worlds0, name);
+  const worlds = named.worlds;
   return {
     name,
     path,
     date,
     worlds,
+    namedHere: new Set(named.named),
     byHex: new Map(worlds.map((w) => [w.at, w])),
     routes,
     borders: charted?.borders ?? [],
@@ -229,6 +235,28 @@ function build(
     allegianceNames: new Map((charted?.allegiances ?? []).map((a) => [a.code, a.name])),
     subsectorDocs: docs,
   };
+}
+
+/**
+ * Names for the worlds travellermap.com publishes without one (most of Foreven in 1105: "???????-?" and no name, which
+ * PlanetHex's import names by its hex number and rolls a whole system for). PlanetHex names them from each system's
+ * seed, so a world has the same name every time: in the Zhodani Consulate's space (an allegiance beginning Zh) the
+ * Zhodani way, elsewhere the way its subsector names things. No name twice in a sector. The user's request,
+ * 2026-11-25; Astrogation says the name isn't published. Which worlds were named, by their hex in the sector.
+ */
+function nameUnnamed(worlds: readonly World[], sector: string): { worlds: World[]; named: string[] } {
+  const used = new Set(worlds.map((w) => w.name.toLowerCase()));
+  const named: string[] = [];
+  const out = worlds.map((w) => {
+    if (!/^\d{4}$/.test(w.name) || w.name !== w.at) return w;
+    const flavour = /^Zh/.test(w.allegiance ?? "") ? ZHODANI : flavourFor(`${sector}|${subsectorLetter(w.hex)}:flavour`);
+    let name = worldNameFor(`${w.systemSeed}:names`, flavour);
+    for (let attempt = 1; attempt < 12 && used.has(name.toLowerCase()); attempt++) name = worldNameFor(`${w.systemSeed}:names`, flavour, attempt);
+    used.add(name.toLowerCase());
+    named.push(w.at);
+    return { ...w, name };
+  });
+  return { worlds: out, named };
 }
 
 /** Jump distance in parsecs, by PlanetHex's hex rule. */
@@ -324,6 +352,15 @@ export function remarksOf(u: Universe, w: World): string[] {
   const local = localAt(u, w), note = docFor(u, w)?.overrides.find((o) => o.at === local)?.note ?? "";
   const m = /Published remarks:\s*(.*)/.exec(note);
   return m ? m[1]!.trim().split(/\s+/) : [];
+}
+
+/**
+ * What the published map doesn't give for a world, so PlanetHex made it up: its name (nameUnnamed) and its profile
+ * (the import rolls one where the published UWP can't be read, such as Foreven's "???????-?").
+ */
+export function unpublishedOf(u: Universe, w: World): { name: boolean; profile: boolean } {
+  const note = docFor(u, w)?.overrides.find((o) => o.at === localAt(u, w))?.note ?? "";
+  return { name: u.namedHere.has(w.at), profile: /is not a readable UWP/.test(note) };
 }
 
 /** Days since the PlanetHex epoch for an imperial date string. */
@@ -435,7 +472,9 @@ async function joinSectors(u: Universe, abbrs: readonly string[], list?: readonl
     };
     const keyOf = (local: string) => `${abbr} ${local}`;
     const sec = sectorOf(doc);
-    for (const w of sec.worlds) {
+    const named = nameUnnamed(sec.worlds, gs.name);
+    for (const at of named.named) (u.namedHere as Set<string>).add(keyOf(at));
+    for (const w of named.worlds) {
       const key = keyOf(w.at), moved: World = { ...w, at: key, hex: { col: w.hex.col + gs.dx, row: w.hex.row + gs.dy } };
       worlds.push(moved);
       byHex.set(key, moved);

@@ -1,7 +1,7 @@
 import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED } from "../shared/skills";
 import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
-import { joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY } from "../shared/universe";
+import { joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
@@ -276,6 +276,11 @@ function worldInfo(u: Universe, w: World): string {
     <p class="world"><b>${esc(w.name)}</b> <span class="uwp">${w.uwp}</span>
       ${zone ? `<span class="zone ${w.zone}">${zone} zone</span>` : ""}</p>
     <p class="where">${w.at} · ${esc(subsectorOfWorld(u, w))} · ${esc(allegiance)}</p>
+    ${(() => {
+      // Foreven's unknown worlds and the like: what PlanetHex made up because the published map has nothing.
+      const un = unpublishedOf(u, w), what = un.name && un.profile ? "name and profile" : un.name ? "name" : un.profile ? "profile" : "";
+      return what ? `<p class="m">Not on the published map: the ${what} rolled by PlanetHex.</p>` : "";
+    })()}
     <dl>
       ${rows.map((r) => `<dt>${r.label}</dt><dd>${r.digit} <span class="m">${esc(r.meaning)}</span></dd>`).join("")}
       <dt>Trade</dt><dd>${w.trade.map((t) => `<span title="${esc(t.label)}">${t.code}</span>`).join(" ") || "—"}</dd>
