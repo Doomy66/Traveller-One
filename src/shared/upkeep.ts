@@ -20,7 +20,7 @@ import { runningSoftware } from "./software";
 import { seededRandom } from "@chargen/engine/dice";
 import { addDays, addTask, now, writeGame, type GameState } from "./game";
 import { dayOf } from "./universe";
-import { SHIP } from "./ship";
+import { SHIP, type Ship } from "./ship";
 import type { CrewMember } from "./crew";
 import { bestHand, chance as odds, type Hand, type Way } from "./skills";
 import { readSettings } from "./settings";
@@ -32,8 +32,11 @@ export const PERIOD_DAYS = 28;
 
 /** A period's maintenance: the design's, halved or doubled by an older ship's quirks. */
 export function maintenanceCost(g: GameState): number {
-  const q = g.ship.quirks ?? [];
-  return Math.round(SHIP.maintenance * (q.includes("wellMaintained") ? 0.5 : 1) * (q.includes("doubleMaint") ? 2 : 1));
+  return maintenanceOf(SHIP, g.ship.quirks);
+}
+/** A period's maintenance for a design with these quirks (a laid-up ship's, fleet.ts, as well as the one flown). */
+export function maintenanceOf(ship: Pick<Ship, "maintenance">, quirks: readonly string[] = []): number {
+  return Math.round(ship.maintenance * (quirks.includes("wellMaintained") ? 0.5 : 1) * (quirks.includes("doubleMaint") ? 2 : 1));
 }
 /** Life support and supplies, Cr a Maintenance Period (CRB p154): each stateroom, and each person aboard not in a low berth. */
 export const LIFE_SUPPORT = 1_000;

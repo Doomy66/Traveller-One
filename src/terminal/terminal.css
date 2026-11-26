@@ -507,3 +507,7 @@ table.traffic tr[data-contact] { cursor: pointer; }
 /* A crew row's controls: the role picker and its buttons, wrapping at the right. */
 .crew-acts { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; }
 table.crew select.assign { max-width: 170px; }
+
+/* The shipyard: trading the ship in, or keeping her laid up (fleet.ts). */
+.keepmode label { margin-right: 16px; }
+.keepmode .m { display: block; margin-top: 4px; }

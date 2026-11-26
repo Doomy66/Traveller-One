@@ -460,6 +460,8 @@ export interface ShipState {
   faults?: Fault[];
   /** Tons of spare parts aboard, in the hold. */
   spares: number;
+  /** A second ship, laid up at a class A starport while this one is flown (fleet.ts). */
+  parked?: import("./fleet").ParkedShip;
 }
 
 const KEY = "traveller1.game";

@@ -33,7 +33,7 @@
 import { atStarport } from "./bases";
 import { addDays, now, type GameState } from "./game";
 import { SHIP } from "./ship";
-import { pooledShares, spendShares, SHARE_CR } from "./funds";
+import { pooledShares, spendShares, addStakes, stakesAdded, SHARE_CR } from "./funds";
 import { readSettings } from "./settings";
 import { dayOf, type World } from "./universe";
 
@@ -91,10 +91,20 @@ export interface MortgageState {
   refinanced: number;
 }
 
+/**
+ * The ship the mortgage is on (fleet.ts): the one flown, or the one laid up when she carries it. Only one of them
+ * ever does. Her price, refits and additional shares are what the loan is worked from.
+ */
+export function loanShip(g: GameState): { price: number; refitValue: number; extraShares: number; type: string; parked: boolean } {
+  const p = g.ship.parked;
+  if (p?.loan) return { price: p.vessel.price ?? 0, refitValue: p.vessel.refitValue ?? 0, extraShares: p.vessel.extraShares ?? 0, type: p.type, parked: true };
+  return { price: g.ship.price ?? Math.round(SHIP.cost * 1_000_000), refitValue: g.ship.refitValue ?? 0, extraShares: g.ship.extraShares ?? 0, type: SHIP.type, parked: false };
+}
+
 export function mortgageState(g0: GameState): MortgageState {
   const g = now(g0);
   const refi = g.ship.mortgageRefi ?? { factor: 1, extra: 0, times: 0 };
-  const price = g.ship.price ?? Math.round(SHIP.cost * 1_000_000);
+  const price = loanShip(g).price;
   const shares = pooledShares(g);
   const sharesCr = Math.min(price, shares * SHARE_CR);
   const lent = price - sharesCr;
@@ -146,8 +156,12 @@ export function payMortgage(g: GameState, onTime = false): GameState | null {
 
 /** The mortgage settled for good: the ship shares pooled into it are spent. */
 function cleared(g: GameState, what: string): GameState {
-  const { state, spent } = spendShares({ ...g, ship: { ...g.ship, mortgageCleared: g.date } }, true);
-  return { ...state, ship: { ...state.ship, log: logged(g, `${what}: the ${SHIP.type} is ours${spent ? `, and the ${spent} ship share${spent === 1 ? "" : "s"} pooled into it are spent: whoever leaves takes Cr1,000,000 a share of theirs from the account` : ""}.`) } };
+  const { state: s0, spent } = spendShares({ ...g, ship: { ...g.ship, mortgageCleared: g.date } }, true);
+  // A laid-up ship's mortgage (fleet.ts): the shares become stakes in her, not in the ship flown.
+  const p = g.ship.parked;
+  const state = p?.loan && spent ? { ...s0, ship: { ...s0.ship, paidShares: g.ship.paidShares,
+    parked: { ...p, vessel: { ...p.vessel, paidShares: addStakes(p.vessel.paidShares, stakesAdded(g.ship.paidShares, s0.ship.paidShares)) } } } } : s0;
+  return { ...state, ship: { ...state.ship, log: logged(g, `${what}: the ${loanShip(g).type}${p?.loan ? ` laid up at ${p.port}` : ""} is ours${spent ? `, and the ${spent} ship share${spent === 1 ? "" : "s"} pooled into it are spent: whoever leaves takes Cr1,000,000 a share of theirs from the account` : ""}.`) } };
 }
 
 /**
@@ -216,6 +230,8 @@ export function refinance(g: GameState): GameState {
 
 /** Past the final demand: the crew are skipping on their debts (Core p153). */
 export function skipping(g: GameState): boolean {
+  // A laid-up ship carrying the mortgage can't be skipped with: the bank takes her where she lies (fleet.ts).
+  if (g.ship.parked?.loan) return false;
   const m = mortgageState(g);
   return m.demandDays !== undefined && m.demandDays < 0;
 }
@@ -250,7 +266,7 @@ export function huntCheck(g: GameState, from: World, to: World, parsecsTo: numbe
  * here and now.
  */
 export function repossessIfDue(g: GameState, w: World): GameState | null {
-  if (g.ship.repossessed || g.ship.trip || g.ship.jump) return null;
+  if (g.ship.repossessed || g.ship.trip || g.ship.jump || g.ship.parked?.loan) return null;
   const m = mortgageState(g);
   if (m.demandDays === undefined || m.demandDays >= 0 || g.ship.hunted?.at !== w.at) return null;
   if (g.ship.loc.mode !== "landed" && !atStarport(g.ship.loc)) return null;

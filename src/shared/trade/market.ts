@@ -870,6 +870,11 @@ export function payFine(g: GameState): GameState {
 /** Berthing at a starport, Cr per 1D, by class (CRB): E and X charge nothing. */
 const BERTHING: Readonly<Record<string, number>> = { A: 1_000, B: 500, C: 100, D: 10 };
 
+/** A week's berthing at a port (its system's hex, its name and class): rolled once for each starport and kept (Core p257). */
+export function berthRate(at: string, name: string, cls: string): number {
+  return (BERTHING[cls] ?? 0) * dice(at, name, cls, "berth").roll(1);
+}
+
 /**
  * Berthing (CRB p154 and p257): a weekly cost while docked at a starport's
  * highport or landed at it, 1D times the class's rate, charged on arriving and
@@ -896,12 +901,10 @@ export function berth(g: GameState, u: Universe): GameState | null {
     cls = portOf(b) ?? cls;
     name = b.name;
   }
-  const rate = BERTHING[cls] ?? 0;
   const again = b && b.at === g.at;
   // Every week that has run out is paid for, however long the stay ran on (a long task, a spell in prison).
   const weeks = again ? Math.floor((dayOf(g.date) - dayOf(b.until)) / 7) + 1 : 1;
-  // The berthing cost: rolled once for each starport and kept (Core p257), due weekly.
-  const cost = rate * dice(g.at, name, cls, "berth").roll(1) * weeks;
+  const cost = berthRate(g.at, name, cls) * weeks;
   const span = weeks === 1 ? "week" : `${weeks} weeks`;
   let log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 500) : g.ship.log;
   let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, until: again ? addDays(b.until, weeks * 7) : addDays(g.date, 7) }, credits: g.ship.credits - cost, log } };

@@ -718,7 +718,9 @@ async function main(): Promise<void> {
       } else if (mg.months) {
         // With automatic payment on it goes out without late fees (the bank took it on the day), so none are shown.
         const auto = readSettings().autoPayMortgage;
-        body += `<div class="pay">Mortgage due <b>Cr${(auto ? mg.owed - mg.fees : mg.owed).toLocaleString()}</b>${auto ? " · paid automatically" : mg.fees ? " with late fees" : ""}
+        // On a ship laid up (fleet.ts), named: its payments fall due all the same.
+        const on = g.ship.parked?.loan ? ` on the ${g.ship.parked.name}` : "";
+        body += `<div class="pay">Mortgage due${on} <b>Cr${(auto ? mg.owed - mg.fees : mg.owed).toLocaleString()}</b>${auto ? " · paid automatically" : mg.fees ? " with late fees" : ""}
           <button type="button" id="paymortgage" ${mg.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay mortgage</button></div>`;
         if (mg.demandBy) body += `<div class="pay">Final demand: pay by ${mg.demandBy} or lose the ship</div>`;
         else if (mg.flagged) body += `<div class="pay">The bank has flagged the ship</div>`;

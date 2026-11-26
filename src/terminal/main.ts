@@ -15,9 +15,10 @@ import { gameNow } from "../shared/clock";
 import { bodyByKey, isStation, portOf } from "../shared/bodies";
 import { atBaseStation, atStarport, baseAccess, baseWorkDM, basesAt, bodiesFor, dockedBase, navalHospital, SURPLUS_PRICE } from "../shared/bases";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
-import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit } from "../shared/shipyard";
+import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit, secondLoan } from "../shared/shipyard";
+import { secondShipTerms, buySecondShip, reclaimTerms, reclaimShip, parkedSale, noSale, sellParked, parkedUpkeep, daysLaidUp, BERTH_DAYS, LAY_UP_DAYS } from "../shared/fleet";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
-import { mortgageState, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
+import { mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { addDays, addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock } from "../shared/game";
@@ -1647,7 +1648,7 @@ function mortgageHtml(g: GameState): string {
          ${mg.canPay ? "" : `<p class="note">The account is ${cr(mg.owed - g.ship.credits)} short.</p>`}`
       : `<p class="pay">Next payment ${mg.due}, in ${mg.days} day${mg.days === 1 ? "" : "s"}: ${cr(mg.payment)}.</p>`}
     <dl>
-      <dt>Price</dt><dd>${cr(mg.price)} <span class="m">the ${esc(SHIP.type)}, new</span></dd>
+      <dt>Price</dt><dd>${cr(mg.price)} <span class="m">the ${esc(loanShip(g).type)}${g.ship.parked?.loan ? `, laid up at ${esc(g.ship.parked.port)}` : ", new"}</span></dd>
       <dt>Ship shares</dt><dd>${mg.shares ? `${mg.shares}, ${cr(mg.sharesCr)} off <span class="m">the crew's, pooled while they are aboard</span>` : `none <span class="m">${readSettings().poolShipShares ? "nobody aboard has any" : "pooling ship shares is off (Settings)"}</span>`}</dd>
       <dt>Lent</dt><dd>${cr(mg.lent)} <span class="m">to be repaid twice over, ${cr(mg.total)}, in ${MORTGAGE_PAYMENTS} payments</span></dd>
       <dt>Repaid</dt><dd>${cr(mg.repaid)}</dd>
@@ -1746,6 +1747,8 @@ let commsPanel: CommsPanel = "market";
 let yardPick: string | null = null;
 /** A design brought to the shipyard in a .ship file, to be built new. */
 let yardFile: Listing | null = null;
+/** At a class A yard: buy a ship and keep the one flown, laid up there (fleet.ts), rather than trade her in. */
+let yardKeep = false;
 
 /**
  * The view on the Market, Freight and mail and Passengers tabs, one choice for all three: Local (everywhere
@@ -2163,13 +2166,33 @@ function comms(): () => void {
   const yardSeed = `${here.at}|${period}`;
   let yardHtml = "";
   let shipDetail: (pick: string | null) => string = () => "";
+  let buyWhy: (l: Listing) => string | null = () => null;
+  // A ship laid up (fleet.ts): where, how long, what it costs, and taking her back or selling her at her berth.
+  const laid = g.ship.parked;
+  const fleetHtml = laid ? (() => {
+    const days = daysLaidUp(g, laid), rt = reclaimTerms(g, here), sale = parkedSale(g), nos = noSale(g);
+    const berthEnds = addDays(laid.since, BERTH_DAYS);
+    const dis = (why: string | null) => (why ? `disabled title="${esc(why)}"` : "");
+    return `<h3 class="top">Laid up <span class="m">your other ship</span></h3>
+      <p><b>${esc(laid.name)}</b> ${esc(laid.type)} at ${esc(laid.port)}, since ${laid.since} (${days} day${days === 1 ? "" : "s"}).
+        ${dayOf(g.date) < dayOf(berthEnds) ? `Berthing weekly until ${berthEnds}, then she is in the yard's store with nothing to pay.` : "Her berthing has ended: she is in the yard's store."}
+        ${laid.loan ? "She carries the mortgage: its payments still fall due." : ""}
+        ${days >= LAY_UP_DAYS ? "Taken back now, she goes through the annual overhaul first (two weeks in the yard)." : `Taken back within ${LAY_UP_DAYS - days} day${LAY_UP_DAYS - days === 1 ? "" : "s"}, she flies at once; after that she needs the annual overhaul first.`}
+        Her fuel, hold and spares stay aboard her.</p>
+      <p><button type="button" class="act" id="reclaim" ${dis(rt.why)}>Take her back${rt.overhaul ? ` · overhaul ${cr(rt.cost)}` : ""}</button>
+        <button type="button" class="small danger" id="sellparked" ${dis(nos)}>Sell her · ${sale.net >= 0 ? "" : "−"}${cr(Math.abs(sale.net))}</button>
+        ${rt.why ? `<span class="m">${esc(rt.why)}</span>` : ""}</p>`;
+  })() : "";
   if (yard) {
     const ti = tradeIn(g);
     // No trading the ship in with anything running or waiting, or anything (or anyone) aboard.
-    const blocked = noTradeIn(g);
-    const noBuy = blocked ? `disabled title="${esc(blocked)}"` : "";
-    // What is in the hold moves to the new ship: only if it fits.
-    const noFit = (s: Listing["ship"]) => { const w = holdWontFit(g, s); return w ? `disabled title="${esc(w)}"` : ""; };
+    const blocked = noTradeIn(g) ?? secondLoan(g);
+    // At a class A yard, with no ship laid up yet: the choice of keeping the one flown (fleet.ts).
+    const canKeep = yard.cls === "A" && !laid;
+    const keep = canKeep && yardKeep;
+    // What is in the hold moves to the new ship: only if it fits. Kept, she keeps her hold, and the new ship's is empty.
+    buyWhy = (l) => (keep ? secondShipTerms(g, yard, l).why : blocked ?? holdWontFit(g, l.ship));
+    const noBuyOf = (l: Listing) => { const w = buyWhy(l); return w ? `disabled title="${esc(w)}"` : ""; };
     const quirkText = (l: Listing) => l.quirks.length ? l.quirks.map((q) => { const x = Object.values(QUIRKS).find((y) => y.id === q)!; return `<span title="${esc(x.effect)}">${esc(x.name)}</span>`; }).join(", ") : "none";
     const shipText = (l: Listing) => `<b>${esc(l.name)}</b> ${esc(l.ship.type)}<span class="m">${l.ship.tons} t · J-${l.ship.jump} · ${l.ship.thrust} G · ${l.ship.cargoCapacity} t hold</span>`;
     // The ship picked (a used one's row, or the new-build list): its details, beside the ship the crew has now.
@@ -2185,13 +2208,14 @@ function comms(): () => void {
       const s = l.ship;
       const row = (label: string, it: string, now: string) => `<tr><td>${label}</td><td>${it}</td><td class="now">${now}</td></tr>`;
       const pay = paymentFor(g, l.price);
+      const inFull = keep && !secondShipTerms(g, yard, l).mortgage;
       const yes = (b: boolean) => (b ? "yes" : "no");
       const crewText = (x: typeof s) => x.crew.map((c) => `${c.label}${c.count > 1 ? ` x${c.count}` : ""}`).join(", ") || "none";
       const quirks = l.quirks.map((q) => Object.values(QUIRKS).find((y) => y.id === q)!).map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.effect)}</li>`).join("");
       return `<h3>${esc(l.name)} <span class="m">${esc(s.type)}, ${l.isNew ? "built new" : `${l.age} years old, ${Math.round(l.discount * 100)}% off`}; the name comes with the ship (Settings can change it)</span></h3>
         <table class="trade shipdetail"><tr><th></th><th>This ship</th><th>The ${esc(SHIP.type)} now</th></tr>
           ${row("Price", cr(l.price), "")}
-          ${row("Mortgage payment", `${cr(pay.payment)} every four weeks${pay.shares ? `<span class="sub">${pay.shares} pooled ship share${pay.shares === 1 ? "" : "s"} carried over: ${cr(pay.sharesCr)} off what is lent</span>` : ""}`, `${cr(mortgageState(g).payment)}`)}
+          ${row("Mortgage payment", inFull ? "none: paid for in full (the mortgage stays on the ship laid up)" : `${cr(pay.payment)} every four weeks${pay.shares ? `<span class="sub">${pay.shares} pooled ship share${pay.shares === 1 ? "" : "s"} carried over: ${cr(pay.sharesCr)} off what is lent</span>` : ""}`, `${cr(mortgageState(g).payment)}`)}
           ${row("Maintenance", `${cr(s.maintenance)} every four weeks`, `${cr(SHIP.maintenance)}`)}
           ${row("Hull", `${s.tons.toLocaleString()} t, TL${s.tl}, ${s.hullPoints} hull points${l.isNew ? "" : `, ${Math.round(l.condition * 100)}% sound`}`, `${SHIP.tons.toLocaleString()} t, TL${SHIP.tl}, ${SHIP.hullPoints}`)}
           ${row("Drives", `Thrust ${s.thrust}, Jump-${s.jump}`, `Thrust ${SHIP.baseThrust}, Jump-${SHIP.jump}`)}
@@ -2206,23 +2230,33 @@ function comms(): () => void {
         ${l.faults.length ? `<p class="loss">Needs repairs: ${l.faults.map((f) => esc(FAULT_LABEL[f])).join(", ")}.</p>` : ""}
         ${quirks ? `<p>Quirks:</p><ul class="quirks">${quirks}</ul>` : ""}`;
     };
+    const keepTerms = (() => {
+      if (!keep) return "";
+      const stake = Object.values(g.ship.paidShares ?? {}).reduce((t, n) => t + n, 0);
+      return !mortgageState(g).paidOff
+        ? `<p>The ${esc(SHIP.type)} stays here, laid up, and keeps her mortgage: its payments still fall due. The new ship is paid for in full from the account (${cr(g.ship.credits)}).</p>`
+        : `<p>The ${esc(SHIP.type)} stays here, laid up. She is paid off, so the new ship comes with the mortgage, and the crew's pooled ship shares count against it.${stake ? ` Their stake of ${stake} ship share${stake === 1 ? "" : "s"} in the ${esc(SHIP.type)} is bought back from the account first: ${cr(stake * 1_000_000)}.` : ""}</p>`;
+    })();
     yardHtml = `
       <h3 class="top">Shipyard at ${esc(here.name)} <span class="m">class ${yard.cls}</span></h3>
-      ${blocked ? `<p class="loss">No trading the ${esc(SHIP.type)} in yet. ${esc(blocked)}</p>` : ""}
-      <p>The ${esc(SHIP.type)} would fetch ${cr(ti.value)}${ti.owed ? `, less ${cr(ti.owed)} still owed on its mortgage${ti.shares ? ` (with the ${ti.shares} pooled ship share${ti.shares === 1 ? "" : "s"}, ${cr(ti.sharesCr)}, taken out of it: they go to the new ship and come off its mortgage)` : ""}` : ""}: <b class="${ti.net >= 0 ? "gain" : "loss"}">${ti.net >= 0 ? "" : "−"}${cr(Math.abs(ti.net))}</b> to the account. The new ship comes with a mortgage of its own.</p>
+      ${canKeep ? `<p class="keepmode"><label><input type="radio" name="yardkeep" value="trade" ${keep ? "" : "checked"}> Trade the ${esc(SHIP.type)} in</label>
+        <label><input type="radio" name="yardkeep" value="keep" ${keep ? "checked" : ""}> Keep her, laid up here</label>
+        <span class="m">berthing for her first ${BERTH_DAYS} days, then stored free; taken back after ${LAY_UP_DAYS} days or more, she needs the annual overhaul first. Her fuel, hold and spares stay with her; the new ship's tanks and hold start empty.</span></p>` : ""}
+      ${keep ? keepTerms : `${blocked ? `<p class="loss">No trading the ${esc(SHIP.type)} in yet. ${esc(blocked)}</p>` : ""}
+      <p>The ${esc(SHIP.type)} would fetch ${cr(ti.value)}${ti.owed ? `, less ${cr(ti.owed)} still owed on its mortgage${ti.shares ? ` (with the ${ti.shares} pooled ship share${ti.shares === 1 ? "" : "s"}, ${cr(ti.sharesCr)}, taken out of it: they go to the new ship and come off its mortgage)` : ""}` : ""}: <b class="${ti.net >= 0 ? "gain" : "loss"}">${ti.net >= 0 ? "" : "−"}${cr(Math.abs(ti.net))}</b> to the account. The new ship comes with a mortgage of its own.</p>`}
       ${yard.used.length ? `<table class="trade"><tr><th>Used</th><th class="num">Age</th><th class="num">Hull</th><th>Faults</th><th>Quirks</th><th class="num">Price</th><th></th></tr>
         ${yard.used.map((l, k) => `<tr class="pickable${yardPick === `used:${k}` ? " on" : ""}" data-shippick="used:${k}"><td>${shipText(l)}</td><td class="num">${l.age} yr</td><td class="num">${Math.round(l.condition * 100)}%</td>
           <td>${l.faults.length ? l.faults.map((f) => esc(FAULT_LABEL[f])).join(", ") : "none"}</td><td>${quirkText(l)}</td>
           <td class="num">${cr(l.price)}<span class="m">${Math.round(l.discount * 100)}% off · ${cr(paymentFor(g, l.price).payment)} a payment</span></td>
-          <td class="num"><button type="button" class="small" data-buyship="${k}" ${noBuy || noFit(l.ship)}>Buy</button></td></tr>`).join("")}</table>`
+          <td class="num"><button type="button" class="small" data-buyship="${k}" ${noBuyOf(l)}>Buy</button></td></tr>`).join("")}</table>`
         : `<p class="note">No used ships for sale this period.</p>`}
       ${yard.builds.length ? `<p><label>Built new <select id="newship"><option value=""></option>${yard.builds.map((i) => { const l = newListing(i, yardSeed); return `<option value="${i}" ${yardPick === `new:${i}` ? "selected" : ""}>${esc(l.ship.type)} · ${l.ship.tons} t · J-${l.ship.jump} · ${cr(l.price)}</option>`; }).join("")}</select></label>
-        <button type="button" class="small" id="buynew" ${(() => { const w = !yardPick?.startsWith("new:") ? "Pick a design first" : blocked ?? holdWontFit(g, newListing(Number(yardPick.slice(4)), yardSeed).ship); return w ? `disabled title="${esc(w)}"` : ""; })()}>Buy new</button></p>` : `<p class="note">A class B yard builds no starships, only small craft and ships without jump drives.</p>`}
+        <button type="button" class="small" id="buynew" ${(() => { const w = !yardPick?.startsWith("new:") ? "Pick a design first" : buyWhy(newListing(Number(yardPick.slice(4)), yardSeed)); return w ? `disabled title="${esc(w)}"` : ""; })()}>Buy new</button></p>` : `<p class="note">A class B yard builds no starships, only small craft and ships without jump drives.</p>`}
       <p><button type="button" class="small" id="yard-load">Design from a .ship file…</button>
         <input type="file" id="yard-file" accept=".ship,.json,application/json" hidden>
         <span class="m">a design saved from the ship designer, built new at its full price</span></p>
       ${yardFile ? (() => { const why = cannotBuild(yard, yardFile.ship); return `<p class="${yardPick === "file" ? "picked" : ""}"><span class="pickable${yardPick === "file" ? " on" : ""}" data-shippick="file"><b>${esc(yardFile.name)}</b> ${esc(yardFile.ship.type)} <span class="m">${yardFile.ship.tons.toLocaleString()} t · J-${yardFile.ship.jump} · ${yardFile.ship.thrust} G · ${yardFile.ship.cargoCapacity} t hold · ${cr(yardFile.price)}</span></span>
-        <button type="button" class="small" id="buyfile" ${why ? `disabled title="${esc(why)}"` : noBuy || noFit(yardFile.ship)}>Buy new</button>${why ? ` <span class="loss">${esc(why)}</span>` : ""}</p>`; })() : ""}
+        <button type="button" class="small" id="buyfile" ${why ? `disabled title="${esc(why)}"` : noBuyOf(yardFile)}>Buy new</button>${why ? ` <span class="loss">${esc(why)}</span>` : ""}</p>`; })() : ""}
       <div id="shipdetail">${shipDetail(yardPick)}</div>
       <p class="note">Core Rulebook p188: class A yards build any ship; older ships come with a discount by age and quirks (hover a quirk for what it does). What is for sale changes every four weeks. Class A has a few well-kept ships, class B older ones needing repair.</p>`;
   }
@@ -2232,7 +2266,7 @@ function comms(): () => void {
     { id: "market", label: "Market", html: `${marketHtml}${holdHtml}` },
     { id: "freight", label: "Freight and mail", html: `${freightHtml || `<h3 class="top">Freight and mail</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport for freight and mail." : `${esc(here.name)} has no starport.`}</p>`}${holdHtml}` },
     { id: "passengers", label: "Passengers", html: passengersHtml },
-    { id: "yard", label: "Shipyard", html: yardHtml || `<h3 class="top">Shipyard</h3><p class="note">${atMarket(g) ? `${esc(here.name)} has no shipyard: class A and B starports have one.` : "Dock at the highport or land at a class A or B starport to visit its shipyard."}</p>` },
+    { id: "yard", label: "Shipyard", html: fleetHtml + (yardHtml || `<h3 class="top">Shipyard</h3><p class="note">${atMarket(g) ? `${esc(here.name)} has no shipyard: class A and B starports have one.` : "Dock at the highport or land at a class A or B starport to visit its shipyard."}</p>`) },
     { id: "black", label: "Contacts", html: `<div class="contacts-top">${blackHtml.top}</div><div class="contacts-bottom">${blackHtml.bottom}</div>` },
     { id: "marque", label: "Letters of marque", html: marqueHtml },
   ];
@@ -2257,7 +2291,7 @@ function comms(): () => void {
     const buyNew = b.querySelector<HTMLButtonElement>("#buynew");
     if (buyNew) {
       // Nothing running or waiting, no passengers, and the hold's contents fit the new ship.
-      const why = !pick?.startsWith("new:") ? "Pick a design first" : noTradeIn(game!) ?? holdWontFit(game!, newListing(Number(pick.slice(4)), yardSeed).ship);
+      const why = !pick?.startsWith("new:") ? "Pick a design first" : buyWhy(newListing(Number(pick.slice(4)), yardSeed));
       buyNew.disabled = !!why; buyNew.title = why ?? "";
     }
     const sel = b.querySelector<HTMLSelectElement>("#newship");
@@ -2275,6 +2309,9 @@ function comms(): () => void {
   });
   for (const r of b.querySelectorAll<HTMLElement>("[data-shippick]")) {
     r.addEventListener("click", (e) => { if (!(e.target as HTMLElement).closest("button")) pickShip(r.dataset.shippick!); });
+  }
+  for (const r of b.querySelectorAll<HTMLInputElement>('input[name="yardkeep"]')) {
+    r.addEventListener("change", () => { yardKeep = r.value === "keep"; show("comms"); });
   }
   b.querySelector<HTMLSelectElement>("#newship")?.addEventListener("change", (e) => {
     const v = (e.target as HTMLSelectElement).value;
@@ -2363,8 +2400,42 @@ function comms(): () => void {
     if (!el || el.disabled) return;
     if (el.id === "yard-load") {
       b.querySelector<HTMLInputElement>("#yard-file")?.click();
+    } else if (el.id === "reclaim" || el.id === "sellparked") {
+      const p = game!.ship.parked;
+      if (!p) return;
+      if (el.id === "reclaim") {
+        const t = reclaimTerms(game!, here);
+        if (!confirm(`Take the ${p.name} back and lay the ${SHIP.name} up here in her place?${t.overhaul ? `\n\nAfter ${daysLaidUp(game!, p)} days laid up she goes through the annual overhaul first: two weeks in the yard, Cr${t.cost.toLocaleString()}.` : ""}`)) return;
+        try {
+          writeGame(reclaimShip(game!, here));
+          writeShipChoice({ design: p.design, name: p.name });
+          location.reload();
+        } catch (err) { showMessage(errText(err)); }
+      } else {
+        const s = parkedSale(game!);
+        if (!confirm(`Sell the ${p.name} to the yard for Cr${s.value.toLocaleString()}?${s.owed ? `\n\nCr${s.owed.toLocaleString()} of it goes to the bank to settle her mortgage.` : ""}`)) return;
+        act(() => sellParked(game!));
+      }
     } else if (el.dataset.buyship !== undefined || el.id === "buynew" || el.id === "buyfile") {
       const l = el.id === "buyfile" ? yardFile! : el.id === "buynew" ? newListing(Number(b.querySelector<HTMLSelectElement>("#newship")!.value), yardSeed) : yard!.used[Number(el.dataset.buyship)]!;
+      if (yardKeep && yard!.cls === "A" && !game!.ship.parked) {
+        // Keeping the ship flown, laid up here (fleet.ts).
+        const t = secondShipTerms(game!, yard!, l);
+        const sure = confirm(`Buy the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, for Cr${l.price.toLocaleString()}, and keep the ${SHIP.name}?\n\n`
+          + `The ${SHIP.name} is laid up here with her fuel, hold and spares aboard: berthing for ${BERTH_DAYS} days, then stored free. `
+          + (t.mortgage ? `The new ship comes with the mortgage.${t.stake ? ` The crew's stake of ${t.stake} ship share${t.stake === 1 ? "" : "s"} in the ${SHIP.name} is bought back for Cr${t.pay.toLocaleString()} and goes into it.` : ""}`
+            : `The ${SHIP.name} keeps her mortgage; the new ship is paid for in full, Cr${t.pay.toLocaleString()}.`)
+          + ` The new ship's tanks and hold are empty.${l.faults.length ? ` It needs repairs: ${l.faults.map((f) => FAULT_LABEL[f]).join(", ")}.` : ""}`);
+        if (!sure) return;
+        try {
+          writeGame(buySecondShip(game!, here, yard!, l));
+          writeShipChoice({ design: designText(l), name: l.name });
+          if (l === yardFile) { yardFile = null; yardPick = null; }
+          yardKeep = false;
+          location.reload();
+        } catch (err) { showMessage(errText(err)); }
+        return;
+      }
       const ti = tradeIn(game!);
       const sure = confirm(`Buy the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, for Cr${l.price.toLocaleString()}?\n\n`
         + `The ${SHIP.type} goes to the yard for Cr${ti.value.toLocaleString()}${ti.owed ? `, Cr${ti.owed.toLocaleString()} of it to the bank` : ""}. ${ti.shares ? `The ${ti.shares} pooled ship share${ti.shares === 1 ? "" : "s"} (Cr${ti.sharesCr.toLocaleString()}) move to the new ship and come off its mortgage. ` : ""}`
@@ -4409,6 +4480,9 @@ const upkeep = () => {
   if (mortgage) { game = mortgage; writeGame(mortgage); return; }
   const repo = universe ? repossessIfDue(game, hereOf(universe, game)) : null;
   if (repo) { game = repo; writeGame(repo); return; }
+  // A ship laid up (fleet.ts): her berthing as it falls due, and the bank taking her past its final demand.
+  const laid = parkedUpkeep(game);
+  if (laid) { game = laid; writeGame(laid); return; }
   if (autoPayMaintenance(game)) return;
   const next = rollPoorMaintenance(game);
   if (next) { game = next; writeGame(next); }
