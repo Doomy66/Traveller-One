@@ -23,7 +23,7 @@ import { CREW_KEY } from "../shared/payroll";
 import { loadUniverse, subsectorOfWorld, systemOfWorld, dayOf, growGalaxy, joinKeptSectors, GALAXY_REV_KEY, UNIVERSE_REV_KEY } from "../shared/universe";
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
-import { maintState, payMaintenance, applyFaults } from "../shared/upkeep";
+import { maintState, payMaintenance, applyFaults, overhauling } from "../shared/upkeep";
 import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS } from "../shared/game";
 import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
 import { lookOf, wildLookOf, surfaceWorker, portSeedOf, type WorldLook } from "./world";
@@ -1013,6 +1013,11 @@ async function main(): Promise<void> {
       if (ms.months) {
         body += `<div class="pay">Maintenance due <b>Cr${ms.owed.toLocaleString()}</b>
           <button type="button" id="paymaint" ${ms.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay maintenance</button></div>`;
+      }
+      // The annual overhaul, from two weeks before it falls due (and once it is late), in red.
+      if (ms.overhaulDays <= 14 && !overhauling(g)) {
+        const d = Math.abs(ms.overhaulDays), days = `${d} day${d === 1 ? "" : "s"}`;
+        body += `<div class="pay red">Annual overhaul ${ms.overhaulDays > 0 ? `due in <b>${days}</b>` : ms.overhaulDays === 0 ? "due <b>today</b>" : `<b>${days}</b> overdue`}</div>`;
       }
       const mg = mortgageState(g);
       if (g.ship.repossessed) {

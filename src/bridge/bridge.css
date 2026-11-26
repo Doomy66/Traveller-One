@@ -150,6 +150,7 @@ html, body {
 
 #where .pay { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color: #ffc96b; }
 #where .pay b { font-weight: 600; }
+#where .pay.red { color: #ff5a4a; }
 #where .alert { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; font-weight: 600; color: #ff5a4a; animation: redalert 2s ease-in-out infinite; }
 #where .alert.yellow { color: #ffc24a; animation: none; }
 @keyframes redalert { 50% { opacity: 0.45; } }
