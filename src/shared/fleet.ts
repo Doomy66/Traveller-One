@@ -8,8 +8,9 @@
  *   mortgage of its own. The crew's pooled ship shares count against whichever ship carries the mortgage; any stake
  *   they have in the paid-off ship (funds.ts paidShares) is bought back from the account, so their shares can go
  *   into the new one.
- * - Each ship keeps her own fuel, hold, spare parts, hull, faults, quirks, software and upkeep dates: nothing moves
- *   between them. The crew, the account and the rest go with whichever is flown.
+ * - Each ship keeps her own fuel, hold, spare parts, hull, faults, quirks and upkeep dates: none of that moves
+ *   between them. The crew, the account, the ship software bought (the user's rule: it transfers, as on a trade-in)
+ *   and the rest go with whichever is flown.
  * - Laid up, a ship pays the port's weekly berthing for her first 28 days, then nothing (the yard has her in store),
  *   and no maintenance: her maintenance dates stand still. Taken back after 28 days or more, she goes through the
  *   annual overhaul first (two weeks in the yard, at its usual price).
@@ -37,7 +38,7 @@ export const LAY_UP_DAYS = 28;
 /** What belongs to each ship, and stays with her when she is laid up: the rest of ShipState goes with the crew. */
 const VESSEL_KEYS = [
   "fuel", "unrefined", "hold", "spares", "condition", "faults", "quirks", "maintDue", "maintRolled", "lastOverhaul",
-  "price", "refitValue", "software", "softwareOff", "extraShares", "paidShares", "pirateName", "tradedAt", "paxRep",
+  "price", "refitValue", "extraShares", "paidShares", "pirateName", "tradedAt", "paxRep",
 ] as const satisfies readonly (keyof ShipState)[];
 export type Vessel = Pick<ShipState, (typeof VESSEL_KEYS)[number]>;
 
@@ -202,8 +203,10 @@ export function reclaimShip(g: GameState, w: World): GameState {
   // The loan goes where it is: with her if she carries it, else it stays on the ship now laid up.
   const flownLoan = !p.loan && !mortgageState(g).paidOff;
   const parked = layUp(g, w, flownLoan);
-  // Her maintenance dates stood still while she was laid up.
-  const vessel = { ...p.vessel, maintDue: addDays(p.vessel.maintDue ?? g.date, days) };
+  // Her maintenance dates stood still while she was laid up. Software goes with the crew: any a ship laid up before
+  // it did kept aboard her is dropped, so it can't put back what the crew have now.
+  const { software: _s, softwareOff: _o, ...kept } = p.vessel as Vessel & Pick<ShipState, "software" | "softwareOff">;
+  const vessel = { ...kept, maintDue: addDays(p.vessel.maintDue ?? g.date, days) };
   let ship: ShipState = { ...withoutVessel(g.ship), ...vessel, loc: p.loc, parked } as ShipState;
   if (flownLoan) { const { skip: _s, hunted: _h, ...rest } = ship; ship = rest; }
   const lines = [`Took the ${p.name} back at ${p.port} after ${days} day${days === 1 ? "" : "s"} laid up; the ${SHIP.name} is laid up in her place.`];

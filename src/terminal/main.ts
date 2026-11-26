@@ -1623,6 +1623,32 @@ content.addEventListener("click", (e) => {
 /** Faults as a yard lists them. */
 const FAULT_LABEL: Record<string, string> = { mdrive: "manoeuvre drive", jdrive: "jump drive", power: "power plant", weapon: "a weapon" };
 
+/**
+ * The ships in Admin (fleet.ts): the one flown, and any laid up, where she lies, how long, what her berthing is
+ * doing, and which carries the mortgage. Only with a ship laid up: one ship needs no list.
+ */
+function shipsHtml(g: GameState): string {
+  const p = g.ship.parked;
+  if (!p) return "";
+  const u = universe;
+  const where = (at: string, port: string, loc: { mode: string }) => {
+    const w = u?.byHex.get(at);
+    const sub = u && w ? `, ${esc(subsectorOfWorld(u, w))}` : "";
+    return `${esc(port)} <span class="m">${loc.mode === "landed" ? "downport" : "highport"} · ${esc(w?.name ?? at)} (${at})${sub}</span>`;
+  };
+  const days = daysLaidUp(g, p), berthEnds = addDays(p.since, BERTH_DAYS);
+  const berth = dayOf(g.date) < dayOf(berthEnds) ? `berthing weekly until ${berthEnds}` : "in the yard's store, nothing to pay";
+  const flownWhere = (() => { const w = u?.byHex.get(g.at); return w ? `${esc(w.name)} <span class="m">${esc(g.at)}</span>` : esc(g.at); })();
+  return `<h3>Ships</h3>
+    <table class="trade"><tr><th>Ship</th><th>Where</th><th>Laid up</th><th>Mortgage</th></tr>
+      <tr><td><b>${esc(SHIP.name)}</b><span class="m">${esc(SHIP.type)}</span></td><td>${flownWhere}<span class="m">flown</span></td><td></td><td>${p.loan || mortgageState(g).paidOff ? "paid off" : "on her"}</td></tr>
+      <tr><td><b>${esc(p.name)}</b><span class="m">${esc(p.type)}</span></td><td>${where(p.at, p.port, p.loc)}</td>
+        <td>since ${p.since}<span class="m">${days} day${days === 1 ? "" : "s"}; ${berth}${days >= LAY_UP_DAYS ? "; needs the annual overhaul to be taken back" : ""}</span></td>
+        <td>${p.loan ? (mortgageState(g).paidOff ? "paid off" : "on her") : "paid off"}</td></tr>
+    </table>
+    <p class="note">Take her back or sell her at the Shipyard (Broker) where she lies.</p>`;
+}
+
 /** The mortgage in Admin: where it stands, and paying what is due. */
 function mortgageHtml(g: GameState): string {
   const mg = mortgageState(g);
@@ -3177,6 +3203,7 @@ function office(): () => void {
       <button type="button" class="small" id="deposit">Deposit</button>
       <button type="button" class="small" id="withdraw" ${g.ship.credits > 0 ? "" : "disabled"}>Withdraw</button>
       <span class="m">payments and expenses outside the game's own</span></p>
+    ${shipsHtml(g)}
     <h3>Mortgage</h3>
     ${mortgageHtml(g)}
     <h3>Salaries</h3>
