@@ -3179,7 +3179,10 @@ function office(): () => void {
    */
   const crewChoice = (k: number) => {
     const s = roster.slots[k]!;
-    const opts = crew.map((m, i) => ({ m, i })).filter(({ m, i }) => i !== s.member && !rolesOf(m).includes(s.post))
+    // Those already filling a role of this kind are not offered again. Someone who holds it but fills none (crew with
+    // no role, left over from another ship with more of their trade) is: they take the holder's place.
+    const filling = new Set(roster.slots.filter((x) => x.post === s.post && x.member !== null).map((x) => x.member));
+    const opts = crew.map((m, i) => ({ m, i })).filter(({ i }) => !filling.has(i))
       .map(({ m, i }) => { const lv = levelFor(m, s.post); return `<option value="${i}">${esc(m.name)} (${lv < 0 ? "untrained" : `skill ${lv}`})</option>`; }).join("");
     const filled = s.member !== null;
     return `<select class="assign" data-slotpick="${k}" data-filled="${filled ? 1 : ""}"><option value="" selected>${filled ? "Nobody" : "Choose…"}</option>${opts}</select><button type="button" class="small" data-slotassign="${k}" ${filled ? `title="Blank takes ${esc(crew[s.member!]!.name)} off this role"` : `disabled title="Pick someone first"`}>Assign</button>`;
@@ -3433,7 +3436,11 @@ function office(): () => void {
       // Blank: nobody, so whoever filled it comes off the role.
       const i = v === "" ? -1 : Number(v);
       if (i === s.member || (i === -1 && s.member === null)) return;
-      crew = crew.map((x, j) => j === s.member ? takeRole(x, s.post) : j === i ? giveRole(x, s.post, spareSet.has(i)) : x);
+      const next = crew.map((x, j) => j === s.member ? takeRole(x, s.post) : j === i ? giveRole(x, s.post, spareSet.has(i)) : x);
+      // Someone who already held the role without filling it takes the holder's place in the list: the roster fills
+      // a role with the first who hold it, so they get it, not another spare of the same trade further down.
+      if (i >= 0 && s.member !== null && rolesOf(crew[i]!).includes(s.post)) [next[i], next[s.member]] = [next[s.member]!, next[i]!];
+      crew = next;
       writeCrew(g.ship.crewSeed, crew);
       show("office");
       return;
