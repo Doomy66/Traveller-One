@@ -1,0 +1,440 @@
+import * as B from "@babylonjs/core";
+import { BODY_BEARING, type Space } from "./space";
+import { buildHighport, type Highport } from "./highport";
+import { buildBaseStation } from "./basestation";
+import { buildShips, type Ships } from "./ships";
+import { buildPirate, type PirateOut } from "./pirate";
+import { buildBelt, type Belt } from "./belt";
+import { buildSkim, type Skim } from "./skim";
+import { buildStreaks, type Streaks } from "./streaks";
+import { lookOf, wildLookOf, portSeedOf, type WorldLook } from "./world";
+import { bodiesFor } from "../shared/bases";
+import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, tripPosition, shipPlace, LOCAL_KM, type Location } from "../shared/travel";
+import { centreOf, portOf, type Body } from "../shared/bodies";
+import { netDirection } from "../shared/landing";
+import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } from "../shared/traffic";
+import { systemOfWorld, dayOf, type Universe } from "../shared/universe";
+import { starportOf } from "../shared/starport";
+import { nearStars, skySeed } from "../shared/sky";
+import { now, type GameState } from "../shared/game";
+import { parseUwp } from "@planethex/planet";
+import { planetDetail } from "@planethex/gen/detail";
+import { worldSettings, periodDaysOf } from "@planethex/gen/system";
+
+/**
+ * Everything outside the ship as the game has it, frame by frame: which body is out there and how far off, which way
+ * the ship faces, the stations, the traffic, a belt's rocks, a gas giant's clouds, landing and lifting off, the ground
+ * when landed. Shared by the bridge (main.ts) and the observation port at Sensors (port.ts), so both see the same.
+ */
+
+/** The things outside the ship besides space.ts's sky and world, built into a scene. */
+export interface OutsideParts {
+  space: Space;
+  highport: Highport;
+  baseStations: Record<"naval" | "scout", Highport>;
+  streaks: Streaks;
+  skim: Skim;
+  belt: Belt;
+  shipsOut: Ships;
+  /** In a fight: the pirate ship outside at its true size for the range (set by whoever watches the game). */
+  pirateOut: PirateOut;
+}
+
+/** Build the outside's parts: `skimPitch` is where the window's middle is, for a gas giant's horizon (skim.ts). */
+export function buildOutside(scene: B.Scene, space: Space, camera: B.Camera, skimPitch: number): OutsideParts {
+  return {
+    space,
+    highport: buildHighport(scene, space.addOutside),
+    // The bases' stations (bases.ts, basestation.ts), built when first seen.
+    baseStations: {
+      naval: buildBaseStation(scene, "naval", space.addOutside),
+      scout: buildBaseStation(scene, "scout", space.addOutside),
+    },
+    streaks: buildStreaks(scene),
+    skim: buildSkim(scene, space, camera, skimPitch),
+    belt: buildBelt(scene, space.addOutside),
+    // Other ships outside the windows: the traffic within short range (shared/traffic.ts).
+    shipsOut: buildShips(scene, space.addOutside),
+    pirateOut: buildPirate(scene, space.addOutside),
+  };
+}
+
+type System = ReturnType<typeof systemOfWorld>["system"];
+export interface SystemNow { key: string; system: System; bodies: Body[] }
+/** Which body is outside the window, and how far off it is (km). */
+export interface ViewNow { body: Body; km: number; s: SystemNow }
+
+export interface Outside {
+  parts: OutsideParts;
+  /** The system as it was when the state last changed (a trip is played against the system as it was when it set out). */
+  systemFor(g: GameState): SystemNow;
+  /** Each body's look, by "<hex>|<body key>" (and its wild grounds by "...|<place>"); and those finished, built or failed. */
+  looks: Map<string, Promise<WorldLook>>;
+  lookBuilt: Set<string>;
+  buildLook(key: string, system: System, body: Body): void;
+  /** The key of the body's look shown, once it is ready ("" until then). */
+  shownBody(): string;
+  /** Each frame first: a new system gets its own sky, and the last one's looks go (all but any built ahead for this one). */
+  atSystem(g: GameState): void;
+  /** Each frame in jump space: nothing outside. */
+  inJump(): void;
+  /** Each frame otherwise: everything outside, from the game. What is outside, and how far down a landing is (fallOf). */
+  frame(g: GameState): { v: ViewNow; fall: number | null };
+  /** Show the traffic near enough to see; how many ships are within `sensorKm`. */
+  traffic(g: GameState, sensorKm?: number): number;
+  /** Stop: looks still being built are not put up. */
+  dispose(): void;
+}
+
+/** As the bridge's: each station seen from afar, on its own bearing off the bow (inside the window, clear of the HUD), and how far off it looks (m): nearer than it really is, so each can be made out (house rule on looks). */
+const FAR_OF: Record<string, { dir: B.Vector3; metres: number }> = {
+  highport: { dir: new B.Vector3(-0.12, 0.26, 1), metres: 12_000 },
+  scout: { dir: new B.Vector3(-0.45, 0.16, 1), metres: 8_000 },
+  naval: { dir: new B.Vector3(0.25, 0.3, 1), metres: 10_000 },
+};
+
+/**
+ * Landing or lifting off: a short trip (travel.ts LOCAL_KM) with the ground at one end and not the other. How far
+ * down she is, 0 in orbit (or docked) to 1 on the ground; else null. Through it: turning to face the world (to
+ * FALL_FACE), closing on it (to FALL_GROUND), then the ground, coming down a glide path DESCENT_AHEAD metres long
+ * from DESCENT_ALT up.
+ */
+export function fallOf(tr: GameState["ship"]["trip"]): number | null {
+  if (!tr || tr.km >= LOCAL_KM || (tr.to.mode === "landed") === (tr.from.mode === "landed")) return null;
+  return tr.to.mode === "landed" ? progress(tr) : 1 - progress(tr);
+}
+const FALL_FACE = 0.2, FALL_GROUND = 0.62, DESCENT_ALT = 1800, DESCENT_AHEAD = 5000;
+/**
+ * Lifting off (the user's design, 23 November 2026), `u` 0 on the ground to 1 where space takes over: straight up
+ * LIFT_HOVER metres, then forward and up, gathering speed, the nose coming up; the sky clearing to the stars.
+ */
+const LIFT_RISE = 0.3, LIFT_HOVER = 100, LIFT_CLIMB = 3000, LIFT_FORWARD = 6000, LIFT_PITCH = 0.42;
+const TURN_MS = 3000;
+const ease = (x: number) => x * x * (3 - 2 * x);
+
+export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, log: (text: string) => void = () => {}): Outside {
+  const { space, highport, baseStations, streaks, skim, belt, shipsOut, pirateOut } = parts;
+  let disposed = false;
+
+  let sys: SystemNow | null = null;
+  const systemFor = (g: GameState) => {
+    const key = `${g.at}|${g.date}|${g.hour}`;
+    if (sys?.key === key) return sys;
+    const w = u.byHex.get(g.at)!;
+    const { system, names } = systemOfWorld(u, w, g.date, g.hour);
+    sys = { key, system, bodies: bodiesFor(system, names, w) };
+    clearKm.clear();
+    return sys;
+  };
+  // How far out "clear of the shadows" is from each body, worked out once.
+  const clearKm = new Map<string, number>();
+  // The highport is in orbit round the main world: that is what is seen.
+  const round = (b: Body) => centreOf(b);
+  const offsetOf = (loc: Location, s: SystemNow) => {
+    // In open space (after an inaccurate jump): as far off as the ship really is.
+    if (loc.mode === "space" && loc.rel) return Math.hypot(loc.rel.x, loc.rel.y) * 149_597_870.7;
+    if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) {
+      const b = round(bodyAt(loc, s.bodies));
+      return Math.hypot(loc.x - b.x, loc.y - b.y) * 149_597_870.7;
+    }
+    // Docked at a base's station (bases.ts): out on its own orbit, the world that far off.
+    if (loc.mode === "docked" && (loc.body === "naval" || loc.body === "scout")) return bodyAt(loc, s.bodies).orbitKm ?? 0;
+    if (loc.mode !== "clear") return 0;
+    const b = round(bodyAt(loc, s.bodies));
+    if (!clearKm.has(b.key)) clearKm.set(b.key, clearOf(s.system, s.bodies, b).km);
+    return clearKm.get(b.key)!;
+  };
+  const viewOf = (g: GameState): ViewNow => {
+    const s = systemFor(g);
+    const t = g.ship.trip;
+    if (t) {
+      const f = tripAlong(t, progress(t));
+      // Heading out to deep space there is nothing ahead: the world stays astern, shrinking.
+      return f < 0.5 || t.to.mode === "clear"
+        ? { body: round(bodyAt(t.from, s.bodies)), km: f * t.km + offsetOf(t.from, s), s }
+        : { body: round(bodyAt(t.to, s.bodies)), km: (1 - f) * t.km + offsetOf(t.to, s), s };
+    }
+    return { body: round(bodyAt(g.ship.loc, s.bodies)), km: offsetOf(g.ship.loc, s), s };
+  };
+
+  // Looks are built once per body and kept while in the system (the bridge builds them ahead of need, so a body is
+  // ready to see by the time the ship gets there).
+  const looks = new Map<string, Promise<WorldLook>>();
+  const lookBuilt = new Set<string>();
+  const buildLook = (key: string, system: System, body: Body) => {
+    if (looks.has(key)) return;
+    const p = lookOf(scene, system, body);
+    looks.set(key, p);
+    void p.then(() => lookBuilt.add(key), () => lookBuilt.add(key));
+  };
+  // Landed in the wilds (Wild Refuel, or a spot marked on the Planet map): the body's own look with the ground there
+  // instead of the port's, kept as "<hex>|<body>|shore", "|ice" or "|spot:<x>,<y>" (wildPlace), built when the ship
+  // sets down there. It shares the body's surface, which goes with the body's own look.
+  const buildWildLook = (base: string, place: string, system: System, body: Body) => {
+    const key = `${base}|${place}`;
+    if (looks.has(key)) return key;
+    buildLook(base, system, body);
+    const [x, y] = place.startsWith("spot:") ? place.slice(5).split(",").map(Number) : [NaN, NaN];
+    const dir = Number.isFinite(x) ? netDirection(x!, y!) ?? undefined : undefined;
+    const site = place.startsWith("spot:") ? "spot" as const : place as "shore" | "ice";
+    const p = looks.get(base)!.then((look) => wildLookOf(system, body, look, site, dir));
+    looks.set(key, p);
+    void p.then(() => lookBuilt.add(key), () => lookBuilt.add(key));
+    return key;
+  };
+  const wildKey = (k: string) => /\|(shore|ice|spot:[^|]*)$/.test(k);
+  /** Where in the wilds a place is, as buildWildLook keys it: "shore", "ice", "spot:<x>,<y>"; or undefined at a port. */
+  const wildPlace = (l: Location | undefined): string | undefined =>
+    !l?.site ? undefined : l.site === "spot" ? (l.spot ? `spot:${l.spot.x.toFixed(5)},${l.spot.y.toFixed(5)}` : undefined) : l.site;
+  let lookFor = "", shownBody = "";
+  const showBody = (g: GameState, body: Body, s: SystemNow) => {
+    const key = `${g.at}|${body.key}`;
+    if (key === lookFor) return;
+    lookFor = key;
+    buildLook(key, s.system, body);
+    void looks.get(key)!.then((look) => {
+      if (disposed || lookFor !== key) return;
+      space.setWorld(look);
+      shownBody = key;
+      log(`showing ${body.name} ${body.uwp ?? ""}`);
+    }).catch((err) => console.warn("[outside] look", err));
+  };
+
+  let shownAt = "";
+  let landedShown = false, landedKey = "";
+  /** The look the landed view shows (its ground's place on the world, for the sun). */
+  let landedLook: WorldLook | null = null;
+  // Which way the ship faces. Setting out, it turns to face where it is going
+  // (the world it leaves swings away behind); under way it keeps facing
+  // forward, speeding up and slowing down; through the second half, as it slows,
+  // it curves gently round to put the body where it sits in orbit (a short turn
+  // at the very end looked like a manoeuvre of its own, worst on a fast-forward).
+  // The sky and sun turn with it.
+  let heading = 0, tripStartHeading = 0, tripKey = "", tripFalls = false;
+  let descentWas = "";
+  const setDescent = (alt: number, ahead: number, pitch: number, haze: number, clear = 0) => {
+    const k = `${alt.toFixed(1)}|${ahead.toFixed(1)}|${pitch.toFixed(4)}|${haze.toFixed(3)}|${clear.toFixed(3)}`;
+    if (k !== descentWas) { descentWas = k; space.setDescent(alt, ahead, pitch, haze, clear); }
+  };
+  const liftOff = (v0: number) => {
+    if (v0 < LIFT_RISE) { setDescent(LIFT_HOVER * ease(v0 / LIFT_RISE), 0, 0, 0); return; }
+    const v = (v0 - LIFT_RISE) / (1 - LIFT_RISE);
+    setDescent(LIFT_HOVER + LIFT_CLIMB * v * v, -LIFT_FORWARD * v * v, -LIFT_PITCH * ease(Math.min(1, v * 2.5)), 0, ease(Math.max(0, (v - 0.25) / 0.75)));
+  };
+  // How far through the turn out and the turn in (0 to 1). They only go forward: fast-forward
+  // squeezes the trip's real time, and worked out afresh from that the turn would start again.
+  let turnInT = 0, turnOutT = 0, lastTurnMs = performance.now();
+
+  const atSystem = (g: GameState) => {
+    if (g.at === shownAt) return;
+    shownAt = g.at;
+    // A new system: its own sky, drawn once and kept while here.
+    const here = u.byHex.get(g.at);
+    if (here) space.setSky(skySeed(u, here), nearStars(u, here));
+    // The last system's looks go, all but any built ahead for this one (during the jump).
+    for (const [k, l] of looks) {
+      if (k.startsWith(`${g.at}|`)) continue;
+      if (!wildKey(k)) void l.then((x) => x.surface.dispose()).catch(() => {});
+      looks.delete(k);
+      lookBuilt.delete(k);
+    }
+  };
+
+  const inJump = () => {
+    space.setInJump(true);
+    space.setNear(0);
+    space.setPort(false);
+    space.setLanded(null);
+    landedShown = false;
+    highport.setVisible(false);
+    baseStations.naval.setVisible(false);
+    baseStations.scout.setVisible(false);
+    streaks.setSpeed(0);
+    belt.set(0, false);
+  };
+
+  const frame = (g: GameState) => {
+    space.setInJump(false);
+    const v = viewOf(g);
+    showBody(g, v.body, v.s);
+    // Landing or lifting off (a short trip with the ground at one end): how far down, 0 in orbit to 1 on the ground.
+    // Down: turning to face the world, closing on it, then coming down out of the haze onto the pad; up, the same
+    // backwards. Docking, undocking and trips elsewhere are as they were.
+    const fall = fallOf(g.ship.trip);
+    {
+      const tr = g.ship.trip;
+      let bodyAngle = 0;
+      if (tr && fall !== null) {
+        const key = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
+        // Down: from the heading she has, turning to face the world. Up: climbing away from it, the world astern and
+        // falling away, then swinging round to where it sits in orbit.
+        const swing = tr.to.mode === "landed" ? -BODY_BEARING : Math.PI - BODY_BEARING;
+        if (key !== tripKey) { tripKey = key; tripFalls = true; tripStartHeading = tr.to.mode === "landed" ? heading : heading - swing; }
+        const facing = ease(Math.min(1, fall / FALL_FACE));
+        heading = tripStartHeading + swing * facing;
+        bodyAngle = swing * facing;
+      } else if (tr) {
+        tripFalls = false;
+        // The same trip while its ends are the same: a hold or an encounter that adds hours is not a new one.
+        const key = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
+        const pp = progress(tr), elapsed = pp * tr.realMs, along = tripAlong(tr, pp);
+        const nowMs = performance.now(), dt = Math.min(250, nowMs - lastTurnMs);
+        if (key !== tripKey) {
+          tripKey = key; tripStartHeading = heading;
+          turnInT = Math.min(1, elapsed / TURN_MS); turnOutT = 0;
+        } else turnInT = Math.min(1, turnInT + dt / TURN_MS);
+        turnOutT = Math.max(turnOutT, Math.max(0, Math.min(1, (along - 0.5) / 0.5)));
+        const turnIn = ease(turnInT), turnOut = ease(turnOutT);
+        heading = tripStartHeading + (Math.PI - BODY_BEARING) * turnIn + BODY_BEARING * turnOut;
+        bodyAngle = along < 0.5 || tr.to.mode === "clear" ? heading - tripStartHeading : heading - (tripStartHeading + Math.PI);
+      } else if (tripKey) {
+        // Arrived: facing where she went (a landing or lift-off has already turned as far as it turns).
+        if (!tripFalls) heading = tripStartHeading + Math.PI;
+        tripKey = "";
+      }
+      lastTurnMs = performance.now();
+      space.setHeading(heading);
+      space.setBodyAngle(bodyAngle);
+      highport.setAngle(bodyAngle);
+      baseStations.naval.setAngle(bodyAngle);
+      baseStations.scout.setAngle(bodyAngle);
+      shipsOut.setAngle(bodyAngle);
+      pirateOut.setAngle(bodyAngle);
+    }
+    const d0 = Math.max(v.body.diameterKm * 1.5, 15000);
+    const nearNow = shownBody === `${g.at}|${v.body.key}` ? d0 / (d0 + v.km) : 0;
+    space.setNear(nearNow);
+    // Closing on the world to land, after the turn to face it; the ground takes over at FALL_GROUND.
+    space.setApproach(fall === null ? 0 : Math.max(0, Math.min(1, (fall - FALL_FACE) / (FALL_GROUND - FALL_FACE))));
+    // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts).
+    skim.frame(g, nearNow);
+    // At a belt: the rocks all round, and the port's rock if it has a starport (belt.ts). Only while the ship
+    // is there, in orbit, docked or landed: not under way (the field is fixed round the ship, so it neither
+    // turned nor moved as the ship manoeuvred), and not out at the jump limit or anywhere else in open space.
+    const inBelt = !g.ship.trip && (g.ship.loc.mode === "orbit" || g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
+    belt.set(v.body.kind === "belt" && inBelt ? 1 : 0, !!portOf(v.body), g.ship.loc.mode === "landed");
+    const t = g.ship.trip;
+    const p = t ? progress(t) : 0;
+    // The starfield follows the real speed, on a log scale: moving at once,
+    // still building at hundreds of km/s.
+    const kms = t ? speedKms(t, p) : 0;
+    streaks.setSpeed(kms <= 0 ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)));
+    const f = t ? tripAlong(t, p) : 0;
+    const docked = t ? (t.from.mode === "docked" && f < 0.002) || (t.to.mode === "docked" && f > 0.998) : g.ship.loc.mode === "docked";
+    // The stations round the main world: the one docked at close by, off the port bow; the others, while the ship
+    // is round the main world (in orbit, docked, or a short hop between them), further off on their own bearings,
+    // so orbit and docking look different (bases.ts). Each world's its own (highport.ts, basestation.ts).
+    {
+      const loc = g.ship.loc;
+      const dockedKey = (l: Location) => (l.body === "naval" || l.body === "scout" ? l.body : "highport");
+      const dockedAt = !docked ? null : t ? dockedKey(t.to.mode === "docked" && f > 0.998 ? t.to : t.from) : dockedKey(loc);
+      const roundMain = !!v.body.main && (!t || t.km < LOCAL_KM) && fall === null
+        && (t ? [t.from, t.to].every((l) => l.mode === "docked" || l.mode === "orbit") : loc.mode === "docked" || loc.mode === "orbit");
+      const hw = u.byHex.get(g.at), prof = hw ? parseUwp(hw.uwp) : null;
+      const show = (key: string, st: Highport, spec: () => Parameters<Highport["setStation"]>[0]) => {
+        const present = v.s.bodies.some((b) => b.key === key);
+        const near = present && dockedAt === key, far = present && !near && roundMain;
+        if ((near || far) && hw) st.setStation(spec());
+        st.setFar(near ? null : FAR_OF[key]!.dir, FAR_OF[key]!.metres);
+        st.setVisible(near || far);
+      };
+      const tl = prof?.tech ?? 8;
+      show("highport", highport, () => ({ seed: portSeedOf(hw!.seed), cls: starportOf(hw!.uwp, hw!.seed).cls, pop: prof?.population ?? 0, tl }));
+      show("naval", baseStations.naval, () => ({ seed: portSeedOf(hw!.seed) ^ 0x2a2a, cls: "A", pop: 0, tl }));
+      show("scout", baseStations.scout, () => ({ seed: portSeedOf(hw!.seed) ^ 0x5c5c, cls: "B", pop: 0, tl }));
+    }
+    // The downport, seen from the highport or from orbit round the main world.
+    const atMain = v.body.main && !t && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "orbit");
+    // Coming in to land at the port: its lights dead ahead once she faces the world (lit afresh then, so they sit
+    // on the face towards her), until the ground takes over.
+    const fallSite = t && fall !== null ? wildPlace(t.to.mode === "landed" ? t.to : t.from) : undefined;
+    const portAhead = fall !== null && t!.to.mode === "landed" && !fallSite && v.body.main && fall >= FALL_FACE && fall < FALL_GROUND;
+    space.setPort((atMain && fall === null || portAhead) && /^[A-E]/.test(v.body.uwp ?? ""));
+    // Landed: the ground and sky instead of the world from space; and coming down onto it, the last of a landing.
+    // In the wilds (loc.site) the ground there, built when first wanted; else the port's.
+    // Down to the wilds (Wild Refuel): its ground built as she sets off, so it is there when she comes down to it.
+    if (fallSite && v.body.seed && v.body.uwp && fall! < FALL_GROUND) buildWildLook(`${g.at}|${v.body.key}`, fallSite, v.s.system, v.body);
+    const descending = fall !== null && fall >= FALL_GROUND;
+    const isLanded = (!t && g.ship.loc.mode === "landed") || descending;
+    const site = descending ? fallSite : isLanded ? wildPlace(g.ship.loc) : undefined;
+    if (descending && t!.to.mode !== "landed") liftOff(1 - (fall - FALL_GROUND) / (1 - FALL_GROUND));
+    else if (descending) {
+      // Down a glide path to the pad, the nose on it, flaring out at the end; out of the haze as she comes.
+      const d = (fall - FALL_GROUND) / (1 - FALL_GROUND), alt = DESCENT_ALT * Math.pow(1 - d, 1.6), ahead = DESCENT_AHEAD * Math.pow(1 - d, 1.3);
+      setDescent(alt, ahead, Math.atan2(alt, ahead + 150), Math.pow(1 - d, 2));
+    } else setDescent(0, 0, 0, 0);
+    // Keyed by the body shown: a body still being drawn shows no ground until its look is ready, and then does.
+    const landedNow = site ? `${shownBody}|${site}` : shownBody;
+    if (isLanded !== landedShown || (isLanded && landedKey !== landedNow)) {
+      landedShown = isLanded;
+      landedKey = landedNow;
+      const key = `${g.at}|${v.body.key}`;
+      if (isLanded && site && v.body.seed && v.body.uwp) {
+        const wk = buildWildLook(key, site, v.s.system, v.body);
+        space.setLanded(null); landedLook = null;
+        void looks.get(wk)!.then((lk) => { if (!disposed && landedShown && landedKey === landedNow) { space.setLanded(lk); landedLook = lk; } })
+          .catch((err) => console.warn("[outside] wild ground", err));
+      } else if (isLanded && looks.has(key)) void looks.get(key)!.then((lk) => { if (!disposed) { space.setLanded(lk); landedLook = lk; } });
+      else { space.setLanded(null); landedLook = null; }
+    }
+    if (isLanded) space.setNear(0);
+    const hoursNow = (dayOf(now(g).date) * 24) + now(g).hour;
+    // Landing or lifting off, the world is held where it was as she set off, so the port stays dead ahead (an hour
+    // passes, and fast-forwarded in twenty seconds it would slide away across the face).
+    // Up, it is held where it will be in orbit, so nothing jumps on arriving.
+    space.setTime(t && fall !== null ? (t.to.mode === "landed" ? hoursNow - progress(t) * t.hours : hoursNow + (1 - progress(t)) * t.hours) : hoursNow);
+    // Landed: the sun where the world's own day puts it over the ground.
+    if (isLanded && landedLook) space.setLandedSun(sunOver(landedLook, v.body, v.s.system, hoursNow));
+    return { v, fall };
+  };
+
+  // The traffic near enough to see (contacts change each six-hour watch).
+  let trafficKey = "", contacts: Contact[] = [];
+  const traffic = (g: GameState, sensorKm = 50_000) => {
+    if (g.ship.jump || (!g.ship.trip && g.ship.loc.mode === "landed")) { shipsOut.set([]); return 0; }
+    const s = systemFor(g), w = u.byHex.get(g.at);
+    if (!w) return 0;
+    // The clock as it is now (fast-forwards included): the watch's ships, each where it has got to.
+    const gNow = now(g), hr = trafficHour(gNow, dayOf);
+    const key = `${g.at}|${Math.floor(hr / 6)}`;
+    if (key !== trafficKey) { trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow, dayOf); }
+    const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : shipPlace(g.ship.loc, s.system, s.bodies);
+    const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies), hr)) }));
+    shipsOut.set(km.filter((x) => x.km <= 1_250).map((x) => ({ thrusting: x.c.thrust > 0, kind: x.c.kind, tons: x.c.tons, id: x.c.id })));
+    return km.filter((x) => x.km <= sensorKm).length;
+  };
+
+  return {
+    parts, systemFor, looks, lookBuilt, buildLook, atSystem, inJump, frame, traffic,
+    shownBody: () => shownBody,
+    dispose() { disposed = true; },
+  };
+}
+
+/** A world's axial tilt (radians) and year (hours), from PlanetHex: kept, as they never change. */
+const skyOf = new Map<string, { tilt: number; yearH: number }>();
+
+/**
+ * Where the sun is over landed ground (house rule on the usual sky geometry): its hour angle from the world's own
+ * day (rotationHours) and the ground's longitude, its declination from the axial tilt and where in the year the
+ * world is, and so its height and bearing at the ground's latitude. In the scene's frame: y up, z the way the ship
+ * faces (the ground's faceBearing, clockwise from north).
+ */
+function sunOver(look: WorldLook, body: Body, system: System, hours: number): B.Vector3 {
+  const ground = look.port;
+  const lat = ground?.lat ?? 0, lon = ground?.lon ?? 0, face = ground?.faceBearing ?? 0;
+  let sky = skyOf.get(`${body.key}|${body.seed}`);
+  if (!sky) {
+    const orbit = body.kind === "moon" && body.parent ? body.parent.orbit : body.orbit;
+    const tilt = body.seed && body.uwp ? planetDetail(body.seed, body.uwp, worldSettings(system, orbit.index)).axialTiltDeg : 0;
+    sky = { tilt: (tilt * Math.PI) / 180, yearH: Math.max(24, periodDaysOf(system, orbit.au) * 24) };
+    skyOf.set(`${body.key}|${body.seed}`, sky);
+  }
+  const H = (2 * Math.PI * hours) / Math.max(1, Math.abs(look.rotationHours)) + lon;
+  const dec = sky.tilt * Math.sin((2 * Math.PI * hours) / sky.yearH);
+  const east = -Math.cos(dec) * Math.sin(H);
+  const north = Math.sin(dec) * Math.cos(lat) - Math.cos(dec) * Math.cos(H) * Math.sin(lat);
+  const up = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H);
+  const bearing = Math.atan2(east, north) - face, flat = Math.hypot(east, north);
+  return new B.Vector3(flat * Math.sin(bearing), up, flat * Math.cos(bearing));
+}

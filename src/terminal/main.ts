@@ -2571,7 +2571,16 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
  * comes later.
  */
 /** Sensors' main view: the range plot, or the list of the system's traffic. Kept while the station is revisited. */
-let gunSheet: "plot" | "traffic" | "training" | "planet" = "plot";
+let gunSheet: "plot" | "traffic" | "training" | "planet" | "port" = "plot";
+/**
+ * The observation port (bridge/port.ts): its own small scene of what is outside, built when the tab is opened. Kept
+ * over a redraw of the station (its canvas put back in the new view), thrown away when the tab or the station is left.
+ */
+let portUi: import("../bridge/port").PortView | null = null, portLoading: Promise<void> | null = null;
+function dropPort(): void {
+  portUi?.dispose();
+  portUi = null;
+}
 /** The body picked on the Planet tab (its key), kept while the station is revisited; none, the one the ship is at. */
 let planetPick: string | null = null, planetPickAt = "";
 /** A landing site being read off the Planet map (landing.ts), until the worker answers. */
@@ -2678,7 +2687,7 @@ function gunnery(): () => void {
   const tabsNav = document.createElement("nav");
   tabsNav.className = "subtabs weapons-tabs";
   const drawTabs = () => {
-    tabsNav.innerHTML = ([["plot", "Local"], ["planet", "Planet"], ["traffic", "Traffic"], ["training", "Combat training"]] as const)
+    tabsNav.innerHTML = ([["plot", "Local"], ["planet", "Planet"], ["traffic", "Traffic"], ["port", "Observation port"], ["training", "Combat training"]] as const)
       .map(([id, label]) => `<button type="button" data-gsheet="${id}" class="${gunSheet === id ? "on" : ""}">${label}</button>`).join("");
   };
   drawTabs();
@@ -2690,9 +2699,27 @@ function gunnery(): () => void {
   sheet.className = "panel-body sheet";
   view.append(sheet);
   const showSheet = () => {
-    sheet.hidden = gunSheet === "plot";
-    const canvas = view.querySelector("canvas");
+    sheet.hidden = gunSheet === "plot" || gunSheet === "port";
+    const canvas = view.querySelector<HTMLCanvasElement>("canvas.rangeplot");
     if (canvas) canvas.style.visibility = gunSheet !== "plot" ? "hidden" : "";
+    // The observation port: its view in the plot's place, built the first time (Babylon loaded only then).
+    if (gunSheet !== "port") dropPort();
+    else if (portUi) view.append(portUi.el);
+    else if (!portLoading) {
+      const wait = document.createElement("p");
+      wait.className = "note port-wait";
+      wait.textContent = "Opening the shutters…";
+      view.append(wait);
+      portLoading = import("../bridge/port").then((m) => m.mountPort(u, () => game!)).then((p) => {
+        portLoading = null;
+        // Left before it was ready: not wanted now.
+        if (gunSheet !== "port" || current !== "gunnery" || game?.ship.combat) { p.dispose(); return; }
+        portUi = p;
+        const at = content.querySelector(".weapons-plot");
+        content.querySelector(".port-wait")?.remove();
+        at?.append(p.el);
+      }, (err) => { portLoading = null; console.error("[port]", err); wait.textContent = "The observation port could not be shown."; });
+    }
     if (gunSheet === "traffic") sheet.innerHTML = game!.ship.jump ? `<p class="note">In jump space: nothing to see.</p>` : trafficHtml(u, here, game!);
     if (gunSheet === "training") sheet.innerHTML = trainingHtml();
     // The world the ship is at, in detail (planetview.ts): its map drawn by the surface worker as soon as it is ready.
@@ -2726,7 +2753,7 @@ function gunnery(): () => void {
   tabsNav.addEventListener("click", (e) => {
     const t = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-gsheet]");
     if (!t) return;
-    gunSheet = t.dataset.gsheet as "plot" | "traffic" | "training" | "planet";
+    gunSheet = t.dataset.gsheet as typeof gunSheet;
     drawTabs();
     showSheet();
     showSide(gunTarget);
@@ -2983,7 +3010,11 @@ function gunnery(): () => void {
   showSheet();
   // The ranges change as ships move: the panel (and the traffic list, if shown) follows every couple of seconds.
   const timer = setInterval(() => { showSide(gunTarget); if (gunSheet === "traffic") showSheet(); }, 2000);
-  return () => { clearInterval(timer); plot.dispose(); };
+  return () => {
+    clearInterval(timer); plot.dispose();
+    // Redrawn in place, the port's canvas is back in the new view by now; otherwise the station was left.
+    queueMicrotask(() => { if (portUi && !portUi.el.isConnected) dropPort(); });
+  };
 }
 
 // ---- Admin: the crew ------------------------------------------------
