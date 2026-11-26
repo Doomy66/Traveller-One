@@ -125,7 +125,7 @@ function spaceDM(g: GameState, w: World): number {
  * needs the captain (`happened`), or null if nothing changed.
  */
 export function resolveEncounters(stored: GameState, current: GameState, u: Universe,
-  pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile" | "arrest" | "hunters") => GameState): { state: GameState; happened: boolean; notice?: { title: string; lines: string[] } } | null {
+  pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile" | "arrest" | "hunters") => GameState): { state: GameState; happened: boolean; at?: number; notice?: { title: string; lines: string[] } } | null {
   const w = u.byHex.get(stored.at);
   if (!w) return null;
   const today = dayOf(current.date), nowH = today * 24 + current.hour, thisHour = Math.floor(nowH);
@@ -142,9 +142,10 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
   for (let hour = Math.max(last + 1, thisHour - 72); hour <= thisHour; hour++) {
     // House rule: an hour's chance of their finding us, 1% for each 100 tons of them (a corvette: about one day in four).
     const hr = rng(stored.at, hour, "hunters");
-    if (hunting && hr() < hunting / 100 * 0.01 && hour + hr() <= nowH) {
+    const found = hunting && hr() < hunting / 100 * 0.01 ? hour + hr() : Infinity;
+    if (found <= nowH) {
       s = { ...s, ship: { ...s.ship, encounterHour: hour } };
-      return { state: pirates!(s, hour, "hunters"), happened: true };
+      return { state: pirates!(s, hour, "hunters"), happened: true, at: found };
     }
     const r = rng(stored.at, hour, "encounter");
     if (r() >= HOURLY) {
@@ -153,7 +154,8 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       continue;
     }
     // Something, at a moment of its own within the hour: not yet, if the clock hasn't got there.
-    if (hour + r() > nowH) break;
+    const at = hour + r();
+    if (at > nowH) break;
     const first = Math.max(0, Math.min(9, d6(r) + spaceDM(s, w))), second = d6(r);
     const o = outcome(first, second);
     const id = `${stored.at}|${hour}`;
@@ -163,12 +165,12 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       case "dark": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } }; break;
       case "hostile":
         // A Hostile Vessel (roll again for type, Core p155): who, by where the ship is (combat/foes.ts).
-        if (pirates) return { state: pirates(s, hour, "hostile"), happened: true };
+        if (pirates) return { state: pirates(s, hour, "hostile"), happened: true, at };
         s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } };
         break;
       case "pirates":
         // A fight, if the caller can start one; otherwise they shadow the ship and break off as before.
-        if (pirates) return { state: pirates(s, hour, "pirates"), happened: true };
+        if (pirates) return { state: pirates(s, hour, "pirates"), happened: true, at };
         s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } };
         break;
       case "flare": s = { ...s, ship: { ...s.ship, log: logAt(s, `A solar flare: ${d6(r) * 100} rads outside; the hull's shielding took it.`) } }; break;
@@ -176,15 +178,15 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         // Damage done: the fast-forward stops, and Piloting says what happened.
         const dmg = d6(r), text = `Collision with ${o.what}: ${dmg} hull point${dmg === 1 ? "" : "s"} of damage.`;
         s = withHud({ ...s, ship: { ...s.ship, condition: Math.max(0, s.ship.condition - dmg / SHIP.hullPoints), log: logAt(s, text) } }, [text]);
-        return { state: s, happened: true, notice: { title: "Collision", lines: [text, "The hull can be patched at Engineering, or repaired at a starport's yard."] } };
+        return { state: s, happened: true, at, notice: { title: "Collision", lines: [text, "The hull can be patched at Engineering, or repaired at a starport's yard."] } };
       }
       case "patron": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship hailed us with a business proposition; nothing came of it.") } }; break;
       case "police": {
         // Named on the watch lists (law.ts): they come to arrest us, and a fight starts with their hail.
-        if (pirates && warningOf(s, w)) return { state: pirates(s, hour, "arrest"), happened: true };
+        if (pirates && warningOf(s, w)) return { state: pirates(s, hour, "arrest"), happened: true, at };
         // Carrying contraband: they may board and search (contraband.ts); caught, the court's case waits on the captain.
         const boarded = policeBoard(s, w, { d6: () => d6(r), roll: (n) => Array.from({ length: n }, () => d6(r)).reduce((a, b) => a + b, 0) }, current.date);
-        if (boarded) { s = boarded; if (boarded.ship.court) return { state: s, happened: true }; break; }
+        if (boarded) { s = boarded; if (boarded.ship.court) return { state: s, happened: true, at }; break; }
         // A fine for an ignored distress call, if the police have heard of it (within four weeks).
         const sos = s.ship.sosIgnored && today - dayOf(s.ship.sosIgnored) <= 28;
         const fine = sos ? d6(r) * 5_000 : 0;
@@ -195,17 +197,17 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       case "distress": {
         s = { ...s, ship: { ...s.ship, event: { id, kind: "distress", title: o.what === "an escape pod" ? "An escape pod" : "A distress call",
           text: o.what === "an escape pod" ? "An escape pod's beacon, close by. The law says any ship that hears an SOS must answer it." : "An SOS from a ship in trouble. The law says any ship that hears an SOS must answer it; now and then it's a trap." } } };
-        return { state: s, happened: true };
+        return { state: s, happened: true, at };
       }
       case "salvage": {
         s = { ...s, ship: { ...s.ship, event: { id, kind: "salvage", title: `Salvage: ${o.what}`, dm: o.dm,
           text: `We've found ${o.what}. Salvage is lawful once the claim is registered with the starport. Pirates have been known to use derelicts as bait.` } } };
-        return { state: s, happened: true };
+        return { state: s, happened: true, at };
       }
       case "pod": {
         s = { ...s, ship: { ...s.ship, event: { id, kind: "salvage", title: "A dumped cargo pod", pod: true, dm: 0,
           text: "A cargo pod someone jettisoned, drifting. It can be taken aboard if there is room in the hold." } } };
-        return { state: s, happened: true };
+        return { state: s, happened: true, at };
       }
     }
     // Only logged (a sighting, a ship shadowing us, a flare, a hail, the police waving us on): nothing

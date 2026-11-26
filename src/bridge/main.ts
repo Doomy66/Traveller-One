@@ -1036,10 +1036,30 @@ async function main(): Promise<void> {
         : paused ? `<div class="pausebar on"><b>Paused</b>
         <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button></div>` : "";
       const html = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${pauseBar}${body}`;
-      if (html !== shownHud) { where.innerHTML = html; shownHud = html; }
+      if (html !== shownHud) { patchHud(html); shownHud = html; }
       where.hidden = false;
+      // New lines in the notes box: show its foot, now the HUD is laid out (a hidden box has no height to scroll).
+      if (freshNotes) { freshNotes.scrollTop = freshNotes.scrollHeight; freshNotes = null; }
     };
     let shownHud = "";
+    let freshNotes: Element | null = null;
+    /**
+     * The HUD redrawn piece by piece: only the lines that changed are replaced. The countdowns change it several times a
+     * second, and replacing the lot each time put the notes box back at its top, so it couldn't be scrolled. The notes
+     * box is kept as it is while its lines are the same; with new lines it shows its foot, where the newest are.
+     */
+    const patchHud = (html: string) => {
+      const next = document.createElement("template");
+      next.innerHTML = html;
+      const want = [...next.content.children], have = [...where.children];
+      for (let i = 0; i < want.length; i++) {
+        const now = have[i], el = want[i]!;
+        if (now && now.outerHTML === el.outerHTML) continue;
+        if (now) now.replaceWith(el); else where.append(el);
+        if (el.classList.contains("notes")) freshNotes = el;
+      }
+      for (const extra of have.slice(want.length)) extra.remove();
+    };
     where.addEventListener("pointerdown", (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
       if (!btn || btn.disabled || e.button !== 0) return;

@@ -741,6 +741,14 @@ function astrogation(): () => void {
 
   const aimName = (w: World, key: string, date: string): string => aimNameOf(u, w, key, date);
 
+  // The find box's suggestions, made once and kept out of the side panel. Rebuilt with the panel, as they were, every
+  // pick tore down thousands of options under the open dropdown, and Chromium took half a minute over it (the whole
+  // galaxy has thousands of worlds): the terminal hung on clicking a suggestion.
+  const worldList = document.createElement("datalist");
+  worldList.id = "worlds";
+  worldList.innerHTML = [...u.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("");
+  view.append(worldList);
+
   const render = (target: World | null, course: World[] | null) => {
     astroTarget = target?.at ?? null;
     // Shared with the bridge, for the rumours on the route (route.ts routeStopsOf).
@@ -830,7 +838,6 @@ function astrogation(): () => void {
       <p class="note">Buy fuel at Engineering, docked or landed at a starport; skim a gas giant or take on water in the wilds at Piloting.</p>${card ? "</details>" : ""}`;
     const courseHtml = `<h3>Course</h3>
       <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
-      <datalist id="worlds">${[...u.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("")}</datalist>
       ${plot}${stops}`;
     side.innerHTML = `
       <h2>Astrogation</h2>
@@ -3660,6 +3667,8 @@ function engineering(): () => void {
   const faults = g.ship.faults ?? [];
   const lost = hullLost(g);
   const used = cargoTons(g), free = SHIP.cargoCapacity - used;
+  // Tons as shown: a tenth at most, rounded down (spares come in fifths of a ton, and the sums leave float dust like 9.0999…).
+  const t1 = (x: number) => Math.floor(x * 10 + 1e-6) / 10;
   const pay = crew.reduce((t, m) => t + m.salary, 0);
   const moving = !!(g.ship.trip || g.ship.jump);
   /** Whether a fault (or the hull) is being worked on now. */
@@ -3715,7 +3724,7 @@ function engineering(): () => void {
       <dt>Power plant</dt><dd>${powerNow(g) < SHIP.power ? `${Math.round(powerNow(g))} of ${SHIP.power} Power <span class="loss">(damaged)</span>` : `${SHIP.power} Power`}; the jump drive needs ${Math.round(jumpPowerNeed())} to fire${jumpPowerShort(g) ? ` <span class="loss">: not enough</span>` : ""}</dd>
       <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t: ${Math.round(g.ship.fuel - Math.min(g.ship.fuel, g.ship.unrefined ?? 0))} t refined, ${Math.round(Math.min(g.ship.fuel, g.ship.unrefined ?? 0))} t unrefined</dd>
       <dt>Fuel kit</dt><dd>${[SHIP.fuelScoops ? "fuel scoops" : "", SHIP.processorTons ? `${SHIP.processorTons} t processor (${SHIP.processorTons * 20} t a day)` : ""].filter(Boolean).join(", ") || "none"}</dd>
-      <dt>Hold</dt><dd>${used} of ${SHIP.cargoCapacity} t, ${g.ship.spares} t of it spare parts</dd>
+      <dt>Hold</dt><dd>${t1(used)} of ${SHIP.cargoCapacity} t, ${t1(g.ship.spares)} t of it spare parts</dd>
     </dl></fieldset>
     <fieldset class="group"><legend>Fuel</legend>${fuelHtml}</fieldset>
     <fieldset class="group"><legend>Faults</legend>
@@ -3725,7 +3734,7 @@ function engineering(): () => void {
         <td>A shipyard (class A or B): ${f.replaceCost ? cr(f.replaceCost) : "price on asking"}, 1D days</td>
         <td class="num"><button type="button" class="small" data-replace="${f.id}" ${!yard ? `disabled title="Only at a shipyard"` : working(f.id) ? `disabled title="Under way"` : g.ship.credits < (f.replaceCost ?? 0) ? `disabled title="Not enough credits"` : ""}>Replace</button></td></tr>`
         : `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}${(f.severity ?? 1) > 1 ? ` · Severity ${f.severity}` : ""}</span></td>
-        <td>${esc(r.who?.name ?? "Nobody")}: ${r.label} ${r.skill < 0 ? "untrained" : r.skill}, ${Math.round(repairChance(g, crew, f) * 100)}% a try${g.ship.spares < 1 ? `<span class="m loss">${g.ship.spares > 0 ? `only ${g.ship.spares} t of spares aboard` : "no spare parts aboard"}: only the better rolls need ${g.ship.spares > 0 ? "so few" : "none"}</span>` : ""}</td>
+        <td>${esc(r.who?.name ?? "Nobody")}: ${r.label} ${r.skill < 0 ? "untrained" : r.skill}, ${Math.round(repairChance(g, crew, f) * 100)}% a try${g.ship.spares < 1 ? `<span class="m loss">${g.ship.spares > 0 ? `only ${t1(g.ship.spares)} t of spares aboard` : "no spare parts aboard"}: only the better rolls need ${g.ship.spares > 0 ? "so few" : "none"}</span>` : ""}</td>
         <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, crew, f) === 0 ? `disabled title="Not without more spare parts"` : ""}>Repair</button></td></tr>`; }).join("")}
       ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(crew, "hull"); return `${esc(h.who?.name ?? "Nobody")}: ${h.label} ${h.skill < 0 ? "untrained" : h.skill}, Routine (6+), ${Math.round(chance2D(h.hand.dm, 6) * 100)}% a try; 1 t of spares and an hour a point`; })()}</td>
         <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : g.ship.spares < 1 ? `disabled title="No spare parts aboard"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
@@ -3748,7 +3757,7 @@ function engineering(): () => void {
     ${fx ? portPricesNote(fx) : ""}
     <p class="note">Automatic payment is ${readSettings().autoPayMaintenance ? "on" : "off"} (Settings).</p>
     </fieldset><fieldset class="group"><legend>Spare parts</legend>
-    <p class="${g.ship.spares < 1 ? "soon" : ""}">Aboard: <b>${g.ship.spares} t</b>${g.ship.spares < 1 ? " (repairs need up to a ton each, the better the roll the less)" : ""} · ${free} t free in the hold</p>
+    <p class="${g.ship.spares < 1 ? "soon" : ""}">Aboard: <b>${t1(g.ship.spares)} t</b>${g.ship.spares < 1 ? " (repairs need up to a ton each, the better the roll the less)" : ""} · ${t1(free)} t free in the hold</p>
     ${atPort || atBase ? (() => { const most = Math.floor(free * 5) / 5, start = Math.min(1, most), price = Math.round(SPARES_PRICE * surSpares);
       return `<p><input type="range" class="slider" id="sparetons" min="0.2" step="0.2" max="${Math.max(0.2, most)}" value="${Math.max(0.2, start)}" data-price="${price}" ${most >= 0.2 ? "" : "disabled"}><output>${Math.max(0.2, start)}</output> t at ${cr(price)} a ton
       <button type="button" class="small" id="buyspares" ${most >= 0.2 ? "" : `disabled title="The hold is full"`}>${buyLabel(Math.max(0.2, start), price)}</button></p>`; })() : `<p class="note">Sold at starports.</p>`}
@@ -3830,7 +3839,7 @@ Cr${o.cost.toLocaleString()}.`)) return;
     } else if (el.dataset.repair) {
       // Short of spares, say so before the time is spent.
       const f = (game!.ship.faults ?? []).find((x) => x.id === el.dataset.repair);
-      if (f && game!.ship.spares < 1 && !confirm(`${game!.ship.spares > 0 ? `Only ${game!.ship.spares} t of spare parts aboard` : "No spare parts aboard"}: the repair only works on a good enough roll (${Math.round(repairChance(game!, crew, f) * 100)}% a try). Spare parts are Cr100,000 a ton at a starport.
+      if (f && game!.ship.spares < 1 && !confirm(`${game!.ship.spares > 0 ? `Only ${Math.floor(game!.ship.spares * 10 + 1e-6) / 10} t of spare parts aboard` : "No spare parts aboard"}: the repair only works on a good enough roll (${Math.round(repairChance(game!, crew, f) * 100)}% a try). Spare parts are Cr100,000 a ton at a starport.
 
 Try anyway?`)) return;
       const r = repair(game!, crew, el.dataset.repair, ++attempt + Math.floor(game!.hour * 60));
@@ -4458,16 +4467,30 @@ const encounterTick = () => {
   if (!met) return;
   // An encounter that needs the captain stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).
   // One only logged (a sighting, a flare...) lets it run on.
-  game = met.happened ? stopFastForward(met.state) : met.state;
+  game = met.happened ? stopFastForward(met.state, false, met.at) : met.state;
   // A collision's report, shown at Piloting until it is dismissed.
   if (met.notice) eventResult = met.notice;
   writeGame(game);
   if (game.ship.combat) switchTo("gunnery");
 };
 
+/**
+ * Under way, a fresh trip to the same place from where the ship is now, the clock settled to now (as a change of course
+ * does). An encounter's work (encounters.ts spend) lengthens the trip by its hours: done to a trip part-flown, that
+ * stretched it under the ship, which slid back along her course, and back in time too if it was being fast-forwarded.
+ * A rendezvous or station-keeping (chase.ts) keeps its own course.
+ */
+const restartTrip = (g: GameState): GameState => {
+  const t = g.ship.trip;
+  if (!t || !universe || t.path || t.escort || t.follow || progress(t) >= 1) return g;
+  const here = hereOf(universe, g), { system, names } = systemOfWorld(universe, here, g.date, g.hour);
+  const fresh = changeCourse(t, t.to, system, bodiesFor(system, names, here));
+  return newCourse(g, { ...t, ...fresh }, false);
+};
+
 /** Deal with the encounter. */
 const settleEvent = (f: (g: GameState) => GameState) => {
-  const before = game!, ev = before.ship.event;
+  const before = restartTrip(game!), ev = before.ship.event;
   const next = f(before);
   // What came of it, from the lines it added to the log: shown at Piloting until it is dismissed.
   const old = before.ship.log ?? [], log = next.ship.log ?? [];

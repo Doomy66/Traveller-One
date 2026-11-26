@@ -36,6 +36,43 @@ export function fuelPlanFor(_g: GameState): FuelPlan {
 }
 
 /**
+ * Each world's neighbours within `jump` parsecs, worked out once for a set of worlds. Searching every world from every
+ * world a course reaches was fine for one sector and took minutes across the whole galaxy (a pick in Astrogation hung
+ * the terminal). The worlds are bucketed by hex, so a world's neighbours come from the few hexes round it. Kept until
+ * the worlds change: a sector joining the galaxy adds to the same array, hence the count in the key.
+ */
+let reachMemo: { worlds: readonly World[]; count: number; byJump: Map<number, Map<World, World[]>> } | null = null;
+function neighbours(u: Universe, jump: number): Map<World, World[]> {
+  if (!reachMemo || reachMemo.worlds !== u.worlds || reachMemo.count !== u.worlds.length) {
+    reachMemo = { worlds: u.worlds, count: u.worlds.length, byJump: new Map() };
+  }
+  const kept = reachMemo.byJump.get(jump);
+  if (kept) return kept;
+  const byHex = new Map<string, World[]>();
+  for (const w of u.worlds) {
+    const k = `${w.hex.col},${w.hex.row}`;
+    const there = byHex.get(k);
+    if (there) there.push(w); else byHex.set(k, [w]);
+  }
+  const near = new Map<World, World[]>();
+  for (const w of u.worlds) {
+    const list: World[] = [];
+    // A hex within `jump` is at most `jump` columns across and `jump` rows (and the half row columns are offset by) away.
+    for (let dc = -jump; dc <= jump; dc++) {
+      for (let dr = -jump - 1; dr <= jump + 1; dr++) {
+        for (const n of byHex.get(`${w.hex.col + dc},${w.hex.row + dr}`) ?? []) {
+          const d = parsecs(w, n);
+          if (d > 0 && d <= jump) list.push(n);
+        }
+      }
+    }
+    near.set(w, list);
+  }
+  reachMemo.byJump.set(jump, near);
+  return near;
+}
+
+/**
  * Fewest jumps from a to b that the fuel allows: each jump within `jump`
  * parsecs and no more than is in the tanks, filling up wherever the system
  * can refuel (and before setting out, if here can). A system that can't
@@ -48,12 +85,12 @@ export function plotFuelledCourse(u: Universe, a: World, b: World, jump: number,
   let frontier: Step[] = [{ w: a, f: full(a, fuel.start), prev: null }];
   // The most fuel the ship has had on reaching each system: arriving again with no more is no better.
   const best = new Map<World, number>([[a, frontier[0]!.f]]);
+  const near = neighbours(u, jump);
   while (frontier.length) {
     const next: Step[] = [];
     for (const s of frontier) {
-      for (const n of u.worlds) {
+      for (const n of near.get(s.w) ?? []) {
         const d = parsecs(s.w, n);
-        if (d === 0 || d > jump) continue;
         const left = s.f - d * fuel.perParsec;
         if (left < -1e-6) continue;
         if (n === b) {
@@ -77,11 +114,12 @@ export function plotCourse(u: Universe, a: World, b: World, jump: number): World
   if (a === b) return [a];
   const prev = new Map<World, World>([[a, a]]);
   let frontier = [a];
+  const near = neighbours(u, jump);
   while (frontier.length) {
     const next: World[] = [];
     for (const w of frontier) {
-      for (const n of u.worlds) {
-        if (prev.has(n) || parsecs(w, n) > jump) continue;
+      for (const n of near.get(w) ?? []) {
+        if (prev.has(n)) continue;
         prev.set(n, w);
         if (n === b) {
           const path = [b];

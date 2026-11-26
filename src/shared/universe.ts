@@ -391,18 +391,24 @@ async function catalogue(): Promise<CataloguedSector[]> {
 }
 
 /**
+ * A sector of charted space: where it is and what it's called. PlanetHex's catalogue entry less its standing, which
+ * only the dialog's list (PlanetHex's three tags) carries; the whole of OTU is wider than those three.
+ */
+export type ChartedSector = Pick<CataloguedSector, "name" | "abbreviation" | "x" | "y">;
+
+/**
  * Every sector of the setting travellermap.com has data for in 1105 (tagged OTU: the official ones and those in review
  * or kept as published, such as Foreven and Tuglikki), for the whole galaxy: no gap where a neighbour isn't Official.
  * Fetched once and kept. (The dialog offers only the official ones: PlanetHex's catalogue.)
  */
-async function chartedSpace(): Promise<CataloguedSector[]> {
-  const kept = await tx("readonly", (s) => s.get(CHARTED_KEY) as IDBRequest<CataloguedSector[] | undefined>).catch(() => undefined);
+async function chartedSpace(): Promise<ChartedSector[]> {
+  const kept = await tx("readonly", (s) => s.get(CHARTED_KEY) as IDBRequest<ChartedSector[] | undefined>).catch(() => undefined);
   if (kept?.length) return kept;
   const res = await fetch(`${TRAVELLER_MAP}/api/universe?requireData=1&milieu=${MILIEU}`);
   if (!res.ok) throw new Error(`travellermap.com answered ${res.status}`);
   const listed = ((await res.json()) as { Sectors?: unknown }).Sectors;
   if (!Array.isArray(listed)) throw new Error("the sector list came back in a shape that can't be read");
-  const out: CataloguedSector[] = [];
+  const out: ChartedSector[] = [];
   for (const s of listed as Record<string, unknown>[]) {
     const tags = typeof s["Tags"] === "string" ? s["Tags"].split(/\s+/) : [];
     const name = ((s["Names"] as { Text?: unknown }[] | undefined)?.[0]?.Text);
@@ -421,7 +427,7 @@ const keptSector = (abbr: string) => tx("readonly", (s) => s.get(sectorKey(abbr)
  * A published sector as a PlanetHex sector document, made as PlanetHex's own importer makes it (ui/importer.ts: the
  * sector's world table and its metadata, io/charted.ts importSector): fetched once from travellermap.com, then kept.
  */
-async function sectorText(sector: CataloguedSector, say: (text: string) => void): Promise<string> {
+async function sectorText(sector: ChartedSector, say: (text: string) => void): Promise<string> {
   const kept = await keptSector(sector.abbreviation);
   if (kept) return kept;
   say(`Fetching ${sector.name} from travellermap.com…`);
@@ -455,7 +461,7 @@ const namesOf16 = (docs: ReadonlyMap<string, SubsectorDoc>) => new Map([...docs]
  * reads the worlds afresh, and what keeps workings from them (the trade lanes, traffic) notices their number change;
  * so neither window has to reload. The names of those joined.
  */
-async function joinSectors(u: Universe, abbrs: readonly string[], list?: readonly CataloguedSector[]): Promise<string[]> {
+async function joinSectors(u: Universe, abbrs: readonly string[], list?: readonly ChartedSector[]): Promise<string[]> {
   const gx = u.galaxy;
   if (!gx) return [];
   const home = gx.sectors.find((s) => s.home)!;
@@ -531,7 +537,7 @@ export async function joinKeptSectors(u: Universe): Promise<string[]> {
 }
 
 /** A sector fetched from travellermap.com afresh, made into a sector document as before (sectorText), its text. */
-async function fetchSectorAgain(sector: CataloguedSector): Promise<string> {
+async function fetchSectorAgain(sector: ChartedSector): Promise<string> {
   const [table, meta] = await Promise.all([fetchSectorTable(sector.abbreviation), fetchMetadata(sector.abbreviation)]);
   const { doc } = importSector(table.rows, { origin: "travellermap", sector: sector.name, abbreviation: sector.abbreviation, x: sector.x, y: sector.y, milieu: MILIEU }, meta);
   return JSON.stringify(doc);
@@ -577,7 +583,7 @@ export async function refreshFetchedSectors(say: (text: string) => void = () => 
 }
 
 /** The sectors a PlanetHex file of the player's own could take the place of: every one of the setting's, by name. */
-export async function replaceableSectors(): Promise<CataloguedSector[]> {
+export async function replaceableSectors(): Promise<ChartedSector[]> {
   return [...await chartedSpace()].sort((a, b) => a.name.localeCompare(b.name));
 }
 

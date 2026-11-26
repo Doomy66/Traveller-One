@@ -334,7 +334,7 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   // The worse the damage, the more parts it takes: Severity past the first counts against the Effect (Core p159).
   const need = sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1));
   if (need > g.ship.spares) {
-    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${name} found the fault in the ${FAULT_NAME[f.kind]}, but mending it needs ${need} t of spare parts and the ship had ${g.ship.spares} t.` }), text };
+    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${name} found the fault in the ${FAULT_NAME[f.kind]}, but mending it needs ${need} t of spare parts and the ship had ${Math.floor(g.ship.spares * 10 + 1e-6) / 10} t.` }), text };
   }
   return { g: addTask(g, { label, hours, hud: true, repairing: faultId, fixFault: faultId, spares: -need,
     log: `${g.date} ${name} repaired the ${FAULT_NAME[f.kind]} in ${span}${need ? `, using ${need} t of spares` : ", a clean job that needed no spares"}.` }), text };

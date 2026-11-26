@@ -12,7 +12,7 @@ import { hexDistance, parseSectorHex } from "@planethex/location";
 import type { LandingMark } from "./landing";
 import type { FoundBase } from "./corsair";
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR, dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
-import { inHomeSector, remarksOf, systemOfWorld, type Universe, type World } from "./universe";
+import { dayOf, inHomeSector, remarksOf, systemOfWorld, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
 import { progress, fastForwardTrip, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
@@ -166,14 +166,18 @@ export function fastForwarding(g: GameState): { trip: boolean; jump: boolean; bu
 /**
  * `local`: the player stopping it, which also puts a fast-forwarded docking, landing or lift-off into real time.
  * Stopped for them (a fight, an encounter), those play on as they were.
+ * `atH`: the game hour (day x 24 + hour) of the encounter that stopped it. A fast-forward runs about twenty game hours a
+ * second, so by the time the terminal notices one the ship has flown on hours past it (or, with the windows out of
+ * step, further): the trip goes back to that moment, so she stops where it happened and those hours aren't flown twice.
  */
-export function stopFastForward(g: GameState, local = false): GameState {
+export function stopFastForward(g: GameState, local = false, atH?: number): GameState {
   let ship = g.ship;
   const t = ship.trip;
   if (t) {
     const natural = Math.round(t.hours * 3_600_000);
     if ((local || t.km >= 1000) && t.realMs < natural * 0.99) {
-      const p = progress(t);
+      let p = progress(t);
+      if (atH !== undefined && t.hours > 0) p = Math.min(p, Math.max(0, (atH - (dayOf(g.date) * 24 + g.hour)) / t.hours));
       ship = { ...ship, trip: { ...t, realMs: natural, realStart: gameNow() - p * natural } };
     }
   }
@@ -781,10 +785,10 @@ export function setOff(g: GameState, trip0: Trip): GameState {
  * Swap the trip under way for another (travel.ts changeCourse): the clock
  * first moves on by the time flown so far, with the fuel burnt meanwhile.
  */
-export function newCourse(g: GameState, trip: Trip): GameState {
+export function newCourse(g: GameState, trip: Trip, pace = true): GameState {
   const t = g.ship.trip;
   const moved = t ? later(g, t.hours * progress(t)) : g;
-  return { ...moved, ship: { ...moved.ship, trip: paced(trip) } };
+  return { ...moved, ship: { ...moved.ship, trip: pace ? paced(trip) : trip } };
 }
 
 /**

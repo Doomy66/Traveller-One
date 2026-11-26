@@ -362,7 +362,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       const took: string[] = [];
       // A group's holds together: each of theirs still in the fight takes her share.
       if (take.cargo) { const p = plunder(ship, them.hold + (c.wing ?? []).reduce((t, w) => t + w.ship.hold, 0)); ship = p.ship; took.push(...p.took); }
-      if (take.spares && (ship.spares ?? 0) > 0) { took.push(`${ship.spares} t of spare parts`); ship = { ...ship, spares: 0 }; }
+      if (take.spares && (ship.spares ?? 0) > 0) { took.push(`${Math.floor((ship.spares ?? 0) * 10 + 1e-6) / 10} t of spare parts`); ship = { ...ship, spares: 0 }; }
       if (take.fuel && ship.fuel > 0) { const f = Math.round(ship.fuel * take.fuel); took.push(`${f} t of fuel`); ship = { ...ship, fuel: ship.fuel - f, unrefined: Math.min(ship.unrefined ?? 0, ship.fuel - f) }; }
       const cr = Math.max(0, Math.floor(ship.credits * take.credits));
       if (cr) { took.push(`Cr${cr.toLocaleString()} ${foe.id === "terrorists" ? "in ransom for the hostages" : "from the ship's account"}`); ship = { ...ship, credits: ship.credits - cr }; }
