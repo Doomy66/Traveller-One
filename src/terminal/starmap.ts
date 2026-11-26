@@ -112,6 +112,9 @@ const UNALIGNED = "#8a96a6";
 const hexOf = (rgb: string) => `#${rgb.split(",").map((n) => Number(n).toString(16).padStart(2, "0")).join("")}`;
 /** Who holds a world, as its dot's colour in the Political view: the polity's wash colour (polities.ts), or grey for the non-aligned. */
 const politicalColour = (u: Universe, w: World) => { const g = politiesOf(u).of(w.allegiance); return g ? hexOf(g.rgb) : UNALIGNED; };
+/** A world's name is drawn in capitals from this population digit (a billion people) up. */
+const LOUD_FROM = 9;
+
 /** A dot's size in the Political view, by the population digit (0 to A, and more): from a speck to an A port's size. */
 const popSize = (w: World) => 1.3 + Math.max(0, Math.min(11, w.profile.population)) * 0.38;
 
@@ -510,12 +513,18 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       if (labels || near) {
         const fs = Math.max(10, Math.min(14, scale * 0.34));
         const ty = y + size * 2 + Math.max(10, scale * 0.36);
-        c.font = `${fs}px Segoe UI, sans-serif`;
+        // A world of a billion or more (population digit 9 up) in capitals, as Traveller maps write it, and heavier
+        // so it still reads for anyone who finds capitals hard going. Only the label: the name keeps its own case.
+        const loud = p.population >= LOUD_FROM;
+        const label = loud ? world.name.toUpperCase() : world.name;
+        c.font = `${loud ? "700 " : ""}${fs}px Segoe UI, sans-serif`;
+        c.letterSpacing = loud ? "0.5px" : "0px";
         c.textAlign = "center";
         c.fillStyle = near ? "#cfe8ff" : "rgba(160,190,215,0.62)";
-        c.fillText(world.name, x, ty);
+        c.fillText(label, x, ty);
         // The starport class, in its own colour, after the name.
-        const half = c.measureText(world.name).width / 2;
+        const half = c.measureText(label).width / 2;
+        c.letterSpacing = "0px";
         c.font = `700 ${fs}px Segoe UI, sans-serif`;
         c.textAlign = "left";
         c.fillStyle = PORT_INK[p.starport] ?? "#9fb3c8";
