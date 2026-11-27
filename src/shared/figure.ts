@@ -1,6 +1,6 @@
 import * as B from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
-import type { Look } from "./looks";
+import type { Look, Shape } from "./looks";
 
 /**
  * Crew figures from Quaternius's Universal Base Characters and Universal
@@ -60,6 +60,89 @@ function skinAverage(d: Uint8ClampedArray): [number, number, number] {
   return n ? [r / n, g / n, b / n] : [170, 118, 82];
 }
 
+/**
+ * The bones a build thickens, each with the bone its length runs to and which of the shape's widths it takes: the
+ * shoulders are the collarbones and the top of the chest (the trapezius and the deltoids' roots). The head, neck,
+ * hands and feet keep their size.
+ */
+const BUILD_AXES: Readonly<Record<string, readonly [string, "torso" | "shoulders" | "arms" | "legs"]>> = {
+  pelvis: ["spine_01", "torso"], spine_01: ["spine_02", "torso"], spine_02: ["spine_03", "torso"], spine_03: ["neck_01", "shoulders"],
+  clavicle_l: ["upperarm_l", "shoulders"], upperarm_l: ["lowerarm_l", "arms"], lowerarm_l: ["hand_l", "arms"],
+  clavicle_r: ["upperarm_r", "shoulders"], upperarm_r: ["lowerarm_r", "arms"], lowerarm_r: ["hand_r", "arms"],
+  thigh_l: ["calf_l", "legs"], calf_l: ["foot_l", "legs"], thigh_r: ["calf_r", "legs"], calf_r: ["foot_r", "legs"],
+};
+
+/**
+ * A body made broader or slighter (looks.ts shapeOf): every vertex the torso, arms or legs move pushed out from (or
+ * drawn in to) the line of its bone, by that part's width, blended by the bones' weights so the joints stay smooth.
+ * Worked on the body as it was bound to its bones, on a copy of the shared geometry, before any pose.
+ */
+function reshape(mesh: B.Mesh, skeleton: B.Skeleton, shape: Shape): void {
+  if (shape.torso === 1 && shape.shoulders === 1 && shape.arms === 1 && shape.legs === 1) return;
+  // Where each bone lies at bind, in the space the vertices are in: the inverse of its inverse bind matrix.
+  const byName = new Map(skeleton.bones.map((b) => [b.name, b]));
+  const at = (b: B.Bone) => b.getAbsoluteInverseBindMatrix().clone().invert().getTranslation();
+  const axes = skeleton.bones.map((b) => {
+    const a = BUILD_AXES[b.name], to = a && byName.get(a[0]);
+    if (!a || !to) return null;
+    const p = at(b), d = at(to).subtract(p), len = d.length();
+    return len < 1e-6 ? null : { p, d: d.scale(1 / len), k: shape[a[1]] };
+  });
+  mesh.makeGeometryUnique();
+  const pos = mesh.getVerticesData(B.VertexBuffer.PositionKind)!;
+  const bi = mesh.getVerticesData(B.VertexBuffer.MatricesIndicesKind)!, bw = mesh.getVerticesData(B.VertexBuffer.MatricesWeightsKind)!;
+  const v = new B.Vector3(), out = new B.Vector3();
+  for (let i = 0; i < pos.length / 3; i++) {
+    v.set(pos[i * 3]!, pos[i * 3 + 1]!, pos[i * 3 + 2]!);
+    out.setAll(0);
+    let total = 0;
+    for (let k = 0; k < 4; k++) {
+      const w = bw[i * 4 + k]!;
+      if (!w) continue;
+      total += w;
+      const a = axes[bi[i * 4 + k]!];
+      if (!a) { out.addInPlace(v.scale(w)); continue; }
+      // The nearest point on the bone's line, and the vertex's distance from it scaled.
+      const foot = a.p.add(a.d.scale(B.Vector3.Dot(v.subtract(a.p), a.d)));
+      out.addInPlace(foot.add(v.subtract(foot).scale(a.k)).scale(w));
+    }
+    if (total > 0) { pos[i * 3] = out.x / total; pos[i * 3 + 1] = out.y / total; pos[i * 3 + 2] = out.z / total; }
+  }
+  mesh.updateVerticesData(B.VertexBuffer.PositionKind, pos);
+  mesh.refreshBoundingInfo();
+}
+
+/**
+ * A lioness's neck made slimmer (the user's wish, 2026-11-27): the model's is a lioness's own, about twice a woman's
+ * width. In the head's frame (the neck's base at the origin, up +Y, muzzle +Z), the neck runs up behind the jaw to about
+ * 0.17, its lower part in the collar: narrowed by 40% across where it shows under the jaw, by 20% at its foot (the user's
+ * wish: narrower there too, not as much), easing back to full width at the jaw; front to back, three-tenths as much. The
+ * muzzle and lower jaw, further forward, are left alone. Done once, on the loaded model every lioness shares.
+ */
+function slimNeck(c: B.AssetContainer): void {
+  const base = 0.0, mid = 0.1, jaw = 0.17, centreZ = 0.05, most = 0.4, foot = 0.2;
+  const smooth = (t: number) => t * t * (3 - 2 * t);
+  for (const m of c.meshes) {
+    const pos = m.getVerticesData(B.VertexBuffer.PositionKind);
+    if (!pos || !(m instanceof B.Mesh)) continue;
+    for (let i = 0; i < pos.length; i += 3) {
+      const y = pos[i + 1]!;
+      if (y >= jaw) continue;
+      // How much narrower: the foot's amount up to the neck's base, rising to the most under the jaw, then nothing at it.
+      const amount = y >= mid ? most * smooth((jaw - y) / (jaw - mid))
+        : y > base ? foot + (most - foot) * smooth((y - base) / (mid - base)) : foot;
+      // The lower jaw reaches down into the neck's height, further forward: left as it is.
+      const forward = Math.min(1, Math.max(0, (0.24 - pos[i + 2]!) / 0.08));
+      const k = amount * forward;
+      pos[i] = pos[i]! * (1 - k);
+      pos[i + 2] = centreZ + (pos[i + 2]! - centreZ) * (1 - 0.3 * k);
+    }
+    // Set afresh: the model's buffer can't be updated in place (it would change here and not on the screen).
+    m.setVerticesData(B.VertexBuffer.PositionKind, pos);
+    m.refreshBoundingInfo();
+  }
+}
+
 /** Which part of the body a vertex is, by the bone that moves it most. */
 function partOf(bone: string): "skin" | "boots" | "uniform" {
   if (/^(Head|neck_01)$/.test(bone) || /hand|thumb|index|middle|ring|pinky/.test(bone)) return "skin";
@@ -108,7 +191,13 @@ export class Figures {
   /** An animal head's model, loaded once. */
   private headOf(kind: keyof typeof HEADS): Promise<B.AssetContainer> {
     let h = this.heads.get(kind);
-    if (!h) { h = B.LoadAssetContainerAsync(DIR + HEADS[kind].file, this.scene); this.heads.set(kind, h); }
+    if (!h) {
+      h = B.LoadAssetContainerAsync(DIR + HEADS[kind].file, this.scene).then((c) => {
+        if (kind === "lioness") slimNeck(c);
+        return c;
+      });
+      this.heads.set(kind, h);
+    }
     return h;
   }
 
@@ -230,8 +319,13 @@ export class Figures {
         const u = this.uniformTexture(look, m as B.Mesh, skeleton);
         texKey = u.key;
         mat.albedoTexture = await u.tex;
+        // Their build: broader or slighter in the torso, arms and legs.
+        if (look.shape && m instanceof B.Mesh) reshape(m, skeleton, look.shape);
       }
     }
+    // Their height: the whole figure scaled (the hair below with it; an animal head rides its bone).
+    const tall = look.shape?.height ?? 1;
+    if (tall !== 1) root.scaling.scaleInPlace(tall);
     // Hair, in the rest pose, then fixed to the head so it moves with it.
     const head = bones.get("Head")!;
     if (look.head) await this.animalHead(look.head, name, bones.get(HEADS[look.head].bone)!, skeleton, meshes, look.coat, look.body);
@@ -240,6 +334,7 @@ export class Figures {
       const hi = this.hairs.get(h)!.instantiateModelsToScene((n) => `${n}-${name}`, true);
       const hroot = hi.rootNodes[0] as B.TransformNode;
       hroot.parent = root.parent;
+      if (tall !== 1) hroot.scaling.scaleInPlace(tall);
       for (const n of [root, ...root.getDescendants(false)]) (n as B.TransformNode).computeWorldMatrix?.(true);
       for (const m of hroot.getChildMeshes(false)) {
         m.computeWorldMatrix(true);
@@ -258,6 +353,15 @@ export class Figures {
       .clone(`${animation}-${name}`, (t) => bones.get((t as B.Node).name) ?? null);
     pose.start(true, 1, pose.from, pose.to);
     pose.goToFrame(pose.from + (offset % Math.max(1, pose.to - pose.from)));
+    // A narrower frame (looks.ts: the slighter shoulders): the collarbones shortened, which brings the arms in. Never
+    // lengthened past the model's own: that pulled the arms out and stretched the armpits thin; broad shoulders are
+    // bulk (reshape), not a longer collarbone. The poses key every bone's place, so it is done on the pose as set, and
+    // the pose held there (every figure is held still in its pose: the bridge's crew and the portraits).
+    const frame = look.shape ? Math.min(1, 1 - (1 - look.shape.shoulders) * 0.5) : 1;
+    if (Math.abs(frame - 1) > 1e-3) {
+      pose.pause();
+      for (const side of ["l", "r"]) bones.get(`upperarm_${side}`)?.position.scaleInPlace(frame);
+    }
     if (adjust) {
       // Held from here on: a running pose would put the bones back.
       pose.pause();

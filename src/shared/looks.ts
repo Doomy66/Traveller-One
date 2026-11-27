@@ -53,6 +53,43 @@ export interface Look {
   fur?: string;
   /** A Vargr's coat (VARGR_COATS): the wolf head's fur recoloured, the hands to match. None: as modelled. */
   coat?: string;
+  /** Their build (shapeOf): height, and how broad the torso, arms and legs are, each a scale on the model's own (1). */
+  shape?: Shape;
+}
+
+export interface Shape { height: number; torso: number; shoulders: number; arms: number; legs: number }
+
+/** A characteristic from a UPP (pseudo-hex: A is 10), 7 if it can't be read. */
+function stat(upp: string, i: number): number {
+  const v = parseInt(upp.charAt(i), 36);
+  return Number.isFinite(v) ? v : 7;
+}
+
+/**
+ * Height and build from STR and END (house rule: the books give neither). STR is muscle: broad shoulders and thick
+ * arms, and some of the legs. END is the sturdy frame: a deep chest and solid waist, and the rest of the legs. Height
+ * comes a little from both, but mostly from the person (on dice of their own, as people are tall or short whatever
+ * their strength). Aslan stand a head taller than humans.
+ *
+ * The male model is built like a bodybuilder, its shoulders and trapezius above all: an average man (STR 7) is drawn
+ * in a good deal there, and in the arms a little, so only the strong keep the model's bulk and the strongest go past
+ * it. The female model is nearer the average as made.
+ */
+export function shapeOf(p: Person, body: "Male" | "Female" = "Male"): Shape {
+  const str = stat(p.upp, 0) - 7, end = stat(p.upp, 2) - 7;
+  const roll = picker(`${personKey(p)}|shape`);
+  // About ±5%, the middle more often: the sum of two picks.
+  const own = (roll(Array.from({ length: 101 }, (_, i) => i)) + roll(Array.from({ length: 101 }, (_, i) => i)) - 100) / 100 * 0.05;
+  const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+  const species = /aslan/i.test(p.species) ? 1.08 : 1;
+  const male = body === "Male";
+  return {
+    height: clamp(species * (1 + 0.006 * (str + end) + own), 0.86, 1.2),
+    torso: clamp((male ? 0.95 : 1) + 0.035 * end + 0.015 * str, 0.75, 1.3),
+    shoulders: clamp((male ? 0.74 : 0.9) + 0.05 * str + 0.012 * end, 0.6, 1.2),
+    arms: clamp((male ? 0.88 : 0.97) + 0.045 * str + 0.01 * end, 0.72, 1.3),
+    legs: clamp((male ? 0.96 : 1) + 0.03 * str + 0.022 * end, 0.78, 1.3),
+  };
 }
 
 /** The person's key: the same as crew.ts's (name, UPP, age). */
@@ -128,7 +165,7 @@ export function lookOf(p: Person): Look {
     return {
       body, skin: "Light", skinTint: "#ffffff", fur: coat ? coat.hand : pick(FUR.aslan), hair: "", beard: false, hairColour: "#000000",
       uniform: UNIFORM_BY_POST[p.post] ?? "#3c3f46", head: kind === "vargr" ? "wolf" : body === "Female" ? "lioness" : "lion",
-      ...(coat && coat.key !== "natural" ? { coat: coat.key } : {}),
+      ...(coat && coat.key !== "natural" ? { coat: coat.key } : {}), shape: shapeOf(p, body),
     };
   }
   const skin = pick(["Dark", "Light"] as const);
@@ -146,7 +183,7 @@ export function lookOf(p: Person): Look {
   const dyed = dye(Array.from({ length: 100 }, (_, i) => i)) < dyeChance * 100 ? dye(DYES) : null;
   return {
     body, skin, skinTint: SKIN_TONES[toneIndex]!.tone, hair, beard, hairColour: dyed ?? natural, ...(dyed && beard ? { beardColour: natural } : {}),
-    uniform: UNIFORM_BY_POST[p.post] ?? "#3c3f46",
+    uniform: UNIFORM_BY_POST[p.post] ?? "#3c3f46", shape: shapeOf(p, body),
   };
 }
 

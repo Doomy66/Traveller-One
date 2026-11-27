@@ -1,5 +1,5 @@
 import * as B from "@babylonjs/core";
-import { Figures } from "../shared/figure";
+import { Figures, type Figure } from "../shared/figure";
 import { lookOf, personKey, type Person } from "../shared/looks";
 
 /**
@@ -34,10 +34,35 @@ function setUp() {
   sky.intensity = 0.5;
   sky.groundColor = new B.Color3(0.15, 0.15, 0.2);
   const cam = new B.FreeCamera("cam", new B.Vector3(0, 1.4, 1), scene);
-  cam.fov = 0.42;
+  // Wide enough for the faces to sit at their heights (portraitOf) and all still fit.
+  cam.fov = 0.5;
   cam.minZ = 0.05;
   stage = { engine, scene, cam, figures: new Figures(scene) };
   return stage;
+}
+
+/**
+ * Turn the face to the camera (in front, a touch to the side: portraitOf): half the turn at the neck, the rest at the
+ * head. The head bone's own Z is the way the face looks; each bone is turned in its parent's frame, so the figure's
+ * mirrored and scaled root doesn't matter.
+ */
+function lookAtCamera(fig: Figure): void {
+  const toCamera = new B.Vector3(0.14, 0.03, 1).normalize();
+  const turn = (bone: B.TransformNode | undefined, share: number) => {
+    const head = fig.bones.get("Head"), parent = bone?.parent as B.TransformNode | null;
+    if (!bone?.rotationQuaternion || !head || !parent) return;
+    for (const n of [fig.root, ...fig.root.getDescendants(false)]) (n as B.TransformNode).computeWorldMatrix?.(true);
+    const into = parent.getWorldMatrix().clone().invert();
+    const face = B.Vector3.TransformNormal(head.getDirection(B.Axis.Z), into).normalize();
+    const want = B.Vector3.TransformNormal(toCamera, into).normalize();
+    const full = new B.Quaternion();
+    B.Quaternion.FromUnitVectorsToRef(face, want, full);
+    const part = B.Quaternion.Slerp(B.Quaternion.Identity(), full, share);
+    bone.rotationQuaternion = part.multiply(bone.rotationQuaternion);
+  };
+  turn(fig.bones.get("neck_01"), 0.5);
+  turn(fig.bones.get("Head"), 1);
+  for (const n of [fig.root, ...fig.root.getDescendants(false)]) (n as B.TransformNode).computeWorldMatrix?.(true);
 }
 
 /** A crew member's portrait, as an image URL (rendered the first time it is asked for). */
@@ -49,15 +74,33 @@ export function portraitOf(p: Person): Promise<string> {
     const s = stage ?? setUp();
     const fig = await s.figures.build(lookOf(p), "portrait", "Sitting_Talking_Loop", 0);
     fig.pose.pause();
+    // The talking pose looks down at whoever they're talking to: the face turned up to the camera instead.
+    lookAtCamera(fig);
     s.scene.render();
-    // The figure faces +z: the camera in front of the face, a touch above, looking at the chin and eyes.
-    // At eye level, a little to one side, looking at the face just below the eyes.
+    // The figure faces +z: the camera in front of the face, a little to one side, about level with the eyes.
+    // Every portrait is framed on the same height, someone of the model's own height (looks.ts shapeOf), not on each
+    // face: the tall sit higher in the frame and the short lower, so the crew's heights show side by side. Most of
+    // the difference shows (SHOW), and the frame is wide enough that the tallest Aslan and the shortest still fit.
     const eyes = fig.meshes.find((m) => m.name === "Eyes")!;
     eyes.refreshBoundingInfo({ applySkeleton: true });
     const eye = eyes.getBoundingInfo().boundingBox.centerWorld.clone();
-    const aim = eye.add(new B.Vector3(0, -0.06, 0.02));
-    s.cam.position = eye.add(new B.Vector3(0.14, -0.03, 0.95));
-    s.cam.setTarget(aim);
+    // The figure is scaled from its root, at the origin: where the eyes would be at the model's own height.
+    const tall = lookOf(p).shape?.height ?? 1, ref = eye.y / tall;
+    const SHOW = 0.7;
+    let centre = ref + 0.02 + (eye.y - ref) * (1 - SHOW);
+    // The whole head in the frame, whatever: the top of the hair, or of an Aslan's mane (bigger than a human head),
+    // with a little room above. Raised just enough for it, so the tallest still sit higher than the rest.
+    let top = -Infinity;
+    for (const m of fig.meshes) {
+      if (!m.isEnabled()) continue;
+      m.computeWorldMatrix(true);
+      if (m.skeleton) m.refreshBoundingInfo({ applySkeleton: true });
+      top = Math.max(top, m.getBoundingInfo().boundingBox.maximumWorld.y);
+    }
+    const half = Math.tan(s.cam.fov / 2) * 1.0;
+    if (Number.isFinite(top) && top + 0.025 > centre + half) centre = top + 0.025 - half;
+    s.cam.position = new B.Vector3(eye.x + 0.14, centre + 0.03, eye.z + 1.0);
+    s.cam.setTarget(new B.Vector3(eye.x, centre, eye.z + 0.02));
     await s.scene.whenReadyAsync();
     s.scene.render();
     const url = (s.engine.getRenderingCanvas() as HTMLCanvasElement).toDataURL("image/jpeg", 0.9);
