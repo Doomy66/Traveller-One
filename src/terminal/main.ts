@@ -23,7 +23,7 @@ import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { addDays, addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
-import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, skillChips, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
+import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
 import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, tipDM, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck, LANDING, DOCKING, WILD_LANDING, UNHURRIED } from "../shared/piloting";
@@ -3240,7 +3240,8 @@ function office(): () => void {
         const warn = s.locked && lockedHeld > 1 ? ` <span class="soon" title="${esc(m.name)} fills ${lockedHeld} of the ${esc(SHIP.type)} design's own roles; the crew rules expect one person to each">⚠ ${lockedHeld} design roles</span>` : "";
         const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
         return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
-          <td><span class="uwp">${m.upp}</span></td><td class="num">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
+          <td><span class="uwp">${m.upp}</span></td><td class="num" title="${(() => { const st = postStatOf(s.post), sc = statScore(m, st), d = m.dm[st] ?? 0;
+            return `${st}${sc !== null ? ` ${sc}` : ""}, DM ${d >= 0 ? "+" : "−"}${Math.abs(d)}${lv >= 0 ? `: ${lv + d >= 0 ? "+" : "−"}${Math.abs(lv + d)} in all` : ""}`; })()}">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
           <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${goOnly(m, rolesOf(m).length <= 1)}>Replace</button>${remove}</div></td></tr>`;
       }).join("")}
       ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No role: assign them to one above, or let them go at a starport</td></tr>` : ""}
@@ -3317,8 +3318,16 @@ function office(): () => void {
   /** Skills as chips, the post's own first and marked, with the characteristic DM that goes with them. */
   const skillsHtml = (m: CrewMember, postId: string) => {
     const stat = postStat(m, postId);
+    // Hovering a skill shows the characteristic paired with it, its score and DM, and the two together.
+    const tip = (c: ReturnType<typeof skillChips>[number]) => {
+      const st = skillStatOf(c.name, c.spec, c.post, postId);
+      if (!st) return /^Jack/.test(c.name) ? "Never rolled on its own: it softens the penalty for untrained checks" : "No usual characteristic: the check decides";
+      const score = statScore(m, st), d = m.dm[st] ?? 0, sum = c.level + d;
+      const sign = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
+      return `${st}${score !== null ? ` ${score}` : ""}, DM ${sign(d)}: ${c.text.replace(/ -?\d+$/, "")} ${sign(sum)} in all${c.post ? " (the role's characteristic)" : ""}`;
+    };
     return `<p class="chips">${skillChips(m, postId).map((c) =>
-      `<span class="chip${c.post ? " post" : ""}">${esc(c.text)}${c.post && stat ? ` <span class="dm">${stat}</span>` : ""}</span>`).join("")}</p>`;
+      `<span class="chip${c.post ? " post" : ""}" title="${esc(tip(c))}">${esc(c.text)}${c.post && stat ? ` <span class="dm">${stat}</span>` : ""}</span>`).join("")}</p>`;
   };
   /** A crew member's record; the skills highlighted are those of the role they were picked in (else their main one). */
   const showMember = (m: CrewMember, role = m.post) => {
@@ -3912,8 +3921,11 @@ function engineering(): () => void {
       const offers = sold ? softwareOffers(g, tl, sur) : [];
       const aboard = softwareAboard(g);
       return `<p>Computer: Processing ${SHIP.processing}, ${bandwidthUsed(g)} of it in use · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)} to every sensor check)${SHIP.repairDrones ? " · repair drones aboard" : ""}</p>
-      <table class="trade"><tr><th>Aboard</th><th>In a fight</th><th></th></tr>
+      <table class="trade"><tr><th>Aboard</th><th class="num">Bandwidth</th><th>In a fight</th><th></th></tr>
         ${aboard.map((x) => `<tr><td>${esc(x.label)}${x.runs ? "" : `<span class="m loss">not running: ${esc(x.why ?? "")}</span>`}</td>
+          <td class="num">${x.apart ? `<span title="Jump Control is weighed on its own, not against the rest">${x.bandwidth} <span class="m">apart</span></span>`
+            : x.using !== undefined ? `${x.bandwidth} <span class="m">${x.using} in use</span>`
+            : x.runs ? `${x.bandwidth}` : `<span class="m">${x.bandwidth}</span>`}</td>
           <td>${x.pkg ? `<span class="m">${esc(SOFTWARE_DOES[x.pkg](ownedOf(g, x.pkg)))}${x.pkg === "autoRepair" && !SHIP.repairDrones ? " (no repair drones aboard: it does nothing)" : ""}</span>` : `<span class="m">nothing in a fight</span>`}</td>
           <td class="num">${x.pkg ? `<button type="button" class="small" data-softrun="${x.pkg}:${x.why === "switched off" ? 1 : 0}">${x.why === "switched off" ? "Switch on" : "Switch off"}</button>` : ""}</td></tr>`).join("")}</table>
       <p class="note">Each package runs, in the order listed, if the computer has the bandwidth for it beside the rest. Switch one off to make room for another: Fire Control and Advanced Fire Control don't add together.</p>
@@ -4729,10 +4741,26 @@ const repairCashOut = () => {
   writeGame(game);
 };
 
+/**
+ * Crew on Cr0 in a post the crew table now pays (crew.ts payUnsalaried: a scientist, before the house rule of
+ * 2026-11-27 gave them Cr4,000) are put on their post's salary, and the log says so.
+ */
+const paySalaried = () => {
+  if (!game) return;
+  const r = payUnsalaried(crew);
+  if (!r) return;
+  crew = r.crew;
+  writeCrew(game.ship.crewSeed, crew);
+  const lines = r.who.map((w) => `${game!.date} ${w.name} now draws Cr${w.salary.toLocaleString()} every four weeks as ${w.post}: the post had no salary before.`);
+  game = { ...game, ship: { ...game.ship, log: [...lines, ...(game.ship.log ?? [])].slice(0, 500) } };
+  writeGame(game);
+};
+
 /** Bring the crew's pooled benefits into line with who is aboard and the settings. */
 const poolFunds = () => {
   if (!game || !crew.length) return;
   repairCashOut();
+  paySalaried();
   // Cashed out while still aboard (pooled credits turned off): what they took is their own cash now, so turning pooling
   // back on buys them in with it.
   const cashedOut = new Map<string, number>();

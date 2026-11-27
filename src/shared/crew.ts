@@ -16,7 +16,7 @@ import { npcSpecies } from "@chargen/engine/npc";
 import { seededRandom } from "@chargen/engine/dice";
 import { upp, skillList, dm, type Traveller } from "@chargen/engine/character";
 import { toText } from "@chargen/engine/export";
-import { findPosition, crewSalary, skillGroups, CREW_POSITIONS } from "@chargen/rules/crew";
+import { findPosition, crewSalary, skillGroups, CREW_POSITIONS, type CrewPosition } from "@chargen/rules/crew";
 import { SHIPS } from "@chargen/rules/equipment";
 import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
@@ -232,8 +232,43 @@ export function postStat(m: Pick<CrewMember, "dm">, postId: string): string {
   return v ? `${stat} ${v > 0 ? "+" : "−"}${Math.abs(v)}` : "";
 }
 
+/**
+ * The characteristic usually paired with a skill, for the crew record's tooltips. House rule: the book lets the
+ * referee pick the characteristic for each check; these are the pairings its skill descriptions use most.
+ * A post's own skills take the post's characteristic instead (POST_STAT), as the game's checks do.
+ */
+const SKILL_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
+  Admin: "EDU", Advocate: "EDU", Animals: "INT", Art: "INT", Astrogation: "EDU", Athletics: "DEX", Broker: "INT",
+  Carouse: "SOC", Deception: "INT", Diplomat: "SOC", Drive: "DEX", Electronics: "EDU", Engineer: "EDU",
+  Explosives: "EDU", Flyer: "DEX", Gambler: "INT", "Gun Combat": "DEX", Gunner: "DEX", "Heavy Weapons": "DEX",
+  Investigate: "INT", Language: "EDU", Leadership: "SOC", Mechanic: "EDU", Medic: "EDU", Melee: "STR",
+  Navigation: "INT", Persuade: "INT", Pilot: "DEX", Profession: "EDU", Recon: "INT", Science: "EDU",
+  Seafarer: "DEX", Stealth: "DEX", Steward: "EDU", Streetwise: "INT", Survival: "EDU", Tactics: "INT", "Vacc Suit": "DEX",
+};
+const SPEC_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
+  "Athletics/Strength": "STR", "Athletics/Endurance": "END", "Animals/Handling": "DEX", "Animals/Veterinary": "EDU",
+  "Art/Performer": "DEX", "Art/Instrument": "DEX", "Electronics/Sensors": "INT", "Electronics/Remote Ops": "DEX",
+  "Melee/Blade": "DEX",
+};
+
+/** The characteristic paired with a skill: the post's for a skill the post uses, else the skill's usual one. */
+export function skillStatOf(name: string, spec: string | undefined, post: boolean, postId: string): keyof CrewMember["dm"] | null {
+  if (post) return postStatOf(postId);
+  const k = spec && Object.keys(SPEC_STAT).find((x) => x.toLowerCase() === `${name}/${spec}`.toLowerCase());
+  return k ? SPEC_STAT[k]! : SKILL_STAT[name] ?? null;
+}
+
+const UPP_ORDER = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
+/** A characteristic's score from the UPP ("7A8966": DEX 10), or null if the UPP has no digit for it. */
+export function statScore(m: Pick<CrewMember, "upp">, stat: keyof CrewMember["dm"]): number | null {
+  const c = m.upp.replace(/[^0-9A-Za-z]/g, "")[UPP_ORDER.indexOf(stat)];
+  if (c === undefined) return null;
+  const v = parseInt(c, 36);
+  return Number.isNaN(v) ? null : v;
+}
+
 /** One of a crew member's skills as shown, and whether it is one their post uses. */
-export interface SkillChip { text: string; level: number; post: boolean }
+export interface SkillChip { text: string; level: number; post: boolean; name: string; spec?: string }
 
 /** A crew member's skills, each speciality on its own, the ones a post uses first. */
 export function skillChips(m: Pick<CrewMember, "skills">, postId: string): SkillChip[] {
@@ -243,8 +278,8 @@ export function skillChips(m: Pick<CrewMember, "skills">, postId: string): Skill
   const chips: SkillChip[] = [];
   for (const [name, s] of Object.entries(m.skills)) {
     const specs = Object.entries(s.specs);
-    if (specs.length) for (const [spec, level] of specs) chips.push({ text: `${name} (${spec}) ${level}`, level, post: uses(name, spec) });
-    else chips.push({ text: `${name} ${s.level}`, level: s.level, post: uses(name) });
+    if (specs.length) for (const [spec, level] of specs) chips.push({ text: `${name} (${spec}) ${level}`, level, post: uses(name, spec), name, spec });
+    else chips.push({ text: `${name} ${s.level}`, level: s.level, post: uses(name), name });
   }
   return chips.sort((a, b) => Number(b.post) - Number(a.post) || b.level - a.level || a.text.localeCompare(b.text));
 }
@@ -276,6 +311,24 @@ export function asPost(m: CrewMember, postId: string): CrewMember {
   const p = findPosition(postId);
   const level = Math.max(0, levelFor(m, postId));
   return { ...m, post: p.id, postName: p.name, level, salary: crewSalary(p, Math.max(1, level)) };
+}
+
+/**
+ * Crew on Cr0 in a post the crew table now pays (a scientist, before the house rule gave them Cr4,000): their post's
+ * salary at their level, as taking the post now would give. Null if nobody is.
+ */
+export function payUnsalaried(crew: readonly CrewMember[]): { crew: CrewMember[]; who: { name: string; post: string; salary: number }[] } | null {
+  const who: { name: string; post: string; salary: number }[] = [];
+  const next = crew.map((m) => {
+    if (!m.post || m.salary > 0) return m;
+    let p: CrewPosition;
+    try { p = findPosition(m.post); } catch { return m; }
+    if (p.salary <= 0) return m;
+    const salary = crewSalary(p, Math.max(1, Math.max(0, levelFor(m, m.post))));
+    who.push({ name: m.name, post: p.name, salary });
+    return { ...m, salary };
+  });
+  return who.length ? { crew: next, who } : null;
 }
 
 /** The same person twice (a bug once filled a new post with a copy of someone aboard): keep one. */

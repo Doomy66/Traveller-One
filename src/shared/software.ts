@@ -100,19 +100,28 @@ export function bandwidthUsed(g: GameState, swap?: { pkg: ForSale; level: number
 }
 
 /** Everything aboard, by name, with whether it runs: "Fire Control/1", "Library", "Evade/2 (switched off)"... */
-export function softwareAboard(g: GameState): { pkg?: ForSale; label: string; runs: boolean; why?: string }[] {
-  const out: { pkg?: ForSale; label: string; runs: boolean; why?: string }[] = [];
+export interface Aboard {
+  pkg?: ForSale; label: string; runs: boolean; why?: string;
+  /** The bandwidth it takes at the level owned; Jump Control's is weighed on its own (`apart`). */
+  bandwidth: number; apart?: boolean;
+  /** What it takes now, when it runs at a lower level than the one owned. */
+  using?: number;
+}
+export function softwareAboard(g: GameState): Aboard[] {
+  const out: Aboard[] = [];
   const r = running(g);
   for (const x of SHIP.software) {
     if ((FOR_SALE as readonly string[]).includes(x.software)) continue;
     const f = familyOf(x.software);
-    if (f) out.push({ label: f.levels[Math.max(0, x.level - f.firstLevel)]?.label ?? f.label, runs: true });
+    if (f) out.push({ label: f.levels[Math.max(0, x.level - f.firstLevel)]?.label ?? f.label, runs: true,
+      bandwidth: bandwidthOf(x.software, x.level), ...(x.software === "jumpControl" ? { apart: true } : {}) });
   }
   for (const p of FOR_SALE) {
     const own = ownedOf(g, p);
     if (own === NONE) continue;
     const at = r[p];
-    out.push({ pkg: p, label: softwareLabel(p, own), runs: at === own,
+    out.push({ pkg: p, label: softwareLabel(p, own), runs: at === own, bandwidth: bandwidthOf(p, own),
+      ...(at !== undefined && at !== own ? { using: bandwidthOf(p, at) } : {}),
       ...(at === own ? {} : switchedOff(g, p) ? { why: "switched off" }
         : at !== undefined ? { why: `running at ${softwareLabel(p, at)}: no room on the computer for more` }
         : { why: `needs ${bandwidthOf(p, own)} bandwidth, and Processing ${SHIP.processing} hasn't the room` }) });

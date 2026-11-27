@@ -670,6 +670,13 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   dome.infiniteDistance = true;
   dome.isPickable = false;
   dome.applyFog = false;
+  // The sea mirrors the sky, not the scene's environment (a hangar's interior, there for the bridge's own metal):
+  // a small probe that sees the dome alone, rendered again only when the sky is repainted (paint).
+  const seaSky = new B.ReflectionProbe("landedSeaSky", 32, scene, true);
+  seaSky.refreshRate = B.RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+  seaSky.renderList!.push(dome);
+  seaSky.position.copyFrom(EYE);
+  seaMat.reflectionTexture = seaSky.cubeTexture;
 
   // Light from the sky (and back off the ground) for what stands outside, so the faces turned from the
   // sun aren't black. It lights the landed scene alone: the bridge has its own lamps.
@@ -713,6 +720,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     skyTex.update();
     skyTex.level = 0.75;
     dome.setEnabled(alpha > 0.01);
+    seaSky.cubeTexture.resetRefreshCounter();
     // The skylight: the sky's own colour from above, the ground's from below; faint without air, and at night.
     const [zr, zg, zb] = zen.map((v) => v / 255) as [number, number, number];
     skylight.diffuse = alphaDay > 0 ? new B.Color3(0.45 + zr * 0.5, 0.45 + zg * 0.5, 0.45 + zb * 0.5) : new B.Color3(0.5, 0.5, 0.55);
