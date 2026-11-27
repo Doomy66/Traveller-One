@@ -300,9 +300,21 @@ function worldInfo(u: Universe, w: World): string {
 function refuel(w: World, key?: string): string {
   const u = universe!, date = game!.date, { system } = systemOfWorld(u, w, date), bodies = jumpTargets(u, w, date);
   const at = key === undefined ? bodies : [bodyByKey(bodies, key)].filter((b): b is NonNullable<typeof b> => !!b);
-  const has = new Set(at.flatMap((b) => fuelAt(b, system, portFeature(w)?.lacks)));
-  if (has.has("Refined")) return "Refined";
-  return (["Unrefined", "Wild Refuelling", "Gas Giant"] as const).filter((x) => has.has(x)).join(", ") || "No Fuel";
+  const lacks = portFeature(w)?.lacks;
+  const has = new Set(at.flatMap((b) => fuelAt(b, system, lacks)));
+  const here = has.has("Refined") ? "Refined" : (["Unrefined", "Wild Refuelling", "Gas Giant"] as const).filter((x) => has.has(x)).join(", ") || "No Fuel";
+  if (key === undefined || has.has("Refined")) return here;
+  // Aimed at one body: what the rest of the system offers, and where, so a gas giant past the main world isn't missed.
+  const where = new Map<string, string[]>();
+  for (const b of bodies) {
+    if (at.includes(b)) continue;
+    for (const f of fuelAt(b, system, lacks)) if (!has.has(f)) where.set(f, [...(where.get(f) ?? []), b.name]);
+  }
+  const named = (n: string[]) => n.length > 2 ? `${n.slice(0, 2).join(", ")} and ${n.length - 2} more` : n.join(" and ");
+  const others = (["Refined", "Unrefined", "Wild Refuelling", "Gas Giant"] as const).filter((f) => where.has(f)).map((f) => `${f} (${named(where.get(f)!)})`);
+  const unscooped = !SHIP.fuelScoops && bodies.some((b) => b.kind === "giant") ? "a gas giant, but no fuel scoops to skim it" : "";
+  const elsewhere = [...others, ...(unscooped ? [unscooped] : [])].join(", ");
+  return elsewhere ? `${here} · elsewhere in the system: ${elsewhere}` : here;
 }
 
 // ---- Astrogation ---------------------------------------------------------
