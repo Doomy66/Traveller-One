@@ -22,7 +22,7 @@ import { addDays, addTask, now, writeGame, type GameState } from "./game";
 import { dayOf } from "./universe";
 import { SHIP, type Ship } from "./ship";
 import type { CrewMember } from "./crew";
-import { bestHand, chance as odds, type Hand, type Way } from "./skills";
+import { bestHand, chance as odds, handDMs, skillCheck, UNTRAINED, type DM, type Hand, type Way } from "./skills";
 import { readSettings } from "./settings";
 import { spanD } from "./rules";
 import { storedCrew } from "./looks";
@@ -291,11 +291,41 @@ export function hoursText(hours: number): string {
   return [h ? `${h} hour${h === 1 ? "" : "s"}` : "", m ? `${m} minute${m === 1 ? "" : "s"}` : ""].filter(Boolean).join(" ");
 }
 
-/** The DM a repair is rolled with: the repairer's skill and EDU, an awkward ship's quirk, and the crew's morale. */
-function repairDM(g: GameState, r: ReturnType<typeof repairerFor>): number {
+/**
+ * The DMs a repair is rolled with, named: the repairer's skill (as it counts for the job) and characteristic, an
+ * awkward ship's quirk, the crew's morale, and Auto-Repair. The hull's patching takes only the skill, the
+ * characteristic and the morale.
+ */
+export function repairDMs(g: GameState, r: ReturnType<typeof repairerFor>, hull = false): DM[] {
+  const hand = handDMs(r.hand).map((d, i) => (i === 0 && r.who ? { ...d, label: r.hand.level <= UNTRAINED ? `${r.label} untrained` : r.label } : d));
   // Auto-Repair with repair drones aboard (Core p161): its level as a DM to the repair.
-  const auto = SHIP.repairDrones ? runningSoftware(g).autoRepair ?? 0 : 0;
-  return r.hand.dm + ((g.ship.quirks ?? []).includes("repairs") ? -1 : 0) + moraleDM(g) + auto;
+  const auto = !hull && SHIP.repairDrones ? runningSoftware(g).autoRepair ?? 0 : 0;
+  return [...hand,
+    { label: "awkward to repair (quirk)", dm: !hull && (g.ship.quirks ?? []).includes("repairs") ? -1 : 0 },
+    { label: "crew unpaid", dm: moraleDM(g) },
+    { label: "Auto-Repair", dm: auto }];
+}
+
+/** The DM a repair is rolled with, all told. */
+export function repairDM(g: GameState, r: ReturnType<typeof repairerFor>, hull = false): number {
+  return repairDMs(g, r, hull).reduce((t, d) => t + d.dm, 0);
+}
+
+/** DMs as a check's working: "+4 Engineer (j-drive) +1 EDU −1 crew unpaid". The skill is always given, at 0 too. */
+function dmsText(dms: readonly DM[]): string {
+  return dms.filter((d, i) => i === 0 || d.dm !== 0).map((d) => `${d.dm >= 0 ? "+" : "−"}${Math.abs(d.dm)} ${d.label}`).join(" ");
+}
+
+/** For Engineering: who would do a repair, and with what. "Sparky: +4 Engineer (j-drive) +1 EDU = DM +5". */
+export function repairerText(g: GameState, crew: readonly CrewMember[], kind: FaultKind | "hull"): string {
+  const r = repairerFor(crew, kind), dms = repairDMs(g, r, kind === "hull"), dm = dms.reduce((t, d) => t + d.dm, 0);
+  return `${r.who?.name ?? "Nobody aboard"}: ${dmsText(dms)} = DM ${dm >= 0 ? "+" : "−"}${Math.abs(dm)}`;
+}
+
+/** A check's full working for the log: "Repairing the jump drive (Sparky): 2D 7 +4 Engineer (j-drive) +1 EDU = 12 vs 8+, success (Effect +4)". */
+function rollText(name: string, roll: number, target: number, dms: readonly DM[]): { text: string; effect: number } {
+  const c = skillCheck(name, roll, target, [...dms]);
+  return { text: `${name}: 2D ${roll} ${dmsText(dms)} = ${c.total} vs ${target}+, ${c.success ? "success" : "failure"} (Effect ${c.effect >= 0 ? "+" : ""}${c.effect})`, effect: c.effect };
 }
 
 /**
@@ -325,22 +355,24 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   const d = dice(g.ship.crewSeed, faultId, "repair", attempt);
   // 1D hours, as a span of time (rules.ts spanD), seeded like the roll.
   const hours = spanD(1, rng(g.ship.crewSeed, faultId, "repair-time", attempt));
-  // An older ship's quirk can make it awkward to repair (shipyard.ts).
-  const effect = d(2) + repairDM(g, r) - 8;
   const name = r.who?.name ?? "Nobody";
   const label = `Repairing the ${FAULT_NAME[f.kind]}`;
+  // The whole check in the log: who, the skill as it counts for the job, the characteristic and every DM (an older
+  // ship's quirk, the crew's morale, Auto-Repair). The HUD shows it without the dice when the setting says so.
+  const c = rollText(`${label} (${name})`, d(2), 8, repairDMs(g, r));
+  const effect = c.effect;
   const span = hoursText(hours);
   const text = `${name} is on it: ${span}. The bridge HUD can fast-forward; the outcome goes in the log.`;
   if (effect < 0) {
-    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${name} spent ${span} on the ${FAULT_NAME[f.kind]} and could not fix it (${r.label} check failed by ${-effect}).` }), text };
+    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${c.text}: ${name} spent ${span} on it and could not fix it.` }), text };
   }
   // The worse the damage, the more parts it takes: Severity past the first counts against the Effect (Core p159).
   const need = sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1));
   if (need > g.ship.spares) {
-    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${name} found the fault in the ${FAULT_NAME[f.kind]}, but mending it needs ${need} t of spare parts and the ship had ${Math.floor(g.ship.spares * 10 + 1e-6) / 10} t.` }), text };
+    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${c.text}: ${name} found the fault, but mending it needs ${need} t of spare parts and the ship had ${Math.floor(g.ship.spares * 10 + 1e-6) / 10} t.` }), text };
   }
   return { g: addTask(g, { label, hours, hud: true, repairing: faultId, fixFault: faultId, spares: -need,
-    log: `${g.date} ${name} repaired the ${FAULT_NAME[f.kind]} in ${span}${need ? `, using ${need} t of spares` : ", a clean job that needed no spares"}.` }), text };
+    log: `${g.date} ${c.text}: ${name} repaired it in ${span}${need ? `, using ${need} t of spares` : ", a clean job that needed no spares"}.` }), text };
 }
 
 /** Hull points lost. */
@@ -359,10 +391,13 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
   if (g.ship.spares <= 0) return { g, text: "No spare parts to patch the hull with." };
   const r = repairerFor(crew, "hull");
   const d = dice(g.ship.crewSeed, g.date, "hull", attempt);
+  const dms = repairDMs(g, r, true), dm = repairDM(g, r, true);
   let fixed = 0, used = 0, hours = 0, short = false;
+  const rolls: string[] = [];
   for (let i = 0; i < lost; i++) {
     hours++;
-    const effect = d(2) + r.hand.dm + moraleDM(g) - 6;
+    const roll = d(2), effect = roll + dm - 6;
+    rolls.push(`2D ${roll} = ${roll + dm}${effect < 0 ? " failed" : ""}`);
     if (effect < 0) continue;
     const need = sparesFor(effect);
     if (need > g.ship.spares - used + 1e-9) { short = true; break; }
@@ -370,8 +405,9 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
     fixed++;
   }
   const who = r.who?.name ?? "Nobody";
+  // Every hour's roll in the log, with who made them and their DMs; the HUD drops the bracket when it hides the dice.
   return { g: addTask(g, { label: "Patching the hull", hours, hud: true, condition: fixed / SHIP.hullPoints, spares: -used,
-    log: `${g.date} ${who} patched ${fixed} of ${lost} hull points in ${hours} h, using ${used ? `${used} t of spares` : "no spares"}${short ? "; the spares ran short" : ""}.` }),
+    log: `${g.date} ${who} patched ${fixed} of ${lost} hull points in ${hours} h, using ${used ? `${used} t of spares` : "no spares"}${short ? "; the spares ran short" : ""} (a Routine (6+) check an hour a point, ${dmsText(dms)}: ${rolls.join(", ")}).` }),
     text: `${who} is patching the hull: ${hours} hour${hours === 1 ? "" : "s"}.` };
 }
 
