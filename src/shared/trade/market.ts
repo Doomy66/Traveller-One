@@ -18,7 +18,7 @@
  *   Trader's route numbers as the referee's DM; they are delivered and paid
  *   for automatically on arrival at the destination's starport.
  */
-import { atStarport, baseInspectionDM } from "../bases";
+import { atStarport } from "../bases";
 import { bodiesFor } from "../bases";
 import { seededRandom } from "@chargen/engine/dice";
 import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "../universe";
@@ -843,8 +843,8 @@ export function trafficControl(g: GameState, u: Universe): { log: string; hold: 
   if (!here || !"ABCD".includes(here.uwp.charAt(0).toUpperCase())) return null;
   const t = trafficOf(u, here);
   const d = dice(g.at, g.date, g.hour.toFixed(3), "traffic control");
-  // A naval base present: DM+1 to being inspected (High Guard p128, bases.ts).
-  const tc = d.roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0) + baseInspectionDM(here);
+  // A naval base's DM+1 is rolled at the base's own station, not here (bases.ts, contraband.ts navalInspection).
+  const tc = d.roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0);
   if (tc <= 8) return { log: `${here.name} traffic control cleared us straight in.`, hold: 0, customs: false };
   if (tc <= 10) {
     const hold = Math.max(0.25, Math.round(d.roll(1) / 2 * 4) / 4);

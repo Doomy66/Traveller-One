@@ -51,6 +51,7 @@
  *   or exile.
  */
 import { parsecs, type Universe, type World } from "../universe";
+import { baseInspectionDM } from "../bases";
 import { addDays, addTask, fastForwardTo, inspectionBlock, type Court, type GameState, type Lot, type Sentence } from "../game";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
 import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, periodOf, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect } from "./market";
@@ -530,6 +531,26 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   const c = courtCase(g, w, `${who} searched the ship on arrival at ${w.name}`, d, r.lots);
   log.push(`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`);
   return { log, court: c.court, seize: c.seize, ...(hours ? { searchHours: hours } : {}) };
+}
+
+/**
+ * Docking at a naval base's station (the user's ruling, 2026-11-27): the base's traffic control rolls as a
+ * starport's does (market.ts trafficControl: 2D, 11+ inspected, DM+2 for a black-listed ship) with High Guard
+ * p127's DM+1 for a naval base (bases.ts baseInspectionDM). Inspected, the Navy goes through the ship (the customs
+ * task, 1D+1 hours) and searches it for what the world bans, the world's court hearing what they find. The port's
+ * own police and watch lists stay at the starport (arrivalLaw).
+ */
+export function navalInspection(g: GameState, u: Universe, station: string): { log: string; customs: boolean; law?: NonNullable<import("../travel").Trip["law"]> } {
+  const w = u.byHex.get(g.at);
+  if (!w) return { log: "", customs: false };
+  const d = dice(g.at, g.date, g.hour.toFixed(3), "naval inspection");
+  const roll = d.roll(2) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0) + baseInspectionDM(w);
+  if (roll < 11) return { log: `${station} cleared us in to dock.`, customs: false };
+  const log = `${station} cleared us in to dock, for an inspection by the Navy.`;
+  const r = search(g, w, 0, d);
+  if (!r.found) return { log, customs: true, ...(contrabandAboard(g, w).length ? { law: { log: [`The Navy searched the ship and ${r.text}.`] } } : {}) };
+  const c = courtCase(g, w, `The Navy searched the ship on docking at ${station}`, d, r.lots);
+  return { log, customs: true, law: { log: [`The Navy searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`], court: c.court, seize: c.seize } };
 }
 
 /** What a search that found something missed, stowed out of sight: " They missed the 4 t of ... in the hidden compartments." */

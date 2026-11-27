@@ -44,7 +44,7 @@ import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
 import {
-  arrivalLaw, departureLaw, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
+  arrivalLaw, navalInspection, departureLaw, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
   briber, fixerBriber, doctorable, doctorLists, arrangePolice, arrangedAt, policeCost, bribeLawDM, DOCTORING, ARRANGING,
   fixerAt, lookForSupplier, searchParty, streetwiseOf, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, FIXER, portSupplierDM, supplierTries, supplierDM,
@@ -1315,7 +1315,10 @@ function piloting(): () => void {
         if (atBaseStation(to)) {
           const a = baseAccess(gNow, here, to.body, crew);
           if (!a.ok) { showMessage(`${bodyAt(to, bodies).name}: ${a.why}.`); return; }
-          trip = { ...trip, tcLog: `${bodyAt(to, bodies).name} cleared us in to dock, on the word of ${a.by}.` };
+          // A naval base's own traffic control may have the Navy inspect her (contraband.ts navalInspection).
+          const ni = to.body === "naval" ? navalInspection(gNow, u, bodyAt(to, bodies).name) : null;
+          trip = { ...trip, tcLog: (ni?.log ?? `${bodyAt(to, bodies).name} cleared us in to dock.`).replace(/ to dock/, ` to dock, on the word of ${a.by}`),
+            ...(ni?.customs ? { customs: true } : {}), ...(ni?.law ? { law: ni.law } : {}) };
         }
         // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
         else if (to.mode === "docked" || (to.mode === "landed" && !to.site && portOf(bodyAt(to, bodies)))) {
