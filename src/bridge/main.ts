@@ -14,6 +14,7 @@ import type { BridgeLayout } from "./layout";
 import { seatCrew } from "./seated";
 import { makePeople } from "./people";
 import { ping, pingFor, stoppedHere } from "./ping";
+import { deathsIn, showDeaths, type Known } from "./obituary";
 import { merging } from "./merge";
 import { mortgageState, payMortgage } from "../shared/mortgage";
 import { storedCrew, seatsFor, roleStation, type Person } from "../shared/looks";
@@ -836,7 +837,18 @@ async function main(): Promise<void> {
     onGame(apply);
     // A ping when the HUD brings damage or a fast-forward stops short (ping.ts): played here on the bridge only.
     let heard = latest;
-    onGame((g) => { if (pingFor(heard, g)) ping(); heard = g; });
+    // Everyone seen aboard this session, kept past their death: the crew store drops the dead before the log says so.
+    const known = new Map<string, Known>();
+    const remember = () => { for (const m of storedCrew(latest.ship.crewSeed) as unknown as Known[]) known.set(m.name, m); };
+    remember();
+    window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) remember(); });
+    onGame((g) => {
+      if (pingFor(heard, g)) ping();
+      // A death: a notice with the details (obituary.ts), not just the ping.
+      const d = deathsIn(heard, g);
+      if (d.deaths.length) showDeaths(d.deaths, d.after, known, `${describe(g.ship.loc, systemFor(g).bodies)}${u.byHex.get(g.at) ? `, ${u.byHex.get(g.at)!.name} system` : ""}`);
+      heard = g;
+    });
     grow(latest);
     onGame(grow);
     // The crew in their chairs, and again whenever the terminal changes them.
