@@ -146,10 +146,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li>Each starport has its own brokers and prices. You can hire a local broker for a better deal, at a cut of
         every deal.</li>
         <li><b>Freight and mail:</b> contracts to the worlds a jump away, paid on delivery. Freight is due within
-        three weeks; mail must be taken all or none. Deliver late or dump it, and the shippers remember.</li>
+        three weeks; mail must be taken all or none. Loading takes 10D minutes. Deliver late or dump it, and the
+        shippers remember.</li>
         <li><b>Passengers:</b> high and middle passage need a stateroom each and enough stewards; basic passengers
-        double up or bed down in the hold; low passengers go in low berths. Good service builds the ship's name with
-        passengers, and late arrivals or poor service cost it.</li>
+        double up or bed down in the hold; low passengers go in low berths. Boarding them takes 1D hours. Good service
+        builds the ship's name with passengers, and late arrivals or poor service cost it.</li>
         <li><b>The starport:</b> some ports have a feature of their own for good (a trade nexus, a freeport, a passenger
         or industrial port, one short of a service...), listed with the port's details. Some have something going on
         for the four-week period (a boom, a traffic surge, a clampdown, piracy in the region...), shown on Broker while

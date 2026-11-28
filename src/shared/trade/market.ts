@@ -754,9 +754,11 @@ export function board(g: GameState, here: World, route: Route, want: Record<Pass
   const fares = groups.reduce((s, x) => s + x.fare, 0);
   const support = PASSAGES.reduce((s, p) => s + n[p] * PASSENGER_LIFE_SUPPORT[p], 0);
   const who = groups.map((x) => `${x.count} ${x.passage}`).join(", ");
-  return { ...g, ship: { ...g.ship, market, credits: g.ship.credits + fares - support,
+  // Boarding takes 1D hours (a house rule, the user's, 28 November 2026: the book gives no time; as long as a deal).
+  return addTask({ ...g, ship: { ...g.ship, market, credits: g.ship.credits + fares - support,
     passengers: [...(g.ship.passengers ?? []), ...groups],
-    log: logged(g, `Boarded ${who} for ${route.to.name}: fares Cr${fares.toLocaleString()}, less Cr${support.toLocaleString()} life support.`) } };
+    log: logged(g, `Boarded ${who} for ${route.to.name}: fares Cr${fares.toLocaleString()}, less Cr${support.toLocaleString()} life support.`) } },
+    { label: `Boarding passengers for ${route.to.name}`, hours: spanD(1) });
 }
 
 /** The market record of freight tons taken from here to there this period. */
@@ -781,8 +783,10 @@ export function loadFreight(g: GameState, here: World, route: Route, freightTons
     added.push({ kind: "mail", id: route.mail.id, tons: mailTons, containers: route.mail.containers, from: here.at, to: route.to.at, fee: route.mail.fee });
     market[`taken|${route.mail.id}`] = 1;
   }
-  return { ...g, ship: { ...g.ship, market, hold: [...g.ship.hold, ...added],
-    log: logged(g, `Loaded ${tons} t for ${route.to.name}${mail && route.mail ? ", with the mail" : ""}.`) } };
+  // Loading takes 10D minutes, the mail with it (a house rule, the user's, 28 November 2026: the book gives no time).
+  return addTask({ ...g, ship: { ...g.ship, market, hold: [...g.ship.hold, ...added],
+    log: logged(g, `Loaded ${tons} t for ${route.to.name}${mail && route.mail ? ", with the mail" : ""}.`) } },
+    { label: `Loading ${ft ? "freight" : "the mail"} for ${route.to.name}`, hours: spanD(10) / 60 });
 }
 
 /** How long a let-down shipper (three months), or the post office (a year), remembers. */
