@@ -61,7 +61,7 @@ import { SHARE_CR, syncPooled, holdingOf, worth, pooledShares, crewPooledShares,
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
-import { fuelPlanFor, plotFuelledCourse, ROUTE_TARGET_KEY } from "../shared/route";
+import { fuelPlanFor, plotFuelledCourse, routeStopsOf, ROUTE_TARGET_KEY } from "../shared/route";
 import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, runningSoftware, setSoftwareOn, SOFTWARE_DOES, ownedOf, type ForSale } from "../shared/software";
 import { fitOf, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
@@ -2513,12 +2513,16 @@ function comms(): () => void {
     } else if (el.id === "ask-round") {
       // Asking round (patrons.ts): rolled now, known when the 1D hours are up; a rumour heard goes up on the HUD.
       const g0 = game!, hand = workHand(crew), tries = workTries(g0, here);
-      const seed = `${g0.ship.crewSeed}|${here.at}|${g0.date}|${g0.hour.toFixed(3)}|ask`;
+      // The tries this month in the seed: two asks queued at the same hour (the clock not yet moved on) gave the same
+      // seed, and two patrons the same id, so taking one took the other's job (Rhea Strand's for Corin Dellacroix's).
+      const seed = `${g0.ship.crewSeed}|${here.at}|${g0.date}|${g0.hour.toFixed(3)}|ask${tries ? `|${tries}` : ""}`;
       const bdm = baseWorkDM(g0, crew), station = dockedBase(g0);
       const c = check(`Asking round at ${here.name}${station ? ` ${station === "naval" ? "naval" : "scout"} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : [])]);
       const r = c.success ? rumourAt(u, g0, here, seed) : null;
       // At a naval base, Naval Intelligence; at a scout base, a Scout Service survey; else the startown's patrons.
-      const p = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed) : patronAt(u, g0, here, seed, station === "scout");
+      // Half their jobs go somewhere on the route plotted, if there is one (patrons.ts onRoute).
+      const route = c.success && c.effect >= 2 ? routeStopsOf(u, g0, astroTarget) : [];
+      const p = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, station === "scout", route);
       const key = `${here.at}|${Math.floor(dayOf(g0.date) / CONTACT_DAYS)}`;
       const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : ""].filter(Boolean).join(" ")}.`;
       act(() => addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
@@ -2557,6 +2561,8 @@ function comms(): () => void {
       : "";
     const today = dayOf(g.date), rooms = berthsOf(g, crew).freeRooms;
     const scannedSince = (seed: string | undefined, since: string) => !!seed && (g.ship.scans ?? []).some((x) => x.seed === seed && x.ok && dayOf(x.date) >= dayOf(since));
+    // A system on the route (the course plotted, or the system picked in Astrogation): its name in green.
+    const onRoute = new Set(routeStops.map((w) => w.at));
     const patrons = patronsNow(g).sort((a, b) => Number(!!b.taken && !b.done) - Number(!!a.taken && !a.done) || dayOf(b.met) - dayOf(a.met));
     const ended = { paid: `<span class="gain">Done and paid.</span>`, late: `<span class="loss">Done late: unpaid.</span>`, betrayed: `<span class="loss">It was a trap.</span>`, lost: `<span class="loss">Lost: unpaid.</span>` };
     const patronHtml = patrons.map((p) => {
@@ -2566,11 +2572,12 @@ function comms(): () => void {
         : p.taken ? `<span class="${late ? "loss" : ""}">Taken ${p.taken}; due ${p.due}${late ? ": late, unpaid" : ""}.</span>${m.kind === "survey" ? ` ${scannedSince(m.seed, p.taken) ? `Scanned: report back at ${esc(p.where)}.` : `Make a Detailed Scan of ${esc(m.toName)} (Sensors).`}` : ""}`
         : g.at === p.at ? `<button type="button" class="small" data-takejob="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Take the job</button> <button type="button" class="small" data-declinejob="${esc(p.id)}">Turn it down</button>${why ? ` <span class="m">${esc(why)}.</span>` : ""}`
         : `<span class="m">The offer stands at ${esc(p.where)} until ${p.until}.</span>`;
-      return `<div class="contact"><b>${esc(p.who)}</b><span class="m">${esc(p.title)}, met at ${esc(p.where)} ${p.met}</span><p>${esc(missionText(p))}.</p><p>${status}</p></div>`;
+      // A job to a system on the route: its name in green, as a rumour's is.
+      const text = esc(missionText(p)), to = esc(m.toName), at = text.indexOf(to);
+      const job = onRoute.has(m.to) && at >= 0 ? `${text.slice(0, at)}<span class="on-route" title="On your route">${to}</span>${text.slice(at + to.length)}` : text;
+      return `<div class="contact"><b>${esc(p.who)}</b><span class="m">${esc(p.title)}, met at ${esc(p.where)} ${p.met}</span><p>${job}.</p><p>${status}</p></div>`;
     }).join("");
     const rumours = (g.ship.rumours ?? []).filter((r) => !r.until || dayOf(r.until) >= today);
-    // A rumour about a system on the route (the course plotted, or the system picked in Astrogation): its name in green.
-    const onRoute = new Set(routeStops.map((w) => w.at));
     const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b${onRoute.has(r.about) ? ` class="on-route" title="On your route"` : ""}>${esc(u.byHex.get(r.about)?.name ?? r.about)}${onRoute.has(r.about) ? ` <span class="m">on your route</span>` : ""}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
     return `${atStation("comms")}
       <h3>Here</h3>${met || `<p class="note">${trading ? "No black market contact made here yet." : station ? `None at a ${esc(stationName.toLowerCase())}.` : "None: only in port."}</p>`}

@@ -6,6 +6,7 @@
  * The date is PlanetHex's imperial date, the one its systems are laid out
  * for; the hour is the game's own, so bodies move as the hours pass.
  */
+import { repairJobs } from "./repairs";
 import { basesAt, bodiesFor } from "./bases";
 import { bodyByKey } from "./bodies";
 import { hexDistance, parseSectorHex } from "@planethex/location";
@@ -113,6 +114,14 @@ export interface Task {
   log?: string;
   /** Its outcome rests on a crew member's check (a repair, a skim): its log line goes up on the bridge HUD when it ends (withHud). */
   hud?: boolean;
+  /** A search or customs inspection on arrival (contraband.ts): what it found, logged and on the HUD when it ends, and any seizure and court case. */
+  found?: { log: string[]; court?: Court; seize?: (string | number)[] };
+}
+
+/** The hold less what the law seized: by good and where it was stowed (a number: an older save's, by good alone). */
+function seized(hold: Lot[], seize: readonly (string | number)[] | undefined): Lot[] {
+  const s = new Set(seize ?? []);
+  return s.size ? hold.filter((l) => !(l.kind === "goods" && (s.has(`${l.d66}|${l.hidden ?? "hold"}`) || s.has(l.d66)))) : hold;
 }
 
 export interface Busy {
@@ -509,7 +518,9 @@ export function readGame(): GameState | null {
     if (!held.loc) ship.loc = held.place === "jumpPoint" ? { mode: "clear", body: "main" } : { mode: "orbit", body: "main" };
     delete (ship as { place?: string }).place;
     syncPause(ship.pausedAt);
-    return { at: s.at, date: s.date, hour: typeof s.hour === "number" ? s.hour : 0, ship };
+    // Patrons that shared an id, and the job that took at Nyma (repairs.ts).
+    const fixed = repairJobs(ship, s.date, addDays);
+    return { at: s.at, date: s.date, hour: typeof s.hour === "number" ? s.hour : 0, ship: fixed };
   } catch {
     return null;
   }
@@ -739,7 +750,9 @@ function scansAfter(ship: ShipState, done: readonly Task[], date: string): Pick<
 }
 
 /** Customs going through the ship on arrival, and the port police searching her (contraband.ts arrivalLaw). */
-export const CUSTOMS = "Customs inspection", POLICE_SEARCH = "Searched by the port police";
+export const CUSTOMS = "Customs inspection", POLICE_SEARCH = "Port police searching the ship";
+/** The search's label in a save from before it was put in the present tense, still under way there. */
+const POLICE_SEARCH_OLD = "Searched by the port police";
 
 /**
  * Customs or the port police going through the ship (house rule, the user's): until they are done she can't leave (a
@@ -750,7 +763,7 @@ export function underInspection(g: GameState): string | null {
   const b = g.ship.busy;
   if (!b) return null;
   const h = busyHours(b);
-  const t = b.tasks.find((k) => (k.label === CUSTOMS || k.label === POLICE_SEARCH) && k.startH + k.hours > h + 1e-6);
+  const t = b.tasks.find((k) => (k.label === CUSTOMS || k.label === POLICE_SEARCH || k.label === POLICE_SEARCH_OLD) && k.startH + k.hours > h + 1e-6);
   return t ? (t.label === CUSTOMS ? "Customs are" : "The port police are") : null;
 }
 
@@ -839,13 +852,18 @@ export function settled(g: GameState): GameState | null {
     const at = rest.length ? g : later(g, Math.max(...b.tasks.map((k) => k.startH + k.hours)));
     const fixed = new Set([...done.map((k) => k.fixFault), ...done.flatMap((k) => k.fixFaults ?? [])].filter(Boolean));
     const plot = [...done].reverse().find((k) => k.plot)?.plot;
+    // A search on arrival over: what it found, and any seizure and case for the court.
+    const found = done.flatMap((k) => k.found?.log ?? []), seize = done.flatMap((k) => k.found?.seize ?? []);
+    const court = done.find((k) => k.found?.court)?.found?.court;
     const results: Partial<ShipState> = {
       fuel: Math.min(SHIP.fuelCapacity, at.ship.fuel + sum((k) => k.fuel)),
       unrefined: Math.max(0, (at.ship.unrefined ?? 0) + sum((k) => k.unrefined)),
       spares: Math.max(0, Math.round((g.ship.spares + sum((k) => k.spares)) * 10) / 10),
       condition: Math.min(1, g.ship.condition + sum((k) => k.condition)),
       faults: (g.ship.faults ?? []).filter((f) => !fixed.has(f.id)),
-      log: [...done.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500),
+      log: [...found.map((l) => `${at.date} ${l}`).reverse(), ...done.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500),
+      ...(court ? { court } : {}),
+      ...(seize.length ? { hold: seized(g.ship.hold, seize) } : {}),
       ...(plot ? { plot } : {}),
       ...scansAfter(g.ship, done, at.date),
       ...(done.some((k) => k.unstick) ? { stuck: false } : {}),
@@ -853,7 +871,7 @@ export function settled(g: GameState): GameState | null {
       ...markAfter(g.ship.mark, done),
     };
     // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
-    const hudDone = [...done.filter((k) => k.hud && k.log).map((k) => k.log!), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : []))];
+    const hudDone = [...done.filter((k) => k.hud && k.log).map((k) => k.log!), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found];
     const shown = (s: GameState) => (hudDone.length ? withHud(s, hudDone, true) : s);
     if (rest.length) return shown({ ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } });
     const { busy: _done, ...ship } = at.ship;
@@ -874,23 +892,28 @@ export function settled(g: GameState): GameState | null {
   if (t.tcLog) log = [`${moved.date} ${t.tcLog}`, ...(log ?? [])].slice(0, 500);
   // The law on arrival (trade/contraband.ts): checked, searched, and anything found seized for the court.
   if (t.law) log = [...t.law.log.map((l) => `${moved.date} ${l}`).reverse(), ...(log ?? [])].slice(0, 500);
-  const seize = new Set(t.law?.seize ?? []);
-  // By good and where it was stowed (a number: an older save's, by good alone).
-  const hold = seize.size ? ship.hold.filter((l) => !(l.kind === "goods" && (seize.has(`${l.d66}|${l.hidden ?? "hold"}`) || seize.has(l.d66)))) : ship.hold;
+  // What a search finds waits for its end (the search's or customs' task, below); with neither, it is known now.
+  const searching = !!t.law?.searchHours || !!t.customs;
+  const found = t.law && (t.law.after?.length || t.law.court) ? { log: t.law.after ?? [], ...(t.law.court ? { court: t.law.court } : {}), ...(t.law.seize?.length ? { seize: t.law.seize } : {}) } : undefined;
+  const now = found && !searching ? found : undefined;
+  if (now) log = [...now.log.map((l) => `${moved.date} ${l}`).reverse(), ...(log ?? [])].slice(0, 500);
+  const hold = seized(ship.hold, now?.seize);
   const condition = t.damage ? Math.max(0, ship.condition - t.damage / SHIP.hullPoints) : ship.condition;
   // Lifting off leaves any tilt behind; a wild landing may leave her tilted, stuck, and the crew hurt (landing.ts).
   const { tilt: _tilt, stuck: _stuck, ...rest } = ship;
   const ground = t.to.mode === "landed" ? { ...(w?.tilt ? { tilt: w.tilt } : {}), ...(w?.stuck ? { stuck: true } : {}),
     ...(w?.hurtDice ? { hurt: { dice: w.hurtDice, how: `in the landing (${w.text})` } } : {}) } : {};
-  let arrived: GameState = { ...moved, ship: { ...rest, ...ground, loc: t.to, condition, log, hold, ...(t.law?.court ? { court: t.law.court } : {}) } };
+  let arrived: GameState = { ...moved, ship: { ...rest, ...ground, loc: t.to, condition, log, hold, ...(now?.court ? { court: now.court } : {}) } };
   // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.
   arrived = withHud(arrived, [
     ...(t.check ? [checkLine] : []),
     ...(t.law?.log ?? []),
+    ...(now?.log ?? []),
   ], true);
-  if (t.law?.searchHours) arrived = addTask(arrived, { label: POLICE_SEARCH, hours: t.law.searchHours });
+  const pending = found && searching ? { found } : {};
+  if (t.law?.searchHours) arrived = addTask(arrived, { label: POLICE_SEARCH, hours: t.law.searchHours, ...pending });
   // Customs inspect the ship once it is in: the ship can't leave until they are done, and nothing comes off her (underInspection).
-  return t.customs ? addTask(arrived, { label: CUSTOMS, hours: 1 + dice(1) }) : arrived;
+  return t.customs ? addTask(arrived, { label: CUSTOMS, hours: 1 + dice(1), ...(t.law?.searchHours ? {} : pending) }) : arrived;
 }
 
 /** A dangerous cargo in jump (patrons.ts): 1D hull points on 2D of 2, else 0; seeded by the jump's own seed. */
@@ -903,7 +926,14 @@ function jumpHazard(seed: number): number {
 /** Asking round done (patrons.ts): the rumour heard (newest first, 12 kept) and the patron met. */
 function heardAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> {
   const rumours = done.flatMap((k) => (k.heard?.rumour ? [k.heard.rumour] : []));
-  const patrons = done.flatMap((k) => (k.heard?.patron ? [k.heard.patron] : []));
+  // Each patron's id unique: takeJob finds the job by it, so two alike would take one job with the other's terms.
+  const ids = new Set((ship.patrons ?? []).map((p) => p.id));
+  const patrons = done.flatMap((k) => (k.heard?.patron ? [k.heard.patron] : [])).map((p) => {
+    let id = p.id;
+    for (let n = 2; ids.has(id); n++) id = `${p.id}#${n}`;
+    ids.add(id);
+    return id === p.id ? p : { ...p, id };
+  });
   return { ...(rumours.length ? { rumours: [...rumours, ...(ship.rumours ?? [])].slice(0, 12) } : {}),
     ...(patrons.length ? { patrons: [...(ship.patrons ?? []), ...patrons] } : {}) };
 }

@@ -518,19 +518,20 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
     const t = better(bestAt(crew, "Admin", ["EDU"]), bestAt(crew, "Streetwise", ["INT"]));
     // An Advisory: explaining ourselves is harder (DM-1 to -4).
     if (d.roll(2) + t.dm - advisoryDM(g, w) >= 8) log.push(`${w.name}'s police checked the ship on approach; ${t.m?.name ?? "the captain"}'s ${t.skill} satisfied them.`);
-    else { log.push(`${w.name}'s police checked the ship on approach and weren't satisfied: they searched it.`); searched = true; }
+    else { log.push(`${w.name}'s police checked the ship on approach and weren't satisfied: they are searching it.`); searched = true; }
   }
   if (!searched) return log.length ? { log } : undefined;
   const hours = customs ? 0 : d.roll(1) + 1;
   const who = customs ? "Customs" : "The police";
   const r = search(g, w, sec.searchDM + tighter(g, w), d);
+  // What the search turns up is known when it is over (game.ts settled), not as it starts.
   if (!r.found) {
-    if (contrabandAboard(g, w).length || !customs) log.push(`${who} searched the ship and ${r.text}.`);
-    return { log, ...(hours ? { searchHours: hours } : {}) };
+    const after = contrabandAboard(g, w).length || !customs ? [`${who} searched the ship and ${r.text}.`] : [];
+    return { log, ...(after.length ? { after } : {}), ...(hours ? { searchHours: hours } : {}) };
   }
   const c = courtCase(g, w, `${who} searched the ship on arrival at ${w.name}`, d, r.lots);
-  log.push(`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`);
-  return { log, court: c.court, seize: c.seize, ...(hours ? { searchHours: hours } : {}) };
+  const after = [`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`];
+  return { log, after, court: c.court, seize: c.seize, ...(hours ? { searchHours: hours } : {}) };
 }
 
 /**
@@ -548,9 +549,9 @@ export function navalInspection(g: GameState, u: Universe, station: string): { l
   if (roll < 11) return { log: `${station} cleared us in to dock.`, customs: false };
   const log = `${station} cleared us in to dock, for an inspection by the Navy.`;
   const r = search(g, w, 0, d);
-  if (!r.found) return { log, customs: true, ...(contrabandAboard(g, w).length ? { law: { log: [`The Navy searched the ship and ${r.text}.`] } } : {}) };
+  if (!r.found) return { log, customs: true, ...(contrabandAboard(g, w).length ? { law: { log: [], after: [`The Navy searched the ship and ${r.text}.`] } } : {}) };
   const c = courtCase(g, w, `The Navy searched the ship on docking at ${station}`, d, r.lots);
-  return { log, customs: true, law: { log: [`The Navy searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`], court: c.court, seize: c.seize } };
+  return { log, customs: true, law: { log: [], after: [`The Navy searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`], court: c.court, seize: c.seize } };
 }
 
 /** What a search that found something missed, stowed out of sight: " They missed the 4 t of ... in the hidden compartments." */

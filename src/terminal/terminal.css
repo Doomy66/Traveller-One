@@ -146,7 +146,7 @@ td.num { text-align: right; font-family: Consolas, monospace; }
 .side .contact p .m { display: inline; }
 .side .contact.rumour b { color: #ffd479; padding-right: 22px; }
 /* A rumour about a system on the route (route.ts routeStopsOf): its name in green. */
-.side .contact.rumour b.on-route { color: #7dffb0; }
+.side .contact.rumour b.on-route, .side .contact .on-route { color: #7dffb0; }
 .side .contact.rumour { position: relative; }
 .side .contact .forget { position: absolute; top: -2px; right: 0; background: none; border: 0; padding: 0 4px; color: var(--dim); font-size: 16px; line-height: 1; cursor: pointer; }
 .side .contact .forget:hover { color: #ff6b6b; }
