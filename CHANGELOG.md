@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2, 2026-11-28
+
+- **Boarding and loading take time**: passengers take 1D hours to board, and
+  freight and mail 10D minutes to load. The ship waits in port until they're
+  done (a house rule: the rules give no time for either).
+
 ## 0.1.1, 2026-11-28
 
 - **A new game is set up before it starts**: the ship's name (random, with
