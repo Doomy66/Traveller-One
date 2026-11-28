@@ -228,11 +228,25 @@ export function rollFor(m: Person, st: StationId): number {
   return level + Math.max(...r.stats.map((k) => m.dm?.[k] ?? 0));
 }
 
+/** In a console's seat order: anyone trained in Electronics (sensors) with no console of their own to go to. */
+const SENSORS_HAND = "*sensors";
+
+/**
+ * The Sensors console is also where the guns are worked (the user's, 28 November 2026): with no sensor operator, the
+ * chair goes to someone who can work the sensors before a gunner or a marine, who have the turrets.
+ */
+const seatOrder = (st: StationId): readonly string[] =>
+  st === "gunnery" ? ["sensor-operator", SENSORS_HAND, ...STATION_POSTS.gunnery.filter((x) => x !== "sensor-operator")] : STATION_POSTS[st];
+
+/** Trained in Electronics (sensors), and holding no role whose own console they would leave empty (a gunner's is this one). */
+const sensorsHand = (m: Person) => !!m.skills?.Electronics && [null, "gunnery"].includes(roleStation(m)) && !rolesOf(m).some((r) => r === "gunner" || r === "marine");
+
 /**
  * Which crew member (by index) sits at each console, if anyone. Anyone put at a
  * console by hand, a station's or a spare, sits there (the first, if two were);
  * every other station takes, of those in its first post that anyone free holds,
- * the best at its work (so a second, better engineer takes the engineering chair).
+ * the best at its work (so a second, better engineer takes the engineering chair). Sensors goes to a sensor
+ * operator, else the best free hand at Electronics (sensors) with no console of their own, else a gunner or marine.
  * Spare consoles are only ever filled by hand.
  */
 export function seatsFor<P extends Person>(crew: readonly P[]): Partial<Record<SeatId, number>> {
@@ -245,8 +259,8 @@ export function seatsFor<P extends Person>(crew: readonly P[]): Partial<Record<S
   }
   for (const st of FILL_ORDER) {
     if (out[st] !== undefined) continue;
-    for (const post of STATION_POSTS[st]) {
-      const free = crew.map((m, k) => ({ m, k })).filter(({ m, k }) => rolesOf(m).includes(post) && !taken.has(k));
+    for (const post of seatOrder(st)) {
+      const free = crew.map((m, k) => ({ m, k })).filter(({ m, k }) => !taken.has(k) && (post === SENSORS_HAND ? sensorsHand(m) : rolesOf(m).includes(post)));
       if (!free.length) continue;
       const best = free.reduce((a, b) => (rollFor(b.m, st) > rollFor(a.m, st) ? b : a));
       out[st] = best.k;

@@ -4,6 +4,7 @@
  * cover over it; beside it, what PlanetHex makes of the world from its seed and profile: a description, its profile
  * digit by digit, and its physical details. The main world adds its starport, trade codes, bases and allegiance.
  */
+import { SHIP } from "../shared/ship";
 import { planetDetail } from "@planethex/gen/detail";
 import { describeUwp, uwpBreakdown } from "@planethex/gen/describe";
 import { worldSettings, type StarSystem } from "@planethex/gen/system";
@@ -181,7 +182,9 @@ export const placesOf = (seed: string): Place[] | null => places.get(seed) ?? nu
  * stretching a picture, in tiles the surface worker draws one at a time, nearest the middle first, and that are kept.
  */
 export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null, notes: readonly Note[] = [],
-  landing: { mark?: { x: number; y: number } | null; onPick?: (x: number, y: number, base?: boolean) => void; base?: boolean } = {}): void {
+  landing: { mark?: { x: number; y: number } | null; onPick?: (x: number, y: number, base?: boolean) => void; base?: boolean;
+    /** Landed on this body (the user's, 28 November 2026): where, or "port" for its starport, where the map finds that. */
+    ship?: { x: number; y: number } | "port" | null } = {}): void {
   const box = root.querySelector<HTMLElement>(".planet-map");
   if (!box || g.ship.jump) return;
   const b = planetShown(g, bodies, pick);
@@ -340,6 +343,17 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = MARK_COLOUR;
       ctx.strokeText("Landing site", x + r * 1.9, y - r * 0.6); ctx.fillText("Landing site", x + r * 1.9, y - r * 0.6);
     }
+    // The ship, landed here: an arrowhead and her name, at the spot she came down on or at the starport.
+    const shipAt = landing.ship === "port" ? ports.get(seed)?.[0] : landing.ship ? [landing.ship.x, landing.ship.y] as const : undefined;
+    if (shipAt) {
+      const [x, y] = to(shipAt[0], shipAt[1]), s = 8 * dpr();
+      ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x + s * 0.75, y + s * 0.7); ctx.lineTo(x, y + s * 0.3); ctx.lineTo(x - s * 0.75, y + s * 0.7); ctx.closePath();
+      ctx.fillStyle = SHIP_COLOUR; ctx.fill(); ctx.lineWidth = 2 * dpr(); ctx.strokeStyle = "#000"; ctx.stroke();
+      ctx.font = `600 ${Math.round(12 * dpr())}px Segoe UI, sans-serif`;
+      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = SHIP_COLOUR;
+      const name = SHIP.name;
+      ctx.strokeText(name, x - s * 1.4 - ctx.measureText(name).width, y + s * 0.5); ctx.fillText(name, x - s * 1.4 - ctx.measureText(name).width, y + s * 0.5);
+    }
     // A place just picked from the list (panTo): a ring round it that fades.
     const left = flash ? flash.until - performance.now() : 0;
     if (flash && left > 0) {
@@ -468,6 +482,8 @@ export interface ScanView { /** The world's notes from PlanetHex (notesOf). */ n
 
 /** The landing site's colour on the map: amber, apart from PlanetHex's own. */
 const MARK_COLOUR = "#ffb347";
+/** The ship, landed: the green the route and our own side use. */
+const SHIP_COLOUR = "#7dffb0";
 /** A found corsair base's: violet, apart from the rest. */
 const BASE_COLOUR = "#c77dff";
 
@@ -506,13 +522,15 @@ const signed = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
  * The detailed scan (scan.ts): the button to make one, one under way, or what a scan that holds has found (the
  * world's settlements, biggest first).
  */
-function scanHtml(b: Body, s: ScanView): string {
+function scanHtml(b: Body, s: ScanView, landable = false, near?: string): string {
   const head = `<h3>Detailed scan</h3>`;
   if (s.busy) return `${head}<p class="soon">Scanning ${esc(b.name)}…</p>`;
   if (s.last?.holds) {
     const list = placesOf(b.seed!);
     const found = list === null ? `<p class="note">Reading the scan…</p>`
-      : list.length ? `<dl>${list.map((p) => `<dt${atAttr(p.port ? ports.get(b.seed!) ?? p.at : p.at)}><span class="poi-key" style="background:${p.port ? POI_COLOUR.starport : POI_COLOUR.city}"></span>${p.port ? `Starport ${esc(portOf(b) ?? "")}` : esc(p.name)}</dt><dd>${p.people > 0 ? `about ${compactNumber(p.people)}` : "a few"}</dd>`).join("")}</dl>`
+      : list.length ? `<dl>${list.map((p) => `<dt${atAttr(p.port ? ports.get(b.seed!) ?? p.at : p.at)}><span class="poi-key" style="background:${p.port ? POI_COLOUR.starport : POI_COLOUR.city}"></span>${p.port ? `Starport ${esc(portOf(b) ?? "")}` : esc(p.name)}</dt><dd>${p.people > 0 ? `about ${compactNumber(p.people)}` : "a few"}${landable && !p.port && p.at[0] ? near === p.name ? ` <span class="m">marked for landing</span>`
+        // A settlement picked to land near (the user's, 28 November 2026): the landing site marked there, for the sensors' search.
+        : ` <button type="button" class="small" data-landnear="${p.at[0][0].toFixed(5)},${p.at[0][1].toFixed(5)}" data-name="${esc(p.name)}" title="Mark the ground at ${esc(p.name)} as the landing site; the sensors can then search round it for safe ground">Land near it</button>` : ""}</dd>`).join("")}</dl>`
       : `<p>No settlements: nobody lives there.</p>`;
     const notes = s.notes.length ? `<dl class="notes">${s.notes.map((n) => `<dt${atAttr(n.at)}><span class="poi-key" style="background:${POI_COLOUR.comment}"></span>${esc(n.name)}</dt>${n.text ? `<dd>${esc(n.text)}</dd>` : ""}`).join("")}</dl>` : "";
     return `${head}<p class="m">Scanned ${s.last.date}; good until ${s.last.until}.</p>${found}${notes}`;
@@ -555,13 +573,13 @@ function landingSite(b: Body, l: LandingView): string {
   const head = `<h3>Landing site</h3>`;
   if (l.cannot) return `${head}<p class="note">${esc(l.cannot)}.</p>`;
   if (l.reading) return `${head}<p class="soon">Reading the ground…</p>`;
-  if (!l.mark) return `${head}<p class="m">Click the map to mark a landing site on ${esc(b.name)}. The pilot can then set down there (Piloting).</p>`;
+  if (!l.mark) return `${head}<p class="m">Click the map to mark a landing site on ${esc(b.name)}, or pick a settlement the detailed scan found (Land near it). The pilot can then set down there (Piloting).</p>`;
   const t: SpotTerrain = l.mark;
   const mk = l.mark, safe = !mk.base && !!mk.site;
   const dm = (l.searchDM ?? 0) - 2 * (mk.searches ?? 0);
   const search = mk.base ? "" : `<p><button type="button" id="site-search" class="small"${l.search ? ` disabled title="${esc(l.search)}"` : ""}>Search for a safe site</button>
     <span class="m">${l.search ? esc(l.search) : `Difficult (10+) Electronics (sensors), DM${dm >= 0 ? "+" : ""}${dm}, 2D × 10 minutes (Companion p91)`}.</span></p>`;
-  return `${head}<dl><dt><span class="poi-key" style="background:${MARK_COLOUR}"></span>Ground</dt><dd>${mk.base ? "the corsair base's landing field" : esc(groundText(t))}</dd>
+  return `${head}<dl>${mk.near ? `<dt>Near</dt><dd>${esc(mk.near)}</dd>` : ""}<dt><span class="poi-key" style="background:${MARK_COLOUR}"></span>Ground</dt><dd>${mk.base ? "the corsair base's landing field" : esc(groundText(t))}</dd>
     ${safe ? `<dt>Safe site</dt><dd>found ${esc(mk.site!)} from the mark</dd>` : mk.none ? `<dt>Searched</dt><dd>${esc(mk.none)}</dd>` : ""}
     <dt>Pilot check</dt><dd>${safe ? TARGET_NAME[6] : TARGET_NAME[mk.target]}</dd></dl>
     <p class="m">${mk.base ? "A prepared pad, as at a starport (CRB p152): a failure costs a hull point and an hour"
@@ -571,16 +589,17 @@ function landingSite(b: Body, l: LandingView): string {
     <p><button type="button" class="small" data-at="${l.mark.x.toFixed(5)},${l.mark.y.toFixed(5)}">Show it</button> <button type="button" id="mark-clear" class="small">Clear the mark</button></p>`;
 }
 
-export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[], scan: ScanView, landing?: LandingView): string {
-  if (g.ship.jump) return `<h2>Sensors</h2><p class="note">In jump space.</p>`;
-  if (b.kind === "giant") return `<h2>Sensors</h2><h3>${esc(b.name)}</h3>${aboutHtml(u, here, system, bodies, b)}<p>${fuelScoops ? "The ship's fuel scoops can skim unrefined fuel from it, in orbit (Piloting)" : "The ship has no fuel scoops to skim it"}.</p>`;
+export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[], scan: ScanView, landing?: LandingView, seated = ""): string {
+  // `seated`: who is at the Sensors console (main.ts atStation), under the heading.
+  if (g.ship.jump) return `<h2>Sensors</h2>${seated}<p class="note">In jump space.</p>`;
+  if (b.kind === "giant") return `<h2>Sensors</h2>${seated}<h3>${esc(b.name)}</h3>${aboutHtml(u, here, system, bodies, b)}<p>${fuelScoops ? "The ship's fuel scoops can skim unrefined fuel from it, in orbit (Piloting)" : "The ship has no fuel scoops to skim it"}.</p>`;
   const main = !!b.main, cls = main ? here.uwp[0]! : portOf(b);
   const sp = main ? starportOf(here.uwp, here.seed) : null;
   const law = main ? here.profile.law : Math.max(0, "0123456789ABCDEFGHJ".indexOf((b.uwp ?? "")[6] ?? "0"));
   const banned = GOODS.filter((x) => !x.illegal && banOf(x, law) !== null).map((x) => x.name);
   const auth = authorityOf(here, u), watch = watchText(g, here);
-  return `<h2>Sensors</h2>
-    ${b.uwp && b.seed ? scanHtml(b, scan) : ""}
+  return `<h2>Sensors</h2>${seated}
+    ${b.uwp && b.seed ? scanHtml(b, scan, !!landing && !landing.cannot, landing?.mark?.near) : ""}
     ${landing && b.uwp && b.seed ? landingHtml(b, landing) : ""}
     ${aboutHtml(u, here, system, bodies, b)}
     <h3>Starport</h3>

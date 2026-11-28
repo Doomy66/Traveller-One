@@ -76,7 +76,7 @@ import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import { kmText } from "../shared/distance";
 import { scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
 import { helpHtml, helpContents } from "./help";
-import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, probeSpot, baseOf, showFoundBases, type ScanView, type LandingView } from "./planetview";
+import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, probeSpot, baseOf, showFoundBases, placesOf, type ScanView, type LandingView } from "./planetview";
 import { hiddenBaseBody, BASE_EFFECT, atCorsairBase } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
@@ -233,13 +233,18 @@ if (import.meta.env.DEV) (window as unknown as { __portrait: unknown }).__portra
 if (import.meta.env.DEV) (window as unknown as { __portraitStage: unknown }).__portraitStage = portraitStage;
 
 /** Who works a station, and their skill for it, for the station's panel. */
-const STATION_POST: Partial<Record<StationId, { posts: string[]; skill: string; spec?: string; label: string }>> = {
+const STATION_POST: Partial<Record<StationId, { posts: string[]; skill: string; spec?: string; label: string; stat?: Stat; also?: { skill: string; spec?: string; label: string; stat: Stat } }>> = {
   astrogation: { posts: ["astrogator", "pilot-astrogator"], skill: "Astrogation", label: "Astrogation" },
   piloting: { posts: ["pilot", "pilot-astrogator", "captain-pilot"], skill: "Pilot", spec: "spacecraft", label: "Pilot (spacecraft)" },
   comms: { posts: ["steward", "administrator", "captain"], skill: "Broker", label: "Broker" },
-  gunnery: { posts: ["gunner"], skill: "Gunner", spec: "turret", label: "Gunner (turret)" },
+  // Sensors and the guns share the console: both skills shown.
+  gunnery: { posts: ["gunner"], skill: "Electronics", spec: "sensors", label: "Electronics (sensors)", stat: "INT", also: { skill: "Gunner", spec: "turret", label: "Gunner (turret)", stat: "DEX" } },
   engineering: { posts: ["engineer", "astrogator-engineer"], skill: "Engineer", spec: "j-drive", label: "Engineer (j-drive)" },
 };
+
+type Stat = keyof CrewMember["dm"];
+/** A characteristic's DM as postStat writes it ("INT +1"), but shown at +0 too, so the console says which counts. */
+const statDM = (m: CrewMember, stat: Stat) => { const v = m.dm[stat] ?? 0; return `${stat} ${v >= 0 ? "+" : "−"}${Math.abs(v)}`; };
 
 function atStation(id: StationId): string {
   const p = STATION_POST[id];
@@ -252,9 +257,9 @@ function atStation(id: StationId): string {
   const helpers = Array.from({ length: spareCount }, (_, n) => seats[`spare${n}`]).filter((k): k is number => k !== undefined && roleStation(crew[k]!) === id).map((k) => crew[k]!);
   const also = helpers.length ? `<p class="note">Also at a spare console: ${helpers.map((h) => esc(h.name)).join(", ")}.</p>` : "";
   if (!m) return `<h3>At the console</h3><p class="note">Nobody sits at this station's own console.</p>${also}`;
-  const lv = skillOf(m, p.skill, p.spec);
+  const lv = skillOf(m, p.skill, p.spec), lv2 = p.also ? skillOf(m, p.also.skill, p.also.spec) : 0;
   return `<h3>At the console</h3><p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
-    <dl><dt>${esc(p.label)}</dt><dd>${lv < 0 ? "untrained" : lv}${postStat(m, m.post) ? ` <span class="m">${postStat(m, m.post)}</span>` : ""}</dd><dt>Post</dt><dd>${esc(rolesText(m))}</dd></dl>${also}`;
+    <dl><dt>${esc(p.label)}</dt><dd>${lv < 0 ? "untrained" : lv}${(() => { const t = p.stat ? statDM(m, p.stat) : postStat(m, m.post); return t ? ` <span class="m">${t}</span>` : ""; })()}</dd>${p.also ? `<dt>${esc(p.also.label)}</dt><dd>${lv2 < 0 ? "untrained" : lv2}${statDM(m, p.also.stat) ? ` <span class="m">${statDM(m, p.also.stat)}</span>` : ""}</dd>` : ""}<dt>Post</dt><dd>${esc(rolesText(m))}</dd></dl>${also}`;
 }
 
 function hereOf(u: Universe, g: GameState): World {
@@ -1310,6 +1315,13 @@ function piloting(): () => void {
         const to: Location = rel && kept ? { mode: "space", body: kept.key, x: kept.x + rel.x, y: kept.y + rel.y, rel }
           : { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body!, ...(btn.dataset.site ? { site: btn.dataset.site as "shore" | "ice" | "spot" } : {}),
             ...(btn.dataset.sx ? { spot: { x: Number(btn.dataset.sx), y: Number(btn.dataset.sy), target: Number(btn.dataset.st) as LandingTarget, ...(btn.dataset.sb ? { base: true } : {}) } } : {}) };
+        // Landing at a mark made at a settlement (Land near it): the town goes with her, its people from the scan, a
+        // couple of km off, or as far as the safe site the sensors found (the bridge builds it beside her).
+        const mk = game!.ship.mark;
+        if (to.spot && mk?.near && !to.spot.base && Math.abs(mk.x - to.spot.x) < 1e-6 && Math.abs(mk.y - to.spot.y) < 1e-6) {
+          const b = bodies.find((x) => x.key === to.body), people = b?.seed ? placesOf(b.seed)?.find((p) => p.name === mk.near)?.people ?? 0 : 0;
+          to.spot = { ...to.spot, town: { name: mk.near, people, km: mk.site ? Math.max(1.5, parseFloat(mk.site) || 1.5) : 1.5 } };
+        }
         // Set out: the trip plays in real time, and settles at the destination when it ends.
         // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
         let gNow = game!;
@@ -2704,6 +2716,8 @@ function dropPort(): void {
 let planetPick: string | null = null, planetPickAt = "";
 /** A landing site being read off the Planet map (landing.ts), until the worker answers. */
 let markReading = false;
+/** Marks a landing site at a point of the Planet map (set while the Planet tab is drawn), `near` a settlement if it is one. */
+let markSpot: (x: number, y: number, near?: string) => void = () => {};
 /**
  * Why the ship can't land on a body anywhere it likes, or null if it can: no ground (a belt, a gas giant), or air
  * without a streamlined hull (as at a starport: canLand).
@@ -2847,23 +2861,29 @@ function gunnery(): () => void {
       const bodies = bodiesFor(system, names, here);
       sheet.innerHTML = planetHtml(u, here, g, system, bodies, planetPick);
       const shown = planetShown(g, bodies, planetPick);
-      // A landing site (landing.ts): a click on the map reads the ground there and marks it for the pilot.
+      // A landing site (landing.ts): the ground read at a point of the map and marked for the pilot; `near`, a settlement's.
+      markSpot = (x, y, near) => {
+        markReading = true; showSide(gunTarget);
+        void probeSpot(shown, system, x, y).then((t) => {
+          markReading = false;
+          if (!t || !game) { showSide(gunTarget); return; }
+          const mark: LandingMark = { ...t, at: here.at, body: shown.key, name: shown.name, x, y, target: landingTarget(t), ...(near ? { near } : {}) };
+          writeGame({ ...game, ship: { ...game.ship, mark } });
+          showSheet(); showSide(gunTarget);
+        });
+      };
+      // A click on the map reads the ground there and marks it for the pilot.
       const m = g.ship.mark, marked = m && m.at === here.at && m.body === shown.key ? { x: m.x, y: m.y } : null;
       const hb = hiddenBaseBody(here, bodies);
       drawPlanetMap(sheet, g, system, bodies, planetPick, notesOf(shown.seed ? savedWorldOf(u, here, shown.seed) : undefined), {
         mark: marked,
         base: hb?.key === shown.key,
+        // Landed on it: at the spot marked (landing.ts) or at its starport; at the water's edge or on the ice, nowhere kept.
+        ship: !g.ship.trip && g.ship.loc.mode === "landed" && planetHere(g, bodies) === shown ? (g.ship.loc.spot ?? (g.ship.loc.site ? null : "port")) : null,
         onPick: cannotLandOn(shown) ? undefined : (x, y, onBase) => {
           // A click on a found base's diamond marks its landing field (planetview.ts).
           if (onBase) { markBase(here.at, shown, x, y); showSheet(); showSide(gunTarget); return; }
-          markReading = true; showSide(gunTarget);
-          void probeSpot(shown, system, x, y).then((t) => {
-            markReading = false;
-            if (!t || !game) { showSide(gunTarget); return; }
-            const mark: LandingMark = { ...t, at: here.at, body: shown.key, name: shown.name, x, y, target: landingTarget(t) };
-            writeGame({ ...game, ship: { ...game.ship, mark } });
-            showSheet(); showSide(gunTarget);
-          });
+          markSpot(x, y);
         },
       });
     }
@@ -2981,6 +3001,13 @@ function gunnery(): () => void {
         km, close: !docked && km < ORBIT_KM / 2,
         op: opHand?.name ?? "nobody", dm: (opHand?.dm ?? UNTRAINED) + sensorsDM,
       };
+      // Landed at a settlement's mark before the town went with the landing: given it now the scan's people are known.
+      const sp = g.ship.loc.spot, mk0 = g.ship.mark;
+      if (!g.ship.trip && g.ship.loc.mode === "landed" && sp && !sp.town && !sp.base && mk0?.near && g.ship.loc.body === shown.key && shown.seed
+        && Math.abs(mk0.x - sp.x) < 1e-6 && Math.abs(mk0.y - sp.y) < 1e-6) {
+        const people = placesOf(shown.seed)?.find((p) => p.name === mk0.near)?.people;
+        if (people !== undefined) writeGame({ ...g, ship: { ...g.ship, loc: { ...g.ship.loc, spot: { ...sp, town: { name: mk0.near, people, km: mk0.site ? Math.max(1.5, parseFloat(mk0.site) || 1.5) : 1.5 } } } } });
+      }
       const m = g.ship.mark, foundBase = (g.ship.corsairs ?? []).find((c) => c.at === here.at && c.body === shown.key);
       // A base found before the map had placed it: its landing field kept with it now, for Piloting.
       const pad = foundBase && foundBase.x === undefined && shown.seed ? baseOf(shown.seed)?.[0] : undefined;
@@ -2993,7 +3020,12 @@ function gunnery(): () => void {
           : loc.mode === "landed" ? "Landed: lift off to search from the air" : km > 2 * ORBIT_KM ? "Too far: it is searched from orbit or lower" : null,
         searchDM: (op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["INT"] }).dm : UNTRAINED) + sensorsDM,
       };
-      if (writeLive(side, planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing), sideShape)) {
+      if (writeLive(side, planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("gunnery")), sideShape)) {
+        // A settlement picked to land near: the ground there marked, so the sensors can search round it.
+        for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-landnear]")) btn.addEventListener("click", () => {
+          const [x, y] = btn.dataset.landnear!.split(",").map(Number);
+          if (Number.isFinite(x) && Number.isFinite(y)) markSpot(x!, y!, btn.dataset.name);
+        });
         side.querySelector<HTMLButtonElement>("#mark-base")?.addEventListener("click", () => {
           const at = shown.seed ? baseOf(shown.seed)?.[0] : undefined;
           if (!at || !game) return;
@@ -3300,7 +3332,7 @@ function office(): () => void {
         ${FILL_ORDER.map((st) => row(st, station(st).label, false)).join("")}
         ${spares.map((x) => row(x.seat, x.label, true)).join("")}</table>`;
     })()}
-    <details class="why how"><summary>How this works</summary><p class="note">Automatic puts the best of a console's own post at it, among those not sat elsewhere. A spare console is empty until someone is put at it, and then works as the console for their role (a second pilot's is a Piloting console): its screen lights, the station's badge goes on the chair, and clicking it opens the station. Anyone can be put at any console. Seating is for show: the checks (the jump plot, the jump drive, docking and landing, the duties in a fight) are made by the best of each post's holders, else the best aboard, wherever they sit. "At its work" is the console's skill plus the characteristic DM that goes with it (untrained is −3): Pilot and DEX, Astrogation and EDU, Engineer (j-drive) and EDU, Gunner and DEX, Broker and EDU or SOC, Admin and EDU.</p>
+    <details class="why how"><summary>How this works</summary><p class="note">Automatic puts the best of a console's own post at it, among those not sat elsewhere. Sensors, with no sensor operator aboard, goes to the best free hand trained in Electronics (sensors) who has no console of their own, and only then to a gunner or a marine. A spare console is empty until someone is put at it, and then works as the console for their role (a second pilot's is a Piloting console): its screen lights, the station's badge goes on the chair, and clicking it opens the station. Anyone can be put at any console. Seating is for show: the checks (the jump plot, the jump drive, docking and landing, the duties in a fight) are made by the best of each post's holders, else the best aboard, wherever they sit. "At its work" is the console's skill plus the characteristic DM that goes with it (untrained is −3): Pilot and DEX, Astrogation and EDU, Engineer (j-drive) and EDU, Electronics (sensors) and INT, Broker and EDU or SOC, Admin and EDU.</p>
     <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p></details>
     <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>
     </div>

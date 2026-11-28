@@ -43,7 +43,9 @@ export interface Location {
    */
   site?: "shore" | "ice" | "spot";
   /** At a "spot": where, in the Planet map's net units, and the Pilot check to set down there. */
-  spot?: { x: number; y: number; target: 6 | 8 | 10 | 12; base?: boolean };
+  spot?: { x: number; y: number; target: 6 | 8 | 10 | 12; base?: boolean;
+    /** Set down at a settlement the detailed scan found (planetview.ts Land near it): its people, and how far off it stands, km. */
+    town?: { name: string; people: number; km: number } };
 }
 
 /** A trip shorter than this goes nowhere on the map: docking, landing and the like. */
@@ -210,7 +212,7 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
   const name = bodyAt(loc, bodies).name;
   switch (loc.mode) {
     case "docked": return `Docked at ${name}`;
-    case "landed": return loc.site === "shore" ? `Landed on the shore, ${name}` : loc.site === "ice" ? `Landed on the ice, ${name}` : loc.site === "spot" ? (loc.spot?.base ? `Landed at the corsair base, ${name}` : `Landed in the wilds, ${name}`) : `Landed at ${name} starport`;
+    case "landed": return loc.site === "shore" ? `Landed on the shore, ${name}` : loc.site === "ice" ? `Landed on the ice, ${name}` : loc.site === "spot" ? (loc.spot?.base ? `Landed at the corsair base, ${name}` : loc.spot?.town ? `Landed near ${loc.spot.town.name}, ${name}` : `Landed in the wilds, ${name}`) : `Landed at ${name} starport`;
     case "orbit": return `In orbit round ${name}`;
     case "clear": return `Clear of the jump shadows near ${name}`;
     default: return name;

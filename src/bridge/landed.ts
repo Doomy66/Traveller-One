@@ -185,12 +185,16 @@ function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.
 /** The port and the town, by the port's class and the population digit, stood on the ground. */
 /** Where the town stands, if there is one: a couple of km off, on the first of a few bearings tried that is dry there. */
 interface Town { x: number; z: number; radius: number }
-function townSite(g: PortGround, cls: string, pop: number, seed: number): Town | null {
-  if (pop <= 0 || cls === "X") return null;
+function townSite(g: PortGround, cls: string, pop: number, seed: number, km?: number): Town | null {
+  // Beside a settlement in the wilds (`km` off), there is a town with no port; else an X port has none to serve.
+  if (pop <= 0 || (cls === "X" && km === undefined)) return null;
   const r = rngFor(seed ^ 0x5151);
-  const start = r() * Math.PI * 2, far = 1900 + pop * 160, radius = 250 + pop * 190;
+  const radius = 250 + pop * 190, start = r() * Math.PI * 2;
+  // Its near edge a little way off at the least, and never past where the ground is drawn (60 km).
+  const far = km !== undefined ? Math.min(40_000, Math.max(km * 1000, radius + 600)) : 1900 + pop * 160;
   for (let k = 0; k < 12; k++) {
-    const a = start + k * 0.52, x = PAD[0] + Math.sin(a) * far, z = PAD[1] + Math.cos(a) * far;
+    // A settlement landed beside is ahead of her, in the window's view (the first dry bearing out from dead ahead).
+    const a = km !== undefined ? (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.3 : start + k * 0.52, x = PAD[0] + Math.sin(a) * far, z = PAD[1] + Math.cos(a) * far;
     if (g.seaM === null || groundAt(g, x - PAD[0], z - PAD[1]) > g.seaM + 3) return { x, z, radius };
   }
   return null;
@@ -249,178 +253,181 @@ function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, tl:
   const parked = (x: number, z: number, len: number, ry: number) => {
     parkedOut.push({ x, y: on(x, z) + 0.6, z, len, ry, seed: Math.floor(r() * 1e6) });
   };
-  if (cls === "X") return [];
-  // The apron: concrete over the level ground the port stands on (none at E, a bare field).
-  if (cls !== "E") {
-    const ap = put("apron", B.MeshBuilder.CreateDisc("apron", { radius: APRON_M - 40, tessellation: 72 }, scene));
-    ap.rotation.x = Math.PI / 2;
-    ap.position.set(PAD[0], GROUND_Y + 0.08, PAD[1]);
-  }
-  // Each port its own (house rule on looks): the world's seed picks which side the buildings stand, how they are
-  // laid out and which kind of each, and its tech level leans the choice: boxy and plain at low TL, vaults and
-  // domes at high. The class still sets how much there is.
-  const flip = r() < 0.5 ? -1 : 1, X = (dx: number) => PAD[0] + flip * dx;
-  const lowTech = tl <= 8, highTech = tl >= 12;
-  const pick = <T,>(...opts: [T, number][]): T => {
-    const all = opts.reduce((t, [, w]) => t + w, 0);
-    let x = r() * all;
-    for (const [o, w] of opts) if ((x -= w) <= 0) return o;
-    return opts[0]![0];
-  };
-  // The ship's own pad, and the others round it: in an arc ahead, or in a line across.
-  if (cls !== "E") pad(PAD[0], PAD[1], 170);
-  const pads = big ? (cls === "A" ? 3 + Math.floor(r() * 3) : 2 + Math.floor(r() * 2)) : mid ? 1 + (r() < 0.3 ? 1 : 0) : 0;
-  // Kept on the apron: a line only for a few pads, and an arc no wider than about 130 degrees.
-  const line = pads <= 3 && r() < 0.5, arc0 = -1.3 + r() * 0.3, step = Math.min(0.62 + r() * 0.2, 2.3 / Math.max(1, pads - 1)), reach = 240 + r() * 50;
-  for (let i = 0; i < pads; i++) {
-    const a = arc0 + i * step;
-    const x = line ? X(-150 - i * 140) : PAD[0] + flip * Math.sin(a) * reach, z = line ? PAD[1] + 170 : PAD[1] + 120 + Math.cos(a) * (reach - 40);
-    pad(x, z, 110 + r() * 25);
-    // Some with a ship on them.
-    if (r() < 0.6) parked(x, z, 30 + r() * 30, r() * Math.PI * 2);
-  }
-  // A beacon: a mast with a red light at the top.
-  const beacon = (x: number, z: number, h: number) => {
-    box("steel", 1.2, h, 1.2, x, z);
-    const l = put("beacon", B.MeshBuilder.CreateSphere("beaconLight", { diameter: 2.4, segments: 6 }, scene));
-    l.position.set(x, on(x, z) + h + 1, z);
-  };
-  if (cls === "E") {
-    // A marked field: a ring of lights on the bare ground, a mast and a hut or two.
-    for (let i = 0; i < 32; i++) {
-      const a = (i / 32) * Math.PI * 2, x = PAD[0] + Math.cos(a) * 85, z = PAD[1] + Math.sin(a) * 85;
-      const l = put("lamp", B.MeshBuilder.CreateSphere("fieldLight", { diameter: 0.8, segments: 4 }, scene));
-      l.position.set(x, on(x, z) + 0.4, z);
+  if (cls === "X" && !town) return [];
+  // The port itself (none in the wilds, where only a settlement's town stands).
+  if (cls !== "X") {
+    // The apron: concrete over the level ground the port stands on (none at E, a bare field).
+    if (cls !== "E") {
+      const ap = put("apron", B.MeshBuilder.CreateDisc("apron", { radius: APRON_M - 40, tessellation: 72 }, scene));
+      ap.rotation.x = Math.PI / 2;
+      ap.position.set(PAD[0], GROUND_Y + 0.08, PAD[1]);
     }
-    beacon(X(140), PAD[1] + 40 + r() * 60, 18 + r() * 10);
-    const hx = X(-100 - r() * 50), hz = PAD[1] + 70 + r() * 50, hr = r() * Math.PI;
-    box("shed", 10, 4, 7, hx, hz, hr);
-    box("window", 10.2, 0.8, 7.2, hx, hz, hr, 2.2);
-    if (r() < 0.5) box("shed", 6, 3, 5, hx + 16, hz + 8, hr + 0.4);
-  } else {
-    // Control tower: a round shaft and a glass cab; a square one with a boxy cab; or a slim mast with a disc.
-    const tx = X(-190 - r() * 110), tz = PAD[1] + 200 + r() * 140, th = (big ? 45 : 26) + r() * (big ? 25 : 12);
-    const towerKind = pick<"round" | "square" | "mast">(["round", lowTech ? 1 : 3], ["square", lowTech ? 4 : 1.5], ["mast", highTech ? 3 : 1]);
-    const ty = on(tx, tz);
-    if (towerKind === "square") {
-      const tw = big ? 10 : 7;
-      box("hullLight", tw, th, tw, tx, tz);
-      box("window", tw * 1.8, big ? 7 : 5, tw * 1.8, tx, tz, 0, th);
-      box("steel", tw * 2, 1.5, tw * 2, tx, tz, 0, th + (big ? 7 : 5));
-      beacon(tx, tz, th + (big ? 14 : 10));
-    } else if (towerKind === "mast") {
-      const shaft = put("steel", B.MeshBuilder.CreateCylinder("tower", { diameter: big ? 4 : 3, height: th * 1.3, tessellation: 12 }, scene));
-      shaft.position.set(tx, ty + th * 0.65, tz);
-      const cab = put("window", B.MeshBuilder.CreateCylinder("cab", { diameter: big ? 26 : 16, height: big ? 5 : 4, tessellation: 24 }, scene));
-      cab.position.set(tx, ty + th * 1.3 + 2, tz);
-      const lid = put("roof", B.MeshBuilder.CreateCylinder("roof", { diameterTop: big ? 18 : 11, diameterBottom: big ? 28 : 17, height: 2, tessellation: 24 }, scene));
-      lid.position.set(tx, ty + th * 1.3 + 5, tz);
-      beacon(tx, tz, th * 1.3 + 8);
+    // Each port its own (house rule on looks): the world's seed picks which side the buildings stand, how they are
+    // laid out and which kind of each, and its tech level leans the choice: boxy and plain at low TL, vaults and
+    // domes at high. The class still sets how much there is.
+    const flip = r() < 0.5 ? -1 : 1, X = (dx: number) => PAD[0] + flip * dx;
+    const lowTech = tl <= 8, highTech = tl >= 12;
+    const pick = <T,>(...opts: [T, number][]): T => {
+      const all = opts.reduce((t, [, w]) => t + w, 0);
+      let x = r() * all;
+      for (const [o, w] of opts) if ((x -= w) <= 0) return o;
+      return opts[0]![0];
+    };
+    // The ship's own pad, and the others round it: in an arc ahead, or in a line across.
+    if (cls !== "E") pad(PAD[0], PAD[1], 170);
+    const pads = big ? (cls === "A" ? 3 + Math.floor(r() * 3) : 2 + Math.floor(r() * 2)) : mid ? 1 + (r() < 0.3 ? 1 : 0) : 0;
+    // Kept on the apron: a line only for a few pads, and an arc no wider than about 130 degrees.
+    const line = pads <= 3 && r() < 0.5, arc0 = -1.3 + r() * 0.3, step = Math.min(0.62 + r() * 0.2, 2.3 / Math.max(1, pads - 1)), reach = 240 + r() * 50;
+    for (let i = 0; i < pads; i++) {
+      const a = arc0 + i * step;
+      const x = line ? X(-150 - i * 140) : PAD[0] + flip * Math.sin(a) * reach, z = line ? PAD[1] + 170 : PAD[1] + 120 + Math.cos(a) * (reach - 40);
+      pad(x, z, 110 + r() * 25);
+      // Some with a ship on them.
+      if (r() < 0.6) parked(x, z, 30 + r() * 30, r() * Math.PI * 2);
+    }
+    // A beacon: a mast with a red light at the top.
+    const beacon = (x: number, z: number, h: number) => {
+      box("steel", 1.2, h, 1.2, x, z);
+      const l = put("beacon", B.MeshBuilder.CreateSphere("beaconLight", { diameter: 2.4, segments: 6 }, scene));
+      l.position.set(x, on(x, z) + h + 1, z);
+    };
+    if (cls === "E") {
+      // A marked field: a ring of lights on the bare ground, a mast and a hut or two.
+      for (let i = 0; i < 32; i++) {
+        const a = (i / 32) * Math.PI * 2, x = PAD[0] + Math.cos(a) * 85, z = PAD[1] + Math.sin(a) * 85;
+        const l = put("lamp", B.MeshBuilder.CreateSphere("fieldLight", { diameter: 0.8, segments: 4 }, scene));
+        l.position.set(x, on(x, z) + 0.4, z);
+      }
+      beacon(X(140), PAD[1] + 40 + r() * 60, 18 + r() * 10);
+      const hx = X(-100 - r() * 50), hz = PAD[1] + 70 + r() * 50, hr = r() * Math.PI;
+      box("shed", 10, 4, 7, hx, hz, hr);
+      box("window", 10.2, 0.8, 7.2, hx, hz, hr, 2.2);
+      if (r() < 0.5) box("shed", 6, 3, 5, hx + 16, hz + 8, hr + 0.4);
     } else {
-      const shaft = put("hullLight", B.MeshBuilder.CreateCylinder("tower", { diameter: big ? 9 : 6, height: th, tessellation: 16 }, scene));
-      shaft.position.set(tx, ty + th / 2, tz);
-      const cab = put("window", B.MeshBuilder.CreateCylinder("cab", { diameterTop: big ? 22 : 14, diameterBottom: big ? 16 : 10, height: big ? 8 : 6, tessellation: 12 }, scene));
-      cab.position.set(tx, ty + th + (big ? 4 : 3), tz);
-      const roof = put("steel", B.MeshBuilder.CreateCylinder("roof", { diameterTop: 4, diameterBottom: big ? 24 : 15, height: 3, tessellation: 12 }, scene));
-      roof.position.set(tx, ty + th + (big ? 9.5 : 7.5), tz);
-      beacon(tx, tz, th + (big ? 12 : 10));
-    }
-    // Hangars: half-cylinder vaults, flat-roofed sheds or domes, in a row (turned a little) to the other side.
-    const hangars = Math.min(4, Math.max(1, (cls === "A" ? 4 : cls === "B" ? 3 : cls === "C" ? 2 : 1) + (r() < 0.3 ? -1 : r() < 0.3 ? 1 : 0)));
-    const hangarKind = pick<"vault" | "box" | "dome">(["vault", 3], ["box", lowTech ? 5 : 1.5], ["dome", highTech ? 3 : 0.7]);
-    const hw = 52 + r() * 24, hl = 70 + r() * 40, gap = 10 + r() * 20, hz0 = PAD[1] + 100 + r() * 70, turn = (r() - 0.5) * 0.5;
-    // The row starts where it still ends on the apron.
-    const hx0 = Math.min(210 + r() * 60, APRON_M - 60 - hw / 2 - (hangars - 1) * (hw + gap));
-    const ry = turn * flip;
-    for (let i = 0; i < hangars; i++) {
-      const along = i * (hw + gap), hx = X(hx0 + along * Math.cos(turn)), hz = hz0 + along * Math.sin(turn), hy = on(hx, hz);
-      // The door end, towards the apron.
-      const dx = -Math.sin(ry), dz = -Math.cos(ry);
-      if (hangarKind === "dome") {
-        const d = put("hullLight", B.MeshBuilder.CreateSphere("hangarDome", { diameter: hw * 1.1, segments: 20, slice: 0.5 }, scene));
-        d.position.set(hx, hy, hz);
-        const door = put("steel", B.MeshBuilder.CreateBox("hangarDoor", { width: hw * 0.45, height: hw * 0.26, depth: 1 }, scene));
-        door.position.set(hx, hy + hw * 0.13, hz - hw * 0.53);
-        box("window", hw * 0.4, 1, 1, hx, hz - hw * 0.53 - 0.6, 0, hw * 0.28);
-      } else if (hangarKind === "box") {
-        const hh = hw * (0.38 + r() * 0.12);
-        box("hullLight", hw, hh, hl, hx, hz, ry);
-        box("roof", hw + 2, 1.5, hl + 2, hx, hz, ry, hh);
-        const door = put("steel", B.MeshBuilder.CreateBox("hangarDoor", { width: hw * 0.75, height: hh * 0.8, depth: 1 }, scene));
-        door.rotation.y = ry;
-        door.position.set(hx + dx * (hl / 2 + 0.6), hy + hh * 0.4, hz + dz * (hl / 2 + 0.6));
+      // Control tower: a round shaft and a glass cab; a square one with a boxy cab; or a slim mast with a disc.
+      const tx = X(-190 - r() * 110), tz = PAD[1] + 200 + r() * 140, th = (big ? 45 : 26) + r() * (big ? 25 : 12);
+      const towerKind = pick<"round" | "square" | "mast">(["round", lowTech ? 1 : 3], ["square", lowTech ? 4 : 1.5], ["mast", highTech ? 3 : 1]);
+      const ty = on(tx, tz);
+      if (towerKind === "square") {
+        const tw = big ? 10 : 7;
+        box("hullLight", tw, th, tw, tx, tz);
+        box("window", tw * 1.8, big ? 7 : 5, tw * 1.8, tx, tz, 0, th);
+        box("steel", tw * 2, 1.5, tw * 2, tx, tz, 0, th + (big ? 7 : 5));
+        beacon(tx, tz, th + (big ? 14 : 10));
+      } else if (towerKind === "mast") {
+        const shaft = put("steel", B.MeshBuilder.CreateCylinder("tower", { diameter: big ? 4 : 3, height: th * 1.3, tessellation: 12 }, scene));
+        shaft.position.set(tx, ty + th * 0.65, tz);
+        const cab = put("window", B.MeshBuilder.CreateCylinder("cab", { diameter: big ? 26 : 16, height: big ? 5 : 4, tessellation: 24 }, scene));
+        cab.position.set(tx, ty + th * 1.3 + 2, tz);
+        const lid = put("roof", B.MeshBuilder.CreateCylinder("roof", { diameterTop: big ? 18 : 11, diameterBottom: big ? 28 : 17, height: 2, tessellation: 24 }, scene));
+        lid.position.set(tx, ty + th * 1.3 + 5, tz);
+        beacon(tx, tz, th * 1.3 + 8);
       } else {
-        const h = put("hullLight", B.MeshBuilder.CreateCylinder("hangar", { diameter: hw, height: hl, tessellation: 24, arc: 0.5, enclose: true }, scene));
-        // The half on +z of a cylinder about y, turned to lie along z with its curve uppermost, then turned with the row.
-        h.rotation.set(Math.PI / 2, ry, 0);
-        h.position.set(hx, hy, hz);
-        const door = put("steel", B.MeshBuilder.CreateBox("hangarDoor", { width: hw * 0.7, height: hw * 0.32, depth: 1 }, scene));
-        door.rotation.y = ry;
-        door.position.set(hx + dx * (hl / 2 + 0.6), hy + hw * 0.16, hz + dz * (hl / 2 + 0.6));
+        const shaft = put("hullLight", B.MeshBuilder.CreateCylinder("tower", { diameter: big ? 9 : 6, height: th, tessellation: 16 }, scene));
+        shaft.position.set(tx, ty + th / 2, tz);
+        const cab = put("window", B.MeshBuilder.CreateCylinder("cab", { diameterTop: big ? 22 : 14, diameterBottom: big ? 16 : 10, height: big ? 8 : 6, tessellation: 12 }, scene));
+        cab.position.set(tx, ty + th + (big ? 4 : 3), tz);
+        const roof = put("steel", B.MeshBuilder.CreateCylinder("roof", { diameterTop: 4, diameterBottom: big ? 24 : 15, height: 3, tessellation: 12 }, scene));
+        roof.position.set(tx, ty + th + (big ? 9.5 : 7.5), tz);
+        beacon(tx, tz, th + (big ? 12 : 10));
       }
-    }
-    // Fuel: spheres on legs, long tanks lying on cradles, or upright tanks; more at A and B.
-    const tanks = big ? 2 + Math.floor(r() * 3) : 1 + (r() < 0.4 ? 1 : 0);
-    const tankKind = pick<"sphere" | "bullet" | "upright">(["sphere", big ? 3 : 0.5], ["bullet", 2], ["upright", big ? 1.5 : 3]);
-    const fx0 = 60 + r() * 120, fz0 = PAD[1] + 300 + r() * 80;
-    for (let i = 0; i < tanks; i++) {
-      const fx = X(fx0 + i * (tankKind === "bullet" ? 20 : 34)), fz = fz0 + (r() - 0.5) * 8;
-      if (tankKind === "sphere") {
-        const s = put("tank", B.MeshBuilder.CreateSphere("tank", { diameter: 22 + r() * 8, segments: 16 }, scene));
-        s.position.set(fx, on(fx, fz) + 20, fz);
-        for (const [lx, lz] of [[-8, -8], [8, -8], [-8, 8], [8, 8]] as const) box("steel", 1.2, 14, 1.2, fx + lx, fz + lz);
-      } else if (tankKind === "bullet") {
-        const t = put("tank", B.MeshBuilder.CreateCapsule("tank", { radius: 6, height: 40 + r() * 12, tessellation: 16 }, scene));
-        t.rotation.x = Math.PI / 2;
-        t.position.set(fx, on(fx, fz) + 9, fz);
-        for (const dz of [-12, 12]) box("steel", 9, 4, 2, fx, fz + dz);
-      } else {
-        const th2 = 14 + r() * 10;
-        const t = put("tank", B.MeshBuilder.CreateCylinder("tank", { diameter: 12 + r() * 6, height: th2, tessellation: 16 }, scene));
-        t.position.set(fx, on(fx, fz) + th2 / 2, fz);
+      // Hangars: half-cylinder vaults, flat-roofed sheds or domes, in a row (turned a little) to the other side.
+      const hangars = Math.min(4, Math.max(1, (cls === "A" ? 4 : cls === "B" ? 3 : cls === "C" ? 2 : 1) + (r() < 0.3 ? -1 : r() < 0.3 ? 1 : 0)));
+      const hangarKind = pick<"vault" | "box" | "dome">(["vault", 3], ["box", lowTech ? 5 : 1.5], ["dome", highTech ? 3 : 0.7]);
+      const hw = 52 + r() * 24, hl = 70 + r() * 40, gap = 10 + r() * 20, hz0 = PAD[1] + 100 + r() * 70, turn = (r() - 0.5) * 0.5;
+      // The row starts where it still ends on the apron.
+      const hx0 = Math.min(210 + r() * 60, APRON_M - 60 - hw / 2 - (hangars - 1) * (hw + gap));
+      const ry = turn * flip;
+      for (let i = 0; i < hangars; i++) {
+        const along = i * (hw + gap), hx = X(hx0 + along * Math.cos(turn)), hz = hz0 + along * Math.sin(turn), hy = on(hx, hz);
+        // The door end, towards the apron.
+        const dx = -Math.sin(ry), dz = -Math.cos(ry);
+        if (hangarKind === "dome") {
+          const d = put("hullLight", B.MeshBuilder.CreateSphere("hangarDome", { diameter: hw * 1.1, segments: 20, slice: 0.5 }, scene));
+          d.position.set(hx, hy, hz);
+          const door = put("steel", B.MeshBuilder.CreateBox("hangarDoor", { width: hw * 0.45, height: hw * 0.26, depth: 1 }, scene));
+          door.position.set(hx, hy + hw * 0.13, hz - hw * 0.53);
+          box("window", hw * 0.4, 1, 1, hx, hz - hw * 0.53 - 0.6, 0, hw * 0.28);
+        } else if (hangarKind === "box") {
+          const hh = hw * (0.38 + r() * 0.12);
+          box("hullLight", hw, hh, hl, hx, hz, ry);
+          box("roof", hw + 2, 1.5, hl + 2, hx, hz, ry, hh);
+          const door = put("steel", B.MeshBuilder.CreateBox("hangarDoor", { width: hw * 0.75, height: hh * 0.8, depth: 1 }, scene));
+          door.rotation.y = ry;
+          door.position.set(hx + dx * (hl / 2 + 0.6), hy + hh * 0.4, hz + dz * (hl / 2 + 0.6));
+        } else {
+          const h = put("hullLight", B.MeshBuilder.CreateCylinder("hangar", { diameter: hw, height: hl, tessellation: 24, arc: 0.5, enclose: true }, scene));
+          // The half on +z of a cylinder about y, turned to lie along z with its curve uppermost, then turned with the row.
+          h.rotation.set(Math.PI / 2, ry, 0);
+          h.position.set(hx, hy, hz);
+          const door = put("steel", B.MeshBuilder.CreateBox("hangarDoor", { width: hw * 0.7, height: hw * 0.32, depth: 1 }, scene));
+          door.rotation.y = ry;
+          door.position.set(hx + dx * (hl / 2 + 0.6), hy + hw * 0.16, hz + dz * (hl / 2 + 0.6));
+        }
       }
-    }
-    // The terminal at A and B: a vaulted hall with a glass front; stepped blocks; or a low dome, its front lit.
-    if (big) {
-      const kx = X(-40 + (r() - 0.5) * 140), kz = PAD[1] + 400 + r() * 90, kw = (cls === "A" ? 220 : 150) + r() * 80, kd = 48 + r() * 16, kh = 13 + r() * 8;
-      const terminal = pick<"vault" | "stepped" | "dome">(["vault", 3], ["stepped", lowTech ? 4 : 2], ["dome", highTech ? 3 : 0.6]);
-      const y0 = on(kx, kz);
-      if (terminal === "dome") {
-        box("concrete", kw * 0.75, 1.2, kw * 0.75, kx, kz);
-        const d = put("roof", B.MeshBuilder.CreateSphere("terminalDome", { diameter: kw * 0.7, segments: 24, slice: 0.5 }, scene));
-        d.scaling.y = 0.45;
-        d.position.set(kx, y0 + 1.2, kz);
-        const glass = put("glass", B.MeshBuilder.CreatePlane("terminalGlass", { width: kw * 0.38, height: kh * 0.7 }, scene));
-        glass.position.set(kx, y0 + 1.2 + kh * 0.35, kz - kw * 0.35 + 6);
-      } else if (terminal === "stepped") {
-        box("concrete", kw + 16, 1.2, kd + 20, kx, kz);
-        box("hullLight", kw, kh, kd, kx, kz, 0, 1.2);
-        box("hullLight", kw * 0.6, kh * 0.8, kd * 0.7, kx + (r() - 0.5) * kw * 0.3, kz + kd * 0.1, 0, 1.2 + kh);
-        box("roof", kw + 2, 1.2, kd + 2, kx, kz, 0, 1.2 + kh);
-        const glass = put("glass", B.MeshBuilder.CreatePlane("terminalGlass", { width: kw * 0.9, height: kh * 0.6 }, scene));
-        glass.position.set(kx, y0 + 1.2 + kh * 0.45, kz - kd / 2 - 0.4);
-      } else {
-        box("concrete", kw + 16, 1.2, kd + 20, kx, kz);
-        box("hullLight", kw, kh, kd, kx, kz, 0, 1.2);
-        const glass = put("glass", B.MeshBuilder.CreatePlane("terminalGlass", { width: kw * 0.94, height: kh - 3 }, scene));
-        glass.position.set(kx, y0 + 1.2 + (kh - 3) / 2 + 0.5, kz - kd / 2 - 0.4);
-        const roof = put("roof", B.MeshBuilder.CreateCylinder("terminalRoof", { diameter: kd + 14, height: kw + 14, tessellation: 32, arc: 0.5, enclose: true }, scene));
-        // Lying along the hall, its curve uppermost (as the hangars), and flattened to a shallow vault.
-        roof.rotation.set(Math.PI / 2, Math.PI / 2, 0);
-        roof.scaling.z = 0.28;
-        roof.position.set(kx, y0 + 1.2 + kh, kz);
+      // Fuel: spheres on legs, long tanks lying on cradles, or upright tanks; more at A and B.
+      const tanks = big ? 2 + Math.floor(r() * 3) : 1 + (r() < 0.4 ? 1 : 0);
+      const tankKind = pick<"sphere" | "bullet" | "upright">(["sphere", big ? 3 : 0.5], ["bullet", 2], ["upright", big ? 1.5 : 3]);
+      const fx0 = 60 + r() * 120, fz0 = PAD[1] + 300 + r() * 80;
+      for (let i = 0; i < tanks; i++) {
+        const fx = X(fx0 + i * (tankKind === "bullet" ? 20 : 34)), fz = fz0 + (r() - 0.5) * 8;
+        if (tankKind === "sphere") {
+          const s = put("tank", B.MeshBuilder.CreateSphere("tank", { diameter: 22 + r() * 8, segments: 16 }, scene));
+          s.position.set(fx, on(fx, fz) + 20, fz);
+          for (const [lx, lz] of [[-8, -8], [8, -8], [-8, 8], [8, 8]] as const) box("steel", 1.2, 14, 1.2, fx + lx, fz + lz);
+        } else if (tankKind === "bullet") {
+          const t = put("tank", B.MeshBuilder.CreateCapsule("tank", { radius: 6, height: 40 + r() * 12, tessellation: 16 }, scene));
+          t.rotation.x = Math.PI / 2;
+          t.position.set(fx, on(fx, fz) + 9, fz);
+          for (const dz of [-12, 12]) box("steel", 9, 4, 2, fx, fz + dz);
+        } else {
+          const th2 = 14 + r() * 10;
+          const t = put("tank", B.MeshBuilder.CreateCylinder("tank", { diameter: 12 + r() * 6, height: th2, tessellation: 16 }, scene));
+          t.position.set(fx, on(fx, fz) + th2 / 2, fz);
+        }
       }
-      // The doors' canopy, on two posts.
-      const front = terminal === "dome" ? kz - kw * 0.35 : kz - kd / 2;
-      box("steel", 60, 1, 14, kx, front - 7, 0, 8);
-      for (const px of [-27, 27]) box("steel", 0.8, 8, 0.8, kx + px, front - 13);
-    }
-    // Cranes at A (and some B): a lattice tower with a jib, here and there.
-    const cranes = cls === "A" ? 1 + Math.floor(r() * 3) : cls === "B" && r() < 0.4 ? 1 : 0;
-    for (let i = 0; i < cranes; i++) {
-      const cx = X(i % 2 ? -260 - r() * 80 : 140 + r() * 60), cz = PAD[1] + 130 + r() * 90, ch = 36 + r() * 20, jib = 30 + r() * 25, jr = r() * Math.PI * 2;
-      box("crane", 3, ch, 3, cx, cz);
-      box("crane", jib, 2.5, 2.5, cx + Math.cos(jr) * jib * 0.3, cz - Math.sin(jr) * jib * 0.3, jr, ch - 2);
+      // The terminal at A and B: a vaulted hall with a glass front; stepped blocks; or a low dome, its front lit.
+      if (big) {
+        const kx = X(-40 + (r() - 0.5) * 140), kz = PAD[1] + 400 + r() * 90, kw = (cls === "A" ? 220 : 150) + r() * 80, kd = 48 + r() * 16, kh = 13 + r() * 8;
+        const terminal = pick<"vault" | "stepped" | "dome">(["vault", 3], ["stepped", lowTech ? 4 : 2], ["dome", highTech ? 3 : 0.6]);
+        const y0 = on(kx, kz);
+        if (terminal === "dome") {
+          box("concrete", kw * 0.75, 1.2, kw * 0.75, kx, kz);
+          const d = put("roof", B.MeshBuilder.CreateSphere("terminalDome", { diameter: kw * 0.7, segments: 24, slice: 0.5 }, scene));
+          d.scaling.y = 0.45;
+          d.position.set(kx, y0 + 1.2, kz);
+          const glass = put("glass", B.MeshBuilder.CreatePlane("terminalGlass", { width: kw * 0.38, height: kh * 0.7 }, scene));
+          glass.position.set(kx, y0 + 1.2 + kh * 0.35, kz - kw * 0.35 + 6);
+        } else if (terminal === "stepped") {
+          box("concrete", kw + 16, 1.2, kd + 20, kx, kz);
+          box("hullLight", kw, kh, kd, kx, kz, 0, 1.2);
+          box("hullLight", kw * 0.6, kh * 0.8, kd * 0.7, kx + (r() - 0.5) * kw * 0.3, kz + kd * 0.1, 0, 1.2 + kh);
+          box("roof", kw + 2, 1.2, kd + 2, kx, kz, 0, 1.2 + kh);
+          const glass = put("glass", B.MeshBuilder.CreatePlane("terminalGlass", { width: kw * 0.9, height: kh * 0.6 }, scene));
+          glass.position.set(kx, y0 + 1.2 + kh * 0.45, kz - kd / 2 - 0.4);
+        } else {
+          box("concrete", kw + 16, 1.2, kd + 20, kx, kz);
+          box("hullLight", kw, kh, kd, kx, kz, 0, 1.2);
+          const glass = put("glass", B.MeshBuilder.CreatePlane("terminalGlass", { width: kw * 0.94, height: kh - 3 }, scene));
+          glass.position.set(kx, y0 + 1.2 + (kh - 3) / 2 + 0.5, kz - kd / 2 - 0.4);
+          const roof = put("roof", B.MeshBuilder.CreateCylinder("terminalRoof", { diameter: kd + 14, height: kw + 14, tessellation: 32, arc: 0.5, enclose: true }, scene));
+          // Lying along the hall, its curve uppermost (as the hangars), and flattened to a shallow vault.
+          roof.rotation.set(Math.PI / 2, Math.PI / 2, 0);
+          roof.scaling.z = 0.28;
+          roof.position.set(kx, y0 + 1.2 + kh, kz);
+        }
+        // The doors' canopy, on two posts.
+        const front = terminal === "dome" ? kz - kw * 0.35 : kz - kd / 2;
+        box("steel", 60, 1, 14, kx, front - 7, 0, 8);
+        for (const px of [-27, 27]) box("steel", 0.8, 8, 0.8, kx + px, front - 13);
+      }
+      // Cranes at A (and some B): a lattice tower with a jib, here and there.
+      const cranes = cls === "A" ? 1 + Math.floor(r() * 3) : cls === "B" && r() < 0.4 ? 1 : 0;
+      for (let i = 0; i < cranes; i++) {
+        const cx = X(i % 2 ? -260 - r() * 80 : 140 + r() * 60), cz = PAD[1] + 130 + r() * 90, ch = 36 + r() * 20, jib = 30 + r() * 25, jr = r() * Math.PI * 2;
+        box("crane", 3, ch, 3, cx, cz);
+        box("crane", jib, 2.5, 2.5, cx + Math.cos(jr) * jib * 0.3, cz - Math.sin(jr) * jib * 0.3, jr, ch - 2);
+      }
     }
   }
   // The town beyond the port, laid out in streets: a grid of plots turned to face the port, tallest at
@@ -787,9 +794,11 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       const seed = look.portSeed || Math.round((look.diameterKm * 1000 + look.population * 7 + look.portClass.charCodeAt(0)) % 2147483647);
       tintPort(mats, seed, look.tl);
       const ground = look.port ?? planetoidGround(seed, look.belt ? new B.Color3(0.55, 0.5, 0.46) : look.ground);
-      const town = townSite(ground, look.portClass, look.population, seed);
+      // Beside a settlement in the wilds (look.town): its size from its people, as a population digit (at least 2).
+      const pop = look.town ? Math.max(2, Math.min(10, Math.floor(Math.log10(Math.max(1, look.town.people))))) : look.population;
+      const town = townSite(ground, look.portClass, pop, seed, look.town?.km);
       const parkedShips: Parked[] = [];
-      built = [...groundMeshes(scene, ground, groundMat, seaMat, town), ...portMeshes(scene, ground, look.portClass, look.population, look.tl, seed, mats, town, parkedShips)];
+      built = [...groundMeshes(scene, ground, groundMat, seaMat, town), ...portMeshes(scene, ground, look.portClass, pop, look.tl, seed, mats, town, parkedShips)];
       for (const m of built) { m.parent = root; addOutside(m); }
       refreeze();
       skylight.includedOnlyMeshes = [...built];

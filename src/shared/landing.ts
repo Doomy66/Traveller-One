@@ -32,6 +32,8 @@ export interface LandingMark extends SpotTerrain {
   target: LandingTarget;
   /** A corsair base's landing field (corsair.ts): a prepared pad, Routine (6+) as at a starport. */
   base?: boolean;
+  /** Marked at a settlement the detailed scan found (planetview.ts): its name. The ground there, searched as anywhere. */
+  near?: string;
   /** The sensors' search round the mark (Companion p91): how far off the safe site found is, if one was. */
   site?: string;
   /** Searches made round this mark (DM-2 each after the first), and whether the last found nothing. */

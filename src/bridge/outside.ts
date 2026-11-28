@@ -174,18 +174,19 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const key = `${base}|${place}`;
     if (looks.has(key)) return key;
     buildLook(base, system, body);
-    const [x, y] = place.startsWith("spot:") ? place.slice(5).split(",").map(Number) : [NaN, NaN];
+    const [x, y, people, km] = place.startsWith("spot:") ? place.slice(5).split(",").map(Number) : [NaN, NaN, NaN, NaN];
     const dir = Number.isFinite(x) ? netDirection(x!, y!) ?? undefined : undefined;
     const site = place.startsWith("spot:") ? "spot" as const : place as "shore" | "ice";
-    const p = looks.get(base)!.then((look) => wildLookOf(system, body, look, site, dir));
+    const town = Number.isFinite(people) && Number.isFinite(km) ? { people: people!, km: km! } : undefined;
+    const p = looks.get(base)!.then((look) => wildLookOf(system, body, look, site, dir, town));
     looks.set(key, p);
     void p.then(() => lookBuilt.add(key), () => lookBuilt.add(key));
     return key;
   };
   const wildKey = (k: string) => /\|(shore|ice|spot:[^|]*)$/.test(k);
-  /** Where in the wilds a place is, as buildWildLook keys it: "shore", "ice", "spot:<x>,<y>"; or undefined at a port. */
+  /** Where in the wilds a place is, as buildWildLook keys it: "shore", "ice", "spot:<x>,<y>" (",<people>,<km>" by a town); or undefined at a port. */
   const wildPlace = (l: Location | undefined): string | undefined =>
-    !l?.site ? undefined : l.site === "spot" ? (l.spot ? `spot:${l.spot.x.toFixed(5)},${l.spot.y.toFixed(5)}` : undefined) : l.site;
+    !l?.site ? undefined : l.site === "spot" ? (l.spot ? `spot:${l.spot.x.toFixed(5)},${l.spot.y.toFixed(5)}${l.spot.town ? `,${l.spot.town.people},${l.spot.town.km}` : ""}` : undefined) : l.site;
   let lookFor = "", shownBody = "";
   const showBody = (g: GameState, body: Body, s: SystemNow) => {
     const key = `${g.at}|${body.key}`;

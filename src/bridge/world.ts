@@ -44,6 +44,8 @@ export interface WorldLook {
   /** The world's own number for its starport's look (from its PlanetHex seed), and its tech level. */
   portSeed: number;
   tl: number;
+  /** Down in the wilds beside a settlement (Land near it): its people, and how far off it stands, km. */
+  town?: { people: number; km: number };
 }
 
 /** A number from a world's seed, the same every time: what its starports look like. */
@@ -241,8 +243,8 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promi
  * with the ground at the water's edge or out on a frozen sea (portground.ts) in place of the port's,
  * and no port or town on it. The ground is worked out in the surface worker, or here if there is none.
  */
-export async function wildLookOf(system: StarSystem, w: Body, base: WorldLook, site: "shore" | "ice" | "spot", spot?: [number, number, number]): Promise<WorldLook> {
-  const wild = { ...base, port: null, portClass: "X", population: 0 };
+export async function wildLookOf(system: StarSystem, w: Body, base: WorldLook, site: "shore" | "ice" | "spot", spot?: [number, number, number], town?: { people: number; km: number }): Promise<WorldLook> {
+  const wild = { ...base, port: null, portClass: "X", population: 0, ...(town ? { town } : {}) };
   if (!w.seed || !w.uwp || base.belt) return wild;
   const settings = worldSettings(system, w.orbit.index);
   const here = () => portGround(w.seed!, w.uwp!, w.name, settings, undefined, site, spot);
