@@ -25,8 +25,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       bills fall due and things happen on the way just as they would have. Press <b>F</b> again, or the stop button
       that takes the fast-forward's place, to go back to real time. In a fight the clock is held and there is
       nothing to fast-forward.</p>
-      <p>To save or load a game, or start a new one, open Settings and then "Change the game". The About screen,
-      shown the first time the game is run, is at the top of Settings.</p>`,
+      <p>A new game is set up before it starts: the sector, then the ship's name and design, the date, where she
+      starts and the money in the account; the crew are rolled up to fly her. To save or load a game, or start a new
+      one (the same setup again), open Settings and its tab The game.</p>`,
   },
   {
     id: "bridge", title: "The bridge", html: `
@@ -266,9 +267,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "settings", title: "Settings", html: `
       <p>Graphics, the bridge layout, how the crew are shown, the jump-space style and skipping it, the terminal
-      window, automatic payments, pooling the crew's benefits, the courts and whether the HUD shows the dice are all in
-      Settings, with the About screen at the top. A new game starts at medium graphics, with the bills paid
-      automatically and lenient courts. Under "Change the game" you can change the ship
+      window, automatic payments, pooling the crew's benefits, the courts and whether the HUD shows the dice are on
+      Settings' Preferences tab. A new game starts at medium graphics, with the bills paid automatically and lenient
+      courts. About says what the game is, with links to the project and its sister apps. On The game you can change the ship
       and its quirks, the date and place, and the money, or save, load and start a game. Under Where, Open PlanetHex
       opens it in your browser, to work on the sector's worlds (notes you save there show after a detailed scan).
       The first time the game is run without a sector file, it asks which published sector to play in and fetches it

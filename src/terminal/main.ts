@@ -5,7 +5,7 @@ import { joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_RE
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
-import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, SHIP, type GameState } from "../shared/game";
+import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, readGame, defaultStart, startLoc, beginGame, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
 import { clearOf, clearFrom, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
 import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, type Target, type Chase } from "../shared/chase";
@@ -49,7 +49,7 @@ import {
   fixerAt, lookForSupplier, searchParty, streetwiseOf, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, FIXER, portSupplierDM, supplierTries, supplierDM,
 } from "../shared/trade/contraband";
-import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeBand, kmBetween, sensorOperator, type Contact } from "../shared/traffic";
+import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeBand, kmBetween, sensorOperator, shipName, type Contact } from "../shared/traffic";
 import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, aboard, reviveChance, type Passage } from "../shared/trade/passengers";
 import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents";
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
@@ -76,7 +76,7 @@ import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import { kmText } from "../shared/distance";
 import { scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
 import { helpHtml, helpContents } from "./help";
-import { showAbout, aboutUnseen } from "./about";
+import { aboutHtml, aboutWire } from "./about";
 import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, probeSpot, baseOf, showFoundBases, placesOf, type ScanView, type LandingView } from "./planetview";
 import { hiddenBaseBody, BASE_EFFECT, atCorsairBase } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
@@ -1585,9 +1585,6 @@ function updateBuyLabel(el: HTMLInputElement): void {
   while (btn && btn.tagName !== "BUTTON") btn = btn.nextElementSibling;
   if (btn) btn.textContent = buyLabel(Number(el.value), Number(el.dataset.price));
 }
-
-/** Whether Settings' "Change the game" section was left open, kept across redraws. */
-let settingsGameOpen = false;
 
 /** The stations by the names the text uses, for linkStations. */
 const STATION_BY_NAME: Readonly<Record<string, string>> = {
@@ -4260,7 +4257,9 @@ The rest of the galaxy stays as it is. If the ship is somewhere ${name} no longe
   $<HTMLButtonElement>("g-new").addEventListener("click", () => {
     if (!confirm(`Start a new game?
 
-${SHIP.name}, its crew, its money and everything done so far will be lost. This cannot be undone.`)) return;
+The current game (the ${SHIP.name}, her crew, her money and everything done so far) will be lost unless you save it first: Cancel, then Save game… under Saved games on this tab.
+
+OK starts the new game now. This cannot be undone.`)) return;
     newGame();
     location.reload();
   });
@@ -4431,6 +4430,87 @@ function moveInto(nu: Universe): void {
   writeGame(withHud({ ...g, at: w.at, ship: { ...ship, loc, log: [`${g.date} ${note}`, ...(ship.log ?? [])].slice(0, 500) } }, [note], true));
 }
 
+/** Set by newGameSetup for the terminal's start after it: open on the About tab. */
+const WELCOME_KEY = "traveller1.welcome";
+
+/**
+ * A new game's setup (the user's, 28 November 2026): on a first run, once the sector is chosen, and after New game.
+ * The ship's name (a random one to begin with, and another at a click), her design, the date, where she starts (any
+ * system, and where in it) and the money in the account; then the game is made, with a crew rolled afresh (game.ts
+ * beginGame). It covers the terminal until then; the bridge waits for it.
+ */
+function newGameSetup(u: Universe): void {
+  const start = defaultStart(u), farTrader = DESIGNS.findIndex((d) => /far trader/i.test(d.name));
+  const el = document.createElement("div");
+  el.className = "newgame";
+  el.innerHTML = `<div class="newgame-card">
+    <h2>A new game</h2>
+    <p class="m">In ${esc(u.name)}. All of it can be changed later, on Settings' The game tab.</p>
+    <fieldset><legend>The ship</legend>
+      <label class="row">Name <input type="text" id="ng-name" maxlength="40" value="${esc(shipName(Math.random))}"> <button type="button" class="small" id="ng-reroll" title="Another name">Another</button></label>
+      <label class="row">Design <select id="ng-design">${DESIGNS.map((d, i) => ({ d, i })).filter(({ d }) => d.tons >= 100).map(({ d, i }) => `<option value="${i}" ${i === farTrader ? "selected" : ""}>${esc(d.name)} · ${d.tons.toLocaleString()} t</option>`).join("")}</select></label>
+      <p class="m">She comes with a mortgage on her price, and a crew to fly her, rolled up by the Traveller Generator for the posts she needs.</p>
+    </fieldset>
+    <fieldset><legend>When</legend>
+      <label class="row">Imperial date <input type="text" id="ng-date" size="9" value="${esc(u.date)}"> <span class="m">day-year: 001-1105 is the first day of 1105</span></label>
+    </fieldset>
+    <fieldset><legend>Where</legend>
+      <label class="row">Subsector <select id="ng-sub">${subsectorChoices(u).map((c) => `<option value="${esc(c.key)}" ${c.key === subsectorKey(u, start) ? "selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>
+      <label class="row">System <select id="ng-sys"></select></label>
+      <label class="row">Place <select id="ng-place"></select></label>
+    </fieldset>
+    <fieldset><legend>Funds</legend>
+      <label class="row">Credits <input type="text" inputmode="numeric" class="money" id="ng-credits" value="100,000"> <span class="m">in the ship's account at the start</span></label>
+    </fieldset>
+    <p class="loss" id="ng-err" hidden></p>
+    <p><button type="button" class="act" id="ng-start">Start the game</button></p>
+  </div>`;
+  document.body.append(el);
+  const $ng = <T extends HTMLElement>(id: string) => el.querySelector<T>(`#${id}`)!;
+  const sub = $ng<HTMLSelectElement>("ng-sub"), sys = $ng<HTMLSelectElement>("ng-sys"), place = $ng<HTMLSelectElement>("ng-place");
+  let places: { label: string; loc: Location; key: string }[] = [];
+  const fillPlaces = () => {
+    const w = u.byHex.get(sys.value);
+    places = w ? placesIn(u, w, u.date) : [];
+    // Picked to begin with: the main world's highport, or its orbit (game.ts startLoc), keyed as placesIn keys places.
+    const want = w ? (() => { const { system, names } = systemOfWorld(u, w, u.date), l = startLoc(w); return `${l.mode}|${bodyAt(l, bodiesFor(system, names, w)).key}`; })() : "";
+    place.innerHTML = places.map((p, i) => `<option value="${i}" ${p.key === want ? "selected" : ""}>${esc(p.label)}</option>`).join("");
+  };
+  const fillSystems = (pick?: string) => {
+    const ws = u.worlds.filter((w) => subsectorKey(u, w) === sub.value).sort((a, c) => a.at.localeCompare(c.at));
+    sys.innerHTML = ws.map((w) => `<option value="${w.at}" ${w.at === pick ? "selected" : ""}>${w.at} ${esc(w.name)} · ${w.uwp}</option>`).join("");
+    fillPlaces();
+  };
+  fillSystems(start.at);
+  sub.addEventListener("change", () => fillSystems());
+  sys.addEventListener("change", fillPlaces);
+  $ng<HTMLButtonElement>("ng-reroll").addEventListener("click", () => { $ng<HTMLInputElement>("ng-name").value = shipName(Math.random); });
+  $ng<HTMLButtonElement>("ng-start").addEventListener("click", () => {
+    const err = $ng<HTMLElement>("ng-err");
+    const fail = (why: string) => { err.textContent = why; err.hidden = false; };
+    const name = $ng<HTMLInputElement>("ng-name").value.trim();
+    const design = DESIGNS[Number($ng<HTMLSelectElement>("ng-design").value)];
+    const date = $ng<HTMLInputElement>("ng-date").value.trim();
+    const credits = Number($ng<HTMLInputElement>("ng-credits").value.replace(/[^0-9]/g, ""));
+    const at = place.value === "" ? undefined : places[Number(place.value)];
+    if (!name) return fail("The ship needs a name.");
+    if (!design) return fail("Pick a design.");
+    const d = /^(\d{1,3})-(\d{4})$/.exec(date);
+    if (!d || Number(d[1]) < 1 || Number(d[1]) > 365) return fail("The date is day-year: 001-1105 to 365-1105, say.");
+    if (!sys.value || !at) return fail("Pick where she starts.");
+    writeShipChoice({ name, design: design.text });
+    beginGame({ at: sys.value, date: `${d[1]!.padStart(3, "0")}-${d[2]}`, loc: at.loc, credits });
+    try { sessionStorage.setItem(WELCOME_KEY, "1"); } catch { /* no storage */ }
+    location.reload();
+  });
+}
+
+/**
+ * Settings' tab (the user's, 28 November 2026): Preferences, the game itself (ship, date, place, funds, saves, a new
+ * game), and About, shown once when a new game has been set up. Kept while the terminal is open.
+ */
+let settingsTab: "prefs" | "game" | "about" = "prefs";
+
 function settingsPanel(): () => void {
   const s = readSettings();
   const radio = (key: keyof Settings, value: string | number, label: string, note = "") =>
@@ -4438,9 +4518,11 @@ function settingsPanel(): () => void {
   const check = (key: keyof Settings, label: string, note: string) =>
     `<label class="opt"><input type="checkbox" name="${key}" ${s[key] ? "checked" : ""}> ${label}<span class="m">${note}</span></label>`;
   // The player's preferences first; the controls that change the game itself (ship, date, place, funds, saves) folded below.
-  const b = body(`
-    <p class="top"><button type="button" class="small" id="about">About TravellerOne</button></p>
-    <h3>Bridge</h3>
+  const stab = (id: typeof settingsTab, label: string) => `<button type="button" data-stab="${id}" class="${settingsTab === id ? "on" : ""}">${label}</button>`;
+  const panel = (id: typeof settingsTab) => `data-stab-panel="${id}"${settingsTab === id ? "" : " hidden"}`;
+  const b = body(`<nav class="subtabs">${stab("prefs", "Preferences")}${stab("game", "The game")}${stab("about", "About")}</nav>
+    <div ${panel("prefs")}>
+    <h3 class="top">Bridge</h3>
     <fieldset><legend>Graphics quality</legend>
       ${radio("quality", "high", "High", "shadows, ambient occlusion, glow, anti-aliasing")}
       ${radio("quality", "medium", "Medium", "lighter shadows, no ambient occlusion")}
@@ -4481,8 +4563,16 @@ function settingsPanel(): () => void {
     <fieldset>
       ${check("lenientSentences", "Lenient courts", "a smuggler caught is fined or exiled, never worse; off, the book's sentences, prison, life and death among them")}
     </fieldset>
-    ${universe && game ? `<details class="fold game-fold"${settingsGameOpen ? " open" : ""}><summary>Change the game: the ship, quirks, date and time, where, funds, saved games, a new game</summary>${gameSettings()}</details>` : ""}`);
-  b.querySelector<HTMLDetailsElement>("details.game-fold")?.addEventListener("toggle", (e) => { settingsGameOpen = (e.target as HTMLDetailsElement).open; });
+    </div>
+    <div ${panel("game")}>${universe && game ? `<p class="m top">The ship, quirks, date and time, where, funds, saved games, and a new game.</p>${gameSettings()}` : `<p class="note">No game yet.</p>`}</div>
+    <div ${panel("about")}>${aboutHtml()}</div>`);
+  // The tabs: About (aboutHtml, its "How to play" opening Admin's Help) and the settings themselves.
+  for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-stab]")) t.addEventListener("click", () => {
+    settingsTab = t.dataset.stab as typeof settingsTab;
+    for (const x of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-stab]")) x.classList.toggle("on", x === t);
+    for (const panel of b.querySelectorAll<HTMLElement>("[data-stab-panel]")) panel.hidden = panel.dataset.stabPanel !== settingsTab;
+  });
+  aboutWire(b, () => { officeTab = "help"; show("office"); });
   if (universe && game) wireGameSettings(b);
   b.addEventListener("change", (e) => {
     const input = e.target as HTMLInputElement;
@@ -4861,6 +4951,9 @@ const showPay = () => {
 
 loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "standby"; content.textContent = t; } }).then(async (u) => {
   universe = u;
+  // No game saved yet (a first run, or after New game): it is set up first (newGameSetup), and the terminal starts
+  // again once it is written.
+  if (readGame() === null) { newGameSetup(u); return; }
   game = startState(u);
   // An old save's single record of the law goes to the authority where it began (law.ts).
   if (game.ship.law) { game = migrateLaw(game, u); writeGame(game); }
@@ -4909,10 +5002,8 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   if (import.meta.env.DEV) (window as unknown as { __pickContact: (id: string) => void }).__pickContact = (id) => { pilotContact = id; show(current); };
   // Developing: the game as the terminal holds it, and setting it (tests of the chase and the like).
   if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __game: () => game, __setGame: (g: GameState) => { game = g; writeGame(g); show(current); } });
-  // The About screen (about.ts): once on a first run; from Settings after that. Its "How to play" opens Admin's Help.
-  const openHelp = () => { officeTab = "help"; show("office"); };
-  document.addEventListener("click", (e) => { if ((e.target as HTMLElement | null)?.closest("#about")) showAbout(openHelp); });
-  if (aboutUnseen()) showAbout(openHelp);
+  // A game just set up (newGameSetup) opens on Settings' About tab (about.ts), once.
+  try { if (sessionStorage.getItem(WELCOME_KEY)) { sessionStorage.removeItem(WELCOME_KEY); settingsTab = "about"; show("settings"); } } catch { /* no storage */ }
   // While under way: the clock in the header, and the panel's countdown.
   watchTrips(() => game, () => { encounterTick(); chaseTick(); showWhere(); tickPanel?.(); });
   // A jump, a trade or a repair, from either window: redraw the station.

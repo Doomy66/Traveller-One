@@ -24,7 +24,7 @@ import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults, overhauling } from "../shared/upkeep";
 import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS } from "../shared/game";
-import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, type GameState } from "../shared/game";
+import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, GAME_KEY, type GameState } from "../shared/game";
 import { surfaceWorker } from "./world";
 import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
 import { bodyAt, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, fastForwardTrip } from "../shared/travel";
@@ -504,7 +504,37 @@ async function main(): Promise<void> {
   note.hidden = true;
   document.body.append(note);
   const say = (t: string) => { note.textContent = t; note.classList.remove("failed"); note.hidden = false; };
+  // No game yet (a first run, or after New game): the terminal sets one up (its sector, then the ship, date, place and
+  // funds: terminal/main.ts newGameSetup), and the bridge waits for it, starting again once the game is written. The
+  // terminal opens for it: its own window on a second monitor (or if Settings want one), else over the bridge.
+  const settingUp = readGame() === null;
+  if (settingUp) {
+    say("Set up the new game on the terminal.");
+    window.addEventListener("storage", (e) => { if (e.key === GAME_KEY && e.newValue) location.reload(); });
+    void (async () => {
+      const mode = readSettings().terminal;
+      if (window.traveller && mode !== "popup" && (mode === "window" || await window.traveller.hasSecondScreen())) {
+        window.traveller.openTerminal(null, mode === "window");
+        return;
+      }
+      // Over the bridge, the terminal says it all: the bridge's note would show through.
+      note.style.display = "none";
+      overlayFrame.src = "terminal.html?embedded=1";
+      overlay.hidden = false;
+    })();
+  }
+  // Just set up over the bridge (the terminal's newGameSetup left word in this tab's session): the terminal again, on
+  // Settings, where it rolls the crew and opens on About. With the terminal in its own window, that window does it.
+  if (!settingUp) {
+    try {
+      if (sessionStorage.getItem("traveller1.welcome")) {
+        overlayFrame.src = "terminal.html?station=settings&embedded=1";
+        overlay.hidden = false;
+      }
+    } catch { /* no storage */ }
+  }
   loadUniverse(say).then(async (u) => {
+    if (settingUp) return;
     note.hidden = true;
     stage(`universe read: ${u.name}, ${u.worlds.length} worlds`);
     const jumpSpace = buildJumpSpace(scene);

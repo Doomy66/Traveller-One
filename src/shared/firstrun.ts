@@ -2,8 +2,8 @@
  * The choice of universe (universe.ts pickUniverse): on a first run, with no universe file, and from Settings under
  * Where. One of the published sectors travellermap.com lists (PlanetHex's catalogue: the official ones), the Spinward
  * Marches picked to begin with; or a PlanetHex .sector or .subsector file of the player's own; and a button to open
- * PlanetHex, to make or work on one. On a first run it is shown in whichever window gets there first; choosing in one
- * reloads the other (both reload when the universe changes).
+ * PlanetHex, to make or work on one. On a first run it is shown on the terminal only (the bridge waits for it:
+ * universe.ts fetchDefaultSector); both reload when the universe changes.
  */
 import type { CataloguedSector } from "@planethex/io/travellermap";
 import { SISTER_APPS } from "./stations";

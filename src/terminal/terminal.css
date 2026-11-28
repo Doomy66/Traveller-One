@@ -511,3 +511,8 @@ table.crew select.assign { max-width: 170px; }
 /* The shipyard: trading the ship in, or keeping her laid up (fleet.ts). */
 .keepmode label { margin-right: 16px; }
 .keepmode .m { display: block; margin-top: 4px; }
+
+/* A new game's setup (main.ts newGameSetup): over the whole terminal until the game is made. */
+.newgame { position: fixed; inset: 0; z-index: 900; overflow-y: auto; background: var(--bg); padding: 36px 20px; }
+.newgame-card { max-width: 680px; margin: 0 auto; }
+.newgame-card h2 { margin: 0 0 6px; color: var(--accent); letter-spacing: 0.12em; text-transform: uppercase; font-size: 18px; }

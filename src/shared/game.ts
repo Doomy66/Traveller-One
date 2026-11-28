@@ -1053,6 +1053,12 @@ export function startState(u: Universe): GameState {
     }
     return saved;
   }
+  const start = defaultStart(u);
+  return beginGame({ at: start.at, date: u.date, loc: startLoc(start), credits: freshShip().credits });
+}
+
+/** Where a new game starts unless the player picks somewhere else: the home sector's richest capital with a class A port. */
+export function defaultStart(u: Universe): World {
   const people = (w: World) => w.profile.population * 10 + w.pbg.multiplier;
   const most = (ws: readonly World[]) => ws.reduce<World | undefined>((a, w) => (!a || people(w) > people(a) ? w : a), undefined);
   // In the whole galaxy, in the home sector (the one picked).
@@ -1062,17 +1068,30 @@ export function startState(u: Universe): GameState {
     const r = remarksOf(u, w);
     return r.some((x) => x === "Cp" || x === "Cx" || x === "Cs") && (r.includes("Ri") || w.trade.some((t) => t.code === "Ri"));
   };
-  const start = most(portA.filter(richCapital)) ?? most(portA) ?? most(home)!;
-  // A new game starts docked at the highport where there is one.
-  const loc: Location = starportOf(start.uwp, start.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
+  return most(portA.filter(richCapital)) ?? most(portA) ?? most(home)!;
+}
+
+/** A new game starts docked at the highport where there is one, else in orbit round the main world. */
+export const startLoc = (w: World): Location =>
+  starportOf(w.uwp, w.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
+
+/**
+ * A new game, as the new-game setup chose it (main.ts newGameSetup; the user's, 28 November 2026): where and when,
+ * where in the system, and the money in the account. The crew are rolled afresh (a new crew seed), and the ship is
+ * whatever ship.ts has been told. Written, and returned.
+ */
+export function beginGame(o: { at: string; date: string; loc: Location; credits: number }): GameState {
   // The crew are paid four weeks after the game begins, and every four weeks after.
-  const fresh = freshShip(loc);
+  const fresh = { ...freshShip(o.loc), credits: o.credits };
   // The account's record starts with the game, so Admin's graph covers all of it.
-  const state = { at: start.at, date: u.date, hour: 0, ship: { ...fresh, payDue: addDays(u.date, 28), mortgageDue: addDays(u.date, 28), maintDue: addDays(u.date, 28), lastOverhaul: u.date,
-    ledger: [{ h: dayFromEpoch(dateOrEpoch(u.date)) * 24, date: u.date, hour: 0, credits: fresh.credits }] } };
+  const state = { at: o.at, date: o.date, hour: 0, ship: { ...fresh, payDue: addDays(o.date, 28), mortgageDue: addDays(o.date, 28), maintDue: addDays(o.date, 28), lastOverhaul: o.date,
+    ledger: [{ h: dayFromEpoch(dateOrEpoch(o.date)) * 24, date: o.date, hour: 0, credits: fresh.credits }] } };
   writeGame(state);
   return state;
 }
+
+/** Where the game is saved: a new one has none yet (the bridge waits for the terminal's setup). */
+export const GAME_KEY = KEY;
 
 /**
  * The ship somewhere the charts no longer have (a sector replaced by a PlanetHex file of the player's own,

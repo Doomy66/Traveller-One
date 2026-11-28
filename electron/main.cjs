@@ -132,7 +132,10 @@ app.whenReady().then(() => {
 });
 
 // The PlanetHex document the game is played in; null where the file isn't there (a first run fetches the sector).
+// Installed, only TRAVELLER_UNIVERSE names one: the developer's default path (universe-path.cjs) is for npm run dev,
+// so a player always gets the first run's choice of sector.
 ipcMain.handle("read-universe", async () => {
+  if (app.isPackaged && !process.env.TRAVELLER_UNIVERSE) return null;
   const file = universePath();
   try {
     return { path: file, text: await fs.readFile(file, "utf8") };

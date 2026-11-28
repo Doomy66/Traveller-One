@@ -165,7 +165,7 @@ right-drag or Shift-drag turns and tilts it.
 | --- | --- |
 | `electron/` | The two windows, one per monitor, the channel between them, and where the universe file is read from |
 | `src/bridge/` | The 3D bridge: the bridges (`layouts/`), consoles and screens, the crew in their chairs, and everything outside the glass (worlds, the highport, traffic, belts, skimming, jump space, the ground when landed) |
-| `src/terminal/` | The stations' screens: the star map, the system map, trade, Sensors and the Planet tab, the ship's office, Settings, the help and the About screen |
+| `src/terminal/` | The stations' screens: the star map, the system map, trade, Sensors and the Planet tab, the ship's office, Settings with its About tab, and the help |
 | `src/shared/` | The game itself, shared by both windows: the state and clock, travel and jumps, the crew and payroll, the mortgage, upkeep, encounters and traffic, the law, patrons, bases, landing and scans |
 | `src/shared/trade/` | Trade, freight, passengers, the black market and contraband |
 | `src/shared/combat/` | Ship-to-ship combat: the engine, the foes, ordnance |

@@ -102,6 +102,12 @@ const DEFAULT_SECTOR = "Spin";
  * carries no sector, and what is fetched stays on the player's machine.
  */
 async function fetchDefaultSector(say: (text: string) => void): Promise<{ path: string; text: string }> {
+  // Chosen on the terminal only (the user's, 28 November 2026): the bridge waits, and starts again when it is kept
+  // (bridge/main.ts reloads on UNIVERSE_REV_KEY).
+  if (!/terminal\.html$/.test(location.pathname)) {
+    say("Choose a sector on the terminal.");
+    return new Promise(() => {});
+  }
   try {
     const got = await pickUniverse((t) => say(`First run: ${t}`), DEFAULT_SECTOR, false);
     if (!got) throw new Error("nothing was chosen");
