@@ -15,6 +15,11 @@
   are drawn as they scroll into view.
 - **Aslan coats**: as well as the natural tawny, golden, sandy, russet and
   dark, on the lions and the lionesses alike.
+- **A saved game fetches the sectors it needs**: loaded into a galaxy begun
+  afresh (after the sectors were cleared, or on another computer), the ship's
+  sector and every other the game names are fetched from travellermap.com
+  before it starts, so she is where she was left. A save now records the
+  galaxy's home sector, and loading it makes the galaxy round that sector.
 
 ## 0.1.0, 2026-11-28
 

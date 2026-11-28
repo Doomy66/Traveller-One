@@ -1,11 +1,11 @@
 import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED } from "../shared/skills";
 import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
-import { joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
+import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
-import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, readGame, defaultStart, startLoc, beginGame, SHIP, type GameState } from "../shared/game";
+import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
 import { clearOf, clearFrom, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
 import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, type Target, type Chase } from "../shared/chase";
@@ -4189,7 +4189,7 @@ function wireGameSettings(b: HTMLElement): void {
   // Saved games: the game's text to a file, or a file's in place of this game (game.ts).
   const say = (t: string) => showMessage(t, /^(Could not|Not )/.test(t));
   $<HTMLButtonElement>("g-save").addEventListener("click", async () => {
-    const text = saveGameText();
+    const text = saveGameText(galaxyHome(u));
     const name = `${SHIP.name} ${game!.date}.travellerone`.replace(/[\\/:*?"<>|]/g, "-");
     // In a plain browser, or an app started before saving was added: download it instead.
     const download = () => {
@@ -4209,11 +4209,17 @@ function wireGameSettings(b: HTMLElement): void {
       else say(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
-  const load = (text: string, from: string) => {
+  const load = async (text: string, from: string) => {
     if (!confirm(`Load the game saved in ${from}?
 
 The game being played now is replaced. Save it first if you want to keep it.`)) return;
-    try { loadGameText(text); location.reload(); } catch (err) { say(`Could not load: ${errText(err)}`); }
+    try {
+      // Saved in a whole galaxy round another home sector: this one made round it first (its worlds' keys are bare).
+      const home = savedHome(text);
+      if (home && galaxyHome(u) && home !== galaxyHome(u) && !(await rehomeGalaxy(home, say))) say(`Could not move the galaxy's home to ${home}: travellermap.com doesn't list it.`);
+      loadGameText(text);
+      location.reload();
+    } catch (err) { say(`Could not load: ${errText(err)}`); }
   };
   const file = $<HTMLInputElement>("g-loadfile");
   file.addEventListener("change", async () => { const f = file.files?.[0]; if (f) load(await f.text(), f.name); file.value = ""; });
@@ -4976,6 +4982,12 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   // No game saved yet (a first run, or after New game): it is set up first (newGameSetup), and the terminal starts
   // again once it is written.
   if (readGame() === null) { newGameSetup(u); return; }
+  // The sectors the game names, fetched first where they aren't loaded (a saved game loaded into a galaxy begun afresh).
+  try {
+    await fetchGameSectors(u, localStorage.getItem(GAME_KEY), (t) => { content.className = "standby"; content.textContent = t; });
+  } catch (err) {
+    showMessage(`The game's sectors couldn't all be fetched from travellermap.com (${errText(err)}).`, true);
+  }
   game = startState(u);
   // An old save's single record of the law goes to the authority where it began (law.ts).
   if (game.ship.law) { game = migrateLaw(game, u); writeGame(game); }

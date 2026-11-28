@@ -19,7 +19,7 @@ import { merging } from "./merge";
 import { mortgageState, payMortgage } from "../shared/mortgage";
 import { storedCrew, seatsFor, roleStation, type Person } from "../shared/looks";
 import { CREW_KEY } from "../shared/payroll";
-import { loadUniverse, subsectorOfWorld, systemOfWorld, growGalaxy, joinKeptSectors, GALAXY_REV_KEY, UNIVERSE_REV_KEY } from "../shared/universe";
+import { fetchGameSectors, loadUniverse, subsectorOfWorld, systemOfWorld, growGalaxy, joinKeptSectors, GALAXY_REV_KEY, UNIVERSE_REV_KEY } from "../shared/universe";
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults, overhauling } from "../shared/upkeep";
@@ -535,6 +535,9 @@ async function main(): Promise<void> {
   }
   loadUniverse(say).then(async (u) => {
     if (settingUp) return;
+    // The sectors the game names, fetched first where they aren't loaded (universe.ts fetchGameSectors): before anything
+    // that reads the game starts.
+    await fetchGameSectors(u, localStorage.getItem(GAME_KEY), say).catch((err) => console.warn("[bridge] game's sectors", err));
     note.hidden = true;
     stage(`universe read: ${u.name}, ${u.worlds.length} worlds`);
     const jumpSpace = buildJumpSpace(scene);

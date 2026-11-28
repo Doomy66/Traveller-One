@@ -997,14 +997,22 @@ export function newGame(): void {
 const SAVED_KEYS = [KEY, "traveller1.crew.v3", "traveller1.applicants", "traveller1.ship"];
 const SAVE_FORMAT = "travellerone-save";
 
-/** The game as a file's text, to save. Autosaving carries on as before. */
-export function saveGameText(): string {
+/**
+ * The game as a file's text, to save. Autosaving carries on as before. `home`: the whole galaxy's home sector
+ * (universe.ts galaxyHome), whose worlds' keys have no sector in them, so a load elsewhere can make the galaxy round it.
+ */
+export function saveGameText(home?: string): string {
   const data: Record<string, string> = {};
   for (const k of SAVED_KEYS) {
     const v = localStorage.getItem(k);
     if (v !== null) data[k] = v;
   }
-  return JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: new Date().toISOString(), data }, null, 1);
+  return JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: new Date().toISOString(), ...(home ? { home } : {}), data }, null, 1);
+}
+
+/** The whole galaxy's home sector a saved game's text was saved in (saveGameText), where it says. */
+export function savedHome(text: string): string | undefined {
+  try { const h = (JSON.parse(text) as { home?: unknown }).home; return typeof h === "string" ? h : undefined; } catch { return undefined; }
 }
 
 /**
