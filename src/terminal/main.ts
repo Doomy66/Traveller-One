@@ -3429,7 +3429,10 @@ function office(): () => void {
   const applicantsFor = async (post: string) => {
     const key = poolKey(g.at, g.date, post);
     const postHash = [...post].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 997;
-    const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + Number(g.at) * 31 + weekOf(g.date) * 7 + postHash * 13)) * 2 ** 31);
+    // The port by its hex as text: Number() of a galaxy hex ("Beyo 0705") was NaN, so every port, week and post
+    // rolled the same four applicants (all human, as it happened).
+    const portHash = [...g.at].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7);
+    const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + portHash * 31 + weekOf(g.date) * 7 + postHash * 13)) * 2 ** 31);
     return { key, list: readPool(key) ?? await rollApplicants(post, seed) };
   };
   b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => payCrew(game!, pay));

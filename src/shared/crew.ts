@@ -386,9 +386,12 @@ export function weekOf(date: string): number {
   return d ? Math.floor(dayFromEpoch(d) / 7) : 0;
 }
 
-/** "1910|w1|engineer": a port, a week and a post. */
+/**
+ * "1910|w1|engineer|s2": a port, a week and a post. "s2" since the applicants' seed was mended (28 November 2026):
+ * lists kept from before were the same four people everywhere, so they are rolled again.
+ */
 export function poolKey(at: string, date: string, post: string): string {
-  return `${at}|w${weekOf(date)}|${post}`;
+  return `${at}|w${weekOf(date)}|${post}|s2`;
 }
 
 export function readPool(key: string): CrewMember[] | null {
