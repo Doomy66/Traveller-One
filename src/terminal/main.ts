@@ -3229,15 +3229,20 @@ function office(): () => void {
    * Who to put in a role: blank to start with, then everyone who could take it, with their skill for it. On a
    * filled role, Assign with blank takes the holder off it; on a vacant one, Assign waits for someone to be picked.
    */
+  // Who can be put in role k: everyone but those already filling a role of this kind. Someone who holds it but fills
+  // none (crew with no role, left over from another ship with more of their trade) is offered: they take the holder's
+  // place. The list is filled when the menu is opened (crewOptions), not drawn for every role: with 800 aboard that was
+  // 650,000 options, and Admin took many seconds to open.
+  const crewOptions = (k: number) => {
+    const s = roster.slots[k]!;
+    const filling = new Set(roster.slots.filter((x) => x.post === s.post && x.member !== null).map((x) => x.member));
+    return crew.map((m, i) => ({ m, i })).filter(({ i }) => !filling.has(i))
+      .map(({ m, i }) => { const lv = levelFor(m, s.post); return `<option value="${i}">${esc(m.name)} (${lv < 0 ? "untrained" : `skill ${lv}`})</option>`; }).join("");
+  };
   const crewChoice = (k: number) => {
     const s = roster.slots[k]!;
-    // Those already filling a role of this kind are not offered again. Someone who holds it but fills none (crew with
-    // no role, left over from another ship with more of their trade) is: they take the holder's place.
-    const filling = new Set(roster.slots.filter((x) => x.post === s.post && x.member !== null).map((x) => x.member));
-    const opts = crew.map((m, i) => ({ m, i })).filter(({ i }) => !filling.has(i))
-      .map(({ m, i }) => { const lv = levelFor(m, s.post); return `<option value="${i}">${esc(m.name)} (${lv < 0 ? "untrained" : `skill ${lv}`})</option>`; }).join("");
     const filled = s.member !== null;
-    return `<select class="assign" data-slotpick="${k}" data-filled="${filled ? 1 : ""}"><option value="" selected>${filled ? "Nobody" : "Choose…"}</option>${opts}</select><button type="button" class="small" data-slotassign="${k}" ${filled ? `title="Blank takes ${esc(crew[s.member!]!.name)} off this role"` : `disabled title="Pick someone first"`}>Assign</button>`;
+    return `<select class="assign" data-slotpick="${k}" data-filled="${filled ? 1 : ""}"><option value="" selected>${filled ? "Nobody" : "Choose…"}</option></select><button type="button" class="small" data-slotassign="${k}" ${filled ? `title="Blank takes ${esc(crew[s.member!]!.name)} off this role"` : `disabled title="Pick someone first"`}>Assign</button>`;
   };
   const roleCell = (s: (typeof roster.slots)[number]) => `${esc(s.postName)}${s.locked ? ` <span class="m lock" title="The ship design's own role: it can't be removed">&#x1F512;</span>` : ""}`;
   const ps = payState(g, pay);
@@ -3478,6 +3483,16 @@ function office(): () => void {
       const next = moveFunds(game!, -a); if (next) writeGame(next);
     });
   }
+  // A role's menu of crew, filled the first time it is opened (crewOptions).
+  const fillChoice = (e: Event) => {
+    const sel = (e.target as HTMLElement).closest<HTMLSelectElement>("select[data-slotpick]");
+    if (!sel || sel.dataset.listed) return;
+    sel.dataset.listed = "1";
+    sel.insertAdjacentHTML("beforeend", crewOptions(Number(sel.dataset.slotpick)));
+  };
+  b.addEventListener("mousedown", fillChoice);
+  b.addEventListener("focusin", fillChoice);
+  b.addEventListener("keydown", fillChoice);
   // Assign stays off until someone is picked.
   b.addEventListener("change", (e) => {
     const sel = (e.target as HTMLElement).closest<HTMLSelectElement>("select[data-slotpick]");
@@ -3553,11 +3568,18 @@ function office(): () => void {
     const t = refinanceTerms(game!);
     if (confirm(`Refinance the mortgage?\n\nA charge of Cr${t.charge.toLocaleString()} and any late fees are added to the loan. Payments become Cr${t.payment.toLocaleString()}, ${t.paymentsLeft} of them.`)) writeGame(refinance(game!));
   });
-  // Each crew member's face, as their portrait is ready.
-  for (const img of b.querySelectorAll<HTMLImageElement>("img.face")) {
-    const m = crew[Number(img.dataset.face)];
-    if (m) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
-  }
+  // Each crew member's face, as their portrait is ready: drawn when its row comes into view, not all at once. Each is a
+  // small 3D render (portrait.ts), and with 800 aboard drawing every one held the terminal up for minutes.
+  const faces = new IntersectionObserver((seen) => {
+    for (const e of seen) {
+      if (!e.isIntersecting) continue;
+      const img = e.target as HTMLImageElement;
+      faces.unobserve(img);
+      const m = crew[Number(img.dataset.face)];
+      if (m) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
+    }
+  }, { rootMargin: "200px" });
+  for (const img of b.querySelectorAll<HTMLImageElement>("img.face")) faces.observe(img);
   /** Accounts: the money at a glance, what is due now and what falls due next. */
   const accountsSide = () => {
     const mg = mortgageState(g), ms = maintState(g), upkeep = upkeepCost(g);
@@ -3589,7 +3611,7 @@ function office(): () => void {
   // Where the Help page is read to, remembered as it scrolls, and gone back to when Admin is opened on it again.
   b.addEventListener("scroll", () => { if (officeTab === "help") helpScroll = b.scrollTop; });
   if (officeTab === "help") b.scrollTop = helpScroll;
-  return () => {};
+  return () => faces.disconnect();
 }
 
 /** What the ship is busy with, soonest done first: "refuelling (1:20 to go), dealing (0:40)". */

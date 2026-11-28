@@ -23,12 +23,19 @@ export function readPayroll(seed: number): number {
   try {
     const raw = localStorage.getItem(CREW_KEY);
     if (!raw) return 0;
-    const held = JSON.parse(raw) as { seed: number; crew: { salary: number }[] };
-    return held.seed === seed ? held.crew.reduce((s, m) => s + (m.salary || 0), 0) : 0;
+    // Parsed again only when the crew have changed: a big ship's crew is megabytes of records (800 aboard an Azhanti
+    // High Lightning, 3.5 MB), and parsing it at every turn made Broker and Admin take seconds to open.
+    if (payrollKept?.raw !== raw) {
+      const held = JSON.parse(raw) as { seed: number; crew: { salary: number }[] };
+      payrollKept = { raw, seed: held.seed, total: held.crew.reduce((s, m) => s + (m.salary || 0), 0) };
+    }
+    return payrollKept.seed === seed ? payrollKept.total : 0;
   } catch {
     return 0;
   }
 }
+/** The last crew record readPayroll parsed, and its payroll. */
+let payrollKept: { raw: string; seed: number; total: number } | null = null;
 
 function dayNumber(date: string): number {
   const d = parseImperialDate(date);
@@ -77,7 +84,8 @@ export function autoPay(g: GameState, payroll: number): boolean {
  * walk off at the next starport (crewLeaves).
  */
 export function moraleDM(g: GameState): number {
-  return -Math.min(2, payState(g, readPayroll(g.ship.crewSeed)).months);
+  // The months owed come from the pay day alone; the payroll (the crew's records) isn't needed.
+  return -Math.min(2, payState(g, 0).months);
 }
 
 /** Two or more months owed: on arriving at a starport each crew member leaves on 2D + months owed of 12+. */

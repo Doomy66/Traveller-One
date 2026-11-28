@@ -249,9 +249,17 @@ const FREIGHT_FINDING = [{ skill: "Broker", stats: ["EDU", "SOC"] as const }, { 
 
 /** The crew member who deals best: Broker plus the better of EDU and SOC (as the deal's roll takes them). Their DM here is the skill alone. */
 export function crewBroker(crew: readonly CrewMember[]): Dealer & { member?: CrewMember; hand: Hand } {
+  // Worked out once for a crew: Broker asks for it at every world for every good, and a big ship's crew runs to
+  // hundreds (800 aboard an Azhanti High Lightning).
+  const kept = brokerOf.get(crew);
+  if (kept) return kept;
   const h = bestHand(crew, { skill: "Broker", stats: ["EDU", "SOC"] });
-  return { name: h.name, dm: h.level, cut: 0, ...(h.m ? { member: h.m } : {}), hand: h };
+  const d = { name: h.name, dm: h.level, cut: 0, ...(h.m ? { member: h.m } : {}), hand: h };
+  brokerOf.set(crew, d);
+  return d;
 }
+/** crewBroker's answer for each crew list (the same array until the crew change). */
+const brokerOf = new WeakMap<readonly CrewMember[], Dealer & { member?: CrewMember; hand: Hand }>();
 
 /** The local broker for hire at a starport (portAt; the main world's by default) this period: skill 2D/3. */
 export function localBroker(w: World, period: number, port = w.at): Dealer & { skill: number } {
