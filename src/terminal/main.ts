@@ -4216,7 +4216,7 @@ The game being played now is replaced. Save it first if you want to keep it.`)) 
     try {
       // Saved in a whole galaxy round another home sector: this one made round it first (its worlds' keys are bare).
       const home = savedHome(text);
-      if (home && galaxyHome(u) && home !== galaxyHome(u) && !(await rehomeGalaxy(home, say))) say(`Could not move the galaxy's home to ${home}: travellermap.com doesn't list it.`);
+      if (home && home !== galaxyHome(u) && !(await rehomeGalaxy(home, say))) say(`Could not move the galaxy's home to ${home}: travellermap.com doesn't list it.`);
       loadGameText(text);
       location.reload();
     } catch (err) { say(`Could not load: ${errText(err)}`); }
@@ -4984,7 +4984,8 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   if (readGame() === null) { newGameSetup(u); return; }
   // The sectors the game names, fetched first where they aren't loaded (a saved game loaded into a galaxy begun afresh).
   try {
-    await fetchGameSectors(u, localStorage.getItem(GAME_KEY), (t) => { content.className = "standby"; content.textContent = t; });
+    const got = await fetchGameSectors(u, localStorage.getItem(GAME_KEY), (t) => { content.className = "standby"; content.textContent = t; });
+    if (got === "reload") { location.reload(); return; }
   } catch (err) {
     showMessage(`The game's sectors couldn't all be fetched from travellermap.com (${errText(err)}).`, true);
   }

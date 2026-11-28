@@ -547,10 +547,19 @@ async function addSectors(u: Universe, want: readonly ChartedSector[], list: rea
  * galaxy begun afresh, has the ship somewhere it doesn't yet reach (the Vanguard Reaches, from a new Spinward Marches),
  * and her jobs, course and log name others. Sectors outside the home one are named in the game's world keys
  * ("Vang 2705"); only those travellermap.com lists count. The names of those joined.
+ *
+ * A universe of one published sector (the developer's default file, read when nothing is kept) with a game that names
+ * others: the whole galaxy is made round it and kept, and "reload" says the window must start again in it.
  */
-export async function fetchGameSectors(u: Universe, game: string | null, say: (text: string) => void = () => {}): Promise<string[]> {
-  if (!u.galaxy || !game) return [];
+export async function fetchGameSectors(u: Universe, game: string | null, say: (text: string) => void = () => {}): Promise<string[] | "reload"> {
+  if (!game) return [];
   const named = new Set([...game.matchAll(/"([A-Z][A-Za-z']{2,3}) \d{4}"/g)].map((m) => m[1]!));
+  if (!u.galaxy) {
+    if (!named.size) return [];
+    const list = await chartedSpace(), home = list.find((s) => s.name === u.name);
+    if (!home || !list.some((s) => named.has(s.abbreviation) && s.abbreviation !== home.abbreviation)) return [];
+    return (await rehomeGalaxy(home.abbreviation, say)) ? "reload" : [];
+  }
   const have = new Set(u.galaxy.sectors.map((s) => s.abbr));
   if ([...named].every((a) => have.has(a))) return [];
   const list = await chartedSpace();
@@ -565,14 +574,14 @@ export function galaxyHome(u: Universe): string | undefined {
 /**
  * The whole galaxy made round another home sector (a saved game from a galaxy begun elsewhere: its home sector's
  * worlds have no sector in their keys), the sectors loaded kept, the home fetched if it isn't kept. Both windows reload
- * (UNIVERSE_REV_KEY). False if there is no whole galaxy to change, or travellermap.com doesn't list that sector.
+ * (UNIVERSE_REV_KEY). In place of a universe of one sector or file, the whole galaxy of that one sector to begin with
+ * (fetchGameSectors adds the rest). False if travellermap.com doesn't list that sector.
  */
 export async function rehomeGalaxy(home: string, say: (text: string) => void = () => {}): Promise<boolean> {
-  const stored = await storedUniverse();
-  if (!stored) return false;
-  const doc = JSON.parse(stored.text) as GalaxyDoc;
-  if (doc.level !== "galaxy") return false;
-  if (doc.home === home) return true;
+  const stored = await storedUniverse().catch(() => null);
+  const kept = stored ? JSON.parse(stored.text) as GalaxyDoc | { level?: undefined } : null;
+  const doc: GalaxyDoc = kept?.level === "galaxy" ? kept : { level: "galaxy", version: 1, home, sectors: [] };
+  if (kept?.level === "galaxy" && doc.home === home) return true;
   const at = (await chartedSpace()).find((s) => s.abbreviation === home);
   if (!at) return false;
   await sectorText(at, say);

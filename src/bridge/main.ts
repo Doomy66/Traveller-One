@@ -537,7 +537,8 @@ async function main(): Promise<void> {
     if (settingUp) return;
     // The sectors the game names, fetched first where they aren't loaded (universe.ts fetchGameSectors): before anything
     // that reads the game starts.
-    await fetchGameSectors(u, localStorage.getItem(GAME_KEY), say).catch((err) => console.warn("[bridge] game's sectors", err));
+    const got = await fetchGameSectors(u, localStorage.getItem(GAME_KEY), say).catch((err) => { console.warn("[bridge] game's sectors", err); return []; });
+    if (got === "reload") { location.reload(); return; }
     note.hidden = true;
     stage(`universe read: ${u.name}, ${u.worlds.length} worlds`);
     const jumpSpace = buildJumpSpace(scene);
