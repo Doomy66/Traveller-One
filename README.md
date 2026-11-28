@@ -74,12 +74,10 @@ own screen, on a second monitor or over the bridge.
 ## The rules
 
 TravellerOne plays by the Mongoose *Traveller* 2022 Core Rulebook first, with the
-Traveller Companion and High Guard where the core book stops. By a count of the
-notes in the code, about 70% of its rules are the books' as written, each with
-the page it came from; the rest are house rules that fill the gaps the books
-leave (how long things take, what a patron pays, docking at a naval base), and
-each says so where it is made. Ship combat is the most by the book, at about
-90%.
+Traveller Companion and High Guard where the core book stops. About 90% of its
+rules are the books' as written, each with the page it came from; the rest are
+house rules that fill the gaps the books leave (how long things take, what a
+patron pays, docking at a naval base), and each says so where it is made.
 
 How it plays, what it follows and what it adds are in
 [docs/design.md](docs/design.md).
