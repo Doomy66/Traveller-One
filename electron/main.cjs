@@ -73,6 +73,11 @@ function makeWindow(display, page, title, query, maximize = true) {
     webPreferences: { preload, contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
   win.setMenu(null);
+  // A link out (the About screen's): to the system's browser, not a new window of the game.
+  win.webContents.setWindowOpenHandler(({ url: to }) => {
+    if (/^https?:\/\//.test(to)) void shell.openExternal(to);
+    return { action: "deny" };
+  });
   if (maximize) win.maximize();
   win.webContents.on("before-input-event", (_e, input) => {
     if (input.type === "keyDown" && input.key === "F11") win.setFullScreen(!win.isFullScreen());

@@ -43,7 +43,11 @@ export interface Settings {
 
 export const SETTINGS_KEY = "traveller1.settings";
 const KEY = SETTINGS_KEY;
-const DEFAULTS: Settings = { quality: "high", terminal: "auto", jumpStyle: 1, autoPaySalaries: false, autoPayMaintenance: false, autoPayMortgage: false, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, fastManoeuvres: false, lenientSentences: false, hudRolls: true, bridge: "auto" };
+/**
+ * A new player's settings (the user's, 28 November 2026, for the first release): the bills paid as they fall due,
+ * lenient courts, and medium graphics, safer on a graphics card nobody has tried it on (Q on the bridge changes it).
+ */
+const DEFAULTS: Settings = { quality: "medium", terminal: "auto", jumpStyle: 1, autoPaySalaries: true, autoPayMaintenance: true, autoPayMortgage: true, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, fastManoeuvres: false, lenientSentences: true, hudRolls: true, bridge: "auto" };
 
 export function readSettings(): Settings {
   try {

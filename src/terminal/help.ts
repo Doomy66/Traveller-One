@@ -17,27 +17,34 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       bridge, or press its number, to open its screen.</p>
       <p>The clock runs in real time. Press <b>P</b>, or the Pause button at the top of the terminal, to stop it.</p>
       <p><b>Fast-forward</b> saves waiting. Anything that takes time shows in the notice panel on the bridge with a
-      fast-forward button (&#x23E9;): a trip under way, a jump, and work such as refuelling, repairs, plotting a jump
-      or loading cargo. Press the button, or <b>F</b> in either window, and it plays out in a few seconds: a trip in
-      about four, docking, landing or lifting off in about twenty, a jump in about fifteen, and work straight to its
-      end. Settings has <b>Fast-forward manoeuvres</b> to do it for every trip as it starts, and <b>Skip through jump
+      fast-forward button (&#x23E9;): a trip under way, a jump, and work such as refuelling, repairs, plotting a jump,
+      loading cargo or the fuel processor refining. Press the button, or <b>F</b> in either window, and it plays out in
+      a few seconds: a trip or a piece of work in about four, docking, landing or lifting off in about twenty, a jump
+      in about fifteen. Settings has <b>Fast-forward manoeuvres</b> to do it for every trip as it starts, and <b>Skip through jump
       space</b> for every jump. The clock moves on by the whole time, so
       bills fall due and things happen on the way just as they would have. Press <b>F</b> again, or the stop button
       that takes the fast-forward's place, to go back to real time. In a fight the clock is held and there is
       nothing to fast-forward.</p>
-      <p>To save or load a game, or start a new one, open Settings and then "Change the game".</p>`,
+      <p>To save or load a game, or start a new one, open Settings and then "Change the game". The About screen,
+      shown the first time the game is run, is at the top of Settings.</p>`,
   },
   {
     id: "bridge", title: "The bridge", html: `
       <ul>
         <li>Drag to look round. Click a console, or press <b>1</b> to <b>6</b>, to open that station. <b>Esc</b>
         closes the terminal when it opens over the bridge, and <b>F11</b> goes full screen.</li>
-        <li>The notice panel shows where the ship is, the date and time, and what is going on: a trip under way, pay
-        or a mortgage payment due (each with its own Pay button), a fight, an encounter. "See Sensors" and the like open that
-        station, and the fast-forward buttons (&#x23E9;) play out what is under way (see Getting started).</li>
+        <li>The notice panel shows where the ship is, the date and time, and what is going on: a trip under way, a
+        fight, an encounter, and salaries, maintenance or a mortgage payment due that the account can't cover (each
+        with its own Pay button; they are paid as they fall due otherwise), with a warning two weeks before the annual
+        overhaul. "See Sensors" and the like open that station, and the fast-forward buttons (&#x23E9;) play out what is
+        under way (see Getting started).</li>
+        <li>What the crew's checks came to shows under it, with the dice and DMs (Settings can show just the outcome);
+        &#x2715; puts it away. Everything is kept in the ship's log (Admin).</li>
+        <li>If a crew member is killed, a notice comes up on the bridge: who, at what post, how, when and where, and
+        what followed.</li>
         <li>A red alert means a fight. A yellow alert means the transponder is off and the ship is running dark.</li>
-        <li><b>Q</b> changes the graphics quality, <b>C</b> how the crew are shown, and <b>H</b> shows the graphics
-        readout. The layout of the bridge and the graphics are in Settings.</li>
+        <li><b>Q</b> changes the graphics quality, <b>C</b> how the crew are shown, <b>J</b> shows the jump-space
+        styles in turn, and <b>H</b> shows the frame rate. The layout of the bridge and the graphics are in Settings.</li>
       </ul>`,
   },
   {
@@ -59,16 +66,21 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       contracts; a naval base's are Naval Intelligence: a sealed dispatch to another naval base, a quiet cargo
       (contraband if it is found, and they will deny it), reconnaissance of a world (a Detailed Scan), or finding a
       corsair base they suspect. They pay half as much again, and a job let down (late, or the cargo lost) closes that
-      power's naval bases to the ship for 84 days. A naval base in a system makes its starport's security tighter.</p>
+      power's naval bases to the ship for 84 days. A naval base in a system makes its starport's security tighter, and
+      docking at the base itself can bring an inspection by the Navy, who search the ship as customs would.</p>
       <ul>
         <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is.</li>
-        <li><b>Land anywhere:</b> on Sensors' Planet tab, click the map to mark a landing site. The right panel says what
+        <li><b>Land anywhere:</b> on Sensors' Planet tab, click the map to mark a landing site, or after a detailed scan
+        press <b>Land near it</b> by one of the world's settlements. The right panel says what
         the ground is there and how hard the landing is: Average (8+) on flat ground or water, Difficult (10+) on rough
         ground (20-50% slopes), Very Difficult (12+) on steeper ground. Piloting then has "Land at the marked site". The
         check's Effect plus 2D goes on the Companion's Wilderness Landing table: a low result tilts the ship (harder to
-        lift off), hurts the crew, or crashes her, holed and stuck until dug free. From orbit, Search for a safe site has
-        the sensor operator look for firm ground near the mark; if one is found, the landing is an ordinary one. There is
-        no port in the wilds: no trade, fuel or crew there.</li>
+        lift off), hurts the crew, or crashes her, holed and stuck until dug free. From orbit or lower (not landed),
+        <b>Search for a safe site</b> has the sensor operator look for firm ground near the mark: a Difficult (10+)
+        Electronics (sensors) check taking 2D &times; 10 minutes, DM-2 for each search already made round the same mark
+        (a new mark starts afresh). If one is found, the landing is an ordinary Routine (6+) one. There is no port in the
+        wilds: no trade, fuel or crew there. Landed by a settlement, its town stands beyond the ship, and the Planet map
+        shows where she is.</li>
         <li><b>Fuel from the wild:</b> with fuel scoops, go into orbit round a gas giant to skim it, in the Deep (quickest,
         Pilot DM-2), the Shallows (twice as long, DM-1) or the Extreme Shallows (ten times as long, no DM). Each layer
         crossed, down and back up, is a Pilot check; a ship bounced back can take hull damage, more the deeper she was
@@ -76,14 +88,16 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         wilds to pump water aboard. It is with the other actions on the right for the world or moon the ship is at (or the
         main world); click a body on the map to see why it can't be done there. Once landed, the pumping can be started
         at Piloting or Engineering. Both give unrefined fuel.</li>
-        <li><b>Other ships</b> show on the map. Click one to chase it; it may hail you, and the encounter is played at
-        Sensors.</li>
+        <li><b>Other ships</b> show on the map. Click one to chase it. A ship that hails you is answered here, at
+        Piloting; a fight is played at Sensors.</li>
         <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection. Until customs (or a police
         search) is done the ship can't leave and nothing comes off her: no goods sold, no freight, mail or passengers
-        delivered, nothing stowed in or brought out of hidden compartments. Refuelling, hiring and asking round carry on.</li>
+        delivered, nothing stowed in or brought out of hidden compartments. Refuelling, hiring and asking round carry on.
+        What a search turns up, and anything seized, is known when it is over.</li>
         <li><b>Encounters</b> (a distress call, a wreck to salvage) and a court hearing wait at the top of Piloting
         for your answer.</li>
-        <li>The find box at the bottom shows another system's map, to look at but not to fly to.</li>
+        <li>The find box at the bottom shows another system's map, to look at but not to fly to. On the map, <b>S</b>
+        centres on the ship and <b>A</b> shows the whole system; right-drag or Shift-drag turns and tilts it.</li>
       </ul>`,
   },
   {
@@ -94,14 +108,15 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       star, population, trade or Law Level; Political colours each system by who holds it and sizes it by population.</p>
       <ol>
         <li>Pick where in the next system to arrive under "Arrive at": the main world, a moon or a gas giant. "Fuel
-        there" says what you can get at that body.</li>
+        there" says what you can get at that body, and where else in the system there is fuel (a gas giant needs fuel
+        scoops to skim).</li>
         <li><b>Plot the jump.</b> The astrogator makes an Astrogation check, which takes up to an hour. A good plot
         helps the jump that follows.</li>
         <li><b>Jump</b>, once clear of the jump shadows and with fuel enough. The engineer makes a check. Fail, and the
         ship may arrive a few days late, far from the target, or misjump. Unrefined fuel makes the jump harder.</li>
       </ol>
-      <p>A jump takes a week. Settings can skip through jump space in a few seconds instead. Freight, mail and
-      passengers are booked one jump at a time.</p>`,
+      <p>A jump takes a week. It is skipped through in about fifteen seconds; turn off Skip through jump space in
+      Settings to sit out the week. Freight, mail and passengers are booked one jump at a time.</p>`,
   },
   {
     id: "engineering", title: "The ship: Engineering", html: `
@@ -110,10 +125,13 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         only unrefined. A fuel processor, if the ship has one, refines what is in the tanks.</li>
         <li><b>Maintenance</b> falls due every four weeks. Skip it and things start to break. A yearly overhaul is due
         at a class A or B shipyard; it keeps the ship in the yard for two weeks.</li>
-        <li><b>Faults</b> show here. The engineers repair them with spare parts from the hold, or a starport's yard
-        does the work for a price. Buy spare parts here at a starport.</li>
-        <li><b>Refits and software:</b> plan a minor refit (turrets, sensors, computer, fuel, cargo, staterooms) and
-        have a class A or B yard fit it. Buy software for the ship's computer.</li>
+        <li><b>Faults</b> show here, each with who would repair it and their chances. The engineers repair them with
+        spare parts from the hold, or a starport's yard does the work for a price (class A to C everything, D the hull
+        only). Buy spare parts here at a starport.</li>
+        <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
+        accommodation, hidden compartments) and have a class A or B yard fit it. Buy software for the ship's computer
+        at a class A or B port. The software list shows each package's bandwidth, so you can see what switching one
+        off makes room for.</li>
       </ul>`,
   },
   {
@@ -136,7 +154,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         for the four-week period (a boom, a traffic surge, a clampdown, piracy in the region...), shown on Broker while
         you are in the system, and sometimes heard of as a rumour. Each changes the goods, freight, passengers, prices
         or security there, as it says.</li>
-        <li><b>Shipyard</b> (class A and B ports): buy another ship, trading this one in.</li>
+        <li><b>Shipyard</b> (class A and B ports): buy another ship, trading this one in, or at a class A yard keep this
+        one laid up there (two ships at most, one mortgage) and take her back or sell her later.</li>
         <li><b>Contacts:</b> on top, ask round the startown for work and rumours (Carouse or Streetwise, 1D hours): a
         rumour, and on a good result a patron with a well-paid job. Rumours are sometimes overheard on arriving, and
         show in gold on the bridge HUD. Market tips are worth DM+4 on that good's price roll at that world for 28 days.
@@ -144,7 +163,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         can be bought, and stays 28 days. Below, the black market deals in what is banned here, beside the contraband
         aboard. The right panel lists the contacts, patrons and their jobs (taken where they were met), and rumours: one
         about a system on your route (the course plotted, or the system picked in Astrogation) has its name in green,
-        there and on the bridge HUD.
+        there and on the bridge HUD. With a route, half of a patron's jobs go to a stop on it, named in green too; one
+        several jumps off pays a jump at a time and allows ten days a jump.
         Beware: some patrons mean to betray you. Hide contraband in concealed compartments, if the ship has them.</li>
         <li><b>Letters of marque</b> let you take enemy ships as prizes, and a prize court pays for them.</li>
       </ul>`,
@@ -157,7 +177,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         let someone go. A character saved from Traveller Char-Gen can join too: Open CharGen, by the Crew heading,
         opens it in your browser.</li>
         <li>Who rolls a check is the best of those holding the post for it, or anyone aboard if nobody does. Who sits
-        at which console is set under "Who sits where".</li>
+        at which console is set under "Who sits where". Hover a skill in a record to see the characteristic that goes
+        with it and its DM.</li>
+        <li><b>Ship's log:</b> the last 500 entries, every check with its dice.</li>
         <li><b>Ship shares:</b> once the ship is paid off, anyone leaving is paid Cr1,000,000 for each share they hold
         in her. If the account can't pay it, they can't be let go or replaced; if they want to walk off, they stay
         aboard refusing duty, on full pay, until a starport where it can. If someone is killed, their shares go to the
@@ -179,26 +201,32 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         repossessed.</li>
         <li><b>The crew's benefits:</b> their mustering-out ship shares can count against the mortgage, and their
         cash can be pooled into the account (Settings). They take their part with them when they leave.</li>
-        <li>Salaries, maintenance and the mortgage can be paid automatically (Settings).</li>
+        <li>Salaries, maintenance and the mortgage are paid automatically as they fall due, when the account can
+        cover them. Settings turns that off, to pay each by hand.</li>
       </ul>`,
   },
   {
     id: "weapons", title: "Ships and fights: Sensors", html: `
       <ul>
-        <li>The console is worked by the best sensor operator aboard, or a gunner if there is none.</li>
+        <li>The console's chair goes to a sensor operator, else someone trained in Electronics (sensors) with no
+        console of their own, else a gunner. The sensor checks are made by the sensor operator, or whoever is best at
+        Electronics (sensors), wherever they sit.</li>
         <li>The right-hand panel and the strip along the bottom follow the tab. On Local they show the picked ship's
         reading and the orders you can give her; on Planet, the world's starport and law, and the system's worlds to
         pick from; on Traffic, the system's trade routes, and the ship picked in the list; on Combat training, how ready
-        the ship is to fight, and her weapons.</li>
+        the ship is to fight, and her weapons. <b>Observation port</b> is the view all round the ship: drag to look,
+        the wheel zooms, double-click looks ahead.</li>
         <li><b>Planet:</b> the world the ship is at: its map, segmented as PlanetHex draws it (the twenty faces of
         an icosahedron laid flat), with its clouds and its starport marked, what it is like, its profile
         digit by digit, and, for a system's main world, its starport and trade. At a moon, the moon; at a gas giant,
         the giant.</li>
         <li><b>Detailed scan:</b> on the Planet tab, from orbit (or docked at the highport) or further out within 50,000 km of a world, press Detailed scan. Landed, the ship is too close to see the world whole. The sensor
         operator (or whoever is best at Electronics (sensors)) takes 10 to 60 minutes over it, as a ship's task you can
-        fast-forward. If it works, the world's cities appear on its map, named, in PlanetHex's colours (the starport red, cities teal), and are listed with their
-        people on the right. Click one in the list, or a note, and the map goes to it, zoomed in, with a ring round it. A scan with Effect 4+ also finds a hidden
-        corsair base, if one is on that body: the book rolls for them at class D, E and X ports. A found base stays on the
+        fast-forward. If it works, the world's settlements appear on its map, named, in PlanetHex's colours (the starport red, settlements teal), and are listed with their
+        people on the right. Click one in the list, or a note, and the map goes to it, zoomed in, with a ring round it;
+        <b>Land near it</b> marks the ground there as a landing site. A scan with Effect 4+ also finds a hidden
+        corsair base, if one is on that body: the book rolls for them at class D, E and X ports. It has unrefined fuel, a
+        repair yard and a black market. A found base stays on the
         map for good, and Piloting offers to land at it (or click its diamond on the map to mark it); its landing field
         is a Routine (6+) landing, as at a starport. A scan holds for 28 days; after that it can be made again. If it fails, try again.
         It also shows any notes written on the world in PlanetHex (its points of interest marked as notes), as pale
@@ -232,12 +260,15 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       another power within reach, with a treaty, arrests you on arrival for that world's court, and a bad enough
       crime puts a bounty on the crew. Each starport keeps its own Law Level, often below the world's, and some have
       no police at all; Piloting shows it. (A ship built for the trade, a corsair or one with a breaching tube, barbettes or bays, is under suspicion everywhere.) Arrested, the crew go
-      before a court, and an Advocate can help. The "Lenient courts" setting keeps sentences to fines and exile.</p>`,
+      before a court, and an Advocate can help. Sentences are kept to fines and exile; turn off Lenient courts in
+      Settings for the book's own, prison and death among them.</p>`,
   },
   {
     id: "settings", title: "Settings", html: `
-      <p>Graphics, the bridge layout, how the crew are shown, jump space, the terminal window, automatic payments,
-      pooling the crew's benefits and the courts are all in Settings. Under "Change the game" you can change the ship
+      <p>Graphics, the bridge layout, how the crew are shown, the jump-space style and skipping it, the terminal
+      window, automatic payments, pooling the crew's benefits, the courts and whether the HUD shows the dice are all in
+      Settings, with the About screen at the top. A new game starts at medium graphics, with the bills paid
+      automatically and lenient courts. Under "Change the game" you can change the ship
       and its quirks, the date and place, and the money, or save, load and start a game. Under Where, Open PlanetHex
       opens it in your browser, to work on the sector's worlds (notes you save there show after a detailed scan).
       The first time the game is run without a sector file, it asks which published sector to play in and fetches it
@@ -245,8 +276,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       of your own. Tick <b>Whole galaxy</b> there and the sectors round about join the map too: the eight round the one
       you pick at once, and more as the ship travels: during a jump into a new sector the game fetches the sectors round
       it, quietly, so they're there when she comes out. Refresh fetched sectors, under Where, fetches each kept sector
-      again in place, keeping the galaxy, the game and the ship where they are (sectors fetched before 24 November 2026
-      need it to show the kinds of base). Forget fetched sectors, under Where,
+      again in place, keeping the galaxy, the game and the ship where they are. Forget fetched sectors, under Where,
       throws away every sector kept from travellermap.com, to fetch them afresh. If the new map has no world where the ship is, she is left in empty space by the nearest world it
       has, and you can move her under Where.</p>
       <p><b>A sector of your own.</b> In the whole galaxy, <b>A sector of your own</b> under Where puts a PlanetHex sector
@@ -262,7 +292,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Settings.</li>
         <li><b>P</b>: pause or carry on. <b>F</b>: fast-forward what comes next, or stop the fast-forward.
         <b>Esc</b>: close the terminal over the bridge.</li>
-        <li>On the bridge: <b>Q</b> graphics quality, <b>C</b> crew, <b>H</b> graphics readout, <b>F11</b> full screen.</li>
+        <li>On the bridge: <b>Q</b> graphics quality, <b>C</b> crew, <b>J</b> jump-space styles, <b>H</b> frame rate,
+        <b>F11</b> full screen.</li>
+        <li>On Piloting's map: <b>S</b> the ship, <b>A</b> the whole system.</li>
       </ul>`,
   },
 ];

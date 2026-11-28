@@ -1,8 +1,10 @@
 # TravellerOne design
 
-Status: gathering requirements. No technology has been chosen.
+Status: the first public release (0.1.0). The game is built: Electron, Babylon.js, Vite and TypeScript.
 
-This document records what has been decided so far and what is still open. Later decisions replace earlier ones.
+This document records what was decided, in the order it was, and what is still open. Later decisions replace
+earlier ones, and older entries keep the names of their day: the Weapons (or Gunnery) station is now Sensors, Comms
+is Broker, and the Ship's office is Admin.
 
 ## Summary
 

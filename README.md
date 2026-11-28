@@ -1,92 +1,205 @@
 # TravellerOne
 
-A single-player Mongoose Traveller 2e game, set in the Spinward Marches. You run
-a ship from its bridge: the bridge in 3D on the main monitor, and a terminal for
-each station (Astrogation, Piloting, Broker, Weapons, Engineering, Admin) on
-the second. Electron, Babylon.js, Vite and TypeScript.
+A merchant captain's life in Mongoose *Traveller*, from the bridge of your own
+ship. One player, one ship, a crew rolled up by the Core Rulebook, and the
+mortgage due every four weeks.
 
-How it plays, the rules it follows and the house rules it adds are in
+**[Download the latest release](https://github.com/Doomy66/Traveller-One/releases/latest)**:
+one Windows `.exe` that runs without installing. It keeps nothing on a server,
+and the only thing it fetches is a published sector from
+[travellermap.com](https://travellermap.com), once, when you choose one.
+
+![The bridge, landed beside a settlement](docs/images/bridge.jpg)
+
+## Claude
+
+I have 50 years of hand coding, I even reproduced the Spinward Marches on my
+ZX-Spectrum, so I have earned the right and have the skills to use AI. At time
+of writing, this is 100% Claude generated to my exacting requirements.
+
+## What you do
+
+You command a small merchant ship. Carry cargo, freight, mail and passengers
+between the stars, take jobs from patrons, chase rumours, and decide how honest
+to be about it. The ship came with a mortgage, and every four weeks the
+salaries, the maintenance and the bank all want paying.
+
+The bridge is in 3D: the crew in their chairs and, outside the glass, the stars,
+the highport, jump space, or the ground where she set down. Each station has its
+own screen, on a second monitor or over the bridge.
+
+| Station | What happens there |
+| --- | --- |
+| **Astrogation** | The star map: plot a course, a jump at a time, with the fuel for each. |
+| **Piloting** | The system map: fly to a world, a moon, the highport, a gas giant to skim, a naval or scout base; dock, land, or set down in the wilds. |
+| **Broker** | The market and the black market, freight, mail and passengers, the shipyard, patrons, rumours and letters of marque. |
+| **Sensors** | Traffic in the system, ship-to-ship fights, the observation port, and the Planet tab: scan a world for its settlements, mark a landing site and search for safe ground. |
+| **Engineering** | The ship's condition, faults and repairs, the power plant, refits and software. |
+| **Admin** | The accounts, the crew and hiring, the ship's log, and the help. |
+
+![Broker: the market, with what each good should fetch nearby](docs/images/broker.jpg)
+
+![Sensors: a world's map after a detailed scan, its settlements listed to land near](docs/images/planet.jpg)
+
+### What's in it
+
+- **Trade** by the book's tables: speculative cargo, freight, mail, high,
+  middle, basic and low passage, brokers, and a black market with fixers,
+  informers and contraband.
+- **Patrons and rumours**: jobs to carry goods, people and data, surveys,
+  courier runs for Naval Intelligence, and rumours of markets and hidden
+  corsair bases. With a course plotted, half the jobs go to a stop on it.
+- **The law**: each world's Law Level, police checks on approach, customs,
+  searches, hidden compartments, watch lists and the courts.
+- **Encounters** on the way: traffic, distress calls, derelicts to salvage,
+  pirates and corsairs.
+- **Ship-to-ship combat** from High Guard: ranges, thrust, initiative, turrets
+  and bays, missiles, sandcasters, screens, critical hits, boarding, and taking
+  a beaten ship as a prize.
+- **A crew** of Travellers rolled by the
+  [Traveller Generator](https://github.com/Doomy66/Traveller-Char-Gen): their
+  skills make the checks, they draw salaries, hold ship shares, get hurt, heal,
+  and can die. Hire new hands at any starport.
+- **The ship** from the
+  [Traveller Ship Designer](https://github.com/Doomy66/Traveller-Ship-Design):
+  her fuel, cargo, staterooms, weapons and software; wear, faults, repairs,
+  maintenance, the annual overhaul and refits.
+- **Worlds** drawn by [PlanetHex](https://github.com/Doomy66/PlanetHex): every
+  world, moon and gas giant of a system, with a map of each world's surface,
+  its settlements, and the ground you land on.
+- **Every check shows its dice**, its DMs and what came of it, on the bridge and
+  in the ship's log.
+
+## The rules
+
+TravellerOne plays by the Mongoose *Traveller* 2022 Core Rulebook first, with the
+Traveller Companion and High Guard where the core book stops. By a count of the
+notes in the code, about 70% of its rules are the books' as written, each with
+the page it came from; the rest are house rules that fill the gaps the books
+leave (how long things take, what a patron pays, docking at a naval base), and
+each says so where it is made. Ship combat is the most by the book, at about
+90%.
+
+How it plays, what it follows and what it adds are in
 [docs/design.md](docs/design.md).
+
+You need your own copy of the Core Rulebook to know the rules it plays by. None
+of the books' text is here.
+
+## Where you play
+
+On a first run, choose a published sector. The Spinward Marches is picked to
+begin with, and the sectors round it can join the map as the ship reaches them.
+It is fetched from travellermap.com once and kept on your computer. Or play in a
+sector or subsector of your own, made in
+[PlanetHex](https://doomy66.github.io/PlanetHex/), with any notes you put on its
+worlds.
 
 ## Running it
 
-It needs these beside it:
+**Windows.** Download `TravellerOne.exe` from the
+[latest release](https://github.com/Doomy66/Traveller-One/releases/latest) and
+run it. Windows may warn that it doesn't recognise the publisher: choose
+*More info*, then *Run anyway*.
 
-- PlanetHex checked out at `../PlanetHex` (D:\GitHub\PlanetHex),
-  Traveller-Ship-Design at `../Traveller-Ship-Design` and Traveller-Char-Gen at
-  `../Traveller-Char-Gen`. Their source is used directly: PlanetHex for the
-  universe and its worlds, Ship-Design for the ships, Char-Gen for the crew.
-- A PlanetHex `.sector` or `.subsector` file to play in. By default
-  `%USERPROFILE%\OneDrive\Games\Traveller\PlanetHex.Saves\Spinward Marches.sector`;
-  set `TRAVELLER_UNIVERSE` to use another. The file is read from disk and never copied
-  into this repository. Without one, the first run asks which published sector to play in
-  (the Spinward Marches to begin with), fetches it from travellermap.com (as PlanetHex's
-  importer does) and keeps it on the player's machine.
+It wants a graphics card that runs WebGL 2 well. Graphics start at Medium; press
+**Q** on the bridge to change them, or set them in Settings. With two monitors
+the bridge fills the main one and the terminal the second; with one, the
+terminal opens over the bridge.
 
-```bash
+The game saves itself as you play, in `%APPDATA%\TravellerOne`. Settings can
+save and load a game as a `.travellerone` file, and start a new one.
+
+### From the source
+
+It needs its sister repositories checked out beside it, and Node.js 22 or later:
+
+```
+git clone https://github.com/Doomy66/Traveller-One
+git clone https://github.com/Doomy66/PlanetHex
+git clone https://github.com/Doomy66/Traveller-Ship-Design
+git clone https://github.com/Doomy66/Traveller-Char-Gen
+cd Traveller-One
 npm install
 npm run dev
 ```
 
-`npm run dev` starts Vite and opens Electron: the bridge on the primary
-monitor, the terminal on the second. With one monitor the terminal opens over
-the bridge instead. `TravellerOne.cmd` does the same (the desktop shortcut runs
-it). `npm run web` serves the game to a browser at http://localhost:5180
-(one-monitor mode, with a save of its own).
-
-The save lives in `%APPDATA%\TravellerOne`; Settings can save and load it as a
-`.travellerone` file.
+PlanetHex gives the universe and its worlds, the Ship Designer the ships and the
+Generator the crew; their source is used directly. `npm run dev` starts Vite and
+opens Electron; `npm run web` serves the game to a browser at
+http://localhost:5180 (one window, with a save of its own); `npm run dist`
+builds the portable `.exe` into `release/`.
 
 ## Controls
 
 | Input | Does |
 | --- | --- |
-| Drag with the left mouse button | Look around from the captain's chair |
+| Drag with the left mouse button | Look round from the captain's chair |
 | Mouse wheel | Zoom in and out |
-| Click a console | Open its terminal; the view turns to that console |
-| 1 to 6, 0 | Astrogation, Piloting, Broker, Weapons, Engineering, Admin; Settings |
+| Click a console | Open its station; the view turns to that console |
+| 1 to 6 | Astrogation, Piloting, Broker, Sensors, Engineering, Admin |
+| 0 | Settings (in the terminal) |
+| F | Fast-forward whatever is under way; again to go back to real time |
 | P | Pause and resume the game |
-| Esc | Close the terminal (one-monitor mode) |
-| Q | Cycle quality: high, medium, low |
-| C | Show or hide the crew |
-| H | Hide the frame-rate readout |
-| F11 / F12 | Full screen / developer tools |
+| Esc | Close the terminal, when it opens over the bridge |
+| Q | Graphics quality: high, medium, low |
+| C | The crew: figures, plain figures, or none |
+| J | Show the jump-space styles in turn |
+| H | Show or hide the frame rate |
+| F11 | Full screen |
+
+On the Piloting map, **S** centres on the ship and **A** shows the whole system;
+right-drag or Shift-drag turns and tilts it.
 
 ## What is where
 
 | Path | Holds |
 | --- | --- |
-| `electron/` | The two windows, one per monitor, the message channel between them, and where the universe file is read from |
-| `src/bridge/` | The 3D bridge: the four bridges (`layouts/`), consoles and screens, the crew in their chairs, and everything outside the glass (worlds, the highport, traffic, belts, skimming, jump space) |
-| `src/terminal/` | The station terminals: the star map, the system map, trade, the ship's office and settings |
-| `src/shared/` | The game itself, shared by both windows: the state and clock, travel and jumps, the crew and payroll, the mortgage, upkeep, encounters and traffic |
-| `src/shared/trade/` | Trade, freight, passengers and the black market, with the book's tables |
-| `src/shared/designs/` | The game's own ship designs (`.ship` files from Traveller-Ship-Design) |
-| `public/assets/` | The kit, crew figures and HDRI (see below) |
+| `electron/` | The two windows, one per monitor, the channel between them, and where the universe file is read from |
+| `src/bridge/` | The 3D bridge: the bridges (`layouts/`), consoles and screens, the crew in their chairs, and everything outside the glass (worlds, the highport, traffic, belts, skimming, jump space, the ground when landed) |
+| `src/terminal/` | The stations' screens: the star map, the system map, trade, Sensors and the Planet tab, the ship's office, Settings, the help and the About screen |
+| `src/shared/` | The game itself, shared by both windows: the state and clock, travel and jumps, the crew and payroll, the mortgage, upkeep, encounters and traffic, the law, patrons, bases, landing and scans |
+| `src/shared/trade/` | Trade, freight, passengers, the black market and contraband |
+| `src/shared/combat/` | Ship-to-ship combat: the engine, the foes, ordnance |
+| `src/shared/designs/` | The game's own ship designs (`.ship` files from the Ship Designer) |
+| `public/assets/` | The kit, crew figures, ships and HDRI (below) |
 | `docs/` | The design document and research notes |
 
 ## Assets and credits
 
-- Modular Sci-Fi MegaKit (free Standard edition) by Quaternius, CC0.
-  `public/assets/megakit/LICENSE.txt`.
+- Modular Sci-Fi MegaKit (free Standard edition) by Quaternius, CC0
+  (`public/assets/megakit/LICENSE.txt`).
 - Universal Base Characters and Universal Animation Library (Standard) by
   Quaternius, CC0, for the crew.
-- Aslan and Vargr heads, cut from Sketchfab animal models: "Lion" by kenchoo
-  (after daniel.jibi), CC BY 4.0; "Lioness" by WildMesh_3D, CC BY-NC 4.0; "Grey
-  Wolf Rebuilt" by kenchoo (after Xfdfgd), CC BY 4.0.
-  `public/assets/crew/LICENSE-heads.txt`.
-- Ultimate Spaceships Pack by Quaternius, CC0, for other ships in space and
-  parked at starports (`public/assets/ships/LICENSE.txt`), their textures
-  simplified by `scripts/ships/convert.mjs`.
+- Ultimate Spaceships Pack by Quaternius, CC0, for the other ships in space and
+  at the starports (`public/assets/ships/LICENSE.txt`).
+- Aslan and Vargr heads (`public/assets/crew/LICENSE-heads.txt`): "Lion" by
+  kenchoo (after daniel.jibi), CC BY 4.0; "LIONESS" by WildMesh_3D, CC BY-NC 4.0;
+  "Wolf King" by mdikramul115, CGTrader Royalty Free licence.
 - Hangar Interior HDRI from Poly Haven, CC0.
 - The icon's planet glyph is from Tabler Icons by Paweł Kuna, MIT
-  (`public/LICENSE-tabler-icons.txt`), on the same tile as the sister apps'
-  icons. `public/icon.svg` is the source; `electron/icon.ico` is made from it.
+  (`public/LICENSE-tabler-icons.txt`).
+- [Babylon.js](https://www.babylonjs.com/) for the 3D, Electron and Vite.
 - Everything else (canopies, stars, worlds, consoles, chairs, screens, the
-  highport) is drawn by code.
+  highport, the ground) is drawn by code.
 
-TravellerOne is made under Mongoose Publishing's Fair Use Policy. Published
-setting data (sector files) is never committed here.
+## Also for Traveller
+
+- [MainLine](https://doomy66.github.io/MainLine/): a turn-based war of fleets across a sector.
+- [PlanetHex](https://doomy66.github.io/PlanetHex/): worlds, systems and sectors, generated and mapped.
+- [Traveller Generator](https://doomy66.github.io/Traveller-Char-Gen/): Travellers, NPCs and crews by the Core Rulebook.
+- [Traveller Ship Designer](https://doomy66.github.io/Traveller-Ship-Design/): ships to High Guard.
+
+## What it is not
+
+An unofficial fan game. *Traveller* is a registered trade mark of Far Future
+Enterprises, and Mongoose *Traveller* is published by Mongoose Publishing; the
+rules are their copyright, this repository contains none of their text, and
+published setting data (sector files) is never committed here. TravellerOne is
+made under Mongoose Publishing's Fair Use Policy.
+
+The code is under the [PolyForm Noncommercial License](LICENSE.md): use it and
+change it freely for anything that is not commercial, and do not sell it.
 
 ## Test hooks
 
@@ -95,5 +208,5 @@ alone. `TRAVELLER_CAPTURE=<folder>` saves screenshots of both windows and the
 frame-rate readout after `TRAVELLER_CAPTURE_DELAY` seconds (default 12), then
 quits. `TRAVELLER_EVAL` runs JavaScript in the bridge first; `window.__look(yaw,
 pitch)` points the view and `window.__setGame(state)` changes the game state as
-if a terminal had. The game state is kept in localStorage under
-`traveller1.game`; removing it starts a new game at Regina.
+if a terminal had. `npm run save` copies the game's save to
+`%TEMP%\travellerone-save` to read.

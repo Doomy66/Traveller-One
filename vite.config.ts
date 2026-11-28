@@ -45,6 +45,8 @@ function universe(): Plugin {
 // base is relative so Electron can load the built files from disk.
 export default defineConfig({
   base: "./",
+  // The version, from package.json, for the About screen (src/terminal/about.ts).
+  define: { __APP_VERSION__: JSON.stringify((require("./package.json") as { version: string }).version) },
   plugins: [universe()],
   resolve: { alias: { "@planethex": PLANETHEX, "@shipdesign": SHIPDESIGN, "@chargen": CHARGEN } },
   server: { port: 5180, strictPort: true, fs: { allow: [import.meta.dirname, PLANETHEX, SHIPDESIGN, CHARGEN] } },

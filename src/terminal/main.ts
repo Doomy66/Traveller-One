@@ -76,6 +76,7 @@ import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import { kmText } from "../shared/distance";
 import { scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
 import { helpHtml, helpContents } from "./help";
+import { showAbout, aboutUnseen } from "./about";
 import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, probeSpot, baseOf, showFoundBases, placesOf, type ScanView, type LandingView } from "./planetview";
 import { hiddenBaseBody, BASE_EFFECT, atCorsairBase } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
@@ -4438,7 +4439,8 @@ function settingsPanel(): () => void {
     `<label class="opt"><input type="checkbox" name="${key}" ${s[key] ? "checked" : ""}> ${label}<span class="m">${note}</span></label>`;
   // The player's preferences first; the controls that change the game itself (ship, date, place, funds, saves) folded below.
   const b = body(`
-    <h3 class="top">Bridge</h3>
+    <p class="top"><button type="button" class="small" id="about">About TravellerOne</button></p>
+    <h3>Bridge</h3>
     <fieldset><legend>Graphics quality</legend>
       ${radio("quality", "high", "High", "shadows, ambient occlusion, glow, anti-aliasing")}
       ${radio("quality", "medium", "Medium", "lighter shadows, no ambient occlusion")}
@@ -4907,6 +4909,10 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   if (import.meta.env.DEV) (window as unknown as { __pickContact: (id: string) => void }).__pickContact = (id) => { pilotContact = id; show(current); };
   // Developing: the game as the terminal holds it, and setting it (tests of the chase and the like).
   if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __game: () => game, __setGame: (g: GameState) => { game = g; writeGame(g); show(current); } });
+  // The About screen (about.ts): once on a first run; from Settings after that. Its "How to play" opens Admin's Help.
+  const openHelp = () => { officeTab = "help"; show("office"); };
+  document.addEventListener("click", (e) => { if ((e.target as HTMLElement | null)?.closest("#about")) showAbout(openHelp); });
+  if (aboutUnseen()) showAbout(openHelp);
   // While under way: the clock in the header, and the panel's countdown.
   watchTrips(() => game, () => { encounterTick(); chaseTick(); showWhere(); tickPanel?.(); });
   // A jump, a trade or a repair, from either window: redraw the station.

@@ -11,15 +11,42 @@
     "build": "tsc --noEmit && vite build",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
-    "save": "node scripts/read-save.mjs"
-  },
-  "dependencies": {
-    "@babylonjs/core": "9.33.1",
-    "@babylonjs/loaders": "9.33.1"
+    "save": "node scripts/read-save.mjs",
+    "dist": "npm run build && electron-builder --win portable"
   },
   "devDependencies": {
+    "@babylonjs/core": "9.33.1",
+    "@babylonjs/loaders": "9.33.1",
     "electron": "44.10.1",
+    "electron-builder": "^26.18.0",
     "typescript": "5.9.3",
     "vite": "8.3.5"
+  },
+  "license": "SEE LICENSE IN LICENSE.md",
+  "author": "Steve Burrows",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Doomy66/Traveller-One.git"
+  },
+  "build": {
+    "appId": "com.doomy66.travellerone",
+    "productName": "TravellerOne",
+    "copyright": "Copyright 2026 Steve Burrows",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json",
+      "LICENSE.md"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "electron/icon.ico"
+    },
+    "portable": {
+      "artifactName": "TravellerOne-${version}.exe"
+    }
   }
 }
