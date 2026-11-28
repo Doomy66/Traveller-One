@@ -4,8 +4,8 @@ A merchant captain's life in Mongoose *Traveller*, from the bridge of your own
 ship. One player, one ship, a crew rolled up by the Core Rulebook, and the
 mortgage due every four weeks.
 
-**[Download the latest release](https://github.com/Doomy66/Traveller-One/releases/latest)**:
-one Windows `.exe` that runs without installing. It keeps nothing on a server,
+**[Download the latest release](https://github.com/Doomy66/Traveller-One/releases/latest)**
+for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server,
 and the only thing it fetches is a published sector from
 [travellermap.com](https://travellermap.com), once, when you choose one.
 
@@ -98,10 +98,17 @@ worlds.
 
 ## Running it
 
-**Windows.** Download `TravellerOne.exe` from the
-[latest release](https://github.com/Doomy66/Traveller-One/releases/latest) and
-run it. Windows may warn that it doesn't recognise the publisher: choose
-*More info*, then *Run anyway*.
+**Windows.** The [latest release](https://github.com/Doomy66/Traveller-One/releases/latest)
+has two downloads. Take either:
+
+| Download | What it is |
+| --- | --- |
+| `TravellerOne-Setup-<version>.exe` | An installer: pick where it goes, with Start menu and desktop shortcuts and an uninstaller. It starts quickly once installed. |
+| `TravellerOne-Portable-<version>.exe` | One file that runs from anywhere, nothing installed. It unpacks itself each time it starts, so it is slower to open. |
+
+Both are the same game and share the same save. Neither is signed, so Windows
+may warn that it doesn't recognise the publisher: choose *More info*, then
+*Run anyway*.
 
 It wants a graphics card that runs WebGL 2 well. Graphics start at Medium; press
 **Q** on the bridge to change them, or set them in Settings. With two monitors
@@ -129,7 +136,8 @@ PlanetHex gives the universe and its worlds, the Ship Designer the ships and the
 Generator the crew; their source is used directly. `npm run dev` starts Vite and
 opens Electron; `npm run web` serves the game to a browser at
 http://localhost:5180 (one window, with a save of its own); `npm run dist`
-builds the portable `.exe` into `release/`.
+builds both Windows downloads, the installer and the portable `.exe`, into
+`release/`.
 
 ## Controls
 

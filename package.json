@@ -12,7 +12,7 @@
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
     "save": "node scripts/read-save.mjs",
-    "dist": "npm run build && electron-builder --win portable"
+    "dist": "npm run build && electron-builder --win"
   },
   "devDependencies": {
     "@babylonjs/core": "9.33.1",
@@ -42,11 +42,22 @@
       "LICENSE.md"
     ],
     "win": {
-      "target": "portable",
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "icon": "electron/icon.ico"
     },
     "portable": {
-      "artifactName": "TravellerOne-${version}.exe"
+      "artifactName": "TravellerOne-Portable-${version}.exe"
+    },
+    "nsis": {
+      "artifactName": "TravellerOne-Setup-${version}.exe",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "TravellerOne"
     }
   }
 }
