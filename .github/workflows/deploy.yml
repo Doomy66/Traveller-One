@@ -1,0 +1,50 @@
+# Publishes TravellerOne's landing page to GitHub Pages (https://doomy66.github.io/Traveller-One/).
+#
+# The game itself is a Windows program, built with `npm run dist` and attached to a GitHub release; this is only
+# the page that says what it is and links the downloads. It is site/index.html, with the icon from public/ and the
+# screenshots from docs/images/, put together here on every push to main. Nothing to build: no Node, no npm.
+
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time, the newest main last.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Put the page together
+        run: |
+          mkdir -p _site/images
+          cp site/index.html _site/
+          cp public/icon.svg _site/
+          cp docs/images/*.jpg _site/images/
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

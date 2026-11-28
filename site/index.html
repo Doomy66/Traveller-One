@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TravellerOne</title>
+    <meta name="description" content="A merchant captain's life in Mongoose Traveller, from the bridge of your own ship. A single-player game for Windows." />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <!--
+      TravellerOne's landing page (the user's, 28 November 2026): the same sky, card and levels as the landing pages
+      of PlanetHex, MainLine, the Traveller Generator and the Ship Designer, so they look like one family. The game
+      is a Windows program, not a web page, so where they have Play this has the two downloads, found from the
+      latest GitHub release. .github/workflows/deploy.yml publishes this folder, with the icon and screenshots.
+    -->
+    <style>
+      :root { color-scheme: dark; --bg: #14161a; --line: #2e333c; --text: #dfe3ea; --muted: #8b93a1; --faint: #6b7381; --accent: #e0b341; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 "Segoe UI", system-ui, sans-serif; }
+      .landing { min-height: 100vh; display: grid; place-items: center; padding: 40px 16px; overflow-x: hidden;
+        background: radial-gradient(1100px 620px at 50% 118%, #1d2740 0%, rgba(20, 22, 26, 0) 70%),
+          radial-gradient(800px 500px at 82% -10%, #241f2e 0%, rgba(20, 22, 26, 0) 68%), var(--bg); }
+      .sky-stars { position: fixed; left: -20%; top: -20%; width: 140%; height: 140%; pointer-events: none; opacity: 0.55;
+        background-image: radial-gradient(1.4px 1.4px at 18% 22%, #fff 0%, transparent 100%), radial-gradient(1.1px 1.1px at 71% 9%, #dce6ff 0%, transparent 100%),
+          radial-gradient(1.6px 1.6px at 43% 61%, #fff 0%, transparent 100%), radial-gradient(1px 1px at 88% 44%, #cdd8f5 0%, transparent 100%),
+          radial-gradient(1.2px 1.2px at 7% 78%, #fff 0%, transparent 100%), radial-gradient(1px 1px at 59% 86%, #e7edff 0%, transparent 100%),
+          radial-gradient(1.5px 1.5px at 31% 37%, #fff3d6 0%, transparent 100%), radial-gradient(1px 1px at 95% 71%, #fff 0%, transparent 100%);
+        background-size: 340px 320px; animation: drift 260s linear infinite; }
+      @keyframes drift { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-340px, -320px, 0); } }
+      @media (prefers-reduced-motion: reduce) { .sky-stars { animation: none; } }
+      .sky-limb { position: fixed; left: 50%; bottom: -132vh; width: 190vh; height: 190vh; transform: translateX(-50%); border-radius: 50%; pointer-events: none;
+        background: radial-gradient(circle at 50% 4%, rgba(224, 179, 65, 0.2) 0%, rgba(224, 179, 65, 0) 16%), radial-gradient(circle at 44% 7%, #22314a 0%, #141922 16%, #0d1015 30%);
+        box-shadow: inset 0 1px 0 rgba(233, 214, 160, 0.28), 0 -30px 110px rgba(120, 150, 220, 0.1); }
+      .landing-card { position: relative; width: min(760px, 100%); }
+      .landing-card header { text-align: center; margin: 0 0 26px; }
+      .landing-logo { display: block; margin: 0 auto 10px; border-radius: 14px; box-shadow: 0 0 0 1px rgba(224, 179, 65, 0.18), 0 8px 26px rgba(0, 0, 0, 0.45); }
+      h1 { font-size: clamp(34px, 7vw, 52px); line-height: 1.2; padding-bottom: 0.08em; margin: -6px 0 0; font-weight: 600; letter-spacing: 0.02em;
+        background: linear-gradient(100deg, var(--text) 18%, var(--accent) 62%, #f4dfa6 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .landing-lead { color: var(--muted); margin: 12px auto 0; font-size: 15px; max-width: 40ch; }
+      .landing-what { color: var(--muted); margin: 14px auto 0; max-width: 60ch; line-height: 1.6; }
+      .download { margin: 22px auto 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+      .download a { display: grid; gap: 2px; min-width: 220px; padding: 10px 18px; border-radius: 4px; text-decoration: none; text-align: center;
+        background: #262b33; color: var(--text); border: 1px solid var(--line); }
+      .download a.primary { background: #3a3015; color: #f4dfa6; border-color: var(--accent); }
+      .download a:hover { border-color: var(--accent); }
+      .download b { font-size: 15px; font-weight: 600; }
+      .download span { font-size: 12px; color: var(--muted); }
+      .download-note { color: var(--faint); font-size: 12px; margin: 10px auto 0; max-width: 62ch; }
+      .shots { display: grid; gap: 14px; margin: 0 0 22px; }
+      .shots img { width: 100%; display: block; border-radius: 8px; border: 1px solid var(--line); box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45); }
+      .shots .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+      .shots figcaption { color: var(--faint); font-size: 12px; margin-top: 4px; text-align: center; }
+      figure { margin: 0; }
+      .levels { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+      .level { display: grid; grid-template-columns: 52px minmax(0, 1fr); grid-template-areas: "icon what"; align-items: start; gap: 4px 14px; padding: 18px;
+        border: 1px solid var(--line); border-radius: 10px; background: linear-gradient(180deg, rgba(40, 46, 58, 0.72) 0%, rgba(24, 27, 33, 0.82) 100%); }
+      .level-icon { grid-area: icon; display: block; overflow: visible; }
+      .level-what { grid-area: what; min-width: 0; }
+      .level-what h2 { font-size: 19px; margin: 0; color: var(--text); font-weight: 600; }
+      .level-what p { margin: 4px 0 0; color: var(--muted); }
+      @media (max-width: 620px) { .levels, .shots .pair { grid-template-columns: 1fr; } }
+      .landing-foot { margin-top: 22px; display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--muted); text-align: center; }
+      .landing-foot div { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 18px; }
+      .landing-foot p { margin: 4px 0 0; max-width: 64ch; font-size: 12px; line-height: 1.55; color: var(--faint); }
+      .landing-foot a { color: var(--muted); text-decoration: none; border-bottom: 1px solid #3a404b; }
+      .landing-foot a:hover { color: var(--text); border-bottom-color: var(--accent); }
+      .faint { color: var(--faint); }
+    </style>
+  </head>
+  <body>
+    <div class="landing">
+      <div class="sky-stars" aria-hidden="true"></div>
+      <div class="sky-limb" aria-hidden="true"></div>
+      <div class="landing-card">
+        <header>
+          <img class="landing-logo" src="./icon.svg" alt="" width="72" height="72" />
+          <h1>TravellerOne</h1>
+          <p class="landing-lead">A merchant captain's life in Mongoose <i>Traveller</i>,<br />from the bridge of your own ship.</p>
+          <p class="landing-what">
+            Cargo, freight, mail and passengers between the stars; patrons with jobs and rumours worth chasing;
+            customs, the police and the courts; pirates, corsairs and ship-to-ship fights; and a crew rolled up by the
+            book, who get hurt, grow old and want paying. One player, one ship, and the mortgage due every four weeks.
+          </p>
+          <div class="download">
+            <a class="primary" id="dl-setup" href="https://github.com/Doomy66/Traveller-One/releases/latest">
+              <b>Download the installer</b><span id="dl-setup-what">Windows, with shortcuts and an uninstaller</span></a>
+            <a id="dl-portable" href="https://github.com/Doomy66/Traveller-One/releases/latest">
+              <b>Download the portable .exe</b><span id="dl-portable-what">Windows, one file, nothing installed</span></a>
+          </div>
+          <p class="download-note">
+            The same game either way, sharing one save. Neither is signed, so Windows may say it doesn't recognise the
+            publisher: choose <i>More info</i>, then <i>Run anyway</i>. It wants a graphics card that runs WebGL 2 well;
+            a second monitor is used if you have one.
+          </p>
+        </header>
+
+        <div class="shots">
+          <figure><img src="./images/bridge.jpg" alt="The bridge, landed beside a settlement" /><figcaption>The bridge, landed beside a settlement</figcaption></figure>
+          <div class="pair">
+            <figure><img src="./images/broker.jpg" alt="Broker: the market" /><figcaption>Broker: the market, and what each good should fetch nearby</figcaption></figure>
+            <figure><img src="./images/planet.jpg" alt="Sensors: a world's map after a detailed scan" /><figcaption>Sensors: a world's settlements after a detailed scan</figcaption></figure>
+          </div>
+        </div>
+
+        <ul class="levels">
+          <li class="level">
+            <svg class="level-icon" viewBox="0 0 48 48" width="52" height="52" aria-hidden="true"><path d="M6 30 L24 12 L42 30 L36 36 H12 Z" fill="rgba(40,52,74,0.6)" stroke="rgba(150,170,210,0.5)" stroke-width="1.2"/><path d="M14 30h20" stroke="rgba(223,227,234,0.6)" stroke-width="1.3"/><circle cx="24" cy="22" r="2" fill="#e0b341"/></svg>
+            <div class="level-what"><h2>The bridge</h2><p>Your ship's bridge in 3D: the crew in their chairs, and outside the glass the stars, the highport, jump space, or the ground where she set down.</p></div>
+          </li>
+          <li class="level">
+            <svg class="level-icon" viewBox="0 0 48 48" width="52" height="52" aria-hidden="true"><rect x="7" y="9" width="34" height="24" rx="3" fill="rgba(40,52,74,0.6)" stroke="rgba(150,170,210,0.5)" stroke-width="1.2"/><path d="M13 17h16M13 23h22M13 28h10" stroke="rgba(223,227,234,0.6)" stroke-width="1.3"/><path d="M18 39h12M24 33v6" stroke="rgba(150,170,210,0.5)" stroke-width="1.2"/></svg>
+            <div class="level-what"><h2>The stations</h2><p>Astrogation, Piloting, Broker, Sensors, Engineering and Admin: a screen each, on a second monitor or over the bridge.</p></div>
+          </li>
+          <li class="level">
+            <svg class="level-icon" viewBox="0 0 48 48" width="52" height="52" aria-hidden="true"><rect x="10" y="7" width="28" height="34" rx="3" fill="rgba(40,52,74,0.6)" stroke="rgba(150,170,210,0.5)" stroke-width="1.2"/><path d="M15 16h18M15 22h18M15 28h12" stroke="rgba(223,227,234,0.6)" stroke-width="1.3"/><circle cx="33" cy="33" r="2" fill="#e0b341"/></svg>
+            <div class="level-what"><h2>The rules</h2><p>The 2022 Core Rulebook first, with the Traveller Companion and High Guard: about 70% as written. Every check shows its dice; where the books leave a gap, a house rule fills it and says so.</p></div>
+          </li>
+          <li class="level">
+            <svg class="level-icon" viewBox="0 0 48 48" width="52" height="52" aria-hidden="true"><circle cx="24" cy="24" r="13" fill="rgba(40,52,74,0.6)" stroke="rgba(150,170,210,0.5)" stroke-width="1.2"/><ellipse cx="24" cy="24" rx="21" ry="6" fill="none" stroke="rgba(223,227,234,0.5)" stroke-width="1.2"/><circle cx="38" cy="14" r="2" fill="#e0b341"/></svg>
+            <div class="level-what"><h2>The universe</h2><p>Any published sector, fetched from travellermap.com with the sectors round it, or one of your own from PlanetHex. The crew are rolled by the Traveller Generator and the ships come from the Ship Designer.</p></div>
+          </li>
+        </ul>
+
+        <div class="landing-foot">
+          <div>
+            <a href="https://github.com/Doomy66/Traveller-One#readme" target="_blank" rel="noopener">How it works</a>
+            <a href="https://github.com/Doomy66/Traveller-One/blob/main/CHANGELOG.md" target="_blank" rel="noopener">What's new</a>
+            <a href="https://github.com/Doomy66/Traveller-One" target="_blank" rel="noopener">Source on GitHub</a>
+            <span class="faint" id="version"></span>
+          </div>
+          <div>
+            <span class="faint">Also for Traveller:</span>
+            <a href="https://doomy66.github.io/MainLine/" target="_blank" rel="noopener">MainLine</a>
+            <a href="https://doomy66.github.io/PlanetHex/" target="_blank" rel="noopener">PlanetHex</a>
+            <a href="https://doomy66.github.io/Traveller-Char-Gen/" target="_blank" rel="noopener">Traveller Character Generator</a>
+            <a href="https://doomy66.github.io/Traveller-Ship-Design/" target="_blank" rel="noopener">Traveller Ship Designer</a>
+          </div>
+          <p>
+            An unofficial fan game, free under the PolyForm Noncommercial licence. <i>Traveller</i> is a registered trade
+            mark of Far Future Enterprises, and Mongoose <i>Traveller</i> is published by Mongoose Publishing; the rules
+            are their copyright and nothing here reproduces their text. You need your own copy of the Core Rulebook to
+            know the rules it plays by.
+          </p>
+        </div>
+      </div>
+    </div>
+    <script>
+      // The two downloads, straight from the latest release (its assets are named TravellerOne-Setup-<version>.exe and
+      // TravellerOne-Portable-<version>.exe). Without the API, the buttons still go to the release's page.
+      fetch("https://api.github.com/repos/Doomy66/Traveller-One/releases/latest")
+        .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+        .then((rel) => {
+          const mb = (n) => `${Math.round(n / 1048576)} MB`;
+          for (const [id, re, what] of [["setup", /Setup.*\.exe$/i, "Windows installer"], ["portable", /Portable.*\.exe$/i, "Windows, one file, nothing installed"]]) {
+            const a = (rel.assets || []).find((x) => re.test(x.name));
+            if (!a) continue;
+            document.getElementById(`dl-${id}`).href = a.browser_download_url;
+            document.getElementById(`dl-${id}-what`).textContent = `${what} · ${mb(a.size)}`;
+          }
+          document.getElementById("version").textContent = `Version ${String(rel.tag_name || "").replace(/^v/, "")}`;
+        })
+        .catch(() => {});
+    </script>
+  </body>
+</html>

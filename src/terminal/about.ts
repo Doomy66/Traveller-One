@@ -9,8 +9,9 @@ declare const __APP_VERSION__: string;
 /** The version, written in by the build from package.json. */
 export const APP_VERSION: string = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "dev";
 
-/** Where the project lives. */
+/** Where the project lives, and its landing page (site/index.html, on GitHub Pages). */
 export const REPOSITORY = "https://github.com/Doomy66/Traveller-One";
+export const HOMEPAGE = "https://doomy66.github.io/Traveller-One/";
 
 /** Shown once on a first run: this records that it has been. */
 const SEEN_KEY = "traveller1.aboutSeen";
@@ -107,8 +108,8 @@ export function showAbout(onHelp: () => void): void {
       <div class="landing-foot">
         <div>
           <button type="button" class="link" data-about="help">How to play</button>
-          ${link("The project", REPOSITORY)}
-          ${link("What's new", `${REPOSITORY}/releases`)}
+          ${link("The project", HOMEPAGE)}
+          ${link("What's new", `${REPOSITORY}/blob/main/CHANGELOG.md`)}
           <span class="faint">Version ${APP_VERSION}</span>
         </div>
         <div><span class="faint">Also for Traveller:</span> ${OTHERS.map(([n, u]) => link(n, u)).join(" ")}</div>
