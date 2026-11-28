@@ -89,8 +89,9 @@ of the books' text is here.
 ## Where you play
 
 On a first run, choose a published sector. The Spinward Marches is picked to
-begin with, and the sectors round it can join the map as the ship reaches them.
-It is fetched from travellermap.com once and kept on your computer. Or play in a
+begin with, but any will do. The eight sectors round it join the map too, and
+more as the ship reaches them (untick *Whole galaxy* to keep to the one). Each
+is fetched from travellermap.com once and kept on your computer. Or play in a
 sector or subsector of your own, made in
 [PlanetHex](https://doomy66.github.io/PlanetHex/), with any notes you put on its
 worlds.

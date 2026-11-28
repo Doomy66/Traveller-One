@@ -43,7 +43,7 @@ export function chooseSector(sectors: readonly CataloguedSector[], start: string
     <p>Play in one of the published sectors of the Third Imperium (1105), fetched from travellermap.com and kept on
       this computer.</p>
     ${sectors.length ? `<select size="10" aria-label="Sector">${sectors.map((s) => `<option value="${esc(s.abbreviation)}"${s.abbreviation === start ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select>
-    <label class="whole"><input type="checkbox" name="galaxy"> Whole galaxy <span class="m">the sectors round about join the
+    <label class="whole"><input type="checkbox" name="galaxy" checked> Whole galaxy <span class="m">the sectors round about join the
       map too, the eight round this one now and more as the ship reaches them, each fetched once</span></label>
     <p><button type="button" data-act="go">${cancellable ? "Import" : "Start"}</button></p>` : `<p class="err">${esc(offline || "travellermap.com listed no sectors.")}</p>`}
     <h3>Or one of your own</h3>
@@ -57,7 +57,9 @@ export function chooseSector(sectors: readonly CataloguedSector[], start: string
   document.body.append(dialog);
   const select = dialog.querySelector("select"), file = dialog.querySelector<HTMLInputElement>("input[type=file]")!;
   const err = dialog.querySelector<HTMLElement>(".err")!, galaxy = dialog.querySelector<HTMLInputElement>("input[name=galaxy]");
-  try { if (galaxy) galaxy.checked = localStorage.getItem(GALAXY_KEY) === "on"; } catch { /* no storage */ }
+  // Ticked unless the player unticked it before (the user's, 28 November 2026: the whole galaxy by default, wherever
+  // they start).
+  try { if (galaxy) galaxy.checked = localStorage.getItem(GALAXY_KEY) !== "off"; } catch { /* no storage */ }
   dialog.showModal();
   select?.querySelector("option[selected]")?.scrollIntoView({ block: "center" });
   select?.focus();
