@@ -176,14 +176,18 @@ export class Figures {
   }
 
   private coats = new Map<string, B.PBRMaterial>();
-  /** A coat's material (looks.ts VARGR_COATS): the head's own with Vargr_Coat_<coat>.jpg for its colour. */
-  private coatMaterial(base: B.PBRMaterial, coat: string): B.PBRMaterial {
-    let m = this.coats.get(coat);
+  /**
+   * A coat's material (looks.ts VARGR_COATS, ASLAN_COATS): the head's own with Vargr_Coat_<coat>.jpg, or
+   * Aslan_<Lion|Lioness>_Coat_<coat>.jpg, for its colour.
+   */
+  private coatMaterial(base: B.PBRMaterial, kind: keyof typeof HEADS, coat: string): B.PBRMaterial {
+    const file = kind === "wolf" ? `Vargr_Coat_${coat}.jpg` : `Aslan_${kind === "lion" ? "Lion" : "Lioness"}_Coat_${coat}.jpg`;
+    let m = this.coats.get(file);
     if (!m) {
-      m = base.clone(`coat-${coat}`);
+      m = base.clone(`coat-${kind}-${coat}`);
       // glTF's own textures aren't flipped; this one is laid on the same UVs.
-      m.albedoTexture = new B.Texture(`${DIR}Vargr_Coat_${coat}.jpg`, this.scene, false, false);
-      this.coats.set(coat, m);
+      m.albedoTexture = new B.Texture(DIR + file, this.scene, false, false);
+      this.coats.set(file, m);
     }
     return m;
   }
@@ -430,8 +434,8 @@ export class Figures {
       m.isPickable = false;
       m.receiveShadows = true;
       m.metadata = { animalHead: true };
-      // A Vargr's coat: the head's material with the coat's texture, made once for each coat and kept.
-      if (coat && m.material) m.material = this.coatMaterial(m.material as B.PBRMaterial, coat);
+      // A coat: the head's material with the coat's texture, made once for each coat and kept.
+      if (coat && m.material) m.material = this.coatMaterial(m.material as B.PBRMaterial, kind, coat);
       meshes.push(m);
     }
     (inst.rootNodes[0] as B.TransformNode).dispose(true);

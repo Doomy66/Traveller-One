@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.1, 2026-11-28
+
+- **A new game is set up before it starts**: the ship's name (random, with
+  another at a click), her design, the date, where she starts and the money in
+  the account; then the crew are rolled. New game goes through the same steps,
+  and warns that the current game is lost unless saved first.
+- **Settings in three tabs**: Preferences, The game, and About. A new game
+  opens on About once.
+- **The first sector is chosen on the terminal only**, not on the bridge as
+  well. The installed game no longer reads a developer's default sector file.
+- **Large crews are quick again**: with hundreds aboard, Broker and Admin took
+  20 seconds or more to open; now they take well under one. Admin's portraits
+  are drawn as they scroll into view.
+- **Aslan coats**: as well as the natural tawny, golden, sandy, russet and
+  dark, on the lions and the lionesses alike.
+
 ## 0.1.0, 2026-11-28
 
 The first public release. What it has:

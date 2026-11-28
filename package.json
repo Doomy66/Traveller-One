@@ -1,7 +1,7 @@
 {
   "name": "traveller-one",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TravellerOne: a single-player Mongoose Traveller 2e game. A ship's bridge in 3D (Electron + Babylon.js), with a terminal on the second monitor.",
   "type": "module",
   "main": "electron/main.cjs",
