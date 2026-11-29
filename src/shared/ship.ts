@@ -174,11 +174,18 @@ function normal(text: string): string {
 /** The game's own designs, saved from the designer (src/shared/designs): the Swan, an 800-ton jump-3 merchant. */
 const OWN_DESIGNS: readonly string[] = [swan];
 
-/** Every design: the designer's four High Guard fixtures and its catalogue, and the game's own, smallest first. */
-export const DESIGNS: readonly { name: string; tons: number; text: string }[] = [
-  ...OWN_DESIGNS.map((t) => { const d = parse(t); if (!d) throw new Error("A design in src/shared/designs could not be read."); return { name: d.name, tons: d.hull.tons, text: normal(t) }; }),
+/**
+ * Every design: the designer's four High Guard fixtures and its catalogue, and the game's own, smallest first. One of a
+ * name: the designer's where it has the design too (its catalogue took in the Swan, and the list showed it twice).
+ */
+const DESIGNER: readonly { name: string; tons: number; text: string }[] = [
   ...[FREE_TRADER, SCOUT_COURIER, PATROL_CORVETTE, DESTROYER_ESCORT].map((d) => ({ name: d.name, tons: d.hull.tons, text: normal(serialise(d)) })),
   ...CATALOGUE.map((e) => ({ name: e.design.name, tons: e.design.hull.tons, text: normal(serialise(e.design)) })),
+];
+export const DESIGNS: readonly { name: string; tons: number; text: string }[] = [
+  ...OWN_DESIGNS.map((t) => { const d = parse(t); if (!d) throw new Error("A design in src/shared/designs could not be read."); return { name: d.name, tons: d.hull.tons, text: normal(t) }; })
+    .filter((o) => !DESIGNER.some((d) => d.name === o.name)),
+  ...DESIGNER,
 ].sort((a, b) => a.tons - b.tons || a.name.localeCompare(b.name));
 
 export const SHIP_KEY = "traveller1.ship";

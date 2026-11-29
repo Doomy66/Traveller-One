@@ -143,6 +143,29 @@ function slimNeck(c: B.AssetContainer): void {
   }
 }
 
+/**
+ * A lion's throat ruff drawn back (2026-11-29, the user's: it merged badly with the chest). The model's ruff, below and
+ * to the side of the jaw, stood forward of the chest as a flap, and its lower edge cut through the chest in slivers. In
+ * the head's frame (the head joint at the origin, up +Y, muzzle +Z), everything below 0.1 under the joint and in front
+ * of it is drawn back towards it, more the lower it hangs: by 65% from 0.22 down, so the ruff lies against the chest.
+ * Done once, on the loaded model every lion shares.
+ */
+function tuckRuff(c: B.AssetContainer): void {
+  const top = -0.1, depth = 0.12, most = 0.65;
+  for (const m of c.meshes) {
+    const pos = m.getVerticesData(B.VertexBuffer.PositionKind);
+    if (!pos || !(m instanceof B.Mesh)) continue;
+    for (let i = 0; i < pos.length; i += 3) {
+      const y = pos[i + 1]!, z = pos[i + 2]!;
+      if (y >= top || z <= 0) continue;
+      pos[i + 2] = z * (1 - most * Math.min(1, (top - y) / depth));
+    }
+    // Set afresh, as slimNeck does: the model's buffer can't be updated in place.
+    m.setVerticesData(B.VertexBuffer.PositionKind, pos);
+    m.refreshBoundingInfo();
+  }
+}
+
 /** Which part of the body a vertex is, by the bone that moves it most. */
 function partOf(bone: string): "skin" | "boots" | "uniform" {
   if (/^(Head|neck_01)$/.test(bone) || /hand|thumb|index|middle|ring|pinky/.test(bone)) return "skin";
@@ -198,6 +221,7 @@ export class Figures {
     if (!h) {
       h = B.LoadAssetContainerAsync(DIR + HEADS[kind].file, this.scene).then((c) => {
         if (kind === "lioness") slimNeck(c);
+        if (kind === "lion") tuckRuff(c);
         return c;
       });
       this.heads.set(kind, h);
@@ -414,8 +438,9 @@ export class Figures {
    * their bones move, on a copy of the shared geometry), eyes and eyebrows go, and the animal's is fixed to the neck.
    */
   private async animalHead(kind: keyof typeof HEADS, name: string, neck: B.TransformNode, skeleton: B.Skeleton, meshes: B.AbstractMesh[], coat?: string, body: Look["body"] = "Male"): Promise<void> {
-    const onNeck = HEADS[kind].bone === "neck_01";
-    const gone = new Set(skeleton.bones.flatMap((b, i) => (b.name === "Head" || (onNeck && b.name === "neck_01") ? [i] : [])));
+    // The body's neck goes too: under a head on the neck bone it is the animal's, and under a lion's mane a sliver of it
+    // showed at the mane's edge on the right (the mane is turned a little: HEADS.lion's yaw).
+    const gone = new Set(skeleton.bones.flatMap((b, i) => (b.name === "Head" || b.name === "neck_01" ? [i] : [])));
     for (const m of [...meshes]) {
       const mat = m.material as B.PBRMaterial | null;
       if (/Eyes|Hair/.test(mat?.name ?? "") || /Eyebrows|Eyes/.test(m.name)) {
