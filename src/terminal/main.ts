@@ -6,7 +6,7 @@ import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, unive
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, SHIP, type GameState } from "../shared/game";
-import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullLost, buySpares, chance, SPARES_PRICE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
+import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
 import { clearOf, clearFrom, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
 import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, type Target, type Chase } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
@@ -20,7 +20,7 @@ import { secondShipTerms, buySecondShip, reclaimTerms, reclaimShip, parkedSale, 
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
-import { fuelOptions, fuelAt, wildWater, ftu, type FuelOption } from "../shared/refuel";
+import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { addDays, addTask, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
@@ -327,7 +327,10 @@ function refuel(w: World, key?: string): string {
 
 /** The destination chosen at Astrogation, kept across the redraws a plot or a tick of the clock cause. */
 let astroTarget: string | null = null;
-/** The body chosen in the "Arrive at" list, kept while the same system is picked (a cancel redraws the page). */
+/**
+ * The body chosen in the "Arrive at" list, for the system the next jump goes to (a cancel redraws the page). Kept by
+ * that system, not the course's end: on a course, a gas giant picked to skim at one stop is not the aim at the next.
+ */
 let astroAim: { at: string; key: string } | null = null;
 
 /** The body a jump is aimed at, named when it isn't the main world ("" when it is). */
@@ -752,11 +755,9 @@ function astrogation(): () => void {
   const fuelPerJump = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
   const g0 = game!;
   const isClear = shipClear(g0) && !g0.ship.trip;
-  // Where in the destination system the jump is aimed: the main world unless chosen otherwise.
-  // A plot under way keeps its aim shown, so its Cancel button stays with it.
+  // Where in the next system the jump is aimed (set for each course drawn, below): the main world unless chosen otherwise.
   const running = (g0.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot;
-  // A body picked in the list wins, so a redraw never undoes the choice.
-  let aim = (astroAim && astroAim.at === astroTarget ? astroAim.key : null) ?? running?.target ?? g0.ship.plot?.target ?? "main";
+  let aim = "main";
 
   const aimName = (w: World, key: string, date: string): string => aimNameOf(u, w, key, date);
 
@@ -786,7 +787,14 @@ function astrogation(): () => void {
       } else {
         const legs = course.slice(1).map((s, i) => ({ to: s, pc: parsecs(course[i]!, s) }));
         const next = legs[0]!;
-        // An aim left from a plot to another system names no body here: the main world instead.
+        // A body picked in the list for this system wins, so a redraw never undoes the choice; then a plot to it, under
+        // way or made (so its Cancel button stays with it); else the main world, or at a stop on the way whose port sells
+        // no fuel, a gas giant to skim (the user's, 29 November 2026). Only for this system: an aim picked or plotted for
+        // the stop before isn't carried on to the next.
+        const giant = legs.length > 1 && SHIP.fuelScoops && !portFuelOf(next.to) ? jumpTargets(u, next.to, g0.date).find((b) => b.kind === "giant") : undefined;
+        aim = (astroAim?.at === next.to.at ? astroAim.key : null)
+          ?? (running?.to === next.to.at ? running.target : null)
+          ?? (g0.ship.plot?.to === next.to.at ? g0.ship.plot.target : null) ?? giant?.key ?? "main";
         if (!jumpTargets(u, next.to, g0.date).some((b) => (b.main ? "main" : b.key) === aim)) aim = "main";
         const need = fuelPerJump(next.pc);
         const plotted = g0.ship.plot && g0.ship.plot.to === next.to.at && g0.ship.plot.target === aim ? g0.ship.plot : null;
@@ -887,7 +895,7 @@ function astrogation(): () => void {
     });
     side.querySelector<HTMLSelectElement>("#aim")?.addEventListener("change", (e) => {
       aim = (e.target as HTMLSelectElement).value;
-      astroAim = target ? { at: target.at, key: aim } : null;
+      astroAim = course?.[1] ? { at: course[1].at, key: aim } : null;
       render(target, course);
     });
     side.querySelector<HTMLButtonElement>("#cancelplot")?.addEventListener("click", () => {
@@ -1570,9 +1578,9 @@ function showWhyNot(root: ParentNode): void {
     b.after(s);
   }
 }
-/** "Buy 58 t · Cr26,100": a Buy button's words, saying how much and what it costs. */
-function buyLabel(tons: number, perTon: number): string {
-  return tons > 0 ? `Buy ${Math.round(tons * 10) / 10} t · Cr${Math.round(tons * perTon).toLocaleString()}` : "Buy";
+/** "Buy 58 t · Cr26,100": a Buy (or Sell) button's words, saying how much and what it costs (or fetches). */
+function buyLabel(tons: number, perTon: number, verb = "Buy"): string {
+  return tons > 0 ? `${verb} ${Math.round(tons * 10) / 10} t · Cr${Math.round(tons * perTon).toLocaleString()}` : verb;
 }
 /** A slider for how many tons of a good to buy (`attr` names its good), up to what the ship can take; starting there. */
 function tonsSlider(attr: string, d66: number, can: number, perTon: number): string {
@@ -1583,7 +1591,7 @@ function updateBuyLabel(el: HTMLInputElement): void {
   if (el.nextElementSibling?.tagName === "OUTPUT") el.nextElementSibling.textContent = el.value;
   let btn = el.nextElementSibling;
   while (btn && btn.tagName !== "BUTTON") btn = btn.nextElementSibling;
-  if (btn) btn.textContent = buyLabel(Number(el.value), Number(el.dataset.price));
+  if (btn) btn.textContent = buyLabel(Number(el.value), Number(el.dataset.price), el.dataset.verb);
 }
 
 /** The stations by the names the text uses, for linkStations. */
@@ -3982,7 +3990,10 @@ function engineering(): () => void {
     <p class="${g.ship.spares < 1 ? "soon" : ""}">Aboard: <b>${t1(g.ship.spares)} t</b>${g.ship.spares < 1 ? " (repairs need up to a ton each, the better the roll the less)" : ""} · ${t1(free)} t free in the hold</p>
     ${atPort || atBase ? (() => { const most = Math.floor(free * 5) / 5, start = Math.min(1, most), price = Math.round(SPARES_PRICE * surSpares);
       return `<p><input type="range" class="slider" id="sparetons" min="0.2" step="0.2" max="${Math.max(0.2, most)}" value="${Math.max(0.2, start)}" data-price="${price}" ${most >= 0.2 ? "" : "disabled"}><output>${Math.max(0.2, start)}</output> t at ${cr(price)} a ton
-      <button type="button" class="small" id="buyspares" ${most >= 0.2 ? "" : `disabled title="The hold is full"`}>${buyLabel(Math.max(0.2, start), price)}</button></p>`; })() : `<p class="note">Sold at starports.</p>`}
+      <button type="button" class="small" id="buyspares" ${most >= 0.2 ? "" : `disabled title="The hold is full"`}>${buyLabel(Math.max(0.2, start), price)}</button></p>`
+      + (() => { const have = Math.floor(g.ship.spares * 5 + 1e-6) / 5, back = Math.round(SPARES_PRICE * SPARES_RESALE);
+        return have >= 0.2 ? `<p><input type="range" class="slider" id="selltons" min="0.2" step="0.2" max="${have}" value="0.2" data-price="${back}" data-verb="Sell"><output>0.2</output> t at ${cr(back)} a ton, half the price
+      <button type="button" class="small" id="sellspares">${buyLabel(0.2, back, "Sell")}</button></p>` : ""; })(); })() : `<p class="note">Bought and sold at starports.</p>`}
     </fieldset><fieldset class="group"><legend>Running costs, every four weeks</legend>
     <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
       <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${crew.length} crew</span></dd>
@@ -4027,6 +4038,7 @@ function engineering(): () => void {
   const msg = (t: string) => { repairNote = t; };
   wireFuel(b, fuel);
   b.querySelector<HTMLInputElement>("#sparetons")?.addEventListener("input", (e) => updateBuyLabel(e.target as HTMLInputElement));
+  b.querySelector<HTMLInputElement>("#selltons")?.addEventListener("input", (e) => updateBuyLabel(e.target as HTMLInputElement));
   b.addEventListener("click", (e) => {
     const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
     if (!el || el.disabled) return;
@@ -4040,6 +4052,9 @@ function engineering(): () => void {
 
 Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthing is charged weekly meanwhile).`)) return;
       const next = overhaul(game!, surYard); if (next) writeGame(next);
+    } else if (el.id === "sellspares") {
+      const t = Math.round(Number(b.querySelector<HTMLInputElement>("#selltons")!.value) * 10) / 10;
+      const next = sellSpares(game!, t); if (next) writeGame(next);
     } else if (el.id === "buyspares") {
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#sparetons")!.value) * 10) / 10;
       const next = buySpares(game!, t, free, surSpares); if (next) writeGame(next);

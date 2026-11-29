@@ -419,6 +419,17 @@ export function buySpares(g: GameState, tons: number, free: number, surcharge = 
     log: logged(g, `Bought ${tons} t of spare parts for Cr${cost.toLocaleString()}.`) } };
 }
 
+/** What a starport pays for spare parts sold back: half their price (a house rule, the user's, 29 November 2026). */
+export const SPARES_RESALE = 0.5;
+
+/** Sell spare parts back at a starport, at half their price (SPARES_RESALE). Null if there aren't that many aboard. */
+export function sellSpares(g: GameState, tons: number): GameState | null {
+  if (tons <= 0 || tons > g.ship.spares + 1e-6) return null;
+  const paid = Math.round(tons * SPARES_PRICE * SPARES_RESALE);
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits + paid, spares: round1(g.ship.spares - tons),
+    log: logged(g, `Sold ${tons} t of spare parts for Cr${paid.toLocaleString()}.`) } };
+}
+
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }

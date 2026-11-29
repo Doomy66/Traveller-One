@@ -128,7 +128,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         at a class A or B shipyard; it keeps the ship in the yard for two weeks.</li>
         <li><b>Faults</b> show here, each with who would repair it and their chances. The engineers repair them with
         spare parts from the hold, or a starport's yard does the work for a price (class A to C everything, D the hull
-        only). Buy spare parts here at a starport.</li>
+        only). Buy spare parts here at a starport, or sell spares you don't need back at half the price.</li>
         <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
         accommodation, hidden compartments) and have a class A or B yard fit it. Buy software for the ship's computer
         at a class A or B port. The software list shows each package's bandwidth, so you can see what switching one
