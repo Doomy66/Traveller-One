@@ -207,7 +207,7 @@ function showStation(id: Tab | null): void {
     // Nothing to do at any station in jump space but wait.
     content.className = "standby";
     const to = universe.byHex.get(game.ship.jump.to);
-    content.innerHTML = `<div>In jump space · emerging at ${esc(to?.name ?? game.ship.jump.to)}<br><span id="jumpleft"></span></div>`;
+    content.innerHTML = `<div>In Jump Space · emerging at ${esc(to?.name ?? game.ship.jump.to)}<br><span id="jumpleft"></span></div>`;
     tickPanel = () => {
       const el = content.querySelector("#jumpleft"), j = game?.ship.jump;
       if (el && j) el.textContent = `${Math.round(j.hours * (1 - jumpProgress(j)))} hours to go`;
@@ -412,7 +412,7 @@ function startFight(g: GameState, extra: number, how: PirateStart = {}): GameSta
 
 /** Why we can't pick a fight with a contact now, if we can't. */
 function attackBlocked(g: GameState, c: Contact, km: number): string | null {
-  if (g.ship.jump) return "In jump space";
+  if (g.ship.jump) return "In Jump Space";
   if (g.ship.combat) return "Already in a fight";
   if (g.ship.court) return "The court must be heard first";
   if (g.ship.event) return "Deal with the encounter first";
@@ -2760,7 +2760,7 @@ const LURK_MAX = 14 * 24;
 /** Lying in wait, at Sensors (lurk.ts): until a ship comes within range, or a day, or six hours. */
 function lurkHtml(): string {
   const g = game!;
-  const why = g.ship.combat ? "In a fight" : g.ship.jump ? "In jump space" : g.ship.trip ? "Under way: stop somewhere first" : holdsShip(g) ? `Busy: ${busyText(g)}` : null;
+  const why = g.ship.combat ? "In a fight" : g.ship.jump ? "In Jump Space" : g.ship.trip ? "Under way: stop somewhere first" : holdsShip(g) ? `Busy: ${busyText(g)}` : null;
   const dis = why ? ` disabled title="${esc(why)}"` : "";
   return `<h3>Lie in wait</h3>
     <div class="acts"><button type="button" class="act" data-lurk="0"${dis}>Until a ship comes</button>
@@ -2873,7 +2873,7 @@ function gunnery(): () => void {
         at?.append(p.el);
       }, (err) => { portLoading = null; console.error("[port]", err); wait.textContent = "The observation port could not be shown."; });
     }
-    if (gunSheet === "traffic") sheet.innerHTML = game!.ship.jump ? `<p class="note">In jump space: nothing to see.</p>` : trafficHtml(u, here, game!);
+    if (gunSheet === "traffic") sheet.innerHTML = game!.ship.jump ? `<p class="note">In Jump Space: nothing to see.</p>` : trafficHtml(u, here, game!);
     if (gunSheet === "training") sheet.innerHTML = trainingHtml();
     // The world the ship is at, in detail (planetview.ts): its map drawn by the surface worker as soon as it is ready.
     if (gunSheet === "planet") {
@@ -3087,7 +3087,7 @@ function gunnery(): () => void {
           writeGame(addTask(g2, { label: `Scanning ${shown.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, ...base }, onTheWay: true, hud: true, log: `${g2.date} ${line}` }));
         });
       }
-      if (writeLive(status, game!.ship.jump ? `<p class="note">In jump space.</p>` : bodiesHtml(game!, bodies, shown), lowShape)) {
+      if (writeLive(status, game!.ship.jump ? `<p class="note">In Jump Space.</p>` : bodiesHtml(game!, bodies, shown), lowShape)) {
         for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; showSheet(); showSide(gunTarget); });
       }
       return;
@@ -3141,7 +3141,7 @@ function gunnery(): () => void {
             <button type="button" class="act danger" data-attack="fire"${dis}>Open fire</button></div>
             ${why ? `<p class="note">${esc(why)}.</p>` : `<p class="note">Demanding: a merchant may heave to, or run. Opening fire without warning catches her unawares: she can take no actions in the first round. A patrol fights, and arrests; attacking a lawful ship is piracy. A ship running dark with no reason to may be a pirate, and fair game.</p>`}`;
         })()}</div>`;
-    })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In jump space: nothing to see."}</p>`;
+    })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In Jump Space: nothing to see."}</p>`;
     const html = `<h2>Sensors</h2>
       ${atStation("gunnery")}
       <div class="${game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
@@ -4614,10 +4614,10 @@ function settingsPanel(): () => void {
     <fieldset><legend>Manoeuvres</legend>
       ${check("fastManoeuvres", "Fast-forward manoeuvres", "on: every trip fast-forwards as it starts, a trip across the system in about four seconds and docking, landing or lifting off in about twenty; off: they play in real time until you press the HUD's fast-forward or F. The clock moves on by the whole time either way")}
     </fieldset>
-    <fieldset><legend>Jump space</legend>
+    <fieldset><legend>Jump Space</legend>
       ${JUMP_STYLES.map((name, i) => radio("jumpStyle", i, name)).join("")}
       ${radio("jumpStyle", -1, "A different one each jump")}
-      ${check("skipJump", "Skip through jump space", "a jump plays in about fifteen seconds instead of a week of real time; the clock still moves on by the whole week")}
+      ${check("skipJump", "Skip through Jump Space", "a jump plays in about fifteen seconds instead of a week of real time; the clock still moves on by the whole week")}
     </fieldset>
     <fieldset><legend>The terminal</legend>
       ${radio("terminal", "auto", "Automatic", "its own window on a second monitor, a pop-up over the bridge otherwise")}

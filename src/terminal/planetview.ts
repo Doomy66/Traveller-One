@@ -54,7 +54,7 @@ export function planetShown(g: GameState, bodies: readonly Body[], pick: string 
 /** The page for the body: its name and its map, the whole width (filled by drawPlanetMap); what is known of it is on the right. */
 export function planetHtml(u: Universe, here: World, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null): string {
   void u; void system;
-  if (g.ship.jump) return `<p class="note">In jump space: no world to see.</p>`;
+  if (g.ship.jump) return `<p class="note">In Jump Space: no world to see.</p>`;
   const b = planetShown(g, bodies, pick);
   if (b.kind === "giant") return `<div class="planet"><h3 class="top">${esc(b.name)}</h3><p class="note">A gas giant has no surface to map.</p></div>`;
   if (!b.uwp || !b.seed) return `<div class="planet"><h3 class="top">${esc(b.name)}</h3><p class="note">Nothing more is known of it.</p></div>`;
@@ -599,7 +599,7 @@ function landingSite(b: Body, l: LandingView): string {
 
 export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[], scan: ScanView, landing?: LandingView, seated = ""): string {
   // `seated`: who is at the Sensors console (main.ts atStation), under the heading.
-  if (g.ship.jump) return `<h2>Sensors</h2>${seated}<p class="note">In jump space.</p>`;
+  if (g.ship.jump) return `<h2>Sensors</h2>${seated}<p class="note">In Jump Space.</p>`;
   if (b.kind === "giant") return `<h2>Sensors</h2>${seated}<h3>${esc(b.name)}</h3>${aboutHtml(u, here, system, bodies, b)}<p>${fuelScoops ? "The ship's fuel scoops can skim unrefined fuel from it, in orbit (Piloting)" : "The ship has no fuel scoops to skim it"}.</p>`;
   const main = !!b.main, cls = main ? here.uwp[0]! : portOf(b);
   const sp = main ? starportOf(here.uwp, here.seed) : null;

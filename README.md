@@ -26,7 +26,7 @@ to be about it. The ship came with a mortgage, and every four weeks the
 salaries, the maintenance and the bank all want paying.
 
 The bridge is in 3D: the crew in their chairs and, outside the glass, the stars,
-the highport, jump space, or the ground where she set down. Each station has its
+the highport, Jump Space, or the ground where she set down. Each station has its
 own screen, on a second monitor or over the bridge.
 
 | Station | What happens there |
@@ -152,7 +152,7 @@ builds both Windows downloads, the installer and the portable `.exe`, into
 | Esc | Close the terminal, when it opens over the bridge |
 | Q | Graphics quality: high, medium, low |
 | C | The crew: figures, plain figures, or none |
-| J | Show the jump-space styles in turn |
+| J | Show the Jump Space styles in turn |
 | H | Show or hide the frame rate |
 | F11 | Full screen |
 

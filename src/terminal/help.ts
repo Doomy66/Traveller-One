@@ -44,7 +44,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li>If a crew member is killed, a notice comes up on the bridge: who, at what post, how, when and where, and
         what followed.</li>
         <li>A red alert means a fight. A yellow alert means the transponder is off and the ship is running dark.</li>
-        <li><b>Q</b> changes the graphics quality, <b>C</b> how the crew are shown, <b>J</b> shows the jump-space
+        <li><b>Q</b> changes the graphics quality, <b>C</b> how the crew are shown, <b>J</b> shows the Jump Space
         styles in turn, and <b>H</b> shows the frame rate. The layout of the bridge and the graphics are in Settings.</li>
       </ul>`,
   },
@@ -116,7 +116,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Jump</b>, once clear of the jump shadows and with fuel enough. The engineer makes a check. Fail, and the
         ship may arrive a few days late, far from the target, or misjump. Unrefined fuel makes the jump harder.</li>
       </ol>
-      <p>A jump takes a week. It is skipped through in about fifteen seconds; turn off Skip through jump space in
+      <p>A jump takes a week. It is skipped through in about fifteen seconds; turn off Skip through Jump Space in
       Settings to sit out the week. Freight, mail and passengers are booked one jump at a time.</p>`,
   },
   {
@@ -267,7 +267,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   },
   {
     id: "settings", title: "Settings", html: `
-      <p>Graphics, the bridge layout, how the crew are shown, the jump-space style and skipping it, the terminal
+      <p>Graphics, the bridge layout, how the crew are shown, the Jump Space style and skipping it, the terminal
       window, automatic payments, pooling the crew's benefits, the courts and whether the HUD shows the dice are on
       Settings' Preferences tab. A new game starts at medium graphics, with the bills paid automatically and lenient
       courts. About says what the game is, with links to the project and its sister apps. On The game you can change the ship
@@ -294,7 +294,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Settings.</li>
         <li><b>P</b>: pause or carry on. <b>F</b>: fast-forward what comes next, or stop the fast-forward.
         <b>Esc</b>: close the terminal over the bridge.</li>
-        <li>On the bridge: <b>Q</b> graphics quality, <b>C</b> crew, <b>J</b> jump-space styles, <b>H</b> frame rate,
+        <li>On the bridge: <b>Q</b> graphics quality, <b>C</b> crew, <b>J</b> Jump Space styles, <b>H</b> frame rate,
         <b>F11</b> full screen.</li>
         <li>On Piloting's map: <b>S</b> the ship, <b>A</b> the whole system.</li>
       </ul>`,
