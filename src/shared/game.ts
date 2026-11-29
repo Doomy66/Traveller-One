@@ -202,18 +202,26 @@ export function stopFastForward(g: GameState, local = false, atH?: number): Game
   const b = ship.busy;
   if (b && (b.rate !== 1 || b.ffUntil !== undefined)) {
     const { ffUntil: _ff, ...rest } = b;
-    ship = { ...ship, busy: { ...rest, originReal: gameNow(), originH: busyHours(b), rate: 1 } };
+    const h = busyHours(b);
+    // Waiting for the fuel to refine is only waiting (the processor refines as time passes, waiting or not): stopped,
+    // it ends here, the clock moved on by what it ran, rather than go on in real time holding the ship where she is.
+    const tasks = rest.tasks.map((k) => (k.label === WAIT_REFINING && k.startH + k.hours > h ? { ...k, hours: Math.max(0, h - k.startH) } : k));
+    ship = { ...ship, busy: { ...rest, tasks, originReal: gameNow(), originH: h, rate: 1 } };
   }
   return ship === g.ship ? g : { ...g, ship };
 }
 
-/** Fast-forward to a task's end: about four seconds of real time, then real time again. */
+/** Fast-forward to a task's end: about four seconds of real time (twelve for a skim), then real time again. */
 export function fastForwardTo(g: GameState, end: number): GameState {
   const b = g.ship.busy;
   if (!b) return g;
   const h = busyHours(b);
   if (end <= h + 0.001) return g;
-  return { ...g, ship: { ...g.ship, busy: { ...b, originReal: gameNow(), originH: h, rate: ((end - h) * 3_600_000) / 4000, ffUntil: end } } };
+  // Skimming a gas giant gets longer, about twelve seconds: the bridge shows the dive, the run through the clouds and
+  // the climb out (bridge/skim.ts), and four seconds left no time in the clouds.
+  const skim = b.tasks.some((k) => k.label === "Skimming fuel" && k.startH + k.hours > h && k.startH + k.hours <= end + 1e-6);
+  const ms = skim ? 12_000 : 4000;
+  return { ...g, ship: { ...g.ship, busy: { ...b, originReal: gameNow(), originH: h, rate: ((end - h) * 3_600_000) / ms, ffUntil: end } } };
 }
 
 /** Real milliseconds left until the ship emerges. */
@@ -778,7 +786,8 @@ export function inspectionBlock(g: GameState): string | null {
 /** Whether something the ship is busy with keeps it where it is (plotting a jump doesn't). */
 export function holdsShip(g: GameState): boolean {
   // A plot started before plots were marked to finish on the way counts as one too.
-  return (g.ship.busy?.tasks ?? []).some((t) => !t.onTheWay && !t.plot);
+  // Nor does waiting for the fuel to refine: setting off ends the wait, and the processor refines on the way.
+  return (g.ship.busy?.tasks ?? []).some((t) => !t.onTheWay && !t.plot && t.label !== WAIT_REFINING);
 }
 
 /**

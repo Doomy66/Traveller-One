@@ -672,7 +672,7 @@ async function main(): Promise<void> {
         const to = u.byHex.get(j.to);
         body = `<div>In jump space · to ${to?.name ?? j.to}${j.aim ? `, ${j.aim}` : ""}</div><div class="when">${whenOf(g)}</div>
           <div class="trip">${JUMP_STYLES[j.style]} · ETA ${whenOf(later(g, j.hours))}</div>
-          <div class="trip">emerging in <b>${hms(j.hours * (1 - jumpProgress(j)))}</b>
+          <div class="trip">Emerging in <b>${hms(j.hours * (1 - jumpProgress(j)))}</b>
             ${ffing.jump ? stopBtn : `<button type="button" id="ff" title="Fast-forward to emerging">&#x23E9;</button>`}</div>`;
       }
       if (t) {

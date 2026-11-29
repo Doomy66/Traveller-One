@@ -39,8 +39,13 @@ const LOOKS: Record<2 | 3 | 4, Look> = {
   3: { deckY: -300, haze: 0.18, puffs: 480, wisps: 70, size: 1, buffet: 0.012, ceiling: 0, glow: 1, tint: "own" },
   4: { deckY: -120, haze: 0.45, puffs: 560, wisps: 120, size: 1.25, buffet: 0.022, ceiling: 0.9, glow: 0.78, tint: "dark" },
 };
-/** Real seconds the dive and the climb out take, whatever the task's length (the skim fills the rest). */
-const DIVE_S = 25, CLIMB_S = 25;
+/**
+ * Real seconds the dive and the climb out take at most (the skim fills the rest). The climb is the shorter: most of
+ * the time belongs in the clouds. Fast-forwarded, both shrink to a share of the fast-forward (a fixed 25 seconds each
+ * didn't fit in it, and the ship climbed out almost as soon as she reached the deck).
+ */
+const DIVE_S = 25, CLIMB_S = 8;
+const DIVE_SHARE = 0.25, CLIMB_SHARE = 0.12;
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -396,8 +401,10 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
       const rate = b.ffUntil !== undefined ? b.rate : 1;
       const realLeft = (task.left * 3600) / Math.max(1, rate);
       const sinceSeen = (performance.now() - seenAt) / 1000;
-      const dive = smooth(0, DIVE_S, sinceSeen);
-      const climb = smooth(0, CLIMB_S, realLeft);
+      // How long the fast-forward lasts in real seconds (none: as long as the task), for the dive and climb's shares.
+      const ffS = b.ffUntil !== undefined ? ((b.ffUntil - b.originH) / Math.max(1e-9, b.rate)) * 3600 : Infinity;
+      const dive = smooth(0, Math.min(DIVE_S, DIVE_SHARE * ffS), sinceSeen);
+      const climb = smooth(0, Math.min(CLIMB_S, CLIMB_SHARE * ffS), realLeft);
       const down = Math.min(dive, climb); // 0 in orbit, 1 in the clouds
       // The deck rises to meet the ship and fades in; the haze with it.
       const into = smooth(0.55, 0.85, down);
