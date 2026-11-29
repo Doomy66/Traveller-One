@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6, 2026-11-29
+
+- **The male Aslan's mane** meets the chest cleanly: the throat ruff no longer
+  stands out over the chest or cuts through it, and no human neck shows at the
+  mane's edge.
+- **The Swan** is listed once among the designs, not twice.
+
 ## 0.1.5, 2026-11-29
 
 - **Refining fuel**: stopping the fast-forward on the wait for the fuel to
