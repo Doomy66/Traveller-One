@@ -58,6 +58,12 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
   const lastAt = new Map<string, { x: number; y: number; b: number }>();
   let raf = 0;
 
+  /** The ships whose weapons list is opened (shipPanel): kept as the panel is redrawn. */
+  const openWeapons = new Set<string>();
+  side.addEventListener("toggle", (e) => {
+    const d = e.target as HTMLDetailsElement, who = d.dataset?.weapons;
+    if (who) { if (d.open) openWeapons.add(who); else openWeapons.delete(who); }
+  }, true);
   side.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
     if (!b || b.disabled) return;
@@ -209,7 +215,12 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
   const shipPanel = (s: CombatState, who: Side) => {
     const sh = s.ships[who], ours = who === "player";
     const crits = (Object.entries(sh.crits) as [Location, number][]).filter(([, v]) => v > 0);
-    const mounts = sh.mounts.map((m) => `${esc(m.label)}${m.state !== "ok" ? ` <span class="loss">${m.state}</span>` : ""}${ammoText(m) ? ` <span class="m">${esc(ammoText(m))}</span>` : ""}`).join("<br>");
+    const list = sh.mounts.map((m) => `${esc(m.label)}${m.state !== "ok" ? ` <span class="loss">${m.state}</span>` : ""}${ammoText(m) ? ` <span class="m">${esc(ammoText(m))}</span>` : ""}`).join("<br>");
+    // More than one mount: folded to a count, opened with a click (and kept open or shut as the panel is redrawn).
+    const out = sh.mounts.filter((m) => m.state !== "ok").length;
+    const mounts = sh.mounts.length > 1
+      ? `<details data-weapons="${who}"${openWeapons.has(who) ? " open" : ""}><summary>${sh.mounts.length} mounts${out ? `, <span class="loss">${out} out of action</span>` : ""}</summary>${list}</details>`
+      : list;
     const defences = defencesText(sh), held = s.tractor && s.tractor.by !== who;
     return `<div class="cship ${who}"><p class="world"><b>${esc(sh.name)}</b> <span class="m">${esc(sh.type)}, ${sh.tons} t</span></p>
       <dl><dt>Hull</dt><dd>${sh.hull} of ${sh.hullMax}</dd><dt>Armour</dt><dd>${sh.armour}</dd>
