@@ -125,8 +125,8 @@ function handsOnConsole(bones: Map<string, B.TransformNode>, root: B.TransformNo
   }
 }
 
-/** The most a chair turns to face someone (radians): further, and the knees would meet the console. */
-const TALK_TURN = 0.95;
+/** The most a chair turns to face someone (radians): a quarter turn, sideways on to the console, its knees clear of it. */
+const TALK_TURN = 1.6;
 /** How long a chair takes to turn round, and back (ms). */
 const TALK_SWING = 900;
 
@@ -200,10 +200,12 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
         const id = free[Math.floor(Math.random() * free.length)]!, chair = chairOf(id);
         if (!chair) return;
         const at = chair.getAbsolutePosition();
-        // Whom to: the nearest of the others who are free.
+        // Whom to: any of the others who are free, the nearer the likelier (by one over the distance), so not always the
+        // one beside them.
         const others = free.filter((o) => o !== id).map((o) => ({ o, c: chairOf(o) })).filter((x): x is { o: SeatId; c: B.AbstractMesh } => !!x.c)
-          .sort((a, b) => B.Vector3.DistanceSquared(a.c.getAbsolutePosition(), at) - B.Vector3.DistanceSquared(b.c.getAbsolutePosition(), at));
-        const to = others[0];
+          .map((x) => ({ ...x, w: 1 / Math.max(0.5, B.Vector3.Distance(x.c.getAbsolutePosition(), at)) }));
+        let roll = Math.random() * others.reduce((t, x) => t + x.w, 0);
+        const to = others.find((x) => (roll -= x.w) < 0) ?? others.at(-1);
         if (!to) return;
         // The sitter faces +z in chair space: a yaw of y faces (sin y, cos y). The turn there, the short way round, and
         // no further than the console allows.
