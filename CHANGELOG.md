@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4, 2026-11-29
+
+- **A fight's weapons lists fold away**: a ship with more than one mount shows
+  a count ("8 mounts", and how many are out of action) in the side panel; click
+  it for the list, which stays open from turn to turn.
+
 ## 0.1.3, 2026-11-29
 
 - **The bridge crew talk to each other**: now and then one of them turns their
