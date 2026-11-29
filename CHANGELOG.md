@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.3, 2026-11-29
+
+- **The bridge crew talk to each other**: now and then one of them turns their
+  chair to someone else for a few seconds, then back to work. Anyone whose
+  station is busy (under way, plotting, repairs, a scan, a deal, customs, a
+  fight) stays at it.
+- **Astrogation aims each stop on its own**: a body picked for one stop on a
+  course no longer carries on to the next. A stop on the way whose port sells
+  no fuel is aimed at its gas giant, to skim; otherwise the main world.
+- **Spare parts can be sold back** at a starport, for half their price.
+
 ## 0.1.2, 2026-11-28
 
 - **Boarding and loading take time**: passengers take 1D hours to board, and
