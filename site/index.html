@@ -63,6 +63,10 @@
       .landing-foot p { margin: 4px 0 0; max-width: 64ch; font-size: 12px; line-height: 1.55; color: var(--faint); }
       .landing-foot a { color: var(--muted); text-decoration: none; border-bottom: 1px solid #3a404b; }
       .landing-foot a:hover { color: var(--text); border-bottom-color: var(--accent); }
+      .others { width: min(600px, 100%); }
+      .others ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 26px; text-align: left; }
+      @media (max-width: 560px) { .others ul { grid-template-columns: 1fr; } }
+      .others li span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--faint); }
       .faint { color: var(--faint); }
     </style>
   </head>
@@ -108,7 +112,7 @@
         <ul class="levels">
           <li class="level">
             <svg class="level-icon" viewBox="0 0 48 48" width="52" height="52" aria-hidden="true"><path d="M6 30 L24 12 L42 30 L36 36 H12 Z" fill="rgba(40,52,74,0.6)" stroke="rgba(150,170,210,0.5)" stroke-width="1.2"/><path d="M14 30h20" stroke="rgba(223,227,234,0.6)" stroke-width="1.3"/><circle cx="24" cy="22" r="2" fill="#e0b341"/></svg>
-            <div class="level-what"><h2>The bridge</h2><p>Your ship's bridge in 3D: the crew in their chairs, and outside the glass the stars, the highport, jump space, or the ground where she set down.</p></div>
+            <div class="level-what"><h2>The bridge</h2><p>Your ship's bridge in 3D: the crew in their chairs, and outside the glass the stars, the highport, Jump Space, or the ground where she set down.</p></div>
           </li>
           <li class="level">
             <svg class="level-icon" viewBox="0 0 48 48" width="52" height="52" aria-hidden="true"><rect x="7" y="9" width="34" height="24" rx="3" fill="rgba(40,52,74,0.6)" stroke="rgba(150,170,210,0.5)" stroke-width="1.2"/><path d="M13 17h16M13 23h22M13 28h10" stroke="rgba(223,227,234,0.6)" stroke-width="1.3"/><path d="M18 39h12M24 33v6" stroke="rgba(150,170,210,0.5)" stroke-width="1.2"/></svg>
@@ -128,16 +132,23 @@
           <div>
             <a href="https://github.com/Doomy66/Traveller-One#readme" target="_blank" rel="noopener">How it works</a>
             <a href="https://github.com/Doomy66/Traveller-One/blob/main/CHANGELOG.md" target="_blank" rel="noopener">What's new</a>
+            <a href="https://github.com/Doomy66/Traveller-One/issues/new" target="_blank" rel="noopener">Suggestions</a>
             <a href="https://github.com/Doomy66/Traveller-One" target="_blank" rel="noopener">Source on GitHub</a>
             <span class="faint" id="version"></span>
           </div>
-          <div>
-            <span class="faint">Also for Traveller:</span>
-            <a href="https://doomy66.github.io/MainLine/" target="_blank" rel="noopener">MainLine</a>
-            <a href="https://doomy66.github.io/PlanetHex/" target="_blank" rel="noopener">PlanetHex</a>
-            <a href="https://doomy66.github.io/Traveller-Char-Gen/" target="_blank" rel="noopener">Traveller Character Generator</a>
-            <a href="https://doomy66.github.io/Traveller-Ship-Design/" target="_blank" rel="noopener">Traveller Ship Designer</a>
-          </div>
+          <section class="others">
+            <span class="faint">Also for Traveller</span>
+            <ul>
+              <li><a href="https://doomy66.github.io/MainLine/" target="_blank" rel="noopener">MainLine</a>
+                <span>A turn-based war of fleets and empires across a sector, in the spirit of Trillion Credit Squadron.</span></li>
+              <li><a href="https://doomy66.github.io/PlanetHex/" target="_blank" rel="noopener">PlanetHex</a>
+                <span>A planet and sector generator: a world's surface as a hex map and a globe, up to a whole sector.</span></li>
+              <li><a href="https://doomy66.github.io/Traveller-Char-Gen/" target="_blank" rel="noopener">Traveller Character Generator</a>
+                <span>Characters to the 2022 Core Rulebook, term by term with every die shown, and NPCs by the crowd.</span></li>
+              <li><a href="https://doomy66.github.io/Traveller-Ship-Design/" target="_blank" rel="noopener">Traveller Ship Designer</a>
+                <span>Starships to High Guard 2022, and the design sheet the book would print.</span></li>
+            </ul>
+          </section>
           <p>
             An unofficial fan game, free under the PolyForm Noncommercial licence. <i>Traveller</i> is a registered trade
             mark of Far Future Enterprises, and Mongoose <i>Traveller</i> is published by Mongoose Publishing; the rules

@@ -13,11 +13,23 @@ export const APP_VERSION: string = typeof __APP_VERSION__ === "string" ? __APP_V
 export const REPOSITORY = "https://github.com/Doomy66/Traveller-One";
 export const HOMEPAGE = "https://doomy66.github.io/Traveller-One/";
 
-const OTHERS: readonly [string, string][] = [
-  ["MainLine", "https://doomy66.github.io/MainLine/"],
-  ["PlanetHex", "https://doomy66.github.io/PlanetHex/"],
-  ["Traveller Generator", "https://doomy66.github.io/Traveller-Char-Gen/"],
-  ["Traveller Ship Designer", "https://doomy66.github.io/Traveller-Ship-Design/"],
+/**
+ * A new issue on the project, the version filled in (as PlanetHex's suggestionLink, AppSpec 2.6): a link rather than
+ * a form, so there's nothing to send to or keep spam out of, and whoever wrote it can follow what happens to it.
+ */
+export function suggestionLink(): string {
+  return `${REPOSITORY}/issues/new?body=${encodeURIComponent(`
+
+---
+TravellerOne ${APP_VERSION}`)}`;
+}
+
+/** The other Traveller applications, each with a line on what it is (the same as site/index.html). */
+const OTHERS: readonly [string, string, string][] = [
+  ["MainLine", "https://doomy66.github.io/MainLine/", "A turn-based war of fleets and empires across a sector, in the spirit of Trillion Credit Squadron."],
+  ["PlanetHex", "https://doomy66.github.io/PlanetHex/", "A planet and sector generator: a world's surface as a hex map and a globe, up to a whole sector."],
+  ["Traveller Generator", "https://doomy66.github.io/Traveller-Char-Gen/", "Characters to the 2022 Core Rulebook, term by term with every die shown, and NPCs by the crowd."],
+  ["Traveller Ship Designer", "https://doomy66.github.io/Traveller-Ship-Design/", "Starships to High Guard 2022, and the design sheet the book would print."],
 ];
 
 const ICON = (body: string) =>
@@ -74,7 +86,11 @@ const CSS = `
 .about .landing-foot p { margin: 4px 0 0; max-width: 64ch; font-size: 12px; line-height: 1.55; color: #6b7381; }
 .about .landing-foot a { color: #8b93a1; text-decoration: none; border-bottom: 1px solid #3a404b; }
 .about .landing-foot a:hover { color: #dfe3ea; border-bottom-color: #e0b341; }
-.about .faint { color: #6b7381; }`;
+.about .faint { color: #6b7381; }
+.about .others { width: min(600px, 100%); }
+.about .others ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 26px; text-align: left; }
+@media (max-width: 560px) { .about .others ul { grid-template-columns: 1fr; } }
+.about .others li span { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: #6b7381; }`;
 
 /** The About tab's content: Settings' first tab. Its "How to play" button opens Admin's Help (aboutWire). */
 export function aboutHtml(): string {
@@ -100,9 +116,11 @@ export function aboutHtml(): string {
         <div>
           ${link("The project", HOMEPAGE)}
           ${link("What's new", `${REPOSITORY}/blob/main/CHANGELOG.md`)}
+          ${link("Suggestions", suggestionLink())}
           <span class="faint">Version ${APP_VERSION}</span>
         </div>
-        <div><span class="faint">Also for Traveller:</span> ${OTHERS.map(([n, u]) => link(n, u)).join(" ")}</div>
+        <section class="others"><span class="faint">Also for Traveller</span>
+          <ul>${OTHERS.map(([n, u, d]) => `<li>${link(n, u)}<span>${d}</span></li>`).join("")}</ul></section>
         <p>
           An unofficial fan game, free under the PolyForm Noncommercial licence. <i>Traveller</i> is a registered trade
           mark of Far Future Enterprises, and Mongoose <i>Traveller</i> is published by Mongoose Publishing; the rules
