@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.5, 2026-11-29
+
+- **Refining fuel**: stopping the fast-forward on the wait for the fuel to
+  refine ends the wait, so the ship can manoeuvre at once; the processor goes
+  on refining either way.
+- **Skimming a gas giant** spends its time in the clouds: fast-forwarded it
+  takes about twelve seconds, the dive and the climb out a short share of it.
+- **About**: a Suggestions link, for a new issue on the project, and a line on
+  what each of the other Traveller applications is.
+- **Jump Space** is written with capitals, as Traveller has it.
+- **Bugs fixed** from a review of the whole game, among them:
+  - the bridge slowed over a long session, landings freezing it in the end;
+  - a world gone back to in the same system was drawn blank;
+  - a saved game whose sector couldn't be fetched (offline) put the ship round
+    another world; now the game waits, with Try again;
+  - a scan begun on a trip held the trip at its end, and the clock counted
+    its hours twice;
+  - time after a trip that ended with the game closed didn't pass;
+  - the same spare parts could pay for two repairs, or be sold while a repair
+    needed them;
+  - a late passenger's refund was a quarter of the whole group's fare;
+  - a dead crew member's ship shares cut the loan even when never pooled;
+  - paying off after refinancing left out its fees, and back pay was worked
+    out from today's crew;
+  - a flagged ship couldn't take passengers, only freight and mail being
+    refused by the rules;
+  - hunters sent after the ship hardly ever found her;
+  - a double click could fire a weapon twice; some crew and mounts could never
+    be hit;
+  - the Planet map went blank after a tab switch, or stayed on "Drawing…";
+  - combat training could field more than twelve ships.
+
 ## 0.1.4, 2026-11-29
 
 - **A fight's weapons lists fold away**: a ship with more than one mount shows
