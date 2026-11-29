@@ -55,27 +55,55 @@ export interface PayState {
   canPay: boolean;
 }
 
+/**
+ * The unpaid pay days already counted (ship.payArrears) and what they came to, at the payroll on the day each fell
+ * due: so crew who leave don't take their part of the arrears with them, and a new hire isn't billed for months
+ * before they joined. Only while it counts from today's first unpaid pay day; else none (an older save, or paid since).
+ */
+function tallied(g: GameState, months: number): { months: number; cr: number } {
+  const a = g.ship.payArrears;
+  return a && a.due === g.ship.payDue && a.months <= months ? a : { months: 0, cr: 0 };
+}
+
 /** Where the crew's pay stands, as of now (part-way through a trip or jump, the clock has moved on). */
 export function payState(g0: GameState, payroll: number): PayState {
   const g = now(g0);
   const due = g.ship.payDue;
   const days = dayNumber(due) - dayNumber(g.date);
   const months = days > 0 ? 0 : Math.floor(-days / PAY_DAYS) + 1;
-  const owed = months * payroll;
+  // Pay days not yet counted are billed at today's payroll.
+  const t = tallied(g, months);
+  const owed = t.cr + (months - t.months) * payroll;
   return { months, owed, due, days, canPay: owed > 0 && g.ship.credits >= owed };
+}
+
+/**
+ * Count the pay days passed unpaid since the last count at today's payroll, so they stay at what was owed then
+ * whoever comes or goes later. Null if there are none new.
+ */
+export function tallyPay(g: GameState, payroll: number): GameState | null {
+  const p = payState(g, payroll);
+  if (p.months <= tallied(g, p.months).months) return null;
+  return { ...g, ship: { ...g.ship, payArrears: { due: g.ship.payDue, months: p.months, cr: p.owed } } };
 }
 
 /** Pay everything owed: the credits go out and the next pay day moves on. Returns false if it could not. */
 export function payCrew(g: GameState, payroll: number): boolean {
   const p = payState(g, payroll);
   if (!p.canPay) return false;
-  writeGame({ ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, payDue: addDays(g.ship.payDue, p.months * PAY_DAYS) } });
+  writeGame({ ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined } });
   return true;
 }
 
-/** With the auto-pay setting on, pay what is owed (if the account can). */
+/**
+ * With the auto-pay setting on, pay what is owed (if the account can). Called as the clock runs (the terminal's
+ * header), so a pay day left unpaid is counted here as it passes, at the payroll then (tallyPay).
+ */
 export function autoPay(g: GameState, payroll: number): boolean {
-  return readSettings().autoPaySalaries && payCrew(g, payroll);
+  if (readSettings().autoPaySalaries && payCrew(g, payroll)) return true;
+  const t = tallyPay(g, payroll);
+  if (t) writeGame(t);
+  return false;
 }
 
 /**

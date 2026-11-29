@@ -155,9 +155,14 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
       if (e >= 0) say(`The ${people} arrived ${days} days after boarding, later than promised: ${sm.m?.name ?? "the crew"} calmed them (Steward, Effect ${sign(e)}).`);
       else {
         rep -= 0.5;
-        const refund = Math.round(p.fare * 0.25 / 100) * 100;
-        g = { ...g, ship: { ...g.ship, paxComplaint: { id: `${p.id}|late`, at: here.at, who: `a high passenger from ${worlds(p.from)?.name ?? p.from}`, refund, why: `arrived ${days} days after boarding, later than promised` } } };
-        say(`The ${people} arrived ${days} days after boarding, later than promised, and would not be calmed (Steward, Effect ${sign(e)}): one demands Cr${refund.toLocaleString()} back. See Broker.`);
+        // One passenger's demand, so a quarter of one fare: p.fare is the whole group's.
+        const refund = Math.round(p.fare / Math.max(1, p.count) * 0.25 / 100) * 100;
+        // One complaint waits at a time: a second doesn't push aside one the captain hasn't answered yet.
+        if (g.ship.paxComplaint) say(`The ${people} arrived ${days} days after boarding, later than promised, and would not be calmed (Steward, Effect ${sign(e)}): they left the ship complaining.`);
+        else {
+          g = { ...g, ship: { ...g.ship, paxComplaint: { id: `${p.id}|late`, at: here.at, who: `a high passenger from ${worlds(p.from)?.name ?? p.from}`, refund, why: `arrived ${days} days after boarding, later than promised` } } };
+          say(`The ${people} arrived ${days} days after boarding, later than promised, and would not be calmed (Steward, Effect ${sign(e)}): one demands Cr${refund.toLocaleString()} back. See Broker.`);
+        }
       }
     } else if (d.d6() >= (serviceEffect < 0 ? 5 : 6)) {
       // A random event that suits the passage.

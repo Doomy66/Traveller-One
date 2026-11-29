@@ -160,9 +160,9 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sun.excludedMeshes.push(m);
     for (const l of insideLights) l.excludedMeshes.push(m);
     drawAfter(m, DRAW_OUTSIDE);
-    // Refresh the lights' mesh lists.
-    sunOutside.includedOnlyMeshes = outsideMeshes;
-    sun.excludedMeshes = sun.excludedMeshes;
+    // No need to assign the lists again to refresh the lights: Babylon hooks each list's push when it is assigned, and
+    // assigning the same list again hooked it once more, every time; after a long session one push ran thousands of
+    // nested hooks, each resyncing every mesh in the scene, and landings froze.
   };
   // The world has a sun of its own, so its day side is always turned to the ship: lit
   // from the ship's side of it, 40 degrees off the line of sight towards where the true
@@ -174,8 +174,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   sunWorld.specular = sunOutside.diffuse;
   const worldMeshes = [world.mesh, ...world.mesh.getChildMeshes()];
   sunWorld.includedOnlyMeshes = worldMeshes;
-  sun.excludedMeshes.push(...worldMeshes);
-  sun.excludedMeshes = sun.excludedMeshes; // refresh the light's mesh list
+  sun.excludedMeshes.push(...worldMeshes); // the hooked push refreshes the light (addOutside)
   const SHIP_AT = new B.Vector3(3.2, 1.3, 0);
   const OFF_AXIS = (40 * Math.PI) / 180;
   aimWorldSun = () => {
@@ -532,14 +531,14 @@ function buildPlanet(scene: B.Scene): {
       axis.position.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(2200, -120, 4300), B.Matrix.RotationY(theta)));
     },
     show(look) {
-      const old = shown;
+      // The look it replaces is not disposed here: outside.ts keeps each body's look while in the system, to show again
+      // on a trip back (disposed here, the world came back blank), and disposes them when the ship leaves the system.
       shown = look;
       pm.albedoTexture = look.surface;
       atmo.setEnabled(look.rim !== null);
       if (look.rim) am.emissiveFresnelParameters!.leftColor = look.rim;
       size();
       planet.setEnabled(!look.belt);
-      if (old && old !== look) old.surface.dispose();
     },
     setNear(share) { near = share; size(); },
     setApproach(a) { if (a !== approach) { approach = a; size(); } },

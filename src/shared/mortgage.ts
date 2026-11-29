@@ -125,8 +125,10 @@ export function mortgageState(g0: GameState): MortgageState {
   const demandBy = months >= 3 ? addDays(due, 2 * MORTGAGE_DAYS + DEMAND_DAYS) : undefined;
   return {
     price, shares, sharesCr, lent, total, repaid, left, payment,
-    // Each payment is half loan, half interest (paid back twice over), so half of what's repaid came off the loan.
-    principalLeft: left > 0 ? Math.max(0, Math.round(lent - repaid / 2)) : 0,
+    // The interest is the loan once over; the rest of the total is the loan and what refinancing rolled in (late fees
+    // and its charge, refi.extra), and each payment clears them in step. With nothing refinanced that is half of what's
+    // repaid off the loan, as before; with it, the unpaid part of the fees and charges is owed on settling too.
+    principalLeft: left > 0 ? Math.round(((lent + refi.extra) * left) / total) : 0,
     paymentsLeft: payment > 0 ? Math.ceil(left / payment) : 0,
     months, fees, owed, due, days, canPay: owed > 0 && g.ship.credits >= owed, paidOff: left <= 0,
     flagged: months >= 2,

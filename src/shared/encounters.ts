@@ -147,6 +147,8 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       s = { ...s, ship: { ...s.ship, encounterHour: hour } };
       return { state: pirates!(s, hour, "hunters"), happened: true, at: found };
     }
+    // They find us later this hour: wait for the clock, as an encounter does, so the hour isn't marked done without them.
+    if (found !== Infinity) break;
     const r = rng(stored.at, hour, "encounter");
     if (r() >= HOURLY) {
       // Nothing that hour: it is done with (this hour's too, as nothing will come of it).
@@ -230,7 +232,7 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
   const e = g.ship.event;
   if (!e || e.kind !== "distress") return g;
   const r = rng(e.id, "answer");
-  const roll = d6(r), hours = spanD(1) + 1;
+  const roll = d6(r), hours = spanD(1, r) + 1;
   if (roll === 1) {
     // A trap: the 'wreck' is a pirate, and springs it once the ship is close (a fight, if the caller can start one).
     const sprung = { ...g, ship: { ...g.ship, event: undefined, log: logged(g, "Answered the distress call: a trap. As we closed, the 'wreck' lit its drives.") } };
@@ -291,7 +293,7 @@ export function salvage(g: GameState, u: Universe): GameState {
     else { const cr = (d6(r) + d6(r)) * 1_000_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`a repairable ship: the salvage claim sold for Cr${cr.toLocaleString()}`); }
   }
   const line = `Salvaged ${e.title.replace(/^Salvage: /, "").replace(/^A /, "the ").toLowerCase()}: ${found.join("; ")}. Claim registered with ${here} starport.`;
-  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1) + 1);
+  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1, r) + 1);
 }
 
 /**
@@ -315,7 +317,7 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
     ship = { ...ship, credits: ship.credits + bounty + claim };
     found.push(`her crew handed over for the bounty, ${cr(bounty)}`, `the ${p.ship} herself impounded, our finder's share ${cr(claim)}`);
     const line = `Took the ${p.ship} as a prize: ${found.join("; ")}. Claim registered with ${here} starport.`;
-    return spend({ ...g, ship: { ...ship, log: logged(g, line) } }, "Securing the prize", spanD(1) + 2);
+    return spend({ ...g, ship: { ...ship, log: logged(g, line) } }, "Securing the prize", spanD(1, r) + 2);
   }
   for (const t of p.turrets) {
     if (t.state === "destroyed") continue;
@@ -336,7 +338,7 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
   else if (n <= 9) { const sp = Math.min(d6(r), Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons({ ...g, ship })))); if (sp > 0) { ship = { ...ship, spares: (ship.spares ?? 0) + sp }; found.push(`${sp} t of spare parts`); } }
   else { const c = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + c }; found.push(`fittings (computers, an air/raft) worth ${cr(c)}`); }
   const line = `Salvaged the wreck of the ${p.ship}: ${found.join("; ") || "nothing worth taking"}.${p.victim ? "" : ` Claim registered with ${here} starport.`}`;
-  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1) + 1);
+  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1, r) + 1);
 }
 
 /** A line that reports hull points lost goes on the HUD too, where they show in red. */

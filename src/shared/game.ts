@@ -407,6 +407,8 @@ export interface ShipState {
   pirateName?: { value: number; date: string; /** Known attacks that made it: a name takes two at least. */ count?: number };
   /** The next pay day (imperial date): salaries fall due every four weeks (payroll.ts). */
   payDue: string;
+  /** Unpaid pay days counted so far from payDue, and what they came to at the payroll when each fell due (payroll.ts). */
+  payArrears?: { due: string; months: number; cr: number };
   /** The next mortgage payment (every four weeks), and what has been repaid so far, Cr (mortgage.ts). */
   mortgageDue: string;
   mortgageRepaid?: number;
@@ -817,6 +819,21 @@ function paced(trip: Trip): Trip {
 
 /** A trip that has finished playing, settled: the ship at its destination and the clock moved on. */
 export function settled(g: GameState): GameState | null {
+  const s = settle(g);
+  if (!s || !idle(s) || s.ship.idleSince !== undefined) return s;
+  // Idle from when the trip, jump or tasks ended, not from now: settled late (the app closed meanwhile), the real time
+  // between went missing, and pay days and the like didn't come round (clockUp moves the clock on from here).
+  const j = g.ship.jump, t = g.ship.trip, b = g.ship.busy;
+  const busyEnd = (bb: Busy) => {
+    const end = Math.max(0, ...bb.tasks.map((k) => k.startH + k.hours));
+    if (bb.ffUntil === undefined || end <= bb.ffUntil) return bb.originReal + ((end - bb.originH) / bb.rate) * 3_600_000;
+    return bb.originReal + ((bb.ffUntil - bb.originH) / bb.rate) * 3_600_000 + (end - bb.ffUntil) * 3_600_000;
+  };
+  const ended = j ? j.realStart + j.realMs : t ? t.realStart + t.realMs : b ? busyEnd(b) : undefined;
+  return ended === undefined || !Number.isFinite(ended) ? s : { ...s, ship: { ...s.ship, idleSince: Math.min(gameNow(), ended) } };
+}
+
+function settle(g: GameState): GameState | null {
   const j = g.ship.jump;
   if (j) {
     if (jumpProgress(j) < 1) return null;
@@ -841,15 +858,19 @@ export function settled(g: GameState): GameState | null {
     }, [a.summary, ...a.checks, ...(hazardLine ? [hazardLine] : []), ...(a.hunted ? ["The bank's tracers have found us here: berth at a starport in this system and the ship is repossessed."] : [])], true);
   }
   const b = g.ship.busy;
-  if (b) {
+  // A trip with tasks begun on the way (a detailed scan): the trip settles when it ends, whatever the tasks are doing
+  // (a 50-minute scan held a 20-second docking at 100% for 50 minutes, the fast-forward doing nothing).
+  const tripOver = !!g.ship.trip && progress(g.ship.trip) >= 1;
+  if (b && !tripOver) {
     // Tasks that have ended: their fuel goes in the tanks. When the last ends, the clock moves on.
     const h = busyHours(b);
     const done = b.tasks.filter((k) => k.startH + k.hours <= h);
     if (!done.length) return null;
     const sum = (f: (k: Task) => number | undefined) => done.reduce((s, k) => s + (f(k) ?? 0), 0);
     const rest = b.tasks.filter((k) => !done.includes(k));
-    // When the last is done the clock moves on, burning the plant's fuel; the results land after that.
-    const at = rest.length ? g : later(g, Math.max(...b.tasks.map((k) => k.startH + k.hours)));
+    // When the last is done the clock moves on, burning the plant's fuel; the results land after that. Done during a
+    // trip, the trip's own time covers it: the clock moves when the trip settles (counted here too, it moved twice).
+    const at = rest.length || g.ship.trip ? g : later(g, Math.max(0, ...b.tasks.map((k) => k.startH + k.hours)));
     const fixed = new Set([...done.map((k) => k.fixFault), ...done.flatMap((k) => k.fixFaults ?? [])].filter(Boolean));
     const plot = [...done].reverse().find((k) => k.plot)?.plot;
     // A search on arrival over: what it found, and any seizure and case for the court.
@@ -883,7 +904,12 @@ export function settled(g: GameState): GameState | null {
   const moved = later(g, t.hours);
   // Docked or landed, we have given up on any ship we had targeted (chase.ts): she leaves our list.
   const berthing = t.to.mode === "docked" || t.to.mode === "landed";
-  const { trip: _done, ...ship } = berthing ? (({ target: _t, chase: _c, ...rest }) => rest)(moved.ship) : moved.ship;
+  const { trip: _done, ...ship0 } = berthing ? (({ target: _t, chase: _c, ...rest }) => rest)(moved.ship) : moved.ship;
+  // Tasks begun on the way, still running: their clock counted from now, as the trip's time is in the date already
+  // (the hours they ran during the trip would otherwise move the clock again when they end).
+  const bt = ship0.busy, ran = bt ? busyHours(bt) : 0;
+  const ship = bt ? { ...ship0, busy: { ...bt, originH: bt.originH - ran, ...(bt.ffUntil !== undefined ? { ffUntil: bt.ffUntil - ran } : {}),
+    tasks: bt.tasks.map((k) => ({ ...k, startH: k.startH - ran })) } } : ship0;
   // A landing's Pilot check: logged, and a failure has knocked the hull about.
   const w = t.wild, lost = t.damage ? `${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : "";
   const checkLine = !t.check ? "" : w ? `Landing: ${t.check}. 2D + Effect ${w.result} on the Wilderness Landing table: ${w.text}${lost ? `, ${lost}` : ""}${w.tilt ? ` (DM-${w.tilt} to lift off)` : ""}.`
@@ -913,14 +939,21 @@ export function settled(g: GameState): GameState | null {
   const pending = found && searching ? { found } : {};
   if (t.law?.searchHours) arrived = addTask(arrived, { label: POLICE_SEARCH, hours: t.law.searchHours, ...pending });
   // Customs inspect the ship once it is in: the ship can't leave until they are done, and nothing comes off her (underInspection).
-  return t.customs ? addTask(arrived, { label: CUSTOMS, hours: 1 + dice(1), ...(t.law?.searchHours ? {} : pending) }) : arrived;
+  // Their 1 + 1D hours seeded by the trip: both windows settle it (watchTrips), and an unseeded roll had them write
+  // different times, the HUD and the hold on the ship flipping between them.
+  return t.customs ? addTask(arrived, { label: CUSTOMS, hours: 1 + seededD6(t.realStart / 1000)(), ...(t.law?.searchHours ? {} : pending) }) : arrived;
 }
 
 /** A dangerous cargo in jump (patrons.ts): 1D hull points on 2D of 2, else 0; seeded by the jump's own seed. */
 function jumpHazard(seed: number): number {
-  let x = Math.floor(seed * 1_000_003) >>> 0;
-  const d6 = () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return 1 + Math.floor((x / 4294967296) * 6); };
+  const d6 = seededD6(seed);
   return d6() + d6() === 2 ? d6() : 0;
+}
+
+/** A run of d6 rolls from a seed: the same seed, the same rolls. */
+function seededD6(seed: number): () => number {
+  let x = Math.floor(seed * 1_000_003) >>> 0;
+  return () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return 1 + Math.floor((x / 4294967296) * 6); };
 }
 
 /** Asking round done (patrons.ts): the rumour heard (newest first, 12 kept) and the patron met. */
@@ -1032,6 +1065,22 @@ export function loadGameText(text: string): void {
     } catch { /* no storage */ }
   }
   try { localStorage.setItem(NEW_GAME_KEY, String(Date.now())); } catch { /* no storage */ }
+}
+
+/**
+ * A sector the saved game needs and the galaxy hasn't got (where the ship is, where her jump comes out, where her plot
+ * goes): its abbreviation, or null. Its fetch failed (offline, or travellermap.com down), so the game waits: started,
+ * startState's rechart would put her round some other world and save it.
+ */
+export function sectorMissing(u: Universe, text: string | null): string | null {
+  if (!u.galaxy || !text) return null;
+  let g: GameState;
+  try { g = JSON.parse(text) as GameState; } catch { return null; }
+  for (const k of [g.at, g.ship?.jump?.arrival.at, g.ship?.plot?.to]) {
+    const m = typeof k === "string" ? /^(\S+) \d{4}$/.exec(k) : null;
+    if (m && !u.galaxy.sectors.some((s) => s.abbr === m[1])) return m[1]!;
+  }
+  return null;
 }
 
 /**

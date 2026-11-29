@@ -97,11 +97,16 @@ const waiting = new Map<number, (d: PlateDone) => void>();
  */
 const POOL = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
 const workers: { w: Worker; busy: boolean }[] = [];
+/**
+ * The map on the page now, told when a worker comes free: a map drawn afresh while the last one's tiles still had
+ * every worker busy found none idle, and nothing asked again once they were done ("Drawing…" for good).
+ */
+let workerFree: (() => void) | null = null;
 function idleWorker(): { w: Worker; busy: boolean } | null {
   while (workers.length < POOL) {
     const w = new Worker(new URL("../bridge/world.worker.ts", import.meta.url), { type: "module" });
     const slot = { w, busy: false };
-    w.onmessage = (e: MessageEvent<PlateDone>) => { slot.busy = false; waiting.get(e.data.id)?.(e.data); waiting.delete(e.data.id); };
+    w.onmessage = (e: MessageEvent<PlateDone>) => { slot.busy = false; waiting.get(e.data.id)?.(e.data); waiting.delete(e.data.id); workerFree?.(); };
     workers.push(slot);
   }
   return workers.find((x) => !x.busy) ?? null;
@@ -411,7 +416,9 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
   /** The picture as big as the panel, in device pixels; the fitted zoom worked out again. */
   const size = () => {
     const nw = Math.round(box.clientWidth * dpr()), nh = Math.round(box.clientHeight * dpr());
-    if (nw === w && nh === h) return false;
+    // Hidden (another Sensors tab), the box is 0 by 0: nothing to fit, and held() would keep 0/0 as the view's middle,
+    // which left the map empty for the rest of the session.
+    if (!nw || !nh || (nw === w && nh === h)) return false;
     w = nw; h = nh; fitPx = Math.min(w / NET_W, h / NET_H);
     const s0 = views.get(seed);
     if (s0) views.set(seed, held(s0.level, s0.cx, s0.cy));
@@ -467,6 +474,7 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
   size();
   showZoom();
   repaint = paint;
+  workerFree = drawNext;
   panTo = (x, y) => {
     if (!box.isConnected) return;
     views.set(seed, held(Math.max(state().level, 2), x, y));

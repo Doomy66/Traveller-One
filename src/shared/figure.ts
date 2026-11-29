@@ -310,19 +310,25 @@ export class Figures {
     const meshes: B.AbstractMesh[] = [];
     const hairColour = B.Color3.FromHexString(look.hairColour).toLinearSpace();
     let texKey = "";
+    // The materials wearing the shared painted texture: it is taken off them before they go (release() disposes it).
+    const painted: B.PBRMaterial[] = [];
     for (const m of root.getChildMeshes(false)) {
       meshes.push(m);
       m.isPickable = false;
       m.receiveShadows = true;
       const mat = m.material as B.PBRMaterial | null;
       if (!mat) continue;
+      // The cloned material's own albedo (a clone of the pack's) is disposed as it is replaced, or it is left behind.
       if (/Hair/.test(mat.name)) {
+        mat.albedoTexture?.dispose();
         mat.albedoTexture = null;
         mat.albedoColor = hairColour;
       } else if (/Superhero/.test(mat.name)) {
         const u = this.uniformTexture(look, m as B.Mesh, skeleton);
         texKey = u.key;
+        mat.albedoTexture?.dispose();
         mat.albedoTexture = await u.tex;
+        painted.push(mat);
         // Their build: broader or slighter in the torso, arms and legs.
         if (look.shape && m instanceof B.Mesh) reshape(m, skeleton, look.shape);
       }
@@ -345,7 +351,7 @@ export class Figures {
         m.setParent(head);
         m.isPickable = false;
         const mat = m.material as B.PBRMaterial | null;
-        if (mat) { mat.albedoTexture = null; mat.albedoColor = h === "Hair_Beard" ? beardColour : hairColour; }
+        if (mat) { mat.albedoTexture?.dispose(); mat.albedoTexture = null; mat.albedoColor = h === "Hair_Beard" ? beardColour : hairColour; }
         meshes.push(m);
       }
       hroot.dispose(true);
@@ -391,8 +397,10 @@ export class Figures {
         // An animal head's material is the shared model's: kept for the next figure.
         for (const m of meshes) if (m.metadata?.animalHead) m.material = null;
         pose.stop(); pose.dispose();
-        // The cloned materials go with the meshes; the painted texture only when no one else wears it.
-        for (const m of meshes) m.material?.dispose(false, false);
+        // The cloned materials go with the meshes, and their cloned textures (normal, roughness...) with them; the
+        // painted texture is taken off first and goes only when no one else wears it. Each material once: meshes share.
+        for (const mat of painted) mat.albedoTexture = null;
+        for (const mat of new Set(meshes.map((m) => m.material))) mat?.dispose(false, true);
         root.dispose(false);
         skeleton.dispose();
         for (const m of meshes) if (!m.isDisposed()) m.dispose();

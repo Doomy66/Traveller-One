@@ -285,6 +285,16 @@ function sparesFor(effect: number): number {
   return effect >= 6 ? 0 : [1, 1, 0.8, 0.6, 0.4, 0.2][Math.max(0, effect)]!;
 }
 
+/**
+ * Spare parts aboard and not yet promised: a repair under way takes its parts only when it ends (game.ts), so the
+ * tons it holds (a task's negative `spares`) are counted off here, or two repairs could share the same ton or a
+ * running one's parts be sold.
+ */
+export function sparesFree(g: GameState): number {
+  const held = (g.ship.busy?.tasks ?? []).reduce((t, k) => t + Math.max(0, -(k.spares ?? 0)), 0);
+  return Math.max(0, round1(g.ship.spares - held));
+}
+
 /** A span of hours, as people say it: "2 hours 47 minutes", "40 minutes". */
 export function hoursText(hours: number): string {
   const mins = Math.max(1, Math.round(hours * 60)), h = Math.floor(mins / 60), m = mins % 60;
@@ -334,10 +344,11 @@ function rollText(name: string, roll: number, target: number, dms: readonly DM[]
  */
 export function repairChance(g: GameState, crew: readonly CrewMember[], f: Fault): number {
   const dm = repairDM(g, repairerFor(crew, f.kind));
+  const have = sparesFree(g);
   let n = 0;
   for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) {
     const effect = a + b + dm - 8;
-    if (effect >= 0 && sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1)) <= g.ship.spares) n++;
+    if (effect >= 0 && sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1)) <= have) n++;
   }
   return n / 36;
 }
@@ -368,8 +379,9 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   }
   // The worse the damage, the more parts it takes: Severity past the first counts against the Effect (Core p159).
   const need = sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1));
-  if (need > g.ship.spares) {
-    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${c.text}: ${name} found the fault, but mending it needs ${need} t of spare parts and the ship had ${Math.floor(g.ship.spares * 10 + 1e-6) / 10} t.` }), text };
+  const have = sparesFree(g);
+  if (need > have + 1e-9) {
+    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${c.text}: ${name} found the fault, but mending it needs ${need} t of spare parts and the ship had ${Math.floor(have * 10 + 1e-6) / 10} t free.` }), text };
   }
   return { g: addTask(g, { label, hours, hud: true, repairing: faultId, fixFault: faultId, spares: -need,
     log: `${g.date} ${c.text}: ${name} repaired it in ${span}${need ? `, using ${need} t of spares` : ", a clean job that needed no spares"}.` }), text };
@@ -388,7 +400,8 @@ export function hullLost(g: GameState): number {
 export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: number): { g: GameState; text: string } {
   const lost = hullLost(g);
   if (lost < 1) return { g, text: "" };
-  if (g.ship.spares <= 0) return { g, text: "No spare parts to patch the hull with." };
+  const have = sparesFree(g);
+  if (have <= 0) return { g, text: "No spare parts to patch the hull with." };
   const r = repairerFor(crew, "hull");
   const d = dice(g.ship.crewSeed, g.date, "hull", attempt);
   const dms = repairDMs(g, r, true), dm = repairDM(g, r, true);
@@ -400,7 +413,7 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
     rolls.push(`2D ${roll} = ${roll + dm}${effect < 0 ? " failed" : ""}`);
     if (effect < 0) continue;
     const need = sparesFor(effect);
-    if (need > g.ship.spares - used + 1e-9) { short = true; break; }
+    if (need > have - used + 1e-9) { short = true; break; }
     used = round1(used + need);
     fixed++;
   }
@@ -422,9 +435,12 @@ export function buySpares(g: GameState, tons: number, free: number, surcharge = 
 /** What a starport pays for spare parts sold back: half their price (a house rule, the user's, 29 November 2026). */
 export const SPARES_RESALE = 0.5;
 
-/** Sell spare parts back at a starport, at half their price (SPARES_RESALE). Null if there aren't that many aboard. */
+/**
+ * Sell spare parts back at a starport, at half their price (SPARES_RESALE). Null if there aren't that many free:
+ * parts held for a repair under way aren't for sale (sparesFree).
+ */
 export function sellSpares(g: GameState, tons: number): GameState | null {
-  if (tons <= 0 || tons > g.ship.spares + 1e-6) return null;
+  if (tons <= 0 || tons > sparesFree(g) + 1e-6) return null;
   const paid = Math.round(tons * SPARES_PRICE * SPARES_RESALE);
   return { ...g, ship: { ...g.ship, credits: g.ship.credits + paid, spares: round1(g.ship.spares - tons),
     log: logged(g, `Sold ${tons} t of spare parts for Cr${paid.toLocaleString()}.`) } };

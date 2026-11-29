@@ -188,6 +188,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   const wildPlace = (l: Location | undefined): string | undefined =>
     !l?.site ? undefined : l.site === "spot" ? (l.spot ? `spot:${l.spot.x.toFixed(5)},${l.spot.y.toFixed(5)}${l.spot.town ? `,${l.spot.town.people},${l.spot.town.km}` : ""}` : undefined) : l.site;
   let lookFor = "", shownBody = "";
+  /** The surface of a look from the system just left that is still on the planet (atSystem), disposed once another is shown. */
+  let retired: WorldLook["surface"] | null = null;
   const showBody = (g: GameState, body: Body, s: SystemNow) => {
     const key = `${g.at}|${body.key}`;
     if (key === lookFor) return;
@@ -197,6 +199,9 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       if (disposed || lookFor !== key) return;
       space.setWorld(look);
       shownBody = key;
+      // The last system's world, kept on the planet until now (atSystem): gone, now another is up.
+      if (retired && retired !== look.surface) retired.dispose();
+      retired = null;
       log(`showing ${body.name} ${body.uwp ?? ""}`);
     }).catch((err) => console.warn("[outside] look", err));
   };
@@ -232,10 +237,11 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // A new system: its own sky, drawn once and kept while here.
     const here = u.byHex.get(g.at);
     if (here) space.setSky(skySeed(u, here), nearStars(u, here));
-    // The last system's looks go, all but any built ahead for this one (during the jump).
+    // The last system's looks go, all but any built ahead for this one (during the jump). The one still on the planet
+    // stays until showBody puts this system's up (disposed now, the planet drew a dead texture until then).
     for (const [k, l] of looks) {
       if (k.startsWith(`${g.at}|`)) continue;
-      if (!wildKey(k)) void l.then((x) => x.surface.dispose()).catch(() => {});
+      if (!wildKey(k)) void l.then((x) => { if (k === shownBody) { retired?.dispose(); retired = x.surface; } else x.surface.dispose(); }).catch(() => {});
       looks.delete(k);
       lookBuilt.delete(k);
     }
@@ -375,7 +381,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
         space.setLanded(null); landedLook = null;
         void looks.get(wk)!.then((lk) => { if (!disposed && landedShown && landedKey === landedNow) { space.setLanded(lk); landedLook = lk; } })
           .catch((err) => console.warn("[outside] wild ground", err));
-      } else if (isLanded && looks.has(key)) void looks.get(key)!.then((lk) => { if (!disposed) { space.setLanded(lk); landedLook = lk; } });
+      } else if (isLanded && looks.has(key)) void looks.get(key)!.then((lk) => { if (!disposed && landedShown && landedKey === landedNow) { space.setLanded(lk); landedLook = lk; } });
       else { space.setLanded(null); landedLook = null; }
     }
     if (isLanded) space.setNear(0);

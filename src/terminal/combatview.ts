@@ -217,9 +217,11 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     const crits = (Object.entries(sh.crits) as [Location, number][]).filter(([, v]) => v > 0);
     const list = sh.mounts.map((m) => `${esc(m.label)}${m.state !== "ok" ? ` <span class="loss">${m.state}</span>` : ""}${ammoText(m) ? ` <span class="m">${esc(ammoText(m))}</span>` : ""}`).join("<br>");
     // More than one mount: folded to a count, opened with a click (and kept open or shut as the panel is redrawn).
-    const out = sh.mounts.filter((m) => m.state !== "ok").length;
+    // A damaged mount still fires (at DM-1): only disabled and destroyed ones are out of action.
+    const out = sh.mounts.filter((m) => m.state === "disabled" || m.state === "destroyed").length;
+    const damaged = sh.mounts.filter((m) => m.state === "damaged").length;
     const mounts = sh.mounts.length > 1
-      ? `<details data-weapons="${who}"${openWeapons.has(who) ? " open" : ""}><summary>${sh.mounts.length} mounts${out ? `, <span class="loss">${out} out of action</span>` : ""}</summary>${list}</details>`
+      ? `<details data-weapons="${who}"${openWeapons.has(who) ? " open" : ""}><summary>${sh.mounts.length} mounts${out ? `, <span class="loss">${out} out of action</span>` : ""}${damaged ? `, <span class="loss">${damaged} damaged</span>` : ""}</summary>${list}</details>`
       : list;
     const defences = defencesText(sh), held = s.tractor && s.tractor.by !== who;
     return `<div class="cship ${who}"><p class="world"><b>${esc(sh.name)}</b> <span class="m">${esc(sh.type)}, ${sh.tons} t</span></p>

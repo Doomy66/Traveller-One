@@ -2,7 +2,7 @@ import * as B from "@babylonjs/core";
 import type { WorldLook } from "./world";
 import type { PortGround } from "./portground";
 import { mergeFixed } from "./merge";
-import { ShipModels, modelFor } from "./shipmodels";
+import { ShipModels, modelFor, type ShipBody } from "./shipmodels";
 
 /**
  * On the ground at a starport: the world's own ground round the ship
@@ -692,6 +692,8 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   skylight.setEnabled(false);
 
   let built: B.Mesh[] = [];
+  // The parked ships, whole: their meshes are in `built` too, but their roots (and the model's own root) go only with these.
+  let parked: ShipBody[] = [];
   let builtFor: WorldLook | null = null;
   const fogWas = { mode: scene.fogMode, start: scene.fogStart, end: scene.fogEnd, colour: scene.fogColor.clone() };
 
@@ -789,7 +791,9 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       // The ground and the port: built once for each world.
       if (builtFor === look) return;
       builtFor = look;
-      for (const m of built) m.dispose();
+      for (const b of parked) b.dispose();
+      parked = [];
+      for (const m of built) if (!m.isDisposed()) m.dispose();
       // The world's own seed, so no two ports are alike (worlds of one size, population and class used to share one).
       const seed = look.portSeed || Math.round((look.diameterKm * 1000 + look.population * 7 + look.portClass.charCodeAt(0)) % 2147483647);
       tintPort(mats, seed, look.tl);
@@ -809,6 +813,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
           if (builtFor !== forLook) { b.dispose(); return; }
           // On four landing legs, reaching up into the hull from the pad.
           const lift = p.len * 0.06, legH = lift + b.size.y * 0.35, c = Math.cos(p.ry), sn = Math.sin(p.ry);
+          parked.push(b);
           b.root.parent = root;
           b.root.position.set(p.x, p.y + lift, p.z);
           b.root.rotation.y = p.ry;

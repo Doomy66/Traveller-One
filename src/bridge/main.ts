@@ -24,7 +24,7 @@ import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults, overhauling } from "../shared/upkeep";
 import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS } from "../shared/game";
-import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, busyStations, NEW_GAME_KEY, GAME_KEY, type GameState } from "../shared/game";
+import { onGame, startState, sectorMissing, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, busyStations, NEW_GAME_KEY, GAME_KEY, type GameState } from "../shared/game";
 import { surfaceWorker } from "./world";
 import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
 import { bodyAt, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, fastForwardTrip } from "../shared/travel";
@@ -537,8 +537,16 @@ async function main(): Promise<void> {
     if (settingUp) return;
     // The sectors the game names, fetched first where they aren't loaded (universe.ts fetchGameSectors): before anything
     // that reads the game starts.
-    const got = await fetchGameSectors(u, localStorage.getItem(GAME_KEY), say).catch((err) => { console.warn("[bridge] game's sectors", err); return []; });
+    const got = await fetchGameSectors(u, localStorage.getItem(GAME_KEY), say).catch((err) => { console.warn("[bridge] game's sectors", err); return null; });
     if (got === "reload") { location.reload(); return; }
+    // The ship's own sector couldn't be fetched (game.ts sectorMissing): the game waits, never started with her put
+    // round some other world. The terminal's Try again fetches it and marks the galaxy changed: then this starts afresh.
+    const missing = got === null ? sectorMissing(u, localStorage.getItem(GAME_KEY)) : null;
+    if (missing) {
+      say(`The game needs the sector ${missing}, which couldn't be fetched from travellermap.com. Nothing in the game has changed: check the connection, then Try again on the terminal.`);
+      window.addEventListener("storage", (e) => { if (e.key === GALAXY_REV_KEY) location.reload(); });
+      return;
+    }
     note.hidden = true;
     stage(`universe read: ${u.name}, ${u.worlds.length} worlds`);
     const jumpSpace = buildJumpSpace(scene);

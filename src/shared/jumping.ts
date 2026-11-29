@@ -65,14 +65,15 @@ export const jumpChance = (dms: readonly DM[]) => chance(dms.reduce((t, d) => t 
  * (Core p157). `plotEffect`: the Effect of the plot's Astrogation check, passed on as a task chain DM.
  */
 export function makeJump(u: Universe, from: World, to: World, targetKey: string, date: string, insideShadow: boolean,
-  crew: readonly CrewMember[], extra: { label: string; dm: number }[] = [], crewDM = 0, plotEffect = 0): { hours: number; arrival: Jump["arrival"] } {
+  crew: readonly CrewMember[], extra: { label: string; dm: number }[] = [], crewDM = 0, plotEffect = 0, hour = 0): { hours: number; arrival: Jump["arrival"] } {
   const { hand, dms } = jumpDMs(crew, plotEffect, insideShadow, extra, crewDM);
   const jump = check(`Engineer (j-drive) (${hand.name})`, JUMP_TARGET, dms);
   const outcome = jumpOutcome(jump.effect);
   // 148 + 6D hours (CRB), the dice as spans of time rather than whole hours; 1D days more for a jump failed by 1.
   const late = outcome === "late" ? d6() : 0;
   const hours = 148 + spanD(6) + late * 24;
-  const days = Math.floor(hours / 24);
+  // The day she comes out, from the hour she jumped (`hour`): from 20:00, 150 hours is a week on, not six days.
+  const days = Math.floor((hour + hours) / 24);
   const arrive = addDays(date, days);
   const checks = [describeCheck(jump).replace(/, (success|failure) \(Effect [^)]*\)$/, (m) => `${m} → ${outcome === "accurate" ? "on target" : outcome === "late" ? "a misjump: late" : outcome === "astray" ? "a misjump: astray" : "a misjump"}`)];
 

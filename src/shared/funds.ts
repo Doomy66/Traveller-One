@@ -121,8 +121,9 @@ export function canLeave(g: GameState, m: CrewMember, owed = 0): boolean {
 }
 
 /**
- * Someone killed (the user's rules, 22 November 2026). Their ship shares: before the ship is paid off, they go to its
- * additional shares, so the loan stays where it was; once it is paid off (`paidOff`), they simply go, the stake in it
+ * Someone killed (the user's rules, 22 November 2026). Their ship shares: before the ship is paid off, those pooled
+ * into it go to the additional shares of the ship carrying the loan, so the loan stays where it was (shares never
+ * pooled weren't counting, and stay out of it); once it is paid off (`paidOff`), they simply go, the stake in it
  * with no one to pay it to, and the shares counted drop by theirs. Their pooled credits stay in the account as the
  * ship's own (their units become the ship's), so no one takes them out. No one is paid out for either.
  */
@@ -133,7 +134,9 @@ export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidO
   let moved = 0, lapsed = 0, units = 0, cr = 0;
   for (const m of dead) {
     const key = memberKey(m), h = pooled[key];
-    if (!paidOff) moved += sharesLeft(g, m);
+    // Only the shares pooled into the ship were counting against the loan: those are what keep it where it was.
+    // Shares never pooled (pooling off) weren't counting, so moving them would cut the loan.
+    if (!paidOff) moved += h?.shares ?? 0;
     else lapsed += paidShares[key] ?? 0;
     // A stake in a laid-up ship (fleet.ts) lapses the same way.
     lapsed += parkedStakes[key] ?? 0;
@@ -141,18 +144,21 @@ export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidO
     delete parkedStakes[key];
     if (h) { units += h.units; cr += worth(g, h); delete pooled[key]; }
   }
+  // The additional shares go to the ship carrying the loan: a laid-up one when she does (pooledShares, fleet.ts).
+  const onParked = !!p?.loan;
   const names = dead.map((m) => m.name).join(" and ");
   const lines = [
-    ...(moved ? [`${g.date} ${names}'s ${moved} ship share${moved === 1 ? "" : "s"} went to the ship's additional shares.`] : []),
+    ...(moved ? [`${g.date} ${names}'s ${moved} pooled ship share${moved === 1 ? "" : "s"} went to ${onParked ? `the ${p!.type} laid up` : "the ship"}'s additional shares.`] : []),
     ...(lapsed ? [`${g.date} ${names}'s stake of ${lapsed} ship share${lapsed === 1 ? "" : "s"} in the paid-off ship lapses: no one is paid out for it.`] : []),
     ...(units ? [`${g.date} ${names}'s part of the pooled account, Cr${cr.toLocaleString()}, stays in it as the ship's own.`] : []),
   ];
   return {
     ...g, ship: {
       ...g.ship, paidShares, pooled,
-      ...(p ? { parked: { ...p, vessel: { ...p.vessel, paidShares: parkedStakes } } } : {}),
+      ...(p ? { parked: { ...p, vessel: { ...p.vessel, paidShares: parkedStakes,
+        ...(moved && onParked ? { extraShares: Math.max(0, Math.round(p.vessel.extraShares ?? 0)) + moved } : {}) } } } : {}),
       ...(units ? { fundUnits: (g.ship.fundUnits ?? 0) + units } : {}),
-      ...(moved ? { extraShares: Math.max(0, Math.round(g.ship.extraShares ?? 0)) + moved } : {}),
+      ...(moved && !onParked ? { extraShares: Math.max(0, Math.round(g.ship.extraShares ?? 0)) + moved } : {}),
       ...(lines.length ? { log: [...lines, ...(g.ship.log ?? [])].slice(0, 500) } : {}),
     },
   };

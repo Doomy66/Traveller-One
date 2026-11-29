@@ -355,7 +355,9 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       // A patrol's search: contraband seized (Cr1,000 a ton fine); resisting first costs 2D x Cr10,000 more.
       const seized = ship.hold.filter((l) => l.kind === "goods" && (c.illegal ?? []).includes(l.d66));
       const tons = seized.reduce((t, l) => t + l.tons, 0);
-      const fine = tons * 1_000 + (o === "complied" ? 0 : (Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2) * 10_000);
+      // Rolled from the fight's seed, so reloading a save doesn't roll the fine again.
+      const fr = randomFrom(c.seed ^ 0x2f1e5a3d);
+      const fine = tons * 1_000 + (o === "complied" ? 0 : (Math.floor(fr() * 6) + Math.floor(fr() * 6) + 2) * 10_000);
       ship = { ...ship, hold: ship.hold.filter((l) => !seized.includes(l)), credits: ship.credits - fine };
       lines.push(tons || fine ? `${they} searched the ship${tons ? `, seized ${tons} t of contraband` : ""}${fine ? ` and fined us Cr${fine.toLocaleString()}` : ""}.` : `${they} searched the ship, found nothing and let us go.`);
     } else if (!take.arrest) {
@@ -371,12 +373,12 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   }
   // Arrested: a patrol that won a fight we started takes the crew before the court (trade/contraband.ts piracyCourt).
   if ((o === "surrendered" || o === "boarded" || o === "complied") && take.arrest && c.law) {
-    const fired = c.log.some((l) => l.side === "player" && (l.fx === "shot" || l.fx === "hit" || l.fx === "missile"));
+    const fired = firedOn(c);
     const hit = c.log.some((l) => l.side === "player" && l.fx === "hit");
     // Arrested in a fight we started: for that. Come for by the law (the watch lists): for what the Warning names.
     const warned = lawNow(g, c.law.auth ?? "Im").warning;
     const what = c.by === "player" ? `${fired ? "firing on" : "threatening"} the ${them.type} ${them.name}` : warned ? `piracy: ${warned.why}` : "piracy";
-    const violence = Math.max(c.outcome === "pirates destroyed" ? 4 : hit ? 3 : fired ? 1 : 0, c.by === "player" || !warned ? 0 : violenceOf(warned.violence));
+    const violence = Math.max((c.fallen ?? []).some((f) => f.outcome === "pirates destroyed") ? 4 : hit ? 3 : fired ? 1 : 0, c.by === "player" || !warned ? 0 : violenceOf(warned.violence));
     // Caught in the act (a fight we started) is proven; arrested on a Warning is not, yet.
     // A letter of marque covering it (or the Warning's attack), and not the Imperium's court: tried as raiders.
     const raider = (!!c.marque || (c.by !== "player" && !!warned?.marque)) && (c.law.auth?.id ?? "Im") !== "Im";
@@ -514,9 +516,14 @@ export function hushCrew(g: GameState, how: "pay" | "threat", crew: readonly Cre
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - (ok ? cost : 0), combat: next } };
 }
 
+/** Whether we fired on them: a shot, a hit or a missile away, or an attack roll of ours that missed or did no damage. */
+function firedOn(c: CombatState): boolean {
+  return c.log.some((l) => l.side === "player" && (l.fx === "shot" || l.fx === "hit" || l.fx === "missile" || (l.fx === "miss" && !!l.roll)));
+}
+
 export function attackCircumstance(c: CombatState): number {
   const them = c.ships.pirate;
-  const fired = c.log.some((l) => l.side === "player" && (l.fx === "shot" || l.fx === "hit" || l.fx === "missile"));
+  const fired = firedOn(c);
   const hit = them.hull < them.hullMax;
   const base = c.outcome === "pirates destroyed" ? 4 : c.outcome === "pirates disabled" || them.hull < them.hullMax / 2 ? 1 : hit ? 0 : fired ? -2 : -4;
   return base + (c.foe === "patrol" ? 2 : 0);

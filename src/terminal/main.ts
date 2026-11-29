@@ -5,8 +5,8 @@ import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetc
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
-import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, SHIP, type GameState } from "../shared/game";
-import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText } from "../shared/upkeep";
+import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
+import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
 import { clearOf, clearFrom, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
 import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, type Target, type Chase } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
@@ -369,7 +369,7 @@ function engageJump(g: GameState, u: Universe, here: World, next: World, aim: st
   const used = jumpFuel(parsecs(here, next));
   const { dms, pure, unrefined } = jumpConditions(gNow, used);
   // The plot's Effect goes on to the jump as a task chain DM (CRB p157).
-  const j = makeJump(u, here, next, aim, gNow.date, !!hurry.insideShadow, crew, [...(hurry.extra ?? []), ...dms], moraleDM(gNow), gNow.ship.plot?.effect ?? 0);
+  const j = makeJump(u, here, next, aim, gNow.date, !!hurry.insideShadow, crew, [...(hurry.extra ?? []), ...dms], moraleDM(gNow), gNow.ship.plot?.effect ?? 0, gNow.hour);
   // Skipping on debts (Core p153): whether the bank's tracers find the ship where she comes out, rolled now with the rest.
   let skip = gNow.ship.skip;
   if (skipping(gNow)) {
@@ -649,7 +649,11 @@ function wireTraining(sheet: HTMLElement, redraw: () => void): void {
     else if (el.id === "tr-tier") p.tier = Number(el.value);
     else if (el.name === "tr-ships") p.chosen = el.value === "chosen";
     else if (el.dataset.trDesign) p.rows[Number(el.dataset.trDesign)]!.design = el.value;
-    else if (el.dataset.trCount) p.rows[Number(el.dataset.trCount)]!.count = Math.max(1, Math.min(12, Math.round(Number(el.value)) || 1));
+    else if (el.dataset.trCount) {
+      // Twelve ships at most in all, not twelve a line: the other lines' ships count against it.
+      const i = Number(el.dataset.trCount), others = p.rows.reduce((t, r, j) => t + (j === i ? 0 : r.count), 0);
+      p.rows[i]!.count = Math.max(1, Math.min(12 - others, Math.round(Number(el.value)) || 1));
+    }
     else return;
     redraw();
   });
@@ -1366,6 +1370,9 @@ function piloting(): () => void {
           if (law) trip = { ...trip, law };
           gNow = { ...gNow, ship: { ...gNow.ship, lawSeen: gNow.at } };
         }
+        // A failed check's extra time, in game hours and in real time alike (as the berth hold above): game hours alone ran
+        // the clock fast through the trip, and the HUD took it for a fast-forward.
+        const longer = (t: typeof trip, h: number) => ({ hours: t.hours + h, realMs: t.realMs + h * 3_600_000 });
         // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
         // On unprepared ground (a Wild Refuel) it is Average (8+); at a site marked on the Planet map, as the ground there
         // makes it (landing.ts: Average, Difficult or Very Difficult, CRB p152), and its Effect goes on the Companion's
@@ -1380,17 +1387,18 @@ function piloting(): () => void {
             const w = wildLanding(d6() + d6() + c.effect), per100 = Math.max(1, Math.round(SHIP.tons / 100));
             const damage = w.hullDice ? Array.from({ length: w.hullDice * per100 }, d6).reduce((a, b) => a + b, 0) : 0;
             trip = { ...trip, check: c.text, wild: w, ...(damage ? { damage } : {}) };
-          } else trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, hours: trip.hours + 1 }) };
+          } else trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
         }
         // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
         if (loc.mode === "landed" && to.mode !== "landed" && gNow.ship.tilt && !tNow) {
           const c = pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }]);
-          trip = { ...trip, check: c.text, liftoff: true, ...(c.ok ? {} : { damage: 1, hours: trip.hours + 1 }) };
+          trip = { ...trip, check: c.text, liftoff: true, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
         }
         // Docking at the highport: Routine (6+) Pilot (Core p152); a failure, a second approach (house rule).
         if (to.mode === "docked") {
           const c = pilotCheck(gNow, crew, DOCKING);
-          trip = { ...trip, check: c.text, docking: true, ...(c.ok ? {} : { hours: trip.hours + 0.5 }) };
+          // After a tilted lift-off, its roll is kept beside the docking's: the hull point and the hour it cost explained.
+          trip = { ...trip, check: [trip.liftoff ? trip.check : "", c.text].filter(Boolean).join(" "), docking: true, ...(c.ok ? {} : longer(trip, 0.5)) };
         }
         // Show the ship and where it's going, both in view, as the course is set.
         frameCourse(positionOf(to, system, bodies));
@@ -2164,19 +2172,21 @@ function comms(): () => void {
     routes = routesFrom(u, here, g, crew);
     freightHtml = `<h3 class="top">Freight and mail</h3><p class="note">None at a corsair base: shippers and the post office deal through the starport.</p>`;
   } else if (trading) {
-    // Flagged by the bank: Imperial A and B starports' shippers and post office won't deal with the ship.
-    routes = contractsRefused(g, here) ? [] : routesFrom(u, here, g, crew);
+    // Flagged by the bank: Imperial A and B starports' shippers and post office won't deal with the ship. Passengers
+    // still come (the routes are theirs too): only the freight and mail are left off.
+    routes = routesFrom(u, here, g, crew);
+    const refused = contractsRefused(g, here), shown = refused ? [] : onView(routes);
     freightHtml = `
       <h3 class="top">Freight and mail</h3>
-      ${modeBar}${aheadNote("Freight and mail", routes)}
-      ${contractsRefused(g, here) ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: no freight or mail contracts at Imperial class A and B starports until it is paid up.</p>` : ""}
-      ${onView(routes).length ? onView(routes).map(({ r, k }) => `<div class="route">
+      ${modeBar}${refused ? "" : aheadNote("Freight and mail", routes)}
+      ${refused ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: no freight or mail contracts at Imperial class A and B starports until it is paid up.</p>` : ""}
+      ${shown.length ? shown.map(({ r, k }) => `<div class="route">
         <p class="world"><b>${esc(r.to.name)}</b> <span class="m">${r.jumps === 1 ? `1 jump, ${r.parsecs} pc` : `${r.jumps} jumps (${r.legs.join(" + ")} pc)`} · ${r.label} · ${cr(r.rate)}/t · due in ${FREIGHT_DAYS * r.jumps} days</span></p>
         ${r.freight || r.mail ? `<div class="lots">${r.freight ? (() => { const fits = Math.min(r.freight, Math.max(0, free)); return `<label class="${fits ? "" : "m"}"><input type="range" class="slider" min="0" max="${fits}" step="1" value="0" data-route="${k}" data-tons="1" data-freight ${fits ? "" : `disabled title="No room in the hold"`}><output>0</output>
             t of ${r.freight} t of freight, ${cr(r.rate)} a ton</label>`; })() : ""}
           ${r.mail ? `<label class="mail ${r.mail.containers * 5 > free ? "m" : ""}"><input type="checkbox" data-route="${k}" value="mail" data-tons="${r.mail.containers * 5}" ${r.mail.containers * 5 > free ? `disabled title="No room in the hold"` : ""}> Mail, ${r.mail.containers} × 5 t · ${cr(r.mail.fee)}</label>` : ""}</div>
           <button type="button" class="small" data-load="${k}" disabled>Load</button> <span class="m" data-room="${k}">${free} t free in the hold</span>` : `<p class="note">No freight or mail for ${esc(r.to.name)} this period.</p>`}
-      </div>`).join("") : routeMode ? (routePath ? `<p class="note">No starport at the next stop on the route.</p>` : "") : `<p class="note">No starport within one jump.</p>`}
+      </div>`).join("") : refused ? "" : routeMode ? (routePath ? `<p class="note">No starport at the next stop on the route.</p>` : "") : `<p class="note">No starport within one jump.</p>`}
       <details class="why how"><summary>How this works</summary><p class="note">Take as many tons of freight as you like, up to what is on offer. It is due within ${FREIGHT_DAYS} days, and is delivered and paid for when you dock or land at its destination. Worlds one jump away are listed (the book's freight and fares are for a single jump); the further the destination, the dearer the rate and the less freight there is (DM−1 a parsec past the first). Mail must all be taken, or none.</p></details>
       ${g.ship.noMailUntil && dayOf(g.ship.noMailUntil) > dayOf(g.date) ? `<p class="loss">No mail until ${g.ship.noMailUntil}: the ship dumped the mail.</p>` : ""}
       ${(g.ship.shunned ?? []).some((s) => s.at === here.at && dayOf(s.until) > dayOf(g.date)) ? `<p class="loss">No freight from ${esc(here.name)} until ${(g.ship.shunned ?? []).find((s) => s.at === here.at)!.until}: the ship dumped a shipper's cargo.</p>` : ""}`;
@@ -2837,12 +2847,16 @@ function gunnery(): () => void {
   const sheet = document.createElement("div");
   sheet.className = "panel-body sheet";
   view.append(sheet);
+  // A handler that writes the game has the station drawn afresh at once (onGame); its own showSheet and showSide after
+  // that would draw on this, the old one, and repoint planetview's map controls at a map no longer on the page.
   const showSheet = () => {
+    if (!outer.isConnected) return;
     sheet.hidden = gunSheet === "plot" || gunSheet === "port";
     const canvas = view.querySelector<HTMLCanvasElement>("canvas.rangeplot");
     if (canvas) canvas.style.visibility = gunSheet !== "plot" ? "hidden" : "";
     // The observation port: its view in the plot's place, built the first time (Babylon loaded only then).
-    if (gunSheet !== "port") dropPort();
+    // Left while it was still opening: its note goes too.
+    if (gunSheet !== "port") { dropPort(); view.querySelector(".port-wait")?.remove(); }
     else if (portUi) view.append(portUi.el);
     else if (!portLoading) {
       const wait = document.createElement("p");
@@ -2852,7 +2866,7 @@ function gunnery(): () => void {
       portLoading = import("../bridge/port").then((m) => m.mountPort(u, () => game!)).then((p) => {
         portLoading = null;
         // Left before it was ready: not wanted now.
-        if (gunSheet !== "port" || current !== "gunnery" || game?.ship.combat) { p.dispose(); return; }
+        if (gunSheet !== "port" || current !== "gunnery" || game?.ship.combat) { p.dispose(); content.querySelector(".port-wait")?.remove(); return; }
         portUi = p;
         const at = content.querySelector(".weapons-plot");
         content.querySelector(".port-wait")?.remove();
@@ -2986,6 +3000,7 @@ function gunnery(): () => void {
       <p class="note">A practice fight changes nothing: the ship, the crew, the money and the clock are as they were afterwards.</p>`;
   };
   const showSide = (id: string | null) => {
+    if (!outer.isConnected) return; // drawn afresh (showSheet)
     // Each tab's own right panel and lower strip.
     if (gunSheet === "planet") {
       const g = game!, { system, bodies } = systemNow(), shown = planetShown(g, bodies, planetPick);
@@ -3967,7 +3982,7 @@ function engineering(): () => void {
         <td>${esc(repairerText(g, crew, f.kind))} vs 8+, ${Math.round(repairChance(g, crew, f) * 100)}% a try${g.ship.spares < 1 ? `<span class="m loss">${g.ship.spares > 0 ? `only ${t1(g.ship.spares)} t of spares aboard` : "no spare parts aboard"}: only the better rolls need ${g.ship.spares > 0 ? "so few" : "none"}</span>` : ""}</td>
         <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, crew, f) === 0 ? `disabled title="Not without more spare parts"` : ""}>Repair</button></td></tr>`; }).join("")}
       ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(crew, "hull"); return `${esc(repairerText(g, crew, "hull"))} vs 6+ (Routine), ${Math.round(chance2D(repairDM(g, h, true), 6) * 100)}% a try; up to 1 t of spares and an hour a point`; })()}</td>
-        <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : g.ship.spares < 1 ? `disabled title="No spare parts aboard"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
+        <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : sparesFree(g) < 1 ? `disabled title="${g.ship.spares < 1 ? "No spare parts aboard" : "The spare parts aboard are for the repairs under way"}"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
       </table>
       <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check). Whoever aboard does it best does it: Engineer in the part's speciality (another speciality counts as 0) or Mechanic, with the better of their characteristics; the hull is patched with Mechanic. The log keeps every roll.</p>
       ${(() => { const q = yardRepairQuote(g, surYard, fixes === "hull"); if (!q.hull && !q.faults.length) return fixes === "hull" && (g.ship.faults ?? []).length ? `<p class="note">${esc(here.name)}'s starport has limited repair facilities: the hull only.</p>` : "";
@@ -3991,7 +4006,8 @@ function engineering(): () => void {
     ${atPort || atBase ? (() => { const most = Math.floor(free * 5) / 5, start = Math.min(1, most), price = Math.round(SPARES_PRICE * surSpares);
       return `<p><input type="range" class="slider" id="sparetons" min="0.2" step="0.2" max="${Math.max(0.2, most)}" value="${Math.max(0.2, start)}" data-price="${price}" ${most >= 0.2 ? "" : "disabled"}><output>${Math.max(0.2, start)}</output> t at ${cr(price)} a ton
       <button type="button" class="small" id="buyspares" ${most >= 0.2 ? "" : `disabled title="The hold is full"`}>${buyLabel(Math.max(0.2, start), price)}</button></p>`
-      + (() => { const have = Math.floor(g.ship.spares * 5 + 1e-6) / 5, back = Math.round(SPARES_PRICE * SPARES_RESALE);
+      // Parts a repair under way will use aren't for sale (upkeep.ts sparesFree).
+      + (() => { const have = Math.floor(sparesFree(g) * 5 + 1e-6) / 5, back = Math.round(SPARES_PRICE * SPARES_RESALE);
         return have >= 0.2 ? `<p><input type="range" class="slider" id="selltons" min="0.2" step="0.2" max="${have}" value="0.2" data-price="${back}" data-verb="Sell"><output>0.2</output> t at ${cr(back)} a ton, half the price
       <button type="button" class="small" id="sellspares">${buyLabel(0.2, back, "Sell")}</button></p>` : ""; })(); })() : `<p class="note">Bought and sold at starports.</p>`}
     </fieldset><fieldset class="group"><legend>Running costs, every four weeks</legend>
@@ -4231,7 +4247,12 @@ The game being played now is replaced. Save it first if you want to keep it.`)) 
     try {
       // Saved in a whole galaxy round another home sector: this one made round it first (its worlds' keys are bare).
       const home = savedHome(text);
-      if (home && home !== galaxyHome(u) && !(await rehomeGalaxy(home, say))) say(`Could not move the galaxy's home to ${home}: travellermap.com doesn't list it.`);
+      // Not moved, the save isn't loaded: its worlds' keys would be read against this home sector, and the ship put
+      // somewhere else (the reload hid the message).
+      if (home && home !== galaxyHome(u) && !(await rehomeGalaxy(home, say))) {
+        say(`Could not load it: the galaxy's home couldn't be moved to ${home} (travellermap.com doesn't list it). The game being played is as it was.`);
+        return;
+      }
       loadGameText(text);
       location.reload();
     } catch (err) { say(`Could not load: ${errText(err)}`); }
@@ -4391,8 +4412,9 @@ OK starts the new game now. This cannot be undone.`)) return;
     if (!f) return;
     try {
       const text = await f.text();
-      moveInto(fromText(text, f.name));
+      const move = moveInto(fromText(text, f.name));
       await storeUniverse(f.name, text);
+      move?.();
       location.reload();
     } catch (err) { showMessage(errText(err)); }
   });
@@ -4404,8 +4426,9 @@ OK starts the new game now. This cannot be undone.`)) return;
     try {
       const got = await pickUniverse((t) => showMessage(t, false), u.name);
       if (!got) return;
-      moveInto(await universeFrom(got.text, got.path));
+      const move = moveInto(await universeFrom(got.text, got.path));
       await storeUniverse(got.path, got.text);
+      move?.();
       location.reload();
     } catch (err) { showMessage(`Could not import from travellermap.com: ${errText(err)}`); }
     finally { btn.disabled = false; }
@@ -4460,17 +4483,24 @@ function moneyInput(box: HTMLInputElement, commit: (v: number) => void): void {
  * so (the bridge HUD, the log, and the terminal once it has reloaded): they can move her on Settings, under Where.
  */
 const MOVED_NOTE_KEY = "traveller1.movedNote";
-function moveInto(nu: Universe): void {
+/**
+ * The ship moved into a new universe where her world isn't (or is another), not yet written: put into the game only
+ * once the universe is stored (storeUniverse failing left the game pointing into a universe that was never kept).
+ * Throws if the file has no worlds.
+ */
+function moveInto(nu: Universe): (() => void) | null {
   const g = game!;
   const old = universe?.byHex.get(g.at), there = nu.byHex.get(g.at);
-  if (there && (!old || there.name === old.name)) return;
+  if (there && (!old || there.name === old.name)) return null;
   const w = old ? [...nu.worlds].sort((a, b) => parsecs(old, a) - parsecs(old, b))[0] : nu.worlds[0];
   if (!w) throw new Error("That file has no worlds in it.");
   const { trip: _t, jump: _j, plot: _p, combat: _c, chase: _ch, target: _tg, ...ship } = g.ship;
   const loc: Location = { mode: "clear", body: "main" };
   const note = `The new map doesn't have ${old ? old.name : "her world"} at hex ${g.at}, so the ship is in empty space, clear of ${w.name}'s jump shadow. To put her somewhere else, use Settings, under Where.`;
-  sessionStorage.setItem(MOVED_NOTE_KEY, note);
-  writeGame(withHud({ ...g, at: w.at, ship: { ...ship, loc, log: [`${g.date} ${note}`, ...(ship.log ?? [])].slice(0, 500) } }, [note], true));
+  return () => {
+    sessionStorage.setItem(MOVED_NOTE_KEY, note);
+    writeGame(withHud({ ...g, at: w.at, ship: { ...ship, loc, log: [`${g.date} ${note}`, ...(ship.log ?? [])].slice(0, 500) } }, [note], true));
+  };
 }
 
 /** Set by newGameSetup for the terminal's start after it: open on the About tab. */
@@ -4866,7 +4896,7 @@ const walkOff = () => {
   };
   const wanting = crew.filter((m) => crewLeaves(roll2d(m), months));
   if (!wanting.length) return;
-  settleLeavers(wanting, `${months} months' pay owed`);
+  settleLeavers(wanting, `${months} months' pay owed`, true);
 };
 
 /**
@@ -4874,7 +4904,7 @@ const walkOff = () => {
  * pooled, unless they hold a stake in the paid-off ship the account can't pay out (the user's rule, 22 November
  * 2026): then they stay aboard refusing duty, still drawing their pay, until it can (crew.ts refusing).
  */
-const settleLeavers = (wanting: readonly CrewMember[], why: string) => {
+const settleLeavers = (wanting: readonly CrewMember[], why: string, unpaid = false) => {
   if (!game || !universe) return;
   const g = game, here = hereOf(universe, g).name;
   const going: CrewMember[] = [], staying = new Map<CrewMember, CrewMember>();
@@ -4890,7 +4920,11 @@ const settleLeavers = (wanting: readonly CrewMember[], why: string) => {
     ...going.map((m) => `${g.date} ${m.name} (${rolesText(m)}) ${m.refusing ? `left at ${here}, the account able to pay out their ship shares at last` : `walked off at ${here}: ${why}`}.`),
     ...[...staying.keys()].map((m) => `${g.date} ${m.name} (${rolesText(m)}) wants to leave (${why}), but the account can't pay out their ${stakeOf(g, m)} ship share${stakeOf(g, m) === 1 ? "" : "s"} (Cr${(stakeOf(g, m) * SHARE_CR).toLocaleString()}): they stay aboard, refusing duty, on full pay, until it can.`),
   ];
-  game = { ...g, ship: { ...g.ship, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, 500) } };
+  // Walking off unpaid, they go without their pay (crewLeaves): their part of the arrears counted so far goes with them
+  // (payroll.ts tallyPay keeps the rest at what was owed when each pay day fell due).
+  const a = g.ship.payArrears, forfeit = unpaid && a ? going.reduce((s, m) => s + m.salary, 0) * a.months : 0;
+  const payArrears = a && forfeit ? { ...a, cr: Math.max(0, a.cr - forfeit) } : a;
+  game = { ...g, ship: { ...g.ship, payArrears, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, 500) } };
   writeGame(game);
   poolFunds();
 };
@@ -5002,7 +5036,18 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
     const got = await fetchGameSectors(u, localStorage.getItem(GAME_KEY), (t) => { content.className = "standby"; content.textContent = t; });
     if (got === "reload") { location.reload(); return; }
   } catch (err) {
-    showMessage(`The game's sectors couldn't all be fetched from travellermap.com (${errText(err)}).`, true);
+    // The ship's own sector (or her jump's or plot's) missing: the game waits, rather than start with her put round
+    // some other world (game.ts sectorMissing). Fetched on a retry, the bridge reloads too (GALAXY_REV_KEY).
+    const missing = sectorMissing(u, localStorage.getItem(GAME_KEY));
+    if (missing) {
+      content.className = "standby";
+      content.innerHTML = `<p>The game needs the sector ${esc(missing)}, which couldn't be fetched from travellermap.com (${esc(errText(err))}).</p>
+        <p class="m">Nothing in the game has changed. Check the connection, then try again.</p>
+        <p><button type="button" class="act" id="retry-sectors">Try again</button></p>`;
+      content.querySelector("#retry-sectors")!.addEventListener("click", () => location.reload());
+      return;
+    }
+    console.warn("[terminal] game's sectors", err);
   }
   game = startState(u);
   // An old save's single record of the law goes to the authority where it began (law.ts).

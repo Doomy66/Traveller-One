@@ -15,8 +15,11 @@ app.setName("TravellerOne");
   app.setPath("userData", process.env.TRAVELLER_USERDATA || data);
 }
 
-// One copy of the game at a time: a second would share the save. Starting it again brings the running one forward.
-if (!app.requestSingleInstanceLock()) app.quit();
+// One copy of the game at a time: a second would share the save. Starting it again brings the running one forward
+// (its second-instance handler, below). app.quit() only asks, and the rest of this file ran on and opened a bridge
+// window for a moment: this one exits at once, and in case anything still runs, opens nothing (`first`).
+const first = app.requestSingleInstanceLock();
+if (!first) app.exit(0);
 app.on("second-instance", () => {
   if (!bridge) return;
   if (bridge.isMinimized()) bridge.restore();
@@ -92,6 +95,7 @@ function makeWindow(display, page, title, query, maximize = true) {
 }
 
 app.whenReady().then(() => {
+  if (!first) return;
   bridge = makeWindow(screen.getPrimaryDisplay(), "index.html", "TravellerOne - Bridge");
   // The bridge opens the terminal window on a second monitor itself, if the settings want one there.
 

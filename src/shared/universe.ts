@@ -462,6 +462,11 @@ async function universeFromGalaxy(text: string, path: string): Promise<Universe>
 
 const namesOf16 = (docs: ReadonlyMap<string, SubsectorDoc>) => new Map([...docs].map(([l, d]) => [l, d.name.trim() || `Subsector ${l}`]));
 
+// The sectors each universe is joining now: two joins at once (the terminal's own fetch and its storage listener) both
+// passed the "already joined" check while waiting for the kept sector, and added its worlds twice. Taken before the
+// wait and given back after, joined or not.
+const joining = new WeakMap<Universe, Set<string>>();
+
 /**
  * Join kept sectors to the whole galaxy in place, round its home sector: the same universe, more worlds. Everything
  * reads the worlds afresh, and what keeps workings from them (the trade lanes, traffic) notices their number change;
@@ -476,31 +481,38 @@ async function joinSectors(u: Universe, abbrs: readonly string[], list?: readonl
   const sectors = gx.sectors as GalaxySector[], bySector = gx.sectorOf as Map<string, GalaxySector>;
   const docOf = gx.docOf as Map<string, SubsectorDoc>, localOf = gx.localOf as Map<string, string>, allegiances = u.allegianceNames as Map<string, string>;
   const joined: string[] = [];
+  const busy = joining.get(u) ?? new Set<string>();
+  joining.set(u, busy);
   for (const abbr of abbrs) {
-    if (sectors.some((s) => s.abbr === abbr)) continue;
-    const at = all.find((s) => s.abbreviation === abbr), kept = await keptSector(abbr);
-    if (!at || !kept) continue;
-    const doc = parseSectorDoc(kept), docs = new Map(doc.subsectors.map((s) => [s.letter.toUpperCase(), s.doc]));
-    const gs: GalaxySector = {
-      abbr, name: doc.name || at.name, x: at.x, y: at.y, dx: (at.x - home.x) * 32, dy: (at.y - home.y) * 40, home: false, subsectorNames: namesOf16(docs),
-    };
-    const keyOf = (local: string) => `${abbr} ${local}`;
-    const sec = sectorOf(doc);
-    const named = nameUnnamed(sec.worlds, gs.name);
-    for (const at of named.named) (u.namedHere as Set<string>).add(keyOf(at));
-    for (const w of named.worlds) {
-      const key = keyOf(w.at), moved: World = { ...w, at: key, hex: { col: w.hex.col + gs.dx, row: w.hex.row + gs.dy } };
-      worlds.push(moved);
-      byHex.set(key, moved);
-      bySector.set(key, gs);
-      const d = docs.get(subsectorLetter(w.hex));
-      if (d) docOf.set(key, d);
-      localOf.set(key, w.at);
+    if (sectors.some((s) => s.abbr === abbr) || busy.has(abbr)) continue;
+    busy.add(abbr);
+    try {
+      const at = all.find((s) => s.abbreviation === abbr), kept = await keptSector(abbr);
+      if (!at || !kept) continue;
+      const doc = parseSectorDoc(kept), docs = new Map(doc.subsectors.map((s) => [s.letter.toUpperCase(), s.doc]));
+      const gs: GalaxySector = {
+        abbr, name: doc.name || at.name, x: at.x, y: at.y, dx: (at.x - home.x) * 32, dy: (at.y - home.y) * 40, home: false, subsectorNames: namesOf16(docs),
+      };
+      const keyOf = (local: string) => `${abbr} ${local}`;
+      const sec = sectorOf(doc);
+      const named = nameUnnamed(sec.worlds, gs.name);
+      for (const at of named.named) (u.namedHere as Set<string>).add(keyOf(at));
+      for (const w of named.worlds) {
+        const key = keyOf(w.at), moved: World = { ...w, at: key, hex: { col: w.hex.col + gs.dx, row: w.hex.row + gs.dy } };
+        worlds.push(moved);
+        byHex.set(key, moved);
+        bySector.set(key, gs);
+        const d = docs.get(subsectorLetter(w.hex));
+        if (d) docOf.set(key, d);
+        localOf.set(key, w.at);
+      }
+      for (const r of sec.routes) routes.push({ ...r, from: keyOf(r.from), to: keyOf(r.to) });
+      for (const a of doc.charted?.allegiances ?? []) if (!allegiances.has(a.code)) allegiances.set(a.code, a.name);
+      sectors.push(gs);
+      joined.push(gs.name);
+    } finally {
+      busy.delete(abbr);
     }
-    for (const r of sec.routes) routes.push({ ...r, from: keyOf(r.from), to: keyOf(r.to) });
-    for (const a of doc.charted?.allegiances ?? []) if (!allegiances.has(a.code)) allegiances.set(a.code, a.name);
-    sectors.push(gs);
-    joined.push(gs.name);
   }
   return joined;
 }

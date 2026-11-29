@@ -296,13 +296,21 @@ const bandIndex = (b: Band) => BANDS.indexOf(b);
 
 // ---- Dice ----------------------------------------------------------------------
 
-/** A die from the fight's own seeded stream: the same choices give the same fight, and a saved fight carries on. */
-function d6(s: CombatState): number {
+/** The next number from the fight's own seeded stream: the same choices give the same fight, and a saved fight carries on. */
+function draw(s: CombatState): number {
   s.rolls++;
   let h = (s.seed ^ Math.imul(s.rolls, 0x9e3779b1)) >>> 0;
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-  return ((h ^ (h >>> 16)) >>> 0) % 6 + 1;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+/** A die from the stream. */
+function d6(s: CombatState): number {
+  return draw(s) % 6 + 1;
+}
+/** One of n at random, each as likely: a die can't choose fairly among more than six. */
+function pick(s: CombatState, n: number): number {
+  return Math.floor(draw(s) / 4294967296 * n);
 }
 const roll = (s: CombatState, n: number) => Array.from({ length: n }, () => d6(s));
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
@@ -756,7 +764,9 @@ function groupOf(s: CombatState, p: Pending): WeaponGroup | undefined {
 
 /** Apply one of the player's actions (an id from actions()), then let the fight run on until the player is needed again. */
 export function act(s0: CombatState, id: string, pirates: PirateMind): CombatState {
-  if (actions(s0).find((x) => x.id === id)?.disabled) return s0;
+  // Only what's on offer now: a second click on a mount that has fired, or a stale button, does nothing.
+  const offered = actions(s0).find((x) => x.id === id);
+  if (!offered || offered.disabled) return s0;
   const s = structuredClone(s0) as CombatState;
   if (s.outcome) return s;
   migrate(s);
@@ -1029,8 +1039,8 @@ function resolveDogfight(s: CombatState, _first = true): void {
   if (w.move === "close" && s.range === "close") s.range = "adjacent";
   else if (w.move === "open" && s.range === "adjacent") s.range = "close";
   if (s.range !== was) { s.moved = s.minutes; say(s, df.winner, `${df.winner === "player" ? "We take" : "They take"} it to ${BAND_NAME[s.range]}.`, undefined, "move"); }
-  // Pirates who win alongside, with more Thrust than their target, clamp on.
-  if (df.winner === "pirate" && intent.pirate.board && s.range === "adjacent" && T.pirate > T.player) {
+  // Pirates who win alongside, with more Thrust than their target, clamp on: one ship at a time, as dock() has it.
+  if (df.winner === "pirate" && intent.pirate.board && s.range === "adjacent" && T.pirate > T.player && !(s.wing ?? []).some((p) => p.docked)) {
     s.docked = true; s.moved = s.minutes;
     say(s, "pirate", "They match every turn and clamp on.", undefined, "dock");
   }
@@ -1537,7 +1547,7 @@ function hurtPeople(s: CombatState, sh: CombatShip, n: number, dice: number | "1
   if (!sh.people?.length || n <= 0) return "";
   const pool = [...sh.people], hit: string[] = [];
   for (let k = 0; k < n && pool.length; k++) {
-    const who = pool.splice(Math.floor((d6(s) - 1) * pool.length / 6), 1)[0]!;
+    const who = pool.splice(pick(s, pool.length), 1)[0]!;
     const dmg = dice === "1Dx1D" ? d6(s) * d6(s) : sum(roll(s, dice));
     (sh.injuries ??= []).push({ name: who, dmg });
     hit.push(`${who} (${dmg})`);
@@ -1655,7 +1665,7 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
       for (let k = 0; k < n; k++) {
         const live = sh.mounts.filter((m) => m.state !== "destroyed");
         if (!live.length) break;
-        const m = live[Math.floor((d6(s) - 1) * live.length / 6)]!;
+        const m = live[pick(s, live.length)]!;
         m.state = sev === 1 ? (m.state === "ok" ? "damaged" : m.state) : sev === 2 ? "disabled" : "destroyed";
         delete m.patchedFrom; delete m.patchUntil;
         hit.push(`${m.label} ${m.state === "damaged" ? "damaged (DM−1)" : m.state === "disabled" ? "knocked out" : sev >= 4 ? "explodes" : "destroyed"}`);

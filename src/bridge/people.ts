@@ -226,21 +226,27 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
       queue = queue.then(async () => {
         const who = seatsFor(crew);
         const added: B.AbstractMesh[] = [], removed: B.AbstractMesh[] = [];
-        for (const [n, { chair, id }] of chairs.entries()) {
-          const i = who[id];
-          const p = i === undefined ? null : crew[i]!;
-          const key = p ? `${personKey(p)}|${p.post}` : "";
-          const now = seated.get(id);
-          if ((now?.key ?? "") === key) continue;
-          if (now) { removed.push(...now.fig.meshes); now.fig.dispose(); now.seat.dispose(); seated.delete(id); }
-          if (p) {
-            const s = await seat(chair, id, p, n);
-            seated.set(id, { key, ...s });
-            added.push(...s.fig.meshes);
+        try {
+          for (const [n, { chair, id }] of chairs.entries()) {
+            const i = who[id];
+            const p = i === undefined ? null : crew[i]!;
+            const key = p ? `${personKey(p)}|${p.post}` : "";
+            const now = seated.get(id);
+            if ((now?.key ?? "") === key) continue;
+            if (now) { removed.push(...now.fig.meshes); now.fig.dispose(); now.seat.dispose(); seated.delete(id); }
+            if (p) {
+              const s = await seat(chair, id, p, n);
+              seated.set(id, { key, ...s });
+              added.push(...s.fig.meshes);
+            }
           }
+        } finally {
+          // Told even when a figure failed part way: the ones already gone or seated must still be.
+          if (added.length || removed.length) api.onChange?.(added, removed);
         }
-        if (added.length || removed.length) api.onChange?.(added, removed);
-      });
+        // One figure that fails to load (a head's model, a missing bone) leaves its chair empty; a rejected queue would
+        // skip every later change for the rest of the session.
+      }).catch((e: unknown) => console.warn("The crew couldn't all be seated:", e));
       return queue;
     },
   };
