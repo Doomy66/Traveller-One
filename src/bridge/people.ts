@@ -125,6 +125,14 @@ function handsOnConsole(bones: Map<string, B.TransformNode>, root: B.TransformNo
   }
 }
 
+/** The most a chair turns to face someone (radians): further, and the knees would meet the console. */
+const TALK_TURN = 0.95;
+/** How long a chair takes to turn round, and back (ms). */
+const TALK_SWING = 900;
+
+/** Smooth in and out, 0 to 1. */
+const ease = (x: number) => x * x * (3 - 2 * x);
+
 export interface People {
   /** The meshes now seated, for shadows (changes as the crew do). */
   meshes(): B.AbstractMesh[];
@@ -133,6 +141,12 @@ export interface People {
   setCrew(crew: readonly Person[]): Promise<void>;
   /** Called after a change of crew with the meshes added and removed. */
   onChange?: (added: B.AbstractMesh[], removed: B.AbstractMesh[]) => void;
+  /**
+   * Now and then, one of the crew turns their chair to someone else for a few seconds, and back to work (the user's,
+   * 29 November 2026). Neither may be busy (`busy`: their station has something on): a talk under way ends early if
+   * one becomes so.
+   */
+  chatter(busy: (id: SeatId) => boolean): void;
 }
 
 export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: SeatId }[], still = true): People {
@@ -158,7 +172,48 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
     return { fig, seat: holder };
   };
 
+  // A talk: whose chair turns, from where (its own yaw), by how much, when it began, and how long it holds there.
+  let talk: { id: SeatId; with: SeatId; chair: B.AbstractMesh; base: number; turn: number; start: number; hold: number } | null = null;
+  const chairOf = (id: SeatId) => chairs.find((c) => c.id === id)?.chair;
+  const gap = () => 15_000 + Math.random() * 35_000;
+
   const api: People = {
+    chatter(busy) {
+      let next = performance.now() + gap();
+      scene.onBeforeRenderObservable.add(() => {
+        const now = performance.now();
+        if (talk) {
+          const t = talk, e = now - t.start;
+          // Called back to work (or the other is, or has gone): straight back round.
+          if (e < TALK_SWING + t.hold && (busy(t.id) || busy(t.with) || !seated.has(t.with))) t.hold = Math.max(0, e - TALK_SWING);
+          const back = TALK_SWING + t.hold;
+          const f = e < TALK_SWING ? ease(e / TALK_SWING) : e < back ? 1 : ease(Math.max(0, 1 - (e - back) / TALK_SWING));
+          t.chair.rotation.y = t.base + t.turn * f;
+          if (e >= back + TALK_SWING || !seated.has(t.id)) { t.chair.rotation.y = t.base; talk = null; next = now + gap(); }
+          return;
+        }
+        if (now < next || !visible) return;
+        // Nobody free to talk: try again in a while.
+        next = now + 5_000;
+        const free = [...seated.keys()].filter((id) => !busy(id));
+        if (free.length < 2) return;
+        const id = free[Math.floor(Math.random() * free.length)]!, chair = chairOf(id);
+        if (!chair) return;
+        const at = chair.getAbsolutePosition();
+        // Whom to: the nearest of the others who are free.
+        const others = free.filter((o) => o !== id).map((o) => ({ o, c: chairOf(o) })).filter((x): x is { o: SeatId; c: B.AbstractMesh } => !!x.c)
+          .sort((a, b) => B.Vector3.DistanceSquared(a.c.getAbsolutePosition(), at) - B.Vector3.DistanceSquared(b.c.getAbsolutePosition(), at));
+        const to = others[0];
+        if (!to) return;
+        // The sitter faces +z in chair space: a yaw of y faces (sin y, cos y). The turn there, the short way round, and
+        // no further than the console allows.
+        const d = to.c.getAbsolutePosition().subtract(at), base = chair.rotation.y;
+        let turn = Math.atan2(d.x, d.z) - base;
+        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+        turn = Math.max(-TALK_TURN, Math.min(TALK_TURN, turn));
+        talk = { id, with: to.o, chair, base, turn, start: now, hold: 2_500 + Math.random() * 4_000 };
+      });
+    },
     meshes: () => [...seated.values()].flatMap((s) => s.fig.meshes),
     setVisible(on) {
       visible = on;

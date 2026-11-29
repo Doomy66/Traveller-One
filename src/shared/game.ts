@@ -1199,6 +1199,29 @@ function combatIndicator(station: string, g: GameState): Indicator | null {
   }
 }
 
+/**
+ * The stations busy with something now, whose crew have no time to chat (the bridge's crew turning to talk, the
+ * user's, 29 November 2026): in a fight, all of them; under way, Piloting; a jump being plotted, Astrogation; repairs,
+ * refuelling, refining or a jump, Engineering; a scan or a search for a landing site, Sensors; a deal, passengers or
+ * freight, or asking round, Broker; customs or the police aboard, Admin.
+ */
+export function busyStations(g: GameState): Set<import("./stations").StationId> {
+  const s = g.ship;
+  if (s.combat) return new Set(["astrogation", "piloting", "comms", "gunnery", "engineering", "office"]);
+  const busy = new Set<import("./stations").StationId>();
+  if (s.trip || s.chase) busy.add("piloting");
+  if (s.jump) busy.add("engineering");
+  for (const t of s.busy?.tasks ?? []) {
+    if (t.plot) busy.add("astrogation");
+    if (t.layer) busy.add("piloting");
+    if (t.repairing || t.fixFault || t.fixFaults || t.condition !== undefined || t.fuel || t.layer || t.unstick || t.label === WAIT_REFINING) busy.add("engineering");
+    if (t.scan || t.siteSearch) busy.add("gunnery");
+    if (t.heard || /^(Buying|Selling|Boarding|Loading) /.test(t.label)) busy.add("comms");
+    if (t.label === CUSTOMS || t.label === POLICE_SEARCH) busy.add("office");
+  }
+  return busy;
+}
+
 export function indicatorFor(station: string, g: GameState): Indicator {
   const fight = combatIndicator(station, g);
   if (fight) return fight;

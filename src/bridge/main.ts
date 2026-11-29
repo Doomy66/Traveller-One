@@ -17,14 +17,14 @@ import { ping, pingFor, stoppedHere } from "./ping";
 import { deathsIn, showDeaths, type Known } from "./obituary";
 import { merging } from "./merge";
 import { mortgageState, payMortgage } from "../shared/mortgage";
-import { storedCrew, seatsFor, roleStation, type Person } from "../shared/looks";
+import { storedCrew, seatsFor, roleStation, isSpare, type Person } from "../shared/looks";
 import { CREW_KEY } from "../shared/payroll";
 import { fetchGameSectors, loadUniverse, subsectorOfWorld, systemOfWorld, growGalaxy, joinKeptSectors, GALAXY_REV_KEY, UNIVERSE_REV_KEY } from "../shared/universe";
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults, overhauling } from "../shared/upkeep";
 import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS } from "../shared/game";
-import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, NEW_GAME_KEY, GAME_KEY, type GameState } from "../shared/game";
+import { onGame, startState, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, busyStations, NEW_GAME_KEY, GAME_KEY, type GameState } from "../shared/game";
 import { surfaceWorker } from "./world";
 import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
 import { bodyAt, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, fastForwardTrip } from "../shared/travel";
@@ -837,6 +837,12 @@ async function main(): Promise<void> {
       for (const sp of spareConsoles) if (sp.station) showIndicator(sp, indicatorFor(sp.station, g));
     };
     let latest = startState(u);
+    // The crew turn to talk now and then, when neither's station is busy (game.ts busyStations); a spare console's
+    // sitter is as busy as the station they stand in for.
+    people.chatter((id) => {
+      const st = isSpare(id) ? spareConsoles.find((sp) => sp.seat === id)?.station : id;
+      return !!st && busyStations(latest).has(st);
+    });
     // The whole galaxy (universe.ts growGalaxy): the sector the ship is in, or during a jump the one she comes out in,
     // has its neighbours fetched if they aren't loaded, quietly, and joined to the map in place: nothing reloads, and a
     // jump's week gives it time. The terminal is told and joins them too. Not in a fight; once for each place.
