@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.7, 2026-11-30
+
+- **Boarding by our ship** (Core Rulebook p175, High Guard p125): alongside a
+  ship that can't manoeuvre, dock on a Pilot check and send the marines across,
+  through a breaching tube if the ship has one (DM+1); one still under power
+  needs more Thrust than hers and an opposed Pilot check, or clamping on by
+  winning a dogfight round at Adjacent. The Core Rulebook's table settles the
+  fight aboard from our side, routs and counter-boarding included. With no
+  marines, everyone who can fight goes; an armoury counts as better armour and
+  weapons, on either side. A ship taken is looted, or a prize, as one disabled.
+- **Broker opens on Route** when a course of more than one jump is plotted; a
+  choice of Local or Route holds until a new course.
+- **Cargo trucks at the port**: landed at a ground starport, while cargo is
+  loaded, bought or sold, grav trucks ply between the apron and the ship.
+- **A sealed dispatch** (or data, or a report) is handed over even while customs
+  or the Navy inspect the ship; cargo and passenger jobs wait, and Contacts says
+  so.
+- **Asking round** counts its tries this month at the starport and at each base
+  apart.
+
 ## 0.1.6, 2026-11-29
 
 - **The male Aslan's mane** meets the chest cleanly: the throat ruff no longer
