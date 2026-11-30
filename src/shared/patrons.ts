@@ -154,9 +154,19 @@ export function workHand(crew: readonly CrewMember[]): Hand {
   return bestHand(crew, [{ skill: "Carouse", stats: ["INT", "SOC"] }, { skill: "Streetwise", stats: ["INT"] }]);
 }
 
-/** Tries at a world this period (DM-1 each), as with finding a supplier. */
+/**
+ * Where asking round is counted, and its key this period: the starport (the world's own key, as saves before the
+ * places were told apart have it), or a naval, scout or corsair base, each counted on its own.
+ */
+export function workKey(g: GameState, w: World): string {
+  const l = g.ship.loc, period = Math.floor(dayOf(g.date) / CONTACT_DAYS);
+  const place = dockedBase(g) ?? (!g.ship.trip && l.mode === "landed" && l.site === "spot" && l.spot?.base ? "corsair" : null);
+  return place ? `${w.at}|${place}|${period}` : `${w.at}|${period}`;
+}
+
+/** Tries at this place (the starport, or a base) this period: DM-1 each, as with finding a supplier. */
 export function workTries(g: GameState, w: World): number {
-  return g.ship.workTries?.[`${w.at}|${Math.floor(dayOf(g.date) / CONTACT_DAYS)}`] ?? 0;
+  return g.ship.workTries?.[workKey(g, w)] ?? 0;
 }
 
 export function workDM(g: GameState, w: World, crew: readonly CrewMember[]): number {
@@ -378,8 +388,7 @@ export function patronOf(g: GameState, id: string): Patron | undefined {
  */
 export function lostJobs(g: GameState): GameState | null {
   const aboard = new Set([...g.ship.hold.map(lotMission), ...(g.ship.passengers ?? []).map((x) => x.mission)].filter(Boolean) as string[]);
-  const kept = new Set<MissionKind>(["survey", "data", "courier", "hunt"]);
-  const lost = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && !kept.has(p.mission.kind) && !aboard.has(p.id));
+  const lost = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && !NOTHING_ABOARD.has(p.mission.kind) && !aboard.has(p.id));
   if (!lost.length) return null;
   const ids = new Set(lost.map((p) => p.id));
   let navyBar = g.ship.navyBar;
@@ -424,18 +433,23 @@ export function declineJob(g: GameState, id: string): GameState {
   return withPatrons(g, (g.ship.patrons ?? []).filter((x) => x.id !== id));
 }
 
+/** Jobs that put nothing in the hold or a stateroom: a dispatch, data, a report. They can be handed over during an inspection. */
+export const NOTHING_ABOARD: ReadonlySet<MissionKind> = new Set<MissionKind>(["survey", "data", "courier", "hunt"]);
+
 /**
  * Jobs done at this port (in port, at `here`): goods, a passenger or data delivered at the world they were for; a
  * survey reported back where it was given. Paid if on time; late, nothing. A betrayal (roll 66) is sprung on the way
- * in (springTrap), not here. Returns null if nothing is due.
+ * in (springTrap), not here. Returns null if nothing is due. With customs or the police aboard (`inspected`), only
+ * jobs with nothing to bring off the ship: a sealed dispatch is handed over, cargo and passengers wait.
  */
-export function jobsHere(g: GameState, here: World, where: Where = "port"): { g: GameState; lines: string[] } | null {
+export function jobsHere(g: GameState, here: World, where: Where = "port", inspected = false): { g: GameState; lines: string[] } | null {
   const today = dayOf(g.date);
   const scanned = (seed: string, since: string) => (g.ship.scans ?? []).some((s) => s.seed === seed && s.ok && dayOf(s.date) >= dayOf(since));
   // Reported back where the patron was met: the starport, or the base (bases.ts).
   const back = (p: Patron) => p.at === here.at && where === (p.station ?? "port");
   const done = (p: Patron) => {
     const m = p.mission;
+    if (inspected && !NOTHING_ABOARD.has(m.kind)) return false;
     if (m.kind === "survey") return back(p) && scanned(m.seed ?? "", p.taken!);
     if (m.kind === "hunt") return back(p) && (g.ship.corsairs ?? []).some((c) => c.at === m.to && dayOf(c.date) >= dayOf(p.taken!));
     if (m.kind === "courier") return m.to === here.at && where === "naval";

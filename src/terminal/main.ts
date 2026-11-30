@@ -82,7 +82,7 @@ import { hiddenBaseBody, BASE_EFFECT, atCorsairBase } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects } from "../shared/ports";
-import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, workHand, workTries, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM } from "../shared/patrons";
+import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, NOTHING_ABOARD } from "../shared/patrons";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
 
@@ -2556,7 +2556,7 @@ function comms(): () => void {
       // Half their jobs go somewhere on the route plotted, if there is one (patrons.ts onRoute).
       const route = c.success && c.effect >= 2 ? routeStopsOf(u, g0, astroTarget) : [];
       const p = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, station === "scout", route);
-      const key = `${here.at}|${Math.floor(dayOf(g0.date) / CONTACT_DAYS)}`;
+      const key = workKey(g0, here);
       const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : ""].filter(Boolean).join(" ")}.`;
       act(() => addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
         { label: ASKING, hours: spanD(1), hud: true, log: `${g0.date} ${line}`, heard: { ...(r ? { rumour: r, hud: rumourHud(r) } : {}), ...(p ? { patron: p } : {}) } }));
@@ -2602,7 +2602,7 @@ function comms(): () => void {
       const m = p.mission, why = cannotTake(g, p, rooms);
       const late = !!p.due && dayOf(p.due) < today;
       const status = p.done ? ended[p.done]
-        : p.taken ? `<span class="${late ? "loss" : ""}">Taken ${p.taken}; due ${p.due}${late ? ": late, unpaid" : ""}.</span>${m.kind === "survey" ? ` ${scannedSince(m.seed, p.taken) ? `Scanned: report back at ${esc(p.where)}.` : `Make a Detailed Scan of ${esc(m.toName)} (Sensors).`}` : ""}`
+        : p.taken ? `<span class="${late ? "loss" : ""}">Taken ${p.taken}; due ${p.due}${late ? ": late, unpaid" : ""}.</span>${m.to === g.at && !NOTHING_ABOARD.has(m.kind) && inspectionBlock(g) ? ` <span class="m">Here: it comes off once the inspection is done.</span>` : ""}${m.kind === "survey" ? ` ${scannedSince(m.seed, p.taken) ? `Scanned: report back at ${esc(p.where)}.` : `Make a Detailed Scan of ${esc(m.toName)} (Sensors).`}` : ""}`
         : g.at === p.at ? `<button type="button" class="small" data-takejob="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Take the job</button> <button type="button" class="small" data-declinejob="${esc(p.id)}">Turn it down</button>${why ? ` <span class="m">${esc(why)}.</span>` : ""}`
         : `<span class="m">The offer stands at ${esc(p.where)} until ${p.until}.</span>`;
       // A job to a system on the route: its name in green, as a rumour's is.
@@ -4817,9 +4817,10 @@ const deliverHere = () => {
   // A patron's job done here (patrons.ts): paid on time, nothing late; a job whose cargo or passenger is gone, lost.
   const lost = lostJobs(game);
   if (lost) { game = lost; writeGame(lost); }
-  // A job's cargo or passenger comes off the ship like any other: not while customs or the police are aboard.
-  if ((atMarket(game) || dockedBase(game)) && !inspectionBlock(game)) {
-    const jobs = jobsHere(game, hereOf(universe, game), dockedBase(game) ?? "port");
+  // A job's cargo or passenger comes off the ship like any other: not while customs or the police are aboard. A
+  // dispatch, data or a report has nothing to bring off, and is handed over at once.
+  if (atMarket(game) || dockedBase(game)) {
+    const jobs = jobsHere(game, hereOf(universe, game), dockedBase(game) ?? "port", !!inspectionBlock(game));
     if (jobs) { game = withHud(jobs.g, jobs.lines); writeGame(game); }
   }
   const next = deliver(game, universe);

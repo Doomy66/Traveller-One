@@ -7,6 +7,7 @@ import { buildPirate, type PirateOut } from "./pirate";
 import { buildBelt, type Belt } from "./belt";
 import { buildSkim, type Skim } from "./skim";
 import { buildStreaks, type Streaks } from "./streaks";
+import { buildCargo, type Cargo } from "./cargo";
 import { lookOf, wildLookOf, portSeedOf, type WorldLook } from "./world";
 import { bodiesFor } from "../shared/bases";
 import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, tripPosition, shipPlace, LOCAL_KM, type Location } from "../shared/travel";
@@ -16,7 +17,7 @@ import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } fro
 import { systemOfWorld, dayOf, type Universe } from "../shared/universe";
 import { starportOf } from "../shared/starport";
 import { nearStars, skySeed } from "../shared/sky";
-import { now, type GameState } from "../shared/game";
+import { now, tasksLeft, type GameState } from "../shared/game";
 import { parseUwp } from "@planethex/planet";
 import { planetDetail } from "@planethex/gen/detail";
 import { worldSettings, periodDaysOf } from "@planethex/gen/system";
@@ -38,6 +39,8 @@ export interface OutsideParts {
   shipsOut: Ships;
   /** In a fight: the pirate ship outside at its true size for the range (set by whoever watches the game). */
   pirateOut: PirateOut;
+  /** Grav pallets plying between the ship and the port while cargo is loaded or sold, landed at a starport (cargo.ts). */
+  cargo: Cargo;
 }
 
 /** Build the outside's parts: `skimPitch` is where the window's middle is, for a gas giant's horizon (skim.ts). */
@@ -56,6 +59,7 @@ export function buildOutside(scene: B.Scene, space: Space, camera: B.Camera, ski
     // Other ships outside the windows: the traffic within short range (shared/traffic.ts).
     shipsOut: buildShips(scene, space.addOutside),
     pirateOut: buildPirate(scene, space.addOutside),
+    cargo: buildCargo(scene, space.addOutside),
   };
 }
 
@@ -113,7 +117,7 @@ const TURN_MS = 3000;
 const ease = (x: number) => x * x * (3 - 2 * x);
 
 export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, log: (text: string) => void = () => {}): Outside {
-  const { space, highport, baseStations, streaks, skim, belt, shipsOut, pirateOut } = parts;
+  const { space, highport, baseStations, streaks, skim, belt, shipsOut, pirateOut, cargo } = parts;
   let disposed = false;
 
   let sys: SystemNow | null = null;
@@ -258,6 +262,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     baseStations.scout.setVisible(false);
     streaks.setSpeed(0);
     belt.set(0, false);
+    cargo.set(null);
   };
 
   const frame = (g: GameState) => {
@@ -349,6 +354,10 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       show("highport", highport, () => ({ seed: portSeedOf(hw!.seed), cls: starportOf(hw!.uwp, hw!.seed).cls, pop: prof?.population ?? 0, tl }));
       show("naval", baseStations.naval, () => ({ seed: portSeedOf(hw!.seed) ^ 0x2a2a, cls: "A", pop: 0, tl }));
       show("scout", baseStations.scout, () => ({ seed: portSeedOf(hw!.seed) ^ 0x5c5c, cls: "B", pop: 0, tl }));
+      // Cargo moving (loading freight or mail, buying or selling goods), landed at a starport (not in the wilds):
+      // grav pallets between the loading point and the ship (cargo.ts). Only at a ground starport.
+      const moving = cargoMoving(g);
+      cargo.set(moving && !t && loc.mode === "landed" && !loc.site ? moving : null);
     }
     // The downport, seen from the highport or from orbit round the main world.
     const atMain = v.body.main && !t && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "orbit");
@@ -416,6 +425,22 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     shownBody: () => shownBody,
     dispose() { disposed = true; },
   };
+}
+
+/**
+ * Whether cargo is being moved now, and which way: in while loading freight or mail or buying goods, out while
+ * selling; null when none is.
+ */
+function cargoMoving(g: GameState): { in: boolean; out: boolean } | null {
+  const b = g.ship.busy;
+  if (!b) return null;
+  let inbound = false, outbound = false;
+  for (const t of tasksLeft(b)) {
+    if (t.left <= 0) continue;
+    if (/^(Loading|Buying) /.test(t.label)) inbound = true;
+    else if (/^Selling /.test(t.label)) outbound = true;
+  }
+  return inbound || outbound ? { in: inbound, out: outbound } : null;
 }
 
 /** A world's axial tilt (radians) and year (hours), from PlanetHex: kept, as they never change. */
