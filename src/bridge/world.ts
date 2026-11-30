@@ -17,6 +17,7 @@ import { cloudAt } from "@planethex/gen/cloud";
 import type { Star } from "@planethex/gen/star";
 import type { PlateDone, PlateJob } from "./world.worker";
 import { portGround, type PortGround } from "./portground";
+import { skyOf, type WorldSky } from "./daylight";
 
 export interface WorldLook {
   /** The surface with its clouds painted on: one layer, so nothing can flicker against it. */
@@ -30,6 +31,8 @@ export interface WorldLook {
   primary: Star;
   /** Length of the world's day, hours, so it turns with the game clock. */
   rotationHours: number;
+  /** Its axis, seasons and whether it keeps one face to its star (daylight.ts): where its sun is. */
+  sky: WorldSky;
   /** Diameter, km, for working out how big it looks from a distance. */
   diameterKm: number;
   /** The UWP atmosphere code, for the sky when landed. */
@@ -232,7 +235,7 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promi
   const km = detail.diameterKm ?? 12800;
   return {
     surface, scale: Math.max(0.35, Math.min(1.25, km / 12800)), rim, belt,
-    primary: system.stars.primary, rotationHours: detail.rotationHours, diameterKm: km,
+    primary: system.stars.primary, rotationHours: detail.rotationHours, sky: skyOf(system, w, detail.rotationHours), diameterKm: km,
     atmosphere: atm, ground, port: plate.port, portClass: w.uwp![0] ?? "X", population: profile?.population ?? 0,
     portSeed: portSeedOf(w.seed), tl: profile?.tech ?? 8,
   };
@@ -295,7 +298,7 @@ function giantLook(scene: B.Scene, system: StarSystem, g: Body): WorldLook {
   const km = g.diameterKm || 100000;
   return {
     surface: tex, scale: Math.max(0.35, Math.min(2.2, km / 12800)), rim: large ? new B.Color3(0.6, 0.5, 0.35) : new B.Color3(0.35, 0.55, 0.9),
-    belt: false, primary: system.stars.primary, rotationHours: 10, diameterKm: km,
+    belt: false, primary: system.stars.primary, rotationHours: 10, sky: skyOf(system, g, 10), diameterKm: km,
     atmosphere: 15, ground: new B.Color3(0.5, 0.45, 0.4), port: null, portClass: "X", population: 0, portSeed: 0, tl: 0,
   };
 }

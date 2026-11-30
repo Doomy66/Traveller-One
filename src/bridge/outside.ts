@@ -19,8 +19,7 @@ import { starportOf } from "../shared/starport";
 import { nearStars, skySeed } from "../shared/sky";
 import { now, tasksLeft, type GameState } from "../shared/game";
 import { parseUwp } from "@planethex/planet";
-import { planetDetail } from "@planethex/gen/detail";
-import { worldSettings, periodDaysOf } from "@planethex/gen/system";
+import { sunAt } from "./daylight";
 
 /**
  * Everything outside the ship as the game has it, frame by frame: which body is out there and how far off, which way
@@ -361,8 +360,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     }
     // The downport, seen from the highport or from orbit round the main world.
     const atMain = v.body.main && !t && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "orbit");
-    // Coming in to land at the port: its lights dead ahead once she faces the world (lit afresh then, so they sit
-    // on the face towards her), until the ground takes over.
+    // Coming in to land at the port: its lights (at its own place on the world, by night) once she faces the world,
+    // until the ground takes over.
     const fallSite = t && fall !== null ? wildPlace(t.to.mode === "landed" ? t.to : t.from) : undefined;
     const portAhead = fall !== null && t!.to.mode === "landed" && !fallSite && v.body.main && fall >= FALL_FACE && fall < FALL_GROUND;
     space.setPort((atMain && fall === null || portAhead) && /^[A-E]/.test(v.body.uwp ?? ""));
@@ -400,7 +399,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // Up, it is held where it will be in orbit, so nothing jumps on arriving.
     space.setTime(t && fall !== null ? (t.to.mode === "landed" ? hoursNow - progress(t) * t.hours : hoursNow + (1 - progress(t)) * t.hours) : hoursNow);
     // Landed: the sun where the world's own day puts it over the ground.
-    if (isLanded && landedLook) space.setLandedSun(sunOver(landedLook, v.body, v.s.system, hoursNow));
+    if (isLanded && landedLook) space.setLandedSun(sunOver(landedLook, hoursNow));
     return { v, fall };
   };
 
@@ -443,30 +442,14 @@ function cargoMoving(g: GameState): { in: boolean; out: boolean } | null {
   return inbound || outbound ? { in: inbound, out: outbound } : null;
 }
 
-/** A world's axial tilt (radians) and year (hours), from PlanetHex: kept, as they never change. */
-const skyOf = new Map<string, { tilt: number; yearH: number }>();
-
 /**
- * Where the sun is over landed ground (house rule on the usual sky geometry): its hour angle from the world's own
- * day (rotationHours) and the ground's longitude, its declination from the axial tilt and where in the year the
- * world is, and so its height and bearing at the ground's latitude. In the scene's frame: y up, z the way the ship
+ * Where the sun is over landed ground: its share east, north and up there from the world's own sky (daylight.ts), the
+ * same sky that turns the world seen from space, so the two agree. In the scene's frame: y up, z the way the ship
  * faces (the ground's faceBearing, clockwise from north).
  */
-function sunOver(look: WorldLook, body: Body, system: System, hours: number): B.Vector3 {
+function sunOver(look: WorldLook, hours: number): B.Vector3 {
   const ground = look.port;
-  const lat = ground?.lat ?? 0, lon = ground?.lon ?? 0, face = ground?.faceBearing ?? 0;
-  let sky = skyOf.get(`${body.key}|${body.seed}`);
-  if (!sky) {
-    const orbit = body.kind === "moon" && body.parent ? body.parent.orbit : body.orbit;
-    const tilt = body.seed && body.uwp ? planetDetail(body.seed, body.uwp, worldSettings(system, orbit.index)).axialTiltDeg : 0;
-    sky = { tilt: (tilt * Math.PI) / 180, yearH: Math.max(24, periodDaysOf(system, orbit.au) * 24) };
-    skyOf.set(`${body.key}|${body.seed}`, sky);
-  }
-  const H = (2 * Math.PI * hours) / Math.max(1, Math.abs(look.rotationHours)) + lon;
-  const dec = sky.tilt * Math.sin((2 * Math.PI * hours) / sky.yearH);
-  const east = -Math.cos(dec) * Math.sin(H);
-  const north = Math.sin(dec) * Math.cos(lat) - Math.cos(dec) * Math.cos(H) * Math.sin(lat);
-  const up = Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H);
-  const bearing = Math.atan2(east, north) - face, flat = Math.hypot(east, north);
+  const { east, north, up } = sunAt(look.sky, hours, ground?.lat ?? 0, ground?.lon ?? 0);
+  const bearing = Math.atan2(east, north) - (ground?.faceBearing ?? 0), flat = Math.hypot(east, north);
   return new B.Vector3(flat * Math.sin(bearing), up, flat * Math.cos(bearing));
 }

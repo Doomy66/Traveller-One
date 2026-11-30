@@ -3,6 +3,7 @@ import { starColour, type WorldLook } from "./world";
 import type { NearStar } from "../shared/sky";
 import { mergeFixed } from "./merge";
 import { buildLanded } from "./landed";
+import { spinAxis, subsolar } from "./daylight";
 
 /**
  * Everything outside the windows: stars, a nebula haze, the sun and the world
@@ -185,6 +186,8 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     if (across.lengthSquared() < 1e-4) across = B.Vector3.Cross(toWorld, B.Axis.Y);
     across.normalize();
     sunWorld.direction.copyFrom(toWorld.scale(Math.cos(OFF_AXIS)).add(across.scale(Math.sin(OFF_AXIS))));
+    // The world turns to it: its sun's own place on it (a locked world's hot face) is where this light falls.
+    world.setSun(sunWorld.direction.scale(-1));
   };
   aimWorldSun();
   const setWorld = (look: WorldLook) => {
@@ -198,7 +201,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sunWorld.diffuse = c;
     sunWorld.specular = c;
   };
-  const port = buildDownport(scene, world.mesh);
+  const port = buildDownport(scene, world);
   /** Landed: the look and the sun's height, for whether the stars and space's own sky show. */
   let landedLook: WorldLook | null = null, landedAlt = 1, clearing = 0;
   const showNightSky = () => {
@@ -471,6 +474,12 @@ function buildSunDisc(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
 function buildPlanet(scene: B.Scene): {
   mesh: B.Mesh; show(look: WorldLook): void; setNear(share: number): void; setTime(hours: number): void;
   setAngle(radians: number): void; setApproach(a: number): void;
+  /** Turn the world to its sun: `toSun` is the way to it from the world, in the scene. */
+  setSun(toSun: B.Vector3): void;
+  /** The way to the sun from the world, in the scene (setSun). */
+  sunward(): B.Vector3;
+  /** Where the shown world's starport is, a unit vector in the mesh's own frame; null where it has none on record. */
+  portPlace(): B.Vector3 | null;
 } {
   const BASE = 2600;
   const planet = B.MeshBuilder.CreateSphere("planet", { diameter: BASE, segments: 96 }, scene);
@@ -485,10 +494,9 @@ function buildPlanet(scene: B.Scene): {
   planet.material = pm;
   planet.isPickable = false;
   planet.setEnabled(false);
-  // Axial tilt, so the terminator crosses at an angle; the spin is about it.
+  // Where the world is; the world turns inside it (turn(), below).
   const axis = new B.TransformNode("planetAxis", scene);
   axis.position.copyFrom(planet.position);
-  axis.rotation.z = 0.35;
   planet.parent = axis;
   planet.position.setAll(0);
 
@@ -511,6 +519,38 @@ function buildPlanet(scene: B.Scene): {
 
   let shown: WorldLook | null = null;
   let near = 1, approach = 0;
+  let hours = 0;
+  const toSun = new B.Vector3(0, 0, -1);
+  /**
+   * The world turned so the point its sun stands over at this hour (daylight.ts) faces the sun, its spin axis leaning
+   * as near upright as its tilt lets it: a locked world's hot face to its star, a turning world's day where the clock
+   * puts it, so what is lit from space is what is lit on the ground (outside.ts, sunOver).
+   */
+  const turn = () => {
+    if (!shown) return;
+    const s = subsolar(shown.sky, hours), p = spinAxis(shown.sky);
+    // PlanetHex's frame on Babylon's sphere: the plate goes on with its top row at the sphere's foot, so the world's
+    // (x, y, z) is the mesh's (-x, -y, z), its north pole at the bottom of the mesh.
+    const ms = new B.Vector3(-s[0], -s[1], s[2]);
+    let mp = new B.Vector3(-p[0], -p[1], p[2]);
+    mp = mp.subtract(ms.scale(B.Vector3.Dot(mp, ms)));
+    if (mp.lengthSquared() < 1e-6) mp = B.Vector3.Cross(ms, B.Axis.Z);
+    mp.normalize();
+    const L = toSun.normalizeToNew();
+    let up = B.Axis.Y.subtract(L.scale(L.y));
+    if (up.lengthSquared() < 1e-6) up = B.Axis.Z.subtract(L.scale(L.z));
+    up.normalize();
+    // The rotation taking (ms, mp, ms x mp) onto (L, up, L x up), for Babylon's row vectors: E transposed times F.
+    const E = [ms, mp, B.Vector3.Cross(ms, mp)], F = [L, up, B.Vector3.Cross(L, up)];
+    const c = (v: B.Vector3, i: number) => (i === 0 ? v.x : i === 1 ? v.y : v.z);
+    const m: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) m.push(c(E[0]!, i) * c(F[0]!, j) + c(E[1]!, i) * c(F[1]!, j) + c(E[2]!, i) * c(F[2]!, j));
+      m.push(0);
+    }
+    m.push(0, 0, 0, 1);
+    planet.rotationQuaternion = B.Quaternion.FromRotationMatrix(B.Matrix.FromArray(m));
+  };
   const size = () => {
     if (!shown) return;
     let k = Math.min(LARGEST_WORLD, shown.scale * WORLD_GAIN) * near;
@@ -538,23 +578,40 @@ function buildPlanet(scene: B.Scene): {
       atmo.setEnabled(look.rim !== null);
       if (look.rim) am.emissiveFresnelParameters!.leftColor = look.rim;
       size();
+      turn();
       planet.setEnabled(!look.belt);
     },
     setNear(share) { near = share; size(); },
     setApproach(a) { if (a !== approach) { approach = a; size(); } },
-    setTime(hours) {
-      // A whole turn per local day.
-      if (shown) planet.rotation.y = ((hours / shown.rotationHours) % 1) * Math.PI * 2;
+    setTime(h) {
+      if (h === hours) return;
+      hours = h;
+      turn();
+    },
+    setSun(dir) {
+      if (dir.equalsWithEpsilon(toSun, 1e-6)) return;
+      toSun.copyFrom(dir);
+      turn();
+    },
+    sunward: () => toSun,
+    portPlace() {
+      const g = shown?.port;
+      if (!g) return null;
+      // PlanetHex's frame to the mesh's, as in turn().
+      return new B.Vector3(-Math.cos(g.lat) * Math.cos(g.lon), -Math.sin(g.lat), Math.cos(g.lat) * Math.sin(g.lon));
     },
   };
 }
 
 /**
- * The downport: a cluster of lights on the face of the world nearest the ship.
- * A highport keeps station over its downport, so from the highport the port
- * is always straight below; it is drawn there, on the world's surface.
+ * The downport: a cluster of lights at the starport's own place on the world (PlanetHex's, portground.ts), turning
+ * with it, lit by night and gone by day. So what is seen from the highport agrees with the sky over the port when
+ * landed: a port in daylight shows no lights, one on the night side or at dusk does.
  */
-function buildDownport(scene: B.Scene, planet: B.Mesh): { setOn(on: boolean): void } {
+function buildDownport(scene: B.Scene, world: { mesh: B.Mesh; sunward(): B.Vector3; portPlace(): B.Vector3 | null }): { setOn(on: boolean): void } {
+  const planet = world.mesh, worldOf = world;
+  /** The sun's height over the port, radians, at which its lights start to come on, and are fully on. */
+  const DUSK_FROM = (3 * Math.PI) / 180, DUSK_TO = (-6 * Math.PI) / 180;
   const glowMat = new B.StandardMaterial("downportMat", scene);
   glowMat.emissiveColor = new B.Color3(1, 0.82, 0.5);
   glowMat.disableLighting = true;
@@ -571,7 +628,8 @@ function buildDownport(scene: B.Scene, planet: B.Mesh): { setOn(on: boolean): vo
     dots.push(d);
   }
   // All eighteen as one mesh (merge.ts), hung on the group that is laid on the world's face.
-  mergeFixed(dots, "downportLights").parent = group;
+  const lights = mergeFixed(dots, "downportLights");
+  lights.parent = group;
   group.setEnabled(false);
   let on = false;
   /** Where the port is on the world, in the planet mesh's own (unscaled, unturned) frame: fixed, so it turns with the world. */
@@ -579,18 +637,26 @@ function buildDownport(scene: B.Scene, planet: B.Mesh): { setOn(on: boolean): vo
   const cam = () => scene.activeCamera!.position;
   scene.onBeforeRenderObservable.add(() => {
     if (!on || !planet.isEnabled()) { group.setEnabled(false); anchor = null; return; }
-    group.setEnabled(true);
     const centre = planet.getAbsolutePosition();
     // The radius for sizing; the bounding sphere's stays the same however the world turns.
     const radius = planet.getBoundingInfo().boundingSphere.radiusWorld;
     const world = planet.computeWorldMatrix(true);
-    if (!anchor) {
-      // First seen: the port is on the face towards the ship (as a highport keeps station over it); from then on it
-      // stays put on the ground, going round with the world's day. Worked out in the mesh's own frame, on its surface.
+    const surface = planet.getBoundingInfo().boundingBox.extendSize.x * 1.002;
+    const place = worldOf.portPlace();
+    if (place) anchor = place.scale(surface);
+    else if (!anchor) {
+      // No place on record for it: on the face towards the ship as first seen, then going round with the world.
       const local = B.Vector3.TransformCoordinates(cam(), world.clone().invert());
-      anchor = local.normalize().scale(planet.getBoundingInfo().boundingBox.extendSize.x * 1.002);
+      anchor = local.normalize().scale(surface);
     }
     group.position.copyFrom(B.Vector3.TransformCoordinates(anchor, world));
+    // Lit as the sun goes down there: none with it 3 degrees up, all with it 6 degrees below the horizon.
+    const up = group.position.subtract(centre).normalize();
+    const alt = Math.asin(Math.max(-1, Math.min(1, B.Vector3.Dot(up, worldOf.sunward().normalizeToNew()))));
+    const night = Math.max(0, Math.min(1, (DUSK_FROM - alt) / (DUSK_FROM - DUSK_TO)));
+    if (night < 0.01) { group.setEnabled(false); return; }
+    lights.visibility = night;
+    group.setEnabled(true);
     group.lookAt(centre);
     // Scale the cluster with how big the world looks (but not with the worlds' enlargement:
     // a port is a small thing on a world, and its lights swelled into orbs).
