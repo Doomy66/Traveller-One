@@ -311,15 +311,19 @@ function faultsFrom(c: CombatState, date: string): Fault[] {
   return out;
 }
 
+/** An outcome as the fight's end treats it: a ship taken by our boarders as one disabled with her crew surrendered. */
+const asDisabled = <T extends string | null>(o: T): T | "pirates disabled" => (o === "taken" ? "pirates disabled" : o);
+
 /** What became of one of a group's ships that left the fight before its end, for the log. */
 const FELL: Partial<Record<string, string>> = {
   "pirates destroyed": "was destroyed", "pirates disabled": "was disabled and her crew surrendered", "pirates fled": "broke off and ran",
-  "boarders repelled": "had her boarders thrown back, and cast off", yielded: "struck", escaped: "lost us",
+  "boarders repelled": "had her boarders thrown back, and cast off", yielded: "struck", escaped: "lost us", taken: "was boarded and taken",
 };
 
 /** Apply a finished fight to the ship: damage, faults, losses, and what the pirates took. Returns the new state and the log lines. */
 export function applyOutcome(g: GameState, c: CombatState): GameState {
-  const me = c.ships.player, them = c.ships.pirate, o = c.outcome;
+  // A ship our boarders took counts as one disabled whose crew surrendered: looted or a prize, as the foe has it.
+  const me = c.ships.player, them = c.ships.pirate, o = asDisabled(c.outcome);
   const lines: string[] = [];
   let ship: ShipState = { ...g.ship };
   // The hull as it was left, and the critical hits as faults.
@@ -409,7 +413,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // A patrol or merchant disabled is no prize of ours; a wreck is ours to strip, with no claim to register for one we attacked.
   // Of a group's, there's time to work only one: a prize first, then the biggest.
   const prizeable = foe.id !== "merchant" && foe.id !== "patrol";
-  const beatenShips: { ship: CombatShip; prize: boolean }[] = [...(c.fallen ?? []).map((f) => ({ ship: f.ship, o: f.outcome })), { ship: them, o }]
+  const beatenShips: { ship: CombatShip; prize: boolean }[] = [...(c.fallen ?? []).map((f) => ({ ship: f.ship, o: asDisabled(f.outcome) })), { ship: them, o }]
     .filter((b) => b.o === "pirates destroyed" || (b.o === "pirates disabled" && prizeable)).map((b) => ({ ship: b.ship, prize: b.o === "pirates disabled" }))
     .sort((a, b) => Number(b.prize) - Number(a.prize) || b.ship.tons - a.ship.tons);
   const best = beatenShips[0];
@@ -424,7 +428,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     if (beatenShips.length > 1) lines.push(`Only one can be worked before the authorities arrive: the ${w.name}. The ${beatenShips.slice(1).map((b) => b.ship.name).join(" and the ")} ${beatenShips.length > 2 ? "are" : "is"} left for them.`);
   }
   // The law's own ships beaten: it will send heavier ones (law.ts lawShips).
-  const lawLost = (foe.id === "patrol" || foe.id === "hunters") ? [...(c.fallen ?? []).map((f) => f.outcome), o].filter((x) => x === "pirates destroyed" || x === "pirates disabled").length : 0;
+  const lawLost = (foe.id === "patrol" || foe.id === "hunters") ? [...(c.fallen ?? []).map((f) => asDisabled(f.outcome)), o].filter((x) => x === "pirates destroyed" || x === "pirates disabled").length : 0;
   if (lawLost && c.law?.auth) {
     const auth = c.law.auth, law = lawNow({ ...g, ship }, auth), was = law.beaten ?? 0, beaten = was + lawLost;
     ship = withLaw({ ...g, ship }, auth, { ...law, beaten }).ship;
@@ -496,7 +500,7 @@ export const hushHand = (crew: readonly CrewMember[], how: "pay" | "threat") => 
  */
 export function hushCrew(g: GameState, how: "pay" | "threat", crew: readonly CrewMember[]): GameState {
   const c = g.ship.combat;
-  if (!c || c.training || c.outcome !== "yielded" || c.by !== "player" || !c.lawful || c.hush) return g;
+  if (!c || c.training || (c.outcome !== "yielded" && c.outcome !== "taken") || c.by !== "player" || !c.lawful || c.hush) return g;
   const cost = how === "pay" ? hushCost(c) : 0;
   if (cost > g.ship.credits) return g;
   const best = hushHand(crew, how) ?? { name: "Nobody", dm: -3 };
@@ -525,7 +529,7 @@ export function attackCircumstance(c: CombatState): number {
   const them = c.ships.pirate;
   const fired = firedOn(c);
   const hit = them.hull < them.hullMax;
-  const base = c.outcome === "pirates destroyed" ? 4 : c.outcome === "pirates disabled" || them.hull < them.hullMax / 2 ? 1 : hit ? 0 : fired ? -2 : -4;
+  const base = c.outcome === "pirates destroyed" ? 4 : c.outcome === "pirates disabled" || c.outcome === "taken" || them.hull < them.hullMax / 2 ? 1 : hit ? 0 : fired ? -2 : -4;
   return base + (c.foe === "patrol" ? 2 : 0);
 }
 

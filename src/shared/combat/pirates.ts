@@ -168,11 +168,13 @@ export const PIRATES: PirateMind = {
 
   review(s) {
     if (s.fleeing || s.outcome) return;
+    // Our boarders aboard: clamped together, she can't break off; the fight aboard decides it.
+    if (s.boarding?.by === "player") return;
     const sh = s.ships.pirate;
     const hurt = sh.hull < sh.hullMax;
     const armed = sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
     // A group that has lost half its number to us has had enough.
-    const lost = (s.fallen ?? []).filter((f) => f.outcome === "pirates destroyed" || f.outcome === "pirates disabled").length;
+    const lost = (s.fallen ?? []).filter((f) => f.outcome === "pirates destroyed" || f.outcome === "pirates disabled" || f.outcome === "taken").length;
     const group = (s.fallen ?? []).length + 1 + (s.wing ?? []).length;
     if (lost && lost * 2 >= group) breakOff(s, `with ${lost === 1 ? "one" : lost} of their ${group} lost`);
     else if (sh.hull < sh.hullMax * (s.temper ?? foeOf(s.foe).temper).breakOff) breakOff(s, "with their hull holed");

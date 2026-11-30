@@ -237,7 +237,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
   };
   // A lawful ship that yielded to us: her crew can be paid off or threatened so she doesn't report it (combat/game.ts hushCrew).
   const hushHtml = (s: CombatState) => {
-    if (s.training || s.outcome !== "yielded" || s.by !== "player" || !s.lawful) return "";
+    if (s.training || (s.outcome !== "yielded" && s.outcome !== "taken") || s.by !== "player" || !s.lawful) return "";
     if (s.hush) return `<p class="m">${s.hush.ok ? "She won't report the attack, though any distress call that got out and any ship that saw still count." : "Her crew will talk."}</p>`;
     const cost = hushCost(s), poor = cost > credits(), who = hushers();
     return `<p>So she doesn't report it, one try, against her captain's 2D+1:</p>
@@ -254,7 +254,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     const foes = enemiesOf(s), gone = s.fallen ?? [];
     if (foes.length + gone.length < 2) return "";
     const focus = s.focus ?? "e0";
-    const how: Record<string, string> = { "pirates destroyed": "destroyed", "pirates disabled": "disabled", "pirates fled": "fled", "boarders repelled": "cast off", yielded: "struck", escaped: "lost" };
+    const how: Record<string, string> = { "pirates destroyed": "destroyed", "pirates disabled": "disabled", "pirates fled": "fled", "boarders repelled": "cast off", yielded: "struck", escaped: "lost", taken: "taken" };
     return `<div class="cship pirate"><p class="world"><b>Their ships</b> <span class="m">${foes.length} in the fight</span></p><dl>
       ${foes.map((p) => `<dt>${p.key === focus ? "▶ " : ""}${esc(p.ship.name)}</dt><dd>${esc(p.ship.type)} · ${esc(BAND_NAME[p.range])}${p.docked ? ", docked" : ""} · hull ${p.ship.hull} of ${p.ship.hullMax}${p.fleeing ? ` · <span class="loss">running</span>` : ""}${p.locks.player ? " · locked on" : ""}${p.locks.pirate ? ` · <span class="loss">has a lock on us</span>` : ""}</dd>`).join("")}
       ${gone.map((f) => `<dt><s>${esc(f.ship.name)}</s></dt><dd><span class="m">${esc(f.ship.type)} · ${how[f.outcome] ?? f.outcome}</span></dd>`).join("")}</dl></div>`;
@@ -280,7 +280,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     const groups = { react: acts.filter((a) => a.group === "react"), step: acts.filter((a) => a.group === "step"), always: acts.filter((a) => a.group === "always"), target: acts.filter((a) => a.group === "target") };
     const several = enemiesOf(s).length > 1;
     side.innerHTML = `<h2>Sensors <span class="red-alert">${s.training ? "Combat training" : "Red alert"}</span></h2>
-      <p class="combat-range">${several ? `${esc(s.pending ? "Firing on us" : "Target")}: ${esc(s.ships.pirate.name)} · ` : ""}${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${v.missiles} missile${v.missiles === 1 ? "" : "s"} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
+      <p class="combat-range">${several ? `${esc(s.pending ? "Firing on us" : "Target")}: ${esc(s.ships.pirate.name)} · ` : ""}${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.boarding ? ` · ${s.boarding.by === "player" ? "our boarders aboard her" : "boarders aboard"}: settled in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}` : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${v.missiles} missile${v.missiles === 1 ? "" : "s"} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
       ${s.outcome ? `<div class="event${["complied", "surrendered", "boarded", "destroyed"].includes(s.outcome) ? " court" : ""}"><p class="world"><b>${esc(outcomeText(s))}</b></p>${hushHtml(s)}<p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
       ${who ? `<h3>${esc(who)}</h3>` : ""}
       <div class="combat-actions">

@@ -224,6 +224,13 @@ export interface CombatShip {
   radLost?: number;
   /** Stealth (High Guard p15): DM against the enemy's sensor checks on the ship. */
   stealthDM?: number;
+  /**
+   * Boarding gear (High Guard, Breaching Tube and Armoury): a breaching tube (DM+1 on the Boarding Actions table, fixed only to a ship
+   * that can't manoeuvre) and an armoury (rifles and armour for the marines: house reading, Superior Weaponry and
+   * Superior Armour against a ship with none).
+   */
+  breachingTube?: boolean;
+  armoury?: boolean;
   /** Hit by a shockwave missile: no sand until the end of this round. */
   noSandUntil?: number;
   /** Who is aboard (the player's ship), and the damage crew hits did to each of them (injury.ts lands it after the fight). */
@@ -391,6 +398,8 @@ export function shipOfDesign(design: Design, name: string, armEmpty: boolean): O
     })(),
     ...(design.hull.options?.includes("radiationShielding") ? { shielded: true } : {}),
     ...(design.hull.stealth ? { stealthDM: STEALTH_TYPES[design.hull.stealth].dm } : {}),
+    ...((design.systems ?? []).some((x) => "flat" in x && x.flat === "breachingTube") ? { breachingTube: true } : {}),
+    ...((design.systems ?? []).some((x) => "flat" in x && x.flat === "armoury") ? { armoury: true } : {}),
     ...(design.weapons?.some((w) => w.kind === "blackGlobe") ? { globe: globeOf(design, s) } : {}),
     hold: s.cargoTons, crits: {}, fuelLost: 0, cargoLost: 0, hurt: 0,
     fireControl: design.software?.find((x) => x.software === "fireControl")?.level ?? 0,

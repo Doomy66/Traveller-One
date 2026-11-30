@@ -91,7 +91,14 @@ export interface Salvo {
   foe?: string;
 }
 
-export interface Intent { move: "close" | "open" | "hold"; keep: number; aid: boolean; /** In a dogfight, the pirates mean to clamp on if they win the round. */ board?: boolean }
+export interface Intent { move: "close" | "open" | "hold"; keep: number; aid: boolean; /** In a dogfight, the side means to clamp on if it wins the round. */ board?: boolean }
+
+/**
+ * A boarding action under way (Core p175): rounds until it is settled, the DM the fighting so far gives (the attackers'
+ * view: above 0 theirs, below 0 the defenders'), who is boarding (the pirates if not said), and whether a breaching
+ * tube got them in (DM+1, High Guard).
+ */
+export interface Boarding { rounds: number; dm: number; by?: Side; tube?: boolean }
 
 /** What a side has done this round. */
 export interface Turn {
@@ -125,13 +132,17 @@ export interface Turn {
   pdPool?: number;
   /** Tried to break a tractor beam this round. */
   pulled?: boolean;
+  /** Tried to come alongside and board this round. */
+  boarded?: boolean;
 }
 
 export type Outcome =
   | "complied" | "surrendered" | "boarded" | "destroyed" | "escaped" | "jumped"
   | "pirates fled" | "pirates disabled" | "pirates destroyed" | "boarders repelled"
   /** A fight we started (combat/targets.ts): the other ship heaved to for us; we called it off. */
-  | "yielded" | "called off";
+  | "yielded" | "called off"
+  /** Our boarders took one of theirs (Core p175). */
+  | "taken";
 
 export const OUTCOME_TEXT: Readonly<Record<Outcome, string>> = {
   complied: "The ship heaved to and let the pirates take what they wanted.",
@@ -146,6 +157,7 @@ export const OUTCOME_TEXT: Readonly<Record<Outcome, string>> = {
   "boarders repelled": "The boarders were thrown back; the pirates cast off and ran.",
   yielded: "The pirate ship heaved to; we boarded her.",
   "called off": "We broke off the attack.",
+  taken: "Our boarders stormed the pirate ship and took her; her crew surrendered.",
 };
 
 /** An outcome as said for who the other ship was (pirates, a patrol, rebels...). */
@@ -231,9 +243,9 @@ export interface CombatState {
   /** Pirates breaking off; the player surrendered. */
   fleeing: boolean;
   surrendered: boolean;
-  /** Docked by the pirates, and the boarding fight's rounds to go and its DM to the boarders. */
+  /** The two ships docked (the pirates clamped on, or we did), and a boarding fight under way. */
   docked: boolean;
-  boarding: { rounds: number; dm: number } | null;
+  boarding: Boarding | null;
   /** Repairs under way: a side's location, and its cumulative DM (Core p172). */
   repairs: Record<string, number>;
   /** Thrust from overloading the drive: this round's, the next round's (gained in this round's Actions step), and the repeat penalty. */
@@ -281,7 +293,7 @@ export interface Pair {
   unchased: number;
   stale?: number;
   docked: boolean;
-  boarding: { rounds: number; dm: number } | null;
+  boarding: Boarding | null;
   repairs: Record<string, number>;
   bearing?: number;
 }
@@ -329,7 +341,7 @@ function say(s: CombatState, side: Side | "both", text: string, roll?: Roll, fx?
 // ---- Their ships: the one in focus and the rest ---------------------------------------
 
 /** Outcomes that are one of their ships out of the fight (the rest fight on), not the fight's end for us. */
-const ENEMY_OUT: ReadonlySet<Outcome> = new Set<Outcome>(["pirates fled", "pirates disabled", "pirates destroyed", "boarders repelled", "yielded", "escaped"]);
+const ENEMY_OUT: ReadonlySet<Outcome> = new Set<Outcome>(["pirates fled", "pirates disabled", "pirates destroyed", "boarders repelled", "yielded", "escaped", "taken"]);
 
 /** A fight saved before there were groups: its one ship is "e0". */
 function migrate(s: CombatState): void {
@@ -661,6 +673,9 @@ export function actions(s: CombatState): Action[] {
     mv("open", "Break away", `Out to Short: needs more Thrust than theirs (${thrust} against ${theirs}), or them letting us go`);
     out.push({ id: "keep:more", label: `Thrust kept for evasive action: ${kept}`, detail: `The rest, ${thrust - kept}, goes into the dogfight: +1 each to the Pilot check`, group: "step", ...(kept >= thrust ? { disabled: "No Thrust left" } : {}) });
     if (kept > 0) out.push({ id: "keep:less", label: "Keep one point less", group: "step" });
+    // Clamping on in a dogfight (High Guard p125): win the round alongside with more Thrust than hers, and the boarders go across.
+    const why = clampBlocked(s);
+    out.push({ id: "clamp", label: `${t.board ? "● " : ""}Clamp on and board her`, detail: `If ${me.crew.pilot.name} wins the round at Adjacent, we dock and ${partyText(me)} go across`, group: "step", ...(why ? { disabled: why } : {}) });
   }
   if (s.step === "attack" && !s.docked) {
     for (const [i, m] of me.mounts.entries()) {
@@ -722,6 +737,13 @@ export function actions(s: CombatState): Action[] {
       for (const n of [0, 1, 2, 3, 4, 5, 6]) if (n !== f) out.push({ id: `globe:${n}`, label: `Black globe: ${rate(n)}`, detail: n === 0 ? `The capacitors discharge ${me.globe.discharge} a round (${me.globe.stored} of ${me.globe.capacity} held)` : n === 6 ? "Every attack absorbed; no manoeuvring, sensors or attacks" : `Attacks absorbed on ${7 - n}+; Thrust and sensors −${n}`, group: "step" });
     }
     if (!turn.captain) out.push({ id: "rally", label: "Rally the crew", detail: `${c.leadership.name}: Leadership; its Effect adds to next round's Initiative`, group: "step" });
+    // A boarding action of ours (Core p175): alongside, docked by a Pilot check, the boarders across.
+    if (!s.boarding) {
+      const why = boardBlocked(s), inert = thrustNow(s, "pirate") === 0;
+      out.push({ id: "board", label: `Board the ${s.ships.pirate.name}`,
+        detail: `${c.pilot.name}: ${inert ? "Pilot 6+ to come alongside" : "Pilot at DM−2, opposed by hers, to clamp on"}; then ${partyText(me)} go across${inert && me.breachingTube ? " through the breaching tube (DM+1)" : ""}, settled in 2D rounds`,
+        group: "step", ...(why ? { disabled: why } : {}) });
+    }
     for (const m of me.mounts.filter((x) => x.state !== "destroyed" && x.reloading !== s.round + 1)) {
       for (const key of reloadsFor(me, m)) {
         const st = me.stores ?? { sand: 0, missiles: 0 }, what = key === "sand" ? `${st.sand} sand canisters` : `${storeOf(me, key)} ${warheadOf(key).label.toLowerCase()}s`;
@@ -804,6 +826,8 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
     case "move": turn.intent.move = a as Intent["move"]; return s;
     case "keep": turn.intent.keep = Math.max(0, turn.intent.keep + (a === "more" ? 1 : -1)); return s;
     case "aid": turn.intent.aid = !turn.intent.aid; return s;
+    case "clamp": turn.intent.board = !turn.intent.board; return s;
+    case "board": boardThem(s); return s;
     case "fire": case "called": {
       const m = me.mounts.find((x) => x.id === a)!;
       automate(s, "player", m);
@@ -941,7 +965,8 @@ function beginRound(s: CombatState): void {
   for (const m of s.ships.player.mounts) if (m.reloading === s.round) s.turns.player.used.push(m.id);
   // The player's last choice of movement carries over (Done keeps it), with the Thrust held back clipped to what there is;
   // caught unawares, the ship does nothing this round.
-  s.turns.player.intent = surprised(s, "player") ? { move: "hold", keep: 0, aid: false } : { move: keep.move, keep: Math.min(keep.keep, thrustNow(s, "player")), aid: false };
+  s.turns.player.intent = surprised(s, "player") ? { move: "hold", keep: 0, aid: false }
+    : { move: keep.move, keep: Math.min(keep.keep, thrustNow(s, "player")), aid: false, ...(keep.board ? { board: true } : {}) };
   // Within Close or Adjacent, ships that can both manoeuvre dogfight (Core pp173-174): all of theirs, or none.
   const was = !!s.dogfight?.on;
   let on = true;
@@ -1043,6 +1068,13 @@ function resolveDogfight(s: CombatState, _first = true): void {
   if (df.winner === "pirate" && intent.pirate.board && s.range === "adjacent" && T.pirate > T.player && !(s.wing ?? []).some((p) => p.docked)) {
     s.docked = true; s.moved = s.minutes;
     say(s, "pirate", "They match every turn and clamp on.", undefined, "dock");
+  }
+  // Ours the same (High Guard p125): the boarders go across at once, the fight aboard settled in 2D rounds.
+  if (df.winner === "player" && intent.player.board && s.range === "adjacent" && !clampBlocked(s)) {
+    s.docked = true; s.moved = s.minutes;
+    s.turns.player.intent.board = false;
+    say(s, "player", `${s.ships.player.crew.pilot.name} matches every turn and clamps on to the ${s.ships.pirate.name}.`, undefined, "dock");
+    launchBoarders(s, false);
   }
 }
 
@@ -1936,35 +1968,128 @@ export function dock(s: CombatState): void {
 /** Boarders go across, in the Actions step (Core p175): the fight aboard is settled 2D rounds later. */
 export function board(s: CombatState): void {
   if (!s.docked || s.boarding) return;
-  s.boarding = { rounds: sum(roll(s, 2)), dm: 0 };
-  say(s, "pirate", `Boarders cutting in: the fight aboard is settled in ${s.boarding.rounds} rounds.`);
+  // A breaching tube can only be fixed to a ship that can't manoeuvre (High Guard): one that gave in, or is dead in space.
+  const tube = !!s.ships.pirate.breachingTube && (s.surrendered || thrustNow(s, "player") === 0);
+  s.boarding = { rounds: sum(roll(s, 2)), dm: 0, ...(tube ? { tube: true } : {}) };
+  say(s, "pirate", `Boarders cutting in${tube ? " through a breaching tube" : ""}: the fight aboard is settled in ${s.boarding.rounds} rounds.`);
+}
+
+/**
+ * Our boarding party (Core p175, "any marines on board"): the marines, or, with none aboard, everyone who can fight
+ * (house rule: the book is silent on a crew with no marines). How many, and the best of them at a boarding fight.
+ */
+export function boardingParty(sh: CombatShip): { n: number; hand: Hand; marines: boolean } {
+  const c = sh.crew, r = sh.roster, down = sh.down ?? [];
+  if ((c.marines ?? 0) > 0) {
+    const best = r?.duties.boarders.find((h) => r.marines.includes(h.name) && !down.includes(h.name));
+    return { n: c.marines!, hand: best ?? c.boarders, marines: true };
+  }
+  return { n: c.fighters, hand: c.boarders, marines: false };
+}
+
+/** Who goes across, in words. */
+function partyText(sh: CombatShip): string {
+  const p = boardingParty(sh);
+  return p.marines ? `our ${p.n} marine${p.n === 1 ? "" : "s"}` : `${p.n} of the crew`;
+}
+
+/** Why we can't clamp on in a dogfight (High Guard p125: only with more Thrust than hers), or null. */
+function clampBlocked(s: CombatState): string | null {
+  const ours = thrustNow(s, "player"), theirs = thrustNow(s, "pirate");
+  if (s.docked) return "Already docked";
+  if ((s.wing ?? []).some((p) => p.docked)) return "Another of theirs is alongside us";
+  if (boardingParty(s.ships.player).n <= 0) return "Nobody to send: no marines, and nobody who can fight";
+  if (ours <= theirs) return `She has at least as much Thrust as we do (${theirs} against our ${ours}): she can't be clamped on to`;
+  return null;
+}
+
+/** Why we can't board her in this Actions step, or null. */
+function boardBlocked(s: CombatState): string | null {
+  const ours = thrustNow(s, "player"), theirs = thrustNow(s, "pirate");
+  if (s.turns.player.boarded) return "Tried this round";
+  if (s.boarding) return "A boarding fight is under way";
+  if (s.range !== "adjacent") return "Alongside only: close to Adjacent first";
+  if ((s.wing ?? []).some((p) => p.docked)) return "Another of theirs is alongside us";
+  if (boardingParty(s.ships.player).n <= 0) return "Nobody to send: no marines, and nobody who can fight";
+  if (s.docked) return null;
+  if (ours < 1) return "No Thrust to come alongside";
+  if (theirs > 0 && ours <= theirs) return `She can still manoeuvre, with at least as much Thrust as we have (${theirs} against our ${ours}): she can't be clamped on to`;
+  return null;
+}
+
+/**
+ * We board her, in the Actions step (Core p175). Docked already (they clamped on to us), the boarders just go. A ship
+ * that can't manoeuvre (drive out, or held in our tractor beam): a Routine (6+) Pilot check to come alongside, and the
+ * breaching tube if we have one (High Guard: DM+1). One still under power: we need more Thrust than hers (High Guard
+ * p125), then opposed Pilot checks, ours at DM-2 (Core p166).
+ */
+function boardThem(s: CombatState): void {
+  if (boardBlocked(s)) return;
+  s.turns.player.boarded = true;
+  const us = s.ships.player, them = s.ships.pirate, me = us.crew.pilot;
+  const inert = thrustNow(s, "pirate") === 0, tube = inert && !!us.breachingTube;
+  if (!s.docked) {
+    if (inert) {
+      const r = check(s, me.name, "Pilot: come alongside", [{ label: "Pilot + DEX", dm: me.dm }, ...mdriveDM(us)], 6);
+      if (r.effect! < 0) { say(s, "player", `${me.name} brings us in but misses the mate: no boarding this round.`, r, "dock"); return; }
+      say(s, "player", `${me.name} brings us alongside the ${them.name}${tube ? ", and the breaching tube burns through her hull" : " and clamps on"}.`, r, "dock");
+    } else {
+      const a = check(s, me.name, "Pilot: clamp on to an unwilling ship", [{ label: "Pilot + DEX", dm: me.dm }, { label: "unwilling target", dm: -2 }, ...mdriveDM(us)], 8);
+      const b = check(s, them.crew.pilot.name, "Pilot: keep them off", [{ label: "Pilot + DEX", dm: them.crew.pilot.dm }, ...mdriveDM(them)], 8);
+      if (a.total <= b.total) { say(s, "player", `${me.name} tries to clamp on; the ${them.name} slips away (${b.total} against ${a.total}).`, a, "dock"); return; }
+      say(s, "player", `${me.name} matches her course and clamps on (${a.total} against ${b.total}).`, a, "dock");
+    }
+    s.docked = true; s.moved = s.minutes;
+  }
+  launchBoarders(s, tube);
+}
+
+/** Our boarders go across: the fight aboard her is settled in 2D rounds (Core p175). */
+function launchBoarders(s: CombatState, tube: boolean): void {
+  const p = boardingParty(s.ships.player);
+  s.boarding = { rounds: sum(roll(s, 2)), dm: 0, by: "player", ...(tube ? { tube: true } : {}) };
+  say(s, "player", `${p.marines ? `Our ${p.n} marine${p.n === 1 ? "" : "s"}` : `${p.n} of the crew`}, led by ${p.hand.name}, ${p.n === 1 ? "goes" : "go"} across${tube ? " through the breaching tube" : ""}: the fight aboard her is settled in ${s.boarding.rounds} rounds.`, undefined, "dock");
 }
 
 /**
  * The Core Rulebook's quick boarding rule (p175): both sides 2D + DMs, the defender's total off the attacker's.
- * Personal armour and weapons aren't modelled, so their DMs (Superior Armour, Superior Weaponry) never apply.
+ * Superior Skills and Tactics (+2) to the side whose best fighter is the better; Superior Numbers (+1) or Vastly
+ * Superior (+3, twice as many) to the bigger side; DM-2 to a defender with no marines on duty; DM+1 to boarders who
+ * came through a breaching tube (High Guard). Personal armour and weapons aren't modelled, so an armoury aboard
+ * stands for them (house reading): Superior Armour and Superior Weaponry (+1 each) against a ship with none.
  */
 function settleBoarding(s: CombatState): void {
-  const us = s.ships.player.crew, them = s.ships.pirate.crew;
-  const ourMarines = us.marines ?? 0;
+  const b = s.boarding!, by: Side = b.by ?? "pirate", def: Side = other(by);
+  const att = s.ships[by], dfn = s.ships[def];
+  const party = by === "player" ? boardingParty(att) : { n: att.crew.fighters, hand: att.crew.boarders };
+  const held = { n: dfn.crew.fighters, hand: dfn.crew.boarders };
+  const numbers = (x: number, y: number) => (x >= 2 * Math.max(1, y) ? 3 : x > y ? 1 : 0);
+  const kit = (x: CombatShip, y: CombatShip) => (x.armoury && !y.armoury ? 1 : 0);
   const atk = [
-    { label: "boarders' skill", dm: them.boarders.dm > us.boarders.dm ? 2 : 0 },
-    { label: "numbers", dm: them.fighters >= 2 * Math.max(1, us.fighters) ? 3 : them.fighters > us.fighters ? 1 : 0 },
-    { label: "the fight so far", dm: s.boarding!.dm > 0 ? 2 : 0 },
+    { label: "boarders' skill", dm: party.hand.dm > held.hand.dm ? 2 : 0 },
+    { label: "numbers", dm: numbers(party.n, held.n) },
+    { label: "armour from the armoury", dm: kit(att, dfn) },
+    { label: "weapons from the armoury", dm: kit(att, dfn) },
+    { label: "breaching tube", dm: b.tube ? 1 : 0 },
+    { label: "the fight so far", dm: b.dm > 0 ? 2 : 0 },
   ];
-  const def = [
-    { label: "defenders' skill", dm: us.boarders.dm > them.boarders.dm ? 2 : 0 },
-    { label: "numbers", dm: us.fighters >= 2 * Math.max(1, them.fighters) ? 3 : us.fighters > them.fighters ? 1 : 0 },
-    { label: "no marines on duty", dm: ourMarines === 0 ? -2 : 0 },
-    { label: "the fight so far", dm: s.boarding!.dm < 0 ? 2 : 0 },
+  const defence = [
+    { label: "defenders' skill", dm: held.hand.dm > party.hand.dm ? 2 : 0 },
+    { label: "numbers", dm: numbers(held.n, party.n) },
+    { label: "armour from the armoury", dm: kit(dfn, att) },
+    { label: "weapons from the armoury", dm: kit(dfn, att) },
+    { label: "no marines on duty", dm: (dfn.crew.marines ?? 0) === 0 ? -2 : 0 },
+    { label: "the fight so far", dm: b.dm < 0 ? 2 : 0 },
   ];
-  const a = check(s, "the boarders", "Boarding action", atk, 0), d = check(s, us.boarders.name, "Repel boarders", def, 0);
+  if (by === "player") { settleOurs(s, atk, defence, party, held); return; }
+  const us = dfn.crew;
+  const a = check(s, "the boarders", "Boarding action", atk, 0), d = check(s, us.boarders.name, "Repel boarders", defence, 0);
   const diff = a.total - d.total;
   say(s, "both", `The fight aboard: boarders ${a.total} against our ${d.total}.`, a);
   if (diff <= -7) {
     // Soundly beaten, with their ship docked to ours: we may board them in turn at DM+4.
     say(s, "player", "The boarders are routed, and our people go after them across the docking tube.", undefined, "end");
-    const ours = check(s, us.boarders.name, "Counter-boarding", [...def.slice(0, 2), { label: "they were routed", dm: 4 }], 0);
+    const ours = check(s, us.boarders.name, "Counter-boarding", [...defence.slice(0, 4), { label: "they were routed", dm: 4 }], 0);
     const theirs = check(s, "their crew", "Hold their ship", [{ label: "numbers", dm: 0 }], 0);
     if (ours.total - theirs.total >= 4) { say(s, "player", "We take their ship: her crew surrender.", ours, "end"); s.outcome = "pirates disabled"; }
     else { say(s, "player", "They cut the docking tube and run.", ours, "end"); s.outcome = "boarders repelled"; }
@@ -1982,9 +2107,59 @@ function settleBoarding(s: CombatState): void {
     return;
   }
   const loss = diff !== 0 ? sum(roll(s, 2)) : 0;
-  s.boarding = { rounds: d6(s), dm: diff };
+  s.boarding = { ...b, rounds: d6(s), dm: diff };
   say(s, "both", `The fighting goes on${loss ? `, the ship taking ${loss} damage` : ""}: settled again in ${s.boarding.rounds} rounds.`);
   if (loss) damage(s, "player", loss, 0, null);
+}
+
+/**
+ * Our boarding settled (Core p175's table, from our side). 7+: she is ours at once. 4 to 6: in, 1D damage to her
+ * ignoring armour, and ours after 2D rounds of pacifying. 1 to 3 and -1 to -3: the fighting goes on 1D rounds, the
+ * side ahead DM+2 next time, her hull 2D the worse. -4 to -6: our boarders fall back across the tube, and we cast off.
+ * -7 or worse: routed, and her crew may come after them at DM+4 (pirates and the law; a merchant's crew cut the tube
+ * and run instead: house rule, they want only to get away). They take our ship on 4 or more over our defence.
+ */
+function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defence: { label: string; dm: number }[],
+  party: { n: number; hand: Hand }, held: { n: number; hand: Hand }): void {
+  const b = s.boarding!, them = s.ships.pirate;
+  const a = check(s, party.hand.name, "Boarding action", atk, 0), d = check(s, "her crew", "Repel boarders", defence, 0);
+  const diff = a.total - d.total;
+  say(s, "both", `The fight aboard the ${them.name}: our boarders ${a.total} against her crew's ${d.total}.`, a);
+  const castOff = () => { s.docked = false; s.boarding = null; s.moved = s.minutes; };
+  if (diff >= 7) { say(s, "player", `Our boarders storm the ${them.name} and take her at once: her crew surrender.`, undefined, "end"); s.outcome = "taken"; return; }
+  if (diff >= 4) {
+    const pacify = sum(roll(s, 2));
+    say(s, "player", `Our boarders are in: ${pacify} rounds of fighting through her before she's ours.`, undefined, "end");
+    damage(s, "pirate", d6(s), 0, null);
+    s.minutes += pacify * 6;
+    if (!s.outcome) s.outcome = "taken";
+    return;
+  }
+  if (diff <= -7) {
+    if (s.foe === "merchant") { say(s, "pirate", "Our boarders are routed back across the tube, and her crew cut it loose.", undefined, "dock"); castOff(); return; }
+    say(s, "pirate", "Our boarders are routed, and her crew come after them across the tube.", undefined, "dock");
+    const us = s.ships.player.crew;
+    const counter = [
+      { label: "skill", dm: held.hand.dm > us.boarders.dm ? 2 : 0 },
+      { label: "numbers", dm: held.n >= 2 * Math.max(1, us.fighters) ? 3 : held.n > us.fighters ? 1 : 0 },
+      { label: "we were routed", dm: 4 },
+    ];
+    const hold = [
+      { label: "defenders' skill", dm: us.boarders.dm > held.hand.dm ? 2 : 0 },
+      { label: "numbers", dm: us.fighters >= 2 * Math.max(1, held.n) ? 3 : us.fighters > held.n ? 1 : 0 },
+      { label: "no marines on duty", dm: (us.marines ?? 0) === 0 ? -2 : 0 },
+    ];
+    const theirs = check(s, "her crew", "Counter-boarding", counter, 0), ours = check(s, us.boarders.name, "Hold the ship", hold, 0);
+    if (theirs.total - ours.total >= 4) { say(s, "pirate", `They fight their way aboard and take the ship (${theirs.total} against ${ours.total}).`, theirs, "end"); s.outcome = "boarded"; return; }
+    say(s, "player", `They're thrown back (${ours.total} against ${theirs.total}), and both ships cast off.`, theirs, "dock");
+    castOff();
+    return;
+  }
+  if (diff <= -4) { say(s, "pirate", "Our boarders are beaten back across the tube, and we cast off.", undefined, "dock"); castOff(); return; }
+  const loss = diff !== 0 ? sum(roll(s, 2)) : 0;
+  s.boarding = { ...b, rounds: d6(s), dm: diff };
+  say(s, "both", `The fighting aboard her goes on${loss ? `, her hull taking ${loss} damage` : ""}: settled again in ${s.boarding.rounds} rounds.`);
+  if (loss) damage(s, "pirate", loss, 0, null);
 }
 
 /** Whether a side is out of it: no hull, or no drive and no weapons. */

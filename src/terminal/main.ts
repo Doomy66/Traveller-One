@@ -1819,9 +1819,12 @@ let yardKeep = false;
 
 /**
  * The view on the Market, Freight and mail and Passengers tabs, one choice for all three: Local (everywhere
- * within two jumps) or Route (the stops on the way to the route's end).
+ * within two jumps) or Route (the stops on the way to the route's end). Until the player picks one for the route
+ * plotted, it is Route on a course of more than one jump, else Local; a new course goes back to that.
  */
-let routeView: "local" | "route" = "local";
+let routeView: { view: "local" | "route"; route: string } | null = null;
+/** The route the Broker shows now (where the ship is, and where the course goes), for the choice made on it. */
+let routeShown = "";
 /** Asking round for work and rumours (patrons.ts): the task's label. */
 const ASKING = "Asking round for work and rumours";
 
@@ -1925,7 +1928,9 @@ function comms(): () => void {
     })
     .filter((p): p is Prospect => !!p && p.profit > 0)
     .sort((a, b) => b.profit - a.profit || a.jumps - b.jumps);
-  const routeMode = routeView === "route";
+  const routeKey = `${g.at}>${routeHex ?? ""}`;
+  routeShown = routeKey;
+  const routeMode = routeView?.route === routeKey ? routeView.view === "route" : routeStops.length > 1;
   const modeBar = `<div class="modes"><button type="button" data-mode-view="local" class="${routeMode ? "" : "on"}">Local</button><button type="button" data-mode-view="route" class="${routeMode ? "on" : ""}">Route${routeDest && routeDest !== here ? ` to ${esc(routeDest.name)}` : ""}</button></div>`;
   // Freight and passengers: the destinations listed, Local (all within one jump) or Route (the next stop on the way).
   const onView = (list: Route[]) => list.map((r, k) => ({ r, k }))
@@ -2390,7 +2395,7 @@ function comms(): () => void {
     r.addEventListener("change", () => { bribeVia = r.value as "crew" | "fixer"; show("comms"); });
   }
   for (const t of b.querySelectorAll<HTMLButtonElement>("button[data-mode-view]")) {
-    t.addEventListener("click", () => { routeView = t.dataset.modeView as "local" | "route"; show("comms"); });
+    t.addEventListener("click", () => { routeView = { view: t.dataset.modeView as "local" | "route", route: routeShown }; show("comms"); });
   }
   for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button")) {
     t.addEventListener("click", () => { commsPanel = t.dataset.panel as CommsPanel; show("comms"); });
@@ -2799,7 +2804,7 @@ function gunnery(): () => void {
         // What came of it (loot, damage, wounds, a wreck or a prize waiting), from the lines standing down adds to the log: shown here until OK.
         const before = game!, c = before.ship.combat, after = standDown(before);
         if (c?.training) {
-          const how: Record<string, string> = { "pirates destroyed": "was destroyed", "pirates disabled": "was disabled", "pirates fled": "broke off", "boarders repelled": "cast off", yielded: "struck", escaped: "lost us" };
+          const how: Record<string, string> = { "pirates destroyed": "was destroyed", "pirates disabled": "was disabled", "pirates fled": "broke off", "boarders repelled": "cast off", yielded: "struck", escaped: "lost us", taken: "was taken" };
           fightResult = { title: `Combat training: ${c.outcome ? outcomeText(c) : "called off"}`, lines: [...(c.fallen ?? []).map((f) => `${f.ship.name} (${f.ship.type}) ${how[f.outcome] ?? "left the fight"}.`),
             `${c.round} round${c.round === 1 ? "" : "s"}. A simulation: the ship, the crew, the money and the clock are as they were.`] };
           writeGame(after);
