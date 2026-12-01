@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.9, 2026-12-01
+
+- **Military or commercial crewing** (High Guard p23's two columns): chosen
+  for a ship bought at a yard, beside her details, or in Settings under Ship.
+  Her crew posts follow it; posts it adds show as vacant in Admin.
+- **Fights in plain space**: no streaks in a fight. The enemy ships show on
+  their own hull models off the bow, with beams and explosions as hits land,
+  and when we are hit the lamps flicker and a console throws sparks.
+- **A takeoff off the ground**: setting off from the ground for anywhere beyond
+  orbit, the bridge shows a short vertical takeoff, the nose coming up a
+  little, before the trip in space.
+- **A laid-up ship delivered**: at a class A starport's Shipyard, send for the
+  ship laid up elsewhere. A delivery crew brings her in 1D days plus nine a
+  jump, for their wages (a month at least), life support, the fuel and a 50%
+  fee. She arrives laid up as she was.
+
 ## 0.1.8, 2026-12-01
 
 - **Worlds turn to their sun**: seen from space, a world shows the face its sun
