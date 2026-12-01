@@ -1816,6 +1816,8 @@ let yardPick: string | null = null;
 let yardFile: Listing | null = null;
 /** At a class A yard: buy a ship and keep the one flown, laid up there (fleet.ts), rather than trade her in. */
 let yardKeep = false;
+/** The crewing picked for the ship to buy: true Military, false Commercial, null as her design says (reset with another pick). */
+let yardCrew: boolean | null = null;
 
 /**
  * The view on the Market, Freight and mail and Passengers tabs, one choice for all three: Local (everywhere
@@ -2279,7 +2281,8 @@ function comms(): () => void {
     shipDetail = (pick) => {
       const l = listingOf(pick);
       if (!l) return `<p class="note">Pick a used ship's row, or a design from the list, for its details.</p>`;
-      const s = l.ship;
+      const built = l.ship.military, mil = yardCrew ?? built;
+      const s = mil === built ? l.ship : shipOf(designText(l), l.name, mil);
       const row = (label: string, it: string, now: string) => `<tr><td>${label}</td><td>${it}</td><td class="now">${now}</td></tr>`;
       const pay = paymentFor(g, l.price);
       const inFull = keep && !secondShipTerms(g, yard, l).mortgage;
@@ -2297,6 +2300,7 @@ function comms(): () => void {
           ${row("Fuel", `${s.fuelCapacity} t${s.fuelScoops ? ", scoops" : ""}${s.processorTons ? `, ${s.processorTons} t processor` : ""}`, `${SHIP.fuelCapacity} t${SHIP.fuelScoops ? ", scoops" : ""}${SHIP.processorTons ? `, ${SHIP.processorTons} t processor` : ""}`)}
           ${row("Hold", `${s.cargoCapacity} t`, `${SHIP.cargoCapacity} t`)}
           ${row("Staterooms", `${s.staterooms}${s.doubleOccupancy ? " (two to a room)" : ""}, ${s.lowBerths} low berths`, `${SHIP.staterooms}, ${SHIP.lowBerths} low berths`)}
+          ${row("Crewing", `<label><input type="radio" name="yardcrew" value="commercial" ${mil ? "" : "checked"}> Commercial${built ? "" : " (as designed)"}</label> <label><input type="radio" name="yardcrew" value="military" ${mil ? "checked" : ""}> Military${built ? " (as designed)" : ""}</label>`, SHIP.militaryCrew ? "Military" : "Commercial")}
           ${row("Crew", esc(crewText(s)), esc(crewText(SHIP)))}
           ${row("Armed", yes(s.armed), yes(SHIP.armed))}
           ${row("Streamlined", yes(s.streamlined), yes(SHIP.streamlined))}
@@ -2358,6 +2362,7 @@ function comms(): () => void {
   if (shown.id === "black") b.classList.add("contacts");
   // The shipyard: picking a ship (a used one's row, or a design from the list) shows its details below.
   const pickShip = (pick: string | null) => {
+    if (pick !== yardPick) yardCrew = null;
     yardPick = pick;
     for (const r of b.querySelectorAll<HTMLElement>("tr[data-shippick]")) r.classList.toggle("on", r.dataset.shippick === pick);
     const detail = b.querySelector<HTMLElement>("#shipdetail");
@@ -2377,13 +2382,21 @@ function comms(): () => void {
     if (!f) return;
     try {
       yardFile = fileListing(await f.text());
-      yardPick = "file";
+      yardPick = "file"; yardCrew = null;
       show("comms");
     } catch (err) { showMessage(`${f.name}: ${errText(err)}`); }
   });
   for (const r of b.querySelectorAll<HTMLElement>("[data-shippick]")) {
     r.addEventListener("click", (e) => { if (!(e.target as HTMLElement).closest("button")) pickShip(r.dataset.shippick!); });
   }
+  // Her crewing, Commercial or Military (High Guard p23's two columns): the crew row shows what she would need.
+  b.addEventListener("change", (e) => {
+    const r = e.target as HTMLInputElement;
+    if (r.name !== "yardcrew") return;
+    yardCrew = r.value === "military";
+    const detail = b.querySelector<HTMLElement>("#shipdetail");
+    if (detail) detail.innerHTML = shipDetail(yardPick);
+  });
   for (const r of b.querySelectorAll<HTMLInputElement>('input[name="yardkeep"]')) {
     r.addEventListener("change", () => { yardKeep = r.value === "keep"; show("comms"); });
   }
@@ -2482,7 +2495,7 @@ function comms(): () => void {
         if (!confirm(`Take the ${p.name} back and lay the ${SHIP.name} up here in her place?${t.overhaul ? `\n\nAfter ${daysLaidUp(game!, p)} days laid up she goes through the annual overhaul first: two weeks in the yard, Cr${t.cost.toLocaleString()}.` : ""}`)) return;
         try {
           writeGame(reclaimShip(game!, here));
-          writeShipChoice({ design: p.design, name: p.name });
+          writeShipChoice({ design: p.design, name: p.name, military: p.military });
           location.reload();
         } catch (err) { showMessage(errText(err)); }
       } else {
@@ -2503,7 +2516,8 @@ function comms(): () => void {
         if (!sure) return;
         try {
           writeGame(buySecondShip(game!, here, yard!, l));
-          writeShipChoice({ design: designText(l), name: l.name });
+          writeShipChoice({ design: designText(l), name: l.name, military: yardCrew ?? undefined });
+          yardCrew = null;
           if (l === yardFile) { yardFile = null; yardPick = null; }
           yardKeep = false;
           location.reload();
@@ -2519,7 +2533,8 @@ function comms(): () => void {
         const next = buyShip(game!, here, l);
         writeGame(next);
         // The new ship comes with its own name.
-        writeShipChoice({ design: designText(l), name: l.name });
+        writeShipChoice({ design: designText(l), name: l.name, military: yardCrew ?? undefined });
+        yardCrew = null;
         if (l === yardFile) { yardFile = null; yardPick = null; }
         location.reload();
       } catch (err) { showMessage(errText(err)); }
@@ -4167,6 +4182,11 @@ function gameSettings(): string {
       <button type="button" class="small" id="g-loadship">Ship design from a file…</button>
       <input type="file" id="g-shipfile" accept=".ship,.json,application/json" hidden>
       <div id="g-shipask" hidden></div>
+      <label class="row">Crewing <select id="g-crewing">
+        <option value="commercial" ${SHIP.militaryCrew ? "" : "selected"}>Commercial${SHIP.military ? "" : " (as designed)"}</option>
+        <option value="military" ${SHIP.militaryCrew ? "selected" : ""}>Military${SHIP.military ? " (as designed)" : ""}</option>
+      </select></label>
+      <p class="m">The Crew Requirements table's two columns (High Guard p23). Military adds a captain, three pilots rather than one, two gunners to a turret, barbette or screen, twice the maintenance crew and administrators, three times the sensor operators, and an officer for every ten crew rather than twenty; its medics count the crew alone, not the passengers. Bay and spinal weapons are crewed at the military rate either way. Changing it reloads both windows and hires nobody: the posts it adds show as vacant in Admin, and crew it has no post for wait there.</p>
       <p class="m">${esc(SHIP.type)}: ${SHIP.tons.toLocaleString()} t, Thrust ${SHIP.thrust}, Jump-${SHIP.jump}, fuel ${SHIP.fuelCapacity} t, cargo ${SHIP.cargoCapacity} t${SHIP.streamlined ? ", streamlined" : ""}${SHIP.fuelScoops ? ", fuel scoops" : ""}. Another design reloads both windows. Nobody is hired for it: crew whose post it still has keep it, its other posts show as vacant in Admin (Hire, at a starport), and crew it has no post for wait there for another post or to be let go.</p>
     </fieldset>
     <fieldset><legend>Quirks</legend>
@@ -4361,6 +4381,10 @@ OK starts the new game now. This cannot be undone.`)) return;
       try { writeShipChoice({ design }); location.reload(); } catch (err) { showMessage(errText(err)); }
     };
   };
+  // Her crewing: the Military or Commercial column of the crew table (ship.ts ShipChoice.military).
+  $<HTMLSelectElement>("g-crewing").addEventListener("change", (e) => {
+    try { writeShipChoice({ military: (e.target as HTMLSelectElement).value === "military" }); location.reload(); } catch (err) { showMessage(errText(err)); }
+  });
   $<HTMLSelectElement>("g-design").addEventListener("change", (e) => {
     const i = Number((e.target as HTMLSelectElement).value);
     if (i >= 0) askKind(DESIGNS[i]!.text, DESIGNS[i]!.name);

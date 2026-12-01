@@ -55,9 +55,12 @@ export interface Ship {
   armed: boolean;
   /** Streamlined hulls can land on worlds with an atmosphere. */
   streamlined: boolean;
-  /** Built and crewed as a warship (Ship-Design's military crewing). */
+  /** Built as a warship (the design's own military crewing). */
   military: boolean;
-  /** The crew the design calls for, by Ship-Design role. */
+  /** Crewed by the Military column of the Crew Requirements table (High Guard p23), or the Commercial: the design's own unless
+   * the owner chose otherwise (ShipChoice.military). */
+  militaryCrew: boolean;
+  /** The crew the design calls for, by Ship-Design role, in that column. */
   crew: { role: string; label: string; count: number }[];
   /** Staterooms, whether they are fitted for two, and low berths: for the crew and passengers. */
   staterooms: number;
@@ -102,15 +105,28 @@ export function holdAndTanks(d: Design, s: ReturnType<typeof sheet>): { cargoCap
   return { cargoCapacity: s.cargoTons + fuelCompartmentTons, fuelCapacity: s.fuel.total - fuelCompartmentTons, concealedTons: perTonOf(d, "concealedCompartment"), fuelCompartmentTons };
 }
 
-/** A design's summary (throws if the text is not a design). */
-export function shipOf(text: string, name: string): Ship {
-  return shipFrom(text, name);
+/**
+ * A design's summary (throws if the text is not a design), crewed military or commercial as asked, else as the design
+ * says.
+ */
+export function shipOf(text: string, name: string, military?: boolean): Ship {
+  return shipFrom(text, name, military);
 }
 
-function shipFrom(text: string, name: string): Ship {
+/** Whether a design is crewed military as drawn up (throws if the text is not a design). */
+export function designMilitary(text: string): boolean {
   const design = parse(text);
   if (!design) throw new Error("The ship design could not be read.");
-  const s = sheet(design);
+  return design.military === true;
+}
+
+function shipFrom(text: string, name: string, military?: boolean): Ship {
+  const design = parse(text);
+  if (!design) throw new Error("The ship design could not be read.");
+  // The crew table's column is the only thing a design's military flag changes in Ship-Design's sheet (its crew,
+  // their wages, medics and officers): the owner's choice of crewing goes in there.
+  const militaryCrew = military ?? design.military === true;
+  const s = sheet({ ...design, military: militaryCrew });
   return {
     name,
     type: s.name,
@@ -134,6 +150,7 @@ function shipFrom(text: string, name: string): Ship {
     streamlined: design.hull.configuration === "streamlined",
     armed: (design.weapons ?? []).length > 0,
     military: design.military === true,
+    militaryCrew,
     crew: s.crew.map((c) => ({ role: c.role, label: c.label, count: c.count })),
     staterooms: design.staterooms ?? 0,
     doubleOccupancy: design.doubleOccupancy === true,
@@ -191,10 +208,12 @@ export const DESIGNS: readonly { name: string; tons: number; text: string }[] = 
 export const SHIP_KEY = "traveller1.ship";
 const DEFAULT_NAME = "Kestrel's Margin";
 
-/** The ship as chosen: its name and its design (a .ship file's text). */
+/** The ship as chosen: its name, its design (a .ship file's text), and how she is crewed. */
 export interface ShipChoice {
   name: string;
   design: string;
+  /** Crewed by the Military column (true) or the Commercial (false); absent, as the design says. */
+  military?: boolean;
 }
 
 export function readShipChoice(): ShipChoice {
@@ -202,7 +221,7 @@ export function readShipChoice(): ShipChoice {
     const raw = localStorage.getItem(SHIP_KEY);
     if (raw) {
       const c = JSON.parse(raw) as Partial<ShipChoice>;
-      if (typeof c.design === "string" && parse(c.design)) return { name: c.name?.trim() || DEFAULT_NAME, design: normal(c.design) };
+      if (typeof c.design === "string" && parse(c.design)) return { name: c.name?.trim() || DEFAULT_NAME, design: normal(c.design), ...(typeof c.military === "boolean" ? { military: c.military } : {}) };
     }
   } catch { /* fall through */ }
   // As the designer saves it, so it matches its entry in DESIGNS.
@@ -211,16 +230,19 @@ export function readShipChoice(): ShipChoice {
 
 /**
  * Choose the ship: a new design (a .ship file's text, checked here; throws if
- * it is not one) and/or a new name. The pages reload to build it.
+ * it is not one), a new name, and/or her crewing (military undefined for the
+ * design's own). The crewing chosen stays through a new design unless another
+ * is given. The pages reload to build it.
  */
 export function writeShipChoice(c: Partial<ShipChoice>): void {
   const next = { ...readShipChoice(), ...c };
-  shipFrom(next.design, next.name);
+  if (typeof next.military !== "boolean" || next.military === designMilitary(next.design)) delete next.military;
+  shipFrom(next.design, next.name, next.military);
   localStorage.setItem(SHIP_KEY, JSON.stringify(next));
 }
 
 /** The ship, built once per page from the choice. */
 export const SHIP: Ship = (() => {
   const c = readShipChoice();
-  try { return shipFrom(c.design, c.name); } catch { return shipFrom(farTrader, c.name); }
+  try { return shipFrom(c.design, c.name, c.military); } catch { return shipFrom(farTrader, c.name); }
 })();

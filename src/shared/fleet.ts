@@ -47,6 +47,8 @@ export interface ParkedShip {
   /** Her name and design (a .ship file's text): the ship choice to fly her again (ship.ts). */
   name: string;
   design: string;
+  /** Her crewing, if not as the design says (ShipChoice.military). */
+  military?: boolean;
   type: string;
   /** Where she lies: the system's hex, the starport's name and class, and her berth there. */
   at: string;
@@ -83,7 +85,7 @@ function layUp(g: GameState, w: World, loan: boolean): ParkedShip {
   const b = g.ship.berth;
   const paid = b && typeof b === "object" && b.at === g.at ? b.until : g.date;
   return {
-    name: SHIP.name, design: readShipChoice().design, type: SHIP.type,
+    ...(({ name: _n, ...c }) => c)(readShipChoice()), name: SHIP.name, type: SHIP.type,
     at: g.at, port: w.name, cls: w.uwp.charAt(0).toUpperCase(), loc: g.ship.loc,
     since: g.date, berthUntil: paid, ...(loan ? { loan: true } : {}),
     vessel: { ...vesselOf(g.ship), price: g.ship.price ?? Math.round(SHIP.cost * 1_000_000) },
