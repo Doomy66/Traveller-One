@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1.11, 2026-12-01
+
+- **Letters of marque answered on the way**: the Cr50,000 fee is paid on
+  asking, granted or not, and the answer comes at the end of the 1D days
+  wherever the ship is (out of Jump Space). Nothing is known of it until then,
+  and the HUD shows when it is due. A letter asked for in 0.1.10 carries over.
+- **Ships a letter covers are marked**: green on the Piloting map and the
+  Sensors plot, tagged "letter" in the Sensors list, and a contact's details
+  say whether the letter covers her. A world of the power that granted the
+  letter no longer hands the crew over to the enemy for an attack it covered.
+- **Prizes in company** show on the HUD, and their prize crew are marked away
+  on the crew page.
+- **Marines**: a design's marines are crew posts, hired at Cr1,000 a month and
+  housed in the barracks rather than the staterooms.
+- **The Broker chair** goes to the best spare hand trained in Broker when no
+  steward, administrator, officer or captain is aboard.
+- **Travel clear of the jump shadows under way**, from wherever the ship is.
+- **More ships laid up**: any number, each taken back, sold or sent for on its
+  own.
+- **Rolled times as spans**: a 1D-hour wait is any time up to six hours, not a
+  whole number of them (customs, searches, holding for a berth and the rest).
+- **A longer takeoff**, so the sky clears properly on the way up.
+- **No Gun Combat (archaic)** for crew whose career is the Army, the Marines or
+  the Navy.
+
 ## 0.1.10, 2026-12-01
 
 - **High passengers allow for jump shadows**: the time they are promised adds
