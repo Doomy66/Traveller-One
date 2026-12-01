@@ -27,7 +27,7 @@
  *   for the damage she took, and her cargo at what it fetches there. The prize crew come back aboard.
  */
 import { atStarport } from "./bases";
-import { addDays, addTask, now, withHud, type GameState } from "./game";
+import { addDays, addTask, cancelTasks, now, tasksLeft, withHud, type GameState } from "./game";
 import { dayOf, type Universe, type World } from "./universe";
 import { POWERS, authorityOf, warningOf, type Authority } from "./law";
 import { starportOf } from "./starport";
@@ -152,6 +152,38 @@ export function marqueAnswer(g: GameState): GameState | null {
     : { ...g, ship: { ...ship, marqueTried: { ...ship.marqueTried, [a.issuer]: a.due } } };
   const line = a.line;
   return withHud({ ...next, ship: { ...next.ship, log: [`${a.due} ${line}`, ...(next.ship.log ?? [])].slice(0, 500) } }, [line], true);
+}
+
+/** The game hours until a letter asked for is answered (0 if it is due, held back by Jump Space), or null if none is. */
+export function marqueWait(g: GameState): number | null {
+  const a = g.ship.marqueAsked;
+  if (!a) return null;
+  const n = now(g);
+  return Math.max(0, a.dueH - (dayOf(n.date) * 24 + n.hour));
+}
+
+/**
+ * A letter asked for under 0.1.10, when the answer was a task that held the ship in port: made an answer to come
+ * (marqueAnswer) at the same hour, the task dropped so she can leave, and the letter (if granted) held back till then.
+ * Null if there is no such task.
+ */
+export function oldMarqueAsk(g: GameState): GameState | null {
+  const b = g.ship.busy;
+  const t = b && tasksLeft(b).find((k) => k.label === SEEKING && k.left > 0);
+  if (!t) return null;
+  const sp = (t.log ?? "").indexOf(" "), asked = sp > 0 ? t.log!.slice(0, sp) : g.date, line = sp > 0 ? t.log!.slice(sp + 1) : "";
+  const ok = / granted us a letter of marque/.test(line);
+  const m = g.ship.marque;
+  const issuer = ok && m ? m.issuer : Object.entries(g.ship.marqueTried ?? {}).find(([, d]) => d === asked)?.[0];
+  const dropped = cancelTasks(g, (k) => k === b!.tasks.find((x) => x.label === SEEKING && x.startH === t.startH));
+  if (!issuer || !line) return dropped;
+  const n = now(g), dueH = dayOf(n.date) * 24 + n.hour + t.left, due = addDays(n.date, Math.floor((n.hour + t.left) / 24));
+  const { marque: _m, marqueTried, ...ship } = dropped.ship;
+  const tried = { ...marqueTried };
+  if (!ok) delete tried[issuer];
+  const marqueAsked: MarqueAsk = { issuer, name: ok && m ? m.name : powerName(issuer), against: ok && m ? m.against : [...(ENEMIES[issuer] ?? [])],
+    at: g.at, asked, due, dueH, ok, line };
+  return { ...dropped, ship: { ...ship, ...(ok || !m ? {} : { marque: m }), ...(Object.keys(tried).length ? { marqueTried: tried } : {}), marqueAsked } };
 }
 
 /** Whose a contact is: a lane trader's home world's power, else the power whose system she is met in. */

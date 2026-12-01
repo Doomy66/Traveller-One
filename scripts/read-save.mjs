@@ -146,8 +146,15 @@ rmSync(copy, { recursive: true, force: true });
 // ---- Out ------------------------------------------------------------------------------------------------------
 mkdirSync(out, { recursive: true });
 const data = {};
+// Each page origin keeps its own localStorage (the built app's file://, the dev run's Vite address): the one given
+// with --origin, else whichever wrote its game last.
+const games = [...newest.entries()].filter(([k, x]) => k.endsWith("traveller1.game") && x.v).sort((a, b) => b[1].seq - a[1].seq);
+const want = opt("origin", null);
+const pick = (want ? games.find(([k]) => k.includes(want)) : games[0])?.[0];
+const prefix = pick ? pick.slice(0, pick.length - "traveller1.game".length) : "";
+if (flag("origins")) { for (const [k] of games) console.log(k.slice(0, k.length - "traveller1.game".length).replace(/[^\x20-\x7e]/g, "")); process.exit(0); }
 for (const key of KEYS) {
-  const hit = [...newest.entries()].find(([k, x]) => k.endsWith(key) && x.v);
+  const hit = [...newest.entries()].find(([k, x]) => k === prefix + key && x.v);
   if (!hit) continue;
   data[key] = text(hit[1].v);
   let pretty = data[key];

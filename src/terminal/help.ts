@@ -138,6 +138,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "trade", title: "Making money: Broker", html: `
       <ul>
+        <li>The console's chair goes to a steward, administrator, officer or captain, else the best at Broker among
+        those with no console of their own (not a gunner or a marine, nor anyone the Admin console takes).</li>
         <li><b>Market:</b> what the supplier here sells and at what price, and what each good should fetch at the
         best markets nearby, or on the way along your plotted route. Pick the tons with the slider; the Buy button
         shows the cost. Your cargo is listed below, with what it would sell for here.</li>

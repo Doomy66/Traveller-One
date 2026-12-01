@@ -107,7 +107,7 @@ export interface Law {
   pri: number;
   since?: string;
   advisory?: { dm: number; until: string };
-  warning?: { until: string; why: string; violence: number; /** For an attack a letter of marque covered (marque.ts). */ marque?: boolean };
+  warning?: { until: string; why: string; violence: number; /** For an attack a letter of marque covered (marque.ts), and whose letter. */ marque?: boolean; marqueBy?: string };
   /** The latest bounty on "any proven pirate", Cr. */
   bounty?: number;
   /** Ships sent to hunt the pirates: how many tons, until when, and from where they search (hex, and its name). */
@@ -209,8 +209,9 @@ export interface Attack {
   named: boolean;
   /** The Circumstance DM (p70): -4 nobody harmed, only cargo taken, up to +4 significant casualties. */
   circumstance: number;
-  /** A letter of marque covered it (marque.ts): the Warning says so, for the court. */
+  /** A letter of marque covered it (marque.ts): the Warning says so, for the court; and whose letter it was. */
   marque?: boolean;
+  marqueBy?: string;
   /** Parsecs from the last attack, if there was one. */
   parsecs?: number;
   /** The Law Level of the world whose system it was in, for its government's response (Companion p144). */
@@ -232,7 +233,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     const months = d3(r) + 3, until = addDays(g.date, months * MONTH);
     const violence = Math.max(law.warning?.violence ?? -4, a.circumstance);
     law.warning = { until: law.warning && dayOf(law.warning.until) > dayOf(until) ? law.warning.until : until, why: `the attack on the ${a.victim} at ${a.where}`, violence,
-      ...((a.marque && (law.warning?.marque ?? true)) ? { marque: true } : {}) };
+      ...((a.marque && (law.warning?.marque ?? true)) ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) };
     lines.push(`The attack is known (${how}), and our transponder named us: a Warning on ${their} watch lists, for ${months} months. Its ports will try to arrest us; its patrols will try to stop us.`);
     // The world's own government answers it too (Companion p144): its reach past this authority's space.
     const wr = worldResponse(g, a, law);
@@ -347,7 +348,7 @@ export function treatyBetween(a: World, b: World): boolean {
 /**
  * Wanted at a world by another authority (Companion p144): its Warning still out, its world's extradition request
  * reaching this far, and a treaty between the two worlds. The world whose court asks for us, its Law Level, and the
- * Warning. Null if not.
+ * Warning. Null if not. A power never gives up a ship for an attack its own letter of marque covered (marque.ts).
  */
 export function extraditionAt(g: GameState, w: World, u: Universe): { from: World; level: number; warning: NonNullable<Law["warning"]> } | null {
   const here = authorityOf(w, u).id;
@@ -355,6 +356,7 @@ export function extraditionAt(g: GameState, w: World, u: Universe): { from: Worl
     if (id === here) continue;
     const l = lawNow(g, id), want = l.wanted, from = want ? u.byHex.get(want.at) : undefined;
     if (!l.warning || !want || !from || from.at === w.at) continue;
+    if (l.warning.marque && here === (l.warning.marqueBy ?? g.ship.marque?.issuer)) continue;
     if (parsecsApart(from, w) <= want.parsecs && treatyBetween(from, w)) return { from, level: want.level, warning: l.warning };
   }
   return null;

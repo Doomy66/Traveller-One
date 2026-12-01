@@ -1,5 +1,5 @@
 import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED } from "../shared/skills";
-import { marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
+import { marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, oldMarqueAsk, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
@@ -735,7 +735,7 @@ function standDown(g: GameState): GameState {
     // Reported to whoever's space it happened in (law.ts): the last attack in their space, for "moving on".
     const auth = authorityOf(here, u), last = lawNow(after, auth).lastAttack, lastAt = last ? u.byHex.get(last.at) : undefined;
     const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: `${them.type} ${them.name}`,
-      survived, distress, witnesses, named: !after.ship.dark, circumstance: attackCircumstance(c), ...(c.marque ? { marque: true } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
+      survived, distress, witnesses, named: !after.ship.dark, circumstance: attackCircumstance(c), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
       lawLevel: here.profile.law });
     after = { ...r.g, ship: { ...r.g.ship, log: [...r.lines.map((l) => `${after.date} ${l}`).reverse(), ...(r.g.ship.log ?? [])].slice(0, 500) } };
   }
@@ -1078,13 +1078,26 @@ function piloting(): () => void {
       if (samePlace(trip.to, to, bodies)) return "";
       // Mid-docking or landing (a short hop to a berth), not keeping station on a ship or closing on her.
       if (trip.km < LOCAL_KM && !trip.escort && !trip.path) return `<button type="button" class="act" disabled title="Docking or landing: wait until it's done">${label}</button>`;
-      return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${placeAttrs(to)}>${label} · ${travelLabel(changeCourse(trip, to, system, bodies).hours)}</button>`;
+      return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}${placeAttrs(to)}>${label} · ${travelLabel(changeCourse(trip, to, system, bodies).hours)}</button>`;
     }
     if (samePlace(loc, to, bodies)) return "";
     if (g.ship.court && !trip) return `<button type="button" class="act" disabled title="The court must be heard first">${label}</button>`;
     if (holdsShip(g)) return `<button type="button" class="act" disabled title="Busy: ${esc(busyText(g))}">${label}</button>`;
     const hours = tripHours(loc, to, system, bodies);
     return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}${placeAttrs(to)}>${label} · ${travelLabel(hours)}</button>`;
+  };
+  /**
+   * Under way inside a jump shadow, and not already bound out of them: out to the nearest clear point from where the
+   * ship is now, killing her speed first like any change of course.
+   */
+  const clearUnderWay = (): string => {
+    if (!trip || trip.to.mode === "clear") return "";
+    const end = positionOf(trip.to, system, bodies), endClear = clearFrom(system, bodies, end.x, end.y);
+    if (!endClear.inside.length && !endClear.insideStar) return "";
+    const p = shipNow(), c = clearFrom(system, bodies, p.x, p.y);
+    if (!c.inside.length && !c.insideStar) return "";
+    const b = nearestBody(c.x, c.y, bodies).body;
+    return go({ mode: "space", body: b.key, x: c.x, y: c.y, rel: { x: c.x - b.x, y: c.y - b.y } }, "Travel clear of the jump shadows");
   };
   /** Landing in the wilds: where, on the button (read back by the handler below). */
   const placeAttrs = (to: Location) => `${to.site ? ` data-site="${to.site}"` : ""}${to.spot ? ` data-sx="${to.spot.x}" data-sy="${to.spot.y}" data-st="${to.spot.target}"${to.spot.base ? ` data-sb="1"` : ""}` : ""}`;
@@ -1208,6 +1221,7 @@ function piloting(): () => void {
     <dl><dt>Arrives</dt><dd>${whenOf(later(g, trip.hours))}</dd><dt>To go</dt><dd id="eta"></dd></dl>
     <p class="note">The bridge HUD can fast-forward to arrival. To change course, pick somewhere else: the ship kills its speed first, so the times include that.</p>
     ${trip.km >= LOCAL_KM && trip.from.mode !== "space" ? go(trip.from, `Turn back: ${esc(destination(trip.from, bodies))}`) : ""}
+    ${clearUnderWay()}
     ${highport ? go({ mode: "docked", body: "highport" }, `Dock at ${esc(highport.name)}`) : ""}
     ${main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : ""}
     ${baseDocks()}` : [
@@ -3424,7 +3438,7 @@ function office(): () => void {
         ${FILL_ORDER.map((st) => row(st, station(st).label, false)).join("")}
         ${spares.map((x) => row(x.seat, x.label, true)).join("")}</table>`;
     })()}
-    <details class="why how"><summary>How this works</summary><p class="note">Automatic puts the best of a console's own post at it, among those not sat elsewhere. Sensors, with no sensor operator aboard, goes to the best free hand trained in Electronics (sensors) who has no console of their own, and only then to a gunner or a marine. A spare console is empty until someone is put at it, and then works as the console for their role (a second pilot's is a Piloting console): its screen lights, the station's badge goes on the chair, and clicking it opens the station. Anyone can be put at any console. Seating is for show: the checks (the jump plot, the jump drive, docking and landing, the duties in a fight) are made by the best of each post's holders, else the best aboard, wherever they sit. "At its work" is the console's skill plus the characteristic DM that goes with it (untrained is −3): Pilot and DEX, Astrogation and EDU, Engineer (j-drive) and EDU, Electronics (sensors) and INT, Broker and EDU or SOC, Admin and EDU.</p>
+    <details class="why how"><summary>How this works</summary><p class="note">Automatic puts the best of a console's own post at it, among those not sat elsewhere. Sensors, with no sensor operator aboard, goes to the best free hand trained in Electronics (sensors) who has no console of their own, and only then to a gunner or a marine. Broker, with no steward, administrator, officer or captain free, goes to the best free hand trained in Broker who isn't a gunner, a marine or someone the Admin console takes. A spare console is empty until someone is put at it, and then works as the console for their role (a second pilot's is a Piloting console): its screen lights, the station's badge goes on the chair, and clicking it opens the station. Anyone can be put at any console. Seating is for show: the checks (the jump plot, the jump drive, docking and landing, the duties in a fight) are made by the best of each post's holders, else the best aboard, wherever they sit. "At its work" is the console's skill plus the characteristic DM that goes with it (untrained is −3): Pilot and DEX, Astrogation and EDU, Engineer (j-drive) and EDU, Electronics (sensors) and INT, Broker and EDU or SOC, Admin and EDU.</p>
     <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p></details>
     <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>
     </div>
@@ -4827,6 +4841,8 @@ const upkeep = () => {
   const laid = parkedUpkeep(game);
   if (laid) { game = laid; writeGame(laid); return; }
   // A letter of marque asked for (marque.ts): its answer, once the time has come.
+  const moved = oldMarqueAsk(game);
+  if (moved) { game = moved; writeGame(moved); return; }
   const answer = marqueAnswer(game);
   if (answer) { game = answer; writeGame(answer); return; }
   if (autoPayMaintenance(game)) return;
@@ -4856,7 +4872,7 @@ const healTick = () => {
 
 /** A wounded member's state, for the crew list: what's left of STR, DEX and END. */
 /** A crew member away as a prize crew (marque.ts), for the crew list. */
-const awayText = (m: CrewMember) => (m.away ? `<span class="m">aboard the prize ${esc(m.away)}: off the bridge and out of fights until she is delivered</span>` : "")
+const awayText = (m: CrewMember) => (m.away ? ` <span class="soon" title="Away: aboard the prize ${esc(m.away)}">&#x26F5; away</span><span class="m">aboard the prize ${esc(m.away)}: off the bridge and out of fights until she is delivered</span>` : "")
   + (m.refusing ? `<span class="m loss">wants to leave (since ${esc(m.refusing)}) but can't be paid out: refusing duty, on full pay</span>` : "");
 
 const woundText = (m: CrewMember) => {

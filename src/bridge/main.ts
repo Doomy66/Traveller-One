@@ -23,6 +23,8 @@ import { fetchGameSectors, loadUniverse, subsectorOfWorld, systemOfWorld, growGa
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults, overhauling } from "../shared/upkeep";
+import { marqueWait } from "../shared/marque";
+import { hoursText } from "../shared/rules";
 import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS, loanParked } from "../shared/game";
 import { onGame, startState, sectorMissing, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, busyStations, NEW_GAME_KEY, GAME_KEY, type GameState } from "../shared/game";
 import { surfaceWorker } from "./world";
@@ -702,6 +704,11 @@ async function main(): Promise<void> {
         body += `<div class="trip">Refining fuel · <b>${hms(rh)}</b> to go
           ${t || j ? "" : `<button type="button" id="ffrefine" title="Wait here until it is all refined, fast-forwarded">&#x23E9;</button>`}</div>`;
       }
+      // A letter of marque asked for (marque.ts): how long until the answer, which only comes out of Jump Space.
+      const mw = marqueWait(g);
+      if (mw !== null) body += `<div class="trip">Letter of marque from ${g.ship.marqueAsked!.name} · ${mw > 0 ? `answer by ${g.ship.marqueAsked!.due}, in <b>${hoursText(mw)}</b>` : "answer on leaving Jump Space"}</div>`;
+      // Prizes in company (marque.ts); who is aboard her shows on the crew page.
+      for (const p of g.ship.prizes ?? []) body += `<div class="trip">&#x26F5; Prize in company · ${p.name} (${p.type})</div>`;
       // Traffic in sensor range (shared/traffic.ts).
       if (sensorCount && !j) body += `<div class="trip">Sensors · ${sensorCount} contact${sensorCount === 1 ? "" : "s"} within 50,000 km</div>`;
       // A fight: red alert, who and how far, until it is stood down at Sensors.
