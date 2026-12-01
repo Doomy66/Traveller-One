@@ -162,7 +162,10 @@ export function roomsFor(n: Record<Passage, number>, inHold = 0): number {
 
 export function berthsOf(g: GameState, crew: readonly CrewMember[]): Berths {
   const n = aboard(g);
-  const crewRooms = Math.ceil(crew.length / (SHIP.doubleOccupancy ? 2 : 1));
+  // The design's marines live in its barracks, not the staterooms (ship.ts: as many as it carries).
+  const barracks = SHIP.crew.find((c) => c.role === "marine")?.count ?? 0;
+  const inBarracks = Math.min(barracks, crew.filter((m) => m.post === "marine").length);
+  const crewRooms = Math.ceil((crew.length - inBarracks) / (SHIP.doubleOccupancy ? 2 : 1));
   const passengerRooms = roomsFor(n, basicInHold(g));
   return {
     staterooms: SHIP.staterooms, crewRooms, passengerRooms,

@@ -5,8 +5,11 @@
  * Letters:
  * - The great powers grant letters against their rivals: the Imperium against the Zhodani and the Sword Worlds, the
  *   Sword Worlds against the Imperium and the Darrians, the Darrians against the Sword Worlds, the Zhodani against
- *   the Imperium. A letter is asked for at a class A or B starport of the power (Broker): Cr50,000 if granted, an
+ *   the Imperium. A letter is asked for at a class A or B starport of the power (Broker): Cr50,000 on asking, an
  *   Average (8+) Diplomat (SOC or EDU) or Admin (EDU) check, 1D days of seeing the right people. It lasts a year.
+ *   The ship needn't wait in port (the user's word, 1 December 2026): the fee is paid on asking, granted or not, and
+ *   the answer comes at the end of the 1D days wherever she is (out of Jump Space, if she is in it). Nothing is known
+ *   of it until then, and no letter covers anything before it.
  *   A power with a Warning out on the ship won't grant one; refused, the ship can ask again after four weeks.
  * - It covers an attack on a ship whose home is the enemy's (a lane trader's world she comes from, else the world
  *   whose system she is met in), in the enemy's space, with our transponder on (a raider declares herself: p65).
@@ -24,13 +27,13 @@
  *   for the damage she took, and her cargo at what it fetches there. The prize crew come back aboard.
  */
 import { atStarport } from "./bases";
-import { addDays, addTask, withHud, type GameState } from "./game";
+import { addDays, addTask, now, withHud, type GameState } from "./game";
 import { dayOf, type Universe, type World } from "./universe";
 import { POWERS, authorityOf, warningOf, type Authority } from "./law";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
 import { bestHand } from "./skills";
-import { spanD } from "./rules";
+import { spanD, hoursText } from "./rules";
 import { seatsFor } from "./looks";
 import { GOODS } from "./trade/tables";
 
@@ -45,6 +48,15 @@ export const SEEKING = "Seeking a letter of marque";
 export const PRIZE_COURT = "Before the prize court";
 
 export interface Marque { issuer: string; name: string; against: string[]; granted: string; until: string }
+/** A letter asked for, the answer to come: the check is made on asking, and its outcome kept until the game hour `dueH`. */
+export interface MarqueAsk {
+  issuer: string; name: string; against: string[];
+  /** Where and when it was asked, and the day the answer comes. */
+  at: string; asked: string; due: string; dueH: number;
+  ok: boolean;
+  /** The line for the log and the HUD when it comes. */
+  line: string;
+}
 export interface Prize {
   id: string; name: string; type: string; tons: number;
   /** Cr new, and her hull left (0 to 1). */
@@ -93,6 +105,7 @@ export function marqueHere(g: GameState, w: World): { issuer: string; name: stri
   const tried = g.ship.marqueTried?.[auth.id];
   const why = cls !== "A" && cls !== "B" ? "Letters are granted at class A and B starports"
     : marqueNow(g) ? `We hold a letter already, from ${marqueNow(g)!.name}`
+    : g.ship.marqueAsked ? `We have asked ${g.ship.marqueAsked.name} for one already: the answer comes by ${g.ship.marqueAsked.due}`
     : warningOf(g, w) ? `${cap(auth.name)} has a Warning out on us: no letter while it stands`
     : tried && dayOf(g.date) < dayOf(tried) + RETRY_DAYS ? `Refused on ${tried}: ask again from ${addDays(tried, RETRY_DAYS)}`
     : g.ship.credits < MARQUE_FEE ? "Not enough credits for the fee"
@@ -106,7 +119,7 @@ export function marqueHand(crew: readonly CrewMember[]): { who?: CrewMember; ski
   return { ...(h.m ? { who: h.m } : {}), skill: h.skill, dm: h.dm };
 }
 
-/** Ask for a letter of marque here: the check made now, the days it takes as a task; granted, the fee paid. */
+/** Ask for a letter of marque here: the fee paid and the check made now, the answer kept for 1D days (marqueAnswer). */
 export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember[]): GameState {
   const h = marqueHere(g, w);
   if (!h || h.why) throw new Error(h?.why ?? `${w.name}'s government grants no letters of marque.`);
@@ -115,12 +128,30 @@ export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember
   const against = h.against.map(powerName).join(" and ");
   const ok = total >= 8;
   const line = ok
-    ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year: Cr${MARQUE_FEE.toLocaleString()} (${hand.who?.name ?? "the captain"}'s ${hand.skill}, 2D ${a + b} ${hand.dm >= 0 ? "+" : "−"} ${Math.abs(hand.dm)} = ${total} vs 8+).`
+    ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year (${hand.who?.name ?? "the captain"}'s ${hand.skill}, 2D ${a + b} ${hand.dm >= 0 ? "+" : "−"} ${Math.abs(hand.dm)} = ${total} vs 8+).`
     : `${cap(h.name)} refused us a letter of marque (${hand.who?.name ?? "the captain"}'s ${hand.skill}, 2D ${a + b} ${hand.dm >= 0 ? "+" : "−"} ${Math.abs(hand.dm)} = ${total} vs 8+): we may ask again in four weeks.`;
-  const next: GameState = ok
-    ? { ...g, ship: { ...g.ship, credits: g.ship.credits - MARQUE_FEE, marque: { issuer: h.issuer, name: h.name, against: h.against, granted: g.date, until: addDays(g.date, MARQUE_DAYS) } } }
-    : { ...g, ship: { ...g.ship, marqueTried: { ...g.ship.marqueTried, [h.issuer]: g.date } } };
-  return withHud(addTask(next, { label: SEEKING, hours: days * 24, log: `${g.date} ${line}` }), [line], true);
+  const dueH = dayOf(g.date) * 24 + g.hour + days * 24, due = addDays(g.date, Math.floor(g.hour / 24 + days));
+  const asked = `${hand.who?.name ?? "The captain"} asked ${h.name} for a letter of marque against ${against}, Cr${MARQUE_FEE.toLocaleString()} paid: the answer comes in ${hoursText(days * 24)}, by ${due}, wherever we are.`;
+  const marqueAsked: MarqueAsk = { issuer: h.issuer, name: h.name, against: h.against, at: w.at, asked: g.date, due, dueH, ok, line };
+  return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits - MARQUE_FEE, marqueAsked, log: logged(g, asked) } }, [asked], true);
+}
+
+/**
+ * The answer to a letter asked for, once its time has come (out of Jump Space: nothing reaches a ship in it):
+ * granted, the letter from that day; refused, the fee kept and no asking that power again for four weeks. Null if
+ * none is waiting, or not yet.
+ */
+export function marqueAnswer(g: GameState): GameState | null {
+  const a = g.ship.marqueAsked;
+  if (!a || g.ship.jump) return null;
+  const n = now(g);
+  if (dayOf(n.date) * 24 + n.hour < a.dueH) return null;
+  const { marqueAsked: _a, ...ship } = g.ship;
+  const next: GameState = a.ok
+    ? { ...g, ship: { ...ship, marque: { issuer: a.issuer, name: a.name, against: a.against, granted: a.due, until: addDays(a.due, MARQUE_DAYS) } } }
+    : { ...g, ship: { ...ship, marqueTried: { ...ship.marqueTried, [a.issuer]: a.due } } };
+  const line = a.line;
+  return withHud({ ...next, ship: { ...next.ship, log: [`${a.due} ${line}`, ...(next.ship.log ?? [])].slice(0, 500) } }, [line], true);
 }
 
 /** Whose a contact is: a lane trader's home world's power, else the power whose system she is met in. */
@@ -135,6 +166,21 @@ export function coverOf(g: GameState, u: Universe, here: World, c: { fleet?: { f
   if (!m || g.ship.dark) return null;
   const space = authorityOf(here, u).id, owner = ownerOf(c, here, u).id;
   return m.against.includes(space) && m.against.includes(owner) ? { issuer: m.issuer, enemy: owner } : null;
+}
+
+/**
+ * What the letter held makes of a contact, for Sensors: whether it covers an attack on her, and why or why not. Null
+ * with no letter.
+ */
+export function coverText(g: GameState, u: Universe, here: World, c: { fleet?: { from: string } }): { covered: boolean; text: string } | null {
+  const m = marqueNow(g);
+  if (!m) return null;
+  const space = authorityOf(here, u), owner = ownerOf(c, here, u);
+  if (coverOf(g, u, here, c)) return { covered: true, text: `${cap(powers(m.issuer))} letter covers her: she is ${owner.name}'s, in their space.` };
+  const why = g.ship.dark ? "not while we run dark: a raider declares herself"
+    : !m.against.includes(owner.id) ? `she is ${owner.name}'s, and the letter is against ${m.against.map(powerName).join(" and ")}`
+    : `she is ${owner.name}'s, but this is ${space.name}'s space, not theirs`;
+  return { covered: false, text: `Not covered: ${why}. Attacking a lawful ship the letter doesn't cover voids it.` };
 }
 
 /** An attack the letter doesn't cover, on a lawful ship: the letter is void. */

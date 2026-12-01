@@ -29,7 +29,7 @@ export { rolesOf, skillOf };
 const DESIGNER_POSTS: Readonly<Record<string, string>> = {
   captain: "captain", pilot: "pilot", astrogator: "astrogator", engineer: "engineer",
   maintenance: "maintenance", gunner: "gunner", steward: "steward", administrator: "administrator",
-  sensorOperator: "sensor-operator", medic: "medic", officer: "officer",
+  sensorOperator: "sensor-operator", medic: "medic", officer: "officer", marine: "marine",
 };
 
 /** One crew member, as much of the Char-Gen character as the game uses. */
@@ -211,13 +211,13 @@ export function levelFor(m: CrewMember, postId: string): number {
 /**
  * The characteristic that goes with each post's skill in a check: EDU for the
  * technical posts (the game's astrogation, jump-drive and repair checks use
- * it, and the steward's service check, the book's fine meal), DEX for flying and gunnery, SOC for command,
+ * it, and the steward's service check, the book's fine meal), DEX for flying, gunnery and marines, SOC for command,
  * INT for sensors.
  */
 const POST_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
   captain: "SOC", officer: "SOC", pilot: "DEX", "pilot-astrogator": "DEX", astrogator: "EDU",
   "astrogator-engineer": "EDU", engineer: "EDU", maintenance: "EDU", gunner: "DEX",
-  steward: "EDU", administrator: "EDU", "sensor-operator": "INT", medic: "EDU",
+  steward: "EDU", administrator: "EDU", "sensor-operator": "INT", medic: "EDU", marine: "DEX",
 };
 
 /** The characteristic that goes with a post's skill. */

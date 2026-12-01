@@ -151,7 +151,10 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     armed: (design.weapons ?? []).length > 0,
     military: design.military === true,
     militaryCrew,
-    crew: s.crew.map((c) => ({ role: c.role, label: c.label, count: c.count, salary: c.salary })),
+    // The marines or ship's troops the design carries (in barracks), as crew posts to hire at the Core Rulebook's Cr1,000
+    // (p154): Ship-Design counts them as passengers, with no wage.
+    crew: [...s.crew.map((c) => ({ role: c.role, label: c.label, count: c.count, salary: c.salary })),
+      ...(s.marines > 0 ? [{ role: "marine", label: "Marine", count: s.marines, salary: 1_000 }] : [])],
     staterooms: design.staterooms ?? 0,
     doubleOccupancy: design.doubleOccupancy === true,
     lowBerths: design.lowBerths ?? 0,

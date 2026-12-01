@@ -1,5 +1,5 @@
 import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED } from "../shared/skills";
-import { marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
+import { marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
@@ -411,6 +411,14 @@ function startFight(g: GameState, extra: number, how: PirateStart = {}): GameSta
 }
 
 /** Why we can't pick a fight with a contact now, if we can't. */
+/**
+ * A contact's colour on the Piloting map and the Sensors plot: unidentified red, the law blue, one our letter of
+ * marque covers green (marque.ts coverOf), the rest pale.
+ */
+function contactColour(g: GameState, u: Universe, here: World, c: Contact, known: boolean): string {
+  return !known ? "#ff8a7a" : coverOf(g, u, here, c) ? "#7dff8a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff";
+}
+
 function attackBlocked(g: GameState, c: Contact, km: number): string | null {
   if (g.ship.jump) return "In Jump Space";
   if (g.ship.combat) return "Already in a fight";
@@ -1508,7 +1516,7 @@ function piloting(): () => void {
     return contacts.map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
       const known = identified(c, gNow, crew);
-      return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}` : "unidentified", colour: !known ? "#ff8a7a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff" };
+      return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}` : "unidentified", colour: contactColour(gNow, u, here, c, known) };
     });
   };
   return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow, keep: `pilot|${g.at}`,
@@ -2061,9 +2069,11 @@ function comms(): () => void {
     const letter = m ? `<p>We hold <b>${esc(powers(m.issuer))} letter of marque</b> against ${esc(m.against.map(powerName).join(" and "))}, granted ${m.granted}, until ${m.until}.</p>
       <p class="m">It covers attacks on their ships (a lane trader's home world, else the system she is met in) in their space, with our transponder on. Any other attack on a lawful ship voids it.</p>`
       : `<p>We hold no letter of marque.</p>`;
+    const asked = g.ship.marqueAsked;
+    const waiting = asked ? `<p>We asked ${esc(asked.name)} on ${asked.asked} for a letter against ${esc(asked.against.map(powerName).join(" and "))}: the answer comes by ${asked.due}, wherever we are. Until then no letter covers us.</p>` : "";
     const ask = !h ? `<p class="note">${esc(here.name)} answers to ${esc(authorityOf(here, u).name)}, which grants no letters of marque. The Imperium grants them against the Zhodani and the Sword Worlds; the Sword Worlds against the Imperium and the Darrians; the Darrians against the Sword Worlds; the Zhodani against the Imperium.</p>`
       : `<p><button type="button" class="act" id="mq-apply" ${h.why || !atMarket(g) ? `disabled title="${esc(h.why ?? "Dock or land at the starport first")}"` : ""}>Ask ${esc(h.name)} for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
-        <span class="m">Cr${MARQUE_FEE.toLocaleString()} if granted, 1D days; ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}: ${Math.round(chance2D(hand.dm, 8) * 100)}% to be granted</span></p>
+        <span class="m">Cr${MARQUE_FEE.toLocaleString()} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it; ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}: ${Math.round(chance2D(hand.dm, 8) * 100)}% to be granted</span></p>
         ${h.why ? `<p class="note">${esc(h.why)}.</p>` : ""}`;
     const prizeRows = prizes.map((p) => {
       const why = prizeCourtHere(g, here, p), a = prizeAward(p, why ? cargoBase : cargoHere);
@@ -2071,7 +2081,7 @@ function comms(): () => void {
         <td>${p.cargo.length ? esc(p.cargo.map((c) => `${c.tons} t ${c.name}`).join(", ")) : "no cargo"}</td><td class="num">Cr${a.total.toLocaleString()}<span class="m">${why ? "about, at base prices" : "here"}</span></td>
         <td class="num"><button type="button" class="small" data-prizecourt="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Prize court</button></td></tr>`;
     }).join("");
-    return `<h3 class="top">Letters of marque</h3>${letter}${ask}
+    return `<h3 class="top">Letters of marque</h3>${letter}${waiting}${ask}
       <h3>Prizes in company</h3>
       ${prizes.length ? `<table class="trade"><tr><th>Prize</th><th>Cargo</th><th class="num">Award</th><th></th></tr>${prizeRows}</table>` : `<p class="note">None. A merchant that strikes to an attack a letter covers can be taken whole (Piloting, after the fight): two of the crew sail her as the prize crew.</p>`}
       <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and her cargo at what it fetches there, in 1D days. Goods looted under a letter sell openly in its issuer's space. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
@@ -3172,6 +3182,11 @@ function gunnery(): () => void {
         <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known ? ` <span class="m">${esc(c.kind)}</span>` : ""}</p>
         <dl><dt>Range</dt><dd><span data-live="d-range">${band}, ${kmText(km)}</span></dd><dt>Bearing</dt><dd><span data-live="d-bearing">${String(bearing).padStart(3, "0")}°</span></dd>
           <dt>Transponder</dt><dd>${c.transponder ? "on" : "off"}</dd>
+          ${(() => {
+            // Our letter of marque (marque.ts coverText): whether it covers her, once we know whose she is.
+            const cv = coverText(game!, u, here, c);
+            return !cv ? "" : `<dt>Letter</dt><dd>${known ? `<span class="${cv.covered ? "gain" : "loss"}">${esc(cv.text)}</span>` : `<span class="m">Unidentified: no telling whose she is.</span>`}</dd>`;
+          })()}
           ${known ? `<dt>Class</dt><dd>${esc(c.kind)}</dd><dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd><dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}</dl></div>
         ${(() => {
           // What the sensors make of her (scan.ts, Core p160): the detail at this range, and what it shows.
@@ -3203,7 +3218,7 @@ function gunnery(): () => void {
         ${game!.ship.event ? `<p class="note">${esc(game!.ship.event.title)}: waiting at Piloting.</p>` : ""}<button type="button" class="small" id="fight-ok">OK</button></div>` : ""}
       ${detail}
       ${list.length ? `<h3>Ships within 300,000 km</h3><ol class="contacts">${list.map(({ c, km, known }) =>
-        `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${known ? esc(c.name) : "<span class=\"loss\">Unidentified</span>"} <span class="m" data-live="c-${esc(c.id)}">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}
+        `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${known ? esc(c.name) : "<span class=\"loss\">Unidentified</span>"}${known && coverOf(game!, u, here, c) ? ` <span class="gain" title="Our letter of marque covers an attack on her">letter</span>` : ""} <span class="m" data-live="c-${esc(c.id)}">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}
       `;
     // Every couple of seconds only the ranges and bearing move: when nothing else has changed, just those figures
     // are written, in place, so buttons, tooltips and focus survive and a click mid-update isn't lost.
@@ -3226,7 +3241,7 @@ function gunnery(): () => void {
   };
   const plot = mountRangePlot(view, () => inGame() ? relative().map(({ c, dx, dy, known }) => ({
     id: c.id, dx, dy, label: known ? c.name : "?",
-    colour: !known ? "#ff8a7a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff",
+    colour: contactColour(game!, u, here, c, known),
   })) : [], (id) => { gunTarget = id; showSide(id); });
   plot.select(gunTarget);
   showSide(gunTarget);
@@ -4811,6 +4826,9 @@ const upkeep = () => {
   // A ship laid up (fleet.ts): her berthing as it falls due, and the bank taking her past its final demand.
   const laid = parkedUpkeep(game);
   if (laid) { game = laid; writeGame(laid); return; }
+  // A letter of marque asked for (marque.ts): its answer, once the time has come.
+  const answer = marqueAnswer(game);
+  if (answer) { game = answer; writeGame(answer); return; }
   if (autoPayMaintenance(game)) return;
   const next = rollPoorMaintenance(game);
   if (next) { game = next; writeGame(next); }

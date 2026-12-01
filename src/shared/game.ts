@@ -409,6 +409,8 @@ export interface ShipState {
   softwareOff?: string[];
   /** A letter of marque (marque.ts): whose, against whom, until when; when each power last refused one; prizes in company. */
   marque?: import("./marque").Marque;
+  /** A letter asked for, its answer still to come (marque.ts marqueAnswer). */
+  marqueAsked?: import("./marque").MarqueAsk;
   marqueTried?: Record<string, string>;
   prizes?: import("./marque").Prize[];
   /** The ship's name as a pirate (law.ts): where her known attacks put it, -4 (hero-outlaws) to +8, as of a date. */
