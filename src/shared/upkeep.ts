@@ -24,7 +24,7 @@ import { SHIP, type Ship } from "./ship";
 import type { CrewMember } from "./crew";
 import { bestHand, chance as odds, handDMs, skillCheck, UNTRAINED, type DM, type Hand, type Way } from "./skills";
 import { readSettings } from "./settings";
-import { spanD } from "./rules";
+import { spanD, hoursText } from "./rules";
 import { storedCrew } from "./looks";
 import { moraleDM } from "./payroll";
 
@@ -295,11 +295,7 @@ export function sparesFree(g: GameState): number {
   return Math.max(0, round1(g.ship.spares - held));
 }
 
-/** A span of hours, as people say it: "2 hours 47 minutes", "40 minutes". */
-export function hoursText(hours: number): string {
-  const mins = Math.max(1, Math.round(hours * 60)), h = Math.floor(mins / 60), m = mins % 60;
-  return [h ? `${h} hour${h === 1 ? "" : "s"}` : "", m ? `${m} minute${m === 1 ? "" : "s"}` : ""].filter(Boolean).join(" ");
-}
+export { hoursText } from "./rules";
 
 /**
  * The DMs a repair is rolled with, named: the repairer's skill (as it counts for the job) and characteristic, an
@@ -466,10 +462,10 @@ export function replaceAtYard(g: GameState, faultId: string): GameState | null {
   if (!f || !f.destroyed) return null;
   const cost = f.replaceCost ?? 0;
   if (g.ship.credits < cost) return null;
-  const days = 1 + Math.floor(rng(g.ship.crewSeed, faultId, "replace")() * 6);
+  const days = spanD(1, rng(g.ship.crewSeed, faultId, "replace"));
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost } },
     { label: `Replacing the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}`, hours: days * 24, fixFault: faultId, repairing: faultId,
-      log: `${g.date} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: Cr${cost.toLocaleString()}, ${days} day${days === 1 ? "" : "s"}.` });
+      log: `${g.date} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: Cr${cost.toLocaleString()}, ${hoursText(days * 24)}.` });
 }
 
 /** The shipyard's charge for labour, on top of the parts (house rule). */

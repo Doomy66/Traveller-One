@@ -19,7 +19,7 @@ import { progress, fastForwardTrip, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
 import { readSettings } from "./settings";
 import { gameNow, syncPause } from "./clock";
-import { dice } from "./rules";
+import { dice, spanD } from "./rules";
 import type { Fault } from "./upkeep";
 import type { CombatState } from "./combat/engine";
 
@@ -479,8 +479,19 @@ export interface ShipState {
   faults?: Fault[];
   /** Tons of spare parts aboard, in the hold. */
   spares: number;
-  /** A second ship, laid up at a class A starport while this one is flown (fleet.ts). */
-  parked?: import("./fleet").ParkedShip;
+  /** Ships laid up at class A starports while this one is flown (fleet.ts); none, or an empty list, with none. */
+  laidUp?: import("./fleet").ParkedShip[];
+}
+
+type ParkedShip = import("./fleet").ParkedShip;
+/** The ships laid up (fleet.ts). */
+export const laidUp = (s: ShipState): readonly ParkedShip[] => s.laidUp ?? [];
+/** The laid-up ship carrying the mortgage, if one does (only one ship ever does). */
+export const loanParked = (s: ShipState): ParkedShip | undefined => laidUp(s).find((p) => p.loan);
+/** The list with one laid-up ship replaced (null drops her), for the field: undefined once none are left. */
+export function replaceLaidUp(s: ShipState, id: string, p: ParkedShip | null): ParkedShip[] | undefined {
+  const list = laidUp(s).flatMap((x) => (x.id !== id ? [x] : p ? [p] : []));
+  return list.length ? list : undefined;
 }
 
 const KEY = "traveller1.game";
@@ -527,6 +538,10 @@ export function readGame(): GameState | null {
     // Saves from before locations had only "orbit" or "jumpPoint".
     if (!held.loc) ship.loc = held.place === "jumpPoint" ? { mode: "clear", body: "main" } : { mode: "orbit", body: "main" };
     delete (ship as { place?: string }).place;
+    // Saves from when one ship at most was laid up: a list of her, with an id.
+    const one = (held as { parked?: Omit<ParkedShip, "id"> & { id?: string } }).parked;
+    if (one) ship.laidUp = [...(ship.laidUp ?? []), { ...one, id: one.id ?? `${one.name}|${one.since}` }];
+    delete (ship as { parked?: unknown }).parked;
     syncPause(ship.pausedAt);
     // Patrons that shared an id, and the job that took at Nyma (repairs.ts).
     const fixed = repairJobs(ship, s.date, addDays);
@@ -950,19 +965,19 @@ function settle(g: GameState): GameState | null {
   // Customs inspect the ship once it is in: the ship can't leave until they are done, and nothing comes off her (underInspection).
   // Their 1 + 1D hours seeded by the trip: both windows settle it (watchTrips), and an unseeded roll had them write
   // different times, the HUD and the hold on the ship flipping between them.
-  return t.customs ? addTask(arrived, { label: CUSTOMS, hours: 1 + seededD6(t.realStart / 1000)(), ...(t.law?.searchHours ? {} : pending) }) : arrived;
+  return t.customs ? addTask(arrived, { label: CUSTOMS, hours: 1 + spanD(1, seededUnit(t.realStart / 1000)), ...(t.law?.searchHours ? {} : pending) }) : arrived;
 }
 
 /** A dangerous cargo in jump (patrons.ts): 1D hull points on 2D of 2, else 0; seeded by the jump's own seed. */
 function jumpHazard(seed: number): number {
-  const d6 = seededD6(seed);
+  const r = seededUnit(seed), d6 = () => 1 + Math.floor(r() * 6);
   return d6() + d6() === 2 ? d6() : 0;
 }
 
-/** A run of d6 rolls from a seed: the same seed, the same rolls. */
-function seededD6(seed: number): () => number {
+/** A run of numbers from 0 to 1 from a seed: the same seed, the same run. */
+function seededUnit(seed: number): () => number {
   let x = Math.floor(seed * 1_000_003) >>> 0;
-  return () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return 1 + Math.floor((x / 4294967296) * 6); };
+  return () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return x / 4294967296; };
 }
 
 /** Asking round done (patrons.ts): the rumour heard (newest first, 12 kept) and the patron met. */

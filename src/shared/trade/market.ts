@@ -25,7 +25,7 @@ import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "../uni
 import { portOf } from "../bodies";
 import { bodyAt } from "../travel";
 import { addDays, addTask, cancelTasks, inspectionBlock, withHud, type GameState, type Lot } from "../game";
-import { spanD } from "../rules";
+import { spanD, hoursText } from "../rules";
 import { SHIP } from "../ship";
 import { readCrew, serviceRank, type CrewMember } from "../crew";
 import { characteristicDM } from "@chargen/rules/tables";
@@ -65,7 +65,7 @@ function hash(text: string): number {
 export function dice(...parts: (string | number)[]) {
   const r = seededRandom(hash(parts.join("|")));
   const d6 = () => Math.floor(r() * 6) + 1;
-  return { d6, roll: (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0) };
+  return { d6, roll: (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0), random: r };
 }
 
 /** How often each total comes up on 3D: 3 to 18. */
@@ -859,8 +859,8 @@ export function trafficControl(g: GameState, u: Universe): { log: string; hold: 
   const tc = d.roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0);
   if (tc <= 8) return { log: `${here.name} traffic control cleared us straight in.`, hold: 0, customs: false };
   if (tc <= 10) {
-    const hold = Math.max(0.25, Math.round(d.roll(1) / 2 * 4) / 4);
-    const words = hold === 0.25 ? "a quarter of an hour" : hold === 0.5 ? "half an hour" : hold === 0.75 ? "three quarters of an hour" : hold === 1 ? "an hour" : `${hold} hours`;
+    // 1D half-hours, as a span (rules.ts spanD).
+    const hold = spanD(1, d.random) / 2, words = hoursText(hold);
     return { log: `${here.name} traffic control had us hold off the port for a berth, ${words}.`, hold, customs: false };
   }
   if (!portSecurityOf(here).force) return { log: `${here.name} traffic control cleared us straight in.`, hold: 0, customs: false };
@@ -925,8 +925,8 @@ export function berth(g: GameState, u: Universe): GameState | null {
   if (!again && (g.ship.quirks ?? []).includes("blacklisted") && (here.zone === "R" || here.profile.law >= 9)) {
     const d = dice(g.at, g.date, "inspect");
     if (d.roll(2) >= 8) {
-      const days = d.roll(1), fine = d.roll(1) * 5_000;
-      log = [`${g.date} The port authority at ${name} has the ship on its black list: held for ${days} day${days === 1 ? "" : "s"}, or a fine of Cr${fine.toLocaleString()}.`, ...(log ?? [])].slice(0, 500);
+      const days = spanD(1, d.random), fine = d.roll(1) * 5_000;
+      log = [`${g.date} The port authority at ${name} has the ship on its black list: held for ${hoursText(days * 24)}, or a fine of Cr${fine.toLocaleString()}.`, ...(log ?? [])].slice(0, 500);
       next = addTask({ ...next, ship: { ...next.ship, held: { at: g.at, fine }, log } }, { label: HELD, hours: days * 24 });
     }
   }

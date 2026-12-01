@@ -1,10 +1,11 @@
 /**
- * A second ship (the user's rules, 26 November 2026). At a class A starport's yard the crew can buy another ship and
+ * More ships (the user's rules, 26 November 2026). At a class A starport's yard the crew can buy another ship and
  * keep the one they have: she is laid up at that port, where she was berthed, until they come back for her.
  *
- * - Two ships at most: the one flown, and one laid up.
- * - Only one of them may carry a mortgage. With the ship flown still mortgaged, the new one is paid for in full and
- *   the old one keeps the loan, laid up: its payments still fall due. With her paid off, the new ship comes with a
+ * - As many ships as the crew can pay for (the user's word, 1 December 2026: at first two at most): the one flown,
+ *   and the rest laid up, each where she was left.
+ * - Only one of them may carry a mortgage. With any ship still mortgaged, the new one is paid for in full and the
+ *   loan stays where it is: laid up, its payments still fall due. With every ship paid off, the new ship comes with a
  *   mortgage of its own. The crew's pooled ship shares count against whichever ship carries the mortgage; any stake
  *   they have in the paid-off ship (funds.ts paidShares) is bought back from the account, so their shares can go
  *   into the new one.
@@ -26,7 +27,7 @@
  *
  * The 2022 books say nothing of laying a ship up, so all of this is house rule beside the book's berthing (p154).
  */
-import { addDays, addTask, type GameState, type ShipState } from "./game";
+import { addDays, addTask, laidUp, loanParked, replaceLaidUp, type GameState, type ShipState } from "./game";
 import type { Location } from "./travel";
 import { dayOf, parsecs, type Universe, type World } from "./universe";
 import { SHIP, readShipChoice, shipOf } from "./ship";
@@ -54,6 +55,8 @@ export type Vessel = Pick<ShipState, (typeof VESSEL_KEYS)[number]>;
 
 /** A ship laid up at a starport while the crew fly another. */
 export interface ParkedShip {
+  /** Which of the ships laid up she is: her name and when she was laid up. */
+  id: string;
   /** Her name and design (a .ship file's text): the ship choice to fly her again (ship.ts). */
   name: string;
   design: string;
@@ -89,6 +92,12 @@ function withoutVessel(s: ShipState): ShipState {
   return out as unknown as ShipState;
 }
 
+/** The laid-up ship with this id. */
+export function laidUpShip(g: GameState, id: string): ParkedShip | undefined {
+  return laidUp(g.ship).find((p) => p.id === id);
+}
+const NONE = "That ship isn't laid up.";
+
 const logged = (g: GameState, lines: string[]) => [...lines.map((l) => `${g.date} ${l}`), ...(g.ship.log ?? [])].slice(0, 500);
 const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
 
@@ -97,7 +106,7 @@ function layUp(g: GameState, w: World, loan: boolean): ParkedShip {
   const b = g.ship.berth;
   const paid = b && typeof b === "object" && b.at === g.at ? b.until : g.date;
   return {
-    ...(({ name: _n, ...c }) => c)(readShipChoice()), name: SHIP.name, type: SHIP.type,
+    ...(({ name: _n, ...c }) => c)(readShipChoice()), id: `${SHIP.name}|${g.date}|${g.hour.toFixed(3)}`, name: SHIP.name, type: SHIP.type,
     at: g.at, port: w.name, cls: w.uwp.charAt(0).toUpperCase(), loc: g.ship.loc,
     since: g.date, berthUntil: paid, ...(loan ? { loan: true } : {}),
     vessel: { ...vesselOf(g.ship), price: g.ship.price ?? Math.round(SHIP.cost * 1_000_000) },
@@ -129,14 +138,13 @@ export interface SecondShipTerms {
 
 /** What buying this ship and keeping the one flown would take. */
 export function secondShipTerms(g: GameState, yard: Shipyard, l: Listing): SecondShipTerms {
-  const loan = !mortgageState(g).paidOff;
+  const loan = !mortgageState(g).paidOff, onLaid = loan ? loanParked(g.ship) : undefined;
   const stake = loan ? 0 : Object.values(g.ship.paidShares ?? {}).reduce((s, n) => s + n, 0);
   const pay = loan ? l.price : stake * SHARE_CR;
   const why = yard.cls !== "A" ? "Only a class A yard keeps a ship laid up for you."
-    : g.ship.parked ? `Two ships at most: the ${g.ship.parked.type} is already laid up at ${g.ship.parked.port}.`
     : g.ship.repossessed ? "The bank has the ship."
     : noTradeIn(g)
-    ?? (g.ship.credits < pay ? (loan ? `The ${SHIP.type} is still mortgaged, so the new ship must be paid for in full: ${cr(pay)}, and the account holds ${cr(g.ship.credits)}.`
+    ?? (g.ship.credits < pay ? (loan ? `The ${onLaid ? `${onLaid.type} laid up at ${onLaid.port}` : SHIP.type} is still mortgaged, so the new ship must be paid for in full: ${cr(pay)}, and the account holds ${cr(g.ship.credits)}.`
       : `The crew's stake of ${stake} ship share${stake === 1 ? "" : "s"} in the ${SHIP.type} must be bought back first: ${cr(pay)}, and the account holds ${cr(g.ship.credits)}.`) : null);
   return { why, mortgage: !loan, pay, stake };
 }
@@ -148,7 +156,8 @@ export function secondShipTerms(g: GameState, yard: Shipyard, l: Listing): Secon
 export function buySecondShip(g: GameState, w: World, yard: Shipyard, l: Listing): GameState {
   const t = secondShipTerms(g, yard, l);
   if (t.why) throw new Error(t.why);
-  const parked = layUp(g, w, !t.mortgage);
+  // The loan stays where it is: on the ship flown, laid up now, unless a ship laid up before carries it.
+  const parked = layUp(g, w, !t.mortgage && !loanParked(g.ship));
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
   let ship: ShipState = {
     ...withoutVessel(g.ship),
@@ -158,7 +167,7 @@ export function buySecondShip(g: GameState, w: World, yard: Shipyard, l: Listing
     credits: g.ship.credits - t.pay,
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
   };
-  const lines = [`Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for ${cr(l.price)}${t.mortgage ? ", on a mortgage" : ", paid in full"}; the ${SHIP.name} is laid up there${t.mortgage ? "" : ", with the mortgage still on her"}.`];
+  const lines = [`Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for ${cr(l.price)}${t.mortgage ? ", on a mortgage" : ", paid in full"}; the ${SHIP.name} is laid up there${parked.loan ? ", with the mortgage still on her" : ""}.`];
   if (t.mortgage) {
     // The new ship's mortgage, the only one: the old ship is paid off.
     const { mortgageRefi: _r, mortgageCleared: _c, repossessed: _p, ...rest } = ship;
@@ -172,11 +181,11 @@ export function buySecondShip(g: GameState, w: World, yard: Shipyard, l: Listing
       lines.push(`Bought back the crew's stake of ${t.stake} ship share${t.stake === 1 ? "" : "s"} in the ${SHIP.name} for ${cr(t.pay)}: the shares go into the new ship's mortgage.`);
     }
   } else {
-    // The mortgage stays on the old ship, laid up: no skipping out on it, and no hunt (mortgage.ts skipping).
+    // The mortgage stays on a ship laid up: no skipping out on it, and no hunt (mortgage.ts skipping).
     const { skip: _s, hunted: _h, ...rest } = ship;
     ship = rest;
   }
-  return { ...g, ship: { ...ship, parked, log: logged(g, lines.reverse()) } };
+  return { ...g, ship: { ...ship, laidUp: [...laidUp(g.ship), parked], log: logged(g, lines.reverse()) } };
 }
 
 // ---- Taking her back -----------------------------------------------------------
@@ -194,10 +203,10 @@ export interface ReclaimTerms {
   cost: number;
 }
 
-/** What taking the laid-up ship back would take. */
-export function reclaimTerms(g: GameState, w: World): ReclaimTerms {
-  const p = g.ship.parked;
-  if (!p) return { why: "No ship is laid up.", overhaul: false, cost: 0 };
+/** What taking a laid-up ship back would take. */
+export function reclaimTerms(g: GameState, w: World, id: string): ReclaimTerms {
+  const p = laidUpShip(g, id);
+  if (!p) return { why: NONE, overhaul: false, cost: 0 };
   const overhaul = daysLaidUp(g, p) >= LAY_UP_DAYS;
   const cost = overhaul ? Math.round(upkeepOf(g, p) * surchargeAt(g, w)) : 0;
   const why = p.delivery ? `The ${p.type} is on her way to ${p.delivery.port}, due ${p.delivery.due}.`
@@ -210,19 +219,20 @@ export function reclaimTerms(g: GameState, w: World): ReclaimTerms {
  * Take the laid-up ship back and lay the one flown up in her place. Throws if it can't be done. The caller writes
  * it, then her ship choice ({ name, design } of the one laid up before), and reloads the pages.
  */
-export function reclaimShip(g: GameState, w: World): GameState {
-  const p = g.ship.parked;
-  const t = reclaimTerms(g, w);
-  if (!p || t.why) throw new Error(t.why ?? "No ship is laid up.");
+export function reclaimShip(g: GameState, w: World, id: string): GameState {
+  const p = laidUpShip(g, id);
+  const t = reclaimTerms(g, w, id);
+  if (!p || t.why) throw new Error(t.why ?? NONE);
   const days = daysLaidUp(g, p);
-  // The loan goes where it is: with her if she carries it, else it stays on the ship now laid up.
-  const flownLoan = !p.loan && !mortgageState(g).paidOff;
+  // The loan stays where it is: with her if she carries it, on another laid up, else on the ship now laid up.
+  const flownLoan = !loanParked(g.ship) && !mortgageState(g).paidOff;
   const parked = layUp(g, w, flownLoan);
   // Her maintenance dates stood still while she was laid up. Software goes with the crew: any a ship laid up before
   // it did kept aboard her is dropped, so it can't put back what the crew have now.
   const { software: _s, softwareOff: _o, ...kept } = p.vessel as Vessel & Pick<ShipState, "software" | "softwareOff">;
   const vessel = { ...kept, maintDue: addDays(p.vessel.maintDue ?? g.date, days) };
-  let ship: ShipState = { ...withoutVessel(g.ship), ...vessel, loc: p.loc, parked } as ShipState;
+  // The ship flown takes her place in the list.
+  let ship: ShipState = { ...withoutVessel(g.ship), ...vessel, loc: p.loc, laidUp: replaceLaidUp(g.ship, id, parked) } as ShipState;
   if (flownLoan) { const { skip: _s, hunted: _h, ...rest } = ship; ship = rest; }
   const lines = [`Took the ${p.name} back at ${p.port} after ${days} day${days === 1 ? "" : "s"} laid up; the ${SHIP.name} is laid up in her place.`];
   let next: GameState = { ...g, ship };
@@ -237,9 +247,9 @@ export function reclaimShip(g: GameState, w: World): GameState {
 
 // ---- Selling her ---------------------------------------------------------------
 
-/** What the yard gives for the laid-up ship: 75% of her price and refits, less what is owed on her mortgage. */
-export function parkedSale(g: GameState): { value: number; owed: number; net: number } {
-  const p = g.ship.parked;
+/** What the yard gives for a laid-up ship: 75% of her price and refits, less what is owed on her mortgage. */
+export function parkedSale(g: GameState, id: string): { value: number; owed: number; net: number } {
+  const p = laidUpShip(g, id);
   if (!p) return { value: 0, owed: 0, net: 0 };
   const value = Math.round(((p.vessel.price ?? 0) + (p.vessel.refitValue ?? 0)) * 0.75);
   const m = mortgageState(g);
@@ -247,21 +257,21 @@ export function parkedSale(g: GameState): { value: number; owed: number; net: nu
   return { value, owed, net: value - owed };
 }
 
-/** Why the laid-up ship can't be sold now, or null. */
-export function noSale(g: GameState): string | null {
-  const p = g.ship.parked;
-  if (!p) return "No ship is laid up.";
+/** Why a laid-up ship can't be sold now, or null. */
+export function noSale(g: GameState, id: string): string | null {
+  const p = laidUpShip(g, id);
+  if (!p) return NONE;
   if (p.delivery) return `The ${p.type} is on her way to ${p.delivery.port}, due ${p.delivery.due}.`;
   if (!atHerBerth(g, p)) return `The ${p.type} lies at ${p.port}: berth beside her to sell her.`;
-  const s = parkedSale(g);
+  const s = parkedSale(g, id);
   return g.ship.credits + s.net < 0 ? `She fetches ${cr(s.value)} and ${cr(s.owed)} is owed on her: the account is ${cr(-(g.ship.credits + s.net))} short.` : null;
 }
 
-/** Sell the laid-up ship to the yard. Throws if she can't be sold. */
-export function sellParked(g: GameState): GameState {
-  const p = g.ship.parked, why = noSale(g);
-  if (!p || why) throw new Error(why ?? "No ship is laid up.");
-  const s = parkedSale(g);
+/** Sell a laid-up ship to the yard. Throws if she can't be sold. */
+export function sellParked(g: GameState, id: string): GameState {
+  const p = laidUpShip(g, id), why = noSale(g, id);
+  if (!p || why) throw new Error(why ?? NONE);
+  const s = parkedSale(g, id);
   let next: GameState = g;
   let sharesLine = "";
   if (p.loan && s.owed > 0) {
@@ -273,7 +283,7 @@ export function sellParked(g: GameState): GameState {
     next = { ...g, ship: { ...g.ship, mortgageCleared: g.ship.mortgageCleared ?? g.date } };
   }
   // A stake the crew had in her carries over (as with a trade-in): what she fetched went into the account, which pays it.
-  const { parked: _p, ...ship } = next.ship;
+  const ship = { ...next.ship, laidUp: replaceLaidUp(next.ship, id, null) };
   return { ...next, ship: { ...ship, credits: next.ship.credits + s.net, paidShares: addStakes(ship.paidShares, p.vessel.paidShares),
     log: logged(g, [`Sold the ${p.name}, laid up at ${p.port}, for ${cr(s.value)}${s.owed ? `, ${cr(s.owed)} of it to the bank` : ""}.${sharesLine}`]) } };
 }
@@ -310,11 +320,11 @@ function hireDays(g: GameState, p: ParkedShip): number {
   return 1 + ((h >>> 0) % 6);
 }
 
-/** What having the laid-up ship brought here would take: berthed at this class A starport (w). */
-export function deliveryTerms(g: GameState, u: Universe, w: World): DeliveryTerms {
+/** What having a laid-up ship brought here would take: berthed at this class A starport (w). */
+export function deliveryTerms(g: GameState, u: Universe, w: World, id: string): DeliveryTerms {
   const none = { jumps: 0, hire: 0, days: 0, crew: 0, wages: 0, lifeSupport: 0, fuel: 0, fee: 0, cost: 0, due: g.date };
-  const p = g.ship.parked;
-  if (!p) return { why: "No ship is laid up.", ...none };
+  const p = laidUpShip(g, id);
+  if (!p) return { why: NONE, ...none };
   if (p.delivery) return { why: `She is on her way to ${p.delivery.port} already, due ${p.delivery.due}.`, ...none };
   if (!atMarket(g) || starportOf(w.uwp, w.seed).cls !== "A") return { why: "Only a class A starport's yard sends for a ship.", ...none };
   if (g.at === p.at) return { why: `She is laid up here at ${p.port} already.`, ...none };
@@ -339,32 +349,35 @@ export function deliveryTerms(g: GameState, u: Universe, w: World): DeliveryTerm
 }
 
 /** Send for her: paid now, she arrives here on the day due (parkedUpkeep). Throws if it can't be done. */
-export function orderDelivery(g: GameState, u: Universe, w: World): GameState {
-  const p = g.ship.parked, t = deliveryTerms(g, u, w);
-  if (!p || t.why) throw new Error(t.why ?? "No ship is laid up.");
+export function orderDelivery(g: GameState, u: Universe, w: World, id: string): GameState {
+  const p = laidUpShip(g, id), t = deliveryTerms(g, u, w, id);
+  if (!p || t.why) throw new Error(t.why ?? NONE);
   const delivery = { at: g.at, port: w.name, cls: starportOf(w.uwp, w.seed).cls, loc: g.ship.loc, due: t.due };
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - t.cost, parked: { ...p, delivery },
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - t.cost, laidUp: replaceLaidUp(g.ship, id, { ...p, delivery }),
     log: logged(g, [`Sent for the ${p.name}, laid up at ${p.port}: a delivery crew of ${t.crew} brings her here in ${t.jumps} jump${t.jumps === 1 ? "" : "s"}, due ${t.due}. ${cr(t.cost)}.`]) } };
 }
 
 // ---- While she is laid up ------------------------------------------------------
 
 /**
- * The laid-up ship's berthing as it falls due (weekly, for her first BERTH_DAYS), and the bank taking her when the
- * mortgage on her is past its final demand. Null if nothing changed.
+ * Each laid-up ship's berthing as it falls due (weekly, for her first BERTH_DAYS), her arrival with a delivery
+ * crew, and the bank taking her when the mortgage on her is past its final demand. Null if nothing changed.
  */
 export function parkedUpkeep(g: GameState): GameState | null {
-  const p0 = g.ship.parked;
-  if (!p0) return null;
-  // Delivered: here on the day due, laid up as she was (her dates and berthing carry over).
-  const d = p0.delivery;
-  if (d && dayOf(g.date) >= dayOf(d.due)) {
-    const { delivery: _d, ...rest } = p0;
-    const p: ParkedShip = { ...rest, at: d.at, port: d.port, cls: d.cls, loc: d.loc };
-    const g1: GameState = { ...g, ship: { ...g.ship, parked: p, log: logged(g, [`The ${p.name} has arrived at ${d.port} with her delivery crew, laid up there.`]) } };
-    return upkeepParked(g1, p) ?? g1;
+  let next: GameState | null = null;
+  for (const { id } of laidUp(g.ship)) {
+    const now: GameState = next ?? g, p0 = laidUpShip(now, id);
+    if (!p0) continue;
+    // Delivered: here on the day due, laid up as she was (her dates and berthing carry over).
+    const d = p0.delivery;
+    if (d && dayOf(now.date) >= dayOf(d.due)) {
+      const { delivery: _d, ...rest } = p0;
+      const p: ParkedShip = { ...rest, at: d.at, port: d.port, cls: d.cls, loc: d.loc };
+      const g1: GameState = { ...now, ship: { ...now.ship, laidUp: replaceLaidUp(now.ship, id, p), log: logged(now, [`The ${p.name} has arrived at ${d.port} with her delivery crew, laid up there.`]) } };
+      next = upkeepParked(g1, p) ?? g1;
+    } else next = upkeepParked(now, p0) ?? next;
   }
-  return upkeepParked(g, p0);
+  return next;
 }
 
 function upkeepParked(g: GameState, p: ParkedShip): GameState | null {
@@ -374,7 +387,7 @@ function upkeepParked(g: GameState, p: ParkedShip): GameState | null {
       const sale = Math.round(((p.vessel.price ?? 0) + (p.vessel.refitValue ?? 0)) * REPO_SALE);
       const debt = m.principalLeft + m.fees, over = Math.max(0, sale - debt);
       const r = spendShares(g);
-      const { parked: _p, ...ship } = r.state.ship;
+      const ship = { ...r.state.ship, laidUp: replaceLaidUp(r.state.ship, p.id, null) };
       return { ...r.state, ship: { ...ship, credits: ship.credits + over, mortgageCleared: g.date,
         log: logged(g, [`The bank repossessed the ${p.name}, laid up at ${p.port}: sold for ${cr(sale)} against ${cr(debt)} owed${over ? `; ${cr(over)} came back` : ""}${r.spent ? `. The ${r.spent} ship share${r.spent === 1 ? "" : "s"} pooled into her went with her` : ""}.`]) } };
     }
@@ -384,6 +397,6 @@ function upkeepParked(g: GameState, p: ParkedShip): GameState | null {
   while (dayOf(until) <= today && dayOf(until) < end) { until = addDays(until, 7); weeks++; }
   if (!weeks) return null;
   const cost = berthRate(p.at, p.port, p.cls) * weeks;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, parked: { ...p, berthUntil: until },
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, laidUp: replaceLaidUp(g.ship, p.id, { ...p, berthUntil: until }),
     log: cost ? logged(g, [`Berthing for the ${p.name}, laid up at ${p.port}, ${weeks === 1 ? "a week" : `${weeks} weeks`}: ${cr(cost)}.`]) : g.ship.log } };
 }

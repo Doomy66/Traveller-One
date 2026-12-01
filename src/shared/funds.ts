@@ -22,7 +22,7 @@
  * Turning a setting off cashes everyone out; turning it on buys them in, the
  * same as leaving and joining.
  */
-import type { GameState } from "./game";
+import { laidUp, loanParked, type GameState } from "./game";
 import { shareCount, type CrewMember } from "./crew";
 import { readSettings } from "./settings";
 
@@ -91,10 +91,10 @@ export function spendShares(g: GameState, paidOff = false): { state: GameState; 
   return spent ? { state: { ...g, ship: { ...g.ship, pooled, spentShares, ...(paidOff ? { paidShares } : {}) } }, spent } : { state: g, spent: 0 };
 }
 
-/** A crew member's stake in the paid-off ship (ship.paidShares), and in one laid up (fleet.ts), in shares: 0 with none. */
+/** A crew member's stake in the paid-off ship (ship.paidShares), and in those laid up (fleet.ts), in shares: 0 with none. */
 export function stakeOf(g: GameState, m: CrewMember): number {
   const k = memberKey(m);
-  return (g.ship.paidShares?.[k] ?? 0) + (g.ship.parked?.vessel.paidShares?.[k] ?? 0);
+  return (g.ship.paidShares?.[k] ?? 0) + laidUp(g.ship).reduce((s, p) => s + (p.vessel.paidShares?.[k] ?? 0), 0);
 }
 
 /** Two sets of stakes (paidShares) added together. */
@@ -130,7 +130,7 @@ export function canLeave(g: GameState, m: CrewMember, owed = 0): boolean {
 export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidOff: boolean): GameState {
   if (!dead.length) return g;
   const paidShares = { ...(g.ship.paidShares ?? {}) }, pooled = { ...(g.ship.pooled ?? {}) };
-  const p = g.ship.parked, parkedStakes = { ...(p?.vessel.paidShares ?? {}) };
+  const laid = laidUp(g.ship), laidStakes = laid.map((p) => ({ ...(p.vessel.paidShares ?? {}) }));
   let moved = 0, lapsed = 0, units = 0, cr = 0;
   for (const m of dead) {
     const key = memberKey(m), h = pooled[key];
@@ -139,13 +139,12 @@ export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidO
     if (!paidOff) moved += h?.shares ?? 0;
     else lapsed += paidShares[key] ?? 0;
     // A stake in a laid-up ship (fleet.ts) lapses the same way.
-    lapsed += parkedStakes[key] ?? 0;
+    for (const st of laidStakes) { lapsed += st[key] ?? 0; delete st[key]; }
     delete paidShares[key];
-    delete parkedStakes[key];
     if (h) { units += h.units; cr += worth(g, h); delete pooled[key]; }
   }
   // The additional shares go to the ship carrying the loan: a laid-up one when she does (pooledShares, fleet.ts).
-  const onParked = !!p?.loan;
+  const p = loanParked(g.ship), onParked = !!p;
   const names = dead.map((m) => m.name).join(" and ");
   const lines = [
     ...(moved ? [`${g.date} ${names}'s ${moved} pooled ship share${moved === 1 ? "" : "s"} went to ${onParked ? `the ${p!.type} laid up` : "the ship"}'s additional shares.`] : []),
@@ -155,8 +154,8 @@ export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidO
   return {
     ...g, ship: {
       ...g.ship, paidShares, pooled,
-      ...(p ? { parked: { ...p, vessel: { ...p.vessel, paidShares: parkedStakes,
-        ...(moved && onParked ? { extraShares: Math.max(0, Math.round(p.vessel.extraShares ?? 0)) + moved } : {}) } } } : {}),
+      ...(laid.length ? { laidUp: laid.map((x, i) => ({ ...x, vessel: { ...x.vessel, paidShares: laidStakes[i],
+        ...(moved && x.loan ? { extraShares: Math.max(0, Math.round(x.vessel.extraShares ?? 0)) + moved } : {}) } })) } : {}),
       ...(units ? { fundUnits: (g.ship.fundUnits ?? 0) + units } : {}),
       ...(moved && !onParked ? { extraShares: Math.max(0, Math.round(g.ship.extraShares ?? 0)) + moved } : {}),
       ...(lines.length ? { log: [...lines, ...(g.ship.log ?? [])].slice(0, 500) } : {}),
@@ -175,7 +174,7 @@ export function crewPooledShares(g: GameState): number {
  */
 export function pooledShares(g: GameState): number {
   // The additional shares are the mortgaged ship's: a laid-up one's when she carries it (fleet.ts).
-  const extra = g.ship.parked?.loan ? g.ship.parked.vessel.extraShares : g.ship.extraShares;
+  const p = loanParked(g.ship), extra = p ? p.vessel.extraShares : g.ship.extraShares;
   return crewPooledShares(g) + Math.max(0, Math.round(extra ?? 0));
 }
 
@@ -237,8 +236,8 @@ export function syncPooled(g: GameState, crew: readonly CrewMember[], cashedOut?
   // Those with a stake in the paid-off ship who have left take its worth from the account, as much as it holds.
   // A laid-up ship's stakes too (fleet.ts).
   const paidShares = { ...(g.ship.paidShares ?? {}) }, lines: string[] = [];
-  const p = g.ship.parked, parkedStakes = { ...(p?.vessel.paidShares ?? {}) };
-  for (const [stakes, which] of [[paidShares, "the ship"], [parkedStakes, `the ${p?.type ?? "ship"} laid up`]] as const) {
+  const laid = laidUp(g.ship), laidStakes = laid.map((p) => ({ ...(p.vessel.paidShares ?? {}) }));
+  for (const [stakes, which] of [[paidShares, "the ship"] as const, ...laid.map((p, i) => [laidStakes[i]!, `the ${p.type} laid up at ${p.port}`] as const)]) {
     for (const [key, n] of Object.entries(stakes)) {
       if (aboard.has(key)) continue;
       delete stakes[key];
@@ -252,7 +251,7 @@ export function syncPooled(g: GameState, crew: readonly CrewMember[], cashedOut?
   if (!changed) return null;
   const said = [...cashLines, ...lines];
   return { ...g, ship: { ...g.ship, pooled: next, fundUnits: ownUnits, credits, paidShares,
-    ...(p ? { parked: { ...p, vessel: { ...p.vessel, paidShares: parkedStakes } } } : {}),
+    ...(laid.length ? { laidUp: laid.map((p, i) => ({ ...p, vessel: { ...p.vessel, paidShares: laidStakes[i] } })) } : {}),
     ...(said.length ? { log: [...said, ...(g.ship.log ?? [])].slice(0, 500) } : {}) } };
 }
 

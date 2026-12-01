@@ -10,7 +10,7 @@ import { starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { bestFor, handAt, type CrewMember } from "./crew";
 import { chainDM, chance, handDMs, handOf, nobody, type DM, type Hand } from "./skills";
-import { check, describeCheck, d6, spanD, jumpOutcome } from "./rules";
+import { check, describeCheck, d6, spanD, hoursText, jumpOutcome } from "./rules";
 import { addDays, type Jump } from "./game";
 import type { Location } from "./travel";
 
@@ -70,8 +70,8 @@ export function makeJump(u: Universe, from: World, to: World, targetKey: string,
   const jump = check(`Engineer (j-drive) (${hand.name})`, JUMP_TARGET, dms);
   const outcome = jumpOutcome(jump.effect);
   // 148 + 6D hours (CRB), the dice as spans of time rather than whole hours; 1D days more for a jump failed by 1.
-  const late = outcome === "late" ? d6() : 0;
-  const hours = 148 + spanD(6) + late * 24;
+  const late = outcome === "late" ? spanD(1) * 24 : 0;
+  const hours = 148 + spanD(6) + late;
   // The day she comes out, from the hour she jumped (`hour`): from 20:00, 150 hours is a week on, not six days.
   const days = Math.floor((hour + hours) / 24);
   const arrive = addDays(date, days);
@@ -81,7 +81,7 @@ export function makeJump(u: Universe, from: World, to: World, targetKey: string,
     const targets = jumpTargets(u, to, arrive);
     const t = bodyByKey(targets, targetKey) ?? targets[0]!;
     return { hours, arrival: { at: to.at, loc: { mode: "clear", body: targetKey }, outcome, checks,
-      summary: outcome === "late" ? `Misjump, failed by 1: emerged at ${to.name}, on the edge of ${t.name}'s jump shadow, but ${late} day${late === 1 ? "" : "s"} late.`
+      summary: outcome === "late" ? `Misjump, failed by 1: emerged at ${to.name}, on the edge of ${t.name}'s jump shadow, but ${hoursText(late)} late.`
         : `Accurate jump: emerged at ${to.name}, on the edge of ${t.name}'s jump shadow.` } };
   }
   if (outcome === "astray") {

@@ -56,7 +56,7 @@ import { addDays, addTask, fastForwardTo, inspectionBlock, type Court, type Game
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
 import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, periodOf, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
-import { spanD } from "../rules";
+import { spanD, hoursText } from "../rules";
 import { readCrew, handFor, type CrewMember } from "../crew";
 import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
@@ -223,17 +223,18 @@ export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMembe
   const party = searchParty(g, w, crew, names);
   if (!party.length) throw new Error("Nobody to send.");
   const d = dice(w.at, g.date, g.hour.toFixed(3), "streetwise");
-  const tries = party.map((p) => { const roll = d.roll(2), days = d.roll(1); return { ...p, total: roll + p.dm, days, found: roll + p.dm >= 8 }; });
+  // 1D days each, as a span (rules.ts spanD).
+  const tries = party.map((p) => { const roll = d.roll(2), days = spanD(1, d.random); return { ...p, total: roll + p.dm, days, found: roll + p.dm >= 8 }; });
   const finder = tries.filter((t) => t.found).sort((a, b) => a.days - b.days)[0];
   const days = finder ? finder.days : Math.max(...tries.map((t) => t.days));
-  const end = addDays(g.date, days), names2 = tries.map((t) => t.m.name);
+  const end = addDays(g.date, Math.floor(g.hour / 24 + days)), names2 = tries.map((t) => t.m.name);
   const who = finder ? finder.m.name : names2.length > 1 ? `${names2.slice(0, -1).join(", ")} and ${names2.at(-1)}` : names2[0]!;
   const rolls = tries.map((t) => `${tries.length > 1 ? `${t.m.name} ` : ""}${t.total}`).join(", ");
   const kept = { ...(g.ship.supplierTries ?? {}), [triesKey(g, w)]: supplierTries(g, w) + tries.length };
   return addTask({ ...g, ship: { ...g.ship, supplierTries: kept, blackMarket: { at: w.at, via: "crew", found: !!finder, who, ...(finder ? { until: addDays(g.date, 28) } : {}) } } }, {
     label: LOOKING, hours: days * 24,
-    log: finder ? `${end} ${who} found a black-market supplier at ${w.name} after ${days} day${days === 1 ? "" : "s"} asking around (Streetwise ${rolls}; 8 needed).`
-      : `${end} ${who} asked around ${w.name} for ${days} day${days === 1 ? "" : "s"} and found no black market (Streetwise ${rolls}; 8 needed).`,
+    log: finder ? `${end} ${who} found a black-market supplier at ${w.name} after ${hoursText(days * 24)} asking around (Streetwise ${rolls}; 8 needed).`
+      : `${end} ${who} asked around ${w.name} for ${hoursText(days * 24)} and found no black market (Streetwise ${rolls}; 8 needed).`,
   });
 }
 
@@ -521,7 +522,8 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
     else { log.push(`${w.name}'s police checked the ship on approach and weren't satisfied: they are searching it.`); searched = true; }
   }
   if (!searched) return log.length ? { log } : undefined;
-  const hours = customs ? 0 : d.roll(1) + 1;
+  // 1D+1 hours, as a span (rules.ts spanD), not whole hours.
+  const hours = customs ? 0 : spanD(1, d.random) + 1;
   const who = customs ? "Customs" : "The police";
   const r = search(g, w, sec.searchDM + tighter(g, w), d);
   // What the search turns up is known when it is over (game.ts settled), not as it starts.
@@ -694,7 +696,7 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
   const b = talker(g, w, crew, viaFixer), entry = { ...found, cost: Math.round(found.cost * (1 + b.cut)) };
   if (entry.cost > g.ship.credits) throw new Error(`That costs Cr${entry.cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
   const d = dice(w.at, g.date, g.hour.toFixed(3), "doctor", what);
-  const roll = d.roll(2), total = roll + b.dm + entry.dm, effect = total - 8, days = d.roll(1), end = addDays(g.date, days);
+  const roll = d.roll(2), total = roll + b.dm + entry.dm, effect = total - 8, days = spanD(1, d.random), end = addDays(g.date, Math.floor(g.hour / 24 + days));
   const auth = authorityOf(w), law = lawNow(g, auth);
   let next: GameState, line: string;
   if (effect >= 0) {

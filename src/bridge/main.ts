@@ -23,7 +23,7 @@ import { fetchGameSectors, loadUniverse, subsectorOfWorld, systemOfWorld, growGa
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults, overhauling } from "../shared/upkeep";
-import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS } from "../shared/game";
+import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS, loanParked } from "../shared/game";
 import { onGame, startState, sectorMissing, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, busyStations, NEW_GAME_KEY, GAME_KEY, type GameState } from "../shared/game";
 import { surfaceWorker } from "./world";
 import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
@@ -766,7 +766,7 @@ async function main(): Promise<void> {
         // With automatic payment on it goes out without late fees (the bank took it on the day), so none are shown.
         const auto = readSettings().autoPayMortgage;
         // On a ship laid up (fleet.ts), named: its payments fall due all the same.
-        const on = g.ship.parked?.loan ? ` on the ${g.ship.parked.name}` : "";
+        const lp = loanParked(g.ship), on = lp ? ` on the ${lp.name}` : "";
         body += `<div class="pay">Mortgage due${on} <b>Cr${(auto ? mg.owed - mg.fees : mg.owed).toLocaleString()}</b>${auto ? " · paid automatically" : mg.fees ? " with late fees" : ""}
           <button type="button" id="paymortgage" ${mg.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay mortgage</button></div>`;
         if (mg.demandBy) body += `<div class="pay">Final demand: pay by ${mg.demandBy} or lose the ship</div>`;

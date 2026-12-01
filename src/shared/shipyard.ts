@@ -30,7 +30,7 @@ import { seededRandom } from "@chargen/engine/dice";
 import { DESIGNS, SHIP, shipOf, type Ship } from "./ship";
 import { parse, serialise } from "@shipdesign/io/save";
 import { COMPUTERS } from "@shipdesign/rules/index";
-import { addDays, type GameState } from "./game";
+import { addDays, loanParked, type GameState } from "./game";
 import type { World } from "./universe";
 import { mortgageState, MORTGAGE_DAYS, PAYMENT_SHARE, SHARE_CR } from "./mortgage";
 import { crewPooledShares } from "./funds";
@@ -213,8 +213,8 @@ export function noTradeIn(g: GameState): string | null {
  * a second one, and only one ship may carry a mortgage. Null if it can.
  */
 export function secondLoan(g: GameState): string | null {
-  const p = g.ship.parked;
-  return p?.loan && !mortgageState(g).paidOff ? `The ${p.type} laid up at ${p.port} carries the mortgage, and a new ship would need a second: pay it off, sell her or take her back first.` : null;
+  const p = loanParked(g.ship);
+  return p && !mortgageState(g).paidOff ? `The ${p.type} laid up at ${p.port} carries the mortgage, and a new ship would need a second: pay it off, sell her or take her back first.` : null;
 }
 
 /** Why what is in the hold (goods, freight, mail, spare parts) won't move to a new ship, or null if it fits its hold. */
@@ -243,7 +243,7 @@ export function designText(l: Listing): string {
  */
 export function tradeIn(g: GameState): { value: number; owed: number; net: number; shares: number; sharesCr: number } {
   // The mortgage on a laid-up ship (fleet.ts): the one flown owes nothing, and the shares stay with the loan.
-  if (g.ship.parked?.loan) {
+  if (loanParked(g.ship)) {
     const value = Math.round(((g.ship.price ?? Math.round(SHIP.cost * 1_000_000)) + (g.ship.refitValue ?? 0)) * 0.75);
     return { value, owed: 0, net: value, shares: 0, sharesCr: 0 };
   }
@@ -283,8 +283,8 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   // Stakes in a paid-off ship (funds.ts paidShares) carry over: what it fetched went into the account, which pays them out.
   const { mortgageRefi: _r, repossessed: _p, ...ship } = g.ship;
   // The additional shares (Settings) were the old ship's: the new one starts without any.
-  // A ship laid up (fleet.ts) stays: paid off (secondLoan), so the new ship's mortgage is the only one.
-  const next: GameState = { ...g, ship: { ...ship, ...(ship.parked ? { parked: { ...ship.parked, loan: false } } : {}), extraShares: undefined, refitValue: undefined, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
+  // Ships laid up (fleet.ts) stay: paid off (secondLoan), so the new ship's mortgage is the only one.
+  const next: GameState = { ...g, ship: { ...ship, ...(ship.laidUp ? { laidUp: ship.laidUp.map(({ loan: _l, ...p }) => p) } : {}), extraShares: undefined, refitValue: undefined, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date,
     hold: ship.hold.map((x) => (x.kind === "goods" && x.hidden ? (({ hidden: _h, ...rest }) => rest)(x) : x)),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },

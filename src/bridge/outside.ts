@@ -114,10 +114,12 @@ const FALL_FACE = 0.2, FALL_GROUND = 0.62, DESCENT_ALT = 1800, DESCENT_AHEAD = 5
 const LIFT_RISE = 0.3, LIFT_HOVER = 100, LIFT_CLIMB = 3000, LIFT_FORWARD = 6000, LIFT_PITCH = 0.42;
 /**
  * Setting off from the ground for anywhere beyond orbit (the user's word, 1 December 2026): a takeoff seen from the
- * ground, straight up LIFT_HOVER metres and the nose coming up a little, then the trip in space. It plays for TAKEOFF_MS
- * (or TAKEOFF_SHARE of a trip played faster, a fast-forward), only while she is still in the trip's lift-off hour.
+ * ground, straight up LIFT_HOVER metres and the nose coming up a little, then a climb away with the sky fading to
+ * the stars (the user's word, 1 December 2026: the change from air to space was too quick), then the trip in space.
+ * It plays for TAKEOFF_MS (or TAKEOFF_SHARE of a trip played faster, a fast-forward), only while she is still in the
+ * trip's lift-off hour.
  */
-const TAKEOFF_MS = 7000, TAKEOFF_SHARE = 0.4, TAKEOFF_PITCH = 0.22;
+const TAKEOFF_MS = 14000, TAKEOFF_SHARE = 0.5, TAKEOFF_PITCH = 0.22;
 const TURN_MS = 3000;
 const ease = (x: number) => x * x * (3 - 2 * x);
 
@@ -236,10 +238,15 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const v = (v0 - LIFT_RISE) / (1 - LIFT_RISE);
     setDescent(LIFT_HOVER + LIFT_CLIMB * v * v, -LIFT_FORWARD * v * v, -LIFT_PITCH * ease(Math.min(1, v * 2.5)), 0, ease(Math.max(0, (v - 0.25) / 0.75)));
   };
-  /** Straight up off the ground, `u` 0 to 1, then the nose coming up a little as she starts to climb away. */
+  /**
+   * Straight up off the ground, `u` 0 to 1, the nose coming up a little, then climbing away, gathering speed, as the
+   * sky fades to black and the stars, so space takes over from a sky already gone.
+   */
   const takeoffAt = (u: number) => {
-    const up = ease(Math.min(1, u / 0.6)), nose = ease(Math.max(0, (u - 0.45) / 0.55));
-    setDescent(LIFT_HOVER * up + 200 * nose * nose, -500 * nose * nose, -TAKEOFF_PITCH * nose, 0);
+    const part = (a: number, b: number) => Math.min(1, Math.max(0, (u - a) / (b - a)));
+    const up = ease(part(0, 0.25)), nose = ease(part(0.18, 0.4)), v = part(0.35, 1);
+    setDescent(LIFT_HOVER * up + 200 * nose * nose + LIFT_CLIMB * v * v, -500 * nose * nose - LIFT_FORWARD * v * v,
+      -TAKEOFF_PITCH * nose, 0, ease(part(0.45, 0.95)));
   };
   /** The takeoff of a trip from the ground beyond orbit: how far through it (0 to 1), or null once it is over (or none). */
   let takeoff: { key: string; start: number; ms: number } | null = null;

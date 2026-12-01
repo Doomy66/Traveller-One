@@ -30,6 +30,7 @@ import { POWERS, authorityOf, warningOf, type Authority } from "./law";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
 import { bestHand } from "./skills";
+import { spanD } from "./rules";
 import { seatsFor } from "./looks";
 import { GOODS } from "./trade/tables";
 
@@ -65,10 +66,17 @@ export const powers = (id: string) => { const n = powerName(id); return n.endsWi
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const logged = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
 
-function dice(...parts: (string | number)[]) {
+/** Numbers from 0 to 1 for one purpose: the same parts give the same run. */
+function unit(...parts: (string | number)[]) {
   let h = 2166136261;
   for (const ch of parts.join("|")) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return Math.floor((((h ^= h >>> 16) >>> 0) / 4294967296) * 6) + 1; };
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+}
+
+/** D6 rolls for one purpose. */
+function dice(...parts: (string | number)[]) {
+  const r = unit(...parts);
+  return () => Math.floor(r() * 6) + 1;
 }
 
 /** The letter in force, if any. */
@@ -103,7 +111,7 @@ export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember
   const h = marqueHere(g, w);
   if (!h || h.why) throw new Error(h?.why ?? `${w.name}'s government grants no letters of marque.`);
   const d = dice(w.at, g.date, g.hour.toFixed(3), "marque"), hand = marqueHand(crew);
-  const a = d(), b = d(), total = a + b + hand.dm, days = d();
+  const a = d(), b = d(), total = a + b + hand.dm, days = spanD(1, unit(w.at, g.date, g.hour.toFixed(3), "marque days"));
   const against = h.against.map(powerName).join(" and ");
   const ok = total >= 8;
   const line = ok
@@ -197,7 +205,7 @@ export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[]
   const back = crew.map((m) => (p.crew.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
   const line = `${w.name}'s prize court condemned the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
   const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
-  return { g: addTask(next, { label: PRIZE_COURT, hours: dice(p.id, "court")() * 24 }), crew: back };
+  return { g: addTask(next, { label: PRIZE_COURT, hours: spanD(1, unit(p.id, "court")) * 24 }), crew: back };
 }
 
 /** A cargo's worth at base price, for a prize's list (the court pays what it fetches at the port). */

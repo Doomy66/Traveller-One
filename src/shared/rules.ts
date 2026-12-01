@@ -52,3 +52,14 @@ export function spanD(n: number, random: () => number = Math.random): number {
   for (let i = 0; i < n; i++) t += random() * 6;
   return t;
 }
+
+/** A span of hours, as people say it: "40 minutes", "2 hours 47 minutes", "3 days 5 hours". */
+export function hoursText(hours: number): string {
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  if (hours >= 24) {
+    const all = Math.round(hours), d = Math.floor(all / 24), h = all % 24;
+    return [plural(d, "day"), h ? plural(h, "hour") : ""].filter(Boolean).join(" ");
+  }
+  const mins = Math.max(1, Math.round(hours * 60)), h = Math.floor(mins / 60), m = mins % 60;
+  return [h ? plural(h, "hour") : "", m ? plural(m, "minute") : ""].filter(Boolean).join(" ");
+}

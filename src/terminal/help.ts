@@ -157,7 +157,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         you are in the system, and sometimes heard of as a rumour. Each changes the goods, freight, passengers, prices
         or security there, as it says.</li>
         <li><b>Shipyard</b> (class A and B ports): buy another ship, trading this one in, or at a class A yard keep this
-        one laid up there (two ships at most, one mortgage) and take her back or sell her later.</li>
+        one laid up there (as many as you can pay for, one mortgage among them) and take her back or sell her later.</li>
         <li><b>Contacts:</b> on top, ask round the startown for work and rumours (Carouse or Streetwise, 1D hours): a
         rumour, and on a good result a patron with a well-paid job. Rumours are sometimes overheard on arriving, and
         show in gold on the bridge HUD. Market tips are worth DM+4 on that good's price roll at that world for 28 days.
