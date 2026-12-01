@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.8, 2026-12-01
+
+- **Worlds turn to their sun**: seen from space, a world shows the face its sun
+  lights, from its own day and year, seasonal tilt and spin; a tidally locked
+  world keeps its hot face to the sun, so Rhylanor's lit side is the hot one.
+  The sky over landed ground agrees with the world seen from orbit.
+- **The downport's lights** sit at the starport's place on the world, turn with
+  it, and come on only at dusk and by night.
+
 ## 0.1.7, 2026-11-30
 
 - **Boarding by our ship** (Core Rulebook p175, High Guard p125): alongside a
