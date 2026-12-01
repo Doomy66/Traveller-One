@@ -17,11 +17,18 @@
  * - Past the bank's final demand with the mortgage on a laid-up ship, the bank repossesses her where she lies.
  * - Taking her back or selling her: only at her berth, nothing running and no passengers aboard.
  *
+ * - Delivered (the user's rules, 1 December 2026): berthed at a class A starport, the crew can have the yard there send
+ *   a delivery crew to fetch her. 1D days to hire them, then nine days a jump (a week in Jump Space, two in the
+ *   systems either end) by the fewest jumps her drive and the starports' fuel allow. The charge, paid when ordered:
+ *   the wages of those who fly her (captain, pilots, astrogator, engineers) for the days, a month at least; their life
+ *   support for as long; the jumps' fuel at refined prices; and a fee of half the wages and life support for the yard
+ *   (its profit and the crew's passage home). She arrives laid up as she was: her dates and berthing carry over.
+ *
  * The 2022 books say nothing of laying a ship up, so all of this is house rule beside the book's berthing (p154).
  */
 import { addDays, addTask, type GameState, type ShipState } from "./game";
 import type { Location } from "./travel";
-import { dayOf, type World } from "./universe";
+import { dayOf, parsecs, type Universe, type World } from "./universe";
 import { SHIP, readShipChoice, shipOf } from "./ship";
 import { atMarket, berthRate } from "./trade/market";
 import { mortgageState, surchargeAt, MORTGAGE_DAYS, REPO_SALE } from "./mortgage";
@@ -29,6 +36,9 @@ import { spendShares, addStakes, SHARE_CR } from "./funds";
 import { noTradeIn, type Listing, type Shipyard } from "./shipyard";
 import { FAULT_TEXT, LIFE_SUPPORT, OVERHAUL_HOURS, PERIOD_DAYS, maintenanceOf, type Fault } from "./upkeep";
 import { storedCrew } from "./looks";
+import { plotFuelledCourse } from "./route";
+import { portFuelOf } from "./refuel";
+import { starportOf } from "./starport";
 
 /** Days a laid-up ship pays berthing for; after that she is in the yard's store. */
 export const BERTH_DAYS = 28;
@@ -63,6 +73,8 @@ export interface ParkedShip {
   loan?: boolean;
   /** Her own state, as she was left. */
   vessel: Vessel;
+  /** On her way to another class A starport with a delivery crew (deliveryTerms): where, and the day she gets there. */
+  delivery?: { at: string; port: string; cls: string; loc: Location; due: string };
 }
 
 function vesselOf(s: ShipState): Vessel {
@@ -97,9 +109,9 @@ export function daysLaidUp(g: GameState, p: ParkedShip): number {
   return Math.max(0, dayOf(g.date) - dayOf(p.since));
 }
 
-/** Whether the ship flown is berthed where the laid-up one lies (the same port, docked or landed alike). */
+/** Whether the ship flown is berthed where the laid-up one lies (the same port, docked or landed alike). Not while she is on her way somewhere. */
 export function atHerBerth(g: GameState, p: ParkedShip): boolean {
-  return g.at === p.at && atMarket(g) && g.ship.loc.mode === p.loc.mode && g.ship.loc.body === p.loc.body;
+  return !p.delivery && g.at === p.at && atMarket(g) && g.ship.loc.mode === p.loc.mode && g.ship.loc.body === p.loc.body;
 }
 
 // ---- Buying a second ship ------------------------------------------------------
@@ -188,7 +200,8 @@ export function reclaimTerms(g: GameState, w: World): ReclaimTerms {
   if (!p) return { why: "No ship is laid up.", overhaul: false, cost: 0 };
   const overhaul = daysLaidUp(g, p) >= LAY_UP_DAYS;
   const cost = overhaul ? Math.round(upkeepOf(g, p) * surchargeAt(g, w)) : 0;
-  const why = !atHerBerth(g, p) ? `The ${p.type} lies at ${p.port}: berth beside her to take her back.`
+  const why = p.delivery ? `The ${p.type} is on her way to ${p.delivery.port}, due ${p.delivery.due}.`
+    : !atHerBerth(g, p) ? `The ${p.type} lies at ${p.port}: berth beside her to take her back.`
     : noTradeIn(g) ?? (g.ship.credits < cost ? `She needs the annual overhaul first, ${cr(cost)}, and the account holds ${cr(g.ship.credits)}.` : null);
   return { why, overhaul, cost };
 }
@@ -238,6 +251,7 @@ export function parkedSale(g: GameState): { value: number; owed: number; net: nu
 export function noSale(g: GameState): string | null {
   const p = g.ship.parked;
   if (!p) return "No ship is laid up.";
+  if (p.delivery) return `The ${p.type} is on her way to ${p.delivery.port}, due ${p.delivery.due}.`;
   if (!atHerBerth(g, p)) return `The ${p.type} lies at ${p.port}: berth beside her to sell her.`;
   const s = parkedSale(g);
   return g.ship.credits + s.net < 0 ? `She fetches ${cr(s.value)} and ${cr(s.owed)} is owed on her: the account is ${cr(-(g.ship.credits + s.net))} short.` : null;
@@ -264,6 +278,75 @@ export function sellParked(g: GameState): GameState {
     log: logged(g, [`Sold the ${p.name}, laid up at ${p.port}, for ${cr(s.value)}${s.owed ? `, ${cr(s.owed)} of it to the bank` : ""}.${sharesLine}`]) } };
 }
 
+// ---- Having her delivered -------------------------------------------------------
+
+/** Days to hire a delivery crew (1D), and the days each jump takes them: a week in Jump Space, two in the systems. */
+export const DAYS_A_JUMP = 9;
+/** The posts a delivery crew fills: those who fly her, not those who serve passengers or fight. */
+const FLYING = new Set(["captain", "pilot", "astrogator", "engineer"]);
+/** Refined fuel, Cr a ton, and the yard's fee on the crew's wages and life support. */
+const FUEL_CR = 500, FEE = 0.5;
+
+export interface DeliveryTerms {
+  /** Why not, or null. */
+  why: string | null;
+  /** The jumps, the days in all (`hire` of them to find the crew), the crew, and the charge, line by line. */
+  jumps: number;
+  hire: number;
+  days: number;
+  crew: number;
+  wages: number;
+  lifeSupport: number;
+  fuel: number;
+  fee: number;
+  cost: number;
+  due: string;
+}
+
+/** A die for the days to hire the crew, the same all day for this ship and this port (the terms shown are those charged). */
+function hireDays(g: GameState, p: ParkedShip): number {
+  let h = 2166136261;
+  for (const ch of `${p.name}|${p.at}|${g.at}|${g.date}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return 1 + ((h >>> 0) % 6);
+}
+
+/** What having the laid-up ship brought here would take: berthed at this class A starport (w). */
+export function deliveryTerms(g: GameState, u: Universe, w: World): DeliveryTerms {
+  const none = { jumps: 0, hire: 0, days: 0, crew: 0, wages: 0, lifeSupport: 0, fuel: 0, fee: 0, cost: 0, due: g.date };
+  const p = g.ship.parked;
+  if (!p) return { why: "No ship is laid up.", ...none };
+  if (p.delivery) return { why: `She is on her way to ${p.delivery.port} already, due ${p.delivery.due}.`, ...none };
+  if (!atMarket(g) || starportOf(w.uwp, w.seed).cls !== "A") return { why: "Only a class A starport's yard sends for a ship.", ...none };
+  if (g.at === p.at) return { why: `She is laid up here at ${p.port} already.`, ...none };
+  const from = u.byHex.get(p.at);
+  const s = shipOf(p.design, p.name, p.military);
+  // The fewest jumps her drive allows, filling up at starports that sell fuel (no skimming for a delivery crew).
+  const plan = { capacity: s.fuelCapacity, start: s.fuelCapacity, perParsec: 0.1 * s.tons, canRefuel: (x: World) => !!portFuelOf(x) };
+  const path = from && s.jump > 0 ? plotFuelledCourse(u, from, w, s.jump, plan) : null;
+  if (!path) return { why: `No course for her from ${p.port} to here: her drive (Jump-${s.jump}) and the starports' fuel on the way don't allow one.`, ...none };
+  const jumps = path.length - 1, hire = hireDays(g, p), days = hire + jumps * DAYS_A_JUMP;
+  const flying = s.crew.filter((c) => FLYING.has(c.role)), crew = flying.reduce((t, c) => t + c.count, 0);
+  // Hired by the month, a month at least, and paid for the days after that.
+  const months = Math.max(1, days / PERIOD_DAYS);
+  const wages = Math.round(flying.reduce((t, c) => t + c.count * c.salary, 0) * months);
+  const lifeSupport = Math.round(crew * LIFE_SUPPORT * months);
+  const parsecsAll = path.slice(1).reduce((t, x, i) => t + parsecs(path[i]!, x), 0);
+  const fuel = Math.round(parsecsAll * 0.1 * s.tons * FUEL_CR);
+  const fee = Math.round((wages + lifeSupport) * FEE);
+  const cost = wages + lifeSupport + fuel + fee;
+  const why = g.ship.credits < cost ? `It costs ${cr(cost)}, and the account holds ${cr(g.ship.credits)}.` : null;
+  return { why, jumps, hire, days, crew, wages, lifeSupport, fuel, fee, cost, due: addDays(g.date, days) };
+}
+
+/** Send for her: paid now, she arrives here on the day due (parkedUpkeep). Throws if it can't be done. */
+export function orderDelivery(g: GameState, u: Universe, w: World): GameState {
+  const p = g.ship.parked, t = deliveryTerms(g, u, w);
+  if (!p || t.why) throw new Error(t.why ?? "No ship is laid up.");
+  const delivery = { at: g.at, port: w.name, cls: starportOf(w.uwp, w.seed).cls, loc: g.ship.loc, due: t.due };
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - t.cost, parked: { ...p, delivery },
+    log: logged(g, [`Sent for the ${p.name}, laid up at ${p.port}: a delivery crew of ${t.crew} brings her here in ${t.jumps} jump${t.jumps === 1 ? "" : "s"}, due ${t.due}. ${cr(t.cost)}.`]) } };
+}
+
 // ---- While she is laid up ------------------------------------------------------
 
 /**
@@ -271,8 +354,20 @@ export function sellParked(g: GameState): GameState {
  * mortgage on her is past its final demand. Null if nothing changed.
  */
 export function parkedUpkeep(g: GameState): GameState | null {
-  const p = g.ship.parked;
-  if (!p) return null;
+  const p0 = g.ship.parked;
+  if (!p0) return null;
+  // Delivered: here on the day due, laid up as she was (her dates and berthing carry over).
+  const d = p0.delivery;
+  if (d && dayOf(g.date) >= dayOf(d.due)) {
+    const { delivery: _d, ...rest } = p0;
+    const p: ParkedShip = { ...rest, at: d.at, port: d.port, cls: d.cls, loc: d.loc };
+    const g1: GameState = { ...g, ship: { ...g.ship, parked: p, log: logged(g, [`The ${p.name} has arrived at ${d.port} with her delivery crew, laid up there.`]) } };
+    return upkeepParked(g1, p) ?? g1;
+  }
+  return upkeepParked(g, p0);
+}
+
+function upkeepParked(g: GameState, p: ParkedShip): GameState | null {
   if (p.loan) {
     const m = mortgageState(g);
     if (m.demandDays !== undefined && m.demandDays < 0) {

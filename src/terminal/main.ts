@@ -16,7 +16,7 @@ import { bodyByKey, isStation, portOf } from "../shared/bodies";
 import { atBaseStation, atStarport, baseAccess, baseWorkDM, basesAt, bodiesFor, dockedBase, navalHospital, SURPLUS_PRICE } from "../shared/bases";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit, secondLoan } from "../shared/shipyard";
-import { secondShipTerms, buySecondShip, reclaimTerms, reclaimShip, parkedSale, noSale, sellParked, parkedUpkeep, daysLaidUp, BERTH_DAYS, LAY_UP_DAYS } from "../shared/fleet";
+import { secondShipTerms, buySecondShip, reclaimTerms, reclaimShip, parkedSale, noSale, sellParked, parkedUpkeep, daysLaidUp, BERTH_DAYS, LAY_UP_DAYS, deliveryTerms, orderDelivery } from "../shared/fleet";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
@@ -2255,9 +2255,19 @@ function comms(): () => void {
         ${laid.loan ? "She carries the mortgage: its payments still fall due." : ""}
         ${days >= LAY_UP_DAYS ? "Taken back now, she goes through the annual overhaul first (two weeks in the yard)." : `Taken back within ${LAY_UP_DAYS - days} day${LAY_UP_DAYS - days === 1 ? "" : "s"}, she flies at once; after that she needs the annual overhaul first.`}
         Her fuel, hold and spares stay aboard her.</p>
-      <p><button type="button" class="act" id="reclaim" ${dis(rt.why)}>Take her back${rt.overhaul ? ` · overhaul ${cr(rt.cost)}` : ""}</button>
+      ${laid.delivery ? `<p>On her way to ${esc(laid.delivery.port)} with a delivery crew: due ${laid.delivery.due}. She arrives laid up as she is now.</p>`
+        : `<p><button type="button" class="act" id="reclaim" ${dis(rt.why)}>Take her back${rt.overhaul ? ` · overhaul ${cr(rt.cost)}` : ""}</button>
         <button type="button" class="small danger" id="sellparked" ${dis(nos)}>Sell her · ${sale.net >= 0 ? "" : "−"}${cr(Math.abs(sale.net))}</button>
-        ${rt.why ? `<span class="m">${esc(rt.why)}</span>` : ""}</p>`;
+        ${rt.why ? `<span class="m">${esc(rt.why)}</span>` : ""}</p>`}
+      ${(() => {
+        // Sending for her (fleet.ts deliveryTerms): from a class A starport she isn't at.
+        if (laid.delivery || g.at === laid.at || !atMarket(g) || starportOf(here.uwp, here.seed).cls !== "A") return "";
+        const dt = deliveryTerms(g, u, here);
+        if (!dt.jumps) return `<p class="m">${esc(dt.why ?? "")}</p>`;
+        return `<p><button type="button" class="act" id="sendfor" ${dis(dt.why)}>Have her brought here · ${cr(dt.cost)}</button>
+          <span class="m">a delivery crew of ${dt.crew}: ${dt.hire} day${dt.hire === 1 ? "" : "s"} to hire them, then ${dt.jumps} jump${dt.jumps === 1 ? "" : "s"}, here ${dt.due}. Wages ${cr(dt.wages)}, life support ${cr(dt.lifeSupport)}, fuel ${cr(dt.fuel)}, the yard's fee ${cr(dt.fee)}.</span>
+          ${dt.why ? `<span class="loss">${esc(dt.why)}</span>` : ""}</p>`;
+      })()}`;
   })() : "";
   if (yard) {
     const ti = tradeIn(g);
@@ -2487,6 +2497,15 @@ function comms(): () => void {
     if (!el || el.disabled) return;
     if (el.id === "yard-load") {
       b.querySelector<HTMLInputElement>("#yard-file")?.click();
+    } else if (el.id === "sendfor") {
+      const p = game!.ship.parked, dt = deliveryTerms(game!, u, here);
+      if (!p || dt.why) return;
+      if (!confirm(`Have the ${p.name} brought here from ${p.port}?
+
+A delivery crew of ${dt.crew} flies her here in ${dt.jumps} jump${dt.jumps === 1 ? "" : "s"}, arriving ${dt.due}. ${cr(dt.cost)} now: wages ${cr(dt.wages)}, life support ${cr(dt.lifeSupport)}, fuel ${cr(dt.fuel)}, the yard's fee ${cr(dt.fee)}.
+
+She stays laid up as she is: her dates and berthing carry over.`)) return;
+      act(() => orderDelivery(game!, u, here));
     } else if (el.id === "reclaim" || el.id === "sellparked") {
       const p = game!.ship.parked;
       if (!p) return;

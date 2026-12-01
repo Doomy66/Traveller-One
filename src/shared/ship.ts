@@ -61,7 +61,7 @@ export interface Ship {
    * the owner chose otherwise (ShipChoice.military). */
   militaryCrew: boolean;
   /** The crew the design calls for, by Ship-Design role, in that column. */
-  crew: { role: string; label: string; count: number }[];
+  crew: { role: string; label: string; count: number; salary: number }[];
   /** Staterooms, whether they are fitted for two, and low berths: for the crew and passengers. */
   staterooms: number;
   doubleOccupancy: boolean;
@@ -151,7 +151,7 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     armed: (design.weapons ?? []).length > 0,
     military: design.military === true,
     militaryCrew,
-    crew: s.crew.map((c) => ({ role: c.role, label: c.label, count: c.count })),
+    crew: s.crew.map((c) => ({ role: c.role, label: c.label, count: c.count, salary: c.salary })),
     staterooms: design.staterooms ?? 0,
     doubleOccupancy: design.doubleOccupancy === true,
     lowBerths: design.lowBerths ?? 0,
