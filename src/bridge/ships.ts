@@ -21,7 +21,7 @@ export interface Ships {
 
 export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): Ships {
   const MAX = 8;
-  const models = new ShipModels(scene);
+  const models = ShipModels.of(scene);
   const glow = (name: string, c: B.Color3) => {
     const m = new B.StandardMaterial(name, scene);
     m.disableLighting = true;

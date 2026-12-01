@@ -29,6 +29,7 @@ import { surfaceWorker } from "./world";
 import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
 import { bodyAt, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, fastForwardTrip } from "../shared/travel";
 import { buildRedAlert } from "./redalert";
+import { buildSparks, sparksFor } from "./sparks";
 import { BAND_NAME } from "../shared/combat/ships";
 import { nearestFirst } from "./space";
 import { buildJumpSpace, JUMP_STYLES } from "./jumpspace";
@@ -578,6 +579,9 @@ async function main(): Promise<void> {
     if (DEV_OLD.has("windows")) (scene.getMaterialByName("hpWindows") as B.StandardMaterial).disableLighting = false;
     // In a fight: the lamps at red alert. And how many ships the sensors hold.
     const redAlert = buildRedAlert(scene, lights);
+    // Hit: the lamps flicker, and the console nearest the damage throws sparks (sparks.ts), as the hit bursts outside.
+    const sparks = buildSparks(scene, consoles);
+    pirateOut.onHitUs((loc, strength) => { redAlert.jolt(strength); sparks.burst(sparksFor(loc), strength); });
     let sensorCount = 0;
 
     const systemFor = outside.systemFor;

@@ -45,6 +45,14 @@ export class ShipModels {
   private loads = new Map<Model, Promise<B.AssetContainer>>();
   constructor(private scene: B.Scene) {}
 
+  /** The scene's one set: the traffic and the ships in a fight share each model's load. */
+  private static shared = new WeakMap<B.Scene, ShipModels>();
+  static of(scene: B.Scene): ShipModels {
+    let m = ShipModels.shared.get(scene);
+    if (!m) { m = new ShipModels(scene); ShipModels.shared.set(scene, m); }
+    return m;
+  }
+
   private load(m: Model): Promise<B.AssetContainer> {
     let p = this.loads.get(m);
     if (!p) { p = B.LoadAssetContainerAsync(`${DIR}Ship_${m}.glb`, this.scene); this.loads.set(m, p); }

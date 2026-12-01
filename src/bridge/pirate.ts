@@ -1,48 +1,88 @@
 import * as B from "@babylonjs/core";
-import type { CombatState } from "../shared/combat/engine";
-import type { Band } from "../shared/combat/ships";
+import type { CombatState, LogLine } from "../shared/combat/engine";
+import { LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Location } from "../shared/combat/ships";
+import { buildBlasts } from "./blasts";
+import { ShipModels, lengthFor, modelFor, type Model, type ShipBody } from "./shipmodels";
 
 /**
- * The pirate ship in a fight, outside the windows, at its true size for the
- * range it is at (docs/design.md, Ship combat). Alongside or within Close
- * (up to 10 km) its hull can be made out: a hull of its type, length from its
- * tonnage, a turret on its back that flashes as it fires, and the glow of its
- * drive while it manoeuvres. At Short range (up to 1,250 km) a ship that size
- * is far too small to see as more than a point of sunlight, and at Medium a
- * faint one; further off it can't be seen at all, only on the sensors.
+ * Their ships in a fight, outside the windows (docs/design.md, Ship combat): every one of theirs still in it, each a
+ * hull for her type (shipmodels.ts), as long as her tonnage makes her, off the bow on a bearing of her own, nearer
+ * the further the band. With her running lights and strobe, the glow of her drive while she manoeuvres, and the
+ * flash of her turret as she fires.
  *
- * The camera sees no further than 20 km, so the point of light is drawn nearer,
- * at a size that keeps it the same few pixels across.
+ * House rule on looks: each is drawn much nearer than she really is (SEEN), so she can be made out at any range;
+ * really, beyond Close a ship is a point of light at best. The bands still read: a ship at Adjacent fills a good part
+ * of a window, one at Distant is a speck with her lamps.
+ *
+ * The fight is played out as its log comes in, a line at a time: our beams reaching out to her and bursting on her
+ * hull when they hit, hers coming in at us and bursting on our own hull ahead of the bridge (and onHitUs, for the
+ * sparks inside), point defence breaking up missiles between us, and a ship of theirs destroyed blowing apart.
  */
 export interface PirateOut {
-  /** The fight now (or none): shows, places and turns the pirate ship. */
+  /** The fight now (or none): shows, places and turns their ships, and plays what has happened since last time. */
   set(c: CombatState | null): void;
-  /** Turn it round the ship as the ship turns (as the traffic turns), so it keeps its place in space. */
+  /** As the traffic's, for outside.ts; their ships keep their bearings off our bow, however the ship turns (placeOf). */
   setAngle(radians: number): void;
+  /** Told as a hit on our ship bursts outside: where a critical hit struck (null for the hull), and how hard (1 to 3). */
+  onHitUs(cb: (loc: Location | null, strength: number) => void): void;
 }
 
-/** How far off it sits in each band (metres): somewhere inside each, nearer the near edge. */
-const DISTANCE: Readonly<Record<Band, number>> = {
-  adjacent: 300, close: 3_000, short: 150_000, medium: 4_000_000, long: 15_000_000, veryLong: 35_000_000, distant: 60_000_000,
+/** How far off each is drawn in each band (metres): nearer than she is (the house rule above), further for each band out. */
+const SEEN: Readonly<Record<Band, number>> = {
+  adjacent: 250, close: 700, short: 1_400, medium: 2_400, long: 3_800, veryLong: 5_500, distant: 7_500,
 };
-/** Beyond this the hull can't be drawn (the camera's far limit) or seen; a point of light stands in. */
-const HULL_LIMIT = 12_000;
-/** How bright the point of light is by band: sunlight off a small hull, fainter with distance. */
-const GLINT: Partial<Record<Band, number>> = { short: 1, medium: 0.35 };
+/** Alongside, docked: this far off, beam on. */
+const ALONGSIDE = 90;
+/** Between one line's fire and the next, as a round's log plays out (ms). */
+const BEAT = 320;
+
+/** Which hull stands in for a ship of a fight's type (shipmodels.ts has them by the traffic's kinds). */
+function modelOfType(type: string, seed: number): Model {
+  const t = type.toLowerCase();
+  if (t.includes("fighter")) return "Spitfire";
+  if (t.includes("corsair")) return "Striker";
+  if (t.includes("scout") || t.includes("courier") || t.includes("x-boat")) return "Omen";
+  if (t.includes("safari") || t.includes("yacht")) return "Pancake";
+  if (t.includes("gazelle") || t.includes("defence boat")) return "Executioner";
+  if (t.includes("corvette") || t.includes("mining")) return "Challenger";
+  if (t.includes("cutter")) return "Dispatcher";
+  if (t.includes("lab")) return "Zenith";
+  if (t.includes("shuttle")) return "Bob";
+  if (/subsidised|liner|hauler|tanker|merchant/.test(t)) return "Imperial";
+  if (t.includes("trader")) return "Insurgent";
+  return modelFor("Unknown", seed);
+}
+
+type FoeState = "fighting" | "disabled" | "destroyed" | "gone";
+/** One of their ships as the fight has her now. */
+interface Seen { key: string; ship: CombatShip; range: Band; docked: boolean; fleeing: boolean; moving: boolean; state: FoeState }
+
+/** Every ship of theirs the fight knows of, in focus, waiting in the wing, or out of it and how. */
+function shipsOf(c: CombatState): Seen[] {
+  const out: Seen[] = [];
+  const focusKey = c.focus ?? "e0";
+  // The one in focus: her outcome is the fight's while she is the last of them.
+  const focusState: FoeState = !c.outcome ? "fighting"
+    : c.outcome === "pirates destroyed" ? "destroyed"
+    : c.outcome === "pirates fled" || c.outcome === "escaped" || c.outcome === "jumped" ? "gone"
+    : c.outcome === "pirates disabled" || c.outcome === "yielded" || c.outcome === "taken" || c.outcome === "boarders repelled" ? "disabled"
+    : "fighting";
+  out.push({ key: focusKey, ship: c.ships.pirate, range: c.range, docked: !!c.docked, fleeing: !!c.fleeing, moving: c.turns.pirate.intent.move !== "hold", state: focusState });
+  for (const p of c.wing ?? []) {
+    out.push({ key: p.key, ship: p.ship, range: p.range, docked: p.docked, fleeing: p.fleeing, moving: p.turn.intent.move !== "hold",
+      // We got away from all of them, or jumped out: none of them is out there now.
+      state: c.outcome === "escaped" || c.outcome === "jumped" ? "gone" : "fighting" });
+  }
+  for (const f of c.fallen ?? []) {
+    out.push({ key: f.key, ship: f.ship, range: c.range, docked: false, fleeing: false, moving: false,
+      state: f.outcome === "pirates destroyed" ? "destroyed" : f.outcome === "pirates fled" ? "gone" : "disabled" });
+  }
+  return out;
+}
 
 export function buildPirate(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): PirateOut {
-  const hullMat = new B.PBRMaterial("pirateHull", scene);
-  hullMat.albedoColor = new B.Color3(0.42, 0.41, 0.4);
-  hullMat.metallic = 0.55;
-  hullMat.roughness = 0.45;
-  hullMat.environmentIntensity = 0.12;
-  // A little light of its own (reflected glow, lit ports), so its shadowed side isn't lost against black space.
-  hullMat.emissiveColor = new B.Color3(0.05, 0.05, 0.055);
-  const trimMat = new B.PBRMaterial("pirateTrim", scene);
-  trimMat.albedoColor = new B.Color3(0.45, 0.08, 0.06);
-  trimMat.metallic = 0.3;
-  trimMat.roughness = 0.6;
-  trimMat.environmentIntensity = 0.1;
+  const models = ShipModels.of(scene);
+  const blasts = buildBlasts(scene, addOutside);
   const glowMat = (name: string, c: B.Color3) => {
     const m = new B.StandardMaterial(name, scene);
     m.disableLighting = true;
@@ -50,169 +90,222 @@ export function buildPirate(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     m.emissiveColor = c;
     return m;
   };
-  const driveMat = glowMat("pirateDrive", new B.Color3(0.22, 0.34, 0.6));
-  const flashMat = glowMat("pirateFlash", new B.Color3(1, 0.35, 0.25));
-  const glintMat = glowMat("pirateGlint", new B.Color3(1, 0.97, 0.9));
-  const portMat = glowMat("piratePorts", new B.Color3(1, 0.78, 0.45));
-  const redMat = glowMat("piratePortLamp", new B.Color3(1, 0.12, 0.08)), greenMat = glowMat("pirateStbdLamp", new B.Color3(0.15, 1, 0.3));
+  const redMat = glowMat("foePortLamp", new B.Color3(1, 0.12, 0.08)), greenMat = glowMat("foeStbdLamp", new B.Color3(0.15, 1, 0.3));
+  const whiteMat = glowMat("foeStrobe", new B.Color3(1, 1, 1)), driveMat = glowMat("foeDrive", new B.Color3(0.45, 0.65, 1));
+  const flashMat = glowMat("foeFlash", new B.Color3(1, 0.45, 0.25));
+  const OUR_BEAM = new B.Color3(0.55, 0.8, 1), THEIR_BEAM = new B.Color3(1, 0.3, 0.15);
+  // A little light on their hulls from our side, so a ship with the sun behind her isn't a black shape on black
+  // (our own glare, the planet's shine): theirs alone, nothing else outside.
+  const fill = new B.DirectionalLight("foeFill", new B.Vector3(0.15, -0.35, 1), scene);
+  fill.intensity = 1.4;
+  fill.diffuse = new B.Color3(0.85, 0.9, 1);
+  fill.specular = new B.Color3(0.3, 0.3, 0.3);
+  const lit: B.AbstractMesh[] = [];
+  fill.includedOnlyMeshes = lit;
+  fill.setEnabled(false);
 
-  const root = new B.TransformNode("pirateShip", scene);
-  root.setEnabled(false);
-  const glint = B.MeshBuilder.CreateSphere("pirateGlint", { diameter: 1, segments: 6 }, scene);
-  glint.material = glintMat;
-  glint.isPickable = false;
-  glint.setEnabled(false);
-  addOutside(glint);
+  /** A ship of theirs outside: her hull once loaded, her lamps, where she is and where she is going. */
+  interface Foe {
+    key: string; root: B.TransformNode; body: ShipBody | null; asked: string; len: number;
+    lamps: { port: B.Mesh; stbd: B.Mesh; strobe: B.Mesh; plume: B.Mesh; flash: B.Mesh };
+    bearing: number; rise: number; dist: number; target: number;
+    flee: boolean; moving: boolean; alongside: boolean; state: FoeState; hideAt: number; flashUntil: number; phase: number;
+  }
+  const foes = new Map<string, Foe>();
+  let fightSeed = -1, seenLog = 0, hitUs: (loc: Location | null, strength: number) => void = () => {};
+  let last = performance.now();
+  /** Effects waiting their turn as a round's log plays out. */
+  let queue: { at: number; run: () => void }[] = [];
 
-  let parts: B.Mesh[] = [], plume: B.Mesh | null = null, flash: B.Mesh | null = null, built = "";
-
-  /** A hull of the pirate's type, its length from its tonnage, nose along +z. */
-  const build = (type: string, tons: number) => {
-    for (const m of parts) m.dispose();
-    parts = [];
-    const len = 9 * Math.cbrt(tons);
-    const box = (w: number, h: number, d: number, x = 0, y = 0, z = 0, mat: B.Material = hullMat) => {
-      const m = B.MeshBuilder.CreateBox("pirateBox", { width: w, height: h, depth: d }, scene);
-      m.position.set(x, y, z);
-      m.material = mat;
-      parts.push(m);
-      return m;
-    };
-    const t = type.toLowerCase();
-    if (t.includes("scout") || t.includes("courier")) {
-      // The Type S wedge: a flat triangle, the drive across its broad stern.
-      const w = B.MeshBuilder.CreateCylinder("pirateWedge", { diameter: len * 1.15, height: len * 0.16, tessellation: 3 }, scene);
-      w.rotation.y = Math.PI / 2;
-      w.scaling.set(1, 1, 0.85);
-      w.material = hullMat;
-      parts.push(w);
-      box(len * 0.18, len * 0.12, len * 0.3, 0, len * 0.1, -len * 0.05);
-      box(len * 0.5, len * 0.05, len * 0.06, 0, 0, -len * 0.3, trimMat);
-    } else if (t.includes("corsair")) {
-      // Long and lean, a sharp nose, fins aft.
-      box(len * 0.22, len * 0.18, len * 0.85);
-      const nose = B.MeshBuilder.CreateCylinder("pirateNose", { diameterTop: 0, diameterBottom: len * 0.24, height: len * 0.3, tessellation: 4 }, scene);
-      nose.rotation.x = Math.PI / 2;
-      nose.rotation.z = Math.PI / 4;
-      nose.position.z = len * 0.57;
-      nose.material = hullMat;
-      parts.push(nose);
-      box(len * 0.7, len * 0.03, len * 0.18, 0, 0, -len * 0.3);
-      box(len * 0.03, len * 0.3, len * 0.18, 0, len * 0.15, -len * 0.33, trimMat);
-      box(len * 0.23, len * 0.02, len * 0.6, 0, len * 0.1, 0, trimMat);
-    } else if (t.includes("safari")) {
-      // A boxy hull under a broad observation dome.
-      box(len * 0.4, len * 0.25, len * 0.8);
-      const dome = B.MeshBuilder.CreateSphere("pirateDome", { diameter: len * 0.32, segments: 10, slice: 0.5 }, scene);
-      dome.position.set(0, len * 0.125, len * 0.15);
-      dome.material = trimMat;
-      parts.push(dome);
-      const nose = B.MeshBuilder.CreateCylinder("pirateNose", { diameterTop: len * 0.12, diameterBottom: len * 0.34, height: len * 0.2, tessellation: 8 }, scene);
-      nose.rotation.x = Math.PI / 2;
-      nose.position.z = len * 0.5;
-      nose.material = hullMat;
-      parts.push(nose);
-    } else {
-      // A trader's lifting body: a broad, flattened fuselage, stub wings, a raised bridge.
-      box(len * 0.32, len * 0.2, len * 0.85);
-      const nose = B.MeshBuilder.CreateCylinder("pirateNose", { diameterTop: len * 0.08, diameterBottom: len * 0.28, height: len * 0.25, tessellation: 6 }, scene);
-      nose.rotation.x = Math.PI / 2;
-      nose.position.z = len * 0.54;
-      nose.scaling.set(1.15, 1, 0.7);
-      nose.material = hullMat;
-      parts.push(nose);
-      box(len * 0.95, len * 0.04, len * 0.3, 0, -len * 0.04, -len * 0.18);
-      box(len * 0.16, len * 0.08, len * 0.2, 0, len * 0.13, len * 0.25);
-      box(len * 0.33, len * 0.03, len * 0.5, 0, len * 0.09, -len * 0.05, trimMat);
+  const sphere = (name: string, mat: B.Material, root: B.TransformNode) => {
+    const m = B.MeshBuilder.CreateSphere(name, { diameter: 1, segments: 6 }, scene);
+    m.material = mat;
+    m.isPickable = false;
+    m.parent = root;
+    addOutside(m);
+    return m;
+  };
+  const foeFor = (s: Seen, k: number): Foe => {
+    let f = foes.get(s.key);
+    if (!f) {
+      const root = new B.TransformNode(`foe-${s.key}`, scene);
+      const lamps = {
+        port: sphere(`foePort-${s.key}`, redMat, root), stbd: sphere(`foeStbd-${s.key}`, greenMat, root),
+        strobe: sphere(`foeStrobe-${s.key}`, whiteMat, root), plume: sphere(`foeDrive-${s.key}`, driveMat, root),
+        flash: sphere(`foeFlash-${s.key}`, flashMat, root),
+      };
+      // A bearing off the bow of her own, from the fight's dice and her place among them: the first 10 to 25 degrees
+      // to one side, the others spread either side of her; a little above the line of the consoles, in the windows.
+      const r = (fightSeed % 1000) / 1000, side = r < 0.5 ? -1 : 1;
+      const spread = k === 0 ? 0 : (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 0.17;
+      const bearing = Math.max(-0.6, Math.min(0.6, side * (0.17 + (r % 0.5) * 0.5) + spread * side));
+      const rise = 0.05 + (((fightSeed >>> 10) + k * 37) % 100) / 100 * 0.1;
+      f = { key: s.key, root, body: null, asked: "", len: lengthFor(s.ship.tons), lamps, bearing, rise,
+        dist: SEEN[s.range], target: SEEN[s.range], flee: false, moving: false, alongside: false, state: "fighting",
+        hideAt: 0, flashUntil: 0, phase: k * 1.7 };
+      foes.set(s.key, f);
     }
-    // Lit ports down each side, and running lights at the beam: red to port, green to starboard.
-    for (const side of [-1, 1]) {
-      for (let k = 0; k < 4; k++) box(len * 0.004, len * 0.02, len * 0.035, side * len * 0.162, len * 0.03, len * (0.25 - k * 0.09), portMat);
-      const lamp = B.MeshBuilder.CreateSphere("pirateLamp", { diameter: len * 0.045, segments: 6 }, scene);
-      lamp.position.set(side * len * 0.45, 0, -len * 0.18);
-      lamp.material = side < 0 ? redMat : greenMat;
-      parts.push(lamp);
+    // Her hull, for her type and tonnage.
+    const asked = `${s.ship.type}|${s.ship.tons}`;
+    if (f.asked !== asked) {
+      f.asked = asked;
+      f.len = lengthFor(s.ship.tons);
+      const foe = f;
+      void models.make(modelOfType(s.ship.type, fightSeed + k), f.len, `foeBody-${s.key}`).then((b) => {
+        if (foe.asked !== asked || foes.get(foe.key) !== foe) { b.dispose(); return; }
+        foe.body?.dispose();
+        foe.body = b;
+        b.root.parent = foe.root;
+        b.root.position.y = -b.size.y / 2;
+        for (const m of b.meshes) { addOutside(m); lit.push(m); }
+        fill.setEnabled(true);
+        const w = b.size.x, ht = b.size.y, l = b.size.z;
+        foe.lamps.port.position.set(-w * 0.5, 0, 0);
+        foe.lamps.stbd.position.set(w * 0.5, 0, 0);
+        foe.lamps.strobe.position.set(0, ht * 0.55, -l * 0.2);
+        foe.lamps.plume.position.set(0, 0, -l * 0.55);
+        foe.lamps.flash.position.set(0, ht * 0.5, l * 0.1);
+      }).catch((err) => console.warn("[pirate] hull", err));
     }
-    // The turret on its back: a squat drum and a barrel, and the flash it fires with.
-    const top = len * 0.13;
-    const drum = B.MeshBuilder.CreateCylinder("pirateTurret", { diameter: len * 0.12, height: len * 0.05, tessellation: 12 }, scene);
-    drum.position.set(0, top, -len * 0.15);
-    drum.material = hullMat;
-    parts.push(drum);
-    box(len * 0.025, len * 0.025, len * 0.14, 0, top + len * 0.01, -len * 0.06);
-    flash = B.MeshBuilder.CreateSphere("pirateFlash", { diameter: len * 0.08, segments: 6 }, scene);
-    flash.position.set(0, top + len * 0.01, len * 0.02);
-    flash.material = flashMat;
-    flash.setEnabled(false);
-    parts.push(flash);
-    plume = B.MeshBuilder.CreateSphere("pirateDrive", { diameter: len * 0.16, segments: 8 }, scene);
-    plume.position.set(0, 0, -len * 0.5);
-    plume.scaling.set(1, 0.55, 1.6);
-    plume.material = driveMat;
-    parts.push(plume);
-    for (const m of parts) { m.parent = root; m.isPickable = false; addOutside(m); }
+    return f;
+  };
+  const clear = () => {
+    for (const f of foes.values()) { f.body?.dispose(); f.root.dispose(); }
+    foes.clear();
+    lit.length = 0;
+    fill.setEnabled(false);
+    queue = [];
   };
 
-  // Where it is: a bearing off the bow and a little above or below, from the fight's dice; how far, eased.
-  let bearing = 0.4, rise = 0.05, dist = DISTANCE.medium, target = DISTANCE.medium;
-  let angle = 0, flee = false, moving = false, alongside = false, shown = false, flashUntil = 0, seenLog = 0;
-  let glintLevel = 0;
-  let last = performance.now();
+  /**
+   * Where a ship of theirs is now, in the scene: on her bearing off our bow. Not turned as the ship turns on her
+   * trip (as the traffic is): in a fight the pilot keeps the enemy ahead, and turned with a trip's heading she sat
+   * astern, out of sight.
+   */
+  const placeOf = (f: Foe) =>
+    new B.Vector3(Math.sin(f.bearing) * Math.cos(f.rise), Math.sin(f.rise), Math.cos(f.bearing) * Math.cos(f.rise)).scale(f.dist);
+  /** Somewhere on her hull, for a hit to burst. */
+  const onHull = (f: Foe) => placeOf(f).add(new B.Vector3((Math.random() - 0.5) * f.len * 0.5, (Math.random() - 0.5) * f.len * 0.15, (Math.random() - 0.5) * f.len * 0.5));
+  /** Somewhere on our own hull ahead of the bridge, in sight through the windows, for a hit on us to burst. */
+  const onUs = () => new B.Vector3((Math.random() - 0.5) * 40, -1 + Math.random() * 7, 30 + Math.random() * 20);
+  /** One of our turrets, above and behind the bridge, port or starboard. */
+  const ourGun = () => new B.Vector3(Math.random() < 0.5 ? -6 : 6, 9, -10);
+  /** A beam's width at its far end: about a pixel and a half wide however far it reaches. */
+  const beamWidth = (far: number) => 0.4 + far * 0.0016;
+
+  /** What a line of the log shows outside, if anything; played `delay` ms from now. Whether it showed anything. */
+  const play = (l: LogLine, delay: number): boolean => {
+    const f = foes.get(l.foe ?? "e0") ?? [...foes.values()][0];
+    if (!f || !l.fx) return false;
+    const at = performance.now() + delay, later = (ms: number, run: () => void) => queue.push({ at: at + ms, run });
+    const text = l.text;
+    const gun = /\b(hits|misses)\b/.test(text) && !/missile|torpedo|warhead|tractor/i.test(text);
+    const struck = (l.fx === "hit") && !/tractor/i.test(text);
+    const dmg = Number(/(\d+) damage/.exec(text)?.[1] ?? 0), size = 0.25 + Math.min(1, dmg / 20) * 0.35;
+    if (l.side === "player" && (l.fx === "hit" || l.fx === "miss") && (gun || struck)) {
+      // Our fire at her: a beam out (wide of her for a miss), and a burst on her hull for a hit.
+      const to = struck ? onHull(f) : placeOf(f).add(new B.Vector3(f.len * (Math.random() < 0.5 ? -1.5 : 1.5), f.len * 0.4, 0)).scale(1.3);
+      if (gun) later(0, () => blasts.beam(ourGun(), to, OUR_BEAM, beamWidth(to.length())));
+      if (struck) later(gun ? 120 : 0, () => blasts.blast(onHull(f), f.len * size));
+      return true;
+    }
+    if (l.side === "pirate" && (l.fx === "hit" || l.fx === "miss") && (gun || struck)) {
+      // Her fire at us: her turret flashes, a beam comes in (past us for a miss), and a hit bursts on our hull.
+      later(0, () => { f.flashUntil = performance.now() + 500; });
+      const to = struck ? onUs() : new B.Vector3((Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 60), 10 + Math.random() * 30, -40);
+      if (gun) later(0, () => blasts.beam(placeOf(f), to, THEIR_BEAM, beamWidth(placeOf(f).length())));
+      if (struck) later(gun ? 120 : 0, () => { blasts.blast(to, 6 + 10 * size); hitUs(null, 1); });
+      return true;
+    }
+    if (l.fx === "crit" && /^Critical hit!|already wrecked/.test(text)) {
+      // A critical hit: on us, a burst nearer the bridge and the console for it showers sparks; on her, a second burst.
+      if (l.side === "player") {
+        const loc = LOCATIONS.find((k) => text.toLowerCase().includes(LOCATION_NAME[k].toLowerCase())) ?? null;
+        later(0, () => { blasts.blast(onUs(), 10); hitUs(loc, 2); });
+      } else later(0, () => blasts.blast(onHull(f), f.len * 0.5));
+      return true;
+    }
+    if (l.fx === "pd" && /break up|shoot down|flings/.test(text)) {
+      // Point defence: missiles bursting between the ships, nearer whoever they were coming at.
+      const target = l.side === "player" ? 0.25 : 0.75;
+      for (let k = 0; k < 3; k++) later(k * 90, () => blasts.blast(placeOf(f).scale(target + (Math.random() - 0.5) * 0.1).add(new B.Vector3((Math.random() - 0.5) * 60, (Math.random() - 0.5) * 30, 0)), 8));
+      return true;
+    }
+    if (l.fx === "end" && l.side === "player" && /hull is gone|blows apart|breaks up/.test(text)) {
+      // Our own ship a wreck: the worst of it inside.
+      later(0, () => { blasts.blast(onUs(), 25, true); hitUs(null, 3); });
+      return true;
+    }
+    return false;
+  };
 
   scene.onBeforeRenderObservable.add(() => {
     const now = performance.now(), dt = (now - last) / 1000;
     last = now;
-    if (!shown) return;
-    // Eased in log distance: a band change plays out over a few seconds, however few frames are drawn.
-    dist *= Math.pow(target / dist, 1 - Math.exp(-dt * 1.2));
-    const c = Math.cos(angle), s = Math.sin(angle);
-    const dir = new B.Vector3(Math.sin(bearing) * Math.cos(rise), Math.sin(rise), Math.cos(bearing) * Math.cos(rise));
-    const turned = new B.Vector3(dir.x * c + dir.z * s, dir.y, -dir.x * s + dir.z * c);
-    const hullSeen = dist <= HULL_LIMIT;
-    root.setEnabled(hullSeen);
-    glint.setEnabled(!hullSeen && glintLevel > 0);
-    if (hullSeen) {
-      root.position.copyFrom(turned.scale(dist));
-      // Nose towards us closing in; away running; alongside, parallel to us.
-      const toUs = Math.atan2(-turned.x, -turned.z);
-      root.rotation.y = alongside ? angle : flee ? toUs + Math.PI : toUs + 0.35;
-      plume?.setEnabled(!alongside && (moving || flee));
-      flash?.setEnabled(now < flashUntil && Math.floor(now / 45) % 2 === 0);
-    } else if (glintLevel > 0) {
-      // Drawn at 15 km, the same few pixels across wherever it really is; it twinkles a little as it tumbles.
-      glint.position.copyFrom(turned.scale(15_000));
-      glint.scaling.setAll(45 * glintLevel * (0.85 + 0.15 * Math.sin(now / 370)));
-      glintMat.emissiveColor.set(glintLevel, glintLevel * 0.97, glintLevel * 0.9);
+    if (queue.length) {
+      const due = queue.filter((q) => q.at <= now);
+      queue = queue.filter((q) => q.at > now);
+      for (const q of due) q.run();
+    }
+    for (const f of foes.values()) {
+      if (f.state === "gone" || (f.state === "destroyed" && now >= f.hideAt)) { f.root.setEnabled(false); continue; }
+      f.root.setEnabled(true);
+      // Eased in log distance: a band change plays out over a few seconds, however few frames are drawn.
+      f.dist *= Math.pow(f.target / f.dist, 1 - Math.exp(-dt * 1.2));
+      const at = placeOf(f);
+      f.root.position.copyFrom(at);
+      // Nose towards us closing in, across our bow holding the range, away running; alongside, parallel to us; a
+      // disabled ship drifts, turning slowly.
+      const toUs = Math.atan2(-at.x, -at.z), across = f.bearing < 0 ? -1 : 1;
+      f.root.rotation.y = f.alongside ? 0
+        : f.state === "disabled" ? toUs + 1.2 + now / 40_000
+        : f.flee ? toUs + Math.PI : f.moving ? toUs + 0.35 * across : toUs + 1.1 * across;
+      const live = f.state === "fighting";
+      // Her lamps at least a pixel or two across however far off she is, so she can be found by them.
+      const lamp = Math.max(f.len * 0.035, f.dist * 0.0022);
+      f.lamps.port.scaling.setAll(lamp); f.lamps.stbd.scaling.setAll(lamp); f.lamps.strobe.scaling.setAll(lamp * 1.2);
+      f.lamps.plume.scaling.set(lamp * 2.5, lamp * 1.6, lamp * 4);
+      f.lamps.port.setEnabled(live); f.lamps.stbd.setEnabled(live);
+      f.lamps.strobe.setEnabled(live && Math.floor((now / 1000 + f.phase) * 1.1) % 2 === 0);
+      f.lamps.plume.setEnabled(live && !f.alongside && (f.moving || f.flee));
+      f.lamps.flash.scaling.setAll(Math.max(f.len * 0.12, f.dist * 0.004));
+      f.lamps.flash.setEnabled(now < f.flashUntil && Math.floor(now / 45) % 2 === 0);
     }
   });
 
   return {
     set(fight) {
-      const pirate = fight?.ships.pirate;
-      shown = !!pirate && fight!.outcome !== "pirates destroyed" && fight!.outcome !== "escaped" && fight!.outcome !== "jumped";
-      if (!shown || !fight || !pirate) { root.setEnabled(false); glint.setEnabled(false); return; }
-      const key = `${fight.seed}|${pirate.type}|${pirate.tons}`;
-      if (key !== built) {
-        built = key;
-        build(pirate.type, pirate.tons);
-        // A bearing 15 to 40 degrees either side of the bow, a little above or below: in the windows.
-        const r = fight.seed % 1000 / 1000;
-        bearing = (r < 0.5 ? -1 : 1) * (0.26 + (r % 0.5) * 0.9);
-        // Above the line of the consoles, in the upper part of the windows.
-        rise = 0.06 + ((fight.seed >>> 10) % 100) / 100 * 0.1;
-        dist = DISTANCE[fight.range];
-        seenLog = fight.log.length;
+      if (!fight) { if (foes.size) clear(); fightSeed = -1; return; }
+      const fresh = fight.seed !== fightSeed;
+      if (fresh) { clear(); fightSeed = fight.seed; seenLog = fight.log.length; }
+      const seen = shipsOf(fight);
+      const keys = [...new Set(seen.map((s) => s.key))].sort();
+      const blownUp: Foe[] = [];
+      for (const s of seen) {
+        const f = foeFor(s, keys.indexOf(s.key));
+        // Destroyed since last time: she blows apart once the hits that did it have played (below). Seen first
+        // already destroyed (the bridge opened on a fight over): simply gone.
+        if (s.state === "destroyed" && f.state !== "destroyed") {
+          if (fresh) f.hideAt = 0;
+          else { f.hideAt = Infinity; blownUp.push(f); }
+        }
+        f.state = s.state;
+        f.alongside = s.docked;
+        f.target = s.docked ? ALONGSIDE : SEEN[s.range];
+        if (fresh) f.dist = f.target;
+        f.flee = s.fleeing;
+        f.moving = s.moving;
       }
-      alongside = !!fight.docked;
-      target = alongside ? 90 : DISTANCE[fight.range];
-      flee = !!fight.fleeing;
-      moving = fight.turns.pirate.intent.move !== "hold";
-      glintLevel = GLINT[fight.range] ?? 0;
-      // Its turret flashes for each shot it has fired since last time.
-      const fresh = fight.log.slice(seenLog);
+      // What has happened since last time, a line at a time.
+      const lines = fight.log.slice(seenLog);
       seenLog = fight.log.length;
-      if (fresh.some((l) => l.side === "pirate" && (l.fx === "hit" || l.fx === "miss" || l.fx === "shot"))) flashUntil = performance.now() + 700;
+      let beat = 0;
+      for (const l of lines) if (play(l, beat * BEAT)) beat++;
+      // A ship of theirs destroyed: she blows apart, and is gone once the fireball hides her.
+      const end = performance.now() + beat * BEAT;
+      for (const f of blownUp) queue.push({ at: end, run: () => { blasts.blast(placeOf(f), f.len * 1.6, true); f.hideAt = performance.now() + 180; } });
     },
-    setAngle(radians) { angle = radians; },
+    setAngle() { /* their bearings are off our bow (placeOf) */ },
+    onHitUs(cb) { hitUs = cb; },
   };
 }

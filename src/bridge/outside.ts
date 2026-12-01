@@ -10,7 +10,7 @@ import { buildStreaks, type Streaks } from "./streaks";
 import { buildCargo, type Cargo } from "./cargo";
 import { lookOf, wildLookOf, portSeedOf, type WorldLook } from "./world";
 import { bodiesFor } from "../shared/bases";
-import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, tripPosition, shipPlace, LOCAL_KM, type Location } from "../shared/travel";
+import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, tripPosition, shipPlace, LOCAL_KM, LANDING_HOURS, type Location } from "../shared/travel";
 import { centreOf, portOf, type Body } from "../shared/bodies";
 import { netDirection } from "../shared/landing";
 import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } from "../shared/traffic";
@@ -112,6 +112,12 @@ const FALL_FACE = 0.2, FALL_GROUND = 0.62, DESCENT_ALT = 1800, DESCENT_AHEAD = 5
  * LIFT_HOVER metres, then forward and up, gathering speed, the nose coming up; the sky clearing to the stars.
  */
 const LIFT_RISE = 0.3, LIFT_HOVER = 100, LIFT_CLIMB = 3000, LIFT_FORWARD = 6000, LIFT_PITCH = 0.42;
+/**
+ * Setting off from the ground for anywhere beyond orbit (the user's word, 1 December 2026): a takeoff seen from the
+ * ground, straight up LIFT_HOVER metres and the nose coming up a little, then the trip in space. It plays for TAKEOFF_MS
+ * (or TAKEOFF_SHARE of a trip played faster, a fast-forward), only while she is still in the trip's lift-off hour.
+ */
+const TAKEOFF_MS = 7000, TAKEOFF_SHARE = 0.4, TAKEOFF_PITCH = 0.22;
 const TURN_MS = 3000;
 const ease = (x: number) => x * x * (3 - 2 * x);
 
@@ -230,6 +236,24 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const v = (v0 - LIFT_RISE) / (1 - LIFT_RISE);
     setDescent(LIFT_HOVER + LIFT_CLIMB * v * v, -LIFT_FORWARD * v * v, -LIFT_PITCH * ease(Math.min(1, v * 2.5)), 0, ease(Math.max(0, (v - 0.25) / 0.75)));
   };
+  /** Straight up off the ground, `u` 0 to 1, then the nose coming up a little as she starts to climb away. */
+  const takeoffAt = (u: number) => {
+    const up = ease(Math.min(1, u / 0.6)), nose = ease(Math.max(0, (u - 0.45) / 0.55));
+    setDescent(LIFT_HOVER * up + 200 * nose * nose, -500 * nose * nose, -TAKEOFF_PITCH * nose, 0);
+  };
+  /** The takeoff of a trip from the ground beyond orbit: how far through it (0 to 1), or null once it is over (or none). */
+  let takeoff: { key: string; start: number; ms: number } | null = null;
+  const takeoffOf = (t: GameState["ship"]["trip"]): number | null => {
+    if (!t || t.from.mode !== "landed" || t.km < LOCAL_KM) { takeoff = null; return null; }
+    const key = `${JSON.stringify(t.from)}>${JSON.stringify(t.to)}`;
+    if (takeoff?.key !== key) {
+      // Set off now, not part-way through (a reload, the other window): only in the trip's lift-off hour.
+      const p = progress(t), early = p * t.hours < LANDING_HOURS;
+      takeoff = { key, start: performance.now(), ms: early ? Math.min(TAKEOFF_MS, TAKEOFF_SHARE * t.realMs * (1 - p)) : 0 };
+    }
+    const u = takeoff.ms > 0 ? (performance.now() - takeoff.start) / takeoff.ms : 1;
+    return u < 1 ? Math.max(0, u) : null;
+  };
   // How far through the turn out and the turn in (0 to 1). They only go forward: fast-forward
   // squeezes the trip's real time, and worked out afresh from that the turn would start again.
   let turnInT = 0, turnOutT = 0, lastTurnMs = performance.now();
@@ -272,6 +296,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // Down: turning to face the world, closing on it, then coming down out of the haze onto the pad; up, the same
     // backwards. Docking, undocking and trips elsewhere are as they were.
     const fall = fallOf(g.ship.trip);
+    // Off the ground for somewhere beyond orbit: the takeoff first, on the ground's view (takeoffOf).
+    const rising = fall === null ? takeoffOf(g.ship.trip) : null;
     {
       const tr = g.ship.trip;
       let bodyAngle = 0;
@@ -292,8 +318,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
         const nowMs = performance.now(), dt = Math.min(250, nowMs - lastTurnMs);
         if (key !== tripKey) {
           tripKey = key; tripStartHeading = heading;
-          turnInT = Math.min(1, elapsed / TURN_MS); turnOutT = 0;
-        } else turnInT = Math.min(1, turnInT + dt / TURN_MS);
+          turnInT = rising !== null ? 0 : Math.min(1, elapsed / TURN_MS); turnOutT = 0;
+        } else if (rising === null) turnInT = Math.min(1, turnInT + dt / TURN_MS);
         turnOutT = Math.max(turnOutT, Math.max(0, Math.min(1, (along - 0.5) / 0.5)));
         const turnIn = ease(turnInT), turnOut = ease(turnOutT);
         heading = tripStartHeading + (Math.PI - BODY_BEARING) * turnIn + BODY_BEARING * turnOut;
@@ -327,9 +353,10 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const t = g.ship.trip;
     const p = t ? progress(t) : 0;
     // The starfield follows the real speed, on a log scale: moving at once,
-    // still building at hundreds of km/s.
+    // still building at hundreds of km/s. Not in a fight: it holds the clock, the trip stands still, and the stars
+    // are as they are (their ships are outside, pirate.ts).
     const kms = t ? speedKms(t, p) : 0;
-    streaks.setSpeed(kms <= 0 ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)));
+    streaks.setSpeed(kms <= 0 || rising !== null || g.ship.combat ? 0 :Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)));
     const f = t ? tripAlong(t, p) : 0;
     const docked = t ? (t.from.mode === "docked" && f < 0.002) || (t.to.mode === "docked" && f > 0.998) : g.ship.loc.mode === "docked";
     // The stations round the main world: the one docked at close by, off the port bow; the others, while the ship
@@ -370,9 +397,10 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // Down to the wilds (Wild Refuel): its ground built as she sets off, so it is there when she comes down to it.
     if (fallSite && v.body.seed && v.body.uwp && fall! < FALL_GROUND) buildWildLook(`${g.at}|${v.body.key}`, fallSite, v.s.system, v.body);
     const descending = fall !== null && fall >= FALL_GROUND;
-    const isLanded = (!t && g.ship.loc.mode === "landed") || descending;
-    const site = descending ? fallSite : isLanded ? wildPlace(g.ship.loc) : undefined;
-    if (descending && t!.to.mode !== "landed") liftOff(1 - (fall - FALL_GROUND) / (1 - FALL_GROUND));
+    const isLanded = (!t && g.ship.loc.mode === "landed") || descending || rising !== null;
+    const site = descending ? fallSite : rising !== null ? wildPlace(t!.from) : isLanded ? wildPlace(g.ship.loc) : undefined;
+    if (rising !== null) takeoffAt(rising);
+    else if (descending && t!.to.mode !== "landed") liftOff(1 - (fall - FALL_GROUND) / (1 - FALL_GROUND));
     else if (descending) {
       // Down a glide path to the pad, the nose on it, flaring out at the end; out of the haze as she comes.
       const d = (fall - FALL_GROUND) / (1 - FALL_GROUND), alt = DESCENT_ALT * Math.pow(1 - d, 1.6), ahead = DESCENT_AHEAD * Math.pow(1 - d, 1.3);
@@ -415,7 +443,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     if (key !== trafficKey) { trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow, dayOf); }
     const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : shipPlace(g.ship.loc, s.system, s.bodies);
     const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies), hr)) }));
-    shipsOut.set(km.filter((x) => x.km <= 1_250).map((x) => ({ thrusting: x.c.thrust > 0, kind: x.c.kind, tons: x.c.tons, id: x.c.id })));
+    // In a fight only their ships are outside (pirate.ts): the traffic, one of them perhaps, would be shown twice.
+    shipsOut.set(g.ship.combat && !g.ship.combat.outcome ? [] : km.filter((x) => x.km <= 1_250).map((x) => ({ thrusting: x.c.thrust > 0, kind: x.c.kind, tons: x.c.tons, id: x.c.id })));
     return km.filter((x) => x.km <= sensorKm).length;
   };
 
