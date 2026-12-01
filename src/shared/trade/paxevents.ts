@@ -25,7 +25,9 @@
 import { seededRandom } from "@chargen/engine/dice";
 import type { CrewMember } from "../crew";
 import { bestHand, type Way } from "../skills";
-import { dayOf, parsecs, type World } from "../universe";
+import { dayOf, parsecs, systemOfWorld, type Universe, type World } from "../universe";
+import { bodiesFor } from "../bases";
+import { clearOf } from "../travel";
 import { SHIP } from "../ship";
 import { moraleDM } from "../payroll";
 import { withHud, type GameState, type Passenger } from "../game";
@@ -88,11 +90,21 @@ const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 const SERVICE: Way = { skill: "Steward", stats: ["EDU"] }, CALM: Way = { skill: "Steward", stats: ["SOC"] }, MEDIC: Way = { skill: "Medic", stats: ["EDU"] };
 const QUELL: readonly Way[] = [{ skill: "Steward", stats: ["SOC"] }, { skill: "Leadership", stats: ["SOC"] }];
 
-/** How many days a group's trip should take: a week in jump and a couple of days to and from the jump points, each jump. */
-function expectedDays(p: Passenger, worlds: (hex: string) => World | undefined): number {
-  const a = worlds(p.from), b = worlds(p.to);
-  const jumps = a && b ? Math.max(1, Math.ceil(parsecs(a, b) / Math.max(1, SHIP.jump))) : 1;
-  return jumps * 10;
+/** Hours from a world out past the jump shadows that reach it, at the ship's Thrust: a world deep in its star's
+ * shadow (Deneb's) is a long flight from the jump point. */
+function shadowHours(u: Universe, w: World, date: string): number {
+  const { system, names } = systemOfWorld(u, w, date);
+  const bodies = bodiesFor(system, names, w), main = bodies.find((b) => b.main) ?? bodies[0];
+  return main ? clearOf(system, bodies, main).hoursOut : 0;
+}
+
+/** How many days a group's trip should take: ten days a jump (a week in jump, and the rest), and the flights out
+ * through the jump shadows at the start and in through them at the end (house rule). */
+function expectedDays(u: Universe, p: Passenger): number {
+  const a = u.byHex.get(p.from), b = u.byHex.get(p.to);
+  if (!a || !b) return 10;
+  const jumps = Math.max(1, Math.ceil(parsecs(a, b) / Math.max(1, SHIP.jump)));
+  return jumps * 10 + Math.ceil((shadowHours(u, a, p.boarded) + shadowHours(u, b, p.boarded)) / 24);
 }
 
 /**
@@ -100,7 +112,8 @@ function expectedDays(p: Passenger, worlds: (hex: string) => World | undefined):
  * lottery. `died` gives, for each low group, how many did not wake. Returns the state and log lines.
  */
 export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMember[], leaving: readonly Passenger[],
-  died: ReadonlyMap<string, number>, worlds: (hex: string) => World | undefined): GameState {
+  died: ReadonlyMap<string, number>, u: Universe): GameState {
+  const worlds = (hex: string) => u.byHex.get(hex);
   let g = g0;
   const lines: string[] = [];
   const say = (t: string) => lines.push(`${g0.date} ${t}`);
@@ -148,20 +161,20 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
       say(`${people} from ${worlds(p.from)?.name ?? p.from} rated the service ${serviceEffect >= 4 ? "excellent" : serviceEffect >= 0 ? "good" : serviceEffect <= -4 ? "dreadful" : "poor"} (${chief.m ? chief.m.name : "nobody"}: Steward check, Effect ${sign(serviceEffect)}${stretched ? ", the stewards stretched" : ""}).`);
     }
     // High passengers arriving late: the angry duke.
-    const days = dayOf(g0.date) - dayOf(p.boarded);
-    if (p.passage === "high" && days > expectedDays(p, worlds)) {
+    const days = dayOf(g0.date) - dayOf(p.boarded), promised = p.passage === "high" ? expectedDays(u, p) : Infinity;
+    if (days > promised) {
       const sm = bestHand(stewards.length ? stewards : crew, CALM);
       const e = d.roll(2) + sm.dm + morale - 10;
-      if (e >= 0) say(`The ${people} arrived ${days} days after boarding, later than promised: ${sm.m?.name ?? "the crew"} calmed them (Steward, Effect ${sign(e)}).`);
+      if (e >= 0) say(`The ${people} arrived ${days} days after boarding, later than the ${promised} promised: ${sm.m?.name ?? "the crew"} calmed them (Steward, Effect ${sign(e)}).`);
       else {
         rep -= 0.5;
         // One passenger's demand, so a quarter of one fare: p.fare is the whole group's.
         const refund = Math.round(p.fare / Math.max(1, p.count) * 0.25 / 100) * 100;
         // One complaint waits at a time: a second doesn't push aside one the captain hasn't answered yet.
-        if (g.ship.paxComplaint) say(`The ${people} arrived ${days} days after boarding, later than promised, and would not be calmed (Steward, Effect ${sign(e)}): they left the ship complaining.`);
+        if (g.ship.paxComplaint) say(`The ${people} arrived ${days} days after boarding, later than the ${promised} promised, and would not be calmed (Steward, Effect ${sign(e)}): they left the ship complaining.`);
         else {
-          g = { ...g, ship: { ...g.ship, paxComplaint: { id: `${p.id}|late`, at: here.at, who: `a high passenger from ${worlds(p.from)?.name ?? p.from}`, refund, why: `arrived ${days} days after boarding, later than promised` } } };
-          say(`The ${people} arrived ${days} days after boarding, later than promised, and would not be calmed (Steward, Effect ${sign(e)}): one demands Cr${refund.toLocaleString()} back. See Broker.`);
+          g = { ...g, ship: { ...g.ship, paxComplaint: { id: `${p.id}|late`, at: here.at, who: `a high passenger from ${worlds(p.from)?.name ?? p.from}`, refund, why: `arrived ${days} days after boarding, ${days - promised} day${days - promised === 1 ? "" : "s"} later than promised` } } };
+          say(`The ${people} arrived ${days} days after boarding, later than the ${promised} promised, and would not be calmed (Steward, Effect ${sign(e)}): one demands Cr${refund.toLocaleString()} back. See Broker.`);
         }
       }
     } else if (d.d6() >= (serviceEffect < 0 ? 5 : 6)) {

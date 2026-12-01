@@ -960,7 +960,7 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
     // The revivals rest on the Medic aboard: on the bridge HUD with the rest of the arrival.
     const revived = log.slice(0, log.length - (g0.ship.log ?? []).length).filter((l) => l.includes("low passenger"));
     // How their trip went: the service, any event, the ship's name with passengers (paxevents.ts).
-    g = settleVoyages({ ...g0, ship: { ...g0.ship, log: log.slice(0, 500) } }, here, crew, leaving, lost, (h) => u.byHex.get(h));
+    g = settleVoyages({ ...g0, ship: { ...g0.ship, log: log.slice(0, 500) } }, here, crew, leaving, lost, u);
     g = withHud({ ...g, ship: { ...g.ship, passengers: (g.ship.passengers ?? []).filter((p) => !leaving.includes(p)) } }, [...revived].reverse());
   }
   const due = g.ship.hold.filter((l) => l.kind !== "goods" && l.to === g.at && !(l.kind === "freight" && l.mission));

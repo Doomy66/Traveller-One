@@ -910,6 +910,7 @@ function astrogation(): () => void {
       const next = course![1]!, g = cancelTasks(game!, (t) => !!t.plot);
       const p = plotJump(parsecs(here, next), crew, moraleDM(game!));
       const plot = { to: next.at, dest: target?.at, target: aim, ok: p.ok, check: p.text, effect: p.effect };
+      longCourseTo = course!.length > 2 ? target?.at ?? null : longCourseTo === target?.at ? longCourseTo : null;
       const a = aimName(next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
       // On the way somewhere it is done on the way; otherwise it takes up to an hour (1D x 10 minutes), in real time.
       writeGame(g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
@@ -1822,9 +1823,12 @@ let yardCrew: boolean | null = null;
 /**
  * The view on the Market, Freight and mail and Passengers tabs, one choice for all three: Local (everywhere
  * within two jumps) or Route (the stops on the way to the route's end). Until the player picks one for the route
- * plotted, it is Route on a course of more than one jump, else Local; a new course goes back to that.
+ * plotted, it is Route on a course of more than one jump, and on the last jump of one; Local otherwise, with no
+ * jump ahead or on a course of one jump from the start. A new course goes back to that.
  */
 let routeView: { view: "local" | "route"; route: string } | null = null;
+/** Where the last course of more than one jump goes (a hex): its last jump stays on Route. */
+let longCourseTo: string | null = null;
 /** The route the Broker shows now (where the ship is, and where the course goes), for the choice made on it. */
 let routeShown = "";
 /** Asking round for work and rumours (patrons.ts): the task's label. */
@@ -1932,7 +1936,9 @@ function comms(): () => void {
     .sort((a, b) => b.profit - a.profit || a.jumps - b.jumps);
   const routeKey = `${g.at}>${routeHex ?? ""}`;
   routeShown = routeKey;
-  const routeMode = routeView?.route === routeKey ? routeView.view === "route" : routeStops.length > 1;
+  if (routeStops.length > 1) longCourseTo = routeHex ?? null;
+  const routeMode = routeView?.route === routeKey ? routeView.view === "route"
+    : routeStops.length > 1 || (routeStops.length === 1 && routeHex === longCourseTo);
   const modeBar = `<div class="modes"><button type="button" data-mode-view="local" class="${routeMode ? "" : "on"}">Local</button><button type="button" data-mode-view="route" class="${routeMode ? "on" : ""}">Route${routeDest && routeDest !== here ? ` to ${esc(routeDest.name)}` : ""}</button></div>`;
   // Freight and passengers: the destinations listed, Local (all within one jump) or Route (the next stop on the way).
   const onView = (list: Route[]) => list.map((r, k) => ({ r, k }))
