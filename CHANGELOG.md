@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.10, 2026-12-01
+
+- **High passengers allow for jump shadows**: the time they are promised adds
+  the flights out through the jump shadows where they boarded and in through
+  them where they leave, so a world deep in its star's shadow, like Deneb, no
+  longer makes them late by weeks. A late arrival says how many days were
+  promised.
+- **Broker keeps Route on the last jump** of a course of more than one jump; a
+  course of one jump from the start, or none, opens on Local.
+
 ## 0.1.9, 2026-12-01
 
 - **Military or commercial crewing** (High Guard p23's two columns): chosen
