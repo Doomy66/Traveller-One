@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.1.1, 2026-12-02
+
+- **A Law tab in Admin**, between Crew and Ship's log: our name as pirates,
+  each power's record on the ship (Warning, Advisory, extradition request,
+  hunters, PRI, its ships beaten), cases and arrangements at ports, the letters
+  of marque and prizes (moved from Broker), and the corsair bases found or
+  rumoured, nearest first.
+- **A corsair base's forger** doctors the record with the power whose space the
+  base is in: certain, 1D days, five times a starport official's price. The
+  Warning, Advisory, extradition request and hunters go; the PRI stays.
+- **Clearing a Warning** at a starport takes its extradition request with it,
+  and a piracy case heard calls off that power's hunters too.
+- **The record stays with the ship**, not the crew: laid up or traded in, she
+  keeps it, and the ship flown instead starts clean. The letter of marque stays
+  with the crew.
+- **Naval bases arrest** a ship on their power's watch list, and a Dock or Land
+  button where the crew would be arrested carries a warning icon.
+- **Boarding parties can be hurt or killed**, both ways, and boarders left
+  aboard when we jump, she gets away or she blows apart are lost. The combat log
+  counts down a boarding fight's rounds.
+- **Enemy patrol ships as prizes**, crippled or taken under a letter of marque.
+- **Crew let go can be taken back**: they stay at that port for four weeks,
+  listed under "Recently let go here" when hiring, for any post.
+- **The role picker** shows each person's skill, characteristic DM and total.
+- **The ship's log** records the salaries paid, and the maintenance bill with
+  its life support.
+- **Sensors' Last fight tab** keeps the most recent fight's log, and the combat
+  log stays at the newest line unless scrolled back.
+- A laid-up ship's buttons say which berth she lies in, highport or downport.
+- The help is rewritten, the law especially.
+
 ## 0.1.11, 2026-12-01
 
 - **Letters of marque answered on the way**: the Cr50,000 fee is paid on

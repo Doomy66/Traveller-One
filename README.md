@@ -33,10 +33,10 @@ own screen, on a second monitor or over the bridge.
 | --- | --- |
 | **Astrogation** | The star map: plot a course, a jump at a time, with the fuel for each. |
 | **Piloting** | The system map: fly to a world, a moon, the highport, a gas giant to skim, a naval or scout base; dock, land, or set down in the wilds. |
-| **Broker** | The market and the black market, freight, mail and passengers, the shipyard, patrons, rumours and letters of marque. |
-| **Sensors** | Traffic in the system, ship-to-ship fights, the observation port, and the Planet tab: scan a world for its settlements, mark a landing site and search for safe ground. |
+| **Broker** | The market and the black market, freight, mail and passengers, the shipyard, patrons and rumours. |
+| **Sensors** | Traffic in the system, ship-to-ship fights, the observation port, and the Planet tab: scan a world for its settlements and hidden corsair bases, mark a landing site and search for safe ground. |
 | **Engineering** | The ship's condition, faults and repairs, the power plant, refits and software. |
-| **Admin** | The accounts, the crew and hiring, the ship's log, and the help. |
+| **Admin** | The accounts, the crew and hiring, the law (the ship's record with each power, letters of marque, corsair bases), the ship's log, and the help. |
 
 ![Broker: the market, with what each good should fetch nearby](docs/images/broker.jpg)
 
@@ -51,12 +51,16 @@ own screen, on a second monitor or over the bridge.
   courier runs for Naval Intelligence, and rumours of markets and hidden
   corsair bases. With a course plotted, half the jobs go to a stop on it.
 - **The law**: each world's Law Level, police checks on approach, customs,
-  searches, hidden compartments, watch lists and the courts.
+  searches, hidden compartments and bribed officials. Turn pirate and each power
+  keeps its own record on the ship: watch lists, bounties, hunters, extradition
+  and the courts. A letter of marque lets you raid a rival power's shipping
+  and take prizes, and a corsair base's forger can make the record go away, for
+  a price.
 - **Encounters** on the way: traffic, distress calls, derelicts to salvage,
   pirates and corsairs.
 - **Ship-to-ship combat** from High Guard: ranges, thrust, initiative, turrets
-  and bays, missiles, sandcasters, screens, critical hits, boarding, and taking
-  a beaten ship as a prize.
+  and bays, missiles, sandcasters, screens, critical hits, boarding parties who
+  can be hurt or killed, and taking a beaten ship as a prize.
 - **A crew** of Travellers rolled by the
   [Traveller Generator](https://github.com/Doomy66/Traveller-Char-Gen): their
   skills make the checks, they draw salaries, hold ship shares, get hurt, heal,
