@@ -377,6 +377,12 @@ export interface ShipState {
   paxComplaint?: { id: string; at: string; who: string; refund: number; why: string };
   /** Worlds the ship is exiled from: their traffic control turns it away. */
   exiled?: string[];
+  /**
+   * Crew let go (or replaced), still at the port where they left and looking for a berth: they can be hired back
+   * there, into any post, for FORMER_DAYS (the user's, 2026-12-02: one let go by mistake was lost for good). Goes
+   * with the crew, not the ship.
+   */
+  formerCrew?: { at: string; date: string; m: import("./crew").CrewMember }[];
   /** The system where the ship last made its first approach to a starport: the law checks once a visit. */
   lawSeen?: string;
   /** The end of the ship's story: the crew jailed for years, for life, or executed. */

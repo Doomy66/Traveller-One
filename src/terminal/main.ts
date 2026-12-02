@@ -3421,6 +3421,9 @@ function wireLaw(b: HTMLElement, u: Universe, here: World): void {
   });
 }
 
+/** How long crew let go stay at the port looking for a berth, to be hired back (house rule): four weeks. */
+const FORMER_DAYS = 28;
+
 function office(): () => void {
   const g = game!;
   const lawHere = universe ? hereOf(universe, g) : null;
@@ -3457,7 +3460,12 @@ function office(): () => void {
     const s = roster.slots[k]!;
     const filling = new Set(roster.slots.filter((x) => x.post === s.post && x.member !== null).map((x) => x.member));
     return crew.map((m, i) => ({ m, i })).filter(({ i }) => !filling.has(i))
-      .map(({ m, i }) => { const lv = levelFor(m, s.post); return `<option value="${i}">${esc(m.name)} (${lv < 0 ? "untrained" : `skill ${lv}`})</option>`; }).join("");
+      .map(({ m, i }) => {
+        // The skill, the post's characteristic DM, and the two together, as a check for the post would have them.
+        const lv = levelFor(m, s.post), st = postStatOf(s.post), d = m.dm[st] ?? 0, total = (lv < 0 ? UNTRAINED : lv) + d;
+        const sign = (n: number) => `${n < 0 ? "−" : "+"}${Math.abs(n)}`;
+        return `<option value="${i}">${esc(m.name)} (${lv < 0 ? `untrained ${sign(UNTRAINED)}` : `skill ${lv}`}, ${st} ${sign(d)}: ${sign(total)})</option>`;
+      }).join("");
   };
   const crewChoice = (k: number) => {
     const s = roster.slots[k]!;
@@ -3631,6 +3639,7 @@ function office(): () => void {
     const m = i === null ? null : crew[i]!;
     side.innerHTML = `<h2>Admin</h2><p class="note">Looking for a ${esc(postName.toLowerCase())} at the port…</p>`;
     const { key, list } = await applicantsFor(post);
+    const former = formerHere();
     // Letting them go cashes in what they pooled, at what it is worth now.
     const h = m ? holdingOf(g, m) : undefined;
     const outText = h ? [h.units ? `Cr${worth(g, h).toLocaleString()} (they paid in Cr${h.paidIn.toLocaleString()})` : "", h.shares ? `${h.shares} ship share${h.shares === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ") : "";
@@ -3648,6 +3657,11 @@ function office(): () => void {
         <p class="m">${esc(c.careers)}</p>
         <p class="m">Benefits: ${esc(benefitText(c))}</p>
         ${fullRecord(c)}</div>`).join("")}
+      ${former.length ? `<h3>Recently let go here</h3>${former.map((f, k) => `<div class="applicant">
+        <div class="applicant-head"><p class="world"><b>${esc(f.m.name)}</b> <span class="uwp">${f.m.upp}</span></p>
+          <button type="button" class="act" data-rehire="${k}">Take ${esc(f.m.name)} back</button></div>
+        <p class="where">was ${esc(f.m.postName || "crew")} · left ${f.date} · ${esc(postName.toLowerCase())} skill ${Math.max(0, levelFor(f.m, post))} · Cr${f.m.salary.toLocaleString()} every four weeks</p>
+        ${skillsHtml(f.m, post)}</div>`).join("")}` : ""}
       <h3>Or someone you made</h3>
       <button type="button" class="act" id="load">Load a saved character…</button>
       <input type="file" id="loadfile" accept=".traveller,.json,application/json" hidden>
@@ -3659,9 +3673,14 @@ function office(): () => void {
       const keeps = m && rolesOf(m).length > 1;
       // A stakeholder in the paid-off ship goes only if the account can pay out their shares (funds.ts canLeave).
       if (m && !keeps && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
-      writePool(key, [...list.filter((c) => c !== who), ...(m && !keeps ? [m] : [])]);
+      if (list.includes(who)) writePool(key, list.filter((c) => c !== who));
+      // One of the former crew back: into this post, and off the list of those let go here.
+      const back = former.find((f) => f.m === who);
+      if (back) who = { ...who, post, postName };
       crew = i === null ? [...crew, who] : keeps ? [...crew.map((x, j) => (j === i ? takeRole(x, post) : x)), who] : crew.map((x, j) => (j === i ? who : x));
       writeCrew(g.ship.crewSeed, crew);
+      if (back) dropFormer(back);
+      if (m && !keeps) addFormer(m);
       poolFunds();
       show("office");
     };
@@ -3679,9 +3698,23 @@ function office(): () => void {
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-hire]")) {
       btn.addEventListener("click", () => hire(list[Number(btn.dataset.hire)]!));
     }
+    for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-rehire]")) {
+      btn.addEventListener("click", () => hire(former[Number(btn.dataset.rehire)]!.m));
+    }
     side.querySelector<HTMLButtonElement>("#keep")?.addEventListener("click", () => (m ? showMember(m) : show("office")));
   };
   /** This week's applicants at this port for a post: as rolled (seeded by port, week and post), or as hiring has left them. */
+  /** Crew let go at this port in the last FORMER_DAYS, still looking for a berth here (ShipState.formerCrew). */
+  const formerHere = () => (game!.ship.formerCrew ?? []).filter((f) => f.at === game!.at && dayOf(game!.date) - dayOf(f.date) <= FORMER_DAYS);
+  /** Someone let go, or replaced: they stay at the port, and the stale entries go. */
+  const addFormer = (m: CrewMember) => {
+    const g1 = game!, kept = (g1.ship.formerCrew ?? []).filter((f) => dayOf(g1.date) - dayOf(f.date) <= FORMER_DAYS);
+    writeGame({ ...g1, ship: { ...g1.ship, formerCrew: [...kept, { at: g1.at, date: g1.date, m }] } });
+  };
+  const dropFormer = (f: NonNullable<GameState["ship"]["formerCrew"]>[number]) => {
+    const g1 = game!;
+    writeGame({ ...g1, ship: { ...g1.ship, formerCrew: (g1.ship.formerCrew ?? []).filter((x) => x.m.name !== f.m.name || x.date !== f.date || x.at !== f.at) } });
+  };
   const applicantsFor = async (post: string) => {
     const key = poolKey(g.at, g.date, post);
     const postHash = [...post].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 997;
@@ -3763,15 +3796,12 @@ function office(): () => void {
       // Let go at the port: they take their pooled funds and look for a berth here.
       const i = Number(btn.dataset.letgo), m = crew[i]!;
       if (!canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
-      // Someone with no role just leaves; anyone else looks for a berth here in their old line of work.
-      if (!m.post) { crew = crew.filter((_, j) => j !== i); writeCrew(g.ship.crewSeed, crew); poolFunds(); show("office"); return; }
-      void applicantsFor(m.post).then(({ key, list }) => {
-        writePool(key, [...list, m]);
-        crew = crew.filter((_, j) => j !== i);
-        writeCrew(g.ship.crewSeed, crew);
-        poolFunds();
-        show("office");
-      });
+      // They stay at the port looking for a berth, and can be hired back here for a while (formerHere).
+      crew = crew.filter((_, j) => j !== i);
+      writeCrew(g.ship.crewSeed, crew);
+      addFormer(m);
+      poolFunds();
+      show("office");
       return;
     }
     if (el.closest("select")) return;
