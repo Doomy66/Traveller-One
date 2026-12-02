@@ -281,7 +281,8 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
   // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
   // Stakes in a paid-off ship (funds.ts paidShares) carry over: what it fetched went into the account, which pays them out.
-  const { mortgageRefi: _r, repossessed: _p, ...ship } = g.ship;
+  // Her record with the law and her name as pirates go with her (fleet.ts VESSEL_KEYS): the new ship flies clean.
+  const { mortgageRefi: _r, repossessed: _p, laws: _l, pirateName: _n, ...ship } = g.ship;
   // The additional shares (Settings) were the old ship's: the new one starts without any.
   // Ships laid up (fleet.ts) stay: paid off (secondLoan), so the new ship's mortgage is the only one.
   const next: GameState = { ...g, ship: { ...ship, ...(ship.laidUp ? { laidUp: ship.laidUp.map(({ loan: _l, ...p }) => p) } : {}), extraShares: undefined, refitValue: undefined, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),

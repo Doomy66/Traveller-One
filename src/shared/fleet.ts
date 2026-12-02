@@ -46,10 +46,14 @@ export const BERTH_DAYS = 28;
 /** Laid up this long or longer, she needs the annual overhaul before she flies again. */
 export const LAY_UP_DAYS = 28;
 
-/** What belongs to each ship, and stays with her when she is laid up: the rest of ShipState goes with the crew. */
+/**
+ * What belongs to each ship, and stays with her when she is laid up: the rest of ShipState goes with the crew. Her
+ * record with the law (law.ts laws: watch lists, warrants and extradition requests, bounties, hunters, ships beaten)
+ * and her name as pirates are hers, not the crew's (house rule, 2026-12-02): another ship flies clean.
+ */
 const VESSEL_KEYS = [
   "fuel", "unrefined", "hold", "spares", "condition", "faults", "quirks", "maintDue", "maintRolled", "lastOverhaul",
-  "price", "refitValue", "extraShares", "paidShares", "pirateName", "tradedAt", "paxRep",
+  "price", "refitValue", "extraShares", "paidShares", "pirateName", "laws", "tradedAt", "paxRep",
 ] as const satisfies readonly (keyof ShipState)[];
 export type Vessel = Pick<ShipState, (typeof VESSEL_KEYS)[number]>;
 
