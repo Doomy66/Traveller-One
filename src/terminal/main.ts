@@ -32,14 +32,14 @@ import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
 import { logLine } from "./logicons";
 import { watchActIcons } from "./acticons";
-import { mountCombat, type CombatView } from "./combatview";
+import { mountCombat, fightLine, type CombatView } from "./combatview";
 import { hostileFor, foeOf, type FoeId } from "../shared/combat/foes";
 import { startPirates, startAttack, startTraining, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart, type Training } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance, lootPrize } from "../shared/combat/game";
 import { reportAttack, lawNow, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
-import { critEffect, thrustNow, repairable, outcomeText, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
+import { critEffect, thrustNow, repairable, outcomeText, enemiesOf, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
@@ -516,6 +516,13 @@ const chaseLog = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.shi
  */
 const chaseTick = () => {
   const g = game, u = universe, tg = g?.ship.target;
+  // Keeping station on a ship no longer ours to follow (taken as a prize, run off or a wreck: the fight's end drops
+  // her, combat/game.ts): we stop where we are.
+  if (g && u && !tg && g.ship.trip?.escort && !g.ship.combat && !g.ship.jump) {
+    game = stopHere(g);
+    writeGame(game);
+    return;
+  }
   if (!g || !u || !tg || g.ship.combat || g.ship.jump) return;
   // In another system: she's no longer ours to follow (a save from before jumping dropped her).
   if (g.at !== tg.at) {
@@ -697,10 +704,14 @@ function devFight(): void {
 }
 
 /** The fight stood down at Sensors: its outcome applied; jumped out, the jump made. */
-function standDown(g: GameState): GameState {
-  const c = g.ship.combat;
-  // Training touches nothing: put away, and that's all.
-  if (c?.training) return closeCombat(g);
+function standDown(g0: GameState): GameState {
+  const c = g0.ship.combat;
+  // Its log kept, to read over afterwards (Sensors' Last fight tab).
+  const g: GameState = c ? { ...g0, ship: { ...g0.ship, lastFight: { date: g0.date, title: c.outcome ? outcomeText(c) : "Called off",
+    ...(c.training ? { training: true } : {}), log: c.log,
+    names: Object.fromEntries([...enemiesOf(c).map((p) => [p.key, p.ship.name] as const), ...(c.fallen ?? []).map((f) => [f.key, f.ship.name] as const)]) } } } : g0;
+  // Training touches nothing: put away, and that's all (the log kept).
+  if (c?.training) { const shut = closeCombat(g); return { ...shut, ship: { ...shut.ship, lastFight: g.ship.lastFight } }; }
   let after = closeCombat(g);
   // The fight's wounds on the crew (injury.ts): the dead leave it, never all of them.
   const hits = c?.ships.player.injuries ?? [];
@@ -2080,7 +2091,7 @@ function comms(): () => void {
   const marqueHtml = (() => {
     const m = marqueNow(g), h = marqueHere(g, here), hand = marqueHand(crew), prizes = g.ship.prizes ?? [];
     const cargoHere = (c: { d66: number; name: string; tons: number }) => (trading ? saleValue(g, u, here, crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: g.date }).total : cargoBase(c));
-    const letter = m ? `<p>We hold <b>${esc(powers(m.issuer))} letter of marque</b> against ${esc(m.against.map(powerName).join(" and "))}, granted ${m.granted}, until ${m.until}.</p>
+    const letter = m ? `<p>We hold <b>${esc(powers(m.issuer))} letter of marque</b> against ${esc(m.against.map(powerName).join(" and "))}, granted ${m.granted}, until ${m.until}${(() => { const d = dayOf(m.until) - dayOf(g.date); return d > 1 ? `, ${d} days left` : d === 1 ? ", 1 day left" : ", its last day"; })()}.</p>
       <p class="m">It covers attacks on their ships (a lane trader's home world, else the system she is met in) in their space, with our transponder on. Any other attack on a lawful ship voids it.</p>`
       : `<p>We hold no letter of marque.</p>`;
     const asked = g.ship.marqueAsked;
@@ -2793,7 +2804,7 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
  * comes later.
  */
 /** Sensors' main view: the range plot, or the list of the system's traffic. Kept while the station is revisited. */
-let gunSheet: "plot" | "traffic" | "training" | "planet" | "port" = "plot";
+let gunSheet: "plot" | "traffic" | "training" | "planet" | "port" | "lastfight" = "plot";
 /**
  * The observation port (bridge/port.ts): its own small scene of what is outside, built when the tab is opened. Kept
  * over a redraw of the station (its canvas put back in the new view), thrown away when the tab or the station is left.
@@ -2860,6 +2871,15 @@ function lieInWait(max0: number): void {
   show(current);
 }
 
+/** The last fight's log (standDown keeps it), drawn as the fight drew it. */
+function lastFightHtml(g: GameState): string {
+  const f = g.ship.lastFight;
+  if (!f) return `<p class="note">No fight yet: the next one's log is kept here once it ends.</p>`;
+  const names = new Map(Object.entries(f.names));
+  return `<h3 class="top">${esc(f.title)}${f.training ? " (training)" : ""} <span class="m">${esc(f.date)}</span></h3>
+    <div class="combat-log last-fight">${f.log.map((l) => fightLine(l, names)).join("")}</div>`;
+}
+
 /** The fight's screen, kept while it lasts (combatview.ts): put back on each redraw, never rebuilt. */
 let combatUi: CombatView | null = null;
 
@@ -2911,7 +2931,7 @@ function gunnery(): () => void {
   const tabsNav = document.createElement("nav");
   tabsNav.className = "subtabs weapons-tabs";
   const drawTabs = () => {
-    tabsNav.innerHTML = ([["plot", "Local"], ["planet", "Planet"], ["traffic", "Traffic"], ["port", "Observation port"], ["training", "Combat training"]] as const)
+    tabsNav.innerHTML = ([["plot", "Local"], ["planet", "Planet"], ["traffic", "Traffic"], ["port", "Observation port"], ["training", "Combat training"], ["lastfight", "Last fight"]] as const)
       .map(([id, label]) => `<button type="button" data-gsheet="${id}" class="${gunSheet === id ? "on" : ""}">${label}</button>`).join("");
   };
   drawTabs();
@@ -2950,6 +2970,7 @@ function gunnery(): () => void {
     }
     if (gunSheet === "traffic") sheet.innerHTML = game!.ship.jump ? `<p class="note">In Jump Space: nothing to see.</p>` : trafficHtml(u, here, game!);
     if (gunSheet === "training") sheet.innerHTML = trainingHtml();
+    if (gunSheet === "lastfight") sheet.innerHTML = lastFightHtml(game!);
     // The world the ship is at, in detail (planetview.ts): its map drawn by the surface worker as soon as it is ready.
     if (gunSheet === "planet") {
       const g = game!, { system, names } = systemOfWorld(u, here, g.date, g.hour);
@@ -3165,6 +3186,13 @@ function gunnery(): () => void {
       if (writeLive(status, game!.ship.jump ? `<p class="note">In Jump Space.</p>` : bodiesHtml(game!, bodies, shown), lowShape)) {
         for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; showSheet(); showSide(gunTarget); });
       }
+      return;
+    }
+    if (gunSheet === "lastfight") {
+      const f = game!.ship.lastFight;
+      writeLive(side, `<h2>Sensors</h2>${atStation("gunnery")}<h3>Last fight</h3>${f ? `<p>${esc(f.title)}${f.training ? " (training)" : ""}, ${esc(f.date)}.</p>
+        <p class="note">Click a line's roll to see the dice and every DM. Kept until the next fight ends.</p>` : `<p class="note">No fight yet.</p>`}`, sideShape);
+      writeLive(status, weaponsStatusHtml(game!), lowShape);
       return;
     }
     if (gunSheet === "training") {

@@ -36,7 +36,24 @@ const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
 interface Fx { kind: NonNullable<LogLine["fx"]>; side: Side | "both"; ms: number; start: number; foe?: string }
 
 /** The fight's time so far: minutes, with seconds once a dogfight has run. */
+/** The step on each log line, short: Attack and Actions both start with A. */
+const STEP_TAG: Readonly<Record<keyof typeof STEP_NAME, string>> = { hail: "Hail", manoeuvre: "Man", dogfight: "Dog", attack: "Att", actions: "Act", over: "End" };
 const clock = (minutes: number) => { const s = Math.round(minutes * 60); return s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s / 60} minutes`; };
+
+/** A roll on a log line: who, for what, and the dice and DMs, opened on a click. */
+const rollText = (l: LogLine) => {
+  const r = l.roll;
+  if (!r) return "";
+  const dms = r.dms.map((d) => `${sign(d.dm)} ${esc(d.label)}`).join(" ");
+  return `<details><summary>${esc(r.who)}: ${esc(r.what)}${r.target ? ` · ${r.total} against ${r.target}, Effect ${sign(r.effect!)}` : ` · ${r.total}`}</summary>
+    <div class="m">2D [${r.dice.join(", ")}]${dms ? ` ${dms}` : ""} = ${r.total}${r.target ? ` · needs ${r.target}+` : ""}</div></details>`;
+};
+
+/** One line of a fight's log; `names` (their ships by key) tags a line with which of theirs it is about, in a group. */
+export function fightLine(l: LogLine, names: ReadonlyMap<string, string>): string {
+  const tag = names.size > 1 && l.foe && l.side !== "both" ? `<span class="m">${esc(names.get(l.foe) ?? "")} ·</span> ` : "";
+  return `<div class="cl ${l.side}${l.fx === "crit" ? " crit" : ""}${l.fx === "end" ? " end" : ""}"><span class="t">${l.round ? `R${l.round} ${STEP_TAG[l.step]}` : "—"}</span><span class="x">${tag}${esc(l.text)}${rollText(l)}</span></div>`;
+}
 
 export function mountCombat(onAct: (id: string) => void, onClose: () => void, traffic: () => Bystander[] = () => [], credits: () => number = () => 0,
   hushers: () => { pay: string; threat: string } = () => ({ pay: "", threat: "" })): CombatView {
@@ -46,6 +63,14 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
   const log = document.createElement("div");
   log.className = "combat-log";
   view.append(canvas, log);
+  // Where the log is read from. The terminal takes the view out and puts it back on each redraw, which sends a
+  // scrolled box back to the top: it goes back to the newest line (where it stays unless scrolled up), or where it was.
+  let follow = true, top = 0;
+  log.addEventListener("scroll", () => {
+    if (!log.isConnected) return;
+    top = log.scrollTop;
+    follow = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
+  });
   const side = document.createElement("aside");
   side.className = "side combat-side";
 
@@ -199,17 +224,9 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
   raf = requestAnimationFrame(draw);
 
   // ---- The log -------------------------------------------------------------------
-  const rollText = (l: LogLine) => {
-    const r = l.roll;
-    if (!r) return "";
-    const dms = r.dms.map((d) => `${sign(d.dm)} ${esc(d.label)}`).join(" ");
-    return `<details><summary>${esc(r.who)}: ${esc(r.what)}${r.target ? ` · ${r.total} against ${r.target}, Effect ${sign(r.effect!)}` : ` · ${r.total}`}</summary>
-      <div class="m">2D [${r.dice.join(", ")}]${dms ? ` ${dms}` : ""} = ${r.total}${r.target ? ` · needs ${r.target}+` : ""}</div></details>`;
-  };
   // In a group, which of theirs a line is about.
   const names = new Map<string, string>();
-  const tag = (l: LogLine) => (names.size > 1 && l.foe && l.side !== "both" ? `<span class="m">${esc(names.get(l.foe) ?? "")} ·</span> ` : "");
-  const logLine = (l: LogLine) => `<div class="cl ${l.side}${l.fx === "crit" ? " crit" : ""}${l.fx === "end" ? " end" : ""}"><span class="t">${l.round ? `R${l.round} ${STEP_NAME[l.step][0]}` : "—"}</span><span class="x">${tag(l)}${esc(l.text)}${rollText(l)}</span></div>`;
+  const logLine = (l: LogLine) => fightLine(l, names);
 
   // ---- The side panel: where things stand, and what can be done ------------------
   const shipPanel = (s: CombatState, who: Side) => {
@@ -270,9 +287,10 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     shown = s.log.length;
     if (fresh.length) {
       log.insertAdjacentHTML("beforeend", fresh.map(logLine).join(""));
-      log.scrollTop = log.scrollHeight;
+      follow = true;
       for (const l of fresh) if (l.fx && l.fx !== "move") queue.push({ kind: l.fx, side: l.side, ms: l.fx === "end" ? 900 : l.fx === "crit" ? 700 : 450, start: 0, ...(l.foe ? { foe: l.foe } : {}) });
     }
+    log.scrollTop = follow ? log.scrollHeight : top;
     const incoming = s.pending?.salvo
       ? `${s.salvos.find((v) => v.id === s.pending!.salvo)?.missiles ?? ""} missiles closing on us`
       : s.pending ? `Their ${s.ships.pirate.mounts.find((m) => m.id === s.pending!.mount)?.groups[s.pending.group ?? 0]?.label.toLowerCase() ?? "guns"} fires${s.pending.called ? `, aimed at our ${LOCATION_NAME[s.pending.called].toLowerCase()}` : ""}` : "";

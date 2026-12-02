@@ -144,6 +144,7 @@ export function busyHours(b: Busy, at = gameNow()): number {
 
 /** Start something the ship is busy with, alongside anything already running. */
 export function addTask(g: GameState, task: Omit<Task, "startH">): GameState {
+  if (!Number.isFinite(task.hours)) { console.error("[clock] a task of", task.hours, "hours:", task.label); task = { ...task, hours: 0 }; }
   const b = g.ship.busy ?? { originReal: gameNow(), originH: 0, rate: 1, tasks: [] };
   return { ...g, ship: { ...g.ship, busy: { ...b, tasks: [...b.tasks, { ...task, startH: busyHours(b) }] } } };
 }
@@ -214,7 +215,7 @@ export function stopFastForward(g: GameState, local = false, atH?: number): Game
 /** Fast-forward to a task's end: about four seconds of real time (twelve for a skim), then real time again. */
 export function fastForwardTo(g: GameState, end: number): GameState {
   const b = g.ship.busy;
-  if (!b) return g;
+  if (!b || !Number.isFinite(end)) return g;
   const h = busyHours(b);
   if (end <= h + 0.001) return g;
   // Skimming a gas giant gets longer, about twelve seconds: the bridge shows the dive, the run through the clouds and
@@ -356,6 +357,8 @@ export interface ShipState {
   court?: Court;
   /** A fight under way (combat/engine.ts): the clock waits on it, a round of six minutes at a time. */
   combat?: CombatState;
+  /** The last fight's log, kept when it ends (shown on Sensors' Last fight tab): when, how it ended, and their ships by key. */
+  lastFight?: { date: string; title: string; training?: boolean; log: import("./combat/engine").LogLine[]; names: Record<string, string> };
   /** Contacts in the traffic we have fought (gone from it: run off, taken or wrecked), and those we have hailed (they named themselves). */
   gone?: string[];
   hailed?: string[];
@@ -633,7 +636,7 @@ export function setPaused(g: GameState, on: boolean): GameState {
  * tasks and the idle clock all carry on that much further (a fight's rounds, with the clock held).
  */
 export function passTime(g: GameState, hours: number): GameState {
-  if (hours <= 0) return g;
+  if (!(hours > 0)) { if (!Number.isFinite(hours)) console.error("[clock] passTime() by", hours); return g; }
   const ms = hours * 3_600_000, s = g.ship;
   const t = s.trip, b = s.busy;
   const ship: ShipState = {
@@ -663,6 +666,7 @@ function dayOfDate(date: string): number {
 
 /** The date some days later. */
 export function addDays(date: string, days: number): string {
+  if (!Number.isFinite(days)) { console.error("[clock] addDays() by", days); days = 0; }
   const d = parseImperialDate(date) ?? { day: 1, year: 1105 };
   let day = d.day + days, year = d.year;
   while (day > DAYS_IN_YEAR) { day -= DAYS_IN_YEAR; year++; }
@@ -685,6 +689,8 @@ export function berthed(g: GameState): boolean {
  * a day for each ton of processor (High Guard), wherever the ship is.
  */
 export function later(g: GameState, hours: number): GameState {
+  // Never by a number that isn't one: a NaN once made the date "NaN-1114", read back as 001-1105.
+  if (!Number.isFinite(hours)) { console.error("[clock] later() by", hours); hours = 0; }
   const total = g.hour + hours;
   const days = Math.floor(total / 24);
   const h = Math.max(0, hours);

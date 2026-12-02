@@ -685,10 +685,16 @@ async function main(): Promise<void> {
         const p = progress(t);
         const kms = speedKms(t, p);
         const local = manoeuvre(t, s.bodies);
-        body = `<div>${local ?? `Under way to ${destination(t.to, s.bodies)}`}${t.berthHold ? ` · holding for a berth (${t.berthHold} h)` : ""}</div>
+        // Keeping station on a ship we're chasing (chase.ts): it lasts until she leaves (or a day), not an arrival of ours.
+        const tg = t.escort ? g.ship.target : undefined, her = tg ? `the ${tg.name}` : "her";
+        const until = !t.escort ? "" : tg?.track.end.kind === "jump" ? "She jumps out" : tg?.track.end.kind === "dock" ? "She docks" : tg?.track.end.kind === "land" ? "She lands" : "Station kept until";
+        // Her leaving if the station is kept to the end of her course; otherwise a day's station-keeping, then on again.
+        const ends = !t.escort ? "" : tg && Math.abs(tg.track.end.at - (t.escort.t0 + t.hours)) < 0.01 ? until : "Station kept until";
+        const title = t.escort ? (t.escort.off1 && p < 1 ? `Closing in on ${her}` : `Keeping station on ${her}`) : local ?? `Under way to ${destination(t.to, s.bodies)}`;
+        body = `<div>${title}${t.berthHold ? ` · holding for a berth (${t.berthHold} h)` : ""}</div>
           <div class="when">${whenOf(g)}</div>
-          <div class="trip">${local ? "manoeuvring thrusters" : `${kms < 10 ? kms.toFixed(2) : kms.toFixed(1)} km/s · ${phaseOf(t, p)}`}</div>
-          <div class="trip">ETA ${whenOf(later(g, t.hours))} · <b>${hms(t.hours * (1 - p))}</b> to go
+          <div class="trip">${local && !t.escort ? "manoeuvring thrusters" : `${kms < 10 ? kms.toFixed(2) : kms.toFixed(1)} km/s · ${phaseOf(t, p)}`}</div>
+          <div class="trip">${ends || "ETA"} ${whenOf(later(g, t.hours))} · <b>${hms(t.hours * (1 - p))}</b> to go
             ${ffing.trip ? stopBtn : `<button type="button" id="ff" title="Fast-forward to arrival">&#x23E9;</button>`}</div>`;
       }
       // Everything the ship is busy with, soonest done first, each with a fast-forward to its end. While one runs, the

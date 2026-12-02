@@ -375,6 +375,8 @@ function mountsOf(design: Design, armEmpty: boolean): { mounts: Mount[]; stores:
   for (const m of sanders) m.sand = Math.min(20, Math.ceil((sandHeld || 20 * sanders.length) / sanders.length));
   for (const m of turretRacks) m.missiles = Math.min(m.cap ?? 12, Math.ceil((missilesHeld || (m.cap ?? 12) * turretRacks.length) / turretRacks.length));
   // Whatever the design carries beyond that is in the magazine, for reloading (Core p172).
+  // House rule (docs/design.md, Ammunition is free): every fight starts full, nothing used is carried over or bought
+  // back. Revocable: the book's rule (High Guard, Cr25,000 a ton of 20 canisters) may replace it.
   const loadedSand = out.reduce((t, m) => t + m.sand, 0), loadedMissiles = turretRacks.reduce((t, m) => t + m.missiles, 0);
   return { mounts: out, batteries, screens,
     stores: { sand: Math.max(0, sandHeld - loadedSand), missiles: Math.max(0, missilesHeld - loadedMissiles), ...(Object.keys(ord).length ? { ord } : {}) } };
