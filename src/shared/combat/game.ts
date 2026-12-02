@@ -390,13 +390,14 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     lines.push(`Arrested, and held for ${c.law.where}'s court.`);
   }
   // Under a letter of marque, a merchant that yielded (or was crippled) can be taken whole as a prize, or looted: the
-  // captain's choice, at Piloting (marque.ts).
-  const offer = c.marque && (o === "yielded" || (o === "pirates disabled" && foe.id === "merchant")) && !ship.event;
+  // captain's choice, at Piloting (marque.ts). So can an enemy patrol ship crippled or taken by our boarders (the
+  // user's word, 2 December 2026: a warship is a prize too, at the same tenth from the prize court).
+  const offer = c.marque && (o === "yielded" || (o === "pirates disabled" && (foe.id === "merchant" || foe.id === "patrol"))) && !ship.event;
   if (offer) {
     const entry = DESIGNS.find((d) => d.name === them.type);
     const value = entry ? Math.round(shipOf(entry.text, them.name).cost * 1_000_000) : them.tons * 100_000;
     ship.event = { id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `Prize: the ${them.type} ${them.name}`,
-      text: `The ${them.name} has struck to us under ${powers(c.marque!.issuer)} letter. Take her whole as a prize (two of the crew sail her to one of ${powers(c.marque!.issuer)} prize courts), or board her and take what our hold will carry.`,
+      text: `The ${them.name} ${c.outcome === "taken" ? "is held by our boarders" : "has struck to us"} under ${powers(c.marque!.issuer)} letter. Take her whole as a prize (two of the crew sail her to one of ${powers(c.marque!.issuer)} prize courts), or board her and take what our hold will carry.`,
       prizeOffer: { name: them.name, type: them.type, tons: them.tons, value, condition: Math.max(0, them.hull / them.hullMax), cargo: them.cargo ?? [],
         purse: them.purse ?? 0, issuer: c.marque!.issuer, enemy: c.marque!.enemy } };
     lines.push(`The ${them.name} is ours to take as a prize, or to loot (Piloting).`);

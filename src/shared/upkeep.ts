@@ -131,11 +131,15 @@ export function maintState(g0: GameState): MaintState {
     overhaulDue, overhaulDays: -late, overhaulLate, risk: months + overhaulLate };
 }
 
-/** Pay the maintenance owed: the next falls due a period on. */
-export function payMaintenance(g: GameState): GameState | null {
+/** Pay the maintenance owed (life support with it): the next falls due a period on, and the log says what it came to. */
+export function payMaintenance(g: GameState, auto = false): GameState | null {
   const m = maintState(g);
   if (!m.canPay) return null;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), maintRolled: m.overhaulLate } };
+  const rooms = SHIP.staterooms, people = storedCrew(g.ship.crewSeed).length;
+  const line = `${g.date} Paid maintenance and life support${auto ? " automatically" : ""}: Cr${m.owed.toLocaleString()}${m.months > 1 ? ` for ${m.months} periods` : ""}`
+    + ` (maintenance Cr${(maintenanceCost(g) * m.months).toLocaleString()}; life support Cr${(lifeSupportCost(g) * m.months).toLocaleString()}, for ${rooms} stateroom${rooms === 1 ? "" : "s"} and ${people} crew).`;
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), maintRolled: m.overhaulLate,
+    log: [line, ...(g.ship.log ?? [])].slice(0, 500) } };
 }
 
 /** At a shipyard: this period's maintenance done there, which counts as the annual overhaul. */
@@ -210,7 +214,7 @@ export function rollPoorMaintenance(g: GameState): GameState | null {
 /** With the auto-pay setting on, pay maintenance as it falls due (if the account can). */
 export function autoPayMaintenance(g: GameState): boolean {
   if (!readSettings().autoPayMaintenance) return false;
-  const next = payMaintenance(g);
+  const next = payMaintenance(g, true);
   if (next) writeGame(next);
   return !!next;
 }

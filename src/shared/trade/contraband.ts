@@ -478,6 +478,26 @@ export function searchChance(g: GameState, w: World, dm = 0, where: Stowed = "ho
 }
 
 /**
+ * Why the port police here would arrest the crew on arriving at its starport (arrivalLaw): named on its watch lists,
+ * or wanted by a world whose extradition request it honours. Null if neither, or nobody here acts on it (no security
+ * force, or the police arranged). For the warning on Piloting's Dock and Land buttons.
+ */
+export function wantedAt(g: GameState, u: Universe, w: World): string | null {
+  if (!portSecurityOf(w).force || arrangedAt(g, w)) return null;
+  const past = "the port police arrest the crew on arrival unless they're talked past (Deception or Diplomat, 8+ at DM−6)";
+  const own = warningOf(g, w);
+  if (own) return `Wanted here: on ${w.name}'s watch list (a Warning, for ${own.why}); ${past}`;
+  const ext = extraditionAt(g, w, u);
+  return ext ? `Wanted here: ${ext.from.name}'s extradition request reaches ${w.name} (for ${ext.warning.why}); ${past}` : null;
+}
+
+/** Why the Navy would arrest the crew on docking at this world's naval base (navalInspection), or null. */
+export function navyWantedAt(g: GameState, w: World): string | null {
+  const own = warningOf(g, w);
+  return own ? `Wanted here: on ${authorityOf(w).name}'s watch list (a Warning, for ${own.why}); the Navy arrests the crew on docking unless they're talked past (Deception or Diplomat, 8+ at DM−6)` : null;
+}
+
+/**
  * The law on arriving at a starport, rolled on setting off for it (like traffic
  * control): the police check on a first approach, a search if that goes badly
  * or customs come aboard, and the court if contraband is found.
@@ -541,15 +561,31 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
  * starport's does (market.ts trafficControl: 2D, 11+ inspected, DM+2 for a black-listed ship) with High Guard
  * p127's DM+1 for a naval base (bases.ts baseInspectionDM). Inspected, the Navy goes through the ship (the customs
  * task, 1D+1 hours) and searches it for what the world bans, the world's court hearing what they find. The port's
- * own police and watch lists stay at the starport (arrivalLaw).
+ * police (and an arrangement with them) and extradition requests stay at the starport (arrivalLaw), but the Navy
+ * reads its own power's watch lists (the user's ruling, 2026-12-02): a ship with a Warning there is arrested on
+ * docking, as at a starport, unless an Average (8+) Deception or Diplomat check at DM-6 talks the crew past it.
  */
-export function navalInspection(g: GameState, u: Universe, station: string): { log: string; customs: boolean; law?: NonNullable<import("../travel").Trip["law"]> } {
+export function navalInspection(g: GameState, u: Universe, station: string, crew: readonly CrewMember[]): { log: string; customs: boolean; law?: NonNullable<import("../travel").Trip["law"]> } {
   const w = u.byHex.get(g.at);
   if (!w) return { log: "", customs: false };
   const d = dice(g.at, g.date, g.hour.toFixed(3), "naval inspection");
+  const warned = warningOf(g, w);
+  let talked = "";
+  if (warned) {
+    const t = better(bestAt(crew, "Deception", ["INT", "SOC"]), bestAt(crew, "Diplomat", ["SOC", "EDU"]));
+    const roll = d.roll(2) + t.dm - 6;
+    if (roll >= 8) talked = ` The Navy has us on ${authorityOf(w).name}'s watch list (a Warning, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`;
+    else {
+      const bench = { at: w.at, where: w.name, level: w.profile.law, auth: authorityOf(w) };
+      const court = piracyCourt(g, bench, `piracy: ${warned.why}`, violenceOf(warned.violence), `Arrested by the Navy on docking at ${station}`, false,
+        !!warned.marque && authorityOf(w).id !== "Im");
+      return { log: `${station} cleared us in to dock.`, customs: false,
+        law: { log: [`The Navy has us on ${authorityOf(w).name}'s watch list (a Warning, for ${warned.why}): marines arrested the crew as we docked at ${station} (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${w.name}'s court.`], court } };
+    }
+  }
   const roll = d.roll(2) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0) + baseInspectionDM(w);
-  if (roll < 11) return { log: `${station} cleared us in to dock.`, customs: false };
-  const log = `${station} cleared us in to dock, for an inspection by the Navy.`;
+  if (roll < 11) return { log: `${station} cleared us in to dock.${talked}`, customs: false };
+  const log = `${station} cleared us in to dock, for an inspection by the Navy.${talked}`;
   const r = search(g, w, 0, d);
   if (!r.found) return { log, customs: true, ...(contrabandAboard(g, w).length ? { law: { log: [], after: [`The Navy searched the ship and ${r.text}.`] } } : {}) };
   const c = courtCase(g, w, `The Navy searched the ship on docking at ${station}`, d, r.lots);
@@ -597,19 +633,24 @@ export function sentenceText(s: Sentence, where: string): string {
 }
 
 /** Serve the sentence chosen (or the only one). */
-/** A Warning (and the warrant on it) taken off an authority's watch lists once its case is heard. */
+/**
+ * A Warning (and the warrant on it) taken off an authority's watch lists once its case is heard, and its hunters
+ * called off: the crew have been caught and tried, so the hunt is over (house rule, 2026-12-02: they went on
+ * arresting the ship again for a year after the fine was paid).
+ */
 function settleWarning(g: GameState, auth: string): GameState {
   const law = g.ship.laws?.[auth];
-  if (!law?.warning && !law?.wanted) return g;
-  const { warning: _w, wanted: _x, ...kept } = law;
+  if (!law?.warning && !law?.wanted && !law?.hunters?.length) return g;
+  const { warning: _w, wanted: _x, hunters: _h, ...kept } = law;
   return { ...g, ship: { ...g.ship, laws: { ...g.ship.laws, [auth]: kept } } };
 }
 
 export function serve(g: GameState, choice: number): GameState {
   const c = g.ship.court, s = c?.options[choice];
   if (!c || !s) return g;
-  // A piracy case heard settles the Warning it was about, and any warrant from it (law.ts): tried once, not again at
-  // every port while the Warning lasts. The rest of that law (its Piracy Response Indicator, hunters, any Advisory) stays.
+  // A piracy case heard settles the Warning it was about, any warrant from it, and the hunters sent (law.ts): tried
+  // once, not again at every port while the Warning lasts. The rest of that law (its Piracy Response Indicator, any
+  // Advisory) stays.
   const piracy = c.id.endsWith("|piracy");
   const g0 = piracy && c.auth ? settleWarning(g, c.auth) : g;
   const ship = { ...g0.ship, court: undefined };
@@ -700,8 +741,12 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
   const auth = authorityOf(w), law = lawNow(g, auth);
   let next: GameState, line: string;
   if (effect >= 0) {
-    const { [what]: _gone, ...kept } = law;
+    // A Warning goes with the extradition request on it (law.ts extraditionAt: no Warning, no warrant), as a case heard does.
+    const { [what]: _gone, ...rest } = law;
     void _gone;
+    const { wanted: _w, ...lapsed } = rest;
+    void _w;
+    const kept = what === "warning" ? lapsed : rest;
     next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost } }, auth, kept);
     line = `${end} For Cr${entry.cost.toLocaleString()}, an official at ${w.name} saw to it that ${entry.label} went missing from ${auth.name}'s watch lists (${b.name}'s ${b.skill}, ${total}).`;
   } else if (effect <= -6) {
@@ -712,6 +757,40 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
     next = g;
     line = `${end} The official at ${w.name} wouldn't touch the watch lists, and kept clear of us (${b.name}'s ${b.skill}, ${total}, needed 8).`;
   }
+  return addTask(next, { label: DOCTORING, hours: days * 24, log: line });
+}
+
+/**
+ * Doctoring at a corsair base (house rule, the user's 2026-12-02): the base's own forger reworks our record with the
+ * power whose space the base is in, and only that one. No contact needed and no check: it's certain. It clears the
+ * Warning, the Advisory, the extradition request with them, and calls off the hunters; the Piracy Response Indicator
+ * stays (the authorities still know someone is raiding). Five times what a starport official asks for the same
+ * entries (doctorable), and Cr50,000 at that rate for each hunt out after us; 1D days.
+ */
+export const BASE_DOCTOR_TIMES = 5;
+const HUNT_PRICE = 50_000;
+
+/** What the corsair base here can doctor on our record with its power, and the price; null if there's nothing. */
+export function baseDoctoring(g: GameState, w: World): { auth: Authority; cost: number; clears: string[] } | null {
+  const auth = authorityOf(w), law = lawNow(g, auth), lists = doctorable(g, w), hunts = law.hunters?.length ?? 0;
+  const clears = [...lists.map((e) => e.label), ...(law.wanted ? [`${law.wanted.where}'s extradition request`] : []),
+    ...(hunts ? [hunts === 1 ? "the hunters out after us" : `the ${hunts} hunts out after us`] : [])];
+  if (!clears.length) return null;
+  return { auth, clears, cost: BASE_DOCTOR_TIMES * (lists.reduce((t, e) => t + e.cost, 0) + HUNT_PRICE * hunts) };
+}
+
+/** Have the corsair base's forger doctor our record with its power: certain, 1D days. */
+export function doctorAtBase(g: GameState, w: World): GameState {
+  if (!atCorsairBase(g) || g.at !== w.at) throw new Error("Only at a corsair base: land at its field first.");
+  const d = baseDoctoring(g, w);
+  if (!d) throw new Error("There is nothing on our record here to doctor.");
+  if (d.cost > g.ship.credits) throw new Error(`That costs Cr${d.cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
+  const days = spanD(1, dice(w.at, g.date, g.hour.toFixed(3), "basedoctor").random), end = addDays(g.date, Math.floor(g.hour / 24 + days));
+  const { warning: _w, advisory: _a, wanted: _x, hunters: _h, ...kept } = lawNow(g, d.auth);
+  void _w; void _a; void _x; void _h;
+  const next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost } }, d.auth, kept);
+  const list = d.clears.length < 2 ? d.clears.join("") : `${d.clears.slice(0, -1).join(", ")} and ${d.clears.at(-1)}`;
+  const line = `${end} For Cr${d.cost.toLocaleString()}, the corsair base's forger saw to it that ${list} went missing from ${d.auth.name.endsWith("s") ? `${d.auth.name}'` : `${d.auth.name}'s`} records.`;
   return addTask(next, { label: DOCTORING, hours: days * 24, log: line });
 }
 

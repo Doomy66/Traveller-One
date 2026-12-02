@@ -87,11 +87,13 @@ export function tallyPay(g: GameState, payroll: number): GameState | null {
   return { ...g, ship: { ...g.ship, payArrears: { due: g.ship.payDue, months: p.months, cr: p.owed } } };
 }
 
-/** Pay everything owed: the credits go out and the next pay day moves on. Returns false if it could not. */
-export function payCrew(g: GameState, payroll: number): boolean {
+/** Pay everything owed: the credits go out, the next pay day moves on, and the log says so. Returns false if it could not. */
+export function payCrew(g: GameState, payroll: number, auto = false): boolean {
   const p = payState(g, payroll);
   if (!p.canPay) return false;
-  writeGame({ ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined } });
+  const line = `${g.date} Paid the crew${auto ? " automatically" : ""}: Cr${p.owed.toLocaleString()} in salaries${p.months > 1 ? ` for ${p.months} months` : ""}.`;
+  writeGame({ ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined,
+    log: [line, ...(g.ship.log ?? [])].slice(0, 500) } });
   return true;
 }
 
@@ -100,7 +102,7 @@ export function payCrew(g: GameState, payroll: number): boolean {
  * header), so a pay day left unpaid is counted here as it passes, at the payroll then (tallyPay).
  */
 export function autoPay(g: GameState, payroll: number): boolean {
-  if (readSettings().autoPaySalaries && payCrew(g, payroll)) return true;
+  if (readSettings().autoPaySalaries && payCrew(g, payroll, true)) return true;
   const t = tallyPay(g, payroll);
   if (t) writeGame(t);
   return false;

@@ -240,6 +240,8 @@ export interface CombatShip {
   roster?: Roster;
   /** Those out of the fight, unconscious or dead, in the order they fell: their duties gone to others. */
   down?: string[];
+  /** Ours lost in a boarding fight (killed, or captured and gone with her): they leave the crew after the fight. */
+  lost?: string[];
   /** Further results of hits, for after the fight: fuel and cargo lost (fractions), people hurt. */
   fuelLost: number;
   /** Fuel aboard when the fight began, tons (the player's ship): leaks are counted in tons (Core p170). */

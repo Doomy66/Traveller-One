@@ -170,7 +170,6 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         there and on the bridge HUD. With a route, half of a patron's jobs go to a stop on it, named in green too; one
         several jumps off pays a jump at a time and allows ten days a jump.
         Beware: some patrons mean to betray you. Hide contraband in concealed compartments, if the ship has them.</li>
-        <li><b>Letters of marque</b> let you take enemy ships as prizes, and a prize court pays for them.</li>
       </ul>`,
   },
   {
@@ -183,6 +182,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li>Who rolls a check is the best of those holding the post for it, or anyone aboard if nobody does. Who sits
         at which console is set under "Who sits where". Hover a skill in a record to see the characteristic that goes
         with it and its DM.</li>
+        <li><b>Law:</b> our name as pirates, and what each power has on the ship: Warnings, Advisories, extradition
+        requests, hunters and its PRI. Below, the letters of marque (asked for at a starport of the power; they let you
+        take enemy ships as prizes, and a prize court pays for them), and the corsair bases known, nearest first. A
+        corsair base ignores the law, and its forger will doctor our record with its own power, for a large fee.</li>
         <li><b>Ship's log:</b> the last 500 entries, every check with its dice.</li>
         <li><b>Ship shares:</b> once the ship is paid off, anyone leaving is paid Cr1,000,000 for each share they hold
         in her. If the account can't pay it, they can't be let go or replaced; if they want to walk off, they stay

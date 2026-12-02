@@ -37,15 +37,15 @@ import { hostileFor, foeOf, type FoeId } from "../shared/combat/foes";
 import { startPirates, startAttack, startTraining, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart, type Training } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance, lootPrize } from "../shared/combat/game";
-import { reportAttack, lawNow, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
+import { reportAttack, piracySeverity, lawNow, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { critEffect, thrustNow, repairable, outcomeText, enemiesOf, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { resolveEncounters, answerDistress, salvage, ignoreEvent } from "../shared/encounters";
 import {
-  arrivalLaw, navalInspection, departureLaw, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
-  briber, fixerBriber, doctorable, doctorLists, arrangePolice, arrangedAt, policeCost, bribeLawDM, DOCTORING, ARRANGING,
+  arrivalLaw, wantedAt, navyWantedAt, navalInspection, departureLaw, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
+  briber, fixerBriber, doctorable, doctorLists, baseDoctoring, doctorAtBase, arrangePolice, arrangedAt, policeCost, bribeLawDM, DOCTORING, ARRANGING,
   fixerAt, lookForSupplier, searchParty, streetwiseOf, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, FIXER, portSupplierDM, supplierTries, supplierDM,
 } from "../shared/trade/contraband";
@@ -713,8 +713,18 @@ function standDown(g0: GameState): GameState {
   // Training touches nothing: put away, and that's all (the log kept).
   if (c?.training) { const shut = closeCombat(g); return { ...shut, ship: { ...shut.ship, lastFight: g.ship.lastFight } }; }
   let after = closeCombat(g);
+  // Those lost in a boarding fight (killed, or captured and gone with her: engine.ts loseOurs) leave the crew first.
+  const lostNames = new Set(c?.ships.player.lost ?? []);
+  const lost = crew.filter((m) => lostNames.has(m.name));
+  if (lost.length) {
+    crew = crew.filter((m) => !lostNames.has(m.name));
+    after = estateOfTheDead(after, lost, mortgageState(after).paidOff);
+    writeCrew(after.ship.crewSeed, crew);
+    const lines = lost.map((m) => `${m.name} (${m.postName || "crew"}) was lost in the boarding fight.`);
+    after = { ...after, ship: { ...after.ship, log: [...lines.map((l) => `${after.date} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, 500) } };
+  }
   // The fight's wounds on the crew (injury.ts): the dead leave it, never all of them.
-  const hits = c?.ships.player.injuries ?? [];
+  const hits = (c?.ships.player.injuries ?? []).filter((h) => !lostNames.has(h.name));
   if (hits.length) {
     const w = applyWounds(crew, hits, after.date);
     // The dead's ship shares go to the ship's additional shares (once it is paid off, they just go), and their pooled
@@ -1084,18 +1094,21 @@ function piloting(): () => void {
     }
     if (exiled && toPort) return `<button type="button" class="act" disabled title="Exiled from ${esc(here.name)}: its traffic control turns the ship away">${label}</button>`;
     if (g.ship.dark && toPort) return `<button type="button" class="act" disabled title="Running dark: traffic control won't clear a ship with its transponder off (switch it on at Sensors)">${label}</button>`;
+    // Wanted at this starport or naval base (contraband.ts wantedAt, navyWantedAt): a warning icon, and why in the tooltip.
+    const wanted = atBaseStation(to) ? (to.body === "naval" ? navyWantedAt(g, here) : null) : toPort ? wantedAt(g, u, here) : null;
+    const warn = wanted ? ` data-icon="⚠️" title="${esc(wanted)}"` : "";
     // Under way: anywhere but where it's already going, as a change of course (not mid-docking or landing).
     if (trip) {
       if (samePlace(trip.to, to, bodies)) return "";
       // Mid-docking or landing (a short hop to a berth), not keeping station on a ship or closing on her.
       if (trip.km < LOCAL_KM && !trip.escort && !trip.path) return `<button type="button" class="act" disabled title="Docking or landing: wait until it's done">${label}</button>`;
-      return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}${placeAttrs(to)}>${label} · ${travelLabel(changeCourse(trip, to, system, bodies).hours)}</button>`;
+      return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}${placeAttrs(to)}${warn}>${label} · ${travelLabel(changeCourse(trip, to, system, bodies).hours)}</button>`;
     }
     if (samePlace(loc, to, bodies)) return "";
     if (g.ship.court && !trip) return `<button type="button" class="act" disabled title="The court must be heard first">${label}</button>`;
     if (holdsShip(g)) return `<button type="button" class="act" disabled title="Busy: ${esc(busyText(g))}">${label}</button>`;
     const hours = tripHours(loc, to, system, bodies);
-    return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}${placeAttrs(to)}>${label} · ${travelLabel(hours)}</button>`;
+    return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"` : ""}${placeAttrs(to)}${warn}>${label} · ${travelLabel(hours)}</button>`;
   };
   /**
    * Under way inside a jump shadow, and not already bound out of them: out to the nearest clear point from where the
@@ -1387,7 +1400,7 @@ function piloting(): () => void {
           const a = baseAccess(gNow, here, to.body, crew);
           if (!a.ok) { showMessage(`${bodyAt(to, bodies).name}: ${a.why}.`); return; }
           // A naval base's own traffic control may have the Navy inspect her (contraband.ts navalInspection).
-          const ni = to.body === "naval" ? navalInspection(gNow, u, bodyAt(to, bodies).name) : null;
+          const ni = to.body === "naval" ? navalInspection(gNow, u, bodyAt(to, bodies).name, crew) : null;
           trip = { ...trip, tcLog: (ni?.log ?? `${bodyAt(to, bodies).name} cleared us in to dock.`).replace(/ to dock/, ` to dock, on the word of ${a.by}`),
             ...(ni?.customs ? { customs: true } : {}), ...(ni?.law ? { law: ni.law } : {}) };
         }
@@ -1604,11 +1617,12 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 /**
  * Why a button can't be pressed, written under it, not only in its tooltip: every disabled button with a title in
- * the panels gets its reason below it (unless what follows already says it), whenever a panel is drawn.
+ * the panels gets its reason below it (unless what follows already says it, or it is marked data-quiet), whenever a
+ * panel is drawn.
  */
 function showWhyNot(root: ParentNode): void {
   for (const b of root.querySelectorAll<HTMLButtonElement>("button[disabled][title]")) {
-    if (b.closest("header, nav")) continue;
+    if (b.closest("header, nav") || b.hasAttribute("data-quiet")) continue;
     const why = b.title.trim();
     if (!why) continue;
     const next = b.nextElementSibling;
@@ -1844,7 +1858,7 @@ function wireLedger(root: HTMLElement, g: GameState): void {
 }
 
 /** Which of the Broker panels is shown: kept while the station is redrawn or revisited. */
-type CommsPanel = "market" | "black" | "freight" | "passengers" | "yard" | "marque";
+type CommsPanel = "market" | "black" | "freight" | "passengers" | "yard";
 
 let commsPanel: CommsPanel = "market";
 
@@ -1881,6 +1895,32 @@ const openGuides = new Set<string>();
 
 /** The market's order at the world and period it was first seen. */
 let marketOrder: { key: string; d66s: number[] } = { key: "", d66s: [] };
+
+/** Letters of marque and prizes (marque.ts): the letter held, asking for one here, and the prize court. Admin's Law tab. */
+function marqueSection(g: GameState, u: Universe, here: World): string {
+  const trading = (atMarket(g) && canTrade(here)) || atCorsairBase(g);
+  const m = marqueNow(g), h = marqueHere(g, here), hand = marqueHand(crew), prizes = g.ship.prizes ?? [];
+  const cargoHere = (c: { d66: number; name: string; tons: number }) => (trading ? saleValue(g, u, here, crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: g.date }).total : cargoBase(c));
+  const letter = m ? `<p>We hold <b>${esc(powers(m.issuer))} letter of marque</b> against ${esc(m.against.map(powerName).join(" and "))}, granted ${m.granted}, until ${m.until}${(() => { const d = dayOf(m.until) - dayOf(g.date); return d > 1 ? `, ${d} days left` : d === 1 ? ", 1 day left" : ", its last day"; })()}.</p>
+    <p class="m">It covers attacks on their ships (a lane trader's home world, else the system she is met in) in their space, with our transponder on. Any other attack on a lawful ship voids it.</p>`
+    : `<p>We hold no letter of marque.</p>`;
+  const asked = g.ship.marqueAsked;
+  const waiting = asked ? `<p>We asked ${esc(asked.name)} on ${asked.asked} for a letter against ${esc(asked.against.map(powerName).join(" and "))}: the answer comes by ${asked.due}, wherever we are. Until then no letter covers us.</p>` : "";
+  const ask = !h ? `<p class="note">${esc(here.name)} answers to ${esc(authorityOf(here, u).name)}, which grants no letters of marque. The Imperium grants them against the Zhodani and the Sword Worlds; the Sword Worlds against the Imperium and the Darrians; the Darrians against the Sword Worlds; the Zhodani against the Imperium.</p>`
+    : `<p><button type="button" class="act" id="mq-apply" ${h.why || !atMarket(g) ? `disabled title="${esc(h.why ?? "Dock or land at the starport first")}"` : ""}>Ask ${esc(h.name)} for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
+      <span class="m">Cr${MARQUE_FEE.toLocaleString()} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it; ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}: ${Math.round(chance2D(hand.dm, 8) * 100)}% to be granted</span></p>
+      ${h.why ? `<p class="note">${esc(h.why)}.</p>` : ""}`;
+  const prizeRows = prizes.map((p) => {
+    const why = prizeCourtHere(g, here, p), a = prizeAward(p, why ? cargoBase : cargoHere);
+    return `<tr><td>${esc(p.type)} ${esc(p.name)}<span class="m">taken ${p.taken} under ${esc(powers(p.issuer))} letter · ${Math.round(p.condition * 100)}% sound · prize crew ${esc(p.crew.join(" and "))}</span></td>
+      <td>${p.cargo.length ? esc(p.cargo.map((c) => `${c.tons} t ${c.name}`).join(", ")) : "no cargo"}</td><td class="num">Cr${a.total.toLocaleString()}<span class="m">${why ? "about, at base prices" : "here"}</span></td>
+      <td class="num"><button type="button" class="small" data-prizecourt="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Prize court</button></td></tr>`;
+  }).join("");
+  return `<h3 class="top">Letters of marque</h3>${letter}${waiting}${ask}
+    <h3>Prizes in company</h3>
+    ${prizes.length ? `<table class="trade"><tr><th>Prize</th><th>Cargo</th><th class="num">Award</th><th></th></tr>${prizeRows}</table>` : `<p class="note">None. A merchant that strikes to an attack a letter covers can be taken whole (Piloting, after the fight): two of the crew sail her as the prize crew.</p>`}
+    <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and her cargo at what it fetches there, in 1D days. Goods looted under a letter sell openly in its issuer's space. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
+}
 
 function comms(): () => void {
   const g = game!, u = universe!, here = hereOf(u, g);
@@ -2087,30 +2127,6 @@ function comms(): () => void {
     ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
 
   // The black market (contraband.ts): find a supplier or hire a fixer, then buy and sell what is banned here.
-  // Letters of marque and prizes (marque.ts): the letter held, asking for one here, and the prize court.
-  const marqueHtml = (() => {
-    const m = marqueNow(g), h = marqueHere(g, here), hand = marqueHand(crew), prizes = g.ship.prizes ?? [];
-    const cargoHere = (c: { d66: number; name: string; tons: number }) => (trading ? saleValue(g, u, here, crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: g.date }).total : cargoBase(c));
-    const letter = m ? `<p>We hold <b>${esc(powers(m.issuer))} letter of marque</b> against ${esc(m.against.map(powerName).join(" and "))}, granted ${m.granted}, until ${m.until}${(() => { const d = dayOf(m.until) - dayOf(g.date); return d > 1 ? `, ${d} days left` : d === 1 ? ", 1 day left" : ", its last day"; })()}.</p>
-      <p class="m">It covers attacks on their ships (a lane trader's home world, else the system she is met in) in their space, with our transponder on. Any other attack on a lawful ship voids it.</p>`
-      : `<p>We hold no letter of marque.</p>`;
-    const asked = g.ship.marqueAsked;
-    const waiting = asked ? `<p>We asked ${esc(asked.name)} on ${asked.asked} for a letter against ${esc(asked.against.map(powerName).join(" and "))}: the answer comes by ${asked.due}, wherever we are. Until then no letter covers us.</p>` : "";
-    const ask = !h ? `<p class="note">${esc(here.name)} answers to ${esc(authorityOf(here, u).name)}, which grants no letters of marque. The Imperium grants them against the Zhodani and the Sword Worlds; the Sword Worlds against the Imperium and the Darrians; the Darrians against the Sword Worlds; the Zhodani against the Imperium.</p>`
-      : `<p><button type="button" class="act" id="mq-apply" ${h.why || !atMarket(g) ? `disabled title="${esc(h.why ?? "Dock or land at the starport first")}"` : ""}>Ask ${esc(h.name)} for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
-        <span class="m">Cr${MARQUE_FEE.toLocaleString()} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it; ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}: ${Math.round(chance2D(hand.dm, 8) * 100)}% to be granted</span></p>
-        ${h.why ? `<p class="note">${esc(h.why)}.</p>` : ""}`;
-    const prizeRows = prizes.map((p) => {
-      const why = prizeCourtHere(g, here, p), a = prizeAward(p, why ? cargoBase : cargoHere);
-      return `<tr><td>${esc(p.type)} ${esc(p.name)}<span class="m">taken ${p.taken} under ${esc(powers(p.issuer))} letter · ${Math.round(p.condition * 100)}% sound · prize crew ${esc(p.crew.join(" and "))}</span></td>
-        <td>${p.cargo.length ? esc(p.cargo.map((c) => `${c.tons} t ${c.name}`).join(", ")) : "no cargo"}</td><td class="num">Cr${a.total.toLocaleString()}<span class="m">${why ? "about, at base prices" : "here"}</span></td>
-        <td class="num"><button type="button" class="small" data-prizecourt="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Prize court</button></td></tr>`;
-    }).join("");
-    return `<h3 class="top">Letters of marque</h3>${letter}${waiting}${ask}
-      <h3>Prizes in company</h3>
-      ${prizes.length ? `<table class="trade"><tr><th>Prize</th><th>Cargo</th><th class="num">Award</th><th></th></tr>${prizeRows}</table>` : `<p class="note">None. A merchant that strikes to an attack a letter covers can be taken whole (Piloting, after the fight): two of the crew sail her as the prize crew.</p>`}
-      <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and her cargo at what it fetches there, in 1D days. Goods looted under a letter sell openly in its issuer's space. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
-  })();
   // Contacts (the user's layout, 2026-11-23): looking for a contact on top, the black market and the contraband
   // aboard below, and on the right the contacts made (and, to come, patrons with a rumour, a mission or a deal).
   // The contraband aboard, wherever the ship is: what the black market here offers for it once a contact is found.
@@ -2396,14 +2412,13 @@ function comms(): () => void {
       <p class="note">Core Rulebook p188: class A yards build any ship; older ships come with a discount by age and quirks (hover a quirk for what it does). What is for sale changes every four weeks. Class A has a few well-kept ships, class B older ones needing repair.</p>`;
   }
 
-  // The panels: the open trades first (the market and the hold, freight and mail, passengers, the shipyard), then the black market and letters of marque.
+  // The panels: the open trades first (the market and the hold, freight and mail, passengers, the shipyard), then the contacts and black market (letters of marque are on Admin's Law tab).
   const panels: { id: CommsPanel; label: string; html: string }[] = [
     { id: "market", label: "Market", html: `${marketHtml}${holdHtml}` },
     { id: "freight", label: "Freight and mail", html: `${freightHtml || `<h3 class="top">Freight and mail</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport for freight and mail." : `${esc(here.name)} has no starport.`}</p>`}${holdHtml}` },
     { id: "passengers", label: "Passengers", html: passengersHtml },
     { id: "yard", label: "Shipyard", html: fleetHtml + (yardHtml || `<h3 class="top">Shipyard</h3><p class="note">${atMarket(g) ? `${esc(here.name)} has no shipyard: class A and B starports have one.` : "Dock at the highport or land at a class A or B starport to visit its shipyard."}</p>`) },
     { id: "black", label: "Contacts", html: `<div class="contacts-top">${blackHtml.top}</div><div class="contacts-bottom">${blackHtml.bottom}</div>` },
-    { id: "marque", label: "Letters of marque", html: marqueHtml },
   ];
   const shown = panels.find((x) => x.id === commsPanel) ?? panels[0]!;
   // A passenger's demand for a refund, waiting on the captain (paxevents.ts).
@@ -2615,15 +2630,6 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
     } else if (el.dataset.stow) {
       const [i, to] = el.dataset.stow.split(":");
       act(() => stow(game!, Number(i), to as "hold" | "compartment" | "fuel"));
-    } else if (el.id === "mq-apply") {
-      act(() => applyForMarque(game!, here, crew));
-    } else if (el.dataset.prizecourt) {
-      try {
-        const r = condemnPrize(game!, here, crew, el.dataset.prizecourt, (c) => saleValue(game!, u, here, crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: game!.date }).total);
-        crew = r.crew;
-        writeCrew(game!.ship.crewSeed, crew);
-        writeGame(r.g);
-      } catch (err) { showMessage(errText(err)); }
     } else if (el.id === "ask-round") {
       // Asking round (patrons.ts): rolled now, known when the 1D hours are up; a rumour heard goes up on the HUD.
       const g0 = game!, hand = workHand(crew), tries = workTries(g0, here);
@@ -3329,13 +3335,95 @@ function fullRecord(m: CrewMember): string {
 }
 
 /** The Admin tab shown: kept while the station is redrawn or revisited. */
-type OfficeTab = "accounts" | "crew" | "log" | "help";
+type OfficeTab = "accounts" | "crew" | "law" | "log" | "help";
 /** Where the Help page was read to, kept while other tabs and stations are shown, so it opens there again. */
 let helpScroll = 0;
 let officeTab: OfficeTab = "accounts";
 
+/**
+ * Admin's Law tab (the user's layout, 2026-12-02): our name as pirates, the record each power keeps on the ship, the
+ * letters of marque and prizes (moved from Broker), and the corsair bases known, nearest first; landed at one, its
+ * forger, who doctors our record with the power whose space it is in (contraband.ts doctorAtBase).
+ */
+function lawSection(g: GameState, u: Universe, here: World): string {
+  const today = dayOf(g.date), live = (d: string) => dayOf(d) >= today;
+  const dm = nameDM(g);
+  const nameHtml = g.ship.pirateName
+    ? `<p>Our name: <b class="${dm < 0 ? "gain" : dm > 0 ? "loss" : ""}">${esc(nameText(g))}</b> <span class="m">DM${dm < 0 ? "−" : "+"}${Math.abs(dm)} on a power's response to an attack of ours; it fades a point every 90 days</span></p>`
+    : `<p>We have made no name as pirates.</p>`;
+  // Each power's record, as it stands today (law.ts lawNow): only those with something on it.
+  const powersHtml = Object.keys(g.ship.laws ?? {}).map((id) => {
+    const l = lawNow(g, id), rows: string[] = [];
+    const row = (k: string, v: string) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
+    if (l.warning) row("Warning", `<span class="loss">until ${l.warning.until}, for ${esc(l.warning.why)}</span> <span class="m">${esc(piracySeverity(l.warning.violence).name)}${l.warning.marque ? "; under a letter of marque" : ""}. Its ports, naval bases and patrols arrest us</span>`);
+    if (l.advisory) row("Advisory", `DM+${l.advisory.dm} to their customs searches, until ${l.advisory.until}`);
+    if (l.wanted) row("Extradition", `${esc(l.wanted.where)}'s request, to the worlds within ${l.wanted.parsecs} parsecs, until ${l.wanted.until}${l.wanted.bounty ? `; a Cr${l.wanted.bounty.toLocaleString()} bounty` : ""}${l.wanted.agents ? `; ${l.wanted.agents} agent${l.wanted.agents === 1 ? "" : "s"}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}${l.warning ? "" : ` <span class="m">lapsed: it stands only while the Warning does</span>`}`);
+    if (l.hunters?.length) row("Hunters", l.hunters.map((h) => `${h.tons.toLocaleString()} t searching from ${esc(h.where)}, until ${h.until}`).join("<br>"));
+    row("PRI", `${l.pri} <span class="m">the Piracy Response Indicator, added to their response to each attack; it drops by 1 every 2D weeks without one</span>`);
+    if (l.beaten) {
+      const tons = (l.hunters ?? []).reduce((t, h) => t + h.tons, 0), b = l.beaten;
+      const tier = Math.max(b >= 5 ? 3 : b >= 3 ? 2 : b >= 1 ? 1 : 0, tons >= 3000 ? 2 : tons >= 1000 ? 1 : 0);
+      row("Ships beaten", `${b} of theirs${tier ? ` <span class="m">they send heavier ships now: ${esc(LAW_TIERS[tier - 1]!.map((s) => s.name).join(", "))}</span>` : ""}`);
+    }
+    if (l.lastAttack) row("Last attack", `${l.lastAttack.date}, at ${esc(u.byHex.get(l.lastAttack.at)?.name ?? l.lastAttack.at)}`);
+    const anything = l.warning || l.advisory || l.wanted || l.hunters?.length || l.pri || l.beaten;
+    return anything ? `<h4>${esc((l.name ?? id).replace(/^the /, "The "))}</h4><dl>${rows.join("")}</dl>` : "";
+  }).join("");
+  // At ports: a case waiting, arrangements with the police, exiles.
+  const arranged = Object.entries(g.ship.arranged ?? {}).filter(([, until]) => live(until))
+    .map(([at, until]) => `<li>The port police at ${esc(u.byHex.get(at)?.name ?? at)} wave us through until ${until}.</li>`);
+  const exiled = (g.ship.exiled ?? []).map((at) => `<li>Exiled from ${esc(u.byHex.get(at)?.name ?? at)}: its traffic control turns us away.</li>`);
+  const court = g.ship.court ? [`<li class="loss">A case waits before ${esc(g.ship.court.where)}'s court: ${esc(g.ship.court.what)}.</li>`] : [];
+  const ports = [...court, ...arranged, ...exiled];
+  // Corsair bases known: found by a scan, or a rumour of one (which may be false), nearest first.
+  const found = g.ship.corsairs ?? [];
+  const rumoured = (g.ship.rumours ?? []).filter((r) => r.kind === "base" && !found.some((f) => f.at === r.about));
+  const bases = [
+    ...found.map((f) => ({ at: f.at, text: `on ${esc(f.name)}`, note: `found ${f.date}` })),
+    ...rumoured.map((r) => ({ at: r.about, text: "somewhere in the system", note: `a rumour heard at ${esc(r.where)}, ${r.heard}: unconfirmed` })),
+  ].map((x) => { const w = u.byHex.get(x.at); return { ...x, w, pc: w ? parsecs(here, w) : 99 }; }).sort((a, b) => a.pc - b.pc);
+  const basesHtml = bases.length
+    ? `<table class="trade"><tr><th>System</th><th>Where</th><th class="num">Parsecs</th></tr>${bases.map((x) => `<tr><td>${esc(x.w?.name ?? x.at)}<span class="m">${esc(x.w ? authorityOf(x.w, u).name : "")}</span></td><td>${x.text}<span class="m">${x.note}</span></td><td class="num">${x.pc === 0 ? "here" : x.pc}</td></tr>`).join("")}</table>`
+    : `<p class="note">None known. A Detailed Scan of a world finds one hidden there (Effect 4+), and rumours tell of others.</p>`;
+  // Landed at one: its forger.
+  let forger = "";
+  if (atCorsairBase(g)) {
+    const d = baseDoctoring(g, here), busy = (g.ship.busy?.tasks ?? []).some((x) => x.label === DOCTORING);
+    const why = !d ? null : busy ? "Already dealing with an official" : d.cost > g.ship.credits ? `The account has Cr${g.ship.credits.toLocaleString()}` : null;
+    forger = `<h3>The base's forger</h3>${d ? `<p>For Cr${d.cost.toLocaleString()}, ${esc(d.clears.join("; "))} can go missing from ${esc(d.auth.name.endsWith("s") ? `${d.auth.name}'` : `${d.auth.name}'s`)} records.</p>
+      <p><button type="button" class="act" id="law-basedoctor" ${why ? `disabled title="${esc(why)}"` : ""}>Have our record with ${esc(d.auth.name)} doctored · Cr${d.cost.toLocaleString()}</button>
+      <span class="m">certain, 1D days; only ${esc(d.auth.name.endsWith("s") ? `${d.auth.name}'` : `${d.auth.name}'s`)}, whose space this is; the PRI stays</span></p>`
+      : `<p class="note">${esc(authorityOf(here, u).name.replace(/^the /, "The "))}, whose space this is, has nothing on us to doctor.</p>`}`;
+  }
+  return `<h3 class="top">Pirate rating</h3>${nameHtml}
+    <h3>The powers</h3>${powersHtml || `<p class="note">No power has anything on us.</p>`}
+    ${ports.length ? `<h3>At ports</h3><ul>${ports.join("")}</ul>` : ""}
+    ${marqueSection(g, u, here).replace('<h3 class="top">', "<h3>")}
+    <h3>Corsair bases</h3>${basesHtml}${forger}
+    <details class="why how"><summary>How this works</summary><p class="note">Each power keeps its own record on the ship (the Drinaxian Companion pp70-73, and house rules), and the record stays with the ship if she is laid up. The Warning is what gets us arrested; an extradition request reaches other powers' ports only while it stands. A starport official, found through the black market, can doctor one entry off the local power's lists, for a price and a check. A corsair base pays no heed to any of it, and its forger reworks the record with the power whose space it is in: the Warning, the Advisory, the extradition request and the hunters, for five times a starport official's price, with no check.</p></details>`;
+}
+
+/** The Law tab's buttons: asking for a letter, the prize court, the corsair base's forger. */
+function wireLaw(b: HTMLElement, u: Universe, here: World): void {
+  b.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("#mq-apply, [data-prizecourt], #law-basedoctor");
+    if (!el || (el as HTMLButtonElement).disabled) return;
+    try {
+      if (el.id === "mq-apply") writeGame(applyForMarque(game!, here, crew));
+      else if (el.id === "law-basedoctor") writeGame(doctorAtBase(game!, here));
+      else if (el.dataset.prizecourt) {
+        const r = condemnPrize(game!, here, crew, el.dataset.prizecourt, (c) => saleValue(game!, u, here, crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: game!.date }).total);
+        crew = r.crew;
+        writeCrew(game!.ship.crewSeed, crew);
+        writeGame(r.g);
+      }
+    } catch (err) { showMessage(errText(err)); }
+  });
+}
+
 function office(): () => void {
   const g = game!;
+  const lawHere = universe ? hereOf(universe, g) : null;
   const pay = crew.reduce((s, m) => s + m.salary, 0);
   const shares = crew.reduce((s, m) => s + sharesLeft(g, m), 0);
   const settings = readSettings();
@@ -3352,7 +3440,8 @@ function office(): () => void {
   const atPort = atStarport(g.ship.loc);
   /** Letting a member go (or replacing them in their only role): a port, and their stake in the ship paid out (funds.ts). */
   const goOnly = (m: CrewMember, leaves: boolean) => (leaves && !canLeave(g, m) ? `disabled title="${esc(cantGo(g, m))}"` : portOnly);
-  const portOnly = atPort ? "" : "disabled title=\"Only at a starport: docked at the highport or landed\"";
+  // The tooltip only: written under every Hire, Replace and Let go it cluttered the list (showWhyNot skips data-quiet).
+  const portOnly = atPort ? "" : "disabled data-quiet title=\"Only at a starport: docked at the highport or landed\"";
   const extraRoles = g.ship.extraRoles ?? [];
   const roster = rosterOf(crew, extraRoles);
   const spareSet = new Set(roster.spare);
@@ -3386,7 +3475,7 @@ function office(): () => void {
   // Three tabs: the accounts, the crew, and the ship's log (newest first).
   const tab = (id: OfficeTab, label: string) => `<button type="button" data-otab="${id}" class="${officeTab === id ? "on" : ""}">${label}</button>`;
   const shown = (id: OfficeTab) => (officeTab === id ? "" : " hidden");
-  const b = body(`<nav class="subtabs">${tab("accounts", "Accounts")}${tab("crew", "Crew")}${tab("log", "Ship's log")}${tab("help", "Help")}</nav>
+  const b = body(`<nav class="subtabs">${tab("accounts", "Accounts")}${tab("crew", "Crew")}${tab("law", "Law")}${tab("log", "Ship's log")}${tab("help", "Help")}</nav>
     <div class="otab" data-otab-panel="accounts"${shown("accounts")}>
     <h3 class="top">Account</h3>
     ${ledgerHtml(g)}
@@ -3470,6 +3559,7 @@ function office(): () => void {
     <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p></details>
     <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>
     </div>
+    <div class="otab" data-otab-panel="law"${shown("law")}>${lawHere ? lawSection(g, universe!, lawHere) : `<p class="note">The galaxy isn't loaded yet.</p>`}</div>
     <div class="otab" data-otab-panel="log"${shown("log")}>
     <h3 class="top">Ship's log</h3>
     ${g.ship.log?.length ? `<ol class="log full">${g.ship.log.map((l) => logLine(l, esc)).join("")}</ol>` : `<p class="note">Nothing logged yet.</p>`}
@@ -3737,6 +3827,7 @@ function office(): () => void {
   };
   const sideForTab = () => (officeTab === "accounts" ? accountsSide() : officeTab === "log" ? logSide() : officeTab === "help" ? helpSide() : crew[0] ? showMember(crew[0]) : undefined);
   wireLedger(b, g);
+  if (lawHere) wireLaw(b, universe!, lawHere);
   content.append(b, side);
   sideForTab();
   // Where the Help page is read to, remembered as it scrolls, and gone back to when Admin is opened on it again.

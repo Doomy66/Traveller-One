@@ -127,6 +127,12 @@ export function atHerBerth(g: GameState, p: ParkedShip): boolean {
   return !p.delivery && g.at === p.at && atMarket(g) && g.ship.loc.mode === p.loc.mode && g.ship.loc.body === p.loc.body;
 }
 
+/** Why not, when the ship isn't in her berth: where she lies, highport or downport, and what to do to get there. */
+function berthWhy(p: ParkedShip, doing: string): string {
+  const landed = p.loc.mode === "landed";
+  return `The ${p.type} is ${landed ? "landed at" : "docked at"} ${p.port}'s ${landed ? "downport" : "highport"}: ${landed ? "land there" : "dock there"} to ${doing}.`;
+}
+
 // ---- Buying a second ship ------------------------------------------------------
 
 export interface SecondShipTerms {
@@ -214,7 +220,7 @@ export function reclaimTerms(g: GameState, w: World, id: string): ReclaimTerms {
   const overhaul = daysLaidUp(g, p) >= LAY_UP_DAYS;
   const cost = overhaul ? Math.round(upkeepOf(g, p) * surchargeAt(g, w)) : 0;
   const why = p.delivery ? `The ${p.type} is on her way to ${p.delivery.port}, due ${p.delivery.due}.`
-    : !atHerBerth(g, p) ? `The ${p.type} lies at ${p.port}: berth beside her to take her back.`
+    : !atHerBerth(g, p) ? berthWhy(p, "take her back")
     : noTradeIn(g) ?? (g.ship.credits < cost ? `She needs the annual overhaul first, ${cr(cost)}, and the account holds ${cr(g.ship.credits)}.` : null);
   return { why, overhaul, cost };
 }
@@ -266,7 +272,7 @@ export function noSale(g: GameState, id: string): string | null {
   const p = laidUpShip(g, id);
   if (!p) return NONE;
   if (p.delivery) return `The ${p.type} is on her way to ${p.delivery.port}, due ${p.delivery.due}.`;
-  if (!atHerBerth(g, p)) return `The ${p.type} lies at ${p.port}: berth beside her to sell her.`;
+  if (!atHerBerth(g, p)) return berthWhy(p, "sell her");
   const s = parkedSale(g, id);
   return g.ship.credits + s.net < 0 ? `She fetches ${cr(s.value)} and ${cr(s.owed)} is owed on her: the account is ${cr(-(g.ship.credits + s.net))} short.` : null;
 }

@@ -729,7 +729,8 @@ export function actions(s: CombatState): Action[] {
       if (thrust > 0) out.push({ id: "overload", label: "Overload the drive", detail: `${c.engineer.name}: Engineer (m-drive) 10+; +1 Thrust next round, a risk to the drive`, group: "step" });
       if (s.canJump) {
         const why = jumpBlocked(s);
-        out.push({ id: "jump", label: "Jump out", detail: "The jump in a hurry: a level harder (DM−2) than usual, with the risk of a misjump; the fight ends", group: "step", ...(why ? { disabled: why } : {}) });
+        const across = s.boarding?.by === "player" || (s.wing ?? []).some((p) => p.boarding?.by === "player");
+        out.push({ id: "jump", label: "Jump out", detail: `The jump in a hurry: a level harder (DM−2) than usual, with the risk of a misjump; the fight ends${across ? ". Our boarders across are left behind" : ""}`, group: "step", ...(why ? { disabled: why } : {}) });
       }
     }
     if (me.globe) {
@@ -1102,6 +1103,11 @@ function endRound(s: CombatState): void {
     }
     // Boarding under way: a round nearer the fight being settled.
     if (s.boarding && --s.boarding.rounds <= 0) settleBoarding(s);
+    // A countdown each round after the one it began in (that round's line already gives the count).
+    else if (s.boarding && !s.log.some((l) => l.round === s.round && (l.foe ?? s.focus) === s.focus && /settled (again )?in \d+ rounds?\.$/.test(l.text))) {
+      const n = s.boarding.rounds, ours = s.boarding.by === "player";
+      say(s, s.boarding.by ?? "pirate", `The fight aboard ${ours ? "her" : "us"} goes on: settled in ${n} more round${n === 1 ? "" : "s"}.`, undefined, "dock");
+    }
     if (s.outcome) return;
     // Pirates on the run with nobody after them are soon gone (the fight needn't wait for Distant).
     if (s.fleeing && !s.docked && !s.dogfight?.on) {
@@ -1302,7 +1308,7 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
   const screen = re.how === "screen" ? screenOff(s, tgt, g.meson ? "meson" : g.fusion ? "damper" : null) : null;
   if (screen) before = Math.max(0, before - screen.cut);
   const dmg = before * g.multiple;
-  say(s, side, `${side === "player" ? "Our" : "Their"} ${g.label.toLowerCase()} hits: ${sum(dice)}${extra ? ` + ${extra}` : ""} + ${r.effect} Effect${g.meson ? " (armour no use against it)" : pct ? ` − ${pct}% for armour` : ` − ${armour} armour`}${screen ? ` − ${screen.cut} screened` : ""} = ${dmg} damage${g.multiple > 1 ? ` (×${g.multiple})` : ""}.`, r, dmg ? "hit" : "miss");
+  say(s, side, `${side === "player" ? "Our" : "Their"} ${g.label.toLowerCase()} hits: ${sum(dice)}${extra ? ` + ${extra}` : ""} + ${r.effect} Effect${g.meson ? " (armour no use against it)" : pct ? ` − ${pct}% for armour` : ` − ${armour} armour${sandArmour ? ` (${target.armour} + ${sandArmour} sand${g.ap ? `, less ${g.ap} AP` : ""})` : ""}`}${screen ? ` − ${screen.cut} screened` : ""} = ${dmg} damage${g.multiple > 1 ? ` (×${g.multiple})` : ""}.`, r, dmg ? "hit" : "miss");
   damage(s, tgt, dmg, r.effect! >= 6 && dmg > 0 ? r.effect! - 5 : 0, p.called ?? null, g.radiation && !screen?.clean ? (g.meson ? "meson" : "radiation") : undefined);
 }
 
@@ -1338,6 +1344,7 @@ function absorbed(s: CombatState, side: Side, dmg: number, what: string): boolea
     say(s, side, `The black globe takes ${what} (${dmg}), past what the capacitors hold: ${side === "player" ? "our" : "their"} ship blows apart.`, undefined, "end");
     s.ships[side].hull = 0;
     s.outcome = side === "player" ? "destroyed" : "pirates destroyed";
+    if (side === "pirate") strandBoarders(s, "lost with her");
     return true;
   }
   say(s, side, `The black globe swallows ${what}: ${dmg} into the capacitors (${g.stored} of ${g.capacity}).`, undefined, "miss");
@@ -1932,6 +1939,7 @@ function jump(s: CombatState): void {
   s.turns.player.engineer = true;
   say(s, "player", `${s.ships.player.crew.engineer.name} fires the jump drive in a hurry: we're gone.`, undefined, "end");
   s.outcome = "jumped";
+  strandBoarders(s, "left aboard her as we jumped: killed or captured", true);
 }
 
 // ---- Boarding and the end ---------------------------------------------------------
@@ -1971,7 +1979,7 @@ export function board(s: CombatState): void {
   // A breaching tube can only be fixed to a ship that can't manoeuvre (High Guard): one that gave in, or is dead in space.
   const tube = !!s.ships.pirate.breachingTube && (s.surrendered || thrustNow(s, "player") === 0);
   s.boarding = { rounds: sum(roll(s, 2)), dm: 0, ...(tube ? { tube: true } : {}) };
-  say(s, "pirate", `Boarders cutting in${tube ? " through a breaching tube" : ""}: the fight aboard is settled in ${s.boarding.rounds} rounds.`);
+  say(s, "pirate", `Boarders cutting in${tube ? " through a breaching tube" : ""}: the fight aboard is settled in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`);
 }
 
 /**
@@ -2048,7 +2056,58 @@ function boardThem(s: CombatState): void {
 function launchBoarders(s: CombatState, tube: boolean): void {
   const p = boardingParty(s.ships.player);
   s.boarding = { rounds: sum(roll(s, 2)), dm: 0, by: "player", ...(tube ? { tube: true } : {}) };
-  say(s, "player", `${p.marines ? `Our ${p.n} marine${p.n === 1 ? "" : "s"}` : `${p.n} of the crew`}, led by ${p.hand.name}, ${p.n === 1 ? "goes" : "go"} across${tube ? " through the breaching tube" : ""}: the fight aboard her is settled in ${s.boarding.rounds} rounds.`, undefined, "dock");
+  say(s, "player", `${p.marines ? `Our ${p.n} marine${p.n === 1 ? "" : "s"}` : `${p.n} of the crew`}, led by ${p.hand.name}, ${p.n === 1 ? "goes" : "go"} across${tube ? " through the breaching tube" : ""}: the fight aboard her is settled in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`, undefined, "dock");
+}
+
+/**
+ * Boarding losses (house rule, the user's choice 2026-12-02: the Core Rulebook's quick rule, p175, counts none, and
+ * only has the attackers killed or captured when they can't get back to their ship). Ours only, as their people have
+ * no names. From our side, attacking or defending: beaten by 7 or more, 1D of ours killed or captured (defending,
+ * killed); beaten by 4 to 6, D3 of ours wounded; winning by 4 or more, one wounded. A wound is 3D (a gunshot); the
+ * fighting going on costs nobody. Boarders still aboard her when we jump, she breaks off or she blows apart are lost (a wreck still docked to us,
+ * they come back across).
+ */
+const BOARD_WOUND_DICE = 3;
+const d3 = (s: CombatState) => Math.ceil(d6(s) / 2);
+
+/** Ours who would be in a boarding fight, still standing: the marines going across (or the fighters), or the defenders. */
+function ourPeople(sh: CombatShip, across: boolean): string[] {
+  const r = sh.roster;
+  if (!r) return [];
+  const gone = new Set([...(sh.down ?? []), ...(sh.lost ?? [])]);
+  return (across && (sh.crew.marines ?? 0) > 0 ? r.marines : r.fighters).filter((n) => !gone.has(n));
+}
+
+/** n of them wounded (3D each, landed after the fight like any other wound); those it drops are out at once. */
+function woundOurs(s: CombatState, names: readonly string[], n: number, what: string): void {
+  const sh = s.ships.player, pool = [...names], hit: string[] = [];
+  for (let k = 0; k < n && pool.length; k++) {
+    const who = pool.splice(pick(s, pool.length), 1)[0]!, dmg = sum(roll(s, BOARD_WOUND_DICE));
+    (sh.injuries ??= []).push({ name: who, dmg });
+    hit.push(`${who} (${dmg})`);
+  }
+  if (!hit.length) return;
+  say(s, "player", `${what}: ${andList(hit)} ${hit.length === 1 ? "is" : "are"} hurt.`, undefined, "crit");
+  knockOut(s, "player");
+}
+
+/** n of them lost (killed, or captured and gone with her), never the last aboard; their duties handed on. */
+function loseOurs(s: CombatState, names: readonly string[], n: number, how: string): void {
+  const sh = s.ships.player, lost = (sh.lost ??= []), down = (sh.down ??= []);
+  const aboard = (sh.people ?? []).filter((p) => !lost.includes(p)).length;
+  const pool = [...names], gone: string[] = [], handed: string[] = [];
+  for (let k = 0; k < Math.min(n, aboard - 1) && pool.length; k++) gone.push(pool.splice(pick(s, pool.length), 1)[0]!);
+  // All of them out before their duties are handed on, so none goes to another of the lost.
+  const fresh = gone.filter((who) => !down.includes(who));
+  lost.push(...gone); down.push(...fresh);
+  for (const who of fresh) { const t = handOver(sh, who).replace(/^.*? is down:? ?/, "").replace(/\.$/, ""); if (t) handed.push(t); }
+  if (gone.length) say(s, "player", `${andList(gone)} ${gone.length === 1 ? "is" : "are"} ${how}.${handed.length ? ` ${handed.join("; ")}.` : ""}`, undefined, "crit");
+}
+
+/** Our boarders still aboard one of theirs as the two part for good (she runs, breaks up, or we jump): all lost. */
+function strandBoarders(s: CombatState, how: string, any = false): void {
+  const aboard = s.boarding?.by === "player" || (any && (s.wing ?? []).some((p) => p.boarding?.by === "player"));
+  if (aboard) { const sh = s.ships.player; loseOurs(s, ourPeople(sh, true), sh.people?.length ?? 0, how); }
 }
 
 /**
@@ -2086,6 +2145,10 @@ function settleBoarding(s: CombatState): void {
   const a = check(s, "the boarders", "Boarding action", atk, 0), d = check(s, us.boarders.name, "Repel boarders", defence, 0);
   const diff = a.total - d.total;
   say(s, "both", `The fight aboard: boarders ${a.total} against our ${d.total}.`, a);
+  const ours = ourPeople(dfn, false);
+  if (diff <= -4) woundOurs(s, ours, 1, "Throwing them back");
+  else if (diff >= 7) loseOurs(s, ours, d6(s), "killed holding the ship");
+  else if (diff >= 4) woundOurs(s, ours, d3(s), "The boarders fight their way in");
   if (diff <= -7) {
     // Soundly beaten, with their ship docked to ours: we may board them in turn at DM+4.
     say(s, "player", "The boarders are routed, and our people go after them across the docking tube.", undefined, "end");
@@ -2108,7 +2171,7 @@ function settleBoarding(s: CombatState): void {
   }
   const loss = diff !== 0 ? sum(roll(s, 2)) : 0;
   s.boarding = { ...b, rounds: d6(s), dm: diff };
-  say(s, "both", `The fighting goes on${loss ? `, the ship taking ${loss} damage` : ""}: settled again in ${s.boarding.rounds} rounds.`);
+  say(s, "both", `The fighting goes on${loss ? `, the ship taking ${loss} damage` : ""}: settled again in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`);
   if (loss) damage(s, "player", loss, 0, null);
 }
 
@@ -2126,16 +2189,19 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
   const diff = a.total - d.total;
   say(s, "both", `The fight aboard the ${them.name}: our boarders ${a.total} against her crew's ${d.total}.`, a);
   const castOff = () => { s.docked = false; s.boarding = null; s.moved = s.minutes; };
-  if (diff >= 7) { say(s, "player", `Our boarders storm the ${them.name} and take her at once: her crew surrender.`, undefined, "end"); s.outcome = "taken"; return; }
+  const party0 = ourPeople(s.ships.player, true);
+  if (diff >= 7) { say(s, "player", `Our boarders storm the ${them.name} and take her at once: her crew surrender.`, undefined, "end"); woundOurs(s, party0, 1, "Storming her"); s.outcome = "taken"; return; }
   if (diff >= 4) {
     const pacify = sum(roll(s, 2));
     say(s, "player", `Our boarders are in: ${pacify} rounds of fighting through her before she's ours.`, undefined, "end");
+    woundOurs(s, party0, 1, "Fighting through her");
     damage(s, "pirate", d6(s), 0, null);
     s.minutes += pacify * 6;
     if (!s.outcome) s.outcome = "taken";
     return;
   }
   if (diff <= -7) {
+    loseOurs(s, party0, d6(s), `killed or captured aboard the ${them.name}`);
     if (s.foe === "merchant") { say(s, "pirate", "Our boarders are routed back across the tube, and her crew cut it loose.", undefined, "dock"); castOff(); return; }
     say(s, "pirate", "Our boarders are routed, and her crew come after them across the tube.", undefined, "dock");
     const us = s.ships.player.crew;
@@ -2155,10 +2221,10 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
     castOff();
     return;
   }
-  if (diff <= -4) { say(s, "pirate", "Our boarders are beaten back across the tube, and we cast off.", undefined, "dock"); castOff(); return; }
+  if (diff <= -4) { say(s, "pirate", "Our boarders are beaten back across the tube, and we cast off.", undefined, "dock"); woundOurs(s, party0, d3(s), "Falling back"); castOff(); return; }
   const loss = diff !== 0 ? sum(roll(s, 2)) : 0;
   s.boarding = { ...b, rounds: d6(s), dm: diff };
-  say(s, "both", `The fighting aboard her goes on${loss ? `, her hull taking ${loss} damage` : ""}: settled again in ${s.boarding.rounds} rounds.`);
+  say(s, "both", `The fighting aboard her goes on${loss ? `, her hull taking ${loss} damage` : ""}: settled again in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`);
   if (loss) damage(s, "pirate", loss, 0, null);
 }
 
@@ -2175,7 +2241,7 @@ function checkEnd(s: CombatState): void {
 export function breakOff(s: CombatState, why: string): void {
   if (s.fleeing) return;
   s.fleeing = true;
-  if (s.docked) { s.docked = false; s.boarding = null; }
+  if (s.docked) { strandBoarders(s, "carried off aboard her: killed or captured"); s.docked = false; s.boarding = null; }
   say(s, "pirate", `They break off ${why}.`);
 }
 
