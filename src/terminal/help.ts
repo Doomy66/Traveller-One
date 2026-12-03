@@ -157,7 +157,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         port for four weeks, listed under "Recently let go here" when hiring, and can be taken back into any post. A
         character saved from Traveller Char-Gen can join too: Open CharGen, by the Crew heading.</li>
         <li>A check is rolled by the best of those holding the post for it, or anyone aboard if nobody does. A role's
-        Choose list shows each person's skill and characteristic DM. Who sits at which console is set under "Who sits
+        Choose list shows each person's skill and characteristic DM. <b>Assess skills</b>, by the Crew heading, lists
+        every skill aboard and who has it, best first, with the characteristic DM added. Who sits at which console is set under "Who sits
         where". Hover a skill in a record to see its characteristic and DM.</li>
         <li><b>Pay</b> falls due every four weeks. Unpaid crew are unhappy, which makes all their checks harder, and
         they may walk off at the next starport.</li>

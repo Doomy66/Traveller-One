@@ -3511,7 +3511,7 @@ function office(): () => void {
     <p>${settings.poolCredits ? `The crew's mustering-out cash bought them <b>${Math.round(crewPart(g) * 100)}%</b> of the ship's account (a unit is worth Cr${unitValue(g).toFixed(2)}). Each takes their part of the account with them when they leave, profit or loss.` : "The crew keep their mustering-out cash: pooling credits is off."}</p>
     </div>
     <div class="otab" data-otab-panel="crew"${shown("crew")}>
-    <h3 class="top">Crew <button type="button" class="small" data-app="chargen">Open CharGen</button></h3>
+    <h3 class="top">Crew <button type="button" class="small" id="assess-skills">Assess skills</button> <button type="button" class="small" data-app="chargen">Open CharGen</button></h3>
     <table class="crew"><tr><th>Post</th><th>Name</th><th>Species</th><th class="num">Age</th><th>UPP</th><th class="num">Post skill</th><th class="num">Cr / 4 weeks</th><th></th></tr>
       ${roster.slots.map((s, k) => {
         const remove = s.locked ? "" : `<button type="button" class="small" data-removerole="${s.extra}" title="Remove this added role">Remove role</button>`;
@@ -3633,6 +3633,33 @@ function office(): () => void {
       ${fullRecord(m)}`;
     const img = side.querySelector<HTMLImageElement>("img.portrait");
     if (img) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
+  };
+  /**
+   * Every skill aboard (the user's, 2026-12-03), each speciality on its own: who has it, best first by level plus the DM
+   * of the characteristic usually paired with the skill (skillStatOf, as the record's tooltips have it). A name opens
+   * that crew member's record.
+   */
+  const assessSkills = () => {
+    const sign = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
+    const bySkill = new Map<string, { stat: ReturnType<typeof skillStatOf>; who: { i: number; level: number; dm: number }[] }>();
+    crew.forEach((m, i) => {
+      for (const c of skillChips(m, "")) {
+        const key = c.spec ? `${c.name} (${c.spec})` : c.name, stat = skillStatOf(c.name, c.spec, false, "");
+        const e = bySkill.get(key) ?? { stat, who: [] };
+        e.who.push({ i, level: c.level, dm: stat ? m.dm[stat] ?? 0 : 0 });
+        bySkill.set(key, e);
+      }
+    });
+    const skills = [...bySkill.entries()].sort(([a], [b]) => a.localeCompare(b));
+    const rows = skills.map(([name, { stat, who }]) => {
+      who.sort((a, b) => b.level + b.dm - (a.level + a.dm) || b.level - a.level || crew[a.i]!.name.localeCompare(crew[b.i]!.name));
+      return `<tr class="skill-head"><th colspan="4">${esc(name)} <span class="mi">${stat ?? (/^Jack/.test(name) ? "softens untrained checks" : "no usual characteristic")}</span></th></tr>
+        ${who.map((w) => { const m = crew[w.i]!; return `<tr data-assess="${w.i}"><td>${esc(m.name)}${m.away ? ` <span class="mi">away</span>` : ""}${m.refusing ? ` <span class="mi">refusing duty</span>` : ""}</td><td class="num">${w.level}</td><td class="num">${stat ? sign(w.dm) : ""}</td><td class="num"><b>${sign(w.level + w.dm)}</b></td></tr>`; }).join("")}`;
+    }).join("");
+    side.innerHTML = `<h2>Admin</h2><h3 class="top">Skills aboard</h3>
+      <p class="note">Each skill the crew have, and who has it, best first: their level plus the DM of the characteristic usually paired with the skill. A role's checks use the role's own characteristic (Post skill). Click a name for their record.</p>
+      ${skills.length ? `<table class="trade assess"><tr><th>Crew member</th><th class="num">Level</th><th class="num">DM</th><th class="num">In all</th></tr>${rows}</table>` : `<p class="note">Nobody aboard has a skill.</p>`}`;
+    for (const tr of side.querySelectorAll<HTMLElement>("tr[data-assess]")) tr.addEventListener("click", () => showMember(crew[Number(tr.dataset.assess)]!));
   };
   // Applicants for a post at this port this week, from Char-Gen: hire one in place of a crew member (i), or into a vacant post.
   const showApplicants = async (post: string, postName: string, i: number | null) => {
@@ -3804,6 +3831,7 @@ function office(): () => void {
       show("office");
       return;
     }
+    if (btn?.id === "assess-skills") { assessSkills(); return; }
     if (el.closest("select")) return;
     const row = el.closest("tr[data-i]") as HTMLElement | null;
     if (row) showMember(crew[Number(row.dataset.i)]!, row.dataset.post);

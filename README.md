@@ -5,8 +5,8 @@ ship. One player, one ship, a crew rolled up by the Core Rulebook, and the
 mortgage due every four weeks.
 
 **[TravellerOne's page](https://doomy66.github.io/Traveller-One/)** ·
-**[Download the latest release](https://github.com/Doomy66/Traveller-One/releases/latest)**
-for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server,
+**[Download the latest release](https://github.com/Doomy66/Traveller-One/releases/latest)**,
+version 1.1.1, for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server,
 and the only thing it fetches is a published sector from
 [travellermap.com](https://travellermap.com), once, when you choose one.
 
