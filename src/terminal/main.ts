@@ -62,7 +62,7 @@ import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
 import { fuelPlanFor, plotFuelledCourse, routeStopsOf, ROUTE_TARGET_KEY } from "../shared/route";
-import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, runningSoftware, setSoftwareOn, SOFTWARE_DOES, ownedOf, type ForSale } from "../shared/software";
+import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, runningSoftware, setSoftwareOn, runSoftwareAt, SOFTWARE_DOES, type ForSale } from "../shared/software";
 import { fitOf, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
@@ -4283,17 +4283,17 @@ function engineering(): () => void {
       const aboard = softwareAboard(g);
       return `<p>Computer: Processing ${SHIP.processing}, ${bandwidthUsed(g)} of it in use · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)} to every sensor check)${SHIP.repairDrones ? " · repair drones aboard" : ""}</p>
       <table class="trade"><tr><th>Aboard</th><th class="num">Bandwidth</th><th>In a fight</th><th></th></tr>
-        ${aboard.map((x) => `<tr><td>${esc(x.label)}${x.runs ? "" : `<span class="m loss">not running: ${esc(x.why ?? "")}</span>`}</td>
+        ${aboard.map((x) => `<tr><td>${esc(x.label)}${x.runs ? "" : `<span class="m${x.short ? " loss" : ""}">not running: ${esc(x.why ?? "")}</span>`}</td>
           <td class="num">${x.apart ? `<span title="Jump Control is weighed on its own, not against the rest">${x.bandwidth} <span class="m">apart</span></span>`
-            : x.using !== undefined ? `${x.bandwidth} <span class="m">${x.using} in use</span>`
             : x.runs ? `${x.bandwidth}` : `<span class="m">${x.bandwidth}</span>`}</td>
-          <td>${x.pkg ? `<span class="m">${esc(SOFTWARE_DOES[x.pkg](ownedOf(g, x.pkg)))}${x.pkg === "autoRepair" && !SHIP.repairDrones ? " (no repair drones aboard: it does nothing)" : ""}</span>` : `<span class="m">nothing in a fight</span>`}</td>
-          <td class="num">${x.pkg ? `<button type="button" class="small" data-softrun="${x.pkg}:${x.why === "switched off" ? 1 : 0}">${x.why === "switched off" ? "Switch on" : "Switch off"}</button>` : ""}</td></tr>`).join("")}</table>
-      <p class="note">Each package runs, in the order listed, if the computer has the bandwidth for it beside the rest. Switch one off to make room for another: Fire Control and Advanced Fire Control don't add together.</p>
+          <td>${x.pkg ? `<span class="m">${esc(SOFTWARE_DOES[x.pkg](x.level!))}${x.pkg === "autoRepair" && !SHIP.repairDrones ? " (no repair drones aboard: it does nothing)" : ""}</span>` : `<span class="m">nothing in a fight</span>`}</td>
+          <td class="num">${!x.pkg ? "" : x.runs ? `<button type="button" class="small" data-softrun="${x.pkg}:0">Switch off</button>`
+            : `<button type="button" class="small" data-softlevel="${x.pkg}:${x.level}" ${x.fits ? "" : `disabled title="The computer hasn't the room for it beside what runs before it"`}>Run this</button>`}</td></tr>`).join("")}</table>
+      <p class="note">Each package runs, in the order listed, at the highest level owned that the computer has the bandwidth for beside the rest; Run this picks a lower one instead. Every level bought is kept, so a lower one can run on a smaller computer. Switch one off to make room for another: Fire Control and Advanced Fire Control don't add together.</p>
       ${sold ? `<table class="trade"><tr><th>For sale</th><th class="num">TL</th><th class="num">Bandwidth</th><th class="num">Price</th><th></th></tr>
-        ${offers.map((o) => `<tr><td>${esc(o.label)}<span class="m">${esc(o.does)}${o.displaces ? `<span class="loss"> · would stop ${esc(o.displaces.join(" and "))} running</span>` : ""}</span></td><td class="num">${o.tl}</td><td class="num">${o.bandwidth}</td><td class="num">${cr(o.cost)}</td>
-          <td class="num"><button type="button" class="small" data-software="${o.pkg}:${o.level}" ${o.why ? `disabled title="${esc(o.why)}"` : ""}>Buy</button></td></tr>`).join("")}</table>
-        <p class="note">A new level replaces the old. Everything but Jump Control shares the computer's Processing (Core p161, High Guard pp72-75). Auto-Repair needs repair drones: fit them above.</p>`
+        ${offers.map((o) => `<tr${o.owned ? ` class="owned"` : ""}><td>${esc(o.label)}<span class="m">${esc(o.does)}${o.displaces ? `<span class="loss"> · would stop ${esc(o.displaces.join(" and "))} running</span>` : ""}</span></td><td class="num">${o.tl}</td><td class="num">${o.bandwidth}</td><td class="num">${cr(o.cost)}</td>
+          <td class="num"><button type="button" class="small" data-software="${o.pkg}:${o.level}" ${o.why ? `disabled title="${esc(o.why)}"` : ""}>${o.owned ? "Owned" : "Buy"}</button></td></tr>`).join("")}</table>
+        <p class="note">A level bought is kept beside those owned already. Everything but Jump Control shares the computer's Processing (Core p161, High Guard pp72-75). Auto-Repair needs repair drones: fit them above.</p>`
         : `<p class="note">Ship software is sold at class A and B starports.</p>`}`;
     })()}</fieldset>
     </div>`);
@@ -4337,6 +4337,9 @@ Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthi
 
 Cr${q.cost.toLocaleString()}, and ${hoursText(q.hours)} in the yard.`)) return;
       const next = yardRepair(game!, surYard, hullOnly, yardName); if (next) writeGame(next);
+    } else if (el.dataset.softlevel) {
+      const [pkg, level] = el.dataset.softlevel.split(":");
+      writeGame(runSoftwareAt(game!, pkg as ForSale, Number(level)));
     } else if (el.dataset.softrun) {
       const [pkg, on] = el.dataset.softrun.split(":");
       writeGame(setSoftwareOn(game!, pkg as ForSale, on === "1"));

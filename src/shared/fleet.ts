@@ -239,7 +239,7 @@ export function reclaimShip(g: GameState, w: World, id: string): GameState {
   const parked = layUp(g, w, flownLoan);
   // Her maintenance dates stood still while she was laid up. Software goes with the crew: any a ship laid up before
   // it did kept aboard her is dropped, so it can't put back what the crew have now.
-  const { software: _s, softwareOff: _o, ...kept } = p.vessel as Vessel & Pick<ShipState, "software" | "softwareOff">;
+  const { software: _s, softwareOff: _o, softwareKept: _k, softwarePick: _p, ...kept } = p.vessel as Vessel & Pick<ShipState, "software" | "softwareOff" | "softwareKept" | "softwarePick">;
   const vessel = { ...kept, maintDue: addDays(p.vessel.maintDue ?? g.date, days) };
   // The ship flown takes her place in the list.
   let ship: ShipState = { ...withoutVessel(g.ship), ...vessel, loc: p.loc, laidUp: replaceLaidUp(g.ship, id, parked) } as ShipState;

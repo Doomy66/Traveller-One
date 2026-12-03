@@ -416,6 +416,10 @@ export interface ShipState {
   software?: Partial<Record<string, number>>;
   /** Packages the captain has switched off, to give their bandwidth to others (software.ts). */
   softwareOff?: string[];
+  /** Lower levels of a package bought and kept, below the one in `software` (software.ts), highest first. */
+  softwareKept?: Partial<Record<string, number[]>>;
+  /** The level the captain picked to run, where it isn't the highest owned (software.ts runSoftwareAt). */
+  softwarePick?: Partial<Record<string, number>>;
   /** A letter of marque (marque.ts): whose, against whom, until when; when each power last refused one; prizes in company. */
   marque?: import("./marque").Marque;
   /** A letter asked for, its answer still to come (marque.ts marqueAnswer). */

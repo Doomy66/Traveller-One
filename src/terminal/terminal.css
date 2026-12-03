@@ -320,6 +320,7 @@ table.crew td.who { white-space: nowrap; }
 table.assess tr.skill-head th { text-align: left; color: var(--accent); padding-top: 10px; border-bottom: 1px solid var(--line); }
 table.assess tr.skill-head .mi { font-weight: normal; }
 table.assess tr[data-assess] { cursor: pointer; }
+table.trade tr.owned td { color: var(--dim); opacity: 0.6; }
 table.assess tr[data-assess]:hover td { background: rgba(95, 212, 255, 0.06); }
 img.face { width: 28px; height: 35px; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-right: 8px; background: #0d141c; }
 img.portrait { display: block; width: 160px; height: 200px; object-fit: cover; border-radius: 6px; border: 1px solid #2a3a4a; background: #0d141c; margin: 4px 0 10px; }

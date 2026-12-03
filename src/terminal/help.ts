@@ -115,7 +115,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         spares here at a starport, or sell them back at half the price.</li>
         <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
         accommodation, hidden compartments) and have a class A or B yard fit it. Software for the ship's computer is
-        sold at class A and B ports; the list shows each package's bandwidth.</li>
+        sold at class A and B ports; the list shows each package's bandwidth. Software bought goes with the crew to a
+        new ship, and every level bought is kept: where the highest won't fit the computer, a lower one runs.</li>
       </ul>`,
   },
   {
