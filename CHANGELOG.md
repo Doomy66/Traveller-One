@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.2, 2026-12-03
+
+- **Assess skills**, by the Crew heading in Admin: every skill aboard, each
+  speciality on its own, with who has it, best first by level plus the
+  characteristic DM usually paired with the skill. Wounds count; a name opens
+  that crew member's record.
+- **Every software level bought is kept**: buying a higher level no longer
+  replaces the one you had. The computer runs the highest level owned that fits
+  its bandwidth, so a lower one runs on a smaller computer after changing ships,
+  and Run this picks a lower one by hand. Engineering lists every level owned,
+  saying why each one not running isn't.
+- **For sale lists every level of software**, those owned greyed out; a lower
+  level can be bought below one owned.
+
 ## 1.1.1, 2026-12-02
 
 - **A Law tab in Admin**, between Crew and Ship's log: our name as pirates,
