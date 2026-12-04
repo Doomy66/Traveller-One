@@ -16,7 +16,8 @@ import type { World } from "./universe";
 import type { CrewMember } from "./crew";
 import type { GameState } from "./game";
 import type { Location } from "./travel";
-import { authorityOf } from "./law";
+import { authorityOf, lawNow } from "./law";
+import { contractWith } from "./missions";
 import { dayOf as dayOfDate } from "./universe";
 import { marqueNow } from "./marque";
 import { bodiesOf, type Body } from "./bodies";
@@ -78,8 +79,16 @@ const SERVICE: Record<BaseKind, string[]> = { naval: ["navy", "marine"], scout: 
  */
 export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonly CrewMember[]): { ok: true; by: string } | { ok: false; why: string } {
   // A Naval Intelligence job let down (patrons.ts): that power's naval bases closed to the ship for a while.
-  const barred = kind === "naval" ? g.ship.navyBar?.[authorityOf(w).id] : undefined;
-  if (barred && dayOfDate(g.date) < dayOfDate(barred)) return { ok: false, why: `Barred until ${barred}: Naval Intelligence remembers the job we let down` };
+  const auth = authorityOf(w), contract = contractWith(g, auth.id);
+  const barred = kind === "naval" ? g.ship.navyBar?.[auth.id] : undefined;
+  if (barred && dayOfDate(g.date) < dayOfDate(barred)) return { ok: false, why: `Barred until ${barred}: the Navy remembers the job we let down` };
+  // A mission failed outright and reported (missionplay.ts): the bar starts once the ship has left (the user's).
+  if (kind === "naval" && (g.ship.barPending ?? []).some((b) => b.auth === auth.id)) return { ok: false, why: "Barred: the Navy remembers the mission we failed" };
+  // Clean to start with (house rule, the user's, 4 December 2026): a Warning or an extradition request with this
+  // power keeps the ship out of its bases, unless she holds its contract.
+  const law = lawNow(g, auth);
+  if ((law.warning || law.wanted) && !contract) return { ok: false, why: `Closed to us: ${auth.name} has ${law.warning ? "a Warning" : "an extradition request"} out on the ship` };
+  if (contract) return { ok: true, by: `our contract with ${contract.who} (${contract.title})` };
   const vet = crew.find((c) => served(c, SERVICE[kind]));
   if (vet) return { ok: true, by: `${vet.name}, ex-${kind === "naval" ? (served(vet, ["marine"]) && !served(vet, ["navy"]) ? "Marines" : "Navy") : "Scouts"}` };
   const m = marqueNow(g);

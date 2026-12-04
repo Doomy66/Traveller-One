@@ -72,7 +72,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         the Scouts (scout), or a letter of marque from the power. A base has refined fuel at the starport's price, and
         no market, freight, passengers, bank, hiring, shipyard or berthing fee. A naval base fits navy-surplus weapons
         at three quarters of the yard's price (Engineering, Refits), and its hospital treats the crew as a class A
-        port's does if someone aboard served in the Navy or the Marines. Asking round there (Broker, Contacts) has
+        port's does if someone aboard served in the Navy or the Marines. Asking round there (Comms, Contacts) has
         DM+2 at a scout base, and at a naval base with ex-Navy aboard. Scout patrons offer survey contracts. Naval
         Intelligence pays half as much again for a sealed dispatch, a quiet cargo (contraband if found, and they will
         deny it), a detailed scan of a world, or finding a suspected corsair base; let one down and that power's naval
@@ -120,7 +120,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       </ul>`,
   },
   {
-    id: "trade", title: "Making money: Broker", html: `
+    id: "trade", title: "Making money: Comms", html: `
       <ul>
         <li>The chair goes to a steward, administrator, officer or captain, else the best at Broker with no console of
         their own.</li>
@@ -137,7 +137,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         builds the ship's name with passengers; lateness or poor service costs it.</li>
         <li><b>The starport:</b> some ports have a feature of their own (a trade nexus, a freeport, one short of a
         service...), listed with the port's details. Some have something going on for four weeks (a boom, a clampdown,
-        piracy in the region...), shown on Broker while you are in the system. Each says what it changes.</li>
+        piracy in the region...), shown on Comms while you are in the system. Each says what it changes.</li>
         <li><b>Shipyard</b> (class A and B ports): buy another ship, trading this one in, or at a class A yard lay
         this one up (as many as you can pay for, one mortgage among them) and take her back or sell her later.</li>
         <li><b>Contacts:</b> ask round the startown (Carouse or Streetwise, 1D hours) for a rumour, and on a good
@@ -148,6 +148,42 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>The black market</b>, also on Contacts: send crew to find a supplier, or hire a fixer. The contact
         stays 28 days, deals in what is banned here, and knows which officials can be bought (see The law). Hide
         contraband in concealed compartments, if the ship has them.</li>
+      </ul>`,
+  },
+  {
+    id: "missions", title: "Missions: Comms, Contacts", html: `
+      <ul>
+        <li><b>Where they come from:</b> a patron met asking round (Comms, Contacts) may offer more than a cargo to
+        carry: a search and rescue, a ship to intercept, or pirates to stop. A naval base's Naval Intelligence offers
+        anti-piracy work; a scout base's Scout Service searches for lost ships. Contacts lists them in group boxes:
+        Asking round, Missions (those taken), Offers, Rumours and the Black market. Pick a mission or an offer for
+        it in full on the right: the briefing, each goal and what it pays, and its places (click one to open it in
+        Astrogation).</li>
+        <li><b>Goals:</b> each mission has goals, ticked off as they are met, each with its own pay. Report back to the
+        patron where you met them (the starport or their base) before the due date: you are paid for the goals met. A
+        search and rescue pays its best level met; anti-piracy pays half as much again when every goal is met. Late,
+        nothing is paid. Some patrons mean to betray you.</li>
+        <li><b>The mission colour:</b> a mission's ships and places show in orange everywhere: on Piloting's and
+        Sensors' plots and lists, on Astrogation's map (its systems outlined), and on the bridge HUD, where a goal met
+        goes up as "Mission: ...". A mission's target can be told from innocent traffic.</li>
+        <li><b>Search and rescue:</b> fly to the search area (shaded on Piloting) and Search it from Piloting's panel:
+        each sweep is an Average (8+) Electronics (sensors) check of 1D hours, covering a patch, or two on Effect 4+.
+        Another ship may come to search too. Found, a crippled ship's crew can be taken aboard (staterooms, low berths,
+        then the hold), her cargo taken off, her damage repaired from Engineering, and a prize crew of two put aboard to
+        bring her in once she can move. Her crew live 2D+7 days from when she was lost.</li>
+        <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her
+        on Piloting or Sensors, and attack, board or destroy her as the job asks. Her escort may be bigger than the
+        patron said. A cargo, data or a person taken from her is handed over where the patron said, on docking there.</li>
+        <li><b>Anti-piracy:</b> the patron names an area of systems; pirates come and go there, and their base is hidden
+        nearby. Beat the pirate ships the job asks for, take captives if wanted, and find the base: follow a pirate
+        home (target her on Piloting and her destination shows) or make a captive talk.</li>
+        <li><b>Officials</b> (a police officer, a naval officer, an Imperial agent, Naval Intelligence) can offer a
+        pardon for any success: it wipes the Warning, the Advisory and an extradition request, if every offence on
+        record with that power is the mission's (Admin, Law). While their contract runs you have safe conduct where you
+        met them, and their naval bases stay open to you. Fail a naval patron outright and their naval bases close to
+        you for 84 days once you leave.</li>
+        <li><b>Regulars:</b> a patron whose mission succeeded becomes a regular. At their world, call on them from
+        Contacts (no check, 1D hours, once a month) for more of their kind of work or some news.</li>
       </ul>`,
   },
   {
@@ -254,7 +290,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ul>
         <li><b>The court:</b> surrender, or be arrested, and the case is heard. Whatever the sentence, it clears that
         power's Warning, extradition request and hunters. Its PRI and any Advisory stay.</li>
-        <li><b>A bought official</b> at a starport, found through a black-market contact (Broker, Contacts), can take
+        <li><b>A bought official</b> at a starport, found through a black-market contact (Comms, Contacts), can take
         the local power's Warning or Advisory off its lists, for a price and a Persuade check. Or the port police can
         be paid to wave the ship through there for three months.</li>
         <li><b>A corsair base's forger</b>, landed at a found base, reworks the record with the power whose space it
@@ -307,7 +343,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "keys", title: "Keys", html: `
       <ul>
-        <li><b>1</b> to <b>6</b>: Astrogation, Piloting, Broker, Sensors, Engineering, Admin. <b>0</b> (in the terminal):
+        <li><b>1</b> to <b>6</b>: Astrogation, Piloting, Comms, Sensors, Engineering, Admin. <b>0</b> (in the terminal):
         Settings.</li>
         <li><b>P</b>: pause or carry on. <b>F</b>: fast-forward what comes next, or stop the fast-forward.
         <b>Esc</b>: close the terminal over the bridge.</li>

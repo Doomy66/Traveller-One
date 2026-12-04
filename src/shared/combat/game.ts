@@ -177,6 +177,9 @@ export interface AttackStart {
   bearing?: number;
   /** A letter of marque covers it (marque.ts coverOf): whose, and the enemy's. */
   marque?: { issuer: string; enemy: string };
+  /** A mission's target (missionplay.ts): ships escorting her, by kind; a renowned pirate keeps company (her group). */
+  escort?: ContactKind[];
+  group?: boolean;
 }
 
 /**
@@ -196,7 +199,13 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   const canJump = opts.canJump ?? (clear && !!g.ship.plot && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive"));
   // A lawful ship attacked under a letter of marque that doesn't cover her: the letter is void (marque.ts).
   if (target.lawful && marqueNow(g) && !opts.marque) g = voidMarque(g, `we attacked the ${target.ship.type} ${target.ship.name}, which it doesn't cover`);
-  const begun: CombatState = { ...startCombat({ player, pirate: target.ship, seed, range, canJump, foe: target.foe, by: "player" }),
+  // A mission's target with an escort, or a renowned pirate with her group (missions.ts).
+  const wr = randomFrom((h ^ 0x5bd1e995) >>> 0);
+  const wing: CombatShip[] = [
+    ...(opts.escort ?? []).map((k, i) => ({ ...contactShip({ name: `${contact.name}'s escort${(opts.escort?.length ?? 0) > 1 ? ` ${i + 1}` : ""}`, kind: k }, wr).ship })),
+    ...(opts.group ? wingOf(wr, foeOf(target.foe), target.ship, strengthOf(player), true) : []),
+  ];
+  const begun: CombatState = { ...startCombat({ player, pirate: target.ship, seed, range, canJump, foe: target.foe, by: "player", ...(wing.length ? { wing } : {}) }),
     heldClock: g.ship.pausedAt === undefined, contact: contact.id, lawful: target.lawful,
     ...(opts.marque && target.lawful ? { marque: opts.marque } : {}),
     ...(nameYieldDM(g) ? { nameDM: nameYieldDM(g) } : {}),

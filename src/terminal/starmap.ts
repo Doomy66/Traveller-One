@@ -23,6 +23,8 @@ export interface StarMapOptions {
   fuel?: FuelPlan;
   /** The plotted course, here first, or null for none. */
   onSelect: (target: World | null, course: World[] | null) => void;
+  /** Systems a mission is about (missionplay.ts missionWorlds), outlined in the mission colour. */
+  marks?: () => readonly { at: string }[];
 }
 
 export interface StarMap {
@@ -558,6 +560,22 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
         ctx.strokeStyle = "rgba(255,201,107,0.8)";
         ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke();
       }
+    }
+
+    // A mission's systems: each hex outlined in the mission colour (missionplay.ts).
+    const marked = new Set((opts.marks?.() ?? []).map((m) => m.at));
+    if (marked.size) {
+      ctx.strokeStyle = "#ffa040";
+      ctx.lineWidth = 1.5;
+      for (const at of marked) {
+        const s = u.byHex.get(at);
+        if (!s) continue;
+        const [x, y] = screenOf(s), r = scale * 0.92;
+        ctx.beginPath();
+        for (let k = 0; k <= 6; k++) { const a = (k * Math.PI) / 3; if (k) ctx.lineTo(x + r * Math.cos(a), y + r * Math.sin(a)); else ctx.moveTo(x + r, y); }
+        ctx.stroke();
+      }
+      ctx.lineWidth = 1;
     }
 
     for (const s of [hover, target]) {

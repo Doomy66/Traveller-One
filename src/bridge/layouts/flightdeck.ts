@@ -8,7 +8,7 @@ const R = Math.SQRT1_2;
  * The flight deck, for ships of 200 to 599 tons: a kit-built room 9.6 m by
  * 6.4 m under a glass canopy (room.ts, canopy.ts). Three desks hug the canopy,
  * six positions: forward, Piloting and Astrogation side by side; on the port
- * chamfer, Broker and Engineering; on the starboard chamfer, Weapons and the
+ * chamfer, Comms and Engineering; on the starboard chamfer, Weapons and the
  * Admin. The captain's chair is at the back in the middle.
  */
 export const FLIGHT_DECK: BridgeLayout = {

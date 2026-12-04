@@ -3,8 +3,9 @@
 Status: the first public release (0.1.0). The game is built: Electron, Babylon.js, Vite and TypeScript.
 
 This document records what was decided, in the order it was, and what is still open. Later decisions replace
-earlier ones, and older entries keep the names of their day: the Weapons (or Gunnery) station is now Sensors, Comms
-is Broker, and the Ship's office is Admin.
+earlier ones, and older entries keep the names of their day: the Weapons (or Gunnery) station is now Sensors, the
+Comms station was Broker from early on until 4 December 2026 (Comms again since, with a dish aerial badge), and
+the Ship's office is Admin.
 
 ## Summary
 
@@ -124,7 +125,7 @@ Each console has an upright LED bar running up its outer edge and round onto its
 | Console | Bar shows |
 | --- | --- |
 | Astrogation | Fuel in the tanks. |
-| Broker | Cargo hold in use. |
+| Comms | Cargo hold in use. |
 | Engineering | Upkeep: full when maintenance is paid up and nothing is broken, a quarter less for each period skipped or fault. |
 | Piloting | Hull points left. |
 | Weapons | Weapons ready (half for a faulty weapon; empty on an unarmed ship). |
@@ -132,7 +133,7 @@ Each console has an upright LED bar running up its outer edge and round onto its
 
 Every bar uses the same colours: green when full, through yellow and amber, to red when very low. Hovering over a console shows the figure.
 
-In a fight the bars read the fight's own damage until it is stood down: Piloting the hull points left, Weapons the turrets still able to fire (half for a damaged one) with the pirate and its range on hover, Engineering the critical hits (an eighth less for each point of Severity), Astrogation and Broker the fuel and cargo less what the hits have cost.
+In a fight the bars read the fight's own damage until it is stood down: Piloting the hull points left, Weapons the turrets still able to fire (half for a damaged one) with the pirate and its range on hover, Engineering the critical hits (an eighth less for each point of Severity), Astrogation and Comms the fuel and cargo less what the hits have cost.
 
 ## Terminals
 
@@ -140,7 +141,7 @@ In a fight the bars read the fight's own damage until it is stood down: Piloting
 | --- | --- |
 | Astrogation | Plot jumps and routes on the star map. |
 | Piloting | Travel within a system, dock and land. Manoeuvre in combat. Shows sensors. |
-| Broker | Talk to starports, ships and contacts. Broker work happens here: buying and selling cargo, finding freight and passengers. Holds the cargo manifest. |
+| Comms | Talk to starports, ships and contacts. Broker work happens here: buying and selling cargo, finding freight and passengers. Holds the cargo manifest. |
 | Weapons | Weapons, once combat is in. Shows sensors. |
 | Engineering | Damage reports and repairs. Adjust power, drives, fuel and other systems. |
 | Admin (working name) | Crew roster, medical, ship's library, captain's log. This works more like a settings screen than a crew station. |
@@ -160,7 +161,7 @@ Interface conventions (from a review of the whole interface, 2026-11-22):
 - How many tons: a slider for goods (open and black market), freight, passengers and spare parts alike; Buy says how much and what it costs ("Buy 58 t · Cr26,100").
 - Admin's side panel follows the tab: the money on Accounts (the account, what is due now and next, and what the ship must earn every four weeks), a crew member on Crew, a word on the log. The crew table's role picker says what its blank means (Choose… or Nobody) and its controls wrap at the right.
 - The rules behind a screen (the market's prices, freight, passengers, the black market, prize courts, the mortgage, traffic, seating and roles, refits, the overhaul) are folded under "How this works"; one left open stays open when its panel is drawn again.
-- Sub-tabs sit over what they switch: Weapons' (Range plot, Traffic, Combat training) over the plot. Broker's run Market, Freight and mail, Passengers, Shipyard, then Contacts. Admin's run Accounts, Crew, Law, Ship's log and Help. Contacts (2026-11-23, the user's layout; it was Black market) is split: looking for a contact on top (the port's law, who goes, the fixer, the officials a contact can buy), the black market and the contraband aboard below, and the right panel lists the contacts made in place of Broker's usual one (patrons with a rumour, a mission or a deal to come).
+- Sub-tabs sit over what they switch: Weapons' (Range plot, Traffic, Combat training) over the plot. Broker's run Market, Freight and mail, Passengers, Shipyard, then Contacts. Admin's run Accounts, Crew, Law, Ship's log and Help. Contacts (2026-11-23, the user's layout; it was Black market; laid out again 2026-12-04 for missions, docs/missions.md) is in group boxes: Asking round (with the regulars to call on), Missions, Offers, Rumours and the Black market; the right panel shows the mission or offer picked, in full, or with none picked, the black market contact here.
 - The Weapons station is Sensors (2026-11-22): worked by the best sensor operator, or a gunner if there is none (looks.ts STATION_POSTS; the Broker desk no longer takes the sensor operator); its badge a sensor scope. Fights are still fought there. Its tabs: Local (the plot of the ships round the ship, once Range plot), Planet, Traffic and Combat training.
 - The Broker chair with no steward, administrator, officer or captain free (2026-12-01): the best free hand trained in Broker, not a gunner or marine nor anyone in an Admin post (looks.ts brokerHand). A Gremlin, all pilots, engineers and gunners, had nobody there.
 - Sensors' right panel and lower strip follow the tab (2026-11-22). Local: the console, transponder, lying in wait, the picked ship and the ship list on the right; across the bottom the picked ship's reading in three columns (who she is, what the sensors show, the orders), our weapons in a line beneath, or with nobody picked our weapons in full. Planet: the body's starport, fuel, shipyard and repairs, its law (Law Level, what can't be sold openly, whose authority, our watch lists) and travel zone on the right; the system's worlds, moons and giants along the bottom, any of them picked to be shown. Traffic: the trade routes, local craft and the space's character on the right; the ship picked in the list along the bottom. Combat training: our ship's readiness (hull, armour, thrust, sensors, software, guns manned, pilot and sensor operator) on the right, our weapons in full below.
@@ -702,7 +703,7 @@ Eleventh pass (2026-11-18): the bridge in motion, contraband marks and jettisoni
   - Rumours: market tips (a world within two jumps short of a good, or glutted with one: DM+4 on the sale or purchase roll for that good there for 28 days; true) and corsair bases (a system within 4 parsecs said to harbour one, true on 2D 5+, else a system without one). Wrecks, ruins and wonders come with opportunity 5.
   - Patrons, in port only (the user's): a name and the Random Patron table's title, and the Random Mission table's mission, rolled again until it is one the ship can play out: transport goods (2D x 2 t), quickly (10 days), secretly (1D x 2 t of an illegal good, which a search would find; carried and stowed but never sold) or dangerous ones (on 2D of 2 in each jump, 1D hull points); a person (a stateroom); data; or surveying a planet within two jumps (a successful Detailed Scan of it, reported back to the patron's world, 42 days). On 66 the patron means to betray us: the job is rolled as usual, and arriving out in space in the system it was for, an armed ship is waiting (a surprise fight); the cargo was ballast. The rewards are high (the user's word): goods 4x freight a ton (quick 6x, dangerous 8x, secret 12x) plus 2D x Cr2,000; a person 2D x Cr10,000; data 2D x Cr6,000; a survey 3D x Cr10,000. Paid on delivery at the world (a survey at the patron's), within the days given; late, nothing. Cargo seized, dumped or gone, or the passenger gone: the job is lost.
   - A patron stays in touch 28 days from meeting, or while their job runs (the user's). A black market contact found now stays 28 days too, there again on coming back to that world within them (it was until the ship left port).
-  - The right panel: the black market contact here, the patrons (their job, Take the job or Turn it down where they were met, the job's state), and the rumours.
+  - The right panel: the black market contact here, the patrons (their job, Take the job or Turn it down where they were met, the job's state), and the rumours. Since 2026-12-04 the patrons and rumours are in the Contacts panel's group boxes, and the right panel shows the mission or offer picked. Search and rescue, target ships and anti-piracy, with goals, pardons, safe conduct and regulars, are in docs/missions.md.
 - A ping (2026-11-23, the user's; bridge/ping.ts), the game's first sound: two soft tones made with WebAudio when a new HUD line brings hull damage, a fight starts, or a fast-forward stops short of where it was going (an encounter); not when the captain stops it.
 - Port features and events (2026-11-23, the user's design; ports.ts). The book (Companion pp134-138): a random starport has a special feature on 2D 8+ and an event under way on 2D 6+, from the Port Feature and Port Event tables, with the Port Feature Effects table for some. In the game:
   - Rarer than the book (the user's): a feature on 2D 10+, an event on 2D 8+. Only the main world's starport (highport and downport), not another world's in the system or a corsair base.

@@ -82,7 +82,11 @@ import { hiddenBaseBody, BASE_EFFECT, atCorsairBase } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects } from "../shared/ports";
-import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, NOTHING_ABOARD } from "../shared/patrons";
+import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, NOTHING_ABOARD, type Patron } from "../shared/patrons";
+import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, reportHere, missionsTick, springBait, springRival, running, goalsNow,
+  startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, callOn, captivesOf, rescuedOf,
+  targetWhere, missionWorlds } from "../shared/missionplay";
+import { goalsEarned, goalsPay, hourText, targetAt, hourNow, contractWith, whenOf as missionWhen } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
 
@@ -237,7 +241,7 @@ if (import.meta.env.DEV) (window as unknown as { __portraitStage: unknown }).__p
 const STATION_POST: Partial<Record<StationId, { posts: string[]; skill: string; spec?: string; label: string; stat?: Stat; also?: { skill: string; spec?: string; label: string; stat: Stat } }>> = {
   astrogation: { posts: ["astrogator", "pilot-astrogator"], skill: "Astrogation", label: "Astrogation" },
   piloting: { posts: ["pilot", "pilot-astrogator", "captain-pilot"], skill: "Pilot", spec: "spacecraft", label: "Pilot (spacecraft)" },
-  comms: { posts: ["steward", "administrator", "captain"], skill: "Broker", label: "Broker" },
+  comms: { posts: ["steward", "administrator", "captain"], skill: "Broker", label: "Comms" },
   // Sensors and the guns share the console: both skills shown.
   gunnery: { posts: ["gunner"], skill: "Electronics", spec: "sensors", label: "Electronics (sensors)", stat: "INT", also: { skill: "Gunner", spec: "turret", label: "Gunner (turret)", stat: "DEX" } },
   engineering: { posts: ["engineer", "astrogator-engineer"], skill: "Engineer", spec: "j-drive", label: "Engineer (j-drive)" },
@@ -327,6 +331,8 @@ function refuel(w: World, key?: string): string {
 
 /** The destination chosen at Astrogation, kept across the redraws a plot or a tick of the clock cause. */
 let astroTarget: string | null = null;
+/** A place picked elsewhere (a mission's, on Contacts) for Astrogation to open on, once. */
+let astroFocus: string | null = null;
 /**
  * The body chosen in the "Arrive at" list, for the system the next jump goes to (a cancel redraws the page). Kept by
  * that system, not the course's end: on a course, a gas giant picked to skim at one stop is not the aim at the next.
@@ -416,7 +422,16 @@ function startFight(g: GameState, extra: number, how: PirateStart = {}): GameSta
  * marque covers green (marque.ts coverOf), the rest pale.
  */
 function contactColour(g: GameState, u: Universe, here: World, c: Contact, known: boolean): string {
+  // A mission's own contact (missionplay.ts): always in the mission colour, so it can be told from innocent traffic.
+  if (c.job && jobOfContact(g, c.id)) return MISSION_COLOUR;
   return !known ? "#ff8a7a" : coverOf(g, u, here, c) ? "#7dff8a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff";
+}
+
+/** What changes the missions' contacts (missionplay.ts): kept in the traffic cache's key, so a find or a stop shows at once. */
+function missionKey(g: GameState): string {
+  const h = hourNow(g);
+  return running(g).map((p) => { const m = p.mission, at = m.target ? targetAt(m.target, h) : null;
+    return [p.id, m.rescue?.sweeps, m.rescue?.found?.h, m.rescue?.crewed?.length, m.target?.taken, m.target?.destroyed, at?.stop, at?.inJump].join(","); }).join(";");
 }
 
 function attackBlocked(g: GameState, c: Contact, km: number): string | null {
@@ -437,9 +452,14 @@ function attackContact(c: Contact, km: number, how: "demand" | "fire", bearing: 
   const band = rangeBand(km), here = hereOf(u, g);
   const next = g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
   const range = (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band;
+  // A mission's target (missions.ts): her escort, as many as there are (a trap has more than the patron said); a
+  // renowned pirate keeps company.
+  const job = jobOfContact(g, c.id), t = job?.mission.target, isTarget = !!t && c.id === `m|${job!.id}|t`;
   writeGame(startAttack(g, crew, c, range, how, { canJump: jumpReady(g), ...(next ? { jumpFuel: jumpFuel(parsecs(here, next)) } : {}),
     law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u) }, bearing,
-    ...((() => { const m = coverOf(g, u, here, c); return m ? { marque: m } : {}; })()) }));
+    ...((() => { const m = coverOf(g, u, here, c); return m ? { marque: m } : {}; })()),
+    ...(isTarget && t!.escort ? { escort: Array.from({ length: t!.escort }, (_, i) => (i ? "Police Cutter" : job!.station === "naval" || job!.mission.official ? "Patrol Corvette" : "Police Cutter") as Contact["kind"]) } : {}),
+    ...(isTarget && t!.goal === "pirate" ? { group: true } : {}) }));
   switchTo("gunnery");
 }
 
@@ -755,11 +775,15 @@ function standDown(g0: GameState): GameState {
     const witnesses = bystanders(after).filter((b) => b.id !== c.contact && Math.hypot(b.dx, b.dy) <= 50_000).length;
     // Reported to whoever's space it happened in (law.ts): the last attack in their space, for "moving on".
     const auth = authorityOf(here, u), last = lawNow(after, auth).lastAttack, lastAt = last ? u.byHex.get(last.at) : undefined;
+    // An attack on a mission's own target is the mission's (missionplay.ts): a pardon covers it.
+    const mission = missionOfAttack(g0, c.contact);
     const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: `${them.type} ${them.name}`,
       survived, distress, witnesses, named: !after.ship.dark, circumstance: attackCircumstance(c), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
-      lawLevel: here.profile.law });
+      lawLevel: here.profile.law, ...(mission ? { mission } : {}) });
     after = { ...r.g, ship: { ...r.g.ship, log: [...r.lines.map((l) => `${after.date} ${l}`).reverse(), ...(r.g.ship.log ?? [])].slice(0, 500) } };
   }
+  // The missions' goals the fight met (missionplay.ts): a target dealt with, pirates beaten in an area, captives taken.
+  if (c && !c.training) after = missionAfterFight(after, c, crew);
   const plot = g.ship.plot, u = universe;
   if (c?.outcome !== "jumped" || !plot || !u) return after;
   const next = u.byHex.get(plot.to);
@@ -898,7 +922,7 @@ function astrogation(): () => void {
       <p class="note">Buy fuel at Engineering, docked or landed at a starport; skim a gas giant or take on water in the wilds at Piloting.</p>${card ? "</details>" : ""}`;
     const courseHtml = `<h3>Course</h3>
       <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
-      ${plot}${stops}`;
+      ${target ? missionWorlds(game!).filter((m) => m.at === target.at).map((m) => `<p class="mission-note">Mission: ${esc(m.why)}</p>`).join("") : ""}${plot}${stops}`;
     side.innerHTML = `
       <h2>Astrogation</h2>
       ${atStation("astrogation")}
@@ -948,12 +972,13 @@ function astrogation(): () => void {
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", () => writeGame(engageJump(game!, u, here, course![1]!, aim)));
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
-  const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(game!) });
+  const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(game!), marks: () => missionWorlds(game!) });
   // Opened afresh with a plot made or under way, the system it was plotted for; redrawn in place,
   // the destination chosen before the redraw (if the ship has not moved off since).
   const plotNow = (game!.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot ?? game!.ship.plot;
   const plotHex = plotNow ? plotNow.dest ?? plotNow.to : null;
-  const keptHex = (freshShow ? plotHex : null) ?? astroTarget ?? plotHex;
+  const keptHex = astroFocus ?? (freshShow ? plotHex : null) ?? astroTarget ?? plotHex;
+  astroFocus = null;
   const kept = keptHex ? u.byHex.get(keptHex) ?? null : null;
   if (kept && kept !== here) map.select(kept); else render(null, null);
   return () => map.dispose();
@@ -1240,7 +1265,20 @@ function piloting(): () => void {
     <p>${ct.options.length > 1 ? "The court lets us choose:" : "The sentence:"}</p>
     ${ct.options.map((s, i) => `<button type="button" class="${s.k === "fine" || s.k === "dismissed" || s.k === "exile" || s.k === "prison" ? "act" : "small danger"}" data-icon="⚖️" data-serve="${i}" ${trip ? "disabled title=\"Heard once the ship has stopped\"" : ""}>${esc(sentenceText(s, ct.where))}</button>`).join(" ")}
     ${ct.options.some((s) => s.k === "fine" && s.cr > g.ship.credits) ? `<p class="note">A fine the account can't cover leaves it overdrawn.</p>` : ""}</div>` : "";
-  const hereActions = courtHtml + eventHtml + (trip ? `
+  // A search and rescue's area here (missionplay.ts): go there, and search it as Lie in wait is offered at Sensors.
+  const searchHtml = running(g).filter((p) => p.mission.rescue?.at === g.at && !p.mission.rescue.found).map((p) => {
+    const r = p.mission.rescue!, c = areaCentre(r, system, bodies);
+    const inArea = !trip && inSearchArea(r, c, shipAt), why = sweepBlock(g, p, inArea);
+    const anchor = bodies.find((b) => b.key === (r.mode === "clear" ? main?.key : r.body)) ?? main;
+    const goThere = c && anchor && !inArea && !g.ship.combat ? go({ mode: "space", body: anchor.key, x: c.x, y: c.y, rel: { x: c.x - anchor.x, y: c.y - anchor.y } }, "Go to the search area") : "";
+    const left = uncovered(r).length;
+    return `<h3 class="mission-head">Search: the ${esc(r.ship.name)}</h3>
+      <p class="m">${esc(p.who)}'s mission. Lost ${esc(r.where)}: ${left} of ${r.patches} patches still to search, shaded on the map.</p>
+      ${goThere}
+      <div class="acts"><button type="button" class="act" data-sweep="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Search the area · 1D hours</button></div>
+      <p class="note">${why ? `${esc(why)}. ` : ""}One sweep is Analysing Sensor Data: Average (8+) Electronics (sensors), INT, with the sensors' DM. Success covers a patch, Effect 4+ two.</p>`;
+  }).join("");
+  const hereActions = courtHtml + eventHtml + searchHtml + (trip ? `
     <p class="world"><b>${esc(manoeuvre(trip, bodies) ?? `Under way to ${destination(trip.to, bodies)}`)}</b></p>
     <dl><dt>Arrives</dt><dd>${whenOf(later(g, trip.hours))}</dd><dt>To go</dt><dd id="eta"></dd></dl>
     <p class="note">The bridge HUD can fast-forward to arrival. To change course, pick somewhere else: the ship kills its speed first, so the times include that.</p>
@@ -1478,6 +1516,10 @@ function piloting(): () => void {
       return { ...r, ship: { ...r.ship, log: chaseLog(r, `Set an intercept on the ${tg.name}: beside her in ${travelLabel(ch.hours!)}.`) } };
     }));
     side.querySelector<HTMLButtonElement>("#close-in")?.addEventListener("click", () => chaseAct((g) => closeIn(g)));
+    for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-sweep]")) b.addEventListener("click", () => {
+      const r = startSweep(game!, crew, b.dataset.sweep!);
+      if (r.text) { writeGame(r.g); showMessage(r.text, false); }
+    });
     for (const b of side.querySelectorAll<HTMLButtonElement>("#chase-off, #chase-off-ship")) b.addEventListener("click", () => chaseAct((g) => {
       const s = g.ship.trip && (g.ship.trip.path || g.ship.trip.escort) ? stopHere(g) : g;
       const { chase: _c, target: tg, ...ship } = s.ship;
@@ -1549,15 +1591,20 @@ function piloting(): () => void {
   const contactsNow = () => {
     // The clock as it is now (a trip's fast-forward moves it): the watch's ships, each where it has got to.
     const gNow = now(game!), hr = trafficHour(gNow, dayOf);
-    const key = `${gNow.at}|${Math.floor(hr / 6)}`;
+    const key = `${gNow.at}|${Math.floor(hr / 6)}|${missionKey(gNow)}`;
     if (key !== shownWatch) { shownWatch = key; contacts = contactsIn(u, here, bodies, gNow, dayOf); }
     return contacts.map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
-      const known = identified(c, gNow, crew);
-      return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}` : "unidentified", colour: contactColour(gNow, u, here, c, known) };
+      const known = identified(c, gNow, crew) || !!c.job;
+      return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}${c.job ? " · mission" : ""}` : "unidentified", colour: contactColour(gNow, u, here, c, known) };
     });
   };
-  return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow, keep: `pilot|${g.at}`,
+  // A search area here (missionplay.ts): its patches still to cover shaded in the mission colour.
+  const areasNow = () => running(game!).filter((p) => p.mission.rescue?.at === game!.at && !p.mission.rescue.found).map((p) => {
+    const r = p.mission.rescue!, c = areaCentre(r, system, bodies) ?? { x: 0, y: 0 };
+    return { ...c, km: areaKm(r), patches: r.patches, covered: [...r.covered, ...(r.rival?.covered ?? [])], colour: MISSION_COLOUR, label: `Search: the ${r.ship.name}` };
+  });
+  return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow, keep: `pilot|${g.at}`, areas: areasNow,
     contact: pilotContact ?? (g.ship.target?.at === g.at ? g.ship.target.id : null),
     courses: () => {
       const gNow = game!, tg = gNow.ship.target;
@@ -1652,9 +1699,9 @@ function updateBuyLabel(el: HTMLInputElement): void {
 
 /** The stations by the names the text uses, for linkStations. */
 const STATION_BY_NAME: Readonly<Record<string, string>> = {
-  Astrogation: "astrogation", Piloting: "piloting", Broker: "comms", Sensors: "gunnery", Engineering: "engineering", Admin: "office", Settings: "settings",
+  Astrogation: "astrogation", Piloting: "piloting", Comms: "comms", Broker: "comms", Sensors: "gunnery", Engineering: "engineering", Admin: "office", Settings: "settings",
 };
-const GO_TO = /\b(at|from|in|to)\s+(Astrogation|Piloting|Broker|Sensors|Engineering|Admin|Settings)\b/g;
+const GO_TO = /\b(at|from|in|to)\s+(Astrogation|Piloting|Comms|Broker|Sensors|Engineering|Admin|Settings)\b/g;
 
 /**
  * A station named in a panel's text ("Repair it at Engineering", "waiting at Piloting") becomes a link that opens it,
@@ -1739,7 +1786,7 @@ function shipsHtml(g: GameState): string {
       <tr><td><b>${esc(SHIP.name)}</b><span class="m">${esc(SHIP.type)}</span></td><td>${flownWhere}<span class="m">flown</span></td><td></td><td>${onLaid || paidOff ? "paid off" : "on her"}</td></tr>
       ${list.map(row).join("")}
     </table>
-    <p class="note">Take one back or sell her at the Shipyard (Broker) where she lies.</p>`;
+    <p class="note">Take one back or sell her at the Shipyard (Comms) where she lies.</p>`;
 }
 
 /** The mortgage in Admin: where it stands, and paying what is due. */
@@ -1857,13 +1904,15 @@ function wireLedger(root: HTMLElement, g: GameState): void {
   hit.addEventListener("pointerleave", () => { for (const el of [cross, dot]) el.setAttribute("visibility", "hidden"); tip.hidden = true; });
 }
 
-/** Which of the Broker panels is shown: kept while the station is redrawn or revisited. */
+/** Which of the Comms panels is shown: kept while the station is redrawn or revisited. */
 type CommsPanel = "market" | "black" | "freight" | "passengers" | "yard";
 
 let commsPanel: CommsPanel = "market";
 
 /** The ship picked at the shipyard ("used:2", "new:5", "file"), kept while the page is redrawn. */
 let yardPick: string | null = null;
+/** The mission or offer picked on Contacts, shown in full in the right panel (a patron's id). */
+let missionPick: string | null = null;
 /** A design brought to the shipyard in a .ship file, to be built new. */
 let yardFile: Listing | null = null;
 /** At a class A yard: buy a ship and keep the one flown, laid up there (fleet.ts), rather than trade her in. */
@@ -1880,12 +1929,12 @@ let yardCrew: boolean | null = null;
 let routeView: { view: "local" | "route"; route: string } | null = null;
 /** Where the last course of more than one jump goes (a hex): its last jump stays on Route. */
 let longCourseTo: string | null = null;
-/** The route the Broker shows now (where the ship is, and where the course goes), for the choice made on it. */
+/** The route Comms shows now (where the ship is, and where the course goes), for the choice made on it. */
 let routeShown = "";
 /** Asking round for work and rumours (patrons.ts): the task's label. */
 const ASKING = "Asking round for work and rumours";
 
-/** Who talks to officials on Broker's Contacts tab: the crew's best, or the hired fixer when the captain picks them. */
+/** Who talks to officials on Comms' Contacts tab: the crew's best, or the hired fixer when the captain picks them. */
 let bribeVia: "crew" | "fixer" = "crew";
 /** Whether the fixer does the talking: picked, hired here, and better than the crew's best (only then are they offered). */
 const fixerChosen = (g: GameState, w: World) => { const f = fixerBriber(g, w); return bribeVia === "fixer" && !!f && f.dm > briber(crew).dm; };
@@ -2145,23 +2194,32 @@ function comms(): () => void {
   const howBlack = `<details class="why how"><summary>How this works</summary><p class="note">Core Rulebook pp242-245 and 256-257. Finding a supplier is an Average (8+) Streetwise check; a fixer is a local broker for illegal goods. The supplier has the illegal goods this world's trade codes make, and one more. A locally banned good sells at the higher of its Sale DM and the Law Level less the ban's level. Caught with contraband, it is seized and the court sentences: 2D + the Law Level (less a local ban's level), less an Advocate check's Effect. Searches finding it on 8+ is a house rule.</p></details>`;
   const blackHead = `<h3 class="top">Black market${atBase ? " at the corsair base" : trading ? ` at ${esc(here.name)}` : ""}</h3>`;
   // Asking round the startown for work and rumours (patrons.ts): Carouse or Streetwise, Average (8+), 1D hours.
+  const askWhere = atBase ? "at the corsair base" : station ? `at ${esc(here.name)} ${esc(stationName)}` : trading ? `at ${esc(here.name)}` : "";
   const askHtml = (() => {
-    if (!trading && !station) return "";
+    if (!trading && !station) return `<p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to ask round for work and rumours." : `${esc(here.name)} has no starport: nobody to ask.`}</p>`;
     const hand = workHand(crew), tries = workTries(g, here), asking = (g.ship.busy?.tasks ?? []).some((t) => t.label === ASKING);
     const bdm = baseWorkDM(g, crew), chanceNow = chance2D(workDM(g, here, crew) + bdm.dm, WORK_TARGET);
-    return `<h3 class="top">Work and rumours${atBase ? " at the corsair base" : station ? ` at ${esc(here.name)} ${esc(stationName)}` : ` at ${esc(here.name)}`}</h3>
+    // What the last ask here found (the log's line for it).
+    const last = (g.ship.log ?? []).find((l) => l.includes(`Asking round at ${here.name}`));
+    // Regulars here (missionplay.ts): called on directly, no check.
+    const regs = regularsHere(g, here.at, station || "port");
+    const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r);
+      return `<p><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)} · 1D hours</button>
+        <span class="m">${esc(r.title)}: ${r.done} mission${r.done === 1 ? "" : "s"} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${Math.min(2, r.done - 1)} for the missions done)` : ""}, else news on 1D 4+. Once a month.</span></p>`; }).join("")}` : "";
+    return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
       ${station === "naval" ? `<p class="m">Naval Intelligence finds work here for ships it trusts: couriers, quiet cargoes, reconnaissance.</p>` : station === "scout" ? `<p class="m">The news comes in through a scout base, and the Scout Service has survey contracts.</p>` : ""}
       <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
-        <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; a good result (Effect 2+) turns up a patron with a job too.</span></p>`;
+        <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; a good result (Effect 2+) turns up a patron with a job too.</span></p>
+      ${regsHtml}`;
   })();
   const blackHtml: { top: string; bottom: string } = (() => {
-    const head = `<h3${askHtml ? "" : ` class="top"`}>A black market contact${trading && !atBase ? ` at ${esc(here.name)}` : ""}</h3>`;
-    if (station) return { top: `${askHtml}<p class="note">No black market at a ${esc(stationName.toLowerCase())}.</p>`,
+    const head = `<h3 class="top">A black market contact${trading && !atBase ? ` at ${esc(here.name)}` : ""}</h3>`;
+    if (station) return { top: `<p class="note">No black market at a ${esc(stationName.toLowerCase())}.</p>`,
       bottom: `${blackHead}<p class="note">None here.</p>${contrabandHtml(false)}${howBlack}` };
     if (!trading) return { top: `<h3 class="top">Looking for contacts</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to look for contacts." : `${esc(here.name)} has no starport.`}</p>`,
       bottom: `${blackHead}<p class="note">Only in port.</p>${contrabandHtml(false)}${howBlack}` };
     const law = here.profile.law;
-    if (!atBase && !hasBlackMarket(here)) return { top: `${askHtml}${head}<p class="note">Law Level 0: nothing is enforced at ${esc(here.name)}, so there is no black market to find.</p>`,
+    if (!atBase && !hasBlackMarket(here)) return { top: `${head}<p class="note">Law Level 0: nothing is enforced at ${esc(here.name)}, so there is no black market to find.</p>`,
       bottom: `${blackHead}<p class="note">None: nothing is banned here, so anything sells on the open market.</p>${contrabandHtml(false)}${howBlack}` };
     const c = contactAt(g, here), sw = streetwise(crew), fixer = fixerAt(here, period);
     const sec = portSecurityOf(here);
@@ -2229,8 +2287,61 @@ function comms(): () => void {
           : `${btn('id="bm-police"', "Arrange things with the port police", cost, busy ? "Already dealing with an official" : portLawOf(here) === 0 || !portSecurityOf(here).force ? "Nothing to arrange" : null)}
           <span class="m">1D hours; ${odds(bribeLawDM(here))} chance. For three months, arriving here: no arrest on the watch lists, no check, no search.</span>`}</p>`;
     }
-    return { top: `${askHtml}${head}${atBase ? "" : risk}${contact}${bribes}`, bottom: `${goods}${howBlack}` };
+    return { top: `${head}${atBase ? "" : risk}${contact}${bribes}`, bottom: `${goods}${howBlack}` };
   })();
+
+  // Contacts (the user's layout, 4 December 2026): asking round, the missions taken, the offers, the rumours and the
+  // black market, each in a group box; the right panel the mission or offer picked, in full.
+  const today = dayOf(g.date), rooms = berthsOf(g, crew).freeRooms;
+  const scannedSince = (seed: string | undefined, since: string) => !!seed && (g.ship.scans ?? []).some((x) => x.seed === seed && x.ok && dayOf(x.date) >= dayOf(since));
+  // A system on the route (the course plotted, or the system picked in Astrogation): its name in green.
+  const routeSet = new Set(routeStops.map((w) => w.at));
+  const box = (legend: string, html: string, note = "") => `<fieldset class="group"><legend>${legend}${note ? ` <span class="m">${note}</span>` : ""}</legend>${html}</fieldset>`;
+  // A place: a link that opens Astrogation on it.
+  const place = (at: string, name: string) => `<button type="button" class="link${routeSet.has(at) ? " on-route" : ""}" data-astro="${esc(at)}" title="Open in Astrogation">${esc(name)}</button>`;
+  const authName = (id: string) => powerName(id);
+  const ended = (p: Patron) => ({ paid: `<span class="gain">Done and paid${p.paid ? `: Cr${p.paid.toLocaleString()}` : ""}.</span>`, late: `<span class="loss">Done late: unpaid.</span>`,
+    betrayed: `<span class="loss">It was a trap.</span>`, lost: `<span class="loss">Lost: unpaid.</span>`, partial: `<span class="gain">Done in part: Cr${(p.paid ?? 0).toLocaleString()} paid.</span>`,
+    failed: `<span class="loss">Failed: unpaid.</span>` })[p.done!];
+  // The job's text, its destination in green when it is on the route.
+  const jobText = (p: Patron) => {
+    // The fuller missions: their name, then the goals listed beneath (each with its pay), the days and the most.
+    if (p.mission.goals) return `${esc(p.mission.text)}: ${p.mission.days} days, up to ${cr(goalsPay(p.mission))}`;
+    const text = esc(missionText(p)), to = esc(p.mission.toName), at = text.indexOf(to);
+    return routeSet.has(p.mission.to) && at >= 0 ? `${text.slice(0, at)}<span class="on-route" title="On your route">${to}</span>${text.slice(at + to.length)}` : text;
+  };
+  const goalMet = (x: { done?: string; need?: number; have?: number }) => !!x.done || (!!x.need && (x.have ?? 0) >= x.need);
+  const goalsList = (p: Patron, pay: boolean) => `<ul class="goals">${(p.taken ? goalsNow(g, p) : p.mission.goals ?? []).map((x) =>
+    `<li class="${goalMet(x) ? "met" : (x.have ?? 0) > 0 ? "part" : ""}">${goalMet(x) ? "✓" : "○"} ${esc(x.text)}${x.need ? ` <span class="m">${Math.min(x.need, x.have ?? 0)} of ${x.need}</span>` : ""}${pay ? ` <span class="m">${cr(x.pay)}${x.need ? " each" : ""}</span>` : ""}</li>`).join("")}</ul>`;
+  // What a mission taken has aboard for it: captives, rescued crew.
+  const aboardFor = (p: Patron) => { const cap = captivesOf(g, p.id), res = rescuedOf(g, p.id);
+    return [cap ? `${cap} captive${cap === 1 ? "" : "s"} aboard` : "", res ? `${res} of her crew aboard` : ""].filter(Boolean).join(", "); };
+  const takenStatus = (p: Patron) => {
+    const m = p.mission, late = !!p.due && dayOf(p.due) < today, left = p.due ? dayOf(p.due) - today : 0;
+    if (!m.goals) return `<span class="${late ? "loss" : ""}">Taken ${p.taken}; due ${p.due}${late ? ": late, unpaid" : ""}.</span>${m.to === g.at && !NOTHING_ABOARD.has(m.kind) && inspectionBlock(g) ? ` <span class="m">Here: it comes off once the inspection is done.</span>` : ""}${m.kind === "survey" ? ` ${scannedSince(m.seed, p.taken!) ? `Scanned: report back at ${esc(p.where)}.` : `Make a Detailed Scan of ${esc(m.toName)} (Sensors).`}` : ""}`;
+    const aboard = aboardFor(p), sc = m.official && contractWith(g, m.official) ? `Safe conduct at ${p.station ? `the ${p.station} base at ` : ""}${esc(p.where)} while it runs` : "";
+    return `<span class="${late ? "loss" : ""}">${late ? `Late (due ${p.due}): it pays nothing now.` : `${left} day${left === 1 ? "" : "s"} left, due ${p.due}.`}</span>
+      ${[aboard, m.pardon ? "a pardon offered for any success" : "", sc].filter(Boolean).map((x) => `<span class="m">${x[0]!.toUpperCase()}${x.slice(1)}.</span>`).join(" ")}
+      ${reportHere(g, p) ? `<button type="button" class="small" data-report="${esc(p.id)}">Report to ${esc(p.who)}</button>` : `<span class="m">Report to ${esc(p.who)} at ${p.station ? `the ${p.station} base at ` : ""}${esc(p.where)}.</span>`}`;
+  };
+  const head = (p: Patron) => `<b>${esc(p.who)}</b><span class="m">${esc(p.title)}${p.mission.official ? `, an official of ${esc(authName(p.mission.official))}` : ""}${p.regular ? ", a regular" : ""}; met at ${esc(p.where)} ${p.met}</span>`;
+  const patronsAll = patronsNow(g);
+  const taken = patronsAll.filter((p) => p.taken).sort((a, b) => Number(!!a.done) - Number(!!b.done) || dayOf(b.taken!) - dayOf(a.taken!));
+  const offers = patronsAll.filter((p) => !p.taken && !p.done).sort((a, b) => dayOf(b.met) - dayOf(a.met));
+  const missionsHtml = taken.map((p) => `<div class="mission${missionPick === p.id ? " on" : ""}" data-mpick="${esc(p.id)}">${head(p)}<p>${jobText(p)}.</p>
+    ${p.mission.goals && !p.done ? goalsList(p, false) : ""}<p>${p.done ? ended(p) : takenStatus(p)}</p></div>`).join("");
+  const offersHtml = offers.map((p) => { const m = p.mission, why = cannotTake(g, p, rooms);
+    const act = g.at === p.at ? `<button type="button" class="small" data-takejob="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Take the job</button> <button type="button" class="small" data-declinejob="${esc(p.id)}">Turn it down</button>${why ? ` <span class="m">${esc(why)}.</span>` : ""}`
+      : `<span class="m">The offer stands at ${esc(p.where)} until ${p.until}.</span>`;
+    return `<div class="mission${missionPick === p.id ? " on" : ""}" data-mpick="${esc(p.id)}">${head(p)}<p>${jobText(p)}.</p>
+      ${m.goals ? goalsList(p, true) : ""}${m.pardon ? `<p class="m">A pardon offered from ${esc(authName(m.official ?? ""))} for any success.</p>` : ""}<p>${act}</p></div>`; }).join("");
+  const rumours = (g.ship.rumours ?? []).filter((r) => !r.until || dayOf(r.until) >= today).sort((a, b) => dayOf(b.heard) - dayOf(a.heard));
+  const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b${routeSet.has(r.about) ? ` class="on-route" title="On your route"` : ""}>${esc(u.byHex.get(r.about)?.name ?? r.about)}${routeSet.has(r.about) ? ` <span class="m">on your route</span>` : ""}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
+  const contactsHtml = box("Asking round", askHtml, askWhere)
+    + box("Missions", missionsHtml || `<p class="note">None taken. A finished mission stays here a while with how it ended.</p>`)
+    + box("Offers", offersHtml || `<p class="note">None yet: ask round in port, or at a naval or scout base, for work. A patron stays in touch for ${CONTACT_DAYS} days.</p>`, offersHtml ? "pick one for its details" : "")
+    + box("Rumours", rumourHtml || `<p class="note">None heard yet: ask round in port, or keep an ear open.</p>`)
+    + box("Black market", blackHtml.top + blackHtml.bottom);
 
   // Freight and mail to each world within a jump.
   let freightHtml = "";
@@ -2418,7 +2529,7 @@ function comms(): () => void {
     { id: "freight", label: "Freight and mail", html: `${freightHtml || `<h3 class="top">Freight and mail</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport for freight and mail." : `${esc(here.name)} has no starport.`}</p>`}${holdHtml}` },
     { id: "passengers", label: "Passengers", html: passengersHtml },
     { id: "yard", label: "Shipyard", html: fleetHtml + (yardHtml || `<h3 class="top">Shipyard</h3><p class="note">${atMarket(g) ? `${esc(here.name)} has no shipyard: class A and B starports have one.` : "Dock at the highport or land at a class A or B starport to visit its shipyard."}</p>`) },
-    { id: "black", label: "Contacts", html: `<div class="contacts-top">${blackHtml.top}</div><div class="contacts-bottom">${blackHtml.bottom}</div>` },
+    { id: "black", label: "Contacts", html: contactsHtml },
   ];
   const shown = panels.find((x) => x.id === commsPanel) ?? panels[0]!;
   // A passenger's demand for a refund, waiting on the captain (paxevents.ts).
@@ -2430,8 +2541,7 @@ function comms(): () => void {
       <span class="m">refusing costs the ship's name with passengers; refunding wins a little of it back</span></p></div>` : "";
   const b = body(`<nav class="subtabs">${panels.map((x) => `<button type="button" data-panel="${x.id}" class="${x.id === shown.id ? "on" : ""}">${x.label}</button>`).join("")}</nav>
     ${complaintHtml}${shown.html}`);
-  // Contacts: the panel split in two, looking for a contact above, the black market below, each scrolling on its own.
-  if (shown.id === "black") b.classList.add("contacts");
+
   // The shipyard: picking a ship (a used one's row, or a design from the list) shows its details below.
   const pickShip = (pick: string | null) => {
     if (pick !== yardPick) yardCrew = null;
@@ -2673,38 +2783,78 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
     }
   });
 
-  // On Contacts, the right panel is the contacts made: who, and what they offer (to come: patrons with a rumour, a mission or a deal).
+  // On Contacts, the right panel is the mission or offer picked, in full; with none picked, the black market contact here.
+  const missionSide = (p: Patron) => {
+    const m = p.mission, gs = p.taken ? goalsNow(g, p) : m.goals ?? [], out: string[] = [];
+    out.push(`<div class="contact">${head(p)}</div><p>${esc(m.brief ?? `${missionText(p)}.`)}</p>`);
+    if (gs.length) {
+      const earned = goalsEarned({ ...m, goals: gs });
+      out.push(`<h3>Goals and pay</h3><table class="trade goals"><tr><th>Goal</th><th class="num">Pay</th><th></th></tr>${gs.map((x) => `<tr class="${goalMet(x) ? "met" : ""}"><td>${esc(x.text)}${x.part ? ` <span class="m">(if nothing better)</span>` : ""}</td>
+        <td class="num">${cr(x.pay)}${x.need ? ` <span class="m">each, ${x.need}</span>` : ""}</td><td>${goalMet(x) ? `✓ ${x.done ?? ""}` : x.need ? `${Math.min(x.need, x.have ?? 0)} of ${x.need}` : ""}</td></tr>`).join("")}</table>
+        <p class="m">${m.rescue ? "Each level pays on its own: the best one met is paid. " : m.anti ? "Every goal met: the whole pays half as much again. " : "Each goal met pays its own line. "}Up to ${cr(goalsPay(m))}${p.taken && !p.done ? `; met so far, ${cr(earned)}` : ""}. Late pays nothing.</p>`);
+    } else out.push(`<p>Pays ${cr(m.pay)}${m.days ? `, ${m.days} days` : ""}.</p>`);
+    if (m.pardon) out.push(`<p>${p.pardoned ? `<span class="gain">Pardoned by ${esc(authName(m.official!))}.</span>` : `A pardon from ${esc(authName(m.official!))} for any success`}: the Warning, the Advisory and an extradition request wiped, if every offence on record is this mission's.</p>`);
+    if (m.official && p.taken && !p.done) out.push(`<p class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : "the starport at "}${esc(p.where)} while the contract runs: no arrest, no check, no search.</p>`);
+    const near = (at: string) => g.at === at && !g.ship.jump && !g.ship.trip && g.ship.loc.mode !== "docked" && g.ship.loc.mode !== "landed";
+    const r = m.rescue;
+    if (r) {
+      const s = r.ship;
+      out.push(`<h3>The search</h3><p>The ${esc(s.kind)} ${esc(s.name)}, ${s.tons} t, crew ${s.crew}, lost ${r.lost} ${esc(r.where)} in the ${place(r.at, r.atName)} system.</p>`);
+      if (p.taken && !p.done && !r.found) {
+        const left = uncovered(r).length;
+        out.push(`<p>${left} of ${r.patches} patches of the area still to search; ${r.sweeps} sweep${r.sweeps === 1 ? "" : "s"} made. Fly to the area and search it from <button type="button" class="link" data-pilot>Piloting</button>: the area is shaded there.</p>
+          ${r.rival && r.sweeps > r.rival.after ? `<p class="loss">The ${esc(r.rival.name)} is searching too: ${r.rival.covered.filter((k) => k >= 0).length} patch${r.rival.covered.filter((k) => k >= 0).length === 1 ? "" : "es"} covered.</p>` : ""}`);
+      }
+      if (r.found) {
+        const f = r.found;
+        out.push(`<p>Found ${f.date}${f.by === "rival" ? ` by the ${esc(r.rival?.name ?? "rival")}` : ""}: ${r.stripped ? "stripped" : f.dead ? "a wreck, her crew lost" : r.find === "frozen" ? "crippled, her crew frozen in the low berths" : r.find === "bait" ? "a beacon, nothing more" : "crippled, her crew alive"}.</p>`);
+        if (r.faults?.length) out.push(`<p class="m">Her damage: ${r.faults.map((x) => `${HER_FAULT[x.kind]} ${x.destroyed ? "destroyed" : `Severity ${x.severity}`}`).join(", ")}. Repaired from Engineering, alongside her.</p>`);
+        if (p.taken && !p.done) {
+          const here2 = near(r.at), off = here2 ? null : `Alongside her in the ${r.atName} system, out in space`;
+          const btns: string[] = [];
+          if (!f.dead && r.find !== "bait" && r.crewOff === undefined && !r.stripped) btns.push(`<button type="button" class="small" data-takecrew="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her crew aboard (${s.crew})</button>`);
+          if (s.cargo.length && !r.cargoOff) btns.push(`<button type="button" class="small" data-takecargo="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her cargo (${s.cargo.reduce((t, x) => t + x.tons, 0)} t)</button>`);
+          if (!r.crewed && !f.dead && !r.stripped && r.find !== "bait") {
+            const why = off ?? fitToMove(r, p.at) ?? (prizeCrewFrom(crew) ? null : "Too few crew aboard to spare a prize crew of two");
+            btns.push(`<button type="button" class="small" data-crewher="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Put a prize crew aboard</button>`);
+          }
+          if (btns.length) out.push(`<p>${btns.join(" ")}</p>`);
+          if (r.crewOff !== undefined) out.push(`<p class="m">${r.crewOff} of her crew taken aboard.</p>`);
+          if (r.crewed) out.push(`<p class="m">${esc(r.crewed.join(" and "))} aboard her, bringing her in to ${esc(p.where)}.</p>`);
+        }
+      }
+    }
+    const t = m.target;
+    if (t) {
+      out.push(`<h3>The ${esc(t.name)}</h3><p>${esc(t.kind)}, ${t.tons} t${t.claimed ? `, with ${t.claimed} escort${t.claimed === 1 ? "" : "s"}, the patron says` : ""}.${t.person ? ` Aboard her: ${esc(t.person)}.` : ""}${t.cargo ? ` Her cargo: ${esc(t.cargo.name)}${t.cargo.tons ? `, ${t.cargo.tons} t` : ""}.` : ""}</p>`);
+      if (p.taken) out.push(`<p>${esc(targetWhere(g, p))}</p>`);
+      out.push(`<table class="trade"><tr><th>Her route</th><th>Arrives</th><th>Leaves</th></tr>${t.route.map((s) => `<tr><td>${place(s.at, s.name)}</td><td>${t.exact ? hourText(g, s.arrive) : missionWhen(g, s.arrive).date}</td><td>${t.exact ? hourText(g, s.leave) : "?"}</td></tr>`).join("")}</table>
+        <p class="m">${t.exact ? "The patron gave her times to the hour." : "The patron knows only the days she arrives."} She shows in the mission colour on Piloting and Sensors once she is in the system.</p>`);
+      if (t.deliver) out.push(`<p>Deliver to ${place(t.deliver.at, t.deliver.name)}'s starport.</p>`);
+    }
+    const a = m.anti;
+    if (a) {
+      out.push(`<h3>The area</h3><p>${a.area.map((at, i) => place(at, a.areaNames[i] ?? at)).join(", ")}: outlined on Astrogation's map.</p>
+        ${a.attacks.length ? `<p class="m">Attacks reported: ${a.attacks.map((x) => `${esc(x.name)} ${x.date}`).join("; ")}.</p>` : ""}
+        <p>${(g.ship.corsairs ?? []).some((c) => c.at === a.base) ? `<span class="gain">The base found: ${place(a.base, a.baseName)}.</span>` : "Their base is hidden near the area: follow a pirate home (target her on Piloting and her destination shows), or make a captive talk."}</p>
+        ${p.taken ? `<p class="m">${aboardFor(p) || "No captives aboard."}</p>` : ""}`);
+    }
+    if (p.taken && !p.done && m.goals) out.push(`<p>${reportHere(g, p) ? `<button type="button" class="act" data-report="${esc(p.id)}">Report to ${esc(p.who)}</button>` : `<span class="m">Report to ${esc(p.who)} at ${p.station ? `the ${p.station} base at ` : "the starport at "}${place(p.at, p.where)}.</span>`}</p>`);
+    if (p.done) out.push(`<p>${ended(p)}</p>`);
+    return out.join("");
+  };
   const contactsSide = () => {
+    const pick = missionPick ? patronsAll.find((x) => x.id === missionPick) : undefined;
+    if (pick) return `${atStation("comms")}<p><button type="button" class="small" data-mpick="">Back to the contact here</button></p>${missionSide(pick)}`;
     const c = contactAt(g, here);
     const met = atBase ? `<p class="contact"><b>The corsair base</b><span class="m">Deals openly in what is illegal everywhere.</span></p>`
       : c?.found ? `<p class="contact"><b>${c.via === "fixer" ? `A fixer (Streetwise ${c.skill ?? 0})` : "A supplier"}</b><span class="m">Black market goods at ${esc(here.name)}${c.via === "fixer" ? `, for ${FIXER.cut * 100}% of every deal` : `, found by ${esc(c.who)}`}. Knows which officials can be bought. Here until ${c.until ?? "the ship leaves port"}.</span></p>`
       : "";
-    const today = dayOf(g.date), rooms = berthsOf(g, crew).freeRooms;
-    const scannedSince = (seed: string | undefined, since: string) => !!seed && (g.ship.scans ?? []).some((x) => x.seed === seed && x.ok && dayOf(x.date) >= dayOf(since));
-    // A system on the route (the course plotted, or the system picked in Astrogation): its name in green.
-    const onRoute = new Set(routeStops.map((w) => w.at));
-    const patrons = patronsNow(g).sort((a, b) => Number(!!b.taken && !b.done) - Number(!!a.taken && !a.done) || dayOf(b.met) - dayOf(a.met));
-    const ended = { paid: `<span class="gain">Done and paid.</span>`, late: `<span class="loss">Done late: unpaid.</span>`, betrayed: `<span class="loss">It was a trap.</span>`, lost: `<span class="loss">Lost: unpaid.</span>` };
-    const patronHtml = patrons.map((p) => {
-      const m = p.mission, why = cannotTake(g, p, rooms);
-      const late = !!p.due && dayOf(p.due) < today;
-      const status = p.done ? ended[p.done]
-        : p.taken ? `<span class="${late ? "loss" : ""}">Taken ${p.taken}; due ${p.due}${late ? ": late, unpaid" : ""}.</span>${m.to === g.at && !NOTHING_ABOARD.has(m.kind) && inspectionBlock(g) ? ` <span class="m">Here: it comes off once the inspection is done.</span>` : ""}${m.kind === "survey" ? ` ${scannedSince(m.seed, p.taken) ? `Scanned: report back at ${esc(p.where)}.` : `Make a Detailed Scan of ${esc(m.toName)} (Sensors).`}` : ""}`
-        : g.at === p.at ? `<button type="button" class="small" data-takejob="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Take the job</button> <button type="button" class="small" data-declinejob="${esc(p.id)}">Turn it down</button>${why ? ` <span class="m">${esc(why)}.</span>` : ""}`
-        : `<span class="m">The offer stands at ${esc(p.where)} until ${p.until}.</span>`;
-      // A job to a system on the route: its name in green, as a rumour's is.
-      const text = esc(missionText(p)), to = esc(m.toName), at = text.indexOf(to);
-      const job = onRoute.has(m.to) && at >= 0 ? `${text.slice(0, at)}<span class="on-route" title="On your route">${to}</span>${text.slice(at + to.length)}` : text;
-      return `<div class="contact"><b>${esc(p.who)}</b><span class="m">${esc(p.title)}, met at ${esc(p.where)} ${p.met}</span><p>${job}.</p><p>${status}</p></div>`;
-    }).join("");
-    const rumours = (g.ship.rumours ?? []).filter((r) => !r.until || dayOf(r.until) >= today);
-    const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b${onRoute.has(r.about) ? ` class="on-route" title="On your route"` : ""}>${esc(u.byHex.get(r.about)?.name ?? r.about)}${onRoute.has(r.about) ? ` <span class="m">on your route</span>` : ""}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
     return `${atStation("comms")}
       <h3>Here</h3>${met || `<p class="note">${trading ? "No black market contact made here yet." : station ? `None at a ${esc(stationName.toLowerCase())}.` : "None: only in port."}</p>`}
-      <h3>Patrons</h3>${patronHtml || `<p class="note">None yet: ask round in port, or at a naval or scout base, for work. A patron stays in touch for ${CONTACT_DAYS} days, or while their job runs.</p>`}
-      <h3>Rumours</h3>${rumourHtml || `<p class="note">None heard yet: ask round in port, or keep an ear open.</p>`}`;
+      <p class="note">Pick a mission or an offer for it in full: its briefing, goals and pay, and its places.</p>`;
   };
-  const side = commsPanel === "black" ? sidePanel("Contacts", contactsSide()) : sidePanel("Broker", `
+  const side = commsPanel === "black" ? sidePanel("Contacts", contactsSide()) : sidePanel("Comms", `
     ${atStation("comms")}
     <h3>Dealing</h3>
     <p>${esc(dealer.name)} deals for the ship (${dealer.dm >= 0 ? "+" : ""}${dealer.dm} on the price roll${dealer.cut ? `, takes ${dealer.cut * 100}%` : ""}).</p>
@@ -2714,13 +2864,34 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
       <span class="m">Broker ${local.skill}, +2 for local knowledge (${local.dm >= 0 ? "+" : ""}${local.dm} in all), takes 10% of every deal at ${esc(here.name)} this period. ${local.dm > ours.dm ? "Better than the crew's." : "No better than the crew's."}</span></label>` : ""}
     <h3>Hold</h3><dl><dt>Capacity</dt><dd>${SHIP.cargoCapacity} t</dd><dt>Loaded</dt><dd>${used} t</dd><dt>Credits</dt><dd>${cr(g.ship.credits)}</dd></dl>
     <h3>Log</h3>${g.ship.log?.length ? `<ol class="log">${g.ship.log.slice(0, 12).map((l) => logLine(l, esc)).join("")}</ol><p class="note">The full log is in Admin.</p>` : `<p class="note">Nothing yet.</p>`}`);
-  for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-takejob]")) btn.addEventListener("click", () => { writeGame(takeJob(game!, btn.dataset.takejob!)); show("comms"); });
-  for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-declinejob]")) btn.addEventListener("click", () => { writeGame(declineJob(game!, btn.dataset.declinejob!)); show("comms"); });
-  // A rumour not wanted: struck off the list (heard again later, it comes back).
-  for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-forget]")) btn.addEventListener("click", () => {
-    const g0 = game!;
-    writeGame({ ...g0, ship: { ...g0.ship, rumours: (g0.ship.rumours ?? []).filter((r) => r.id !== btn.dataset.forget) } });
-    show("comms");
+  // Contacts' own buttons, in the panel and the side panel alike: the jobs, the missions, the places, the rumours.
+  for (const root of [b, side]) root.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("button, [data-mpick]");
+    if (!el || (el as HTMLButtonElement).disabled) return;
+    const d = el.dataset, g0 = game!;
+    const redo = (next: GameState) => { writeGame(next); show("comms"); };
+    if (d.takejob) redo(takeJob(g0, d.takejob));
+    else if (d.declinejob) redo(declineJob(g0, d.declinejob));
+    // A rumour not wanted: struck off the list (heard again later, it comes back).
+    else if (d.forget) redo({ ...g0, ship: { ...g0.ship, rumours: (g0.ship.rumours ?? []).filter((r) => r.id !== d.forget) } });
+    else if (d.report) { const r = reportMission(g0, d.report); writeGame(r.g); crewBack(r.back); show("comms"); }
+    else if (d.callon) {
+      // A regular called on (missionplay.ts): their own kind of work, or news.
+      const reg = (g0.ship.regulars ?? []).find((x) => x.id === d.callon);
+      if (!reg) return;
+      const route = routeStopsOf(u, g0, astroTarget);
+      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
+        (seed) => rumourAt(u, g0, here, seed)));
+    } else if (d.takecrew) redo(takeHerCrew(g0, crew, d.takecrew));
+    else if (d.takecargo) redo(takeHerCargo(g0, d.takecargo));
+    else if (d.crewher) {
+      const party = prizeCrewFrom(crew);
+      if (!party) return;
+      const r = crewHer(g0, crew, d.crewher, party);
+      crew = r.crew; writeCrew(r.g.ship.crewSeed, crew); redo(r.g);
+    } else if (d.astro) { astroFocus = d.astro; switchTo("astrogation"); }
+    else if (d.pilot !== undefined) switchTo("piloting");
+    else if (d.mpick !== undefined && (el.tagName !== "BUTTON" || d.mpick === "")) { missionPick = d.mpick || null; show("comms"); }
   });
   side.querySelector<HTMLInputElement>("#hire-broker")?.addEventListener("change", (e) => {
     writeGame(setLocalBroker(game!, here, (e.target as HTMLInputElement).checked, port));
@@ -2843,7 +3014,7 @@ function cannotLandOn(b: Body): string | null {
   if (atm > 0 && !SHIP.streamlined) return "The ship needs a streamlined hull to land where there is air";
   return null;
 }
-/** Who the captain sends to look for the black market (Broker), by name: empty, the crew's best. */
+/** Who the captain sends to look for the black market (Comms), by name: empty, the crew's best. */
 const bmPicked = new Set<string>();
 
 /** The longest "until one comes" wait: a fortnight. */
@@ -3231,6 +3402,11 @@ function gunnery(): () => void {
         <dl><dt>Range</dt><dd><span data-live="d-range">${band}, ${kmText(km)}</span></dd><dt>Bearing</dt><dd><span data-live="d-bearing">${String(bearing).padStart(3, "0")}°</span></dd>
           <dt>Transponder</dt><dd>${c.transponder ? "on" : "off"}</dd>
           ${(() => {
+            // A mission's own contact (missionplay.ts): which mission she is part of.
+            const j = c.job ? jobOfContact(game!, c.id) : undefined;
+            return j ? `<dt>Mission</dt><dd class="mission-note">Mission target: ${esc(j.who)}'s job, ${esc(missionText(j))}</dd>` : "";
+          })()}
+          ${(() => {
             // Our letter of marque (marque.ts coverText): whether it covers her, once we know whose she is.
             const cv = coverText(game!, u, here, c);
             return !cv ? "" : `<dt>Letter</dt><dd>${known ? `<span class="${cv.covered ? "gain" : "loss"}">${esc(cv.text)}</span>` : `<span class="m">Unidentified: no telling whose she is.</span>`}</dd>`;
@@ -3366,7 +3542,10 @@ function lawSection(g: GameState, u: Universe, here: World): string {
       row("Ships beaten", `${b} of theirs${tier ? ` <span class="m">they send heavier ships now: ${esc(LAW_TIERS[tier - 1]!.map((s) => s.name).join(", "))}</span>` : ""}`);
     }
     if (l.lastAttack) row("Last attack", `${l.lastAttack.date}, at ${esc(u.byHex.get(l.lastAttack.at)?.name ?? l.lastAttack.at)}`);
-    const anything = l.warning || l.advisory || l.wanted || l.hunters?.length || l.pri || l.beaten;
+    // The offences on record (law.ts), each marked if a mission's: a pardon wipes the record only if all are.
+    if (l.offences?.length) row("Offences", l.offences.map((o) => `${esc(o.why)} <span class="m">until ${o.until}${o.mission ? `; <span class="mission-note">a mission's (${esc(g.ship.patrons?.find((p) => p.id === o.mission)?.who ?? "a patron")})</span>` : ""}</span>`).join("<br>"));
+    if (l.pardons?.length) row("Pardons", l.pardons.map((x) => `<span class="gain">${x.date}, from ${esc(x.who)}</span>${x.wiped.length ? ` <span class="m">wiped: ${esc(x.wiped.join(", "))}</span>` : ""}`).join("<br>"));
+    const anything = l.warning || l.advisory || l.wanted || l.hunters?.length || l.pri || l.beaten || l.pardons?.length;
     return anything ? `<h4>${esc((l.name ?? id).replace(/^the /, "The "))}</h4><dl>${rows.join("")}</dl>` : "";
   }).join("");
   // At ports: a case waiting, arrangements with the police, exiles.
@@ -3374,7 +3553,10 @@ function lawSection(g: GameState, u: Universe, here: World): string {
     .map(([at, until]) => `<li>The port police at ${esc(u.byHex.get(at)?.name ?? at)} wave us through until ${until}.</li>`);
   const exiled = (g.ship.exiled ?? []).map((at) => `<li>Exiled from ${esc(u.byHex.get(at)?.name ?? at)}: its traffic control turns us away.</li>`);
   const court = g.ship.court ? [`<li class="loss">A case waits before ${esc(g.ship.court.where)}'s court: ${esc(g.ship.court.what)}.</li>`] : [];
-  const ports = [...court, ...arranged, ...exiled];
+  // Safe conduct while an official patron's contract runs (missions.ts safeConductAt).
+  const safe = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && p.mission.official)
+    .map((p) => `<li class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : ""}${esc(p.where)} while ${esc(p.who)}'s contract runs: no arrest, no check, no search.</li>`);
+  const ports = [...court, ...safe, ...arranged, ...exiled];
   // Corsair bases known: found by a scan, or a rumour of one (which may be false), nearest first.
   const found = g.ship.corsairs ?? [];
   const rumoured = (g.ship.rumours ?? []).filter((r) => r.kind === "base" && !found.some((f) => f.at === r.about));
@@ -3927,7 +4109,7 @@ function portPricesNote(fx: PortEffects): string {
 }
 
 /**
- * A port's feature, and the event there this period if `event` (ports.ts): for Broker, and the port's details. The
+ * A port's feature, and the event there this period if `event` (ports.ts): for Comms, and the port's details. The
  * feature is in the navigation databases; the event is known there, or from a rumour.
  */
 function portLines(w: World, g: GameState, event: boolean): string {
@@ -4042,7 +4224,7 @@ function refitHtml(g: GameState, here: World): string {
     </fieldset><fieldset class="group"><legend>Hidden compartments</legend>
     <p>Concealed ${num("concealed", f.concealedTons, Math.floor(SHIP.tons * 0.05))} t <span class="m">up to 5% of the hull (${Math.floor(SHIP.tons * 0.05)} t) · Cr20,000 a ton · DM−4 to a search for what is stowed there</span></p>
     <p>In the fuel tanks ${num("fuelcomp", f.fuelCompartmentTons)} t <span class="m">their tons come out of the fuel tanks · Cr4,000 a ton · DM−6 to a search · reached only with the tanks a quarter full or less</span></p>
-    <p class="note">High Guard pp50 and 62. Stow contraband in them from the hold, at Broker.</p>
+    <p class="note">High Guard pp50 and 62. Stow contraband in them from the hold, at Comms.</p>
     </fieldset><fieldset class="group"><legend>The refit</legend>
     ${q.jobs.length ? `<table class="trade"><tr><th>Work</th><th>In</th><th>Out</th><th class="num">Cost</th></tr>
       ${q.jobs.map((j) => `<tr><td>${CAT_LABEL[j.cat]}</td><td>${j.fit.map(esc).join(", ") || "—"}</td><td>${j.out.map(esc).join(", ") || "—"}</td><td class="num">${cr(j.cost)}</td></tr>`).join("")}
@@ -4248,6 +4430,16 @@ function engineering(): () => void {
           <p class="note">The yard supplies the parts (at the spares price, plus 10% for the work) and its own people: no spares from the hold, no rolls. Destroyed parts are replaced separately.</p>`
           : `<p class="note">A starport can do this for a price: class A to C everything, class D the hull only.</p>`; })()}
       ` : `<p class="note">No faults reported. Repairs would fall to ${esc(repairerText(g, crew, "jdrive"))} for the jump drive, and the hull to ${esc(repairerText(g, crew, "hull"))}.</p>`}</fieldset>
+    ${running(g).filter((p) => p.mission.rescue?.found && p.mission.rescue.faults?.length && p.mission.rescue.at === g.at && !p.mission.rescue.crewed).map((p) => {
+      // A crippled ship found on a search and rescue (missionplay.ts): her faults, repaired with our crew and spares.
+      const r = p.mission.rescue!, alongside = !g.ship.trip && !g.ship.jump && g.ship.loc.mode !== "docked" && g.ship.loc.mode !== "landed";
+      const busy = (g.ship.busy?.tasks ?? []).some((t) => t.herFix || t.label.startsWith("Repairing her "));
+      const why = !alongside ? "Alongside her, out in space" : busy ? "Already working on her" : sparesFree(g) <= 0 ? "No spare parts free" : null;
+      return `<fieldset class="group"><legend>The ${esc(r.ship.name)}'s damage <span class="m">${esc(p.who)}'s mission</span></legend><table class="faults">
+        ${r.faults!.map((f) => `<tr><td class="loss">${esc(HER_FAULT[f.kind])}<span class="m">${f.destroyed ? "destroyed" : `Severity ${f.severity}`}</span></td>
+          <td>${f.destroyed ? "Only a shipyard can replace it." : `${esc(repairerText(g, crew, f.kind === "hull" ? "hull" : f.kind === "sensors" ? "power" : f.kind))} vs 8+`}</td>
+          <td class="num">${f.destroyed ? "" : `<button type="button" class="small" data-herfix="${esc(f.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Repair</button>`}</td></tr>`).join("")}
+        </table><p class="note">${esc(fitToMove(r, p.at) ?? "Fit to move: put a prize crew aboard from Comms, Contacts.")}</p></fieldset>`; }).join("")}
     <fieldset class="group"><legend>Maintenance</legend>
     ${maintHtml}${riskHtml}
     <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate
@@ -4359,6 +4551,11 @@ Cr${o.cost.toLocaleString()}.`)) return;
 
 Try anyway?`)) return;
       const r = repair(game!, crew, el.dataset.repair, ++attempt + Math.floor(game!.hour * 60));
+      msg(r.text); writeGame(r.g);
+    } else if (el.dataset.herfix) {
+      // Her fault's id is the mission's, then the part.
+      const fault = el.dataset.herfix, job = fault.slice(0, fault.lastIndexOf("|"));
+      const r = repairHer(game!, crew, job, fault, ++attempt + Math.floor(game!.hour * 60));
       msg(r.text); writeGame(r.g);
     } else if (el.id === "repairhull") {
       const r = repairHull(game!, crew, ++attempt + Math.floor(game!.hour * 60));
@@ -4708,7 +4905,7 @@ OK starts the new game now. This cannot be undone.`)) return;
     const quirks = on ? [...(g.ship.quirks ?? []), id] : (g.ship.quirks ?? []).filter((q) => q !== id);
     if (!on && id === "smuggling") {
       const c = compartmentsOf(g), left = c.concealed - Math.max(1, Math.round(SHIP.tons * 0.02));
-      if (c.inConcealed > left + 1e-9) { showMessage(`${c.inConcealed} t is stowed in the concealed compartments, which would leave ${left} t of them. Bring some out first (Broker).`); box.checked = true; return; }
+      if (c.inConcealed > left + 1e-9) { showMessage(`${c.inConcealed} t is stowed in the concealed compartments, which would leave ${left} t of them. Bring some out first (Comms).`); box.checked = true; return; }
     }
     const condition = on && id === "damaged" ? Math.max(0.3, (g.ship.condition ?? 1) - 0.1) : g.ship.condition;
     writeGame({ ...g, ship: { ...g.ship, quirks, ...(condition !== undefined ? { condition } : {}) } });
@@ -5097,8 +5294,19 @@ const deliverHere = () => {
   }
   const next = deliver(game, universe);
   if (next) { game = next; writeGame(next); }
+  // A mission's delivery away from the patron (missionplay.ts): a cargo, data or a person handed over, a hijacked ship
+  // handed in, her prize crew back aboard.
+  const dl = deliveriesHere(game, hereOf(universe, game));
+  if (dl) { game = withHud(dl.g, dl.lines.map((l) => `Mission: ${l}`)); crewBack(dl.back); writeGame(game); }
   encounterTick();
 };
+
+/** Crew back aboard from a prize or a ship brought in (missionplay.ts): no longer away. */
+function crewBack(names: readonly string[]): void {
+  if (!names.length || !game) return;
+  crew = crew.map((m) => (names.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
+  writeCrew(game.ship.crewSeed, crew);
+}
 
 /**
  * Space encounters as game time passes (encounters.ts): each comes up at its
@@ -5108,9 +5316,15 @@ const encounterTick = () => {
   if (!game || !universe || game.ship.pausedAt !== undefined) return;
   // A patron's betrayal (patrons.ts, roll 66): arrived in the system the job was for, out in space, the ambush is sprung.
   if (!game.ship.combat && game.ship.loc.mode !== "docked" && game.ship.loc.mode !== "landed") {
-    const t = springTrap(game);
+    const t = springTrap(game) ?? springBait(game);
     if (t) { game = startFight(stopFastForward(t.g), t.seed, { cause: t.cause, surprise: true }); writeGame(game); switchTo("gunnery"); return; }
+    // A pirate who found the lost ship with us turns on us (missionplay.ts): pirates, so the fight is lawful.
+    const rv = springRival(game);
+    if (rv) { game = startFight(stopFastForward(rv.g), rv.seed, { cause: rv.cause, range: "medium" }); writeGame(game); switchTo("gunnery"); return; }
   }
+  // A navy bar pending from a failed mission starts once the ship has left (missionplay.ts).
+  const mt = missionsTick(game);
+  if (mt) { game = mt; writeGame(mt); }
   const met = resolveEncounters(game, now(game), universe, (g, hour, kind) => startFight(g, hour,
     kind === "hostile" ? { foe: hostileFor(universe!, hereOf(universe!, g), seededRandom(hour)) }
     : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g) }

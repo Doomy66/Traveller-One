@@ -63,6 +63,7 @@ import { readSettings } from "../settings";
 import { advisoryDM, authorityOf, extraditionAt, lawNow, piracySeverity, portLawOf, portSecurityOf, violenceOf, warningOf, withLaw, type Authority } from "../law";
 export { violenceOf } from "../law";
 import { atCorsairBase } from "../corsair";
+import { safeConductAt } from "../missions";
 import { portEffects } from "../ports";
 
 /** A military port, or a security clampdown this period (ports.ts): DM+2 to the police's check on approach and to searches. */
@@ -483,7 +484,7 @@ export function searchChance(g: GameState, w: World, dm = 0, where: Stowed = "ho
  * force, or the police arranged). For the warning on Piloting's Dock and Land buttons.
  */
 export function wantedAt(g: GameState, u: Universe, w: World): string | null {
-  if (!portSecurityOf(w).force || arrangedAt(g, w)) return null;
+  if (!portSecurityOf(w).force || arrangedAt(g, w) || safeConductAt(g, w.at, "port")) return null;
   const past = "the port police arrest the crew on arrival unless they're talked past (Deception or Diplomat, 8+ at DM−6)";
   const own = warningOf(g, w);
   if (own) return `Wanted here: on ${w.name}'s watch list (a Warning, for ${own.why}); ${past}`;
@@ -493,6 +494,7 @@ export function wantedAt(g: GameState, u: Universe, w: World): string | null {
 
 /** Why the Navy would arrest the crew on docking at this world's naval base (navalInspection), or null. */
 export function navyWantedAt(g: GameState, w: World): string | null {
+  if (safeConductAt(g, w.at, "naval")) return null;
   const own = warningOf(g, w);
   return own ? `Wanted here: on ${authorityOf(w).name}'s watch list (a Warning, for ${own.why}); the Navy arrests the crew on docking unless they're talked past (Deception or Diplomat, 8+ at DM−6)` : null;
 }
@@ -510,6 +512,9 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   if (!sec.force) return undefined;
   const d = dice(g.at, g.date, g.hour.toFixed(3), "law");
   const log: string[] = [];
+  // Safe conduct (missionplay.ts, house rule): an official patron's contract met here, no arrest, no check, no search.
+  const sc = safeConductAt(g, w.at, "port");
+  if (sc) return { log: [`${w.name}'s port police let us in under safe conduct: our contract with ${sc.who} (${sc.title}).`] };
   // An arrangement with this port's police: no arrest on the watch lists, no check, no search.
   if (arrangedAt(g, w)) {
     const why = [warningOf(g, w) ? "the Warning on the watch lists" : "", contrabandAboard(g, w).length ? "what's in the hold" : ""].filter(Boolean).join(" and ");
@@ -569,6 +574,8 @@ export function navalInspection(g: GameState, u: Universe, station: string, crew
   const w = u.byHex.get(g.at);
   if (!w) return { log: "", customs: false };
   const d = dice(g.at, g.date, g.hour.toFixed(3), "naval inspection");
+  const sc = safeConductAt(g, w.at, "naval");
+  if (sc) return { log: `${station} cleared us in to dock under safe conduct (our contract with ${sc.who}): no inspection.`, customs: false };
   const warned = warningOf(g, w);
   let talked = "";
   if (warned) {

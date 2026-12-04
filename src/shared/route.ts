@@ -2,7 +2,7 @@
  * Courses between systems: fewest jumps, each within the drive, and, when
  * fuel is planned for, only what the tanks allow with refuelling where the
  * ship can (starport fuel, a gas giant to skim with scoops, or water in the wilds of the main world). Used by
- * Astrogation's star map and by Broker's goods guide (markets two jumps out).
+ * Astrogation's star map and by Comms' goods guide (markets two jumps out).
  */
 import { parsecs, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
@@ -141,7 +141,7 @@ export const ROUTE_TARGET_KEY = "traveller1.astroTarget";
 let stopsMemo: { key: string; stops: World[] } = { key: "", stops: [] };
 /**
  * The systems on the way, after the one the ship is in: to the course plotted (or being plotted) in Astrogation, else
- * to the system picked there (`picked`, a hex), by the fewest jumps the fuel allows. Broker's Route view and the
+ * to the system picked there (`picked`, a hex), by the fewest jumps the fuel allows. Comms' Route view and the
  * rumours on the route (Contacts and the bridge HUD, in green) use it.
  */
 export function routeStopsOf(u: Universe, g: GameState, picked: string | null): World[] {

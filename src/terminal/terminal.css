@@ -134,22 +134,35 @@ td.num { text-align: right; font-family: Consolas, monospace; }
 .panel-body { padding: 24px; overflow: auto; background: var(--bg); }
 .panel-body h3 { margin: 22px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
 .panel-body h3.top, .side h3.top { margin-top: 0; }
-/* Broker's Contacts: looking for a contact above, the black market and contraband aboard below, each scrolling on its own. */
-.panel-body.contacts { display: flex; flex-direction: column; overflow: hidden; }
-.panel-body.contacts > nav.subtabs, .panel-body.contacts > .event, .panel-body.contacts > .msg { flex: none; }
-.contacts-top { flex: 1 1 50%; overflow: auto; min-height: 0; padding-bottom: 14px; }
-.contacts-bottom { flex: 1 1 50%; overflow: auto; min-height: 0; border-top: 1px solid var(--line); padding-top: 14px; }
-.side .contact { margin: 0 0 14px; }
-.side .contact b { display: block; }
-.side .contact .m { display: block; margin-top: 2px; }
-.side .contact p { margin: 4px 0 0; }
-.side .contact p .m { display: inline; }
-.side .contact.rumour b { color: #ffd479; padding-right: 22px; }
+/* Comms' Contacts: looking for a contact above, the black market and contraband aboard below, each scrolling on its own. */
+.mission-note { color: #ffa040; margin: 4px 0; }
+h3.mission-head { color: #ffa040; }
+/* Contacts' missions and offers (missionplay.ts): a row picked shows in full in the side panel. */
+.mission { margin: 0 0 6px; padding: 6px 8px; border-radius: 4px; cursor: pointer; border-left: 2px solid transparent; }
+.mission:hover { background: rgba(255, 160, 64, 0.06); }
+.mission.on { background: rgba(255, 160, 64, 0.12); border-left-color: #ffa040; }
+.mission b { display: inline; margin-right: 6px; }
+.mission > .m { display: inline; }
+.mission p { margin: 4px 0 0; }
+ul.goals { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px; }
+ul.goals li { margin: 1px 0; color: var(--dim); }
+ul.goals li.met { color: #7dffb0; }
+ul.goals li.part { color: #ffa040; }
+table.goals tr.met td:first-child { color: #7dffb0; }
+button.link { background: none; border: 0; padding: 0; margin: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline dotted; }
+button.link.on-route { color: #7dffb0; }
+button.link:hover { text-decoration: underline; }
+.contact { margin: 0 0 14px; }
+.contact b { display: block; }
+.contact .m { display: block; margin-top: 2px; }
+.contact p { margin: 4px 0 0; }
+.contact p .m { display: inline; }
+.contact.rumour b { color: #ffd479; padding-right: 22px; }
 /* A rumour about a system on the route (route.ts routeStopsOf): its name in green. */
-.side .contact.rumour b.on-route, .side .contact .on-route { color: #7dffb0; }
-.side .contact.rumour { position: relative; }
-.side .contact .forget { position: absolute; top: -2px; right: 0; background: none; border: 0; padding: 0 4px; color: var(--dim); font-size: 16px; line-height: 1; cursor: pointer; }
-.side .contact .forget:hover { color: #ff6b6b; }
+.contact.rumour b.on-route, .contact .on-route { color: #7dffb0; }
+.contact.rumour { position: relative; }
+.contact .forget { position: absolute; top: -2px; right: 0; background: none; border: 0; padding: 0 4px; color: var(--dim); font-size: 16px; line-height: 1; cursor: pointer; }
+.contact .forget:hover { color: #ff6b6b; }
 /* What came of something done on a panel: a result, or (.bad) why it couldn't be done (showMessage in main.ts). */
 .msg { border: 1px solid var(--line); color: var(--text); border-radius: 3px; padding: 6px 10px; margin: 0 0 12px; display: flex; gap: 10px; align-items: baseline; }
 .msg.bad { border-color: #ff8a7a; color: #ff8a7a; }
@@ -372,7 +385,7 @@ table.trade .guide p.m { display: block; }
 button.pause { margin-left: 10px; padding: 0 7px; background: transparent; color: var(--dim); border: 1px solid var(--line); border-radius: 3px; font-size: 11px; line-height: 18px; cursor: pointer; vertical-align: 1px; }
 button.pause.on { color: #ffc96b; border-color: #ffc96b; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
 
-/* Broker: its three panels (market, freight, shipyard) as tabs along the top. */
+/* Comms: its three panels (market, freight, shipyard) as tabs along the top. */
 nav.subtabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--line); }
 nav.subtabs button { background: transparent; border: 1px solid transparent; border-bottom: none; color: var(--dim); padding: 6px 14px;
   font: 600 12px "Segoe UI", system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; border-radius: 4px 4px 0 0; margin-bottom: -1px; }

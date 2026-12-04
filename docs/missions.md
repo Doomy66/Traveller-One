@@ -1,12 +1,34 @@
 # Missions (design, agreed 4 December 2026)
 
-The plan for a fuller mission system, written with the user before any code. Nothing here is built yet. Where
-the books are clear they are followed; anything else is marked **House rule**.
+The plan for a fuller mission system, written with the user before any code, and built on 4 December 2026 (see
+Built, below). Where the books are clear they are followed; anything else is marked **House rule**.
 
 The mission types the user wants: search and rescue, assassination, targeted piracy, anti-piracy, espionage and
 counter-espionage.
 
-## What there is now
+## Built (4 December 2026)
+
+- **The code:** missions.ts (the model, the offering tables, each kind's mission, contracts and safe conduct),
+  missionplay.ts (playing them: sweeps, the find, her crew, cargo, prize crew and repairs, fights, deliveries,
+  reporting, regulars), with hooks in patrons.ts, law.ts (offences and pardons), bases.ts (access),
+  contraband.ts (safe conduct), traffic.ts (the missions' ships), combat/game.ts (escorts and a pirate's group),
+  marque.ts (a mission's prize) and game.ts (a sweep's and a repair's results).
+- **The screens:** Broker is now Comms; Contacts in its group boxes, with the mission or offer picked shown in
+  full on the right; Piloting's search area and Search button; Engineering's second repair list; Admin, Law's
+  offences, pardons and safe conduct; Astrogation's outlined systems; Sensors' "Mission target"; orange mission
+  lines on the bridge HUD; Admin, Help's section on missions.
+- **Tested** in the browser on a test save: offers of each kind, a search run to the find, her cargo taken,
+  reported for a partial success (paid, and the patron a regular), a target ship in traffic at her stop, and an
+  area's and a base's pirates.
+- **Not built yet:**
+  - A data packet is not yet something a customs search can find.
+  - A rival searcher who is not a pirate never starts a fight; a pirate rival fights only if she reaches the find
+    with us.
+  - Piloting does not yet mark the place and time to intercept a target ship (her route is on Contacts, and she
+    shows in orange once she is in the system); Astrogation marks her first stop, not her next once heard.
+  - Piloting's selected-ship panel says "mission" in the ship's label, not which mission (Sensors does).
+
+## What there was before
 
 - Patrons (patrons.ts) are rolled on the Core Random Patron and Random Mission tables (CRB p93), keeping only the
   missions the ship can play out: the six transport jobs and survey a planet. Naval Intelligence and the Scout

@@ -14,7 +14,7 @@
  *   with a drive as good as ours, making for the jump limit or the starport's protection.
  */
 import { parse } from "@shipdesign/io/save";
-import { DESIGNS } from "../ship";
+import { DESIGNS, shipOf } from "../ship";
 import { GOODS } from "../trade/tables";
 import type { ContactKind } from "../traffic";
 import { FOES, type FoeId } from "./foes";
@@ -40,6 +40,20 @@ const DESIGN_OF: Readonly<Record<ContactKind, string>> = {
   "Safari Ship": "Safari", Yacht: "Yacht", "Police Cutter": "Modular Cutter", "System Defence Boat": "System Defence Boat",
   "Patrol Corvette": "Patrol Corvette", Shuttle: "Pinnace", "Fuel Tanker": "Fleet Tanker", Unknown: "Free Trader",
 };
+
+/** What a kind of craft is worth new (Cr), by its design: for a mission's salvage award or a ship delivered (missions.ts). */
+export function kindValue(kind: ContactKind): number {
+  const want = DESIGN_OF[kind].toLowerCase();
+  const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(want)) ?? DESIGNS.find((d) => /free trader/i.test(d.name));
+  try { return entry ? Math.round(shipOf(entry.text, entry.name).cost * 1_000_000) : 40_000_000; } catch { return 40_000_000; }
+}
+
+/** A kind of craft's hull tonnage, by its design (missions.ts: a lost or target ship's size). */
+export function kindTons(kind: ContactKind): number {
+  const want = DESIGN_OF[kind].toLowerCase();
+  const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(want)) ?? DESIGNS.find((d) => /free trader/i.test(d.name));
+  try { return entry ? shipOf(entry.text, entry.name).tons : 200; } catch { return 200; }
+}
 
 /** Kinds that sometimes carry a gun in an empty turret. */
 const MAY_BE_ARMED = new Set<ContactKind>(["Free Trader", "Far Trader", "Subsidised Merchant", "Cargo Hauler", "Safari Ship", "Mining Ship"]);

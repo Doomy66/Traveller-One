@@ -121,6 +121,13 @@ export interface Law {
    * (the Warning's end: the warrant lapses with it).
    */
   wanted?: { at: string; where: string; level: number; parsecs: number; bounty?: number; agents?: number; taskForce?: boolean; until: string };
+  /**
+   * The attacks on record (named or described), each until its notice lapses, and the mission it was part of if any
+   * (missionplay.ts): a pardon wipes the record only when every attack on it was the mission's (docs/missions.md).
+   */
+  offences?: { why: string; until: string; mission?: string }[];
+  /** Pardons given (missionplay.ts): when, by whose mission. */
+  pardons?: { date: string; who: string; wiped: string[] }[];
 }
 
 const MONTH = 28;
@@ -159,7 +166,29 @@ export function lawNow(g: GameState, auth: Authority | string): Law {
     ...(l.lastAttack ? { lastAttack: l.lastAttack } : {}),
     ...(l.beaten ? { beaten: l.beaten } : {}),
     ...(l.wanted && live(l.wanted.until) ? { wanted: l.wanted } : {}),
+    ...(l.offences?.some((o) => live(o.until)) ? { offences: l.offences.filter((o) => live(o.until)) } : {}),
+    ...(l.pardons?.length ? { pardons: l.pardons } : {}),
   };
+}
+
+/**
+ * A pardon (docs/missions.md, the user's): the attacks done as part of a mission forgiven by the power whose
+ * official gave it. The Warning, the Advisory and any extradition request are wiped, but only if nothing else is on
+ * the record with that power: no sprees on the side. Hunters, the PRI and the ship's name run on. Lines for the log.
+ */
+export function pardon(g: GameState, auth: Authority, mission: string, who: string): { g: GameState; lines: string[] } {
+  const law = lawNow(g, auth);
+  const ours = (law.offences ?? []).filter((o) => o.mission === mission), others = (law.offences ?? []).filter((o) => o.mission !== mission);
+  const had = [law.warning ? "the Warning" : "", law.advisory ? "the Advisory" : "", law.wanted ? `${law.wanted.where}'s extradition request` : ""].filter(Boolean);
+  if (!had.length) return { g, lines: [`${cap(possessive(auth.name))} pardon was offered, but there was nothing on the record to wipe.`] };
+  if (others.length) {
+    const left = withLaw(g, auth, { ...law, offences: others });
+    return { g: left, lines: [`${cap(possessive(auth.name))} pardon covers only the mission's own attacks${ours.length ? `, ${ours.length} of them` : ""}: ${others.map((o) => o.why).join("; ")} stand${others.length === 1 ? "s" : ""}, and the record with it.`] };
+  }
+  const { warning: _w, advisory: _a, wanted: _x, offences: _o, ...rest } = law;
+  void _w; void _a; void _x; void _o;
+  const wiped = withLaw(g, auth, { ...rest, pardons: [...(law.pardons ?? []), { date: g.date, who, wiped: had }] });
+  return { g: wiped, lines: [`Pardoned by ${auth.name} for the mission: ${had.join(", ")} wiped. Hunters already sent stay on until their time runs out.`] };
 }
 
 /**
@@ -216,6 +245,8 @@ export interface Attack {
   parsecs?: number;
   /** The Law Level of the world whose system it was in, for its government's response (Companion p144). */
   lawLevel?: number;
+  /** Part of a mission (missionplay.ts): its patron's id, for a pardon. */
+  mission?: string;
 }
 
 /** An attack reported (or not) to the authority whose space it was in: the watch lists, the response roll, and what comes of it. Lines for the log. */
@@ -228,12 +259,15 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     return { g: withLaw(g, a.auth, { ...law, lastAttack: { at: a.at, date: g.date } }), lines };
   }
   const how = [a.survived ? `the ${a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${a.witnesses} other ship${a.witnesses === 1 ? "" : "s"} saw it` : ""].filter(Boolean).join(", ");
+  // On the record until its notice lapses, with the mission it was part of (a pardon covers only those).
+  const record = (until: string) => { law.offences = [...(law.offences ?? []), { why: `the attack on the ${a.victim} at ${a.where}`, until, ...(a.mission ? { mission: a.mission } : {}) }]; };
   // The watch lists (pp76-77).
   if (a.named) {
     const months = d3(r) + 3, until = addDays(g.date, months * MONTH);
     const violence = Math.max(law.warning?.violence ?? -4, a.circumstance);
     law.warning = { until: law.warning && dayOf(law.warning.until) > dayOf(until) ? law.warning.until : until, why: `the attack on the ${a.victim} at ${a.where}`, violence,
       ...((a.marque && (law.warning?.marque ?? true)) ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) };
+    record(law.warning.until);
     lines.push(`The attack is known (${how}), and our transponder named us: a Warning on ${their} watch lists, for ${months} months. Its ports will try to arrest us; its patrols will try to stop us.`);
     // The world's own government answers it too (Companion p144): its reach past this authority's space.
     const wr = worldResponse(g, a, law);
@@ -242,6 +276,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   } else {
     const dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), months = d6(r), until = addDays(g.date, months * MONTH);
     law.advisory = { dm, until: law.advisory && dayOf(law.advisory.until) > dayOf(until) ? law.advisory.until : until };
+    record(law.advisory.until);
     lines.push(`The attack is known (${how}). Running dark, we weren't named, but a ship of our description is on ${their} watch lists: Advisory DM+${dm}, for ${months} month${months === 1 ? "" : "s"}.`);
   }
   // Moving on: an attack far from the last may convince them the trouble has gone elsewhere (p71).

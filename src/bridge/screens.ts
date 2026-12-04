@@ -77,7 +77,7 @@ const piloting: ScreenPainter = (ctx, w, h, t) => {
 
 const comms: ScreenPainter = (ctx, w, h, t) => {
   const c = "#ffc96b";
-  frame(ctx, w, h, c, "Broker");
+  frame(ctx, w, h, c, "Comms");
   ctx.font = "22px Consolas, monospace";
   const msgs = [
     "HIGHPORT TRAFFIC: hold at beacon 3",

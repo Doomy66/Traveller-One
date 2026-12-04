@@ -40,7 +40,7 @@ const LEVELS: readonly { icon: string; title: string; text: string }[] = [
   { icon: ICON(`<path d="M6 30 L24 12 L42 30 L36 36 H12 Z" ${FILL}/><path d="M14 30h20" stroke="rgba(223,227,234,0.6)" stroke-width="1.3"/><circle cx="24" cy="22" r="2" fill="#e0b341"/>`),
     title: "The bridge", text: "Your ship's bridge in 3D: the crew in their chairs, and outside the glass the stars, the highport, Jump Space, or the ground where she set down." },
   { icon: ICON(`<rect x="7" y="9" width="34" height="24" rx="3" ${FILL}/><path d="M13 17h16M13 23h22M13 28h10" stroke="rgba(223,227,234,0.6)" stroke-width="1.3"/><path d="M18 39h12M24 33v6" stroke="rgba(150,170,210,0.5)" stroke-width="1.2"/>`),
-    title: "The stations", text: "Astrogation, Piloting, Broker, Sensors, Engineering and Admin: a screen each, on a second monitor or over the bridge." },
+    title: "The stations", text: "Astrogation, Piloting, Comms, Sensors, Engineering and Admin: a screen each, on a second monitor or over the bridge." },
   { icon: ICON(`<rect x="10" y="7" width="28" height="34" rx="3" ${FILL}/><path d="M15 16h18M15 22h18M15 28h12" stroke="rgba(223,227,234,0.6)" stroke-width="1.3"/><circle cx="33" cy="33" r="2" fill="#e0b341"/>`),
     title: "The rules", text: "The 2022 Core Rulebook first, with the Traveller Companion and High Guard. Every check shows its dice; where the books leave a gap, a house rule fills it and says so." },
   { icon: ICON(`<circle cx="24" cy="24" r="13" ${FILL}/><ellipse cx="24" cy="24" rx="21" ry="6" fill="none" stroke="rgba(223,227,234,0.5)" stroke-width="1.2"/><circle cx="38" cy="14" r="2" fill="#e0b341"/>`),

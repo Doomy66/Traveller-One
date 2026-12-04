@@ -103,6 +103,10 @@ export interface Task {
   layer?: 2 | 3 | 4;
   /** A stuck ship dug free (landing.ts). */
   unstick?: boolean;
+  /** A sweep of a search area (missionplay.ts startSweep): the search as it stands after it, and any find to work. */
+  sweep?: { job: string; rescue: import("./missions").Rescue; event?: ShipState["event"] };
+  /** A crippled ship's fault mended (missionplay.ts repairHer). */
+  herFix?: { job: string; fault: string };
   /** Asking round for work and rumours (patrons.ts): what came of it, kept when done; its rumour goes up on the HUD. */
   heard?: { rumour?: import("./patrons").Rumour; patron?: import("./patrons").Patron; hud?: string };
   /** The sensors' search for a landing site round the mark at x, y (landing.ts): how far off the site found, or none. */
@@ -249,6 +253,9 @@ export interface Passenger {
   inHold?: number;
   /** A patron's passenger (patrons.ts): paid by the job. */
   mission?: string;
+  /** Held for a mission (missionplay.ts): captives taken off a ship, or a lost ship's crew rescued. */
+  captive?: boolean;
+  rescued?: boolean;
 }
 
 export type Lot =
@@ -316,6 +323,10 @@ export interface ShipState {
   patrons?: import("./patrons").Patron[];
   /** Naval Intelligence let down (patrons.ts): each power's naval bases closed to the ship until then (authority id: date). */
   navyBar?: Record<string, string>;
+  /** A mission failed outright and reported (missionplay.ts): the navy bar, to start once the ship has left that system. */
+  barPending?: { auth: string; at: string }[];
+  /** Patrons whose missions were completed (missionplay.ts): called on directly at their world or base. */
+  regulars?: import("./missionplay").Regular[];
   /** One-off repairs to this save already made (by name), so none is made twice. */
   repaired?: string[];
   workTries?: Record<string, number>;
@@ -680,6 +691,8 @@ export function addDays(date: string, days: number): string {
   const d = parseImperialDate(date) ?? { day: 1, year: 1105 };
   let day = d.day + days, year = d.year;
   while (day > DAYS_IN_YEAR) { day -= DAYS_IN_YEAR; year++; }
+  // Back before the year began (a mission's past: when a ship was lost, a pirate's attacks): the year before.
+  while (day < 1) { day += DAYS_IN_YEAR; year--; }
   return formatImperialDate({ day, year });
 }
 
@@ -932,6 +945,7 @@ function settle(g: GameState): GameState | null {
       ...(done.some((k) => k.unstick) ? { stuck: false } : {}),
       ...heardAfter(g.ship, done),
       ...markAfter(g.ship.mark, done),
+      ...missionAfter(g.ship, done),
     };
     // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
     const hudDone = [...done.filter((k) => k.hud && k.log).map((k) => k.log!), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found];
@@ -1011,6 +1025,20 @@ function heardAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> 
   });
   return { ...(rumours.length ? { rumours: [...rumours, ...(ship.rumours ?? [])].slice(0, 12) } : {}),
     ...(patrons.length ? { patrons: [...(ship.patrons ?? []), ...patrons] } : {}) };
+}
+
+/** Missions' tasks done (missionplay.ts): a sweep's search as it now stands (and a wreck to work), a fault of hers mended. */
+function missionAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> {
+  const sweeps = done.filter((k) => k.sweep), fixes = done.filter((k) => k.herFix);
+  if (!sweeps.length && !fixes.length) return {};
+  const patrons = (ship.patrons ?? []).map((p) => {
+    let q = p;
+    for (const k of sweeps) if (k.sweep!.job === p.id) q = { ...q, mission: { ...q.mission, rescue: k.sweep!.rescue } };
+    for (const k of fixes) if (k.herFix!.job === p.id && q.mission.rescue) q = { ...q, mission: { ...q.mission, rescue: { ...q.mission.rescue, faults: (q.mission.rescue.faults ?? []).filter((f) => f.id !== k.herFix!.fault) } } };
+    return q;
+  });
+  const event = !ship.event ? sweeps.find((k) => k.sweep!.event)?.sweep!.event : undefined;
+  return { patrons, ...(event ? { event } : {}) };
 }
 
 /** A landing site search done (landing.ts): what it found, on the mark it was made round (if that is still the mark). */

@@ -113,6 +113,8 @@ html, body {
 #where .notes div + div { margin-top: 3px; }
 #where .notes .loss { color: #ff6b6b; font-weight: bold; }
 #where .notes .rumour { color: #ffd479; }
+/* A mission's goal met (missionplay.ts): in the mission colour. */
+#where .notes .mission { color: #ffa040; }
 /* The system a rumour is about, when it is on the route (route.ts routeStopsOf). */
 #where .notes .rumour .on-route { color: #7dffb0; font-weight: 600; }
 #where .notes #hudx { position: absolute; top: 3px; right: 3px; padding: 0 4px; background: transparent; border: none; color: #c8a96a; cursor: pointer; font-size: 12px; }

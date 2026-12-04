@@ -45,8 +45,10 @@ import { bestFor, type CrewMember } from "./crew";
 import { handOf, UNTRAINED } from "./skills";
 import type { GameState } from "./game";
 import { moraleDM } from "./payroll";
-import { trackEnd, trackState } from "./track";
+import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
+import { hiddenBaseBody } from "./corsair";
+import { targetAt } from "./missions";
 
 // ---- Dice -------------------------------------------------------------------
 
@@ -150,6 +152,8 @@ export interface Contact {
   thrust: number;
   /** A targeted ship (chase.ts): her course, fixed, which every screen reads in place of `place`. */
   track?: import("./track").Track;
+  /** A mission's own contact (missionplay.ts): its patron's id. Coloured as a mission target everywhere. */
+  job?: string;
   /** Where: around a body (with an offset, km, and a bearing), or between two places, part-way. */
   place: { body: string; mode: Location["mode"] | "skim"; km: number; bearing: number; rel?: { x: number; y: number } }
     | { from: { body: string; mode: Location["mode"]; rel?: { x: number; y: number } }; to: { body: string; mode: Location["mode"]; rel?: { x: number; y: number } }; along: number;
@@ -346,6 +350,9 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     }
     out.push({ id: f.id, name, kind: f.kind, tons: KINDS[f.kind].tons, mission: f.mission, thrust: f.thrust, transponder: f.transponder, place: lifted(place), fleet: f.fleet, tl: w.profile.tech });
   }
+  // The missions' own ships (missionplay.ts): a target ship on her route, an anti-piracy area's pirates, a lost ship
+  // found and a rival searching for her. Not held to `max`: a mission's ship is always there to be found.
+  out.push(...missionShips(g, w, bodies, hours, main, !!hasHigh, limitOf, kept, lifted).filter((c) => !gone.has(c.id)));
   // The targeted ship (chase.ts): on her own fixed course, in place of the traffic's, until it ends (she docks, lands
   // or jumps) or she's fought; nothing in the traffic moves her or takes her away.
   const tg = g.ship.target;
@@ -353,6 +360,100 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     const mine = out.filter((c) => c.id !== tg.id);
     if (!(g.ship.gone ?? []).includes(tg.id) && trackState(tg.track, hours)) mine.push(targetContact(tg, hours));
     return mine;
+  }
+  return out;
+}
+
+/**
+ * The missions' ships in this system now (missionplay.ts; house rules, the user's, 4 December 2026):
+ * - A target ship at a stop on her route: in from the jump limit, docked (or in orbit), out to the limit for the next.
+ * - Anti-piracy: a pirate at a time in each system of the area (coming in from the base's system, waiting at the
+ *   limit, or going back to it), three in the base's own, coming and going from the body the base is on.
+ * - Search and rescue: the lost ship once found, where she lies; a rival searching the area, once she has come.
+ */
+function missionShips(g: GameState, w: World, bodies: readonly Body[], hours: number, main: Body, high: boolean,
+  limitOf: (key: string, at: number) => { x: number; y: number },
+  kept: <L extends { body: string; mode: string }>(l: L, at: number) => L, lifted: (p: Contact["place"]) => Contact["place"]): Contact[] {
+  const out: Contact[] = [];
+  const limitKm = (at: number) => { const a = limitOf(main.key, at); return Math.hypot(a.x, a.y) * AU_KM; };
+  const still = (frame: string, p: [number, number]): Track => ({ frame, legs: [{ t0: 0, t1: Infinity, p0: p, v0: [0, 0], a: [0, 0] }], end: { kind: "stay", at: Infinity } });
+  for (const p of g.ship.patrons ?? []) {
+    if (!p.taken || p.done || !p.mission.goals) continue;
+    const m = p.mission;
+    // A target ship at a stop of her route.
+    const t = m.target;
+    if (t && !t.taken && !t.destroyed) {
+      const at = targetAt(t, hours), s = at && !at.inJump ? t.route[at.stop] : undefined;
+      if (s && s.at === w.at) {
+        const spec = KINDS[t.kind], prev = t.route[at!.stop - 1]?.name ?? "deep space", next = t.route[at!.stop + 1]?.name ?? "deep space";
+        const hoursIn = hours - s.arrive, stay = s.leave - s.arrive;
+        const runIn = runHours(limitKm(s.arrive), spec.thrust, false), runOut = runHours(limitKm(s.arrive), spec.thrust, true) * 1.05;
+        const outStart = stay - runOut, inEnd = Math.max(0, Math.min(runIn, outStart - 4));
+        const berth = { body: main.key, mode: (high ? "docked" : "orbit") as Location["mode"] };
+        let place: Contact["place"], mission: string, thrust = 0;
+        if (hoursIn < inEnd) { place = { from: kept({ body: main.key, mode: "clear" as Location["mode"] }, s.arrive), to: berth, along: 0, period: 30, phase: 0, once: true }; mission = `inbound from ${prev}`; thrust = spec.thrust; }
+        else if (hoursIn >= outStart) { place = { from: berth, to: kept({ body: main.key, mode: "clear" as Location["mode"] }, s.arrive), along: 0, period: 30, phase: 0, once: true }; mission = `outbound for ${next}`; thrust = spec.thrust; }
+        else { place = { body: main.key, mode: berth.mode, km: high ? 40 : 2_000, bearing: 1 }; mission = high ? `docked at the highport, bound for ${next}` : `in orbit, bound for ${next}`; }
+        if ("from" in place) {
+          const run = hoursIn < inEnd ? runIn : runOut, from = hoursIn < inEnd ? s.arrive + (inEnd - runIn) : s.arrive + outStart;
+          place.phase = -from / run;
+        }
+        out.push({ id: `m|${p.id}|t`, name: t.name, kind: t.kind, tons: t.tons, mission, thrust, transponder: t.kind !== "Unknown", place: lifted(place), tl: w.profile.tech, job: p.id });
+      }
+    }
+    // Anti-piracy's pirates.
+    const a = m.anti;
+    if (a && (a.area.includes(w.at) || a.base === w.at)) {
+      const home = a.base === w.at, n = home ? 3 : 1;
+      const baseBody = home ? hiddenBaseBody(w, bodies) ?? main : main;
+      for (let k = 0; k < n; k++) {
+        const sr = rng(p.id, w.at, k, "pirate stay"), life = 12 + sr() * 36, start0 = sr() * life;
+        const stay = Math.floor((hours + start0) / life), start = stay * life - start0;
+        const r = rng(p.id, w.at, k, stay, "pirate"), phase = r();
+        // Some stays the place is empty: a low number in the area (the user's), more in the base's own system.
+        if (!home && phase < 0.35) continue;
+        const name = `${["Black", "Red", "Grim", "Iron", "Night", "Mad", "Cruel", "Bloody"][Math.floor(r() * 8)]} ${["Jack", "Wolf", "Reaver", "Hound", "Fang", "Shrike", "Knife", "Viper"][Math.floor(r() * 8)]}`;
+        let place: Contact["place"], mission: string, thrust = 1;
+        const limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start);
+        if (home) {
+          // In the base's system: between the jump limit and the body the base is on.
+          const orbit = { body: baseBody.key, mode: "orbit" as Location["mode"] };
+          if (phase < 0.5) { place = { from: limit, to: orbit, along: 0, period: 30, phase: 0, once: true }; mission = `inbound to ${baseBody.name}`; }
+          else { place = { from: orbit, to: limit, along: 0, period: 30, phase: 0, once: true }; mission = "outbound"; }
+          const run = runHours(limitKm(start), 1, phase >= 0.5);
+          place.phase = -(phase < 0.5 ? start : start + life - run) / run;
+        } else if (phase < 0.6) {
+          place = { body: main.key, mode: "clear", km: 3_000 + r() * 20_000, bearing: r() * Math.PI * 2 }; mission = "waiting at the jump limit"; thrust = 0;
+        } else {
+          // Going home: out to the limit, bound for the base's system (follow her, and her destination shows).
+          const orbit = { body: main.key, mode: "orbit" as Location["mode"] };
+          place = { from: orbit, to: limit, along: 0, period: 30, phase: 0, once: true }; mission = `outbound for ${a.baseName}`;
+          const run = runHours(limitKm(start), 1, true);
+          place.phase = -(start + life - run) / run;
+        }
+        out.push({ id: `m|${p.id}|p${k}|${stay}`, name, kind: "Unknown", tons: 100, mission, thrust, transponder: false, place: lifted(place), tl: w.profile.tech, job: p.id });
+      }
+    }
+    // Search and rescue: the lost ship found, and a rival searching.
+    const sr = m.rescue;
+    if (sr && sr.at === w.at) {
+      const frame = sr.mode === "clear" ? main.key : sr.body;
+      const centre: [number, number] = sr.mode === "clear" ? (() => { const l = limitOf(main.key, hours); return [l.x * AU_KM, l.y * AU_KM] as [number, number]; })()
+        : sr.mode === "between" ? (() => { const a0 = bodies.find((b) => b.key === sr.body), b0 = bodies.find((b) => b.key === sr.to); return a0 && b0 ? [(b0.x - a0.x) * AU_KM / 2, (b0.y - a0.y) * AU_KM / 2] as [number, number] : [0, 0] as [number, number]; })()
+        : [0, 0];
+      const R = 25_000 * Math.sqrt(sr.patches / 4) * 0.6;
+      const at = (k: number): [number, number] => { const ang = ((k + 0.5) / sr.patches) * Math.PI * 2; return [centre[0] + Math.cos(ang) * R, centre[1] + Math.sin(ang) * R]; };
+      if (sr.found && !sr.crewed && !(sr.stripped && sr.rival?.kind !== "pirate")) {
+        out.push({ id: `m|${p.id}|w`, name: sr.ship.name, kind: sr.ship.kind, tons: sr.ship.tons, mission: sr.found.dead || sr.stripped ? "a wreck, adrift" : "crippled, adrift", thrust: 0, transponder: true,
+          place: { body: frame, mode: "space", km: 0, bearing: 0 }, track: still(frame, at(sr.her)), tl: w.profile.tech, job: p.id });
+      }
+      const rv = sr.rival;
+      if (rv && sr.sweeps > rv.after && !rv.covered.includes(-2) && !(sr.found && sr.found.by === "us" && rv.kind !== "pirate")) {
+        const k = rv.covered[rv.covered.length - 1] ?? (sr.her + 1) % sr.patches;
+        out.push({ id: `m|${p.id}|r`, name: rv.name, kind: rv.ship, tons: KINDS[rv.ship].tons, mission: sr.found?.by === "rival" ? `alongside the ${sr.ship.name}` : "searching", thrust: 0, transponder: rv.kind !== "pirate",
+          place: { body: frame, mode: "space", km: 0, bearing: 0 }, track: still(frame, sr.found?.by === "rival" ? [at(sr.her)[0] + 2, at(sr.her)[1]] : at(k)), tl: w.profile.tech, job: p.id });
+      }
+    }
   }
   return out;
 }

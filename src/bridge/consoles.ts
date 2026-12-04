@@ -458,7 +458,7 @@ function badge(scene: B.Scene, id: StationId): B.Mesh {
 
 /** The badges' names: short enough to read across the bridge. */
 const SHORT: Record<StationId, string> = {
-  piloting: "PILOT", astrogation: "ASTRO", comms: "BROKER", gunnery: "SENSORS", engineering: "ENG", office: "ADMIN",
+  piloting: "PILOT", astrogation: "ASTRO", comms: "COMMS", gunnery: "SENSORS", engineering: "ENG", office: "ADMIN",
 };
 
 /** Line icons for the badges, drawn round (0, 0) within about 60 px. */
@@ -477,15 +477,18 @@ const ICONS: Record<StationId, (c: CanvasRenderingContext2D) => void> = {
     }
     c.closePath(); c.fill();
   },
-  // Scales, for dealing.
+  // A dish aerial on a mast, with three arcs of signal off its feed (the user's, 4 December 2026).
   comms: (c) => {
-    // A trader's scales: a post on a foot, a beam, and a pan hung from each end.
-    c.beginPath(); c.moveTo(0, -50); c.lineTo(0, 50); c.moveTo(-22, 50); c.lineTo(22, 50); c.moveTo(-50, -36); c.lineTo(50, -36); c.stroke();
-    c.beginPath(); c.arc(0, -50, 6, 0, Math.PI * 2); c.fill();
-    for (const x of [-50, 50]) {
-      c.beginPath(); c.moveTo(x, -36); c.lineTo(x - 18, 8); c.moveTo(x, -36); c.lineTo(x + 18, 8); c.stroke();
-      c.beginPath(); c.moveTo(x - 22, 8); c.lineTo(x + 22, 8); c.arc(x, 8, 22, 0, Math.PI); c.closePath(); c.stroke();
-    }
+    // The dish, facing up and right: a bowl, its rim, and the feed on a strut.
+    c.save(); c.translate(-14, 8); c.rotate(-Math.PI / 4);
+    c.beginPath(); c.arc(0, 0, 32, 0, Math.PI); c.closePath(); c.stroke();
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -26); c.stroke();
+    c.beginPath(); c.arc(0, -26, 5, 0, Math.PI * 2); c.fill();
+    c.restore();
+    // The mast and its foot.
+    c.beginPath(); c.moveTo(-14, 8); c.lineTo(-14, 54); c.moveTo(-36, 54); c.lineTo(8, 54); c.stroke();
+    // Three arcs of signal off the feed.
+    for (const r of [14, 26, 38]) { c.beginPath(); c.arc(4, -10, r, -Math.PI / 2 + 0.25, -0.25); c.stroke(); }
   },
   // A sensor scope: range rings, the sweep, and two contacts.
   gunnery: (c) => {

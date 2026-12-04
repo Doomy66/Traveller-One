@@ -40,6 +40,11 @@ export interface SystemViewOptions {
   courses?: () => { points: { x: number; y: number }[]; colour: string; dash?: boolean; mark?: { x: number; y: number; label: string } }[];
   /** Keep the view (centre, zoom, turn and tilt) from one drawing of this map to the next: the same key, the same view. */
   keep?: string;
+  /**
+   * Areas to shade, asked every frame (missionplay.ts): a search area, its centre (AU) and radius (km), cut into
+   * patches like a pie, those covered cleared away (the user's choice, 4 December 2026).
+   */
+  areas?: () => { x: number; y: number; km: number; patches: number; covered: number[]; colour: string; label: string }[];
 }
 
 /** The view kept between drawings of a map (SystemViewOptions.keep). */
@@ -413,6 +418,26 @@ export function mountSystemView(
           ctx.fillText(b.name, lx, ly);
           break;
         }
+      }
+    }
+
+    // Search areas: the patches still to cover shaded, those covered left clear, the rim drawn.
+    if (opts.areas) {
+      ctx.font = "10px Segoe UI, sans-serif";
+      for (const a of opts.areas()) {
+        const r = a.km / AU_KM;
+        const edge = (k: number) => { const pts: [number, number][] = [project(a.x, a.y)]; const n = 12;
+          for (let i = 0; i <= n; i++) { const ang = ((k + i / n) / a.patches) * Math.PI * 2; pts.push(project(a.x + Math.cos(ang) * r, a.y + Math.sin(ang) * r)); }
+          return pts; };
+        for (let k = 0; k < a.patches; k++) {
+          const pts = edge(k);
+          ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+          if (!a.covered.includes(k)) { ctx.fillStyle = a.colour; ctx.globalAlpha = 0.16; ctx.fill(); }
+          ctx.globalAlpha = 0.5; ctx.strokeStyle = a.colour; ctx.lineWidth = 0.8; ctx.stroke();
+        }
+        ctx.globalAlpha = 1; ctx.lineWidth = 1;
+        const [lx, ly] = project(a.x, a.y + r);
+        ctx.fillStyle = a.colour; ctx.fillText(a.label, lx + 4, ly - 4);
       }
     }
 

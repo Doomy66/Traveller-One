@@ -747,7 +747,8 @@ async function main(): Promise<void> {
           const rumour = /^Rumour\b/.test(l), name = rumour ? routeName(l) : null;
           let html = esc(hudRolls ? l : plainRolls(l)).replace(HULL_LOSS, (m) => `<span class="loss">${m}</span>`);
           if (name) { const n = esc(name), at = html.indexOf(n, html.indexOf(":")); if (at >= 0) html = `${html.slice(0, at)}<span class="on-route" title="On your route">${n}</span>${html.slice(at + n.length)}`; }
-          return `<div${rumour ? ` class="rumour"` : ""}>${html}</div>`;
+          const mission = /^Mission/.test(l);
+          return `<div${rumour ? ` class="rumour"` : mission ? ` class="mission"` : ""}>${html}</div>`;
         }).join("")}</div>`;
       }
       // Passengers aboard, by passage.

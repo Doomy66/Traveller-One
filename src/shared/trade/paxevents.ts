@@ -14,7 +14,7 @@
  *   Leadership with SOC, Average (8+); damage to pay for if it fails). High passengers
  *   arriving late are angry whatever the dice: the book's angry duke, Difficult (10+)
  *   Steward with SOC; if that fails one demands a refund (paxComplaint), which the
- *   captain grants or refuses on the Broker page.
+ *   captain grants or refuses on the Comms page.
  * - The ship's passenger reputation, -3 to +3: up for good service, down for poor,
  *   for events gone wrong and for low passengers who don't wake. It drifts back
  *   towards 0, a point every 60 days, and is a DM on the high and middle passenger
@@ -36,7 +36,7 @@ import { aboard, serviceOf, stewardsCover, stewardsOf, PASSAGE_NAME } from "./pa
 /** The ship's standing with passengers. `value` was set on `date`; it drifts back towards 0 from then. */
 export interface PaxRep { value: number; date: string }
 
-/** A high passenger's demand for a refund, waiting on the captain (Broker page). */
+/** A high passenger's demand for a refund, waiting on the captain (Comms page). */
 export interface PaxComplaint {
   id: string;
   /** Where they left the ship (a hex), and who: "a high passenger from Regina". */
@@ -174,7 +174,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
         if (g.ship.paxComplaint) say(`The ${people} arrived ${days} days after boarding, later than the ${promised} promised, and would not be calmed (Steward, Effect ${sign(e)}): they left the ship complaining.`);
         else {
           g = { ...g, ship: { ...g.ship, paxComplaint: { id: `${p.id}|late`, at: here.at, who: `a high passenger from ${worlds(p.from)?.name ?? p.from}`, refund, why: `arrived ${days} days after boarding, ${days - promised} day${days - promised === 1 ? "" : "s"} later than promised` } } };
-          say(`The ${people} arrived ${days} days after boarding, later than the ${promised} promised, and would not be calmed (Steward, Effect ${sign(e)}): one demands Cr${refund.toLocaleString()} back. See Broker.`);
+          say(`The ${people} arrived ${days} days after boarding, later than the ${promised} promised, and would not be calmed (Steward, Effect ${sign(e)}): one demands Cr${refund.toLocaleString()} back. See Comms.`);
         }
       }
     } else if (d.d6() >= (serviceEffect < 0 ? 5 : 6)) {
@@ -218,7 +218,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
   return withHud(logged, hudLines);
 }
 
-/** Grant or refuse the waiting refund (Broker page). Refusing costs the ship's name a point. */
+/** Grant or refuse the waiting refund (Comms page). Refusing costs the ship's name a point. */
 export function answerComplaint(g: GameState, grant: boolean): GameState {
   const c = g.ship.paxComplaint;
   if (!c) return g;

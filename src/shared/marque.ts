@@ -5,7 +5,7 @@
  * Letters:
  * - The great powers grant letters against their rivals: the Imperium against the Zhodani and the Sword Worlds, the
  *   Sword Worlds against the Imperium and the Darrians, the Darrians against the Sword Worlds, the Zhodani against
- *   the Imperium. A letter is asked for at a class A or B starport of the power (Broker): Cr50,000 on asking, an
+ *   the Imperium. A letter is asked for at a class A or B starport of the power (Admin, Law): Cr50,000 on asking, an
  *   Average (8+) Diplomat (SOC or EDU) or Admin (EDU) check, 1D days of seeing the right people. It lasts a year.
  *   The ship needn't wait in port (the user's word, 1 December 2026): the fee is paid on asking, granted or not, and
  *   the answer comes at the end of the 1D days wherever she is (out of Jump Space, if she is in it). Nothing is known
@@ -67,10 +67,12 @@ export interface Prize {
   taken: string;
   /** The prize crew aboard her (crew names). */
   crew: string[];
+  /** A hijack for a patron (missionplay.ts): handed in at the world the patron named, not before a prize court. */
+  mission?: string;
 }
 /** What a fight leaves to take as a prize (combat/game.ts closeCombat). */
 export interface PrizeOffer { name: string; type: string; tons: number; value: number; condition: number;
-  cargo: { d66: number; name: string; tons: number }[]; purse: number; issuer: string; enemy: string }
+  cargo: { d66: number; name: string; tons: number }[]; purse: number; issuer: string; enemy: string; mission?: string }
 
 const powerName = (id: string) => POWERS.find(([p]) => p === id)?.[1] ?? id;
 /** "the Imperium's", "the Sword Worlds'". */
@@ -251,14 +253,16 @@ export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameS
   if (why) throw new Error(why);
   const party = prizeCrewFrom(crew)!;
   const prize: Prize = { id: `${ev.id}|prize`, name: o.name, type: o.type, tons: o.tons, value: o.value, condition: o.condition, cargo: o.cargo,
-    issuer: o.issuer, enemy: o.enemy, taken: g.date, crew: party.map((m) => m.name) };
+    issuer: o.issuer, enemy: o.enemy, taken: g.date, crew: party.map((m) => m.name), ...(o.mission ? { mission: o.mission } : {}) };
   const nextCrew = crew.map((m) => (party.includes(m) ? { ...m, away: o.name } : m));
-  const line = `Took the ${o.type} ${o.name} as a prize under ${powers(o.issuer)} letter: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until one of ${powers(o.issuer)} prize courts condemns her.`;
+  const line = o.mission ? `Took the ${o.type} ${o.name}: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until she is handed in where the patron said.`
+    : `Took the ${o.type} ${o.name} as a prize under ${powers(o.issuer)} letter: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until one of ${powers(o.issuer)} prize courts condemns her.`;
   return { g: withHud({ ...g, ship: { ...g.ship, event: undefined, prizes: [...(g.ship.prizes ?? []), prize], log: logged(g, line) } }, [line]), crew: nextCrew };
 }
 
 /** Whether a prize court sits here for a prize: a class A or B starport of the power whose letter she was taken under. */
 export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null {
+  if (p.mission) return "Handed in where the patron said, not before a prize court";
   if (authorityOf(w).id !== p.issuer) return `Only ${powers(p.issuer)} prize courts condemn her`;
   const cls = starportOf(w.uwp, w.seed).cls;
   if (cls !== "A" && cls !== "B") return "Prize courts sit at class A and B starports";
