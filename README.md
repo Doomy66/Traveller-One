@@ -6,7 +6,7 @@ mortgage due every four weeks.
 
 **[TravellerOne's page](https://doomy66.github.io/Traveller-One/)** ·
 **[Download the latest release](https://github.com/Doomy66/Traveller-One/releases/latest)**,
-version 1.1.2, for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server.
+version 1.2.0, for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server.
 It fetches a published sector from [travellermap.com](https://travellermap.com),
 once, when you choose one, and at start-up asks GitHub whether there is a newer
 release, saying so on the HUD with its release notes and download (Settings
@@ -35,12 +35,12 @@ own screen, on a second monitor or over the bridge.
 | --- | --- |
 | **Astrogation** | The star map: plot a course, a jump at a time, with the fuel for each. |
 | **Piloting** | The system map: fly to a world, a moon, the highport, a gas giant to skim, a naval or scout base; dock, land, or set down in the wilds. |
-| **Broker** | The market and the black market, freight, mail and passengers, the shipyard, patrons and rumours. |
+| **Comms** | The market and the black market, freight, mail and passengers, the shipyard; Contacts, for asking round, patrons and their missions, and rumours. |
 | **Sensors** | Traffic in the system, ship-to-ship fights, the observation port, and the Planet tab: scan a world for its settlements and hidden corsair bases, mark a landing site and search for safe ground. |
 | **Engineering** | The ship's condition, faults and repairs, the power plant, refits and software. |
 | **Admin** | The accounts, the crew and hiring, the law (the ship's record with each power, letters of marque, corsair bases), the ship's log, and the help. |
 
-![Broker: the market, with what each good should fetch nearby](docs/images/broker.jpg)
+![Comms: the market, with what each good should fetch nearby](docs/images/broker.jpg)
 
 ![Sensors: a world's map after a detailed scan, its settlements listed to land near](docs/images/planet.jpg)
 
@@ -52,6 +52,11 @@ own screen, on a second monitor or over the bridge.
 - **Patrons and rumours**: jobs to carry goods, people and data, surveys,
   courier runs for Naval Intelligence, and rumours of markets and hidden
   corsair bases. With a course plotted, half the jobs go to a stop on it.
+- **Missions** from the Core Rulebook's Random Mission table: search and rescue
+  (a lost ship to find, her crew to save, maybe a rival searching too), target
+  ships to take, board or destroy, and anti-piracy. Each goal pays its own line;
+  official patrons offer pardons and safe conduct, and the pleased ones call
+  again.
 - **The law**: each world's Law Level, police checks on approach, customs,
   searches, hidden compartments and bribed officials. Turn pirate and each power
   keeps its own record on the ship: watch lists, bounties, hunters, extradition
@@ -151,7 +156,7 @@ builds both Windows downloads, the installer and the portable `.exe`, into
 | Drag with the left mouse button | Look round from the captain's chair |
 | Mouse wheel | Zoom in and out |
 | Click a console | Open its station; the view turns to that console |
-| 1 to 6 | Astrogation, Piloting, Broker, Sensors, Engineering, Admin |
+| 1 to 6 | Astrogation, Piloting, Comms, Sensors, Engineering, Admin |
 | 0 | Settings (in the terminal) |
 | F | Fast-forward whatever is under way; again to go back to real time |
 | P | Pause and resume the game |
@@ -172,7 +177,7 @@ right-drag or Shift-drag turns and tilts it.
 | `electron/` | The two windows, one per monitor, the channel between them, and where the universe file is read from |
 | `src/bridge/` | The 3D bridge: the bridges (`layouts/`), consoles and screens, the crew in their chairs, and everything outside the glass (worlds, the highport, traffic, belts, skimming, jump space, the ground when landed) |
 | `src/terminal/` | The stations' screens: the star map, the system map, trade, Sensors and the Planet tab, the ship's office, Settings with its About tab, and the help |
-| `src/shared/` | The game itself, shared by both windows: the state and clock, travel and jumps, the crew and payroll, the mortgage, upkeep, encounters and traffic, the law, patrons, bases, landing and scans |
+| `src/shared/` | The game itself, shared by both windows: the state and clock, travel and jumps, the crew and payroll, the mortgage, upkeep, encounters and traffic, the law, patrons and missions, bases, landing and scans |
 | `src/shared/trade/` | Trade, freight, passengers, the black market and contraband |
 | `src/shared/combat/` | Ship-to-ship combat: the engine, the foes, ordnance |
 | `src/shared/designs/` | The game's own ship designs (`.ship` files from the Ship Designer) |

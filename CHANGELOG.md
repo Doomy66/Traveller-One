@@ -1,7 +1,37 @@
 # Changelog
 
-## Unreleased
+## 1.2.0, 2026-12-04
 
+- **Missions**, from the Core Rulebook's Random Mission table, alongside the
+  older jobs: search and rescue (sweep the area from Piloting; find a wreck, a
+  crippled ship, her crew frozen in the low berths, or bait, perhaps with a
+  rival searching too), target ships (her cargo, the ship herself, her
+  destruction, a renowned pirate, data or a person aboard) and anti-piracy
+  (find the base, deal with its ships). Each goal pays its own line; official
+  patrons offer pardons and safe conduct, and some jobs are espionage.
+  Patrons who are pleased call again as regulars.
+- **Broker is now Comms**, with a dish aerial on its console. Its Contacts tab
+  keeps asking round, the missions taken, the offers, the rumours and the black
+  market in boxes of their own, the mission picked in full beside them. Every
+  mission reads the same way: who and where they were met, each goal ticked
+  ✓ done, ◐ aboard or ○ to do, the days left, and where it's handed in. An
+  offer seen elsewhere says plainly that it isn't taken.
+- **A lost ship found**: take her crew and cargo off, repair her, or put a
+  prize crew aboard to bring her in, from Sensors, Piloting or Comms. Her
+  owners pay a salvage award (house rule): 5% of her value for the ship, 5% of
+  her cargo's worth, where the patron didn't ask for them. A dead wreck doesn't
+  answer a hail.
+- **Surveys** may be of any world or moon in the system.
+- **Jumping inside a jump shadow** (Core p157): allowed at DM-4, behind a red
+  warning. **Travel clear of the jump shadows** now always arrives clear.
+- **Lie in wait can be stopped**, at Sensors or with Stop on the bridge HUD.
+- **Boarding a ship that's wrecked** with our boarders aboard (house rule): the
+  fight goes on in the dark until it's settled, and they come back across.
+- **In a fight, Done** is the first action of every step.
+- **Corsair bases found** show on Astrogation's map: a violet ◆ after the
+  starport letter.
+- **Traffic**: a ship docked at the highport is drawn at the station, and ships
+  on a single run no longer jump about.
 - **A new version announced**: at start-up the game asks GitHub for its latest
   release, and if it is newer the HUD says so, with buttons for the release
   notes and the download for this copy, the installer or the portable `.exe`.
