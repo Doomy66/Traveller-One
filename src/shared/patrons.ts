@@ -28,7 +28,7 @@
  *   a world (a Detailed Scan), or finding a corsair base they suspect. Its jobs are taken and reported at the base,
  *   never a trap; one let down (late, or the cargo lost) closes that power's naval bases to the ship for 84 days.
  */
-import { parsecs, dayOf, type Universe, type World } from "./universe";
+import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "./universe";
 import { addDays, type GameState, type Lot } from "./game";
 import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
 import { dice, dmFor, codesOf, canTrade, cargoTons, periodOf, TIP_DM, tipDM } from "./trade/market";
@@ -36,7 +36,7 @@ import { portEvent, type PortEvent } from "./ports";
 export { TIP_DM, tipDM };
 import { hasHiddenBase } from "./corsair";
 import { authorityOf, POWERS } from "./law";
-import { dockedBase, hasNavalBase, type BaseKind } from "./bases";
+import { dockedBase, hasNavalBase, bodiesFor, type BaseKind } from "./bases";
 import { SHIP } from "./ship";
 import { bestHand, chance, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
@@ -84,8 +84,9 @@ export interface Mission {
   d66?: number;
   /** Roll 66: the patron means to betray us. */
   trap?: boolean;
-  /** A survey: the world's seed (its Detailed Scan is kept by it). */
+  /** A survey: the body's seed (its Detailed Scan is kept by it), and its name when it isn't the main world. */
   seed?: string;
+  body?: string;
   /** The fuller missions (missions.ts): the goals ticked off as they are met, the briefing, and each kind's own. */
   goals?: Goal[];
   brief?: string;
@@ -350,7 +351,10 @@ export function patronAt(u: Universe, g: GameState, here: World, seed: string, s
   const pay = Math.round((tons * rate * mult + (k === "person" ? d.roll(2) * 10_000 : k === "data" ? d.roll(2) * 6_000 : k === "survey" ? d.roll(3) * 10_000 : d.roll(2) * 2_000)) / 100) * 100;
   const days = routeDays(k === "quick" ? 10 : k === "survey" ? 42 : 21, routed);
   const secret = k === "secret" ? GOODS.filter((x) => x.illegal)[d.roll(1) % 5]!.d66 : undefined;
-  const mission: Mission = { kind: k, text: m.text, to: to.at, toName: to.name, days, pay, ...(tons ? { tons } : {}), ...(secret ? { d66: secret } : {}), ...(trap ? { trap: true } : {}), ...(k === "survey" ? { seed: to.seed } : {}) };
+  // A survey is of any world or moon in the system (the user's, 4 December 2026), the main world one time in three.
+  const surveyed = k === "survey" ? surveyBody(u, to, g.date, d) : undefined;
+  const mission: Mission = { kind: k, text: m.text, to: to.at, toName: to.name, days, pay, ...(tons ? { tons } : {}), ...(secret ? { d66: secret } : {}), ...(trap ? { trap: true } : {}),
+    ...(surveyed ? { seed: surveyed.seed, ...(surveyed.name ? { body: surveyed.name } : {}) } : {}) };
   return { id: `${seed}|p`, at: here.at, where: here.name, who, title, met: g.date, until: addDays(g.date, CONTACT_DAYS), mission, roll,
     ...(scoutBase ? { station: "scout" as const } : {}), ...(regular ? { regular: true } : {}) };
 }
@@ -415,16 +419,32 @@ function barred(g: GameState, p: Patron): Record<string, string> | undefined {
 }
 
 /** What the job is, in a line: "Transport goods: 8 t to Rhylanor within 21 days, Cr48,000". */
+/** What a survey is of: the main world by name, another body with its system's. */
+export const surveyName = (m: Mission) => (m.body ? `${m.body}, in the ${m.toName} system` : m.toName);
+
 export function missionText(p: Patron): string {
   const m = p.mission;
   if (m.goals) return `${m.text}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.goals.map((x) => x.text).join("; ")}, within ${m.days} days, for up to Cr${m.pay.toLocaleString()}${m.pardon ? ", and a pardon" : ""}`;
   const back = p.station ? `the ${p.station} base at ${p.where}` : p.where;
-  const what = m.kind === "survey" ? `a Detailed Scan of ${m.toName}, reported back here at ${back}`
+  const what = m.kind === "survey" ? `a Detailed Scan of ${surveyName(m)}, reported back here at ${back}`
     : m.kind === "courier" ? `to the naval base at ${m.toName}, unopened`
     : m.kind === "hunt" ? `the one Naval Intelligence suspects in the ${m.toName} system: find it (a Detailed Scan finds a hidden base) and report it here at ${back}`
     : m.kind === "person" ? `a passenger to ${m.toName} (a stateroom)` : m.kind === "data" ? `a data package to ${m.toName}`
     : `${m.tons} t to ${m.toName}${m.kind === "secret" ? " (don't ask what: it would not pass a search)" : m.kind === "dangerous" ? " (hazardous: it may damage the ship)" : ""}`;
   return `${m.text}: ${what}, within ${m.days} days, for Cr${m.pay.toLocaleString()}`;
+}
+
+/** The body a survey is of: the main world one time in three, else another world or moon there with a profile. */
+function surveyBody(u: Universe, w: World, date: string, d: { roll: (n: number) => number }): { seed: string; name?: string } {
+  const main = { seed: w.seed };
+  if (d.roll(1) <= 2) return main;
+  try {
+    const { system, names } = systemOfWorld(u, w, date);
+    const others = bodiesFor(system, names, w).filter((b) => b.seed && !b.main && b.seed !== w.seed);
+    if (!others.length) return main;
+    const b = others[(d.roll(3) * 7) % others.length]!;
+    return { seed: b.seed!, name: b.name };
+  } catch { return main; }
 }
 
 /** The patrons still in touch: within their 28 days, or with a job running. */

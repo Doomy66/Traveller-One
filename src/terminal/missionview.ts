@@ -1,0 +1,233 @@
+/**
+ * The missions on screen (Comms, Contacts): one set of templates for every kind, the older jobs (patrons.ts) and the
+ * fuller missions (missions.ts) alike, so they read the same way everywhere.
+ *
+ * A mission is drawn from the same parts, in the same order:
+ * - head: who, what they are, where and when met;
+ * - title: the job's name, its days and pay;
+ * - goals (missionplay.ts goalsOf): each ✓ done (with the date), ◐ aboard (met by what's aboard, not yet handed in)
+ *   or ○ still to do, with a count where one is needed;
+ * - status: the days left (or late), notes (what's aboard, a pardon, safe conduct, cargo warnings), and where it is
+ *   handed in (a Report button there, or "paid on arrival");
+ * - or, once it's over, how it ended.
+ * The right panel adds the briefing, the goals with their pay, and the kind's own section (the search, the target
+ * ship, the area).
+ */
+import type { GameState } from "../shared/game";
+import { inspectionBlock } from "../shared/game";
+import { dayOf } from "../shared/universe";
+import { missionText, type Patron } from "../shared/patrons";
+import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
+import { goalsOf, handInOf, missionComplete, reportHere, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
+import { powerName, prizeCrewFrom } from "../shared/marque";
+import type { CrewMember } from "../shared/crew";
+import { basesAt } from "../shared/bases";
+import type { World } from "../shared/universe";
+
+export interface MissionContext {
+  g: GameState;
+  crew: readonly CrewMember[];
+  esc: (t: string) => string;
+  /** A place: a link that opens Astrogation on it (green when on the route). */
+  place: (at: string, name: string) => string;
+  /** Whether a system is on the route. */
+  onRoute: (at: string) => boolean;
+  /** A world by hex, for the name of the base a patron was met at ("Naval Depot", "Way Station"). */
+  world?: (at: string) => World | undefined;
+}
+
+const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
+const cap = (t: string) => (t ? t[0]!.toUpperCase() + t.slice(1) : t);
+
+/** A goal met: ticked, or its count reached. */
+export const goalMet = (x: Goal) => !!x.done || (!!x.need && (x.have ?? 0) >= x.need);
+
+export function missionViews(c: MissionContext) {
+  const { g, esc, place } = c, today = dayOf(g.date);
+
+  // ---- Goals ----
+  const mark = (x: Goal) => (x.aboard ? "◐" : goalMet(x) ? "✓" : "○");
+  const state = (x: Goal) => (x.aboard || (!goalMet(x) && (x.have ?? 0) > 0) ? "part" : goalMet(x) ? "met" : "");
+  /** Where a goal stands, in words: its count, "aboard", or the day it was done. */
+  const where = (x: Goal) => [x.need ? `${Math.min(x.need, x.have ?? 0)} of ${x.need}` : "", x.aboard ? "aboard, not yet handed in" : goalMet(x) ? x.done ?? "" : ""].filter(Boolean).join(", ");
+  /** The systems a mission names, each with its hex: where it's for, where it's handed in, the target's stops, the search, the area (its hidden base only once found). */
+  const placesOf = (p: Patron): [string, string][] => {
+    const m = p.mission, out: [string, string][] = [[m.toName, m.to], [p.where, p.at]];
+    for (const s of m.target?.route ?? []) out.push([s.name, s.at]);
+    if (m.target?.deliver) out.push([m.target.deliver.name, m.target.deliver.at]);
+    if (m.rescue) out.push([m.rescue.atName, m.rescue.at]);
+    if (m.anti) {
+      m.anti.area.forEach((at, i) => out.push([m.anti!.areaNames[i] ?? at, at]));
+      if ((g.ship.corsairs ?? []).some((x) => x.at === m.anti!.base)) out.push([m.anti.baseName, m.anti.base]);
+    }
+    return out.filter(([name]) => !!name).sort((a, b) => b[0].length - a[0].length);
+  };
+  /** Text about a mission, escaped, every system it names a link to Astrogation (green when on the route). */
+  const linked = (p: Patron, text: string) => {
+    // Each name swapped for a marker first (longest first), so no link is made inside another.
+    const mark = String.fromCharCode(1), links: string[] = [];
+    let t = esc(text);
+    for (const [name, at] of placesOf(p)) {
+      const n = esc(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      t = t.replace(new RegExp(`(?<![\\w${mark}-])${n}(?![\\w${mark}-])`, "g"), () => { links.push(place(at, name)); return `${mark}${links.length - 1}${mark}`; });
+    }
+    return t.replace(new RegExp(`${mark}(\\d+)${mark}`, "g"), (_, k: string) => links[Number(k)]!);
+  };
+  /** A goal's text, its systems linked. A how-to in brackets ("(Sensors)", "(a Detailed Scan finds it)") is dropped once it's done. */
+  const goalText = (p: Patron, x: Goal) => linked(p, goalMet(x) && !x.aboard ? x.text.replace(/ \([^)]*\)$/, "") : x.text);
+  const goalList = (p: Patron, pay: boolean) => `<ul class="goals">${goalsOf(g, p).map((x) => {
+    const w = where(x);
+    return `<li class="${state(x)}">${mark(x)} ${goalText(p, x)}${w ? ` <span class="m">${w}</span>` : ""}${pay ? ` <span class="m">${cr(x.pay)}${x.need ? " each" : ""}</span>` : ""}</li>`; }).join("")}</ul>`;
+  const goalTable = (p: Patron) => `<table class="trade goals"><tr><th>Goal</th><th class="num">Pay</th><th></th></tr>${goalsOf(g, p).map((x) =>
+    `<tr class="${state(x)}"><td>${goalText(p, x)}${x.part ? ` <span class="m">(if nothing better)</span>` : ""}</td>
+      <td class="num">${cr(x.pay)}${x.need ? ` <span class="m">each, ${x.need}</span>` : ""}</td><td>${p.taken && !p.done ? `${mark(x)} ${where(x)}` : ""}</td></tr>`).join("")}</table>`;
+  const payNote = (p: Patron) => {
+    const m = p.mission;
+    if (!m.goals) return `Paid in full ${handInOf(p).who ? "on reporting back" : "on delivery"}, if on time. Late pays nothing.`;
+    const gs = goalsOf(g, p);
+    return `${m.rescue ? "Each level pays on its own: the best one met is paid. " : m.anti ? "Every goal met: the whole pays half as much again. " : "Each goal met pays its own line. "}Up to ${cr(goalsPay(m))}${p.taken && !p.done ? `; met so far, ${cr(goalsEarned({ ...m, goals: gs }))}` : ""}. Late pays nothing.`;
+  };
+
+  // ---- Lines ----
+  /** Where a patron was met: the starport (highport or downport alike), or the base by its own name. */
+  const metAt = (p: Patron) => {
+    if (!p.station) return `the ${p.where} starport`;
+    const w = c.world?.(p.at), base = w ? basesAt(w).find((b) => b.kind === p.station) : undefined;
+    return `the ${p.where} ${base?.title ?? (p.station === "naval" ? "Naval Base" : "Scout Base")}`;
+  };
+  const head = (p: Patron) => `<b>${esc(p.who)}</b><span class="m">${esc(p.title)}${p.mission.official ? `, an official of ${esc(powerName(p.mission.official))}` : ""}${p.regular ? ", a regular" : ""}; met at ${esc(metAt(p))} on ${p.met}</span>`;
+  const title = (p: Patron) => { const m = p.mission;
+    return `${esc(m.text)}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.days} days, ${m.goals ? `up to ${cr(goalsPay(m))}` : `for ${cr(m.pay)}`}${m.pardon ? ", and a pardon" : ""}`; };
+  /** Every goal met (a lesser one aside, and nothing only aboard): all that's left is to hand it in. */
+  const complete = (p: Patron) => missionComplete(g, p);
+  /** Ready to hand in (every goal met, not yet reported or delivered), then the days left (or late). */
+  const due = (p: Patron) => {
+    const late = !!p.due && dayOf(p.due) < today, left = p.due ? dayOf(p.due) - today : 0;
+    return `${complete(p) ? `<span class="gain">Ready to hand in.</span> ` : ""}<span class="${late ? "loss" : ""}">${late ? `Late (due ${p.due}): it pays nothing now.` : left === 0 ? `Due today, ${p.due}.` : `${left} day${left === 1 ? "" : "s"} left, due ${p.due}.`}</span>`;
+  };
+  /** What's aboard for it (captives, her crew). */
+  const aboardFor = (p: Patron) => { const n = captivesOf(g, p.id), r = rescuedOf(g, p.id);
+    return [n ? `${n} captive${n === 1 ? "" : "s"} aboard` : "", r ? `${r} of her crew aboard` : ""].filter(Boolean).join(", "); };
+  /** The small print: what's aboard, warnings on the cargo, a pardon, safe conduct, the inspection. */
+  /** Her owners' salvage award for what the patron didn't ask for (missionplay.ts salvageAward). */
+  const salvageNote = (p: Patron) => {
+    const r = p.mission.rescue;
+    if (!r || p.done || r.find === "bait" || r.stripped || r.found?.dead) return "";
+    const pc = `${Math.round(SALVAGE_SHARE * 100)}%`, worth = cargoWorth(r.ship.cargo);
+    const parts = [r.want !== "vessel" ? `${pc} of her value if she's brought in (${cr(r.ship.value * SALVAGE_SHARE)})` : "",
+      r.want !== "cargo" && worth && !r.stripped ? `${pc} of her cargo's worth if it comes back (${cr(worth * SALVAGE_SHARE)})` : ""].filter(Boolean);
+    return parts.length ? `her owners pay a salvage award: ${parts.join(", and ")}` : "";
+  };
+  const notes = (p: Patron) => {
+    const m = p.mission, live = !!p.taken && !p.done;
+    return [
+      live ? aboardFor(p) : "",
+      m.kind === "secret" ? "don't ask what it is: it would not pass a search" : m.kind === "dangerous" ? "hazardous: it may damage the ship" : m.kind === "person" ? "a stateroom for the passenger" : "",
+      salvageNote(p),
+      m.pardon ? `a pardon offered from ${powerName(m.official ?? "")} for any success` : "",
+      live && m.official && contractWith(g, m.official) ? `safe conduct at ${p.station ? `the ${p.station} base at ` : ""}${p.where} while it runs` : "",
+      live && m.to === g.at && !m.goals && inspectionBlock(g) ? "here: it comes off once the inspection is done" : "",
+    ].filter(Boolean).map((x) => `<span class="m">${esc(cap(x))}.</span>`).join(" ");
+  };
+  /** Where it's handed in: a Report button there and then, or where to go. */
+  const handIn = (p: Patron, big = false) => {
+    const h = handInOf(p), at = `${h.station ? `the ${h.station} base at ` : "the starport at "}${place(h.at, h.name)}`;
+    if (!h.onArrival && reportHere(g, p)) return `<button type="button" class="${big ? "act" : "small"}" data-report="${esc(p.id)}">Report to ${esc(p.who)}</button>`;
+    // In the right system but berthed at the wrong place (a base, not the starport, or the other way round): said so.
+    const berth = !g.ship.trip && !g.ship.jump && g.at === h.at && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
+    const wrong = berth && !h.onArrival ? ` <span class="loss">Not from this berth: ${h.station ? `dock at the ${h.station} base` : "dock or land at the starport"}.</span>` : "";
+    return `<span class="m">${h.who ? `Report to ${esc(h.who)} at ${at}` : `Deliver to ${at}`}${h.onArrival ? ": paid on arrival" : ""}.</span>${wrong}`;
+  };
+  const status = (p: Patron, big = false) => `${due(p)} ${notes(p)} ${handIn(p, big)}`;
+  const ended = (p: Patron) => ({ paid: `<span class="gain">Done and paid${p.paid ? `: ${cr(p.paid)}` : ""}.</span>`, late: `<span class="loss">Done late: unpaid.</span>`,
+    betrayed: `<span class="loss">It was a trap.</span>`, lost: `<span class="loss">Lost: unpaid.</span>`, partial: `<span class="gain">Done in part: ${cr(p.paid ?? 0)} paid.</span>`,
+    failed: `<span class="loss">Failed: unpaid.</span>` })[p.done!];
+
+  /** Where the work is, for the kinds whose goals don't say: the lost ship's system, the target's first stop, the area. */
+  const whereLine = (p: Patron) => {
+    const m = p.mission, r = m.rescue, t = m.target, a = m.anti;
+    const text = r ? `The ${r.ship.kind} ${r.ship.name}, lost ${r.where} in the ${r.atName} system.`
+      : t && !t.destroyed && !t.taken && t.route[0] ? `The ${t.name} is due first in the ${t.route[0].name} system, ${t.exact ? hourText(g, t.route[0].arrive) : `about ${missionWhen(g, t.route[0].arrive).date}`}.`
+      : a ? `The area: ${a.areaNames.join(", ")}.` : "";
+    return text ? `<p class="m">${linked(p, text)}</p>` : "";
+  };
+
+  // ---- Cards (the Missions and Offers boxes) ----
+  /** A mission taken: running, or how it ended. */
+  const card = (p: Patron, picked: boolean) => `<div class="mission${picked ? " on" : ""}" data-mpick="${esc(p.id)}">${head(p)}<p>${title(p)}.</p>
+    ${p.done ? "" : whereLine(p) + goalList(p, false)}<p>${p.done ? ended(p) : status(p)}</p></div>`;
+  /** An offer: its goals with their pay, and the caller's buttons to take it or turn it down. */
+  const offer = (p: Patron, picked: boolean, act: string) => { const n = notes(p);
+    return `<div class="mission${picked ? " on" : ""}" data-mpick="${esc(p.id)}">${head(p)}<p>${title(p)}.</p>
+      ${whereLine(p)}${goalList(p, true)}${n ? `<p>${n}</p>` : ""}<p>${act}</p></div>`; };
+
+  // ---- The right panel ----
+  /** What can be done with a lost ship that has been found: her crew, her cargo, a prize crew (also on Piloting and Sensors). */
+  const herActs = (p: Patron): string => {
+    const r = p.mission.rescue, f = r?.found;
+    if (!r || !f || !p.taken || p.done) return "";
+    const s = r.ship, off = besideBlock(g, p), btns: string[] = [], out: string[] = [];
+    if (!f.dead && r.find !== "bait" && r.crewOff === undefined && !r.stripped) btns.push(`<button type="button" class="small" data-takecrew="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her crew aboard (${s.crew})</button>`);
+    if (s.cargo.length && !r.cargoOff) btns.push(`<button type="button" class="small" data-takecargo="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her cargo (${s.cargo.reduce((t, x) => t + x.tons, 0)} t)</button>`);
+    if (!r.crewed && !f.dead && !r.stripped && r.find !== "bait") {
+      const why = off ?? fitToMove(r, p.at) ?? (prizeCrewFrom(c.crew) ? null : "Too few crew aboard to spare a prize crew of two");
+      btns.push(`<button type="button" class="small" data-crewher="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Put a prize crew aboard</button>`);
+    }
+    if (btns.length) out.push(`<p>${btns.join(" ")}</p>`);
+    if (off && btns.length) out.push(`<p class="m">${esc(off)}.</p>`);
+    if (r.crewOff !== undefined) out.push(`<p class="m">${r.crewOff} of her crew taken aboard.</p>`);
+    // A dead wreck: nobody to take off. Say so, and what's still to be had (the user's, 4 December 2026).
+    if (f.dead && !r.crewed) out.push(`<p class="m">Nobody to take off: her crew are lost. ${p.mission.goals?.some((x) => x.id === "found") ? `Report her position to ${esc(p.who)} at ${esc(p.where)} for the finding.` : ""}</p>`);
+    if (r.crewed) out.push(`<p class="m">${esc(r.crewed.join(" and "))} aboard her, bringing her in to ${esc(p.where)}.</p>`);
+    return out.join("");
+  };
+  const rescueSection = (p: Patron): string => {
+    const m = p.mission, r = m.rescue;
+    if (!r) return "";
+    const s = r.ship, out: string[] = [];
+    out.push(`<h3>The search</h3><p>The ${esc(s.kind)} ${esc(s.name)}, ${s.tons} t, crew ${s.crew}, lost ${r.lost} ${esc(r.where)} in the ${place(r.at, r.atName)} system.</p>`);
+    if (p.taken && !p.done && !r.found) {
+      const left = uncovered(r).length, rc = r.rival?.covered.filter((k) => k >= 0).length ?? 0;
+      out.push(`<p>${left} of ${r.patches} patches of the area still to search; ${r.sweeps} sweep${r.sweeps === 1 ? "" : "s"} made. Fly to the area and search it from <button type="button" class="link" data-pilot>Piloting</button>: the area is shaded there.</p>
+        ${r.rival && r.sweeps > r.rival.after ? `<p class="loss">The ${esc(r.rival.name)} is searching too: ${rc} patch${rc === 1 ? "" : "es"} covered.</p>` : ""}`);
+    }
+    if (r.found) {
+      const f = r.found;
+      out.push(`<p>Found ${f.date}${f.by === "rival" ? ` by the ${esc(r.rival?.name ?? "rival")}` : ""}: ${r.stripped ? "stripped" : f.dead ? "a wreck, her crew lost" : r.find === "frozen" ? "crippled, her crew frozen in the low berths" : r.find === "bait" ? "a beacon, nothing more" : "crippled, her crew alive"}.</p>`);
+      if (r.faults?.length) out.push(`<p class="m">Her damage: ${r.faults.map((x) => `${HER_FAULT[x.kind]} ${x.destroyed ? "destroyed" : `Severity ${x.severity}`}`).join(", ")}. Repaired from Engineering, alongside her.</p>`);
+      out.push(herActs(p));
+    }
+    return out.join("");
+  };
+  const targetSection = (p: Patron): string => {
+    const t = p.mission.target;
+    if (!t) return "";
+    return `<h3>The ${esc(t.name)}</h3><p>${esc(t.kind)}, ${t.tons} t${t.claimed ? `, with ${t.claimed} escort${t.claimed === 1 ? "" : "s"}, the patron says` : ""}.${t.person ? ` Aboard her: ${esc(t.person)}.` : ""}${t.cargo ? ` Her cargo: ${esc(t.cargo.name)}${t.cargo.tons ? `, ${t.cargo.tons} t` : ""}.` : ""}</p>
+      ${p.taken ? `<p>${esc(targetWhere(g, p))}</p>` : ""}
+      <table class="trade"><tr><th>Her route</th><th>Arrives</th><th>Leaves</th></tr>${t.route.map((s) => `<tr><td>${place(s.at, s.name)}</td><td>${t.exact ? hourText(g, s.arrive) : missionWhen(g, s.arrive).date}</td><td>${t.exact ? hourText(g, s.leave) : "?"}</td></tr>`).join("")}</table>
+      <p class="m">${t.exact ? "The patron gave her times to the hour." : "The patron knows only the days she arrives."} She shows in the mission colour on Piloting and Sensors once she is in the system.</p>
+      ${t.deliver ? `<p>Deliver to ${place(t.deliver.at, t.deliver.name)}'s starport.</p>` : ""}`;
+  };
+  const areaSection = (p: Patron): string => {
+    const a = p.mission.anti;
+    if (!a) return "";
+    return `<h3>The area</h3><p>${a.area.map((at, i) => place(at, a.areaNames[i] ?? at)).join(", ")}: outlined on Astrogation's map.</p>
+      ${a.attacks.length ? `<p class="m">Attacks reported: ${a.attacks.map((x) => `${esc(x.name)} ${x.date}`).join("; ")}.</p>` : ""}
+      <p>${(g.ship.corsairs ?? []).some((x) => x.at === a.base) ? `<span class="gain">The base found: ${place(a.base, a.baseName)}.</span>` : "Their base is hidden near the area: follow a pirate home (target her on Piloting and her destination shows), or make a captive talk."}</p>
+      ${p.taken ? `<p class="m">${aboardFor(p) || "No captives aboard."}</p>` : ""}`;
+  };
+  /** The mission or offer picked, in full. */
+  const side = (p: Patron) => {
+    const m = p.mission;
+    return [
+      `<div class="contact">${head(p)}</div><p>${linked(p, m.brief ?? `${missionText(p)}.`)}</p>`,
+      `<h3>Goals and pay</h3>${goalTable(p)}<p class="m">${payNote(p)}</p>`,
+      m.pardon ? `<p>${p.pardoned ? `<span class="gain">Pardoned by ${esc(powerName(m.official!))}.</span>` : `A pardon from ${esc(powerName(m.official!))} for any success`}: the Warning, the Advisory and an extradition request wiped, if every offence on record is this mission's.</p>` : "",
+      m.official && p.taken && !p.done ? `<p class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : "the starport at "}${esc(p.where)} while the contract runs: no arrest, no check, no search.</p>` : "",
+      rescueSection(p), targetSection(p), areaSection(p),
+      p.done ? `<p>${ended(p)}</p>` : p.taken ? `<p>${status(p, true)}</p>` : "",
+    ].join("");
+  };
+
+  return { head, title, goalList, goalTable, status, ended, card, offer, side, herActs, metAt };
+}

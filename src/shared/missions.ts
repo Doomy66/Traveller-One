@@ -35,6 +35,8 @@ export interface Goal {
   need?: number;
   have?: number;
   done?: string;
+  /** Screens only (missionplay.ts goalsNow): met by what is aboard, not yet handed over or reported. */
+  aboard?: boolean;
 }
 
 export type Want = "vessel" | "crew" | "cargo";

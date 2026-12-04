@@ -185,6 +185,10 @@ counter-espionage.
 - **Agreed** (**house rules**):
   - A crippled ship still has an owner. Bringing her in earns a **salvage award**, not ownership, paid by her
     owner or insurer. A wreck left by her owners (crew lost, nobody wanting her) is salvage as now.
+  - The award (the user's, 4 December 2026): her owners pay **5% of her value** for the ship brought in, and **5% of
+    her cargo's worth** for her cargo, wherever the patron didn't ask for them; paid on reporting, on top of the
+    patron's pay, late or not. The offer says what it would be. Her crew brought home aboard her, under our prize
+    crew, count as brought back.
   - A find is registered at the starport of the system it was found in, whoever's space it is, as salvage is
     now. Searching another power's space needs nothing more.
 

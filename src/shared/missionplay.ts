@@ -25,8 +25,8 @@ import { moraleDM } from "./payroll";
 import { dockedBase, type BaseKind } from "./bases";
 import { clearOf } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
-import { goalsEarned, successOf, hourNow, targetAt, type HerFault, type Rescue } from "./missions";
-import type { Patron } from "./patrons";
+import { goalsEarned, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
+import { lotMission, NOTHING_ABOARD, surveyName, type Patron } from "./patrons";
 import type { CrewMember } from "./crew";
 import type { CombatState } from "./combat/engine";
 
@@ -57,6 +57,21 @@ export const running = (g: GameState): Patron[] => (g.ship.patrons ?? []).filter
 export function jobOfContact(g: GameState, id: string): Patron | undefined {
   if (!id.startsWith("m|")) return undefined;
   return running(g).find((p) => id.startsWith(`m|${p.id}|`));
+}
+
+/**
+ * Why nobody aboard a lost ship (a search's, found) can answer a hail or hail us: her crew dead, frozen in the low
+ * berths, or only a beacon there. Null if someone can, or she isn't one.
+ */
+export function nobodyAboard(g: GameState, id: string): string | null {
+  const p = jobOfContact(g, id), r = p?.mission.rescue;
+  if (!p || !r?.found || id !== `m|${p.id}|w`) return null;
+  if (r.find === "bait") return "only an automatic beacon";
+  if (r.crewed) return null;
+  if (r.found.dead) return "her crew are lost";
+  if (r.find === "frozen" && r.crewOff === undefined) return "her crew are frozen in the low berths";
+  if (r.crewOff !== undefined) return "her crew are aboard us";
+  return null;
 }
 
 /** The power whose name a patron's pardon is in. */
@@ -196,9 +211,26 @@ export function springRival(g: GameState): { g: GameState; cause: string; seed: 
 export function fitToMove(r: Rescue, homeAt: string): string | null {
   const f = r.faults ?? [];
   if (f.some((x) => x.destroyed && (x.kind === "mdrive" || x.kind === "power"))) return "Her drive or power plant is destroyed: she can't be moved";
-  if (f.some((x) => x.kind === "mdrive" || x.kind === "power")) return "Repair her drive and power plant first (Engineering)";
+  const stuck = f.filter((x) => x.kind === "mdrive" || x.kind === "power").map((x) => `her ${HER_FAULT[x.kind]}`);
+  if (stuck.length) return `Repair ${stuck.join(" and ")} first (Engineering)`;
   if (homeAt !== r.at && f.some((x) => x.kind === "jdrive")) return "Home is a jump away: repair her jump drive first (Engineering)";
   return null;
+}
+
+/**
+ * Why we can't work on her now (take her crew or cargo off, repair her, put a prize crew aboard), or null: we must be
+ * stopped out in space in her system, or keeping station a kilometre off her (the chase's "close").
+ */
+export function besideBlock(g: GameState, p: Patron): string | null {
+  const r = p.mission.rescue;
+  if (!r) return "Not a search";
+  const where = `Alongside her in the ${r.atName} system, out in space`;
+  if (g.at !== r.at || g.ship.jump) return where;
+  if (g.ship.trip) {
+    if (!g.ship.trip.escort || g.ship.target?.id !== `m|${p.id}|w`) return "Under way";
+    return g.ship.chase?.stage === "close" ? null : "Close in on her first (Piloting)";
+  }
+  return g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed" ? where : null;
 }
 
 /** Take her crew aboard: staterooms, then low berths (a frozen crew stays frozen), then the hold as basic passengers. */
@@ -379,8 +411,10 @@ function deliveredNow(g: GameState, p: Patron, here: boolean): Patron {
   if (m.rescue) {
     const r = m.rescue;
     if (r.found && r.find !== "bait") q = tick(q, "found", r.found.date);
-    if (here && rescuedOf(g, p.id) > 0) q = tick(q, "crew", g.date);
-    if (here && has(() => true)) q = tick(q, "cargo", g.date);
+    // Her crew come home in our ship, or in her own (a prize crew sails her in, and those still aboard her come too).
+    const inHer = !!r.crewed && r.crewOff === undefined && !!r.found && !r.found.dead && !r.stripped;
+    if (here && (rescuedOf(g, p.id) > 0 || inHer)) q = tick(q, "crew", g.date);
+    if (here && (has(() => true) || (!!r.crewed && !r.cargoOff && !r.stripped && r.ship.cargo.length > 0))) q = tick(q, "cargo", g.date);
     if (here && r.crewed) q = tick(q, "vessel", g.date);
   }
   if (m.target) {
@@ -398,7 +432,64 @@ function deliveredNow(g: GameState, p: Patron, here: boolean): Patron {
 }
 
 /** The goals as they stand now (anything aboard counted as if handed over), for the screens. */
-export const goalsNow = (g: GameState, p: Patron) => deliveredNow(g, p, false).mission.goals ?? [];
+export function goalsNow(g: GameState, p: Patron): Goal[] {
+  const was = deliveredNow(g, p, false).mission.goals ?? [];
+  let q = deliveredNow(g, p, true);
+  // What's aboard for a delivery away from the patron (deliveriesHere), and a prize under our prize crew.
+  const t = p.mission.target;
+  if (t?.deliver) {
+    if (t.cargo && g.ship.hold.some((l) => l.kind === "goods" && l.mission === p.id)) q = tick(q, "cargo", g.date);
+    if (t.packetAboard) q = tick(q, "data", g.date);
+    if (t.person && captivesOf(g, p.id)) q = tick(q, "person", g.date);
+  }
+  if ((g.ship.prizes ?? []).some((x) => x.mission === p.id)) q = tick(q, "ship", g.date);
+  const met = (x?: Goal) => !!x?.done || (!!x?.need && (x.have ?? 0) >= x.need);
+  // Met only by what's aboard: shown as aboard, not done.
+  return (q.mission.goals ?? []).map((x) => {
+    const before = was.find((y) => y.id === x.id);
+    if (met(before) || (!met(x) && (x.have ?? 0) === (before?.have ?? 0))) return before ?? x;
+    const { done: _, ...rest } = x;
+    return { ...rest, ...(before?.done ? { done: before.done } : {}), aboard: true };
+  });
+}
+
+/**
+ * Every mission's goals as the screens show them (missionview.ts). The older jobs (patrons.ts) have one each, in the
+ * same shape: a survey's scan, a base hunt's base found, a delivery's cargo, passenger, data or pouch (aboard from
+ * the day it's taken until it's delivered).
+ */
+export function goalsOf(g: GameState, p: Patron): Goal[] {
+  const m = p.mission;
+  if (m.goals) return p.taken ? goalsNow(g, p) : m.goals;
+  const live = !!p.taken && !p.done, since = p.taken ?? g.date;
+  if (m.kind === "survey") {
+    const s = live ? (g.ship.scans ?? []).find((x) => x.seed === m.seed && x.ok && dayOf(x.date) >= dayOf(since)) : undefined;
+    return [{ id: "scan", text: `a Detailed Scan of ${surveyName(m)} (Sensors)`, pay: m.pay, ...(s ? { done: s.date } : {}) }];
+  }
+  if (m.kind === "hunt") {
+    const c = live ? (g.ship.corsairs ?? []).find((x) => x.at === m.to && dayOf(x.date) >= dayOf(since)) : undefined;
+    return [{ id: "base", text: `the suspected base in the ${m.toName} system found (a Detailed Scan finds it)`, pay: m.pay, ...(c ? { done: c.date } : {}) }];
+  }
+  const what = m.kind === "person" ? "the passenger" : m.kind === "data" ? "the data package" : m.kind === "courier" ? "the pouch, unopened," : `the ${m.tons} t`;
+  const aboard = live && (NOTHING_ABOARD.has(m.kind) || g.ship.hold.some((l) => lotMission(l) === p.id) || (g.ship.passengers ?? []).some((x) => x.mission === p.id));
+  return [{ id: "deliver", text: `${what} delivered to ${m.kind === "courier" ? "the naval base at " : ""}${m.toName}`, pay: m.pay, ...(aboard ? { aboard: true } : {}) }];
+}
+
+/** Every goal met (a lesser one aside, and nothing only aboard): all that's left is to hand it in. */
+export function missionComplete(g: GameState, p: Patron): boolean {
+  const gs = goalsOf(g, p).filter((x) => !x.part);
+  return gs.length > 0 && gs.every((x) => (!!x.done || (!!x.need && (x.have ?? 0) >= x.need)) && !x.aboard);
+}
+
+/**
+ * Where a mission is handed in: to the patron where they were met (the fuller missions by a Report button there,
+ * a survey or base hunt on arrival), or a delivery at its destination on arrival.
+ */
+export function handInOf(p: Patron): { at: string; name: string; station?: BaseKind; who?: string; onArrival: boolean } {
+  const m = p.mission;
+  if (m.goals || m.kind === "survey" || m.kind === "hunt") return { at: p.at, name: p.where, ...(p.station ? { station: p.station } : {}), who: p.who, onArrival: !m.goals };
+  return { at: m.to, name: m.toName, ...(m.kind === "courier" ? { station: "naval" as BaseKind } : {}), onArrival: true };
+}
 
 /**
  * Deliveries away from the patron (house rule, the user's): a target's cargo, data or person to the world named, a
@@ -425,6 +516,25 @@ export function deliveriesHere(g: GameState, here: World): { g: GameState; lines
   return lines.length ? { g: { ...g, ship: { ...g.ship, log: logged(g, ...lines) } }, lines, back } : null;
 }
 
+/** The share of what comes back unasked that her owners pay as a salvage award (house rule, 4 December 2026). */
+export const SALVAGE_SHARE = 0.05;
+
+/**
+ * A search and rescue's salvage award, paid by her owners or insurers on reporting (house rule): 5% of her value for
+ * the ship brought in where the patron wanted something else, and 5% of her cargo's worth where they didn't want it
+ * (in our hold, or still aboard her as she comes in).
+ */
+export function salvageAward(g: GameState, p: Patron): { ship: number; cargo: number } {
+  const r = p.mission.rescue;
+  if (!r || !r.found || p.mission.trap || r.find === "bait") return { ship: 0, cargo: 0 };
+  const r100 = (n: number) => Math.round(n / 100) * 100;
+  const ship = r.want !== "vessel" && r.crewed ? r100(r.ship.value * SALVAGE_SHARE) : 0;
+  const held = g.ship.hold.flatMap((l) => (l.kind === "goods" && l.mission === p.id ? [{ d66: l.d66, name: l.name, tons: l.tons }] : []));
+  const inHer = r.crewed && !r.cargoOff && !r.stripped ? r.ship.cargo : [];
+  const cargo = r.want !== "cargo" ? r100(cargoWorth([...held, ...inHer]) * SALVAGE_SHARE) : 0;
+  return { ship, cargo };
+}
+
 /**
  * Report a mission where the patron was met: paid for the goals met (nothing late, nothing for a trap), a pardon for
  * any success where one was offered, the patron a regular; complete failure ends it, and a naval patron's power
@@ -443,7 +553,13 @@ export function reportMission(g: GameState, id: string): { g: GameState; lines: 
   else if (how === "none") lines.push(`Reported to ${p.who}: nothing of the mission was done.`);
   else lines.push(`Reported to ${p.who}: ${how === "full" ? "the mission done" : "the mission done in part"}. Cr${earned.toLocaleString()} paid.`);
   const done = how === "full" && !late ? "paid" as const : how === "none" ? "failed" as const : late ? "late" as const : "partial" as const;
-  let next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + earned,
+  // Her owners' salvage award, whatever the patron pays (house rule).
+  const award = salvageAward(g, p0);
+  if (award.ship || award.cargo) {
+    const r = m.rescue!;
+    lines.push(`Her owners pay a salvage award: ${[award.ship ? `Cr${award.ship.toLocaleString()} for the ${r.ship.name} brought in` : "", award.cargo ? `Cr${award.cargo.toLocaleString()} for her cargo` : ""].filter(Boolean).join(", and ")}.`);
+  }
+  let next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + earned + award.ship + award.cargo,
     hold: g.ship.hold.filter((l) => !(l.kind === "goods" && l.mission === id)),
     passengers: (g.ship.passengers ?? []).filter((x) => x.mission !== id),
     patrons: (g.ship.patrons ?? []).map((x) => (x.id === id ? { ...p, done, paid: earned, until: addDays(g.date, 28) } : x)) } };
@@ -531,8 +647,13 @@ export function targetWhere(g: GameState, p: Patron): string {
 /** The worlds a running mission is about (to mark on the star map): the area, the lost ship's system, the deliveries. */
 export function missionWorlds(g: GameState): { at: string; why: string }[] {
   const out: { at: string; why: string }[] = [];
-  for (const p of running(g)) {
+  for (const p of (g.ship.patrons ?? []).filter((x) => x.taken && !x.done)) {
     const m = p.mission;
+    // Done, or a delivery with it aboard: where it's handed in.
+    const h = handInOf(p);
+    if (missionComplete(g, p) || (!m.goals && !h.who)) { out.push({ at: h.at, why: h.who ? `Report to ${h.who} at ${h.name}` : `Deliver to ${h.name} for ${p.who}` }); continue; }
+    if (m.kind === "survey") out.push({ at: m.to, why: `A Detailed Scan of ${surveyName(m)} for ${p.who}` });
+    if (m.kind === "hunt") out.push({ at: m.to, why: `Find the base in the ${m.toName} system for ${p.who}` });
     if (m.anti) for (const [i, a] of m.anti.area.entries()) out.push({ at: a, why: `Anti-piracy area: ${m.anti.areaNames[i]}` });
     if (m.rescue) out.push({ at: m.rescue.at, why: `Search: the ${m.rescue.ship.name}, ${m.rescue.where}` });
     if (m.target) {

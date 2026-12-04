@@ -118,6 +118,22 @@ export function clearFrom(system: StarSystem, bodies: readonly Body[], x: number
   };
 }
 
+/**
+ * A clear point as a place in open space. It is held to the body whose shadow it clears, a moon's giant rather than the
+ * moon (a moon goes round its giant, and a point held to it would swing back into the giant's shadow); clear of the
+ * star's as well, it is fixed in the system.
+ */
+export function clearSpot(c: Clear, bodies: readonly Body[]): Location {
+  const top = (b: Body): Body => (b.parent ? top(b.parent) : b);
+  // Clear of the star's too, it is fixed in the system: the star doesn't move, and a point held to a world close in
+  // swings round with it, back into the star's shadow by the time the ship gets there (Ficant, 140-1116). The
+  // star's shadow is far wider than any world's, so the world's own is left well behind either way.
+  const anchor = c.insideStar ? undefined : c.inside.map(top).sort((a, b) => b.shadowKm - a.shadowKm)[0];
+  // The place's body is the one its offset is from (positionOf).
+  if (anchor) { const at = centreOf(anchor); return { mode: "space", body: anchor.key, x: c.x, y: c.y, rel: { x: c.x - at.x, y: c.y - at.y } }; }
+  return { mode: "space", body: top(nearestBody(c.x, c.y, bodies).body).key, x: c.x, y: c.y };
+}
+
 /** Whether a point (AU) is inside any jump shadow: the star's or a body's (100 diameters). */
 export function inShadow(x: number, y: number, system: StarSystem, bodies: readonly Body[]): boolean {
   const px = x * AU_KM, py = y * AU_KM, starR = starShadowAu(system) * AU_KM;
@@ -148,9 +164,9 @@ export function positionOf(loc: Location, system: StarSystem, bodies: readonly B
   }
   if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) return { x: loc.x, y: loc.y };
   const at = bodyAt(loc, bodies);
-  // The highport is in orbit round the main world: docked there is where orbiting is. A base's station is out on its
-  // own orbit, further off (bodies.ts): docked there is where the station is.
-  const body = at.kind === "highport" && at.parent ? at.parent : at;
+  // Docked is where the station is: the highport on its own orbit round the main world, a base's further out
+  // (bodies.ts). It was the world's centre for the highport, so Piloting drew a ship docked there on the planet.
+  const body = at.kind === "highport" && at.parent && loc.mode !== "docked" ? at.parent : at;
   if (loc.mode === "clear") {
     const c = clearOf(system, bodies, body);
     return { x: c.x, y: c.y };

@@ -781,6 +781,21 @@ export function now(g: GameState): GameState {
  * Drop the tasks a test picks out (a plot being replaced, say), unfinished and with nothing to show
  * for them. If none are left, the clock moves on by the time they ran.
  */
+/**
+ * End a task here and now (lying in wait, lurk.ts): any fast-forward stopped, the task cut to the hours it has run, its
+ * log replaced by `log(ran)`, so it finishes at once with nothing more coming of it. Unchanged if it isn't running.
+ */
+export function endTaskNow(g: GameState, label: string, log: (ran: number) => string): GameState {
+  if (!g.ship.busy?.tasks.some((k) => k.label === label)) return g;
+  const g1 = stopFastForward(g, true), b = g1.ship.busy!, h = busyHours(b);
+  const tasks = b.tasks.map((k) => {
+    if (k.label !== label || k.startH + k.hours <= h) return k;
+    const ran = Math.max(0, h - k.startH);
+    return { ...k, hours: ran, log: log(ran) };
+  });
+  return { ...g1, ship: { ...g1.ship, busy: { ...b, tasks } } };
+}
+
 export function cancelTasks(g: GameState, drop: (t: Task) => boolean): GameState {
   const b = g.ship.busy;
   if (!b) return g;

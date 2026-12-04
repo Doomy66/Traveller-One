@@ -191,7 +191,9 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   let h = 2166136261;
   for (const ch of contact.id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   const seed = seedOf(g, h >>> 0);
-  const target = contactShip(contact, randomFrom(h >>> 0));
+  const found = contactShip(contact, randomFrom(h >>> 0));
+  // A mission's ship (missions.ts) fights under the name she was hunted by, not one off the pirates' own list.
+  const target = contact.id.startsWith("m|") ? { ...found, ship: { ...found.ship, name: contact.name } } : found;
   const choice = readShipChoice();
   const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   player.fuelTons = g.ship.fuel;

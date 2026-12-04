@@ -25,7 +25,8 @@ import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, applyFaults, overhauling } from "../shared/upkeep";
 import { marqueWait } from "../shared/marque";
 import { hoursText } from "../shared/rules";
-import { tasksLeft, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS, loanParked } from "../shared/game";
+import { LURKING } from "../shared/lurk";
+import { tasksLeft, endTaskNow, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS, loanParked } from "../shared/game";
 import { onGame, startState, sectorMissing, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, busyStations, NEW_GAME_KEY, GAME_KEY, type GameState } from "../shared/game";
 import { surfaceWorker } from "./world";
 import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
@@ -702,7 +703,9 @@ async function main(): Promise<void> {
       // Everything the ship is busy with, soonest done first, each with a fast-forward to its end. While one runs, the
       // stop button stands on those it skips through (up to the one picked); those after keep their fast-forward.
       if (g.ship.busy) {
+        // Lying in wait (lurk.ts) can be stopped outright: the clock stays where it has got to.
         body += tasksLeft(g.ship.busy).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
+          ${k.label === LURKING ? `<button type="button" id="lurkstop" class="lurkstop" title="Stop lying in wait">Stop</button>` : ""}
           ${ffing.busy && k.end <= (g.ship.busy!.ffUntil ?? Infinity) + 1e-6 ? stopBtn : `<button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
       }
       // The processor refining unrefined fuel, on its own: how long until it is all done, and a button to wait for it.
@@ -839,6 +842,7 @@ async function main(): Promise<void> {
       else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
       else if (btn.id === "paymortgage") { const next = payMortgage(latest); if (next) writeGame(next); }
       else if (btn.classList.contains("ffstop")) { stoppedHere(); writeGame(stopFastForward(latest, true)); }
+      else if (btn.id === "lurkstop") { stoppedHere(); writeGame(endTaskNow(latest, LURKING, (ran) => `${now(latest).date} Stopped lying in wait after ${Math.floor(ran)} h ${String(Math.round((ran % 1) * 60)).padStart(2, "0")} min: no ship had come within range.`)); }
       else if (btn.id === "hudx") writeGame(withHud(latest, [], true));
       else if (btn.id === "updnotes") window.traveller?.openUpdate?.("notes");
       else if (btn.id === "upddl") window.traveller?.openUpdate?.("download");

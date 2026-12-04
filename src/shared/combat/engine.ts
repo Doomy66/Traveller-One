@@ -1574,6 +1574,7 @@ function damage(s: CombatState, side: Side, dmg: number, severity: number, calle
   if (sh.hull <= 0) {
     say(s, side, `${side === "player" ? "Our" : "Their"} hull is gone: the ship is a wreck.`, undefined, "end");
     s.outcome = side === "player" ? "destroyed" : "pirates destroyed";
+    if (side === "pirate" && s.boarding?.by === "player") fightInTheDark(s);
   }
 }
 
@@ -2118,6 +2119,13 @@ function strandBoarders(s: CombatState, how: string, any = false): void {
  * stands for them (house reading): Superior Armour and Superior Weaponry (+1 each) against a ship with none.
  */
 function settleBoarding(s: CombatState): void {
+  const { by, atk, defence, party, held } = boardingDMs(s), dfn = s.ships[other(by)];
+  if (by === "player") { settleOurs(s, atk, defence, party, held); return; }
+  settleTheirs(s, atk, defence, dfn);
+}
+
+/** Both sides' DMs for the fight aboard now (Core p175, as above). */
+function boardingDMs(s: CombatState) {
   const b = s.boarding!, by: Side = b.by ?? "pirate", def: Side = other(by);
   const att = s.ships[by], dfn = s.ships[def];
   const party = by === "player" ? boardingParty(att) : { n: att.crew.fighters, hand: att.crew.boarders };
@@ -2140,7 +2148,12 @@ function settleBoarding(s: CombatState): void {
     { label: "no marines on duty", dm: (dfn.crew.marines ?? 0) === 0 ? -2 : 0 },
     { label: "the fight so far", dm: b.dm < 0 ? 2 : 0 },
   ];
-  if (by === "player") { settleOurs(s, atk, defence, party, held); return; }
+  return { by, atk, defence, party, held };
+}
+
+/** Their boarding of us settled (Core p175). */
+function settleTheirs(s: CombatState, atk: { label: string; dm: number }[], defence: { label: string; dm: number }[], dfn: CombatShip): void {
+  const b = s.boarding!;
   const us = dfn.crew;
   const a = check(s, "the boarders", "Boarding action", atk, 0), d = check(s, us.boarders.name, "Repel boarders", defence, 0);
   const diff = a.total - d.total;
@@ -2195,6 +2208,8 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
     const pacify = sum(roll(s, 2));
     say(s, "player", `Our boarders are in: ${pacify} rounds of fighting through her before she's ours.`, undefined, "end");
     woundOurs(s, party0, 1, "Fighting through her");
+    // In already: if the 1D wrecks her, there's no fight left to go on in the dark.
+    s.boarding = null;
     damage(s, "pirate", d6(s), 0, null);
     s.minutes += pacify * 6;
     if (!s.outcome) s.outcome = "taken";
@@ -2225,7 +2240,38 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
   const loss = diff !== 0 ? sum(roll(s, 2)) : 0;
   s.boarding = { ...b, rounds: d6(s), dm: diff };
   say(s, "both", `The fighting aboard her goes on${loss ? `, her hull taking ${loss} damage` : ""}: settled again in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`);
-  if (loss) damage(s, "pirate", loss, 0, null);
+  if (loss) {
+    // The book's 2D Hull for a fight going on (Core p175) can wreck her: said so, before the wreck's own line.
+    if (loss >= them.hull) say(s, "both", `The firefight in her corridors has torn the ${them.name} apart.`, undefined, "crit");
+    damage(s, "pirate", loss, 0, null);
+  }
+}
+
+/**
+ * Her hull gone with our boarders still aboard (house rule, the user's choice 2026-12-04: the rules don't say). A
+ * wreck has no power or life support (Core p171), but she is still docked to us, so the fight goes on in the dark
+ * until it's settled, the Core's table read again each 1D rounds as before (her hull past caring); then whoever of
+ * ours is left comes back across. 4+: her crew give in. -4 to -6: beaten back, D3 wounded. -7 or worse: 1D of them
+ * killed or captured, the rest back across (her crew can't follow from a dead ship).
+ */
+function fightInTheDark(s: CombatState): void {
+  const them = s.ships.pirate;
+  say(s, "both", `Our boarders are still aboard the wreck: the fight goes on in the dark, without power or air.`, undefined, "dock");
+  const party0 = ourPeople(s.ships.player, true);
+  for (let k = 0; k < 30 && s.boarding; k++) {
+    const b: Boarding = s.boarding;
+    s.minutes = Math.round((s.minutes + Math.max(1, b.rounds) * 6) * 10) / 10;
+    const { atk, defence, party } = boardingDMs(s);
+    const a = check(s, party.hand.name, "Boarding action (in the dark)", atk, 0), d = check(s, "her crew", "Repel boarders", defence, 0);
+    const diff = a.total - d.total;
+    say(s, "both", `In the dark aboard the ${them.name}: our boarders ${a.total} against her crew's ${d.total}.`, a);
+    if (diff >= 4) { say(s, "player", "Her crew give in; our boarders come back across.", undefined, "dock"); if (diff < 7) woundOurs(s, party0, 1, "The last of the fighting"); break; }
+    if (diff <= -7) { loseOurs(s, party0, d6(s), `killed or captured aboard the wreck of the ${them.name}`); say(s, "player", "The rest of our boarders get back across.", undefined, "dock"); break; }
+    if (diff <= -4) { woundOurs(s, party0, d3(s), "Falling back"); say(s, "player", "Our boarders are beaten back across the tube.", undefined, "dock"); break; }
+    s.boarding = { ...b, rounds: d6(s), dm: diff };
+    if (k === 29) say(s, "both", "The fighting dies away in the dark; our boarders come back across.", undefined, "dock");
+  }
+  s.boarding = null;
 }
 
 /** Whether a side is out of it: no hull, or no drive and no weapons. */

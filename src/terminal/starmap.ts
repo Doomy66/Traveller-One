@@ -25,6 +25,8 @@ export interface StarMapOptions {
   onSelect: (target: World | null, course: World[] | null) => void;
   /** Systems a mission is about (missionplay.ts missionWorlds), outlined in the mission colour. */
   marks?: () => readonly { at: string }[];
+  /** The corsair bases the ship has found (corsair.ts): a violet diamond after the starport letter. */
+  corsairs?: () => readonly { at: string }[];
 }
 
 export interface StarMap {
@@ -205,6 +207,8 @@ function heldBy(u: Universe, onScreen: readonly World[]): string {
 /** The map's key: what the colours, sizes and marks mean. Folds away; remembered per viewer. */
 /** The bases' marks (bases.ts): the navy's red star and the scouts' amber triangle, as on Piloting's map. */
 const BASE_INK = { naval: "#ff8a6b", scout: "#ffc96b" } as const;
+/** A found corsair base's: the violet diamond the Planet map marks it with (planetview.ts). */
+const CORSAIR_INK = "#c77dff";
 
 function mapKey(): HTMLElement {
   const KEY = "traveller1.starmapKey";
@@ -225,6 +229,7 @@ function mapKey(): HTMLElement {
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="9" cy="9" r="2" fill="#fff1c8"/><circle cx="15" cy="4" r="1.6" fill="rgba(200,220,255,0.75)"/></svg>`, "Small dot: gas giant to skim")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="9" r="2" fill="#fff1c8"/><text x="1" y="8" font-size="9" fill="${BASE_INK.naval}">★</text></svg>`, "Star, top left: naval base")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="7" r="2" fill="#fff1c8"/><text x="1" y="15" font-size="8" fill="${BASE_INK.scout}">▲</text></svg>`, "Triangle, bottom left: scout base")}
+        ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><text x="10" y="12" font-size="11" text-anchor="middle" fill="${CORSAIR_INK}">◆</text></svg>`, "Violet diamond after the starport letter: a corsair base we found")}
         ${row(swatch("ring", "rgba(255,190,80,0.9)"), "Amber zone")}
         ${row(swatch("ring", "rgba(255,80,80,0.95)"), "Red zone")}
         ${row(swatch("dash", "rgba(95,212,255,0.8)"), "Your jump range")}
@@ -472,6 +477,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
 
     // Systems.
     const labels = scale > 22;
+    const corsairs = new Set((opts.corsairs?.() ?? []).map((b) => b.at));
     for (const world of u.worlds) {
       const [x, y] = screenOf(world);
       if (x < -60 || y < -60 || x > w + 60 || y > h + 60) continue;
@@ -532,6 +538,13 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
         c.fillStyle = PORT_INK[p.starport] ?? "#9fb3c8";
         c.globalAlpha = near ? 1 : 0.75;
         c.fillText(p.starport, x + half + fs * 0.35, ty);
+        // A corsair base we found there: a violet diamond after the starport letter (the user's, 4 December 2026).
+        if (corsairs.has(world.at)) {
+          const after = x + half + fs * 0.35 + c.measureText(p.starport).width + fs * 0.3;
+          c.fillStyle = CORSAIR_INK;
+          c.font = `${fs}px Segoe UI Symbol, Segoe UI, sans-serif`;
+          c.fillText("◆", after, ty);
+        }
         c.globalAlpha = 1;
       }
     }
@@ -586,7 +599,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       // In the Political view, who holds it too.
       const holder = u.allegianceNames.get(s.allegiance) ?? (s.allegiance && !s.allegiance.startsWith("Na") ? s.allegiance : "Non-aligned");
       // And its bases by name: "Regina · Naval Base, Scout Base".
-      const named = basesAt(s).map((b) => b.title).join(", ");
+      const named = [...basesAt(s).map((b) => b.title), ...((opts.corsairs?.() ?? []).some((b) => b.at === s.at) ? ["a corsair base (found)"] : [])].join(", ");
       const text = (view === "political" ? `${s.name} (${holder})` : s.name) + (named ? ` · ${named}` : "");
       ctx.fillStyle = "#ffffff";
       ctx.fillText(text, x, y - 14);

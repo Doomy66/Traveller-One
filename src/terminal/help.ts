@@ -48,7 +48,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       and docking are Pilot checks: a bad landing at a port costs a hull point, and one in the wilds can do far worse.
       The wheel or the Zoom slider at the top right zooms the map.</p>
       <ul>
-        <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is.</li>
+        <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is. A jump can be made from inside a shadow, but at DM−4 to the engineer's check (Core p157), with a red warning first.</li>
         <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection. Until the
         search is over the ship can't leave and nothing comes off her: no goods sold, no freight, mail or passengers
         delivered, nothing moved in or out of hidden compartments. Refuelling, hiring and asking round carry on. A
@@ -97,7 +97,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         body has, and where else in the system there is fuel.</li>
         <li><b>Plot the jump.</b> The astrogator makes an Astrogation check, up to an hour. A good plot helps the
         jump.</li>
-        <li><b>Jump</b>, once clear of the jump shadows and with fuel enough. The engineer makes a check. Fail, and the
+        <li><b>Jump</b>, with fuel enough, best once clear of the jump shadows (inside one, DM−4). The engineer makes a check. Fail, and the
         ship may arrive days late, far from the target, or misjump. Unrefined fuel makes it harder.</li>
       </ol>
       <p>A jump takes a week, skipped through in about fifteen seconds (Settings can make you sit it out). Freight,
@@ -241,7 +241,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         radar only listens and sees less. Who she is takes her transponder, a hail, or a sensor check.</li>
         <li><b>Transponder:</b> switch it off to run dark. Nobody can name the ship, but no starport will clear her
         to dock or land.</li>
-        <li><b>Lie in wait</b> holds the ship where she is until a ship comes in range.</li>
+        <li><b>Lie in wait</b> holds the ship where she is until a ship comes in range. <b>Stop waiting</b> (here, or Stop on the bridge HUD) ends it where the clock has got to.</li>
         <li><b>Planet:</b> the world the ship is at (or the moon, or the gas giant): its map as PlanetHex draws it,
         what it is like, its profile digit by digit, and for a main world its starport, law and trade.</li>
         <li><b>Detailed scan:</b> on the Planet tab, within 50,000 km of a world but not landed. The sensor operator
@@ -255,7 +255,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         round the ship: drag to look, the wheel zooms, double-click looks ahead.</li>
         <li><b>In a fight</b> the clock holds, and each round you choose the crew's actions: manoeuvre, fire, react to
         incoming fire, repair, board, run or jump out. A boarding party can be wounded or killed, and any left aboard
-        the other ship when we jump, she gets away or she blows apart are lost. When it ends, stand down to see what
+        the other ship when we jump, she gets away or she blows apart are lost. The fighting aboard costs her hull,
+        and can wreck her: then it goes on in the dark until it's settled, and the boarders come back. When it ends, stand down to see what
         came of it. <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
         fight. Nothing that happens in it counts.</li>

@@ -90,7 +90,7 @@ export function trackOf(c: Contact, system: StarSystem, bodies: readonly Body[],
     const km = len(sub(b, a)), out = p.to.mode === "clear";
     const acc = Math.max(0.5, c.thrust || 1) * KMH2_PER_G;
     const R = km < LOCAL_KM ? p.period ?? 3 : out ? Math.sqrt((2 * km) / acc) : 2 * Math.sqrt(km / acc);
-    const f = p.once ? Math.max(0, Math.min(1, hour / R + (p.phase ?? 0))) : ((((hour / R + (p.phase ?? 0)) % 1) + 1) % 1);
+    const f = p.once ? Math.max(0, Math.min(1, p.t0 !== undefined ? (hour - p.t0) / R : hour / R + (p.phase ?? 0))) : ((((hour / R + (p.phase ?? 0)) % 1) + 1) % 1);
     const Ts = hour - f * R, d = sub(b, a), legs: Leg[] = [];
     if (out) legs.push({ t0: Ts, t1: Ts + R, p0: a, v0: [0, 0], a: [(2 * d[0]) / (R * R), (2 * d[1]) / (R * R)] });
     else {

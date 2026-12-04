@@ -295,6 +295,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
       ? `${s.salvos.find((v) => v.id === s.pending!.salvo)?.missiles ?? ""} missiles closing on us`
       : s.pending ? `Their ${s.ships.pirate.mounts.find((m) => m.id === s.pending!.mount)?.groups[s.pending.group ?? 0]?.label.toLowerCase() ?? "guns"} fires${s.pending.called ? `, aimed at our ${LOCATION_NAME[s.pending.called].toLowerCase()}` : ""}` : "";
     const who = s.pending ? `${incoming}: react?` : s.outcome ? "" : s.step === "hail" ? "They hail us" : s.order[s.acting] === "player" ? `${STEP_NAME[s.step]} step: our move` : `${STEP_NAME[s.step]} step: their move`;
+    // Done first (the user's, 4 December 2026), then the reactions and the step's actions.
     const groups = { react: acts.filter((a) => a.group === "react"), step: acts.filter((a) => a.group === "step"), always: acts.filter((a) => a.group === "always"), target: acts.filter((a) => a.group === "target") };
     const several = enemiesOf(s).length > 1;
     side.innerHTML = `<h2>Sensors <span class="red-alert">${s.training ? "Combat training" : "Red alert"}</span></h2>
@@ -302,8 +303,9 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
       ${s.outcome ? `<div class="event${["complied", "surrendered", "boarded", "destroyed"].includes(s.outcome) ? " court" : ""}"><p class="world"><b>${esc(outcomeText(s))}</b></p>${hushHtml(s)}<p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
       ${who ? `<h3>${esc(who)}</h3>` : ""}
       <div class="combat-actions">
+        ${acts.filter((a) => a.id === "done").map(button).join("")}
         ${groups.react.map(button).join("")}
-        ${groups.step.map(button).join("")}
+        ${groups.step.filter((a) => a.id !== "done").map(button).join("")}
         ${groups.target.length ? `<div class="always">${groups.target.map(button).join("")}</div>` : ""}
         ${groups.always.length ? `<div class="always">${groups.always.map(button).join("")}</div>` : ""}
       </div>

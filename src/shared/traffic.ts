@@ -160,7 +160,10 @@ export interface Contact {
       /** Her run happens once (a trader on her schedule: phase is then unwrapped, the run's start in units of its length), not over and over. */
       once?: boolean;
       /** Hours a run along the way takes, and where in it the ship was at hour 0: so it moves as game time passes. */
-      period?: number; phase?: number };
+      period?: number; phase?: number;
+      /** A run made once: the game hour it starts. Timed from this, not from the phase (a phase is in units of a run
+       * tens of thousands of runs from hour 0, so the least difference in the run's length moved her a long way). */
+      t0?: number };
 }
 
 /** The game hour, counted from the epoch, for the watch and transit progress. */
@@ -227,11 +230,10 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   };
   const kept = <L extends { body: string; mode: string }>(l: L, at: number): L => (l.mode === "clear" ? { ...l, rel: limitOf(l.body, at) } : l);
   // A ship placed round a body is that far above it, not from its centre: above the surface in orbit or skimming (a
-  // gas giant is tens of thousands of km across), round the highport's orbit when docked there.
-  const highport = bodies.find((b) => b.kind === "highport");
+  // gas giant is tens of thousands of km across). Docked, she is at the highport itself, her few km off it as given
+  // (positionOf puts "docked" at the station); she used to be spread round its whole orbit, far from the station.
   const lifted = (pl: Contact["place"]): Contact["place"] => {
-    if ("from" in pl || pl.mode === "clear") return pl;
-    if (pl.mode === "docked") return { ...pl, km: (highport?.orbitKm ?? 0) + pl.km };
+    if ("from" in pl || pl.mode === "clear" || pl.mode === "docked") return pl;
     const b = bodyByKey(bodies, pl.body) ?? (pl.body === "main" ? main : undefined);
     return b ? { ...pl, km: b.diameterKm / 2 + pl.km } : pl;
   };
@@ -281,7 +283,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       const trips = Math.max(1, Math.floor(life / trip)), slot = life / trips, k = Math.min(trips - 1, Math.floor((hours - start) / slot));
       // (A trip longer than her whole stay: already on her way, landing as it ends.)
       const leaves = trip > life ? end - trip : start + k * slot;
-      place = { from: k % 2 ? down : up, to: k % 2 ? up : down, along: 0, period: trip, phase: -leaves / trip, once: true };
+      place = { from: k % 2 ? down : up, to: k % 2 ? up : down, along: 0, period: trip, phase: -leaves / trip, t0: leaves, once: true };
       mission = k % 2 ? "ferrying up from the downport" : "ferrying to the downport"; thrust = spec.thrust;
     } else if (p < 0.3) {
       // Inbound from the jump limit, from somewhere on a route: in at the start of her stay, then at the port.
@@ -324,7 +326,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     if ("from" in place && runAt !== undefined) {
       const a = limitOf(main.key, start), km = Math.hypot(a.x, a.y) * AU_KM, run = runHours(km, thrust, place.to.mode === "clear");
       const from = runAt >= 0 && run <= life ? runAt : end - run;
-      place.phase = -from / run;
+      place.phase = -from / run; place.t0 = from;
     }
     out.push({ id, name, kind, tons: spec.tons, mission, thrust, transponder, place: lifted(place), tl: w.profile.tech });
   }
@@ -346,7 +348,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     // Her run timed from her schedule: phase unwrapped so the run is played once, from where she is now.
     if ("from" in place && place.once && f.runFrom !== undefined) {
       const a = limitOf(main.key, began), km = Math.hypot(a.x, a.y) * AU_KM, run = runHours(km, f.thrust, place.to.mode === "clear");
-      place.phase = f.runFrom / run - hours / run;
+      place.phase = f.runFrom / run - hours / run; place.t0 = hours - f.runFrom;
     }
     out.push({ id: f.id, name, kind: f.kind, tons: KINDS[f.kind].tons, mission: f.mission, thrust: f.thrust, transponder: f.transponder, place: lifted(place), fleet: f.fleet, tl: w.profile.tech });
   }
@@ -358,7 +360,9 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   const tg = g.ship.target;
   if (tg && tg.at === w.at) {
     const mine = out.filter((c) => c.id !== tg.id);
-    if (!(g.ship.gone ?? []).includes(tg.id) && trackState(tg.track, hours)) mine.push(targetContact(tg, hours));
+    // A mission's ship keeps her mission (the traffic's own contact had it).
+    const job = out.find((c) => c.id === tg.id)?.job ?? (g.ship.patrons ?? []).find((p) => tg.id.startsWith(`m|${p.id}|`))?.id;
+    if (!(g.ship.gone ?? []).includes(tg.id) && trackState(tg.track, hours)) mine.push({ ...targetContact(tg, hours), ...(job ? { job } : {}) });
     return mine;
   }
   return out;
@@ -396,7 +400,7 @@ function missionShips(g: GameState, w: World, bodies: readonly Body[], hours: nu
         else { place = { body: main.key, mode: berth.mode, km: high ? 40 : 2_000, bearing: 1 }; mission = high ? `docked at the highport, bound for ${next}` : `in orbit, bound for ${next}`; }
         if ("from" in place) {
           const run = hoursIn < inEnd ? runIn : runOut, from = hoursIn < inEnd ? s.arrive + (inEnd - runIn) : s.arrive + outStart;
-          place.phase = -from / run;
+          place.phase = -from / run; place.t0 = from;
         }
         out.push({ id: `m|${p.id}|t`, name: t.name, kind: t.kind, tons: t.tons, mission, thrust, transponder: t.kind !== "Unknown", place: lifted(place), tl: w.profile.tech, job: p.id });
       }
@@ -421,7 +425,7 @@ function missionShips(g: GameState, w: World, bodies: readonly Body[], hours: nu
           if (phase < 0.5) { place = { from: limit, to: orbit, along: 0, period: 30, phase: 0, once: true }; mission = `inbound to ${baseBody.name}`; }
           else { place = { from: orbit, to: limit, along: 0, period: 30, phase: 0, once: true }; mission = "outbound"; }
           const run = runHours(limitKm(start), 1, phase >= 0.5);
-          place.phase = -(phase < 0.5 ? start : start + life - run) / run;
+          place.t0 = phase < 0.5 ? start : start + life - run; place.phase = -place.t0 / run;
         } else if (phase < 0.6) {
           place = { body: main.key, mode: "clear", km: 3_000 + r() * 20_000, bearing: r() * Math.PI * 2 }; mission = "waiting at the jump limit"; thrust = 0;
         } else {
@@ -429,7 +433,7 @@ function missionShips(g: GameState, w: World, bodies: readonly Body[], hours: nu
           const orbit = { body: main.key, mode: "orbit" as Location["mode"] };
           place = { from: orbit, to: limit, along: 0, period: 30, phase: 0, once: true }; mission = `outbound for ${a.baseName}`;
           const run = runHours(limitKm(start), 1, true);
-          place.phase = -(start + life - run) / run;
+          place.t0 = start + life - run; place.phase = -place.t0 / run;
         }
         out.push({ id: `m|${p.id}|p${k}|${stay}`, name, kind: "Unknown", tons: 100, mission, thrust, transponder: false, place: lifted(place), tl: w.profile.tech, job: p.id });
       }
@@ -450,7 +454,7 @@ function missionShips(g: GameState, w: World, bodies: readonly Body[], hours: nu
       const rv = sr.rival;
       if (rv && sr.sweeps > rv.after && !rv.covered.includes(-2) && !(sr.found && sr.found.by === "us" && rv.kind !== "pirate")) {
         const k = rv.covered[rv.covered.length - 1] ?? (sr.her + 1) % sr.patches;
-        out.push({ id: `m|${p.id}|r`, name: rv.name, kind: rv.ship, tons: KINDS[rv.ship].tons, mission: sr.found?.by === "rival" ? `alongside the ${sr.ship.name}` : "searching", thrust: 0, transponder: rv.kind !== "pirate",
+        out.push({ id: `m|${p.id}|r`, name: rv.name, kind: rv.ship, tons: KINDS[rv.ship].tons, mission: sr.found?.by === "rival" ? `alongside the ${sr.ship.name}` : `searching for the ${sr.ship.name} too`, thrust: 0, transponder: rv.kind !== "pirate",
           place: { body: frame, mode: "space", km: 0, bearing: 0 }, track: still(frame, sr.found?.by === "rival" ? [at(sr.her)[0] + 2, at(sr.her)[1]] : at(k)), tl: w.profile.tech, job: p.id });
       }
     }
@@ -548,7 +552,7 @@ export function contactPosition(c: Contact, positionOf: (l: Location) => { x: nu
     const p = c.place;
     const a = positionOf(p.from as Location), b = positionOf(p.to as Location);
     const run = runOf(c, a, b);
-    const f = p.once ? Math.max(0, Math.min(1, (hours ?? 0) / run.hours + (p.phase ?? 0))) : (((((hours ?? 0) / run.hours + (p.phase ?? 0)) % 1) + 1) % 1);
+    const f = p.once ? Math.max(0, Math.min(1, p.t0 !== undefined ? ((hours ?? 0) - p.t0) / run.hours : (hours ?? 0) / run.hours + (p.phase ?? 0))) : (((((hours ?? 0) / run.hours + (p.phase ?? 0)) % 1) + 1) % 1);
     const s = hours !== undefined && p.period ? run.s(f) : p.along;
     return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s };
   }

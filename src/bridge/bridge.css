@@ -137,6 +137,9 @@ html, body {
 /* The stop button: the fast-forward button's own frame, with a small red square where its arrows were (the same size). */
 #where .ffstop .sq { display: inline-block; width: 9px; height: 9px; margin: 0 2px; background: #ff5a4f; border-radius: 1px; vertical-align: -1px; }
 #where .ffstop:hover { background: rgba(255, 90, 79, 0.18); }
+/* Stop lying in wait (lurk.ts): ends it where the clock has got to. */
+#where .lurkstop { margin-left: 6px; padding: 1px 8px; border: 1px solid #ff5a4f; border-radius: 3px; background: rgba(255, 90, 79, 0.12); color: #ff8a7a; font: 600 11px "Segoe UI", system-ui, sans-serif; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; pointer-events: auto; }
+#where .lurkstop:hover { background: rgba(255, 90, 79, 0.3); }
 
 /* Marker over the destination ahead while under way. */
 #target { position: fixed; pointer-events: none; transform: translate(-50%, -50%); }
