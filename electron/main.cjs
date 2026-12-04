@@ -1,7 +1,7 @@
 // Electron main process: the bridge on the primary monitor, the terminal on
 // the second one if there is one. With one monitor the bridge shows the
 // terminal over itself instead (handled in the page).
-const { app, BrowserWindow, screen, ipcMain, dialog, shell } = require("electron");
+const { app, BrowserWindow, screen, ipcMain, dialog, shell, net } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { universePath } = require("./universe-path.cjs");
@@ -154,6 +154,41 @@ ipcMain.handle("has-second-screen", () => secondDisplay() !== undefined);
 // The sister apps, opened in the player's own browser (where their file pickers work): only these, by name.
 const APPS = { planethex: "https://doomy66.github.io/PlanetHex/", chargen: "https://doomy66.github.io/Traveller-Char-Gen/" };
 ipcMain.on("open-app", (_e, which) => { if (Object.hasOwn(APPS, which)) void shell.openExternal(APPS[which]); });
+
+// A later release (Settings, Updates): GitHub asked once at start-up for its latest release of the game. Installed or
+// run from source, the version here is package.json's; TRAVELLER_UPDATE_TEST=<version> asks from source too, as if
+// this were that version. The links opened are made here, from the release's number, never taken from the reply.
+const RELEASES = "https://github.com/Doomy66/Traveller-One/releases";
+/** @type {{ notes: string, download: string } | null} */ let update = null;
+const newer = (a, b) => {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+};
+ipcMain.handle("check-update", async () => {
+  const test = process.env.TRAVELLER_UPDATE_TEST;
+  if (!app.isPackaged && !test) return null;
+  const current = test && /^\d+\.\d+\.\d+$/.test(test) ? test : app.getVersion();
+  try {
+    const r = await net.fetch("https://api.github.com/repos/Doomy66/Traveller-One/releases/latest",
+      { headers: { Accept: "application/vnd.github+json", "User-Agent": "TravellerOne" }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return null;
+    const rel = await r.json();
+    const version = String(rel.tag_name ?? "").replace(/^v/, "");
+    if (!/^\d+\.\d+\.\d+$/.test(version) || !newer(version, current)) return null;
+    // The portable .exe (electron-builder sets PORTABLE_EXECUTABLE_FILE) is replaced by the new one; installed, the installer.
+    const portable = !!process.env.PORTABLE_EXECUTABLE_FILE;
+    const file = `TravellerOne-${portable ? "Portable" : "Setup"}-${version}.exe`;
+    const notes = `${RELEASES}/tag/v${version}`;
+    const has = Array.isArray(rel.assets) && rel.assets.some((a) => a && a.name === file);
+    update = { notes, download: has ? `${RELEASES}/download/v${version}/${file}` : notes };
+    return { version, current, portable };
+  } catch {
+    // Offline, GitHub slow or refusing: nothing to say.
+    return null;
+  }
+});
+ipcMain.on("open-update", (_e, which) => { if (update && (which === "notes" || which === "download")) void shell.openExternal(update[which]); });
 
 // Saved games: files the player keeps, in Documents\TravellerOne unless they choose elsewhere.
 const savesFolder = () => path.join(app.getPath("documents"), "TravellerOne");

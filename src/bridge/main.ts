@@ -4,7 +4,7 @@ import { rumourHud } from "../shared/patrons";
 import { bodiesFor } from "../shared/bases";
 import { gameNow } from "../shared/clock";
 import { kmText } from "../shared/distance";
-import { STATIONS, station, type StationId } from "../shared/stations";
+import { STATIONS, station, type StationId, type UpdateInfo } from "../shared/stations";
 import { LAYOUTS } from "./layouts";
 import { bridgeOf } from "../shared/bridges";
 import { buildSpace } from "./space";
@@ -40,6 +40,8 @@ import { plainRolls } from "../shared/plainroll";
 
 /** The Settings tab's "Show the rolls on the HUD": off, the HUD gives each check's outcome without its dice. */
 let hudRolls = readSettings().hudRolls;
+/** A later release on GitHub, found at start-up (Settings, Updates): on the HUD until dismissed. */
+let update: UpdateInfo | null = null;
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
 const hud = document.getElementById("hud")!;
@@ -795,7 +797,12 @@ async function main(): Promise<void> {
       const pauseBar = fighting ? `<div class="pausebar on"><b>Clock held</b> six minutes a round, round ${fight.round || 1}</div>`
         : paused ? `<div class="pausebar on"><b>Paused</b>
         <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button></div>` : "";
-      const html = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${pauseBar}${body}`;
+      // A later release: its notes and the download for this copy, the installer or the portable .exe.
+      const upd = update ? `<div class="update">TravellerOne ${update.version} is out (this is ${update.current})
+        <button type="button" id="updnotes" title="The release notes, in your browser">Release notes</button>
+        <button type="button" id="upddl" title="${update.portable ? "The new portable .exe, in your browser: run it in place of this one" : "The new installer, in your browser: close the game, then run it to upgrade"}">${update.portable ? "Download" : "Download installer"}</button>
+        <button type="button" id="updx" title="Not now">&#x2715;</button></div>` : "";
+      const html = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${pauseBar}${upd}${body}`;
       if (html !== shownHud) { patchHud(html); shownHud = html; }
       where.hidden = false;
       // New lines in the notes box: show its foot, now the HUD is laid out (a hidden box has no height to scroll).
@@ -832,6 +839,9 @@ async function main(): Promise<void> {
       else if (btn.id === "paymortgage") { const next = payMortgage(latest); if (next) writeGame(next); }
       else if (btn.classList.contains("ffstop")) { stoppedHere(); writeGame(stopFastForward(latest, true)); }
       else if (btn.id === "hudx") writeGame(withHud(latest, [], true));
+      else if (btn.id === "updnotes") window.traveller?.openUpdate?.("notes");
+      else if (btn.id === "upddl") window.traveller?.openUpdate?.("download");
+      else if (btn.id === "updx") { update = null; showWhere(latest); }
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
       else if (btn.id === "ff") fastForward();
       else if (btn.id === "ffrefine") {
@@ -925,6 +935,8 @@ async function main(): Promise<void> {
     onGame((g) => { if (g.ship.crewSeed !== crewSeed) { crewSeed = g.ship.crewSeed; void seatAll(storedCrew(crewSeed)); showLeds(g); } });
     window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) { void seatAll(storedCrew(latest.ship.crewSeed)); showLeds(latest); } });
     watchTrips(() => latest, showWhere);
+    // A later release on GitHub (Settings, Updates): asked once, here at start-up; shown at once, paused or not.
+    if (readSettings().checkUpdates) void window.traveller?.checkUpdate?.().then((found) => { if (found) { update = found; showWhere(latest); } }).catch(() => {});
     // Test hook: change the game state as if a terminal had (capture script).
     (window as unknown as { __setGame: (g: GameState) => void }).__setGame = writeGame;
   }).catch((err) => {

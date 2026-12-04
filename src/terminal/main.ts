@@ -4880,6 +4880,9 @@ function settingsPanel(): () => void {
     <fieldset><legend>The HUD</legend>
       ${check("hudRolls", "Show the rolls on the HUD", "on: each check's dice, DMs and Effect; off: just what came of it (success or failure, and what happened). The log keeps the rolls either way")}
     </fieldset>
+    <fieldset><legend>Updates</legend>
+      ${check("checkUpdates", "Check for a new version at start-up", "on: when the game starts it asks GitHub for the latest release, and if it is newer the HUD says so, with its release notes and the download; off: the only thing the game fetches is a sector you choose")}
+    </fieldset>
     <fieldset><legend>Manoeuvres</legend>
       ${check("fastManoeuvres", "Fast-forward manoeuvres", "on: every trip fast-forwards as it starts, a trip across the system in about four seconds and docking, landing or lifting off in about twenty; off: they play in real time until you press the HUD's fast-forward or F. The clock moves on by the whole time either way")}
     </fieldset>

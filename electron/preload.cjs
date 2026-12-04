@@ -15,4 +15,7 @@ contextBridge.exposeInMainWorld("traveller", {
   loadGame: () => ipcRenderer.invoke("load-game"),
   // Open PlanetHex or CharGen in the system's browser.
   openApp: (which) => ipcRenderer.send("open-app", which),
+  // A later release on GitHub, asked for at start-up (null if none, or offline); its release notes or download opened.
+  checkUpdate: () => ipcRenderer.invoke("check-update"),
+  openUpdate: (which) => ipcRenderer.send("open-update", which),
 });

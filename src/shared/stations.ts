@@ -41,7 +41,14 @@ export interface TravellerBridge {
   loadGame(): Promise<{ path: string; text: string } | null>;
   /** Open PlanetHex or CharGen in the system's browser (an app started before this was added hasn't it). */
   openApp?(which: SisterApp): void;
+  /** A later release of the game on GitHub, asked for once (null: none, offline, or run from source). */
+  checkUpdate?(): Promise<UpdateInfo | null>;
+  /** Open the later release's notes, or the download for this copy (installer or portable), in the system's browser. */
+  openUpdate?(which: "notes" | "download"): void;
 }
+
+/** A later release than this copy: its version, this copy's, and whether this copy is the portable .exe. */
+export interface UpdateInfo { version: string; current: string; portable: boolean }
 
 /** The sister apps the game is built on, published on GitHub Pages. */
 export const SISTER_APPS = {

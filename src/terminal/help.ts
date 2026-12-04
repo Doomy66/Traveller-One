@@ -279,7 +279,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "settings", title: "Settings", html: `
       <p><b>Preferences:</b> graphics, the bridge layout, how the crew are shown, the Jump Space style, fast-forwarding
       trips and jumps, the terminal window, automatic payments, pooling the crew's benefits, lenient courts, and
-      whether the notices show the dice. A new game starts at medium graphics, with bills paid automatically and
+      whether the notices show the dice, and checking for a new version. A new game starts at medium graphics, with bills paid automatically and
       lenient courts.</p>
       <p><b>The game:</b> save, load or start a game, and change the ship and its quirks, the date and place, and the
       money. <b>About</b> says what the game is, with links to the project and its sister apps.</p>
@@ -298,7 +298,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Open PlanetHex</b> opens it in your browser, to work on the sector's worlds. Notes saved there show
         after a detailed scan.</li>
       </ul>
-      <p>If a new map has no world where the ship is, she is put by the nearest one, and Where can move her.</p>`,
+      <p>If a new map has no world where the ship is, she is put by the nearest one, and Where can move her.</p>
+      <p><b>New versions.</b> At start-up the game asks GitHub for its latest release. If there is a newer one, the
+      HUD says so, with <b>Release notes</b> and the download for your copy: the installer (close the game, then run
+      it) or the portable <code>.exe</code> (use it in place of this one). Your save is kept either way. &#x2715; puts
+      the notice away until the next start, and <b>Check for a new version at start-up</b> stops the asking.</p>`,
   },
   {
     id: "keys", title: "Keys", html: `

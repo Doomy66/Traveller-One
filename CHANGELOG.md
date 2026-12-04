@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A new version announced**: at start-up the game asks GitHub for its latest
+  release, and if it is newer the HUD says so, with buttons for the release
+  notes and the download for this copy, the installer or the portable `.exe`.
+  Settings, Updates, turns the asking off.
+
 ## 1.1.2, 2026-12-03
 
 - **Assess skills**, by the Crew heading in Admin: every skill aboard, each
