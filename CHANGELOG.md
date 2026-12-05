@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1, 2026-12-05
 
 - **Missions two jumps away are two jumps by course**, not by a straight line on
   the map: a world two jump-3s off with nothing to stop at between could be four
