@@ -135,6 +135,23 @@ export function plotCourse(u: Universe, a: World, b: World, jump: number): World
   return null;
 }
 
+/**
+ * The worlds a course reaches from `a` in at most `jumps` jumps of `jump` parsecs, each with the fewest jumps it
+ * takes (`a` itself 0). Missions and patrons offer work by this, not by a straight line: two jump-3s on the map can be
+ * four jumps when there is nothing to stop at between.
+ */
+export function jumpsFrom(u: Universe, a: World, jump: number, jumps: number): Map<World, number> {
+  const hops = new Map<World, number>([[a, 0]]);
+  const near = neighbours(u, jump);
+  let frontier = [a];
+  for (let n = 1; n <= jumps && frontier.length; n++) {
+    const next: World[] = [];
+    for (const w of frontier) for (const x of near.get(w) ?? []) if (!hops.has(x)) { hops.set(x, n); next.push(x); }
+    frontier = next;
+  }
+  return hops;
+}
+
 /** Where the terminal keeps the system picked in Astrogation (no course plotted yet), for the bridge to read. */
 export const ROUTE_TARGET_KEY = "traveller1.astroTarget";
 

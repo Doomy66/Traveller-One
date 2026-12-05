@@ -17,6 +17,7 @@ import { hasHiddenBase } from "./corsair";
 import { authorityOf } from "./law";
 import { bodiesFor } from "./bases";
 import { SHIP } from "./ship";
+import { jumpsFrom } from "./route";
 import type { ContactKind } from "./traffic";
 import { kindValue, kindTons } from "./combat/targets";
 
@@ -267,9 +268,9 @@ function cargoOf(d: Dice, tons: number, illegal: boolean): Cargo[] {
 /** Cr at base prices. */
 export const cargoWorth = (c: readonly Cargo[]) => c.reduce((t, x) => t + (GOODS.find((y) => y.d66 === x.d66)?.base ?? 0) * x.tons, 0);
 
-/** Worlds within `jumps` of here at the ship's jump (here first). */
+/** Worlds a course reaches in `jumps` of the ship's jump (here first), by the fewest jumps, not a straight line. */
 const within = (u: Universe, here: World, jumps: number, f: (w: World) => boolean = () => true) =>
-  u.worlds.filter((w) => parsecs(here, w) <= Math.max(1, SHIP.jump) * jumps && f(w)).sort((a, b) => parsecs(here, a) - parsecs(here, b));
+  [...jumpsFrom(u, here, Math.max(1, SHIP.jump), jumps).keys()].filter(f).sort((a, b) => parsecs(here, a) - parsecs(here, b));
 
 /** Who the patron is to the report: where it is reported (the place they were met). */
 const backText = (here: World, who: Offerer) => (who.station ? `the ${who.station} base at ${here.name}` : here.name);
@@ -316,7 +317,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
   if (want === "crew") goals.push({ id: "crew", text: `her crew brought back to ${backText(here, who)}`, pay: round100(d.roll(3) * 10_000) });
   if (want === "cargo") goals.push({ id: "cargo", text: `her cargo (${cargo.reduce((t, x) => t + x.tons, 0)} t) brought back to ${backText(here, who)}`, pay: round100(worth / 4) });
   if (want === "vessel") goals.push({ id: "vessel", text: `the ${name} brought in to ${backText(here, who)}`, pay: round100(value / 10) });
-  const jumps = Math.ceil(parsecs(here, w) / Math.max(1, SHIP.jump));
+  const jumps = jumpsFrom(u, here, Math.max(1, SHIP.jump), 2).get(w) ?? 2;
   const days = Math.max(21, jumps * 20 + 14);
   const whose = want === "crew" ? "Her crew are what matter" : want === "cargo" ? "Her cargo is what matters" : "The ship herself is what matters";
   const brief = `The ${kind} ${name} went missing ${lostDays} days ago in the ${w.name} system, last heard ${where}. ${whose}. ${rival ? "Others may be looking for her too. " : ""}Search the area (Piloting) once there.`;

@@ -242,6 +242,8 @@ export interface CombatShip {
   down?: string[];
   /** Ours lost in a boarding fight (killed, or captured and gone with her): they leave the crew after the fight. */
   lost?: string[];
+  /** Ours across with a boarding party that had no marines: their posts here passed to others until they're back. */
+  away?: string[];
   /** Further results of hits, for after the fight: fuel and cargo lost (fractions), people hurt. */
   fuelLost: number;
   /** Fuel aboard when the fight began, tons (the player's ship): leaks are counted in tons (Core p170). */

@@ -13,7 +13,7 @@ import { parsecs } from "../shared/universe";
 import { plotCourse, plotFuelledCourse, type FuelPlan } from "../shared/route";
 import { allLanes } from "../shared/lanes";
 import { politiesOf } from "./polities";
-import { basesAt } from "../shared/bases";
+import { basesAt, BASE_MARK } from "../shared/bases";
 export { plotCourse, plotFuelledCourse, type FuelPlan };
 import { subsectorLetter } from "@planethex/location";
 
@@ -206,7 +206,7 @@ function heldBy(u: Universe, onScreen: readonly World[]): string {
 
 /** The map's key: what the colours, sizes and marks mean. Folds away; remembered per viewer. */
 /** The bases' marks (bases.ts): the navy's red star and the scouts' amber triangle, as on Piloting's map. */
-const BASE_INK = { naval: "#ff8a6b", scout: "#ffc96b" } as const;
+const BASE_INK = { naval: BASE_MARK.naval.ink, scout: BASE_MARK.scout.ink } as const;
 /** A found corsair base's: the violet diamond the Planet map marks it with (planetview.ts). */
 const CORSAIR_INK = "#c77dff";
 

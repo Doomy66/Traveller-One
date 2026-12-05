@@ -6,6 +6,8 @@
  *   and a world's own law bans more (tables.ts LOCAL_BANS: Advanced Weapons
  *   are military weapons, banned at Law Level 3). Where a good is banned it
  *   can't be bought or sold on the open market, only on the black market.
+ *   At Law Level 0 nothing is banned: the open market buys the illegal goods
+ *   there (the user's ruling, 5 December 2026), though it never sells them.
  * - A black market is found at a starport on a world of Law Level 1 or more:
  *   an Average (8+) Streetwise check (EDU or SOC), 1D days of asking around.
  *   Or a fixer is hired: Streetwise 2D/3, DM+2 to the deal for knowing the

@@ -38,6 +38,7 @@ import { hasHiddenBase } from "./corsair";
 import { authorityOf, POWERS } from "./law";
 import { dockedBase, hasNavalBase, bodiesFor, type BaseKind } from "./bases";
 import { SHIP } from "./ship";
+import { jumpsFrom } from "./route";
 import { bestHand, chance, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
 import { newMission, officialOf, targetAt, hourNow, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
@@ -338,8 +339,9 @@ export function patronAt(u: Universe, g: GameState, here: World, seed: string, s
   }
   m ??= MISSIONS[31]!;
   const reach = Math.max(1, SHIP.jump);
-  const far = m.kind === "survey" ? reach * 2 : reach;
-  const dests = u.worlds.filter((w) => w !== here && parsecs(here, w) <= far && (m!.kind === "survey" || canTrade(w)));
+  // By course, not a straight line: two jump-3s on the map can be four jumps with nothing between (route.ts jumpsFrom).
+  const inReach = jumpsFrom(u, here, reach, m.kind === "survey" ? 2 : 1);
+  const dests = u.worlds.filter((w) => w !== here && inReach.has(w) && (m!.kind === "survey" || canTrade(w)));
   if (!dests.length) return null;
   const routed = onRoute(d, here, route, (w) => w !== here && (m!.kind === "survey" || canTrade(w)));
   const to = routed?.w ?? pick(d, dests), pc = Math.max(1, parsecs(here, to));
@@ -379,7 +381,8 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
   const found = new Set((g.ship.corsairs ?? []).map((c) => c.at));
   const roll = d.d6();
   let mission: Mission | null = null;
-  const bases = u.worlds.filter((w) => w !== here && hasNavalBase(w) && parsecs(here, w) <= reach * 2);
+  const twoJumps = jumpsFrom(u, here, reach, 2);
+  const bases = u.worlds.filter((w) => w !== here && hasNavalBase(w) && twoJumps.has(w));
   const ours = bases.filter((w) => authorityOf(w).id === navy);
   const suspects = u.worlds.filter((w) => w !== here && parsecs(here, w) <= 4 && hasHiddenBase(w) && !found.has(w.at));
   if (roll <= 2 && bases.length) {
@@ -402,7 +405,7 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
     if (nm) return patronFor(nm, { seed, here, g, who, title, roll: 0, station: "naval" });
   }
   if (!mission) {
-    const far = u.worlds.filter((w) => w !== here && parsecs(here, w) <= reach * 2);
+    const far = u.worlds.filter((w) => w !== here && twoJumps.has(w));
     if (!far.length) return null;
     const routed = onRoute(d, here, route, (w) => w !== here);
     const to = routed?.w ?? pick(d, far);

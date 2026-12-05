@@ -147,7 +147,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         and half of a patron's jobs go to a stop on it; one several jumps off pays a jump at a time.</li>
         <li><b>The black market</b>, also on Contacts: send crew to find a supplier, or hire a fixer. The contact
         stays 28 days, deals in what is banned here, and knows which officials can be bought (see The law). Hide
-        contraband in concealed compartments, if the ship has them.</li>
+        contraband in concealed compartments, if the ship has them. A world of Law Level 0 bans nothing and has no
+        black market: its open market buys the Imperium's illegal goods, though it never sells them.</li>
       </ul>`,
   },
   {
@@ -155,7 +156,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ul>
         <li><b>Where they come from:</b> a patron met asking round (Comms, Contacts) may offer more than a cargo to
         carry: a search and rescue, a ship to intercept, or pirates to stop. A naval base's Naval Intelligence offers
-        anti-piracy work; a scout base's Scout Service searches for lost ships. Contacts lists them in group boxes:
+        anti-piracy work; a scout base's Scout Service searches for lost ships. A contact met at a base has its
+        mark from the star map after their name: a red ★ for a naval base, an amber ▲ for a scout base. Contacts lists them in group boxes:
         Asking round, Missions (those taken), Offers, Rumours and the Black market. Pick a mission or an offer for
         it in full on the right: the briefing, each goal and what it pays, and its places (click one to open it in
         Astrogation).</li>
@@ -254,7 +256,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Traffic</b> lists the ships coming and going in the system. <b>Observation port</b> is the view all
         round the ship: drag to look, the wheel zooms, double-click looks ahead.</li>
         <li><b>In a fight</b> the clock holds, and each round you choose the crew's actions: manoeuvre, fire, react to
-        incoming fire, repair, board, run or jump out. A boarding party can be wounded or killed, and any left aboard
+        incoming fire, repair, board, run or jump out. The marines board, or the marines and the gunners who can fight,
+        who add to the numbers; with no marines, everyone who can fight goes and the posts they leave pass to whoever
+        stays until they're back. A gunner across leaves the guns firing at DM−2. A boarding party can be wounded or killed, and any left aboard
         the other ship when we jump, she gets away or she blows apart are lost. The fighting aboard costs her hull,
         and can wreck her: then it goes on in the dark until it's settled, and the boarders come back. When it ends, stand down to see what
         came of it. <b>Last fight</b> keeps the most recent fight's log.</li>

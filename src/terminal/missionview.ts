@@ -21,8 +21,14 @@ import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as mi
 import { goalsOf, handInOf, missionComplete, reportHere, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
 import { powerName, prizeCrewFrom } from "../shared/marque";
 import type { CrewMember } from "../shared/crew";
-import { basesAt } from "../shared/bases";
+import { basesAt, BASE_MARK, type BaseKind } from "../shared/bases";
 import type { World } from "../shared/universe";
+
+/** A contact met at a naval or scout base: the base's mark from the star map after their name, its kind on hover. */
+export const baseMark = (station: BaseKind | undefined): string => {
+  const b = station ? BASE_MARK[station] : undefined;
+  return b ? ` <span class="base-mark" style="color:${b.ink}" title="Met at a ${b.name}">${b.glyph}</span>` : "";
+};
 
 export interface MissionContext {
   g: GameState;
@@ -95,7 +101,7 @@ export function missionViews(c: MissionContext) {
     const w = c.world?.(p.at), base = w ? basesAt(w).find((b) => b.kind === p.station) : undefined;
     return `the ${p.where} ${base?.title ?? (p.station === "naval" ? "Naval Base" : "Scout Base")}`;
   };
-  const head = (p: Patron) => `<b>${esc(p.who)}</b><span class="m">${esc(p.title)}${p.mission.official ? `, an official of ${esc(powerName(p.mission.official))}` : ""}${p.regular ? ", a regular" : ""}; met at ${esc(metAt(p))} on ${p.met}</span>`;
+  const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p.station)}</b><span class="m">${esc(p.title)}${p.mission.official ? `, an official of ${esc(powerName(p.mission.official))}` : ""}${p.regular ? ", a regular" : ""}; met at ${esc(metAt(p))} on ${p.met}</span>`;
   const title = (p: Patron) => { const m = p.mission;
     return `${esc(m.text)}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.days} days, ${m.goals ? `up to ${cr(goalsPay(m))}` : `for ${cr(m.pay)}`}${m.pardon ? ", and a pardon" : ""}`; };
   /** Every goal met (a lesser one aside, and nothing only aboard): all that's left is to hand it in. */

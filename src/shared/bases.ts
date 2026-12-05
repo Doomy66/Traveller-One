@@ -30,6 +30,12 @@ export const BASE_KINDS: readonly BaseKind[] = ["naval", "scout"];
 /** A base at a world: its kind, the published letter it stands for, and what it is called. */
 export interface Base { kind: BaseKind; letter: string; title: string }
 
+/** Each kind's mark, as Astrogation's star map draws it, and beside a contact met at one (Comms, Contacts). */
+export const BASE_MARK: Record<BaseKind, { glyph: string; ink: string; name: string }> = {
+  naval: { glyph: "★", ink: "#ff8a6b", name: "naval base" },
+  scout: { glyph: "▲", ink: "#ffc96b", name: "scout base" },
+};
+
 /** The published letters that are a station of each kind, best first, and what each is called. */
 const STATIONS: Record<BaseKind, [string, string][]> = {
   naval: [["D", "Naval Depot"], ["N", "Naval Base"], ["K", "Naval Base"], ["T", "Tlaukhu Base"], ["R", "Clan Base"]],

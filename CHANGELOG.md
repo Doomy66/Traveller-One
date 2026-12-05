@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Missions two jumps away are two jumps by course**, not by a straight line on
+  the map: a world two jump-3s off with nothing to stop at between could be four
+  jumps, and its time limit couldn't be met. Searches, surveys, naval dispatches
+  and reconnaissance all count jumps the way Astrogation plots them.
+- **Illegal goods sell openly at Law Level 0**: such a world bans nothing and
+  has no black market, so its open market now buys them (it still never sells
+  them). Before, they couldn't be sold there at all, though Comms said anything
+  would sell. The price guide counts those worlds too.
+- **Gunners can board with the marines**: a second boarding action sends the
+  gunners who can fight across with the marines. They add to the numbers (more
+  than hers DM+1, twice hers DM+3); the skill DM stays the marines' leader's.
+  The guns they leave fire at DM−2 until they're back. With no marines aboard,
+  everyone who can fight goes, as before, but now leaves their posts to whoever
+  stays, and takes them back on returning. Wounds fall on those who went.
+- **A contact met at a base shows it**: the star map's red ★ after the name
+  for a naval base, the amber ▲ for a scout base, in Comms, Contacts.
+
 ## 1.2.0, 2026-12-04
 
 - **Missions**, from the Core Rulebook's Random Mission table, alongside the

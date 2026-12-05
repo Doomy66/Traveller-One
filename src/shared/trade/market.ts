@@ -202,8 +202,9 @@ export function marketOf(w: World, period: number, bought: Record<string, number
   const codes = codesOf(w);
   const at = base ? port : w.at;
   const count = new Map<number, number>();
-  // Goods banned here (Advanced Weapons at Law Level 3 and up) are the black market's.
-  const banned = (d66: number) => banOf(GOODS.find((g) => g.d66 === d66)!, w.profile.law) !== null;
+  // Goods banned here (Advanced Weapons at Law Level 3 and up) are the black market's; the Imperium's illegal goods
+  // are never on the open market's shelves (CRB p242, 61-65 rolled again), though at Law Level 0 it buys them.
+  const banned = (d66: number) => { const g = GOODS.find((x) => x.d66 === d66)!; return !!g.illegal || banOf(g, w.profile.law) !== null; };
   for (const g of GOODS) {
     if (banned(g.d66)) continue;
     if (g.available === "all" || g.available.some((c) => codes.has(c))) count.set(g.d66, 1);

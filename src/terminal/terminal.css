@@ -154,6 +154,8 @@ button.link.on-route { color: #7dffb0; }
 button.link:hover { text-decoration: underline; }
 .contact { margin: 0 0 14px; }
 .contact b { display: block; }
+/* A contact met at a naval (★) or scout (▲) base: the star map's mark after their name (missionview.ts baseMark). */
+.base-mark { font-weight: normal; cursor: help; }
 .contact .m { display: block; margin-top: 2px; }
 .contact p { margin: 4px 0 0; }
 .contact p .m { display: inline; }

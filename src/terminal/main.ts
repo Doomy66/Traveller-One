@@ -83,7 +83,7 @@ import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARG
 import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects } from "../shared/ports";
 import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
-import { missionViews } from "./missionview";
+import { missionViews, baseMark } from "./missionview";
 import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, springBait, springRival, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, callOn,
   missionWorlds, goalsOf, nobodyAboard } from "../shared/missionplay";
@@ -2086,7 +2086,7 @@ function comms(): () => void {
       ? `<ol>${list.map((e) => `<li><b>${esc(e.world.name)}</b> <span class="m">${e.world === here ? "here" : `${e.jumps} jump${e.jumps === 1 ? "" : "s"}`}</span> DM ${sign(e.dm)} <span class="m">${esc(e.why)}</span></li>`).join("")}</ol>`
       : `<p class="m">${none}</p>`;
     return `<div class="guide">
-      <p>${esc(good.name)} come from ${esc(gd.produced)}.${good.illegal ? " Illegal in the Imperium: black market only." : ""}</p>
+      <p>${esc(good.name)} come from ${esc(gd.produced)}.${good.illegal ? " Illegal in the Imperium: bought only on the black market, and sold there, or openly on a world of Law Level 0." : ""}</p>
       <div class="guide-cols">
         <div><h4>Cheapest to buy</h4>
           <p class="m">Purchase DMs: ${codes(gd.buyCodes)}</p>
@@ -2204,10 +2204,10 @@ function comms(): () => void {
       // Against what was paid for it, with what has spoiled in a tainted bay (already rolled for a lot aboard).
       const spoil = spoiledPct(g, l) / 100;
       const best = routeMode
-        ? good.illegal
-          ? routeStops.map((w, i) => blackProspectAt(here, w, i + 1, good, l.paid, ours)).filter((p): p is Prospect => !!p && p.profit > 0).sort((a, b) => b.profit - a.profit || a.jumps - b.jumps)
-          : onRoute(good, l.paid, spoil)
-        : good.illegal ? blackProspects(u, here, good, l.paid, ours) : prospects(u, here, good, l.paid, dealerFor, spoil);
+        ? onRoute(good, l.paid, spoil)
+        // Illegal goods: the black markets, and the open market at a world of Law Level 0 (tables.ts banOf).
+        : good.illegal ? [...blackProspects(u, here, good, l.paid, ours), ...prospects(u, here, good, l.paid, dealerFor, spoil)].sort((a, b) => b.profit - a.profit || a.jumps - b.jumps).slice(0, 4)
+        : prospects(u, here, good, l.paid, dealerFor, spoil);
       return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search ${l.hidden ? "might" : "would"} find it">contraband here</span>` : ""}${l.hidden ? ` <span class="gain">${l.hidden === "fuel" ? "in a fuel tank compartment" : "concealed"}</span>` : ""}<span class="m">${l.mission ? `a patron's cargo for ${esc(u.byHex.get(patronOf(g, l.mission)?.mission.to ?? "")?.name ?? "delivery")}, not ours to sell` : `from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}`}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
         <td>${l.mission ? `<span class="m">Delivered for the job (Contacts).</span>` : ""}${banned && trading && !l.mission ? `<span class="m">Black market only here.</span>` : ""}${again && trading && !banned ? `<span class="m">${esc(again)}</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / l.tons))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>` : ""}${l.mission ? "" : hint(best, good)}</td>
@@ -2265,7 +2265,7 @@ function comms(): () => void {
     // Regulars here (missionplay.ts): called on directly, no check.
     const regs = regularsHere(g, here.at, station || "port");
     const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r);
-      return `<p><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)} · 1D hours</button>
+      return `<p><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
         <span class="m">${esc(r.title)}: ${r.done} mission${r.done === 1 ? "" : "s"} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${Math.min(2, r.done - 1)} for the missions done)` : ""}, else news on 1D 4+. Once a month.</span></p>`; }).join("")}` : "";
     return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
       ${station === "naval" ? `<p class="m">Naval Intelligence finds work here for ships it trusts: couriers, quiet cargoes, reconnaissance.</p>` : station === "scout" ? `<p class="m">The news comes in through a scout base, and the Scout Service has survey contracts.</p>` : ""}

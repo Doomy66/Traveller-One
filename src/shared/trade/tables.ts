@@ -86,10 +86,12 @@ export const LOCAL_BANS: Readonly<Record<number, { level: number; what: string }
 /**
  * The Law Level a good is banned from at a world of this Law Level: 0 for the
  * goods illegal throughout the Imperium, a local ban's level if the world's
- * law reaches it, or null if it is legal there.
+ * law reaches it, or null if it is legal there. At Law Level 0 nothing is
+ * banned (CRB p255, "no restrictions"), the Imperium's illegal goods included:
+ * they sell on the open market there (the user's ruling, 5 December 2026).
  */
 export function banOf(good: Good, law: number): number | null {
-  if (good.illegal) return 0;
+  if (good.illegal) return law >= 1 ? 0 : null;
   const b = LOCAL_BANS[good.d66];
   return b && law >= b.level ? b.level : null;
 }
