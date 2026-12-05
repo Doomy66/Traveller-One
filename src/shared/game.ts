@@ -351,7 +351,7 @@ export interface ShipState {
   /** An encounter waiting on the captain: a distress call or a find to salvage. */
   event?: { id: string; kind: "distress" | "salvage"; title: string; text: string; dm?: number; pod?: boolean;
     /** A beaten pirate ship (encounters.ts pirateSalvage): a wreck to strip or a prize, with her turrets and their price new. */
-    pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[];
+    pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[]; crew?: number; value?: number; condition?: number;
       /** A lawful ship we destroyed ourselves: no claim to register. */
       victim?: boolean };
     /** A ship that yielded to an attack a letter of marque covered (marque.ts): to take as a prize, or loot. */

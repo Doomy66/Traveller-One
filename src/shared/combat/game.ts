@@ -405,8 +405,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // user's word, 2 December 2026: a warship is a prize too, at the same tenth from the prize court).
   const offer = c.marque && (o === "yielded" || (o === "pirates disabled" && (foe.id === "merchant" || foe.id === "patrol"))) && !ship.event;
   if (offer) {
-    const entry = DESIGNS.find((d) => d.name === them.type);
-    const value = entry ? Math.round(shipOf(entry.text, them.name).cost * 1_000_000) : them.tons * 100_000;
+    const value = valueNew(them);
     ship.event = { id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `Prize: the ${them.type} ${them.name}`,
       text: `The ${them.name} ${c.outcome === "taken" ? "is held by our boarders" : "has struck to us"} under ${powers(c.marque!.issuer)} letter. Take her whole as a prize (two of the crew sail her to one of ${powers(c.marque!.issuer)} prize courts), or board her and take what our hold will carry.`,
       prizeOffer: { name: them.name, type: them.type, tons: them.tons, value, condition: Math.max(0, them.hull / them.hullMax), cargo: them.cargo ?? [],
@@ -432,9 +431,11 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   if (best && !ship.event) {
     const prize = best.prize, victim = !!c.lawful, w = best.ship;
     const turrets = w.mounts.map((m) => ({ label: m.label, value: mountPrice(m), state: m.state }));
+    // A prize: her crew for the bounty, one each, and her value for the captors' share (encounters.ts pirateSalvage).
+    const held = prize ? { crew: Math.max(1, w.crew.aboard), value: valueNew(w), condition: Math.max(0, w.hull / w.hullMax) } : {};
     ship.event = { id: `${g.at}|${c.seed}|pirate`, kind: "salvage", title: prize ? `Prize: the ${w.type} ${w.name}` : `Salvage: the ${w.type} ${w.name}`,
-      pirate: { prize, ship: `${w.type} ${w.name}`, turrets, ...(victim ? { victim } : {}) },
-      text: prize ? `The ${w.name} is crippled and her crew have surrendered. Taking her means a bounty for the crew and a finder's share when the authorities impound the ship.`
+      pirate: { prize, ship: `${w.type} ${w.name}`, turrets, ...held, ...(victim ? { victim } : {}) },
+      text: prize ? `The ${w.name} is crippled and her crew have surrendered. Taking her means the bounty on each of her crew, and a tenth of her value when the authorities condemn the ship.`
         : victim ? `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. There's no claim to register for a ship we destroyed ourselves.`
         : `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` };
     if (beatenShips.length > 1) lines.push(`Only one can be worked before the authorities arrive: the ${w.name}. The ${beatenShips.slice(1).map((b) => b.ship.name).join(" and the ")} ${beatenShips.length > 2 ? "are" : "is"} left for them.`);
@@ -488,6 +489,12 @@ export function boardAndLoot(g: GameState, them: { name: string; cargo: readonly
   const list = took.length > 1 ? `${took.slice(0, -1).join(", ")} and ${took[took.length - 1]}` : took[0] ?? "nothing";
   return { ship: { ...g.ship, hold, credits: g.ship.credits + them.purse },
     line: `We boarded the ${them.name} and took ${list}${carried > room ? `; our hold had room for ${room} t of her ${carried} t` : ""}.` };
+}
+
+/** A ship's value new, from her design (a ship of no known design at Cr100,000 a ton). */
+function valueNew(s: CombatShip): number {
+  const entry = DESIGNS.find((d) => d.name === s.type);
+  return entry ? Math.round(shipOf(entry.text, s.name).cost * 1_000_000) : s.tons * 100_000;
 }
 
 /** The prize offered, looted instead (marque.ts): her cargo and safe, marked as the issuer's prize goods. */

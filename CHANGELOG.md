@@ -16,6 +16,11 @@
   The guns they leave fire at DM−2 until they're back. With no marines aboard,
   everyone who can fight goes, as before, but now leaves their posts to whoever
   stays, and takes them back on returning. Wounds fall on those who went.
+- **A pirate taken as a prize pays better than her wreck**: the bounty is paid
+  on each of her crew, as the Drinaxian Companion has it ("any proven pirate"),
+  not once for them all, and the authorities pay a tenth of her value new for
+  the ship, for her damage, as a prize court does under a letter of marque.
+  Before, a flat Cr1D×100,000 finder's share fell short of her stripped turrets.
 - **A contact met at a base shows it**: the star map's red ★ after the name
   for a naval base, the amber ▲ for a scout base, in Comms, Contacts.
 

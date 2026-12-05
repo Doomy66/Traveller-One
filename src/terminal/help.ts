@@ -261,7 +261,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         stays until they're back. A gunner across leaves the guns firing at DM−2. A boarding party can be wounded or killed, and any left aboard
         the other ship when we jump, she gets away or she blows apart are lost. The fighting aboard costs her hull,
         and can wreck her: then it goes on in the dark until it's settled, and the boarders come back. When it ends, stand down to see what
-        came of it. <b>Last fight</b> keeps the most recent fight's log.</li>
+        came of it. A pirate destroyed leaves a wreck to strip; one crippled whose crew surrender is a prize, paying
+        the bounty on each of her crew and a tenth of her value new for the ship, so taking her pays better.
+        <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
         fight. Nothing that happens in it counts.</li>
       </ul>`,

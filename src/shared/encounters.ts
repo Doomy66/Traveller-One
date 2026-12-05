@@ -30,6 +30,7 @@ import { GOODS } from "./trade/tables";
 import { cargoTons } from "./trade/market";
 import { policeBoard } from "./trade/contraband";
 import { huntersNear, warningOf } from "./law";
+import { PRIZE_SHARE } from "./marque";
 
 function rng(...parts: (string | number)[]): () => number {
   let h = 2166136261;
@@ -55,7 +56,7 @@ export interface PendingEvent {
   dm?: number;
   pod?: boolean;
   /** A beaten pirate ship: a wreck to strip, or (disabled, her crew surrendered) a prize; her turrets and what they're worth new (Cr). */
-  pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[]; victim?: boolean };
+  pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[]; crew?: number; value?: number; condition?: number; victim?: boolean };
   prizeOffer?: import("./marque").PrizeOffer;
 }
 
@@ -301,10 +302,11 @@ export function salvage(g: GameState, u: Universe): GameState {
  * - A wreck: each turret that came through is stripped and sold for 2D x 5% of its price new (less for
  *   damage), what is left in her tanks is pumped across as unrefined fuel, and the rest of the wreck is
  *   searched with a roll on the Salvage table at DM-2.
- * - A prize (disabled, her crew surrendered): the crew are handed over for the bounty on pirates
- *   (Cr2D x 5,000; the Drinaxian Companion's bounties run Cr2D x 2,000 to x 5,000), and the ship herself is
- *   impounded by the authorities, the captors getting a finder's share of Cr1D x 100,000 (not the Salvage
- *   table's 2D MCr for a derelict: she isn't ours to sell).
+ * - A prize (disabled, her crew surrendered): the crew are handed over for the bounty on "any proven pirate", Cr2D x
+ *   5,000 each (the Drinaxian Companion's bounties run Cr2D x 2,000 to x 5,000 a head), and the ship herself is condemned
+ *   by the authorities, the captors getting a tenth of her value new for her damage, as a prize court pays under a
+ *   letter of marque (marque.ts PRIZE_SHARE; the user's ruling, 5 December 2026: a prize must pay better than a wreck).
+ *   Prizes saved before the crew and value were kept: one pirate, and the old Cr1D x 100,000 finder's share.
  */
 function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullable<PendingEvent["pirate"]>): GameState {
   const r = rng(e.id, "salvage");
@@ -313,9 +315,12 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
   const found: string[] = [];
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   if (p.prize) {
-    const bounty = (d6(r) + d6(r)) * 5_000, claim = d6(r) * 100_000;
+    const each = (d6(r) + d6(r)) * 5_000, crew = p.crew ?? 1, bounty = each * crew;
+    const sound = Math.max(0.2, p.condition ?? 1);
+    const claim = p.value ? Math.round(p.value * PRIZE_SHARE * sound / 1000) * 1000 : d6(r) * 100_000;
     ship = { ...ship, credits: ship.credits + bounty + claim };
-    found.push(`her crew handed over for the bounty, ${cr(bounty)}`, `the ${p.ship} herself impounded, our finder's share ${cr(claim)}`);
+    found.push(crew > 1 ? `her ${crew} crew handed over for the bounty, ${cr(each)} a head, ${cr(bounty)}` : `her crew handed over for the bounty, ${cr(bounty)}`,
+      p.value ? `the ${p.ship} herself condemned, our share a tenth of her value${sound < 1 ? ` (${Math.round(sound * 100)}% sound)` : ""}, ${cr(claim)}` : `the ${p.ship} herself impounded, our finder's share ${cr(claim)}`);
     const line = `Took the ${p.ship} as a prize: ${found.join("; ")}. Claim registered with ${here} starport.`;
     return spend({ ...g, ship: { ...ship, log: logged(g, line) } }, "Securing the prize", spanD(1, r) + 2);
   }
