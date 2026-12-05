@@ -266,6 +266,8 @@ export interface Trip {
   damage?: number;
   /** The check was a docking's (a failure costs a second approach), not a landing's. */
   docking?: boolean;
+  /** Its landing hour slowed to be seen, after a fast-forward from beyond orbit (landingPaced). */
+  landPaced?: boolean;
   /** A lift-off's check (a tilted ship, landing.ts): a failure costs an hour and a hull point. */
   liftoff?: boolean;
   /** A landing in the wild (landing.ts wildLanding): the table's outcome; its hull damage is in `damage`. */
@@ -426,7 +428,25 @@ export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodie
 }
 
 /** Real ms a fast-forward plays the rest of a trip in: docking, landing or lifting off about twenty (so it can be watched), a trip across the system about four. */
-export const ffMs = (t: Trip): number => (t.km < LOCAL_KM ? 20_000 : 4000);
+export const ffMs = (t: Trip): number => (t.km < LOCAL_KM || t.landPaced ? LANDING_FF_MS : 4000);
+/** A landing (or docking, or lift-off) fast-forwarded: about twenty seconds, so it can be seen. */
+const LANDING_FF_MS = 20_000;
+
+/**
+ * A trip from beyond orbit (or another world's ground) down to the ground, played fast (a fast-forward): once into its landing hour, the rest is
+ * slowed to play as a landing from orbit does fast-forwarded, so the approach and the descent onto the pad are seen
+ * (the user's, 5 December 2026; outside.ts fallOf). Null if there is nothing to change: not such a trip, not yet in
+ * its landing hour, already slowed, or playing slower than that anyway.
+ */
+export function landingPaced(t: Trip, now = gameNow()): Trip | null {
+  if (t.landPaced || t.to.mode !== "landed" || t.km < LOCAL_KM) return null;
+  const p = progress(t, now), start = Math.max(0, 1 - LANDING_HOURS / t.hours);
+  if (p < start || p >= 0.999) return null;
+  const ms = LANDING_FF_MS * (1 - p) / (1 - start);
+  if (t.realMs * (1 - p) >= ms) return null;
+  const realMs = ms / (1 - p);
+  return { ...t, realMs, realStart: now - p * realMs, landPaced: true };
+}
 
 /**
  * The trip fast-forwarded from where it has got to: the rest of it in ffMs, the clock still moving on by all of it.

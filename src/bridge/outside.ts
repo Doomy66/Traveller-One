@@ -103,9 +103,29 @@ const FAR_OF: Record<string, { dir: B.Vector3; metres: number }> = {
  * from DESCENT_ALT up.
  */
 export function fallOf(tr: GameState["ship"]["trip"]): number | null {
-  if (!tr || tr.km >= LOCAL_KM || (tr.to.mode === "landed") === (tr.from.mode === "landed")) return null;
-  return tr.to.mode === "landed" ? progress(tr) : 1 - progress(tr);
+  if (!tr) return null;
+  const up = tr.from.mode === "landed", down = tr.to.mode === "landed";
+  if (!up && !down) return null;
+  if (tr.km < LOCAL_KM) {
+    const p = progress(tr);
+    // A hop between two places on the same world's ground (the starport to a corsair base's field, say: the user's,
+    // 5 December 2026): up off it for the first half, then down again.
+    if (up && down) return p < 0.5 ? 1 - 2 * p : 2 * p - 1;
+    return down ? p : 1 - p;
+  }
+  // From beyond orbit (or another world's ground) down to the ground (the user's, 5 December 2026): the trip's last
+  // hour, its landing, is the same turn, approach and descent (a fast-forward slows for it: travel.ts landingPaced).
+  // Up off the ground, the takeoff (takeoffOf).
+  if (!down) return null;
+  const h = progress(tr) * tr.hours - (tr.hours - fallHours(tr));
+  return h >= 0 ? Math.min(1, h / fallHours(tr)) : null;
 }
+/** How many game hours the fall (fallOf) takes: a short trip all of it (a hop, half each way), a longer one its landing hour. */
+const fallHours = (tr: NonNullable<GameState["ship"]["trip"]>): number =>
+  tr.km >= LOCAL_KM ? Math.min(tr.hours, LANDING_HOURS) : tr.from.mode === "landed" && tr.to.mode === "landed" ? tr.hours / 2 : tr.hours;
+/** Whether the fall (fallOf) is coming down to the ground now, not going up off it (a hop: in its second half). */
+const fallsDown = (tr: NonNullable<GameState["ship"]["trip"]>): boolean =>
+  tr.to.mode === "landed" && (tr.from.mode !== "landed" || tr.km >= LOCAL_KM || progress(tr) >= 0.5);
 const FALL_FACE = 0.2, FALL_GROUND = 0.62, DESCENT_ALT = 1800, DESCENT_AHEAD = 5000;
 /**
  * Lifting off (the user's design, 23 November 2026), `u` 0 on the ground to 1 where space takes over: straight up
@@ -309,11 +329,13 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       const tr = g.ship.trip;
       let bodyAngle = 0;
       if (tr && fall !== null) {
-        const key = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
+        // Its own key: a long trip's landing hour starts from the heading the trip has brought her to, and a hop's way
+        // down from where its way up left her.
+        const down = fallsDown(tr), key = `fall|${down}|${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
         // Down: from the heading she has, turning to face the world. Up: climbing away from it, the world astern and
         // falling away, then swinging round to where it sits in orbit.
-        const swing = tr.to.mode === "landed" ? -BODY_BEARING : Math.PI - BODY_BEARING;
-        if (key !== tripKey) { tripKey = key; tripFalls = true; tripStartHeading = tr.to.mode === "landed" ? heading : heading - swing; }
+        const swing = down ? -BODY_BEARING : Math.PI - BODY_BEARING;
+        if (key !== tripKey) { tripKey = key; tripFalls = true; tripStartHeading = down ? heading : heading - swing; }
         const facing = ease(Math.min(1, fall / FALL_FACE));
         heading = tripStartHeading + swing * facing;
         bodyAngle = swing * facing;
@@ -396,8 +418,9 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const atMain = v.body.main && !t && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "orbit");
     // Coming in to land at the port: its lights (at its own place on the world, by night) once she faces the world,
     // until the ground takes over.
-    const fallSite = t && fall !== null ? wildPlace(t.to.mode === "landed" ? t.to : t.from) : undefined;
-    const portAhead = fall !== null && t!.to.mode === "landed" && !fallSite && v.body.main && fall >= FALL_FACE && fall < FALL_GROUND;
+    const fallDown = !!t && fall !== null && fallsDown(t);
+    const fallSite = t && fall !== null ? wildPlace(fallDown ? t.to : t.from) : undefined;
+    const portAhead = fall !== null && fallDown && !fallSite && v.body.main && fall >= FALL_FACE && fall < FALL_GROUND;
     space.setPort((atMain && fall === null || portAhead) && /^[A-E]/.test(v.body.uwp ?? ""));
     // Landed: the ground and sky instead of the world from space; and coming down onto it, the last of a landing.
     // In the wilds (loc.site) the ground there, built when first wanted; else the port's.
@@ -407,7 +430,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const isLanded = (!t && g.ship.loc.mode === "landed") || descending || rising !== null;
     const site = descending ? fallSite : rising !== null ? wildPlace(t!.from) : isLanded ? wildPlace(g.ship.loc) : undefined;
     if (rising !== null) takeoffAt(rising);
-    else if (descending && t!.to.mode !== "landed") liftOff(1 - (fall - FALL_GROUND) / (1 - FALL_GROUND));
+    else if (descending && !fallDown) liftOff(1 - (fall - FALL_GROUND) / (1 - FALL_GROUND));
     else if (descending) {
       // Down a glide path to the pad, the nose on it, flaring out at the end; out of the haze as she comes.
       const d = (fall - FALL_GROUND) / (1 - FALL_GROUND), alt = DESCENT_ALT * Math.pow(1 - d, 1.6), ahead = DESCENT_AHEAD * Math.pow(1 - d, 1.3);
@@ -432,7 +455,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // Landing or lifting off, the world is held where it was as she set off, so the port stays dead ahead (an hour
     // passes, and fast-forwarded in twenty seconds it would slide away across the face).
     // Up, it is held where it will be in orbit, so nothing jumps on arriving.
-    space.setTime(t && fall !== null ? (t.to.mode === "landed" ? hoursNow - progress(t) * t.hours : hoursNow + (1 - progress(t)) * t.hours) : hoursNow);
+    space.setTime(t && fall !== null ? (fallDown ? hoursNow - fall * fallHours(t) : hoursNow + fall * fallHours(t)) : hoursNow);
     // Landed: the sun where the world's own day puts it over the ground.
     if (isLanded && landedLook) space.setLandedSun(sunOver(landedLook, hoursNow));
     return { v, fall };

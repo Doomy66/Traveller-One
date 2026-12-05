@@ -30,7 +30,7 @@ import { tasksLeft, endTaskNow, fastForwardTo, refiningHours, waitForRefining, W
 import { onGame, startState, sectorMissing, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, busyStations, NEW_GAME_KEY, GAME_KEY, type GameState } from "../shared/game";
 import { surfaceWorker } from "./world";
 import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
-import { bodyAt, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, fastForwardTrip } from "../shared/travel";
+import { bodyAt, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, fastForwardTrip, landingPaced } from "../shared/travel";
 import { buildRedAlert } from "./redalert";
 import { buildSparks, sparksFor } from "./sparks";
 import { BAND_NAME } from "../shared/combat/ships";
@@ -641,6 +641,9 @@ async function main(): Promise<void> {
     // Every frame: what is outside (outside.ts), or jump space; and a marker over where she is going.
     scene.onBeforeRenderObservable.add(() => {
       const g = latest;
+      // Down to the ground from beyond orbit, fast-forwarded: its landing hour slowed to be seen (travel.ts landingPaced).
+      const paced = g.ship.trip && !g.ship.combat ? landingPaced(g.ship.trip) : null;
+      if (paced) writeGame({ ...g, ship: { ...g.ship, trip: paced } });
       outside.atSystem(g);
       // Jump space, real or a preview: nothing else outside.
       const j = g.ship.jump;

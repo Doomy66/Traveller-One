@@ -26,6 +26,19 @@
   month's dice are fixed, so it's known before calling). Each says the date to
   try again.
 
+- **Landing from beyond orbit shows the approach**: a trip down to a starport
+  (or the wilds) from further out than orbit, from the jump limit say, now
+  ends with the same turn to face the world, the approach and the descent onto
+  the pad as a landing from orbit. Fast-forwarded, the trip runs on quickly
+  until its landing hour and slows for that, about twenty seconds, so it's
+  seen. Before, the bridge went from space to the pad at once.
+
+- **A hop across the ground shows it**: flying from one place on a world's
+  ground to another, such as the starport to a corsair base's field, lifts
+  off for the first half and comes in to land for the second. Before, the
+  bridge stayed on the ground the whole way. A trip from another world's
+  ground ends with the landing too.
+
 ## 1.2.1, 2026-12-05
 
 - **Missions two jumps away are two jumps by course**, not by a straight line on
