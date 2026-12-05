@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.2, 2026-12-05
 
 - **Install steps with the update notice**: pressing Download on the HUD's
   new-version notice lists how to put it in place: quit the game, run the
