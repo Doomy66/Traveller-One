@@ -176,7 +176,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         goes up as "Mission: ...". A mission's target can be told from innocent traffic.</li>
         <li><b>Search and rescue:</b> fly to the search area (shaded on Piloting) and Search it from Piloting's panel:
         each sweep is an Average (8+) Electronics (sensors) check of 1D hours, covering a patch, or two on Effect 4+.
-        Another ship may come to search too. Found, a crippled ship's crew can be taken aboard (staterooms, low berths,
+        Another ship may come to search too. Found, intercept her and close in from Piloting: a crew alive aboard calls
+        for help as we come, and the answer, We're here to help, brings us a kilometre off her. Then her crew can be taken aboard (staterooms, low berths,
         then the hold), her cargo taken off, her damage repaired from Engineering, and a prize crew of two put aboard to
         bring her in once she can move. Her crew live 2D+7 days from when she was lost.</li>
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her

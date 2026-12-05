@@ -43,6 +43,23 @@ export interface Goal {
 export type Want = "vessel" | "crew" | "cargo";
 export interface Cargo { d66: number; name: string; tons: number }
 
+/**
+ * Where a search "between" two bodies is, as AU off the first: halfway to the second as they stood the day she was
+ * lost, and kept there beside the first. The two go round at their own speeds, so their midpoint now would drift
+ * millions of km a day, and the area would be gone from under a ship sent to it.
+ */
+export function betweenRel(u: Universe, w: World, r: Pick<Rescue, "lost" | "body" | "to">): { x: number; y: number } {
+  const key = `${w.at}|${r.lost}|${r.body}|${r.to}`, held = betweenHeld.get(key);
+  if (held) return held;
+  const { system, names } = systemOfWorld(u, w, r.lost, 0);
+  const bodies = bodiesFor(system, names, w);
+  const a = bodies.find((b) => b.key === r.body), b = bodies.find((b) => b.key === r.to);
+  const rel = a && b ? { x: (b.x - a.x) / 2, y: (b.y - a.y) / 2 } : { x: 0, y: 0 };
+  betweenHeld.set(key, rel);
+  return rel;
+}
+const betweenHeld = new Map<string, { x: number; y: number }>();
+
 /** A search and rescue (the user's design): the last known position, the search area in patches, and what is found. */
 export interface Rescue {
   want: Want;

@@ -43,6 +43,26 @@ import { plainRolls } from "../shared/plainroll";
 let hudRolls = readSettings().hudRolls;
 /** A later release on GitHub, found at start-up (Settings, Updates): on the HUD until dismissed. */
 let update: UpdateInfo | null = null;
+/** The download pressed: how to install it shown under the notice (the user's, 5 December 2026), until it is dismissed. */
+let updateSteps = false;
+
+/**
+ * How to put the new version in place once it has downloaded. The game must be closed first (the installer can't
+ * replace files it holds open), and the file isn't code-signed, so Windows SmartScreen stops it as a download from the
+ * internet: More info, then Run anyway, or Unblock in the file's Properties. Saved games and settings are kept apart
+ * from the program, in Electron's own folder, so neither way loses them.
+ */
+function updateStepsHtml(u: UpdateInfo): string {
+  const file = `TravellerOne-${u.portable ? "Portable" : "Setup"}-${u.version}.exe`;
+  const steps = u.portable
+    ? [`When ${file} has downloaded, quit TravellerOne: close both windows.`,
+      `Put ${file} where this copy's .exe is, and run it in its place (the old one can be deleted).`]
+    : [`When ${file} has downloaded, quit TravellerOne: close both windows, and check Task Manager shows none still running.`,
+      `Run ${file} from your Downloads folder.`];
+  steps.push(`If Windows says "Windows protected your PC", click More info, then Run anyway. With no Run anyway: right-click the file, choose Properties, tick Unblock, press OK and run it again. Windows warns because the file isn't code-signed.`,
+    "Your saved game, crew and settings are kept: they're stored apart from the program.");
+  return `<ol class="updsteps">${steps.map((s) => `<li>${s}</li>`).join("")}</ol>`;
+}
 
 const canvas = document.getElementById("view") as HTMLCanvasElement;
 const hud = document.getElementById("hud")!;
@@ -805,7 +825,7 @@ async function main(): Promise<void> {
       const upd = update ? `<div class="update">TravellerOne ${update.version} is out (this is ${update.current})
         <button type="button" id="updnotes" title="The release notes, in your browser">Release notes</button>
         <button type="button" id="upddl" title="${update.portable ? "The new portable .exe, in your browser: run it in place of this one" : "The new installer, in your browser: close the game, then run it to upgrade"}">${update.portable ? "Download" : "Download installer"}</button>
-        <button type="button" id="updx" title="Not now">&#x2715;</button></div>` : "";
+        <button type="button" id="updx" title="Not now">&#x2715;</button>${updateSteps ? updateStepsHtml(update) : ""}</div>` : "";
       const html = `<div class="sys">${w.name} <span>${w.at} · ${subsectorOfWorld(u, w)}</span></div>${pauseBar}${upd}${body}`;
       if (html !== shownHud) { patchHud(html); shownHud = html; }
       where.hidden = false;
@@ -845,8 +865,8 @@ async function main(): Promise<void> {
       else if (btn.id === "lurkstop") { stoppedHere(); writeGame(endTaskNow(latest, LURKING, (ran) => `${now(latest).date} Stopped lying in wait after ${Math.floor(ran)} h ${String(Math.round((ran % 1) * 60)).padStart(2, "0")} min: no ship had come within range.`)); }
       else if (btn.id === "hudx") writeGame(withHud(latest, [], true));
       else if (btn.id === "updnotes") window.traveller?.openUpdate?.("notes");
-      else if (btn.id === "upddl") window.traveller?.openUpdate?.("download");
-      else if (btn.id === "updx") { update = null; showWhere(latest); }
+      else if (btn.id === "upddl") { window.traveller?.openUpdate?.("download"); updateSteps = true; showWhere(latest); }
+      else if (btn.id === "updx") { update = null; updateSteps = false; showWhere(latest); }
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
       else if (btn.id === "ff") fastForward();
       else if (btn.id === "ffrefine") {

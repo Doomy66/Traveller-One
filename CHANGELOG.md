@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- **Install steps with the update notice**: pressing Download on the HUD's
+  new-version notice lists how to put it in place: quit the game, run the
+  installer (or put the portable .exe in place of the old one), and get past
+  Windows SmartScreen, which stops the unsigned download (More info, Run
+  anyway, or Unblock in its Properties). Saved games are kept.
+- **A search area between two bodies stays put**: it was the midpoint of the
+  two as they are now, and as they go round at their own speeds it drifted
+  thousands of km an hour, so a ship sent there arrived to find it gone. It is
+  now fixed beside the first body, halfway to the second as they stood the day
+  she was lost. A search already under way may have its area move once, to
+  there.
+- **A lost ship's crew call for help**: closing on a crippled ship found on a
+  search, her crew hail us glad to see us, with what's broken and how long
+  they've been adrift, and the answer is "We're here to help", which closes to
+  a kilometre off her, where her crew, her cargo and a prize crew can be seen
+  to. Before, she hailed like any nervous trader ("Is there something you want
+  with us?"), and the only answers were to let her go or begin an encounter at
+  Sensors; until one was given, the rescue buttons stayed greyed out.
+- **Regulars already called on this month are greyed out** on Comms, Contacts,
+  the whole entry and not just its button, and say the date they can be called
+  on again.
+
 ## 1.2.1, 2026-12-05
 
 - **Missions two jumps away are two jumps by course**, not by a straight line on

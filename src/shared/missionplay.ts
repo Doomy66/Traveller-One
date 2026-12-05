@@ -74,6 +74,25 @@ export function nobodyAboard(g: GameState, id: string): string | null {
   return null;
 }
 
+/** A search's lost ship, found (her contact "m|<patron id>|w"): the mission, or undefined if she isn't one. */
+export function lostShipJob(g: GameState, id: string): Patron | undefined {
+  const p = jobOfContact(g, id);
+  return p?.mission.rescue?.found && id === `m|${p.id}|w` ? p : undefined;
+}
+
+/**
+ * What a lost ship's crew say as we close on her: glad to see us, what's broken, and a plea for help. Null when
+ * nobody aboard can call (nobodyAboard), our own prize crew is aboard, or she isn't one.
+ */
+export function rescuePlea(g: GameState, id: string): string | null {
+  const p = lostShipJob(g, id), r = p?.mission.rescue;
+  if (!p || !r || r.crewed || nobodyAboard(g, id)) return null;
+  const f = r.faults ?? [], parts = f.map((x) => HER_FAULT[x.kind]);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0];
+  const broken = list ? `Our ${list} ${parts.length > 1 ? "are" : "is"} ${f.every((x) => x.destroyed) ? "gone" : "out"}, and we've` : "We've";
+  return `"${r.ship.name} here. We see you, thank God. ${broken} been adrift since ${r.lost}. Can you help us?"`;
+}
+
 /** The power whose name a patron's pardon is in. */
 const authOf = (id: string): Authority => ({ id, name: POWERS.find(([p]) => p === id)?.[1] ?? id });
 
@@ -605,10 +624,13 @@ export function regularsHere(g: GameState, at: string, place: "port" | Station):
   return (g.ship.regulars ?? []).filter((r) => r.at === at && (r.station ?? "port") === place);
 }
 
+/** Whether a regular has been called on this 28-day period: nothing more from them until the next. */
+export const calledThisMonth = (g: GameState, r: Regular): boolean => r.called === Math.floor(dayOf(g.date) / 28);
+
 /** Why a regular can't be called on now, or null: once in each 28-day period. */
 export function callBlock(g: GameState, r: Regular): string | null {
   const period = Math.floor(dayOf(g.date) / 28);
-  if (r.called === period) return "Called on already this month";
+  if (r.called === period) return `Called on already this month: again from ${addDays(g.date, (period + 1) * 28 - dayOf(g.date))}`;
   if ((g.ship.busy?.tasks ?? []).some((t) => t.heard && t.label.startsWith("Calling on"))) return "Already calling on someone";
   return null;
 }
@@ -665,13 +687,16 @@ export function missionWorlds(g: GameState): { at: string; why: string }[] {
   return out;
 }
 
-/** The search area's centre (AU) in a system as it is now: by a body, at the main world's jump limit, or between two. */
-export function areaCentre(r: Rescue, system: import("@planethex/gen/system").StarSystem, bodies: readonly import("./bodies").Body[]): { x: number; y: number } | null {
+/**
+ * The search area's centre (AU) in a system as it is now: by a body, at the main world's jump limit, or between two
+ * (`between`: missions.ts betweenRel, the fixed offset from the first body).
+ */
+export function areaCentre(r: Rescue, system: import("@planethex/gen/system").StarSystem, bodies: readonly import("./bodies").Body[], between: { x: number; y: number }): { x: number; y: number } | null {
   const main = bodies.find((x) => x.main) ?? bodies[0];
   const b = bodies.find((x) => x.key === r.body) ?? main;
   if (!b || !main) return null;
   if (r.mode === "clear") { const c = clearOf(system, bodies, main); return { x: c.x, y: c.y }; }
-  if (r.mode === "between") { const o = bodies.find((x) => x.key === r.to); return o ? { x: (b.x + o.x) / 2, y: (b.y + o.y) / 2 } : { x: b.x, y: b.y }; }
+  if (r.mode === "between") return { x: b.x + between.x, y: b.y + between.y };
   return { x: b.x, y: b.y };
 }
 

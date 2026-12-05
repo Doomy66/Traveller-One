@@ -170,6 +170,8 @@ html, body {
 #where .update #updnotes:hover, #where .update #upddl:hover { background: rgba(125, 211, 255, 0.18); }
 #where .update #updx { margin-left: 4px; padding: 0 4px; background: transparent; border: none; color: #7dd3ff; cursor: pointer; font-size: 12px; }
 #where .update #updx:hover { color: #fff; }
+#where .update .updsteps { margin: 6px 0 2px; padding-left: 20px; font: 12px "Segoe UI", system-ui, sans-serif; color: #cfeeff; line-height: 1.4; }
+#where .update .updsteps li { margin-bottom: 3px; }
 
 /* Offered on the loading screen if it takes too long. */
 .loading-stuck { margin-top: 18px; font-size: 13px; letter-spacing: 0.04em; text-transform: none; color: #9fb3c8; }

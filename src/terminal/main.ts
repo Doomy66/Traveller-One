@@ -85,9 +85,9 @@ import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects 
 import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, corsairPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
 import { missionViews, baseMark } from "./missionview";
 import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, springBait, springRival, running,
-  startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, callOn,
-  missionWorlds, goalsOf, nobodyAboard } from "../shared/missionplay";
-import { targetAt, hourNow } from "../shared/missions";
+  startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, calledThisMonth, callOn,
+  missionWorlds, goalsOf, nobodyAboard, lostShipJob, rescuePlea } from "../shared/missionplay";
+import { targetAt, hourNow, betweenRel } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
 
@@ -643,11 +643,15 @@ function chaseTarget(g: GameState): GameState | string {
   return { ...next, ship: { ...next.ship, chase } };
 }
 
-/** Close in on her from keeping station: to a kilometre off, unless she gets nervous and hails us on the way. */
-function closeIn(g: GameState): GameState {
-  const tg = g.ship.target!, ch = g.ship.chase!;
-  // Nobody aboard to get nervous: a lost ship's crew dead, frozen or taken off (missionplay.ts nobodyAboard).
-  const hail = nobodyAboard(g, tg.id) ? null : nervousHail(tg, !!g.ship.dark, Math.random);
+/**
+ * Close in on her from keeping station: to a kilometre off, unless she hails us on the way (nervous, or a lost ship's
+ * crew calling for help). `answered`: her hail has been answered, so straight in.
+ */
+function closeIn(g: GameState, answered = false): GameState {
+  const tg = g.ship.target!, { hail: _h, ...ch } = g.ship.chase!;
+  // A lost ship's crew always call (missionplay.ts rescuePlea); nobody aboard her to get nervous if they're dead,
+  // frozen or taken off (nobodyAboard).
+  const hail = answered ? null : rescuePlea(g, tg.id) ?? (nobodyAboard(g, tg.id) ? null : nervousHail(tg, !!g.ship.dark, Math.random));
   const d = Math.hypot(...ch.off), u: Vec = d > 0 ? [ch.off[0] / d, ch.off[1] / d] : [1, 0];
   // She hails before we're in close: at about two thousand km.
   const to: Vec = hail ? [u[0] * Math.min(d, 2_000), u[1] * Math.min(d, 2_000)] : [u[0] * CLOSE_KM, u[1] * CLOSE_KM];
@@ -1324,7 +1328,7 @@ function piloting(): () => void {
     ${ct.options.some((s) => s.k === "fine" && s.cr > g.ship.credits) ? `<p class="note">A fine the account can't cover leaves it overdrawn.</p>` : ""}</div>` : "";
   // A search and rescue's area here (missionplay.ts): go there, and search it as Lie in wait is offered at Sensors.
   const searchHtml = running(g).filter((p) => p.mission.rescue?.at === g.at && !p.mission.rescue.found).map((p) => {
-    const r = p.mission.rescue!, c = areaCentre(r, system, bodies);
+    const r = p.mission.rescue!, c = areaCentre(r, system, bodies, betweenRel(u, here, r));
     const inArea = !trip && inSearchArea(r, c, shipAt), why = sweepBlock(g, p, inArea);
     const anchor = bodies.find((b) => b.key === (r.mode === "clear" ? main?.key : r.body)) ?? main;
     const goThere = c && anchor && !inArea && !g.ship.combat ? go({ mode: "space", body: anchor.key, x: c.x, y: c.y, rel: { x: c.x - anchor.x, y: c.y - anchor.y } }, "Go to the search area") : "";
@@ -1406,7 +1410,7 @@ function piloting(): () => void {
         <button type="button" class="act" id="close-in">Close in · ${travelLabel(closeHours(Math.hypot(...ch.off)))}</button>
         <p class="m">To a kilometre off. She may not like it, and hail us.</p>`;
       else if (stage === "closing") act = `<p>Closing in on her.</p>`;
-      else if (stage === "close") act = `<p>A kilometre off her, keeping station. Hail her, or worse, at Sensors.</p>`;
+      else if (stage === "close") act = lostShipJob(gNow, tg!.id) ? `<p>A kilometre off her, keeping station.</p>` : `<p>A kilometre off her, keeping station. Hail her, or worse, at Sensors.</p>`;
       else if (stage === "hailed") act = `<p>She has hailed us: answer above.</p>`;
       act += `<p class="m">${ends}</p>
         ${ch ? `<button type="button" class="small" id="chase-off">Break off the chase</button>` : `<button type="button" class="small" id="target-drop">Drop the target</button>`}
@@ -1424,6 +1428,10 @@ function piloting(): () => void {
   const hailHtml = (): string => {
     const gNow = game!, ch = gNow.ship.chase, tg = gNow.ship.target;
     if (ch?.stage !== "hailed" || !tg) return "";
+    // A lost ship found (missionplay.ts): her crew want rescuing, not an encounter.
+    if (lostShipJob(gNow, tg.id)) return `<div class="event"><p class="world"><b>The ${esc(tg.name)} hails us</b></p><p>${esc(ch.hail ?? "")}</p>
+      <button type="button" class="act" id="hail-help">We're here to help · close in</button>
+      <p class="m">To a kilometre off her. Then take her crew or cargo aboard, or put a prize crew aboard to bring her in, from here or at Sensors.</p></div>`;
     return `<div class="event"><p class="world"><b>The ${esc(tg.name)} hails us</b></p><p>${esc(ch.hail ?? "")}</p>
       <button type="button" class="small" id="hail-letgo">Let her go</button> <button type="button" class="act" id="hail-encounter">Begin the encounter</button>
       <p class="m">Letting her go ends the chase here. The encounter is at Sensors: hail her, demand she heave to, or open fire.</p></div>`;
@@ -1577,6 +1585,10 @@ function piloting(): () => void {
       return { ...r, ship: { ...r.ship, log: chaseLog(r, `Set an intercept on the ${tg.name}: beside her in ${travelLabel(ch.hours!)}.`) } };
     }));
     side.querySelector<HTMLButtonElement>("#close-in")?.addEventListener("click", () => chaseAct((g) => closeIn(g)));
+    side.querySelector<HTMLButtonElement>("#hail-help")?.addEventListener("click", () => chaseAct((g) => {
+      const name = g.ship.target?.name ?? "ship";
+      return closeIn({ ...g, ship: { ...g.ship, log: chaseLog(g, `Answered the ${name}: we're here to help.`) } }, true);
+    }));
     for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-sweep]")) b.addEventListener("click", () => {
       const r = startSweep(game!, crew, b.dataset.sweep!);
       if (r.text) { writeGame(r.g); showMessage(r.text, false); }
@@ -1662,7 +1674,7 @@ function piloting(): () => void {
   };
   // A search area here (missionplay.ts): its patches still to cover shaded in the mission colour.
   const areasNow = () => running(game!).filter((p) => p.mission.rescue?.at === game!.at && !p.mission.rescue.found).map((p) => {
-    const r = p.mission.rescue!, c = areaCentre(r, system, bodies) ?? { x: 0, y: 0 };
+    const r = p.mission.rescue!, c = areaCentre(r, system, bodies, betweenRel(u, here, r)) ?? { x: 0, y: 0 };
     return { ...c, km: areaKm(r), patches: r.patches, covered: [...r.covered, ...(r.rival?.covered ?? [])], colour: MISSION_COLOUR, label: `Search: the ${r.ship.name}` };
   });
   return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow, keep: `pilot|${g.at}`, areas: areasNow,
@@ -2265,7 +2277,8 @@ function comms(): () => void {
     // Regulars here (missionplay.ts): called on directly, no check.
     const regs = regularsHere(g, here.at, stationHere(g) ?? "port");
     const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r);
-      return `<p><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
+      // Called on this month: nothing more from them until the next, so the whole entry greys out (the user's).
+      return `<p${calledThisMonth(g, r) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
         <span class="m">${esc(r.title)}: ${r.done} mission${r.done === 1 ? "" : "s"} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${Math.min(2, r.done - 1)} for the missions done)` : ""}, else news on 1D 4+. Once a month.</span></p>`; }).join("")}` : "";
     return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
       ${station === "naval" ? `<p class="m">Naval Intelligence finds work here for ships it trusts: couriers, quiet cargoes, reconnaissance.</p>` : station === "scout" ? `<p class="m">The news comes in through a scout base, and the Scout Service has survey contracts.</p>` : ""}

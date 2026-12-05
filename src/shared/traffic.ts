@@ -48,7 +48,7 @@ import { moraleDM } from "./payroll";
 import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
 import { hiddenBaseBody } from "./corsair";
-import { targetAt } from "./missions";
+import { targetAt, betweenRel } from "./missions";
 
 // ---- Dice -------------------------------------------------------------------
 
@@ -354,7 +354,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   }
   // The missions' own ships (missionplay.ts): a target ship on her route, an anti-piracy area's pirates, a lost ship
   // found and a rival searching for her. Not held to `max`: a mission's ship is always there to be found.
-  out.push(...missionShips(g, w, bodies, hours, main, !!hasHigh, limitOf, kept, lifted).filter((c) => !gone.has(c.id)));
+  out.push(...missionShips(u, g, w, bodies, hours, main, !!hasHigh, limitOf, kept, lifted).filter((c) => !gone.has(c.id)));
   // The targeted ship (chase.ts): on her own fixed course, in place of the traffic's, until it ends (she docks, lands
   // or jumps) or she's fought; nothing in the traffic moves her or takes her away.
   const tg = g.ship.target;
@@ -375,7 +375,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
  *   limit, or going back to it), three in the base's own, coming and going from the body the base is on.
  * - Search and rescue: the lost ship once found, where she lies; a rival searching the area, once she has come.
  */
-function missionShips(g: GameState, w: World, bodies: readonly Body[], hours: number, main: Body, high: boolean,
+function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body[], hours: number, main: Body, high: boolean,
   limitOf: (key: string, at: number) => { x: number; y: number },
   kept: <L extends { body: string; mode: string }>(l: L, at: number) => L, lifted: (p: Contact["place"]) => Contact["place"]): Contact[] {
   const out: Contact[] = [];
@@ -443,7 +443,7 @@ function missionShips(g: GameState, w: World, bodies: readonly Body[], hours: nu
     if (sr && sr.at === w.at) {
       const frame = sr.mode === "clear" ? main.key : sr.body;
       const centre: [number, number] = sr.mode === "clear" ? (() => { const l = limitOf(main.key, hours); return [l.x * AU_KM, l.y * AU_KM] as [number, number]; })()
-        : sr.mode === "between" ? (() => { const a0 = bodies.find((b) => b.key === sr.body), b0 = bodies.find((b) => b.key === sr.to); return a0 && b0 ? [(b0.x - a0.x) * AU_KM / 2, (b0.y - a0.y) * AU_KM / 2] as [number, number] : [0, 0] as [number, number]; })()
+        : sr.mode === "between" ? (() => { const o = betweenRel(u, w, sr); return [o.x * AU_KM, o.y * AU_KM] as [number, number]; })()
         : [0, 0];
       const R = 25_000 * Math.sqrt(sr.patches / 4) * 0.6;
       const at = (k: number): [number, number] => { const ang = ((k + 0.5) / sr.patches) * Math.PI * 2; return [centre[0] + Math.cos(ang) * R, centre[1] + Math.sin(ang) * R]; };
