@@ -156,8 +156,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <ul>
         <li><b>Where they come from:</b> a patron met asking round (Comms, Contacts) may offer more than a cargo to
         carry: a search and rescue, a ship to intercept, or pirates to stop. A naval base's Naval Intelligence offers
-        anti-piracy work; a scout base's Scout Service searches for lost ships. A contact met at a base has its
-        mark from the star map after their name: a red ★ for a naval base, an amber ▲ for a scout base. Contacts lists them in group boxes:
+        anti-piracy work; a scout base's Scout Service searches for lost ships. Asking round at a corsair base's landing
+        field turns up work for those outside the law: piracy, assassinations, smuggling, freight, data and passengers
+        carried, and searches for lost ships, taken and reported there. A contact met at a base has its
+        mark from the star map after their name: a red ★ for a naval base, an amber ▲ for a scout base, a violet ◆ for a
+        corsair base. Contacts lists them in group boxes:
         Asking round, Missions (those taken), Offers, Rumours and the Black market. Pick a mission or an offer for
         it in full on the right: the briefing, each goal and what it pays, and its places (click one to open it in
         Astrogation).</li>
@@ -165,6 +168,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         patron where you met them (the starport or their base) before the due date: you are paid for the goals met. A
         search and rescue pays its best level met; anti-piracy pays half as much again when every goal is met. Late,
         nothing is paid. Some patrons mean to betray you.</li>
+        <li><b>Distance and time:</b> a job "two jumps away" is two jumps by the course Astrogation would plot with
+        this ship's tanks, refuelling where it can. The time allowed is at least nine days a jump, there and, for a job
+        reported back, back again, with a little more for the work itself.</li>
         <li><b>The mission colour:</b> a mission's ships and places show in orange everywhere: on Piloting's and
         Sensors' plots and lists, on Astrogation's map (its systems outlined), and on the bridge HUD, where a goal met
         goes up as "Mission: ...". A mission's target can be told from innocent traffic.</li>

@@ -17,7 +17,7 @@ import { hasHiddenBase } from "./corsair";
 import { authorityOf } from "./law";
 import { bodiesFor } from "./bases";
 import { SHIP } from "./ship";
-import { jumpsFrom } from "./route";
+import { courseJumps, fuelPlanFor, jobDays, jumpsFrom } from "./route";
 import type { ContactKind } from "./traffic";
 import { kindValue, kindTons } from "./combat/targets";
 
@@ -174,7 +174,7 @@ export interface Offerer {
   title: string;
   /** The authority whose official they are (a pardon, safe conduct), if official. */
   official?: string;
-  station?: "naval" | "scout";
+  station?: "naval" | "scout" | "corsair";
   trap: boolean;
 }
 
@@ -234,10 +234,27 @@ export function newMission(u: Universe, g: GameState, here: World, d: Dice, roll
   }
   if (!m) return null;
   // Espionage pays half as much again; so do Naval Intelligence and the Scout Service (as their jobs do now).
-  const mult = (m.spy ? 1.5 : 1) * (who.station ? 1.5 : 1);
+  const mult = (m.spy ? 1.5 : 1) * (who.station === "naval" || who.station === "scout" ? 1.5 : 1);
   if (mult !== 1) m = { ...m, goals: m.goals.map((x) => ({ ...x, pay: round100(x.pay * mult) })) };
   m.pay = goalsPay(m);
   if (who.official) { m.official = who.official; m.pardon = true; }
+  if (who.trap) m.trap = true;
+  return m;
+}
+
+/**
+ * A corsair base contact's own work (the user's, 5 December 2026: jobs for pirates and others outside the law, played
+ * as anywhere else): piracy (a cargo stolen, now and then the ship destroyed as well, or the ship hijacked), an
+ * assassination (a ship destroyed with someone aboard), or a search for a lost ship. Their freight, smuggling and
+ * deliveries are patrons.ts's. Null if none fits round here.
+ */
+export function corsairMission(u: Universe, g: GameState, here: World, d: Dice, job: "piracy" | "assassination" | "rescue", who: Offerer): NewMission | null {
+  const k = d.d6();
+  let m = job === "piracy" ? targetMission(u, g, here, d, k <= 3 ? "cargo" : k <= 5 ? "cargo+destroy" : "ship", who)
+    : job === "assassination" ? targetMission(u, g, here, d, "destroy", who, true)
+    : rescueMission(u, g, here, d, (["vessel", "crew", "cargo"] as const)[Math.floor((k - 1) / 2)]!, who);
+  if (!m) return null;
+  m = { ...m, pay: goalsPay(m) };
   if (who.trap) m.trap = true;
   return m;
 }
@@ -268,9 +285,9 @@ function cargoOf(d: Dice, tons: number, illegal: boolean): Cargo[] {
 /** Cr at base prices. */
 export const cargoWorth = (c: readonly Cargo[]) => c.reduce((t, x) => t + (GOODS.find((y) => y.d66 === x.d66)?.base ?? 0) * x.tons, 0);
 
-/** Worlds a course reaches in `jumps` of the ship's jump (here first), by the fewest jumps, not a straight line. */
-const within = (u: Universe, here: World, jumps: number, f: (w: World) => boolean = () => true) =>
-  [...jumpsFrom(u, here, Math.max(1, SHIP.jump), jumps).keys()].filter(f).sort((a, b) => parsecs(here, a) - parsecs(here, b));
+/** Worlds the fuelled course reaches in `jumps` of the ship's jump (here first), by the fewest jumps, not a straight line. */
+const within = (u: Universe, g: GameState, here: World, jumps: number, f: (w: World) => boolean = () => true) =>
+  [...jumpsFrom(u, here, Math.max(1, SHIP.jump), jumps, fuelPlanFor(g)).keys()].filter(f).sort((a, b) => parsecs(here, a) - parsecs(here, b));
 
 /** Who the patron is to the report: where it is reported (the place they were met). */
 const backText = (here: World, who: Offerer) => (who.station ? `the ${who.station} base at ${here.name}` : here.name);
@@ -279,7 +296,7 @@ const backText = (here: World, who: Offerer) => (who.station ? `the ${who.statio
 
 /** A ship lost within two jumps (the user's design, docs/missions.md). */
 function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Want, who: Offerer): NewMission | null {
-  const sys = within(u, here, 2);
+  const sys = within(u, g, here, 2);
   if (!sys.length) return null;
   const w = pick(d, sys);
   const lostDays = d.d6() * 2, lost = addDays(g.date, -lostDays);
@@ -317,8 +334,9 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
   if (want === "crew") goals.push({ id: "crew", text: `her crew brought back to ${backText(here, who)}`, pay: round100(d.roll(3) * 10_000) });
   if (want === "cargo") goals.push({ id: "cargo", text: `her cargo (${cargo.reduce((t, x) => t + x.tons, 0)} t) brought back to ${backText(here, who)}`, pay: round100(worth / 4) });
   if (want === "vessel") goals.push({ id: "vessel", text: `the ${name} brought in to ${backText(here, who)}`, pay: round100(value / 10) });
-  const jumps = jumpsFrom(u, here, Math.max(1, SHIP.jump), 2).get(w) ?? 2;
-  const days = Math.max(21, jumps * 20 + 14);
+  // There and back by the fuelled course, and two weeks to search.
+  const jumps = jumpsFrom(u, here, Math.max(1, SHIP.jump), 2, fuelPlanFor(g)).get(w) ?? 2;
+  const days = Math.max(21, jobDays(jumps, 14, true));
   const whose = want === "crew" ? "Her crew are what matter" : want === "cargo" ? "Her cargo is what matters" : "The ship herself is what matters";
   const brief = `The ${kind} ${name} went missing ${lostDays} days ago in the ${w.name} system, last heard ${where}. ${whose}. ${rival ? "Others may be looking for her too. " : ""}Search the area (Piloting) once there.`;
   const text = want === "crew" ? "Find a lost crew" : want === "cargo" ? "Find a lost cargo" : "Salvage a lost ship";
@@ -329,7 +347,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
 
 /** Her route: where she starts (here or nearby), then two more stops, a day and a half in each and a week in jump. */
 function routeOf(u: Universe, g: GameState, here: World, d: Dice): Stop[] | null {
-  const starts = within(u, here, 1, canTrade);
+  const starts = within(u, g, here, 1, canTrade);
   if (!starts.length) return null;
   const start = d.d6() <= 2 && canTrade(here) ? here : pick(d, starts);
   const now = hourNow(g), pc = parsecs(here, start);
@@ -358,29 +376,32 @@ export function targetAt(t: TargetShip, h: number): { stop: number; inJump: bool
 }
 
 /** A target ship mission: piracy (a cargo, a data packet, a person, the ship), or her destruction. */
-function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: TargetGoal, who: Offerer): NewMission | null {
+function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: TargetGoal, who: Offerer, hit = false): NewMission | null {
   const route = routeOf(u, g, here, d);
   if (!route) return null;
   const kind: ContactKind = goal === "pirate" ? "Unknown" : goal === "data" || goal === "person" ? (d.d6() <= 3 ? "Yacht" : "Scout") : pick(d, MERCHANTS.filter((k) => goal === "destroy" || k !== "Yacht"));
   const name = goal === "pirate" ? `${pick(d, PIRATE_A)} ${pick(d, PIRATE_B)}` : shipNameOf(d);
   const value = kindValue(kind);
-  const good = pick(d, GOODS.filter((x) => (who.roll === 12 ? !!x.illegal : !x.illegal) && x.base >= 20_000));
+  // Illegal goods for a crime boss's job (roll 12), and half the time a corsair base's.
+  const illegal = who.roll === 12 || (who.station === "corsair" && d.d6() <= 3);
+  const good = pick(d, GOODS.filter((x) => (illegal ? !!x.illegal : !x.illegal) && x.base >= 20_000));
   const cargo: Cargo | undefined = goal === "cargo" || goal === "cargo+destroy" ? { d66: good.d66, name: good.name, tons: Math.max(1, Math.min(d.d6() * 4, Math.floor(SHIP.cargoCapacity))) } : undefined;
   // Protection: the Navy's high-risk jobs on 4+, espionage on 5+, the rest on 6. A renowned pirate keeps company anyway.
   const guarded = goal !== "pirate" && d.d6() >= (who.roll === 53 || who.station === "naval" ? 4 : SPY.has(who.roll) || COUNTER.has(who.roll) ? 5 : 6);
   const claimed = guarded ? 1 : 0, escort = who.trap ? claimed + 1 : claimed;
   // Delivered elsewhere: a hijacked ship always (the patron's contacts there); a cargo now and then.
-  const away = within(u, here, 2, (w) => w !== here && canTrade(w));
+  const away = within(u, g, here, 2, (w) => w !== here && canTrade(w));
   const deliver = (goal === "ship" || ((goal === "cargo" || goal === "cargo+destroy") && d.d6() >= 5)) && away.length ? (() => { const w = pick(d, away); return { at: w.at, name: w.name }; })() : undefined;
-  const person = goal === "person" ? `${pick(d, ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Ivo", "Jarl", "Kesi", "Lio"])} ${pick(d, ["Ashdown", "Brannoc", "Corvane", "Falke", "Harrow", "Kessler", "Marrok", "Orsini", "Strand", "Varga"])}` : undefined;
-  const target: TargetShip = { goal, name, kind, tons: kindTons(kind), value, ...(cargo ? { cargo } : {}), ...(goal === "data" ? { packet: true } : {}), ...(person ? { person } : {}),
+  const person = goal === "person" || hit ? `${pick(d, ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Ivo", "Jarl", "Kesi", "Lio"])} ${pick(d, ["Ashdown", "Brannoc", "Corvane", "Falke", "Harrow", "Kessler", "Marrok", "Orsini", "Strand", "Varga"])}` : undefined;
+  // An assassination's mark goes down with the ship: not one to take off her.
+  const target: TargetShip = { goal, name, kind, tons: kindTons(kind), value, ...(cargo ? { cargo } : {}), ...(goal === "data" ? { packet: true } : {}), ...(person && !hit ? { person } : {}),
     route, exact: d.d6() >= 4, escort, claimed, ...(deliver ? { deliver } : {}) };
   const back = backText(here, who), dest = deliver ? deliver.name : back;
   const goals: Goal[] = [];
   if (cargo) goals.push({ id: "cargo", text: `the ${cargo.tons} t of ${cargo.name} taken off her and delivered to ${dest}`, pay: round100(cargoWorth([cargo])) });
   if (goal === "cargo+destroy") goals.push({ id: "destroy", text: `the ${name} destroyed`, pay: round100(d.roll(2) * 10_000) });
   if (goal === "ship") goals.push({ id: "ship", text: `the ${name} taken with a prize crew and handed in at ${dest}`, pay: round100(d.roll(2) * 100_000) });
-  if (goal === "destroy") goals.push({ id: "destroy", text: `the ${name} destroyed`, pay: round100(d.roll(4) * 25_000) });
+  if (goal === "destroy") goals.push({ id: "destroy", text: `the ${name} destroyed${hit ? `, and ${person} with her` : ""}`, pay: round100(d.roll(4) * 25_000) });
   if (goal === "pirate") goals.push({ id: "destroy", text: `the pirate ${name} destroyed, or disabled and brought in`, pay: round100(d.roll(3) * 20_000) });
   if (goal === "data") goals.push({ id: "data", text: `the data packet taken off her and brought to ${dest}`, pay: round100(d.roll(2) * 10_000) });
   if (goal === "person") goals.push({ id: "person", text: `${person} taken off her and brought to ${dest}`, pay: round100(d.roll(3) * 10_000) });
@@ -389,6 +410,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   const whenText = exact ? `in the ${first.name} system from ${hourText(g, first.arrive)}, leaving port at ${hourText(g, first.leave - 10)} for the jump limit` : `due in the ${first.name} system about ${whenOf(g, first.arrive).date}, for a day or two`;
   const spyWord = SPY.has(who.roll) ? "espionage" as const : (COUNTER.has(who.roll) || who.station === "naval") && (goal === "data" || goal === "person" || goal === "destroy") ? "counter" as const : undefined;
   const why = goal === "pirate" ? `The pirate ${name} has been preying on shipping here; she runs dark, and keeps company.`
+    : hit ? `${person} travels aboard the ${kind} ${name}, and is not to arrive: destroy her.`
     : goal === "destroy" ? `The ${kind} ${name} is to be destroyed${spyWord === "counter" ? ": a courier for a foreign power" : ""}.`
     : goal === "data" ? `The ${kind} ${name} carries a data packet ${spyWord === "counter" ? "stolen from us" : "we want"}: she must heave to, or be disabled and boarded.`
     : goal === "person" ? `${person} travels aboard the ${kind} ${name}: take them off her${spyWord === "counter" ? " (a foreign agent)" : ""}.`
@@ -396,9 +418,12 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
     : `The ${kind} ${name} carries ${cargo!.tons} t of ${cargo!.name} that is wanted at ${dest}.`;
   const guard = claimed ? ` She has an armed escort.` : "";
   const brief = `${why} She is ${whenText}.${guard} Miss her there and she is hard to find again: ask round for word of her.`;
-  const text = goal === "pirate" ? "Hunt a renowned pirate" : goal === "destroy" ? "Destroy a ship" : goal === "ship" ? "Hijack a ship" : goal === "data" ? "Take a data packet" : goal === "person" ? "Take someone off a ship" : "Steal a cargo";
-  const lastLeave = route[route.length - 1]!.leave;
-  const days = Math.ceil((lastLeave - hourNow(g)) / 24) + 14;
+  const text = goal === "pirate" ? "Hunt a renowned pirate" : hit ? "Assassinate someone" : goal === "destroy" ? "Destroy a ship" : goal === "ship" ? "Hijack a ship" : goal === "data" ? "Take a data packet" : goal === "person" ? "Take someone off a ship" : "Steal a cargo";
+  // Until she leaves her last stop, then the fuelled course from there to where it is delivered, and a little.
+  const last = route[route.length - 1]!, lastLeave = last.leave;
+  const fromW = u.byHex.get(last.at), toW = u.byHex.get(deliver?.at ?? here.at);
+  const onward = fromW && toW ? courseJumps(u, fromW, toW, Math.max(1, SHIP.jump), fuelPlanFor(g)) ?? 2 : 2;
+  const days = Math.ceil((lastLeave - hourNow(g)) / 24) + (onward ? Math.max(14, jobDays(onward, 2)) : 14);
   return { kind: "target", text, to: deliver?.at ?? here.at, toName: deliver?.name ?? here.name, days, pay: 0, goals, brief, target, ...(spyWord ? { spy: spyWord } : {}) };
 }
 

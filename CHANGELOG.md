@@ -5,7 +5,13 @@
 - **Missions two jumps away are two jumps by course**, not by a straight line on
   the map: a world two jump-3s off with nothing to stop at between could be four
   jumps, and its time limit couldn't be met. Searches, surveys, naval dispatches
-  and reconnaissance all count jumps the way Astrogation plots them.
+  and reconnaissance all count jumps the way Astrogation plots them, with the
+  ship's tanks and where it can refuel: a world two jumps off for the drive but
+  three for the fuel is three, and not offered as two.
+- **Time limits allow nine days a jump** by that course, there and, for a job
+  reported back, back again, and a little for the work: a reconnaissance's scan,
+  a search's two weeks, a target's delivery. Limits that were longer stay,
+  but a search and rescue now allows nine days a jump instead of ten.
 - **Illegal goods sell openly at Law Level 0**: such a world bans nothing and
   has no black market, so its open market now buys them (it still never sells
   them). Before, they couldn't be sold there at all, though Comms said anything
@@ -21,6 +27,14 @@
   not once for them all, and the authorities pay a tenth of her value new for
   the ship, for her damage, as a prize court does under a letter of marque.
   Before, a flat Cr1D×100,000 finder's share fell short of her stripped turrets.
+- **Corsair base contacts**: asking round at a corsair base's landing field
+  turns up work for pirates and others outside the law instead of a startown
+  patron: piracy (steal a cargo, sometimes destroying her too, or hijack the
+  ship), assassinations (a ship destroyed with someone aboard), smuggling,
+  freight, data and passengers carried, and searches for lost ships. They pay
+  as anywhere and play out as anywhere; the law out in the systems still sees
+  piracy for what it is. Their jobs are taken and reported at the base, they
+  can become regulars, and they show the star map's violet ◆ after their name.
 - **A contact met at a base shows it**: the star map's red ★ after the name
   for a naval base, the amber ▲ for a scout base, in Comms, Contacts.
 

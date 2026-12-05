@@ -21,11 +21,11 @@ import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as mi
 import { goalsOf, handInOf, missionComplete, reportHere, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
 import { powerName, prizeCrewFrom } from "../shared/marque";
 import type { CrewMember } from "../shared/crew";
-import { basesAt, BASE_MARK, type BaseKind } from "../shared/bases";
+import { basesAt, BASE_MARK, type Station } from "../shared/bases";
 import type { World } from "../shared/universe";
 
-/** A contact met at a naval or scout base: the base's mark from the star map after their name, its kind on hover. */
-export const baseMark = (station: BaseKind | undefined): string => {
+/** A contact met at a naval, scout or corsair base: the base's mark from the star map after their name, its kind on hover. */
+export const baseMark = (station: Station | undefined): string => {
   const b = station ? BASE_MARK[station] : undefined;
   return b ? ` <span class="base-mark" style="color:${b.ink}" title="Met at a ${b.name}">${b.glyph}</span>` : "";
 };
@@ -98,6 +98,7 @@ export function missionViews(c: MissionContext) {
   /** Where a patron was met: the starport (highport or downport alike), or the base by its own name. */
   const metAt = (p: Patron) => {
     if (!p.station) return `the ${p.where} starport`;
+    if (p.station === "corsair") return `the corsair base at ${p.where}`;
     const w = c.world?.(p.at), base = w ? basesAt(w).find((b) => b.kind === p.station) : undefined;
     return `the ${p.where} ${base?.title ?? (p.station === "naval" ? "Naval Base" : "Scout Base")}`;
   };
@@ -141,7 +142,7 @@ export function missionViews(c: MissionContext) {
     if (!h.onArrival && reportHere(g, p)) return `<button type="button" class="${big ? "act" : "small"}" data-report="${esc(p.id)}">Report to ${esc(p.who)}</button>`;
     // In the right system but berthed at the wrong place (a base, not the starport, or the other way round): said so.
     const berth = !g.ship.trip && !g.ship.jump && g.at === h.at && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
-    const wrong = berth && !h.onArrival ? ` <span class="loss">Not from this berth: ${h.station ? `dock at the ${h.station} base` : "dock or land at the starport"}.</span>` : "";
+    const wrong = berth && !h.onArrival ? ` <span class="loss">Not from this berth: ${h.station === "corsair" ? "land at the corsair base" : h.station ? `dock at the ${h.station} base` : "dock or land at the starport"}.</span>` : "";
     return `<span class="m">${h.who ? `Report to ${esc(h.who)} at ${at}` : `Deliver to ${at}`}${h.onArrival ? ": paid on arrival" : ""}.</span>${wrong}`;
   };
   const status = (p: Patron, big = false) => `${due(p)} ${notes(p)} ${handIn(p, big)}`;

@@ -208,7 +208,7 @@ function heldBy(u: Universe, onScreen: readonly World[]): string {
 /** The bases' marks (bases.ts): the navy's red star and the scouts' amber triangle, as on Piloting's map. */
 const BASE_INK = { naval: BASE_MARK.naval.ink, scout: BASE_MARK.scout.ink } as const;
 /** A found corsair base's: the violet diamond the Planet map marks it with (planetview.ts). */
-const CORSAIR_INK = "#c77dff";
+const CORSAIR_INK = BASE_MARK.corsair.ink;
 
 function mapKey(): HTMLElement {
   const KEY = "traveller1.starmapKey";

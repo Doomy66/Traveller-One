@@ -22,7 +22,7 @@ import { handOf, nobody, handDMs } from "./skills";
 import { check, describeCheck, spanD, hoursText } from "./rules";
 import { repairerFor, repairDMs, sparesFree } from "./upkeep";
 import { moraleDM } from "./payroll";
-import { dockedBase, type BaseKind } from "./bases";
+import { stationHere, type BaseKind, type Station } from "./bases";
 import { clearOf } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { goalsEarned, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
@@ -38,7 +38,7 @@ export const SEARCHING = "Searching the area";
 const BAR_DAYS = 84;
 
 /** A patron whose mission was done (in full or in part): called on directly at their world or base. */
-export interface Regular { id: string; who: string; title: string; roll: number; at: string; where: string; station?: BaseKind; done: number; called?: number; since: string }
+export interface Regular { id: string; who: string; title: string; roll: number; at: string; where: string; station?: Station; done: number; called?: number; since: string }
 
 function logged(g: GameState, ...lines: string[]): string[] {
   return [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, 500);
@@ -399,7 +399,7 @@ export const rescuedOf = (g: GameState, id: string) => (g.ship.passengers ?? [])
 
 /** Where a mission is reported: where the patron was met (their base, or the starport). */
 export function reportHere(g: GameState, p: Patron): boolean {
-  const place = dockedBase(g) ?? (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site) ? "port" : null);
+  const place = stationHere(g) ?? (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site) ? "port" : null);
   return !g.ship.trip && !g.ship.jump && g.at === p.at && place === (p.station ?? "port");
 }
 
@@ -485,7 +485,7 @@ export function missionComplete(g: GameState, p: Patron): boolean {
  * Where a mission is handed in: to the patron where they were met (the fuller missions by a Report button there,
  * a survey or base hunt on arrival), or a delivery at its destination on arrival.
  */
-export function handInOf(p: Patron): { at: string; name: string; station?: BaseKind; who?: string; onArrival: boolean } {
+export function handInOf(p: Patron): { at: string; name: string; station?: Station; who?: string; onArrival: boolean } {
   const m = p.mission;
   if (m.goals || m.kind === "survey" || m.kind === "hunt") return { at: p.at, name: p.where, ...(p.station ? { station: p.station } : {}), who: p.who, onArrival: !m.goals };
   return { at: m.to, name: m.toName, ...(m.kind === "courier" ? { station: "naval" as BaseKind } : {}), onArrival: true };
@@ -496,7 +496,7 @@ export function handInOf(p: Patron): { at: string; name: string; station?: BaseK
  * hijacked ship handed in at its starport under her prize crew. At that world's starport. Null if none.
  */
 export function deliveriesHere(g: GameState, here: World): { g: GameState; lines: string[]; back: string[] } | null {
-  if (g.ship.trip || g.ship.jump || !(g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") || dockedBase(g)) return null;
+  if (g.ship.trip || g.ship.jump || !(g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") || stationHere(g)) return null;
   const lines: string[] = [], back: string[] = [];
   for (const p of running(g)) {
     const t = p.mission.target;
@@ -601,7 +601,7 @@ export function missionsTick(g: GameState): GameState | null {
 // ---- Regulars ------------------------------------------------------------------------------
 
 /** The regulars at this world and place (the starport, or a base). */
-export function regularsHere(g: GameState, at: string, place: "port" | BaseKind): Regular[] {
+export function regularsHere(g: GameState, at: string, place: "port" | Station): Regular[] {
   return (g.ship.regulars ?? []).filter((r) => r.at === at && (r.station ?? "port") === place);
 }
 

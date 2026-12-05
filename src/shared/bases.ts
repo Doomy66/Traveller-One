@@ -26,14 +26,17 @@ import type { StarSystem, SystemNames } from "@planethex/gen/system";
 
 export type BaseKind = "naval" | "scout";
 export const BASE_KINDS: readonly BaseKind[] = ["naval", "scout"];
+/** Where a contact is met, besides the starport: a naval or scout base's station, or a corsair base's landing field. */
+export type Station = BaseKind | "corsair";
 
 /** A base at a world: its kind, the published letter it stands for, and what it is called. */
 export interface Base { kind: BaseKind; letter: string; title: string }
 
 /** Each kind's mark, as Astrogation's star map draws it, and beside a contact met at one (Comms, Contacts). */
-export const BASE_MARK: Record<BaseKind, { glyph: string; ink: string; name: string }> = {
+export const BASE_MARK: Record<Station, { glyph: string; ink: string; name: string }> = {
   naval: { glyph: "★", ink: "#ff8a6b", name: "naval base" },
   scout: { glyph: "▲", ink: "#ffc96b", name: "scout base" },
+  corsair: { glyph: "◆", ink: "#c77dff", name: "corsair base" },
 };
 
 /** The published letters that are a station of each kind, best first, and what each is called. */
@@ -106,6 +109,16 @@ export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonl
 export function bodiesFor(system: StarSystem, names: SystemNames, w: World): Body[] {
   return bodiesOf(system, names, starportOf(w.uwp, w.seed).highport, basesAt(w));
 }
+
+/**
+ * Where the ship is for meeting contacts and reporting to them (not under way): docked at a base, landed at a corsair
+ * base's field (corsair.ts atCorsairBase, written out here: corsair.ts imports this file), or null.
+ */
+export const stationHere = (g: GameState): Station | null => {
+  const l = g.ship.loc;
+  if (g.ship.trip || g.ship.jump) return null;
+  return dockedBase(g) ?? (l.mode === "landed" && l.site === "spot" && l.spot?.base ? "corsair" : null);
+};
 
 /** The base the ship is docked at now (not under way), or null. */
 export const dockedBase = (g: GameState): BaseKind | null =>

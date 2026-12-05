@@ -13,7 +13,7 @@ import { trackEnd, trackState, type Vec } from "../shared/track";
 import { lurk, LURKING } from "../shared/lurk";
 import { gameNow } from "../shared/clock";
 import { bodyByKey, isStation, portOf } from "../shared/bodies";
-import { atBaseStation, atStarport, baseAccess, baseWorkDM, basesAt, bodiesFor, dockedBase, navalHospital, SURPLUS_PRICE } from "../shared/bases";
+import { atBaseStation, atStarport, baseAccess, baseWorkDM, basesAt, bodiesFor, dockedBase, navalHospital, stationHere, SURPLUS_PRICE } from "../shared/bases";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit, secondLoan } from "../shared/shipyard";
 import { laidUpShip, type ParkedShip, secondShipTerms, buySecondShip, reclaimTerms, reclaimShip, parkedSale, noSale, sellParked, parkedUpkeep, daysLaidUp, BERTH_DAYS, LAY_UP_DAYS, deliveryTerms, orderDelivery } from "../shared/fleet";
@@ -82,7 +82,7 @@ import { hiddenBaseBody, BASE_EFFECT, atCorsairBase } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects } from "../shared/ports";
-import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
+import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, corsairPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
 import { missionViews, baseMark } from "./missionview";
 import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, springBait, springRival, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, callOn,
@@ -2263,7 +2263,7 @@ function comms(): () => void {
     // What the last ask here found (the log's line for it).
     const last = (g.ship.log ?? []).find((l) => l.includes(`Asking round at ${here.name}`));
     // Regulars here (missionplay.ts): called on directly, no check.
-    const regs = regularsHere(g, here.at, station || "port");
+    const regs = regularsHere(g, here.at, stationHere(g) ?? "port");
     const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r);
       return `<p><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
         <span class="m">${esc(r.title)}: ${r.done} mission${r.done === 1 ? "" : "s"} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${Math.min(2, r.done - 1)} for the missions done)` : ""}, else news on 1D 4+. Once a month.</span></p>`; }).join("")}` : "";
@@ -2781,13 +2781,15 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
       // The tries this month in the seed: two asks queued at the same hour (the clock not yet moved on) gave the same
       // seed, and two patrons the same id, so taking one took the other's job (Rhea Strand's for Corin Dellacroix's).
       const seed = `${g0.ship.crewSeed}|${here.at}|${g0.date}|${g0.hour.toFixed(3)}|ask${tries ? `|${tries}` : ""}`;
-      const bdm = baseWorkDM(g0, crew), station = dockedBase(g0);
-      const c = check(`Asking round at ${here.name}${station ? ` ${station === "naval" ? "naval" : "scout"} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : [])]);
+      const bdm = baseWorkDM(g0, crew), station = stationHere(g0);
+      const c = check(`Asking round at ${here.name}${station ? ` ${station} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : [])]);
       const r = c.success ? rumourAt(u, g0, here, seed) : null;
-      // At a naval base, Naval Intelligence; at a scout base, a Scout Service survey; else the startown's patrons.
+      // At a naval base, Naval Intelligence; at a scout base, a Scout Service survey; at a corsair base, work for those
+      // outside the law; else the startown's patrons.
       // Half their jobs go somewhere on the route plotted, if there is one (patrons.ts onRoute).
       const route = c.success && c.effect >= 2 ? routeStopsOf(u, g0, astroTarget) : [];
-      const p = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, station === "scout", route);
+      const p = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, route)
+        : station === "corsair" ? corsairPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, station === "scout", route);
       const key = workKey(g0, here);
       const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : ""].filter(Boolean).join(" ")}.`;
       act(() => addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
@@ -2857,7 +2859,8 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
       const reg = (g0.ship.regulars ?? []).find((x) => x.id === d.callon);
       if (!reg) return;
       const route = routeStopsOf(u, g0, astroTarget);
-      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
+      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, route)
+        : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
         (seed) => rumourAt(u, g0, here, seed)));
     } else if (d.takecrew) redo(takeHerCrew(stopBeside(g0), crew, d.takecrew));
     else if (d.takecargo) redo(takeHerCargo(stopBeside(g0), d.takecargo));
@@ -5279,8 +5282,8 @@ const deliverHere = () => {
   if (lost) { game = lost; writeGame(lost); }
   // A job's cargo or passenger comes off the ship like any other: not while customs or the police are aboard. A
   // dispatch, data or a report has nothing to bring off, and is handed over at once.
-  if (atMarket(game) || dockedBase(game)) {
-    const jobs = jobsHere(game, hereOf(universe, game), dockedBase(game) ?? "port", !!inspectionBlock(game));
+  if (atMarket(game) || stationHere(game)) {
+    const jobs = jobsHere(game, hereOf(universe, game), stationHere(game) ?? "port", !!inspectionBlock(game));
     if (jobs) { game = withHud(jobs.g, jobs.lines); writeGame(game); }
   }
   const next = deliver(game, universe);

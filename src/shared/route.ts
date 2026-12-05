@@ -138,19 +138,45 @@ export function plotCourse(u: Universe, a: World, b: World, jump: number): World
 /**
  * The worlds a course reaches from `a` in at most `jumps` jumps of `jump` parsecs, each with the fewest jumps it
  * takes (`a` itself 0). Missions and patrons offer work by this, not by a straight line: two jump-3s on the map can be
- * four jumps when there is nothing to stop at between.
+ * four jumps when there is nothing to stop at between. With a fuel plan (fuelPlanFor: setting out with full tanks), only
+ * what the tanks allow, refuelling where the ship can: the course Astrogation would plot, so a world two jumps off by
+ * the drive alone but three for the fuel is three.
  */
-export function jumpsFrom(u: Universe, a: World, jump: number, jumps: number): Map<World, number> {
+export function jumpsFrom(u: Universe, a: World, jump: number, jumps: number, fuel?: FuelPlan): Map<World, number> {
   const hops = new Map<World, number>([[a, 0]]);
   const near = neighbours(u, jump);
-  let frontier = [a];
+  const full = (w: World, f: number) => (fuel?.canRefuel(w) ? fuel.capacity : f);
+  // The most fuel the ship has had on reaching each system: reaching it again with no more opens nothing new.
+  let frontier = [{ w: a, f: fuel ? full(a, fuel.start) : Infinity }];
+  const best = new Map<World, number>([[a, frontier[0]!.f]]);
   for (let n = 1; n <= jumps && frontier.length; n++) {
-    const next: World[] = [];
-    for (const w of frontier) for (const x of near.get(w) ?? []) if (!hops.has(x)) { hops.set(x, n); next.push(x); }
+    const next: { w: World; f: number }[] = [];
+    for (const s of frontier) for (const x of near.get(s.w) ?? []) {
+      const left = fuel ? s.f - parsecs(s.w, x) * fuel.perParsec : Infinity;
+      if (left < -1e-6) continue;
+      if (!hops.has(x)) hops.set(x, n);
+      const f = full(x, left);
+      if ((best.get(x) ?? -1) >= f) continue;
+      best.set(x, f);
+      next.push({ w: x, f });
+    }
     frontier = next;
   }
   return hops;
 }
+
+/** Jumps on the fuelled course from a to b (plotFuelledCourse), or null where there is none. */
+export function courseJumps(u: Universe, a: World, b: World, jump: number, fuel: FuelPlan): number | null {
+  const c = plotFuelledCourse(u, a, b, jump, fuel);
+  return c ? c.length - 1 : null;
+}
+
+/**
+ * Days a job allows (the user's, 5 December 2026): nine a jump (a week in jump, getting to and from the jump points,
+ * refuelling), there and, for one reported back where it was given, back again; and some for the work there.
+ */
+export const DAYS_A_JUMP = 9;
+export const jobDays = (jumps: number, work: number, back = false) => DAYS_A_JUMP * Math.max(1, jumps) * (back ? 2 : 1) + work;
 
 /** Where the terminal keeps the system picked in Astrogation (no course plotted yet), for the bridge to read. */
 export const ROUTE_TARGET_KEY = "traveller1.astroTarget";
