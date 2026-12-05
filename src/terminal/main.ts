@@ -85,7 +85,7 @@ import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects 
 import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, corsairPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
 import { missionViews, baseMark } from "./missionview";
 import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, springBait, springRival, running,
-  startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, calledThisMonth, callOn,
+  startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn,
   missionWorlds, goalsOf, nobodyAboard, lostShipJob, rescuePlea } from "../shared/missionplay";
 import { targetAt, hourNow, betweenRel } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
@@ -2277,8 +2277,8 @@ function comms(): () => void {
     // Regulars here (missionplay.ts): called on directly, no check.
     const regs = regularsHere(g, here.at, stationHere(g) ?? "port");
     const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r);
-      // Called on this month: nothing more from them until the next, so the whole entry greys out (the user's).
-      return `<p${calledThisMonth(g, r) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
+      // Nothing more from them this month (called on already, or nothing to give): the whole entry greys out (the user's).
+      return `<p${spentThisMonth(g, r) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
         <span class="m">${esc(r.title)}: ${r.done} mission${r.done === 1 ? "" : "s"} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${Math.min(2, r.done - 1)} for the missions done)` : ""}, else news on 1D 4+. Once a month.</span></p>`; }).join("")}` : "";
     return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
       ${station === "naval" ? `<p class="m">Naval Intelligence finds work here for ships it trusts: couriers, quiet cargoes, reconnaissance.</p>` : station === "scout" ? `<p class="m">The news comes in through a scout base, and the Scout Service has survey contracts.</p>` : ""}

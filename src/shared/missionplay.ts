@@ -624,13 +624,38 @@ export function regularsHere(g: GameState, at: string, place: "port" | Station):
   return (g.ship.regulars ?? []).filter((r) => r.at === at && (r.station ?? "port") === place);
 }
 
-/** Whether a regular has been called on this 28-day period: nothing more from them until the next. */
-export const calledThisMonth = (g: GameState, r: Regular): boolean => r.called === Math.floor(dayOf(g.date) / 28);
+/**
+ * A call on a regular this 28-day period, as its dice fall: how long it takes, and whether there's work (1D 4+, DM+1
+ * for each further mission done for them, at most +2) and, failing that, news (1D 4+). Fixed for the period, so the
+ * game knows in advance when a regular has nothing for us.
+ */
+function callRolls(g: GameState, r: Regular): { period: number; seed: string; hours: number; work: boolean; news: boolean } {
+  const period = Math.floor(dayOf(g.date) / 28), seed = `${r.id}|${period}|call`;
+  const d = dice(seed);
+  const hours = spanD(1, d.random);
+  const work = d.d6() + Math.min(2, r.done - 1) >= 4, news = d.d6() >= 4;
+  return { period, seed, hours, work, news };
+}
 
-/** Why a regular can't be called on now, or null: once in each 28-day period. */
+/** The first day of the next 28-day period. */
+const nextPeriod = (g: GameState): string => addDays(g.date, (Math.floor(dayOf(g.date) / 28) + 1) * 28 - dayOf(g.date));
+
+/**
+ * Whether a regular has nothing more for us this 28-day period (the user's): called on already, or the period's dice
+ * give neither work nor news. Their entry greys out.
+ */
+export function spentThisMonth(g: GameState, r: Regular): boolean {
+  if (r.called === Math.floor(dayOf(g.date) / 28)) return true;
+  const c = callRolls(g, r);
+  return !c.work && !c.news;
+}
+
+/** Why a regular can't be called on now, or null: once in each 28-day period, and not when they have nothing. */
 export function callBlock(g: GameState, r: Regular): string | null {
   const period = Math.floor(dayOf(g.date) / 28);
-  if (r.called === period) return `Called on already this month: again from ${addDays(g.date, (period + 1) * 28 - dayOf(g.date))}`;
+  if (r.called === period) return `Called on already this month: again from ${nextPeriod(g)}`;
+  const c = callRolls(g, r);
+  if (!c.work && !c.news) return `Nothing for us this month, no work and no news: try again from ${nextPeriod(g)}`;
   if ((g.ship.busy?.tasks ?? []).some((t) => t.heard && t.label.startsWith("Calling on"))) return "Already calling on someone";
   return null;
 }
@@ -640,12 +665,9 @@ export function callBlock(g: GameState, r: Regular): string | null {
  * done for them (at most +2), rolled by their own title; else a rumour on 1D 4+, as a Contact passes one on (CRB p91).
  */
 export function callOn(g: GameState, r: Regular, work: (seed: string) => Patron | null, rumour: (seed: string) => import("./patrons").Rumour | null): GameState {
-  const period = Math.floor(dayOf(g.date) / 28), seed = `${r.id}|${period}|call`;
-  const d = dice(seed);
-  const hours = spanD(1, d.random);
-  const dm = Math.min(2, r.done - 1), rolled = d.d6() + dm;
-  const patron = rolled >= 4 ? work(seed) : null;
-  const heard = patron ? null : d.d6() >= 4 ? rumour(seed) : null;
+  const { period, seed, hours, work: hasWork, news } = callRolls(g, r);
+  const patron = hasWork ? work(seed) : null;
+  const heard = patron ? null : news ? rumour(seed) : null;
   const text = patron ? `${r.who} has work for us: ${patron.mission.text.toLowerCase()} (Comms, Contacts).`
     : heard ? `${r.who} had no work, but passed on some news: ${heard.text}` : `${r.who} had no work for us this time, and no news.`;
   const g2 = { ...g, ship: { ...g.ship, regulars: (g.ship.regulars ?? []).map((x) => (x.id === r.id ? { ...x, called: period } : x)) } };

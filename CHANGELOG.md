@@ -20,9 +20,11 @@
   to. Before, she hailed like any nervous trader ("Is there something you want
   with us?"), and the only answers were to let her go or begin an encounter at
   Sensors; until one was given, the rescue buttons stayed greyed out.
-- **Regulars already called on this month are greyed out** on Comms, Contacts,
-  the whole entry and not just its button, and say the date they can be called
-  on again.
+- **Regulars with nothing more for us this month are greyed out** on Comms,
+  Contacts, the whole entry and not just its button: those called on already,
+  and those whose call this month would bring neither work nor news (the
+  month's dice are fixed, so it's known before calling). Each says the date to
+  try again.
 
 ## 1.2.1, 2026-12-05
 
