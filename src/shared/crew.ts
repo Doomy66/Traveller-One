@@ -73,6 +73,8 @@ export interface CrewMember {
   history: { age: number; text: string }[];
   /** Damage taken and not yet healed, by characteristic, and the day it was last looked at (injury.ts). */
   wounds?: { STR: number; DEX: number; END: number; since: string };
+  /** What their looks are picked by, kept when their record is updated from a file (updatedFrom): name, UPP and age as they were. */
+  lookKey?: string;
 }
 
 /** Mustering-out benefits, as Char-Gen records them. */
@@ -348,8 +350,30 @@ export function fromSaved(text: string, postId: string): CrewMember {
   const t = s.traveller;
   if (!t) throw new Error("That save has no finished character in it.");
   if (s.post?.name?.trim()) t.name = s.post.name.trim();
+  // A character Char-Gen imported from one of our saves carries `traveller.pooled` (their part of that ship's account
+  // and stake, for show) and an `imported` note on the wrapper: neither is read, here or in updatedFrom. Only the ship's
+  // own funds say what anyone holds in her.
   const p = findPosition(postId);
   return summarise(t, p.id, p.name, Math.max(0, crewLevel(t, p)));
+}
+
+/**
+ * A crew member's record brought up to date from a character saved under the same name (the user's, 5 December 2026:
+ * the same name is the same person, updated in place, never a second one hired). From the file: characteristics, age,
+ * skills, careers, the sheet and history, and the pay and level for their main role. Kept as the game has them: their
+ * roles and seat, wounds, being away or refusing duty, what they mustered out with (their shares and cash are already
+ * in the ship's funds), and their looks. `post` is the role the file was loaded for, used only if they hold none.
+ */
+export function updatedFrom(m: CrewMember, text: string, post: string): CrewMember {
+  const f = fromSaved(text, m.post || post);
+  return {
+    ...f,
+    post: m.post, postName: m.postName,
+    ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
+    ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.wounds ? { wounds: m.wounds } : {}),
+    benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
+    ...(m.post ? {} : { level: m.level, salary: m.salary }),
+  };
 }
 
 export function writeCrew(seed: number, crew: CrewMember[]): void {

@@ -44,6 +44,25 @@ export function memberKey(m: CrewMember): string {
   return `${m.name}|${m.upp}|${m.age}`;
 }
 
+/**
+ * A member's holding, shares spent and stake moved from who they were to who they are now (memberKey), when their
+ * record is updated from a file and their UPP or age changed (crew.ts updatedFrom).
+ */
+export function rekeyMember(g: GameState, from: string, to: string): GameState {
+  if (from === to) return g;
+  const move = <T>(r: Record<string, T> | undefined): Record<string, T> | undefined => {
+    if (!r || !(from in r)) return r;
+    const { [from]: v, ...rest } = r;
+    return { ...rest, [to]: v as T };
+  };
+  const ship = { ...g.ship };
+  const pooled = move(ship.pooled), spent = move(ship.spentShares), paid = move(ship.paidShares);
+  if (pooled) ship.pooled = pooled;
+  if (spent) ship.spentShares = spent;
+  if (paid) ship.paidShares = paid;
+  return { ...g, ship };
+}
+
 /** All the units: the ship's own and the crew's. */
 function totalUnits(g: GameState): number {
   const crew = Object.values(g.ship.pooled ?? {}).reduce((s, h) => s + h.units, 0);

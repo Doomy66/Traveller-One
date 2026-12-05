@@ -35,6 +35,12 @@
   as anywhere and play out as anywhere; the law out in the systems still sees
   piracy for what it is. Their jobs are taken and reported at the base, they
   can become regulars, and they show the star map's violet ◆ after their name.
+- **A saved character with the name of someone aboard updates them**: the
+  same name is the same person, so their record (characteristics, age,
+  skills, careers, history) comes from the file and they keep their roles,
+  seat, wounds, stake in the ship and looks. Before, loading them into their
+  own post let them go and hired a stranger with their name, paying out their
+  shares.
 - **A contact met at a base shows it**: the star map's red ★ after the name
   for a naval base, the amber ▲ for a scout base, in Comms, Contacts.
 

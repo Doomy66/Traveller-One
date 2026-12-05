@@ -200,7 +200,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Crew:</b> each post and who holds it; one person can hold several. Pick someone to see their record. At
         a starport you can hire for a vacant post, replace someone, or let someone go. Anyone let go stays at that
         port for four weeks, listed under "Recently let go here" when hiring, and can be taken back into any post. A
-        character saved from Traveller Char-Gen can join too: Open CharGen, by the Crew heading.</li>
+        character saved from Traveller Char-Gen can join too: Open CharGen, by the Crew heading. One saved under the
+        name of someone already aboard is the same person: their record is updated from the file (characteristics, age,
+        skills, careers) and they keep their roles, seat, wounds, stake and looks.</li>
         <li>A check is rolled by the best of those holding the post for it, or anyone aboard if nobody does. A role's
         Choose list shows each person's skill and characteristic DM. <b>Assess skills</b>, by the Crew heading, lists
         every skill aboard and who has it, best first, with the characteristic DM added. Who sits at which console is set under "Who sits

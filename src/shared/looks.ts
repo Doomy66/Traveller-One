@@ -14,6 +14,8 @@ import { CREW_KEY } from "./payroll";
 /** As much of a crew member as their look and seat need (crew.ts's CrewMember has these). */
 export interface Person {
   name: string;
+  /** What their looks are picked by, if not their name, UPP and age (a record updated from a file: crew.ts updatedFrom). */
+  lookKey?: string;
   upp: string;
   age: number;
   gender: string;
@@ -92,9 +94,9 @@ export function shapeOf(p: Person, body: "Male" | "Female" = "Male"): Shape {
   };
 }
 
-/** The person's key: the same as crew.ts's (name, UPP, age). */
+/** The person's key: the same as crew.ts's (name, UPP, age), or the one their looks were first picked by. */
 export function personKey(p: Person): string {
-  return `${p.name}|${p.upp}|${p.age}`;
+  return p.lookKey ?? `${p.name}|${p.upp}|${p.age}`;
 }
 
 /** FNV-1a, then a small generator: the same picks for the same person. */
