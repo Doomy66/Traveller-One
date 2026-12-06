@@ -831,7 +831,11 @@ function scansAfter(ship: ShipState, done: readonly Task[], date: string): Pick<
   // A world searched well enough for a hidden base stays searched, whatever a later scan makes of it.
   const was = (seed: string) => (ship.scans ?? []).find((s) => s.seed === seed);
   const now = done.filter((k) => k.scan).map((k) => {
-    const deep = !!k.scan!.deep || baseSearched(was(k.scan!.seed));
+    // A scan made again that fails leaves the one before it standing while that still holds (28 days, scan.ts
+    // SCAN_DAYS): scanning again for a closer look (the user's, 6 December 2026) can't lose the settlements.
+    const prev = was(k.scan!.seed);
+    if (!k.scan!.ok && prev?.ok && dayOf(date) - dayOf(prev.date) <= 28) return prev;
+    const deep = !!k.scan!.deep || baseSearched(prev);
     return { seed: k.scan!.seed, date, ok: k.scan!.ok, ...(k.scan!.deep !== undefined || deep ? { deep } : {}) };
   });
   if (!now.length) return {};

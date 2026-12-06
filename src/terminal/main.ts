@@ -21,7 +21,7 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding } from "../shared/game";
+import { addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
@@ -3371,7 +3371,11 @@ function gunnery(): () => void {
           const done = scannable.filter((b) => [...had, ...(s.ok ? [mine] : [])].some((x) => x.seed === b.seed)).length, left = scannable.length - done;
           const all = allNow ? ` ${allScannedLine(here.name)}${ruledOut ? " No sign of the rumoured corsair base: the rumour was false." : ""}`
             : !scannable.length ? "" : left ? ` ${done} of ${scannable.length} bodies in the ${here.name} system scanned, ${left} left.` : ` All ${scannable.length} bodies in the ${here.name} system scanned.`;
-          const line = `${s.check}: ${s.ok ? `its settlements are on the Planet map${found ? ", and a hidden corsair base" : ""}` : "nothing to be made of it"}.${all}`;
+          // Too rough to show a hidden base (under Effect 4), said so whether there is one or not (the user's, 6 December
+          // 2026), unless an earlier scan was close enough. A failed scan again leaves the one before it standing.
+          const before = (g2.ship.scans ?? []).find((x) => x.seed === seed), stands = !s.ok && !!before && lastScan(g2.ship.scans, seed, g2.date)?.holds;
+          const rough = s.ok && s.effect < BASE_EFFECT && !found && !baseSearched(before) ? ", but too rough a scan to show a hidden corsair base (that needs Effect 4+)" : "";
+          const line = `${s.check}: ${s.ok ? `its settlements are on the Planet map${found ? ", and a hidden corsair base" : rough}` : stands ? `nothing more to be made of it: the scan of ${before!.date} stands` : "nothing to be made of it"}.${all}`;
           const pad = baseOf(seed)?.[0];
           const base = found ? { base: { at: here.at, body: shown.key, seed, name: shown.name, date: g2.date, ...(pad ? { x: pad[0], y: pad[1] } : {}) } } : {};
           const g3 = addTask(g2, { label: `Scanning ${shown.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT, ...base }, onTheWay: true, hud: true, log: `${g2.date} ${line}` });

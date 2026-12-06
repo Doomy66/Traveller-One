@@ -567,13 +567,21 @@ function scanHtml(b: Body, s: ScanView, landable = false, near?: string): string
         : ` <button type="button" class="small" data-landnear="${p.at[0][0].toFixed(5)},${p.at[0][1].toFixed(5)}" data-name="${esc(p.name)}" title="Mark the ground at ${esc(p.name)} as the landing site; the sensors can then search round it for safe ground">Land near it</button>` : ""}</dd>`).join("")}</dl>`
       : `<p>No settlements: nobody lives there.</p>`;
     const notes = s.notes.length ? `<dl class="notes">${s.notes.map((n) => `<dt${atAttr(n.at)}><span class="poi-key" style="background:${POI_COLOUR.comment}"></span>${esc(n.name)}</dt>${n.text ? `<dd>${esc(n.text)}</dd>` : ""}`).join("")}</dl>` : "";
-    return `${head}<p class="m">Scanned ${s.last.date}; good until ${s.last.until}.</p>${found}${notes}`;
+    // Scanning again (the user's, 6 December 2026): a closer look, for a hidden corsair base a rough scan (under
+    // Effect 4) couldn't show. A failed one leaves this scan standing (game.ts scansAfter).
+    const rough = s.last.deep === false ? `<p class="m">Too rough a scan to show a hidden corsair base: that needs Effect 4+.</p>` : "";
+    return `${head}<p class="m">Scanned ${s.last.date}; good until ${s.last.until}.</p>${rough}${found}${notes}${scanButton(s, "Scan again")}`;
   }
-  const far = s.km > SCAN_RANGE_KM, close = s.close;
   return `${head}
     ${s.last && !s.last.ok ? `<p class="loss">The scan on ${s.last.date} made nothing of it.</p>` : s.last ? `<p class="m">The scan of ${s.last.date} is out of date.</p>` : ""}
-    <p class="m">Routine (${SCAN_TARGET}+) Electronics (sensors), INT or EDU, 1D × 10 minutes: ${esc(s.op)} (DM${signed(s.dm)}). It shows the world's settlements on the map, for ${SCAN_DAYS} days.</p>
-    <p><button type="button" id="scan" class="small"${far || close ? " disabled" : ""}>Detailed scan</button>${close ? ` <span class="m">Too close: it is scanned from orbit, or from further out within sensor range.</span>`
+    <p class="m">Routine (${SCAN_TARGET}+) Electronics (sensors), INT or EDU, 1D × 10 minutes: ${esc(s.op)} (DM${signed(s.dm)}). It shows the world's settlements on the map, for ${SCAN_DAYS} days, and a hidden corsair base on Effect 4+.</p>
+    ${scanButton(s, "Detailed scan")}`;
+}
+
+/** The button to scan (#scan), greyed out out of range or too close. */
+function scanButton(s: ScanView, label: string): string {
+  const far = s.km > SCAN_RANGE_KM, close = s.close;
+  return `<p><button type="button" id="scan" class="small"${far || close ? " disabled" : ""} title="Electronics (sensors), INT or EDU: ${esc(s.op)} (DM${signed(s.dm)})">${label}</button>${close ? ` <span class="m">Too close: it is scanned from orbit, or from further out within sensor range.</span>`
       : far ? ` <span class="m">Out of sensor range: get within ${SCAN_RANGE_KM.toLocaleString("en-GB")} km.</span>` : ""}</p>`;
 }
 

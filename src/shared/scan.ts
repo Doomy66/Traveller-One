@@ -134,11 +134,14 @@ export function worldScan(world: string, crew: readonly CrewMember[], sensorDM: 
   return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 10, who: hand.name };
 }
 
-/** The last scan of a world: when, whether it succeeded, and until when a success holds (28 days on). */
-export function lastScan(scans: readonly { seed: string; date: string; ok: boolean }[] | undefined, seed: string, today: string):
-  { date: string; ok: boolean; until: string; holds: boolean } | null {
+/**
+ * The last scan of a world: when, whether it succeeded, until when a success holds (28 days on), and whether it was
+ * close enough to find a hidden corsair base (Effect 4+; undefined for a scan from before that was kept).
+ */
+export function lastScan(scans: readonly { seed: string; date: string; ok: boolean; deep?: boolean }[] | undefined, seed: string, today: string):
+  { date: string; ok: boolean; until: string; holds: boolean; deep?: boolean } | null {
   const s = (scans ?? []).find((x) => x.seed === seed);
   if (!s) return null;
   const until = addDays(s.date, SCAN_DAYS);
-  return { date: s.date, ok: s.ok, until, holds: s.ok && dayOf(today) <= dayOf(until) };
+  return { date: s.date, ok: s.ok, until, holds: s.ok && dayOf(today) <= dayOf(until), ...(s.deep !== undefined ? { deep: s.deep } : {}) };
 }

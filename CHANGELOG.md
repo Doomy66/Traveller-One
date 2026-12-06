@@ -52,6 +52,12 @@
   job brings: about a third of the time in the base's own system, a tenth
   in one near it. Before, a base's pirates were only seen on that job.
   None for a base you've found, or one a job of yours is about.
+- **A rough scan says so, and can be made again**: a Detailed Scan that
+  succeeds under Effect 4 now says it was too rough to show a hidden
+  corsair base, whether there is one or not, and Sensors, Planet says the
+  same beside its findings. A world with a scan still good now has a Scan
+  again button; before, there was none for 28 days. A scan again that
+  fails leaves the one before it standing.
 
 ### Encounters
 
