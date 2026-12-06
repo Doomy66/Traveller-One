@@ -47,7 +47,8 @@ import type { GameState } from "./game";
 import { moraleDM } from "./payroll";
 import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
-import { hiddenBaseBody } from "./corsair";
+import { hasHiddenBase, hiddenBaseBody } from "./corsair";
+import { parsecs } from "./universe";
 import { targetAt, betweenRel } from "./missions";
 
 // ---- Dice -------------------------------------------------------------------
@@ -355,6 +356,8 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   // The missions' own ships (missionplay.ts): a target ship on her route, an anti-piracy area's pirates, a lost ship
   // found and a rival searching for her. Not held to `max`: a mission's ship is always there to be found.
   out.push(...missionShips(u, g, w, bodies, hours, main, !!hasHigh, limitOf, kept, lifted).filter((c) => !gone.has(c.id)));
+  // A corsair base's own ships, unfound and with no job about it: now and then (baseShips).
+  out.push(...baseShips(u, g, w, bodies, hours, main, limitOf, kept, lifted).filter((c) => !gone.has(c.id)));
   // The targeted ship (chase.ts): on her own fixed course, in place of the traffic's, until it ends (she docks, lands
   // or jumps) or she's fought; nothing in the traffic moves her or takes her away.
   const tg = g.ship.target;
@@ -364,6 +367,68 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     const job = out.find((c) => c.id === tg.id)?.job ?? (g.ship.patrons ?? []).find((p) => tg.id.startsWith(`m|${p.id}|`))?.id;
     if (!(g.ship.gone ?? []).includes(tg.id) && trackState(tg.track, hours)) mine.push({ ...targetContact(tg, hours), ...(job ? { job } : {}) });
     return mine;
+  }
+  return out;
+}
+
+/** A pirate's name: "Black Jack", "Grim Reaver". */
+const pirateName = (r: () => number) =>
+  `${["Black", "Red", "Grim", "Iron", "Night", "Mad", "Cruel", "Bloody"][Math.floor(r() * 8)]} ${["Jack", "Wolf", "Reaver", "Hound", "Fang", "Shrike", "Knife", "Viper"][Math.floor(r() * 8)]}`;
+
+/** The hidden corsair bases within BASE_REACH parsecs of each world (the base's own included), worked out once. */
+const BASE_REACH = 2;
+const basesNear = new Map<string, World[]>();
+function hiddenBasesNear(u: Universe, w: World): World[] {
+  let near = basesNear.get(w.at);
+  if (!near) {
+    near = u.worlds.filter((b) => parsecs(w, b) <= BASE_REACH && hasHiddenBase(b));
+    if (basesNear.size > 200) basesNear.delete(basesNear.keys().next().value!);
+    basesNear.set(w.at, near);
+  }
+  return near;
+}
+
+/**
+ * A corsair base's own comings and goings, with no mission (house rule, the user's, 6 December 2026): while the base
+ * is unfound, now and then one of its ships in its own system, between the jump limit and the body it is on, and more
+ * rarely one in a system within two parsecs, waiting at the jump limit or going home (follow her, and the base's
+ * system shows). Far fewer than an anti-piracy job's (missionShips): a slot per base, mostly empty. None for a base
+ * found, or one a job of ours is about, whose pirates are the job's.
+ */
+function baseShips(u: Universe, g: GameState, w: World, bodies: readonly Body[], hours: number, main: Body,
+  limitOf: (key: string, at: number) => { x: number; y: number },
+  kept: <L extends { body: string; mode: string }>(l: L, at: number) => L, lifted: (p: Contact["place"]) => Contact["place"]): Contact[] {
+  const known = new Set((g.ship.corsairs ?? []).map((c) => c.at));
+  for (const p of g.ship.patrons ?? []) if (p.taken && !p.done && p.mission.anti) known.add(p.mission.anti.base);
+  const limitKm = (at: number) => { const a = limitOf(main.key, at); return Math.hypot(a.x, a.y) * AU_KM; };
+  const out: Contact[] = [];
+  for (const base of hiddenBasesNear(u, w)) {
+    if (known.has(base.at)) continue;
+    const home = base.at === w.at;
+    const baseBody = home ? hiddenBaseBody(w, bodies) : null;
+    if (home && !baseBody) continue;
+    const sr = rng("corsair", base.at, w.at, "stay"), life = 12 + sr() * 36, start0 = sr() * life;
+    const stay = Math.floor((hours + start0) / life), start = stay * life - start0;
+    const r = rng("corsair", base.at, w.at, stay), phase = r();
+    // Mostly nobody: a ship about a third of the time in the base's own system, a tenth in one near it.
+    if (phase >= (home ? 0.3 : 0.1)) continue;
+    const name = pirateName(r), limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start);
+    let place: Contact["place"], mission: string, thrust = 1;
+    if (home) {
+      const orbit = { body: baseBody!.key, mode: "orbit" as Location["mode"] }, inbound = phase < 0.15;
+      place = inbound ? { from: limit, to: orbit, along: 0, period: 30, phase: 0, once: true } : { from: orbit, to: limit, along: 0, period: 30, phase: 0, once: true };
+      mission = inbound ? `inbound to ${baseBody!.name}` : "outbound";
+      const run = runHours(limitKm(start), 1, !inbound);
+      place.t0 = inbound ? start : start + life - run; place.phase = -place.t0 / run;
+    } else if (phase < 0.05) {
+      place = { body: main.key, mode: "clear", km: 3_000 + r() * 20_000, bearing: r() * Math.PI * 2 }; mission = "waiting at the jump limit"; thrust = 0;
+    } else {
+      const orbit = { body: main.key, mode: "orbit" as Location["mode"] };
+      place = { from: orbit, to: limit, along: 0, period: 30, phase: 0, once: true }; mission = `outbound for ${base.name}`;
+      const run = runHours(limitKm(start), 1, true);
+      place.t0 = start + life - run; place.phase = -place.t0 / run;
+    }
+    out.push({ id: `cb|${base.at}|${w.at}|${stay}`, name, kind: "Unknown", tons: 100, mission, thrust, transponder: false, place: lifted(place), tl: w.profile.tech });
   }
   return out;
 }
@@ -416,7 +481,7 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
         const r = rng(p.id, w.at, k, stay, "pirate"), phase = r();
         // Some stays the place is empty: a low number in the area (the user's), more in the base's own system.
         if (!home && phase < 0.35) continue;
-        const name = `${["Black", "Red", "Grim", "Iron", "Night", "Mad", "Cruel", "Bloody"][Math.floor(r() * 8)]} ${["Jack", "Wolf", "Reaver", "Hound", "Fang", "Shrike", "Knife", "Viper"][Math.floor(r() * 8)]}`;
+        const name = pirateName(r);
         let place: Contact["place"], mission: string, thrust = 1;
         const limit = kept({ body: main.key, mode: "clear" as Location["mode"] }, start);
         if (home) {

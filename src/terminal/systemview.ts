@@ -52,9 +52,20 @@ let kept: { key: string; view: { cx: number; cy: number; scale: number; angle: n
 /** A framing asked for the next drawing: the ship and where it is going (AU), both in view. */
 let frameNext: { x: number; y: number } | null = null;
 
+/** A recentring on the ship asked for the next drawing of a map with the ship on it (Piloting's). */
+let shipNext = false;
+
 /** On the next drawing, frame the ship and this point (a course just set: the ship and its destination). */
 export function frameCourse(to: { x: number; y: number }): void {
   frameNext = to;
+}
+
+/**
+ * On the next drawing of Piloting's map, glide to centre on the ship (a fast-forwarded trip just ended, the user's
+ * 6 December 2026): close enough to see the world she is at, if she is at one; else at the zoom it was left at.
+ */
+export function frameShip(): void {
+  shipNext = true;
 }
 
 const COLOUR: Record<BodyKind | "main", string> = {
@@ -81,6 +92,8 @@ export function mountSystemView(
   let drawnContacts: { id: string; x: number; y: number }[] = [];
   let hover: Body | null = null;
   let raf = 0;
+  /** Recentre on the ship at the first frame (frameShip), once the view and the ship's place are known. */
+  let wantShip = false;
   let w = 0, h = 0;
 
   const maxAu = Math.max(...system.orbits.map((o) => o.au), 1);
@@ -178,6 +191,7 @@ export function mountSystemView(
         goal.cx = (to.x + from.x) / 2; goal.cy = (to.y + from.y) / 2;
         goal.scale = (Math.min(w, h) * 0.72) / au;
       }
+      if (shipNext && opts.ship) { shipNext = false; wantShip = true; }
     }
   };
   const ro = new ResizeObserver(resize);
@@ -223,6 +237,7 @@ export function mountSystemView(
     // Labels drawn this frame (bodies first), so traffic names keep clear of them.
     const taken: { x: number; y: number; w: number; more: number; label?: string; colour?: string }[] = [];
     ship = shipAt();
+    if (wantShip) { wantShip = false; centreShip(); }
 
     // The star's jump shadow.
     const starShadow = starShadowAu(system);
@@ -569,6 +584,15 @@ export function mountSystemView(
     focus(at.x, at.y, Math.max(reach(at), off * 2.6));
   };
 
+  /** Centre on the ship herself; zoomed to the body she is at when she is near one, else at the zoom it was. */
+  const centreShip = () => {
+    const near = bodies.reduce((a, b) => (Math.hypot(b.x - ship.x, b.y - ship.y) < Math.hypot(a.x - ship.x, a.y - ship.y) ? b : a), main ?? bodies[0]!);
+    const at = centreOf(near), room = reach(at);
+    const off = Math.hypot(ship.x - at.x, ship.y - at.y) * AU_KM;
+    goal.cx = ship.x; goal.cy = ship.y;
+    if (off * 2.6 <= room) goal.scale = (Math.min(w, h) * 0.33) / (room / AU_KM);
+  };
+
   let drag: { x: number; y: number; moved: number; rotate: boolean } | null = null;
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => {
@@ -640,6 +664,9 @@ export function mountSystemView(
 
   return () => {
     if (opts.keep) kept = { key: opts.keep, view: { ...goal } };
+    // Taken down before its first frame (the station drawn twice over, as when landing writes the berth too): the
+    // recentring still owed goes to the next drawing.
+    if (wantShip) shipNext = true;
     cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener("keydown", keys); canvas.remove(); zoomBox.remove();
   };
 }

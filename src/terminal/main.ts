@@ -67,7 +67,7 @@ import { fitOf, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUN
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
 import { applyWounds, firstAid, healCrew, careFor, placesFor, surgeonFor, currentPhys, physOf, unconscious } from "../shared/injury";
-import { mountSystemView, frameCourse, type Body } from "./systemview";
+import { mountSystemView, frameCourse, frameShip, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
 import { worldSettings, periodDaysOf } from "@planethex/gen/system";
@@ -5648,6 +5648,11 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   onGame((g) => {
     const before = game!;
     game = g;
+    // A fast-forwarded trip over (arrived, or the fast-forward stopped): Piloting's map recentres on the ship, now or
+    // when next shown, rather than stay where it was left (the user's, 6 December 2026).
+    const fastTrip = (t: GameState["ship"]["trip"]) => !!t && t.realMs < Math.round(t.hours * 3_600_000) * 0.99;
+    const bt = before.ship.trip, gt = g.ship.trip;
+    if (fastTrip(bt) && !(gt && gt.realStart === bt!.realStart && fastTrip(gt))) frameShip();
     if (g.ship.hurt) { landingHurt(); return; }
     applyFaults(g);
     deliverHere();

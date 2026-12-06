@@ -2,33 +2,8 @@
 
 ## Unreleased
 
-- **The ship you're beside is in the windows**: alongside a ship you've
-  chased, closing in, hailed or a kilometre off, the bridge keeps her ahead,
-  just to starboard of the bow, where she can be seen, as a fight's ships
-  are. Before, she sat on a bearing of her own and could be astern or out
-  of sight. A lost ship you've stopped beside to take her crew or cargo off
-  stays ahead too. She is drawn nearer than she is, growing as you close
-  in, with a little light on her from our side so she isn't black on black.
-- **A base you know of can still be the job**: what you've found is yours,
-  not the navy's, so an anti-piracy job can now be about a corsair base
-  you've already located. Its "base located" goal is met as soon as you
-  take the job, with no Detailed Scan again. Before, a job only ever named
-  a base you hadn't found, and none was offered once you knew them all
-  nearby. An old base hunt counts a base found before it was taken too.
-- **A false base rumour shows as searched**: once every world and moon in a
-  rumoured system has had a Detailed Scan good enough to find a base
-  (Effect 4+), Admin, Law lists it as "searched: none found" instead of
-  "unconfirmed". Some rumours are false; before, one stayed unconfirmed
-  however thoroughly the system was scanned. Scans made before this
-  version count if they succeeded, but never for a system whose base is
-  really there: an old scan that missed it doesn't clear it.
-- **Each salvage find has damage of its own**: a derelict, an abandoned
-  station or a wreck is rolled for how damaged it is when you find it, from
-  intact (DM+0 on the Salvage table) to barely holding together (DM-6), and
-  the encounter tells you, with the 2D roll that means a Hazard, before you
-  choose to go aboard. Drifting junk and a stripped wreck start one worse.
-  Before, each kind had a fixed DM: a station was always DM-3, a Hazard
-  42% of the time, so a station rarely gave anything but hull damage.
+### Missions and the law
+
 - **Criminal jobs are marked**: a red skull and crossbones goes before the
   name of any offer or mission that is a crime: smuggling (goods carried
   secretly), piracy (taking a cargo, a data packet or a person off a lawful
@@ -36,6 +11,15 @@
   Hover over it for what that means, and whether the patron's pardon
   covers it; the picked job says so in full. Hunting a pirate is no crime
   and isn't marked.
+- **A base you know of can still be the job**: what you've found is yours,
+  not the navy's, so an anti-piracy job can now be about a corsair base
+  you've already located. Its "base located" goal is met as soon as you
+  take the job, with no Detailed Scan again. Before, a job only ever named
+  a base you hadn't found, and none was offered once you knew them all
+  nearby. An old base hunt counts a base found before it was taken too.
+
+### Scans and corsair bases
+
 - **Scans count the system's bodies**: every Detailed Scan's line in the log
   and on the HUD ends with how many of the system's worlds and moons have
   been scanned and how many are left. The scan that finishes them says
@@ -43,6 +27,13 @@
   it; if a rumoured corsair base is ruled out by it, it says that too.
 - **A corsair base found pings**: the scan that finds a hidden base already
   said so on the HUD; now the bridge pings for it as well.
+- **A false base rumour shows as searched**: once every world and moon in a
+  rumoured system has had a Detailed Scan good enough to find a base
+  (Effect 4+), Admin, Law lists it as "searched: none found" instead of
+  "unconfirmed". Some rumours are false; before, one stayed unconfirmed
+  however thoroughly the system was scanned. Scans made before this
+  version count if they succeeded, but never for a system whose base is
+  really there: an old scan that missed it doesn't clear it.
 - **A Detailed Scan fast-forwards with manoeuvres**: with the Fast-forward
   manoeuvres setting on, a Detailed Scan runs on to its end at once, in
   about four seconds, as a trip does. Not while under way or in Jump
@@ -53,6 +44,34 @@
   view is ready, then the map resolves in a sweep across it. A world
   already drawn shows at once, and a zoom or a move still fills in as it
   goes.
+- **A corsair base's ships come and go without a job**: while a base is
+  unfound, one of its ships, running dark, is now and then in its system,
+  between the jump limit and the world or moon it's on, and more rarely in
+  a system within two parsecs, waiting at the jump limit or heading home
+  (follow her, and the base's system shows). Far fewer than an anti-piracy
+  job brings: about a third of the time in the base's own system, a tenth
+  in one near it. Before, a base's pirates were only seen on that job.
+  None for a base you've found, or one a job of yours is about.
+
+### Encounters
+
+- **Each salvage find has damage of its own**: a derelict, an abandoned
+  station or a wreck is rolled for how damaged it is when you find it, from
+  intact (DM+0 on the Salvage table) to barely holding together (DM-6), and
+  the encounter tells you, with the 2D roll that means a Hazard, before you
+  choose to go aboard. Drifting junk and a stripped wreck start one worse.
+  Before, each kind had a fixed DM: a station was always DM-3, a Hazard
+  42% of the time, so a station rarely gave anything but hull damage.
+
+### On the bridge
+
+- **The ship you're beside is in the windows**: alongside a ship you've
+  chased, closing in, hailed or a kilometre off, the bridge keeps her ahead,
+  just to starboard of the bow, where she can be seen, as a fight's ships
+  are. Before, she sat on a bearing of her own and could be astern or out
+  of sight. A lost ship you've stopped beside to take her crew or cargo off
+  stays ahead too. She is drawn nearer than she is, growing as you close
+  in, with a little light on her from our side so she isn't black on black.
 - **Landings fly over the mountains**: coming down to a port among hills,
   such as Biter's, the ship used to fly through them on her glide path.
   She now keeps at least 90 m above the ground in a corridor round her
@@ -60,13 +79,19 @@
   still on the pad; the last few hundred metres, over the level ground
   round the pad, are as before. Lifting off clears them the same way.
 
+### Piloting
+
+- **The map finds the ship after a fast-forward**: when a fast-forwarded
+  trip ends, or the fast-forward is stopped, Piloting's map glides to
+  centre on the ship, close in on the world she's at if she's at one, else
+  at the zoom it was left at. Before, it stayed wherever it was left, often
+  with the ship off the edge. On another station at the time, it happens
+  when Piloting is next opened.
+
 ## 1.2.2, 2026-12-05
 
-- **Install steps with the update notice**: pressing Download on the HUD's
-  new-version notice lists how to put it in place: quit the game, run the
-  installer (or put the portable .exe in place of the old one), and get past
-  Windows SmartScreen, which stops the unsigned download (More info, Run
-  anyway, or Unblock in its Properties). Saved games are kept.
+### Missions and contacts
+
 - **A search area between two bodies stays put**: it was the midpoint of the
   two as they are now, and as they go round at their own speeds it drifted
   thousands of km an hour, so a ship sent there arrived to find it gone. It is
@@ -86,20 +111,31 @@
   month's dice are fixed, so it's known before calling). Each says the date to
   try again.
 
+### On the bridge
+
 - **Landing from beyond orbit shows the approach**: a trip down to a starport
   (or the wilds) from further out than orbit, from the jump limit say, now
   ends with the same turn to face the world, the approach and the descent onto
   the pad as a landing from orbit. Fast-forwarded, the trip runs on quickly
   until its landing hour and slows for that, about twenty seconds, so it's
   seen. Before, the bridge went from space to the pad at once.
-
 - **A hop across the ground shows it**: flying from one place on a world's
   ground to another, such as the starport to a corsair base's field, lifts
   off for the first half and comes in to land for the second. Before, the
   bridge stayed on the ground the whole way. A trip from another world's
   ground ends with the landing too.
 
+### Updates
+
+- **Install steps with the update notice**: pressing Download on the HUD's
+  new-version notice lists how to put it in place: quit the game, run the
+  installer (or put the portable .exe in place of the old one), and get past
+  Windows SmartScreen, which stops the unsigned download (More info, Run
+  anyway, or Unblock in its Properties). Saved games are kept.
+
 ## 1.2.1, 2026-12-05
+
+### Missions and contacts
 
 - **Missions two jumps away are two jumps by course**, not by a straight line on
   the map: a world two jump-3s off with nothing to stop at between could be four
@@ -111,10 +147,26 @@
   reported back, back again, and a little for the work: a reconnaissance's scan,
   a search's two weeks, a target's delivery. Limits that were longer stay,
   but a search and rescue now allows nine days a jump instead of ten.
+- **Corsair base contacts**: asking round at a corsair base's landing field
+  turns up work for pirates and others outside the law instead of a startown
+  patron: piracy (steal a cargo, sometimes destroying her too, or hijack the
+  ship), assassinations (a ship destroyed with someone aboard), smuggling,
+  freight, data and passengers carried, and searches for lost ships. They pay
+  as anywhere and play out as anywhere; the law out in the systems still sees
+  piracy for what it is. Their jobs are taken and reported at the base, they
+  can become regulars, and they show the star map's violet ◆ after their name.
+- **A contact met at a base shows it**: the star map's red ★ after the name
+  for a naval base, the amber ▲ for a scout base, in Comms, Contacts.
+
+### Trade
+
 - **Illegal goods sell openly at Law Level 0**: such a world bans nothing and
   has no black market, so its open market now buys them (it still never sells
   them). Before, they couldn't be sold there at all, though Comms said anything
   would sell. The price guide counts those worlds too.
+
+### Combat and boarding
+
 - **Gunners can board with the marines**: a second boarding action sends the
   gunners who can fight across with the marines. They add to the numbers (more
   than hers DM+1, twice hers DM+3); the skill DM stays the marines' leader's.
@@ -126,24 +178,19 @@
   not once for them all, and the authorities pay a tenth of her value new for
   the ship, for her damage, as a prize court does under a letter of marque.
   Before, a flat Cr1D×100,000 finder's share fell short of her stripped turrets.
-- **Corsair base contacts**: asking round at a corsair base's landing field
-  turns up work for pirates and others outside the law instead of a startown
-  patron: piracy (steal a cargo, sometimes destroying her too, or hijack the
-  ship), assassinations (a ship destroyed with someone aboard), smuggling,
-  freight, data and passengers carried, and searches for lost ships. They pay
-  as anywhere and play out as anywhere; the law out in the systems still sees
-  piracy for what it is. Their jobs are taken and reported at the base, they
-  can become regulars, and they show the star map's violet ◆ after their name.
+
+### Crew
+
 - **A saved character with the name of someone aboard updates them**: the
   same name is the same person, so their record (characteristics, age,
   skills, careers, history) comes from the file and they keep their roles,
   seat, wounds, stake in the ship and looks. Before, loading them into their
   own post let them go and hired a stranger with their name, paying out their
   shares.
-- **A contact met at a base shows it**: the star map's red ★ after the name
-  for a naval base, the amber ▲ for a scout base, in Comms, Contacts.
 
 ## 1.2.0, 2026-12-04
+
+### Missions and contacts
 
 - **Missions**, from the Core Rulebook's Random Mission table, alongside the
   older jobs: search and rescue (sweep the area from Piloting; find a wreck, a
@@ -165,16 +212,25 @@
   her cargo's worth, where the patron didn't ask for them. A dead wreck doesn't
   answer a hail.
 - **Surveys** may be of any world or moon in the system.
+
+### Travel
+
 - **Jumping inside a jump shadow** (Core p157): allowed at DM-4, behind a red
   warning. **Travel clear of the jump shadows** now always arrives clear.
 - **Lie in wait can be stopped**, at Sensors or with Stop on the bridge HUD.
-- **Boarding a ship that's wrecked** with our boarders aboard (house rule): the
-  fight goes on in the dark until it's settled, and they come back across.
-- **In a fight, Done** is the first action of every step.
 - **Corsair bases found** show on Astrogation's map: a violet ◆ after the
   starport letter.
 - **Traffic**: a ship docked at the highport is drawn at the station, and ships
   on a single run no longer jump about.
+
+### Combat and boarding
+
+- **Boarding a ship that's wrecked** with our boarders aboard (house rule): the
+  fight goes on in the dark until it's settled, and they come back across.
+- **In a fight, Done** is the first action of every step.
+
+### Updates
+
 - **A new version announced**: at start-up the game asks GitHub for its latest
   release, and if it is newer the HUD says so, with buttons for the release
   notes and the download for this copy, the installer or the portable `.exe`.
@@ -182,10 +238,15 @@
 
 ## 1.1.2, 2026-12-03
 
+### Crew
+
 - **Assess skills**, by the Crew heading in Admin: every skill aboard, each
   speciality on its own, with who has it, best first by level plus the
   characteristic DM usually paired with the skill. Wounds count; a name opens
   that crew member's record.
+
+### Software
+
 - **Every software level bought is kept**: buying a higher level no longer
   replaces the one you had. The computer runs the highest level owned that fits
   its bandwidth, so a lower one runs on a smaller computer after changing ships,
@@ -195,6 +256,8 @@
   level can be bought below one owned.
 
 ## 1.1.1, 2026-12-02
+
+### The law
 
 - **A Law tab in Admin**, between Crew and Ship's log: our name as pirates,
   each power's record on the ship (Warning, Advisory, extradition request,
@@ -211,13 +274,22 @@
   with the crew.
 - **Naval bases arrest** a ship on their power's watch list, and a Dock or Land
   button where the crew would be arrested carries a warning icon.
+
+### Combat and boarding
+
 - **Boarding parties can be hurt or killed**, both ways, and boarders left
   aboard when we jump, she gets away or she blows apart are lost. The combat log
   counts down a boarding fight's rounds.
 - **Enemy patrol ships as prizes**, crippled or taken under a letter of marque.
+
+### Crew
+
 - **Crew let go can be taken back**: they stay at that port for four weeks,
   listed under "Recently let go here" when hiring, for any post.
 - **The role picker** shows each person's skill, characteristic DM and total.
+
+### Elsewhere
+
 - **The ship's log** records the salaries paid, and the maintenance bill with
   its life support.
 - **Sensors' Last fight tab** keeps the most recent fight's log, and the combat
@@ -226,6 +298,8 @@
 - The help is rewritten, the law especially.
 
 ## 0.1.11, 2026-12-01
+
+### Letters of marque and prizes
 
 - **Letters of marque answered on the way**: the Cr50,000 fee is paid on
   asking, granted or not, and the answer comes at the end of the 1D days
@@ -237,18 +311,24 @@
   letter no longer hands the crew over to the enemy for an attack it covered.
 - **Prizes in company** show on the HUD, and their prize crew are marked away
   on the crew page.
+
+### Crew
+
 - **Marines**: a design's marines are crew posts, hired at Cr1,000 a month and
   housed in the barracks rather than the staterooms.
 - **The Broker chair** goes to the best spare hand trained in Broker when no
   steward, administrator, officer or captain is aboard.
+- **No Gun Combat (archaic)** for crew whose career is the Army, the Marines or
+  the Navy.
+
+### Travel and the ship
+
 - **Travel clear of the jump shadows under way**, from wherever the ship is.
 - **More ships laid up**: any number, each taken back, sold or sent for on its
   own.
+- **A longer takeoff**, so the sky clears properly on the way up.
 - **Rolled times as spans**: a 1D-hour wait is any time up to six hours, not a
   whole number of them (customs, searches, holding for a berth and the rest).
-- **A longer takeoff**, so the sky clears properly on the way up.
-- **No Gun Combat (archaic)** for crew whose career is the Army, the Marines or
-  the Navy.
 
 ## 0.1.10, 2026-12-01
 
@@ -262,19 +342,24 @@
 
 ## 0.1.9, 2026-12-01
 
+### The ship
+
 - **Military or commercial crewing** (High Guard p23's two columns): chosen
   for a ship bought at a yard, beside her details, or in Settings under Ship.
   Her crew posts follow it; posts it adds show as vacant in Admin.
+- **A laid-up ship delivered**: at a class A starport's Shipyard, send for the
+  ship laid up elsewhere. A delivery crew brings her in 1D days plus nine a
+  jump, for their wages (a month at least), life support, the fuel and a 50%
+  fee. She arrives laid up as she was.
+
+### On the bridge
+
 - **Fights in plain space**: no streaks in a fight. The enemy ships show on
   their own hull models off the bow, with beams and explosions as hits land,
   and when we are hit the lamps flicker and a console throws sparks.
 - **A takeoff off the ground**: setting off from the ground for anywhere beyond
   orbit, the bridge shows a short vertical takeoff, the nose coming up a
   little, before the trip in space.
-- **A laid-up ship delivered**: at a class A starport's Shipyard, send for the
-  ship laid up elsewhere. A delivery crew brings her in 1D days plus nine a
-  jump, for their wages (a month at least), life support, the fuel and a 50%
-  fee. She arrives laid up as she was.
 
 ## 0.1.8, 2026-12-01
 
@@ -287,6 +372,8 @@
 
 ## 0.1.7, 2026-11-30
 
+### Combat and boarding
+
 - **Boarding by our ship** (Core Rulebook p175, High Guard p125): alongside a
   ship that can't manoeuvre, dock on a Pilot check and send the marines across,
   through a breaching tube if the ship has one (DM+1); one still under power
@@ -295,15 +382,21 @@
   fight aboard from our side, routs and counter-boarding included. With no
   marines, everyone who can fight goes; an armoury counts as better armour and
   weapons, on either side. A ship taken is looted, or a prize, as one disabled.
+
+### Trade and contacts
+
 - **Broker opens on Route** when a course of more than one jump is plotted; a
   choice of Local or Route holds until a new course.
-- **Cargo trucks at the port**: landed at a ground starport, while cargo is
-  loaded, bought or sold, grav trucks ply between the apron and the ship.
 - **A sealed dispatch** (or data, or a report) is handed over even while customs
   or the Navy inspect the ship; cargo and passenger jobs wait, and Contacts says
   so.
 - **Asking round** counts its tries this month at the starport and at each base
   apart.
+
+### On the bridge
+
+- **Cargo trucks at the port**: landed at a ground starport, while cargo is
+  loaded, bought or sold, grav trucks ply between the apron and the ship.
 
 ## 0.1.6, 2026-11-29
 
@@ -314,35 +407,44 @@
 
 ## 0.1.5, 2026-11-29
 
+### Fuel
+
 - **Refining fuel**: stopping the fast-forward on the wait for the fuel to
   refine ends the wait, so the ship can manoeuvre at once; the processor goes
   on refining either way.
 - **Skimming a gas giant** spends its time in the clouds: fast-forwarded it
   takes about twelve seconds, the dive and the climb out a short share of it.
+
+### The terminal
+
 - **About**: a Suggestions link, for a new issue on the project, and a line on
   what each of the other Traveller applications is.
 - **Jump Space** is written with capitals, as Traveller has it.
-- **Bugs fixed** from a review of the whole game, among them:
-  - the bridge slowed over a long session, landings freezing it in the end;
-  - a world gone back to in the same system was drawn blank;
-  - a saved game whose sector couldn't be fetched (offline) put the ship round
-    another world; now the game waits, with Try again;
-  - a scan begun on a trip held the trip at its end, and the clock counted
-    its hours twice;
-  - time after a trip that ended with the game closed didn't pass;
-  - the same spare parts could pay for two repairs, or be sold while a repair
-    needed them;
-  - a late passenger's refund was a quarter of the whole group's fare;
-  - a dead crew member's ship shares cut the loan even when never pooled;
-  - paying off after refinancing left out its fees, and back pay was worked
-    out from today's crew;
-  - a flagged ship couldn't take passengers, only freight and mail being
-    refused by the rules;
-  - hunters sent after the ship hardly ever found her;
-  - a double click could fire a weapon twice; some crew and mounts could never
-    be hit;
-  - the Planet map went blank after a tab switch, or stayed on "Drawing…";
-  - combat training could field more than twelve ships.
+
+### Bugs fixed
+
+From a review of the whole game, among them:
+
+- the bridge slowed over a long session, landings freezing it in the end;
+- a world gone back to in the same system was drawn blank;
+- a saved game whose sector couldn't be fetched (offline) put the ship round
+  another world; now the game waits, with Try again;
+- a scan begun on a trip held the trip at its end, and the clock counted
+  its hours twice;
+- time after a trip that ended with the game closed didn't pass;
+- the same spare parts could pay for two repairs, or be sold while a repair
+  needed them;
+- a late passenger's refund was a quarter of the whole group's fare;
+- a dead crew member's ship shares cut the loan even when never pooled;
+- paying off after refinancing left out its fees, and back pay was worked
+  out from today's crew;
+- a flagged ship couldn't take passengers, only freight and mail being
+  refused by the rules;
+- hunters sent after the ship hardly ever found her;
+- a double click could fire a weapon twice; some crew and mounts could never
+  be hit;
+- the Planet map went blank after a tab switch, or stayed on "Drawing…";
+- combat training could field more than twelve ships.
 
 ## 0.1.4, 2026-11-29
 
@@ -369,24 +471,32 @@
 
 ## 0.1.1, 2026-11-28
 
+### Starting and saving
+
 - **A new game is set up before it starts**: the ship's name (random, with
   another at a click), her design, the date, where she starts and the money in
   the account; then the crew are rolled. New game goes through the same steps,
   and warns that the current game is lost unless saved first.
-- **Settings in three tabs**: Preferences, The game, and About. A new game
-  opens on About once.
 - **The first sector is chosen on the terminal only**, not on the bridge as
   well. The installed game no longer reads a developer's default sector file.
-- **Large crews are quick again**: with hundreds aboard, Broker and Admin took
-  20 seconds or more to open; now they take well under one. Admin's portraits
-  are drawn as they scroll into view.
-- **Aslan coats**: as well as the natural tawny, golden, sandy, russet and
-  dark, on the lions and the lionesses alike.
 - **A saved game fetches the sectors it needs**: loaded into a galaxy begun
   afresh (after the sectors were cleared, or on another computer), the ship's
   sector and every other the game names are fetched from travellermap.com
   before it starts, so she is where she was left. A save now records the
   galaxy's home sector, and loading it makes the galaxy round that sector.
+
+### The terminal
+
+- **Settings in three tabs**: Preferences, The game, and About. A new game
+  opens on About once.
+- **Large crews are quick again**: with hundreds aboard, Broker and Admin took
+  20 seconds or more to open; now they take well under one. Admin's portraits
+  are drawn as they scroll into view.
+
+### Crew
+
+- **Aslan coats**: as well as the natural tawny, golden, sandy, russet and
+  dark, on the lions and the lionesses alike.
 
 ## 0.1.0, 2026-11-28
 
