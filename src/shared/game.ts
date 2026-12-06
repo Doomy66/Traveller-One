@@ -328,6 +328,8 @@ export interface ShipState {
   barPending?: { auth: string; at: string }[];
   /** Patrons whose missions were completed (missionplay.ts): called on directly at their world or base. */
   regulars?: import("./missionplay").Regular[];
+  /** The Naval Intelligence officers paid before their jobs made regulars brought back as regulars (readGame), once. */
+  navalRegulars?: true;
   /** One-off repairs to this save already made (by name), so none is made twice. */
   repaired?: string[];
   workTries?: Record<string, number>;
@@ -562,6 +564,19 @@ export function readGame(): GameState | null {
     if (typeof held.mortgageDue !== "string" || !held.mortgageDue) ship.mortgageDue = addDays(s.date, 28);
     // Saves from before the crew came from Char-Gen.
     if (typeof held.crewSeed !== "number") ship.crewSeed = 1105;
+    // Naval Intelligence officers paid on time for a dispatch, a quiet cargo or a reconnaissance before such jobs made
+    // regulars (patrons.ts befriend; the user's, 6 December 2026): regulars now, as if they had been all along. Once.
+    if (!held.navalRegulars) {
+      const regs = [...(ship.regulars ?? [])];
+      for (const p of ship.patrons ?? []) {
+        if (p.station !== "naval" || p.done !== "paid" || p.mission.trap || ["rescue", "target", "anti"].includes(p.mission.kind)) continue;
+        const i = regs.findIndex((x) => x.who === p.who && x.at === p.at), paid = addDays(p.until, -28);
+        if (i >= 0) continue;
+        regs.push({ id: `reg|${p.id}`, who: p.who, title: p.title, roll: p.roll ?? 0, at: p.at, where: p.where, station: "naval", done: 1, since: paid });
+      }
+      ship.regulars = regs;
+      ship.navalRegulars = true;
+    }
     // Saves from before locations had only "orbit" or "jumpPoint".
     if (!held.loc) ship.loc = held.place === "jumpPoint" ? { mode: "clear", body: "main" } : { mode: "orbit", body: "main" };
     delete (ship as { place?: string }).place;

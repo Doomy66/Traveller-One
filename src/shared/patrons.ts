@@ -41,6 +41,7 @@ import { SHIP } from "./ship";
 import { fuelPlanFor, jobDays, jumpsFrom } from "./route";
 import { bestHand, chance, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
+import type { Regular } from "./missionplay";
 import { newMission, corsairMission, officialOf, targetAt, hourNow, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
 
 export const CONTACT_DAYS = 28;
@@ -385,7 +386,8 @@ function patronFor(nm: NewMission, o: { seed: string; here: World; g: GameState;
  * reconnaissance (a Detailed Scan of a world further off) or finding a corsair base they suspect. Half as much again
  * as a startown patron pays. Null if nothing fits round here.
  */
-export function navalPatronAt(u: Universe, g: GameState, here: World, seed: string, route: readonly World[] = []): Patron | null {
+export function navalPatronAt(u: Universe, g: GameState, here: World, seed: string, route: readonly World[] = [],
+  regular?: { who: string }): Patron | null {
   const d = dice(seed, "naval patron");
   const navy = authorityOf(here).id, reach = Math.max(1, SHIP.jump);
   const roll = d.d6();
@@ -410,9 +412,9 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
     }
   } else if (roll === 6 && suspects.length) {
     // Anti-piracy in place of the corsair-base hunt (docs/missions.md): the area, the base to find, the ships to deal with.
-    const who = `${pick(d, FIRST)} ${pick(d, LAST)}`, title = "Naval Intelligence officer";
+    const named = `${pick(d, FIRST)} ${pick(d, LAST)}`, who = regular?.who ?? named, title = "Naval Intelligence officer";
     const nm = newMission(u, g, here, d, 63, { roll: 0, title, official: navy, station: "naval", trap: false });
-    if (nm) return patronFor(nm, { seed, here, g, who, title, roll: 0, station: "naval" });
+    if (nm) return patronFor(nm, { seed, here, g, who, title, roll: 0, station: "naval", regular: !!regular });
   }
   if (!mission) {
     const far = u.worlds.filter((w) => w !== here && twoJumps.has(w));
@@ -421,8 +423,10 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
     const to = routed?.w ?? pick(d, far);
     mission = { kind: "survey", text: "Reconnaissance", to: to.at, toName: to.name, days: jobFor(42, routed?.jumps ?? twoJumps.get(to) ?? 2, 5, true), seed: to.seed, pay: Math.round(d.roll(3) * 15_000 / 100) * 100 };
   }
-  return { id: `${seed}|n`, at: here.at, where: here.name, who: `${pick(d, FIRST)} ${pick(d, LAST)}`, title: "Naval Intelligence officer", met: g.date,
-    until: addDays(g.date, CONTACT_DAYS), mission, station: "naval", navy };
+  // A regular called on (missionplay.ts callOn) is the officer we know, not a stranger (the user's, 6 December 2026).
+  const named = `${pick(d, FIRST)} ${pick(d, LAST)}`;
+  return { id: `${seed}|n`, at: here.at, where: here.name, who: regular?.who ?? named, title: "Naval Intelligence officer", met: g.date,
+    until: addDays(g.date, CONTACT_DAYS), mission, station: "naval", navy, ...(regular ? { regular: true } : {}) };
 }
 
 const CORSAIR_TITLES = ["Corsair captain", "Smuggler", "Fence", "Crime boss's agent", "Corsair quartermaster", "Information broker",
@@ -604,11 +608,19 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
   let credits = g.ship.credits;
   const lines: string[] = [];
   const ids = new Set(due.map((p) => p.id));
+  let regulars = g.ship.regulars;
   for (const p of due) {
     const late = dayOf(p.due!) < today;
     if (!late) credits += p.mission.pay;
     lines.push(late ? `${p.who} won't pay for the ${p.mission.text.toLowerCase()} job: it came in after ${p.due}.`
       : `${p.mission.text} for ${p.who} done at ${here.name}: Cr${p.mission.pay.toLocaleString()} paid.`);
+    // Done on time, a regular, as after a mission (missionplay.ts reportMission): these jobs never made one, so six
+    // Naval Intelligence officers at one base, all paid, were forgotten a month later (the user's, 6 December 2026).
+    if (!late && !p.mission.trap) {
+      const r = befriend(regulars ?? [], p, g.date);
+      regulars = r.regulars;
+      if (r.line) lines.push(r.line);
+    }
   }
   const hold = g.ship.hold.filter((l) => !(lotMission(l) !== undefined && ids.has(lotMission(l)!)));
   const passengers = (g.ship.passengers ?? []).filter((x) => !(x.mission && ids.has(x.mission)));
@@ -619,7 +631,19 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
     navyBar = barred({ ...g, ship: { ...g.ship, navyBar } }, p);
     lines.push(`Naval Intelligence won't forget it: ${authorityName(p.navy)}'s naval bases are closed to us until ${addDays(g.date, NAVY_BAR_DAYS)}.`);
   }
-  return { g: { ...g, ship: { ...g.ship, credits, hold, passengers, patrons, ...(navyBar ? { navyBar } : {}), log: logged(g, ...lines) } }, lines };
+  return { g: { ...g, ship: { ...g.ship, credits, hold, passengers, patrons, ...(navyBar ? { navyBar } : {}), ...(regulars ? { regulars } : {}), log: logged(g, ...lines) } }, lines };
+}
+
+/**
+ * A patron pleased: a regular from now on (house rule, the user's), or one more job done for one already. The line
+ * to say so the first time; null after.
+ */
+export function befriend(regs: readonly Regular[], p: Patron, date: string): { regulars: Regular[]; line: string | null } {
+  const mine = regs.find((x) => x.who === p.who && x.at === p.at);
+  const reg: Regular = mine ? { ...mine, done: mine.done + 1 }
+    : { id: `reg|${p.id}`, who: p.who, title: p.title, roll: p.roll ?? 0, at: p.at, where: p.where, ...(p.station ? { station: p.station } : {}), done: 1, since: date };
+  return { regulars: [...regs.filter((x) => x !== mine), reg],
+    line: mine ? null : `${p.who} will call on us again: a regular at ${p.station ? `the ${p.station} base at ` : ""}${p.where} (Comms, Contacts).` };
 }
 
 /**

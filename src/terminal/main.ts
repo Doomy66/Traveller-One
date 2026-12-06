@@ -2872,7 +2872,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
       const reg = (g0.ship.regulars ?? []).find((x) => x.id === d.callon);
       if (!reg) return;
       const route = routeStopsOf(u, g0, astroTarget);
-      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, route)
+      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, route, { who: reg.who })
         : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
         (seed) => rumourAt(u, g0, here, seed)));
     } else if (d.takecrew) redo(takeHerCrew(stopBeside(g0), crew, d.takecrew));

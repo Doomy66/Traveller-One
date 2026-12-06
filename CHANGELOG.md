@@ -17,6 +17,14 @@
   take the job, with no Detailed Scan again. Before, a job only ever named
   a base you hadn't found, and none was offered once you knew them all
   nearby. An old base hunt counts a base found before it was taken too.
+- **Every job done on time makes a regular**: a sealed dispatch, a quiet
+  cargo, a reconnaissance, freight, passengers or data delivered now makes
+  the patron a regular, as a mission always did. Before, only the fuller
+  missions did, so Naval Intelligence officers, whose work is mostly these
+  jobs, were forgotten a month after paying. Naval Intelligence officers
+  already paid on time in a saved game are regulars from now on.
+- **A naval regular called on is the officer you know**: calling on a
+  Naval Intelligence regular brought work from a stranger; now it's them.
 
 ### Scans and corsair bases
 
