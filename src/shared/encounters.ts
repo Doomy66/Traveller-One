@@ -12,7 +12,7 @@
  *   reward, now and then a trap that breaks off, or a wreck to salvage) or
  *   ignore (a crime the police may hear of);
  * - derelicts, junk and dumped cargo: salvage them (the book's Salvage table,
- *   2D with a DM for the damage, D3 rolls on 8+) or leave them;
+ *   2D with a DM for the damage, rolled for each find, D3 rolls on 8+) or leave them;
  * - collisions with junk or micrometeorites: 1D hull damage;
  * - solar flares, rocks, stations and other ships: logged.
  * Pirates (11, 21, 61) start a fight (combat/game.ts startPirates, passed in by
@@ -74,21 +74,32 @@ function logged(g: GameState, line: string): string[] {
   return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
 }
 
+/**
+ * How damaged a find is, rolled when it's found and told before the captain decides (Core p156: DM 0 to -6 on the
+ * Salvage table by the damage; the user's, 6 December 2026). 1D-1, and `worse` more for what's broken already (junk,
+ * a stripped wreck). `text` reads after the find's name: "badly damaged (DM-4 on the Salvage table: ...)".
+ */
+export function damaged(id: string, worse = 0): { dm: number; text: string } {
+  const dm = -Math.min(6, d6(rng(id, "damage")) - 1 + worse);
+  const word = ["intact, only cold and dark", "barely damaged", "lightly damaged", "damaged", "badly damaged", "wrecked", "barely holding together"][-dm]!;
+  return { dm, text: `${word} (DM${dm === 0 ? "+0" : dm} on the Salvage table: a Hazard on 2D ${3 - dm} or less)` };
+}
+
 /** The Space Encounters table's D66 (Core p155), by its two dice (first 0-9 after the DM), as what the game does with each. */
 type Outcome =
   | { k: "sight"; what: string } | { k: "dark" } | { k: "collision"; what: string } | { k: "flare" }
-  | { k: "salvage"; what: string; dm: number } | { k: "pod" } | { k: "distress"; what: string } | { k: "police" } | { k: "patron" } | { k: "pirates" } | { k: "hostile" };
+  | { k: "salvage"; what: string; worse?: number } | { k: "pod" } | { k: "distress"; what: string } | { k: "police" } | { k: "patron" } | { k: "pirates" } | { k: "hostile" };
 
 function outcome(first: number, second: number): Outcome {
   const T: Record<number, Outcome> = {
-    1: { k: "salvage", what: "an alien derelict", dm: -1 }, 2: { k: "flare" }, 3: { k: "sight", what: "an empty rock" },
+    1: { k: "salvage", what: "an alien derelict" }, 2: { k: "flare" }, 3: { k: "sight", what: "an empty rock" },
     4: { k: "sight", what: "an ore-bearing asteroid" }, 5: { k: "sight", what: "an alien vessel on some errand" }, 6: { k: "sight", what: "a rock hermit's home" },
-    11: { k: "pirates" }, 12: { k: "salvage", what: "a derelict ship", dm: -2 }, 13: { k: "salvage", what: "an abandoned space station", dm: -3 },
+    11: { k: "pirates" }, 12: { k: "salvage", what: "a derelict ship" }, 13: { k: "salvage", what: "an abandoned space station" },
     14: { k: "sight", what: "a comet" }, 15: { k: "sight", what: "an ore-bearing asteroid" }, 16: { k: "distress", what: "a ship in distress" },
     21: { k: "pirates" }, 22: { k: "sight", what: "a free trader" }, 23: { k: "collision", what: "a micrometeorite storm" }, 24: { k: "hostile" },
     25: { k: "sight", what: "a mining ship" }, 26: { k: "sight", what: "a scout ship" },
-    31: { k: "sight", what: "an alien vessel" }, 32: { k: "salvage", what: "drifting space junk", dm: -4 }, 33: { k: "sight", what: "a far trader" },
-    34: { k: "salvage", what: "a derelict", dm: -2 }, 35: { k: "sight", what: "a safari ship" }, 36: { k: "distress", what: "an escape pod" },
+    31: { k: "sight", what: "an alien vessel" }, 32: { k: "salvage", what: "drifting space junk", worse: 1 }, 33: { k: "sight", what: "a far trader" },
+    34: { k: "salvage", what: "a derelict" }, 35: { k: "sight", what: "a safari ship" }, 36: { k: "distress", what: "an escape pod" },
     41: { k: "sight", what: "a passenger liner" }, 42: { k: "distress", what: "a ship in distress" }, 43: { k: "sight", what: "a colony ship" },
     44: { k: "sight", what: "a scout ship" }, 45: { k: "sight", what: "a space station" }, 46: { k: "sight", what: "an X-boat courier" },
     51: { k: "hostile" }, 52: { k: "sight", what: "garbage ejected from a ship" }, 53: { k: "sight", what: "a hospital ship" },
@@ -203,8 +214,9 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         return { state: s, happened: true, at };
       }
       case "salvage": {
-        s = { ...s, ship: { ...s.ship, event: { id, kind: "salvage", title: `Salvage: ${o.what}`, dm: o.dm,
-          text: `We've found ${o.what}. Salvage is lawful once the claim is registered with the starport. Pirates have been known to use derelicts as bait.` } } };
+        const hurt = damaged(id, o.worse);
+        s = { ...s, ship: { ...s.ship, event: { id, kind: "salvage", title: `Salvage: ${o.what}`, dm: hurt.dm,
+          text: `We've found ${o.what}, ${hurt.text}. Salvage is lawful once the claim is registered with the starport. Pirates have been known to use derelicts as bait.` } } };
         return { state: s, happened: true, at };
       }
       case "pod": {
@@ -243,8 +255,9 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
   const next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + reward,
     log: logged(g, `Answered the distress call: the survivors are safe aboard, and their insurers paid Cr${reward.toLocaleString()} for the rescue.`) } };
   // Now and then the wreck itself can be salvaged afterwards.
-  const wreck: GameState = roll === 6 ? { ...next, ship: { ...next.ship, event: { id: `${e.id}|wreck`, kind: "salvage", title: "Salvage: the wreck", dm: -2,
-    text: "With the survivors aboard, the wreck itself is ours to salvage, once the claim is registered with the starport." } } }
+  const hurt = damaged(`${e.id}|wreck`);
+  const wreck: GameState = roll === 6 ? { ...next, ship: { ...next.ship, event: { id: `${e.id}|wreck`, kind: "salvage", title: "Salvage: the wreck", dm: hurt.dm,
+    text: `With the survivors aboard, the wreck itself is ours to salvage, once the claim is registered with the starport. She is ${hurt.text}.` } } }
     : { ...next, ship: { ...next.ship, event: undefined } };
   return spend(wreck, "Answering a distress call", hours);
 }

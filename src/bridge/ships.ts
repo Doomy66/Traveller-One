@@ -11,13 +11,23 @@ import type { ContactKind } from "../shared/traffic";
  * with its drive lit moves on faster.
  *
  * Built once, eight of them; set() says how many show and which are thrusting.
+ *
+ * The ship we have come alongside (a chase's target: a lost ship, a mission's target, anyone we've closed on) is kept
+ * off the bow instead (`ahead`), as a fight's ships are (pirate.ts): the pilot points the ship at her, so she is in
+ * the windows, not on a bearing of her own that might be astern (the user's, 6 December 2026).
  */
 export interface Ships {
-  /** Show these ships (at most eight): for each, whether its drive is lit, and what she is (her hull and size). */
-  set(ships: readonly { thrusting: boolean; kind?: ContactKind; tons?: number; id?: string }[]): void;
+  /**
+   * Show these ships (at most eight): for each, whether its drive is lit, and what she is (her hull and size). One
+   * with `ahead` (only the first) is kept off the bow that far off (metres), beam on.
+   */
+  set(ships: readonly { thrusting: boolean; kind?: ContactKind; tons?: number; id?: string; ahead?: number }[]): void;
   /** Turn them all round the ship as it turns (radians, as the world and highport turn), so they keep their place in space. */
   setAngle(radians: number): void;
 }
+
+/** The ship kept ahead (Ships.set's `ahead`): her bearing off the bow and her rise above it (radians). */
+const AHEAD_BEARING = 0.1, AHEAD_RISE = 0.05;
 
 export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): Ships {
   const MAX = 8;
@@ -71,7 +81,7 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
     root.position.set(Math.sin(a) * d, 20 + (r() - 0.4) * 200, Math.cos(a) * d);
     root.rotation.y = r() * Math.PI * 2;
     return { root, port, stbd, strobe, plume, base: root.position.clone(), heading: root.rotation.y, phase: r() * 10, thrusting: false,
-      body: null as ShipBody | null, wears: "", asked: "" };
+      body: null as ShipBody | null, wears: "", asked: "", ahead: 0, dist: 0 };
   });
 
   /** A slot's hull for the ship in it: the model for her kind, as long as her tonnage makes her, the lamps set round it. */
@@ -98,13 +108,36 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
     });
   };
 
-  let shown = 0, angle = 0;
+  // A little light on the ship kept ahead from our side, as on a fight's ships (pirate.ts), so with the sun behind her
+  // she isn't a black shape on black: hers alone, nothing else outside.
+  const fill = new B.DirectionalLight("aheadFill", new B.Vector3(0.15, -0.35, 1), scene);
+  fill.intensity = 1.4;
+  fill.diffuse = new B.Color3(0.85, 0.9, 1);
+  fill.specular = new B.Color3(0.3, 0.3, 0.3);
+  fill.includedOnlyMeshes = [];
+  fill.setEnabled(false);
+  let filled: ShipBody | null = null;
+
+  let shown = 0, angle = 0, lastMs = performance.now();
   const start = performance.now();
   scene.onBeforeRenderObservable.add(() => {
+    const nowMs = performance.now(), dt = Math.min(0.25, (nowMs - lastMs) / 1000);
+    lastMs = nowMs;
+    const lead = ships[0]!, lit = shown > 0 && lead.ahead > 0 ? lead.body : null;
+    if (lit !== filled) { filled = lit; fill.includedOnlyMeshes = lit ? [...lit.meshes] : []; fill.setEnabled(!!lit); }
     if (!shown) return;
-    const t = (performance.now() - start) / 1000;
+    const t = (nowMs - start) / 1000;
     for (let i = 0; i < shown; i++) {
       const s = ships[i]!;
+      if (s.ahead > 0) {
+        // Off the bow, a little to starboard and above the consoles, closing (or opening) smoothly to her range.
+        s.dist = s.dist > 0 ? s.dist * Math.pow(s.ahead / s.dist, 1 - Math.exp(-dt * 1.2)) : s.ahead;
+        s.root.position.set(Math.sin(AHEAD_BEARING) * Math.cos(AHEAD_RISE) * s.dist, Math.sin(AHEAD_RISE) * s.dist,
+          Math.cos(AHEAD_BEARING) * Math.cos(AHEAD_RISE) * s.dist);
+        s.root.rotation.y = AHEAD_BEARING + Math.PI / 2 + 0.35;
+        s.strobe.setEnabled(Math.floor((t + s.phase) * 1.1) % 2 === 0);
+        continue;
+      }
       // Drift along the heading, faster with the drive lit; wrap round after a while so they stay in view.
       const speed = s.thrusting ? 6 : 0.8, run = ((t + s.phase * 30) * speed) % 1500 - 750;
       // Where it is in space, then turned round the ship by however far the ship has turned.
@@ -126,6 +159,10 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
         if (on) {
           const it = list[i]!;
           s.thrusting = it.thrusting; s.plume.setEnabled(s.thrusting);
+          // Kept ahead: first shown where she is, then easing as the range changes (not snapping round from astern).
+          const ahead = i === 0 && it.ahead ? it.ahead : 0;
+          if (!ahead) s.dist = 0;
+          s.ahead = ahead;
           dress(i, it.kind, it.tons ?? 200, it.id ?? String(i));
         }
       }

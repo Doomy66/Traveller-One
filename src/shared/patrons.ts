@@ -388,13 +388,13 @@ function patronFor(nm: NewMission, o: { seed: string; here: World; g: GameState;
 export function navalPatronAt(u: Universe, g: GameState, here: World, seed: string, route: readonly World[] = []): Patron | null {
   const d = dice(seed, "naval patron");
   const navy = authorityOf(here).id, reach = Math.max(1, SHIP.jump);
-  const found = new Set((g.ship.corsairs ?? []).map((c) => c.at));
   const roll = d.d6();
   let mission: Mission | null = null;
   const twoJumps = jumpsFrom(u, here, reach, 2, fuelPlanFor(g));
   const bases = u.worlds.filter((w) => w !== here && hasNavalBase(w) && twoJumps.has(w));
   const ours = bases.filter((w) => authorityOf(w).id === navy);
-  const suspects = u.worlds.filter((w) => w !== here && parsecs(here, w) <= 4 && hasHiddenBase(w) && !found.has(w.at));
+  // Bases we've found among them: the navy doesn't know what we know (the user's, 6 December 2026).
+  const suspects = u.worlds.filter((w) => w !== here && parsecs(here, w) <= 4 && hasHiddenBase(w));
   if (roll <= 2 && bases.length) {
     const routed = onRoute(d, here, route, (w) => w !== here && hasNavalBase(w));
     const to = routed?.w ?? pick(d, ours.length ? ours : bases), pc = Math.max(1, parsecs(here, to));
@@ -459,6 +459,18 @@ export function corsairPatronAt(u: Universe, g: GameState, here: World, seed: st
 function barred(g: GameState, p: Patron): Record<string, string> | undefined {
   if (!p.navy) return g.ship.navyBar;
   return { ...(g.ship.navyBar ?? {}), [p.navy]: addDays(g.date, NAVY_BAR_DAYS) };
+}
+
+/**
+ * The crime a job is, if it is one (the user's, 6 December 2026: marked so it can't be mistaken): smuggling (goods
+ * carried secretly, contraband if found), murder (an assassination), or piracy (any other attack on a lawful ship: a
+ * cargo, a data packet or a person taken off her, the ship hijacked or destroyed). Hunting a pirate is no crime (her
+ * ship isn't lawful). A pardon offered doesn't change what it is: the attack is reported all the same until it's given.
+ */
+export function crimeOf(m: Mission): "smuggling" | "murder" | "piracy" | null {
+  if (m.kind === "secret") return "smuggling";
+  if (m.kind !== "target" || !m.target || m.target.goal === "pirate") return null;
+  return m.text.startsWith("Assassinate") ? "murder" : "piracy";
 }
 
 /** What the job is, in a line: "Transport goods: 8 t to Rhylanor within 21 days, Cr48,000". */
@@ -582,7 +594,8 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
     if (NEW_KINDS.has(m.kind)) return false;
     if (inspected && !NOTHING_ABOARD.has(m.kind)) return false;
     if (m.kind === "survey") return back(p) && scanned(m.seed ?? "", p.taken!);
-    if (m.kind === "hunt") return back(p) && (g.ship.corsairs ?? []).some((c) => c.at === m.to && dayOf(c.date) >= dayOf(p.taken!));
+    // Found before or since the job was taken: no scan again for a base we know (the user's, 6 December 2026).
+    if (m.kind === "hunt") return back(p) && (g.ship.corsairs ?? []).some((c) => c.at === m.to);
     if (m.kind === "courier") return m.to === here.at && where === "naval";
     return m.to === here.at && where === "port" && !m.trap;
   };

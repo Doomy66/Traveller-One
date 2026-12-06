@@ -236,7 +236,8 @@ export function hourText(g: GameState, h: number): string {
 export function newMission(u: Universe, g: GameState, here: World, d: Dice, roll: number, who: Offerer): NewMission | null {
   const anti = ANTI.has(who.roll) || who.station === "naval";
   const spy = SPY.has(who.roll) ? "espionage" as const : COUNTER.has(who.roll) || who.station === "naval" ? "counter" as const : undefined;
-  const baseNear = u.worlds.some((w) => parsecs(here, w) <= 4 && hasHiddenBase(w) && !(g.ship.corsairs ?? []).some((c) => c.at === w.at));
+  // A base we've found counts: what we know is ours, and the navy may still be looking for it (the user's, 6 December 2026).
+  const baseNear = u.worlds.some((w) => parsecs(here, w) <= 4 && hasHiddenBase(w));
   let m: NewMission | null = null;
   switch (roll) {
     case 11: m = anti ? targetMission(u, g, here, d, "pirate", who) : spy && d.d6() <= 3 ? targetMission(u, g, here, d, "person", who) : targetMission(u, g, here, d, "destroy", who); break;
@@ -446,10 +447,13 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
 
 // ---- Anti-piracy ------------------------------------------------------------------------
 
-/** Anti-piracy: an area round a hidden corsair base within 4 parsecs (the user's design). */
+/**
+ * Anti-piracy: an area round a hidden corsair base within 4 parsecs (the user's design). One we've found already may
+ * be the one: what we know is ours, not the navy's, so they may still ask, and its goal is met as soon as the job is
+ * taken, with no scan again (missionplay.ts deliveredNow; the user's, 6 December 2026).
+ */
 function antiMission(u: Universe, g: GameState, here: World, d: Dice, _who: Offerer): NewMission | null {
-  const found = new Set((g.ship.corsairs ?? []).map((c) => c.at));
-  const bases = u.worlds.filter((w) => parsecs(here, w) <= 4 && hasHiddenBase(w) && !found.has(w.at));
+  const bases = u.worlds.filter((w) => parsecs(here, w) <= 4 && hasHiddenBase(w));
   if (!bases.length) return null;
   const base = pick(d, bases);
   // The area: two or three systems near the base, the base's own now and then (so it can't be told by its absence).

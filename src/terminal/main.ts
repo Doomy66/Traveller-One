@@ -21,7 +21,7 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked } from "../shared/game";
+import { addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
@@ -78,7 +78,7 @@ import { scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
 import { helpHtml, helpContents } from "./help";
 import { aboutHtml, aboutWire } from "./about";
 import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, probeSpot, baseOf, showFoundBases, placesOf, type ScanView, type LandingView } from "./planetview";
-import { hiddenBaseBody, BASE_EFFECT, atCorsairBase } from "../shared/corsair";
+import { hiddenBaseBody, BASE_EFFECT, atCorsairBase, searchedAll } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects } from "../shared/ports";
@@ -3357,10 +3357,29 @@ function gunnery(): () => void {
           // A hidden corsair base on it (corsair.ts): found on Effect 4+, and known for good.
           const hb = hiddenBaseBody(here, bodies), known = (g2.ship.corsairs ?? []).some((c) => c.at === here.at);
           const found = s.ok && s.effect >= BASE_EFFECT && hb?.key === shown.key && !known;
-          const line = `${s.check}: ${s.ok ? `its settlements are on the Planet map${found ? ", and a hidden corsair base" : ""}` : "nothing to be made of it"}.`;
+          // How many of the system's bodies are scanned and how many are left, after every scan; the last one said so,
+          // with the bridge's ping (the user's, 6 December 2026). Every body the Sensors can scan, by the scans that
+          // succeeded, those still under way too; and a rumoured base ruled out, if every world and moon was scanned
+          // closely enough.
+          const scannable = bodies.filter((b) => b.uwp && b.seed);
+          const queued = (g2.ship.busy?.tasks ?? []).filter((k) => k.scan?.ok).map((k) => ({ seed: k.scan!.seed, ok: true, deep: !!k.scan!.deep }));
+          const had = [...(g2.ship.scans ?? []).filter((x) => x.ok), ...queued], mine = { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT };
+          const covered = (list: readonly { seed: string }[]) => scannable.every((b) => list.some((x) => x.seed === b.seed));
+          const allNow = s.ok && scannable.length > 0 && !covered(had) && covered([...had, mine]);
+          const rumoured = (g2.ship.rumours ?? []).some((r) => r.kind === "base" && r.about === here.at);
+          const ruledOut = allNow && rumoured && !known && !found && searchedAll(bodies, [...(g2.ship.scans ?? []), ...queued, mine], hb);
+          const done = scannable.filter((b) => [...had, ...(s.ok ? [mine] : [])].some((x) => x.seed === b.seed)).length, left = scannable.length - done;
+          const all = allNow ? ` ${allScannedLine(here.name)}${ruledOut ? " No sign of the rumoured corsair base: the rumour was false." : ""}`
+            : !scannable.length ? "" : left ? ` ${done} of ${scannable.length} bodies in the ${here.name} system scanned, ${left} left.` : ` All ${scannable.length} bodies in the ${here.name} system scanned.`;
+          const line = `${s.check}: ${s.ok ? `its settlements are on the Planet map${found ? ", and a hidden corsair base" : ""}` : "nothing to be made of it"}.${all}`;
           const pad = baseOf(seed)?.[0];
           const base = found ? { base: { at: here.at, body: shown.key, seed, name: shown.name, date: g2.date, ...(pad ? { x: pad[0], y: pad[1] } : {}) } } : {};
-          writeGame(addTask(g2, { label: `Scanning ${shown.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, ...base }, onTheWay: true, hud: true, log: `${g2.date} ${line}` }));
+          const g3 = addTask(g2, { label: `Scanning ${shown.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT, ...base }, onTheWay: true, hud: true, log: `${g2.date} ${line}` });
+          // The Fast-forward manoeuvres setting covers a Detailed Scan too (the user's, 6 December 2026): on to the
+          // end of the scan at once, unless the ship is under way or in jump, or something is fast-forwarding already.
+          const mineT = g3.ship.busy?.tasks[g3.ship.busy.tasks.length - 1], ff = fastForwarding(g3);
+          const quick = readSettings().fastManoeuvres && mineT && !g3.ship.trip && !g3.ship.jump && !ff.busy;
+          writeGame(quick ? fastForwardTo(g3, mineT.startH + mineT.hours) : g3);
         });
       }
       if (writeLive(status, game!.ship.jump ? `<p class="note">In Jump Space.</p>` : bodiesHtml(game!, bodies, shown), lowShape)) {
@@ -3567,9 +3586,20 @@ function lawSection(g: GameState, u: Universe, here: World): string {
   // Corsair bases known: found by a scan, or a rumour of one (which may be false), nearest first.
   const found = g.ship.corsairs ?? [];
   const rumoured = (g.ship.rumours ?? []).filter((r) => r.kind === "base" && !found.some((f) => f.at === r.about));
+  // A rumoured system searched through, every world and moon scanned and no base found: marked so (the user's,
+  // 6 December 2026). The scans prove nothing either way of a body not yet scanned.
+  const searched = (at: string) => {
+    const w = u.byHex.get(at);
+    if (!w) return false;
+    const { system, names } = systemOfWorld(u, w, g.date, g.hour);
+    const bodies = bodiesFor(system, names, w);
+    return searchedAll(bodies, g.ship.scans ?? [], hiddenBaseBody(w, bodies));
+  };
   const bases = [
     ...found.map((f) => ({ at: f.at, text: `on ${esc(f.name)}`, note: `found ${f.date}` })),
-    ...rumoured.map((r) => ({ at: r.about, text: "somewhere in the system", note: `a rumour heard at ${esc(r.where)}, ${r.heard}: unconfirmed` })),
+    ...rumoured.map((r) => searched(r.about)
+      ? { at: r.about, text: "searched: none found", note: `a rumour heard at ${esc(r.where)}, ${r.heard}: every world and moon scanned, and no base` }
+      : { at: r.about, text: "somewhere in the system", note: `a rumour heard at ${esc(r.where)}, ${r.heard}: unconfirmed` }),
   ].map((x) => { const w = u.byHex.get(x.at); return { ...x, w, pc: w ? parsecs(here, w) : 99 }; }).sort((a, b) => a.pc - b.pc);
   const basesHtml = bases.length
     ? `<table class="trade"><tr><th>System</th><th>Where</th><th class="num">Parsecs</th></tr>${bases.map((x) => `<tr><td>${esc(x.w?.name ?? x.at)}<span class="m">${esc(x.w ? authorityOf(x.w, u).name : "")}</span></td><td>${x.text}<span class="m">${x.note}</span></td><td class="num">${x.pc === 0 ? "here" : x.pc}</td></tr>`).join("")}</table>`
@@ -5102,7 +5132,7 @@ function settingsPanel(): () => void {
       ${check("checkUpdates", "Check for a new version at start-up", "on: when the game starts it asks GitHub for the latest release, and if it is newer the HUD says so, with its release notes and the download; off: the only thing the game fetches is a sector you choose")}
     </fieldset>
     <fieldset><legend>Manoeuvres</legend>
-      ${check("fastManoeuvres", "Fast-forward manoeuvres", "on: every trip fast-forwards as it starts, a trip across the system in about four seconds and docking, landing or lifting off in about twenty; off: they play in real time until you press the HUD's fast-forward or F. The clock moves on by the whole time either way")}
+      ${check("fastManoeuvres", "Fast-forward manoeuvres", "on: every trip fast-forwards as it starts, a trip across the system in about four seconds and docking, landing or lifting off in about twenty, and so does a Detailed Scan, in about four; off: they play in real time until you press the HUD's fast-forward or F. The clock moves on by the whole time either way")}
     </fieldset>
     <fieldset><legend>Jump Space</legend>
       ${JUMP_STYLES.map((name, i) => radio("jumpStyle", i, name)).join("")}

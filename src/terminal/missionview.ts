@@ -16,7 +16,7 @@
 import type { GameState } from "../shared/game";
 import { inspectionBlock } from "../shared/game";
 import { dayOf } from "../shared/universe";
-import { missionText, type Patron } from "../shared/patrons";
+import { missionText, crimeOf, type Patron } from "../shared/patrons";
 import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, missionComplete, reportHere, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
 import { powerName, prizeCrewFrom } from "../shared/marque";
@@ -103,8 +103,18 @@ export function missionViews(c: MissionContext) {
     return `the ${p.where} ${base?.title ?? (p.station === "naval" ? "Naval Base" : "Scout Base")}`;
   };
   const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p.station)}</b><span class="m">${esc(p.title)}${p.mission.official ? `, an official of ${esc(powerName(p.mission.official))}` : ""}${p.regular ? ", a regular" : ""}; met at ${esc(metAt(p))} on ${p.met}</span>`;
+  /** What its crime means, for the mark's hover and the right panel. */
+  const crimeText = (p: Patron) => {
+    const m = p.mission, k = crimeOf(m);
+    if (!k) return "";
+    const what = k === "smuggling" ? "A crime: smuggling. The goods would not pass a search: found, they are seized and the captain goes before the court."
+      : `A crime: ${k}. An attack on a lawful ship is reported if she gets word out, survives to tell it or other ships see it.`;
+    return `${what}${m.pardon && m.official ? ` ${cap(powerName(m.official))} offers a pardon for it on success.` : ""}`;
+  };
+  /** A job that is a crime: a skull and crossbones before its name, red (the user's, 6 December 2026). */
+  const crimeMark = (p: Patron) => (crimeOf(p.mission) ? `<span class="crime-mark" title="${esc(crimeText(p))}" aria-label="${esc(crimeText(p))}">\u2620\ufe0e</span> ` : "");
   const title = (p: Patron) => { const m = p.mission;
-    return `${esc(m.text)}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.days} days, ${m.goals ? `up to ${cr(goalsPay(m))}` : `for ${cr(m.pay)}`}${m.pardon ? ", and a pardon" : ""}`; };
+    return `${crimeMark(p)}${esc(m.text)}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.days} days, ${m.goals ? `up to ${cr(goalsPay(m))}` : `for ${cr(m.pay)}`}${m.pardon ? ", and a pardon" : ""}`; };
   /** Every goal met (a lesser one aside, and nothing only aboard): all that's left is to hand it in. */
   const complete = (p: Patron) => missionComplete(g, p);
   /** Ready to hand in (every goal met, not yet reported or delivered), then the days left (or late). */
@@ -227,7 +237,7 @@ export function missionViews(c: MissionContext) {
   const side = (p: Patron) => {
     const m = p.mission;
     return [
-      `<div class="contact">${head(p)}</div><p>${linked(p, m.brief ?? `${missionText(p)}.`)}</p>`,
+      `<div class="contact">${head(p)}</div>${crimeOf(m) ? `<p class="loss">${crimeMark(p)}${esc(crimeText(p))}</p>` : ""}<p>${linked(p, m.brief ?? `${missionText(p)}.`)}</p>`,
       `<h3>Goals and pay</h3>${goalTable(p)}<p class="m">${payNote(p)}</p>`,
       m.pardon ? `<p>${p.pardoned ? `<span class="gain">Pardoned by ${esc(powerName(m.official!))}.</span>` : `A pardon from ${esc(powerName(m.official!))} for any success`}: the Warning, the Advisory and an extradition request wiped, if every offence on record is this mission's.</p>` : "",
       m.official && p.taken && !p.done ? `<p class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : "the starport at "}${esc(p.where)} while the contract runs: no arrest, no check, no search.</p>` : "",

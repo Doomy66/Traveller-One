@@ -1,8 +1,8 @@
-import { fastForwarding, HULL_LOSS, type GameState } from "../shared/game";
+import { fastForwarding, HULL_LOSS, ALL_SCANNED, BASE_FOUND, type GameState } from "../shared/game";
 
 /**
  * The game's first sound (the user's, 23 November 2026): a ping when something on the HUD needs the captain. It
- * plays when a new HUD line brings hull damage or hurts the crew, or when a fast-forward stops short of where it was going (an
+ * plays when a new HUD line brings hull damage or hurts the crew or says every body in the system is scanned or a corsair base found, or when a fast-forward stops short of where it was going (an
  * encounter, a fight, an ambush), but not when the captain stops it. Two soft sine tones, made here (no sound file).
  */
 let ctx: AudioContext | null = null;
@@ -36,7 +36,7 @@ const CREW_HURT = /\btook \d+ damage\b|\bwas (?:all but )?killed\b/;
 /** Whether the change from `prev` to `next` calls for the ping. */
 export function pingFor(prev: GameState, next: GameState): boolean {
   const was = new Set(prev.ship.hud ?? []);
-  const damage = (next.ship.hud ?? []).some((l) => !was.has(l) && ((HULL_LOSS.lastIndex = 0, HULL_LOSS.test(l)) || CREW_HURT.test(l)));
+  const damage = (next.ship.hud ?? []).some((l) => !was.has(l) && ((HULL_LOSS.lastIndex = 0, HULL_LOSS.test(l)) || CREW_HURT.test(l) || ALL_SCANNED.test(l) || BASE_FOUND.test(l)));
   if (damage) return true;
   if (!prev.ship.combat && next.ship.combat && !next.ship.combat.training) return true;
   if (performance.now() - stoppedByHand < 1500) return false;

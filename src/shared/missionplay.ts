@@ -24,6 +24,7 @@ import { repairerFor, repairDMs, sparesFree } from "./upkeep";
 import { moraleDM } from "./payroll";
 import { stationHere, type BaseKind, type Station } from "./bases";
 import { clearOf } from "./travel";
+import { damaged } from "./encounters";
 import { AU_KM } from "@planethex/gen/jump";
 import { goalsEarned, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
 import { lotMission, NOTHING_ABOARD, surveyName, type Patron } from "./patrons";
@@ -194,8 +195,9 @@ export function startSweep(g: GameState, crew: readonly CrewMember[], id: string
     } else lines.push(`Found her: the ${s.kind} ${s.name}, ${r.find === "bait" ? "running a distress beacon" : dead ? "a dead wreck, her crew lost" : r.find === "frozen" ? "crippled, her crew frozen in the low berths" : "crippled, her crew alive"}.`);
     // A wreck is worked as salvage always is (encounters.ts, CRB p156).
     if ((dead || r.stripped) && r.find !== "bait" && !(r.stripped && r.rival!.kind !== "pirate")) {
-      event = { id: `${id}|wreck`, kind: "salvage", title: `Salvage: the ${s.kind} ${s.name}`, dm: -2,
-        text: `The ${s.name} is a wreck. Her position is ours to report; what can be salvaged is lawful once the claim is registered with the starport.` };
+      const hurt = damaged(`${id}|wreck`, r.stripped ? 1 : 0);
+      event = { id: `${id}|wreck`, kind: "salvage", title: `Salvage: the ${s.kind} ${s.name}`, dm: hurt.dm,
+        text: `The ${s.name} is a wreck, ${hurt.text}. Her position is ours to report; what can be salvaged is lawful once the claim is registered with the starport.` };
     }
   }
   const hud = lines.join(" ");
@@ -486,8 +488,10 @@ export function goalsOf(g: GameState, p: Patron): Goal[] {
     return [{ id: "scan", text: `a Detailed Scan of ${surveyName(m)} (Sensors)`, pay: m.pay, ...(s ? { done: s.date } : {}) }];
   }
   if (m.kind === "hunt") {
-    const c = live ? (g.ship.corsairs ?? []).find((x) => x.at === m.to && dayOf(x.date) >= dayOf(since)) : undefined;
-    return [{ id: "base", text: `the suspected base in the ${m.toName} system found (a Detailed Scan finds it)`, pay: m.pay, ...(c ? { done: c.date } : {}) }];
+    // Found before the job was taken counts, done as it was taken (no scan again: the user's, 6 December 2026).
+    const c = live ? (g.ship.corsairs ?? []).find((x) => x.at === m.to) : undefined;
+    const done = c ? (dayOf(c.date) >= dayOf(since) ? c.date : since) : undefined;
+    return [{ id: "base", text: `the suspected base in the ${m.toName} system found (a Detailed Scan finds it)`, pay: m.pay, ...(done ? { done } : {}) }];
   }
   const what = m.kind === "person" ? "the passenger" : m.kind === "data" ? "the data package" : m.kind === "courier" ? "the pouch, unopened," : `the ${m.tons} t`;
   const aboard = live && (NOTHING_ABOARD.has(m.kind) || g.ship.hold.some((l) => lotMission(l) === p.id) || (g.ship.passengers ?? []).some((x) => x.mission === p.id));

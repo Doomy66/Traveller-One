@@ -186,6 +186,9 @@ export const placesOf = (seed: string): Place[] | null => places.get(seed) ?? nu
  * moves the map and a double-click fits it again. Each level is drawn afresh at the detail its pixels can show, never by
  * stretching a picture, in tiles the surface worker draws one at a time, nearest the middle first, and that are kept.
  */
+/** How long the first drawing of a map takes to resolve once it is ready (terminal.css map-resolve, map-sweep). */
+const REVEAL_MS = 750;
+
 export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null, notes: readonly Note[] = [],
   landing: { mark?: { x: number; y: number } | null; onPick?: (x: number, y: number, base?: boolean) => void; base?: boolean;
     /** Landed on this body (the user's, 28 November 2026): where, or "port" for its starport, where the map finds that. */
@@ -198,7 +201,24 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
   const canvas = document.createElement("canvas"), busy = document.createElement("p");
   busy.className = "map-busy";
   busy.textContent = "Drawing…";
-  box.replaceChildren(canvas, busy);
+  // A world's first drawing (the user's, 6 December 2026): no tiles shown as they come in, but "Processing" until the
+  // whole first view is ready, then the map resolves in a sweep across it. A view already drawn shows at once; tiles
+  // for a zoom or a move afterwards come in as before, under "Drawing…".
+  const proc = document.createElement("div");
+  proc.className = "map-processing";
+  proc.hidden = true;
+  proc.innerHTML = `<div class="proc-ring"></div><div class="proc-text">Processing</div><div class="proc-bar"><span></span></div>`;
+  let revealed = false, waited = false;
+  const reveal = () => {
+    canvas.classList.remove("map-wait");
+    canvas.classList.add("map-reveal");
+    const sweep = document.createElement("div");
+    sweep.className = "map-sweep";
+    box.append(sweep);
+    proc.classList.add("done");
+    setTimeout(() => { canvas.classList.remove("map-reveal"); sweep.remove(); proc.remove(); }, REVEAL_MS + 150);
+  };
+  box.replaceChildren(canvas, busy, proc);
   const dpr = () => window.devicePixelRatio || 1;
   let w = 0, h = 0, fitPx = 1;
   /** Tiles asked for and not yet back. */
@@ -252,7 +272,13 @@ export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSyste
       const tile = tiles.get(keyOf(v.px, t.tx, t.ty));
       if (tile) ctx.drawImage(tile, t.tx * TILE - x0, t.ty * TILE - y0); else missing++;
     }
-    busy.hidden = missing === 0;
+    if (!revealed) {
+      if (missing && !waited) { waited = true; canvas.classList.add("map-wait"); proc.hidden = false; }
+      const bar = proc.querySelector<HTMLElement>(".proc-bar span");
+      if (missing && bar && all.length) bar.style.width = `${Math.round((100 * (all.length - missing)) / all.length)}%`;
+      if (!missing) { revealed = true; if (waited) reveal(); }
+    }
+    busy.hidden = missing === 0 || !revealed;
     const to = (x: number, y: number): [number, number] => [(x - v.x) * v.px, (y - v.y) * v.px];
     // The faces' edges, faint, as PlanetHex draws them over its map.
     ctx.strokeStyle = "rgba(255,255,255,0.18)";

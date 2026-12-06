@@ -93,7 +93,7 @@ export interface Task {
   /** Other results, when done: a plotted jump, a fault fixed, spare parts used, hull mended, a line for the log. */
   plot?: ShipState["plot"];
   /** A detailed sensor scan of a world (scan.ts), recorded when done: the world's seed and whether it found anything. */
-  scan?: { seed: string; ok: boolean; base?: FoundBase };
+  scan?: { seed: string; ok: boolean; deep?: boolean; base?: FoundBase };
   /** Can be finished on the way (plotting a jump): it doesn't stop the ship leaving, and is done when it sets off. */
   onTheWay?: boolean;
   fixFault?: string;
@@ -310,7 +310,8 @@ export interface ShipState {
   /** to: the next jump's hex; dest: the system the course was plotted for (further, on a course of several jumps). */
   plot?: { to: string; dest?: string; target: string; ok: boolean; check: string; /** The Astrogation check's Effect: the jump's task chain DM (Core p157). */ effect?: number };
   /** The last detailed sensor scan of each world scanned (scan.ts), by its seed: when, and whether it succeeded. */
-  scans?: { seed: string; date: string; ok: boolean }[];
+  /** `deep`: good enough to find a hidden base (Effect 4+, corsair.ts); absent on scans from before it was kept. */
+  scans?: { seed: string; date: string; ok: boolean; deep?: boolean }[];
   /** A landing site marked on a world's Planet map (landing.ts): Piloting can land there. */
   mark?: LandingMark;
   /** Landed rough in the wild (landing.ts): tilted (the DM against lifting off), or stuck fast until dug free. */
@@ -808,11 +809,31 @@ export function cancelTasks(g: GameState, drop: (t: Task) => boolean): GameState
 }
 
 /**
+ * Whether a kept scan searched its world well enough for a hidden base (corsair.ts BASE_EFFECT): `deep`, or for a scan
+ * from before that was kept, a success.
+ */
+export const baseSearched = (s?: { ok: boolean; deep?: boolean }): boolean => !!s && (s.deep ?? s.ok);
+
+/**
+ * Said when a scan leaves every body in the system scanned (the user's, 6 December 2026): added to that scan's log and
+ * HUD line, and the bridge pings for it (bridge/ping.ts ALL_SCANNED).
+ */
+export const allScannedLine = (system: string) => `Every body in the ${system} system has now been scanned.`;
+export const ALL_SCANNED = /\bEvery body in the .+? system has now been scanned\b/;
+/** A scan's HUD line that found a hidden corsair base (terminal/main.ts): the bridge pings for it too (the user's, 6 December 2026). */
+export const BASE_FOUND = /\band a hidden corsair base\b/;
+
+/**
  * The ship's scans with those of finished tasks recorded (dated `date`), the latest of each world kept, and any hidden
  * corsair base they found (corsair.ts): none if none finished.
  */
 function scansAfter(ship: ShipState, done: readonly Task[], date: string): Pick<ShipState, "scans" | "corsairs"> {
-  const now = done.filter((k) => k.scan).map((k) => ({ seed: k.scan!.seed, date, ok: k.scan!.ok }));
+  // A world searched well enough for a hidden base stays searched, whatever a later scan makes of it.
+  const was = (seed: string) => (ship.scans ?? []).find((s) => s.seed === seed);
+  const now = done.filter((k) => k.scan).map((k) => {
+    const deep = !!k.scan!.deep || baseSearched(was(k.scan!.seed));
+    return { seed: k.scan!.seed, date, ok: k.scan!.ok, ...(k.scan!.deep !== undefined || deep ? { deep } : {}) };
+  });
   if (!now.length) return {};
   const found = done.flatMap((k) => (k.scan?.base ? [{ ...k.scan.base, date }] : []))
     .filter((b) => !(ship.corsairs ?? []).some((c) => c.at === b.at && c.seed === b.seed));

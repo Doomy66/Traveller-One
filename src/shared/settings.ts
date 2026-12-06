@@ -31,7 +31,7 @@ export interface Settings {
   showAvatars: boolean;
   /** A jump fast-forwards as soon as it starts: about fifteen seconds of jump space instead of a week. */
   skipJump: boolean;
-  /** Every manoeuvre (a trip across the system, docking, landing, lifting off) fast-forwards as soon as it starts; off, it plays in real time until the HUD's fast-forward. */
+  /** Every manoeuvre (a trip across the system, docking, landing, lifting off) and a Detailed Scan fast-forwards as soon as it starts; off, it plays in real time until the HUD's fast-forward. */
   fastManoeuvres: boolean;
   /** Which bridge the ship has: "auto" picks by the ship's size and whether it is a warship (bridges.ts). */
   bridge: BridgeChoice;

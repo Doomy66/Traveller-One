@@ -1,5 +1,65 @@
 # Changelog
 
+## Unreleased
+
+- **The ship you're beside is in the windows**: alongside a ship you've
+  chased, closing in, hailed or a kilometre off, the bridge keeps her ahead,
+  just to starboard of the bow, where she can be seen, as a fight's ships
+  are. Before, she sat on a bearing of her own and could be astern or out
+  of sight. A lost ship you've stopped beside to take her crew or cargo off
+  stays ahead too. She is drawn nearer than she is, growing as you close
+  in, with a little light on her from our side so she isn't black on black.
+- **A base you know of can still be the job**: what you've found is yours,
+  not the navy's, so an anti-piracy job can now be about a corsair base
+  you've already located. Its "base located" goal is met as soon as you
+  take the job, with no Detailed Scan again. Before, a job only ever named
+  a base you hadn't found, and none was offered once you knew them all
+  nearby. An old base hunt counts a base found before it was taken too.
+- **A false base rumour shows as searched**: once every world and moon in a
+  rumoured system has had a Detailed Scan good enough to find a base
+  (Effect 4+), Admin, Law lists it as "searched: none found" instead of
+  "unconfirmed". Some rumours are false; before, one stayed unconfirmed
+  however thoroughly the system was scanned. Scans made before this
+  version count if they succeeded, but never for a system whose base is
+  really there: an old scan that missed it doesn't clear it.
+- **Each salvage find has damage of its own**: a derelict, an abandoned
+  station or a wreck is rolled for how damaged it is when you find it, from
+  intact (DM+0 on the Salvage table) to barely holding together (DM-6), and
+  the encounter tells you, with the 2D roll that means a Hazard, before you
+  choose to go aboard. Drifting junk and a stripped wreck start one worse.
+  Before, each kind had a fixed DM: a station was always DM-3, a Hazard
+  42% of the time, so a station rarely gave anything but hull damage.
+- **Criminal jobs are marked**: a red skull and crossbones goes before the
+  name of any offer or mission that is a crime: smuggling (goods carried
+  secretly), piracy (taking a cargo, a data packet or a person off a lawful
+  ship, hijacking her or destroying her) and murder (an assassination).
+  Hover over it for what that means, and whether the patron's pardon
+  covers it; the picked job says so in full. Hunting a pirate is no crime
+  and isn't marked.
+- **Scans count the system's bodies**: every Detailed Scan's line in the log
+  and on the HUD ends with how many of the system's worlds and moons have
+  been scanned and how many are left. The scan that finishes them says
+  "Every body in the system has now been scanned", and the bridge pings for
+  it; if a rumoured corsair base is ruled out by it, it says that too.
+- **A corsair base found pings**: the scan that finds a hidden base already
+  said so on the HUD; now the bridge pings for it as well.
+- **A Detailed Scan fast-forwards with manoeuvres**: with the Fast-forward
+  manoeuvres setting on, a Detailed Scan runs on to its end at once, in
+  about four seconds, as a trip does. Not while under way or in Jump
+  Space, or while something else is fast-forwarding.
+- **The planet map resolves when it's ready**: drawing a world's map for
+  the first time, Sensors, Planet no longer shows the tiles one by one as
+  they come in. "Processing" shows with a progress bar until the whole
+  view is ready, then the map resolves in a sweep across it. A world
+  already drawn shows at once, and a zoom or a move still fills in as it
+  goes.
+- **Landings fly over the mountains**: coming down to a port among hills,
+  such as Biter's, the ship used to fly through them on her glide path.
+  She now keeps at least 90 m above the ground in a corridor round her
+  track, climbing before a ridge and coming down after it, with the nose
+  still on the pad; the last few hundred metres, over the level ground
+  round the pad, are as before. Lifting off clears them the same way.
+
 ## 1.2.2, 2026-12-05
 
 - **Install steps with the update notice**: pressing Download on the HUD's

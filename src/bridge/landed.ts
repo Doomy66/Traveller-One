@@ -104,6 +104,33 @@ function drawnY(g: PortGround, xM: number, zM: number): number {
   return GROUND_Y + groundAt(g, xM - PAD[0], zM - PAD[1]) * smooth(...levelOf(g), d) - curve;
 }
 
+/**
+ * How high the eye must be (m above where it sits landed) at each point of the track the ship flies in and out along
+ * (x = the eye's, z from CLEAR_SPAN behind to CLEAR_SPAN ahead): the ground in a corridor about her plus CLEAR_M where
+ * it stands above the pad, with ramps no steeper than CLEAR_SLOPE either side, so she climbs before a ridge and comes
+ * down after it, the same whichever way she flies (the user's, 6 December 2026: coming in to land at a world such as
+ * Biter she flew through its mountains). Flat ground, the pad's apron included, asks nothing.
+ */
+const CLEAR_M = 90, CLEAR_SLOPE = 0.35, CLEAR_STEP = 25, CLEAR_SPAN = 9000;
+function clearanceOf(g: PortGround): (z: number) => number {
+  const n = Math.round((2 * CLEAR_SPAN) / CLEAR_STEP) + 1, need = new Float32Array(n), sit = EYE.y - GROUND_Y;
+  for (let i = 0; i < n; i++) {
+    const z = -CLEAR_SPAN + i * CLEAR_STEP;
+    let top = -Infinity;
+    for (const dx of [-90, -45, 0, 45, 90]) for (const dz of [-120, -60, 0, 60, 120]) top = Math.max(top, drawnY(g, EYE.x + dx, z + dz));
+    const rise = top - GROUND_Y;
+    need[i] = Math.max(0, rise + CLEAR_M * smooth(5, 40, rise) - sit);
+  }
+  // The ramps: forwards, then backwards, each point at least what a neighbour needs less the slope between them.
+  const drop = CLEAR_STEP * CLEAR_SLOPE;
+  for (let i = 1; i < n; i++) need[i] = Math.max(need[i]!, need[i - 1]! - drop);
+  for (let i = n - 2; i >= 0; i--) need[i] = Math.max(need[i]!, need[i + 1]! - drop);
+  return (z) => {
+    const f = (Math.max(-CLEAR_SPAN, Math.min(CLEAR_SPAN, z)) + CLEAR_SPAN) / CLEAR_STEP, i = Math.min(n - 2, Math.floor(f)), t = f - i;
+    return need[i]! * (1 - t) + need[i + 1]! * t;
+  };
+}
+
 /** The ground as a mesh, and the sea's, from the rings. */
 function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.Material, town: { x: number; z: number; radius: number } | null): B.Mesh[] {
   const { rings, segments } = g;
@@ -692,6 +719,8 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   skylight.setEnabled(false);
 
   let built: B.Mesh[] = [];
+  /** How high the eye must be along the track over the ground shown (clearanceOf); null until there is ground. */
+  let clearAt: ((z: number) => number) | null = null;
   // The parked ships, whole: their meshes are in `built` too, but their roots (and the model's own root) go only with these.
   let parked: ShipBody[] = [];
   let builtFor: WorldLook | null = null;
@@ -764,6 +793,15 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     dome,
     meshes: [dome],
     setDescent(alt, ahead, pitch, h, c = 0) {
+      // Kept clear of the ground under and about her (clearanceOf), all the way down to the last few hundred metres,
+      // where the ground is the pad's own and level. Coming down, the nose stays on the pad as she rides higher.
+      if (clearAt && (alt > 0 || ahead !== 0)) {
+        const lift = clearAt(EYE.z - ahead) * smooth(0, 400, Math.abs(ahead));
+        if (lift > alt) {
+          if (ahead > 0) pitch += Math.atan2(lift, ahead + 150) - Math.atan2(alt, ahead + 150);
+          alt = lift;
+        }
+      }
       // The ground moved and tipped round the eye rather than the ship flown: the nose down tips the ground up into
       // the window. (The sky dome is drawn round the eye wherever it is hung.)
       // A point p of the ground is drawn at R(p + off - EYE) + EYE: R the tip, about the eye.
@@ -798,6 +836,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       const seed = look.portSeed || Math.round((look.diameterKm * 1000 + look.population * 7 + look.portClass.charCodeAt(0)) % 2147483647);
       tintPort(mats, seed, look.tl);
       const ground = look.port ?? planetoidGround(seed, look.belt ? new B.Color3(0.55, 0.5, 0.46) : look.ground);
+      clearAt = clearanceOf(ground);
       // Beside a settlement in the wilds (look.town): its size from its people, as a population digit (at least 2).
       const pop = look.town ? Math.max(2, Math.min(10, Math.floor(Math.log10(Math.max(1, look.town.people))))) : look.population;
       const town = townSite(ground, look.portClass, pop, seed, look.town?.km);

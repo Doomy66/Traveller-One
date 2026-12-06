@@ -469,12 +469,24 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     if (!w) return 0;
     // The clock as it is now (fast-forwards included): the watch's ships, each where it has got to.
     const gNow = now(g), hr = trafficHour(gNow, dayOf);
-    const key = `${g.at}|${Math.floor(hr / 6)}`;
+    // A new target (chase.ts) is among the contacts at once, not at the next watch.
+    const key = `${g.at}|${Math.floor(hr / 6)}|${g.ship.target?.id ?? ""}`;
     if (key !== trafficKey) { trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow, dayOf); }
     const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : shipPlace(g.ship.loc, s.system, s.bodies);
     const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies), hr)) }));
+    // Beside the ship we're chasing (alongside, closing in, hailed, close): she is kept off the bow, where she can be
+    // seen (ships.ts `ahead`), nearer than she is, as a fight's ships are (the user's, 6 December 2026). So is a
+    // mission's ship we've stopped beside out in space, the chase over (a lost ship we're taking the crew off).
+    const stage = g.ship.chase?.stage, tgId = g.ship.target?.id;
+    const chased = tgId && (stage === "alongside" || stage === "closing" || stage === "hailed" || stage === "close")
+      ? km.find((x) => x.c.id === tgId) : undefined;
+    const stopped = !g.ship.chase && !g.ship.trip && g.ship.loc.mode === "space"
+      ? km.filter((x) => x.c.job && x.km <= 10).sort((a, b) => a.km - b.km)[0] : undefined;
+    const beside = chased ?? stopped;
+    const seen = (x: (typeof km)[number]) => ({ thrusting: x.c.thrust > 0, kind: x.c.kind, tons: x.c.tons, id: x.c.id });
+    const others = km.filter((x) => x.km <= 1_250 && x !== beside).map(seen);
     // In a fight only their ships are outside (pirate.ts): the traffic, one of them perhaps, would be shown twice.
-    shipsOut.set(g.ship.combat && !g.ship.combat.outcome ? [] : km.filter((x) => x.km <= 1_250).map((x) => ({ thrusting: x.c.thrust > 0, kind: x.c.kind, tons: x.c.tons, id: x.c.id })));
+    shipsOut.set(g.ship.combat && !g.ship.combat.outcome ? [] : beside ? [{ ...seen(beside), ahead: seenMetres(beside.km) }, ...others] : others);
     return km.filter((x) => x.km <= sensorKm).length;
   };
 
@@ -499,6 +511,21 @@ function cargoMoving(g: GameState): { in: boolean; out: boolean } | null {
     else if (/^Selling /.test(t.label)) outbound = true;
   }
   return inbound || outbound ? { in: inbound, out: outbound } : null;
+}
+
+/**
+ * How far off a ship kept ahead is drawn (metres) for how far off she really is (km): much nearer, so she can be made
+ * out, and further for each range band out, as a fight's ships are (pirate.ts SEEN, house rule on looks), smoothly
+ * between, so closing in from a few thousand km to one she grows steadily.
+ */
+function seenMetres(km: number): number {
+  const at: readonly (readonly [number, number])[] = [[1, 250], [10, 700], [1_250, 1_400], [10_000, 2_400], [25_000, 3_800], [50_000, 5_500]];
+  if (km <= at[0]![0]) return at[0]![1];
+  for (let i = 1; i < at.length; i++) {
+    const [k0, m0] = at[i - 1]!, [k1, m1] = at[i]!;
+    if (km <= k1) return m0 + (m1 - m0) * Math.log(km / k0) / Math.log(k1 / k0);
+  }
+  return at[at.length - 1]![1];
 }
 
 /**

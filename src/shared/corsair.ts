@@ -56,6 +56,19 @@ export function hasHiddenBase(w: World): boolean {
 export const hasGround = (b: Body): boolean =>
   !!b.seed && !!b.uwp && (b.kind === "world" || b.kind === "moon") && parseInt(b.uwp[1] ?? "0", 16) > 0;
 
+/**
+ * Whether a system has been searched for a hidden base and none found there: every body a base could be on (hasGround)
+ * scanned well enough to find one (Effect BASE_EFFECT+; a scan from before that was kept counts if it succeeded). For a
+ * rumour of a base that proves false (the user's, 6 December 2026). Never while the system's base (hiddenBaseBody) is
+ * still there unfound: a scan good enough would have found it, so the scans that say otherwise are older ones of
+ * unknown Effect, and none found would be a lie.
+ */
+export function searchedAll(bodies: readonly Body[], scans: readonly { seed: string; ok: boolean; deep?: boolean }[], base: Body | null): boolean {
+  if (base) return false;
+  const ground = bodies.filter(hasGround);
+  return ground.length > 0 && ground.every((b) => scans.some((s) => s.seed === b.seed && (s.deep ?? s.ok)));
+}
+
 /** The body the system's hidden corsair base is on, or null if it has none. */
 export function hiddenBaseBody(w: World, bodies: readonly Body[]): Body | null {
   if (!hasHiddenBase(w)) return null;
