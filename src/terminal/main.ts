@@ -84,7 +84,7 @@ import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects } from "../shared/ports";
 import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, corsairPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
 import { missionViews, baseMark } from "./missionview";
-import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, springBait, springRival, running,
+import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, lateNavyTick, springBait, springRival, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn,
   missionWorlds, goalsOf, nobodyAboard, lostShipJob, rescuePlea } from "../shared/missionplay";
 import { targetAt, hourNow, betweenRel } from "../shared/missions";
@@ -3421,7 +3421,7 @@ function gunnery(): () => void {
     const list = inGame() ? relative().filter((x) => x.km <= 300_000).sort((a, b) => a.km - b.km) : [];
     const pick = list.find((x) => x.c.id === id);
     const detail = pick ? (() => {
-      const { c, km, known, dx, dy } = pick, band = rangeBand(km);
+      const { c, km, known, dx, dy } = pick, band = rangeBand(km), dark = c.kind === "Unknown";
       const bearing = Math.round(((90 - (Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360);
       return `<div class="cblock"><h3>Contact</h3>
         <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known ? ` <span class="m">${esc(c.kind)}</span>` : ""}</p>
@@ -3440,11 +3440,13 @@ function gunnery(): () => void {
             const cv = coverText(game!, u, here, c);
             return !cv ? "" : `<dt>Letter</dt><dd>${known ? `<span class="${cv.covered ? "gain" : "loss"}">${esc(cv.text)}</span>` : `<span class="m">Unidentified: no telling whose she is.</span>`}</dd>`;
           })()}
-          ${known ? `<dt>Class</dt><dd>${esc(c.kind)}</dd><dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd><dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}</dl></div>
+          ${known && !dark ? `<dt>Class</dt><dd>${esc(c.kind)}</dd><dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd>` : ""}${known ? `<dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}</dl></div>
         ${(() => {
           // What the sensors make of her (scan.ts, Core p160): the detail at this range, and what it shows.
           const sc = scanOf(c, band, sensorKinds(SHIP.sensors, !!game!.ship.dark));
-          const lines = sc.lines.filter((l) => !(known && (l.label === "Tonnage" || l.label === "Class")));
+          // A ship running dark (Unknown) gives no class or tonnage of her own: those are what the sensors make of her,
+          // about her size at Limited detail, her design and true tonnage at Full (Short range or nearer).
+          const lines = sc.lines.filter((l) => !(known && !dark && (l.label === "Tonnage" || l.label === "Class")));
           return `<div class="cblock"><h3>Sensors</h3><p class="m">${sc.level === "None" ? "Nothing at this range." : `${sc.level} detail, from the ${SENSOR_NAME[sc.by!]}${game!.ship.dark ? " (radar and lidar passive while running dark)" : ""}.`}</p>
             ${lines.length ? `<dl>${lines.map((l) => `<dt>${esc(l.label)}</dt><dd>${esc(l.text)}</dd>`).join("")}</dl>` : ""}`;
         })()}
@@ -5380,6 +5382,9 @@ const encounterTick = () => {
   // A navy bar pending from a failed mission starts once the ship has left (missionplay.ts).
   const mt = missionsTick(game);
   if (mt) { game = mt; writeGame(mt); }
+  // A Navy job let down is barred on the day it falls due, handed in or not (missionplay.ts).
+  const lb = lateNavyTick(game);
+  if (lb) { game = lb.g; writeGame(lb.g); }
   const met = resolveEncounters(game, now(game), universe, (g, hour, kind) => startFight(g, hour,
     kind === "hostile" ? { foe: hostileFor(universe!, hereOf(universe!, g), seededRandom(hour)) }
     : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g) }

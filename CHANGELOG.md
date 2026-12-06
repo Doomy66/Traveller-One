@@ -25,6 +25,14 @@
   already paid on time in a saved game are regulars from now on.
 - **A naval regular called on is the officer you know**: calling on a
   Naval Intelligence regular brought work from a stranger; now it's them.
+- **The Navy bars a late job on the day it falls due**: a Naval
+  Intelligence job not done in time closes that power's naval bases to the
+  ship on its due date, and a naval patron's mission with nothing done by
+  then the same, said on the HUD and in the log. Before, the bar came only
+  when the job was handed in, so one never handed in was never barred. The
+  job is over then, with nothing to hand in: any of its cargo aboard is
+  yours to sell or dump, and a failed mission's patron stops being a
+  regular, as reporting it would.
 
 ### Scans and corsair bases
 
@@ -76,6 +84,19 @@
   choose to go aboard. Drifting junk and a stripped wreck start one worse.
   Before, each kind had a fixed DM: a station was always DM-3, a Hazard
   42% of the time, so a station rarely gave anything but hull damage.
+
+### Combat and boarding
+
+- **Gunners can go across from a dogfight too**: clamping on in a
+  dogfight now offers the marines alone or the marines and gunners, as
+  boarding in the Actions step does. Before, clamping on sent only the
+  marines.
+- **A ship running dark is the size she is**: every pirate and other dark
+  ship was listed as 100 t, whatever a fight with her found. Her tonnage
+  is now the ship she is, about that at Medium range and exactly at Short
+  or nearer, where Full detail also shows her design (a Corsair, a Free
+  Trader) instead of "Unknown". She fights under the name she was seen
+  by, not one off the pirates' own list.
 
 ### On the bridge
 

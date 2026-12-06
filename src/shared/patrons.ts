@@ -128,6 +128,8 @@ export interface Patron {
   station?: Station;
   /** Naval Intelligence's: the power (authority id) whose naval bases close to us if the job is let down. */
   navy?: string;
+  /** The navy's bar for it already laid, on the day it fell due (missionplay.ts lateNavyTick): not again on hand-in. */
+  lateBarred?: true;
   /** Their Random Patron roll (CRB p93), kept for a regular's next job; 0 at a base. */
   roll?: number;
   /** Met by calling on a regular (missionplay.ts). */
@@ -627,9 +629,9 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
   const patrons = (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: dayOf(p.due!) < today ? "late" as const : "paid" as const, until: addDays(g.date, CONTACT_DAYS) } : p));
   // Naval Intelligence let down by a late job: its naval bases close to the ship.
   let navyBar = g.ship.navyBar;
-  for (const p of due) if (p.navy && dayOf(p.due!) < today) {
+  for (const p of due) if (p.navy && !p.lateBarred && dayOf(p.due!) < today) {
     navyBar = barred({ ...g, ship: { ...g.ship, navyBar } }, p);
-    lines.push(`Naval Intelligence won't forget it: ${authorityName(p.navy)}'s naval bases are closed to us until ${addDays(g.date, NAVY_BAR_DAYS)}.`);
+    lines.push(`Naval Intelligence won't forget it: the naval bases of ${authorityName(p.navy)} are closed to us until ${addDays(g.date, NAVY_BAR_DAYS)}.`);
   }
   return { g: { ...g, ship: { ...g.ship, credits, hold, passengers, patrons, ...(navyBar ? { navyBar } : {}), ...(regulars ? { regulars } : {}), log: logged(g, ...lines) } }, lines };
 }

@@ -27,7 +27,7 @@ import { clearOf } from "./travel";
 import { damaged } from "./encounters";
 import { AU_KM } from "@planethex/gen/jump";
 import { goalsEarned, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
-import { lotMission, NOTHING_ABOARD, surveyName, type Patron } from "./patrons";
+import { lotMission, NOTHING_ABOARD, NAVY_BAR_DAYS, surveyName, type Patron } from "./patrons";
 import type { CrewMember } from "./crew";
 import type { CombatState } from "./combat/engine";
 
@@ -604,11 +604,47 @@ export function reportMission(g: GameState, id: string): { g: GameState; lines: 
     lines.push(`${p.who} won't be calling on us again.`);
   }
   // Complete failure, for the Navy: its naval bases barred for 84 days, from when the ship has left (the user's).
-  if (how === "none" && (p.station === "naval" || p.roll === 53) && m.official) {
+  // Laid already if it fell due with nothing done (lateNavyTick).
+  if (how === "none" && (p.station === "naval" || p.roll === 53) && m.official && !p.lateBarred) {
     next = { ...next, ship: { ...next.ship, barPending: [...(next.ship.barPending ?? []), { auth: m.official, at: g.at }] } };
-    lines.push(`The Navy won't forget it: ${authOf(m.official).name}'s naval bases will be closed to us for ${BAR_DAYS} days once we leave.`);
+    lines.push(`The Navy won't forget it: the naval bases of ${authOf(m.official).name} will be closed to us for ${BAR_DAYS} days once we leave.`);
   }
   return { g: withHud({ ...next, ship: { ...next.ship, log: logged(next, ...lines) } }, lines.map((l) => `Mission: ${l}`)), lines, back };
+}
+
+/**
+ * The Navy's jobs let down, barred on the day they fall due, not when they're handed in (the user's, 6 December 2026:
+ * a job never handed in was never barred). Naval Intelligence's dispatches, cargoes and reconnaissance, late: its
+ * power's naval bases closed for NAVY_BAR_DAYS. A naval patron's mission with nothing done by then: a complete
+ * failure, closed for BAR_DAYS. A job late but partly done is still only late, as reporting it would find. The job
+ * is over then and there, with nothing to hand in (the user's: it still asked to be reported): any of its cargo aboard
+ * is ours to sell or dump, and a mission failed ends the patron's standing as a regular, as reporting it would. A job
+ * barred by the first version of this, left open, is closed without barring again. Null if nothing falls due.
+ */
+export function lateNavyTick(g: GameState): { g: GameState; lines: string[] } | null {
+  const today = dayOf(g.date);
+  const lines: string[] = [];
+  let navyBar = g.ship.navyBar, regulars = g.ship.regulars;
+  const closed = new Map<string, "late" | "failed">();
+  for (const p of g.ship.patrons ?? []) {
+    if (!p.taken || p.done || !p.due || dayOf(p.due) >= today) continue;
+    const m = p.mission;
+    const auth = m.goals ? ((p.station === "naval" || p.roll === 53) && m.official && successOf(m) === "none" ? m.official : null) : p.navy ?? null;
+    if (!auth) continue;
+    closed.set(p.id, m.goals ? "failed" : "late");
+    if (p.lateBarred) { lines.push(`${p.who}'s job (${m.text}) is over: it fell due on ${p.due}.`); continue; }
+    const until = addDays(g.date, m.goals ? BAR_DAYS : NAVY_BAR_DAYS);
+    navyBar = { ...(navyBar ?? {}), [auth]: until };
+    lines.push(`${p.who}'s job (${m.text}) fell due on ${p.due}${m.goals ? " with nothing done" : ""}, and is over: the Navy won't forget it. The naval bases of ${authOf(auth).name} are closed to us until ${until}.`);
+    const mine = m.goals ? (regulars ?? []).find((x) => x.who === p.who && x.at === p.at) : undefined;
+    if (mine) { regulars = (regulars ?? []).filter((x) => x !== mine); lines.push(`${p.who} won't be calling on us again.`); }
+  }
+  if (!closed.size) return null;
+  const patrons = (g.ship.patrons ?? []).map((p) => (closed.has(p.id) ? { ...p, done: closed.get(p.id)!, lateBarred: true as const, until: addDays(g.date, 28) } : p));
+  // Its cargo, no longer the job's: ours now.
+  const hold = g.ship.hold.map((l) => { const id = lotMission(l); if (!id || !closed.has(id)) return l; const { mission: _m, ...rest } = l as typeof l & { mission?: string }; return rest as typeof l; });
+  const next = { ...g, ship: { ...g.ship, navyBar, patrons, hold, ...(regulars ? { regulars } : {}), log: [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, 500) } };
+  return { g: withHud(next, lines.map((l) => `Mission: ${l}`)), lines };
 }
 
 /** The mission's world clock: a navy bar pending starts once the ship has left that system. Null if nothing changes. */

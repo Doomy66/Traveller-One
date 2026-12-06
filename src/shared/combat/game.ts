@@ -20,6 +20,7 @@ import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, playerOpens, type CombatState } from "./engine";
 import { foeOf, type FoeId } from "./foes";
 import { contactShip, mindOf } from "./targets";
+import { randomFrom, seedOfId } from "./random";
 import { wingOf, mountPrice, pirateShip, playerShip, strengthOf, craftShip, crewedShip, type Band, type CombatShip } from "./ships";
 import { shipName } from "../traffic";
 import { cargoTons } from "../trade/market";
@@ -63,16 +64,7 @@ export interface PirateStart {
   group?: "force" | "none";
 }
 
-/** Mulberry32 from a seed: close seeds still give unrelated ships. */
-export function randomFrom(seed: number): () => number {
-  let r = seed >>> 0;
-  return () => {
-    r = (r + 0x6d2b79f5) >>> 0;
-    let x = Math.imul(r ^ (r >>> 15), r | 1);
-    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { randomFrom } from "./random";
 
 /** Pirates attack: the fight begins with their hail. The game's clock is held while it lasts. */
 export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 0, how: PirateStart = {}): GameState {
@@ -188,12 +180,12 @@ export interface AttackStart {
  */
 export function startAttack(g: GameState, crew: readonly CrewMember[], contact: { id: string; name: string; kind: ContactKind }, range: Band, how: "demand" | "fire", opts: AttackStart = {}): GameState {
   if (g.ship.combat) return g;
-  let h = 2166136261;
-  for (const ch of contact.id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  const seed = seedOf(g, h >>> 0);
-  const found = contactShip(contact, randomFrom(h >>> 0));
-  // A mission's ship (missions.ts) fights under the name she was hunted by, not one off the pirates' own list.
-  const target = contact.id.startsWith("m|") ? { ...found, ship: { ...found.ship, name: contact.name } } : found;
+  const h = seedOfId(contact.id);
+  const seed = seedOf(g, h);
+  const found = contactShip(contact, randomFrom(h));
+  // She fights under the name she was seen by: a mission's ship, and a pirate, not one off the pirates' own list (the
+  // user's, 6 December 2026: Iron Hound on the Sensors became someone else in the fight).
+  const target = { ...found, ship: { ...found.ship, name: contact.name } };
   const choice = readShipChoice();
   const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   player.fuelTons = g.ship.fuel;

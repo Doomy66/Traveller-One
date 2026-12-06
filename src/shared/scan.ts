@@ -20,7 +20,7 @@
  */
 import type { Contact, RangeBand } from "./traffic";
 import { contactShip } from "./combat/targets";
-import { randomFrom } from "./combat/game";
+import { randomFrom, seedOfId } from "./combat/random";
 import { sensorOperator } from "./traffic";
 import type { CrewMember } from "./crew";
 import { handOf, handDMs, nobody } from "./skills";
@@ -64,9 +64,7 @@ const sizeOf = (tons: number) => (tons < 100 ? "small craft" : tons < 400 ? "a s
 
 /** The ship behind a contact, as a fight with her would find her (combat/game.ts startAttack rolls her the same way). */
 function shipBehind(c: Contact) {
-  let h = 2166136261;
-  for (const ch of c.id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return contactShip(c, randomFrom(h >>> 0)).ship;
+  return contactShip(c, randomFrom(seedOfId(c.id))).ship;
 }
 
 export function scanOf(c: Contact, band: RangeBand, kinds: readonly SensorKind[]): Scan {
@@ -83,7 +81,8 @@ export function scanOf(c: Contact, band: RangeBand, kinds: readonly SensorKind[]
     lines.push({ label: "Tonnage", text: level === "Full" ? `${c.tons.toLocaleString()} t` : `about ${(Math.round(c.tons / 100) * 100 || c.tons).toLocaleString()} t` });
     lines.push({ label: "Drive", text: c.thrust ? `lit, ${c.thrust} G` : "cold" });
     if (level === "Full") {
-      lines.push({ label: "Class", text: c.kind });
+      // A ship running dark is listed as Unknown: close enough for Full detail, her design shows.
+      lines.push({ label: "Class", text: c.kind === "Unknown" ? sh.type : c.kind });
       lines.push({ label: "Weapons", text: guns.length ? guns.map((m) => `${m.label}: ${m.groups.filter((g) => !g.sand).map((g) => g.label).join(", ")}`).join("; ") : "none" });
     } else lines.push({ label: "Weapons", text: guns.length ? "powered weapons aboard" : "no powered weapons seen" });
   }

@@ -91,7 +91,7 @@ export interface Salvo {
   foe?: string;
 }
 
-export interface Intent { move: "close" | "open" | "hold"; keep: number; aid: boolean; /** In a dogfight, the side means to clamp on if it wins the round. */ board?: boolean }
+export interface Intent { move: "close" | "open" | "hold"; keep: number; aid: boolean; /** In a dogfight, the side means to clamp on if it wins the round ("gunners": our gunners go across with the marines). */ board?: boolean | "gunners" }
 
 /**
  * A boarding action under way (Core p175): rounds until it is settled, the DM the fighting so far gives (the attackers'
@@ -685,7 +685,11 @@ export function actions(s: CombatState): Action[] {
     if (kept > 0) out.push({ id: "keep:less", label: "Keep one point less", group: "step" });
     // Clamping on in a dogfight (High Guard p125): win the round alongside with more Thrust than hers, and the boarders go across.
     const why = clampBlocked(s);
-    out.push({ id: "clamp", label: `${t.board ? "● " : ""}Clamp on and board her`, detail: `If ${me.crew.pilot.name} wins the round at Adjacent, we dock and ${partyText(me)} go across`, group: "step", ...(why ? { disabled: why } : {}) });
+    const all = pickParty(me, false).marines ? pickParty(me, true) : { gunners: [] as string[] };
+    out.push({ id: "clamp", label: `${t.board === true ? "● " : ""}Clamp on and board her${all.gunners.length ? " with the marines" : ""}`, detail: `If ${me.crew.pilot.name} wins the round at Adjacent, we dock and ${partyText(me)} go across`, group: "step", ...(why ? { disabled: why } : {}) });
+    // The gunners with them, as boarding in the Actions step offers (the user's, 6 December 2026: only the marines went).
+    if (all.gunners.length) out.push({ id: "clamp:gunners", label: `${t.board === "gunners" ? "● " : ""}Clamp on and board her with the marines and gunners`,
+      detail: `If ${me.crew.pilot.name} wins the round at Adjacent, we dock and ${partyText(me, true)} go across. The guns they leave fire at DM−2 until they're back`, group: "step", ...(why ? { disabled: why } : {}) });
   }
   if (s.step === "attack" && !s.docked) {
     for (const [i, m] of me.mounts.entries()) {
@@ -844,7 +848,7 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
     case "move": turn.intent.move = a as Intent["move"]; return s;
     case "keep": turn.intent.keep = Math.max(0, turn.intent.keep + (a === "more" ? 1 : -1)); return s;
     case "aid": turn.intent.aid = !turn.intent.aid; return s;
-    case "clamp": turn.intent.board = !turn.intent.board; return s;
+    case "clamp": { const want = a === "gunners" ? "gunners" as const : true; turn.intent.board = turn.intent.board === want ? false : want; return s; }
     case "board": boardThem(s, a === "gunners"); return s;
     case "fire": case "called": {
       const m = me.mounts.find((x) => x.id === a)!;
@@ -984,7 +988,7 @@ function beginRound(s: CombatState): void {
   // The player's last choice of movement carries over (Done keeps it), with the Thrust held back clipped to what there is;
   // caught unawares, the ship does nothing this round.
   s.turns.player.intent = surprised(s, "player") ? { move: "hold", keep: 0, aid: false }
-    : { move: keep.move, keep: Math.min(keep.keep, thrustNow(s, "player")), aid: false, ...(keep.board ? { board: true } : {}) };
+    : { move: keep.move, keep: Math.min(keep.keep, thrustNow(s, "player")), aid: false, ...(keep.board ? { board: keep.board } : {}) };
   // Within Close or Adjacent, ships that can both manoeuvre dogfight (Core pp173-174): all of theirs, or none.
   const was = !!s.dogfight?.on;
   let on = true;
@@ -1089,10 +1093,11 @@ function resolveDogfight(s: CombatState, _first = true): void {
   }
   // Ours the same (High Guard p125): the boarders go across at once, the fight aboard settled in 2D rounds.
   if (df.winner === "player" && intent.player.board && s.range === "adjacent" && !clampBlocked(s)) {
+    const gunners = intent.player.board === "gunners";
     s.docked = true; s.moved = s.minutes;
     s.turns.player.intent.board = false;
     say(s, "player", `${s.ships.player.crew.pilot.name} matches every turn and clamps on to the ${s.ships.pirate.name}.`, undefined, "dock");
-    launchBoarders(s, false);
+    launchBoarders(s, false, gunners);
   }
 }
 

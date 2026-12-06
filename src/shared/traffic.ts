@@ -48,6 +48,8 @@ import { moraleDM } from "./payroll";
 import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
 import { hasHiddenBase, hiddenBaseBody } from "./corsair";
+import { contactShip } from "./combat/targets";
+import { randomFrom, seedOfId } from "./combat/random";
 import { parsecs } from "./universe";
 import { targetAt, betweenRel } from "./missions";
 
@@ -366,10 +368,27 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     // A mission's ship keeps her mission (the traffic's own contact had it).
     const job = out.find((c) => c.id === tg.id)?.job ?? (g.ship.patrons ?? []).find((p) => tg.id.startsWith(`m|${p.id}|`))?.id;
     if (!(g.ship.gone ?? []).includes(tg.id) && trackState(tg.track, hours)) mine.push({ ...targetContact(tg, hours), ...(job ? { job } : {}) });
-    return mine;
+    return trueSize(mine);
   }
-  return out;
+  return trueSize(out);
 }
+
+/**
+ * A ship running dark's true tonnage: the pirate design a fight with her would find (combat/game.ts startAttack, and
+ * the Sensors' scan, roll her from her id the same way). Every one was listed as 100 t, whatever she proved to be (the
+ * user's, 6 December 2026). Kept, as working her out means building the ship.
+ */
+const darkTons = new Map<string, number>();
+function tonsBehind(c: Contact): number {
+  let t = darkTons.get(c.id);
+  if (t === undefined) {
+    t = contactShip(c, randomFrom(seedOfId(c.id))).ship.tons;
+    if (darkTons.size > 500) darkTons.delete(darkTons.keys().next().value!);
+    darkTons.set(c.id, t);
+  }
+  return t;
+}
+const trueSize = (cs: Contact[]): Contact[] => cs.map((c) => (c.kind === "Unknown" ? { ...c, tons: tonsBehind(c) } : c));
 
 /** A pirate's name: "Black Jack", "Grim Reaver". */
 const pirateName = (r: () => number) =>
