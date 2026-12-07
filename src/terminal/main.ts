@@ -1,4 +1,4 @@
-import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED } from "../shared/skills";
+import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED, untrainedDM, untrainedText, jackOf } from "../shared/skills";
 import { marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, oldMarqueAsk, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
@@ -2343,7 +2343,7 @@ function comms(): () => void {
         const picked = bmPicked.size ? [...bmPicked] : all.slice(0, 1).map((x) => x.m.name);
         const party = searchParty(g, here, crew, picked);
         const rows = all.map(({ m, h }) => { const p = party.find((x) => x.m === m);
-          return `<label class="row"><input type="checkbox" data-bmwho="${esc(m.name)}" ${p ? "checked" : ""}> ${esc(m.name)} <span class="m">Streetwise ${h.level < 0 ? "untrained" : h.level}, ${h.stat} ${h.statDM >= 0 ? "+" : "−"}${Math.abs(h.statDM)}${p ? ` · ${Math.round(p.chance * 100)}%` : ""}</span></label>`; }).join("");
+          return `<label class="row"><input type="checkbox" data-bmwho="${esc(m.name)}" ${p ? "checked" : ""}> ${esc(m.name)} <span class="m">Streetwise ${h.untrained ? untrainedText(h) : h.level},${h.stat} ${h.statDM >= 0 ? "+" : "−"}${Math.abs(h.statDM)}${p ? ` · ${Math.round(p.chance * 100)}%` : ""}</span></label>`; }).join("");
         const any = 1 - party.reduce((q, p) => q * (1 - p.chance), 1);
         return `<details${bmPicked.size ? " open" : ""}><summary>Who goes: ${esc(party.map((p) => p.m.name).join(", ") || "nobody")} · ${Math.round(any * 100)}% that one of them finds one</summary>
           ${rows}<p class="note">Each searches on their own, all at once: DM−1 for every search made at ${esc(here.name)} earlier this month (each of them counts for any search after). The first to find a supplier ends the search.</p></details>`;
@@ -3737,9 +3737,10 @@ function office(): () => void {
     return crew.map((m, i) => ({ m, i })).filter(({ i }) => !filling.has(i))
       .map(({ m, i }) => {
         // The skill, the post's characteristic DM, and the two together, as a check for the post would have them.
-        const lv = levelFor(m, s.post), st = postStatOf(s.post), d = m.dm[st] ?? 0, total = (lv < 0 ? UNTRAINED : lv) + d;
+        // Untrained, -3 softened by Jack-of-all-Trades (skills.ts untrainedDM).
+        const lv = levelFor(m, s.post), st = postStatOf(s.post), d = m.dm[st] ?? 0, un = untrainedDM(m), total = (lv < 0 ? un : lv) + d;
         const sign = (n: number) => `${n < 0 ? "−" : "+"}${Math.abs(n)}`;
-        return `<option value="${i}">${esc(m.name)} (${lv < 0 ? `untrained ${sign(UNTRAINED)}` : `skill ${lv}`}, ${st} ${sign(d)}: ${sign(total)})</option>`;
+        return `<option value="${i}">${esc(m.name)} (${lv < 0 ? `untrained${jackOf(m) ? `, Jack-of-all-Trades ${jackOf(m)}` : ""} ${sign(un)}` : `skill ${lv}`}, ${st} ${sign(d)}: ${sign(total)})</option>`;
       }).join("");
   };
   const crewChoice = (k: number) => {

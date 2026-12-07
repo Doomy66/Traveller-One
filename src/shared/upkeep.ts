@@ -22,7 +22,7 @@ import { addDays, addTask, now, writeGame, type GameState } from "./game";
 import { dayOf } from "./universe";
 import { SHIP, type Ship } from "./ship";
 import type { CrewMember } from "./crew";
-import { bestHand, chance as odds, handDMs, skillCheck, UNTRAINED, type DM, type Hand, type Way } from "./skills";
+import { bestHand, chance as odds, handDMs, skillCheck, type DM, type Hand, type Way } from "./skills";
 import { readSettings } from "./settings";
 import { spanD, hoursText } from "./rules";
 import { storedCrew } from "./looks";
@@ -307,7 +307,7 @@ export { hoursText } from "./rules";
  * characteristic and the morale.
  */
 export function repairDMs(g: GameState, r: ReturnType<typeof repairerFor>, hull = false): DM[] {
-  const hand = handDMs(r.hand).map((d, i) => (i === 0 && r.who ? { ...d, label: r.hand.level <= UNTRAINED ? `${r.label} untrained` : r.label } : d));
+  const hand = handDMs(r.hand).map((d, i) => (i === 0 && r.who ? { ...d, label: r.hand.untrained ? `${r.label} untrained${r.hand.jack ? `, Jack-of-all-Trades ${r.hand.jack}` : ""}` : r.label } : d));
   // Auto-Repair with repair drones aboard (Core p161): its level as a DM to the repair.
   const auto = !hull && SHIP.repairDrones ? runningSoftware(g).autoRepair ?? 0 : 0;
   return [...hand,

@@ -40,6 +40,16 @@
   "inside none; clear 0 km out", and centring Piloting's map on a ship at a
   belt no longer zooms in too far to see the sites.
 
+### The crew
+
+- **Jack-of-all-Trades counts** (Core p69): someone without the skill a
+  check needs rolls at DM−3 less their Jack-of-all-Trades level, so level 1
+  is DM−2, level 2 DM−1 and level 3 DM+0. The check's working says so
+  ("Electronics (remote ops) untrained, Jack-of-all-Trades 2"), the best
+  hand for a check takes it into account, and so does the Choose list for a
+  post. It doesn't make anyone trained: posts, hiring, who can fight and who
+  can survey a belt site still go by the skill itself.
+
 ### Missions and the law
 
 - **Criminal jobs are marked**: a red skull and crossbones goes before the

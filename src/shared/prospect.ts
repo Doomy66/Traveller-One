@@ -33,7 +33,7 @@ import type { Fault } from "./upkeep";
 import type { GameState, ShipState, Lot, Task } from "./game";
 import { addDays } from "./game";
 import { dayOf } from "./universe";
-import { bestHand, handDMs, UNTRAINED, type DM, type Hand } from "./skills";
+import { bestHand, handDMs, skillOf, UNTRAINED, type DM, type Hand, type Way } from "./skills";
 import { check, describeCheck, d6, dice, spanD, hoursText } from "./rules";
 import { AU_KM } from "@planethex/gen/jump";
 
@@ -168,8 +168,10 @@ export function newSites(id: string, along: { x: number; y: number }, suite: boo
 
 /** Who would survey a site: the crew's best at Science (planetology) or Profession (belter); null if nobody has either. */
 export function surveyor(crew: readonly CrewMember[]): Hand | null {
-  const h = bestHand(crew, [{ skill: "Science", spec: "planetology", stats: ["INT", "EDU"] }, { skill: "Profession", spec: "belter", stats: ["INT", "EDU"] }]);
-  return h.m && h.level > UNTRAINED ? h : null;
+  const ways: Way[] = [{ skill: "Science", spec: "planetology", stats: ["INT", "EDU"] }, { skill: "Profession", spec: "belter", stats: ["INT", "EDU"] }];
+  // Only someone with one of the skills: Jack-of-all-Trades alone doesn't make a surveyor.
+  const able = crew.filter((m) => ways.some((w) => skillOf(m, w.skill, w.spec) > UNTRAINED));
+  return able.length ? bestHand(able, ways) : null;
 }
 
 export function surveyRoll(site: Site, belt: string, crew: readonly CrewMember[], crewDM: number): { ok: boolean; effect: number; check: string; hours: number; who: string } | null {
