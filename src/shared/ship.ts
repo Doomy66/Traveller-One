@@ -60,8 +60,11 @@ export interface Ship {
   /** Crewed by the Military column of the Crew Requirements table (High Guard p23), or the Commercial: the design's own unless
    * the owner chose otherwise (ShipChoice.military). */
   militaryCrew: boolean;
-  /** The crew the design calls for, by Ship-Design role, in that column. */
-  crew: { role: string; label: string; count: number; salary: number }[];
+  /**
+   * The crew the design calls for, by Ship-Design role, in that column. `roles`: one person doing several jobs, as a
+   * design that sets its own crew may merge them ("Pilot/Astrogator"); `role` is the first of them.
+   */
+  crew: { role: string; roles?: string[]; label: string; count: number; salary: number }[];
   /** Staterooms, whether they are fitted for two, and low berths: for the crew and passengers. */
   staterooms: number;
   doubleOccupancy: boolean;
@@ -156,7 +159,7 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     militaryCrew,
     // The marines or ship's troops the design carries (in barracks), as crew posts to hire at the Core Rulebook's Cr1,000
     // (p154): Ship-Design counts them as passengers, with no wage.
-    crew: [...s.crew.map((c) => ({ role: c.role, label: c.label, count: c.count, salary: c.salary })),
+    crew: [...s.crew.map((c) => ({ role: c.role, ...(c.roles && c.roles.length > 1 ? { roles: [...c.roles] } : {}), label: c.label, count: c.count, salary: c.salary })),
       ...(s.marines > 0 ? [{ role: "marine", label: "Marine", count: s.marines, salary: 1_000 }] : [])],
     staterooms: design.staterooms ?? 0,
     doubleOccupancy: design.doubleOccupancy === true,

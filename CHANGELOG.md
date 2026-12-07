@@ -10,12 +10,14 @@
 - **Scan for deposits** on Sensors' Planet tab at a belt: a Routine (6+)
   Electronics (sensors) check, 1D × 10 minutes, with DM+1 for a
   densitometer and DM+2 for a mineral detection suite. It finds 1D+1 sites
-  along the belt, marked on Piloting's map, and its Effect carries on to
-  the mining there, as the book's task chains do. The suite also shows
+  along the belt, marked on Piloting's map, and its Effect carries on to a
+  site's first day of mining only, as the book's task chains do (Core p63:
+  the next check); the days after go on the crew's skill alone. The suite also shows
   each site's tonnage and radioactive traces.
 - **Fly to a site** from the belt's panel on Piloting. There a site panel
   offers a **Survey** (Science (planetology) or Profession (belter),
-  Average (8+), 1D hours, once a site; its Effect takes the scan's place),
+  Average (8+), 1D hours, once a site; its Effect takes the scan's place
+  for the next day's mining),
   **Mine for a day**, **Mine until the hold is full** and **Stop mining**.
 - **A day's mining**: the drones are a Routine (6+) Electronics (remote ops)
   check with DEX, each working drone digging 1D tons. A laser drill closes
@@ -23,7 +25,7 @@
   Average (8+) Gunner (turret) check, 2D tons a turret and 2 more for each
   extra drill in it. The best of the crew makes each check.
 - **The ore** follows the day's Effect: Uncommon Ore 10% a point (half at
-  most), Crystals & Gems 2% a point over 3, Radioactives 1% a point over 5
+  most), Crystals & Gems 2% a point over 3, Radioactives 1% a point over 7
   at the one site in three with traces, the rest Common Ore. It goes into
   the hold as goods that cost nothing and sells at any market.
 - **Sites last** 28 days, or until the belt is scanned again, or until
@@ -49,6 +51,30 @@
   hand for a check takes it into account, and so does the Choose list for a
   post. It doesn't make anyone trained: posts, hiring, who can fight and who
   can survey a belt site still go by the skill itself.
+- **More applicants at bigger ports** (house rule): each post's weekly list
+  runs from 2 at population 3 or less to 8 at population 10 or more, one more
+  at a class A starport and one fewer at D or E. It used to be four everywhere.
+- **Belters** (house rule): where the system has an asteroid belt, the hiring
+  screen also lists belters off the rocks, rolled as drifters in scavenger
+  work, so they tend to have Profession (belter) and Electronics (remote ops).
+  One for each post, or two at an asteroid-belt world.
+- **Ask round for someone** (house rule): on the hiring screen, pick a skill
+  and the crew's best at Admin (EDU) or Streetwise (INT or SOC) asks round
+  the port: 8+, 1D days, DM−2 at population 3 or less, DM−1 at 4 or 5, DM+1
+  at 9 or more. Success finds one person with that skill, Effect 4+ two. They
+  can take any post there for four weeks.
+- **Expert software** (Core p110): Engineering's Refits and software tab
+  sells Expert packages for the skills the ship's checks use with INT or EDU.
+  Expert/1, /2 and /3 cost Cr1,000, Cr10,000 and Cr100,000, need TL11, 12 and
+  13, and take 1, 2 and 3 bandwidth. Someone without the skill checks at the
+  package's level less one, and someone with it gets DM+1. The ship's Intellect
+  package runs them, with whatever bandwidth the ship software leaves. Core
+  p110's limit on the hardest check an Expert can attempt isn't applied, since
+  these checks are Average (8+).
+- **Merged crew roles from Ship-Design**: a design that sets its own crew can
+  merge jobs (the Rockhound Prospector's Pilot/Astrogator). A new crew for it
+  has one person rolled for both, holding both posts on the roster and paid
+  the better of the two salaries. A delivery crew counts them as flight crew.
 
 ### Missions and the law
 

@@ -90,13 +90,13 @@ export function beltSensorsHtml(g: GameState, belt: Body, kit: Kit, km: number, 
   const kitDM = kit.suite && kit.densitometer ? 2 : kit.densitometer ? 1 : 0;
   const head = !scan ? `<p class="note">Not scanned for deposits.</p>`
     : !scan.ok ? `<p class="note">Scanned ${esc(scan.date)}: nothing to be made of it.</p>`
-    : holds ? `<p>Scanned ${esc(scan.date)}: ${scan.sites.length} site${scan.sites.length === 1 ? "" : "s"}, prospects <b>${prospectsWord(chainDM(scan.effect))}</b> (DM${chainDM(scan.effect) >= 0 ? "+" : ""}${chainDM(scan.effect)} to the mining). Good until ${esc(scanUntil(scan))}.</p>`
+    : holds ? `<p>Scanned ${esc(scan.date)}: ${scan.sites.length} site${scan.sites.length === 1 ? "" : "s"}, prospects <b>${prospectsWord(chainDM(scan.effect))}</b> (DM${chainDM(scan.effect) >= 0 ? "+" : ""}${chainDM(scan.effect)} to a site's first day of mining). Good until ${esc(scanUntil(scan))}.</p>`
     : `<p class="note">Scanned ${esc(scan.date)}: the sites it found are stale now (28 days). Scan again.</p>`;
   return `<h3>Prospecting ${esc(belt.name)}</h3>
     ${head}
     ${holds ? sitesTable(scan!) : ""}
     <button type="button" class="act" id="belt-scan" ${why ? `disabled title="${esc(why)}"` : ""}>${scan?.ok && holds ? "Scan again for deposits" : "Scan for deposits"} · 1D×10 minutes</button>
-    <p class="note">${why ? `${esc(why)}. ` : ""}A Detailed Scan: Routine (${6}+) Electronics (sensors), INT or EDU, by ${esc(op)} (DM${opDM >= 0 ? "+" : "−"}${Math.abs(opDM)} with the sensors)${kitDM ? `, DM+${kitDM} from the ${kit.suite && kit.densitometer ? "mineral detection suite" : "densitometer"}` : ""}. It finds 1D+1 sites along the belt, and its Effect is the task chain DM every day's mining there takes. ${kit.suite && kit.densitometer ? "The mineral detection suite shows each site's tonnage and radioactive traces." : "A survey, or mining, shows a site's tonnage and radioactive traces; a mineral detection suite would show them from the scan."} Sites last 28 days, or until the belt is scanned again.</p>`;
+    <p class="note">${why ? `${esc(why)}. ` : ""}A Detailed Scan: Routine (${6}+) Electronics (sensors), INT or EDU, by ${esc(op)} (DM${opDM >= 0 ? "+" : "−"}${Math.abs(opDM)} with the sensors)${kitDM ? `, DM+${kitDM} from the ${kit.suite && kit.densitometer ? "mineral detection suite" : "densitometer"}` : ""}. It finds 1D+1 sites along the belt, and its Effect is the task chain DM a site's first day of mining takes (the days after go without it). ${kit.suite && kit.densitometer ? "The mineral detection suite shows each site's tonnage and radioactive traces." : "A survey, or mining, shows a site's tonnage and radioactive traces; a mineral detection suite would show them from the scan."} Sites last 28 days, or until the belt is scanned again.</p>`;
 }
 
 function sitesTable(scan: BeltScan): string {
@@ -117,7 +117,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   const why = mining ? null : surveying ? "Surveying" : busyText ? `Busy: ${busyText}` : block;
   const drill = kit.drills.length > 0, closed = !!g.ship.loc.closed;
   return `<h3 class="mission-head">${esc(site.name)}, ${esc(scan.belt)}</h3>
-    <p>${esc(siteText(site))}. Mining here takes DM${mineDMs(scan, site).replace(/^\+/, "+")}.</p>
+    <p>${esc(siteText(site))}. Mining here: ${esc(mineDMs(scan, site))}.</p>
     <p class="m">Kit: ${esc(kitText(kit))}. The hold has ${t1(Math.max(0, room))} t free. The sites are good until ${esc(scanUntil(scan))}.</p>
     ${mining ? `<p>${esc(mining.label)}.</p><div class="acts"><button type="button" class="small" id="mine-stop">Stop mining</button></div>
       <p class="note">Stopped, the days already worked stand; the rest of today's work is lost.</p>`

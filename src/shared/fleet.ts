@@ -345,7 +345,7 @@ export function deliveryTerms(g: GameState, u: Universe, w: World, id: string): 
   const path = from && s.jump > 0 ? plotFuelledCourse(u, from, w, s.jump, plan) : null;
   if (!path) return { why: `No course for her from ${p.port} to here: her drive (Jump-${s.jump}) and the starports' fuel on the way don't allow one.`, ...none };
   const jumps = path.length - 1, hire = hireDays(g, p), days = hire + jumps * DAYS_A_JUMP;
-  const flying = s.crew.filter((c) => FLYING.has(c.role)), crew = flying.reduce((t, c) => t + c.count, 0);
+  const flying = s.crew.filter((c) => (c.roles ?? [c.role]).some((r) => FLYING.has(r))), crew = flying.reduce((t, c) => t + c.count, 0);
   // Hired by the month, a month at least, and paid for the days after that.
   const months = Math.max(1, days / PERIOD_DAYS);
   const wages = Math.round(flying.reduce((t, c) => t + c.count * c.salary, 0) * months);

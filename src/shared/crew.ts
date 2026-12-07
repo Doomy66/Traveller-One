@@ -18,6 +18,7 @@ import { upp, skillList, dm, type Traveller } from "@chargen/engine/character";
 import { toText } from "@chargen/engine/export";
 import { findPosition, crewSalary, skillGroups, CREW_POSITIONS, type CrewPosition } from "@chargen/rules/crew";
 import { SHIPS } from "@chargen/rules/equipment";
+import { SKILLS } from "@chargen/rules/skills";
 import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
@@ -104,9 +105,34 @@ export function readCrew(seed: number): CrewMember[] | null {
   }
 }
 
-/** The Char-Gen posts the ship's design calls for, one per person. */
+/**
+ * The people the ship's design calls for, each as the Char-Gen posts they hold: one post, or several where the design
+ * merges jobs (a Pilot/Astrogator is one person holding both).
+ */
+function peopleOfShip(): string[][] {
+  return SHIP.crew.flatMap((c) => {
+    const posts = [...new Set((c.roles ?? [c.role]).map((r) => DESIGNER_POSTS[r]).filter((p): p is string => !!p))];
+    return posts.length ? Array.from({ length: c.count }, () => posts) : [];
+  });
+}
+
+/** The Char-Gen posts the ship's design calls for, each a role on the roster: a merged job's posts each their own. */
 function postsOfShip(): string[] {
-  return SHIP.crew.flatMap((c) => Array.from({ length: c.count }, () => DESIGNER_POSTS[c.role]).filter((p): p is string => !!p));
+  return peopleOfShip().flat();
+}
+
+/**
+ * The post to roll someone for who holds several: Char-Gen's own combined post if it has one (Pilot/Astrogator,
+ * Astrogator/Engineer, Captain/Pilot), else the first post with the others' skills also needed.
+ */
+function rollingPost(posts: readonly string[]): CrewPosition {
+  const first = findPosition(posts[0]!);
+  if (posts.length === 1) return first;
+  if (posts.length === 2) {
+    const both = CREW_POSITIONS.find((p) => p.id === `${posts[0]}-${posts[1]}` || p.id === `${posts[1]}-${posts[0]}`);
+    if (both) return both;
+  }
+  return { ...first, also: [...(first.also ?? []), ...posts.slice(1).flatMap((p) => skillGroups(findPosition(p)))] };
 }
 
 /** Roll the ship's crew with Char-Gen. Takes a moment: every post is a lifepath or several. */
@@ -123,17 +149,24 @@ export async function fitCrew(existing: readonly CrewMember[], seed: number,
   onProgress?: (done: number, of: number, post: string) => void): Promise<CrewMember[]> {
   const random = seededRandom(seed);
   const nextSeed = () => Math.floor(random() * 2 ** 31);
-  const posts = postsOfShip();
+  const people = peopleOfShip();
   const left = [...existing];
   const crew: CrewMember[] = [];
-  for (const [i, id] of posts.entries()) {
+  for (const [i, posts] of people.entries()) {
+    const id = posts[0]!;
     const k = left.findIndex((m) => m.post === id);
-    if (k >= 0) { crew.push(left.splice(k, 1)[0]!); continue; }
-    onProgress?.(i, posts.length, id);
-    // Engineers as Char-Gen rolls them by default: any of j-drive, m-drive or power.
+    if (k >= 0) { crew.push(posts.slice(1).reduce((m, p) => giveRole(m, p), left.splice(k, 1)[0]!)); continue; }
+    onProgress?.(i, people.length, id);
+    // Engineers as Char-Gen rolls them by default: any of j-drive, m-drive or power. Someone doing several jobs
+    // (a merged role in the design) is rolled for all of them, holds the first as their main post and the rest besides,
+    // and is paid the best of those posts' salaries, as Ship-Design pays them.
     const post = findPosition(id);
-    const m = await rollCrewMember(post, 1, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
-    crew.push(summarise(m.t, post.id, post.name, m.level));
+    const m = await rollCrewMember(rollingPost(posts), 1, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
+    const level = posts.length > 1 ? Math.max(0, crewLevel(m.t, post)) : m.level;
+    const one = summarise(m.t, post.id, post.name, level);
+    crew.push(posts.length > 1
+      ? { ...one, posts: posts.slice(1), salary: Math.max(...posts.map((p) => crewSalary(findPosition(p), Math.max(1, Math.max(0, levelFor(one, p)))))) }
+      : one);
   }
   writeCrew(seed, crew);
   return crew;
@@ -398,6 +431,66 @@ export async function rollApplicants(post: string, seed: number, count = 4): Pro
 }
 
 /**
+ * How many are looking for a berth for a post at a port each week (house rule, the user's choice, 7 December 2026:
+ * more at bigger ports): by the world's population, 2 at the smallest to 8 at a world of ten billion or more; one
+ * more at a class A starport, one fewer at D or E; never fewer than one.
+ */
+export function applicantCount(population: number, starport: string): number {
+  const byPop = population <= 3 ? 2 : population <= 5 ? 3 : population <= 7 ? 4 : population === 8 ? 5 : population === 9 ? 6 : 8;
+  const byPort = starport === "A" ? 1 : starport === "D" || starport === "E" ? -1 : 0;
+  return Math.max(1, byPop + byPort);
+}
+
+/**
+ * Belters (house rule, the user's choice, 7 December 2026): at a world with a belt in its system, people off the
+ * rocks looking for a berth, steered by Char-Gen to the Drifter's scavenger work (asteroid miners and salvage crews,
+ * Core p28) and to the mining skills.
+ */
+export const BELTER: CrewPosition = {
+  id: "belter", name: "Belter", salary: 0, source: "house rule", careers: ["drifter/scavenger"],
+  skills: [{ skill: "Profession", spec: "belter" }, { skill: "Electronics", spec: "remote ops" }],
+  stats: ["DEX", "INT", "EDU"],
+};
+/** How many belters there are for each post's list: two at an asteroid-belt world, one where the system has a belt. */
+export const beltersAt = (asteroid: boolean, belts: number): number => (asteroid ? 2 : belts > 0 ? 1 : 0);
+
+/** Every skill and speciality that can be asked round for: "Admin", "Engineer (j-drive)". Jack-of-all-Trades is not asked for. */
+export const HAND_SKILLS: readonly string[] = SKILLS.filter((s) => !/^jack/i.test(s.name))
+  .flatMap((s) => (s.specialities?.length ? s.specialities.map((p) => `${s.name} (${p})`) : [s.name]));
+
+/**
+ * Someone with one skill to look for (a hand found asking round): Char-Gen steered to that skill, and to the careers
+ * of the posts that call for it.
+ */
+export function leanFor(skill: string, spec?: string): CrewPosition {
+  const posts = CREW_POSITIONS.filter((p) => p.skills.some((s) => s.skill === skill && (!spec || !s.spec || s.spec === spec)));
+  const careers = [...new Set(posts.flatMap((p) => p.careers))], stats = posts.find((p) => p.stats)?.stats;
+  return { id: "hand", name: spec ? `${skill} (${spec})` : skill, salary: 0, source: "house rule", careers, skills: [{ skill, ...(spec ? { spec } : {}) }], ...(stats ? { stats } : {}) };
+}
+
+/**
+ * People rolled with Char-Gen leaning to `lean` (belters, or someone with a skill), each taken on for `post`: their
+ * pay and post skill as that post has them. Seeded, as the applicants are.
+ */
+export async function rollLeaning(post: string, lean: CrewPosition, seed: number, count: number): Promise<CrewMember[]> {
+  const random = seededRandom(seed);
+  const nextSeed = () => Math.floor(random() * 2 ** 31);
+  const p = findPosition(post);
+  const out: CrewMember[] = [];
+  for (let i = 0; i < count; i++) {
+    const m = await rollCrewMember(lean, 1, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
+    out.push(summarise(m.t, p.id, p.name, Math.max(0, crewLevel(m.t, p))));
+  }
+  return out;
+}
+
+/** Someone taken on for another post than the one they were rolled for: its pay and their skill at it. */
+export function forPost(m: CrewMember, post: string): CrewMember {
+  const p = findPosition(post), level = Math.max(0, levelFor(m, post));
+  return { ...m, post: p.id, postName: p.name, level, salary: crewSalary(p, Math.max(1, level)) };
+}
+
+/**
  * Who is looking for a berth at a port today, for one post, once the list has
  * been changed by hiring: the one hired gone, the one let go added. Kept for
  * the week; a new week at the port brings a fresh list.
@@ -411,11 +504,12 @@ export function weekOf(date: string): number {
 }
 
 /**
- * "1910|w1|engineer|s2": a port, a week and a post. "s2" since the applicants' seed was mended (28 November 2026):
- * lists kept from before were the same four people everywhere, so they are rolled again.
+ * "1910|w1|engineer|s3": a port, a week and a post. "s2" since the applicants' seed was mended (28 November 2026):
+ * lists kept from before were the same four people everywhere, so they are rolled again; "s3" since a port's size
+ * sets how many there are (applicantCount, 7 December 2026).
  */
 export function poolKey(at: string, date: string, post: string): string {
-  return `${at}|w${weekOf(date)}|${post}|s2`;
+  return `${at}|w${weekOf(date)}|${post}|s3`;
 }
 
 export function readPool(key: string): CrewMember[] | null {

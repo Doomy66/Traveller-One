@@ -62,19 +62,44 @@ export interface Way { skill: string; stats: readonly Stat[]; spec?: string; lev
 export interface Hand {
   m?: CrewMember; name: string; skill: string; spec?: string; level: number; stat?: Stat; statDM: number; dm: number;
   untrained?: true; jack?: number;
+  /** An Expert package helped (Core p110): its level; `byExpert`, they lack the skill and check at the package's level less one, else it is DM+1. */
+  expert?: number; byExpert?: true;
 }
 
-/** A crew member's hand at a check made one way: the better of its characteristics (the first on a tie). */
+/**
+ * The Expert packages the ship's computer runs now (expert.ts expertsRunning), by skill: "Engineer (j-drive)" → 2.
+ * Set by game.ts whenever a game is read or written, as the pause is.
+ */
+let experts: Readonly<Record<string, number>> = {};
+export function setExperts(e: Readonly<Record<string, number>>): void { experts = e; }
+
+/** The Expert level running for a skill (a speciality's; with none named, the best of the skill's), or 0. */
+export function expertFor(skill: string, spec?: string): number {
+  if (spec) return experts[`${skill} (${spec})`] ?? experts[skill] ?? 0;
+  return Math.max(0, experts[skill] ?? 0, ...Object.entries(experts).filter(([k]) => k.startsWith(`${skill} (`)).map(([, l]) => l));
+}
+
+/**
+ * A crew member's hand at a check made one way: the better of its characteristics (the first on a tie). An Expert
+ * package (Core p110) counts only with INT or EDU: without the skill they check as if they had it at the package's
+ * level less one; with it, DM+1. Each characteristic is weighed with and without it, and the best taken.
+ */
 export function handOf(m: CrewMember, way: Way): Hand {
   const known = way.level ? way.level(m) : skillOf(m, way.skill, way.spec);
   // Without the skill, Jack-of-all-Trades softens the DM-3 (Core p69).
-  const untrained = known <= UNTRAINED, jack = untrained ? jackOf(m) : 0;
-  const level = untrained ? untrainedDM(m) : known;
-  const stat = way.stats.length ? way.stats.reduce((a, b) => (m.dm[b] > m.dm[a] ? b : a)) : undefined;
-  const statDM = stat ? m.dm[stat] : 0;
+  const untrained = known <= UNTRAINED;
+  const ex = expertFor(way.skill, way.spec);
+  const tries = (way.stats.length ? way.stats : [undefined]).map((stat) => {
+    const statDM = stat ? m.dm[stat] : 0, mind = ex > 0 && (stat === "INT" || stat === "EDU");
+    const via = mind && untrained && ex - 1 > untrainedDM(m), bonus = mind && !untrained ? 1 : 0;
+    const level = untrained ? (via ? ex - 1 : untrainedDM(m)) : known;
+    return { stat, statDM, level, via, bonus, dm: level + statDM + bonus };
+  });
+  const t = tries.reduce((a, b) => (b.dm > a.dm ? b : a));
+  const still = untrained && !t.via, jack = still ? jackOf(m) : 0;
   return {
-    m, name: m.name, skill: way.skill, ...(way.spec ? { spec: way.spec } : {}), level, ...(stat ? { stat } : {}), statDM, dm: level + statDM,
-    ...(untrained ? { untrained: true as const } : {}), ...(jack ? { jack } : {}),
+    m, name: m.name, skill: way.skill, ...(way.spec ? { spec: way.spec } : {}), level: t.level, ...(t.stat ? { stat: t.stat } : {}), statDM: t.statDM, dm: t.dm,
+    ...(still ? { untrained: true as const } : {}), ...(jack ? { jack } : {}), ...(t.via || t.bonus ? { expert: ex, ...(t.via ? { byExpert: true as const } : {}) } : {}),
   };
 }
 
@@ -105,7 +130,7 @@ export const skillName = (h: Pick<Hand, "skill" | "spec">) => (h.spec ? `${h.ski
 /** For the screens: "Fenus Ashham: Persuade 2, SOC +1 (+3)"; "nobody aboard (−3)". */
 export function handText(h: Hand): string {
   if (!h.m) return "nobody aboard (−3)";
-  return `${h.name}: ${skillName(h)} ${h.untrained ? untrainedText(h) : h.level}${h.stat ? `, ${h.stat} ${sign(h.statDM)}` : ""} (${sign(h.dm)})`;
+  return `${h.name}: ${skillName(h)} ${h.untrained ? untrainedText(h) : h.level}${h.byExpert ? ` by Expert/${h.expert}` : h.expert ? `, Expert/${h.expert} +1` : ""}${h.stat ? `, ${h.stat} ${sign(h.statDM)}` : ""} (${sign(h.dm)})`;
 }
 
 /**
@@ -114,8 +139,8 @@ export function handText(h: Hand): string {
  */
 export function handDMs(h: Hand): DM[] {
   if (!h.m) return [{ label: "nobody to do it", dm: h.dm }];
-  const label = h.untrained ? `${skillName(h)} untrained${h.jack ? `, Jack-of-all-Trades ${h.jack}` : ""}` : skillName(h);
-  return [{ label, dm: h.level }, ...(h.stat ? [{ label: h.stat, dm: h.statDM }] : [])];
+  const label = h.untrained ? `${skillName(h)} untrained${h.jack ? `, Jack-of-all-Trades ${h.jack}` : ""}` : h.byExpert ? `${skillName(h)} by Expert/${h.expert}` : skillName(h);
+  return [{ label, dm: h.level }, ...(h.expert && !h.byExpert ? [{ label: `Expert/${h.expert}`, dm: 1 }] : []), ...(h.stat ? [{ label: h.stat, dm: h.statDM }] : [])];
 }
 
 export interface Check {

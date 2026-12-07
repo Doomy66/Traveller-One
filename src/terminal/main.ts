@@ -23,7 +23,9 @@ import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
-import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, poolKey, weekOf, readPool, writePool, skillOf, type CrewMember } from "../shared/crew";
+import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, poolKey, weekOf, readPool, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
+import { askingRound, handSearch, handsHere, lookForHand } from "../shared/hands";
+import { EXPERT_SKILLS, EXPERT_LEVELS, canRunExperts, expertsOwned, expertsRunning, expertOffers, buyExpert, expertDoes } from "../shared/expert";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
 import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, tipDM, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck, LANDING, DOCKING, WILD_LANDING, UNHURRIED } from "../shared/piloting";
@@ -1607,7 +1609,7 @@ function piloting(): () => void {
       const r = surveyRoll(h.site, h.scan.belt, crew, moraleDM(g0));
       if (!r) return;
       const dm = chainDM(r.effect);
-      const line = `${r.check}: ${r.ok ? `${h.site.name} surveyed` : `a poor survey of ${h.site.name}`}; mining there takes DM${dm >= 0 ? "+" : "−"}${Math.abs(dm)} from now on (${prospectsWord(dm)}), and its tonnage and traces are known.`;
+      const line = `${r.check}: ${r.ok ? `${h.site.name} surveyed` : `a poor survey of ${h.site.name}`}; the next day's mining there takes DM${dm >= 0 ? "+" : "−"}${Math.abs(dm)} (${prospectsWord(dm)}), and its tonnage and traces are known.`;
       writeGame(addTask(g0, { label: `Surveying ${h.site.name}, ${h.scan.belt}`, hours: r.hours, hud: true, log: `${g0.date} ${line}`,
         prospect: { kind: "survey", at: g0.at, body: h.scan.body, site: h.site.id, effect: r.effect, who: r.who } }));
     });
@@ -3360,7 +3362,7 @@ function gunnery(): () => void {
           const r = Math.hypot(shown.x, shown.y) || 1, along = { x: -shown.y / r, y: shown.x / r }, suite = kit.suite && kit.densitometer;
           const sites = s.ok ? newSites(`${g2.at}|${shown.key}|${g2.date}|${Math.floor(Math.random() * 1e6)}`, along, suite) : [];
           const prev = beltScanOf(g2, g2.at, shown.key), stands = !s.ok && scanHolds(prev, g2.date);
-          const line = `${s.check}: ${s.ok ? `${sites.length} sites along the belt, prospects ${prospectsWord(chainDM(s.effect))} (DM${chainDM(s.effect) >= 0 ? "+" : "−"}${Math.abs(chainDM(s.effect))} to mining there)${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
+          const line = `${s.check}: ${s.ok ? `${sites.length} sites along the belt, prospects ${prospectsWord(chainDM(s.effect))} (DM${chainDM(s.effect) >= 0 ? "+" : "−"}${Math.abs(chainDM(s.effect))} to a site's first day of mining)${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
             : stands ? `nothing more to be made of it: the scan of ${prev!.date} stands` : "nothing to be made of it"}.`;
           const g3 = addTask(g2, { label: `Scanning ${shown.name}`, hours: s.minutes / 60, onTheWay: true, hud: true, log: `${g2.date} ${line}`,
             prospect: { kind: "scan", scan: { at: g2.at, body: shown.key, belt: shown.name, date: g2.date, ok: s.ok, effect: s.effect, ...(suite ? { suite: true as const } : {}), sites } } });
@@ -3941,7 +3943,16 @@ function office(): () => void {
   const showApplicants = async (post: string, postName: string, i: number | null) => {
     const m = i === null ? null : crew[i]!;
     side.innerHTML = `<h2>Admin</h2><p class="note">Looking for a ${esc(postName.toLowerCase())} at the port…</p>`;
-    const { key, list } = await applicantsFor(post);
+    const { key, list, beltKey, belters } = await applicantsFor(post);
+    const here = hereOf(universe!, g), search = handSearch(here, crew), found = handsHere(g, here, dayOf);
+    const card = (c: CrewMember, attr: string, k: number) => `<div class="applicant">
+        <div class="applicant-head"><p class="world"><b>${esc(c.name)}</b> <span class="uwp">${c.upp}</span></p>
+          <button type="button" class="act" data-${attr}="${k}">Hire ${esc(c.name)}</button></div>
+        <p class="where">${esc(c.species)} · ${esc(c.gender)} · age ${c.age} · post skill ${c.level}${postStat(c, c.post) ? `, ${postStat(c, c.post)}` : ""} · Cr${c.salary.toLocaleString()} every four weeks</p>
+        ${skillsHtml(c, post)}
+        <p class="m">${esc(c.careers)}</p>
+        <p class="m">Benefits: ${esc(benefitText(c))}</p>
+        ${fullRecord(c)}</div>`;
     const former = formerHere();
     // Letting them go cashes in what they pooled, at what it is worth now.
     const h = m ? holdingOf(g, m) : undefined;
@@ -3952,19 +3963,19 @@ function office(): () => void {
       ${outText ? `<p class="m">Leaving, they take their part of the pot: ${outText}.</p>` : ""}
       <h3>Applicants at ${esc(hereOf(universe!, g).name)}</h3>
       ${list.length ? "" : `<p class="note">Nobody is looking for a berth.</p>`}
-      ${list.map((c, k) => `<div class="applicant">
-        <div class="applicant-head"><p class="world"><b>${esc(c.name)}</b> <span class="uwp">${c.upp}</span></p>
-          <button type="button" class="act" data-hire="${k}">Hire ${esc(c.name)}</button></div>
-        <p class="where">${esc(c.species)} · ${esc(c.gender)} · age ${c.age} · post skill ${c.level}${postStat(c, c.post) ? `, ${postStat(c, c.post)}` : ""} · Cr${c.salary.toLocaleString()} every four weeks</p>
-        ${skillsHtml(c, post)}
-        <p class="m">${esc(c.careers)}</p>
-        <p class="m">Benefits: ${esc(benefitText(c))}</p>
-        ${fullRecord(c)}</div>`).join("")}
+      ${list.map((c, k) => card(c, "hire", k)).join("")}
+      ${belters.length ? `<h3>Belters off the rocks</h3><p class="note">Asteroid miners and salvage hands from the belt, looking for any berth: taken on for this post, at its pay.</p>${belters.map((c, k) => card(c, "belter", k)).join("")}` : ""}
       ${former.length ? `<h3>Recently let go here</h3>${former.map((f, k) => `<div class="applicant">
         <div class="applicant-head"><p class="world"><b>${esc(f.m.name)}</b> <span class="uwp">${f.m.upp}</span></p>
           <button type="button" class="act" data-rehire="${k}">Take ${esc(f.m.name)} back</button></div>
         <p class="where">was ${esc(f.m.postName || "crew")} · left ${f.date} · ${esc(postName.toLowerCase())} skill ${Math.max(0, levelFor(f.m, post))} · Cr${f.m.salary.toLocaleString()} every four weeks</p>
         ${skillsHtml(f.m, post)}</div>`).join("")}` : ""}
+      <h3>Ask round for someone</h3>
+      ${askingRound(g) ? `<p class="note">${esc(search.hand.m ? search.hand.name : "The crew")} is asking round for someone with ${esc(g.ship.foundHands?.skill ?? "a skill")}.</p>`
+        : `<p class="note">${search.hand.m ? `${esc(search.hand.name)} asks` : "The crew ask"} round ${esc(here.name)} for someone with one skill: Admin (EDU) or Streetwise (INT or SOC), 8+, 1D days (${search.dms.map((d) => `${esc(d.label)} ${d.dm >= 0 ? "+" : "−"}${Math.abs(d.dm)}`).join(", ")}): ${Math.round(search.chance * 100)}%. Effect 4+ finds two. Whoever is found can take any post here for four weeks.</p>
+      <div class="row"><select id="handskill">${HAND_SKILLS.map((s) => `<option value="${esc(s)}"${s === g.ship.foundHands?.skill ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>
+        <button type="button" class="act" id="askround">Ask round</button></div>`}
+      ${found.length ? `<h3>Found asking round: ${esc(g.ship.foundHands!.skill)}</h3>${found.map((c, k) => card(forPost(c, post), "found", k)).join("")}` : ""}
       <h3>Or someone you made</h3>
       <button type="button" class="act" id="load">Load a saved character…</button>
       <input type="file" id="loadfile" accept=".traveller,.json,application/json" hidden>
@@ -3976,7 +3987,14 @@ function office(): () => void {
       const keeps = m && rolesOf(m).length > 1;
       // A stakeholder in the paid-off ship goes only if the account can pay out their shares (funds.ts canLeave).
       if (m && !keeps && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
+      // Someone found asking round: taken on for this post, and off the list of those found.
+      if (found.includes(who)) {
+        const f = game!.ship.foundHands!;
+        writeGame({ ...game!, ship: { ...game!.ship, foundHands: { ...f, people: f.people.filter((c) => c !== who) } } });
+        who = forPost(who, post);
+      }
       if (list.includes(who)) writePool(key, list.filter((c) => c !== who));
+      if (belters.includes(who)) writePool(beltKey, belters.filter((c) => c !== who));
       // One of the former crew back: into this post, and off the list of those let go here.
       const back = former.find((f) => f.m === who);
       if (back) who = { ...who, post, postName };
@@ -4015,6 +4033,26 @@ function office(): () => void {
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-hire]")) {
       btn.addEventListener("click", () => hire(list[Number(btn.dataset.hire)]!));
     }
+    for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-found]")) {
+      btn.addEventListener("click", () => hire(found[Number(btn.dataset.found)]!));
+    }
+    // Ask round: two people rolled leaning to the skill now, and the check says how many of them are found.
+    side.querySelector<HTMLButtonElement>("#askround")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget as HTMLButtonElement, skill = side.querySelector<HTMLSelectElement>("#handskill")!.value;
+      const [, name, spec] = /^(.+?)(?: \((.+)\))?$/.exec(skill)!;
+      btn.disabled = true; btn.textContent = "Asking…";
+      try {
+        const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + dayOf(g.date) * 17 + g.hour + skill.length * 131)) * 2 ** 31);
+        const pool = await rollLeaning(post, leanFor(name!, spec), seed, 2);
+        writeGame(lookForHand(game!, here, crew, skill, pool));
+      } catch (err) {
+        showMessage(errText(err));
+        btn.disabled = false; btn.textContent = "Ask round";
+      }
+    });
+    for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-belter]")) {
+      btn.addEventListener("click", () => hire(belters[Number(btn.dataset.belter)]!));
+    }
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-rehire]")) {
       btn.addEventListener("click", () => hire(former[Number(btn.dataset.rehire)]!.m));
     }
@@ -4039,7 +4077,13 @@ function office(): () => void {
     // rolled the same four applicants (all human, as it happened).
     const portHash = [...g.at].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7);
     const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + portHash * 31 + weekOf(g.date) * 7 + postHash * 13)) * 2 ** 31);
-    return { key, list: readPool(key) ?? await rollApplicants(post, seed) };
+    // More at bigger ports (applicantCount), and belters off the rocks where the system has a belt (beltersAt): their
+    // own list, kept as the applicants are.
+    const w = hereOf(universe!, g);
+    const beltKey = `${key}|belters`, beltN = beltersAt(w.trade.some((t) => t.code === "As"), w.pbg.belts);
+    const list = readPool(key) ?? await rollApplicants(post, seed, applicantCount(w.profile.population, w.profile.starport));
+    const belters = beltN ? readPool(beltKey) ?? await rollLeaning(post, BELTER, seed ^ 0x5bd1e995, beltN) : [];
+    return { key, list, beltKey, belters };
   };
   b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => payCrew(game!, pay));
   // Paying money into the account, or taking it out: a sum typed with thousands separators.
@@ -4597,8 +4641,40 @@ function engineering(): () => void {
         <p class="note">A level bought is kept beside those owned already. Everything but Jump Control shares the computer's Processing (Core p161, High Guard pp72-75). Auto-Repair needs repair drones: fit them above.</p>`
         : `<p class="note">Ship software is sold at class A and B starports.</p>`}`;
     })()}</fieldset>
+    <fieldset class="group"><legend>Expert software</legend>
+    ${(() => {
+      const sold = atPort && /^[AB]/.test(here.uwp ?? ""), owned = expertsOwned(g), running = expertsRunning(g);
+      const rows = EXPERT_SKILLS.filter((s) => owned[s]).map((s) => `<tr><td>Expert ${esc(s)}/${owned[s]}${running[s] ? "" : `<span class="m loss">not running: no room on the computer</span>`}</td>
+        <td class="num">${owned[s]}</td><td><span class="m">${esc(expertDoes(s, owned[s]!))}</span></td></tr>`).join("");
+      return `<p class="note">Expert software mimics a skill (Core p110): someone without the skill checks as if they had it at the package's level less one; someone with it gets DM+1. Only checks made with INT or EDU. ${canRunExperts() ? "The ship's Intellect package runs it, with the bandwidth the ship software leaves." : `<span class="loss">The ship's computer has no Intellect package, so it can't run Expert software.</span>`}</p>
+      ${rows ? `<table class="trade"><tr><th>Aboard</th><th class="num">Bandwidth</th><th>Does</th></tr>${rows}</table>` : `<p class="m">None aboard.</p>`}
+      ${sold ? `<div class="row"><select id="expskill">${EXPERT_SKILLS.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join("")}</select>
+        <select id="explevel">${EXPERT_LEVELS.map((l) => `<option value="${l}">/${l}</option>`).join("")}</select>
+        <button type="button" class="small" id="buyexpert">Buy</button> <span class="m" id="expwhy"></span></div>`
+        : `<p class="note">Expert software is sold at class A and B starports.</p>`}`;
+    })()}</fieldset>
     </div>`);
   wireRefit(b, here);
+  // Expert software: the price and whether it can be had, for the skill and level picked.
+  const expSkill = b.querySelector<HTMLSelectElement>("#expskill"), expLevel = b.querySelector<HTMLSelectElement>("#explevel");
+  const expOffer = () => expertOffers(game!, worldTL(here.uwp ?? ""), sur).find((o) => o.skill === expSkill!.value && o.level === Number(expLevel!.value));
+  const expShow = () => {
+    const o = expOffer(), btn = b.querySelector<HTMLButtonElement>("#buyexpert")!, why = b.querySelector<HTMLElement>("#expwhy")!;
+    if (!o) return;
+    btn.textContent = o.owned ? "Owned" : `Buy for ${cr(o.cost)}`;
+    btn.disabled = !!o.why;
+    why.textContent = o.why ?? `TL${o.tl}, bandwidth ${o.bandwidth}: ${expertDoes(o.skill, o.level)}`;
+  };
+  if (expSkill && expLevel) {
+    expSkill.addEventListener("change", expShow);
+    expLevel.addEventListener("change", expShow);
+    expShow();
+    b.querySelector<HTMLButtonElement>("#buyexpert")!.addEventListener("click", () => {
+      const o = expOffer();
+      if (!o || o.why || !confirm(`Buy ${o.label} for the ship's computer?\n\nCr${o.cost.toLocaleString()}.`)) return;
+      const next = buyExpert(game!, o.skill, o.level, worldTL(here.uwp ?? ""), sur); if (next) writeGame(next);
+    });
+  }
   for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-etab]")) {
     t.addEventListener("click", () => {
       engTab = t.dataset.etab as EngTab;

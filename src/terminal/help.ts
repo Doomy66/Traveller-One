@@ -119,7 +119,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
         accommodation, hidden compartments) and have a class A or B yard fit it. Software for the ship's computer is
         sold at class A and B ports; the list shows each package's bandwidth. Software bought goes with the crew to a
-        new ship, and every level bought is kept: where the highest won't fit the computer, a lower one runs.</li>
+        new ship, and every level bought is kept: where the highest won't fit the computer, a lower one runs.
+        <b>Expert software</b> (Core p110) is sold there too, one package to a skill: Expert/1, /2 and /3 at Cr1,000,
+        Cr10,000 and Cr100,000, TL11, 12 and 13, bandwidth 1, 2 and 3. Someone without the skill checks as if they had
+        it at the package's level less one; someone with it gets DM+1; only checks made with INT or EDU. It needs the
+        ship's Intellect package, and runs with the bandwidth the ship software leaves: switch a package off to make
+        room.</li>
         <li><b>Mining drones</b> lost at a belt are listed here, and replaced at any starport.</li>
       </ul>`,
   },
@@ -158,7 +163,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "prospecting", title: "Prospecting and mining: Sensors, Piloting", html: `
       <p>A ship with mining drones or a laser drill can work an asteroid belt for ore. It goes in steps, and each
-      check's Effect carries over to the next as a DM, as the book's task chains do.</p>
+      check's Effect carries over to the next as a DM, as the book's task chains do: the scan's (or the survey's) to a
+      site's first day of mining only. The days after are rolled on the crew's skill alone.</p>
       <ol>
         <li><b>Scan the belt.</b> Go to the belt (its dotted ring on Piloting), and on Sensors' Planet tab press
         <b>Scan for deposits</b>: a Routine (6+) Electronics (sensors) check with INT or EDU, 1D &times; 10 minutes. A
@@ -168,7 +174,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Fly to a site.</b> Click the belt's ring on Piloting and pick the site; the ship holds station by its
         rock.</li>
         <li><b>Survey it</b>, if anyone aboard has Science (planetology) or Profession (belter): an Average (8+)
-        check, 1D hours, once a site. Its Effect takes the scan's place for mining there, better or worse, and it shows
+        check, 1D hours, once a site. Its Effect takes the scan's place for the next day's mining there, better or worse, and it shows
         the site's tonnage and traces.</li>
         <li><b>Mine</b>, from Piloting's site panel. <b>Mine for a day</b>, or <b>Mine until the hold is full</b>,
         which goes on day after day until the hold is full, the site is mined out, its scan goes stale, or something
@@ -180,7 +186,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       </ol>
       <ul>
         <li><b>The ore</b> follows the day's Effect: the better the day, the more Uncommon Ore, and on a good one
-        Crystals &amp; Gems. Radioactives only come from a site with traces (about one in three), on the best days.
+        Crystals &amp; Gems. Radioactives only come from a site with traces (about one in three), on days of Effect 8 or more.
         The rest is Common Ore. It goes into the hold as goods that cost nothing, and sells at any market.</li>
         <li><b>How long a site lasts:</b> its scan holds for 28 days, or until the belt is scanned again. A site has
         50 to 300 tons in it. Without the suite, the first day's mining shows whether it has traces, and its tonnage
@@ -243,16 +249,26 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "crew", title: "The crew: Admin", html: `
       <ul>
-        <li><b>Crew:</b> each post and who holds it; one person can hold several. Pick someone to see their record. At
+        <li><b>Crew:</b> each post and who holds it; one person can hold several. A design that merges jobs (a
+        Pilot/Astrogator, say) starts with one person holding both posts, paid the better of the two salaries. Pick someone to see their record. At
         a starport you can hire for a vacant post, replace someone, or let someone go. Anyone let go stays at that
         port for four weeks, listed under "Recently let go here" when hiring, and can be taken back into any post. A
         character saved from Traveller Char-Gen can join too: Open CharGen, by the Crew heading. One saved under the
         name of someone already aboard is the same person: their record is updated from the file (characteristics, age,
         skills, careers) and they keep their roles, seat, wounds, stake and looks.</li>
+        <li><b>Applicants:</b> a new list each week for each post. Bigger worlds have more: 2 at population 3 or less,
+        then 3, 4, 5 and 6, up to 8 at population 10 or more; one more at a class A starport, one fewer at D or E. Where
+        the system has an asteroid belt, belters off the rocks (asteroid miners, with Profession (belter) or Electronics
+        (remote ops)) are listed too: one, or two at an asteroid-belt world.</li>
+        <li><b>Ask round for someone:</b> on the hiring screen, pick a skill and the crew's best at Admin (EDU) or
+        Streetwise (INT or SOC) asks round the port: 8+, 1D days, DM−2 at population 3 or less, DM−1 at 4 or 5, DM+1
+        at 9 or more. Success finds one person with that skill, Effect 4+ two. Once the asking is done they are listed
+        on the hiring screen, and can take any post there for four weeks.</li>
         <li>A check is rolled by the best of those holding the post for it, or anyone aboard if nobody does. A role's
         Choose list shows each person's skill and characteristic DM. <b>Assess skills</b>, by the Crew heading, lists
         every skill aboard and who has it, best first, with the characteristic DM added. Without the skill a check is
-        at DM−3, less one for each level of Jack-of-all-Trades. Who sits at which console is set under "Who sits
+        at DM−3, less one for each level of Jack-of-all-Trades. Expert software (Engineering) helps with checks made
+        with INT or EDU: without the skill someone checks at the package's level less one, with it at DM+1. Who sits at which console is set under "Who sits
         where". Hover a skill in a record to see its characteristic and DM.</li>
         <li><b>Pay</b> falls due every four weeks. Unpaid crew are unhappy, which makes all their checks harder, and
         they may walk off at the next starport.</li>

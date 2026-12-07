@@ -19,6 +19,8 @@ import { progress, fastForwardTrip, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
 import { readSettings } from "./settings";
 import { gameNow, syncPause } from "./clock";
+import { setExperts } from "./skills";
+import { expertsRunning } from "./expert";
 import { dice, spanD } from "./rules";
 import type { Fault } from "./upkeep";
 import type { CombatState } from "./combat/engine";
@@ -402,6 +404,13 @@ export interface ShipState {
    * with the crew, not the ship.
    */
   formerCrew?: { at: string; date: string; m: import("./crew").CrewMember }[];
+  /**
+   * Someone with a named skill, asked round for at a port (hands.ts lookForHand): who was found (none if the search
+   * failed), shown once the asking is done, and hireable into any post there until `until`.
+   */
+  foundHands?: { at: string; until: string; skill: string; people: import("./crew").CrewMember[] };
+  /** Expert software bought (expert.ts), by skill: "Engineer (j-drive)" → 2. The crew's, as the other software bought is. */
+  experts?: Record<string, number>;
   /** The system where the ship last made its first approach to a starport: the law checks once a visit. */
   lawSeen?: string;
   /** The end of the ship's story: the crew jailed for years, for life, or executed. */
@@ -596,7 +605,10 @@ export function readGame(): GameState | null {
     syncPause(ship.pausedAt);
     // Patrons that shared an id, and the job that took at Nyma (repairs.ts).
     const fixed = repairJobs(ship, s.date, addDays);
-    return { at: s.at, date: s.date, hour: typeof s.hour === "number" ? s.hour : 0, ship: fixed };
+    const read: GameState = { at: s.at, date: s.date, hour: typeof s.hour === "number" ? s.hour : 0, ship: fixed };
+    // The Expert software running, for every check (skills.ts handOf).
+    setExperts(expertsRunning(read));
+    return read;
   } catch {
     return null;
   }
@@ -624,6 +636,7 @@ export function writeGame(state0: GameState): void {
   // A new game was started after this window loaded: it is about to reload, and must not write the old game back.
   try { if (Number(localStorage.getItem(NEW_GAME_KEY) ?? 0) > LOADED_AT) return; } catch { /* no storage */ }
   syncPause(state0.ship.pausedAt);
+  setExperts(expertsRunning(state0));
   const state = withLedger(clockUp(state0));
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
