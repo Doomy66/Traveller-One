@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+### Prospecting and mining
+
+- **Asteroid belts can be mined**: a ship with mining drones or a laser
+  drill can work any belt in a system, not only a main-world belt. Each
+  belt is a dotted ring on Piloting; click it to go there.
+- **Scan for deposits** on Sensors' Planet tab at a belt: a Routine (6+)
+  Electronics (sensors) check, 1D × 10 minutes, with DM+1 for a
+  densitometer and DM+2 for a mineral detection suite. It finds 1D+1 sites
+  along the belt, marked on Piloting's map, and its Effect carries on to
+  the mining there, as the book's task chains do. The suite also shows
+  each site's tonnage and radioactive traces.
+- **Fly to a site** from the belt's panel on Piloting. There a site panel
+  offers a **Survey** (Science (planetology) or Profession (belter),
+  Average (8+), 1D hours, once a site; its Effect takes the scan's place),
+  **Mine for a day**, **Mine until the hold is full** and **Stop mining**.
+- **A day's mining**: the drones are a Routine (6+) Electronics (remote ops)
+  check with DEX, each working drone digging 1D tons. A laser drill closes
+  in on the rock first (Routine (6+) Pilot, once a site), then cuts with an
+  Average (8+) Gunner (turret) check, 2D tons a turret and 2 more for each
+  extra drill in it. The best of the crew makes each check.
+- **The ore** follows the day's Effect: Uncommon Ore 10% a point (half at
+  most), Crystals & Gems 2% a point over 3, Radioactives 1% a point over 5
+  at the one site in three with traces, the rest Common Ore. It goes into
+  the hold as goods that cost nothing and sells at any market.
+- **Sites last** 28 days, or until the belt is scanned again, or until
+  their 1D × 50 tons are dug out.
+- **A bad failure** (Effect −6 or worse) stops the work: a drone lost
+  (Cr200,000 to replace at a starport, from Engineering), the drill burnt
+  out (a weapon fault), or 1D hull points grazing the rock.
+- **On the bridge**, the site's rock is out ahead and the belt all round;
+  while mining, the drill's beam plays over the rock, throwing sparks and
+  dust, and the drones fly out to it and back with lumps of it.
+- **The Help** has a section on prospecting and mining, and is brought up
+  to date with the changes below.
+- A belt now reads clear of the jump shadows when it is, rather than
+  "inside none; clear 0 km out", and centring Piloting's map on a ship at a
+  belt no longer zooms in too far to see the sites.
+
 ### Missions and the law
 
 - **Criminal jobs are marked**: a red skull and crossbones goes before the

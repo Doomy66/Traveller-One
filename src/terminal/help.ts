@@ -75,15 +75,18 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         port's does if someone aboard served in the Navy or the Marines. Asking round there (Comms, Contacts) has
         DM+2 at a scout base, and at a naval base with ex-Navy aboard. Scout patrons offer survey contracts. Naval
         Intelligence pays half as much again for a sealed dispatch, a quiet cargo (contraband if found, and they will
-        deny it), a detailed scan of a world, or finding a suspected corsair base; let one down and that power's naval
-        bases close to the ship for 84 days. The Navy may search a ship that docks, and arrests one its power has a
+        deny it), a detailed scan of a world, or finding a suspected corsair base. One not done by its due date is over
+        that day, and that power's naval bases close to the ship for 84 days. The Navy may search a ship that docks, and arrests one its power has a
         Warning out on. A naval base also tightens security at its system's starport.</li>
         <li><b>Other ships</b> show on the map. Click one to chase it. A ship that hails you is answered here; a
         fight is played at Sensors.</li>
         <li><b>Encounters</b> (a distress call, a wreck to salvage) and a court hearing wait at the top of Piloting
-        for your answer.</li>
+        for your answer. A salvage find says how damaged it is before anyone goes aboard.</li>
+        <li><b>Asteroid belts</b> show as dotted rings; click one to go there. A belt's sites, once scanned, are
+        marked on it (see Prospecting and mining).</li>
         <li>The find box at the bottom shows another system's map, to look at but not to fly to. On the map, <b>S</b>
-        centres on the ship and <b>A</b> shows the whole system; right-drag or Shift-drag turns and tilts it.</li>
+        centres on the ship and <b>A</b> shows the whole system; right-drag or Shift-drag turns and tilts it. When a
+        fast-forwarded trip ends, the map comes back to the ship.</li>
       </ul>`,
   },
   {
@@ -117,6 +120,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         accommodation, hidden compartments) and have a class A or B yard fit it. Software for the ship's computer is
         sold at class A and B ports; the list shows each package's bandwidth. Software bought goes with the crew to a
         new ship, and every level bought is kept: where the highest won't fit the computer, a lower one runs.</li>
+        <li><b>Mining drones</b> lost at a belt are listed here, and replaced at any starport.</li>
       </ul>`,
   },
   {
@@ -152,13 +156,51 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       </ul>`,
   },
   {
+    id: "prospecting", title: "Prospecting and mining: Sensors, Piloting", html: `
+      <p>A ship with mining drones or a laser drill can work an asteroid belt for ore. It goes in steps, and each
+      check's Effect carries over to the next as a DM, as the book's task chains do.</p>
+      <ol>
+        <li><b>Scan the belt.</b> Go to the belt (its dotted ring on Piloting), and on Sensors' Planet tab press
+        <b>Scan for deposits</b>: a Routine (6+) Electronics (sensors) check with INT or EDU, 1D &times; 10 minutes. A
+        densitometer helps, a mineral detection suite more; the suite also shows each site's tonnage and whether it
+        has radioactive traces. It finds 1D+1 sites along the belt, marked on Piloting's map, and says how good the
+        prospects are.</li>
+        <li><b>Fly to a site.</b> Click the belt's ring on Piloting and pick the site; the ship holds station by its
+        rock.</li>
+        <li><b>Survey it</b>, if anyone aboard has Science (planetology) or Profession (belter): an Average (8+)
+        check, 1D hours, once a site. Its Effect takes the scan's place for mining there, better or worse, and it shows
+        the site's tonnage and traces.</li>
+        <li><b>Mine</b>, from Piloting's site panel. <b>Mine for a day</b>, or <b>Mine until the hold is full</b>,
+        which goes on day after day until the hold is full, the site is mined out, its scan goes stale, or something
+        goes badly wrong. <b>Stop mining</b> ends it; a day not finished digs nothing. The drones are a Routine (6+)
+        Electronics (remote ops) check with DEX each day, every working drone digging 1D tons. A laser drill must first
+        close in on the rock, a Routine (6+) Pilot check once a site (a failure costs the day), then cuts with an
+        Average (8+) Gunner (turret) check with DEX, 2D tons a turret and more for each extra drill in it. The best of
+        the crew makes each check.</li>
+      </ol>
+      <ul>
+        <li><b>The ore</b> follows the day's Effect: the better the day, the more Uncommon Ore, and on a good one
+        Crystals &amp; Gems. Radioactives only come from a site with traces (about one in three), on the best days.
+        The rest is Common Ore. It goes into the hold as goods that cost nothing, and sells at any market.</li>
+        <li><b>How long a site lasts:</b> its scan holds for 28 days, or until the belt is scanned again. A site has
+        50 to 300 tons in it. Without the suite, the first day's mining shows whether it has traces, and its tonnage
+        shows when it is mined out.</li>
+        <li><b>A bad failure</b> (Effect −6 or worse) stops the work: a drone smashed on the rock and lost, the drill
+        burnt out (a fault to repair at Engineering), or the hull grazed closing in. Lost drones are replaced at a
+        starport, from Engineering.</li>
+        <li>On the bridge, the site's rock is out ahead; while mining, the drill's beam plays over it and the drones
+        fly out and come back with their lumps.</li>
+      </ul>`,
+  },
+  {
     id: "missions", title: "Missions: Comms, Contacts", html: `
       <ul>
         <li><b>Where they come from:</b> a patron met asking round (Comms, Contacts) may offer more than a cargo to
         carry: a search and rescue, a ship to intercept, or pirates to stop. A naval base's Naval Intelligence offers
         anti-piracy work; a scout base's Scout Service searches for lost ships. Asking round at a corsair base's landing
         field turns up work for those outside the law: piracy, assassinations, smuggling, freight, data and passengers
-        carried, and searches for lost ships, taken and reported there. A contact met at a base has its
+        carried, and searches for lost ships, taken and reported there. A criminal job (smuggling, piracy, murder)
+        carries a red skull and crossbones; hover it for what the crime means. A contact met at a base has its
         mark from the star map after their name: a red ★ for a naval base, an amber ▲ for a scout base, a violet ◆ for a
         corsair base. Contacts lists them in group boxes:
         Asking round, Missions (those taken), Offers, Rumours and the Black market. Pick a mission or an offer for
@@ -190,9 +232,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         pardon for any success: it wipes the Warning, the Advisory and an extradition request, if every offence on
         record with that power is the mission's (Admin, Law). While their contract runs you have safe conduct where you
         met them, and their naval bases stay open to you. Fail a naval patron outright and their naval bases close to
-        you for 84 days once you leave.</li>
-        <li><b>Regulars:</b> a patron whose mission succeeded becomes a regular. At their world, call on them from
-        Contacts (no check, 1D hours, once a month) for more of their kind of work or some news.</li>
+        you for 84 days once you leave; a naval mission with nothing done by its due date is over then, and they close
+        that day.</li>
+        <li><b>Regulars:</b> a patron whose job was done on time becomes a regular: a mission that succeeded, or a
+        dispatch, quiet cargo, reconnaissance, freight, passengers or data delivered in time. At their world, call on
+        them from Contacts (no check, 1D hours, once a month) for more of their kind of work or some news. A regular
+        with nothing for you this month is greyed out, with the date to try again.</li>
       </ul>`,
   },
   {
@@ -254,13 +299,18 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         to dock or land.</li>
         <li><b>Lie in wait</b> holds the ship where she is until a ship comes in range. <b>Stop waiting</b> (here, or Stop on the bridge HUD) ends it where the clock has got to.</li>
         <li><b>Planet:</b> the world the ship is at (or the moon, or the gas giant): its map as PlanetHex draws it,
-        what it is like, its profile digit by digit, and for a main world its starport, law and trade.</li>
+        what it is like, its profile digit by digit, and for a main world its starport, law and trade. At an asteroid
+        belt, its prospecting (see Prospecting and mining).</li>
         <li><b>Detailed scan:</b> on the Planet tab, within 50,000 km of a world but not landed. The sensor operator
         takes 10 to 60 minutes, which can be fast-forwarded. If it works, the world's settlements appear on its map
         and in the list on the right; click one to zoom to it, and <b>Land near it</b> marks a landing site there. It
-        also shows notes written on the world in PlanetHex. A scan holds for 28 days; if it fails, try again.</li>
+        also shows notes written on the world in PlanetHex. A scan holds for 28 days; if it fails, try again. While
+        one holds, <b>Scan again</b> repeats it, and one that fails leaves the scan before standing. Each scan counts
+        the system's bodies scanned and those left.</li>
         <li><b>Corsair bases:</b> a scan with Effect 4+ finds a corsair base hidden on that body, if there is one (the
-        book has them at class D, E and X ports). A found base stays on the map, and Piloting offers to land at it, a
+        book has them at class D, E and X ports). One that works with less says it was too rough to show a base,
+        whether there is one or not. A base rumour reads "searched: none found" once every world and moon in its
+        system has had a scan of Effect 4+. A found base stays on the map, and Piloting offers to land at it, a
         Routine (6+) landing. It has unrefined fuel, a repair yard and a black market, and no law (see The law).</li>
         <li><b>Traffic</b> lists the ships coming and going in the system. <b>Observation port</b> is the view all
         round the ship: drag to look, the wheel zooms, double-click looks ahead.</li>

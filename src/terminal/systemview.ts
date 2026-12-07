@@ -45,6 +45,8 @@ export interface SystemViewOptions {
    * patches like a pie, those covered cleared away (the user's choice, 4 December 2026).
    */
   areas?: () => { x: number; y: number; km: number; patches: number; covered: number[]; colour: string; label: string }[];
+  /** Prospecting sites a belt's scan found (prospect.ts), asked every frame: where (AU), what to call them, the one the ship is at. */
+  sites?: () => { x: number; y: number; label: string; here: boolean }[];
 }
 
 /** The view kept between drawings of a map (SystemViewOptions.keep). */
@@ -456,6 +458,28 @@ export function mountSystemView(
       }
     }
 
+    // A belt's place (where a ship going to it holds), and the prospecting sites found along it: small rings.
+    {
+      for (const b of bodies) {
+        if (b.kind !== "belt" || b.main || b.orbit.au * view.scale < 40 || !visible(b)) continue;
+        const [x, y] = project(b.x, b.y);
+        ctx.strokeStyle = b === selected ? "rgba(232,236,245,0.95)" : "rgba(190,198,214,0.6)"; ctx.lineWidth = b === selected ? 2 : 1;
+        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1;
+      }
+    }
+    if (opts.sites) {
+      ctx.font = "10px Segoe UI, sans-serif";
+      for (const s of opts.sites()) {
+        const [x, y] = project(s.x, s.y);
+        if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
+        ctx.strokeStyle = s.here ? "#ffd27a" : "rgba(255,200,110,0.75)"; ctx.fillStyle = "rgba(255,200,110,0.25)";
+        ctx.beginPath(); ctx.moveTo(x, y - 4); ctx.lineTo(x + 4, y); ctx.lineTo(x, y + 4); ctx.lineTo(x - 4, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+        if (!taken.some((n) => x + 6 < n.x + n.w + 4 && x + 6 + 60 > n.x - 4 && Math.abs(y + 3 - n.y) < 12)) {
+          ctx.fillStyle = "rgba(255,214,140,0.9)"; ctx.fillText(s.label, x + 6, y + 3);
+        }
+      }
+    }
+
     // Other ships: small diamonds, named once zoomed in far enough to tell them apart.
     if (opts.contacts) {
       ctx.font = "10px Segoe UI, sans-serif";
@@ -562,7 +586,18 @@ export function mountSystemView(
       const d = Math.hypot(x - mx, y - my);
       if (d < bd) { bd = d; best = b; }
     }
-    return best;
+    if (best) return best;
+    // A belt is its dotted ring: clicked on the ring (or its place), it is picked.
+    const [sx, sy] = project(0, 0), ct = Math.max(0.05, Math.cos(view.tilt));
+    for (const b of bodies) {
+      if (b.kind !== "belt" || b.main) continue;
+      const r = b.orbit.au * view.scale;
+      if (r < 40) continue;
+      const [px, py] = project(b.x, b.y);
+      const along = Math.abs(Math.hypot(mx - sx, (my - sy) / ct) - r);
+      if (Math.hypot(px - mx, py - my) < 12 || along < 6) return b;
+    }
+    return null;
   };
 
   /** Centre on a point and zoom so `km` fills about a third of the view. */
@@ -574,6 +609,8 @@ export function mountSystemView(
   const reach = (b: Body) => {
     const moons = bodies.filter((m) => m.parent === b && m.kind === "moon");
     if (moons.length) return Math.max(...moons.map((m) => (m.orbitKm ?? 0) * 2.6));
+    // A belt: room for the prospecting sites along it (prospect.ts: up to three million km off its place).
+    if (b.kind === "belt" && !b.main) return 8_000_000;
     return Math.max(b.shadowKm * 2.4, b.kind === "moon" || isStation(b) ? 20000 : 50000);
   };
   const focusShip = () => {

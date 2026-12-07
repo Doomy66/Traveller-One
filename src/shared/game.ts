@@ -22,6 +22,7 @@ import { gameNow, syncPause } from "./clock";
 import { dice, spanD } from "./rules";
 import type { Fault } from "./upkeep";
 import type { CombatState } from "./combat/engine";
+import { prospectAfter } from "./prospect";
 
 export { SHIP };
 
@@ -97,6 +98,8 @@ export interface Task {
   /** Can be finished on the way (plotting a jump): it doesn't stop the ship leaving, and is done when it sets off. */
   onTheWay?: boolean;
   fixFault?: string;
+  /** Prospecting a belt (prospect.ts): a scan's sites, a site's survey, a run of mining days, put on the ship when done. */
+  prospect?: import("./prospect").ProspectTask;
   /** Several faults mended at once (a shipyard's repairs). */
   fixFaults?: string[];
   /** Skimming a gas giant: in which layer (skimming.ts: 2 Extreme Shallows, 3 Shallows, 4 Deep), for the bridge's view. */
@@ -269,7 +272,9 @@ export type Lot =
       /** Taken in an attack a letter of marque covered (marque.ts): whose (an authority id); it sells openly in its space. */
       marque?: string;
       /** A patron's secret cargo (patrons.ts): theirs, not ours to sell; delivered for them. */
-      mission?: string }
+      mission?: string;
+      /** Mined (prospect.ts), at the belt of this name: paid nothing. */
+      mined?: string }
   | { kind: "freight"; id: string; tons: number; from: string; to: string; fee: number; due: string;
       /** A patron's cargo (patrons.ts), paid by the job, not the freight rate; dangerous, it may damage the ship in jump. */
       mission?: string; dangerous?: boolean }
@@ -420,6 +425,10 @@ export interface ShipState {
    * stake in it, kept through a trade-in. Leaving, they take Cr1,000,000 a share from the account.
    */
   paidShares?: Record<string, number>;
+  /** Belts scanned for prospecting (prospect.ts): the last scan of each, and the sites it found. */
+  belts?: import("./prospect").BeltScan[];
+  /** Mining drones lost (prospect.ts), until replaced at a starport. */
+  dronesLost?: number;
   /** Ship shares each crew member has spent on a ship (pooled when it was paid off, sold or repossessed), by member (funds.ts). */
   spentShares?: Record<string, number>;
   /** Each crew member's holding in the ship from their pooled benefits (funds.ts), by member. */
@@ -1003,7 +1012,10 @@ function settle(g: GameState): GameState | null {
       ...missionAfter(g.ship, done),
     };
     // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
-    const hudDone = [...done.filter((k) => k.hud && k.log).map((k) => k.log!), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found];
+    // Prospecting done (prospect.ts): a belt's sites, a survey, the ore mined and what went wrong.
+    const pa = prospectAfter({ ...g.ship, ...results } as ShipState, done, at.date, g.at, SHIP.hullPoints);
+    if (pa) Object.assign(results, pa.ship, { log: [...pa.log, ...(results.log ?? [])].slice(0, 500) });
+    const hudDone = [...done.filter((k) => k.hud && k.log).map((k) => k.log!), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found, ...(pa?.hud ?? [])];
     const shown = (s: GameState) => (hudDone.length ? withHud(s, hudDone, true) : s);
     if (rest.length) return shown({ ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } });
     const { busy: _done, ...ship } = at.ship;

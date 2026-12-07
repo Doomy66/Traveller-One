@@ -5,6 +5,7 @@ import { buildBaseStation } from "./basestation";
 import { buildShips, type Ships } from "./ships";
 import { buildPirate, type PirateOut } from "./pirate";
 import { buildBelt, type Belt } from "./belt";
+import { buildMining, type Mining } from "./mining";
 import { buildSkim, type Skim } from "./skim";
 import { buildStreaks, type Streaks } from "./streaks";
 import { buildCargo, type Cargo } from "./cargo";
@@ -17,7 +18,7 @@ import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } fro
 import { systemOfWorld, dayOf, type Universe } from "../shared/universe";
 import { starportOf } from "../shared/starport";
 import { nearStars, skySeed } from "../shared/sky";
-import { now, tasksLeft, type GameState } from "../shared/game";
+import { now, tasksLeft, busyHours, type GameState } from "../shared/game";
 import { parseUwp } from "@planethex/planet";
 import { sunAt } from "./daylight";
 
@@ -35,6 +36,8 @@ export interface OutsideParts {
   streaks: Streaks;
   skim: Skim;
   belt: Belt;
+  /** At a belt site: its rock, and mining there, the drill's beam and the drones (mining.ts). */
+  mining: Mining;
   shipsOut: Ships;
   /** In a fight: the pirate ship outside at its true size for the range (set by whoever watches the game). */
   pirateOut: PirateOut;
@@ -55,6 +58,7 @@ export function buildOutside(scene: B.Scene, space: Space, camera: B.Camera, ski
     streaks: buildStreaks(scene),
     skim: buildSkim(scene, space, camera, skimPitch),
     belt: buildBelt(scene, space.addOutside),
+    mining: buildMining(scene, space.addOutside),
     // Other ships outside the windows: the traffic within short range (shared/traffic.ts).
     shipsOut: buildShips(scene, space.addOutside),
     pirateOut: buildPirate(scene, space.addOutside),
@@ -144,7 +148,7 @@ const TURN_MS = 3000;
 const ease = (x: number) => x * x * (3 - 2 * x);
 
 export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, log: (text: string) => void = () => {}): Outside {
-  const { space, highport, baseStations, streaks, skim, belt, shipsOut, pirateOut, cargo } = parts;
+  const { space, highport, baseStations, streaks, skim, belt, mining, shipsOut, pirateOut, cargo } = parts;
   let disposed = false;
 
   let sys: SystemNow | null = null;
@@ -312,6 +316,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     baseStations.scout.setVisible(false);
     streaks.setSpeed(0);
     belt.set(0, false);
+    mining.set(false, null);
     cargo.set(null);
   };
 
@@ -377,8 +382,12 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // At a belt: the rocks all round, and the port's rock if it has a starport (belt.ts). Only while the ship
     // is there, in orbit, docked or landed: not under way (the field is fixed round the ship, so it neither
     // turned nor moved as the ship manoeuvred), and not out at the jump limit or anywhere else in open space.
-    const inBelt = !g.ship.trip && (g.ship.loc.mode === "orbit" || g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
-    belt.set(v.body.kind === "belt" && inBelt ? 1 : 0, !!portOf(v.body), g.ship.loc.mode === "landed");
+    // At a site along the belt (shared/prospect.ts), out in the field too, with the site's rock ahead, and mining
+    // there, the drill and the drones at work (mining.ts).
+    const atSite = !g.ship.trip && g.ship.loc.mode === "space" && !!g.ship.loc.rock;
+    const inBelt = (!g.ship.trip && (g.ship.loc.mode === "orbit" || g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed")) || atSite;
+    belt.set(v.body.kind === "belt" && inBelt ? 1 : 0, !atSite && !!portOf(v.body), g.ship.loc.mode === "landed");
+    mining.set(atSite && v.body.kind === "belt", atSite ? miningNow(g) : null);
     const t = g.ship.trip;
     const p = t ? progress(t) : 0;
     // The starfield follows the real speed, on a log scale: moving at once,
@@ -495,6 +504,20 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     shownBody: () => shownBody,
     dispose() { disposed = true; },
   };
+}
+
+/** Mining going on now: what is at work on the day it has got to (shared/prospect.ts MineDay.work); else null. */
+function miningNow(g: GameState): { drones: number; drills: number } | null {
+  const b = g.ship.busy;
+  if (!b) return null;
+  const h = busyHours(b);
+  for (const t of b.tasks) {
+    const p = t.prospect;
+    if (p?.kind !== "mine" || h < t.startH || h >= t.startH + t.hours) continue;
+    const day = p.days[Math.min(p.days.length - 1, Math.floor((h - t.startH) / 24))];
+    return day?.work ?? { drones: 5, drills: 0 };
+  }
+  return null;
 }
 
 /**

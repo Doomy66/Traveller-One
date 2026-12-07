@@ -75,6 +75,9 @@ export interface Ship {
   /** The sensor suite, and the DM it gives every sensor check (Core p181). */
   sensors: string;
   sensorDM: number;
+  /** Mining drones (Core p158): sets of five; a mineral detection suite (High Guard p57). For prospecting (prospect.ts). */
+  miningDrones: number;
+  mineralSuite: boolean;
   /** The computer's Processing (bandwidth it can run, Jump Control apart), and the software the design carries. */
   processing: number;
   software: { software: string; level: number }[];
@@ -163,6 +166,8 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     repairDrones: (design.systems ?? []).some((x) => "perTon" in x && x.perTon === "repairDrones"),
     sensors: design.sensors ?? "basic",
     sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,
+    miningDrones: (design.systems ?? []).reduce((t, x) => t + ("flat" in x && x.flat === "miningDrones" ? x.quantity ?? 1 : 0), 0),
+    mineralSuite: (design.systems ?? []).some((x) => "flat" in x && x.flat === "mineralDetectionSuite"),
     processing: s.software.processing,
     software: (design.software ?? []).map((x) => ({ software: x.software, level: x.level ?? 0 })),
     piratical: piraticalWhy(design),

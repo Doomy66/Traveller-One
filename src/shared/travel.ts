@@ -42,6 +42,9 @@ export interface Location {
    * ("shore"), or out on a frozen sea ("ice"); or anywhere, at a spot marked on the Planet map ("spot": landing.ts).
    */
   site?: "shore" | "ice" | "spot";
+  /** Holding at a prospecting site on a belt (prospect.ts): its id; and closed in on the rock for the laser drill. */
+  rock?: string;
+  closed?: true;
   /** At a "spot": where, in the Planet map's net units, and the Pilot check to set down there. */
   spot?: { x: number; y: number; target: 6 | 8 | 10 | 12; base?: boolean;
     /** Set down at a settlement the detailed scan found (planetview.ts Land near it): its people, and how far off it stands, km. */
@@ -144,6 +147,9 @@ export function inShadow(x: number, y: number, system: StarSystem, bodies: reado
 /** Whether the ship is clear of the jump shadows where it is: out at a body's jump limit, or a point in space clear of them all. */
 export function clearHere(loc: Location, system: StarSystem, bodies: readonly Body[]): boolean {
   if (loc.mode === "clear") return true;
+  // At a belt, which casts no shadow of its own: clear if it lies outside every other (the star's, mostly).
+  const b = loc.mode === "orbit" ? bodyByKey(bodies, loc.body) : undefined;
+  if (b && b.kind === "belt" && !b.main) return !inShadow(b.x, b.y, system, bodies);
   if (loc.mode !== "space" || ((loc.x === undefined || loc.y === undefined) && !loc.rel)) return false;
   const p = positionOf(loc, system, bodies);
   return !inShadow(p.x, p.y, system, bodies);
@@ -219,6 +225,8 @@ const kmWords = (km: number) => km >= AU_KM * 0.1 ? `${(km / AU_KM).toFixed(2)} 
 export function describe(loc: Location, bodies: readonly Body[]): string {
   if (loc.mode === "space" && loc.rel) {
     const b = bodyByKey(bodies, loc.body);
+    // Holding at a prospecting site on a belt (prospect.ts).
+    if (b && loc.rock) return `At ${loc.rock.split("|").length > 1 ? `Site ${String.fromCharCode(65 + Number(loc.rock.split("|").pop()))}` : "a site"}, ${b.name}${loc.closed ? ", closed in on the rock" : ""}`;
     if (b) return `In open space, ${kmWords(Math.hypot(loc.rel.x, loc.rel.y) * AU_KM)} from ${b.name}`;
   }
   if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) {
@@ -229,7 +237,7 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
   switch (loc.mode) {
     case "docked": return `Docked at ${name}`;
     case "landed": return loc.site === "shore" ? `Landed on the shore, ${name}` : loc.site === "ice" ? `Landed on the ice, ${name}` : loc.site === "spot" ? (loc.spot?.base ? `Landed at the corsair base, ${name}` : loc.spot?.town ? `Landed near ${loc.spot.town.name}, ${name}` : `Landed in the wilds, ${name}`) : `Landed at ${name} starport`;
-    case "orbit": return `In orbit round ${name}`;
+    case "orbit": return bodyAt(loc, bodies).kind === "belt" && !bodyAt(loc, bodies).main ? `At ${name}` : `In orbit round ${name}`;
     case "clear": return `Clear of the jump shadows near ${name}`;
     default: return name;
   }

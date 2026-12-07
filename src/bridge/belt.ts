@@ -21,7 +21,7 @@ export interface Belt {
   meshes: B.Mesh[];
 }
 
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   return () => {
     seed |= 0;
     seed = (seed + 0x6d2b79f5) | 0;
@@ -36,7 +36,7 @@ function mulberry32(seed: number): () => number {
  * by random planes, flattening whatever sticks out past each cut into a face,
  * as broken rock does; drawn faceted.
  */
-function rockMesh(scene: B.Scene, name: string, seed: number, rough: number): B.Mesh {
+export function rockMesh(scene: B.Scene, name: string, seed: number, rough: number): B.Mesh {
   const m = B.MeshBuilder.CreateIcoSphere(name, { radius: 1, subdivisions: 3, flat: false }, scene);
   const r = mulberry32(seed);
   const pos = m.getVerticesData(B.VertexBuffer.PositionKind)!;
