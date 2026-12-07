@@ -1150,7 +1150,7 @@ function wireSite(side: HTMLElement): void {
   side.querySelector<HTMLButtonElement>("#site-survey")?.addEventListener("click", () => {
     const g0 = game!, h = siteHere(g0);
     if (!h || h.site.survey) return;
-    const r = surveyRoll(h.site, h.scan.belt, crew, moraleDM(g0));
+    const r = surveyRoll(h.site, h.scan, crew, moraleDM(g0));
     if (!r) return;
     const dm = chainDM(r.effect);
     const line = `${r.check}: ${r.ok ? `${h.site.name} prospected` : `${h.site.name} prospected poorly`}; its prospects ${prospectsWord(dm)} (${chainText(r.effect)}) for every day's mining there, and its tonnage and traces are known.`;

@@ -15,7 +15,7 @@ import { pilotDMs } from "../shared/piloting";
 import type { DM } from "../shared/skills";
 import {
   beltScanOf, scanHolds, scanUntil, chainDM, prospectsWord, siteLeft, siteHere, surveyor, mineBlock, prospectsText, siteDM, siteEffect, chainText, miningLabel,
-  scanDMs, surveyDMs, mineDMs, BELT_REACH_KM, BELT_SCAN_TARGET, SURVEY_TARGET, DRONE_TARGET, DRILL_TARGET, CLOSE_TARGET, DRONE_PRICE,
+  scanDMs, surveyDMs, mineDMs, CHAIN_MAX, BELT_REACH_KM, BELT_SCAN_TARGET, SURVEY_TARGET, DRONE_TARGET, DRILL_TARGET, CLOSE_TARGET, DRONE_PRICE,
   type Kit, type BeltScan, type Site,
 } from "../shared/prospect";
 
@@ -150,7 +150,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   const why = mining ? null : surveying ? "Prospecting" : busyText ? `Busy: ${busyText}` : block;
   const closed = !!g.ship.loc.closed;
   const prospects = surveying ? "Prospecting: it will set the prospects" : `${prospectsText(scan, site)} to every day's mining`;
-  const crewDM = moraleDM(g), sd = surveyDMs(crew, crewDM);
+  const crewDM = moraleDM(g), sd = surveyDMs(crew, scan, crewDM);
   const drones = kit.droneSets * 5 - kit.dronesLost, drills = kit.drills.filter((d) => !d.faulty);
   const dr = mineDMs(crew, scan, site, crewDM, "drones"), dl = mineDMs(crew, scan, site, crewDM, "drill"), pl = pilotDMs(g, crew);
   return `<h3 class="mission-head">${esc(site.name)}, ${esc(scan.belt)}</h3>
@@ -164,7 +164,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
       <button type="button" class="act" data-mine="28" ${why ? `disabled title="${esc(why)}"` : ""}>Mine until the hold is full</button></div>
       <label class="m"><input type="checkbox" id="leave-common" ${g.ship.keepCommon ? "" : "checked"}> Leave Common Ore on the rock</label>
       <p class="note">${why ? `${esc(why)}. ` : ""}${[
-        !site.survey && sd && !surveying ? `Prospecting: ${esc(checkText(SURVEY_TARGET, sd.who, sd.dms))}. It shows what the site holds, and its DM takes the scan's place, better or worse.` : "",
+        !site.survey && sd && !surveying ? `Prospecting: ${esc(checkText(SURVEY_TARGET, sd.who, sd.dms))}. It shows what the site holds, and its DM takes the scan's place, better or worse.${siteDM(scan, site) >= CHAIN_MAX ? ` The scan's DM+${CHAIN_MAX} is the maximum: prospecting can't better it, only match it or lose some of it.` : ""}` : "",
         drones > 0 || drills.length ? `Until the hold is full stops when the hold fills, the site runs dry or the sites go stale. Effect −6 or worse on a day stops the work: ${[drones > 0 ? "a drone lost" : "", drills.length ? "the drill damaged" : "", drills.length && !closed ? "the hull grazed closing in" : ""].filter(Boolean).join(", ")}.` : "",
       ].filter(Boolean).join(" ")}</p>`}
     ${drones > 0 || drills.length ? `<ul class="checks m">

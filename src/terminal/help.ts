@@ -175,8 +175,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         their prospects are. Its DM goes on every day's mining at them.</li>
         <li><b>Travel to a site</b>, with its <b>Travel to</b> button in the table; the ship holds station by its rock.</li>
         <li><b>Prospect the site</b>, if anyone aboard has Science (planetology) or Profession (belter): an Average (8+)
-        check, 1D hours, once a site. It shows the site's tonnage and traces, and its DM takes the scan's place for
-        every day's mining there, better or worse.</li>
+        check, 1D hours, once a site, with the scan's DM on the roll. It shows the site's tonnage and traces, and its
+        DM takes the scan's place for every day's mining there, better or worse. DM+3 (Effect 6 or more) is the most a
+        chain gives, so after a scan that gave DM+3 prospecting can't raise it: it is only worth it for the tonnage
+        and traces.</li>
         <li><b>Mine</b>: <b>Mine for a day</b>, or <b>Mine until the hold is full</b>, which goes on day after day
         until the hold is full, the site is mined out, its scan goes stale, or something goes badly wrong.
         <b>Stop mining</b> ends it; a day not finished digs nothing. The drones are a Routine (6+) Electronics (remote

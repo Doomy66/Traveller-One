@@ -102,6 +102,9 @@ export interface Kit {
 }
 
 /** The Task Chain table (Core p63): the DM one check's Effect gives the next. */
+/** The most a task chain gives (Core p63): DM+3, for Effect 6 or more. */
+export const CHAIN_MAX = 3;
+
 export function chainDM(effect: number): number {
   return effect <= -6 ? -3 : effect <= -2 ? -2 : effect === -1 ? -1 : effect === 0 ? 1 : effect <= 5 ? 2 : 3;
 }
@@ -120,7 +123,8 @@ export const siteDM = (scan: BeltScan, site: Site): number => chainDM(siteEffect
 /** An Effect and the chain DM it gives, as the screens and log show it: "Effect +6 → DM+3" (the user's, 7 December 2026). */
 export function chainText(effect: number): string {
   const sign = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
-  return `Effect ${sign(effect)} → DM${sign(chainDM(effect))}`;
+  const dm = chainDM(effect);
+  return `Effect ${sign(effect)} → DM${sign(dm)}${dm === CHAIN_MAX ? ", the maximum" : ""}`;
 }
 
 /** Whether a site has been mined a day already, so the chain's DM is spent (sites mined before the flag count by their tons). */
@@ -201,15 +205,16 @@ export function surveyor(crew: readonly CrewMember[]): Hand | null {
 }
 
 /** Who would prospect a site, and the check's DMs; null if nobody aboard has the skill. */
-export function surveyDMs(crew: readonly CrewMember[], crewDM: number): { who: string; dms: DM[] } | null {
+export function surveyDMs(crew: readonly CrewMember[], scan: BeltScan, crewDM: number): { who: string; dms: DM[] } | null {
   const hand = surveyor(crew);
-  return hand ? { who: hand.name, dms: [...handDMs(hand), { label: "crew unpaid", dm: crewDM }] } : null;
+  // The task chain (Core p63): the scan's Effect gives the prospecting its DM, as prospecting's gives the mining its own.
+  return hand ? { who: hand.name, dms: [...handDMs(hand), { label: "the scan", dm: chainDM(scan.effect) }, { label: "crew unpaid", dm: crewDM }] } : null;
 }
 
-export function surveyRoll(site: Site, belt: string, crew: readonly CrewMember[], crewDM: number): { ok: boolean; effect: number; check: string; hours: number; who: string } | null {
+export function surveyRoll(site: Site, scan: BeltScan, crew: readonly CrewMember[], crewDM: number): { ok: boolean; effect: number; check: string; hours: number; who: string } | null {
   const hand = surveyor(crew);
   if (!hand) return null;
-  const c = check(`Prospecting ${site.name}, ${belt} (${hand.name})`, SURVEY_TARGET, surveyDMs(crew, crewDM)!.dms);
+  const c = check(`Prospecting ${site.name}, ${scan.belt} (${hand.name})`, SURVEY_TARGET, surveyDMs(crew, scan, crewDM)!.dms);
   return { ok: c.success, effect: c.effect, check: describeCheck(c), hours: spanD(1), who: hand.name };
 }
 

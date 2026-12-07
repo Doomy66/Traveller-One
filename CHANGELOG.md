@@ -28,7 +28,9 @@
   mining**.
 - **The task chain** (Core p63): the scan's Effect, or prospecting's in its
   place, gives a DM to every day's mining at the site (a house rule: the
-  book gives it to the next check only).
+  book gives it to the next check only). The scan's DM also goes on the
+  prospecting roll, as the chain says. DM+3, for Effect 6 or more, is the
+  most a chain gives, and the screens say so.
 - **A day's mining**: the drones are a Routine (6+) Electronics (remote ops)
   check with DEX, each working drone digging 1D tons. A laser drill closes
   in on the rock first (Routine (6+) Pilot, once a site), then cuts with an
