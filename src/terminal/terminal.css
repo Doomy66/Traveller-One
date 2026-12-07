@@ -21,10 +21,13 @@ body {
   grid-template-rows: auto 1fr;
 }
 
+/* The bar wraps: a long status (maintenance due, pay due) puts the station buttons on a line of their own rather
+   than pushing them off the right-hand edge (a user's report, 7 December 2026). */
 header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 24px;
+  gap: 8px 24px;
   padding: 10px 20px;
   border-bottom: 1px solid var(--line);
   background: linear-gradient(#0a1726, #050c15);
@@ -32,6 +35,9 @@ header {
 
 .ship {
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
   letter-spacing: 0.18em;
   color: var(--dim);
@@ -39,12 +45,13 @@ header {
 
 .ship b { color: var(--text); font-weight: 600; }
 #where { margin-left: 18px; color: var(--accent); letter-spacing: 0.08em; }
-#paydue { margin-left: 14px; color: #ffc96b; letter-spacing: 0.08em; }
+/* Pay owed: its own line under the bar, the whole width, so the station buttons keep their place. */
+#paydue { flex-basis: 100%; font-size: 12px; color: #ffc96b; letter-spacing: 0.08em; }
 #paydue button { margin-left: 6px; padding: 2px 9px; background: transparent; color: #ffc96b; border: 1px solid #ffc96b; border-radius: 3px; font: 600 11px "Segoe UI", system-ui, sans-serif; letter-spacing: 0.08em; cursor: pointer; }
 #paydue button:hover:not([disabled]) { background: rgba(255, 201, 107, 0.15); }
 #paydue button[disabled] { opacity: 0.5; cursor: default; }
 
-nav { display: flex; gap: 4px; flex: 1; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; min-width: 0; }
 
 nav button, #close {
   background: transparent;
@@ -67,6 +74,8 @@ nav button[aria-current="true"] {
 }
 
 nav button .key { opacity: 0.5; margin-left: 6px; }
+/* Narrow windows: tighter station buttons, so they keep to one row as long as they can. */
+@media (max-width: 1100px) { header { padding: 8px 12px; } nav button, #close { padding: 6px 8px; letter-spacing: 0.06em; } nav button .key { margin-left: 4px; } }
 
 main {
   min-height: 0;
@@ -510,6 +519,13 @@ dt.goto { cursor: pointer; }
 dt.goto:hover { color: #fff; text-decoration: underline; }
 .view .planet-map canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: transparent; }
 .planet-said { line-height: 1.5; }
+/* A belt on Sensors' Belt tab (prospectview.ts): its sites on the left, the site the ship is at on the right. */
+.belt-work { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 0 28px; align-content: start; }
+.planet-map ~ .belt-work { flex: 0 1 45%; }
+.belt-work .belt-sites:only-child { grid-column: 1 / -1; }
+.belt-table th { text-align: left; color: var(--dim); font-weight: normal; font-size: 12px; }
+.belt-table td:last-child { text-align: right; }
+@media (max-width: 1100px) { .belt-work { grid-template-columns: minmax(0, 1fr); } }
 .weapons-plot { position: relative; min-height: 0; }
 .weapons-plot .sheet { position: absolute; inset: 0; }
 /* The observation port (Sensors): the view outside, over the plot; drag to look round. */

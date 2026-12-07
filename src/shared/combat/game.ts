@@ -8,13 +8,13 @@
  *   round moves it on six minutes; when the fight is stood down it runs again.
  * - Its outcome is applied when it is stood down (closeCombat): the hull points
  *   lost, critical hits as faults, fuel and cargo lost, and if the pirates won,
- *   the cargo their hold will take and a quarter of the credits.
+ *   the cargo their hold will take and a rolled share of the credits.
  */
 import { marqueNow, voidMarque, powers } from "../marque";
 import { DESIGNS, shipOf } from "../ship";
 import { readShipChoice, SHIP } from "../ship";
 import { handFor, type CrewMember } from "../crew";
-import { setPaused, passTime, stopFastForward, withHud, HULL_LOSS, type GameState, type Lot, type ShipState } from "../game";
+import { setPaused, passTime, stopFastForward, withHud, tenths, HULL_LOSS, type GameState, type Lot, type ShipState } from "../game";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, playerOpens, type CombatState } from "./engine";
@@ -25,7 +25,7 @@ import { wingOf, mountPrice, pirateShip, playerShip, strengthOf, craftShip, crew
 import { shipName } from "../traffic";
 import { cargoTons } from "../trade/market";
 import { runningSoftware } from "../software";
-import { piracyCourt, violenceOf } from "../trade/contraband";
+import { piracyCourt, violenceOf, SEARCH, STOWED_DM } from "../trade/contraband";
 import type { ContactKind } from "../traffic";
 import { lawNow, withLaw, nameYieldDM, LAW_TIERS } from "../law";
 
@@ -233,28 +233,31 @@ export function resumeCombat(c: CombatState): CombatState {
 
 // ---- The outcome ----------------------------------------------------------------------
 
-/** What the pirates take, most valuable a ton first, as far as their hold goes: spare parts, trade goods, freight. Not the mail. */
-function plunder(ship: ShipState, room: number): { ship: ShipState; took: string[] } {
+/**
+ * What the pirates take, most valuable a ton first, as far as their hold goes: spare parts, trade goods, freight. Not
+ * the mail, nor goods in hidden compartments they didn't find (`seen`).
+ */
+function plunder(ship: ShipState, room: number, seen: (l: Lot) => boolean): { ship: ShipState; took: string[] } {
   const took: string[] = [];
   let left = Math.max(0, Math.floor(room));
   let spares = ship.spares ?? 0;
   const value = (l: Lot) => (l.kind === "goods" ? (GOODS.find((x) => x.d66 === l.d66)?.base ?? 10_000) : l.kind === "freight" ? 8_000 : 0);
   // Spare parts (Cr100,000 a ton) are worth more than any trade goods.
   if (spares > 0 && left > 0) {
-    const t = Math.min(spares, left);
-    spares -= t; left -= t;
+    const t = tenths(Math.min(spares, left));
+    spares = tenths(spares - t); left = tenths(left - t);
     took.push(`${t} t of spare parts`);
   }
   // How much of each lot they take, most valuable first; the hold kept in its own order.
   const taken = new Map<Lot, number>();
   for (const l of [...ship.hold].sort((x, y) => value(y) - value(x))) {
-    if (l.kind === "mail" || left <= 0) continue;
-    const t = Math.min(l.tons, left);
-    left -= t;
+    if (l.kind === "mail" || left <= 0 || !seen(l)) continue;
+    const t = tenths(Math.min(l.tons, left));
+    left = tenths(left - t);
     taken.set(l, t);
     took.push(`${t} t of ${l.kind === "goods" ? l.name : `freight bound for ${l.to}`}`);
   }
-  const hold = ship.hold.flatMap((l) => { const t = taken.get(l) ?? 0; return t >= l.tons ? [] : t ? [{ ...l, tons: l.tons - t } as Lot] : [l]; });
+  const hold = ship.hold.flatMap((l) => { const t = taken.get(l) ?? 0; return t >= l.tons ? [] : t ? [{ ...l, tons: tenths(l.tons - t) } as Lot] : [l]; });
   return { ship: { ...ship, spares, hold }, took };
 }
 
@@ -265,7 +268,7 @@ function cargoLoss(ship: ShipState, fraction: number): { ship: ShipState; lost: 
   const hold = ship.hold.flatMap((l) => {
     const t = Math.min(l.tons, Math.round(l.tons * fraction));
     lost += t;
-    return t >= l.tons ? [] : [{ ...l, tons: l.tons - t } as Lot];
+    return t >= l.tons ? [] : [{ ...l, tons: tenths(l.tons - t) } as Lot];
   });
   return { ship: { ...ship, hold }, lost };
 }
@@ -354,28 +357,47 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   const patchedUp = ["sensors", "bridge", "armour", "mdrive", "jdrive", "fuel"].filter((l) => l === "mdrive" || l === "jdrive" ? worst(l) === 1 : l === "fuel" ? worst(l) > 0 && worst(l) < 4 : worst(l) > 0);
   if (patchedUp.length) lines.push(`The crew patched up the ${patchedUp.map((l) => l === "bridge" ? "bridge systems" : l === "mdrive" ? "manoeuvre drive's handling" : l === "jdrive" ? "jump drive" : l === "fuel" ? "fuel leak" : l).join(" and ")} after the fight.`);
   if (me.hurt > 0) lines.push(`${me.hurt} aboard hurt in the fight.`);
-  // What the pirates take if they won: as much as their hold will carry, and a quarter of the credits.
   // What they take if they won (foes.ts): cargo, supplies, credits; a patrol searches and fines instead.
   const foe = foeOf(c.foe), take = foe.take, they = foe.they[0]!.toUpperCase() + foe.they.slice(1);
+  // Whoever comes aboard searches for goods in hidden compartments as a port's search does (trade/contraband.ts): one
+  // 2D roll for the ship, 8+, DM-4 in a concealed compartment, DM-6 in a fuel tank one (the user's, 7 December 2026).
+  // What's in the hold they find. Rolled from the fight's seed, so reloading doesn't roll it again.
+  const look = (() => { const fr = randomFrom(c.seed ^ 0x6b1d33c5); return Math.floor(fr() * 6) + Math.floor(fr() * 6) + 2; })();
+  const hiddenIn = (l: Lot) => (l.kind === "goods" && l.hidden) || null;
+  const seen = (l: Lot) => { const h = hiddenIn(l); return !h || look + STOWED_DM[h] >= SEARCH.target; };
+  const searched = (lots: readonly Lot[]) => {
+    const hid = lots.filter((l) => hiddenIn(l));
+    if (!hid.length) return "";
+    const found = hid.filter(seen).length;
+    return found === hid.length ? `They found the hidden compartments (2D ${look}).` : found ? `They found some of what was in the hidden compartments, not all (2D ${look}).`
+      : `They missed what was stowed in the hidden compartments (2D ${look}).`;
+  };
   if (o === "complied" || o === "surrendered" || o === "boarded") {
     if (take.search) {
       // A patrol's search: contraband seized (Cr1,000 a ton fine); resisting first costs 2D x Cr10,000 more.
-      const seized = ship.hold.filter((l) => l.kind === "goods" && (c.illegal ?? []).includes(l.d66));
-      const tons = seized.reduce((t, l) => t + l.tons, 0);
+      const illegal = ship.hold.filter((l) => l.kind === "goods" && (c.illegal ?? []).includes(l.d66));
+      const seized = illegal.filter(seen), looked = searched(illegal);
+      const tons = tenths(seized.reduce((t, l) => t + l.tons, 0));
       // Rolled from the fight's seed, so reloading a save doesn't roll the fine again.
       const fr = randomFrom(c.seed ^ 0x2f1e5a3d);
       const fine = tons * 1_000 + (o === "complied" ? 0 : (Math.floor(fr() * 6) + Math.floor(fr() * 6) + 2) * 10_000);
       ship = { ...ship, hold: ship.hold.filter((l) => !seized.includes(l)), credits: ship.credits - fine };
       lines.push(tons || fine ? `${they} searched the ship${tons ? `, seized ${tons} t of contraband` : ""}${fine ? ` and fined us Cr${fine.toLocaleString()}` : ""}.` : `${they} searched the ship, found nothing and let us go.`);
+      if (looked) lines.push(looked);
     } else if (!take.arrest) {
       const took: string[] = [];
       // A group's holds together: each of theirs still in the fight takes her share.
-      if (take.cargo) { const p = plunder(ship, them.hold + (c.wing ?? []).reduce((t, w) => t + w.ship.hold, 0)); ship = p.ship; took.push(...p.took); }
+      const looked = take.cargo ? searched(ship.hold) : "";
+      if (take.cargo) { const p = plunder(ship, them.hold + (c.wing ?? []).reduce((t, w) => t + w.ship.hold, 0), seen); ship = p.ship; took.push(...p.took); }
       if (take.spares && (ship.spares ?? 0) > 0) { took.push(`${Math.floor((ship.spares ?? 0) * 10 + 1e-6) / 10} t of spare parts`); ship = { ...ship, spares: 0 }; }
       if (take.fuel && ship.fuel > 0) { const f = Math.round(ship.fuel * take.fuel); took.push(`${f} t of fuel`); ship = { ...ship, fuel: ship.fuel - f, unrefined: Math.min(ship.unrefined ?? 0, ship.fuel - f) }; }
-      const cr = Math.max(0, Math.floor(ship.credits * take.credits));
+      // A share of the credits, rolled from the fight's seed (so reloading doesn't roll it again): 1D sixths of the
+      // most they take (the user's).
+      const share = take.credits * (1 + Math.floor(randomFrom(c.seed ^ 0x5c4e7a11)() * 6)) / 6;
+      const cr = Math.max(0, Math.floor(ship.credits * share));
       if (cr) { took.push(`Cr${cr.toLocaleString()} ${foe.id === "terrorists" ? "in ransom for the hostages" : "from the ship's account"}`); ship = { ...ship, credits: ship.credits - cr }; }
       lines.push(`${they} took ${took.join(", ") || "nothing worth having"}.`);
+      if (looked) lines.push(looked);
     }
   }
   // Arrested: a patrol that won a fight we started takes the crew before the court (trade/contraband.ts piracyCourt).
@@ -470,9 +492,9 @@ export function boardAndLoot(g: GameState, them: { name: string; cargo: readonly
   let left = room;
   const took: string[] = [], hold: Lot[] = [...g.ship.hold];
   for (const l of [...them.cargo].sort((a, b) => worth(b.d66) - worth(a.d66))) {
-    const tons = Math.min(l.tons, left);
+    const tons = tenths(Math.min(l.tons, left));
     if (tons <= 0) continue;
-    left -= tons;
+    left = tenths(left - tons);
     hold.push({ kind: "goods", d66: l.d66, name: l.name, tons, paid: 0, from: g.at, bought: g.date, stolen: true, ...(marque ? { marque } : {}) });
     took.push(`${tons} t of ${l.name}`);
   }

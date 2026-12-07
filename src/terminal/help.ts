@@ -156,41 +156,45 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         and half of a patron's jobs go to a stop on it; one several jumps off pays a jump at a time.</li>
         <li><b>The black market</b>, also on Contacts: send crew to find a supplier, or hire a fixer. The contact
         stays 28 days, deals in what is banned here, and knows which officials can be bought (see The law). Hide
-        contraband in concealed compartments, if the ship has them. A world of Law Level 0 bans nothing and has no
+        contraband in concealed compartments, if the ship has them: a search finds them on 2D 8+, at DM-4 (DM-6 in a
+        fuel tank compartment). Pirates who board, and a patrol that searches after a fight, roll the same way, and
+        take only what they find there. A world of Law Level 0 bans nothing and has no
         black market: its open market buys the Imperium's illegal goods, though it never sells them.</li>
       </ul>`,
   },
   {
-    id: "prospecting", title: "Prospecting and mining: Sensors, Piloting", html: `
-      <p>A ship with mining drones or a laser drill can work an asteroid belt for ore. It goes in steps, and each
-      check's Effect carries over to the next as a DM, as the book's task chains do: the scan's (or the survey's) to a
-      site's first day of mining only. The days after are rolled on the crew's skill alone.</p>
+    id: "prospecting", title: "Prospecting and mining: Sensors' Belt tab", html: `
+      <p>A ship with mining drones or a laser drill can work an asteroid belt for ore. It all happens on Sensors' Belt
+      tab (the Planet tab, while it shows a belt): the belt's sites in a table on the left, the site the ship is at
+      beside them, and the scan at the console on the right. Piloting only travels to the belt and its sites. There are
+      three steps, and each one's Effect carries on to the mining as a DM, as the book's task chains do.</p>
       <ol>
-        <li><b>Scan the belt.</b> Go to the belt (its dotted ring on Piloting), and on Sensors' Planet tab press
-        <b>Scan for deposits</b>: a Routine (6+) Electronics (sensors) check with INT or EDU, 1D &times; 10 minutes. A
-        densitometer helps, a mineral detection suite more; the suite also shows each site's tonnage and whether it
-        has radioactive traces. It finds 1D+1 sites along the belt, marked on Piloting's map, and says how good the
-        prospects are.</li>
-        <li><b>Fly to a site.</b> Click the belt's ring on Piloting and pick the site; the ship holds station by its
-        rock.</li>
-        <li><b>Survey it</b>, if anyone aboard has Science (planetology) or Profession (belter): an Average (8+)
-        check, 1D hours, once a site. Its Effect takes the scan's place for the next day's mining there, better or worse, and it shows
-        the site's tonnage and traces.</li>
-        <li><b>Mine</b>, from Piloting's site panel. <b>Mine for a day</b>, or <b>Mine until the hold is full</b>,
-        which goes on day after day until the hold is full, the site is mined out, its scan goes stale, or something
-        goes badly wrong. <b>Stop mining</b> ends it; a day not finished digs nothing. The drones are a Routine (6+)
-        Electronics (remote ops) check with DEX each day, every working drone digging 1D tons. A laser drill must first
-        close in on the rock, a Routine (6+) Pilot check once a site (a failure costs the day), then cuts with an
-        Average (8+) Gunner (turret) check with DEX, 2D tons a turret and more for each extra drill in it. The best of
-        the crew makes each check.</li>
+        <li><b>Scan for sites.</b> Travel to the belt, and press <b>Scan for sites</b> at the console: a Routine (6+)
+        Electronics (sensors) check with INT or EDU, 1D &times; 10 minutes. A densitometer helps, a mineral detection
+        suite more; the suite also shows what each site holds. It finds 1D+1 sites along the belt and says how good
+        their prospects are. Its DM goes on every day's mining at them.</li>
+        <li><b>Travel to a site</b>, with its <b>Travel to</b> button in the table; the ship holds station by its rock.</li>
+        <li><b>Prospect the site</b>, if anyone aboard has Science (planetology) or Profession (belter): an Average (8+)
+        check, 1D hours, once a site. It shows the site's tonnage and traces, and its DM takes the scan's place for
+        every day's mining there, better or worse.</li>
+        <li><b>Mine</b>: <b>Mine for a day</b>, or <b>Mine until the hold is full</b>, which goes on day after day
+        until the hold is full, the site is mined out, its scan goes stale, or something goes badly wrong.
+        <b>Stop mining</b> ends it; a day not finished digs nothing. The drones are a Routine (6+) Electronics (remote
+        ops) check with DEX each day, every working drone digging 1D tons. A laser drill must first close in on the
+        rock, a Routine (6+) Pilot check once a site (a failure costs the day), then cuts with an Average (8+) Gunner
+        (turret) check with DEX, 2D tons a turret and more for each extra drill in it. The best of the crew makes
+        each check.</li>
       </ol>
       <ul>
-        <li><b>The ore</b> follows the day's Effect: the better the day, the more Uncommon Ore, and on a good one
-        Crystals &amp; Gems. Radioactives only come from a site with traces (about one in three), on days of Effect 8 or more.
-        The rest is Common Ore. It goes into the hold as goods that cost nothing, and sells at any market.</li>
+        <li><b>The ore</b> follows the day's Effect on smooth curves: a poor day is mostly Common Ore; from Effect 3 or
+        so it is nearly all Uncommon Ore; above Effect 6 Crystals &amp; Gems take a growing share, up to about a third.
+        A site with radioactive traces (about one in three) also gives Radioactives above Effect 6, up to about 8% on
+        the best days. The ore goes into the hold as goods that cost nothing, and sells at any market.</li>
+        <li><b>Common Ore</b> is left on the rock unless you untick <b>Leave Common Ore on the rock</b> beside the
+        mining buttons: it still comes out of the site, but not into the hold.</li>
         <li><b>How long a site lasts:</b> its scan holds for 28 days, or until the belt is scanned again. A site has
-        50 to 300 tons in it. Without the suite, the first day's mining shows whether it has traces, and its tonnage
-        shows when it is mined out.</li>
+        50 to 300 tons in it. Without the suite or prospecting, the first day's mining shows whether it has traces,
+        and its tonnage shows when it is mined out.</li>
         <li><b>A bad failure</b> (Effect −6 or worse) stops the work: a drone smashed on the rock and lost, the drill
         burnt out (a fault to repair at Engineering), or the hull grazed closing in. Lost drones are replaced at a
         starport, from Engineering.</li>

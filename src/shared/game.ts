@@ -409,6 +409,8 @@ export interface ShipState {
    * failed), shown once the asking is done, and hireable into any post there until `until`.
    */
   foundHands?: { at: string; until: string; skill: string; people: import("./crew").CrewMember[] };
+  /** Mining (prospect.ts): keep the Common Ore dug, not leave it on the rock (the Belt tab's option; left by default). */
+  keepCommon?: true;
   /** Expert software bought (expert.ts), by skill: "Engineer (j-drive)" → 2. The crew's, as the other software bought is. */
   experts?: Record<string, number>;
   /** The system where the ship last made its first approach to a starport: the law checks once a visit. */
@@ -559,6 +561,12 @@ function freshShip(loc: Location = { mode: "orbit", body: "main" }): ShipState {
   };
 }
 
+/**
+ * Tons to the nearest tenth: every change to the hold goes through this, so sums like 12.4 - 10.6 don't leave
+ * 1.8000000000000007 t aboard (the user's, 7 December 2026, after the pirates' take).
+ */
+export const tenths = (t: number): number => Math.round(t * 10) / 10;
+
 export function readGame(): GameState | null {
   try {
     const raw = localStorage.getItem(KEY);
@@ -575,6 +583,9 @@ export function readGame(): GameState | null {
     if (typeof ship.spares !== "number") ship.spares = 0;
     // Saves from before there was a hold (a number of tons, never anything in particular).
     if (!Array.isArray(held.hold)) ship.hold = [];
+    // Saves with a lot's tons a float's crumb off a tenth (the pirates' take before tenths), and the spares.
+    ship.hold = ship.hold.map((l) => (l.tons === tenths(l.tons) ? l : { ...l, tons: tenths(l.tons) }));
+    ship.spares = tenths(ship.spares);
     delete (ship as { cargo?: number }).cargo;
     // Saves from before the crew were paid: the first pay day four weeks on.
     if (typeof held.payDue !== "string" || !held.payDue) ship.payDue = addDays(s.date, 28);

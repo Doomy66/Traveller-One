@@ -57,7 +57,7 @@ export function planetHtml(u: Universe, here: World, g: GameState, system: StarS
   if (g.ship.jump) return `<p class="note">In Jump Space: no world to see.</p>`;
   const b = planetShown(g, bodies, pick);
   if (b.kind === "giant") return `<div class="planet"><h3 class="top">${esc(b.name)}</h3><p class="note">A gas giant has no surface to map.</p></div>`;
-  if (b.kind === "belt" && (!b.uwp || !b.seed)) return `<div class="planet"><h3 class="top">${esc(b.name)}</h3><p class="note">A belt of rocks and ice ${b.orbit.au.toFixed(2)} AU from its star: no surface to map. Scan it for deposits (on the right) from near its place; Piloting goes there, and to the sites the scan finds.</p></div>`;
+  if (b.kind === "belt" && (!b.uwp || !b.seed)) return `<div class="planet"><h3 class="top">${esc(b.name)}</h3><p class="note">A belt of rocks and ice ${b.orbit.au.toFixed(2)} AU from its star: no surface to map.</p><div class="belt-work"></div></div>`;
   if (!b.uwp || !b.seed) return `<div class="planet"><h3 class="top">${esc(b.name)}</h3><p class="note">Nothing more is known of it.</p></div>`;
   const zone = b.main && here.zone === "A" ? "Amber zone" : b.main && here.zone === "R" ? "Red zone" : "";
   return `<div class="planet">
@@ -65,6 +65,7 @@ export function planetHtml(u: Universe, here: World, g: GameState, system: StarS
     <div class="planet-map" data-seed="${esc(b.seed)}"><p class="note">Drawing the surface…</p></div>
     <p class="m map-help"><label>Zoom <input type="range" class="map-zoom" min="0" max="7" step="1" value="0"> <output class="map-zoom-at">×1</output></label>
       <span>Wheel to zoom, drag to move, double-click to see it all${b.kind === "belt" ? "" : ", click to mark a landing site"}.</span></p>
+    ${b.kind === "belt" ? `<div class="belt-work"></div>` : ""}
   </div>`;
 }
 

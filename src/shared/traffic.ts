@@ -28,6 +28,7 @@
  * while (half a day to two days, ships coming and going one at a time), and the
  * lanes' traders keep their schedules: the traffic never changes all at once.
  */
+import { shipName, uniqueName } from "./shipnames";
 import { bodiesFor } from "./bases";
 import { hasNavalBase, hasScoutBase } from "./bases";
 import { AU_KM } from "@planethex/gen/jump";
@@ -129,14 +130,8 @@ const KINDS: Record<ContactKind, { tons: number; thrust: number; dark: number }>
   Shuttle: { tons: 95, thrust: 3, dark: 0 }, "Fuel Tanker": { tons: 300, thrust: 1, dark: 0 }, Unknown: { tons: 100, thrust: 1, dark: 1 },
 };
 
-const NAME_A = ["Kestrel", "Bright", "Far", "Silver", "Iron", "Long", "Quiet", "Amber", "Swift", "Lucky", "Red", "Star", "Old", "Free", "High", "Cold", "Rimward", "Spinward", "Golden", "Deep"];
-const NAME_B = ["Wing", "Promise", "Venture", "Lady", "Fortune", "Wanderer", "Hope", "Margin", "Courier", "Runner", "Harvest", "Dawn", "Reach", "Errand", "Gambit", "Lantern", "Horizon", "Shadow", "Bargain", "Drifter"];
-
-/** A ship's name, from a random source: "Silver Promise", "Rimward Lantern". Traffic's ships, and ships at the yard. */
-export function shipName(r: () => number): string {
-  const pick = <T>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
-  return `${pick(NAME_A)} ${pick(NAME_B)}`;
-}
+/** A ship's name (shipnames.ts): traffic's, and ships at the yard. */
+export { shipName } from "./shipnames";
 
 /** Where a contact is, and what it is doing. */
 export interface Contact {
@@ -311,12 +306,8 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       place = { body: main.key, mode: "clear", km: offset(), bearing: bearing() };
       mission = r() < 0.5 ? "waiting at the jump limit" : "just out of jump"; thrust = r() < 0.5 ? 1 : 0;
     }
-    // No two ships in the system with one name: a clash takes the next second word along (no extra dice, so the rest stay as they were).
-    let name = shipName(r);
-    for (let k = 0; names.has(name) && k < NAME_B.length; k++) {
-      const [first, second] = name.split(" ");
-      name = `${first} ${NAME_B[(NAME_B.indexOf(second!) + 1) % NAME_B.length]}`;
-    }
+    // No two ships in the system with one name: a clash is the second of the name, II (no extra dice, so the rest stay as they were).
+    const name = uniqueName(shipName(r), names);
     names.add(name);
     const transponder = r() >= spec.dark;
     // A ship we fought is gone (the dice still rolled for her, so the others stay as they were).

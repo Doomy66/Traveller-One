@@ -9,6 +9,7 @@
  * 55 salvage a ship, 61 hijack a ship, 63 protect a target (anti-piracy, as 13), 64 save a target. Everything about
  * how they run is house rules, the user's, each marked in docs/missions.md.
  */
+import { shipName, pirateName } from "./shipnames";
 import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "./universe";
 import { addDays, type GameState } from "./game";
 import { GOODS } from "./trade/tables";
@@ -280,11 +281,7 @@ export function corsairMission(u: Universe, g: GameState, here: World, d: Dice, 
 /** A merchant's kind, for a lost ship or a target. */
 const MERCHANTS: ContactKind[] = ["Free Trader", "Free Trader", "Far Trader", "Far Trader", "Subsidised Merchant", "Yacht"];
 const HOLD: Partial<Record<ContactKind, number>> = { "Free Trader": 80, "Far Trader": 60, "Subsidised Merchant": 200, Yacht: 10, Scout: 3, "Safari Ship": 30, "Mining Ship": 30, Unknown: 40 };
-const NAMES_A = ["Kestrel", "Bright", "Far", "Silver", "Iron", "Long", "Quiet", "Amber", "Swift", "Lucky", "Red", "Star", "Old", "Free", "High", "Cold", "Rimward", "Spinward", "Golden", "Deep"];
-const NAMES_B = ["Wing", "Promise", "Venture", "Lady", "Fortune", "Wanderer", "Hope", "Margin", "Courier", "Runner", "Harvest", "Dawn", "Reach", "Errand", "Gambit", "Lantern", "Horizon", "Shadow", "Bargain", "Drifter"];
-const PIRATE_A = ["Black", "Red", "Grim", "Iron", "Savage", "Bloody", "Night", "Cruel", "Mad", "Hungry"];
-const PIRATE_B = ["Jack", "Wolf", "Reaver", "Hound", "Fang", "Shrike", "Knife", "Corsair", "Viper", "Harrier"];
-const shipNameOf = (d: Dice) => `${pick(d, NAMES_A)} ${pick(d, NAMES_B)}`;
+const shipNameOf = (d: Dice) => shipName(d.random);
 
 /** Her cargo: one to three goods to fill her hold most of the way (illegal ones for a smuggler's). */
 function cargoOf(d: Dice, tons: number, illegal: boolean): Cargo[] {
@@ -343,7 +340,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
   // Another ship after her: 2D 10+ (8+ for a cargo worth a lot); who she is on 1D.
   const rr = d.roll(2), rival = rr >= (worth >= 1_000_000 ? 8 : 10) ? (() => {
     const r = d.d6(), rk = r <= 2 ? "pirate" as const : r <= 4 ? "jumper" as const : "company" as const;
-    return { kind: rk, name: rk === "pirate" ? `${pick(d, PIRATE_A)} ${pick(d, PIRATE_B)}` : shipNameOf(d), ship: (rk === "pirate" ? "Unknown" : rk === "company" ? "Subsidised Merchant" : "Far Trader") as ContactKind,
+    return { kind: rk, name: rk === "pirate" ? pirateName(d.random) : shipNameOf(d), ship: (rk === "pirate" ? "Unknown" : rk === "company" ? "Subsidised Merchant" : "Far Trader") as ContactKind,
       after: d.d6(), covered: [] as number[] };
   })() : undefined;
   const rescue: Rescue = { want, at: w.at, atName: w.name, body, mode, ...(to ? { to } : {}), where, lost, patches, her, covered: [], sweeps: 0, find,
@@ -398,7 +395,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   const route = routeOf(u, g, here, d);
   if (!route) return null;
   const kind: ContactKind = goal === "pirate" ? "Unknown" : goal === "data" || goal === "person" ? (d.d6() <= 3 ? "Yacht" : "Scout") : pick(d, MERCHANTS.filter((k) => goal === "destroy" || k !== "Yacht"));
-  const name = goal === "pirate" ? `${pick(d, PIRATE_A)} ${pick(d, PIRATE_B)}` : shipNameOf(d);
+  const name = goal === "pirate" ? pirateName(d.random) : shipNameOf(d);
   const value = kindValue(kind);
   // Illegal goods for a crime boss's job (roll 12), and half the time a corsair base's.
   const illegal = who.roll === 12 || (who.station === "corsair" && d.d6() <= 3);

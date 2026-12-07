@@ -11,7 +11,7 @@
  * - Reported where the patron was met: paid for the goals met (late, nothing; a trap, nothing), a pardon given for
  *   any success, the patron becoming a regular; complete failure, a Naval patron's bar once the ship has left.
  */
-import { addDays, addTask, withHud, type GameState, type Passenger } from "./game";
+import { addDays, addTask, withHud, tenths, type GameState, type Passenger } from "./game";
 import { dayOf, type World } from "./universe";
 import { pardon, POWERS, type Authority } from "./law";
 import { SHIP } from "./ship";
@@ -286,10 +286,10 @@ export function takeHerCargo(g: GameState, id: string): GameState {
   let left = Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons(g)));
   const hold = [...g.ship.hold], took: string[] = [];
   for (const c of r.ship.cargo) {
-    const t = Math.min(c.tons, left);
+    const t = tenths(Math.min(c.tons, left));
     if (t <= 0) continue;
     hold.push({ kind: "goods", d66: c.d66, name: c.name, tons: t, paid: 0, from: r.at, bought: g.date, mission: p.id });
-    took.push(`${t} t of ${c.name}`); left -= t;
+    took.push(`${t} t of ${c.name}`); left = tenths(left - t);
   }
   if (!took.length) return { ...g, ship: { ...g.ship, log: logged(g, `No room in the hold for the ${r.ship.name}'s cargo.`) } };
   const g2 = withPatron({ ...g, ship: { ...g.ship, hold } }, id, (x) => ({ ...x, mission: { ...x.mission, rescue: { ...r, cargoOff: true } } }));

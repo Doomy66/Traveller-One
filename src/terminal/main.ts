@@ -41,8 +41,8 @@ import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance, lootPrize } from "../shared/combat/game";
 import { reportAttack, piracySeverity, lawNow, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
-import { siteHere, planMining, miningTask, mineBlock, surveyRoll, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, prospectsWord, replaceDrones, CLOSE_TARGET } from "../shared/prospect";
-import { kitOf, sitesOnMap, sitePilotHtml, beltPilotHtml, beltSensorsHtml, dronesHtml, sitePlace } from "./prospectview";
+import { siteHere, planMining, miningTask, mineBlock, surveyRoll, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET, type Site } from "../shared/prospect";
+import { kitOf, sitesOnMap, sitePilotHtml, beltPilotHtml, beltConsoleHtml, beltMainHtml, dronesHtml, sitePlace } from "./prospectview";
 import { critEffect, thrustNow, repairable, outcomeText, enemiesOf, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
@@ -119,11 +119,11 @@ window.addEventListener("storage", (e) => {
   if (e.key !== GALAXY_REV_KEY || !universe) return;
   void joinKeptSectors(universe).then((joined) => { if (joined.length && (current === "astrogation" || current === "settings")) show(current); });
 });
-/** In the header, from every station: pay owed, with a button to pay it. */
-const payBadge = document.createElement("span");
+/** In the header, from every station: pay owed, with a button to pay it; on a line of its own under the bar (the user's). */
+const payBadge = document.createElement("div");
 payBadge.id = "paydue";
 payBadge.hidden = true;
-where.after(payBadge);
+where.closest("header")!.append(payBadge);
 
 let unmount: (() => void) | null = null;
 /** Called a few times a second while a trip is under way, to update the panel's countdown. */
@@ -1138,6 +1138,165 @@ function scannedRow(b: Body, named = false): string {
   return `${wanted}<dt>Scanned</dt><dd>${named ? `${esc(b.name)}, ` : ""}${s.date} <span class="m">${s.holds ? `settlements on the Planet map until ${s.until}` : "out of date now"}</span></dd>`;
 }
 
+/** The site the ship is holding at (prospect.ts), on Sensors' Belt tab: survey, mining and the hold. */
+function siteHtmlNow(g: GameState): string {
+  if (g.ship.trip) return "";
+  return sitePilotHtml(g, crew, kitOf(g, crew), SHIP.cargoCapacity - cargoTons(g),
+    holdsShip(g) && !(g.ship.busy?.tasks ?? []).some((t) => t.prospect) ? busyText(g) : null);
+}
+
+/** Its buttons: a site's survey; a day's mining, or until the hold is full; stopping it. */
+function wireSite(side: HTMLElement): void {
+  side.querySelector<HTMLButtonElement>("#site-survey")?.addEventListener("click", () => {
+    const g0 = game!, h = siteHere(g0);
+    if (!h || h.site.survey) return;
+    const r = surveyRoll(h.site, h.scan.belt, crew, moraleDM(g0));
+    if (!r) return;
+    const dm = chainDM(r.effect);
+    const line = `${r.check}: ${r.ok ? `${h.site.name} prospected` : `${h.site.name} prospected poorly`}; its prospects ${prospectsWord(dm)} (${chainText(r.effect)}) for every day's mining there, and its tonnage and traces are known.`;
+    writeGame(addTask(g0, { label: `Prospecting ${h.site.name}, ${h.scan.belt}`, hours: r.hours, hud: true, log: `${g0.date} ${line}`,
+      prospect: { kind: "survey", at: g0.at, body: h.scan.body, site: h.site.id, effect: r.effect, who: r.who } }));
+  });
+  for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-mine]")) b.addEventListener("click", () => {
+    const g0 = game!, h = siteHere(g0);
+    if (!h) return;
+    const kit = kitOf(g0, crew), room = SHIP.cargoCapacity - cargoTons(g0), why = mineBlock(kit, h.site, room);
+    if (why) { showMessage(`${why}.`); return; }
+    const r = planMining({ g: now(g0), crew, scan: h.scan, site: h.site, kit, days: Number(b.dataset.mine), room, closed: !!g0.ship.loc.closed, crewDM: moraleDM(g0), leaveCommon: !g0.ship.keepCommon,
+      pilot: (extra) => pilotCheck(g0, crew, CLOSE_TARGET, extra) });
+    writeGame(addTask(g0, miningTask(r, h.site.name)));
+  });
+  side.querySelector<HTMLInputElement>("#leave-common")?.addEventListener("change", (e) => {
+    const { keepCommon: _k, ...ship } = game!.ship;
+    writeGame({ ...game!, ship: (e.target as HTMLInputElement).checked ? ship : { ...ship, keepCommon: true } });
+  });
+  side.querySelector<HTMLButtonElement>("#mine-stop")?.addEventListener("click", () => {
+    const k = (game!.ship.busy?.tasks ?? []).find((t) => t.prospect?.kind === "mine");
+    if (k) writeGame(endTaskNow(game!, k.label, () => ""));
+  });
+}
+
+/**
+ * A Travel to button on Sensors' Belt tab, as Piloting's would be (out in space there is no port, base or law to mind):
+ * a change of course when under way, held back while busy or before the court; a word where she is already. `data`:
+ * the button's attribute, read back by its handler.
+ */
+function courseButton(to: Location, label: string, data: string): string {
+  const u = universe!, g = game!, here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
+  const bodies = bodiesFor(system, names, here), trip = g.ship.trip;
+  const off = (why: string) => `<button type="button" class="small" disabled title="${esc(why)}">${label}</button>`;
+  const on = (hours: number) => `<button type="button" class="small" ${data}>${label} · ${travelLabel(hours)}</button>`;
+  if (g.ship.jump) return off("In Jump Space");
+  if (trip) {
+    if (samePlace(trip.to, to, bodies)) return `<span class="m">Under way to it</span>`;
+    if (trip.km < LOCAL_KM && !trip.escort && !trip.path) return off("Docking or landing: wait until it's done");
+    return on(changeCourse(trip, to, system, bodies).hours);
+  }
+  if (samePlace(g.ship.loc, to, bodies)) return `<span class="m">Here</span>`;
+  if (g.ship.court) return off("The court must be heard first");
+  if (holdsShip(g)) return off(`Busy: ${busyText(g)}`);
+  return on(tripHours(g.ship.loc, to, system, bodies));
+}
+
+/**
+ * The belt's log on Sensors' Belt tab (the user's, 7 December 2026: to see what happened after the mining): the
+ * entries naming the belt (its scans, prospecting, each run of mining), and each run's day-by-day checks with it, which
+ * come just before its summary in the log and don't name the belt. Newest first, the last 40.
+ */
+function beltLogHtml(g: GameState, belt: string): string {
+  const checks = /^\S+ (Mining drones|Laser drill|Closing in on the rock)/, out: string[] = [];
+  let ours = false;
+  for (const l of g.ship.log ?? []) {
+    if (l.includes(belt)) { ours = true; out.push(l); } else if (checks.test(l)) { if (ours) out.push(l); } else ours = false;
+    if (out.length >= 40) break;
+  }
+  return `<h3>Log</h3>${out.length ? `<ol class="log belt-log">${out.map((l) => logLine(l, esc)).join("")}</ol><p class="note">Newest first; the full log is in Admin.</p>` : `<p class="note">Nothing yet at ${esc(belt)}.</p>`}`;
+}
+
+/** Where a belt's site is, to travel to. */
+const siteLoc = (belt: Body, s: Site): Location => { const p = sitePlace(belt, s); return { mode: "space", body: belt.key, x: p.x, y: p.y, rel: s.rel, rock: s.id }; };
+
+/**
+ * Set a course from where the ship is to `to`: Piloting's buttons, and a belt's sites on Sensors' Belt tab. Under way
+ * already, a change of course from where she is now; the law on leaving port, traffic control, and the Pilot checks
+ * for landing, lifting off a tilted ship and docking, as the trip sets out.
+ */
+function setCourse(to: Location): void {
+  const u = universe!, here = hereOf(u, game!), { system, names } = systemOfWorld(u, here, game!.date, game!.hour);
+  const bodies = bodiesFor(system, names, here), loc = game!.ship.loc;
+  // Set out: the trip plays in real time, and settles at the destination when it ends.
+  // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
+  let gNow = game!;
+  const tNow = gNow.ship.trip;
+  const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
+  if (toPort && exiledFrom(gNow, here)) { showMessage(`${here.name} traffic control: the ship is exiled from ${here.name}. Permission to dock or land refused.`); return; }
+  // Leaving port with an informer behind: the port police search the ship first (contraband.ts).
+  if (!tNow && atStarport(loc)) {
+    const searched = departureLaw(gNow, u);
+    if (searched?.ship.court) { writeGame(searched); return; }
+    if (searched) gNow = searched;
+  }
+  let trip = tNow ? changeCourse(tNow, to, system, bodies) : startTrip(loc, to, system, bodies);
+  // Docking at a base's station: cleared in on the word of whoever gives the ship access (bases.ts).
+  if (atBaseStation(to)) {
+    const a = baseAccess(gNow, here, to.body, crew);
+    if (!a.ok) { showMessage(`${bodyAt(to, bodies).name}: ${a.why}.`); return; }
+    // A naval base's own traffic control may have the Navy inspect her (contraband.ts navalInspection).
+    const ni = to.body === "naval" ? navalInspection(gNow, u, bodyAt(to, bodies).name, crew) : null;
+    trip = { ...trip, tcLog: (ni?.log ?? `${bodyAt(to, bodies).name} cleared us in to dock.`).replace(/ to dock/, ` to dock, on the word of ${a.by}`),
+      ...(ni?.customs ? { customs: true } : {}), ...(ni?.law ? { law: ni.law } : {}) };
+  }
+  // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
+  else if (to.mode === "docked" || (to.mode === "landed" && !to.site && portOf(bodyAt(to, bodies)))) {
+    const tc = trafficControl(gNow, u);
+    if (tc) {
+      const extra = tc.hold * 3_600_000;
+      trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.realMs + extra,
+        ...(tc.hold ? { berthHold: tc.hold } : {}), ...(tc.customs ? { customs: true } : {}) };
+    }
+    // The law: checked on the first approach in a visit, searched if that goes badly or customs come aboard.
+    const law = arrivalLaw(gNow, u, crew, !!tc?.customs);
+    if (law) trip = { ...trip, law };
+    gNow = { ...gNow, ship: { ...gNow.ship, lawSeen: gNow.at } };
+  }
+  // A failed check's extra time, in game hours and in real time alike (as the berth hold above): game hours alone ran
+  // the clock fast through the trip, and the HUD took it for a fast-forward.
+  const longer = (t: typeof trip, h: number) => ({ hours: t.hours + h, realMs: t.realMs + h * 3_600_000 });
+  // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
+  // On unprepared ground (a Wild Refuel) it is Average (8+); at a site marked on the Planet map, as the ground there
+  // makes it (landing.ts: Average, Difficult or Very Difficult, CRB p152), and its Effect goes on the Companion's
+  // Wilderness Landing table (p92). A corsair base's pad, or a safe site the sensors found round the mark, is an
+  // ordinary landing, as at a starport.
+  if (to.mode === "landed") {
+    const m = gNow.ship.mark;
+    const found = !!to.spot && !!m?.site && m.x === to.spot.x && m.y === to.spot.y;
+    const wild = !!to.site && !to.spot?.base && !found;
+    const c = wild ? pilotCheck(gNow, crew, to.spot?.target ?? WILD_LANDING) : pilotCheck(gNow, crew, LANDING, [UNHURRIED]);
+    if (wild) {
+      const w = wildLanding(d6() + d6() + c.effect), per100 = Math.max(1, Math.round(SHIP.tons / 100));
+      const damage = w.hullDice ? Array.from({ length: w.hullDice * per100 }, d6).reduce((a, b) => a + b, 0) : 0;
+      trip = { ...trip, check: c.text, wild: w, ...(damage ? { damage } : {}) };
+    } else trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
+  }
+  // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
+  if (loc.mode === "landed" && to.mode !== "landed" && gNow.ship.tilt && !tNow) {
+    const c = pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }]);
+    trip = { ...trip, check: c.text, liftoff: true, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
+  }
+  // Docking at the highport: Routine (6+) Pilot (Core p152); a failure, a second approach (house rule).
+  if (to.mode === "docked") {
+    const c = pilotCheck(gNow, crew, DOCKING);
+    // After a tilted lift-off, its roll is kept beside the docking's: the hull point and the hour it cost explained.
+    trip = { ...trip, check: [trip.liftoff ? trip.check : "", c.text].filter(Boolean).join(" "), docking: true, ...(c.ok ? {} : longer(trip, 0.5)) };
+  }
+  // Show the ship and where it's going, both in view, as the course is set.
+  frameCourse(positionOf(to, system, bodies));
+  const next = tNow ? newCourse(gNow, trip) : setOff(gNow, trip);
+  // Another course gives up on any ship we had targeted: the chase and the target both end.
+  const { chase: _ended, target: dropped, ...ship } = next.ship;
+  writeGame({ ...next, ship: { ...ship, ...(dropped ? { log: chaseLog(next, `Gave up on the ${dropped.name}.`) } : {}) } });
+}
+
 function piloting(): () => void {
   // Looking at another system's map: the browser, not the ship's own.
   if (pilotView && pilotView !== game!.at) {
@@ -1283,8 +1442,7 @@ function piloting(): () => void {
         ${scannedRow(b)}
       </dl>
       ${actions}
-      ${b.kind === "belt" ? beltPilotHtml(g, b, (s) => { const p = sitePlace(b, s);
-        return go({ mode: "space", body: b.key, x: p.x, y: p.y, rel: s.rel, rock: s.id }, `Fly to ${esc(s.name)}`); }) : ""}`;
+      ${b.kind === "belt" ? beltPilotHtml(g, b, (s) => go(siteLoc(b, s), `Travel to ${esc(s.name)}`)) : ""}`;
   };
 
   const portInfo = `
@@ -1346,8 +1504,8 @@ function piloting(): () => void {
       <p class="note">${why ? `${esc(why)}. ` : ""}One sweep is Analysing Sensor Data: Average (8+) Electronics (sensors), INT, with the sensors' DM. Success covers a patch, Effect 4+ two.</p>`;
   }).join("");
   // Holding at a prospecting site (prospect.ts): survey it, mine it.
-  const siteHtml = trip ? "" : sitePilotHtml(g, crew, kitOf(g, crew), SHIP.cargoCapacity - cargoTons(g),
-    holdsShip(g) && !(g.ship.busy?.tasks ?? []).some((t) => t.prospect) ? busyText(g) : null);
+  const atSite = trip ? null : siteHere(g);
+  const siteHtml = atSite ? `<p class="note">At ${esc(atSite.site.name)}, ${esc(atSite.scan.belt)}: prospecting and mining are on Sensors' Belt tab.</p>` : "";
   const hereActions = courtHtml + eventHtml + searchHtml + siteHtml + (trip ? `
     <p class="world"><b>${esc(manoeuvre(trip, bodies) ?? `Under way to ${destination(trip.to, bodies)}`)}</b></p>
     <dl><dt>Arrives</dt><dd>${whenOf(later(g, trip.hours))}</dd><dt>To go</dt><dd id="eta"></dd></dl>
@@ -1497,77 +1655,7 @@ function piloting(): () => void {
           const b = bodies.find((x) => x.key === to.body), people = b?.seed ? placesOf(b.seed)?.find((p) => p.name === mk.near)?.people ?? 0 : 0;
           to.spot = { ...to.spot, town: { name: mk.near, people, km: mk.site ? Math.max(1.5, parseFloat(mk.site) || 1.5) : 1.5 } };
         }
-        // Set out: the trip plays in real time, and settles at the destination when it ends.
-        // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
-        let gNow = game!;
-        const tNow = gNow.ship.trip;
-        const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
-        if (toPort && exiledFrom(gNow, here)) { showMessage(`${here.name} traffic control: the ship is exiled from ${here.name}. Permission to dock or land refused.`); return; }
-        // Leaving port with an informer behind: the port police search the ship first (contraband.ts).
-        if (!tNow && atStarport(loc)) {
-          const searched = departureLaw(gNow, u);
-          if (searched?.ship.court) { writeGame(searched); return; }
-          if (searched) gNow = searched;
-        }
-        let trip = tNow ? changeCourse(tNow, to, system, bodies) : startTrip(loc, to, system, bodies);
-        // Docking at a base's station: cleared in on the word of whoever gives the ship access (bases.ts).
-        if (atBaseStation(to)) {
-          const a = baseAccess(gNow, here, to.body, crew);
-          if (!a.ok) { showMessage(`${bodyAt(to, bodies).name}: ${a.why}.`); return; }
-          // A naval base's own traffic control may have the Navy inspect her (contraband.ts navalInspection).
-          const ni = to.body === "naval" ? navalInspection(gNow, u, bodyAt(to, bodies).name, crew) : null;
-          trip = { ...trip, tcLog: (ni?.log ?? `${bodyAt(to, bodies).name} cleared us in to dock.`).replace(/ to dock/, ` to dock, on the word of ${a.by}`),
-            ...(ni?.customs ? { customs: true } : {}), ...(ni?.law ? { law: ni.law } : {}) };
-        }
-        // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
-        else if (to.mode === "docked" || (to.mode === "landed" && !to.site && portOf(bodyAt(to, bodies)))) {
-          const tc = trafficControl(gNow, u);
-          if (tc) {
-            const extra = tc.hold * 3_600_000;
-            trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.realMs + extra,
-              ...(tc.hold ? { berthHold: tc.hold } : {}), ...(tc.customs ? { customs: true } : {}) };
-          }
-          // The law: checked on the first approach in a visit, searched if that goes badly or customs come aboard.
-          const law = arrivalLaw(gNow, u, crew, !!tc?.customs);
-          if (law) trip = { ...trip, law };
-          gNow = { ...gNow, ship: { ...gNow.ship, lawSeen: gNow.at } };
-        }
-        // A failed check's extra time, in game hours and in real time alike (as the berth hold above): game hours alone ran
-        // the clock fast through the trip, and the HUD took it for a fast-forward.
-        const longer = (t: typeof trip, h: number) => ({ hours: t.hours + h, realMs: t.realMs + h * 3_600_000 });
-        // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
-        // On unprepared ground (a Wild Refuel) it is Average (8+); at a site marked on the Planet map, as the ground there
-        // makes it (landing.ts: Average, Difficult or Very Difficult, CRB p152), and its Effect goes on the Companion's
-        // Wilderness Landing table (p92). A corsair base's pad, or a safe site the sensors found round the mark, is an
-        // ordinary landing, as at a starport.
-        if (to.mode === "landed") {
-          const m = gNow.ship.mark;
-          const found = !!to.spot && !!m?.site && m.x === to.spot.x && m.y === to.spot.y;
-          const wild = !!to.site && !to.spot?.base && !found;
-          const c = wild ? pilotCheck(gNow, crew, to.spot?.target ?? WILD_LANDING) : pilotCheck(gNow, crew, LANDING, [UNHURRIED]);
-          if (wild) {
-            const w = wildLanding(d6() + d6() + c.effect), per100 = Math.max(1, Math.round(SHIP.tons / 100));
-            const damage = w.hullDice ? Array.from({ length: w.hullDice * per100 }, d6).reduce((a, b) => a + b, 0) : 0;
-            trip = { ...trip, check: c.text, wild: w, ...(damage ? { damage } : {}) };
-          } else trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
-        }
-        // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
-        if (loc.mode === "landed" && to.mode !== "landed" && gNow.ship.tilt && !tNow) {
-          const c = pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }]);
-          trip = { ...trip, check: c.text, liftoff: true, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
-        }
-        // Docking at the highport: Routine (6+) Pilot (Core p152); a failure, a second approach (house rule).
-        if (to.mode === "docked") {
-          const c = pilotCheck(gNow, crew, DOCKING);
-          // After a tilted lift-off, its roll is kept beside the docking's: the hull point and the hour it cost explained.
-          trip = { ...trip, check: [trip.liftoff ? trip.check : "", c.text].filter(Boolean).join(" "), docking: true, ...(c.ok ? {} : longer(trip, 0.5)) };
-        }
-        // Show the ship and where it's going, both in view, as the course is set.
-        frameCourse(positionOf(to, system, bodies));
-        const next = tNow ? newCourse(gNow, trip) : setOff(gNow, trip);
-        // Another course gives up on any ship we had targeted: the chase and the target both end.
-        const { chase: _ended, target: dropped, ...ship } = next.ship;
-        writeGame({ ...next, ship: { ...ship, ...(dropped ? { log: chaseLog(next, `Gave up on the ${dropped.name}.`) } : {}) } });
+        setCourse(to);
       });
     }
     // The picked ship: target her, intercept her, close in, break off, drop her; and our answer to her hail.
@@ -1601,30 +1689,6 @@ function piloting(): () => void {
     for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-sweep]")) b.addEventListener("click", () => {
       const r = startSweep(game!, crew, b.dataset.sweep!);
       if (r.text) { writeGame(r.g); showMessage(r.text, false); }
-    });
-    // Prospecting (prospect.ts): a site's survey; a day's mining, or until the hold is full; stopping it.
-    side.querySelector<HTMLButtonElement>("#site-survey")?.addEventListener("click", () => {
-      const g0 = game!, h = siteHere(g0);
-      if (!h || h.site.survey) return;
-      const r = surveyRoll(h.site, h.scan.belt, crew, moraleDM(g0));
-      if (!r) return;
-      const dm = chainDM(r.effect);
-      const line = `${r.check}: ${r.ok ? `${h.site.name} surveyed` : `a poor survey of ${h.site.name}`}; the next day's mining there takes DM${dm >= 0 ? "+" : "−"}${Math.abs(dm)} (${prospectsWord(dm)}), and its tonnage and traces are known.`;
-      writeGame(addTask(g0, { label: `Surveying ${h.site.name}, ${h.scan.belt}`, hours: r.hours, hud: true, log: `${g0.date} ${line}`,
-        prospect: { kind: "survey", at: g0.at, body: h.scan.body, site: h.site.id, effect: r.effect, who: r.who } }));
-    });
-    for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-mine]")) b.addEventListener("click", () => {
-      const g0 = game!, h = siteHere(g0);
-      if (!h) return;
-      const kit = kitOf(g0, crew), room = SHIP.cargoCapacity - cargoTons(g0), why = mineBlock(kit, h.site, room);
-      if (why) { showMessage(`${why}.`); return; }
-      const r = planMining({ g: now(g0), crew, scan: h.scan, site: h.site, kit, days: Number(b.dataset.mine), room, closed: !!g0.ship.loc.closed, crewDM: moraleDM(g0),
-        pilot: (extra) => pilotCheck(g0, crew, CLOSE_TARGET, extra) });
-      writeGame(addTask(g0, miningTask(r, h.site.name)));
-    });
-    side.querySelector<HTMLButtonElement>("#mine-stop")?.addEventListener("click", () => {
-      const k = (game!.ship.busy?.tasks ?? []).find((t) => t.prospect?.kind === "mine");
-      if (k) writeGame(endTaskNow(game!, k.label, () => ""));
     });
     for (const b of side.querySelectorAll<HTMLButtonElement>("#chase-off, #chase-off-ship")) b.addEventListener("click", () => chaseAct((g) => {
       const s = g.ship.trip && (g.ship.trip.path || g.ship.trip.escort) ? stopHere(g) : g;
@@ -3143,8 +3207,18 @@ function gunnery(): () => void {
   // The tabs switch what the main view shows, so they sit over it.
   const tabsNav = document.createElement("nav");
   tabsNav.className = "subtabs weapons-tabs";
+  // The Planet tab is the Belt tab while it shows a belt (the user's, 7 December 2026).
+  const shownKind = () => {
+    try {
+      const g = game!;
+      if (g.ship.jump) return "";
+      const { system, names } = systemOfWorld(u, here, g.date, g.hour);
+      return planetShown(g, bodiesFor(system, names, here), planetPick).kind;
+    } catch { return ""; }
+  };
   const drawTabs = () => {
-    tabsNav.innerHTML = ([["plot", "Local"], ["planet", "Planet"], ["traffic", "Traffic"], ["port", "Observation port"], ["training", "Combat training"], ["lastfight", "Last fight"]] as const)
+    const planetLabel = shownKind() === "belt" ? "Belt" : "Planet";
+    tabsNav.innerHTML = ([["plot", "Local"], ["planet", planetLabel], ["traffic", "Traffic"], ["port", "Observation port"], ["training", "Combat training"], ["lastfight", "Last fight"]] as const)
       .map(([id, label]) => `<button type="button" data-gsheet="${id}" class="${gunSheet === id ? "on" : ""}">${label}</button>`).join("");
   };
   drawTabs();
@@ -3260,7 +3334,7 @@ function gunnery(): () => void {
   const inGame = () => !game!.ship.jump;
   /** The figures that move on their own (data-live spans), and the panel's last drawing with them taken out. */
   const LIVE = /(<span[^>]*data-live="[^"]*"[^>]*>)[^<]*(<\/span>)/g, LIVE_VALUE = /<span[^>]*data-live="([^"]*)"[^>]*>([^<]*)<\/span>/g;
-  const sideShape = { shape: "" }, lowShape = { shape: "" };
+  const sideShape = { shape: "" }, lowShape = { shape: "" }, beltShape = { shape: "" };
   /**
    * A panel drawn again: in full when what it shows has changed, else only its moving figures (ranges, bearing) written
    * in place, so buttons, tooltips and focus survive and a click mid-update isn't lost. True if it was drawn in full.
@@ -3351,10 +3425,23 @@ function gunnery(): () => void {
           : loc.mode === "landed" ? "Landed: lift off to search from the air" : km > 2 * ORBIT_KM ? "Too far: it is searched from orbit or lower" : null,
         searchDM: (op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["INT"] }).dm : UNTRAINED) + sensorsDM,
       };
-      // A belt (prospect.ts): scanned for deposits, its sites listed. One that isn't the main world has nothing else to show.
-      const beltHtml = shown.kind === "belt" ? beltSensorsHtml(g, shown, kitOf(g, crew), Math.hypot(centre[0], centre[1]), opHand?.name ?? "nobody", (opHand?.dm ?? UNTRAINED) + sensorsDM) : "";
-      const sideHtml = shown.kind === "belt" && !shown.seed ? `<h2>Sensors</h2>${atStation("gunnery")}${beltHtml}`
-        : planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("gunnery")) + beltHtml;
+      // A belt (prospect.ts): the scan at the console on the right; its sites, to travel to, and the site the ship is at,
+      // with its survey and mining, on the page (planetview.ts's .belt-work). One that isn't the main world has nothing else.
+      const beltHtml = shown.kind === "belt" ? beltConsoleHtml(g, shown, kitOf(g, crew), Math.hypot(centre[0], centre[1]), crew, op ?? undefined) : "";
+      const work = shown.kind === "belt" ? sheet.querySelector<HTMLElement>(".belt-work") : null;
+      const away = g.ship.trip || g.ship.loc.body !== shown.key;
+      if (work && writeLive(work, beltMainHtml(g, shown, (s) => courseButton(siteLoc(shown, s), `Travel to ${esc(s.name)}`, `data-flysite="${esc(s.id)}"`),
+        away ? courseButton({ mode: "orbit", body: shown.key }, `Travel to ${esc(shown.name)}`, `data-flybelt="1"`) : "",
+        siteHere(g)?.scan.body === shown.key ? siteHtmlNow(g) : ""), beltShape)) {
+        for (const b of work.querySelectorAll<HTMLButtonElement>("button[data-flysite]")) b.addEventListener("click", () => {
+          const s = beltScanOf(game!, game!.at, shown.key)?.sites.find((x) => x.id === b.dataset.flysite);
+          if (s) setCourse(siteLoc(shown, s));
+        });
+        work.querySelector<HTMLButtonElement>("button[data-flybelt]")?.addEventListener("click", () => setCourse({ mode: "orbit", body: shown.key }));
+        wireSite(work);
+      }
+      const sideHtml = shown.kind === "belt" && !shown.seed ? `<h2>Sensors</h2>${atStation("gunnery")}${beltHtml}${beltLogHtml(g, shown.name)}`
+        : planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("gunnery")) + beltHtml + (shown.kind === "belt" ? beltLogHtml(g, shown.name) : "");
       if (writeLive(side, sideHtml, sideShape)) {
         // Scan a belt for deposits: the sites it finds along the belt, and the task chain DM its mining takes.
         side.querySelector<HTMLButtonElement>("#belt-scan")?.addEventListener("click", () => {
@@ -3362,7 +3449,7 @@ function gunnery(): () => void {
           const r = Math.hypot(shown.x, shown.y) || 1, along = { x: -shown.y / r, y: shown.x / r }, suite = kit.suite && kit.densitometer;
           const sites = s.ok ? newSites(`${g2.at}|${shown.key}|${g2.date}|${Math.floor(Math.random() * 1e6)}`, along, suite) : [];
           const prev = beltScanOf(g2, g2.at, shown.key), stands = !s.ok && scanHolds(prev, g2.date);
-          const line = `${s.check}: ${s.ok ? `${sites.length} sites along the belt, prospects ${prospectsWord(chainDM(s.effect))} (DM${chainDM(s.effect) >= 0 ? "+" : "−"}${Math.abs(chainDM(s.effect))} to a site's first day of mining)${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
+          const line = `${s.check}: ${s.ok ? `${sites.length} sites along the belt, prospects ${prospectsWord(chainDM(s.effect))} (${chainText(s.effect)})${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
             : stands ? `nothing more to be made of it: the scan of ${prev!.date} stands` : "nothing to be made of it"}.`;
           const g3 = addTask(g2, { label: `Scanning ${shown.name}`, hours: s.minutes / 60, onTheWay: true, hud: true, log: `${g2.date} ${line}`,
             prospect: { kind: "scan", scan: { at: g2.at, body: shown.key, belt: shown.name, date: g2.date, ok: s.ok, effect: s.effect, ...(suite ? { suite: true as const } : {}), sites } } });
@@ -3439,7 +3526,7 @@ function gunnery(): () => void {
         });
       }
       if (writeLive(status, game!.ship.jump ? `<p class="note">In Jump Space.</p>` : bodiesHtml(game!, bodies, shown), lowShape)) {
-        for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; showSheet(); showSide(gunTarget); });
+        for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; drawTabs(); showSheet(); showSide(gunTarget); });
       }
       return;
     }
@@ -3552,8 +3639,10 @@ function gunnery(): () => void {
     colour: contactColour(game!, u, here, c, known),
   })) : [], (id) => { gunTarget = id; showSide(id); });
   plot.select(gunTarget);
-  showSide(gunTarget);
+  // The sheet first: the Belt tab's page (.belt-work) is filled by showSide, so it must be there to fill, or it stays
+  // blank until the next refresh (the user's, 7 December 2026: the Belt screen blanking out and redrawing).
   showSheet();
+  showSide(gunTarget);
   // The ranges change as ships move: the panel (and the traffic list, if shown) follows every couple of seconds.
   const timer = setInterval(() => { showSide(gunTarget); if (gunSheet === "traffic") showSheet(); }, 2000);
   return () => {

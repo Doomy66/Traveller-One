@@ -3,16 +3,16 @@
  *
  * 1. A Detailed Scan of the belt (Core p67, Electronics (sensors), Routine (6+), 1D x 10 minutes, INT or EDU) finds
  *    1D+1 sites round the ship's stretch of it, places Piloting can fly to and hold at. It is the first check of a task
- *    chain (Core p63): its Effect gives the DM a site's first day of mining takes, unless a survey replaces it. As the
- *    book has it, the DM goes to the next check only: the days after are rolled without it (the user's choice, 7
- *    December 2026, when a rich scan's DM+3 every day made mining far too generous). A
+ *    chain (Core p63): its Effect gives the DM every day's mining at a site takes, unless a survey replaces it (the
+ *    user's: the book gives it to the next check only, and so it was for a day, 7 December 2026, until mining stopped
+ *    paying). A
  *    densitometer (Improved or Advanced sensors) gives DM+1; a mineral detection suite (High Guard, Spacecraft Options:
  *    it "determines types of minerals present and their quantities") DM+2 instead, and shows each site's tonnage and
  *    whether it has radioactive traces. The DMs are house rules: the books give the kit, not a number.
  * 2. A survey of a site (optional, once a site): Science (planetology) or Profession (belter), whichever the crew is
  *    better at, Average (8+), 1D hours, INT or EDU. Only offered when someone aboard has one of them: most crews
- *    don't, and the user wanted no DM-3 for them. Its Effect replaces the scan's in the chain, and it shows the
- *    site's tonnage and radioactive traces.
+ *    don't, and the user wanted no DM-3 for them. Its Effect replaces the scan's, and it shows the site's tonnage and
+ *    radioactive traces. Its DM goes on every day's mining at the site, better or worse.
  * 3. Mining, a day at a time (the book's figures are per day; its 1D hours is setting the drones going):
  *    - Mining drones (Core p158; High Guard 2022: 5D tons a day a set of five): Electronics (remote ops), Routine
  *      (6+), DEX (Core p67, "Using a Mining Drone to Excavate an Asteroid"). Each drone working digs 1D.
@@ -22,9 +22,10 @@
  *      weapons of one type fire together, High Guard p27).
  *    A failure digs nothing that day. Effect -6 or worse (the user's): a drone lost (replaced at a starport,
  *    Cr200,000), the drill damaged (a weapon fault, mended as any other), or, closing in, the hull grazed (1D).
- * 4. The day's Effect sets what was dug (the user's): Uncommon Ore 10% a point (50% at most), Crystals & Gems 2% a
- *    point over 3, Radioactives 1% a point over 7 at a site with radioactive traces (about one in three), Common Ore
- *    the rest. It goes in the hold as trade goods, paid nothing, and sells at the book's prices.
+ * 4. The day's Effect sets what was dug (the user's, 7 December 2026): S-curves, one for each grade, so a better day
+ *    brings up more of the better ore, Uncommon giving way to Crystals & Gems and, at a site with radioactive traces
+ *    (about one in three), Radioactives (oreMix). The Common Ore is left on the rock unless the crew choose to keep it
+ *    (ShipState.keepCommon, the user's): the hold takes the rest, as trade goods paid nothing, sold at the book's prices.
  *
  * A site lasts 28 days from the scan, or until a new scan of the belt replaces it, or until it is mined out: it
  * holds 1D x 50 tons. The first day's mining shows whether it has radioactive traces; its tonnage, unless surveyed
@@ -64,7 +65,7 @@ export interface Site {
   /** What the crew know: its tonnage (a survey, the suite, or mined out), its radioactive traces (and the first day's mining). */
   seenTons?: true;
   seenRadio?: true;
-  /** Surveyed: the survey's Effect, which replaces the scan's in the chain. */
+  /** Surveyed: the survey's Effect, which replaces the scan's, and whose DM goes on every day's mining there. */
   survey?: { effect: number; date: string; who: string };
   /**
    * Mined a day since the scan or survey: the chain's DM has been spent on that day (Core p63). A survey after mining
@@ -110,8 +111,17 @@ export function prospectsWord(dm: number): string {
   return dm <= -3 ? "very poor" : dm === -2 ? "poor" : dm === -1 ? "thin" : dm === 1 ? "fair" : dm === 2 ? "promising" : "rich";
 }
 
-/** The chain DM a site's first day of mining takes: its survey's, else the scan's. */
-export const siteDM = (scan: BeltScan, site: Site): number => chainDM(site.survey ? site.survey.effect : scan.effect);
+/** The Effect a site's prospects come from: prospecting's, else the scan's. */
+export const siteEffect = (scan: BeltScan, site: Site): number => site.survey ? site.survey.effect : scan.effect;
+
+/** The DM a site's mining takes every day: from prospecting's Effect, else the scan's (the Task Chain table). */
+export const siteDM = (scan: BeltScan, site: Site): number => chainDM(siteEffect(scan, site));
+
+/** An Effect and the chain DM it gives, as the screens and log show it: "Effect +6 → DM+3" (the user's, 7 December 2026). */
+export function chainText(effect: number): string {
+  const sign = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
+  return `Effect ${sign(effect)} → DM${sign(chainDM(effect))}`;
+}
 
 /** Whether a site has been mined a day already, so the chain's DM is spent (sites mined before the flag count by their tons). */
 export const siteWorked = (site: Site): boolean => site.worked ?? site.mined > 0;
@@ -142,17 +152,23 @@ export const siteLeft = (s: Site): number => Math.max(0, Math.round((s.tons - s.
 
 export interface BeltScanRoll { ok: boolean; effect: number; check: string; minutes: number; who: string }
 
-export function beltScanRoll(belt: string, crew: readonly CrewMember[], kit: Kit, crewDM: number, op?: CrewMember): BeltScanRoll {
+/** Who scans a belt for sites, and the check's DMs: the operator's, the sensors and their kit, the crew's pay. */
+export function scanDMs(crew: readonly CrewMember[], kit: Kit, crewDM: number, op?: CrewMember): { who: string; dms: DM[] } {
   const hand: Hand = op ? bestHand([op], { skill: "Electronics", spec: "sensors", stats: ["INT", "EDU"] })
     : bestHand(crew, { skill: "Electronics", spec: "sensors", stats: ["INT", "EDU"] });
-  const c = check(`Detailed sensor scan of ${belt} (${hand.name})`, BELT_SCAN_TARGET, [
+  return { who: hand.name, dms: [
     ...handDMs(hand),
     { label: "sensors", dm: kit.sensorDM },
     { label: kit.suite ? "mineral detection suite" : "densitometer", dm: kit.suite && kit.densitometer ? 2 : kit.densitometer ? 1 : 0 },
     { label: "damaged sensors", dm: kit.damagedSensors ? -1 : 0 },
     { label: "crew unpaid", dm: crewDM },
-  ]);
-  return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 10, who: hand.name };
+  ] };
+}
+
+export function beltScanRoll(belt: string, crew: readonly CrewMember[], kit: Kit, crewDM: number, op?: CrewMember): BeltScanRoll {
+  const { who, dms } = scanDMs(crew, kit, crewDM, op);
+  const c = check(`Detailed sensor scan of ${belt} (${who})`, BELT_SCAN_TARGET, dms);
+  return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 10, who };
 }
 
 /**
@@ -184,20 +200,44 @@ export function surveyor(crew: readonly CrewMember[]): Hand | null {
   return able.length ? bestHand(able, ways) : null;
 }
 
+/** Who would prospect a site, and the check's DMs; null if nobody aboard has the skill. */
+export function surveyDMs(crew: readonly CrewMember[], crewDM: number): { who: string; dms: DM[] } | null {
+  const hand = surveyor(crew);
+  return hand ? { who: hand.name, dms: [...handDMs(hand), { label: "crew unpaid", dm: crewDM }] } : null;
+}
+
 export function surveyRoll(site: Site, belt: string, crew: readonly CrewMember[], crewDM: number): { ok: boolean; effect: number; check: string; hours: number; who: string } | null {
   const hand = surveyor(crew);
   if (!hand) return null;
-  const c = check(`Surveying ${site.name}, ${belt} (${hand.name})`, SURVEY_TARGET, [...handDMs(hand), { label: "crew unpaid", dm: crewDM }]);
+  const c = check(`Prospecting ${site.name}, ${belt} (${hand.name})`, SURVEY_TARGET, surveyDMs(crew, crewDM)!.dms);
   return { ok: c.success, effect: c.effect, check: describeCheck(c), hours: spanD(1), who: hand.name };
 }
 
 /* Mining ------------------------------------------------------------------------------------------------------------ */
 
-/** What a day's Effect digs, as shares of the day's tons (the user's). */
+/** An S-curve: 0 well below `mid`, `top` well above, half of it at `mid`; `width` sets how fast it climbs. */
+const sCurve = (e: number, mid: number, width: number, top: number) => top / (1 + Math.exp(-(e - mid) / width));
+
+/**
+ * What a day's Effect digs, as shares of the day's tons (the user's S-curves, 7 December 2026). Each curve is the share
+ * at that grade or better: Uncommon Ore or better climbs round Effect 3 to all of it; Crystals & Gems or better round
+ * Effect 8 to 45%; Radioactives, at a site with traces, round 9.5 to 8%, and none at Effect 6 or less. A good day
+ * brings up little Common Ore (the user's): Effect 0, 78%; 2, 22%; 4, 2%. Uncommon peaks about Effect 4 (95%) and gives
+ * way above it: Effect 6, 90% Uncommon, 9% Crystals & Gems; 9, 70% and 27%, and 3% Radioactives where there are
+ * traces; 12, 58%, 35% and 7%.
+ */
 export function oreMix(effect: number, radio: boolean): Record<number, number> {
   const e = Math.max(0, effect);
-  const uncommon = Math.min(0.5, 0.1 * e), crystals = 0.02 * Math.max(0, e - 3), radioactives = radio ? 0.01 * Math.max(0, e - 7) : 0;
-  return { [ORE.uncommon]: uncommon, [ORE.crystals]: crystals, [ORE.radioactives]: radioactives, [ORE.common]: Math.max(0, 1 - uncommon - crystals - radioactives) };
+  const better = sCurve(e, 1, 0.8, 1);
+  const crystalsUp = Math.min(better, sCurve(e, 8, 1.5, 0.45));
+  const radioactives = radio && e > 6 ? Math.min(crystalsUp, sCurve(e, 9.5, 1, 0.08)) : 0;
+  return { [ORE.uncommon]: better - crystalsUp, [ORE.crystals]: crystalsUp - radioactives, [ORE.radioactives]: radioactives, [ORE.common]: 1 - better };
+}
+
+/** The mining checks' DMs: the drones' operator's (Electronics (remote ops), DEX) or the drill's gunner's (Gunner (turret), DEX), the site's chain DM, the crew's pay. */
+export function mineDMs(crew: readonly CrewMember[], scan: BeltScan, site: Site, crewDM: number, tool: "drones" | "drill"): { who: string; dms: DM[] } {
+  const hand = tool === "drones" ? bestHand(crew, { skill: "Electronics", spec: "remote ops", stats: ["DEX"] }) : bestHand(crew, { skill: "Gunner", spec: "turret", stats: ["DEX"] });
+  return { who: hand.name, dms: [...handDMs(hand), { label: site.survey ? "the prospecting" : "the scan", dm: siteDM(scan, site) }, { label: "crew unpaid", dm: crewDM }] };
 }
 
 /** A day's mining, rolled when the work is set going. `h`: the busy-clock hours from the start at which it ends. */
@@ -206,6 +246,8 @@ export interface MineDay {
   date: string;
   /** Tons of each ore, by d66 (tenths of a ton). */
   tons: Record<number, number>;
+  /** Tons of Common Ore dug and left on the rock: out of the site, not in the hold. */
+  waste?: number;
   lines: string[];
   /** Drones lost, hull points lost, turrets whose drill was damaged; closed in with the drill. */
   lost?: number;
@@ -237,11 +279,13 @@ export function mineBlock(kit: Kit, site: Site, room: number): string | null {
  */
 export function planMining(o: {
   g: GameState; crew: readonly CrewMember[]; scan: BeltScan; site: Site; kit: Kit; days: number; room: number; closed: boolean; crewDM: number;
+  /** Common Ore left on the rock, not taken aboard. */
+  leaveCommon: boolean;
   pilot: (extra: DM[]) => { ok: boolean; effect: number; text: string };
 }): MineResult {
   const { g, crew, scan, site, kit, crewDM } = o;
-  // The task chain (Core p63) gives its DM to the next check only: the site's first day of mining.
-  const dm = siteDM(scan, site), first = !siteWorked(site);
+  // The task chain (Core p63): the scan's DM, or the survey's in its place, on every day's mining there (the user's):
+  // mineDMs.
   const until = dayOf(scanUntil(scan));
   let left = siteLeft(site), room = Math.round(o.room * 10) / 10, closed = o.closed, lost = kit.dronesLost;
   const hurt = new Set(kit.drills.filter((d) => d.faulty).map((d) => d.mount));
@@ -251,7 +295,6 @@ export function planMining(o: {
     const endH = 24 * (i + 1), date = addDays(g.date, Math.floor((g.hour + endH) / 24));
     if (i > 0 && dayOf(addDays(g.date, Math.floor((g.hour + 24 * i) / 24))) > until) { why = `the scan's sites went stale on ${scanUntil(scan)}`; break; }
     const day: MineDay = { h: endH, date, tons: {}, lines: [], work: { drones: Math.max(0, kit.droneSets * 5 - lost), drills: 0 } };
-    const chain: DM = { label: site.survey ? "the survey" : "the scan", dm: first && i === 0 ? dm : 0 };
     let bad = false;
     const dig = (tons: number, effect: number) => {
       const mix = oreMix(effect, site.radio);
@@ -260,8 +303,8 @@ export function planMining(o: {
     // Drones: each working one digs 1D.
     const drones = kit.droneSets * 5 - lost;
     if (drones > 0) {
-      const hand = bestHand(crew, { skill: "Electronics", spec: "remote ops", stats: ["DEX"] });
-      const c = check(`Mining drones (${hand.name})`, DRONE_TARGET, [...handDMs(hand), ...(chain.dm ? [chain] : []), { label: "crew unpaid", dm: crewDM }]);
+      const m = mineDMs(crew, scan, site, crewDM, "drones");
+      const c = check(`Mining drones (${m.who})`, DRONE_TARGET, m.dms);
       if (c.success) {
         const t = dice(drones);
         dig(t, c.effect);
@@ -285,8 +328,8 @@ export function planMining(o: {
       }
       if (ready) day.work!.drills = drills.length;
       if (ready) for (const d of drills) {
-        const hand = bestHand(crew, { skill: "Gunner", spec: "turret", stats: ["DEX"] });
-        const c = check(`Laser drill, ${d.mount} (${hand.name})`, DRILL_TARGET, [...handDMs(hand), ...(chain.dm ? [chain] : []), { label: "crew unpaid", dm: crewDM }]);
+        const m = mineDMs(crew, scan, site, crewDM, "drill");
+        const c = check(`Laser drill, ${d.mount} (${m.who})`, DRILL_TARGET, m.dms);
         if (c.success) {
           const t = dice(2) + 2 * (d.count - 1);
           dig(t, c.effect);
@@ -297,22 +340,27 @@ export function planMining(o: {
         } else day.lines.push(`${describeCheck(c)}: the drill cut nothing worth having.`);
       }
     }
-    // What the day dug, as far as the site and the hold go.
-    const dug = Object.values(day.tons).reduce((a, b) => a + b, 0), keep = Math.min(dug, left, room);
-    const scale = dug > 0 ? keep / dug : 0;
+    // What the day dug, as far as the site and the hold go: the Common Ore left on the rock (if the crew leave it), the
+    // rest aboard. The work stops when the site runs dry, or when the hold is full.
+    const dug = Object.values(day.tons).reduce((a, b) => a + b, 0), common = o.leaveCommon ? day.tons[ORE.common] ?? 0 : 0;
+    if (o.leaveCommon) delete day.tons[ORE.common];
+    const kept = dug - common, share = dug > 0 ? kept / dug : 0;
+    const rock = Math.min(dug, left, share > 0 ? room / share : dug), scale = dug > 0 ? rock / dug : 0;
     for (const k of Object.keys(day.tons)) {
       const t = Math.floor(day.tons[Number(k)]! * scale * 10) / 10;
       if (t > 0) day.tons[Number(k)] = t; else delete day.tons[Number(k)];
     }
-    // The tenths lost rounding each ore down go to Common Ore, so the day comes to what was dug.
-    const short = Math.round((Math.floor(keep * 10) / 10 - Object.values(day.tons).reduce((a, b) => a + b, 0)) * 10) / 10;
-    if (short > 0) day.tons[ORE.common] = Math.round(((day.tons[ORE.common] ?? 0) + short) * 10) / 10;
-    const got = Object.values(day.tons).reduce((a, b) => a + b, 0);
-    left = Math.round((left - got) * 10) / 10; room = Math.round((room - got) * 10) / 10;
+    // The tenths lost rounding each ore down: left on the rock with the Common Ore, or else Common Ore aboard.
+    const short = Math.round((Math.floor(rock * 10) / 10 - Object.values(day.tons).reduce((a, b) => a + b, 0)) * 10) / 10;
+    if (!o.leaveCommon && short > 0) day.tons[ORE.common] = Math.round(((day.tons[ORE.common] ?? 0) + short) * 10) / 10;
+    const got = Object.values(day.tons).reduce((a, b) => a + b, 0), waste = Math.round((rock - got) * 10) / 10;
+    if (o.leaveCommon && waste > 0) day.waste = waste;
+    left = Math.round((left - rock) * 10) / 10; room = Math.round((room - got) * 10) / 10;
     days.push(day);
     if (bad) { why = "a bad failure"; break; }
     if (left <= 0) { why = `${site.name} is mined out`; break; }
-    if (room < 0.1) { why = "the hold is full"; break; }
+    // Less than a ton of room: not worth another day.
+    if (room < 1) { why = "the hold is full"; break; }
     if (kit.droneSets * 5 - lost <= 0 && !kit.drills.some((d) => !hurt.has(d.mount))) { why = "nothing left to mine with"; break; }
   }
   return { at: g.at, body: scan.body, site: site.id, belt: scan.belt, days, why };
@@ -386,7 +434,9 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
       const ran = p.days.filter((d) => d.h <= k.hours + 1e-6);
       if (!ran.length) { log.push(`${date} Mining at ${p.belt} stopped before a day's work was done.`); continue; }
       const all: Record<number, number> = {};
+      let waste = 0;
       for (const d of ran) {
+        waste += d.waste ?? 0;
         for (const [o, t] of Object.entries(d.tons)) all[Number(o)] = (all[Number(o)] ?? 0) + t;
         log.push(...d.lines.map((l) => `${d.date} ${l}`));
         if (d.lost) lost += d.lost;
@@ -399,11 +449,11 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
       let siteName = "";
       withSite(p.at, p.body, p.site, (s) => {
         siteName = s.name;
-        const mined = Math.round((s.mined + got) * 10) / 10;
+        const mined = Math.round((s.mined + got + waste) * 10) / 10;
         return { ...s, mined, seenRadio: true, worked: true, ...(mined >= s.tons - 0.05 ? { seenTons: true as const } : {}) };
       });
       const stopped = ran.length < p.days.length ? "stopped" : p.why;
-      const line = `${hoursText(ran.length * 24)} mining ${siteName}, ${p.belt}: ${oreText(all)}${stopped ? ` (${stopped})` : ""}.`;
+      const line = `${hoursText(ran.length * 24)} mining ${siteName}, ${p.belt}: ${oreText(all)}${waste >= 0.1 ? `; ${fmt(waste)} t of Common Ore left on the rock` : ""}${stopped ? ` (${stopped})` : ""}.`;
       log.push(`${date} ${line}`);
       hud.push(line);
       const site = belts.find((s) => s.at === p.at && s.body === p.body)?.sites.find((s) => s.id === p.site);
@@ -414,9 +464,7 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
   return { ship: { belts, hold, condition, faults, loc, ...(lost ? { dronesLost: lost } : {}) }, log: log.reverse(), hud };
 }
 
-/** The chain DM for the next day's mining, as the site panel shows it: the first day's, or spent. */
-export function mineDMs(scan: BeltScan, site: Site): string {
-  const dm = siteDM(scan, site), from = site.survey ? "the survey" : "the scan";
-  if (siteWorked(site)) return `no DM from ${from}: it went on the first day's mining after it`;
-  return `DM${dm >= 0 ? "+" : "−"}${Math.abs(dm)} from ${from} (${prospectsWord(dm)}) on the next day's mining`;
+/** The site's prospects in words, for its panel (no DMs: the user's, 7 December 2026): the survey's, else the scan's. */
+export function prospectsText(scan: BeltScan, site: Site): string {
+  return `Prospects ${prospectsWord(siteDM(scan, site))}, from ${site.survey ? "prospecting" : "the scan"}: ${chainText(siteEffect(scan, site))}`;
 }

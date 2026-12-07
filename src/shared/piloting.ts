@@ -29,14 +29,20 @@ export const UNHURRIED: DM = { label: "taking 1D minutes", dm: 2 };
 
 /** `target`: Routine (6+) at a starport; Average (8+) on unprepared ground (a Wild Refuel, refuel.ts); a skim's layer crossings 8+ and 10+ (skimming.ts). */
 export function pilotCheck(g: GameState, crew: readonly CrewMember[], target = LANDING, extra: readonly DM[] = []): PilotResult {
+  const { who, dms } = pilotDMs(g, crew, extra);
+  const c = check(`Pilot (${who})`, target, dms);
+  return { ok: c.success, effect: c.effect, text: describeCheck(c) };
+}
+
+/** Who makes a Pilot check, and its DMs: the pilot's, the ship's damage, the crew's pay; `extra`. */
+export function pilotDMs(g: GameState, crew: readonly CrewMember[], extra: readonly DM[] = []): { who: string; dms: DM[] } {
   const p = handAt(crew, PILOT_POSTS, "Pilot", "spacecraft", "DEX");
   const faults = (g.ship.faults ?? []).filter((f) => f.kind === "mdrive").length;
-  const c = check(`Pilot (${p.name})`, target, [
+  return { who: p.name, dms: [
     ...handDMs(p),
     { label: "damaged thrusters", dm: (g.ship.quirks ?? []).includes("thrusters") ? -1 : 0 },
     { label: "manoeuvre drive damaged", dm: -faults },
     { label: "crew unpaid", dm: moraleDM(g) },
     ...extra,
-  ]);
-  return { ok: c.success, effect: c.effect, text: describeCheck(c) };
+  ] };
 }

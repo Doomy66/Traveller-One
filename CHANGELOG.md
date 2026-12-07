@@ -4,30 +4,49 @@
 
 ### Prospecting and mining
 
+- **A log on the Belt tab**, under the scan: the belt's scans, prospecting
+  and each run of mining with its day-by-day checks, newest first.
+- **Mining checks on the screens:** the scan, prospecting, the drones,
+  closing in and the laser drill each show how hard they are, who makes
+  them, their skill and the DMs that apply to this crew and kit, and the
+  total; nothing is listed for kit the ship hasn't got.
 - **Asteroid belts can be mined**: a ship with mining drones or a laser
   drill can work any belt in a system, not only a main-world belt. Each
   belt is a dotted ring on Piloting; click it to go there.
-- **Scan for deposits** on Sensors' Planet tab at a belt: a Routine (6+)
-  Electronics (sensors) check, 1D × 10 minutes, with DM+1 for a
-  densitometer and DM+2 for a mineral detection suite. It finds 1D+1 sites
-  along the belt, marked on Piloting's map, and its Effect carries on to a
-  site's first day of mining only, as the book's task chains do (Core p63:
-  the next check); the days after go on the crew's skill alone. The suite also shows
-  each site's tonnage and radioactive traces.
-- **Fly to a site** from the belt's panel on Piloting. There a site panel
-  offers a **Survey** (Science (planetology) or Profession (belter),
-  Average (8+), 1D hours, once a site; its Effect takes the scan's place
-  for the next day's mining),
-  **Mine for a day**, **Mine until the hold is full** and **Stop mining**.
+- **Sensors' Belt tab** (the Planet tab is called that while it shows a
+  belt) has it all: the belt's sites in a table on the left (ore left,
+  radioactive traces, prospects, and a Travel to button), the site the ship
+  is at beside them, and the scan at the console on the right. Piloting
+  only travels to the belt and its sites.
+- **Three steps, named for what they do:** **Scan for sites** (a Routine
+  (6+) Electronics (sensors) check, 1D × 10 minutes, DM+1 for a
+  densitometer, DM+2 for a mineral detection suite; it finds 1D+1 sites
+  along the belt, and the suite shows what each holds), **Prospect the
+  site** (Science (planetology) or Profession (belter), Average (8+), 1D
+  hours, once a site; it shows the site's tonnage and traces), then
+  **Mine for a day** or **Mine until the hold is full**, and **Stop
+  mining**.
+- **The task chain** (Core p63): the scan's Effect, or prospecting's in its
+  place, gives a DM to every day's mining at the site (a house rule: the
+  book gives it to the next check only).
 - **A day's mining**: the drones are a Routine (6+) Electronics (remote ops)
   check with DEX, each working drone digging 1D tons. A laser drill closes
   in on the rock first (Routine (6+) Pilot, once a site), then cuts with an
   Average (8+) Gunner (turret) check, 2D tons a turret and 2 more for each
   extra drill in it. The best of the crew makes each check.
-- **The ore** follows the day's Effect: Uncommon Ore 10% a point (half at
-  most), Crystals & Gems 2% a point over 3, Radioactives 1% a point over 7
-  at the one site in three with traces, the rest Common Ore. It goes into
-  the hold as goods that cost nothing and sells at any market.
+- **The ore** follows the day's Effect on S-curves, one a grade: Uncommon
+  Ore or better climbs round Effect 1 (Common Ore is 78% at Effect 0, 22% at
+  2, 2% at 4); Crystals & Gems round Effect 8, up to 45%; Radioactives, at
+  the one site in three with traces, round 9.5, up to 8%, and none at
+  Effect 6 or less. Uncommon Ore peaks about Effect 4 and gives way above
+  it. The ore goes into the hold as goods that cost nothing and sells at
+  any market.
+- **Common Ore is left on the rock** by default: it comes out of the site
+  but not into the hold. A box beside the mining buttons keeps it.
+- **Prospects show the chain**: the sites table, the site panel and the
+  log give the word, the Effect it came from and the DM it gives, such as
+  "rich: Effect +6 → DM+3 (prospected)". Each check's line in the site
+  panel adds it to the crew's DMs for the total.
 - **Sites last** 28 days, or until the belt is scanned again, or until
   their 1D × 50 tons are dug out.
 - **A bad failure** (Effect −6 or worse) stops the work: a drone lost
@@ -151,6 +170,11 @@
 
 ### Encounters
 
+- **Ships' names vary far more**: about 150 words a side where there were
+  twenty, and four kinds of name (Copper Heron, Second Thoughts, Tamsin's
+  Wager, Pride of the Rim), so Swifts, Shadows and Couriers no longer
+  crowd the screen. Pirates' names have more words too. Two ships in a
+  system with one name are told apart by II, III.
 - **Each salvage find has damage of its own**: a derelict, an abandoned
   station or a wreck is rolled for how damaged it is when you find it, from
   intact (DM+0 on the Salvage table) to barely holding together (DM-6), and
@@ -161,6 +185,20 @@
 
 ### Combat and boarding
 
+- **Pirates take less of the money:** a rolled share, 1D sixths of the
+  most they take: up to 18% of the credits for pirates and rebels, up to
+  24% for Vargr corsairs, raiders and a terrorists' ransom (it was a
+  quarter, or half). They still take what cargo they can carry.
+- **Tons in the hold stay in tenths**: what the pirates left of a lot could
+  be 1.8000000000000007 t, and a hit's cargo loss after it 0.8000000000000007
+  t. Every change to the hold now rounds to the tenth, and a save that
+  has such a lot is put right when it loads.
+- **Pirates have to find the hidden compartments**: whoever comes aboard
+  after a fight rolls as a port's search does, 2D 8+, DM-4 for a concealed
+  compartment and DM-6 for a fuel tank one. Pirates take only the hidden
+  goods they find, and a patrol seizes and fines only the contraband it
+  finds; the log says whether they found them. Before, they took or
+  seized it all.
 - **Gunners can go across from a dogfight too**: clamping on in a
   dogfight now offers the marines alone or the marines and gunners, as
   boarding in the Actions step does. Before, clamping on sent only the
@@ -190,6 +228,10 @@
 
 ### Piloting
 
+- **The header wraps** rather than pushing the station buttons off the
+  right-hand edge: pay, maintenance and mortgage due have a line of their
+  own under the bar, with their buttons, and on a narrow window the station
+  buttons close up, or take a second row, so Settings can always be reached.
 - **The map finds the ship after a fast-forward**: when a fast-forwarded
   trip ends, or the fast-forward is stopped, Piloting's map glides to
   centre on the ship, close in on the world she's at if she's at one, else
