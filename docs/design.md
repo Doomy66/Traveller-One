@@ -451,6 +451,16 @@ Ship shares when crew leave or die (the user's rules, 22 November 2026; funds.ts
 - Someone killed: before the ship is paid off, their ship shares go to its additional shares, so the loan stays where it was; once it is paid off, their stake simply lapses, and the shares counted drop by theirs. Either way their pooled credits stay in the account as the ship's own, so no one takes them out.
 - Before the ship is paid off, a shareholder leaving takes their pooled shares, and the loan goes back up (as before).
 
+## Prospecting and mining (2026-12-04 to 07, the user's design)
+
+At an asteroid belt, Sensors' Planet tab is the Belt tab (prospectview.ts, prospect.ts); Piloting only travels to the belt and its sites.
+- Rules as written: the task chain (Core p63): Effect 6+ DM+3, 1 to 5 DM+2, 0 DM+1, −1 DM−1, −2 to −5 DM−2, −6 or worse DM−3. The scan's DM goes on the prospecting roll.
+- Scan for sites: Routine (6+) Electronics (sensors), INT or EDU, 1D × 10 minutes; DM+1 densitometer, DM+2 mineral detection suite (which also shows what each site holds). 1D+1 sites, each 1D × 50 t, a third with radioactive traces; they last 28 days or until the belt is scanned again.
+- Prospect the site: Average (8+) Science (planetology) or Profession (belter), 1D hours, once a site; shows tonnage and traces.
+- Mine: drones, Routine (6+) Electronics (remote ops), DEX, 1D t a drone; a laser drill closes in once (Routine (6+) Pilot), then Average (8+) Gunner (turret), DEX, 2D t a turret, +2 for each extra drill in it. Effect −6 or worse stops the work (a drone lost, the drill a fault, the hull grazed).
+- House rules: the chain DM (prospecting's, else the scan's) goes on every day's mining at the site, not just the next check; prospecting's replaces the scan's, better or worse. The ore follows the day's Effect on S-curves (sCurve in prospect.ts): Uncommon or better round Effect 1, Crystals & Gems round 8 up to 45%, Radioactives at sites with traces round 9.5 up to 8% and none at 6 or less. Common Ore is left on the rock by default.
+- Pirates (the user's, 2026-12-07): a rolled share of the credits, 1D sixths of at most 18% (pirates, rebels) or 24% (corsairs, raiders, a terrorists' ransom). Boarders search hidden compartments as a port does (2D 8+, DM−4 concealed, DM−6 fuel tank).
+
 ## To do
 
 - Overwrite a cached sector with a PlanetHex file (2026-11-22): in the whole galaxy, each sector is kept as fetched from travellermap.com, so notes and worked-up worlds saved in PlanetHex don't reach it. A way to put the player's own .sector file in place of the kept one (matched by its sector) is wanted. Waiting for the user to describe how.

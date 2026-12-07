@@ -166,8 +166,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "prospecting", title: "Prospecting and mining: Sensors' Belt tab", html: `
       <p>A ship with mining drones or a laser drill can work an asteroid belt for ore. It all happens on Sensors' Belt
       tab (the Planet tab, while it shows a belt): the belt's sites in a table on the left, the site the ship is at
-      beside them, and the scan at the console on the right. Piloting only travels to the belt and its sites. There are
-      three steps, and each one's Effect carries on to the mining as a DM, as the book's task chains do.</p>
+      beside them, and the scan at the console on the right, with the belt's log under it. Piloting only travels to the
+      belt and its sites. There are three steps, and each one's Effect carries on to the next as a DM, as the book's
+      task chains do (Effect 6 or more DM+3, 1 to 5 DM+2, 0 DM+1, worse below). The table gives each site's prospects
+      as a word, the Effect and the DM ("rich: Effect +6 &rarr; DM+3, the maximum"), and the site panel each check
+      with its skill, its DMs and the total.</p>
       <ol>
         <li><b>Scan for sites.</b> Travel to the belt, and press <b>Scan for sites</b> at the console: a Routine (6+)
         Electronics (sensors) check with INT or EDU, 1D &times; 10 minutes. A densitometer helps, a mineral detection
@@ -189,7 +192,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       </ol>
       <ul>
         <li><b>The ore</b> follows the day's Effect on smooth curves: a poor day is mostly Common Ore; from Effect 3 or
-        so it is nearly all Uncommon Ore; above Effect 6 Crystals &amp; Gems take a growing share, up to about a third.
+        so it is nearly all Uncommon Ore; above Effect 6 Crystals &amp; Gems take a growing share, up to nearly half.
         A site with radioactive traces (about one in three) also gives Radioactives above Effect 6, up to about 8% on
         the best days. The ore goes into the hold as goods that cost nothing, and sells at any market.</li>
         <li><b>Common Ore</b> is left on the rock unless you untick <b>Leave Common Ore on the rock</b> beside the
@@ -323,7 +326,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Lie in wait</b> holds the ship where she is until a ship comes in range. <b>Stop waiting</b> (here, or Stop on the bridge HUD) ends it where the clock has got to.</li>
         <li><b>Planet:</b> the world the ship is at (or the moon, or the gas giant): its map as PlanetHex draws it,
         what it is like, its profile digit by digit, and for a main world its starport, law and trade. At an asteroid
-        belt, its prospecting (see Prospecting and mining).</li>
+        belt it is the Belt tab: its sites, the scan and the mining (see Prospecting and mining).</li>
         <li><b>Detailed scan:</b> on the Planet tab, within 50,000 km of a world but not landed. The sensor operator
         takes 10 to 60 minutes, which can be fast-forwarded. If it works, the world's settlements appear on its map
         and in the list on the right; click one to zoom to it, and <b>Land near it</b> marks a landing site there. It
@@ -344,7 +347,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         the other ship when we jump, she gets away or she blows apart are lost. The fighting aboard costs her hull,
         and can wreck her: then it goes on in the dark until it's settled, and the boarders come back. When it ends, stand down to see what
         came of it. A pirate destroyed leaves a wreck to strip; one crippled whose crew surrender is a prize, paying
-        the bounty on each of her crew and a tenth of her value new for the ship, so taking her pays better.
+        the bounty on each of her crew and a tenth of her value new for the ship, so taking her pays better. A ship
+        that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they
+        fail to find, and a rolled share of the credits: up to 18% to pirates, up to 24% to Vargr corsairs and raiders.
         <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
         fight. Nothing that happens in it counts.</li>
