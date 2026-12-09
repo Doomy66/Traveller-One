@@ -28,10 +28,31 @@ import { foeOf } from "./foes";
 import { LOCATIONS, type Location } from "./ships";
 import { breakOff, dock, heavyReaction, helpers, pirateActions, pointDefence, type CombatState, type Pending, type PirateMind, type Reaction } from "./engine";
 
-const { thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire } = helpers;
+const { thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say } = helpers;
 const { lockOn, breakOurs, fixIt, jamIt, board } = pirateActions;
 
 /** What a ship's guns are worth at this range: dice a round, as a rough measure of who outguns whom. */
+/**
+ * Drive dead and guns dark only from ion hits: her captain decides, once for each new ion hit, whether to surrender
+ * (the user's, 9 December 2026: as a merchant does, but they don't give up as easily). 2D 10+: DM+1 if we outgun her two
+ * to one, +1 if her hull is holed, +1 within Short range (we can be alongside before her power is back). A crew who
+ * fight to the last (no temper to stop) never do. True if she yields.
+ */
+function yieldToIon(s: CombatState, onlyIon: boolean, gunsNow: boolean, outgunned: boolean): boolean {
+  const sh = s.ships.pirate, temper = s.temper ?? foeOf(s.foe).temper;
+  if (!onlyIon || gunsNow || thrustNow(s, "pirate") > 0 || (sh.ionHits ?? 0) <= (sh.ionAsked ?? 0)) return false;
+  sh.ionAsked = sh.ionHits;
+  if (temper.stopAt <= 0) return false;
+  const r = check(s, "her captain", "Surrender? (10+)", [
+    { label: "we outgun her two to one", dm: outgunned ? 1 : 0 },
+    { label: "her hull holed", dm: sh.hull < sh.hullMax ? 1 : 0 },
+    { label: "within Short range", dm: bandIndex(s.range) <= bandIndex("short") ? 1 : 0 },
+  ], 10);
+  if (r.effect! >= 0) { say(s, "pirate", `Dead in space, the ${sh.name} signals that she surrenders.`, r, "end"); s.outcome = "yielded"; return true; }
+  say(s, "pirate", `Dead in space, the ${sh.name} holds on, waiting for her power to come back.`, r, "move");
+  return false;
+}
+
 function firepower(s: CombatState, side: "player" | "pirate"): number {
   const sh = s.ships[side];
   return sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.missile ? 4 * g.count : inRange(g, s.range) || g.range !== null ? g.dice * g.count * g.multiple : 0), 0), 0);
@@ -167,12 +188,20 @@ export const PIRATES: PirateMind = {
   },
 
   review(s) {
-    if (s.fleeing || s.outcome) return;
+    if (s.outcome) return;
     // Our boarders aboard: clamped together, she can't break off; the fight aboard decides it.
     if (s.boarding?.by === "player") return;
     const sh = s.ships.pirate;
     const hurt = sh.hull < sh.hullMax;
-    const armed = sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
+    const gunsUp = () => sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
+    // With her power back: an ion drain only stops her for a round or so, so it isn't her guns out.
+    const drain = sh.ionDrain;
+    sh.ionDrain = 0;
+    const armed = gunsUp(), driveBack = thrustNow(s, "pirate") > 0, theirs = firepower(s, "pirate");
+    sh.ionDrain = drain;
+    const outgunned = firepower(s, "player") > 2 * theirs;
+    if (drain && yieldToIon(s, armed || driveBack, gunsUp(), outgunned)) return;
+    if (s.fleeing) return;
     // A group that has lost half its number to us has had enough.
     const lost = (s.fallen ?? []).filter((f) => f.outcome === "pirates destroyed" || f.outcome === "pirates disabled" || f.outcome === "taken").length;
     const group = (s.fallen ?? []).length + 1 + (s.wing ?? []).length;
@@ -180,7 +209,7 @@ export const PIRATES: PirateMind = {
     else if (sh.hull < sh.hullMax * (s.temper ?? foeOf(s.foe).temper).breakOff) breakOff(s, "with their hull holed");
     else if ((sh.crits.mdrive ?? 0) >= 2) breakOff(s, "with their drive damaged");
     else if (!armed) breakOff(s, "with their guns out");
-    else if (hurt && firepower(s, "player") > 2 * firepower(s, "pirate")) breakOff(s, "outgunned");
+    else if (hurt && outgunned) breakOff(s, "outgunned");
     // A chase that gains nothing in an hour (ten rounds) isn't worth it: a ship as fast as theirs can't be caught.
     else if (s.minutes - s.moved >= 60 && s.turns.player.intent.move === "open" && !s.docked) breakOff(s, "the chase going nowhere");
     // Holding their fire and unable to board (a ship as nimble as theirs can't be clamped on to): nothing more to gain.

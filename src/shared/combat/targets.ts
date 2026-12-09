@@ -96,6 +96,21 @@ export function contactShip(c: { name: string; kind: ContactKind }, r: () => num
 const armed = (sh: CombatShip) => sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
 const guns = (sh: CombatShip) => sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.sand || g.repulsor ? 0 : g.missile ? 4 * g.count : g.dice * g.count * g.multiple), 0), 0);
 
+/** A merchant captain's DMs to yield: called on to heave to, or her power drained by an ion hit. */
+function yieldDMs(s: CombatState): { label: string; dm: number }[] {
+  const me = s.ships.player, sh = s.ships.pirate;
+  const ourGuns = guns(me), theirs = guns(sh), band = bandIndex(s.range);
+  return [
+    { label: "she's unarmed, we're not", dm: ourGuns > 0 && theirs === 0 ? 2 : 0 },
+    { label: band <= bandIndex("short") ? "within Short range" : band >= bandIndex("long") ? "Long range or more" : "range", dm: band <= bandIndex("short") ? 2 : band >= bandIndex("long") ? -2 : 0 },
+    { label: "we outgun her two to one", dm: theirs > 0 && ourGuns >= 2 * theirs ? 1 : 0 },
+    { label: "her drive is the better", dm: thrustNow(s, "pirate") > thrustNow(s, "player") ? -2 : 0 },
+    { label: "we're unarmed", dm: ourGuns === 0 ? -4 : 0 },
+    // Our name as pirates (law.ts nameYieldDM), carried into the fight from the game.
+    ...(s.nameDM ? [{ label: s.nameDM > 0 ? "our name for letting crews go" : "our name for violence", dm: s.nameDM }] : []),
+  ];
+}
+
 /** A merchant runs from the first shot (or a demand refused): said once. */
 function run(s: CombatState, text: string): void {
   if (s.fleeing) return;
@@ -149,8 +164,24 @@ export const MERCHANT: PirateMind = {
   review(s) {
     if (s.outcome) return;
     const sh = s.ships.pirate, mine = thrustNow(s, "pirate"), ours = thrustNow(s, "player");
-    const caught = bandIndex(s.range) <= bandIndex("close") && mine < ours && !armed(sh);
-    if (mine === 0 || sh.hull < sh.hullMax * 0.75 || (sh.hull < sh.hullMax && !armed(sh)) || caught) {
+    const beaten = () => {
+      const m = thrustNow(s, "pirate"), caught = bandIndex(s.range) <= bandIndex("close") && m < ours && !armed(sh);
+      return m === 0 || sh.hull < sh.hullMax * 0.75 || (sh.hull < sh.hullMax && !armed(sh)) || caught;
+    };
+    // What she'd yield to with her power back. Dead or dark only from an ion drain, she decides each new ion hit whether
+    // to yield or ride it out (the user's, 9 December 2026): the drain passes in a round or so.
+    // Her DMs are as with her power back (her guns count): the drain itself is the DM+2.
+    const drain = sh.ionDrain;
+    sh.ionDrain = 0;
+    const really = beaten(), dms = yieldDMs(s);
+    sh.ionDrain = drain;
+    if (!really && drain && beaten() && (sh.ionHits ?? 0) > (sh.ionAsked ?? 0)) {
+      sh.ionAsked = sh.ionHits;
+      const r = check(s, "her captain", "Yield? (8+)", [...dms, { label: "her power drained", dm: 2 }], 8);
+      if (r.effect! >= 0) { say(s, "pirate", `Her power gone, the ${sh.name} signals that she yields.`, r, "end"); s.outcome = "yielded"; return; }
+      say(s, "pirate", `The ${sh.name} rides out the ion surge, waiting for her power to come back.`, r, "move");
+    }
+    if (really) {
       say(s, "pirate", `The ${sh.name} cuts her drive and signals that she yields.`, undefined, "end");
       s.outcome = "yielded";
       return;
@@ -162,17 +193,8 @@ export const MERCHANT: PirateMind = {
   },
 
   answer(s) {
-    const me = s.ships.player, sh = s.ships.pirate;
-    const ourGuns = guns(me), theirs = guns(sh), band = bandIndex(s.range);
-    const r = check(s, "her captain", "Heave to? (8+ yields)", [
-      { label: "she's unarmed, we're not", dm: ourGuns > 0 && theirs === 0 ? 2 : 0 },
-      { label: band <= bandIndex("short") ? "within Short range" : band >= bandIndex("long") ? "Long range or more" : "range", dm: band <= bandIndex("short") ? 2 : band >= bandIndex("long") ? -2 : 0 },
-      { label: "we outgun her two to one", dm: theirs > 0 && ourGuns >= 2 * theirs ? 1 : 0 },
-      { label: "her drive is the better", dm: thrustNow(s, "pirate") > thrustNow(s, "player") ? -2 : 0 },
-      { label: "we're unarmed", dm: ourGuns === 0 ? -4 : 0 },
-      // Our name as pirates (law.ts nameYieldDM), carried into the fight from the game.
-      ...(s.nameDM ? [{ label: s.nameDM > 0 ? "our name for letting crews go" : "our name for violence", dm: s.nameDM }] : []),
-    ], 8);
+    const sh = s.ships.pirate;
+    const r = check(s, "her captain", "Heave to? (8+ yields)", yieldDMs(s), 8);
     if (r.effect! >= 0) { say(s, "pirate", `"Don't shoot. We're cutting our drive." The ${sh.name} heaves to.`, r, "end"); return true; }
     say(s, "pirate", "No answer, then her drive lights: she runs, calling for help on every channel.", r, "move");
     s.fleeing = true;

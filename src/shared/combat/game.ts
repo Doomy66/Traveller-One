@@ -458,7 +458,8 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   const lawLost = (foe.id === "patrol" || foe.id === "hunters") ? [...(c.fallen ?? []).map((f) => asDisabled(f.outcome)), o].filter((x) => x === "pirates destroyed" || x === "pirates disabled").length : 0;
   if (lawLost && c.law?.auth) {
     const auth = c.law.auth, law = lawNow({ ...g, ship }, auth), was = law.beaten ?? 0, beaten = was + lawLost;
-    ship = withLaw({ ...g, ship }, auth, { ...law, beaten }).ship;
+    // Dated, for it to wear off (law.ts beatenNow): 1 every 2D months from the last of theirs beaten.
+    ship = withLaw({ ...g, ship }, auth, { ...law, beaten, beatenOn: g.date }).ship;
     const crossed = (n: number) => was < n && beaten >= n;
     lines.push(crossed(5) ? "The law has lost five ships to us: a light cruiser is coming."
       : crossed(3) ? "The law has lost three ships to us: frigates and battle cruisers will be next."

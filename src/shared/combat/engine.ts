@@ -479,8 +479,24 @@ function ionPower(sh: CombatShip): { drive: number; weapons: number } | null {
   return { drive, weapons: sh.power.rest > 0 ? Math.max(0, Math.min(1, spare / sh.power.rest)) : 1 };
 }
 
-/** Thrust a ship has now: less for a damaged drive or power plant, or power drained by an ion hit; more for an overloaded drive. */
-export function thrustNow(s: CombatState, side: Side): number {
+/**
+ * An ion hit's drain on a ship, lasting to the end of round `until`. Each hit's drain is kept apart and wears off on its
+ * own (High Guard p30: until she has taken her next actions); before, they were added up and cleared only when the
+ * last ended, so a ship hit every round stayed dark for good (the user's, 9 December 2026).
+ */
+function drainIon(sh: CombatShip, drain: number, until: number): void {
+  const ions = [...(sh.ions ?? (sh.ionDrain ? [{ drain: sh.ionDrain, until: sh.ionUntil ?? 0 }] : [])), { drain, until }];
+  sh.ions = ions;
+  sh.ionDrain = ions.reduce((t, d) => t + d.drain, 0);
+  sh.ionUntil = Math.max(...ions.map((d) => d.until));
+  sh.ionHits = (sh.ionHits ?? 0) + 1;
+}
+
+/**
+ * Thrust a ship has now: less for a damaged drive or power plant, or power drained by an ion hit (unless `ion` is
+ * false: what she'd have with her power back); more for an overloaded drive.
+ */
+export function thrustNow(s: CombatState, side: Side, ion = true): number {
   const sh = s.ships[side], m = sh.crits.mdrive ?? 0, p = sh.crits.power ?? 0;
   if (m >= 5 || p >= 4) return 0;
   // Held in a tractor beam: no Thrust of its own to spend (High Guard p34).
@@ -489,8 +505,8 @@ export function thrustNow(s: CombatState, side: Side): number {
   const globe = sh.globe?.flicker ?? 0;
   if (globe >= 6) return 0;
   const t = Math.max(0, sh.thrust - Math.max(0, Math.min(3, m - 1)) - globe) + s.overload[side].thrust;
-  const ion = ionPower(sh);
-  return ion ? Math.min(t, ion.drive) : t;
+  const drained = ion ? ionPower(sh) : null;
+  return drained ? Math.min(t, drained.drive) : t;
 }
 
 /** DM-1 to everything a ship's crew do for every 10% of its hull lost to radiation weapons (40% shielded): High Guard p31. */
@@ -1180,9 +1196,17 @@ function sideTick(s: CombatState, side: Side, length: number): void {
   {
     // An ion drain wears off once its round is done (High Guard p30).
     const sh0 = s.ships[side];
-    if (sh0.ionDrain && (sh0.ionUntil ?? 0) <= s.round) {
-      delete sh0.ionDrain; delete sh0.ionUntil;
-      say(s, side, `${side === "player" ? "Our" : "Their"} power comes back as the ion surge clears.`);
+    if (sh0.ionDrain) {
+      const all = sh0.ions ?? [{ drain: sh0.ionDrain, until: sh0.ionUntil ?? 0 }], live = all.filter((d) => d.until > s.round);
+      if (!live.length) {
+        delete sh0.ionDrain; delete sh0.ionUntil; delete sh0.ions;
+        say(s, side, `${side === "player" ? "Our" : "Their"} power comes back as the ion surge clears.`);
+      } else if (live.length < all.length) {
+        sh0.ions = live;
+        sh0.ionDrain = live.reduce((t, d) => t + d.drain, 0);
+        sh0.ionUntil = Math.max(...live.map((d) => d.until));
+        say(s, side, `Some of ${side === "player" ? "our" : "their"} power comes back as an ion surge clears: ${sh0.ionDrain} still drained.`);
+      }
     }
     // An overloaded drive gives its Thrust in the round after the check (Core p171).
     const o = s.overload[side];
@@ -1330,8 +1354,7 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
     // actions (the end of next round, here), or for D3 rounds on an Effect of 6+.
     const drain = (sum(dice) + extra + r.effect!) * g.multiple;
     const rounds = r.effect! >= 6 ? Math.ceil(d6(s) / 2) : 1;
-    target.ionDrain = (target.ionDrain ?? 0) + drain;
-    target.ionUntil = Math.max(target.ionUntil ?? 0, s.round + rounds);
+    drainIon(target, drain, s.round + rounds);
     const left = ionPower(target);
     const dark = left ? target.mounts.length - Math.round(left.weapons * target.mounts.length) : 0;
     say(s, side, `${side === "player" ? "Our" : "Their"} ion cannon hits: ${drain} Power drained${target.power ? ` of ${Math.round(target.power.available)}` : ""}${rounds > 1 ? `, for ${rounds} rounds` : ""}.${left ? ` ${tgt === "player" ? "Our" : "Their"} ${left.drive <= 0 ? "drive goes dead" : left.drive < target.thrust ? `drive drops to Thrust ${left.drive}` : "drive holds"}${dark >= target.mounts.length ? " and the guns go dark" : dark ? `, and ${dark} of ${target.mounts.length} mounts lose power` : ""}.` : ""}`, r, "hit");
@@ -1570,8 +1593,7 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
   if (w.ion) {
     const drain = sum(roll(s, w.ion.dice)) * w.ion.times * r.effect!, rounds = r.effect! >= 6 ? Math.ceil(d6(s) / 2) : 1;
     if (absorbed(s, tgt, drain, "the ion warheads")) return;
-    target.ionDrain = (target.ionDrain ?? 0) + drain;
-    target.ionUntil = Math.max(target.ionUntil ?? 0, s.round + rounds);
+    drainIon(target, drain, s.round + rounds);
     say(s, v.from, `The ion warheads burst: ${drain} Power drained, for ${rounds} round${rounds === 1 ? "" : "s"}.`, r, "hit");
     return;
   }

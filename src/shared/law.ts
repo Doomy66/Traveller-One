@@ -115,6 +115,8 @@ export interface Law {
   lastAttack?: { at: string; date: string };
   /** The law's own ships we've destroyed or disabled (patrols, hunters): each brings heavier ones (lawShips). */
   beaten?: number;
+  /** When the last of them was beaten, or the count last fell (beatenNow): it falls 1 every 2D months from there. */
+  beatenOn?: string;
   /**
    * The world government's answer to a named attack (Companion p144, worldResponse): the world (hex, name, Law
    * Level), how far its extradition request reaches (parsecs), any bounty on the crew and agents sent, and until when
@@ -144,6 +146,31 @@ function rng(...parts: (string | number)[]): () => number {
 const d6 = (r: () => number) => Math.floor(r() * 6) + 1;
 const d3 = (r: () => number) => Math.floor(r() * 3) + 1;
 
+/**
+ * The law's ships beaten as the count stands on a day (house rule, the user's, 9 December 2026): it falls by 1 every
+ * 2D months (of 28 days) without another of theirs beaten, as the PRI runs down by weeks (p71), so a fight years ago
+ * doesn't bring a cruiser now. A count kept before it was dated runs from the last attack in their space. With the
+ * day it next falls.
+ */
+function beatenNow(l: Law, date: string): { beaten: number; on?: string; next?: string } {
+  let beaten = l.beaten ?? 0;
+  if (!beaten) return { beaten: 0 };
+  const from = l.beatenOn ?? l.lastAttack?.date ?? l.since ?? date, today = dayOf(date);
+  let on = from;
+  for (let k = 0; ; k++) {
+    const r = rng(from, k, "beaten"), next = addDays(on, (d6(r) + d6(r)) * MONTH);
+    if (dayOf(next) > today) return { beaten, on, next };
+    on = next;
+    if (--beaten === 0) return { beaten: 0 };
+  }
+}
+
+/** When the law's count of its ships beaten next falls by 1, if it has any. */
+export function beatenFalls(g: GameState, id: string): string | undefined {
+  const l = stored(g, id);
+  return l ? beatenNow(l, g.date).next : undefined;
+}
+
 /** One authority's law as it stands on the game's date: PRI run down, lapsed notices and hunters gone. */
 export function lawNow(g: GameState, auth: Authority | string): Law {
   const l = stored(g, typeof auth === "string" ? auth : auth.id);
@@ -164,7 +191,7 @@ export function lawNow(g: GameState, auth: Authority | string): Law {
     ...(l.bounty ? { bounty: l.bounty } : {}),
     ...(l.hunters?.some((h) => live(h.until)) ? { hunters: l.hunters.filter((h) => live(h.until)) } : {}),
     ...(l.lastAttack ? { lastAttack: l.lastAttack } : {}),
-    ...(l.beaten ? { beaten: l.beaten } : {}),
+    ...((() => { const b = beatenNow(l, g.date); return b.beaten ? { beaten: b.beaten, beatenOn: b.on } : {}; })()),
     ...(l.wanted && live(l.wanted.until) ? { wanted: l.wanted } : {}),
     ...(l.offences?.some((o) => live(o.until)) ? { offences: l.offences.filter((o) => live(o.until)) } : {}),
     ...(l.pardons?.length ? { pardons: l.pardons } : {}),

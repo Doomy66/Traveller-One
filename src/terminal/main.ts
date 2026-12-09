@@ -24,7 +24,7 @@ import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from
 import { addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
 import { openWaitPicker } from "../shared/waituntil";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
-import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, poolKey, weekOf, readPool, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
+import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
 import { askingRound, handSearch, handsHere, lookForHand } from "../shared/hands";
 import { EXPERT_SKILLS, EXPERT_LEVELS, canRunExperts, expertsOwned, expertsRunning, expertOffers, buyExpert, expertDoes } from "../shared/expert";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
@@ -40,7 +40,7 @@ import { hostileFor, foeOf, type FoeId } from "../shared/combat/foes";
 import { startPirates, startAttack, startTraining, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart, type Training } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance, lootPrize } from "../shared/combat/game";
-import { reportAttack, piracySeverity, lawNow, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
+import { reportAttack, piracySeverity, lawNow, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { siteHere, planMining, miningTask, mineBlock, surveyRoll, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET, type Site } from "../shared/prospect";
 import { kitOf, sitesOnMap, sitePilotHtml, beltPilotHtml, beltConsoleHtml, beltMainHtml, dronesHtml, sitePlace } from "./prospectview";
@@ -91,7 +91,7 @@ import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, job
 import { missionViews, baseMark } from "./missionview";
 import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, lateNavyTick, springBait, springRival, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn,
-  missionWorlds, goalsOf, nobodyAboard, lostShipJob, rescuePlea, scuttleWanted, scuttleHer } from "../shared/missionplay";
+  missionWorlds, goalsOf, nobodyAboard, lostShipJob, rescuePlea, scuttleWanted, scuttleHer, reportOutlook } from "../shared/missionplay";
 import { targetAt, hourNow, betweenRel } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
@@ -425,14 +425,23 @@ function startFight(g: GameState, extra: number, how: PirateStart = {}): GameSta
     ...(here ? { law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u!) } } : {}), ...how });
 }
 
-/** Why we can't pick a fight with a contact now, if we can't. */
+/** A mission's own contact (missionplay.ts). */
+const missionContact = (g: GameState, c: Contact) => !!c.job && !!jobOfContact(g, c.id);
+
+/**
+ * Nearest first, by the km shown; at the same range a mission's own ship first (ships alongside one another: the
+ * user's, 9 December 2026, a data packet's courier listed under two pinnaces on the same spot, and the pinnaces hailed).
+ */
+const byRange = (g: GameState) => (a: { c: Contact; km: number }, b: { c: Contact; km: number }) =>
+  Math.round(a.km) - Math.round(b.km) || Number(missionContact(g, b.c)) - Number(missionContact(g, a.c)) || a.km - b.km;
+
 /**
  * A contact's colour on the Piloting map and the Sensors plot: unidentified red, the law blue, one our letter of
  * marque covers green (marque.ts coverOf), the rest pale.
  */
 function contactColour(g: GameState, u: Universe, here: World, c: Contact, known: boolean): string {
   // A mission's own contact (missionplay.ts): always in the mission colour, so it can be told from innocent traffic.
-  if (c.job && jobOfContact(g, c.id)) return MISSION_COLOUR;
+  if (missionContact(g, c)) return MISSION_COLOUR;
   return !known ? "#ff8a7a" : coverOf(g, u, here, c) ? "#7dff8a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff";
 }
 
@@ -443,6 +452,7 @@ function missionKey(g: GameState): string {
     return [p.id, m.rescue?.sweeps, m.rescue?.found?.h, m.rescue?.crewed?.length, m.target?.taken, m.target?.destroyed, at?.stop, at?.inJump].join(","); }).join(";");
 }
 
+/** Why we can't pick a fight with a contact now, if we can't. */
 function attackBlocked(g: GameState, c: Contact, km: number): string | null {
   if (g.ship.jump) return "In Jump Space";
   if (g.ship.combat) return "Already in a fight";
@@ -530,8 +540,8 @@ function escortTrip(tg: Target, h0: number, off: Vec, to?: Vec): Trip {
 /** Keeping station a kilometre off a lost ship we're to work on: the chase ends and we stop beside her (she is adrift). */
 function stopBeside(g: GameState): GameState {
   if (!g.ship.trip?.escort || !g.ship.chase || !g.ship.target?.id.endsWith("|w")) return g;
-  const s = stopHere(g), { chase: _c, target: tg, ...ship } = s.ship;
-  return { ...s, ship: { ...ship, log: chaseLog(s, `Stopped beside the ${tg!.name}, a kilometre off.`) } };
+  const km = Math.hypot(...g.ship.chase.off), s = stopHere(g), { chase: _c, target: tg, ...ship } = s.ship;
+  return { ...s, ship: { ...ship, log: chaseLog(s, `Stopped beside the ${tg!.name}, ${km <= CLOSE_KM * 1.5 ? "a kilometre" : `${Math.round(km).toLocaleString()} km`} off.`) } };
 }
 
 /** A mission's own ship picked on Piloting or Sensors (missionplay.ts): what can be done with her there, and her mission on Contacts. */
@@ -539,7 +549,7 @@ function missionShipHtml(g: GameState, c: Contact): string {
   const j = c.job ? jobOfContact(g, c.id) : undefined;
   if (!j) return "";
   const lost = c.id.slice(`m|${j.id}|`.length).split("|")[0] === "w", r = j.mission.rescue;
-  const acts = lost ? missionViews({ g, crew, esc, place: (_at, name) => esc(name), onRoute: () => false }).herActs(j) : "";
+  const acts = lost ? missionViews({ g, crew, esc, place: (_at, name) => esc(name), onRoute: () => false, herKm: (p) => herKm(g, p) }).herActs(j) : "";
   const fix = lost && r?.found && !r.crewed && (r.faults ?? []).some((f) => !f.destroyed)
     ? ` Her damage is repaired from <button type="button" class="link" data-goto="engineering">Engineering</button>.` : "";
   return `<h3>${esc(j.who)}'s mission</h3>${acts}<p class="m">The mission in full: <button type="button" class="link" data-mopen="${esc(j.id)}">Comms, Contacts</button>.${fix}</p>`;
@@ -547,10 +557,11 @@ function missionShipHtml(g: GameState, c: Contact): string {
 
 /** The buttons missionShipHtml draws. */
 function wireMissionShip(root: HTMLElement): void {
-  for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-takecrew], button[data-takecargo], button[data-crewher], button[data-mopen], button[data-goto]")) b.addEventListener("click", () => {
+  for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-takecrew], button[data-takecargo], button[data-crewher], button[data-mopen], button[data-goto], button[data-herintercept]")) b.addEventListener("click", () => {
     if (b.disabled) return;
     const d = b.dataset, g0 = game!;
-    if (d.takecrew) writeGame(takeHerCrew(stopBeside(g0), crew, d.takecrew));
+    if (d.herintercept) { const r = interceptHer(g0, d.herintercept); if (typeof r === "string") showMessage(r); else writeGame(r); }
+    else if (d.takecrew) writeGame(takeHerCrew(stopBeside(g0), crew, d.takecrew));
     else if (d.takecargo) writeGame(takeHerCargo(stopBeside(g0), d.takecargo));
     else if (d.crewher) {
       const party = prizeCrewFrom(crew);
@@ -618,7 +629,7 @@ const chaseTick = () => {
     const km = Math.hypot(...((): Vec => { const her = trackState(tg.track, hr), us = pathState({ ...ch.path!, t0: 0 }, ch.hours!, ch.rangeAt!).p; return her ? [us[0] - her.p[0], us[1] - her.p[1]] : [0, 0]; })());
     next = setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "to-meet" }, log: chaseLog(g, `${known ? who : "The ship we're chasing"} is within range, ${Math.round(km).toLocaleString()} km: closing to keep station beside her. Hail her at Sensors.`) } }, trip);
   } else if (ch.stage === "to-meet") {
-    next = setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "alongside" }, log: chaseLog(g, `Alongside ${her}, keeping station ${Math.round(Math.hypot(...ch.off)).toLocaleString()} km off. Close in from Piloting, or hail her at Sensors.`) } }, escortTrip(tg, hr, ch.off));
+    next = setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "alongside" }, log: chaseLog(g, `Alongside ${her}, keeping station ${Math.round(Math.hypot(...ch.off)).toLocaleString()} km off. Close in (Sensors or Piloting), or hail her at Sensors.`) } }, escortTrip(tg, hr, ch.off));
   } else if (ch.stage === "closing") {
     // Closed in: a kilometre off, or (she got nervous) part of the way, where she hails us.
     next = setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: ch.hail ? "hailed" : "close" }, log: chaseLog(g, ch.hail ? `${who} hails us as we close: ${ch.hail}` : `Closed in on ${her}, a kilometre off.`) } }, escortTrip(tg, hr, ch.off));
@@ -666,6 +677,151 @@ function closeIn(g: GameState, answered = false): GameState {
   const { hr } = nowSystem(g);
   const moved = newCourse(g, escortTrip(tg, hr, ch.off, to));
   return { ...moved, ship: { ...moved.ship, chase: { ...ch, stage: "closing", off: to, ...(hail ? { hail } : {}) }, log: chaseLog(moved, `Closing in on the ${tg.name}.`) } };
+}
+
+/** A ship in the traffic here now, by id. */
+function contactNow(g: GameState, id: string): Contact | undefined {
+  const u = universe;
+  if (!u || g.ship.jump) return undefined;
+  const { bodies } = nowSystem(g);
+  return contactsIn(u, hereOf(u, g), bodies, now(g), dayOf).find((c) => c.id === id);
+}
+
+/** How far a lost ship found on a search is from ours now, km (missionplay.ts besideBlock); undefined if she isn't here. */
+function herKm(g: GameState, p: Patron): number | undefined {
+  const u = universe;
+  if (!u || g.ship.jump || p.mission.rescue?.at !== g.at) return undefined;
+  const { system, bodies, hr } = nowSystem(g);
+  const c = contactsIn(u, hereOf(u, g), bodies, now(g), dayOf).find((x) => x.id === `m|${p.id}|w`);
+  if (!c) return undefined;
+  const t = g.ship.trip, us = t ? tripPosition(t, progress(t), system, bodies) : shipPlace(g.ship.loc, system, bodies);
+  return kmBetween(us, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
+}
+
+/** A lost ship found on a search, too far off to work on: targeted and intercepted in one (missionplay.ts besideBlock). */
+function interceptHer(g: GameState, pid: string): GameState | string {
+  if (g.ship.combat) return "In a fight";
+  const c = contactNow(g, `m|${pid}|w`);
+  if (!c) return "She is no longer in the traffic";
+  const blocked = chaseBlocked(g);
+  if (blocked) return blocked;
+  const { system, bodies, hr } = nowSystem(g);
+  const t = targetShip(g, c, system, bodies, hr), r = chaseTarget(t);
+  if (typeof r === "string") return r;
+  return { ...r, ship: { ...r.ship, log: chaseLog(r, `Set an intercept on the ${c.name}: beside her in ${travelLabel(r.ship.chase!.hours!)}.`) } };
+}
+
+/** Why the ship can't set off after another now, or null (the chase controls). */
+function chaseBlocked(g: GameState): string | null {
+  const t = g.ship.trip, loc = g.ship.loc;
+  return g.ship.combat ? "In a fight: the ship manoeuvres at Sensors"
+    : g.ship.court && !t ? "The court must be heard first"
+    : !t && holdsShip(g) ? `Busy: ${busyText(g)}`
+    : t && t.km < LOCAL_KM && !t.escort && !t.path ? "Docking or landing: wait until it's done"
+    : !t && (loc.mode === "docked" || loc.mode === "landed") ? "From a berth: lift off or undock first"
+    : null;
+}
+
+/**
+ * The chase controls for a ship, on Piloting and on Sensors alike (the user's, 9 December 2026: dealing with a ship
+ * meant going back and forth between the two): target her; then intercept, close in, break off or drop her.
+ */
+function chaseHtml(g: GameState, c: Contact): string {
+  const tg = g.ship.target, isTarget = tg?.id === c.id && tg.at === g.at;
+  if (!isTarget) return `<button type="button" class="act" data-target="${esc(c.id)}">Target her</button>
+    <p class="m">Her course from now on is fixed: she stays in our list, where she is, until she docks, lands or jumps out, or we drop her or set another course.</p>`;
+  const { system, bodies, hr } = nowSystem(g);
+  const when = (h: number) => whenOf(later(now(g), Math.max(0, h - hr)));
+  const ch = g.ship.chase, end = tg!.track.end, stage = ch?.stage;
+  const ends = end.kind === "jump" ? `She jumps out at the limit ${when(end.at)}.` : end.kind === "dock" ? `She docks at ${esc(end.where ?? "the highport")} ${when(end.at)}.`
+    : end.kind === "land" ? `She lands ${when(end.at)}.` : "She stays where she is.";
+  let act = "";
+  if (!ch) {
+    const blocked = chaseBlocked(g), us = ourState(g, system, bodies, tg!.track.frame), ic = blocked ? null : intercept(tg!.track, hr, us.p, us.v);
+    const cant = blocked ?? (ic && "why" in ic ? ic.why : null);
+    act = cant ? `<button type="button" class="act" disabled title="${esc(cant)}">No intercept possible</button><p class="loss">${esc(cant)}.</p>`
+      : `<button type="button" class="act" data-intercept="1">Intercept · ${travelLabel((ic as { hours: number }).hours)}</button>
+         <p class="m">${(ic as { rangeAt: number }).rangeAt > 0 ? `Within range (${CHASE_RANGE_KM.toLocaleString()} km) ${when(hr + (ic as { rangeAt: number }).rangeAt)}: a time skip stops there. ` : ""}Beside her, matching her course, ${when(hr + (ic as { hours: number }).hours)}.</p>`;
+  } else if (stage === "to-range") act = `<p>Intercepting: within range ${when((ch.start ?? hr) + (ch.rangeAt ?? 0))} (a time skip stops there), beside her ${when((ch.start ?? hr) + (ch.hours ?? 0))}.</p>`;
+  else if (stage === "to-meet") act = `<p>Within range, closing to keep station beside her: there ${when((ch.start ?? hr) + (ch.hours ?? 0))}.</p>`;
+  else if (stage === "alongside") act = `<p>Keeping station on her, ${kmLabel(Math.hypot(...ch.off))} off.</p>
+    <button type="button" class="act" data-closein="1">Close in · ${travelLabel(closeHours(Math.hypot(...ch.off)))}</button>
+    <p class="m">To a kilometre off. She may not like it, and hail us.</p>`;
+  else if (stage === "closing") act = `<p>Closing in on her.</p>`;
+  else if (stage === "close") act = `<p>A kilometre off her, keeping station.</p>`;
+  else if (stage === "hailed") act = `<p>She has hailed us: answer above.</p>`;
+  return `${act}<p class="m">${ends}</p>
+    ${ch ? `<button type="button" class="small" data-chaseoff="1">Break off the chase</button>` : `<button type="button" class="small" data-targetdrop="1">Drop the target</button>`}
+    <p class="m">Setting any other course gives her up too.</p>`;
+}
+
+/** She hailed us as we closed in: our answer, on Piloting and Sensors alike. */
+function hailHtml(g: GameState): string {
+  const ch = g.ship.chase, tg = g.ship.target;
+  if (ch?.stage !== "hailed" || !tg) return "";
+  // A lost ship found (missionplay.ts): her crew want rescuing, not an encounter.
+  if (lostShipJob(g, tg.id)) return `<div class="event"><p class="world"><b>The ${esc(tg.name)} hails us</b></p><p>${esc(ch.hail ?? "")}</p>
+    <button type="button" class="act" data-answer="help">We're here to help · close in</button>
+    <p class="m">To a kilometre off her. Then take her crew or cargo aboard, or put a prize crew aboard to bring her in.</p></div>`;
+  return `<div class="event"><p class="world"><b>The ${esc(tg.name)} hails us</b></p><p>${esc(ch.hail ?? "")}</p>
+    <button type="button" class="small" data-answer="letgo">Let her go</button> <button type="button" class="act" data-answer="encounter">Begin the encounter</button>
+    <p class="m">Letting her go ends the chase here. The encounter is at Sensors: hail her, demand she heave to, or open fire.</p></div>`;
+}
+
+/**
+ * The buttons chaseHtml and hailHtml draw. `after` redraws the panel; `onIntercept` follows an intercept just set
+ * (Piloting frames the course); `onEncounter` follows our choosing the encounter (Piloting goes to Sensors).
+ */
+function wireChase(root: HTMLElement, after: () => void, onIntercept?: (g: GameState) => void, onEncounter?: () => void): void {
+  const act = (f: (g: GameState) => GameState | string) => {
+    if (game!.ship.combat) return;
+    const r = f(game!);
+    if (typeof r === "string") { showMessage(r); return; }
+    writeGame(r);
+    after();
+  };
+  const on = (sel: string, f: (b: HTMLButtonElement) => void) => { for (const b of root.querySelectorAll<HTMLButtonElement>(sel)) b.addEventListener("click", () => { if (!b.disabled) f(b); }); };
+  on("button[data-target]", (b) => act((g) => {
+    const c = contactNow(g, b.dataset.target!);
+    if (!c || !universe) return "That ship is no longer in the traffic";
+    const { system, bodies, hr } = nowSystem(g);
+    const next = targetShip(g, c, system, bodies, hr);
+    const who = identified(c, g, crew) ? `the ${c.kind} ${c.name}` : "an unidentified ship";
+    return { ...next, ship: { ...next.ship, log: chaseLog(next, `Targeted ${who}: her course is plotted, and she's in our list until she docks, lands or jumps.`) } };
+  }));
+  on("button[data-intercept]", () => act((g) => {
+    const r = chaseTarget(g);
+    if (typeof r === "string") return r;
+    onIntercept?.(r);
+    return { ...r, ship: { ...r.ship, log: chaseLog(r, `Set an intercept on the ${r.ship.target!.name}: beside her in ${travelLabel(r.ship.chase!.hours!)}.`) } };
+  }));
+  on("button[data-closein]", () => act((g) => closeIn(g)));
+  on("button[data-chaseoff]", () => act((g) => {
+    const s = g.ship.trip && (g.ship.trip.path || g.ship.trip.escort) ? stopHere(g) : g;
+    const { chase: _c, target: tg, ...ship } = s.ship;
+    return { ...s, ship: { ...ship, log: chaseLog(s, `Broke off the chase${tg ? ` of the ${tg.name}` : ""}.`) } };
+  }));
+  on("button[data-targetdrop]", () => act((g) => {
+    const s = g.ship.trip && (g.ship.trip.path || g.ship.trip.escort) ? stopHere(g) : g;
+    const { chase: _c, target: _t, ...ship } = s.ship;
+    return { ...s, ship };
+  }));
+  on("button[data-answer]", (b) => {
+    const how = b.dataset.answer;
+    if (how === "help") act((g) => closeIn({ ...g, ship: { ...g.ship, log: chaseLog(g, `Answered the ${g.ship.target?.name ?? "ship"}: we're here to help.`) } }, true));
+    else if (how === "letgo") act((g) => {
+      const s = g.ship.trip ? stopHere(g) : g, name = g.ship.target?.name ?? "ship";
+      const { chase: _c, target: _t, ...ship } = s.ship;
+      return { ...s, ship: { ...ship, log: chaseLog(s, `We let the ${name} go.`) } };
+    });
+    else if (how === "encounter") {
+      const g = game!, tg = g.ship.target, ch = g.ship.chase;
+      if (!tg || !ch) return;
+      writeGame({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "close" } } });
+      gunTarget = tg.id;
+      if (onEncounter) onEncounter(); else after();
+    }
+  });
 }
 
 /** The heavier ships the law sends once its usual ones have been beaten (law.ts lawShips), for a fight's start. */
@@ -1553,41 +1709,7 @@ function piloting(): () => void {
     const hr = trafficHour(now(gNow), dayOf);
     const known = identified(c, gNow, crew);
     const km = kmBetween(shipNow(), contactPosition(c, (l) => positionOf(l, system, bodies), hr));
-    const when = (h: number) => whenOf(later(now(gNow), Math.max(0, h - hr)));
-    const tNow = gNow.ship.trip, ch = isTarget ? gNow.ship.chase : undefined;
-    const blocked = gNow.ship.combat ? "In a fight: the ship manoeuvres at Sensors"
-      : gNow.ship.court && !tNow ? "The court must be heard first"
-      : !tNow && holdsShip(gNow) ? `Busy: ${busyText(gNow)}`
-      : tNow && tNow.km < LOCAL_KM && !tNow.escort && !tNow.path ? "Docking or landing: wait until it's done"
-      : !tNow && (loc.mode === "docked" || loc.mode === "landed") ? "From a berth: lift off or undock first"
-      : null;
-    let act = "";
-    if (!isTarget) {
-      act = `<button type="button" class="act" data-target="${esc(id)}">Target her</button>
-        <p class="m">Her course from now on is fixed: she stays in our list, where she is, until she docks, lands or jumps out, or we drop her or set another course.</p>`;
-    } else {
-      const end = tg!.track.end;
-      const ends = end.kind === "jump" ? `She jumps out at the limit ${when(end.at)}.` : end.kind === "dock" ? `She docks at ${esc(end.where ?? "the highport")} ${when(end.at)}.`
-        : end.kind === "land" ? `She lands ${when(end.at)}.` : "She stays where she is.";
-      const stage = ch?.stage;
-      if (!ch) {
-        const us = ourState(gNow, system, bodies, tg!.track.frame), ic = blocked ? null : intercept(tg!.track, hr, us.p, us.v);
-        const cant = blocked ?? (ic && "why" in ic ? ic.why : null);
-        act = cant ? `<button type="button" class="act" disabled title="${esc(cant)}">No intercept possible</button><p class="loss">${esc(cant)}.</p>`
-          : `<button type="button" class="act" data-intercept="1">Intercept · ${travelLabel((ic as { hours: number }).hours)}</button>
-             <p class="m">${(ic as { rangeAt: number }).rangeAt > 0 ? `Within range (${CHASE_RANGE_KM.toLocaleString()} km) ${when(hr + (ic as { rangeAt: number }).rangeAt)}: a time skip stops there. ` : ""}Beside her, matching her course, ${when(hr + (ic as { hours: number }).hours)}.</p>`;
-      } else if (stage === "to-range") act = `<p>Intercepting: within range ${when((ch.start ?? hr) + (ch.rangeAt ?? 0))} (a time skip stops there), beside her ${when((ch.start ?? hr) + (ch.hours ?? 0))}.</p>`;
-      else if (stage === "to-meet") act = `<p>Within range, closing to keep station beside her: there ${when((ch.start ?? hr) + (ch.hours ?? 0))}. Hail her at Sensors.</p>`;
-      else if (stage === "alongside") act = `<p>Keeping station on her, ${kmLabel(Math.hypot(...ch.off))} off.</p>
-        <button type="button" class="act" id="close-in">Close in · ${travelLabel(closeHours(Math.hypot(...ch.off)))}</button>
-        <p class="m">To a kilometre off. She may not like it, and hail us.</p>`;
-      else if (stage === "closing") act = `<p>Closing in on her.</p>`;
-      else if (stage === "close") act = lostShipJob(gNow, tg!.id) ? `<p>A kilometre off her, keeping station.</p>` : `<p>A kilometre off her, keeping station. Hail her, or worse, at Sensors.</p>`;
-      else if (stage === "hailed") act = `<p>She has hailed us: answer above.</p>`;
-      act += `<p class="m">${ends}</p>
-        ${ch ? `<button type="button" class="small" id="chase-off">Break off the chase</button>` : `<button type="button" class="small" id="target-drop">Drop the target</button>`}
-        <p class="m">Setting any other course gives her up too.</p>`;
-    }
+    const act = chaseHtml(gNow, c);
     return `<p class="world"><b>${known ? esc(c.name) : "Unidentified ship"}</b>${known ? ` <span class="m">${esc(c.kind)}, ${c.tons} t</span>` : ""}${isTarget ? ` <span class="m">targeted</span>` : ""}</p>
       <dl><dt>From ship</dt><dd>${kmLabel(km)} <span class="m">${rangeBand(km)}</span></dd>
         <dt>Doing</dt><dd>${known ? esc(c.mission) : "unknown"}</dd>
@@ -1596,26 +1718,13 @@ function piloting(): () => void {
       ${act}${missionShipHtml(gNow, c)}`;
   };
 
-  /** She hailed us as we closed in: our answer, wherever the map is looking. */
-  const hailHtml = (): string => {
-    const gNow = game!, ch = gNow.ship.chase, tg = gNow.ship.target;
-    if (ch?.stage !== "hailed" || !tg) return "";
-    // A lost ship found (missionplay.ts): her crew want rescuing, not an encounter.
-    if (lostShipJob(gNow, tg.id)) return `<div class="event"><p class="world"><b>The ${esc(tg.name)} hails us</b></p><p>${esc(ch.hail ?? "")}</p>
-      <button type="button" class="act" id="hail-help">We're here to help · close in</button>
-      <p class="m">To a kilometre off her. Then take her crew or cargo aboard, or put a prize crew aboard to bring her in, from here or at Sensors.</p></div>`;
-    return `<div class="event"><p class="world"><b>The ${esc(tg.name)} hails us</b></p><p>${esc(ch.hail ?? "")}</p>
-      <button type="button" class="small" id="hail-letgo">Let her go</button> <button type="button" class="act" id="hail-encounter">Begin the encounter</button>
-      <p class="m">Letting her go ends the chase here. The encounter is at Sensors: hail her, demand she heave to, or open fire.</p></div>`;
-  };
-
   const render = (sel: Body | null) => {
     const picked = sel ? bodyInfo(sel) : pilotContact ? contactInfo(pilotContact) : null;
     side.innerHTML = `
       <h2>Piloting</h2>
       ${atStation("piloting")}
-      ${hailHtml()}
-      ${game!.ship.chase && game!.ship.target ? `<p>Chasing the ${esc(game!.ship.target.name)}. <button type="button" class="small" id="chase-off-ship">Break off the chase</button></p>
+      ${hailHtml(game!)}
+      ${game!.ship.chase && game!.ship.target ? `<p>Chasing the ${esc(game!.ship.target.name)}. <button type="button" class="small" data-chaseoff="1">Break off the chase</button></p>
         <p class="m">Or set another course: that gives her up too.</p>
         ${(() => { const c = sel || pilotContact === game!.ship.target.id ? undefined : contactById(game!.ship.target.id); return c ? missionShipHtml(game!, c) : ""; })()}` : ""}
       ${hereActions}
@@ -1663,59 +1772,15 @@ function piloting(): () => void {
         setCourse(to);
       });
     }
-    // The picked ship: target her, intercept her, close in, break off, drop her; and our answer to her hail.
-    const chaseAct = (f: (g: GameState) => GameState | string) => {
-      if (game!.ship.combat) return;
-      const r = f(game!);
-      if (typeof r === "string") { showMessage(r); return; }
-      writeGame(r);
-      render(null);
-    };
+    // The picked ship: target her, intercept her, close in, break off, drop her; and our answer to her hail (shared with Sensors).
     wireMissionShip(side);
-    side.querySelector<HTMLButtonElement>("button[data-target]")?.addEventListener("click", (e) => chaseAct((g) => {
-      const c = contactById((e.currentTarget as HTMLElement).dataset.target!);
-      if (!c) return "That ship is no longer in the traffic";
-      const next = targetShip(g, c, system, bodies, trafficHour(now(g), dayOf));
-      const who = identified(c, g, crew) ? `the ${c.kind} ${c.name}` : "an unidentified ship";
-      return { ...next, ship: { ...next.ship, log: chaseLog(next, `Targeted ${who}: her course is plotted, and she's in our list until she docks, lands or jumps.`) } };
-    }));
-    side.querySelector<HTMLButtonElement>("button[data-intercept]")?.addEventListener("click", () => chaseAct((g) => {
-      const r = chaseTarget(g);
-      if (typeof r === "string") return r;
+    wireChase(side, () => render(null), (r) => {
       const tg = r.ship.target!, ch = r.ship.chase!;
       frameCourse(positionOf(spot(tg.track.frame, pathState({ ...ch.path!, t0: 0 }, ch.hours!, ch.hours!).p), system, bodies));
-      return { ...r, ship: { ...r.ship, log: chaseLog(r, `Set an intercept on the ${tg.name}: beside her in ${travelLabel(ch.hours!)}.`) } };
-    }));
-    side.querySelector<HTMLButtonElement>("#close-in")?.addEventListener("click", () => chaseAct((g) => closeIn(g)));
-    side.querySelector<HTMLButtonElement>("#hail-help")?.addEventListener("click", () => chaseAct((g) => {
-      const name = g.ship.target?.name ?? "ship";
-      return closeIn({ ...g, ship: { ...g.ship, log: chaseLog(g, `Answered the ${name}: we're here to help.`) } }, true);
-    }));
+    }, () => switchTo("gunnery"));
     for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-sweep]")) b.addEventListener("click", () => {
       const r = startSweep(game!, crew, b.dataset.sweep!);
       if (r.text) { writeGame(r.g); showMessage(r.text, false); }
-    });
-    for (const b of side.querySelectorAll<HTMLButtonElement>("#chase-off, #chase-off-ship")) b.addEventListener("click", () => chaseAct((g) => {
-      const s = g.ship.trip && (g.ship.trip.path || g.ship.trip.escort) ? stopHere(g) : g;
-      const { chase: _c, target: tg, ...ship } = s.ship;
-      return { ...s, ship: { ...ship, log: chaseLog(s, `Broke off the chase${tg ? ` of the ${tg.name}` : ""}.`) } };
-    }));
-    side.querySelector<HTMLButtonElement>("#target-drop")?.addEventListener("click", () => chaseAct((g) => {
-      const s = g.ship.trip && (g.ship.trip.path || g.ship.trip.escort) ? stopHere(g) : g;
-      const { chase: _c, target: _t, ...ship } = s.ship;
-      return { ...s, ship };
-    }));
-    side.querySelector<HTMLButtonElement>("#hail-letgo")?.addEventListener("click", () => chaseAct((g) => {
-      const s = g.ship.trip ? stopHere(g) : g, name = g.ship.target?.name ?? "ship";
-      const { chase: _c, target: _t, ...ship } = s.ship;
-      return { ...s, ship: { ...ship, log: chaseLog(s, `We let the ${name} go.`) } };
-    }));
-    side.querySelector<HTMLButtonElement>("#hail-encounter")?.addEventListener("click", () => {
-      const g = game!, tg = g.ship.target, ch = g.ship.chase;
-      if (!tg || !ch) return;
-      writeGame({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "close" } } });
-      gunTarget = tg.id;
-      switchTo("gunnery");
     });
     wireFuel(side, fuel);
     wireSystemFinder(side);
@@ -2476,7 +2541,7 @@ function comms(): () => void {
   // A place: a link that opens Astrogation on it.
   const place = (at: string, name: string) => `<button type="button" class="link${routeSet.has(at) ? " on-route" : ""}" data-astro="${esc(at)}" title="Open in Astrogation">${esc(name)}</button>`;
   // Every mission drawn from the same templates (missionview.ts).
-  const mv = missionViews({ g, crew, esc, place, onRoute: (at) => routeSet.has(at), world: (at) => u.byHex.get(at) });
+  const mv = missionViews({ g, crew, esc, place, onRoute: (at) => routeSet.has(at), world: (at) => u.byHex.get(at), herKm: (p) => herKm(g, p) });
   const patronsAll = patronsNow(g);
   const taken = patronsAll.filter((p) => p.taken).sort((a, b) => Number(!!a.done) - Number(!!b.done) || dayOf(b.taken!) - dayOf(a.taken!));
   const offers = patronsAll.filter((p) => !p.taken && !p.done).sort((a, b) => dayOf(b.met) - dayOf(a.met));
@@ -2969,7 +3034,16 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
     else if (d.declinejob) redo(declineJob(g0, d.declinejob));
     // A rumour not wanted: struck off the list (heard again later, it comes back).
     else if (d.forget) redo({ ...g0, ship: { ...g0.ship, rumours: (g0.ship.rumours ?? []).filter((r) => r.id !== d.forget) } });
-    else if (d.report) { const r = reportMission(g0, d.report); writeGame(r.g); crewBack(r.back); show("comms"); }
+    else if (d.report) {
+      // Not all done: reporting ends the job, paid only for what's done (nothing done: failed), so asked first.
+      const o = reportOutlook(g0, d.report);
+      if (o && o.how !== "full" && !confirm(`${o.how === "none" ? "Nothing of this mission is done yet: reporting now ends it as failed, unpaid." : "This mission is only done in part: reporting now ends it, paid for what's done."}${o.missing.length ? `
+
+Not done: ${o.missing.join("; ")}.` : ""}
+
+Report it anyway?`)) return;
+      const r = reportMission(g0, d.report); writeGame(r.g); crewBack(r.back); show("comms");
+    }
     else if (d.callon) {
       // A regular called on (missionplay.ts): their own kind of work, or news.
       const reg = (g0.ship.regulars ?? []).find((x) => x.id === d.callon);
@@ -2978,7 +3052,8 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
       redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, route, { who: reg.who })
         : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
         (seed) => rumourAt(u, g0, here, seed)));
-    } else if (d.takecrew) redo(takeHerCrew(stopBeside(g0), crew, d.takecrew));
+    } else if (d.herintercept) { const r = interceptHer(g0, d.herintercept); if (typeof r === "string") showMessage(r); else redo(r); }
+    else if (d.takecrew) redo(takeHerCrew(stopBeside(g0), crew, d.takecrew));
     else if (d.takecargo) redo(takeHerCargo(stopBeside(g0), d.takecargo));
     else if (d.crewher) {
       const party = prizeCrewFrom(crew);
@@ -3059,7 +3134,7 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
   const list = contactsIn(u, here, bodies, gNow, dayOf).map((c) => {
     const km = kmBetween(shipAt, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
     return { c, km, band: rangeBand(km), known: identified(c, g, crew) };
-  }).sort((a, b) => a.km - b.km);
+  }).sort(byRange(g));
   return `<h3 class="top">Traffic at ${esc(here.name)}</h3>
     <p class="m">Click a ship for what the sensors make of her.</p>
     
@@ -3361,6 +3436,8 @@ function gunnery(): () => void {
   /** The orders on a picked ship (Hail, Demand, Open fire), wherever her reading is drawn. */
   const wireOrders = (root: HTMLElement) => {
     wireMissionShip(root);
+    // Piloting's chase controls here too (the user's, 9 December 2026): target, intercept, close in, break off.
+    wireChase(root, () => { plot.select(gunTarget); showSide(gunTarget); });
     root.querySelector<HTMLButtonElement>("button[data-hail]")?.addEventListener("click", () => {
       const pick = relative().find((x) => x.c.id === gunTarget);
       if (pick) hailContact(pick.c, pick.km);
@@ -3563,7 +3640,7 @@ function gunnery(): () => void {
     showLocal(id, false);
   };
   const showLocal = (id: string | null, lowerOnly: boolean) => {
-    const list = inGame() ? relative().filter((x) => x.km <= 300_000).sort((a, b) => a.km - b.km) : [];
+    const list = inGame() ? relative().filter((x) => x.km <= 300_000).sort(byRange(game!)) : [];
     const pick = list.find((x) => x.c.id === id);
     const detail = pick ? (() => {
       const { c, km, known, dx, dy } = pick, band = rangeBand(km), dark = c.kind === "Unknown";
@@ -3596,7 +3673,8 @@ function gunnery(): () => void {
             ${lines.length ? `<dl>${lines.map((l) => `<dt>${esc(l.label)}</dt><dd>${esc(l.text)}</dd>`).join("")}</dl>` : ""}`;
         })()}
         ${known ? "" : `<p class="note">No transponder, and the sensors couldn't identify it (Average (8+) Electronics (sensors)). Hail her, or it may become clear closer in.</p>`}
-        </div>${(() => { const ms = missionShipHtml(game!, c); return ms ? `<div class="cblock">${ms}</div>` : ""; })()}<div class="cblock"><h3>Orders</h3>
+        </div>${(() => { const ms = missionShipHtml(game!, c); return ms ? `<div class="cblock">${ms}</div>` : ""; })()}
+        ${inGame() ? `<div class="cblock"><h3>Chase</h3>${chaseHtml(game!, c)}</div>` : ""}<div class="cblock"><h3>Orders</h3>
         ${gunHail?.id === c.id ? `<p class="m">${esc(gunHail.text)}</p>` : ""}
         <p class="note">${band === "Medium" || band === "Long" || band === "Short" || band === "Close" || band === "Adjacent" ? "Within the turrets' working range." : "Beyond the turrets' working range (Medium to Long)."}</p>
         ${(() => {
@@ -3610,6 +3688,7 @@ function gunnery(): () => void {
     })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In Jump Space: nothing to see."}</p>`;
     const html = `<h2>Sensors</h2>
       ${atStation("gunnery")}
+      ${hailHtml(game!)}
       <div class="${game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
         <button type="button" class="small" id="transponder">${game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>
         <p class="note">${game!.ship.dark ? "Yellow alert. Nobody can name us from our transponder: a ship we attack can only describe us. No starport will clear a ship running dark to dock or land." : "Ships we attack, and anyone watching, know exactly who we are. Switched off, we run dark."}</p></div>
@@ -3642,7 +3721,7 @@ function gunnery(): () => void {
   };
   const plot = mountRangePlot(view, () => inGame() ? relative().map(({ c, dx, dy, known }) => ({
     id: c.id, dx, dy, label: known ? c.name : "?",
-    colour: contactColour(game!, u, here, c, known),
+    colour: contactColour(game!, u, here, c, known), first: missionContact(game!, c),
   })) : [], (id) => { gunTarget = id; showSide(id); });
   plot.select(gunTarget);
   // The sheet first: the Belt tab's page (.belt-work) is filled by showSide, so it must be there to fill, or it stays
@@ -3718,7 +3797,8 @@ function lawSection(g: GameState, u: Universe, here: World): string {
     if (l.beaten) {
       const tons = (l.hunters ?? []).reduce((t, h) => t + h.tons, 0), b = l.beaten;
       const tier = Math.max(b >= 5 ? 3 : b >= 3 ? 2 : b >= 1 ? 1 : 0, tons >= 3000 ? 2 : tons >= 1000 ? 1 : 0);
-      row("Ships beaten", `${b} of theirs${tier ? ` <span class="m">they send heavier ships now: ${esc(LAW_TIERS[tier - 1]!.map((s) => s.name).join(", "))}</span>` : ""}`);
+      const falls = beatenFalls(g, id);
+      row("Ships beaten", `${b} of theirs${falls ? `, falls to ${b - 1} about ${falls}` : ""}${tier ? ` <span class="m">they send heavier ships now: ${esc(LAW_TIERS[tier - 1]!.map((s) => s.name).join(", "))}</span>` : ""} <span class="m">it falls by 1 every 2D months without another of theirs beaten</span>`);
     }
     if (l.lastAttack) row("Last attack", `${l.lastAttack.date}, at ${esc(u.byHex.get(l.lastAttack.at)?.name ?? l.lastAttack.at)}`);
     // The offences on record (law.ts), each marked if a mission's: a pardon wipes the record only if all are.
@@ -3996,7 +4076,8 @@ function office(): () => void {
         <div>
           <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
           <p class="where">${esc(rolesText(m))}<br>${esc(m.species)} · ${esc(m.gender)} · age ${m.age}</p>
-          <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} every four weeks</dd></dl>
+          <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} every four weeks</dd>
+            ${m.joined && crew.includes(m) ? `<dt>Aboard</dt><dd>${aboardText(m.joined, game!.date)} <span class="m">since ${esc(m.joined)}</span></dd>` : ""}</dl>
         </div>
       </div>
       <h3>Skills${role ? ` <span class="m">for ${esc((() => { try { return standardRoles().find((r) => r.id === role)?.name ?? role; } catch { return role; } })())}</span>` : ""}</h3>${skillsHtml(m, role)}
@@ -4093,6 +4174,8 @@ function office(): () => void {
       // One of the former crew back: into this post, and off the list of those let go here.
       const back = former.find((f) => f.m === who);
       if (back) who = { ...who, post, postName };
+      // Aboard from today; one of the former crew back starts again.
+      who = { ...who, joined: g.date };
       crew = i === null ? [...crew, who] : keeps ? [...crew.map((x, j) => (j === i ? takeRole(x, post) : x)), who] : crew.map((x, j) => (j === i ? who : x));
       writeCrew(g.ship.crewSeed, crew);
       if (back) dropFormer(back);
@@ -4679,7 +4762,7 @@ function engineering(): () => void {
       ` : `<p class="note">No faults reported. Repairs would fall to ${esc(repairerText(g, crew, "jdrive"))} for the jump drive, and the hull to ${esc(repairerText(g, crew, "hull"))}.</p>`}</fieldset>
     ${running(g).filter((p) => p.mission.rescue?.found && p.mission.rescue.faults?.length && p.mission.rescue.at === g.at && !p.mission.rescue.crewed).map((p) => {
       // A crippled ship found on a search and rescue (missionplay.ts): her faults, repaired with our crew and spares.
-      const r = p.mission.rescue!, apart = besideBlock(g, p);
+      const r = p.mission.rescue!, apart = besideBlock(g, p, herKm(g, p));
       const busy = (g.ship.busy?.tasks ?? []).some((t) => t.herFix || t.label.startsWith("Repairing her "));
       const why = apart ? apart : busy ? "Already working on her" : sparesFree(g) <= 0 ? "No spare parts free" : null;
       return `<fieldset class="group"><legend>The ${esc(r.ship.name)}'s damage <span class="m">${esc(p.who)}'s mission</span></legend><table class="faults">
@@ -5843,12 +5926,19 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   if (!stored) {
     content.className = "standby";
     content.textContent = "Hiring the crew…";
-    crew = await rollCrew(game.ship.crewSeed);
+    crew = (await rollCrew(game.ship.crewSeed)).map((m) => ({ ...m, joined: game!.date }));
+    writeCrew(game.ship.crewSeed, crew);
   } else {
     // Another ship design leaves posts vacant or crew without one: Admin
     // deals with that, one person at a time. Nobody is rolled for it here.
     const once = withoutCopies(crew);
     if (once.length !== crew.length) { crew = once; writeCrew(game.ship.crewSeed, crew); }
+    // When each came aboard: crew from before it was kept date from the oldest record in the save (the account's
+    // first entry, or the log's oldest line).
+    const firsts = [game.ship.ledger?.[0]?.date, game.ship.log?.at(-1)?.slice(0, 8)].filter((d): d is string => !!d && /^\d{3}-\d{4}$/.test(d));
+    const oldest = firsts.sort((x, y) => dayOf(x) - dayOf(y))[0] ?? game.date;
+    const dated = datedCrew(crew, game.date, oldest);
+    if (dated) { crew = dated; writeCrew(game.ship.crewSeed, crew); }
   }
   // Another ship design may hold less fuel.
   if (game.ship.fuel > SHIP.fuelCapacity) {

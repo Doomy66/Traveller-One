@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Ion drains wear off one by one**: each ion hit's drain lasts until the
+  end of the next round (D3 rounds on Effect 6+) and then clears on its
+  own, as High Guard has it. Before, the drains were added together and
+  only cleared when the newest ran out, so a ship hit every round stayed
+  dark for good.
+- **A merchant drained by an ion hit decides whether to yield**: with her
+  drive or guns dead only from the drain, she makes the heave-to check
+  (8+) with DM+2, once for each ion hit. If she rides it out, she fights
+  on when her power comes back. Before, she yielded at once.
+- **Pirates and patrols can surrender to ion fire**: with drive and guns
+  both dead only from ion drains, her captain makes a harder check (10+,
+  DM+1 each if we outgun her, her hull is holed, or we're within Short
+  range), once for each ion hit. More ion cannons hitting together keep a
+  bigger ship dark for longer, and so give more chances. Before, she just
+  waited for her power to come back, and broke off as if her guns were
+  out.
+- **How long each crew member has been aboard**, in years and days, on
+  their record (Admin, Crew). Hired from now on, it counts from the day
+  they came aboard; rehired, it starts again. Crew in games saved before
+  this date from the oldest record the save holds (the account's first
+  entry, or the log's oldest line).
 - **Wait until a date and time**: the ⏩ button beside Resume on the
   bridge's pause bar, or at the top of the terminal. Set the date and time
   with − and +, type them in, or pick In 1 hour, 6 hours, a day or a week
@@ -13,6 +34,36 @@
   the whole profile and easily missed. Its log line now reads "Scan of …
   for sites", and the Belt log shows only the belt's work, not every line
   that names the system.
+- **Chase controls on Sensors**: the picked ship's panel on Sensors has
+  a Chase block with Piloting's controls (target her, intercept, close in,
+  break off or drop her), and her hail's answers show at the top. They are
+  still on Piloting too.
+- **Working on a lost ship from nearer, not on top of her**: stopped within
+  10,000 km of her, or keeping station on her at 5,000 km, will do; no need
+  to close in. Further off, her panel says how far and offers Intercept her.
+  Before, anywhere in her system would do while stopped, and only a
+  kilometre off once under way.
+- **The law forgets its ships beaten**: the count falls by 1 every 2D
+  months without another of its ships beaten, so a fight years ago no
+  longer brings a light cruiser after the next attack. A count from before
+  this runs from the last attack in that power's space. Admin's Law tab
+  says when it next falls.
+- **A mission done in time is paid however late the report**: lateness
+  goes by when each goal was met, not when it is reported. A hijacked ship
+  handed in on the due date, a jump from the patron, now pays. A goal met
+  after the due date still pays nothing; with nothing met in time the job
+  is late, as before.
+- **Days remaining**: an open mission's title says how many days are left
+  to its due date ("34 days (4 days remaining)"), and an offer's how many
+  are left to take it.
+- **Reporting an unfinished job asks first**: Report on a mission with
+  goals not yet met says what isn't done, and whether reporting now fails
+  it or pays only part, before it ends the job.
+- **Ships on the same spot**: a mission's own ship now comes first. She
+  heads the Sensors list among ships at the same range, her name is on top
+  of the stack on the plot, and a click on the stack picks her; each click
+  after picks the next ship in it. Before, a courier with a data packet
+  sat under two pinnaces, and the order to heave to went to a pinnace.
 - **Destroy her**: a mission target wanted destroyed that strikes to us can
   now be finished off, from the fight's outcome. For the law it counts as
   destroying her in the fight. One left struck but not destroyed shows on

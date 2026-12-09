@@ -200,8 +200,15 @@ export interface CombatShip {
    * round or so (`ionDrain` until the end of round `ionUntil`).
    */
   power?: { available: number; basic: number; perThrust: number; rest: number };
+  /** The Power drained by ion hits still in force: the sum of `ions` (one drain if from before they were kept apart). */
   ionDrain?: number;
+  /** The last round any of them lasts to. */
   ionUntil?: number;
+  /** Each ion hit's drain and the round it lasts to: each wears off on its own (High Guard p30). */
+  ions?: { drain: number; until: number }[];
+  /** Ion hits taken, and how many of them a merchant has decided whether to yield over (targets.ts). */
+  ionHits?: number;
+  ionAsked?: number;
   /** Ship software (Core p161): Fire Control/n, DM+n to the gunners' attacks each round; Evade/n, DM-n to every attack on the ship. */
   fireControl?: number;
   evade?: number;

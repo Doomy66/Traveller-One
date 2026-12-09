@@ -76,6 +76,11 @@ export interface CrewMember {
   wounds?: { STR: number; DEX: number; END: number; since: string };
   /** What their looks are picked by, kept when their record is updated from a file (updatedFrom): name, UPP and age as they were. */
   lookKey?: string;
+  /**
+   * The day they came aboard (the user's, 9 December 2026). Rehired, it starts again. Crew from before it was kept
+   * are dated by datedCrew from the oldest record the save holds.
+   */
+  joined?: string;
 }
 
 /** Mustering-out benefits, as Char-Gen records them. */
@@ -404,9 +409,29 @@ export function updatedFrom(m: CrewMember, text: string, post: string): CrewMemb
     post: m.post, postName: m.postName,
     ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
     ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.wounds ? { wounds: m.wounds } : {}),
+    ...(m.joined ? { joined: m.joined } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
     ...(m.post ? {} : { level: m.level, salary: m.salary }),
   };
+}
+
+/**
+ * The crew with every member dated (joined), or null if all already are. If nobody is dated, the save is from before
+ * dates were kept: all get `oldest`, the oldest date the save holds. If some are, the rest came aboard since by a way
+ * that didn't date them, and get `today`.
+ */
+export function datedCrew(crew: readonly CrewMember[], today: string, oldest: string): CrewMember[] | null {
+  if (crew.every((m) => m.joined)) return null;
+  const when = crew.some((m) => m.joined) ? today : oldest;
+  return crew.map((m) => (m.joined ? m : { ...m, joined: when }));
+}
+
+/** How long since they came aboard, in Imperial years of 365 days: "2 years 37 days". */
+export function aboardText(joined: string, today: string): string {
+  const day = (x: string) => { const d = parseImperialDate(x); return d ? dayFromEpoch(d) : 0; };
+  const days = Math.max(0, day(today) - day(joined));
+  const y = Math.floor(days / 365), d = days % 365;
+  return `${y} year${y === 1 ? "" : "s"} ${d} day${d === 1 ? "" : "s"}`;
 }
 
 export function writeCrew(seed: number, crew: CrewMember[]): void {

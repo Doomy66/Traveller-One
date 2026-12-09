@@ -8,8 +8,8 @@
  *   (sensors), INT, 1D hours; success covers a patch of the area, Effect 4+ two. A rival sweeps a patch on 2D 8+.
  * - A fight with a mission's own target (or a pirate in an anti-piracy area) ticks off its goals; an attack on a
  *   mission target is the mission's, for a pardon (law.ts).
- * - Reported where the patron was met: paid for the goals met (late, nothing; a trap, nothing), a pardon given for
- *   any success, the patron becoming a regular; complete failure, a Naval patron's bar once the ship has left.
+ * - Reported where the patron was met: paid for the goals met by the due date, however late the report (a goal met
+ *   after it, nothing; a trap, nothing), a pardon given for any success, the patron becoming a regular; complete failure, a Naval patron's bar once the ship has left.
  */
 import { addDays, addTask, withHud, tenths, type GameState, type Passenger } from "./game";
 import { dayOf, type World } from "./universe";
@@ -238,20 +238,30 @@ export function fitToMove(r: Rescue, homeAt: string): string | null {
   return null;
 }
 
+/** How near we must be stopped to work on her, km (besideBlock): Medium range. */
+export const BESIDE_KM = 10_000;
+
+/** The start of besideBlock's answer when we're stopped too far from her: the caller offers an intercept. */
+export const TOO_FAR = "Too far from her";
+
 /**
  * Why we can't work on her now (take her crew or cargo off, repair her, put a prize crew aboard), or null: we must be
- * stopped out in space in her system, or keeping station a kilometre off her (the chase's "close").
+ * stopped out in space within BESIDE_KM of her, or keeping station on her, 5,000 km off or closer (the user's, 9
+ * December 2026: no Close in needed). `km`: how far she is now, where the caller knows (unknown, anywhere in her system
+ * will do, as before).
  */
-export function besideBlock(g: GameState, p: Patron): string | null {
+export function besideBlock(g: GameState, p: Patron, km?: number): string | null {
   const r = p.mission.rescue;
   if (!r) return "Not a search";
   const where = `Alongside her in the ${r.atName} system, out in space`;
   if (g.at !== r.at || g.ship.jump) return where;
   if (g.ship.trip) {
-    if (!g.ship.trip.escort || g.ship.target?.id !== `m|${p.id}|w`) return "Under way";
-    return g.ship.chase?.stage === "close" ? null : "Close in on her first (Piloting)";
+    if (g.ship.target?.id !== `m|${p.id}|w`) return "Under way";
+    const stage = g.ship.chase?.stage;
+    return g.ship.trip.escort && (stage === "alongside" || stage === "closing" || stage === "close" || stage === "hailed") ? null : "Not beside her yet: the intercept is under way";
   }
-  return g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed" ? where : null;
+  if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return where;
+  return km !== undefined && km > BESIDE_KM ? `${TOO_FAR}, ${Math.round(km).toLocaleString()} km: stop within ${BESIDE_KM.toLocaleString()} km of her, or intercept her` : null;
 }
 
 /** Take her crew aboard: staterooms, then low berths (a frozen crew stays frozen), then the hold as basic passengers. */
@@ -584,15 +594,51 @@ export function salvageAward(g: GameState, p: Patron): { ship: number; cargo: nu
 }
 
 /**
- * Report a mission where the patron was met: paid for the goals met (nothing late, nothing for a trap), a pardon for
- * any success where one was offered, the patron a regular; complete failure ends it, and a naval patron's power
+ * The goals met by the due date (the user's, 9 December 2026: a hijacked ship handed in on the day, and the report to
+ * the patron a jump away came after it). Lateness goes by when each goal was met, not when it's reported: a goal met
+ * after the due date counts for nothing; one with no date of its own (a count, or delivered on reporting) by today.
+ */
+function inTime(g: GameState, p: Patron): Patron["mission"] {
+  if (!p.due) return p.mission;
+  const due = dayOf(p.due), today = dayOf(g.date);
+  return { ...p.mission, goals: (p.mission.goals ?? []).map((x) => {
+    if ((x.done ? dayOf(x.done) : today) <= due) return x;
+    const { done: _d, have: _h, ...rest } = x;
+    return rest;
+  }) };
+}
+
+/** Whether a mission reported now would be late: something of it done, but none of it by the due date. */
+export function reportLate(g: GameState, p: Patron): boolean {
+  if (!p.due || dayOf(g.date) <= dayOf(p.due) || !p.mission.goals) return false;
+  const q = deliveredNow(g, p, true);
+  return successOf(inTime(g, q)) === "none";
+}
+
+/**
+ * How a mission would stand if reported now (deliveredNow, as reportMission sees it): full, in part or nothing, and
+ * the goals not met. A trap isn't given away. For the Report button's warning (the user's, 9 December 2026: a hijack
+ * reported before the ship was handed in, and failed).
+ */
+export function reportOutlook(g: GameState, id: string): { how: "full" | "partial" | "none"; missing: string[] } | null {
+  const p0 = (g.ship.patrons ?? []).find((x) => x.id === id);
+  if (!p0 || !p0.taken || p0.done || !p0.mission.goals) return null;
+  const m = inTime(g, deliveredNow(g, p0, true));
+  const met = (x: Goal) => !!x.done || (x.need ? (x.have ?? 0) >= x.need : false);
+  return { how: successOf(m), missing: (m.goals ?? []).filter((x) => !met(x) && !(m.rescue && x.part)).map((x) => x.text) };
+}
+
+/**
+ * Report a mission where the patron was met: paid for the goals met by the due date (inTime; nothing for a trap), a
+ * pardon for any success where one was offered, the patron a regular; complete failure ends it, and a naval patron's power
  * bars the ship from its naval bases once she has left. Returns the crew back from a ship brought in.
  */
 export function reportMission(g: GameState, id: string): { g: GameState; lines: string[]; back: string[] } {
   const p0 = (g.ship.patrons ?? []).find((x) => x.id === id);
   if (!p0 || !p0.taken || p0.done || !p0.mission.goals || !reportHere(g, p0)) return { g, lines: [], back: [] };
-  const p = deliveredNow(g, p0, true), m = p.mission;
-  const late = !!p.due && dayOf(g.date) > dayOf(p.due);
+  const p = deliveredNow(g, p0, true), m = inTime(g, p);
+  // Late: something done, but nothing of it by the due date (what was done in time is paid, however late the report).
+  const late = successOf(m) === "none" && successOf(p.mission) !== "none";
   const how = successOf(m), earned = m.trap || late ? 0 : goalsEarned(m);
   const lines: string[] = [];
   const back = m.rescue?.crewed ?? [];
@@ -600,7 +646,8 @@ export function reportMission(g: GameState, id: string): { g: GameState; lines: 
   else if (late) lines.push(`${p.who} won't pay: the mission came in after ${p.due}.`);
   else if (how === "none") lines.push(`Reported to ${p.who}: nothing of the mission was done.`);
   else lines.push(`Reported to ${p.who}: ${how === "full" ? "the mission done" : "the mission done in part"}. Cr${earned.toLocaleString()} paid.`);
-  const done = how === "full" && !late ? "paid" as const : how === "none" ? "failed" as const : late ? "late" as const : "partial" as const;
+  // Late is late, not failed: done, only after the due date (as before, when it went by the report's date).
+  const done = late ? "late" as const : how === "full" ? "paid" as const : how === "none" ? "failed" as const : "partial" as const;
   // Her owners' salvage award, whatever the patron pays (house rule).
   const award = salvageAward(g, p0);
   if (award.ship || award.cargo) {
@@ -624,13 +671,13 @@ export function reportMission(g: GameState, id: string): { g: GameState; lines: 
     const reg: Regular = mine ? { ...mine, done: mine.done + 1 } : { id: `reg|${p.id}`, who: p.who, title: p.title, roll: p.roll ?? 0, at: p.at, where: p.where, ...(p.station ? { station: p.station } : {}), done: 1, since: g.date };
     next = { ...next, ship: { ...next.ship, regulars: [...regs.filter((x) => x !== mine), reg] } };
     if (!mine) lines.push(`${p.who} will call on us again: a regular at ${p.station ? `the ${p.station} base at ` : ""}${p.where} (Comms, Contacts).`);
-  } else if (mine && how === "none") {
+  } else if (mine && how === "none" && !late) {
     next = { ...next, ship: { ...next.ship, regulars: regs.filter((x) => x !== mine) } };
     lines.push(`${p.who} won't be calling on us again.`);
   }
   // Complete failure, for the Navy: its naval bases barred for 84 days, from when the ship has left (the user's).
   // Laid already if it fell due with nothing done (lateNavyTick).
-  if (how === "none" && (p.station === "naval" || p.roll === 53) && m.official && !p.lateBarred) {
+  if (how === "none" && !late && (p.station === "naval" || p.roll === 53) && m.official && !p.lateBarred) {
     next = { ...next, ship: { ...next.ship, barPending: [...(next.ship.barPending ?? []), { auth: m.official, at: g.at }] } };
     lines.push(`The Navy won't forget it: the naval bases of ${authOf(m.official).name} will be closed to us for ${BAR_DAYS} days once we leave.`);
   }

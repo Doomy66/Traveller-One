@@ -228,9 +228,14 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         it in full on the right: the briefing, each goal and what it pays, and its places (click one to open it in
         Astrogation).</li>
         <li><b>Goals:</b> each mission has goals, ticked off as they are met, each with its own pay. Report back to the
-        patron where you met them (the starport or their base) before the due date: you are paid for the goals met. A
-        search and rescue pays its best level met; anti-piracy pays half as much again when every goal is met. Late,
-        nothing is paid. Some patrons mean to betray you.</li>
+        patron where you met them (the starport or their base): you are paid for the goals met by the due date, even
+        if the report comes after it (a ship handed in on the day, say, a jump from the patron). Anything delivered
+        when you report counts on the day you report. A goal met after the due date pays nothing; with nothing met in
+        time, the job is late and pays nothing. A search and rescue pays its best level met; anti-piracy pays half as
+        much again when every goal is met. Report before every goal is met and you are asked first: it ends the job.
+        Some patrons mean to betray you.</li>
+        <li><b>Days remaining:</b> a mission's title shows the days left to its due date, and an offer's the days left
+        to take it.</li>
         <li><b>Distance and time:</b> a job "two jumps away" is two jumps by the course Astrogation would plot with
         this ship's tanks, refuelling where it can. The time allowed is at least nine days a jump, there and, for a job
         reported back, back again, with a little more for the work itself.</li>
@@ -239,10 +244,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         goes up as "Mission: ...". A mission's target can be told from innocent traffic.</li>
         <li><b>Search and rescue:</b> fly to the search area (shaded on Piloting) and Search it from Piloting's panel:
         each sweep is an Average (8+) Electronics (sensors) check of 1D hours, covering a patch, or two on Effect 4+.
-        Another ship may come to search too. Found, intercept her and close in from Piloting: a crew alive aboard calls
-        for help as we come, and the answer, We're here to help, brings us a kilometre off her. Then her crew can be taken aboard (staterooms, low berths,
-        then the hold), her cargo taken off, her damage repaired from Engineering, and a prize crew of two put aboard to
-        bring her in once she can move. Her crew live 2D+7 days from when she was lost.</li>
+        Another ship may come to search too. Found, she can be worked on from within 10,000 km of her, stopped, or
+        keeping station on her after an intercept (no need to close in); further off, her panel offers Intercept her.
+        Her crew can be taken aboard (staterooms, low berths, then the hold), her cargo taken off, her damage repaired
+        from Engineering, and a prize crew of two put aboard to bring her in once she can move: her cargo comes in with
+        her, so with a small hold that's the way to bring it all. Her crew live 2D+7 days from when she was lost.</li>
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her
         on Piloting or Sensors, and attack, board or destroy her as the job asks. Her escort may be bigger than the
         patron said. A cargo, data or a person taken from her is handed over where the patron said, on docking there.
@@ -268,7 +274,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "crew", title: "The crew: Admin", html: `
       <ul>
         <li><b>Crew:</b> each post and who holds it; one person can hold several. A design that merges jobs (a
-        Pilot/Astrogator, say) starts with one person holding both posts, paid the better of the two salaries. Pick someone to see their record. At
+        Pilot/Astrogator, say) starts with one person holding both posts, paid the better of the two salaries. Pick someone to see their record, with how long they've been aboard (rehired, it starts again; crew from games saved before this was kept date from the oldest record in the save). At
         a starport you can hire for a vacant post, replace someone, or let someone go. Anyone let go stays at that
         port for four weeks, listed under "Recently let go here" when hiring, and can be taken back into any post. A
         character saved from Traveller Char-Gen can join too: Open CharGen, by the Crew heading. One saved under the
@@ -325,7 +331,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         sit.</li>
         <li>The right-hand panel and the strip along the bottom follow the tab.</li>
         <li><b>Local:</b> the plot of the ships round you, out to 300,000 km. Click one for what the sensors know of
-        her, and to hail her, demand she heave to, or open fire. Attacking a lawful ship is piracy (see The law).</li>
+        her, and to hail her, demand she heave to, or open fire. Attacking a lawful ship is piracy (see The law).
+        The Chase block has Piloting's controls for the picked ship (target her, intercept, close in, break off or
+        drop her), and her hail's answers show at the top, so a ship can be dealt with without leaving Sensors.
+        Ships on the same spot stack up: a click picks a mission's ship first, and each click after picks the next in
+        the stack. Check the name in the panel before giving an order.</li>
         <li><b>What the sensors show</b> depends on range and the ship's sensors: close in, a ship's class, tonnage and
         weapons; further out, her rough size and whether she is armed; at the edge, little more than that she is there.
         A densitometer shows how full her hold is, a neural activity scanner how many are aboard. Running dark, the
@@ -386,7 +396,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         a grappling arm, barbettes or bays) is on one everywhere.</li>
         <li><b>The response</b> to each known attack can bring bounties, agents, and warships sent to hunt the ship.
         The power's Piracy Response Indicator (PRI) makes each response worse, and fades with time. Beat its ships, and
-        it sends heavier ones.</li>
+        it sends heavier ones: one beaten, escorts and a mercenary cruiser; three, frigates and battle cruisers; five, a
+        light cruiser. The count falls by 1 every 2D months without another of its ships beaten; Admin's Law tab
+        says when.</li>
         <li><b>Extradition:</b> the world where it happened can ask its neighbours to hand the crew over. While the
         Warning stands, a world of another power with a treaty arrests the ship on arrival.</li>
         <li><b>Our name as pirates</b> comes of how we treat our victims. A gentlemanly name softens the response and

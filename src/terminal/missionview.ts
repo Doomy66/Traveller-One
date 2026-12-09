@@ -18,7 +18,7 @@ import { inspectionBlock } from "../shared/game";
 import { dayOf } from "../shared/universe";
 import { missionText, crimeOf, type Patron } from "../shared/patrons";
 import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
-import { goalsOf, handInOf, missionComplete, reportHere, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
+import { goalsOf, handInOf, missionComplete, reportHere, reportLate, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
 import { powerName, prizeCrewFrom } from "../shared/marque";
 import type { CrewMember } from "../shared/crew";
 import { basesAt, BASE_MARK, type Station } from "../shared/bases";
@@ -40,6 +40,8 @@ export interface MissionContext {
   onRoute: (at: string) => boolean;
   /** A world by hex, for the name of the base a patron was met at ("Naval Depot", "Way Station"). */
   world?: (at: string) => World | undefined;
+  /** How far a lost ship found on a search is from ours now, km (besideBlock), where it's known. */
+  herKm?: (p: Patron) => number | undefined;
 }
 
 const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
@@ -113,14 +115,22 @@ export function missionViews(c: MissionContext) {
   };
   /** A job that is a crime: a skull and crossbones before its name, red (the user's, 6 December 2026). */
   const crimeMark = (p: Patron) => (crimeOf(p.mission) ? `<span class="crime-mark" title="${esc(crimeText(p))}" aria-label="${esc(crimeText(p))}">\u2620\ufe0e</span> ` : "");
+  /** The days left (the user's, 9 December 2026): a mission's to its due date, an offer's to take it. */
+  const remaining = (p: Patron) => {
+    const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+    if (p.taken && !p.done && p.due) { const left = dayOf(p.due) - today; return left > 0 ? ` (${days(left)} remaining)` : left === 0 ? " (due today)" : reportLate(g, p) ? " (past its due date)" : " (done by its due date)"; }
+    if (!p.taken) { const left = dayOf(p.until) - today; return left > 0 ? ` (${days(left)} remaining to take it)` : " (the last day to take it)"; }
+    return "";
+  };
   const title = (p: Patron) => { const m = p.mission;
-    return `${crimeMark(p)}${esc(m.text)}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.days} days, ${m.goals ? `up to ${cr(goalsPay(m))}` : `for ${cr(m.pay)}`}${m.pardon ? ", and a pardon" : ""}`; };
+    return `${crimeMark(p)}${esc(m.text)}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.days} days${remaining(p)}, ${m.goals ? `up to ${cr(goalsPay(m))}` : `for ${cr(m.pay)}`}${m.pardon ? ", and a pardon" : ""}`; };
   /** Every goal met (a lesser one aside, and nothing only aboard): all that's left is to hand it in. */
   const complete = (p: Patron) => missionComplete(g, p);
   /** Ready to hand in (every goal met, not yet reported or delivered), then the days left (or late). */
   const due = (p: Patron) => {
-    const late = !!p.due && dayOf(p.due) < today, left = p.due ? dayOf(p.due) - today : 0;
-    return `${complete(p) ? `<span class="gain">Ready to hand in.</span> ` : ""}<span class="${late ? "loss" : ""}">${late ? `Late (due ${p.due}): it pays nothing now.` : left === 0 ? `Due today, ${p.due}.` : `${left} day${left === 1 ? "" : "s"} left, due ${p.due}.`}</span>`;
+    // Past the due date, what was done by it is still paid when reported (missionplay.ts inTime); nothing done by then, late.
+    const past = !!p.due && dayOf(p.due) < today, late = past && reportLate(g, p), left = p.due ? dayOf(p.due) - today : 0;
+    return `${complete(p) ? `<span class="gain">Ready to hand in.</span> ` : ""}<span class="${late ? "loss" : ""}">${late ? `Late (due ${p.due}): it pays nothing now.` : past ? `Due ${p.due}: what was done by then is paid when it's reported.` : left === 0 ? `Due today, ${p.due}.` : `${left} day${left === 1 ? "" : "s"} left, due ${p.due}.`}</span>`;
   };
   /** What's aboard for it (captives, her crew). */
   const aboardFor = (p: Patron) => { const n = captivesOf(g, p.id), r = rescuedOf(g, p.id);
@@ -183,7 +193,7 @@ export function missionViews(c: MissionContext) {
   const herActs = (p: Patron): string => {
     const r = p.mission.rescue, f = r?.found;
     if (!r || !f || !p.taken || p.done) return "";
-    const s = r.ship, off = besideBlock(g, p), btns: string[] = [], out: string[] = [];
+    const s = r.ship, off = besideBlock(g, p, c.herKm?.(p)), btns: string[] = [], out: string[] = [];
     if (!f.dead && r.find !== "bait" && r.crewOff === undefined && !r.stripped) btns.push(`<button type="button" class="small" data-takecrew="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her crew aboard (${s.crew})</button>`);
     if (s.cargo.length && !r.cargoOff) btns.push(`<button type="button" class="small" data-takecargo="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her cargo (${s.cargo.reduce((t, x) => t + x.tons, 0)} t)</button>`);
     if (!r.crewed && !f.dead && !r.stripped && r.find !== "bait") {
@@ -191,7 +201,8 @@ export function missionViews(c: MissionContext) {
       btns.push(`<button type="button" class="small" data-crewher="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Put a prize crew aboard</button>`);
     }
     if (btns.length) out.push(`<p>${btns.join(" ")}</p>`);
-    if (off && btns.length) out.push(`<p class="m">${esc(off)}.</p>`);
+    // Too far off: the intercept that brings us beside her, right here (the user's, 9 December 2026).
+    if (off && btns.length) out.push(`<p class="m">${esc(off)}.${off.startsWith(TOO_FAR) ? ` <button type="button" class="small" data-herintercept="${esc(p.id)}">Intercept her</button>` : ""}</p>`);
     if (r.crewOff !== undefined) out.push(`<p class="m">${r.crewOff} of her crew taken aboard.</p>`);
     // A dead wreck: nobody to take off. Say so, and what's still to be had (the user's, 4 December 2026).
     if (f.dead && !r.crewed) out.push(`<p class="m">Nobody to take off: her crew are lost. ${p.mission.goals?.some((x) => x.id === "found") ? `Report her position to ${esc(p.who)} at ${esc(p.where)} for the finding.` : ""}</p>`);

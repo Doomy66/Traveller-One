@@ -15,6 +15,8 @@ export interface PlotContact {
   dy: number;
   label: string;
   colour: string;
+  /** A mission's own ship: where ships sit on top of one another, hers is the dot on top, the name first, and the first picked. */
+  first?: boolean;
 }
 
 /** Each band's outer edge (Core p160): Adjacent to 1 km, Close to 10, and so on out to Distant. */
@@ -55,7 +57,7 @@ export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[],
   canvas.className = "rangeplot";
   host.append(canvas);
   const ctx = canvas.getContext("2d")!;
-  let selected: string | null = null, raf = 0, w = 0, h = 0, drawn: { id: string; x: number; y: number }[] = [];
+  let selected: string | null = null, raf = 0, w = 0, h = 0, drawn: { id: string; x: number; y: number; first: boolean }[] = [];
 
   const radius = plotRadius;
 
@@ -78,12 +80,12 @@ export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[],
     drawn = [];
     // Contacts' names nudged down where they would land on one already written (ships alongside one another).
     const labelled: { x: number; y: number; w: number }[] = [];
-    for (const c of contacts()) {
-      const km = Math.hypot(c.dx, c.dy);
-      if (km > MAX_KM) continue;
-      const r = radius(km, rMax), a = Math.atan2(c.dy, c.dx);
-      const x = cx + Math.cos(a) * r, y = cy - Math.sin(a) * r;
-      drawn.push({ id: c.id, x, y });
+    // A mission's ships first (their names on top of a stack), their dots drawn last (on top of the others').
+    const shown = contacts().filter((c) => Math.hypot(c.dx, c.dy) <= MAX_KM).sort((a, b) => Number(!!b.first) - Number(!!a.first));
+    const at = (c: PlotContact) => { const r = radius(Math.hypot(c.dx, c.dy), rMax), a = Math.atan2(c.dy, c.dx); return { x: cx + Math.cos(a) * r, y: cy - Math.sin(a) * r }; };
+    for (const c of [...shown].reverse()) {
+      const { x, y } = at(c);
+      drawn.push({ id: c.id, x, y, first: !!c.first });
       ctx.fillStyle = c.colour;
       ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x + 5, y); ctx.lineTo(x, y + 5); ctx.lineTo(x - 5, y); ctx.closePath(); ctx.fill();
       if (c.id === selected) {
@@ -92,6 +94,9 @@ export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[],
         ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([]);
         ctx.lineWidth = 1;
       }
+    }
+    for (const c of shown) {
+      const { x, y } = at(c);
       ctx.fillStyle = "rgba(207,232,255,0.8)";
       const lw = ctx.measureText(c.label).width;
       let ly = y + 4;
@@ -108,8 +113,13 @@ export function mountRangePlot(host: HTMLElement, contacts: () => PlotContact[],
   canvas.addEventListener("click", (e) => {
     const box = canvas.getBoundingClientRect();
     const x = e.clientX - box.left, y = e.clientY - box.top;
-    let best: string | null = null, bestD = 14;
-    for (const d of drawn) { const dd = Math.hypot(d.x - x, d.y - y); if (dd < bestD) { bestD = dd; best = d.id; } }
+    let bestD = 14;
+    for (const d of drawn) bestD = Math.min(bestD, Math.hypot(d.x - x, d.y - y));
+    // Ships on top of one another (within a few pixels of the nearest): a mission's first, then each click on the
+    // stack picks the next of them.
+    const stack = drawn.filter((d) => Math.hypot(d.x - x, d.y - y) <= bestD + 3).sort((a, b) => Number(b.first) - Number(a.first));
+    const i = stack.findIndex((d) => d.id === selected);
+    const best = stack.length ? stack[i < 0 ? 0 : (i + 1) % stack.length]!.id : null;
     selected = best;
     onSelect(best);
   });
