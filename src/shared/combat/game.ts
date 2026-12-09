@@ -8,7 +8,7 @@
  *   round moves it on six minutes; when the fight is stood down it runs again.
  * - Its outcome is applied when it is stood down (closeCombat): the hull points
  *   lost, critical hits as faults, fuel and cargo lost, and if the pirates won,
- *   the cargo their hold will take and a rolled share of the credits.
+ *   the cargo their hold will take and the cash aboard (not the account).
  */
 import { marqueNow, voidMarque, powers } from "../marque";
 import { DESIGNS, shipOf } from "../ship";
@@ -234,20 +234,14 @@ export function resumeCombat(c: CombatState): CombatState {
 // ---- The outcome ----------------------------------------------------------------------
 
 /**
- * What the pirates take, most valuable a ton first, as far as their hold goes: spare parts, trade goods, freight. Not
+ * What the pirates take, most valuable a ton first, as far as their hold goes: trade goods, then freight. Not the
+ * spare parts (the user's, 9 December 2026: they are the ship's stores, not cargo; only the rebels take them, foes.ts),
  * the mail, nor goods in hidden compartments they didn't find (`seen`).
  */
 function plunder(ship: ShipState, room: number, seen: (l: Lot) => boolean): { ship: ShipState; took: string[] } {
   const took: string[] = [];
   let left = Math.max(0, Math.floor(room));
-  let spares = ship.spares ?? 0;
   const value = (l: Lot) => (l.kind === "goods" ? (GOODS.find((x) => x.d66 === l.d66)?.base ?? 10_000) : l.kind === "freight" ? 8_000 : 0);
-  // Spare parts (Cr100,000 a ton) are worth more than any trade goods.
-  if (spares > 0 && left > 0) {
-    const t = tenths(Math.min(spares, left));
-    spares = tenths(spares - t); left = tenths(left - t);
-    took.push(`${t} t of spare parts`);
-  }
   // How much of each lot they take, most valuable first; the hold kept in its own order.
   const taken = new Map<Lot, number>();
   for (const l of [...ship.hold].sort((x, y) => value(y) - value(x))) {
@@ -258,7 +252,7 @@ function plunder(ship: ShipState, room: number, seen: (l: Lot) => boolean): { sh
     took.push(`${t} t of ${l.kind === "goods" ? l.name : `freight bound for ${l.to}`}`);
   }
   const hold = ship.hold.flatMap((l) => { const t = taken.get(l) ?? 0; return t >= l.tons ? [] : t ? [{ ...l, tons: tenths(l.tons - t) } as Lot] : [l]; });
-  return { ship: { ...ship, spares, hold }, took };
+  return { ship: { ...ship, hold }, took };
 }
 
 /** A fraction of the cargo lost to a hit: off each lot, the hold's contents spoilt or blown out. */
@@ -327,6 +321,10 @@ const FELL: Partial<Record<string, string>> = {
 };
 
 /** Apply a finished fight to the ship: damage, faults, losses, and what the pirates took. Returns the new state and the log lines. */
+/** The ship's petty cash, Cr10,000, and Cr1,000 of pocket money for each of those aboard: all a boarder can take. */
+export const CASH_FLOAT = 10_000, CASH_A_HEAD = 1_000;
+export const cashAboard = (aboard: number) => CASH_FLOAT + CASH_A_HEAD * Math.max(0, aboard);
+
 export function applyOutcome(g: GameState, c: CombatState): GameState {
   // A ship our boarders took counts as one disabled whose crew surrendered: looted or a prize, as the foe has it.
   const me = c.ships.player, them = c.ships.pirate, o = asDisabled(c.outcome);
@@ -391,11 +389,11 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       if (take.cargo) { const p = plunder(ship, them.hold + (c.wing ?? []).reduce((t, w) => t + w.ship.hold, 0), seen); ship = p.ship; took.push(...p.took); }
       if (take.spares && (ship.spares ?? 0) > 0) { took.push(`${Math.floor((ship.spares ?? 0) * 10 + 1e-6) / 10} t of spare parts`); ship = { ...ship, spares: 0 }; }
       if (take.fuel && ship.fuel > 0) { const f = Math.round(ship.fuel * take.fuel); took.push(`${f} t of fuel`); ship = { ...ship, fuel: ship.fuel - f, unrefined: Math.min(ship.unrefined ?? 0, ship.fuel - f) }; }
-      // A share of the credits, rolled from the fight's seed (so reloading doesn't roll it again): 1D sixths of the
-      // most they take (the user's).
-      const share = take.credits * (1 + Math.floor(randomFrom(c.seed ^ 0x5c4e7a11)() * 6)) / 6;
-      const cr = Math.max(0, Math.floor(ship.credits * share));
-      if (cr) { took.push(`Cr${cr.toLocaleString()} ${foe.id === "terrorists" ? "in ransom for the hostages" : "from the ship's account"}`); ship = { ...ship, credits: ship.credits - cr }; }
+      // The cash aboard, all of it (the user's, 9 December 2026, house rule: the books are silent): the ship's petty cash
+      // and the crew's pocket money, never the account, which they can't reach. It used to be a share of the account,
+      // up to 24%, and took millions.
+      const cr = take.credits ? Math.max(0, Math.min(Math.floor(ship.credits), cashAboard(me.crew.aboard))) : 0;
+      if (cr) { took.push(`Cr${cr.toLocaleString()} ${foe.id === "terrorists" ? "in cash aboard, in ransom for the hostages" : "in cash aboard"}`); ship = { ...ship, credits: ship.credits - cr }; }
       lines.push(`${they} took ${took.join(", ") || "nothing worth having"}.`);
       if (looked) lines.push(looked);
     }

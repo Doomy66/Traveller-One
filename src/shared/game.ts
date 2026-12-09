@@ -411,6 +411,8 @@ export interface ShipState {
   foundHands?: { at: string; until: string; skill: string; people: import("./crew").CrewMember[] };
   /** Mining (prospect.ts): keep the Common Ore dug, not leave it on the rock (the Belt tab's option; left by default). */
   keepCommon?: true;
+  /** Mining: leave the Uncommon Ore on the rock too (the Belt tab's option, the user's, 9 December 2026; kept by default). */
+  leaveUncommon?: true;
   /** Expert software bought (expert.ts), by skill: "Engineer (j-drive)" → 2. The crew's, as the other software bought is. */
   experts?: Record<string, number>;
   /** The system where the ship last made its first approach to a starport: the law checks once a visit. */

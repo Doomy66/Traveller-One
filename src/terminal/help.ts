@@ -179,7 +179,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       with its skill, its DMs and the total.</p>
       <ol>
         <li><b>Scan for sites.</b> Travel to the belt, and press <b>Scan for sites</b> at the console: a Routine (6+)
-        Electronics (sensors) check with INT or EDU, 1D &times; 10 minutes. A densitometer helps, a mineral detection
+        Electronics (sensors) check with INT or EDU, 1D hours. A densitometer helps, a mineral detection
         suite more; the suite also shows what each site holds. It finds 1D+1 sites along the belt and says how good
         their prospects are. Its DM goes on every day's mining at them.</li>
         <li><b>Travel to a site</b>, with its <b>Travel to</b> button in the table; the ship holds station by its rock.</li>
@@ -189,7 +189,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         chain gives, so after a scan that gave DM+3 prospecting can't raise it: it is only worth it for the tonnage
         and traces.</li>
         <li><b>Mine</b>: <b>Mine for a day</b>, or <b>Mine until the hold is full</b>, which goes on day after day
-        until the hold is full, the site is mined out, its scan goes stale, or something goes badly wrong.
+        until the hold is full, the site is mined out, its scan goes stale, or something goes badly wrong. Either one fast-forwards the clock.
         <b>Stop mining</b> ends it; a day not finished digs nothing. The drones are a Routine (6+) Electronics (remote
         ops) check with DEX each day, every working drone digging 1D tons. A laser drill must first close in on the
         rock, a Routine (6+) Pilot check once a site (a failure costs the day), then cuts with an Average (8+) Gunner
@@ -202,7 +202,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         A site with radioactive traces (about one in three) also gives Radioactives above Effect 6, up to about 8% on
         the best days. The ore goes into the hold as goods that cost nothing, and sells at any market.</li>
         <li><b>Common Ore</b> is left on the rock unless you untick <b>Leave Common Ore on the rock</b> beside the
-        mining buttons: it still comes out of the site, but not into the hold.</li>
+        mining buttons: it still comes out of the site, but not into the hold. <b>Leave Uncommon Ore on the rock</b>
+        does the same for the Uncommon Ore; it is off unless you tick it.</li>
         <li><b>How long a site lasts:</b> its scan holds for 28 days, or until the belt is scanned again. A site has
         50 to 300 tons in it. Without the suite or prospecting, the first day's mining shows whether it has traces,
         and its tonnage shows when it is mined out.</li>
@@ -360,7 +361,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Traffic</b> lists the ships coming and going in the system. <b>Observation port</b> is the view all
         round the ship: drag to look, the wheel zooms, double-click looks ahead.</li>
         <li><b>In a fight</b> the clock holds, and each round you choose the crew's actions: manoeuvre, fire, react to
-        incoming fire, repair, board, run or jump out. The marines board, or the marines and the gunners who can fight,
+        incoming fire, repair, board, run or jump out. <b>Jump out</b> sits with Surrender, there all through the fight
+        once a jump is plotted, and is the engineer's action in the Actions step; under way, the ship stops where she is
+        and jumps from there. The marines board, or the marines and the gunners who can fight,
         who add to the numbers; with no marines, everyone who can fight goes and the posts they leave pass to whoever
         stays until they're back. A gunner across leaves the guns firing at DM−2. A boarding party can be wounded or killed, and any left aboard
         the other ship when we jump, she gets away or she blows apart are lost. The fighting aboard costs her hull,
@@ -375,7 +378,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         came of it. A pirate destroyed leaves a wreck to strip; one crippled whose crew surrender is a prize, paying
         the bounty on each of her crew and a tenth of her value new for the ship, so taking her pays better. A ship
         that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they
-        fail to find, and a rolled share of the credits: up to 18% to pirates, up to 24% to Vargr corsairs and raiders.
+        fail to find, and the cash aboard: Cr10,000 of petty cash and Cr1,000 for each of those aboard. The ship's
+        account is out of their reach.
         <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to
         fight. Nothing that happens in it counts.</li>

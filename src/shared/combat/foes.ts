@@ -6,13 +6,13 @@
  * terrorists anywhere.
  *
  * Each has its ships and crew, a temper (when it holds its fire, when it gives up) and what it wants:
- * - pirates: cargo and a share of the credits, up to 18%;
- * - corsairs: cargo and a share of the credits, up to 24%; they shoot harder and give up later;
+ * - pirates: cargo and the cash aboard;
+ * - corsairs: cargo and the cash aboard; they shoot harder and give up later;
  * - patrols: to search the ship; they seize contraband and fine, more if resisted;
- * - rebels: supplies (spare parts, half the fuel) and a share of the credits, up to 18%; amateurs, quick to quit;
- * - terrorists: to do harm; they never hold their fire, and a ship that gives in pays a ransom, up to 24%.
- * The share of the credits is rolled, 1D sixths of the most (the user's, 7 December 2026, when a corsair's half
- * emptied the account): taking all the money wasn't fun.
+ * - rebels: supplies (spare parts, half the fuel) and the cash aboard; amateurs, quick to quit;
+ * - terrorists: to do harm; they never hold their fire, and a ship that gives in pays the cash aboard as a ransom.
+ * Money: only the cash aboard, Cr10,000 and Cr1,000 a head (the user's, 9 December 2026: nobody carries millions in a
+ * form a boarder can take). Before, a share of the account, 1D sixths of up to 24% (7 December 2026), took millions.
  *
  * Groups (house rule): some come with more than one ship (ships.ts wingOf): another of the band, the armed small
  * craft their ship carries launched as fighters, or a flight of fighters with a patrol. None of it swamps a weak
@@ -53,7 +53,10 @@ export interface Foe {
   better: number;
   temper: Temper;
   /** What they take if they win. */
-  /** `credits`: the most of the account they take; the share is rolled, 1D sixths of it (combat/game.ts). */
+  /**
+   * `credits`: above 0, they take the cash aboard, all of it (combat/game.ts cashAboard: Cr10,000 and Cr1,000 a head; the
+   * user's, 9 December 2026). The figure itself no longer counts: it was the most of the account they took.
+   */
   take: { cargo: boolean; credits: number; spares?: boolean; fuel?: number; search?: boolean; arrest?: boolean };
   /** Their answer when we demand they heave to (a ship we picked out of the traffic), if they refuse. */
   refuse?: string;
@@ -74,7 +77,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     id: "pirates", label: "Pirates", they: "the pirates", craft: "the pirate ship",
     hail: "Heave to and prepare to be boarded. Hand over your cargo and nobody gets hurt.",
     refuse: "No answer: she comes about, guns run out.",
-    comply: "They take as much cargo as they can carry and up to 18% of the credits; no shots fired",
+    comply: "They take as much cargo as they can carry and the cash aboard; no shots fired",
     ships: PIRATE_SHIPS, names: ["Black Margin", "Lucky Strike", "Fair Wind", "Quiet Profit", "Red Ledger", "Last Chance", "Rimward Wolf", "Silent Partner", "Cutthroat Bargain", "Night Errand"],
     skill: 1, better: 0.4, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 2 / 3 }, take: { cargo: true, credits: 0.18 },
     group: { budget: 1.5, more: [0.25, 0.1], craft: true },
@@ -82,7 +85,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
   vargr: {
     id: "vargr", label: "Vargr corsairs", they: "the corsairs", craft: "the corsair",
     hail: "Cut your drive and open your hold. Do it now, or we open you.",
-    comply: "They take as much cargo as they can carry and up to 24% of the credits; no shots fired",
+    comply: "They take as much cargo as they can carry and the cash aboard; no shots fired",
     ships: [{ name: "Corsair", weight: 3 }, { name: "Free Trader", weight: 2 }, { name: "Far Trader", weight: 1 }],
     names: ["Ghaerrou's Fang", "Rrugz", "Kforuzeng", "Aeknou Raider", "Thirsting Moon", "Uerrgh", "Long Hunt", "Gvoerz"],
     skill: 1, better: 0.5, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.24 },
@@ -92,7 +95,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
   raiders: {
     id: "raiders", label: "Raiders", they: "the raiders", craft: "the raider",
     hail: "You're carrying something we want. Heave to, or we'll take it off your wreck.",
-    comply: "They take as much cargo as they can carry and up to 24% of the credits; no shots fired",
+    comply: "They take as much cargo as they can carry and the cash aboard; no shots fired",
     ships: [{ name: "Corsair", weight: 2 }, { name: "Free Trader", weight: 2 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }],
     names: ["Iron Debt", "Grey Hound", "Harrow", "Starless", "Takeback", "Wolf's Share", "Unpaid Bill"],
     skill: 1, better: 0.5, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.24 },
@@ -121,7 +124,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
   rebels: {
     id: "rebels", label: "Rebels", they: "the rebels", craft: "the rebel ship",
     hail: "In the name of the free people, heave to. We need fuel and parts, not your lives.",
-    comply: "They take the spare parts, half the fuel and up to 18% of the credits; no shots fired",
+    comply: "They take the spare parts, half the fuel and the cash aboard; no shots fired",
     ships: [{ name: "Free Trader", weight: 3 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }],
     names: ["Liberty", "Free Voice", "Long March", "Dawn Rising", "The People's Due", "Unbowed"],
     skill: 1, better: 0.25, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 0.75 }, take: { cargo: false, credits: 0.18, spares: true, fuel: 0.5 },
@@ -130,7 +133,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
   terrorists: {
     id: "terrorists", label: "Terrorists", they: "the terrorists", craft: "the terrorists' ship",
     hail: "Your ship is ours. Heave to, or we burn it out of the sky.",
-    comply: "They board and take hostages: up to 24% of the credits paid in ransom",
+    comply: "They board and take hostages: the cash aboard paid in ransom",
     complied: "The ship heaved to; the terrorists came aboard and took hostages.",
     ships: [{ name: "Free Trader", weight: 2 }, { name: "Scout/Courier", weight: 2 }, { name: "Far Trader", weight: 1 }],
     names: ["Ashfall", "The Reckoning", "Cinder", "Last Word", "Martyr's Torch"],

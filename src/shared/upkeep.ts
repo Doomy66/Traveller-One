@@ -18,7 +18,7 @@
  */
 import { runningSoftware } from "./software";
 import { seededRandom } from "@chargen/engine/dice";
-import { addDays, addTask, now, writeGame, type GameState } from "./game";
+import { addDays, addTask, busyHours, now, writeGame, type GameState } from "./game";
 import { dayOf } from "./universe";
 import { SHIP, type Ship } from "./ship";
 import type { CrewMember } from "./crew";
@@ -363,9 +363,14 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   if (!f) return { g, text: "" };
   if (f.destroyed) return { g, text: "Destroyed: it has to be replaced at a shipyard." };
   const r = repairerFor(crew, f.kind);
-  const d = dice(g.ship.crewSeed, faultId, "repair", attempt);
+  // Seeded by when it is tried too: tries made while another is still under way had the same date and hour, and the
+  // terminal's count of tries starts again each time Engineering is drawn, so they rolled the same, failure after
+  // failure (9 December 2026). The busy clock's hours and the tries already on it tell them apart.
+  const b = g.ship.busy, tries = (b?.tasks ?? []).filter((t) => t.repairing === faultId).length;
+  const when = `${g.date}|${g.hour}|${b ? busyHours(b).toFixed(4) : 0}|${tries}`;
+  const d = dice(g.ship.crewSeed, faultId, "repair", attempt, when);
   // 1D hours, as a span of time (rules.ts spanD), seeded like the roll.
-  const hours = spanD(1, rng(g.ship.crewSeed, faultId, "repair-time", attempt));
+  const hours = spanD(1, rng(g.ship.crewSeed, faultId, "repair-time", attempt, when));
   const name = r.who?.name ?? "Nobody";
   const label = `Repairing the ${FAULT_NAME[f.kind]}`;
   // The whole check in the log: who, the skill as it counts for the job, the characteristic and every DM (an older

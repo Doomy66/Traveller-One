@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+### Mining
+
+- **Mining starts fast-forwarded**: Mine for a day and Mine until the hold
+  is full fast-forward to the end of the work, as Lie in wait does.
+- **Scan for sites takes 1D hours**, not 1D×10 minutes.
+- **Leave Uncommon Ore on the rock**: a new option beside Leave Common Ore,
+  off by default.
+- **Bars on the site panel** for the ore left in the rock (once its
+  tonnage is known) and the hold's free room.
+- **Mined-out sites are greyed** in the belt's site table.
+
+### Fights
+
+- **Jump out sits beside Surrender** on the fight panel all through a
+  fight, live in our part of the Actions step, and is offered under way
+  too: the trip stops where the ship is and she jumps from there.
+- **Pirates take only the cash aboard**: Cr10,000 of petty cash and
+  Cr1,000 a head, never the ship's account. They used to take a share of
+  the account, up to 24%, which ran to millions. The same for corsairs,
+  raiders, rebels and terrorists.
+- **Pirates leave the spare parts**: they are the ship's stores, not
+  cargo. Rebels still take them.
+
+### Fixes
+
+- **Repair tries no longer repeat the same roll** while a long task such
+  as patching the hull holds the clock: four tries at 92% all failed on
+  the same 2.
+- **Piloting's map recentres only once every fast-forward has ended**,
+  not when a scan finishes part-way through a trip.
+
 ## 1.4.0, 2026-12-09
 
 ### Ion weapons

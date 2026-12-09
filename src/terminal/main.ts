@@ -404,12 +404,13 @@ function engageJump(g: GameState, u: Universe, here: World, next: World, aim: st
 }
 
 /**
- * Whether the ship could jump out of a fight now: a plot ready, not under way, the jump drive working and the
- * fuel for it. Inside a world's jump shadow it may still try, at DM-4 (Core p157).
+ * Whether the ship could jump out of a fight now: a plot ready, the jump drive working and the fuel for it. Under
+ * way too, in a fight only (the user's, 9 December 2026: most fights find her flying somewhere): the trip stops where
+ * she is as the drive fires (afterFight). Inside a world's jump shadow it may still try, at DM-4 (Core p157).
  */
 function jumpReady(g: GameState): boolean {
   const u = universe, plot = g.ship.plot;
-  if (!u || !plot || !plot.ok || g.ship.trip || !jumpDriveWorks(g) || jumpPowerShort(g)) return false;
+  if (!u || !plot || !plot.ok || !jumpDriveWorks(g) || jumpPowerShort(g)) return false;
   const next = u.byHex.get(plot.to);
   return !!next && g.ship.fuel >= jumpFuel(parsecs(hereOf(u, g), next));
 }
@@ -994,6 +995,8 @@ function standDown(g0: GameState): GameState {
   if (c?.outcome !== "jumped" || !plot || !u) return after;
   const next = u.byHex.get(plot.to);
   if (!next) return after;
+  // Jumped out under way: the trip stops where she is, and the jump is made from there.
+  if (after.ship.trip) after = stopHere(after);
   // The fight checked the fuel as it went; this is the last word before the drive fires.
   const here = hereOf(u, after);
   if (after.ship.fuel < jumpFuel(parsecs(here, next))) return { ...after, ship: { ...after.ship, log: [`${after.date} Not enough fuel left to jump.`, ...(after.ship.log ?? [])] } };
@@ -1093,6 +1096,9 @@ function astrogation(): () => void {
             : !plotted || !plotted.ok
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
                  <details class="why"><summary>Why?</summary><p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes up to an hour (1D × 10 minutes). Its Effect carries into the jump's check (a task chain).</p></details>`
+              : game!.ship.combat
+                ? `<button type="button" class="act" data-icon="✨" disabled>Red alert: jump from Sensors</button>
+                   <p class="note">In a fight, <b>Jump out</b> is on the fight's panel at Sensors, with Surrender: the engineer's action in the Actions step, under way or not.</p>`
               : g0.ship.trip
                 ? `<button type="button" class="act" data-icon="✨" disabled>Under way</button>
                    <p class="note">Plotted. Jump once the ship has arrived or stopped (Piloting).</p>`
@@ -1100,9 +1106,6 @@ function astrogation(): () => void {
                   ? `<button type="button" class="act" data-icon="✨" disabled>Busy: ${esc(busyText(game!))}</button>`
                 : !enough
                   ? `<button type="button" class="act" data-icon="✨" disabled>Not enough fuel: need ${need} t</button>`
-                : game!.ship.combat
-                  ? `<button type="button" class="act" data-icon="✨" disabled>Red alert: jump from Sensors</button>
-                     <p class="note">In a fight, the jump is made from the Sensors station's Actions step (Astrogation and Engineer, each 10+).</p>`
                 : !jumpDriveWorks(game!)
                   ? `<button type="button" class="act" data-icon="✨" disabled>Jump drive disabled</button>
                      <p class="note">Poor maintenance broke it. Repair it at Engineering.</p>`
@@ -1322,13 +1325,19 @@ function wireSite(side: HTMLElement): void {
     if (!h) return;
     const kit = kitOf(g0, crew), room = SHIP.cargoCapacity - cargoTons(g0), why = mineBlock(kit, h.site, room);
     if (why) { showMessage(`${why}.`); return; }
-    const r = planMining({ g: now(g0), crew, scan: h.scan, site: h.site, kit, days: Number(b.dataset.mine), room, closed: !!g0.ship.loc.closed, crewDM: moraleDM(g0), leaveCommon: !g0.ship.keepCommon,
+    const r = planMining({ g: now(g0), crew, scan: h.scan, site: h.site, kit, days: Number(b.dataset.mine), room, closed: !!g0.ship.loc.closed, crewDM: moraleDM(g0), leaveCommon: !g0.ship.keepCommon, leaveUncommon: !!g0.ship.leaveUncommon,
       pilot: (extra) => pilotCheck(g0, crew, CLOSE_TARGET, extra) });
-    writeGame(addTask(g0, miningTask(r, h.site.name)));
+    // Mining starts fast-forwarded, as lying in wait does (the user's, 9 December 2026): a day or a month of it is only waiting.
+    const g1 = addTask(g0, miningTask(r, h.site.name)), k = g1.ship.busy?.tasks.find((t) => t.prospect?.kind === "mine");
+    writeGame(k && !fastForwarding(g1).busy ? fastForwardTo(g1, k.startH + k.hours) : g1);
   });
   side.querySelector<HTMLInputElement>("#leave-common")?.addEventListener("change", (e) => {
     const { keepCommon: _k, ...ship } = game!.ship;
     writeGame({ ...game!, ship: (e.target as HTMLInputElement).checked ? ship : { ...ship, keepCommon: true } });
+  });
+  side.querySelector<HTMLInputElement>("#leave-uncommon")?.addEventListener("change", (e) => {
+    const { leaveUncommon: _u, ...ship } = game!.ship;
+    writeGame({ ...game!, ship: (e.target as HTMLInputElement).checked ? { ...ship, leaveUncommon: true } : ship });
   });
   side.querySelector<HTMLButtonElement>("#mine-stop")?.addEventListener("click", () => {
     const k = (game!.ship.busy?.tasks ?? []).find((t) => t.prospect?.kind === "mine");
@@ -5968,8 +5977,12 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __game: () => game, __setGame: (g: GameState) => { game = g; writeGame(g); show(current); } });
   // A game just set up (newGameSetup) opens on Settings' About tab (about.ts), once.
   try { if (sessionStorage.getItem(WELCOME_KEY)) { sessionStorage.removeItem(WELCOME_KEY); settingsTab = "about"; show("settings"); } } catch { /* no storage */ }
+  // A fast-forward has ended: Piloting's map recentres once the others under way have ended too (checked on every
+  // change of the game, and on the clock's tick in case the last one runs out with nothing written).
+  let frameDue = false;
+  const frameIfQuiet = (g: GameState) => { const f = fastForwarding(g); if (!f.trip && !f.jump && !f.busy) { frameDue = false; frameShip(); } };
   // While under way: the clock in the header, and the panel's countdown.
-  watchTrips(() => game, () => { encounterTick(); chaseTick(); showWhere(); tickPanel?.(); });
+  watchTrips(() => game, () => { encounterTick(); chaseTick(); showWhere(); tickPanel?.(); if (frameDue && game) frameIfQuiet(game); });
   // A jump, a trade or a repair, from either window: redraw the station.
   onGame((g) => {
     const before = game!;
@@ -5978,14 +5991,18 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
     // when next shown, rather than stay where it was left (the user's, 6 December 2026).
     const fastTrip = (t: GameState["ship"]["trip"]) => !!t && t.realMs < Math.round(t.hours * 3_600_000) * 0.99;
     const bt = before.ship.trip, gt = g.ship.trip;
-    if (fastTrip(bt) && !(gt && gt.realStart === bt!.realStart && fastTrip(gt))) frameShip();
+    // Held until nothing is fast-forwarding any more (the user's, 9 December 2026): a scan done on the way, mid-trip,
+    // left the map recentring while the trip ran on.
+    let ended = fastTrip(bt) && !(gt && gt.realStart === bt!.realStart && fastTrip(gt));
     // So does a fast-forwarded task done (a search sweep, a scan, a wait: the user's, 8 December 2026), with the ship
     // where she was: the map had been left wherever it was looked over meanwhile. And a fast-forwarded jump over.
     const ffKey = (x: GameState) => { const b = x.ship.busy; return b && b.ffUntil !== undefined ? `${b.originReal}|${b.ffUntil}` : ""; };
     const kb = ffKey(before);
-    if (kb && (kb !== ffKey(g) || (g.ship.busy?.tasks.length ?? 0) < before.ship.busy!.tasks.length)) frameShip();
+    if (kb && (kb !== ffKey(g) || (g.ship.busy?.tasks.length ?? 0) < before.ship.busy!.tasks.length)) ended = true;
     const bj = before.ship.jump;
-    if (bj && bj.realMs < bj.hours * 3_600_000 * 0.99 && !g.ship.jump) frameShip();
+    if (bj && bj.realMs < bj.hours * 3_600_000 * 0.99 && !g.ship.jump) ended = true;
+    if (ended) frameDue = true;
+    if (frameDue) frameIfQuiet(g);
     if (g.ship.hurt) { landingHurt(); return; }
     applyFaults(g);
     deliverHere();

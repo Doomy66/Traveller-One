@@ -105,7 +105,7 @@ export function beltConsoleHtml(g: GameState, belt: Body, kit: Kit, km: number, 
   const scan = beltScanOf(g, g.at, belt.key), holds = scanHolds(scan, g.date), why = beltScanBlock(g, km);
   const suite = kit.suite && kit.densitometer, c = scanDMs(crew, kit, moraleDM(g), op);
   return `<h3>Scan ${esc(belt.name)} for sites</h3>
-    <button type="button" class="act" id="belt-scan" ${why ? `disabled title="${esc(why)}"` : ""}>${scan?.ok && holds ? "Scan again for sites" : "Scan for sites"} · 1D×10 minutes</button>
+    <button type="button" class="act" id="belt-scan" ${why ? `disabled title="${esc(why)}"` : ""}>${scan?.ok && holds ? "Scan again for sites" : "Scan for sites"} · 1D hours</button>
     <p class="m">${esc(checkText(BELT_SCAN_TARGET, c.who, c.dms))}.</p>
     <p class="note">${why ? `${esc(why)}. ` : ""}It finds 1D+1 sites along the belt, listed on the left, and its Effect gives the DM for every day's mining at them. The sites last 28 days, or until the belt is scanned again.${suite ? " The mineral detection suite shows what each holds." : ""}</p>`;
 }
@@ -133,7 +133,7 @@ function sitesTable(scan: BeltScan, travel: (s: Site) => string): string {
   const left = (s: Site) => s.seenTons ? (siteLeft(s) > 0 ? `${t1(siteLeft(s))} of ${s.tons} t` : "mined out") : s.mined > 0 ? `${t1(s.mined)} t mined` : "unknown";
   const traces = (s: Site) => !s.seenRadio ? "unknown" : s.radio ? "yes" : "no";
   return `<table class="faults belt-table"><thead><tr><th>Site</th><th>Ore left</th><th>Radioactive traces</th><th>Prospects</th><th></th></tr></thead><tbody>
-    ${scan.sites.map((s) => `<tr><td>${esc(s.name)}</td><td>${left(s)}</td><td>${traces(s)}</td><td>${esc(prospectsCell(scan, s))}</td><td>${travel(s)}</td></tr>`).join("")}</tbody></table>`;
+    ${scan.sites.map((s) => `<tr${s.seenTons && siteLeft(s) <= 0 ? ` class="mined-out"` : ""}><td>${esc(s.name)}</td><td>${left(s)}</td><td>${traces(s)}</td><td>${esc(prospectsCell(scan, s))}</td><td>${travel(s)}</td></tr>`).join("")}</tbody></table>`;
 }
 
 /**
@@ -153,9 +153,14 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   const crewDM = moraleDM(g), sd = surveyDMs(crew, scan, crewDM);
   const drones = kit.droneSets * 5 - kit.dronesLost, drills = kit.drills.filter((d) => !d.faulty);
   const dr = mineDMs(crew, scan, site, crewDM, "drones"), dl = mineDMs(crew, scan, site, crewDM, "drill"), pl = pilotDMs(g, crew);
+  // Bars (the user's, 9 December 2026): the ore left in the rock, once its tonnage is known, and the hold's room.
+  const bar = (label: string, frac: number, text: string) => `<div class="bar site-bar"><span>${label}</span><div class="track"><div class="fill" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 1000) / 10}%"></div></div><span>${text}</span></div>`;
+  const oreBar = site.seenTons ? bar("Ore left", site.tons > 0 ? siteLeft(site) / site.tons : 0, `${t1(siteLeft(site))} t`) : "";
+  const holdBar = bar("Hold free", SHIP.cargoCapacity > 0 ? room / SHIP.cargoCapacity : 0, `${t1(Math.max(0, room))} t`);
   return `<h3 class="mission-head">${esc(site.name)}, ${esc(scan.belt)}</h3>
     <p>${esc(siteText(site, false))}. ${esc(prospects)}.</p>
-    <p class="m">Kit: ${esc(kitText(kit))}. The hold has ${t1(Math.max(0, room))} t free. The sites are good until ${esc(scanUntil(scan))}.</p>
+    <div class="bars">${oreBar}${holdBar}</div>
+    <p class="m">Kit: ${esc(kitText(kit))}. The hold has ${t1(Math.max(0, room))} t free of ${t1(SHIP.cargoCapacity)} t. The sites are good until ${esc(scanUntil(scan))}.</p>
     ${mining ? `<p>${esc(mining.label)}.</p><div class="acts"><button type="button" class="small" id="mine-stop">Stop mining</button></div>
       <p class="note">Stopped, the days already worked stand; the rest of today's work is lost.</p>`
     : `<div class="acts">
@@ -163,6 +168,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
       <button type="button" class="act" data-mine="1" ${why ? `disabled title="${esc(why)}"` : ""}>Mine for a day</button>
       <button type="button" class="act" data-mine="28" ${why ? `disabled title="${esc(why)}"` : ""}>Mine until the hold is full</button></div>
       <label class="m"><input type="checkbox" id="leave-common" ${g.ship.keepCommon ? "" : "checked"}> Leave Common Ore on the rock</label>
+      <label class="m"><input type="checkbox" id="leave-uncommon" ${g.ship.leaveUncommon ? "checked" : ""}> Leave Uncommon Ore on the rock</label>
       <p class="note">${why ? `${esc(why)}. ` : ""}${[
         !site.survey && sd && !surveying ? `Prospecting: ${esc(checkText(SURVEY_TARGET, sd.who, sd.dms))}. It shows what the site holds, and its DM takes the scan's place, better or worse.${siteDM(scan, site) >= CHAIN_MAX ? ` The scan's DM+${CHAIN_MAX} is the maximum: prospecting can't better it, only match it or lose some of it.` : ""}` : "",
         drones > 0 || drills.length ? `Until the hold is full stops when the hold fills, the site runs dry or the sites go stale. Effect −6 or worse on a day stops the work: ${[drones > 0 ? "a drone lost" : "", drills.length ? "the drill damaged" : "", drills.length && !closed ? "the hull grazed closing in" : ""].filter(Boolean).join(", ")}.` : "",

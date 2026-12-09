@@ -189,7 +189,7 @@ The rules are gathered in docs/combat-research.md (Core Rulebook 2022 pp164-177,
 - **Reactions.** When the ship is attacked, the player can react (the book's reactions: point defence, sandcasters, evasive action) before the hit is rolled.
 - **Ammunition is free.** Every fight starts with the turrets and magazine full from the design: sand and missiles used are not carried over or bought back (house rule, the user's choice 2026-12-02; High Guard charges Cr25,000 a ton of 20 sand canisters to refill). Revocable: it may be dropped later for the book's rule, with stores carried between fights and refilled at port.
 - **The crew roll.** Every roll and every DM is the crew's: the best of that duty's post holders, else the best aboard for it (who sits at which console is for show).
-- **Pirates start fights.** A pirate encounter starts combat. If the pirates win, they take as much cargo as their hold will carry and a quarter of the credits; the ship keeps whatever damage it took.
+- **Pirates start fights.** A pirate encounter starts combat. If the pirates win, they take as much cargo as their hold will carry and the cash aboard (2026-12-09; it was a share of the account); the ship keeps whatever damage it took.
 - **Pirates want profit, not wreckage.** They avoid needless violence and are likely to break off if they take damage.
 - **On the bridge:** red alert; the pirate ship outside the windows at a size true to its range; the LED bars kept up to date; the Engineering screen shows the damage in detail.
 
@@ -245,7 +245,7 @@ Crew hits (Core p170) are personal damage to people aboard, by name: one at 1D (
 Hostile vessels (combat/foes.ts): the Space Encounters table's Hostile Vessel results (24 and 51, "roll again for type") start a fight with a foe picked by where the ship is: Zhodani patrols within 3 parsecs of Zhodani or Zhodani-client worlds, Sword Worlds patrols within 3 of the Sword Worlds, Vargr corsairs in the coreward subsectors (the Extents lie beyond; the Marches has no Vargr worlds), and raiders, rebels (more among non-aligned and client worlds) and terrorists anywhere. Each has its own ships (patrols fly Patrol Corvettes, corsairs often a Corsair), crew skill, hail, what heaving to means, and temper:
 - Corsairs and raiders take cargo and half the credits, hold fire later than pirates (from 60% of the target's hull) and fire at most two turrets a round.
 - Patrols want to search the ship: they fire only to disable, up close and one turret a round; heaving to means a search, the contraband aboard seized and fined Cr1,000 a ton, and resisting first costs 2D × Cr10,000 more.
-- Rebels want supplies: the spare parts, half the fuel and a quarter of the credits; amateurs, they give up at three-quarters of their hull.
+- Rebels want supplies: the spare parts, half the fuel and the cash aboard; amateurs, they give up at three-quarters of their hull.
 - Terrorists never hold their fire; giving in means hostages ransomed for half the credits.
 In 100 fights each against the Far Trader, the ship is lost: pirates 2 fighting to the end (2 surrendering at a third, 2 running), Vargr corsairs 17 (11, 25), raiders 13 (8, 14), a Sword Worlds patrol 2 (1, 6), rebels 1, terrorists 40 (3, 58); heaving to at the hail loses none. The console's `window.__pirates()` (dev builds) starts a real fight as an encounter would.
 
@@ -325,9 +325,9 @@ In the game (src/shared/combat/game.ts): a pirate encounter (the Space Encounter
 
 - The hull points lost stay lost. Critical hits, patched or not (a patch holds only hours), become faults to repair: a drive hit costs a point of Thrust for each Severity past the first (all of it from Severity 5), and the jump drive, power plant and each damaged turret become a fault each. Sensor, bridge and armour hits, and a Severity 1 drive hit (handling only), are patched up by the crew afterwards.
 - Fuel lost from holed tanks and cargo lost to hits come off what is aboard.
-- If the pirates win (the ship heaves to, surrenders or is boarded), they take the most valuable cargo first, as far as their hold goes: spare parts, then trade goods by value, then freight; never the mail. They also take a quarter of the credits.
+- If the pirates win (the ship heaves to, surrenders or is boarded), they take the most valuable cargo first, as far as their hold goes: trade goods by value, then freight; never the mail, and never the spare parts (9 December 2026: the ship's stores, not cargo; only rebels, who come for supplies, take them). They also take the cash aboard, not the account (2026-12-09).
 - A pirate ship destroyed or disabled is left to salvage, as an encounter waiting on the captain.
-- Jumping out makes the jump as Astrogation would.
+- Jumping out makes the jump as Astrogation would. It needs a good plot made before the fight, and is offered under way too (9 December 2026: in a fight only; out of one the ship still has to stop first): the trip stops where she is and she jumps from there. Jump out sits with Surrender on the fight's panel all through the fight, greyed outside our part of the Actions step, as it is the engineer's action (Core p171).
 - The ship destroyed ends the game.
 
 Everything goes in the ship's log.
@@ -458,8 +458,8 @@ At an asteroid belt, Sensors' Planet tab is the Belt tab (prospectview.ts, prosp
 - Scan for sites: Routine (6+) Electronics (sensors), INT or EDU, 1D × 10 minutes; DM+1 densitometer, DM+2 mineral detection suite (which also shows what each site holds). 1D+1 sites, each 1D × 50 t, a third with radioactive traces; they last 28 days or until the belt is scanned again.
 - Prospect the site: Average (8+) Science (planetology) or Profession (belter), 1D hours, once a site; shows tonnage and traces.
 - Mine: drones, Routine (6+) Electronics (remote ops), DEX, 1D t a drone; a laser drill closes in once (Routine (6+) Pilot), then Average (8+) Gunner (turret), DEX, 2D t a turret, +2 for each extra drill in it. Effect −6 or worse stops the work (a drone lost, the drill a fault, the hull grazed).
-- House rules: the chain DM (prospecting's, else the scan's) goes on every day's mining at the site, not just the next check; prospecting's replaces the scan's, better or worse. The ore follows the day's Effect on S-curves (sCurve in prospect.ts): Uncommon or better round Effect 1, Crystals & Gems round 8 up to 45%, Radioactives at sites with traces round 9.5 up to 8% and none at 6 or less. Common Ore is left on the rock by default.
-- Pirates (the user's, 2026-12-07): a rolled share of the credits, 1D sixths of at most 18% (pirates, rebels) or 24% (corsairs, raiders, a terrorists' ransom). Boarders search hidden compartments as a port does (2D 8+, DM−4 concealed, DM−6 fuel tank).
+- House rules: the chain DM (prospecting's, else the scan's) goes on every day's mining at the site, not just the next check; prospecting's replaces the scan's, better or worse. The ore follows the day's Effect on S-curves (sCurve in prospect.ts): Uncommon or better round Effect 1, Crystals & Gems round 8 up to 45%, Radioactives at sites with traces round 9.5 up to 8% and none at 6 or less. Common Ore is left on the rock by default; Uncommon Ore can be left too, an option off by default.
+- Pirates (the user's, 2026-12-09, replacing 2026-12-07's rolled share of the credits, 1D sixths of up to 24%, which took millions): only the cash aboard, all of it: Cr10,000 of petty cash and Cr1,000 a head for those aboard (house rule; the books are silent). The account is out of reach. The same for every foe that takes money (pirates, corsairs, raiders, rebels, a terrorists' ransom). Boarders search hidden compartments as a port does (2D 8+, DM−4 concealed, DM−6 fuel tank).
 
 ## To do
 

@@ -779,11 +779,6 @@ export function actions(s: CombatState): Action[] {
       }
       for (const m of me.mounts.filter((x) => x.state === "damaged" || x.state === "disabled")) out.push({ id: `fixmount:${m.id}`, label: `Repair ${m.label}`, detail: `${c.engineer.name}: Engineer 8+ at DM−${m.state === "damaged" ? 1 : 2}`, group: "step" });
       if (thrust > 0) out.push({ id: "overload", label: "Overload the drive", detail: `${c.engineer.name}: Engineer (m-drive) 10+; +1 Thrust next round, a risk to the drive`, group: "step" });
-      if (s.canJump) {
-        const why = jumpBlocked(s);
-        const across = s.boarding?.by === "player" || (s.wing ?? []).some((p) => p.boarding?.by === "player");
-        out.push({ id: "jump", label: "Jump out", detail: `The jump in a hurry: a level harder (DM−2) than usual, with the risk of a misjump; the fight ends${across ? ". Our boarders across are left behind" : ""}`, group: "step", ...(why ? { disabled: why } : {}) });
-      }
     }
     if (me.globe) {
       const f = me.globe.flicker, rate = (n: number) => (n === 0 ? "off" : n === 6 ? "full on" : `flicker ${n}`);
@@ -817,6 +812,13 @@ export function actions(s: CombatState): Action[] {
   // Another of their ships to aim at: our attacks, lock and called shots go at the one targeted.
   for (const p of s.wing ?? []) out.push({ id: `target:${p.key}`, label: `Target the ${p.ship.name}`,
     detail: `${p.ship.type}, ${BAND_NAME[p.range]}${p.docked ? ", docked" : ""}; hull ${p.ship.hull} of ${p.ship.hullMax}${p.fleeing ? "; running" : ""}${p.locks.player ? "; locked on" : ""}`, group: "target" });
+  // Jump out (Core p171, the engineer's action in the Actions step): shown with Surrender all through the fight, not among
+  // the engineer's actions where it was missed (the user's, 9 December 2026); greyed outside the Actions step.
+  if (s.canJump && !s.outcome) {
+    const why = jumpBlocked(s) ?? (s.step !== "actions" || s.order[s.acting] !== "player" ? "In our part of the Actions step" : s.turns.player.engineer ? "The engineer has acted this round" : null);
+    const across = s.boarding?.by === "player" || (s.wing ?? []).some((p) => p.boarding?.by === "player");
+    out.push({ id: "jump", label: "Jump out", detail: `${me.crew.engineer.name}: the jump in a hurry, a level harder (DM−2) than usual, with the risk of a misjump; the fight ends${across ? ". Our boarders across are left behind" : ""}`, group: "always", ...(why ? { disabled: why } : {}) });
+  }
   // A fight we started on a ship that only wants to get away: we can let her go. Anyone else we can only surrender to.
   // They're running: we can stop chasing (a chase at equal Thrust goes on for ever otherwise).
   if (anyFleeing(s) && !(s.by === "player" && s.foe === "merchant")) out.push({ id: "letgo", label: s.wing?.length ? "Let those running go" : "Let them go", detail: "Stop the chase: they get away", group: "always" });

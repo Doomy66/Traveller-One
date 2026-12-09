@@ -1,7 +1,8 @@
 /**
  * Prospecting a belt (the user's design, 6 and 7 December 2026, built on the books where they speak):
  *
- * 1. A Detailed Scan of the belt (Core p67, Electronics (sensors), Routine (6+), 1D x 10 minutes, INT or EDU) finds
+ * 1. A Detailed Scan of the belt (Core p67, Electronics (sensors), Routine (6+), INT or EDU; 1D hours, the user's, 9 December 2026: the book's
+ *    1D x 10 minutes is for a world, and a belt is far bigger) finds
  *    1D+1 sites round the ship's stretch of it, places Piloting can fly to and hold at. It is the first check of a task
  *    chain (Core p63): its Effect gives the DM every day's mining at a site takes, unless a survey replaces it (the
  *    user's: the book gives it to the next check only, and so it was for a day, 7 December 2026, until mining stopped
@@ -25,7 +26,8 @@
  * 4. The day's Effect sets what was dug (the user's, 7 December 2026): S-curves, one for each grade, so a better day
  *    brings up more of the better ore, Uncommon giving way to Crystals & Gems and, at a site with radioactive traces
  *    (about one in three), Radioactives (oreMix). The Common Ore is left on the rock unless the crew choose to keep it
- *    (ShipState.keepCommon, the user's): the hold takes the rest, as trade goods paid nothing, sold at the book's prices.
+ *    (ShipState.keepCommon, the user's), and so is the Uncommon Ore if they choose (ShipState.leaveUncommon, the user's,
+ *    9 December 2026; kept by default): the hold takes the rest, as trade goods paid nothing, sold at the book's prices.
  *
  * A site lasts 28 days from the scan, or until a new scan of the belt replaces it, or until it is mined out: it
  * holds 1D x 50 tons. The first day's mining shows whether it has radioactive traces; its tonnage, unless surveyed
@@ -172,7 +174,7 @@ export function scanDMs(crew: readonly CrewMember[], kit: Kit, crewDM: number, o
 export function beltScanRoll(belt: string, crew: readonly CrewMember[], kit: Kit, crewDM: number, op?: CrewMember): BeltScanRoll {
   const { who, dms } = scanDMs(crew, kit, crewDM, op);
   const c = check(`Scan of ${belt} for sites (${who})`, BELT_SCAN_TARGET, dms);
-  return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 10, who };
+  return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 60, who };
 }
 
 /**
@@ -251,7 +253,7 @@ export interface MineDay {
   date: string;
   /** Tons of each ore, by d66 (tenths of a ton). */
   tons: Record<number, number>;
-  /** Tons of Common Ore dug and left on the rock: out of the site, not in the hold. */
+  /** Tons of ore dug and left on the rock (Common, and Uncommon if the crew leave it): out of the site, not in the hold. */
   waste?: number;
   lines: string[];
   /** Drones lost, hull points lost, turrets whose drill was damaged; closed in with the drill. */
@@ -263,7 +265,11 @@ export interface MineDay {
   work?: { drones: number; drills: number };
 }
 
-export interface MineResult { at: string; body: string; site: string; belt: string; days: MineDay[]; why: string }
+export interface MineResult {
+  at: string; body: string; site: string; belt: string; days: MineDay[]; why: string;
+  /** What was left on the rock, for the log: "Common Ore" when missing (saves from before Uncommon could be left). */
+  leftOre?: string;
+}
 
 /** Why the ship can't mine at this site with this kit, or null. */
 export function mineBlock(kit: Kit, site: Site, room: number): string | null {
@@ -286,6 +292,8 @@ export function planMining(o: {
   g: GameState; crew: readonly CrewMember[]; scan: BeltScan; site: Site; kit: Kit; days: number; room: number; closed: boolean; crewDM: number;
   /** Common Ore left on the rock, not taken aboard. */
   leaveCommon: boolean;
+  /** Uncommon Ore left on the rock too. */
+  leaveUncommon?: boolean;
   pilot: (extra: DM[]) => { ok: boolean; effect: number; text: string };
 }): MineResult {
   const { g, crew, scan, site, kit, crewDM } = o;
@@ -295,6 +303,7 @@ export function planMining(o: {
   let left = siteLeft(site), room = Math.round(o.room * 10) / 10, closed = o.closed, lost = kit.dronesLost;
   const hurt = new Set(kit.drills.filter((d) => d.faulty).map((d) => d.mount));
   const days: MineDay[] = [];
+  const leaving = [...(o.leaveCommon ? [ORE.common] : []), ...(o.leaveUncommon ? [ORE.uncommon] : [])];
   let why = "";
   for (let i = 0; i < o.days; i++) {
     const endH = 24 * (i + 1), date = addDays(g.date, Math.floor((g.hour + endH) / 24));
@@ -345,21 +354,22 @@ export function planMining(o: {
         } else day.lines.push(`${describeCheck(c)}: the drill cut nothing worth having.`);
       }
     }
-    // What the day dug, as far as the site and the hold go: the Common Ore left on the rock (if the crew leave it), the
-    // rest aboard. The work stops when the site runs dry, or when the hold is full.
-    const dug = Object.values(day.tons).reduce((a, b) => a + b, 0), common = o.leaveCommon ? day.tons[ORE.common] ?? 0 : 0;
-    if (o.leaveCommon) delete day.tons[ORE.common];
-    const kept = dug - common, share = dug > 0 ? kept / dug : 0;
+    // What the day dug, as far as the site and the hold go: the ore the crew leave on the rock (Common, Uncommon or
+    // both), the rest aboard. The work stops when the site runs dry, or when the hold is full.
+    const dug = Object.values(day.tons).reduce((a, b) => a + b, 0);
+    let dropped = 0;
+    for (const k of leaving) { dropped += day.tons[k] ?? 0; delete day.tons[k]; }
+    const kept = dug - dropped, share = dug > 0 ? kept / dug : 0;
     const rock = Math.min(dug, left, share > 0 ? room / share : dug), scale = dug > 0 ? rock / dug : 0;
     for (const k of Object.keys(day.tons)) {
       const t = Math.floor(day.tons[Number(k)]! * scale * 10) / 10;
       if (t > 0) day.tons[Number(k)] = t; else delete day.tons[Number(k)];
     }
-    // The tenths lost rounding each ore down: left on the rock with the Common Ore, or else Common Ore aboard.
-    const short = Math.round((Math.floor(rock * 10) / 10 - Object.values(day.tons).reduce((a, b) => a + b, 0)) * 10) / 10;
+    // The tenths lost rounding each ore taken aboard down: left on the rock with the Common Ore, or else Common Ore aboard.
+    const short = Math.round((Math.floor(kept * scale * 10) / 10 - Object.values(day.tons).reduce((a, b) => a + b, 0)) * 10) / 10;
     if (!o.leaveCommon && short > 0) day.tons[ORE.common] = Math.round(((day.tons[ORE.common] ?? 0) + short) * 10) / 10;
     const got = Object.values(day.tons).reduce((a, b) => a + b, 0), waste = Math.round((rock - got) * 10) / 10;
-    if (o.leaveCommon && waste > 0) day.waste = waste;
+    if (leaving.length && waste > 0) day.waste = waste;
     left = Math.round((left - rock) * 10) / 10; room = Math.round((room - got) * 10) / 10;
     days.push(day);
     if (bad) { why = "a bad failure"; break; }
@@ -368,7 +378,8 @@ export function planMining(o: {
     if (room < 1) { why = "the hold is full"; break; }
     if (kit.droneSets * 5 - lost <= 0 && !kit.drills.some((d) => !hurt.has(d.mount))) { why = "nothing left to mine with"; break; }
   }
-  return { at: g.at, body: scan.body, site: site.id, belt: scan.belt, days, why };
+  const leftOre = o.leaveCommon && o.leaveUncommon ? "Common and Uncommon Ore" : o.leaveUncommon ? "Uncommon Ore" : "Common Ore";
+  return { at: g.at, body: scan.body, site: site.id, belt: scan.belt, days, why, leftOre };
 }
 
 /** "12.4 t: 9.1 t Common Ore, 3.3 t Uncommon Ore" */
@@ -458,7 +469,7 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
         return { ...s, mined, seenRadio: true, worked: true, ...(mined >= s.tons - 0.05 ? { seenTons: true as const } : {}) };
       });
       const stopped = ran.length < p.days.length ? "stopped" : p.why;
-      const line = `${hoursText(ran.length * 24)} mining ${siteName}, ${p.belt}: ${oreText(all)}${waste >= 0.1 ? `; ${fmt(waste)} t of Common Ore left on the rock` : ""}${stopped ? ` (${stopped})` : ""}.`;
+      const line = `${hoursText(ran.length * 24)} mining ${siteName}, ${p.belt}: ${oreText(all)}${waste >= 0.1 ? `; ${fmt(waste)} t of ${p.leftOre ?? "Common Ore"} left on the rock` : ""}${stopped ? ` (${stopped})` : ""}.`;
       log.push(`${date} ${line}`);
       hud.push(line);
       const site = belts.find((s) => s.at === p.at && s.body === p.body)?.sites.find((s) => s.id === p.site);

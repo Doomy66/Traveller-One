@@ -134,6 +134,10 @@ dd { margin: 0; font-family: Consolas, "Cascadia Mono", monospace; }
 .bar .track { height: 10px; background: rgba(201, 155, 255, 0.15); border-radius: 2px; overflow: hidden; }
 .bar .fill { height: 100%; background: var(--c); }
 .bar input { grid-column: 2; }
+/* A belt site's ore left and the hold's room (prospectview.ts). */
+.site-bar { grid-template-columns: 80px 1fr 60px; }
+.site-bar .track { background: var(--line); }
+.site-bar span:last-child { text-align: right; }
 
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th { text-align: left; color: var(--dim); font-weight: 600; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
@@ -525,6 +529,9 @@ dt.goto:hover { color: #fff; text-decoration: underline; }
 .belt-work .belt-sites:only-child { grid-column: 1 / -1; }
 .belt-table th { text-align: left; color: var(--dim); font-weight: normal; font-size: 12px; }
 .belt-table td:last-child { text-align: right; }
+/* A site mined out: greyed, the prospects' colours too. */
+/* Its Travel to button keeps its colour: it still works. */
+.belt-table tr.mined-out td, .belt-table tr.mined-out td *:not(button) { color: var(--dim); }
 @media (max-width: 1100px) { .belt-work { grid-template-columns: minmax(0, 1fr); } }
 .weapons-plot { position: relative; min-height: 0; }
 .weapons-plot .sheet { position: absolute; inset: 0; }
