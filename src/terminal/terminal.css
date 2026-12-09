@@ -562,6 +562,15 @@ table.traffic tr[data-contact] { cursor: pointer; }
 .red-alert { margin-left: 8px; padding: 1px 6px; border-radius: 2px; background: #a01010; color: #fff; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; animation: red-alert 1.2s steps(2) infinite; }
 @keyframes red-alert { 50% { background: #4a0808; } }
 .combat-range { margin: 4px 0 10px; color: #ffb0a8; }
+/* The fight aboard: her compartments (or ours), taken ones lit, the one being fought over marked. */
+.board-strip { margin: 0 0 12px; }
+.board-strip .m { margin: 0 0 4px; color: var(--dim); font-size: 12px; }
+.board-strip ol { display: flex; gap: 3px; margin: 0; padding: 0; list-style: none; }
+.board-strip li { flex: 1; min-width: 0; padding: 4px 2px; border: 1px solid var(--line); border-radius: 3px; color: var(--dim); font-size: 11px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.board-strip.ours li.taken { background: rgba(95, 212, 255, 0.18); color: var(--text); }
+.board-strip.ours li.front { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.board-strip.theirs li.taken { background: rgba(255, 107, 107, 0.18); color: #ffc2bb; }
+.board-strip.theirs li.front { border-color: #ff6b6b; color: #ff8a80; font-weight: 600; }
 .combat-actions { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .combat-actions button { text-align: left; }
 .combat-actions button .m { display: block; font-weight: 400; }

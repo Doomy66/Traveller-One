@@ -633,8 +633,10 @@ function landingSite(b: Body, l: LandingView): string {
     <p><button type="button" class="small" data-at="${l.mark.x.toFixed(5)},${l.mark.y.toFixed(5)}">Show it</button> <button type="button" id="mark-clear" class="small">Clear the mark</button></p>`;
 }
 
-export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[], scan: ScanView, landing?: LandingView, seated = ""): string {
-  // `seated`: who is at the Sensors console (main.ts atStation), under the heading.
+export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[], scan: ScanView, landing?: LandingView, seated = "", belt = ""): string {
+  // `seated`: who is at the Sensors console (main.ts atStation), under the heading. `belt`: a belt's scan for sites and
+  // its log (prospectview.ts), first: at a main-world belt it was below the profile, and the Detailed Scan above it
+  // was taken for it (the user's, 8 December 2026).
   if (g.ship.jump) return `<h2>Sensors</h2>${seated}<p class="note">In Jump Space.</p>`;
   if (b.kind === "giant") return `<h2>Sensors</h2>${seated}<h3>${esc(b.name)}</h3>${aboutHtml(u, here, system, bodies, b)}<p>${fuelScoops ? "The ship's fuel scoops can skim unrefined fuel from it, in orbit (Piloting)" : "The ship has no fuel scoops to skim it"}.</p>`;
   const main = !!b.main, cls = main ? here.uwp[0]! : portOf(b);
@@ -642,7 +644,7 @@ export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, 
   const law = main ? here.profile.law : Math.max(0, "0123456789ABCDEFGHJ".indexOf((b.uwp ?? "")[6] ?? "0"));
   const banned = GOODS.filter((x) => !x.illegal && banOf(x, law) !== null).map((x) => x.name);
   const auth = authorityOf(here, u), watch = watchText(g, here);
-  return `<h2>Sensors</h2>${seated}
+  return `<h2>Sensors</h2>${seated}${belt}
     ${b.uwp && b.seed ? scanHtml(b, scan, !!landing && !landing.cannot, landing?.mark?.near) : ""}
     ${landing && b.uwp && b.seed ? landingHtml(b, landing) : ""}
     ${aboutHtml(u, here, system, bodies, b)}

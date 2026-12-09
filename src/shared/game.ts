@@ -215,7 +215,7 @@ export function stopFastForward(g: GameState, local = false, atH?: number): Game
     const h = busyHours(b);
     // Waiting for the fuel to refine is only waiting (the processor refines as time passes, waiting or not): stopped,
     // it ends here, the clock moved on by what it ran, rather than go on in real time holding the ship where she is.
-    const tasks = rest.tasks.map((k) => (k.label === WAIT_REFINING && k.startH + k.hours > h ? { ...k, hours: Math.max(0, h - k.startH) } : k));
+    const tasks = rest.tasks.map((k) => ((k.label === WAIT_REFINING || k.label === WAITING) && k.startH + k.hours > h ? { ...k, hours: Math.max(0, h - k.startH) } : k));
     ship = { ...ship, busy: { ...rest, tasks, originReal: gameNow(), originH: h, rate: 1 } };
   }
   return ship === g.ship ? g : { ...g, ship };
@@ -429,6 +429,12 @@ export interface ShipState {
   held?: { at: string; fine: number };
   /** While the game is paused: when it was paused (ms). Everything that runs in real time stands still (clock.ts). */
   pausedAt?: number;
+  /**
+   * Waiting until a date and time (waituntil.ts, the user's, 8 December 2026): the game hour from the epoch (day x 24 +
+   * hour). `on` while it is being fast-forwarded to; off once something stopped it short (an encounter, a trip, jump
+   * or task ending first, the stop button), when the HUD offers to carry on waiting until then.
+   */
+  wait?: { until: number; on: boolean };
   /** The starport the ship has paid berthing at, and the date it is paid until, while it stays (market.ts berth()). */
   berth?: { at: string; until: string } | string;
   /**
@@ -792,6 +798,8 @@ export function withHud(g: GameState, lines: readonly string[], fresh = false): 
 }
 
 export const WAIT_REFINING = "Waiting for the fuel to refine";
+/** Waiting until a date and time with nothing else under way (waituntil.ts): a task the clock is fast-forwarded through. */
+export const WAITING = "Waiting";
 
 /**
  * Wait where the ship is until the processor has refined all the unrefined

@@ -21,6 +21,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       either window, and it plays out in seconds. The clock still moves on by the whole time, so bills fall due and
       things happen on the way as they would have. <b>F</b> again, or the stop button in its place, goes back to real
       time. Settings can fast-forward every trip and every jump as it starts. In a fight the clock is held.</p>
+      <p><b>Wait until.</b> To wait for a date and time, press <b>&#x23E9;</b> (Wait until) beside Resume on the bridge's
+      pause bar, or at the top of the terminal. Set the date and time with &minus; and +, type them in, or pick In 1
+      hour, 6 hours, a day or a week; at most 28 days ahead. The clock is fast-forwarded there, a trip, a jump or the
+      ship's work moving on with it, and the game pauses at that moment. An encounter on the way stops it, as it stops
+      any fast-forward, and so does a trip, jump or task that ends first: the notice panel then offers <b>Carry on
+      waiting</b> until the time.</p>
       <p>A new game is set up before it starts: the sector, the ship's name and design, the date, where she starts and
       the money in the account. The crew are rolled up to fly her. Save, load or start a game on Settings' tab The
       game.</p>`,
@@ -86,7 +92,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         marked on it (see Prospecting and mining).</li>
         <li>The find box at the bottom shows another system's map, to look at but not to fly to. On the map, <b>S</b>
         centres on the ship and <b>A</b> shows the whole system; right-drag or Shift-drag turns and tilts it. When a
-        fast-forwarded trip ends, the map comes back to the ship.</li>
+        fast-forward ends (a trip, a jump, or a task such as a search sweep), the map comes back to the ship.</li>
       </ul>`,
   },
   {
@@ -239,7 +245,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         bring her in once she can move. Her crew live 2D+7 days from when she was lost.</li>
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her
         on Piloting or Sensors, and attack, board or destroy her as the job asks. Her escort may be bigger than the
-        patron said. A cargo, data or a person taken from her is handed over where the patron said, on docking there.</li>
+        patron said. A cargo, data or a person taken from her is handed over where the patron said, on docking there.
+        If she strikes to us but is wanted destroyed, Destroy her on the fight's outcome finishes her where she lies; for
+        the law that is the same as destroying her in the fight. Left struck and not destroyed, she sails on and can be
+        found again.</li>
         <li><b>Anti-piracy:</b> the patron names an area of systems; pirates come and go there, and their base is hidden
         nearby. Beat the pirate ships the job asks for, take captives if wanted, and find the base: follow a pirate
         home (target her on Piloting and her destination shows) or make a captive talk.</li>
@@ -345,7 +354,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         who add to the numbers; with no marines, everyone who can fight goes and the posts they leave pass to whoever
         stays until they're back. A gunner across leaves the guns firing at DM−2. A boarding party can be wounded or killed, and any left aboard
         the other ship when we jump, she gets away or she blows apart are lost. The fighting aboard costs her hull,
-        and can wreck her: then it goes on in the dark until it's settled, and the boarders come back. When it ends, stand down to see what
+        and can wreck her: then it goes on in the dark until it's settled, and the boarders come back. The fight aboard is
+        rolled on the book's table as it begins, and each round says how it is going and where; a strip of her
+        compartments (or ours, when we're boarded) shows how far it has got, and wounds come as the rounds go. Pull the
+        boarders back brings them home and casts off, giving the fight up. When it ends, stand down to see what
         came of it. A pirate destroyed leaves a wreck to strip; one crippled whose crew surrender is a prize, paying
         the bounty on each of her crew and a tenth of her value new for the ship, so taking her pays better. A ship
         that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they

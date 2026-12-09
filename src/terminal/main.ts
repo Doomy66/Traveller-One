@@ -22,6 +22,7 @@ import { mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOf
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
+import { openWaitPicker } from "../shared/waituntil";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, poolKey, weekOf, readPool, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
 import { askingRound, handSearch, handsHere, lookForHand } from "../shared/hands";
@@ -53,7 +54,7 @@ import {
   fixerAt, lookForSupplier, searchParty, streetwiseOf, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, FIXER, portSupplierDM, supplierTries, supplierDM,
 } from "../shared/trade/contraband";
-import { trafficHour, contactsIn, contactPosition, identified, trafficOf, rangeBand, kmBetween, sensorOperator, shipName, type Contact } from "../shared/traffic";
+import { trafficHour, isGone, contactsIn, contactPosition, identified, trafficOf, rangeBand, kmBetween, sensorOperator, shipName, type Contact } from "../shared/traffic";
 import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, aboard, reviveChance, type Passage } from "../shared/trade/passengers";
 import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents";
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
@@ -90,7 +91,7 @@ import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, job
 import { missionViews, baseMark } from "./missionview";
 import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, lateNavyTick, springBait, springRival, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn,
-  missionWorlds, goalsOf, nobodyAboard, lostShipJob, rescuePlea } from "../shared/missionplay";
+  missionWorlds, goalsOf, nobodyAboard, lostShipJob, rescuePlea, scuttleWanted, scuttleHer } from "../shared/missionplay";
 import { targetAt, hourNow, betweenRel } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
@@ -110,6 +111,9 @@ const where = document.getElementById("where")!;
 const pauseBtn = document.getElementById("pause") as HTMLButtonElement;
 const togglePause = () => { if (game) writeGame(setPaused(game, game.ship.pausedAt === undefined)); };
 pauseBtn.addEventListener("click", togglePause);
+// Wait until a date and time (waituntil.ts): the picker over the terminal.
+const waitBtn = document.getElementById("waituntil") as HTMLButtonElement;
+waitBtn.addEventListener("click", () => openWaitPicker(document, () => game, (g) => { game = g; writeGame(g); }));
 document.getElementById("shipname")!.innerHTML = `${esc(SHIP.type.toUpperCase())} <b>${esc(SHIP.name.toUpperCase())}</b>`;
 // A new ship or universe, chosen in either window: start again from it.
 window.addEventListener("storage", (e) => { if (e.key === SHIP_KEY || e.key === UNIVERSE_REV_KEY) location.reload(); });
@@ -596,9 +600,9 @@ const chaseTick = () => {
   const known = identified({ id: tg.id, transponder: tg.transponder } as Contact, g, crew);
   const who = known ? `The ${tg.name}` : "The ship we were following", her = known ? `the ${tg.name}` : "the ship";
   // Her course is over: she has docked, landed or jumped out. Gone from the list, and the chase with her.
-  if (hr > trackEnd(tg.track) || (g.ship.gone ?? []).includes(tg.id)) {
+  if (hr > trackEnd(tg.track) || isGone(g, tg.id)) {
     const end = tg.track.end;
-    const text = (g.ship.gone ?? []).includes(tg.id) ? "" : end.kind === "jump" ? `${who} jumped out at the limit.` : end.kind === "dock" ? `${who} docked at ${end.where ?? "the highport"}.` : `${who} landed.`;
+    const text = isGone(g, tg.id) ? "" : end.kind === "jump" ? `${who} jumped out at the limit.` : end.kind === "dock" ? `${who} docked at ${end.where ?? "the highport"}.` : `${who} landed.`;
     const base = g.ship.trip?.escort ? stopHere(g) : g;
     const { target: _t, chase: _c, ...ship } = base.ship;
     game = { ...base, ship: { ...ship, ...(text ? { log: chaseLog(base, text) } : {}) } };
@@ -808,11 +812,11 @@ function standDown(g0: GameState): GameState {
   if (c?.by === "player" && c.lawful && c.outcome && c.outcome !== "jumped" && universe) {
     const u = universe, here = hereOf(u, after), them = c.ships.pirate;
     // Paid off or threatened into silence (combat/game.ts hushCrew), she doesn't report it herself.
-    const survived = c.outcome !== "pirates destroyed" && !c.hush?.ok;
+    const survived = c.outcome !== "pirates destroyed" && !c.scuttled && !c.hush?.ok;
     // A ship destroyed may still have got a distress call off: her Comms (2D+1, 8+) against our sensor operator's jamming.
     // So may one we silenced afterwards, if she ran first (a merchant calls for help as she runs).
     let distress = false;
-    if (c.outcome === "pirates destroyed" || (c.hush?.ok && c.fleeing)) {
+    if (c.outcome === "pirates destroyed" || c.scuttled || (c.hush?.ok && c.fleeing)) {
       let x = (c.seed ^ 0x9e3779b9) >>> 0;
       const d = () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return Math.floor((x / 4294967296) * 6) + 1; };
       const hers = d() + d() + 1, ours = d() + d() + c.ships.player.crew.sensors.dm + c.ships.player.sensorDM;
@@ -1204,10 +1208,11 @@ function courseButton(to: Location, label: string, data: string): string {
  * come just before its summary in the log and don't name the belt. Newest first, the last 40.
  */
 function beltLogHtml(g: GameState, belt: string): string {
-  const checks = /^\S+ (Mining drones|Laser drill|Closing in on the rock)/, out: string[] = [];
+  // Only the belt's own work: a main-world belt shares the system's name, which most of the log mentions.
+  const checks = /^\S+ (Mining drones|Laser drill|Closing in on the rock)/, work = /for sites|along the belt|Prospecting |[Mm]ining /, out: string[] = [];
   let ours = false;
   for (const l of g.ship.log ?? []) {
-    if (l.includes(belt)) { ours = true; out.push(l); } else if (checks.test(l)) { if (ours) out.push(l); } else ours = false;
+    if (l.includes(belt) && work.test(l)) { ours = true; out.push(l); } else if (checks.test(l)) { if (ours) out.push(l); } else ours = false;
     if (out.length >= 40) break;
   }
   return `<h3>Log</h3>${out.length ? `<ol class="log belt-log">${out.map((l) => logLine(l, esc)).join("")}</ol><p class="note">Newest first; the full log is in Admin.</p>` : `<p class="note">Nothing yet at ${esc(belt)}.</p>`}`;
@@ -3165,7 +3170,7 @@ function gunnery(): () => void {
   const fight = game!.ship.combat;
   if (fight) {
     combatUi ??= mountCombat(
-      (id) => writeGame(id.startsWith("hush:") ? hushCrew(game!, id.slice(5) as "pay" | "threat", crew) : combatAct(game!, id)),
+      (id) => writeGame(id.startsWith("hush:") ? hushCrew(game!, id.slice(5) as "pay" | "threat", crew) : id === "scuttle" ? scuttleHer(game!) : combatAct(game!, id)),
       () => {
         combatUi?.dispose(); combatUi = null;
         // What came of it (loot, damage, wounds, a wreck or a prize waiting), from the lines standing down adds to the log: shown here until OK.
@@ -3188,6 +3193,7 @@ function gunnery(): () => void {
       () => bystanders(game!),
       () => game!.ship.credits,
       () => ({ pay: hushHand(crew, "pay")?.text ?? "nobody aboard (−3)", threat: hushHand(crew, "threat")?.text ?? "nobody aboard (−3)" }),
+      () => scuttleWanted(game!)?.who ?? null,
     );
     content.append(combatUi.view, combatUi.side);
     combatUi.update(fight, combatActions(fight));
@@ -3441,7 +3447,7 @@ function gunnery(): () => void {
         wireSite(work);
       }
       const sideHtml = shown.kind === "belt" && !shown.seed ? `<h2>Sensors</h2>${atStation("gunnery")}${beltHtml}${beltLogHtml(g, shown.name)}`
-        : planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("gunnery")) + beltHtml + (shown.kind === "belt" ? beltLogHtml(g, shown.name) : "");
+        : planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("gunnery"), shown.kind === "belt" ? beltHtml + beltLogHtml(g, shown.name) : "");
       if (writeLive(side, sideHtml, sideShape)) {
         // Scan a belt for deposits: the sites it finds along the belt, and the task chain DM its mining takes.
         side.querySelector<HTMLButtonElement>("#belt-scan")?.addEventListener("click", () => {
@@ -5458,6 +5464,8 @@ const showWhere = () => {
   pauseBtn.title = fighting ? "In a fight the clock moves six minutes a round; it runs again once the fight is stood down" : `${paused ? "Resume" : "Pause"} the game (P)`;
   pauseBtn.disabled = fighting;
   pauseBtn.classList.toggle("on", paused);
+  waitBtn.disabled = fighting;
+  waitBtn.title = fighting ? "In a fight the clock is held" : "Wait until: fast-forward to a date and time, then pause";
   showPay();
 };
 
@@ -5881,6 +5889,13 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
     const fastTrip = (t: GameState["ship"]["trip"]) => !!t && t.realMs < Math.round(t.hours * 3_600_000) * 0.99;
     const bt = before.ship.trip, gt = g.ship.trip;
     if (fastTrip(bt) && !(gt && gt.realStart === bt!.realStart && fastTrip(gt))) frameShip();
+    // So does a fast-forwarded task done (a search sweep, a scan, a wait: the user's, 8 December 2026), with the ship
+    // where she was: the map had been left wherever it was looked over meanwhile. And a fast-forwarded jump over.
+    const ffKey = (x: GameState) => { const b = x.ship.busy; return b && b.ffUntil !== undefined ? `${b.originReal}|${b.ffUntil}` : ""; };
+    const kb = ffKey(before);
+    if (kb && (kb !== ffKey(g) || (g.ship.busy?.tasks.length ?? 0) < before.ship.busy!.tasks.length)) frameShip();
+    const bj = before.ship.jump;
+    if (bj && bj.realMs < bj.hours * 3_600_000 * 0.99 && !g.ship.jump) frameShip();
     if (g.ship.hurt) { landingHurt(); return; }
     applyFaults(g);
     deliverHere();

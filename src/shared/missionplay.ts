@@ -371,6 +371,10 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
       }
       if (t.packet) { g = withPatron(g, job.id, (p) => ({ ...p, mission: { ...p.mission, target: { ...p.mission.target!, packetAboard: true } } })); lines.push(`The data packet is ours: take it to ${t.deliver?.name ?? job.where}.`); }
       if (t.person) g = captivesAboard(g, crew, job, 1, false, "captive", (_n) => g, t.person);
+      if (c.scuttled) {
+        g = withPatron(g, job.id, (p) => tick({ ...p, mission: { ...p.mission, target: { ...p.mission.target!, destroyed: g.date } } }, "destroy", g.date));
+        lines.push(`The ${t.name} is destroyed: ${job.who}'s mission ${t.goal === "destroy" ? "is done; report it" : "has that much done"}.`);
+      }
       if (t.goal === "ship" && !g.ship.event) {
         g = { ...g, ship: { ...g.ship, event: { id: `${job.id}|hijack`, kind: "salvage", title: `Prize: the ${t.kind} ${t.name}`,
           text: `The ${t.name} is ours. Put a prize crew of two aboard to sail her to ${t.deliver?.name ?? job.where}, where ${job.who}'s people will take her over.`,
@@ -409,6 +413,27 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
   }
   if (!lines.length) return g;
   return withHud({ ...g, ship: { ...g.ship, log: logged(g, ...lines) } }, lines.map((l) => `Mission: ${l}`));
+}
+
+/**
+ * A mission's target that has struck to us, wanted destroyed (a "destroy" goal not yet met: destroy a ship, an
+ * assassination, a cargo stolen and the ship destroyed): the job, or undefined. She can be destroyed where she lies,
+ * on the fight-over screen (the user's, 8 December 2026); no other ship that strikes can.
+ */
+export function scuttleWanted(g: GameState): Patron | undefined {
+  const c = g.ship.combat;
+  if (!c || c.training || c.outcome !== "yielded" || c.scuttled || !c.contact) return undefined;
+  const job = jobOfContact(g, c.contact);
+  if (!job?.mission.target || c.contact !== `m|${job.id}|t`) return undefined;
+  return (job.mission.goals ?? []).some((x) => x.id === "destroy" && !x.done) ? job : undefined;
+}
+
+/** Destroy a target that struck to us, as her mission wants: our guns finish her where she lies. */
+export function scuttleHer(g: GameState): GameState {
+  const job = scuttleWanted(g), c = g.ship.combat;
+  if (!job || !c) return g;
+  const text = `We open fire on the ${c.ships.pirate.name} where she lies, struck and helpless: she is destroyed, as ${job.who} wanted.`;
+  return { ...g, ship: { ...g.ship, combat: { ...c, scuttled: true, ships: { ...c.ships, pirate: { ...c.ships.pirate, hull: 0 } }, log: [...c.log, { round: c.round, step: c.step, side: "player", text, fx: "end" }] } } };
 }
 
 /** Captives aboard for a mission. */

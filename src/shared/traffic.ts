@@ -348,7 +348,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   }
   // The missions' own ships (missionplay.ts): a target ship on her route, an anti-piracy area's pirates, a lost ship
   // found and a rival searching for her. Not held to `max`: a mission's ship is always there to be found.
-  out.push(...missionShips(u, g, w, bodies, hours, main, !!hasHigh, limitOf, kept, lifted).filter((c) => !gone.has(c.id)));
+  out.push(...missionShips(u, g, w, bodies, hours, main, !!hasHigh, limitOf, kept, lifted).filter((c) => !isGone(g, c.id)));
   // A corsair base's own ships, unfound and with no job about it: now and then (baseShips).
   out.push(...baseShips(u, g, w, bodies, hours, main, limitOf, kept, lifted).filter((c) => !gone.has(c.id)));
   // The targeted ship (chase.ts): on her own fixed course, in place of the traffic's, until it ends (she docks, lands
@@ -358,10 +358,20 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     const mine = out.filter((c) => c.id !== tg.id);
     // A mission's ship keeps her mission (the traffic's own contact had it).
     const job = out.find((c) => c.id === tg.id)?.job ?? (g.ship.patrons ?? []).find((p) => tg.id.startsWith(`m|${p.id}|`))?.id;
-    if (!(g.ship.gone ?? []).includes(tg.id) && trackState(tg.track, hours)) mine.push({ ...targetContact(tg, hours), ...(job ? { job } : {}) });
+    if (!isGone(g, tg.id) && trackState(tg.track, hours)) mine.push({ ...targetContact(tg, hours), ...(job ? { job } : {}) });
     return trueSize(mine);
   }
   return trueSize(out);
+}
+
+/**
+ * A ship we fought is gone from the traffic (combat/game.ts). But a mission's target that struck to us and is still
+ * wanted destroyed stays, to be found and finished (the user's, 8 December 2026).
+ */
+export function isGone(g: GameState, id: string): boolean {
+  if (!(g.ship.gone ?? []).includes(id)) return false;
+  return !(g.ship.patrons ?? []).some((p) => id === `m|${p.id}|t` && p.taken && !p.done && p.mission.target?.taken && !p.mission.target.destroyed
+    && (p.mission.goals ?? []).some((x) => x.id === "destroy" && !x.done));
 }
 
 /**
@@ -461,7 +471,8 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
     const m = p.mission;
     // A target ship at a stop of her route.
     const t = m.target;
-    if (t && !t.taken && !t.destroyed) {
+    // Taken (she struck to us) but still wanted destroyed: she is still about, to be finished (the user's, 8 December 2026).
+    if (t && !t.destroyed && (!t.taken || (m.goals ?? []).some((x) => x.id === "destroy" && !x.done))) {
       const at = targetAt(t, hours), s = at && !at.inJump ? t.route[at.stop] : undefined;
       if (s && s.at === w.at) {
         const spec = KINDS[t.kind], prev = t.route[at!.stop - 1]?.name ?? "deep space", next = t.route[at!.stop + 1]?.name ?? "deep space";

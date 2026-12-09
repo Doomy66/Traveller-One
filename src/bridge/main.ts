@@ -31,6 +31,7 @@ import { onGame, startState, sectorMissing, indicatorFor, writeGame, whenOf, wat
 import { surfaceWorker } from "./world";
 import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
 import { bodyAt, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, fastForwardTrip, landingPaced } from "../shared/travel";
+import { openWaitPicker, waitTick, carryOnWaiting, dropWait, whenText as waitWhen } from "../shared/waituntil";
 import { buildRedAlert } from "./redalert";
 import { buildSparks, sparksFor } from "./sparks";
 import { BAND_NAME } from "../shared/combat/ships";
@@ -731,6 +732,12 @@ async function main(): Promise<void> {
           ${k.label === LURKING ? `<button type="button" id="lurkstop" class="lurkstop" title="Stop lying in wait">Stop</button>` : ""}
           ${ffing.busy && k.end <= (g.ship.busy!.ffUntil ?? Infinity) + 1e-6 ? stopBtn : `<button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
       }
+      // Waiting until a date and time (waituntil.ts): where it is going; stopped short, the offer to carry on.
+      const wt = g.ship.wait;
+      if (wt?.on) body += `<div class="trip">Waiting until <b>${waitWhen(g, wt.until)}</b>, then pausing</div>`;
+      else if (wt && !(g.ship.combat && !g.ship.combat.outcome)) body += `<div class="pay">The wait until <b>${waitWhen(g, wt.until)}</b> stopped short
+          <button type="button" id="waiton" title="Fast-forward on to the time, then pause">Carry on waiting</button>
+          <button type="button" id="waitx" title="Forget it">&#x2715;</button></div>`;
       // The processor refining unrefined fuel, on its own: how long until it is all done, and a button to wait for it.
       // In jump too: the jump's own fuel went at the start, and the processor works on what is left.
       const rh = refiningHours(now(g));
@@ -823,7 +830,8 @@ async function main(): Promise<void> {
       if (fighting) body = body.replace(/\s*<button type="button" (?:id="ff"|class="ffk"|class="ffstop"|id="ffrefine")[^>]*>(?:<span class="sq"><\/span>|[^<]*)<\/button>/g, "");
       const pauseBar = fighting ? `<div class="pausebar on"><b>Clock held</b> six minutes a round, round ${fight.round || 1}</div>`
         : paused ? `<div class="pausebar on"><b>Paused</b>
-        <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button></div>` : "";
+        <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button>
+        <button type="button" id="waituntil" aria-label="Wait until" title="Wait until: fast-forward to a date and time, then pause">&#x23E9;</button></div>` : "";
       // A later release: its notes and the download for this copy, the installer or the portable .exe.
       const upd = update ? `<div class="update">TravellerOne ${update.version} is out (this is ${update.current})
         <button type="button" id="updnotes" title="The release notes, in your browser">Release notes</button>
@@ -861,6 +869,9 @@ async function main(): Promise<void> {
       // A station named in a notice: open it.
       if (btn.dataset.go) void openStation(btn.dataset.go as StationId);
       else if (btn.id === "pause") writeGame(setPaused(latest, latest.ship.pausedAt === undefined));
+      else if (btn.id === "waituntil") openWaitPicker(document, () => latest, writeGame);
+      else if (btn.id === "waiton") { const next = carryOnWaiting(latest); if (next) writeGame(next); }
+      else if (btn.id === "waitx") writeGame(dropWait(latest));
       else if (btn.id === "pay") payCrew(latest, readPayroll(latest.ship.crewSeed));
       else if (btn.id === "paymaint") { const next = payMaintenance(latest); if (next) writeGame(next); }
       else if (btn.id === "paymortgage") { const next = payMortgage(latest); if (next) writeGame(next); }
@@ -928,6 +939,8 @@ async function main(): Promise<void> {
     window.addEventListener("storage", (e) => { if (e.key === GALAXY_REV_KEY) void joinKeptSectors(u); });
     // Every two seconds: which ships are near enough to see, and how many the sensors hold (outside.ts).
     setInterval(() => { sensorCount = outside.traffic(latest); }, 2000);
+    // Waiting until a date and time (waituntil.ts): paused there, or the offer to carry on once it's stopped short.
+    setInterval(() => { const next = latest && waitTick(latest); if (next) writeGame(next); }, 100);
     const apply = (g: GameState) => {
       latest = g;
       pirateOut.set(g.ship.combat ?? null);

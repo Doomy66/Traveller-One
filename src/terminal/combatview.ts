@@ -12,7 +12,7 @@
  * puts this view's own elements back each time and calls update().
  */
 import { hushCost } from "../shared/combat/game";
-import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, ammoText, defencesText, enemiesOf, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
+import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, ammoText, defencesText, enemiesOf, boardingView, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
 import { BANDS, BAND_NAME, LOCATION_NAME, type Band, type Location } from "../shared/combat/ships";
 import { drawRings, plotRadius } from "./rangeplot";
 
@@ -55,8 +55,19 @@ export function fightLine(l: LogLine, names: ReadonlyMap<string, string>): strin
   return `<div class="cl ${l.side}${l.fx === "crit" ? " crit" : ""}${l.fx === "end" ? " end" : ""}"><span class="t">${l.round ? `R${l.round} ${STEP_TAG[l.step]}` : "—"}</span><span class="x">${tag}${esc(l.text)}${rollText(l)}</span></div>`;
 }
 
+/**
+ * The fight aboard as a strip of her compartments (or ours), from the way in to the bridge: those taken lit, the
+ * one being fought over marked (the user's, 8 December 2026).
+ */
+function boardStrip(s: CombatState): string {
+  const v = boardingView(s);
+  if (!v) return "";
+  const cells = v.places.map((p, i) => `<li class="${i < v.at ? "taken" : i === v.at ? "front" : ""}" title="${esc(p)}">${esc(p.replace(/^the /, ""))}</li>`).join("");
+  return `<div class="board-strip ${v.ours ? "ours" : "theirs"}"><p class="m">${v.ours ? `Our boarders aboard the ${esc(s.ships.pirate.name)}` : "Boarders aboard us"}: ${v.rounds} round${v.rounds === 1 ? "" : "s"} to go</p><ol>${cells}</ol></div>`;
+}
+
 export function mountCombat(onAct: (id: string) => void, onClose: () => void, traffic: () => Bystander[] = () => [], credits: () => number = () => 0,
-  hushers: () => { pay: string; threat: string } = () => ({ pay: "", threat: "" })): CombatView {
+  hushers: () => { pay: string; threat: string } = () => ({ pay: "", threat: "" }), wantedDead: () => string | null = () => null): CombatView {
   const view = document.createElement("section");
   view.className = "view combat-view";
   const canvas = document.createElement("canvas");
@@ -252,9 +263,16 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
         ${crits.length ? `<dt>Damage</dt><dd>${crits.map(([k, v]) => `<span class="loss">${LOCATION_NAME[k]} ${v}</span>`).join(", ")}</dd>` : ""}
         ${ours && sh.down?.length ? `<dt>Down</dt><dd><span class="loss">${sh.down.map(esc).join(", ")}</span></dd>` : ""}</dl></div>`;
   };
+  // A mission's target that struck, wanted destroyed (missionplay.ts scuttleHer): she can be finished where she lies.
+  const scuttleHtml = (s: CombatState) => {
+    const who = s.outcome === "yielded" && !s.scuttled ? wantedDead() : null;
+    return who ? `<p>${esc(who)} wants her destroyed, struck or not.</p>
+      <p><button type="button" class="small danger" data-act="scuttle">Destroy her</button>
+        <span class="m">For the law it is as if she was destroyed in the fight; she can no longer report it, though a distress call may have got out.</span></p>` : "";
+  };
   // A lawful ship that yielded to us: her crew can be paid off or threatened so she doesn't report it (combat/game.ts hushCrew).
   const hushHtml = (s: CombatState) => {
-    if (s.training || (s.outcome !== "yielded" && s.outcome !== "taken") || s.by !== "player" || !s.lawful) return "";
+    if (s.training || (s.outcome !== "yielded" && s.outcome !== "taken") || s.by !== "player" || !s.lawful || s.scuttled) return "";
     if (s.hush) return `<p class="m">${s.hush.ok ? "She won't report the attack, though any distress call that got out and any ship that saw still count." : "Her crew will talk."}</p>`;
     const cost = hushCost(s), poor = cost > credits(), who = hushers();
     return `<p>So she doesn't report it, one try, against her captain's 2D+1:</p>
@@ -299,8 +317,9 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     const groups = { react: acts.filter((a) => a.group === "react"), step: acts.filter((a) => a.group === "step"), always: acts.filter((a) => a.group === "always"), target: acts.filter((a) => a.group === "target") };
     const several = enemiesOf(s).length > 1;
     side.innerHTML = `<h2>Sensors <span class="red-alert">${s.training ? "Combat training" : "Red alert"}</span></h2>
-      <p class="combat-range">${several ? `${esc(s.pending ? "Firing on us" : "Target")}: ${esc(s.ships.pirate.name)} · ` : ""}${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.boarding ? ` · ${s.boarding.by === "player" ? "our boarders aboard her" : "boarders aboard"}: settled in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}` : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${v.missiles} missile${v.missiles === 1 ? "" : "s"} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
-      ${s.outcome ? `<div class="event${["complied", "surrendered", "boarded", "destroyed"].includes(s.outcome) ? " court" : ""}"><p class="world"><b>${esc(outcomeText(s))}</b></p>${hushHtml(s)}<p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
+      <p class="combat-range">${several ? `${esc(s.pending ? "Firing on us" : "Target")}: ${esc(s.ships.pirate.name)} · ` : ""}${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${v.missiles} missile${v.missiles === 1 ? "" : "s"} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
+      ${boardStrip(s)}
+      ${s.outcome ? `<div class="event${["complied", "surrendered", "boarded", "destroyed"].includes(s.outcome) ? " court" : ""}"><p class="world"><b>${esc(outcomeText(s))}</b></p>${scuttleHtml(s)}${hushHtml(s)}<p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
       ${who ? `<h3>${esc(who)}</h3>` : ""}
       <div class="combat-actions">
         ${acts.filter((a) => a.id === "done").map(button).join("")}

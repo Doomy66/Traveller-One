@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+- **Wait until a date and time**: the ⏩ button beside Resume on the
+  bridge's pause bar, or at the top of the terminal. Set the date and time
+  with − and +, type them in, or pick In 1 hour, 6 hours, a day or a week
+  (up to 28 days). The clock is fast-forwarded there and the game pauses.
+  An encounter, or a trip, jump or task ending first, stops it short, and
+  the notice panel offers to carry on waiting.
+- **Scan for sites at a belt main world** is at the top of Sensors' right
+  panel, with the belt's log, above the planet's Detailed Scan; it was below
+  the whole profile and easily missed. Its log line now reads "Scan of …
+  for sites", and the Belt log shows only the belt's work, not every line
+  that names the system.
+- **Destroy her**: a mission target wanted destroyed that strikes to us can
+  now be finished off, from the fight's outcome. For the law it counts as
+  destroying her in the fight. One left struck but not destroyed shows on
+  Sensors again at her route's stop, so the job can still be done.
+- **The map comes back to the ship** when a fast-forwarded task ends, such as
+  a search sweep or a wait, as it already did after a trip or a jump.
+- **Boarding actions tell you what's happening**: each round aboard says
+  how the fight is going and where, from the airlock to the bridge, and a
+  strip of her compartments (or ours, when we're boarded) shows how far
+  it has got. The book's roll is made as the fight aboard begins, so the
+  lines lean towards how it ends; wounds come as the rounds go, the same
+  number as before. Pull the boarders back brings them home and casts off.
+  While our boarders are aboard her, her sensor operator's failed tries
+  no longer fill the log.
+
 ## 1.3.0, 2026-12-07
 
 ### Prospecting and mining

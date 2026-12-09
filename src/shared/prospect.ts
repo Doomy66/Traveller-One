@@ -171,7 +171,7 @@ export function scanDMs(crew: readonly CrewMember[], kit: Kit, crewDM: number, o
 
 export function beltScanRoll(belt: string, crew: readonly CrewMember[], kit: Kit, crewDM: number, op?: CrewMember): BeltScanRoll {
   const { who, dms } = scanDMs(crew, kit, crewDM, op);
-  const c = check(`Detailed sensor scan of ${belt} (${who})`, BELT_SCAN_TARGET, dms);
+  const c = check(`Scan of ${belt} for sites (${who})`, BELT_SCAN_TARGET, dms);
   return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 10, who };
 }
 

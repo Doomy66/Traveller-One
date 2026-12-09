@@ -467,7 +467,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   }
   // A ship we fought is gone from the traffic: run off, taken, or a wreck.
   if (c.contact) {
-    ship.gone = [c.contact, ...(ship.gone ?? [])].slice(0, 40);
+    ship.gone = [c.contact, ...(ship.gone ?? []).filter((x) => x !== c.contact)].slice(0, 40);
     if (ship.target?.id === c.contact) { delete ship.target; delete ship.chase; }
   }
   if (o === "destroyed") ship.ended = { date: g.date, where: g.at, why: foe.id === "pirates" ? `destroyed by pirates (the ${them.type} ${them.name})` : `destroyed in a fight with the ${them.type} ${them.name}` };
@@ -562,7 +562,7 @@ export function attackCircumstance(c: CombatState): number {
   const them = c.ships.pirate;
   const fired = firedOn(c);
   const hit = them.hull < them.hullMax;
-  const base = c.outcome === "pirates destroyed" ? 4 : c.outcome === "pirates disabled" || c.outcome === "taken" || them.hull < them.hullMax / 2 ? 1 : hit ? 0 : fired ? -2 : -4;
+  const base = c.outcome === "pirates destroyed" || c.scuttled ? 4 : c.outcome === "pirates disabled" || c.outcome === "taken" || them.hull < them.hullMax / 2 ? 1 : hit ? 0 : fired ? -2 : -4;
   return base + (c.foe === "patrol" ? 2 : 0);
 }
 
