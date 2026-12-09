@@ -50,7 +50,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "piloting", title: "Getting about: Piloting", html: `
       <p>Piloting shows the star system. Click a world, moon, gas giant or the highport to go there: into orbit, to
-      land at its starport, or to dock at the highport. Only a streamlined ship can land where there is air. Landing
+      land at its starport, or to dock at the highport. A streamlined hull lands anywhere. A partially streamlined one (a
+      standard hull, a sphere, a close structure) can land too: as a streamlined ship where the air is thin (Atmosphere 0-3),
+      and ponderously, its Pilot checks at DM−2, where it is thicker. An unstreamlined hull only lands where there is no air. Landing
       and docking are Pilot checks: a bad landing at a port costs a hull point, and one in the wilds can do far worse.
       The wheel or the Zoom slider at the top right zooms the map.</p>
       <ul>

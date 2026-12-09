@@ -22,11 +22,11 @@
  *   hour, a large ice deposit 1D. House rules (the user's): hydrographics 1+; water if the world's mean
  *   temperature is above freezing, else ice, landing out on the frozen sea; on dry ground right at the
  *   shoreline otherwise; not where the world has a good port (starport A to C, or a good spaceport, F) or
- *   Law Level 6+, where the authorities keep ships to the port; a streamlined hull to land; and an Average (8+)
+ *   Law Level 6+, where the authorities keep ships to the port; a hull that can land in its air (ship.ts hullAir); and an Average (8+)
  *   Pilot check to set down on unprepared ground (piloting.ts), a failure costing 1D hull points.
  */
 import { atBaseStation } from "./bases";
-import { SHIP } from "./ship";
+import { SHIP, hullAir } from "./ship";
 import type { Body } from "./bodies";
 import { portOf } from "./bodies";
 import type { Location } from "./travel";
@@ -46,10 +46,11 @@ export const ftu = () => Math.max(1, Math.floor(SHIP.fuelCapacity / 25));
 
 /**
  * Whether a main world can be wild-refuelled, from its UWP alone (for the course planner, which can't generate every
- * system it looks at): as wildWater, a world with water or ice and no good port, Law Level under 6, a streamlined hull.
+ * system it looks at): as wildWater, a world with water or ice and no good port, Law Level under 6, a hull that can land
+ * in its air (ship.ts hullAir).
  */
 export function wildAtUwp(uwp: string, portSells = true): boolean {
-  return digit(uwp, 1) > 0 && digit(uwp, 3) >= 1 && !(portSells && "ABCF".includes(uwp[0]!.toUpperCase())) && digit(uwp, 6) < 6 && SHIP.streamlined;
+  return digit(uwp, 1) > 0 && digit(uwp, 3) >= 1 && !(portSells && "ABCF".includes(uwp[0]!.toUpperCase())) && digit(uwp, 6) < 6 && hullAir(digit(uwp, 2)).can;
 }
 
 /**
@@ -71,7 +72,8 @@ export function wildWater(b: Body, system: StarSystem, portSells = true): { kind
   const port = b.uwp[0]!.toUpperCase(), law = digit(b.uwp, 6);
   if (portSells && "ABCF".includes(port)) return { why: `${b.name} has a ${"ABC".includes(port) ? `class ${port} starport` : "good spaceport"}: ships take on fuel there, not in the wilds` };
   if (law >= 6) return { why: `${b.name}'s Law Level is ${law}: its authorities keep ships to the port` };
-  if (!SHIP.streamlined) return { why: "Needs a streamlined hull to land" };
+  const air = hullAir(digit(b.uwp, 2));
+  if (!air.can) return { why: air.why! };
   const index = b.kind === "moon" && b.parent ? b.parent.orbit.index : b.orbit.index;
   const tempK = planetDetail(b.seed, b.uwp, worldSettings(system, index)).meanTempK;
   return { kind: tempK >= 273 ? "water" : "ice" };

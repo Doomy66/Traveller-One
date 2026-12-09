@@ -32,6 +32,11 @@
 
 ### Fixes
 
+- **A standard hull can land**: the books count a standard hull (and a
+  sphere or close structure) as partially streamlined, able to land
+  anywhere, with Pilot checks at DM−2 where the air is thicker than
+  Atmosphere 3. The game had barred every hull but a streamlined one.
+
 - **Repair tries no longer repeat the same roll** while a long task such
   as patching the hull holds the clock: four tries at 92% all failed on
   the same 2.

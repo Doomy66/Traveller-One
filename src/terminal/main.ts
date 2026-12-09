@@ -3,7 +3,7 @@ import { marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, oldMar
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
-import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY } from "../shared/ship";
+import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY, hullAir, hullAirDMs } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
@@ -314,7 +314,7 @@ function worldInfo(u: Universe, w: World): string {
  * Where this ship can refuel (refuel.ts fuelAt): at the body `key` in the system (the Arrive at choice: "main" for
  * the main world), or with no key, anywhere in it. Refined where it is sold; otherwise what there is of Unrefined
  * (a port that sells it), Wild Refuelling (water or ice where wildWater allows it: hydrographics 1+, no good port,
- * Law Level under 6, a streamlined hull) and Gas Giant (one to skim, with fuel scoops); or No Fuel.
+ * Law Level under 6, a hull that can land in its air) and Gas Giant (one to skim, with fuel scoops); or No Fuel.
  */
 function refuel(w: World, key?: string): string {
   const u = universe!, date = game!.date, { system } = systemOfWorld(u, w, date), bodies = jumpTargets(u, w, date);
@@ -1441,7 +1441,9 @@ function setCourse(to: Location): void {
     const m = gNow.ship.mark;
     const found = !!to.spot && !!m?.site && m.x === to.spot.x && m.y === to.spot.y;
     const wild = !!to.site && !to.spot?.base && !found;
-    const c = wild ? pilotCheck(gNow, crew, to.spot?.target ?? WILD_LANDING) : pilotCheck(gNow, crew, LANDING, [UNHURRIED]);
+    // A partially streamlined hull in thick air: DM-2 (Core p152, ship.ts hullAir).
+    const air = hullAirDMs(atmOf(gNow, to.body));
+    const c = wild ? pilotCheck(gNow, crew, to.spot?.target ?? WILD_LANDING, air) : pilotCheck(gNow, crew, LANDING, [UNHURRIED, ...air]);
     if (wild) {
       const w = wildLanding(d6() + d6() + c.effect), per100 = Math.max(1, Math.round(SHIP.tons / 100));
       const damage = w.hullDice ? Array.from({ length: w.hullDice * per100 }, d6).reduce((a, b) => a + b, 0) : 0;
@@ -1450,7 +1452,7 @@ function setCourse(to: Location): void {
   }
   // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
   if (loc.mode === "landed" && to.mode !== "landed" && gNow.ship.tilt && !tNow) {
-    const c = pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }]);
+    const c = pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }, ...hullAirDMs(atmOf(gNow, loc.body))]);
     trip = { ...trip, check: c.text, liftoff: true, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
   }
   // Docking at the highport: Routine (6+) Pilot (Core p152); a failure, a second approach (house rule).
@@ -1578,7 +1580,7 @@ function piloting(): () => void {
     // No downport at the main world (ports.ts, a feature): ships dock at the highport.
     if (b.main && portFeature(here)?.noDownport) return false;
     const atm = parseUwp(b.uwp ?? "")?.atmosphere ?? 0;
-    return atm === 0 || SHIP.streamlined;
+    return hullAir(atm).can;
   };
 
   const KIND: Record<string, string> = { world: "World", belt: "Asteroid belt", moon: "Moon", highport: "Orbital starport", naval: "Naval station, restricted", scout: "Scout station, restricted" };
@@ -1605,7 +1607,7 @@ function piloting(): () => void {
           ? `<dt>Orbit</dt><dd>${kmLabel(b.orbitKm ?? 0)} from ${esc(b.parent.name)}</dd>`
           : `<dt>Orbit</dt><dd>${b.orbit.au.toFixed(2)} AU, year ${Math.round(periodDaysOf(system, b.orbit.au))} days</dd>`}
         ${b.diameterKm ? `<dt>Diameter</dt><dd>${kmLabel(b.diameterKm)}</dd>` : ""}
-        ${p ? `<dt>Port</dt><dd>${p}${canLand(b) ? "" : b.main && portFeature(here)?.noDownport ? " <span class=\"m\">no downport: ships dock at the highport</span>" : " <span class=\"m\">needs a streamlined hull</span>"}</dd>` : ""}
+        ${p ? `<dt>Port</dt><dd>${p}${canLand(b) ? "" : b.main && portFeature(here)?.noDownport ? " <span class=\"m\">no downport: ships dock at the highport</span>" : " <span class=\"m\">needs a streamlined or partially streamlined hull</span>"}</dd>` : ""}
         <dt>From ship</dt><dd>${dist < 1 ? "here" : kmLabel(dist)}</dd>
         ${moons.length ? `<dt>Moons</dt><dd>${moons.map((m) => esc(m.name)).join(", ")}</dd>` : ""}
         ${b.kind === "giant" ? `<dt>Fuel</dt><dd>can be skimmed</dd>` : ""}
@@ -2711,7 +2713,7 @@ function comms(): () => void {
           ${row("Crewing", `<label><input type="radio" name="yardcrew" value="commercial" ${mil ? "" : "checked"}> Commercial${built ? "" : " (as designed)"}</label> <label><input type="radio" name="yardcrew" value="military" ${mil ? "checked" : ""}> Military${built ? " (as designed)" : ""}</label>`, SHIP.militaryCrew ? "Military" : "Commercial")}
           ${row("Crew", esc(crewText(s)), esc(crewText(SHIP)))}
           ${row("Armed", yes(s.armed), yes(SHIP.armed))}
-          ${row("Streamlined", yes(s.streamlined), yes(SHIP.streamlined))}
+          ${row("Streamlined", s.streamline, SHIP.streamline)}
         </table>
         ${l.faults.length ? `<p class="loss">Needs repairs: ${l.faults.map((f) => esc(FAULT_LABEL[f])).join(", ")}.</p>` : ""}
         ${quirks ? `<p>Quirks:</p><ul class="quirks">${quirks}</ul>` : ""}`;
@@ -3178,8 +3180,15 @@ let markReading = false;
 /** Marks a landing site at a point of the Planet map (set while the Planet tab is drawn), `near` a settlement if it is one. */
 let markSpot: (x: number, y: number, near?: string) => void = () => {};
 /**
+/** The Atmosphere code of a body in the system she is in (0 if it has none, or isn't found). */
+function atmOf(g: GameState, key: string | undefined): number {
+  const b = key ? nowSystem(g).bodies.find((x) => x.key === key) : undefined;
+  return b?.uwp ? parseUwp(b.uwp)?.atmosphere ?? 0 : 0;
+}
+
+/**
  * Why the ship can't land on a body anywhere it likes, or null if it can: no ground (a belt, a gas giant), or air
- * without a streamlined hull (as at a starport: canLand).
+ * an unstreamlined hull can't land in (as at a starport: canLand; a partially streamlined one can, ship.ts hullAir).
  */
 /** Mark a found corsair base's landing field for the pilot: a prepared pad, Routine (6+). */
 function markBase(at: string, b: Body, x: number, y: number): void {
@@ -3191,7 +3200,8 @@ function markBase(at: string, b: Body, x: number, y: number): void {
 function cannotLandOn(b: Body): string | null {
   if (!b.seed || !b.uwp || b.kind === "giant" || b.kind === "belt" || b.kind === "highport" || parseInt(b.uwp[1] ?? "0", 16) === 0) return `${b.name} has no ground to land on`;
   const atm = parseUwp(b.uwp)?.atmosphere ?? 0;
-  if (atm > 0 && !SHIP.streamlined) return "The ship needs a streamlined hull to land where there is air";
+  const air = hullAir(atm);
+  if (!air.can) return air.why!;
   return null;
 }
 /** Who the captain sends to look for the black market (Comms), by name: empty, the crew's best. */
@@ -4741,7 +4751,7 @@ function engineering(): () => void {
     ${repairNote ? `<p class="msg">${esc(repairNote)}</p>` : ""}
     <fieldset class="group"><legend>${esc(SHIP.type)} · ${esc(SHIP.name)}</legend>
     <dl class="status">
-      <dt>Hull</dt><dd>${SHIP.tons.toLocaleString()} t, TL${SHIP.tl}${SHIP.streamlined ? ", streamlined" : ""} · ${SHIP.hullPoints - lost} of ${SHIP.hullPoints} hull points</dd>
+      <dt>Hull</dt><dd>${SHIP.tons.toLocaleString()} t, TL${SHIP.tl}${SHIP.streamline === "yes" ? ", streamlined" : SHIP.streamline === "partial" ? ", partially streamlined" : ", unstreamlined"} · ${SHIP.hullPoints - lost} of ${SHIP.hullPoints} hull points</dd>
       <dt>Manoeuvre drive</dt><dd>Thrust ${SHIP.thrust}${SHIP.thrust < SHIP.baseThrust ? ` <span class="loss">(of ${SHIP.baseThrust}: damaged)</span>` : ""}</dd>
       <dt>Jump drive</dt><dd>Jump-${SHIP.jump}${jumpDriveWorks(g) ? "" : ` <span class="loss">disabled</span>`}</dd>
       <dt>Power plant</dt><dd>${powerNow(g) < SHIP.power ? `${Math.round(powerNow(g))} of ${SHIP.power} Power <span class="loss">(damaged)</span>` : `${SHIP.power} Power`}; the jump drive needs ${Math.round(jumpPowerNeed())} to fire${jumpPowerShort(g) ? ` <span class="loss">: not enough</span>` : ""}</dd>

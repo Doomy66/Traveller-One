@@ -16,6 +16,7 @@ import { PATROL_CORVETTE } from "@shipdesign/fixtures/patrolCorvette";
 import { DESTROYER_ESCORT } from "@shipdesign/fixtures/destroyerEscort";
 import { sheet } from "@shipdesign/engine/sheet";
 import type { Design } from "@shipdesign/engine/design";
+import { HULL_CONFIGURATIONS, type Streamlined } from "@shipdesign/rules/hull";
 
 export interface Ship {
   /** The ship's own name. */
@@ -53,8 +54,14 @@ export interface Ship {
   processorTons: number;
   /** Carries weapons (a DM on being trusted with mail). */
   armed: boolean;
-  /** Streamlined hulls can land on worlds with an atmosphere. */
+  /** A streamlined hull (a needle, wedge, lifting body…): flies in any atmosphere as an aircraft does. */
   streamlined: boolean;
+  /**
+   * How streamlined the hull is (Core p152, High Guard's Hull Configuration table): "yes"; "partial" (a standard hull, a
+   * sphere, a close structure), which may enter any atmosphere, as a streamlined ship in Atmosphere 0-3 and ponderously
+   * (Pilot DM-2) in thicker air; "no" (a dispersed structure, a planetoid), which stays out of air (hullAir).
+   */
+  streamline: Streamlined;
   /** Built as a warship (the design's own military crewing). */
   military: boolean;
   /** Crewed by the Military column of the Crew Requirements table (High Guard p23), or the Commercial: the design's own unless
@@ -154,6 +161,7 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     processorTons: (design.systems ?? []).reduce(
       (t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
     streamlined: design.hull.configuration === "streamlined",
+    streamline: HULL_CONFIGURATIONS[design.hull.configuration]?.streamlined ?? "partial",
     armed: (design.weapons ?? []).length > 0,
     military: design.military === true,
     militaryCrew,
@@ -257,3 +265,22 @@ export const SHIP: Ship = (() => {
   const c = readShipChoice();
   try { return shipFrom(c.design, c.name, c.military); } catch { return shipFrom(farTrader, c.name); }
 })();
+
+/**
+ * Whether the ship can land in an atmosphere of this code, and the DM on its Pilot checks there (Core p152): a
+ * streamlined hull anywhere; a partially streamlined one (a standard hull, a sphere, a close structure) as streamlined
+ * in Atmosphere 0-3 and at DM-2 in thicker air (the user's, 9 December 2026: it was barred, as if unstreamlined); an
+ * unstreamlined one only where there is no air. The book lets an unstreamlined ship try, at DM-4 and a check each minute
+ * of flight costing a hull point each time it fails: not offered.
+ */
+export function hullAir(atm: number, s: Pick<Ship, "streamline"> = SHIP): { can: boolean; dm: number; why?: string } {
+  if (atm <= 0 || s.streamline === "yes") return { can: true, dm: 0 };
+  if (s.streamline === "partial") return { can: true, dm: atm <= 3 ? 0 : -2 };
+  return { can: false, dm: 0, why: "An unstreamlined hull can't land where there is air" };
+}
+
+/** hullAir's DM as a Pilot check's DM, or none. */
+export function hullAirDMs(atm: number): { label: string; dm: number }[] {
+  const h = hullAir(atm);
+  return h.dm ? [{ label: "partially streamlined, in thick air", dm: h.dm }] : [];
+}
