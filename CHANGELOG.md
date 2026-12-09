@@ -18,6 +18,10 @@
   of its day, and a failed close-in costs 1D hours, not the day. The
   rates are as before, so the average take is unchanged.
 
+- **A better scan finds more and bigger sites**: a site more at Effect
+  4+, each site's tons × (1 + Effect/6), and a better chance of
+  radioactive traces (2 in 6, plus 1 for every 3 of Effect, at most 5).
+
 ### Fights
 
 - **Jump out sits beside Surrender** on the fight panel all through a
@@ -29,6 +33,13 @@
   raiders, rebels and terrorists.
 - **Pirates leave the spare parts**: they are the ship's stores, not
   cargo. Rebels still take them.
+
+### Repairs
+
+- **Mechanics patch the hull together**: everyone aboard with Mechanic
+  works side by side, each on a lost hull point of their own, so two
+  Mechanics take half the time. Each point is still a Routine (6+) check
+  of an hour.
 
 ### Fixes
 

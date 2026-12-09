@@ -180,17 +180,20 @@ export function beltScanRoll(belt: string, crew: readonly CrewMember[], kit: Kit
 /**
  * The sites a scan finds: 1D+1, each a few hundred thousand to three million km along the belt from its place, 1D x 50
  * tons, radioactive traces on 1 or 2 on 1D. `along`: the belt's direction at its place (a unit vector, AU).
+ * The scan's Effect counts too (the user's, 9 December 2026): a site more at Effect 4+; each site's tons x (1 +
+ * Effect/6); and traces on 1D of 2 + Effect/3 or less (rounded down), at most 5.
  */
-export function newSites(id: string, along: { x: number; y: number }, suite: boolean, r: () => number = Math.random): Site[] {
+export function newSites(id: string, along: { x: number; y: number }, suite: boolean, effect = 0, r: () => number = Math.random): Site[] {
   const d = () => 1 + Math.floor(r() * 6);
-  const n = d() + 1, out: Site[] = [];
+  const e = Math.max(0, effect), bigger = 1 + e / 6, traces = Math.min(5, 2 + Math.floor(e / 3));
+  const n = d() + 1 + (e >= 4 ? 1 : 0), out: Site[] = [];
   const out0 = { x: along.y, y: -along.x };
   for (let k = 0; k < n; k++) {
     // Spread along the belt, both ways, and a little in or out of it.
     const side = k % 2 === 0 ? 1 : -1, km = (400_000 + r() * 2_600_000) * side, off = (r() - 0.5) * 300_000;
     const rel = { x: (along.x * km + out0.x * off) / AU_KM, y: (along.y * km + out0.y * off) / AU_KM };
-    const radio = d() <= 2;
-    out.push({ id: `${id}|${k}`, name: `Site ${String.fromCharCode(65 + k)}`, rel, tons: d() * 50, mined: 0, radio,
+    const radio = d() <= traces;
+    out.push({ id: `${id}|${k}`, name: `Site ${String.fromCharCode(65 + k)}`, rel, tons: Math.round(d() * 50 * bigger), mined: 0, radio,
       ...(suite ? { seenTons: true as const, seenRadio: true as const } : {}) });
   }
   return out;

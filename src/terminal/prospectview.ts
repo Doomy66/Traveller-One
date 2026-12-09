@@ -107,7 +107,7 @@ export function beltConsoleHtml(g: GameState, belt: Body, kit: Kit, km: number, 
   return `<h3>Scan ${esc(belt.name)} for sites</h3>
     <button type="button" class="act" id="belt-scan" ${why ? `disabled title="${esc(why)}"` : ""}>${scan?.ok && holds ? "Scan again for sites" : "Scan for sites"} · 1D hours</button>
     <p class="m">${esc(checkText(BELT_SCAN_TARGET, c.who, c.dms))}.</p>
-    <p class="note">${why ? `${esc(why)}. ` : ""}It finds 1D+1 sites along the belt, listed on the left, and its Effect gives the DM for every day's mining at them. The sites last 28 days, or until the belt is scanned again.${suite ? " The mineral detection suite shows what each holds." : ""}</p>`;
+    <p class="note">${why ? `${esc(why)}. ` : ""}It finds 1D+1 sites along the belt, listed on the left (one more at Effect 4+, bigger and likelier to hold radioactive traces the higher the Effect), and its Effect gives the DM for every day's mining at them. The sites last 28 days, or until the belt is scanned again.${suite ? " The mineral detection suite shows what each holds." : ""}</p>`;
 }
 
 /**

@@ -398,35 +398,54 @@ export function hullLost(g: GameState): number {
 }
 
 /**
+ * Who patches the hull: everyone aboard with Mechanic (at 0 or better), best first, each taking a lost point of their
+ * own (the user's pick, 9 December 2026: each point is its own check, Core p159, so two Mechanics patch two at once).
+ * With nobody trained, the best hand alone, as before.
+ */
+export function hullTeam(crew: readonly CrewMember[]): ReturnType<typeof repairerFor>[] {
+  const trained = crew.filter((m) => m.skills["Mechanic"]).map((m) => repairerFor([m], "hull")).filter((r) => r.who);
+  return trained.length ? trained.sort((a, b) => b.hand.dm - a.hand.dm) : [repairerFor(crew, "hull")];
+}
+
+/** Hours to patch this many points with this many hands: an hour a point each, worked side by side. */
+export const hullHours = (points: number, hands: number) => Math.ceil(points / Math.max(1, hands));
+
+/**
  * Patch the hull (Core p159, 2022 update): a Routine (6+) Mechanic check an hour for each lost point, using spare
- * parts by the Effect (the Critical Hit and Hull Repair table: a ton at Effect 0-1 down to none at 6+). The work
- * stops when the spares run short for the roll made.
+ * parts by the Effect (the Critical Hit and Hull Repair table: a ton at Effect 0-1 down to none at 6+). The team
+ * (hullTeam) works side by side, each Mechanic on a point of their own each hour. The work stops when the spares run
+ * short for a roll made.
  */
 export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: number): { g: GameState; text: string } {
   const lost = hullLost(g);
   if (lost < 1) return { g, text: "" };
   const have = sparesFree(g);
   if (have <= 0) return { g, text: "No spare parts to patch the hull with." };
-  const r = repairerFor(crew, "hull");
+  const team = hullTeam(crew).map((r) => ({ r, dms: repairDMs(g, r, true), dm: repairDM(g, r, true), rolls: [] as string[] }));
   const d = dice(g.ship.crewSeed, g.date, "hull", attempt);
-  const dms = repairDMs(g, r, true), dm = repairDM(g, r, true);
-  let fixed = 0, used = 0, hours = 0, short = false;
-  const rolls: string[] = [];
-  for (let i = 0; i < lost; i++) {
+  let fixed = 0, used = 0, hours = 0, short = false, tried = 0;
+  // Hour by hour, each of the team on a point of their own, the best first.
+  while (tried < lost && !short) {
     hours++;
-    const roll = d(2), effect = roll + dm - 6;
-    rolls.push(`2D ${roll} = ${roll + dm}${effect < 0 ? " failed" : ""}`);
-    if (effect < 0) continue;
-    const need = sparesFor(effect);
-    if (need > have - used + 1e-9) { short = true; break; }
-    used = round1(used + need);
-    fixed++;
+    for (const w of team) {
+      if (tried >= lost) break;
+      tried++;
+      const roll = d(2), effect = roll + w.dm - 6;
+      w.rolls.push(`2D ${roll} = ${roll + w.dm}${effect < 0 ? " failed" : ""}`);
+      if (effect < 0) continue;
+      const need = sparesFor(effect);
+      if (need > have - used + 1e-9) { short = true; break; }
+      used = round1(used + need);
+      fixed++;
+    }
   }
-  const who = r.who?.name ?? "Nobody";
-  // Every hour's roll in the log, with who made them and their DMs; the HUD drops the bracket when it hides the dice.
+  const names = team.map((w) => w.r.who?.name ?? "Nobody");
+  const who = names.length > 2 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(" and ");
+  // Every roll in the log, with who made them and their DMs; the HUD drops the bracket when it hides the dice.
+  const working = team.filter((w) => w.rolls.length).map((w) => `${team.length > 1 ? `${w.r.who?.name}: ` : ""}${dmsText(w.dms)}: ${w.rolls.join(", ")}`).join("; ");
   return { g: addTask(g, { label: "Patching the hull", hours, hud: true, condition: fixed / SHIP.hullPoints, spares: -used,
-    log: `${g.date} ${who} patched ${fixed} of ${lost} hull points in ${hours} h, using ${used ? `${used} t of spares` : "no spares"}${short ? "; the spares ran short" : ""} (a Routine (6+) check an hour a point, ${dmsText(dms)}: ${rolls.join(", ")}).` }),
-    text: `${who} is patching the hull: ${hours} hour${hours === 1 ? "" : "s"}.` };
+    log: `${g.date} ${who} patched ${fixed} of ${lost} hull points in ${hours} h, using ${used ? `${used} t of spares` : "no spares"}${short ? "; the spares ran short" : ""} (a Routine (6+) check an hour a point${team.length > 1 ? `, ${team.length} working side by side` : ""}, ${working}).` }),
+    text: `${who} ${team.length > 1 ? "are" : "is"} patching the hull: ${hours} hour${hours === 1 ? "" : "s"}.` };
 }
 
 /** Buy spare parts at a starport: they go in the hold. */

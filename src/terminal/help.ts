@@ -123,7 +123,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         class A or B shipyard keeps the ship in the yard for two weeks.</li>
         <li><b>Faults</b> show here, each with who would repair it and their chances. The engineers use spare parts
         from the hold, or a starport's yard does the work for a price (class A to C everything, D the hull only). Buy
-        spares here at a starport, or sell them back at half the price.</li>
+        spares here at a starport, or sell them back at half the price. Each lost hull point is a Routine (6+) Mechanic
+        check of an hour, and everyone aboard with Mechanic works side by side, each on a point of their own, so two
+        Mechanics patch the hull in half the time.</li>
         <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
         accommodation, hidden compartments) and have a class A or B yard fit it. Software for the ship's computer is
         sold at class A and B ports; the list shows each package's bandwidth. Software bought goes with the crew to a
@@ -183,7 +185,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Scan for sites.</b> Travel to the belt, and press <b>Scan for sites</b> at the console: a Routine (6+)
         Electronics (sensors) check with INT or EDU, 1D hours. A densitometer helps, a mineral detection
         suite more; the suite also shows what each site holds. It finds 1D+1 sites along the belt and says how good
-        their prospects are. Its DM goes on every day's mining at them.</li>
+        their prospects are. Its DM goes on every day's mining at them. A good scan finds more and better: a site more
+        at Effect 4+, each site's tons × (1 + Effect/6), and radioactive traces on 1D of 2 + Effect/3 or less (at most
+        5) instead of 1 or 2.</li>
         <li><b>Travel to a site</b>, with its <b>Travel to</b> button in the table; the ship holds station by its rock.</li>
         <li><b>Prospect the site</b>, if anyone aboard has Science (planetology) or Profession (belter): an Average (8+)
         check, 1D hours, once a site, with the scan's DM on the roll. It shows the site's tonnage and traces, and its
