@@ -186,8 +186,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Electronics (sensors) check with INT or EDU, 1D hours. A densitometer helps, a mineral detection
         suite more; the suite also shows what each site holds. It finds 1D+1 sites along the belt and says how good
         their prospects are. Its DM goes on every day's mining at them. A good scan finds more and better: a site more
-        at Effect 4+, each site's tons × (1 + Effect/6), and radioactive traces on 1D of 2 + Effect/3 or less (at most
-        5) instead of 1 or 2.</li>
+        at Effect 4+, each site's tons × (1 + Effect/13.5), and radioactive traces on 1D of 2 + Effect/7 or less (at
+        most 5) instead of 1 or 2.</li>
         <li><b>Travel to a site</b>, with its <b>Travel to</b> button in the table; the ship holds station by its rock.</li>
         <li><b>Prospect the site</b>, if anyone aboard has Science (planetology) or Profession (belter): an Average (8+)
         check, 1D hours, once a site, with the scan's DM on the roll. It shows the site's tonnage and traces, and its

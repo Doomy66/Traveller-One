@@ -181,11 +181,12 @@ export function beltScanRoll(belt: string, crew: readonly CrewMember[], kit: Kit
  * The sites a scan finds: 1D+1, each a few hundred thousand to three million km along the belt from its place, 1D x 50
  * tons, radioactive traces on 1 or 2 on 1D. `along`: the belt's direction at its place (a unit vector, AU).
  * The scan's Effect counts too (the user's, 9 December 2026): a site more at Effect 4+; each site's tons x (1 +
- * Effect/6); and traces on 1D of 2 + Effect/3 or less (rounded down), at most 5.
+ * Effect/13.5); and traces on 1D of 2 + Effect/7 or less (rounded down), at most 5. (First tons x (1 + Effect/6) and
+ * traces on 2 + Effect/3: too high, the user said, what Effect 4 gave should come at Effect 9.)
  */
 export function newSites(id: string, along: { x: number; y: number }, suite: boolean, effect = 0, r: () => number = Math.random): Site[] {
   const d = () => 1 + Math.floor(r() * 6);
-  const e = Math.max(0, effect), bigger = 1 + e / 6, traces = Math.min(5, 2 + Math.floor(e / 3));
+  const e = Math.max(0, effect), bigger = 1 + e / 13.5, traces = Math.min(5, 2 + Math.floor(e / 7));
   const n = d() + 1 + (e >= 4 ? 1 : 0), out: Site[] = [];
   const out0 = { x: along.y, y: -along.x };
   for (let k = 0; k < n; k++) {
