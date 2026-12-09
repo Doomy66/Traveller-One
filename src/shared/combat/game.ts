@@ -436,8 +436,13 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // A patrol or merchant disabled is no prize of ours; a wreck is ours to strip, with no claim to register for one we attacked.
   // Of a group's, there's time to work only one: a prize first, then the biggest.
   const prizeable = foe.id !== "merchant" && foe.id !== "patrol";
-  const beatenShips: { ship: CombatShip; prize: boolean }[] = [...(c.fallen ?? []).map((f) => ({ ship: f.ship, o: asDisabled(f.outcome) })), { ship: them, o }]
-    .filter((b) => b.o === "pirates destroyed" || (b.o === "pirates disabled" && prizeable)).map((b) => ({ ship: b.ship, prize: b.o === "pirates disabled" }))
+  // An outlaw that struck to us (heaved to, and we boarded her) is a prize as much as one crippled: her crew for the
+  // bounty and the ship for the prize court (the user's report, 9 December 2026: struck pirates paid nothing). Not the
+  // law's hunters, nor a lawful ship we attacked.
+  const struckPrize = prizeable && foe.id !== "hunters" && !c.lawful;
+  const isPrize = (x: string | null) => (x === "pirates disabled" && prizeable) || (x === "yielded" && struckPrize);
+  const beatenShips: { ship: CombatShip; prize: boolean; struck: boolean }[] = [...(c.fallen ?? []).map((f) => ({ ship: f.ship, o: asDisabled(f.outcome) })), { ship: them, o }]
+    .filter((b) => b.o === "pirates destroyed" || isPrize(b.o)).map((b) => ({ ship: b.ship, prize: isPrize(b.o), struck: b.o === "yielded" }))
     .sort((a, b) => Number(b.prize) - Number(a.prize) || b.ship.tons - a.ship.tons);
   const best = beatenShips[0];
   if (best && !ship.event) {
@@ -447,7 +452,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     const held = prize ? { crew: Math.max(1, w.crew.aboard), value: valueNew(w), condition: Math.max(0, w.hull / w.hullMax) } : {};
     ship.event = { id: `${g.at}|${c.seed}|pirate`, kind: "salvage", title: prize ? `Prize: the ${w.type} ${w.name}` : `Salvage: the ${w.type} ${w.name}`,
       pirate: { prize, ship: `${w.type} ${w.name}`, turrets, ...held, ...(victim ? { victim } : {}) },
-      text: prize ? `The ${w.name} is crippled and her crew have surrendered. Taking her means the bounty on each of her crew, and a tenth of her value when the authorities condemn the ship.`
+      text: prize ? `The ${w.name} ${best.struck ? "has struck: her crew have" : "is crippled and her crew have"} surrendered. Taking her means the bounty on each of her crew, and a tenth of her value when the authorities condemn the ship.`
         : victim ? `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. There's no claim to register for a ship we destroyed ourselves.`
         : `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` };
     if (beatenShips.length > 1) lines.push(`Only one can be worked before the authorities arrive: the ${w.name}. The ${beatenShips.slice(1).map((b) => b.ship.name).join(" and the ")} ${beatenShips.length > 2 ? "are" : "is"} left for them.`);

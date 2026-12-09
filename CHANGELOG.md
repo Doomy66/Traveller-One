@@ -32,6 +32,11 @@
 
 ### Fixes
 
+- **Pirates that strike pay out**: a pirate, corsair or raider that heaves
+  to and is boarded is now a prize, as a crippled one is: the bounty on
+  each of her crew and a tenth of her value from the prize court. It had
+  paid nothing.
+
 - **A standard hull can land**: the books count a standard hull (and a
   sphere or close structure) as partially streamlined, able to land
   anywhere, with Pilot checks at DM−2 where the air is thicker than

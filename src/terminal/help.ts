@@ -379,7 +379,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         drive. Hits that land together add up, so more ion cannons stop bigger ships. Dead in space from the drain alone,
         a merchant decides whether to yield (8+, DM+2) and anyone else whether to surrender (10+), once for each ion hit;
         alongside her, boarding takes only Pilot 6+. When it ends, stand down to see what
-        came of it. A pirate destroyed leaves a wreck to strip; one crippled whose crew surrender is a prize, paying
+        came of it. A pirate destroyed leaves a wreck to strip; one that strikes, or is crippled and her crew surrender, is a prize, paying
         the bounty on each of her crew and a tenth of her value new for the ship, so taking her pays better. A ship
         that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they
         fail to find, and the cash aboard: Cr10,000 of petty cash and Cr1,000 for each of those aboard. The ship's
