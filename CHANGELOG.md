@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **An ion drain darkens guns before the drive, always**: while the drive
+  is short of its full Thrust, the guns get no power. Before, the spare
+  part of a point of Thrust went back to them, so a bigger drain could
+  leave more guns working than a smaller one. One ion barbette hit now
+  silences every gun on a Corsair, Patrol Corvette or Broadsword.
 - **Ion drains wear off one by one**: each ion hit's drain lasts until the
   end of the next round (D3 rounds on Effect 6+) and then clears on its
   own, as High Guard has it. Before, the drains were added together and

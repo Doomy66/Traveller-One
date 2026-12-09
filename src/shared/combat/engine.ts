@@ -474,8 +474,10 @@ function ionPower(sh: CombatShip): { drive: number; weapons: number } | null {
   const p = sh.crits.power ?? 0, out = sh.power.available * (p >= 4 ? 0 : p === 3 ? 0.5 : p === 2 ? 0.8 : p === 1 ? 0.9 : 1);
   const left = Math.max(0, out - sh.ionDrain - sh.power.basic);
   const drive = sh.power.perThrust > 0 ? Math.floor(left / sh.power.perThrust) : 99;
-  // The weapons get what the drive leaves, mount by mount: a share of them stays powered.
-  const spare = left - Math.min(sh.thrust, drive) * sh.power.perThrust;
+  // The weapons get what the drive leaves, mount by mount: a share of them stays powered. Only once the drive has its
+  // full Thrust: short of it, the guns get nothing (before, the part of a point of Thrust the drive couldn't use went
+  // to them, so a bigger drain could leave more guns working than a smaller one: the user's, 9 December 2026).
+  const spare = drive >= sh.thrust ? left - sh.thrust * sh.power.perThrust : 0;
   return { drive, weapons: sh.power.rest > 0 ? Math.max(0, Math.min(1, spare / sh.power.rest)) : 1 };
 }
 
