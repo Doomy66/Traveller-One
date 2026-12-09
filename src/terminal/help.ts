@@ -367,7 +367,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         and can wreck her: then it goes on in the dark until it's settled, and the boarders come back. The fight aboard is
         rolled on the book's table as it begins, and each round says how it is going and where; a strip of her
         compartments (or ours, when we're boarded) shows how far it has got, and wounds come as the rounds go. Pull the
-        boarders back brings them home and casts off, giving the fight up. When it ends, stand down to see what
+        boarders back brings them home and casts off, giving the fight up. An ion cannon does no harm to her hull: each
+        hit drains her Power until the end of the next round (D3 rounds on Effect 6+), her guns going dark first, then her
+        drive. Hits that land together add up, so more ion cannons stop bigger ships. Dead in space from the drain alone,
+        a merchant decides whether to yield (8+, DM+2) and anyone else whether to surrender (10+), once for each ion hit;
+        alongside her, boarding takes only Pilot 6+. When it ends, stand down to see what
         came of it. A pirate destroyed leaves a wreck to strip; one crippled whose crew surrender is a prize, paying
         the bounty on each of her crew and a tenth of her value new for the ship, so taking her pays better. A ship
         that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they

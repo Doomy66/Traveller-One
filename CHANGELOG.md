@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.4.0, 2026-12-09
+
+### Ion weapons
 
 - **An ion drain darkens guns before the drive, always**: while the drive
   is short of its full Thrust, the guns get no power. Before, the spare
@@ -23,22 +25,9 @@
   bigger ship dark for longer, and so give more chances. Before, she just
   waited for her power to come back, and broke off as if her guns were
   out.
-- **How long each crew member has been aboard**, in years and days, on
-  their record (Admin, Crew). Hired from now on, it counts from the day
-  they came aboard; rehired, it starts again. Crew in games saved before
-  this date from the oldest record the save holds (the account's first
-  entry, or the log's oldest line).
-- **Wait until a date and time**: the ⏩ button beside Resume on the
-  bridge's pause bar, or at the top of the terminal. Set the date and time
-  with − and +, type them in, or pick In 1 hour, 6 hours, a day or a week
-  (up to 28 days). The clock is fast-forwarded there and the game pauses.
-  An encounter, or a trip, jump or task ending first, stops it short, and
-  the notice panel offers to carry on waiting.
-- **Scan for sites at a belt main world** is at the top of Sensors' right
-  panel, with the belt's log, above the planet's Detailed Scan; it was below
-  the whole profile and easily missed. Its log line now reads "Scan of …
-  for sites", and the Belt log shows only the belt's work, not every line
-  that names the system.
+
+### Missions and chases
+
 - **Chase controls on Sensors**: the picked ship's panel on Sensors has
   a Chase block with Piloting's controls (target her, intercept, close in,
   break off or drop her), and her hail's answers show at the top. They are
@@ -48,11 +37,6 @@
   to close in. Further off, her panel says how far and offers Intercept her.
   Before, anywhere in her system would do while stopped, and only a
   kilometre off once under way.
-- **The law forgets its ships beaten**: the count falls by 1 every 2D
-  months without another of its ships beaten, so a fight years ago no
-  longer brings a light cruiser after the next attack. A count from before
-  this runs from the last attack in that power's space. Admin's Law tab
-  says when it next falls.
 - **A mission done in time is paid however late the report**: lateness
   goes by when each goal was met, not when it is reported. A hijacked ship
   handed in on the due date, a jump from the patron, now pays. A goal met
@@ -73,8 +57,9 @@
   now be finished off, from the fight's outcome. For the law it counts as
   destroying her in the fight. One left struck but not destroyed shows on
   Sensors again at her route's stop, so the job can still be done.
-- **The map comes back to the ship** when a fast-forwarded task ends, such as
-  a search sweep or a wait, as it already did after a trip or a jump.
+
+### Fights and the law
+
 - **Boarding actions tell you what's happening**: each round aboard says
   how the fight is going and where, from the airlock to the bridge, and a
   strip of her compartments (or ours, when we're boarded) shows how far
@@ -83,6 +68,32 @@
   number as before. Pull the boarders back brings them home and casts off.
   While our boarders are aboard her, her sensor operator's failed tries
   no longer fill the log.
+- **The law forgets its ships beaten**: the count falls by 1 every 2D
+  months without another of its ships beaten, so a fight years ago no
+  longer brings a light cruiser after the next attack. A count from before
+  this runs from the last attack in that power's space. Admin's Law tab
+  says when it next falls.
+
+### Time, screens and crew
+
+- **Wait until a date and time**: the ⏩ button beside Resume on the
+  bridge's pause bar, or at the top of the terminal. Set the date and time
+  with − and +, type them in, or pick In 1 hour, 6 hours, a day or a week
+  (up to 28 days). The clock is fast-forwarded there and the game pauses.
+  An encounter, or a trip, jump or task ending first, stops it short, and
+  the notice panel offers to carry on waiting.
+- **Scan for sites at a belt main world** is at the top of Sensors' right
+  panel, with the belt's log, above the planet's Detailed Scan; it was below
+  the whole profile and easily missed. Its log line now reads "Scan of …
+  for sites", and the Belt log shows only the belt's work, not every line
+  that names the system.
+- **The map comes back to the ship** when a fast-forwarded task ends, such as
+  a search sweep or a wait, as it already did after a trip or a jump.
+- **How long each crew member has been aboard**, in years and days, on
+  their record (Admin, Crew). Hired from now on, it counts from the day
+  they came aboard; rehired, it starts again. Crew in games saved before
+  this date from the oldest record the save holds (the account's first
+  entry, or the log's oldest line).
 
 ## 1.3.0, 2026-12-07
 
