@@ -12,6 +12,11 @@
 - **Bars on the site panel** for the ore left in the rock (once its
   tonnage is known) and the hold's free room.
 - **Mined-out sites are greyed** in the belt's site table.
+- **Mining by the hour**: each day's tons come at an even rate, so the
+  work ends at the hour the hold fills or the rock runs dry, and Stop
+  mining keeps the share of the day dug. A mishap comes at a random hour
+  of its day, and a failed close-in costs 1D hours, not the day. The
+  rates are as before, so the average take is unchanged.
 
 ### Fights
 

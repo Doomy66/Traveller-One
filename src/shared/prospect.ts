@@ -249,6 +249,13 @@ export function mineDMs(crew: readonly CrewMember[], scan: BeltScan, site: Site,
 
 /** A day's mining, rolled when the work is set going. `h`: the busy-clock hours from the start at which it ends. */
 export interface MineDay {
+  /**
+   * The hours from the task's start at which the day begins and ends: a day is 24 hours unless the work ends in it (the
+   * hold full, the rock dry, a mishap), when it ends at that hour (the user's, 9 December 2026: by the hour). Its tons
+   * come at an even rate over it, so work stopped part-way keeps its share. `from` is missing in older saves: 24 hours
+   * before `h`.
+   */
+  from?: number;
   h: number;
   date: string;
   /** Tons of each ore, by d66 (tenths of a ton). */
@@ -261,6 +268,10 @@ export interface MineDay {
   hull?: number;
   hurt?: string[];
   closed?: true;
+  /** Hours into the day the drill's ship closed in (1D after a failed try); missing, at once. */
+  closedAt?: number;
+  /** A mishap's lines: it ends the day at `h`, so work stopped before then never comes to it. */
+  mishap?: string[];
   /** What was at work that day, for the bridge to show: the drones out, and the drills cutting (none while closing in). */
   work?: { drones: number; drills: number };
 }
@@ -306,10 +317,14 @@ export function planMining(o: {
   const leaving = [...(o.leaveCommon ? [ORE.common] : []), ...(o.leaveUncommon ? [ORE.uncommon] : [])];
   let why = "";
   for (let i = 0; i < o.days; i++) {
-    const endH = 24 * (i + 1), date = addDays(g.date, Math.floor((g.hour + endH) / 24));
+    const from = 24 * i, endH = 24 * (i + 1), date = addDays(g.date, Math.floor((g.hour + endH) / 24));
     if (i > 0 && dayOf(addDays(g.date, Math.floor((g.hour + 24 * i) / 24))) > until) { why = `the scan's sites went stale on ${scanUntil(scan)}`; break; }
-    const day: MineDay = { h: endH, date, tons: {}, lines: [], work: { drones: Math.max(0, kit.droneSets * 5 - lost), drills: 0 } };
-    let bad = false;
+    const day: MineDay = { from, h: endH, date, tons: {}, lines: [], work: { drones: Math.max(0, kit.droneSets * 5 - lost), drills: 0 } };
+    // A mishap (Effect -6 or worse) comes at a random hour of the day, a graze closing in as she closes: the work up to
+    // then counts, then it stops. Held until the day's end is known: the hold full or the rock dry first, it never comes.
+    let bad = false, badAt = 24, mLost = 0, mHull = 0;
+    const mHurt: string[] = [], mLines: string[] = [];
+    const mishapAt = () => Math.random() * 24;
     const dig = (tons: number, effect: number) => {
       const mix = oreMix(effect, site.radio);
       for (const [k, share] of Object.entries(mix)) if (share > 0) day.tons[Number(k)] = (day.tons[Number(k)] ?? 0) + tons * share;
@@ -324,33 +339,42 @@ export function planMining(o: {
         dig(t, c.effect);
         day.lines.push(`${describeCheck(c)}: ${drones} drones dug ${t} t.`);
       } else if (c.effect <= -6) {
-        lost++; bad = true; day.lost = (day.lost ?? 0) + 1;
-        day.lines.push(`${describeCheck(c)}: a drone smashed against the rock and lost.`);
+        bad = true; badAt = Math.min(badAt, mishapAt()); mLost++;
+        day.lines.push(`${describeCheck(c)}: trouble with the drones.`);
+        mLines.push("A drone smashed against the rock and was lost.");
       } else day.lines.push(`${describeCheck(c)}: the drones dug nothing worth having.`);
     }
     // The laser drill: close in first (once at a site), then cut.
     const drills = kit.drills.filter((d) => !hurt.has(d.mount));
     if (drills.length) {
-      let ready = closed;
+      let ready = closed, delay = 0;
       if (!closed) {
         const p = o.pilot([]);
         if (p.ok) { closed = true; ready = true; day.closed = true; day.lines.push(`Closing in on the rock: ${p.text}.`); }
         else if (p.effect <= -6) {
-          const hull = d6(); bad = true; day.hull = (day.hull ?? 0) + hull;
-          day.lines.push(`Closing in on the rock: ${p.text}; she grazed it, ${hull} hull point${hull === 1 ? "" : "s"} lost.`);
-        } else day.lines.push(`Closing in on the rock: ${p.text}; a day spent getting no closer.`);
+          // She grazes it as she closes, 1D hours in: the drill never starts.
+          const hull = d6(); bad = true; badAt = Math.min(badAt, spanD(1)); mHull += hull;
+          day.lines.push(`Closing in on the rock: ${p.text}.`);
+          mLines.push(`She grazed the rock closing in: ${hull} hull point${hull === 1 ? "" : "s"} lost.`);
+        } else {
+          // A failed try costs 1D hours (the user's, 9 December 2026; it was the day), then she is in and the drill starts.
+          delay = spanD(1); closed = true; ready = true; day.closed = true; day.closedAt = delay;
+          day.lines.push(`Closing in on the rock: ${p.text}; ${hoursText(delay)} getting in close, then the drill started.`);
+        }
       }
       if (ready) day.work!.drills = drills.length;
       if (ready) for (const d of drills) {
         const m = mineDMs(crew, scan, site, crewDM, "drill");
         const c = check(`Laser drill, ${d.mount} (${m.who})`, DRILL_TARGET, m.dms);
         if (c.success) {
-          const t = dice(2) + 2 * (d.count - 1);
-          dig(t, c.effect);
-          day.lines.push(`${describeCheck(c)}: the drill cut ${t} t.`);
+          // A day's cut, less the hours spent getting in close.
+          const t = dice(2) + 2 * (d.count - 1), cut = Math.round(t * (24 - delay) / 24 * 10) / 10;
+          dig(cut, c.effect);
+          day.lines.push(`${describeCheck(c)}: the drill cut ${cut} t${delay ? ` in ${hoursText(24 - delay)}` : ""}.`);
         } else if (c.effect <= -6) {
-          hurt.add(d.mount); bad = true; day.hurt = [...(day.hurt ?? []), d.mount];
-          day.lines.push(`${describeCheck(c)}: the drill in the ${d.mount.toLowerCase()} burnt out, damaged.`);
+          bad = true; badAt = Math.min(badAt, delay + Math.random() * (24 - delay)); mHurt.push(d.mount);
+          day.lines.push(`${describeCheck(c)}: trouble with the drill in the ${d.mount.toLowerCase()}.`);
+          mLines.push(`The drill in the ${d.mount.toLowerCase()} burnt out, damaged.`);
         } else day.lines.push(`${describeCheck(c)}: the drill cut nothing worth having.`);
       }
     }
@@ -359,8 +383,19 @@ export function planMining(o: {
     const dug = Object.values(day.tons).reduce((a, b) => a + b, 0);
     let dropped = 0;
     for (const k of leaving) { dropped += day.tons[k] ?? 0; delete day.tons[k]; }
-    const kept = dug - dropped, share = dug > 0 ? kept / dug : 0;
-    const rock = Math.min(dug, left, share > 0 ? room / share : dug), scale = dug > 0 ? rock / dug : 0;
+    // A mishap ends the day at its hour: what was dug to then. Then the room and the rock: whichever runs out first ends
+    // the day at that hour (the tons come at an even rate), and a mishap still to come never does.
+    const kept = dug - dropped, share = dug > 0 ? kept / dug : 0, upTo = bad ? badAt / 24 : 1, dugBy = dug * upTo;
+    const rock = Math.min(dugBy, left, share > 0 ? room / share : dugBy), scale = dug > 0 ? rock / dug : 0;
+    if (bad && rock < dugBy - 1e-9) bad = false;
+    const ends = dug > 0 ? scale : upTo;
+    day.h = Math.round((from + Math.max(1 / 60, 24 * Math.min(upTo, ends))) * 60) / 60;
+    if (bad) {
+      if (mLost) { lost += mLost; day.lost = mLost; }
+      if (mHull) day.hull = mHull;
+      if (mHurt.length) { for (const m of mHurt) hurt.add(m); day.hurt = mHurt; }
+      day.mishap = mLines;
+    }
     for (const k of Object.keys(day.tons)) {
       const t = Math.floor(day.tons[Number(k)]! * scale * 10) / 10;
       if (t > 0) day.tons[Number(k)] = t; else delete day.tons[Number(k)];
@@ -396,7 +431,8 @@ export const miningLabel = (site: string, belt: string) => `Mining ${site}, ${be
 
 /** The task for a run of mining days: as long as the days rolled. */
 export function miningTask(r: MineResult, siteName: string): Omit<Task, "startH"> {
-  return { label: miningLabel(siteName, r.belt), hours: Math.max(1, r.days.length * 24), prospect: { kind: "mine", ...r } };
+  // As long as the work goes on: to the hour the last day ends (the user's, 9 December 2026; whole days before).
+  return { label: miningLabel(siteName, r.belt), hours: Math.max(1 / 60, r.days[r.days.length - 1]?.h ?? 1), prospect: { kind: "mine", ...r } };
 }
 
 /** Replace the mining drones lost, at a starport: Cr200,000 each. Null if none are lost or the account is short. */
@@ -447,19 +483,30 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
     } else if (p.kind === "survey") {
       withSite(p.at, p.body, p.site, (s) => ({ ...s, survey: { effect: p.effect, date, who: p.who }, seenTons: true, seenRadio: true, worked: false }));
     } else {
+      // The days the task ran to, and its share of a day it was stopped part-way through (the tons come at an even
+      // rate over a day: the user's, 9 December 2026; a day not finished used to dig nothing). A mishap ends its day, so a
+      // day stopped short never comes to it.
       const ran = p.days.filter((d) => d.h <= k.hours + 1e-6);
-      if (!ran.length) { log.push(`${date} Mining at ${p.belt} stopped before a day's work was done.`); continue; }
+      const part = p.days.find((d) => d.h > k.hours + 1e-6 && (d.from ?? d.h - 24) < k.hours - 1e-6);
       const all: Record<number, number> = {};
       let waste = 0;
       for (const d of ran) {
         waste += d.waste ?? 0;
         for (const [o, t] of Object.entries(d.tons)) all[Number(o)] = (all[Number(o)] ?? 0) + t;
-        log.push(...d.lines.map((l) => `${d.date} ${l}`));
+        log.push(...[...d.lines, ...(d.mishap ?? [])].map((l) => `${d.date} ${l}`));
         if (d.lost) lost += d.lost;
         if (d.hull) condition = Math.max(0, condition - d.hull / hullPoints);
         for (const m of d.hurt ?? []) faults.push({ id: `${d.date}-drill-${m}`, kind: "weapon", mount: m, since: d.date, severity: 1, text: `The laser drill in the ${m.toLowerCase()} burnt out mining: DM-1 to attacks with it, and it can't mine until mended` } as Fault);
         if (d.closed && loc.rock === p.site) loc = { ...loc, closed: true };
       }
+      if (part) {
+        const from = part.from ?? part.h - 24, frac = Math.max(0, Math.min(1, (k.hours - from) / (part.h - from)));
+        for (const [o, t] of Object.entries(part.tons)) { const x = Math.floor(t * frac * 10) / 10; if (x > 0) all[Number(o)] = Math.round(((all[Number(o)] ?? 0) + x) * 10) / 10; }
+        waste += Math.floor((part.waste ?? 0) * frac * 10) / 10;
+        log.push(...part.lines.map((l) => `${part.date} ${l}`));
+        if (part.closed && k.hours - from >= (part.closedAt ?? 0) && loc.rock === p.site) loc = { ...loc, closed: true };
+      }
+      if (!ran.length && !Object.keys(all).length && waste < 0.1) { log.push(`${date} Mining at ${p.belt} stopped before anything was dug.`); continue; }
       const got = Object.values(all).reduce((a, b) => a + b, 0);
       hold = stow(hold, all, at, p.belt, date);
       let siteName = "";
@@ -469,7 +516,7 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
         return { ...s, mined, seenRadio: true, worked: true, ...(mined >= s.tons - 0.05 ? { seenTons: true as const } : {}) };
       });
       const stopped = ran.length < p.days.length ? "stopped" : p.why;
-      const line = `${hoursText(ran.length * 24)} mining ${siteName}, ${p.belt}: ${oreText(all)}${waste >= 0.1 ? `; ${fmt(waste)} t of ${p.leftOre ?? "Common Ore"} left on the rock` : ""}${stopped ? ` (${stopped})` : ""}.`;
+      const line = `${hoursText(k.hours)} mining ${siteName}, ${p.belt}: ${oreText(all)}${waste >= 0.1 ? `; ${fmt(waste)} t of ${p.leftOre ?? "Common Ore"} left on the rock` : ""}${stopped ? ` (${stopped})` : ""}.`;
       log.push(`${date} ${line}`);
       hud.push(line);
       const site = belts.find((s) => s.at === p.at && s.body === p.body)?.sites.find((s) => s.id === p.site);

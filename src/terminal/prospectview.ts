@@ -162,7 +162,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
     <div class="bars">${oreBar}${holdBar}</div>
     <p class="m">Kit: ${esc(kitText(kit))}. The hold has ${t1(Math.max(0, room))} t free of ${t1(SHIP.cargoCapacity)} t. The sites are good until ${esc(scanUntil(scan))}.</p>
     ${mining ? `<p>${esc(mining.label)}.</p><div class="acts"><button type="button" class="small" id="mine-stop">Stop mining</button></div>
-      <p class="note">Stopped, the days already worked stand; the rest of today's work is lost.</p>`
+      <p class="note">Stopped, what has been dug stands, today's share by the hour.</p>`
     : `<div class="acts">
       ${!site.survey && sv ? `<button type="button" class="small" id="site-survey" ${surveying || busyText ? `disabled title="${esc(surveying ? "Prospecting…" : `Busy: ${busyText}`)}"` : ""}>Prospect the site · 1D hours</button>` : ""}
       <button type="button" class="act" data-mine="1" ${why ? `disabled title="${esc(why)}"` : ""}>Mine for a day</button>
@@ -175,7 +175,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
       ].filter(Boolean).join(" ")}</p>`}
     ${drones > 0 || drills.length ? `<ul class="checks m">
       ${drones > 0 ? `<li>Drones: ${esc(checkText(DRONE_TARGET, dr.who, dr.dms))}; ${drones} drones dig 1D t each.</li>` : ""}
-      ${drills.length && !closed ? `<li>Closing in, once: ${esc(checkText(CLOSE_TARGET, pl.who, pl.dms))}; a failure costs the day.</li>` : ""}
+      ${drills.length && !closed ? `<li>Closing in, once: ${esc(checkText(CLOSE_TARGET, pl.who, pl.dms))}; a failure costs 1D hours.</li>` : ""}
       ${drills.map((d) => `<li>Laser drill, ${esc(d.mount)}: ${esc(checkText(DRILL_TARGET, dl.who, dl.dms))}; 2D${d.count > 1 ? `+${2 * (d.count - 1)}` : ""} t.</li>`).join("")}
     </ul><p class="note">A higher Effect brings up better ore (Help: Prospecting and mining).</p>` : ""}`;
 }

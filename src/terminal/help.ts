@@ -190,9 +190,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         and traces.</li>
         <li><b>Mine</b>: <b>Mine for a day</b>, or <b>Mine until the hold is full</b>, which goes on day after day
         until the hold is full, the site is mined out, its scan goes stale, or something goes badly wrong. Either one fast-forwards the clock.
-        <b>Stop mining</b> ends it; a day not finished digs nothing. The drones are a Routine (6+) Electronics (remote
+        Each day's tons come at an even rate through it, so the work ends at the hour the hold fills or the rock runs
+        dry, and <b>Stop mining</b> keeps the share of the day already dug. Something going badly wrong (Effect −6 or
+        worse) happens at a random hour of the day: what was dug till then counts. The drones are a Routine (6+) Electronics (remote
         ops) check with DEX each day, every working drone digging 1D tons. A laser drill must first close in on the
-        rock, a Routine (6+) Pilot check once a site (a failure costs the day), then cuts with an Average (8+) Gunner
+        rock, a Routine (6+) Pilot check once a site (a failure costs 1D hours getting in close), then cuts with an Average (8+) Gunner
         (turret) check with DEX, 2D tons a turret and more for each extra drill in it. The best of the crew makes
         each check.</li>
       </ol>
