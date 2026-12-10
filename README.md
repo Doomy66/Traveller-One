@@ -6,7 +6,7 @@ mortgage due every four weeks.
 
 **[TravellerOne's page](https://doomy66.github.io/Traveller-One/)** ·
 **[Download the latest release](https://github.com/Doomy66/Traveller-One/releases/latest)**,
-version 1.4.0, for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server.
+version 1.5.0, for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server.
 It fetches a published sector from [travellermap.com](https://travellermap.com),
 once, when you choose one, and at start-up asks GitHub whether there is a newer
 release, saying so on the HUD with its release notes and download (Settings
@@ -36,7 +36,7 @@ own screen, on a second monitor or over the bridge.
 | **Astrogation** | The star map: plot a course, a jump at a time, with the fuel for each. |
 | **Piloting** | The system map: fly to a world, a moon, the highport, a gas giant to skim, a naval or scout base; dock, land, or set down in the wilds. |
 | **Comms** | The market and the black market, freight, mail and passengers, the shipyard; Contacts, for asking round, patrons and their missions, and rumours. |
-| **Sensors** | Traffic in the system, ship-to-ship fights, the observation port, and the Planet tab: scan a world for its settlements and hidden corsair bases, mark a landing site and search for safe ground. At an asteroid belt it is the Belt tab: scan for sites, prospect them and mine. |
+| **Sensors** | Traffic in the system, ship-to-ship fights, the observation port, and the Planet tab: scan a world for its settlements and hidden corsair bases, mark a landing site and search for safe ground. At an asteroid belt, the Belt tab beside it: scan for sites, prospect them and mine. |
 | **Engineering** | The ship's condition, faults and repairs, the power plant, refits and software. |
 | **Admin** | The accounts, the crew and hiring, the law (the ship's record with each power, letters of marque, corsair bases), the ship's log, and the help. |
 

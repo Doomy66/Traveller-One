@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0, 2026-12-10
 
 ### Mining
 
@@ -17,11 +17,9 @@
   mining keeps the share of the day dug. A mishap comes at a random hour
   of its day, and a failed close-in costs 1D hours, not the day. The
   rates are as before, so the average take is unchanged.
-
 - **A better scan finds more and bigger sites**: a site more at Effect
   4+, each site's tons × (1 + Effect/13.5), and a better chance of
   radioactive traces (2 in 6, plus 1 for every 7 of Effect, at most 5).
-
 - **Each drill turret has its own gunner**: the best gunner aboard on
   the first, the next best on the second, and so on. One gunner had
   worked every drill turret at once.
@@ -71,12 +69,10 @@
   to and is boarded is now a prize, as a crippled one is: the bounty on
   each of her crew and a tenth of her value from the prize court. It had
   paid nothing.
-
 - **A standard hull can land**: the books count a standard hull (and a
   sphere or close structure) as partially streamlined, able to land
   anywhere, with Pilot checks at DM−2 where the air is thicker than
   Atmosphere 3. The game had barred every hull but a streamlined one.
-
 - **Repair tries no longer repeat the same roll** while a long task such
   as patching the hull holds the clock: four tries at 92% all failed on
   the same 2.
