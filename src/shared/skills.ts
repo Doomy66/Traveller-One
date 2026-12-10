@@ -15,8 +15,29 @@
  * Ship combat keeps its own checks (combat/engine.ts): its dice are the fight's own stream, and it logs every roll.
  */
 import type { CrewMember } from "./crew";
+import { checkStats, findSkill } from "@chargen/rules/skills";
+import { findPosition } from "@chargen/rules/crew";
 
 export type Stat = keyof CrewMember["dm"];
+const STATS: readonly string[] = ["STR", "DEX", "END", "INT", "EDU", "SOC"];
+
+/**
+ * The characteristics the Core Rulebook's own example checks use for a skill or speciality (Char-Gen's checkStats,
+ * CRB pp64-72): the most used, or all of those tied. Empty for Jack-of-all-Trades and Profession, which have no
+ * examples, and for psionic talents (PSI, which the crew don't carry).
+ */
+export function bookStats(skill: string, spec?: string): Stat[] {
+  return checkStats(skill, spec).filter((s): s is Stat => STATS.includes(s));
+}
+
+/**
+ * The characteristics a check may use (the user's, 10 December 2026: the best available): its task's own, as the
+ * books give that task, and the ones the book's examples use for the skill (bookStats). A check with none (a level
+ * alone, such as the Steward level that sets how many passengers a ship takes) stays without.
+ */
+export function checkStatsFor(way: Pick<Way, "skill" | "spec" | "stats">): readonly Stat[] {
+  return way.stats.length ? [...new Set([...way.stats, ...bookStats(way.skill, way.spec)])] : way.stats;
+}
 export interface DM { label: string; dm: number }
 
 /** Untrained, or nobody to do it (Core p59). */
@@ -64,6 +85,26 @@ export interface Hand {
   untrained?: true; jack?: number;
   /** An Expert package helped (Core p110): its level; `byExpert`, they lack the skill and check at the package's level less one, else it is DM+1. */
   expert?: number; byExpert?: true;
+  /** A Skill Augmentation implant serves this skill (augmentedSkill): DM+1, in `dm`. */
+  implant?: true;
+}
+
+/**
+ * The skill a crew member's Skill Augmentation serves (Core p106: DM+1 with one specific skill, which they must hold
+ * at 0 or better; one to a Traveller), or null without one. The skill named on it, "Skill Augmentation (Pilot)", as
+ * Char-Gen is to record it; with none named, as older records have it, their post's (the user's, 10 December 2026):
+ * of the post's own skills, the one they are best at.
+ */
+export function augmentedSkill(m: CrewMember): string | null {
+  const implant = m.benefits?.possessions?.find((p) => /^skill augmentation\b/i.test(p));
+  if (!implant) return null;
+  const named = /^skill augmentation\s*\(([^()]+?)\s*(?:\(|\))/i.exec(implant)?.[1];
+  const def = named ? findSkill(named) : undefined;
+  if (def) return def.name;
+  let skills: { skill: string; spec?: string }[] = [];
+  try { skills = findPosition(m.post).skills; } catch { return null; }
+  const best = skills.map((s) => ({ s, lv: skillOf(m, s.skill, s.spec) })).reduce<{ s: { skill: string }; lv: number } | null>((a, b) => (!a || b.lv > a.lv ? b : a), null);
+  return best && best.lv >= 0 ? best.s.skill : null;
 }
 
 /**
@@ -89,7 +130,8 @@ export function handOf(m: CrewMember, way: Way): Hand {
   // Without the skill, Jack-of-all-Trades softens the DM-3 (Core p69).
   const untrained = known <= UNTRAINED;
   const ex = expertFor(way.skill, way.spec);
-  const tries = (way.stats.length ? way.stats : [undefined]).map((stat) => {
+  const stats = checkStatsFor(way);
+  const tries = (stats.length ? stats : [undefined]).map((stat) => {
     const statDM = stat ? m.dm[stat] : 0, mind = ex > 0 && (stat === "INT" || stat === "EDU");
     const via = mind && untrained && ex - 1 > untrainedDM(m), bonus = mind && !untrained ? 1 : 0;
     const level = untrained ? (via ? ex - 1 : untrainedDM(m)) : known;
@@ -97,9 +139,12 @@ export function handOf(m: CrewMember, way: Way): Hand {
   });
   const t = tries.reduce((a, b) => (b.dm > a.dm ? b : a));
   const still = untrained && !t.via, jack = still ? jackOf(m) : 0;
+  // A Skill Augmentation for this skill, held at 0 or better (augmentedSkill): DM+1.
+  const implant = !untrained && known >= 0 && augmentedSkill(m) === way.skill;
   return {
-    m, name: m.name, skill: way.skill, ...(way.spec ? { spec: way.spec } : {}), level: t.level, ...(t.stat ? { stat: t.stat } : {}), statDM: t.statDM, dm: t.dm,
+    m, name: m.name, skill: way.skill, ...(way.spec ? { spec: way.spec } : {}), level: t.level, ...(t.stat ? { stat: t.stat } : {}), statDM: t.statDM, dm: t.dm + (implant ? 1 : 0),
     ...(still ? { untrained: true as const } : {}), ...(jack ? { jack } : {}), ...(t.via || t.bonus ? { expert: ex, ...(t.via ? { byExpert: true as const } : {}) } : {}),
+    ...(implant ? { implant: true as const } : {}),
   };
 }
 
@@ -130,7 +175,7 @@ export const skillName = (h: Pick<Hand, "skill" | "spec">) => (h.spec ? `${h.ski
 /** For the screens: "Fenus Ashham: Persuade 2, SOC +1 (+3)"; "nobody aboard (−3)". */
 export function handText(h: Hand): string {
   if (!h.m) return "nobody aboard (−3)";
-  return `${h.name}: ${skillName(h)} ${h.untrained ? untrainedText(h) : h.level}${h.byExpert ? ` by Expert/${h.expert}` : h.expert ? `, Expert/${h.expert} +1` : ""}${h.stat ? `, ${h.stat} ${sign(h.statDM)}` : ""} (${sign(h.dm)})`;
+  return `${h.name}: ${skillName(h)} ${h.untrained ? untrainedText(h) : h.level}${h.byExpert ? ` by Expert/${h.expert}` : h.expert ? `, Expert/${h.expert} +1` : ""}${h.implant ? ", Skill Augmentation +1" : ""}${h.stat ? `, ${h.stat} ${sign(h.statDM)}` : ""} (${sign(h.dm)})`;
 }
 
 /**
@@ -140,7 +185,7 @@ export function handText(h: Hand): string {
 export function handDMs(h: Hand): DM[] {
   if (!h.m) return [{ label: "nobody to do it", dm: h.dm }];
   const label = h.untrained ? `${skillName(h)} untrained${h.jack ? `, Jack-of-all-Trades ${h.jack}` : ""}` : h.byExpert ? `${skillName(h)} by Expert/${h.expert}` : skillName(h);
-  return [{ label, dm: h.level }, ...(h.expert && !h.byExpert ? [{ label: `Expert/${h.expert}`, dm: 1 }] : []), ...(h.stat ? [{ label: h.stat, dm: h.statDM }] : [])];
+  return [{ label, dm: h.level }, ...(h.expert && !h.byExpert ? [{ label: `Expert/${h.expert}`, dm: 1 }] : []), ...(h.implant ? [{ label: "Skill Augmentation", dm: 1 }] : []), ...(h.stat ? [{ label: h.stat, dm: h.statDM }] : [])];
 }
 
 export interface Check {

@@ -293,15 +293,23 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Applicants:</b> a new list each week for each post. Bigger worlds have more: 2 at population 3 or less,
         then 3, 4, 5 and 6, up to 8 at population 10 or more; one more at a class A starport, one fewer at D or E. Where
         the system has an asteroid belt, belters off the rocks (asteroid miners, with Profession (belter) or Electronics
-        (remote ops)) are listed too: one, or two at an asteroid-belt world.</li>
+        (remote ops)) are listed too: one, or two at an asteroid-belt world. Each applicant, belter or person found
+        asking round is rolled for a skill level, at least: 2D, plus 2 at a class A starport, 1 at B, −1 at D, −2 at E
+        or X, plus 1 at population 9 or more and −1 at 3 or less; 2–8 is level 1, 9–11 level 2, 12 or more level 3.
+        Pay is the post's salary, half as much again for each level above 1 (Core p181). A new ship's crew have
+        level 2 or better.</li>
         <li><b>Ask round for someone:</b> on the hiring screen, tick who goes and pick the skill each of them asks
         for. Each asks round the port on their own, all at once, with Admin (EDU) or Streetwise (INT or SOC): 8+, 1D
         days, DM−2 at population 3 or less, DM−1 at 4 or 5, DM+1 at 9 or more. Each success finds one person with that
         skill, Effect 4+ two. The search ends when the last of them is back; then everyone found is listed on the
         hiring screen, and can take any post there for four weeks. A later search adds to them.</li>
-        <li>A check is rolled by the best of those holding the post for it, or anyone aboard if nobody does. A role's
-        Choose list shows each person's skill and characteristic DM. <b>Assess skills</b>, by the Crew heading, lists
-        every skill aboard and who has it, best first, with the characteristic DM added. Without the skill a check is
+        <li>A check is rolled by the best of those holding the post for it, or anyone aboard if nobody does. The book
+        leaves the characteristic to the referee, so a check takes whichever gives the best DM of the ones its task
+        calls for and the ones the Core Rulebook's own example checks use with the skill (Mechanic: INT or EDU;
+        Broker: SOC). A role's Choose list shows each person's skill and characteristic DM. <b>Assess skills</b>, by
+        the Crew heading, lists every skill aboard and who has it, best first, with the characteristic DM added. A
+        <b>Skill Augmentation</b> implant from mustering out (Core p106) adds DM+1 with the skill named on it (with none
+        named, the skill of the post they hold), if they have it at 0 or better. Without the skill a check is
         at DM−3, less one for each level of Jack-of-all-Trades. Expert software (Engineering) helps with checks made
         with INT or EDU: without the skill someone checks at the package's level less one, with it at DM+1. Who sits at which console is set under "Who sits
         where". Hover a skill in a record to see its characteristic and DM.</li>

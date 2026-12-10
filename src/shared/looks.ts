@@ -10,6 +10,7 @@
  */
 import type { StationId } from "./stations";
 import { CREW_KEY } from "./payroll";
+import { checkStatsFor, type Stat } from "./skills";
 
 /** As much of a crew member as their look and seat need (crew.ts's CrewMember has these). */
 export interface Person {
@@ -222,7 +223,7 @@ export function rolesOf(p: { post: string; posts?: readonly string[] }): string[
 export const FILL_ORDER: StationId[] = ["piloting", "astrogation", "engineering", "gunnery", "comms", "office"];
 
 /** The roll each console's work takes: its skill and the characteristic DMs that go with it (the best of them counts). */
-const STATION_ROLL: Readonly<Record<StationId, { skill: string; spec?: string; stats: readonly ("DEX" | "EDU" | "SOC" | "INT")[] }>> = {
+const STATION_ROLL: Readonly<Record<StationId, { skill: string; spec?: string; stats: readonly Stat[] }>> = {
   piloting: { skill: "Pilot", spec: "spacecraft", stats: ["DEX"] },
   astrogation: { skill: "Astrogation", stats: ["EDU"] },
   engineering: { skill: "Engineer", spec: "j-drive", stats: ["EDU"] },
@@ -236,7 +237,7 @@ export function rollFor(m: Person, st: StationId): number {
   const r = STATION_ROLL[st];
   const s = m.skills?.[r.skill];
   const level = !s ? -3 : r.spec !== undefined ? (s.specs[r.spec] ?? s.level) : Math.max(s.level, ...Object.values(s.specs));
-  return level + Math.max(...r.stats.map((k) => m.dm?.[k] ?? 0));
+  return level + Math.max(...checkStatsFor(r).map((k) => m.dm?.[k] ?? 0));
 }
 
 /** In a console's seat order: anyone trained in Electronics (sensors) with no console of their own to go to. */

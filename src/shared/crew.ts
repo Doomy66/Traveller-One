@@ -23,7 +23,7 @@ import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
 import { rolesOf } from "./looks";
-import { bestHand, handText, skillOf, type Hand, type Stat } from "./skills";
+import { bestHand, bookStats, handText, skillOf, type Hand, type Stat } from "./skills";
 export { rolesOf, skillOf };
 
 /** Ship-Design's crew roles as Char-Gen's posts (Char-Gen's ui/ship-import.ts has the same table). */
@@ -150,6 +150,9 @@ export async function rollCrew(seed: number, onProgress?: (done: number, of: num
  * post the design still calls for; posts nobody holds are filled by Char-Gen;
  * anyone whose post the design no longer has leaves.
  */
+/** The skill level a new ship's crew are rolled for in their posts, at least (the user's, 10 December 2026; it had been 1). */
+const CREW_LEVEL = 2;
+
 export async function fitCrew(existing: readonly CrewMember[], seed: number,
   onProgress?: (done: number, of: number, post: string) => void): Promise<CrewMember[]> {
   const random = seededRandom(seed);
@@ -166,7 +169,7 @@ export async function fitCrew(existing: readonly CrewMember[], seed: number,
     // (a merged role in the design) is rolled for all of them, holds the first as their main post and the rest besides,
     // and is paid the best of those posts' salaries, as Ship-Design pays them.
     const post = findPosition(id);
-    const m = await rollCrewMember(rollingPost(posts), 1, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
+    const m = await rollCrewMember(rollingPost(posts), CREW_LEVEL, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
     const level = posts.length > 1 ? Math.max(0, crewLevel(m.t, post)) : m.level;
     const one = summarise(m.t, post.id, post.name, level);
     crew.push(posts.length > 1
@@ -260,42 +263,38 @@ const POST_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
   steward: "EDU", administrator: "EDU", "sensor-operator": "INT", medic: "EDU", marine: "DEX",
 };
 
-/** The characteristic that goes with a post's skill. */
-export function postStatOf(postId: string): keyof CrewMember["dm"] {
-  return POST_STAT[postId] ?? "EDU";
+/** Of these characteristics, the one with the crew member's best DM (the first of them on a tie), or null if none. */
+const bestStat = (m: Pick<CrewMember, "dm">, stats: readonly Stat[]): Stat | null =>
+  stats.reduce<Stat | null>((a, s) => (a === null || (m.dm[s] ?? 0) > (m.dm[a] ?? 0) ? s : a), null);
+
+/**
+ * The characteristic a crew member brings to a post's work (the user's, 10 December 2026): of the ones the book's
+ * examples use with the skill they'd do it with (skills.ts bookStats; for each of the post's jobs, their best skill
+ * for it), the one with their best DM. A post whose skills have none in the book (Profession) takes POST_STAT's.
+ */
+export function postStatOf(m: Pick<CrewMember, "dm" | "skills">, postId: string): keyof CrewMember["dm"] {
+  let groups: ReturnType<typeof skillGroups> = [];
+  try { groups = skillGroups(findPosition(postId)); } catch { /* no such post */ }
+  const used = groups.map((g) => g.reduce((a, s) => (skillOf(m as CrewMember, s.skill, s.spec) > skillOf(m as CrewMember, a.skill, a.spec) ? s : a)));
+  return bestStat(m, [...new Set(used.flatMap((s) => bookStats(s.skill, s.spec)))]) ?? POST_STAT[postId] ?? "EDU";
 }
 
 /** The post's characteristic and the crew member's DM for it, "EDU +1", or "" when the DM is 0. */
-export function postStat(m: Pick<CrewMember, "dm">, postId: string): string {
-  const stat = postStatOf(postId);
+export function postStat(m: Pick<CrewMember, "dm" | "skills">, postId: string): string {
+  const stat = postStatOf(m, postId);
   const v = m.dm[stat] ?? 0;
   return v ? `${stat} ${v > 0 ? "+" : "−"}${Math.abs(v)}` : "";
 }
 
 /**
- * The characteristic usually paired with a skill, for the crew record's tooltips. House rule: the book lets the
- * referee pick the characteristic for each check; these are the pairings its skill descriptions use most.
- * A post's own skills take the post's characteristic instead (POST_STAT), as the game's checks do.
+ * The characteristic that goes with a skill, for the crew record's tooltips and the skills table (the user's,
+ * 10 December 2026): of those the book's example checks use with it (skills.ts bookStats, Char-Gen's checkStats),
+ * the one with the crew member's best DM. A skill with none in the book (Profession) takes the post's
+ * characteristic if the post uses it, else none. `fallback` says the post's was taken.
  */
-const SKILL_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
-  Admin: "EDU", Advocate: "EDU", Animals: "INT", Art: "INT", Astrogation: "EDU", Athletics: "DEX", Broker: "INT",
-  Carouse: "SOC", Deception: "INT", Diplomat: "SOC", Drive: "DEX", Electronics: "EDU", Engineer: "EDU",
-  Explosives: "EDU", Flyer: "DEX", Gambler: "INT", "Gun Combat": "DEX", Gunner: "DEX", "Heavy Weapons": "DEX",
-  Investigate: "INT", Language: "EDU", Leadership: "SOC", Mechanic: "EDU", Medic: "EDU", Melee: "STR",
-  Navigation: "INT", Persuade: "INT", Pilot: "DEX", Profession: "EDU", Recon: "INT", Science: "EDU",
-  Seafarer: "DEX", Stealth: "DEX", Steward: "EDU", Streetwise: "INT", Survival: "EDU", Tactics: "INT", "Vacc Suit": "DEX",
-};
-const SPEC_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
-  "Athletics/Strength": "STR", "Athletics/Endurance": "END", "Animals/Handling": "DEX", "Animals/Veterinary": "EDU",
-  "Art/Performer": "DEX", "Art/Instrument": "DEX", "Electronics/Sensors": "INT", "Electronics/Remote Ops": "DEX",
-  "Melee/Blade": "DEX",
-};
-
-/** The characteristic paired with a skill: the post's for a skill the post uses, else the skill's usual one. */
-export function skillStatOf(name: string, spec: string | undefined, post: boolean, postId: string): keyof CrewMember["dm"] | null {
-  if (post) return postStatOf(postId);
-  const k = spec && Object.keys(SPEC_STAT).find((x) => x.toLowerCase() === `${name}/${spec}`.toLowerCase());
-  return k ? SPEC_STAT[k]! : SKILL_STAT[name] ?? null;
+export function skillStatOf(m: Pick<CrewMember, "dm" | "skills">, name: string, spec: string | undefined, post: boolean, postId: string): { stat: keyof CrewMember["dm"]; fallback?: true } | null {
+  const own = bestStat(m, bookStats(name, spec));
+  return own ? { stat: own } : post && !/^jack/i.test(name) ? { stat: postStatOf(m, postId), fallback: true } : null;
 }
 
 const UPP_ORDER = ["STR", "DEX", "END", "INT", "EDU", "SOC"] as const;
@@ -443,16 +442,37 @@ export function writeCrew(seed: number, crew: CrewMember[]): void {
  * for it, seeded by the port and the day, so the same port on the same day
  * has the same applicants.
  */
-export async function rollApplicants(post: string, seed: number, count = 4): Promise<CrewMember[]> {
+export async function rollApplicants(post: string, seed: number, count = 4, dm = 0): Promise<CrewMember[]> {
   const random = seededRandom(seed);
   const nextSeed = () => Math.floor(random() * 2 ** 31);
   const p = findPosition(post);
   const out: CrewMember[] = [];
   for (let i = 0; i < count; i++) {
-    const m = await rollCrewMember(p, 1, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
+    const min = hireLevel(random, dm);
+    const m = await rollCrewMember(p, min, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
     out.push(summarise(m.t, p.id, p.name, m.level));
   }
   return out;
+}
+
+/**
+ * The DM on the hiring level roll (hireLevel) at a port (house rule, the user's picks, 10 December 2026: the books
+ * say nothing of how skilled those looking for a berth are): starport A +2, B +1, C 0, D −1, E or X −2; population
+ * 9+ +1, 3 or less −1.
+ */
+export function hireDM(population: number, starport: string): number {
+  const byPort = ({ A: 2, B: 1, C: 0, D: -1 } as Record<string, number>)[starport] ?? -2;
+  return byPort + (population >= 9 ? 1 : population <= 3 ? -1 : 0);
+}
+
+/**
+ * The skill level someone looking for a berth is rolled for, at least (Char-Gen keeps rolling until one has it; a
+ * few posts' skills can fall short): 2D + the port's DM (hireDM), 2–8 level 1, 9–11 level 2, 12+ level 3. Their pay
+ * is the post's salary +50% a level above 1 (Core p181, Char-Gen crewSalary).
+ */
+export function hireLevel(random: () => number, dm: number): number {
+  const roll = 2 + Math.floor(random() * 6) + Math.floor(random() * 6) + dm;
+  return roll >= 12 ? 3 : roll >= 9 ? 2 : 1;
 }
 
 /**
@@ -497,13 +517,15 @@ export function leanFor(skill: string, spec?: string): CrewPosition {
  * People rolled with Char-Gen leaning to `lean` (belters, or someone with a skill), each taken on for `post`: their
  * pay and post skill as that post has them. Seeded, as the applicants are.
  */
-export async function rollLeaning(post: string, lean: CrewPosition, seed: number, count: number): Promise<CrewMember[]> {
+export async function rollLeaning(post: string, lean: CrewPosition, seed: number, count: number, dm = 0): Promise<CrewMember[]> {
   const random = seededRandom(seed);
   const nextSeed = () => Math.floor(random() * 2 ** 31);
   const p = findPosition(post);
   const out: CrewMember[] = [];
   for (let i = 0; i < count; i++) {
-    const m = await rollCrewMember(lean, 1, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
+    // The hiring level roll (hireLevel), as the applicants have it (the user's pick 4a).
+    const min = hireLevel(random, dm);
+    const m = await rollCrewMember(lean, min, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
     out.push(summarise(m.t, p.id, p.name, Math.max(0, crewLevel(m.t, p))));
   }
   return out;

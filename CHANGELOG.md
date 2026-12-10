@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Crew
+
+- **Checks use the best characteristic the book allows**: each check takes
+  the best DM of the characteristics its task calls for and those the Core
+  Rulebook's own example checks use with the skill (Mechanic INT or EDU,
+  Broker SOC, Steward EDU or SOC, and so on). Nobody does worse than before,
+  and some do better. Admin's skill tooltips, Assess skills and the post
+  columns show each person's best of the book's characteristics, in place of
+  a house-rule table of one characteristic a skill.
+- **Skill Augmentation implants count**: a crew member who mustered out with
+  one gets DM+1 with the skill named on it, or, with none named, the skill
+  of the post they hold, if they have it at 0 or better (Core p106).
+- **A new ship's crew have skill 2** or better in their posts, not 1. Crew
+  already aboard are as they were.
+- **Applicants vary in skill by the port**: each applicant, belter and
+  person found asking round is rolled for a skill level on 2D, plus the
+  starport (A +2, B +1, D −1, E or X −2) and population (9+ +1, 3 or less
+  −1): 2–8 level 1, 9–11 level 2, 12+ level 3. They had all been rolled for
+  level 1. Pay is as before, half as much again for each level above 1.
+
 ## 1.5.0, 2026-12-10
 
 ### Mining

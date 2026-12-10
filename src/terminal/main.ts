@@ -1,4 +1,4 @@
-import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED, untrainedDM, untrainedText, jackOf } from "../shared/skills";
+import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED, untrainedDM, untrainedText, jackOf, bookStats, augmentedSkill } from "../shared/skills";
 import { marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, oldMarqueAsk, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
@@ -24,7 +24,7 @@ import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from
 import { addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
 import { openWaitPicker } from "../shared/waituntil";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
-import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
+import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, hireDM, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
 import { askingRound, handSearchers, handsHere, lookForHand, withoutFound, type HandAsk } from "../shared/hands";
 import { EXPERT_SKILLS, EXPERT_LEVELS, canRunExperts, expertsOwned, expertsRunning, expertOffers, buyExpert, expertDoes } from "../shared/expert";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
@@ -3948,7 +3948,7 @@ function office(): () => void {
       .map(({ m, i }) => {
         // The skill, the post's characteristic DM, and the two together, as a check for the post would have them.
         // Untrained, -3 softened by Jack-of-all-Trades (skills.ts untrainedDM).
-        const lv = levelFor(m, s.post), st = postStatOf(s.post), d = m.dm[st] ?? 0, un = untrainedDM(m), total = (lv < 0 ? un : lv) + d;
+        const lv = levelFor(m, s.post), st = postStatOf(m, s.post), d = m.dm[st] ?? 0, un = untrainedDM(m), total = (lv < 0 ? un : lv) + d;
         const sign = (n: number) => `${n < 0 ? "−" : "+"}${Math.abs(n)}`;
         return `<option value="${i}">${esc(m.name)} (${lv < 0 ? `untrained${jackOf(m) ? `, Jack-of-all-Trades ${jackOf(m)}` : ""} ${sign(un)}` : `skill ${lv}`}, ${st} ${sign(d)}: ${sign(total)})</option>`;
       }).join("");
@@ -4011,7 +4011,7 @@ function office(): () => void {
         const warn = s.locked && lockedHeld > 1 ? ` <span class="soon" title="${esc(m.name)} fills ${lockedHeld} of the ${esc(SHIP.type)} design's own roles; the crew rules expect one person to each">⚠ ${lockedHeld} design roles</span>` : "";
         const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
         return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
-          <td><span class="uwp">${m.upp}</span></td><td class="num" title="${(() => { const st = postStatOf(s.post), sc = statScore(m, st), d = m.dm[st] ?? 0;
+          <td><span class="uwp">${m.upp}</span></td><td class="num" title="${(() => { const st = postStatOf(m, s.post), sc = statScore(m, st), d = m.dm[st] ?? 0;
             return `${st}${sc !== null ? ` ${sc}` : ""}, DM ${d >= 0 ? "+" : "−"}${Math.abs(d)}${lv >= 0 ? `: ${lv + d >= 0 ? "+" : "−"}${Math.abs(lv + d)} in all` : ""}`; })()}">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
           <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${goOnly(m, rolesOf(m).length <= 1)}>Replace</button>${remove}</div></td></tr>`;
       }).join("")}
@@ -4092,11 +4092,11 @@ function office(): () => void {
     const stat = postStat(m, postId);
     // Hovering a skill shows the characteristic paired with it, its score and DM, and the two together.
     const tip = (c: ReturnType<typeof skillChips>[number]) => {
-      const st = skillStatOf(c.name, c.spec, c.post, postId);
+      const ss = skillStatOf(m, c.name, c.spec, c.post, postId), st = ss?.stat;
       if (!st) return /^Jack/.test(c.name) ? "Never rolled on its own: it softens the penalty for untrained checks" : "No usual characteristic: the check decides";
-      const score = statScore(m, st), d = m.dm[st] ?? 0, sum = c.level + d;
+      const imp = c.level >= 0 && augmentedSkill(m as CrewMember) === c.name ? 1 : 0, score = statScore(m, st), d = m.dm[st] ?? 0, sum = c.level + d + imp;
       const sign = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
-      return `${st}${score !== null ? ` ${score}` : ""}, DM ${sign(d)}: ${c.text.replace(/ -?\d+$/, "")} ${sign(sum)} in all${c.post ? " (the role's characteristic)" : ""}`;
+      return `${st}${score !== null ? ` ${score}` : ""}, DM ${sign(d)}: ${c.text.replace(/ -?\d+$/, "")}${imp ? ", Skill Augmentation +1" : ""} ${sign(sum)} in all${ss!.fallback ? " (the role's characteristic: the book gives the skill none)" : ""}`;
     };
     return `<p class="chips">${skillChips(m, postId).map((c) =>
       `<span class="chip${c.post ? " post" : ""}" title="${esc(tip(c))}">${esc(c.text)}${c.post && stat ? ` <span class="dm">${stat}</span>` : ""}</span>`).join("")}</p>`;
@@ -4123,28 +4123,31 @@ function office(): () => void {
   };
   /**
    * Every skill aboard (the user's, 2026-12-03), each speciality on its own: who has it, best first by level plus the DM
-   * of the characteristic usually paired with the skill (skillStatOf, as the record's tooltips have it). A name opens
-   * that crew member's record.
+   * of their best of the characteristics the book's examples use with the skill (skillStatOf, as the record's tooltips
+   * have it). A name opens that crew member's record.
    */
   const assessSkills = () => {
     const sign = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
-    const bySkill = new Map<string, { stat: ReturnType<typeof skillStatOf>; who: { i: number; level: number; dm: number }[] }>();
+    const bySkill = new Map<string, { stats: readonly string[]; who: { i: number; level: number; dm: number; stat: string }[] }>();
     crew.forEach((m, i) => {
       for (const c of skillChips(m, "")) {
-        const key = c.spec ? `${c.name} (${c.spec})` : c.name, stat = skillStatOf(c.name, c.spec, false, "");
-        const e = bySkill.get(key) ?? { stat, who: [] };
-        e.who.push({ i, level: c.level, dm: stat ? m.dm[stat] ?? 0 : 0 });
+        const key = c.spec ? `${c.name} (${c.spec})` : c.name, stat = skillStatOf(m, c.name, c.spec, false, "")?.stat;
+        const e = bySkill.get(key) ?? { stats: bookStats(c.name, c.spec), who: [] };
+        // A Skill Augmentation for it (skills.ts augmentedSkill): DM+1, with the characteristic's.
+        const imp = c.level >= 0 && augmentedSkill(m) === c.name ? 1 : 0;
+        e.who.push({ i, level: c.level, dm: (stat ? m.dm[stat] ?? 0 : 0) + imp, stat: `${stat ?? ""}${imp ? " +implant" : ""}` });
         bySkill.set(key, e);
       }
     });
     const skills = [...bySkill.entries()].sort(([a], [b]) => a.localeCompare(b));
-    const rows = skills.map(([name, { stat, who }]) => {
+    const rows = skills.map(([name, { stats, who }]) => {
+      const stat = stats.length ? stats.join(" or ") : null;
       who.sort((a, b) => b.level + b.dm - (a.level + a.dm) || b.level - a.level || crew[a.i]!.name.localeCompare(crew[b.i]!.name));
       return `<tr class="skill-head"><th colspan="4">${esc(name)} <span class="mi">${stat ?? (/^Jack/.test(name) ? "softens untrained checks" : "no usual characteristic")}</span></th></tr>
-        ${who.map((w) => { const m = crew[w.i]!; return `<tr data-assess="${w.i}"><td>${esc(m.name)}${m.away ? ` <span class="mi">away</span>` : ""}${m.refusing ? ` <span class="mi">refusing duty</span>` : ""}</td><td class="num">${w.level}</td><td class="num">${stat ? sign(w.dm) : ""}</td><td class="num"><b>${sign(w.level + w.dm)}</b></td></tr>`; }).join("")}`;
+        ${who.map((w) => { const m = crew[w.i]!; return `<tr data-assess="${w.i}"><td>${esc(m.name)}${m.away ? ` <span class="mi">away</span>` : ""}${m.refusing ? ` <span class="mi">refusing duty</span>` : ""}</td><td class="num">${w.level}</td><td class="num">${stat ? `${sign(w.dm)}${stats.length > 1 || w.stat.endsWith("implant") ? ` <span class="mi">${w.stat}</span>` : ""}` : ""}</td><td class="num"><b>${sign(w.level + w.dm)}</b></td></tr>`; }).join("")}`;
     }).join("");
     side.innerHTML = `<h2>Admin</h2><h3 class="top">Skills aboard</h3>
-      <p class="note">Each skill the crew have, and who has it, best first: their level plus the DM of the characteristic usually paired with the skill. A role's checks use the role's own characteristic (Post skill). Click a name for their record.</p>
+      <p class="note">Each skill the crew have, and who has it, best first: their level plus their best DM of the characteristics the book's own example checks use with the skill. A check uses those and any its task calls for, whichever is best. Click a name for their record.</p>
       ${skills.length ? `<table class="trade assess"><tr><th>Crew member</th><th class="num">Level</th><th class="num">DM</th><th class="num">In all</th></tr>${rows}</table>` : `<p class="note">Nobody aboard has a skill.</p>`}`;
     for (const tr of side.querySelectorAll<HTMLElement>("tr[data-assess]")) tr.addEventListener("click", () => showMember(crew[Number(tr.dataset.assess)]!));
   };
@@ -4276,7 +4279,7 @@ function office(): () => void {
           const [, name, spec] = /^(.+?)(?: \((.+)\))?$/.exec(skill)!;
           const salt = [...who].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 9973;
           const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + dayOf(g.date) * 17 + g.hour + skill.length * 131 + salt)) * 2 ** 31);
-          asks.push({ who, skill, pool: await rollLeaning(post, leanFor(name!, spec), seed, 2) });
+          asks.push({ who, skill, pool: await rollLeaning(post, leanFor(name!, spec), seed, 2, hireDM(here.profile.population, here.profile.starport)) });
         }
         writeGame(lookForHand(game!, here, crew, asks));
       } catch (err) {
@@ -4315,8 +4318,10 @@ function office(): () => void {
     // own list, kept as the applicants are.
     const w = hereOf(universe!, g);
     const beltKey = `${key}|belters`, beltN = beltersAt(w.trade.some((t) => t.code === "As"), w.pbg.belts);
-    const list = readPool(key) ?? await rollApplicants(post, seed, applicantCount(w.profile.population, w.profile.starport));
-    const belters = beltN ? readPool(beltKey) ?? await rollLeaning(post, BELTER, seed ^ 0x5bd1e995, beltN) : [];
+    // Each rolled for a skill level by the port (hireDM, hireLevel).
+    const hdm = hireDM(w.profile.population, w.profile.starport);
+    const list = readPool(key) ?? await rollApplicants(post, seed, applicantCount(w.profile.population, w.profile.starport), hdm);
+    const belters = beltN ? readPool(beltKey) ?? await rollLeaning(post, BELTER, seed ^ 0x5bd1e995, beltN, hdm) : [];
     return { key, list, beltKey, belters };
   };
   b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => payCrew(game!, pay));
