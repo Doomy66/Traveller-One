@@ -268,7 +268,8 @@ export function prospectRoll(belt: string, crew: readonly CrewMember[], crewDM: 
 
 /**
  * How near the ship a new field lies, round the ring, by the prospecting's Effect (the user's, 10 December 2026): AU,
- * or null for anywhere on the ring.
+ * or null for anywhere on the ring further than the next band's 0.5 AU (a weak find landing beside the ship beat a
+ * good one, the user found).
  */
 export const fieldReach = (effect: number): number | null => effect >= 6 ? 0.05 : effect >= 4 ? 0.2 : effect >= 2 ? 0.5 : null;
 
@@ -276,8 +277,10 @@ export const fieldReach = (effect: number): number | null => effect >= 6 ? 0.05 
 export function newFieldArc(effect: number, belt: { x: number; y: number }, ship: { x: number; y: number }, r: () => number = Math.random): number {
   const radius = Math.hypot(belt.x, belt.y) || 1, reach = fieldReach(effect);
   const shipArc = Math.atan2(ship.y, ship.x) - Math.atan2(belt.y, belt.x);
-  // Not on top of the ship: a tenth of the reach at least.
-  const a = reach === null ? r() * Math.PI * 2 : shipArc + (r() < 0.5 ? -1 : 1) * (0.1 + 0.9 * r()) * reach / radius;
+  // Not on top of the ship: a tenth of the reach at least. Anywhere: anywhere further round than 0.5 AU, either way.
+  const far = Math.min(Math.PI, 0.5 / radius);
+  const a = reach === null ? shipArc + (r() < 0.5 ? -1 : 1) * (far + r() * (Math.PI - far))
+    : shipArc + (r() < 0.5 ? -1 : 1) * (0.1 + 0.9 * r()) * reach / radius;
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
@@ -513,7 +516,7 @@ export function replaceDrones(g: GameState): GameState | null {
 /** What a prospecting task carries, to be put on the ship when it is done (game.ts). */
 export type ProspectTask =
   | { kind: "scan"; scan: BeltScan }
-  /** Prospecting for a new field: where it lies, if found. */
+  /** Prospecting for a new field: where it lies, if found (background work: game.ts Background). */
   | { kind: "field"; at: string; body: string; ok: boolean; arc: number; n: number; effect: number; who: string }
   /** A site's survey, in a save from before 10 December 2026. */
   | { kind: "survey"; at: string; body: string; site: string; effect: number; who: string }

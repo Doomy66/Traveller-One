@@ -21,7 +21,7 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
+import { clockHours, addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
 import { openWaitPicker } from "../shared/waituntil";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, hireDM, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
@@ -3550,25 +3550,27 @@ function gunnery(): () => void {
       const away = !!g.ship.trip || fieldKm > 10_000, beltScan = beltScanOf(g, g.at, shown.key);
       if (field && work && writeLive(work, beltMainHtml(g, shown, crew, (s) => courseButton(siteLoc(shown, s, beltScan), `Travel to ${esc(s.name)}`, `data-flysite="${esc(s.id)}"`),
         away ? courseButton(fieldLoc(shown, field), `Travel to ${esc(field.name)}`, `data-flyfield="1"`) : "",
-        siteHere(g)?.scan.body === shown.key ? siteHtmlNow(g) : "", holdsShip(g) ? busyText(g) : null), beltShape)) {
+        siteHere(g)?.scan.body === shown.key ? siteHtmlNow(g) : ""), beltShape)) {
         for (const b of work.querySelectorAll<HTMLButtonElement>("button[data-flysite]")) b.addEventListener("click", () => {
           const sc = beltScanOf(game!, game!.at, shown.key), s = sc?.sites.find((x) => x.id === b.dataset.flysite);
           if (s) setCourse(siteLoc(shown, s, sc));
         });
         work.querySelector<HTMLButtonElement>("button[data-flyfield]")?.addEventListener("click", () => setCourse(fieldLoc(shown, fieldOf(game!, shown))));
         // Prospecting for a new field (the user's, 10 December 2026): rolled now, where it lies by the Effect and where
-        // the ship is; found when the task is done, replacing the belt's field and its sites.
+        // the ship is; found when it is done, replacing the belt's field and its sites. Office work, in the background
+        // (game.ts Background): it holds nothing and fast-forwards nothing.
         for (const b of work.querySelectorAll<HTMLButtonElement>("button[data-prospect]")) b.addEventListener("click", () => {
           const g2 = game!, pace = b.dataset.prospect as Pace, f0 = fieldOf(g2, shown), name = beltNameOf(shown);
           const r = prospectRoll(name, crew, moraleDM(g2), pace), sys = systemNow();
-          const ship = shipPlace(g2.ship.loc, sys.system, sys.bodies), belt = bodyByKey(sys.bodies, shown.key) ?? shown;
+          // Where the ship is now: under way, along her course.
+          const tr = g2.ship.trip, ship = tr ? tripPosition(tr, progress(tr), sys.system, sys.bodies) : shipPlace(g2.ship.loc, sys.system, sys.bodies);
+          const belt = bodyByKey(sys.bodies, shown.key) ?? shown;
           const arc = newFieldArc(r.effect, belt, ship), at = fieldPlace(belt, arc), n = f0.n + 1;
           const fname = `${name} field ${n}`, au = Math.hypot(at.x - ship.x, at.y - ship.y);
           const line = `${r.check}: ${r.ok ? `found ${fname}, ${au.toFixed(2)} AU from where the ship was, ${chainText(r.effect)} to its scan; ${f0.name} and its sites given up` : "no field worth working found"}.`;
-          const g3 = addTask(g2, { label: `${PACES[pace].label.replace("Prospect", "Prospecting")} ${name}`, hours: r.hours, hud: true, log: `${g2.date} ${line}`,
-            prospect: { kind: "field", at: g2.at, body: shown.key, ok: r.ok, arc, n, effect: r.effect, who: r.who } });
-          const k = g3.ship.busy?.tasks[g3.ship.busy.tasks.length - 1], ff = fastForwarding(g3);
-          writeGame(readSettings().fastManoeuvres && k && !g3.ship.trip && !g3.ship.jump && !ff.busy ? fastForwardTo(g3, k.startH + k.hours) : g3);
+          const job = { label: `${PACES[pace].label.replace("Prospect", "Prospecting")} ${name} (${r.who})`, until: clockHours(now(g2)) + r.hours, hud: true, log: line,
+            prospect: { kind: "field" as const, at: g2.at, body: shown.key, ok: r.ok, arc, n, effect: r.effect, who: r.who } };
+          writeGame({ ...g2, ship: { ...g2.ship, background: [...(g2.ship.background ?? []), job] } });
         });
         wireSite(work);
       }
@@ -4488,7 +4490,8 @@ function office(): () => void {
 function busyText(g: GameState): string {
   const b = g.ship.busy;
   if (!b) return "";
-  return tasksLeft(b).map((t) => `${t.label.toLowerCase()} (${travelLabel(t.left)} to go)`).join(", ");
+  // A fast-forward's hidden clock for background work (Task.waiting) is nothing the crew are doing.
+  return tasksLeft(b).filter((t) => !t.waiting).map((t) => `${t.label.toLowerCase()} (${travelLabel(t.left)} to go)`).join(", ");
 }
 
 /** ", 40 t of it unrefined" when there is any. */

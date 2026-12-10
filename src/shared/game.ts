@@ -85,6 +85,57 @@ export function startJump(to: string, arrival: Jump["arrival"], hours = 148 + di
  * shortest first, each with a fast-forward to its end. When the last ends,
  * the game clock moves on by the time they took.
  */
+/**
+ * Work done in the background (the user's, 10 December 2026: prospecting for a belt field, prospect.ts, is office work):
+ * it holds nothing and fast-forwards nothing, and goes on while the ship travels and jumps. It ends when the game clock
+ * reaches `until` (game hours: dayOf x 24 + hour), whatever else is under way (backgroundDone).
+ */
+export interface Background {
+  label: string;
+  until: number;
+  prospect?: import("./prospect").ProspectTask;
+  /** Its log line, dated when it ends; and on the HUD then. */
+  log?: string;
+  hud?: boolean;
+}
+
+/** The game clock in hours, as Background counts it. */
+export const clockHours = (g: { date: string; hour: number }): number => dayOf(g.date) * 24 + g.hour;
+
+/** Background work as the HUD lists it: soonest done first, with the game hours left on each. */
+export function backgroundLeft(g: GameState): (Background & { left: number })[] {
+  const t = clockHours(now(g));
+  return (g.ship.background ?? []).map((j) => ({ ...j, left: Math.max(0, j.until - t) })).sort((a, b) => a.left - b.left);
+}
+
+/**
+ * Fast-forward to background work's end (the HUD's button; the user's, 10 December 2026: offered, never done of
+ * itself, and an ordinary fast-forward). The busy clock is what fast-forwards, so a hidden task keeps it running to
+ * then (Task.waiting). Null under way or in Jump Space, whose own fast-forward does it, or if it has ended.
+ */
+export function waitForBackground(g: GameState, until: number): GameState | null {
+  if (g.ship.trip || g.ship.jump) return null;
+  const left = until - clockHours(now(g));
+  if (left <= 1e-6) return null;
+  const s = addTask(g, { label: "Waiting", hours: left, waiting: true }), k = s.ship.busy!.tasks[s.ship.busy!.tasks.length - 1]!;
+  return fastForwardTo(s, k.startH + k.hours);
+}
+
+/** Background work ended by now: its results on the ship, its log line kept and on the HUD; null if none has ended. */
+export function backgroundDone(g: GameState): GameState | null {
+  const jobs = g.ship.background ?? [];
+  if (!jobs.length) return null;
+  const at = now(g), t = clockHours(at), done = jobs.filter((j) => j.until <= t + 1e-6);
+  if (!done.length) return null;
+  const rest = jobs.filter((j) => !done.includes(j));
+  const lines = done.filter((j) => j.log).map((j) => j.log!);
+  const pa = prospectAfter(g.ship, done.map((j) => ({ label: j.label, startH: 0, hours: 0, ...(j.prospect ? { prospect: j.prospect } : {}) })), at.date, g.at, SHIP.hullPoints);
+  const { background: _jobs, ...ship } = g.ship;
+  const s: GameState = { ...g, ship: { ...ship, ...(pa?.ship ?? {}), ...(rest.length ? { background: rest } : {}),
+    log: [...(pa?.log ?? []), ...lines.map((l) => `${at.date} ${l}`), ...(g.ship.log ?? [])].slice(0, 500) } };
+  return withHud(s, [...done.filter((j) => j.hud && j.log).map((j) => j.log!), ...(pa?.hud ?? [])], true);
+}
+
 export interface Task {
   label: string;
   /** Busy-clock hours at which it started, and how long it takes. */
@@ -99,6 +150,11 @@ export interface Task {
   scan?: { seed: string; ok: boolean; deep?: boolean; base?: FoundBase };
   /** Can be finished on the way (plotting a jump): it doesn't stop the ship leaving, and is done when it sets off. */
   onTheWay?: boolean;
+  /**
+   * Only the clock running for background work's fast-forward (waitForBackground): not shown on the HUD (the work's own
+   * row is), it doesn't stop the ship leaving, which ends it, and stopping the fast-forward ends it too.
+   */
+  waiting?: true;
   fixFault?: string;
   /** Prospecting a belt (prospect.ts): a scan's sites, a site's survey, a run of mining days, put on the ship when done. */
   prospect?: import("./prospect").ProspectTask;
@@ -215,7 +271,7 @@ export function stopFastForward(g: GameState, local = false, atH?: number): Game
     const h = busyHours(b);
     // Waiting for the fuel to refine is only waiting (the processor refines as time passes, waiting or not): stopped,
     // it ends here, the clock moved on by what it ran, rather than go on in real time holding the ship where she is.
-    const tasks = rest.tasks.map((k) => ((k.label === WAIT_REFINING || k.label === WAITING) && k.startH + k.hours > h ? { ...k, hours: Math.max(0, h - k.startH) } : k));
+    const tasks = rest.tasks.map((k) => ((k.label === WAIT_REFINING || k.label === WAITING || k.waiting) && k.startH + k.hours > h ? { ...k, hours: Math.max(0, h - k.startH) } : k));
     ship = { ...ship, busy: { ...rest, tasks, originReal: gameNow(), originH: h, rate: 1 } };
   }
   return ship === g.ship ? g : { ...g, ship };
@@ -452,6 +508,8 @@ export interface ShipState {
   belts?: import("./prospect").BeltScan[];
   /** Belt fields found by prospecting (prospect.ts): each belt's latest, in place of its first. */
   fields?: import("./prospect").BeltField[];
+  /** Work the crew do in the background (Background), done when the game clock reaches it. */
+  background?: Background[];
   /** Mining drones lost (prospect.ts), until replaced at a starport. */
   dronesLost?: number;
   /** Ship shares each crew member has spent on a ship (pooled when it was paid off, sold or repossessed), by member (funds.ts). */
@@ -937,7 +995,7 @@ export function inspectionBlock(g: GameState): string | null {
 export function holdsShip(g: GameState): boolean {
   // A plot started before plots were marked to finish on the way counts as one too.
   // Nor does waiting for the fuel to refine: setting off ends the wait, and the processor refines on the way.
-  return (g.ship.busy?.tasks ?? []).some((t) => !t.onTheWay && !t.plot && t.label !== WAIT_REFINING);
+  return (g.ship.busy?.tasks ?? []).some((t) => !t.onTheWay && !t.plot && !t.waiting && t.label !== WAIT_REFINING);
 }
 
 /**
@@ -1166,6 +1224,9 @@ export function watchTrips(get: () => GameState | null, tick: (g: GameState) => 
   setInterval(() => {
     const g = get();
     if (!g || g.ship.pausedAt !== undefined) return;
+    // Background work ended (prospecting for a field): whatever else is under way, idle or not.
+    const bg = backgroundDone(g);
+    if (bg) { writeGame(bg); return; }
     if (idle(g)) {
       // The idle clock: shown ticking once a second; kept (written) once a game hour has passed,
       // so pay days and the like come round. A state from before the clock ran gets it started.

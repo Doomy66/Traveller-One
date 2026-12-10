@@ -26,7 +26,9 @@
   untrained, 1D × 10 hours, or quickly (1D × 4 hours, DM−2) or carefully
   (1D days, DM+2). The better the Effect, the nearer the ship the new field
   lies, and its DM goes on the field's scan. The new field replaces the old
-  one and its sites.
+  one and its sites. It goes on in the background: the ship can travel, mine
+  and jump meanwhile, and the clock isn't fast-forwarded for it. The HUD
+  shows how long it has to go, with a button to fast-forward to the end.
 - **Sites last until they are mined out**, not 28 days.
 - **The highport's protection stops a million km out**: its DM+3 on the
   Space Encounters table counts only within a million km of the main

@@ -26,7 +26,7 @@ import { maintState, payMaintenance, applyFaults, overhauling } from "../shared/
 import { marqueWait } from "../shared/marque";
 import { hoursText } from "../shared/rules";
 import { LURKING } from "../shared/lurk";
-import { tasksLeft, endTaskNow, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS, loanParked } from "../shared/game";
+import { backgroundLeft, waitForBackground, tasksLeft, endTaskNow, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, readGame, fastForwarding, stopFastForward, withHud, fastForwardNext, HULL_LOSS, loanParked } from "../shared/game";
 import { onGame, startState, sectorMissing, indicatorFor, writeGame, whenOf, watchTrips, later, now, jumpProgress, jumpRemainingMs, busyStations, NEW_GAME_KEY, GAME_KEY, type GameState } from "../shared/game";
 import { surfaceWorker } from "./world";
 import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
@@ -728,10 +728,16 @@ async function main(): Promise<void> {
       // stop button stands on those it skips through (up to the one picked); those after keep their fast-forward.
       if (g.ship.busy) {
         // Lying in wait (lurk.ts) can be stopped outright: the clock stays where it has got to.
-        body += tasksLeft(g.ship.busy).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
+        body += tasksLeft(g.ship.busy).filter((k) => !k.waiting).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
           ${k.label === LURKING ? `<button type="button" id="lurkstop" class="lurkstop" title="Stop lying in wait">Stop</button>` : ""}
           ${ffing.busy && k.end <= (g.ship.busy!.ffUntil ?? Infinity) + 1e-6 ? stopBtn : `<button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
       }
+      // Background work (game.ts Background: prospecting for a belt field): how long to go, and a fast-forward to its
+      // end (never done of itself), the stop button while it runs; not under way or in Jump Space, whose own
+      // fast-forward does it.
+      const ffBg = ffing.busy && (g.ship.busy?.tasks ?? []).some((k) => k.waiting);
+      body += backgroundLeft(g).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
+          ${t || j ? "" : ffBg ? stopBtn : `<button type="button" class="ffbg" data-until="${k.until}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
       // Waiting until a date and time (waituntil.ts): where it is going; stopped short, the offer to carry on.
       const wt = g.ship.wait;
       if (wt?.on) body += `<div class="trip">Waiting until <b>${waitWhen(g, wt.until)}</b>, then pausing</div>`;
@@ -882,6 +888,7 @@ async function main(): Promise<void> {
       else if (btn.id === "upddl") { window.traveller?.openUpdate?.("download"); updateSteps = true; showWhere(latest); }
       else if (btn.id === "updx") { update = null; updateSteps = false; showWhere(latest); }
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
+      else if (btn.classList.contains("ffbg")) { const next = waitForBackground(latest, Number(btn.dataset.until)); if (next) writeGame(next); }
       else if (btn.id === "ff") fastForward();
       else if (btn.id === "ffrefine") {
         const waiting = waitForRefining(latest);

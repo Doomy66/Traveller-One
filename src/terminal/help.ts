@@ -213,9 +213,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Science (planetology) or Profession (belter) check with INT or EDU, from anywhere at the belt. Anyone can try,
         at DM−3 without either skill. <b>Prospect</b> takes 1D × 10 hours; <b>Prospect quickly</b> 1D × 4 hours at
         DM−2; <b>Prospect carefully</b> 1D days at DM+2. A failure finds nothing. The Effect sets how near the ship the
-        new field lies, round the ring: 0 or 1 anywhere on it, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6 or more
+        new field lies, round the ring: 0 or 1 anywhere on it more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6 or more
         within 0.05 AU; and it gives the field's scan its DM. The new field replaces the belt's old one, and the old
-        field's sites go with it: mine them first.</li>
+        field's sites go with it: mine them first. It is office work, done in the background: the ship can travel,
+        mine and even jump while it goes on, and the clock isn't fast-forwarded for it. The Belt tab and the bridge's
+        HUD show how long it has to go, and the HUD's &#x23E9; fast-forwards to its end.</li>
       </ol>
       <ul>
         <li><b>The ore</b> follows the day's Effect on smooth curves: a poor day is mostly Common Ore; from Effect 3 or

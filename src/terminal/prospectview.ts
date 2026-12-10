@@ -5,7 +5,8 @@
  */
 import type { Body } from "../shared/bodies";
 import type { CrewMember } from "../shared/crew";
-import type { GameState } from "../shared/game";
+import { clockHours, now, type GameState } from "../shared/game";
+import { hoursText } from "../shared/rules";
 import { SHIP } from "../shared/ship";
 import { readShipChoice } from "../shared/ship";
 import { playerShip } from "../shared/combat/ships";
@@ -121,24 +122,27 @@ export function beltConsoleHtml(g: GameState, belt: Body, kit: Kit, km: number, 
 }
 
 /** Prospecting for a new field, on the Belt tab: who, the check, and the three paces. `busy`: why not now. */
-function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember[], busy: string | null): string {
-  const going = (g.ship.busy?.tasks ?? []).some((t) => t.prospect?.kind === "field");
-  const why = going ? "Prospecting…" : g.ship.jump ? "In Jump Space" : g.ship.trip ? "Under way" : busy ? `Busy: ${busy}` : null;
+function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember[]): string {
+  // Office work (the user's, 10 December 2026): it goes on in the background, holding nothing; one search at a time.
+  const going = (g.ship.background ?? []).find((t) => t.prospect?.kind === "field");
+  const why = going ? "Prospecting already" : g.ship.jump ? "In Jump Space" : null;
+  const left = going ? Math.max(0, going.until - clockHours(now(g))) : 0;
   const c = prospectDMs(crew, moraleDM(g), "normal");
   const btn = (p: Pace) => `<button type="button" class="small" data-prospect="${p}" ${why ? `disabled title="${esc(why)}"` : ""}>${PACES[p].label} · ${PACES[p].time}</button>`;
   const pace = (p: Pace) => `${PACES[p].label.toLowerCase()}, DM${sign(PACES[p].dm)}`;
   return `<h3>Prospect for a new field</h3>
+    ${going ? `<p>${esc(going.label)}: ${esc(hoursText(left))} to go.</p>` : ""}
     <div class="acts">${btn("quick")}${btn("normal")}${btn("careful")}</div>
     <p class="m">${esc(checkText(FIELD_TARGET, c.who, c.dms))}; ${pace("quick")}, ${pace("careful")}.</p>
-    <p class="note">${why ? `${esc(why)}. ` : ""}Science (planetology) or Profession (belter), INT or EDU. A new field replaces this one, and its sites go: mine them first. The Effect sets how near the ship it lies, round ${esc(belt.main ? `${belt.name}'s belt` : belt.name)}: 0 or 1 anywhere on it, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6+ within 0.05 AU; and it gives the field's scan its DM. A failure finds nothing.</p>`;
+    <p class="note">${why ? `${esc(why)}. ` : ""}Science (planetology) or Profession (belter), INT or EDU. A new field replaces this one, and its sites go: mine them first. The Effect sets how near the ship it lies, round ${esc(belt.main ? `${belt.name}'s belt` : belt.name)}: 0 or 1 anywhere on it more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6+ within 0.05 AU; and it gives the field's scan its DM. A failure finds nothing. It goes on in the background: the ship can travel, mine and jump meanwhile.</p>`;
 }
 
 /**
  * The belt's page on Sensors' Belt tab: its field (a button to travel to it, `toField`, when away from it), prospecting
  * for a new one, the field's sites in a table (each to travel to: `travel`), and the site the ship is at, with its
- * mining (`siteHtml`). `busy`: what else the crew are doing, if anything.
+ * mining (`siteHtml`).
  */
-export function beltMainHtml(g: GameState, belt: Body, crew: readonly CrewMember[], travel: (s: Site) => string, toField: string, siteHtml: string, busy: string | null): string {
+export function beltMainHtml(g: GameState, belt: Body, crew: readonly CrewMember[], travel: (s: Site) => string, toField: string, siteHtml: string): string {
   const field = fieldOf(g, belt), scan = beltScanOf(g, g.at, belt.key), holds = scanHolds(scan), own = fieldScan(g, belt, field);
   const found = field.date ? `Found by prospecting ${esc(field.date)} (${esc(field.who ?? "")}): ${esc(chainText(field.effect ?? 0))} to its scan.` : `The belt's first field.`;
   const head = !scan ? `<p>Not scanned yet: scan the field for sites from the console on the right, once the ship is there. Then travel to a site and mine it.</p>`
@@ -147,7 +151,7 @@ export function beltMainHtml(g: GameState, belt: Body, crew: readonly CrewMember
   return `<div class="belt-sites"><h3>${esc(field.name)}</h3><p>${found}</p>${toField ? `<div class="acts">${toField}</div>` : ""}
     <h3>Sites</h3>${head}${holds ? sitesTable(scan!, travel) : ""}</div>
     ${siteHtml ? `<div class="belt-site">${siteHtml}</div>` : ""}
-    <div class="belt-prospect">${prospectHtml(g, belt, crew, busy)}</div>`;
+    <div class="belt-prospect">${prospectHtml(g, belt, crew)}</div>`;
 }
 
 /** A site's prospects, in a word or two, for the table. */
@@ -173,9 +177,8 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   if (!here) return "";
   const { scan, site } = here;
   const mining = (g.ship.busy?.tasks ?? []).find((t) => t.prospect?.kind === "mine");
-  const prospecting = (g.ship.busy?.tasks ?? []).some((t) => t.prospect?.kind === "field");
   const block = mineBlock(kit, site, room);
-  const why = mining ? null : prospecting ? "Prospecting for a new field" : busyText ? `Busy: ${busyText}` : block;
+  const why = mining ? null : busyText ? `Busy: ${busyText}` : block;
   const closed = !!g.ship.loc.closed;
   const prospects = `${prospectsText(scan, site)} to every day's mining`;
   const crewDM = moraleDM(g);
