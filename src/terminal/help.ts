@@ -177,12 +177,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "prospecting", title: "Prospecting and mining: Sensors' Belt tab", html: `
       <p>A ship with mining drones or a laser drill can work an asteroid belt for ore. It all happens on Sensors' Belt
-      tab, there while the ship is at a belt (the Planet tab keeps to the world, at a belt that is a main world): the belt's field and its sites in a table on the left, the site the ship is at
-      beside them, prospecting for a new field under them, and the scan at the console on the right, with the belt's
-      log under it. Piloting only travels to the field and its sites. Each step's Effect carries on to the next as a DM, as the book's
-      task chains do (Effect 6 or more DM+3, 1 to 5 DM+2, 0 DM+1, worse below). The table gives each site's prospects
-      as a word, the Effect and the DM ("rich: Effect +6 &rarr; DM+3, the maximum"), and the site panel each check
-      with its skill, its DMs and the total.</p>
+      tab, there while the ship is at a belt (the Planet tab keeps to the world, at a belt that is a main world): down the page in the order of the work, prospecting for a new field, the belt's field and its scan for sites,
+      the sites in a table, and the site the ship is at with its mining; and on the right the belt's log, one line an
+      event, with its dice behind a click on the line. Piloting only travels to the field and its sites. Each step's Effect carries on to the next as a DM, as the book's
+      task chains do (Effect 6 or more DM+3, 1 to 5 DM+2, 0 DM+1, worse below). The line above the sites gives the scan's
+      prospects as a word, the Effect and the DM ("rich: Effect +6 &rarr; DM+3, the maximum"), the same for every site,
+      and the site panel's The checks each check with its skill, its DMs and the total.</p>
       <ol>
         <li><b>Go to the field.</b> Each belt has a <b>field</b>, the stretch of it worth working, a small hollow
         square on its ring on the map, named beside it. A belt's first field is there when you arrive: at most belts,
@@ -210,7 +210,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         each check, and each drill turret has a gunner of its own: the one on it in the weapons table on Sensors' Local
         tab (the crew list's Gunners button goes there), or, for a turret with no gunner, the best of the rest of the
         crew.</li>
-        <li><b>Prospect for a new field</b> (at the foot of the Belt tab) once the sites are worked out, or you don't like them: an Average (8+)
+        <li><b>Prospect for a new field</b> (at the head of the Belt tab) once the sites are worked out, or you don't like them: an Average (8+)
         Science (planetology) or Profession (belter) check with INT or EDU, from anywhere at the belt. Anyone can try,
         at DM−3 without either skill. <b>Prospect</b> takes 1D × 10 hours; <b>Prospect quickly</b> 1D × 4 hours at
         DM−2; <b>Prospect carefully</b> 1D days at DM+2. A failure finds nothing. The Effect sets how near the new field

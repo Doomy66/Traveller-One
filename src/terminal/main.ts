@@ -44,7 +44,7 @@ import { reportAttack, piracySeverity, lawNow, beatenFalls, watchText, watchElse
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { siteHere, planMining, miningTask, mineBlock, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET,
   prospectRoll, newFieldArc, fieldFromArc, fieldOf, fieldLoc, fieldPlace, beltNameOf, PACES, type Site, type BeltScan, type Pace } from "../shared/prospect";
-import { kitOf, sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltConsoleHtml, beltMainHtml, prospectHtml, dronesHtml, sitePlace } from "./prospectview";
+import { kitOf, sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltScanCheck, beltMainHtml, prospectHtml, dronesHtml, sitePlace } from "./prospectview";
 import { critEffect, thrustNow, repairable, outcomeText, enemiesOf, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
@@ -1365,15 +1365,48 @@ function courseButton(to: Location, label: string, data: string): string {
  * entries naming the belt (its scans, prospecting, each run of mining), and each run's day-by-day checks with it, which
  * come just before its summary in the log and don't name the belt. Newest first, the last 40.
  */
+/**
+ * The belt's log, one line an event (the user's, 10 December 2026: a line for every roll of every day couldn't be
+ * followed): a mining run, a scan, a prospecting, each said short, its dice behind a click on it.
+ */
 function beltLogHtml(g: GameState, belt: string): string {
-  // Only the belt's own work: a main-world belt shares the system's name, which most of the log mentions.
-  const checks = /^\S+ (Mining drones|Laser drill|Closing in on the rock)/, work = /for sites|along the belt|Prospecting |[Mm]ining /, out: string[] = [];
+  // Only the belt's own work: a main-world belt shares the system's name, which most of the log mentions. A mining run's
+  // day-by-day checks follow its line (the log is newest first), and go with it.
+  const checks = /^\S+ (Mining drones|Laser drill|Closing in on the rock)/, work = /for sites|along the belt|Prospecting |[Mm]ining /;
+  const events: { line: string; rolls: string[] }[] = [];
   let ours = false;
   for (const l of g.ship.log ?? []) {
-    if (l.includes(belt) && work.test(l)) { ours = true; out.push(l); } else if (checks.test(l)) { if (ours) out.push(l); } else ours = false;
-    if (out.length >= 40) break;
+    if (l.includes(belt) && work.test(l)) { ours = true; if (events.length >= 25) break; events.push({ line: l, rolls: [] }); }
+    else if (checks.test(l)) { if (ours) events[events.length - 1]!.rolls.push(l.replace(/^\S+ /, "")); }
+    else ours = false;
   }
-  return `<h3>Log</h3>${out.length ? `<ol class="log belt-log">${out.map((l) => logLine(l, esc)).join("")}</ol><p class="note">Newest first; the full log is in Admin.</p>` : `<p class="note">Nothing yet at ${esc(belt)}.</p>`}`;
+  // "Macene Belt field 4" is "field 4" here: the panel is the belt's.
+  const local = (t: string) => t.split(`${belt} Belt field`).join("field");
+  const short = (t: string, rolls: string[]): string => {
+    // A mining run: "20 hours 34 minutes mining Site E, Macene Belt field 4: 25.9 t: 1 t Radioactives, 24.9 t Crystals &
+    // Gems; 148.1 t of Common Ore left on the rock (Site E is mined out)."
+    const mine = /^(.+?) mining (.+?), [^:]+: (.+?)(?:; [\d.]+ t of .+? left on the rock)?(?: \((.+)\))?\.$/.exec(t);
+    if (mine) {
+      const [, time, site, ore, why] = mine, rich = ore!.replace(/^([\d.]+ t): (.+)$/, "$1 ($2)");
+      return `Mined ${site}, ${time}: ${rich}${why ? `; ${why.replace(`${site} is `, "")}` : ""}.`;
+    }
+    // A check and what came of it: "What (who): 2D … vs 8+, success (Effect +1): the result; more."
+    const chk = /^(.+?): (2D .+? vs \d+\+, [^:]+?): (.+)$/.exec(t);
+    if (chk) {
+      rolls.unshift(`${chk[2]}.`);
+      // A prospecting's Effect is on its own line in the dice: "found field 4, 0.02 AU from …, Effect +1 → DM+2 to its scan".
+      const [first, ...more] = chk[3]!.replace(/\.$/, "").replace(/, (Effect [^;]*? to its scan)/, (_m, e: string) => { rolls.push(`${e}.`); return ""; }).split("; ");
+      if (more.length) rolls.push(`${more.join("; ")}.`);
+      return `${chk[1]}: ${first}.`;
+    }
+    return t;
+  };
+  const items = events.map(({ line, rolls }) => {
+    const m = /^(\S+) (.*)$/.exec(line), date = m?.[1] ?? "", all = [...rolls].reverse(), text = local(short(m?.[2] ?? line, all));
+    const head = `<span class="m">${esc(date)}</span> ${esc(text)}`;
+    return all.length ? `<li><details><summary>${head}</summary><ul class="rolls">${all.map((r) => `<li>${esc(local(r))}</li>`).join("")}</ul></details></li>` : `<li>${head}</li>`;
+  });
+  return `<h3>Log</h3>${items.length ? `<ol class="log belt-log">${items.join("")}</ol><p class="note">Newest first; click a line for its dice. The full log is in Admin.</p>` : `<p class="note">Nothing yet at ${esc(belt)}.</p>`}`;
 }
 
 /** Where a belt's site is, to travel to: by its field (`scan`'s), or by the belt's own place for a scan from before fields. */
@@ -3324,6 +3357,8 @@ function gunnery(): () => void {
   const drawTabs = () => {
     const belt = beltBody();
     if (gunSheet === "belt" && !belt) gunSheet = "planet";
+    // The Belt tab has no strip: prospecting heads its page (terminal.css .weapons-view.belting).
+    outer.classList.toggle("belting", gunSheet === "belt");
     const tabs: [typeof gunSheet, string][] = [["plot", "Local"], ["planet", "Planet"], ...(belt ? [["belt", "Belt"] as [typeof gunSheet, string]] : []),
       ["traffic", "Traffic"], ["port", "Observation port"], ["training", "Combat training"], ["lastfight", "Last fight"]];
     tabsNav.innerHTML = tabs.map(([id, label]) => `<button type="button" data-gsheet="${id}" class="${gunSheet === id ? "on" : ""}">${label}</button>`).join("");
@@ -3368,7 +3403,8 @@ function gunnery(): () => void {
     // The belt the ship is at: its sites and the work at the one she is by (filled by showSide).
     if (gunSheet === "belt") {
       const b = beltBody();
-      sheet.innerHTML = b ? `<div class="planet"><h3 class="top">${esc(beltNameOf(b))}</h3><div class="belt-work"></div></div>` : `<p class="note">The ship is not at a belt.</p>`;
+      // Its heading is the field's, written with the page (prospectview.ts beltMainHtml).
+      sheet.innerHTML = b ? `<div class="planet"><div class="belt-work"></div></div>` : `<p class="note">The ship is not at a belt.</p>`;
     }
     // The world the ship is at, in detail (planetview.ts): its map drawn by the surface worker as soon as it is ready.
     if (gunSheet === "planet") {
@@ -3546,19 +3582,7 @@ function gunnery(): () => void {
       // The belt's field now (prospect.ts), and how far the ship is from it: the scan is made within reach of it.
       const field = belting && shown.kind === "belt" ? fieldOf(g, shown) : null, fp = field ? fieldPlace(shown, field.arc) : null;
       const fieldKm = fp ? Math.hypot(shown.x + centre[0] / AU_KM - fp.x, shown.y + centre[1] / AU_KM - fp.y) * AU_KM : 0;
-      const beltHtml = field ? beltConsoleHtml(g, shown, kitOf(g, crew), fieldKm, crew, op ?? undefined) : "";
-      const work = field ? sheet.querySelector<HTMLElement>(".belt-work") : null;
-      const away = !!g.ship.trip || fieldKm > 10_000, beltScan = beltScanOf(g, g.at, shown.key);
-      if (field && work && writeLive(work, beltMainHtml(g, shown, (s) => courseButton(siteLoc(shown, s, beltScan), `Travel to ${esc(s.name)}`, `data-flysite="${esc(s.id)}"`),
-        away ? courseButton(fieldLoc(shown, field), `Travel to ${esc(field.name)}`, `data-flyfield="1"`) : "",
-        siteHere(g)?.scan.body === shown.key ? siteHtmlNow(g) : ""), beltShape)) {
-        for (const b of work.querySelectorAll<HTMLButtonElement>("button[data-flysite]")) b.addEventListener("click", () => {
-          const sc = beltScanOf(game!, game!.at, shown.key), s = sc?.sites.find((x) => x.id === b.dataset.flysite);
-          if (s) setCourse(siteLoc(shown, s, sc));
-        });
-        work.querySelector<HTMLButtonElement>("button[data-flyfield]")?.addEventListener("click", () => setCourse(fieldLoc(shown, fieldOf(game!, shown))));
-        wireSite(work);
-      }
+      const scanCheck = field ? beltScanCheck(g, shown, kitOf(g, crew), crew, op ?? undefined) : "";
       // Prospecting for a new field (the user's, 10 December 2026), in the lower strip: rolled now, where it lies by the
       // Effect and where the ship is; found when it is done, replacing the belt's field and its sites. Office work, in
       // the background (game.ts Background): it holds nothing and fast-forwards nothing.
@@ -3576,23 +3600,41 @@ function gunnery(): () => void {
           writeGame({ ...g2, ship: { ...g2.ship, background: [...(g2.ship.background ?? []), job] } });
         });
       };
-      const sideHtml = belting ? `<h2>Sensors</h2>${atStation("gunnery")}${beltHtml}${beltLogHtml(g, shown.name)}`
+      // Scanning the field for sites: the page's button, until the field has its sites.
+      const wireScan = (root: HTMLElement) => {
+        for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-beltscan]")) b.addEventListener("click", () => {
+            const g2 = game!, kit = kitOf(g2, crew), f = fieldOf(g2, shown), s = beltScanRoll(f.name, crew, kit, moraleDM(g2), sensorOperator(crew), f.effect);
+            const suite = kit.suite && kit.densitometer;
+            const sites = s.ok ? newSites(`${g2.at}|${shown.key}|${g2.date}|${Math.floor(Math.random() * 1e6)}`, fieldPlace(shown, f.arc), suite, s.effect) : [];
+            const prev = beltScanOf(g2, g2.at, shown.key), stands = !s.ok && scanHolds(prev, g2.date);
+            const line = `${s.check}: ${s.ok ? `${sites.length} sites round ${f.name}, prospects ${prospectsWord(chainDM(s.effect))} (${chainText(s.effect)})${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
+              : stands ? `nothing more to be made of it: the scan of ${prev!.date} stands` : "nothing to be made of it"}.`;
+            const g3 = addTask(g2, { label: `Scanning ${f.name}`, hours: s.minutes / 60, onTheWay: true, hud: true, log: `${g2.date} ${line}`,
+              prospect: { kind: "scan", scan: { at: g2.at, body: shown.key, belt: f.name, date: g2.date, ok: s.ok, effect: s.effect, arc: f.arc, ...(suite ? { suite: true as const } : {}), sites } } });
+            const mineT = g3.ship.busy?.tasks[g3.ship.busy.tasks.length - 1], ff = fastForwarding(g3);
+            const quick = readSettings().fastManoeuvres && mineT && !g3.ship.trip && !g3.ship.jump && !ff.busy;
+            writeGame(quick ? fastForwardTo(g3, mineT.startH + mineT.hours) : g3);
+        });
+      };
+      const work = field ? sheet.querySelector<HTMLElement>(".belt-work") : null;
+      const away = !!g.ship.trip || fieldKm > 10_000, beltScan = beltScanOf(g, g.at, shown.key);
+      if (field && work && writeLive(work, beltMainHtml(g, shown, fieldKm, (s) => courseButton(siteLoc(shown, s, beltScan), `Travel to ${esc(s.name)}`, `data-flysite="${esc(s.id)}"`),
+        away ? courseButton(fieldLoc(shown, field), `Travel to ${esc(field.name)}`, `data-flyfield="1"`) : "",
+        siteHere(g)?.scan.body === shown.key ? siteHtmlNow(g) : "", scanCheck, prospectHtml(g, shown, crew)), beltShape)) {
+        for (const b of work.querySelectorAll<HTMLButtonElement>("button[data-flysite]")) b.addEventListener("click", () => {
+          const sc = beltScanOf(game!, game!.at, shown.key), s = sc?.sites.find((x) => x.id === b.dataset.flysite);
+          if (s) setCourse(siteLoc(shown, s, sc));
+        });
+        work.querySelector<HTMLButtonElement>("button[data-flyfield]")?.addEventListener("click", () => setCourse(fieldLoc(shown, fieldOf(game!, shown))));
+        wireScan(work);
+        wireProspect(work);
+        wireSite(work);
+      }
+      const sideHtml = belting ? `<h2>Sensors</h2>${beltLogHtml(g, shown.name)}`
         : planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("gunnery"));
       if (writeLive(side, sideHtml, sideShape)) {
         // Scan a belt for deposits: the sites it finds along the belt, and the task chain DM its mining takes.
-        side.querySelector<HTMLButtonElement>("#belt-scan")?.addEventListener("click", () => {
-          const g2 = game!, kit = kitOf(g2, crew), f = fieldOf(g2, shown), s = beltScanRoll(f.name, crew, kit, moraleDM(g2), sensorOperator(crew), f.effect);
-          const suite = kit.suite && kit.densitometer;
-          const sites = s.ok ? newSites(`${g2.at}|${shown.key}|${g2.date}|${Math.floor(Math.random() * 1e6)}`, fieldPlace(shown, f.arc), suite, s.effect) : [];
-          const prev = beltScanOf(g2, g2.at, shown.key), stands = !s.ok && scanHolds(prev, g2.date);
-          const line = `${s.check}: ${s.ok ? `${sites.length} sites round ${f.name}, prospects ${prospectsWord(chainDM(s.effect))} (${chainText(s.effect)})${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
-            : stands ? `nothing more to be made of it: the scan of ${prev!.date} stands` : "nothing to be made of it"}.`;
-          const g3 = addTask(g2, { label: `Scanning ${f.name}`, hours: s.minutes / 60, onTheWay: true, hud: true, log: `${g2.date} ${line}`,
-            prospect: { kind: "scan", scan: { at: g2.at, body: shown.key, belt: f.name, date: g2.date, ok: s.ok, effect: s.effect, arc: f.arc, ...(suite ? { suite: true as const } : {}), sites } } });
-          const mineT = g3.ship.busy?.tasks[g3.ship.busy.tasks.length - 1], ff = fastForwarding(g3);
-          const quick = readSettings().fastManoeuvres && mineT && !g3.ship.trip && !g3.ship.jump && !ff.busy;
-          writeGame(quick ? fastForwardTo(g3, mineT.startH + mineT.hours) : g3);
-        });
+        wireScan(side);
         // A settlement picked to land near: the ground there marked, so the sensors can search round it.
         for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-landnear]")) btn.addEventListener("click", () => {
           const [x, y] = btn.dataset.landnear!.split(",").map(Number);
@@ -3663,9 +3705,8 @@ function gunnery(): () => void {
       }
       // The system's bodies to pick from, on the Planet tab (on the Belt tab a pick would change the other tab); on the
       // Belt tab, prospecting for a new field.
-      const lower = field ? `<div class="belt-prospect">${prospectHtml(g, shown, crew)}</div>` : game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(game!, bodies, shown);
+      const lower = field ? "" : game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(game!, bodies, shown);
       if (writeLive(status, lower, lowShape)) {
-        if (field) wireProspect(status);
         for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; drawTabs(); showSheet(); showSide(gunTarget); });
       }
       return;

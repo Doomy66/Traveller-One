@@ -547,13 +547,22 @@ export type ProspectTask =
   | { kind: "survey"; at: string; body: string; site: string; effect: number; who: string }
   | ({ kind: "mine" } & MineResult);
 
-/** Mined ore into the hold: one lot a grade a site, added to any already there. */
+/**
+ * Mined ore into the hold: one lot of each ore a system, whichever of its belts and fields it came from (the user's, 10
+ * December 2026: a lot for each field filled the market with rows of the same ore), added to any already there; lots
+ * split that way before are merged as more is stowed.
+ */
 function stow(hold: Lot[], tons: Record<number, number>, at: string, belt: string, date: string): Lot[] {
-  const out = [...hold];
+  const same = (l: Lot, d66: number) => l.kind === "goods" && l.d66 === d66 && l.mined !== undefined && l.from === at && !l.hidden && !l.mission;
+  let out = [...hold];
   for (const [k, t] of Object.entries(tons)) {
-    const d66 = Number(k), i = out.findIndex((l) => l.kind === "goods" && l.d66 === d66 && l.mined === belt && l.from === at && !l.hidden && !l.mission);
-    if (i >= 0) { const l = out[i]!; out[i] = { ...l, tons: Math.round((l.tons + t) * 10) / 10 }; }
-    else out.push({ kind: "goods", d66, name: ORE_NAME[d66]!, tons: Math.round(t * 10) / 10, paid: 0, from: at, bought: date, mined: belt });
+    const d66 = Number(k), lots = out.filter((l) => same(l, d66)) as Extract<Lot, { kind: "goods" }>[];
+    const was = lots.reduce((s, l) => s + l.tons, 0);
+    const lot: Lot = lots[0] ? { ...lots[0], tons: Math.round((was + t) * 10) / 10 }
+      : { kind: "goods", d66, name: ORE_NAME[d66]!, tons: Math.round(t * 10) / 10, paid: 0, from: at, bought: date, mined: belt };
+    const i = lots[0] ? out.indexOf(lots[0]) : -1;
+    out = out.filter((l) => !lots.includes(l as Extract<Lot, { kind: "goods" }>));
+    out.splice(i >= 0 ? Math.min(i, out.length) : out.length, 0, lot);
   }
   return out;
 }

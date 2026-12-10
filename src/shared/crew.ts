@@ -264,6 +264,12 @@ const POST_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
 };
 
 /** Of these characteristics, the one with the crew member's best DM (the first of them on a tie), or null if none. */
+/**
+ * The characteristics of a skill the book gives none, where the game rolls it in one check only (the user's, 10
+ * December 2026: "the check decides", with one check): Profession (belter), prospecting's INT or EDU (prospect.ts).
+ */
+const gameStats = (name: string, spec?: string): Stat[] => (name === "Profession" && spec === "belter" ? ["INT", "EDU"] : []);
+
 const bestStat = (m: Pick<CrewMember, "dm">, stats: readonly Stat[]): Stat | null =>
   stats.reduce<Stat | null>((a, s) => (a === null || (m.dm[s] ?? 0) > (m.dm[a] ?? 0) ? s : a), null);
 
@@ -293,7 +299,7 @@ export function postStat(m: Pick<CrewMember, "dm" | "skills">, postId: string): 
  * characteristic if the post uses it, else none. `fallback` says the post's was taken.
  */
 export function skillStatOf(m: Pick<CrewMember, "dm" | "skills">, name: string, spec: string | undefined, post: boolean, postId: string): { stat: keyof CrewMember["dm"]; fallback?: true } | null {
-  const own = bestStat(m, bookStats(name, spec));
+  const own = bestStat(m, bookStats(name, spec)) ?? bestStat(m, gameStats(name, spec));
   return own ? { stat: own } : post && !/^jack/i.test(name) ? { stat: postStatOf(m, postId), fallback: true } : null;
 }
 

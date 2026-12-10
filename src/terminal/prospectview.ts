@@ -17,7 +17,7 @@ import { pilotDMs } from "../shared/piloting";
 import { AU_KM } from "@planethex/gen/jump";
 import type { DM } from "../shared/skills";
 import {
-  beltScanOf, scanHolds, prospectsWord, siteLeft, siteHere, mineBlock, prospectsText, siteDM, siteEffect, chainText, miningLabel,
+  beltScanOf, scanHolds, prospectsWord, siteLeft, siteHere, mineBlock, prospectsText, siteDM, siteEffect, chainText, chainDM, miningLabel,
   scanDMs, mineDMs, drillHands, prospectDMs, fieldOf, fieldPlace, fieldScan, BELT_REACH_KM, BELT_SCAN_TARGET, FIELD_TARGET, DRONE_TARGET, DRILL_TARGET, CLOSE_TARGET, DRONE_PRICE, PACES,
   type Kit, type BeltScan, type Site, type FieldNow, type Pace,
 } from "../shared/prospect";
@@ -112,63 +112,80 @@ export function beltScanBlock(g: GameState, km: number, field: FieldNow, scanned
   return null;
 }
 
-/** The field's scan on Sensors' right panel, at the console: the button, and a word on what it does. `km`: from the field. */
-export function beltConsoleHtml(g: GameState, belt: Body, kit: Kit, km: number, crew: readonly CrewMember[], op?: CrewMember): string {
-  const field = fieldOf(g, belt), scanned = fieldScan(g, belt, field), why = beltScanBlock(g, km, field, scanned);
-  const suite = kit.suite && kit.densitometer, c = scanDMs(crew, kit, moraleDM(g), op, field.effect);
-  return `<h3>Scan ${esc(field.name)} for sites</h3>
-    <button type="button" class="act" id="belt-scan" ${why ? `disabled title="${esc(why)}"` : ""}>${scanned ? "Scan again for sites" : "Scan for sites"} · 1D hours</button>
-    <p class="m">${esc(checkText(BELT_SCAN_TARGET, c.who, c.dms))}.</p>
-    <p class="note">${why ? `${esc(why)}. ` : ""}It finds 1D+1 sites round the field, listed on the left (one more at Effect 4+, bigger and likelier to hold radioactive traces the higher the Effect), and its Effect gives the DM for every day's mining at them. A field is scanned once: a failure can be tried again, but once it has found its sites, more come only from a new field. The sites last until they are mined out, or a new field is found.${suite ? " The mineral detection suite shows what each holds." : ""}</p>`;
+/**
+ * The field's scan check, for under its button on the page: who makes it and the DMs (the console's scan button went:
+ * the user's, 10 December 2026, a field once scanned isn't scanned again, and the page has the button).
+ */
+export function beltScanCheck(g: GameState, belt: Body, kit: Kit, crew: readonly CrewMember[], op?: CrewMember): string {
+  const c = scanDMs(crew, kit, moraleDM(g), op, fieldOf(g, belt).effect);
+  return checkText(BELT_SCAN_TARGET, c.who, c.dms);
 }
 
 /**
- * Prospecting for a new field, in the Belt tab's lower strip (the user's, 10 December 2026: under the sites it was
- * scrolled out of sight, and the strip was empty): who, the check, and the three paces.
+ * Prospecting for a new field, at the head of the Belt tab's page (the user's, 10 December 2026: where the work starts;
+ * it was under the sites, then in the strip at the foot): who, the check, and the three paces.
  */
 export function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember[]): string {
   // Office work (the user's, 10 December 2026): it goes on in the background, holding nothing; one search at a time.
+  // Compact (the review's layout): the buttons, or while it runs a line in their place; the check; a word on it. The
+  // Effect's distances are on the buttons' tooltips and in Help.
   const going = (g.ship.background ?? []).find((t) => t.prospect?.kind === "field");
-  const why = going ? "Prospecting already" : g.ship.jump ? "In Jump Space" : null;
   const left = going ? Math.max(0, going.until - clockHours(now(g))) : 0;
-  const c = prospectDMs(crew, moraleDM(g), "normal");
-  const btn = (p: Pace) => `<button type="button" class="small" data-prospect="${p}" ${why ? `disabled title="${esc(why)}"` : ""}>${PACES[p].label} · ${PACES[p].time}</button>`;
-  const pace = (p: Pace) => `${PACES[p].label.toLowerCase()}, DM${sign(PACES[p].dm)}`;
-  return `<h3>Prospect for a new field</h3>
-    ${going ? `<p>${esc(going.label)}: ${left > 1e-6 ? `${esc(hoursText(left))} to go` : "done when the work at the field ends"}.</p>` : ""}
-    <div class="acts">${btn("quick")}${btn("normal")}${btn("careful")}</div>
-    <p class="m">${esc(checkText(FIELD_TARGET, c.who, c.dms))}; ${pace("quick")}, ${pace("careful")}.</p>
-    <p class="note">${why ? `${esc(why)}. ` : ""}Science (planetology) or Profession (belter), INT or EDU. A new field replaces this one, and its sites go: mine them first. The Effect sets how near ${portOf(belt) ? "the starport" : "this field"} it lies, round ${esc(belt.main ? `${belt.name}'s belt` : belt.name)}: 0 or 1 anywhere on it more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6+ within 0.05 AU; and it gives the field's scan its DM. A failure finds nothing. It goes on in the background: the ship can travel, mine and jump meanwhile.</p>`;
+  const c = prospectDMs(crew, moraleDM(g), "normal"), field = fieldOf(g, belt);
+  const from = portOf(belt) ? "the starport" : field.name;
+  const bands = `The Effect sets how near ${from} it lies: 0 or 1 anywhere more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6+ within 0.05 AU.`;
+  const btn = (p: Pace) => `<button type="button" class="small" data-prospect="${p}" title="${esc(bands)}">${PACES[p].label} · ${PACES[p].time}${PACES[p].dm ? ` · DM${sign(PACES[p].dm)}` : ""}</button>`;
+  // Every site worked out: this is what comes next, so it stands out.
+  const scan = fieldScan(g, belt, field), next = !going && !!scan?.ok && scan.sites.every((s) => s.seenTons && siteLeft(s) <= 0);
+  return `<div class="belt-prospect${next ? " next" : ""}"><h3 class="top">Prospect for a new field</h3>
+    ${going ? `<p>${esc(going.label)}: ${left > 1e-6 ? `${esc(hoursText(left))} to go` : "done when the work at the field ends"}.</p>`
+    : g.ship.jump ? `<p class="m">Not in Jump Space.</p>` : `<div class="acts">${btn("quick")}${btn("normal")}${btn("careful")}</div>`}
+    <p class="m">${esc(checkText(FIELD_TARGET, c.who, c.dms))}.</p>
+    <p class="note">Replaces ${esc(field.name)} and its sites. It runs in the background: the ship can travel, mine and jump meanwhile.</p></div>`;
 }
 
 /**
- * The belt's page on Sensors' Belt tab: its field (a button to travel to it, `toField`, when away from it), the field's
- * sites in a table (each to travel to: `travel`), and the site the ship is at, with its mining (`siteHtml`).
- * Prospecting for a new field is in the strip below (prospectHtml).
+ * The belt's page on Sensors' Belt tab, one column in the order of the work (the review's layout, 10 December 2026):
+ * the field (a button to travel to it, `toField`, when away; how it was found on its heading's tooltip), its scan (a
+ * button for it here too until it has its sites; `km`, from the field), the sites still holding ore (each to travel to:
+ * `travel`) with those worked out in a line, and the site the ship is at, with its mining (`siteHtml`). Prospecting for
+ * a new field heads the page (`prospect`, prospectHtml: the user's, 10 December 2026, a new field is where the work starts).
  */
-export function beltMainHtml(g: GameState, belt: Body, travel: (s: Site) => string, toField: string, siteHtml: string): string {
+export function beltMainHtml(g: GameState, belt: Body, km: number, travel: (s: Site) => string, toField: string, siteHtml: string, scanCheck: string, prospect: string): string {
   const field = fieldOf(g, belt), scan = beltScanOf(g, g.at, belt.key), holds = scanHolds(scan), own = fieldScan(g, belt, field);
-  const found = field.date ? `Found by prospecting ${esc(field.date)} (${esc(field.who ?? "")}): ${esc(chainText(field.effect ?? 0))} to its scan.` : `The belt's first field.`;
-  const head = !scan ? `<p>Not scanned yet: scan the field for sites from the console on the right, once the ship is there. Then travel to a site and mine it.</p>`
-    : !scan.ok ? `<p>Scanned ${esc(scan.date)}: nothing to be made of it. Scan again from the console on the right.</p>`
-    : `<p>Scanned ${esc(scan.date)}: ${scan.sites.length} site${scan.sites.length === 1 ? "" : "s"}${own ? "" : `, found before ${esc(field.name)}, round the belt's own place`}.</p>`;
-  return `<div class="belt-sites"><h3>${esc(field.name)}</h3><p>${found}</p>${toField ? `<div class="acts">${toField}</div>` : ""}
-    <h3>Sites</h3>${head}${holds ? sitesTable(scan!, travel) : ""}</div>
+  const found = field.date ? `Found by prospecting ${field.date} (${field.who ?? ""}): ${chainText(field.effect ?? 0)} to its scan.` : "The belt's first field.";
+  // The scan's button here only when it can be made; else, in a few words, what to do first (the console says why in full).
+  const why = beltScanBlock(g, km, field, own);
+  const first = !why ? "" : why.startsWith("Too far") ? "travel to the field to scan it" : why === "Out in space" ? "it is scanned from space, at the field"
+    : why === "Scanning…" ? "scanning…" : why.toLowerCase();
+  const scanBtn = why ? `<span class="m">${esc(first.charAt(0).toUpperCase() + first.slice(1))}${first.endsWith("…") ? "" : "."}</span>`
+    : `<button type="button" class="small" data-beltscan="1">Scan for sites · 1D hours</button><br><span class="m">${esc(scanCheck)}.</span>`;
+  const sites = !scan ? `<p>Not scanned yet. ${scanBtn}</p>`
+    : !scan.ok ? `<p>Scanned ${esc(scan.date)}: nothing found. ${scanBtn}</p>`
+    : `<p>Scanned ${esc(scan.date)} · ${scan.sites.length} site${scan.sites.length === 1 ? "" : "s"} · prospects ${esc(prospectsWord(chainDM(scan.effect)))} (${esc(chainText(scan.effect))})${own ? "" : `, found before ${esc(field.name)}, round the belt's own place`}.</p>`;
+  return `${prospect}<h3 title="${esc(found)}">${esc(field.name)}</h3>
+    <div class="belt-sites"><p class="belt-field">${toField ? `<span class="acts">${toField}</span>` : "The ship is at the field."}</p>
+    <h3>Sites</h3>${sites}${holds ? sitesTable(scan!, travel, siteHere(g)?.site.id) : ""}</div>
     ${siteHtml ? `<div class="belt-site">${siteHtml}</div>` : ""}`;
 }
 
-/** A site's prospects, in a word or two, for the table. */
-function prospectsCell(scan: BeltScan, s: Site): string {
-  return `${prospectsWord(siteDM(scan, s))}: ${chainText(siteEffect(scan, s))} (${s.survey ? "survey" : "scan"})`;
-}
-
-function sitesTable(scan: BeltScan, travel: (s: Site) => string): string {
-  const left = (s: Site) => s.seenTons ? (siteLeft(s) > 0 ? `${t1(siteLeft(s))} of ${s.tons} t` : "mined out") : s.mined > 0 ? `${t1(s.mined)} t mined` : "unknown";
-  // Radioactive traces (the user's, 10 December 2026): no column of their own, a radiation symbol at the start of the
-  // prospects; greyed where the site is known to have none, a blank space where it isn't known.
+/**
+ * The sites still holding ore: name, ore left, radioactive traces, and a button to travel there ("Here" for the one
+ * the ship is at); those worked out in a line under it (the review's layout). The scan's prospects are the same for
+ * every site, so they are on the line above; a site surveyed before fields had its own, shown in its row.
+ */
+function sitesTable(scan: BeltScan, travel: (s: Site) => string, here?: string): string {
+  const out = (s: Site) => !!s.seenTons && siteLeft(s) <= 0;
+  const live = scan.sites.filter((s) => !out(s)), done = scan.sites.filter(out);
+  const left = (s: Site) => s.seenTons ? `${t1(siteLeft(s))} of ${s.tons} t` : s.mined > 0 ? `${t1(s.mined)} t mined` : "unknown";
+  // Radioactive traces (the user's, 10 December 2026): a radiation symbol, greyed where the site is known to have none,
+  // a blank space where it isn't known.
   const traces = (s: Site) => `<span class="radio${!s.seenRadio ? " unknown" : s.radio ? "" : " none"}" title="${!s.seenRadio ? "Radioactive traces unknown" : s.radio ? "Radioactive traces" : "No radioactive traces"}">\u2622\uFE0E</span>`;
-  return `<table class="faults belt-table"><thead><tr><th>Site</th><th>Ore left</th><th>Prospects</th><th></th></tr></thead><tbody>
-    ${scan.sites.map((s) => `<tr${s.seenTons && siteLeft(s) <= 0 ? ` class="mined-out"` : ""}><td>${esc(s.name)}</td><td>${left(s)}</td><td>${traces(s)} ${esc(prospectsCell(scan, s))}</td><td>${travel(s)}</td></tr>`).join("")}</tbody></table>`;
+  const own = (s: Site) => s.survey ? ` <span class="m">surveyed: ${esc(prospectsWord(siteDM(scan, s)))}, ${esc(chainText(siteEffect(scan, s)))}</span>` : "";
+  return `${live.length ? `<table class="faults belt-table"><thead><tr><th>Site</th><th>Ore left</th><th></th><th></th></tr></thead><tbody>
+    ${live.map((s) => `<tr${s.id === here ? ` class="here"` : ""}><td>${esc(s.name)}${own(s)}</td><td>${left(s)}</td><td>${traces(s)}</td><td>${s.id === here ? `<span class="m">Here</span>` : travel(s)}</td></tr>`).join("")}</tbody></table>` : ""}
+    ${done.length ? `<p class="m">Mined out: ${done.map((s) => esc(s.name.replace(/^Site /, ""))).join(", ")}.</p>` : ""}
+    ${!live.length ? `<p class="next">Every site is mined out: prospect for a new field, above.</p>` : ""}`;
 }
 
 /**
@@ -183,7 +200,6 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   const block = mineBlock(kit, site, room);
   const why = mining ? null : busyText ? `Busy: ${busyText}` : block;
   const closed = !!g.ship.loc.closed;
-  const prospects = `${prospectsText(scan, site)} to every day's mining`;
   const crewDM = moraleDM(g);
   const drones = kit.droneSets * 5 - kit.dronesLost, drills = kit.drills.filter((d) => !d.faulty);
   const dr = mineDMs(crew, scan, site, crewDM, "drones"), pl = pilotDMs(g, crew);
@@ -191,25 +207,26 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   const bar = (label: string, frac: number, text: string) => `<div class="bar site-bar"><span>${label}</span><div class="track"><div class="fill" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 1000) / 10}%"></div></div><span>${text}</span></div>`;
   const oreBar = site.seenTons ? bar("Ore left", site.tons > 0 ? siteLeft(site) / site.tons : 0, `${t1(siteLeft(site))} t`) : "";
   const holdBar = bar("Hold free", SHIP.cargoCapacity > 0 ? room / SHIP.cargoCapacity : 0, `${t1(Math.max(0, room))} t`);
-  return `<h3 class="mission-head">${esc(site.name)}, ${esc(scan.belt)}</h3>
-    <p>${esc(siteText(site))}. ${esc(prospects)}.</p>
+  // The kit only when some of it is lost or damaged: the hold's room is on its bar (the review's layout).
+  const hurt = kit.dronesLost > 0 || kit.drills.some((d) => d.faulty);
+  return `<h3 class="mission-head">${esc(site.name)}</h3>
+    <p>${esc(siteText(site))}.${site.survey ? ` ${esc(prospectsText(scan, site))} to every day's mining.` : ""}</p>
     <div class="bars">${oreBar}${holdBar}</div>
-    <p class="m">Kit: ${esc(kitText(kit))}. The hold has ${t1(Math.max(0, room))} t free of ${t1(SHIP.cargoCapacity)} t.</p>
+    ${hurt ? `<p class="m">Kit: ${esc(kitText(kit))}.</p>` : ""}
     ${mining ? `<p>${esc(mining.label)}.</p><div class="acts"><button type="button" class="small" id="mine-stop">Stop mining</button></div>
       <p class="note">Stopped, what has been dug stands, today's share by the hour.</p>`
     : `<div class="acts">
       <button type="button" class="act" data-mine="1" ${why ? `disabled title="${esc(why)}"` : ""}>Mine for a day</button>
-      <button type="button" class="act" data-mine="28" ${why ? `disabled title="${esc(why)}"` : ""}>Mine until the hold is full</button></div>
-      <label class="m"><input type="checkbox" id="leave-common" ${g.ship.keepCommon ? "" : "checked"}> Leave Common Ore on the rock</label>
-      <label class="m"><input type="checkbox" id="leave-uncommon" ${g.ship.leaveUncommon ? "checked" : ""}> Leave Uncommon Ore on the rock</label>
-      <p class="note">${why ? `${esc(why)}. ` : ""}${[
-        drones > 0 || drills.length ? `Until the hold is full stops when the hold fills or the site runs dry. Effect −6 or worse on a day stops the work: ${[drones > 0 ? "a drone lost" : "", drills.length ? "the drill damaged" : "", drills.length && !closed ? "the hull grazed closing in" : ""].filter(Boolean).join(", ")}.` : "",
-      ].filter(Boolean).join(" ")}</p>`}
-    ${drones > 0 || drills.length ? `<ul class="checks m">
+      <button type="button" class="act" data-mine="28" ${why ? `disabled data-quiet title="${esc(why)}"` : ""}>Mine until the hold is full</button></div>
+      <label class="m opt-line"><input type="checkbox" id="leave-common" ${g.ship.keepCommon ? "" : "checked"}> Leave Common Ore on the rock</label>
+      <label class="m opt-line"><input type="checkbox" id="leave-uncommon" ${g.ship.leaveUncommon ? "checked" : ""}> Leave Uncommon Ore on the rock</label>`}
+    ${drones > 0 || drills.length ? `<details class="why how"><summary>The checks</summary>
+      <p class="note">Until the hold is full stops when it fills or the site runs dry. Effect −6 or worse on a day stops the work: ${[drones > 0 ? "a drone lost" : "", drills.length ? "the drill damaged" : "", drills.length && !closed ? "the hull grazed closing in" : ""].filter(Boolean).join(", ")}.</p>
+      <ul class="checks m">
       ${drones > 0 ? `<li>Drones: ${esc(checkText(DRONE_TARGET, dr.who, dr.dms))}; ${drones} drones dig 1D t each.</li>` : ""}
       ${drills.length && !closed ? `<li>Closing in, once: ${esc(checkText(CLOSE_TARGET, pl.who, pl.dms))}; a failure costs 1D hours.</li>` : ""}
       ${drills.map((d, n, all) => { const dl = mineDMs(crew, scan, site, crewDM, "drill", drillHands(crew, all)[n]); return `<li>Laser drill, ${esc(d.mount)}: ${esc(checkText(DRILL_TARGET, dl.who, dl.dms))}; 2D${d.count > 1 ? `+${2 * (d.count - 1)}` : ""} t.</li>`; }).join("")}
-    </ul><p class="note">A higher Effect brings up better ore (Help: Prospecting and mining).</p>` : ""}`;
+    </ul><p class="note">A higher Effect brings up better ore (Help: Prospecting and mining).</p></details>` : ""}`;
 }
 
 /** The belt's field and sites on Piloting's panel for the belt: only to travel to (`go` and `goField` make the buttons); the rest is on Sensors. */

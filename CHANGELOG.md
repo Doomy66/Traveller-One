@@ -22,13 +22,30 @@
 
 ### Mining
 
-- **Prospecting at the foot of the Belt tab**: it was under the sites,
-  scrolled out of sight once there were a few, and the strip below was
-  empty. It has the strip to itself now.
+- **The Belt tab, laid out in the order of the work**: one column,
+  prospecting for a new field first, then the field and its Travel
+  button, its scan, its sites, and the site the ship is at, full width
+  with its mining checks folded away. The sites table keeps the sites
+  with ore left, the others in a line under it; the scan's prospects are
+  said once, not on every row. The scan's button is on the page (the
+  console's went: a field is scanned once), or a word on what to do
+  first. Prospecting's distances are on its buttons' tooltips, and it
+  stands out once every site is mined out.
+- **The belt's log, one line an event**: a mining run, a scan or a
+  prospecting in a line ("Mined Site E, 20 hours 34 minutes: 25.9 t
+  (1 t Radioactives, 24.9 t Crystals & Gems); mined out"), its dice
+  behind a click on it. It has the right panel to itself.
 - **A field on Piloting's map can be clicked**: its square, or one of its
   sites, picks the belt, with the buttons to go there. A main world's
   belt was picked only at its own place, and the field lies round the
   ring from it.
+- **Profession (belter) shows its characteristic**: the crew record and
+  the applicants' skills give it INT or EDU, whichever is better, as the
+  prospecting check uses, not "the check decides".
+- **One row of each ore in the hold and the market**: ore mined at
+  different fields went into a lot of its own for each field, so the
+  market listed the same ore several times. Each ore is now one lot for
+  the system, and lots split before are merged as more is mined.
 - **A new field waits for work at the old one**: prospecting that ends
   while the ship is mining a site, scanning the field or travelling to a
   site now finishes when that work does. Before, the site's panel and
