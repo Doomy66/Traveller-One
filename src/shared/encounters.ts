@@ -124,10 +124,11 @@ export const NEAR_PORT_KM = 1_000_000;
 
 /**
  * The DM for where the ship is: near the main world's highport +3, else the system's kind of space. `portKm`: how far
- * the ship is from the main world now, km (where the caller knows the system); without it, as before, by her place.
+ * the ship was from the main world at game hour `atH` (the encounter's), km, where the caller knows the system; without
+ * it, as before, by her place.
  */
-function spaceDM(g: GameState, w: World, portKm?: (g: GameState) => number): number {
-  const atMain = portKm ? portKm(g) <= NEAR_PORT_KM : g.ship.loc.body === "main" || g.ship.loc.body === "highport" || g.ship.loc.mode === "docked";
+function spaceDM(g: GameState, w: World, atH: number, portKm?: (g: GameState, atH: number) => number): number {
+  const atMain = portKm ? portKm(g, atH) <= NEAR_PORT_KM : g.ship.loc.body === "main" || g.ship.loc.body === "highport" || g.ship.loc.mode === "docked";
   return atMain && starportOf(w.uwp, w.seed).highport && g.ship.loc.mode !== "clear" ? 3 : spaceOf(w).dm;
 }
 
@@ -147,7 +148,7 @@ function spaceDM(g: GameState, w: World, portKm?: (g: GameState) => number): num
  */
 export function resolveEncounters(stored: GameState, current: GameState, u: Universe,
   pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile" | "arrest" | "hunters") => GameState,
-  portKm?: (g: GameState) => number): { state: GameState; happened: boolean; at?: number; notice?: { title: string; lines: string[] } } | null {
+  portKm?: (g: GameState, atH: number) => number): { state: GameState; happened: boolean; at?: number; notice?: { title: string; lines: string[] } } | null {
   const w = u.byHex.get(stored.at);
   if (!w) return null;
   const today = dayOf(current.date), nowH = today * 24 + current.hour, thisHour = Math.floor(nowH);
@@ -180,7 +181,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
     // Something, at a moment of its own within the hour: not yet, if the clock hasn't got there.
     const at = hour + r();
     if (at > nowH) break;
-    const first = Math.max(0, Math.min(9, d6(r) + spaceDM(s, w, portKm))), second = d6(r);
+    const first = Math.max(0, Math.min(9, d6(r) + spaceDM(s, w, at, portKm))), second = d6(r);
     const o = outcome(first, second);
     const id = `${stored.at}|${hour}`;
     s = { ...s, ship: { ...s.ship, encounterHour: hour } };

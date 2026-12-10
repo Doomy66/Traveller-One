@@ -103,6 +103,18 @@ export interface Background {
 export const clockHours = (g: { date: string; hour: number }): number => dayOf(g.date) * 24 + g.hour;
 
 /** Background work as the HUD lists it: soonest done first, with the game hours left on each. */
+/**
+ * Whether the busy clock's fast-forward under way runs to game hour `until` or past it (the HUD's stop button in place
+ * of a background job's fast-forward, as a task's: the review, 10 December 2026, found a stopped wait left the stop
+ * button up while other work kept the ship busy).
+ */
+export function ffReaches(g: GameState, until: number): boolean {
+  const b = g.ship.busy;
+  if (!b || !fastForwarding(g).busy) return false;
+  const end = b.ffUntil === undefined ? Infinity : clockHours(now(g)) + (b.ffUntil - busyHours(b));
+  return end >= until - 1e-6;
+}
+
 export function backgroundLeft(g: GameState): (Background & { left: number })[] {
   const t = clockHours(now(g));
   return (g.ship.background ?? []).map((j) => ({ ...j, left: Math.max(0, j.until - t) })).sort((a, b) => a.left - b.left);
@@ -121,11 +133,28 @@ export function waitForBackground(g: GameState, until: number): GameState | null
   return fastForwardTo(s, k.startH + k.hours);
 }
 
-/** Background work ended by now: its results on the ship, its log line kept and on the HUD; null if none has ended. */
+/**
+ * Background work at the belt (`at`, `body`) held back by work at its field: a new field ends the old one's sites, so
+ * it waits while the ship mines one, scans the field, or travels to a site (the review, 10 December 2026: ending
+ * mid-mining lost the site's panel and its name in the log, a scan ending later brought the old sites back, and a trip
+ * arrived at a site that was gone).
+ */
+function heldByWork(g: GameState, at: string, body: string): boolean {
+  const here = (a: string, b: string) => a === at && b === body;
+  return (g.ship.busy?.tasks ?? []).some((k) => (k.prospect?.kind === "mine" && here(k.prospect.at, k.prospect.body))
+      || (k.prospect?.kind === "scan" && here(k.prospect.scan.at, k.prospect.scan.body)))
+    || (!!g.ship.trip?.to.rock && g.at === at && g.ship.trip.to.body === body);
+}
+
+/**
+ * Background work ended by now: its results on the ship, its log line kept and on the HUD (added to what is there); null
+ * if none has ended. A new field waits for work at the old one to end (heldByWork).
+ */
 export function backgroundDone(g: GameState): GameState | null {
   const jobs = g.ship.background ?? [];
   if (!jobs.length) return null;
-  const at = now(g), t = clockHours(at), done = jobs.filter((j) => j.until <= t + 1e-6);
+  const at = now(g), t = clockHours(at);
+  const done = jobs.filter((j) => j.until <= t + 1e-6 && !(j.prospect?.kind === "field" && heldByWork(g, j.prospect.at, j.prospect.body)));
   if (!done.length) return null;
   const rest = jobs.filter((j) => !done.includes(j));
   const lines = done.filter((j) => j.log).map((j) => j.log!);
@@ -133,7 +162,7 @@ export function backgroundDone(g: GameState): GameState | null {
   const { background: _jobs, ...ship } = g.ship;
   const s: GameState = { ...g, ship: { ...ship, ...(pa?.ship ?? {}), ...(rest.length ? { background: rest } : {}),
     log: [...(pa?.log ?? []), ...lines.map((l) => `${at.date} ${l}`), ...(g.ship.log ?? [])].slice(0, 500) } };
-  return withHud(s, [...done.filter((j) => j.hud && j.log).map((j) => j.log!), ...(pa?.hud ?? [])], true);
+  return withHud(s, [...done.filter((j) => j.hud && j.log).map((j) => j.log!), ...(pa?.hud ?? [])]);
 }
 
 export interface Task {
@@ -1011,8 +1040,11 @@ export function setOff(g: GameState, trip0: Trip): GameState {
   const moved = later(g, ran);
   const plot = [...b.tasks].reverse().find((k) => k.plot)?.plot;
   const { busy: _done, ...ship } = moved.ship;
-  return { ...moved, ship: { ...ship, ...(plot ? { plot } : {}), ...scansAfter(ship, b.tasks, moved.date), trip,
-    log: [...b.tasks.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500) } };
+  // A belt's scan is done on the way too, like a world's: its sites recorded, as its log line says (the review, 10
+  // December 2026: they were logged and lost).
+  const pa = prospectAfter(ship, b.tasks.filter((k) => k.prospect?.kind === "scan"), moved.date, g.at, SHIP.hullPoints);
+  return { ...moved, ship: { ...ship, ...(pa?.ship ?? {}), ...(plot ? { plot } : {}), ...scansAfter(ship, b.tasks, moved.date), trip,
+    log: [...(pa?.log ?? []), ...b.tasks.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500) } };
 }
 
 /**

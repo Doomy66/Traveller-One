@@ -44,6 +44,7 @@ import { addDays } from "./game";
 import { bestHand, byHand, handOf, nobody, handDMs, type DM, type Hand, type Way } from "./skills";
 import { portOf, startFieldArc, type Body } from "./bodies";
 import { roundRing, type Location } from "./travel";
+import { unconscious } from "./injury";
 import { check, describeCheck, d6, dice, spanD, hoursText } from "./rules";
 import { AU_KM } from "@planethex/gen/jump";
 
@@ -322,10 +323,12 @@ const GUNNERY: Way = { skill: "Gunner", spec: "turret", stats: ["DEX"] };
  */
 export function drillHands(crew: readonly CrewMember[], drills: readonly { gunner?: string }[]): Hand[] {
   const manned = new Set(drills.map((d) => d.gunner).filter((n): n is string => !!n));
-  const spare = crew.filter((m) => !m.refusing && !manned.has(m.name)).map((m) => handOf(m, GUNNERY)).sort(byHand);
+  // Aboard and fit for duty, as at the guns (combat/ships.ts mountGunners).
+  const fit = (m: CrewMember) => !m.refusing && !m.away && !unconscious(m);
+  const spare = crew.filter((m) => fit(m) && !manned.has(m.name)).map((m) => handOf(m, GUNNERY)).sort(byHand);
   let i = 0;
   return drills.map((d) => {
-    const m = d.gunner ? crew.find((c) => c.name === d.gunner && !c.refusing) : undefined;
+    const m = d.gunner ? crew.find((c) => c.name === d.gunner && fit(c)) : undefined;
     return m ? handOf(m, GUNNERY) : spare[i++] ?? nobody("Gunner");
   });
 }
@@ -574,6 +577,9 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
     if (p.kind === "scan") {
       const prev = belts.find((s) => s.at === p.scan.at && s.body === p.scan.body);
       if (!p.scan.ok && prev && scanHolds(prev, date)) continue;
+      // Made of a field since replaced: its sites went with it.
+      const cur = fields.find((f) => f.at === p.scan.at && f.body === p.scan.body);
+      if (cur && p.scan.arc !== undefined && Math.abs(cur.arc - p.scan.arc) > 1e-9) continue;
       belts = [p.scan, ...belts.filter((s) => s !== prev)].slice(0, 60);
     } else if (p.kind === "field") {
       // A new field: it replaces the belt's last, and that field's sites go with it (the user's, 10 December 2026). A

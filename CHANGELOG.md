@@ -29,6 +29,23 @@
   sites, picks the belt, with the buttons to go there. A main world's
   belt was picked only at its own place, and the field lies round the
   ring from it.
+- **A new field waits for work at the old one**: prospecting that ends
+  while the ship is mining a site, scanning the field or travelling to a
+  site now finishes when that work does. Before, the site's panel and
+  its name in the log were lost, a late scan brought the old sites back,
+  and a trip arrived at a site that was gone. The HUD and the Belt tab
+  say it is done when the work at the field ends.
+- **A belt scan finishes when the ship sets off**, as a world's does: its
+  sites were logged as found and then lost.
+- **The drills' spare hands are aboard and fit**: a drill turret with no
+  gunner could be worked by someone away or unconscious.
+- **The HUD's prospecting button**: it showed Stop after a stopped
+  fast-forward while other work kept the ship busy, and its fast-forward
+  could cut short a longer one already running. Prospecting ending also
+  no longer clears the HUD's other lines.
+- **The highport's protection at the encounter's hour**: during a
+  fast-forwarded trip away from the port, the hours still near it were
+  rolled as if already out of reach.
 - **Belt fields**: each belt has a field, the stretch of it worth working,
   a hollow square on its ring on the Piloting map. A field is scanned for
   sites once, and its sites lie round it. A belt's first field is there

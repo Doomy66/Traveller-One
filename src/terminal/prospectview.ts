@@ -135,7 +135,7 @@ export function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember
   const btn = (p: Pace) => `<button type="button" class="small" data-prospect="${p}" ${why ? `disabled title="${esc(why)}"` : ""}>${PACES[p].label} · ${PACES[p].time}</button>`;
   const pace = (p: Pace) => `${PACES[p].label.toLowerCase()}, DM${sign(PACES[p].dm)}`;
   return `<h3>Prospect for a new field</h3>
-    ${going ? `<p>${esc(going.label)}: ${esc(hoursText(left))} to go.</p>` : ""}
+    ${going ? `<p>${esc(going.label)}: ${left > 1e-6 ? `${esc(hoursText(left))} to go` : "done when the work at the field ends"}.</p>` : ""}
     <div class="acts">${btn("quick")}${btn("normal")}${btn("careful")}</div>
     <p class="m">${esc(checkText(FIELD_TARGET, c.who, c.dms))}; ${pace("quick")}, ${pace("careful")}.</p>
     <p class="note">${why ? `${esc(why)}. ` : ""}Science (planetology) or Profession (belter), INT or EDU. A new field replaces this one, and its sites go: mine them first. The Effect sets how near ${portOf(belt) ? "the starport" : "this field"} it lies, round ${esc(belt.main ? `${belt.name}'s belt` : belt.name)}: 0 or 1 anywhere on it more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6+ within 0.05 AU; and it gives the field's scan its DM. A failure finds nothing. It goes on in the background: the ship can travel, mine and jump meanwhile.</p>`;

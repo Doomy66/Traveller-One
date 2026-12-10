@@ -5795,10 +5795,13 @@ const encounterTick = () => {
     kind === "hostile" ? { foe: hostileFor(universe!, hereOf(universe!, g), seededRandom(hour)) }
     : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g) }
     : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g) } : {}),
-    // How far from the main world she is: the highport's DM counts only near it (encounters.ts NEAR_PORT_KM).
-    (g) => {
+    // How far from the main world she was at the encounter's hour: the highport's DM counts only near it
+    // (encounters.ts NEAR_PORT_KM). A trip's state keeps its start's clock, so her progress then is from that (a
+    // fast-forward flies on hours past it before the terminal sees it: the review, 10 December 2026).
+    (g, atH) => {
       const { system, bodies } = nowSystem(g), t = g.ship.trip;
-      const at = t ? tripPosition(t, progress(t), system, bodies) : shipPlace(g.ship.loc, system, bodies);
+      const p = t ? (t.hours > 0 ? Math.min(progress(t), Math.max(0, (atH - (dayOf(g.date) * 24 + g.hour)) / t.hours)) : 1) : 0;
+      const at = t ? tripPosition(t, p, system, bodies) : shipPlace(g.ship.loc, system, bodies);
       const main = positionOf({ mode: "orbit", body: "main" }, system, bodies);
       return Math.hypot(at.x - main.x, at.y - main.y) * AU_KM;
     });
