@@ -1353,7 +1353,9 @@ function wireSite(side: HTMLElement): void {
 function courseButton(to: Location, label: string, data: string): string {
   const u = universe!, g = game!, here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
   const bodies = bodiesFor(system, names, here), trip = g.ship.trip;
-  const off = (why: string) => `<button type="button" class="small" disabled title="${esc(why)}">${label}</button>`;
+  // Greyed with the reason in its tooltip only (data-quiet): repeated under every row of the site table it was clutter
+  // (the user's, 10 December 2026).
+  const off = (why: string) => `<button type="button" class="small" disabled data-quiet title="${esc(why)}">${label}</button>`;
   const on = (hours: number) => `<button type="button" class="small" ${data}>${label} · ${travelLabel(hours)}</button>`;
   if (g.ship.jump) return off("In Jump Space");
   if (trip) {
