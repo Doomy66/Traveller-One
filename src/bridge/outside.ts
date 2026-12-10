@@ -11,7 +11,7 @@ import { buildStreaks, type Streaks } from "./streaks";
 import { buildCargo, type Cargo } from "./cargo";
 import { lookOf, wildLookOf, portSeedOf, type WorldLook } from "./world";
 import { bodiesFor } from "../shared/bases";
-import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, tripPosition, shipPlace, LOCAL_KM, LANDING_HOURS, type Location } from "../shared/travel";
+import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, tripPosition, shipPlace, roundRing, LOCAL_KM, LANDING_HOURS, type Location } from "../shared/travel";
 import { centreOf, portOf, type Body } from "../shared/bodies";
 import { netDirection } from "../shared/landing";
 import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } from "../shared/traffic";
@@ -173,7 +173,11 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   const round = (b: Body) => centreOf(b);
   const offsetOf = (loc: Location, s: SystemNow) => {
     // In open space (after an inaccurate jump): as far off as the ship really is.
-    if (loc.mode === "space" && loc.rel) return Math.hypot(loc.rel.x, loc.rel.y) * 149_597_870.7;
+    // At a belt's field, or a site of one (prospect.ts): from the belt's own place round the ring, and on.
+    if (loc.mode === "space" && loc.rel) {
+      const b = loc.field ? round(bodyAt(loc, s.bodies)) : null, f = b && loc.field ? roundRing(b, loc.field.arc) : null;
+      return (f && b ? Math.hypot(f.x + loc.rel.x - b.x, f.y + loc.rel.y - b.y) : Math.hypot(loc.rel.x, loc.rel.y)) * 149_597_870.7;
+    }
     if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) {
       const b = round(bodyAt(loc, s.bodies));
       return Math.hypot(loc.x - b.x, loc.y - b.y) * 149_597_870.7;
@@ -391,10 +395,11 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // turned nor moved as the ship manoeuvred), and not out at the jump limit or anywhere else in open space.
     // At a site along the belt (shared/prospect.ts), out in the field too, with the site's rock ahead, and mining
     // there, the drill and the drones at work (mining.ts).
-    const atSite = !g.ship.trip && g.ship.loc.mode === "space" && !!g.ship.loc.rock;
+    const atSite = !g.ship.trip && g.ship.loc.mode === "space" && (!!g.ship.loc.rock || !!g.ship.loc.field);
     const inBelt = (!g.ship.trip && (g.ship.loc.mode === "orbit" || g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed")) || atSite;
     belt.set(v.body.kind === "belt" && inBelt ? 1 : 0, !atSite && !!portOf(v.body), g.ship.loc.mode === "landed");
-    mining.set(atSite && v.body.kind === "belt", atSite ? miningNow(g) : null);
+    // The site's rock only at a site: a field is open belt.
+    mining.set(atSite && !!g.ship.loc.rock && v.body.kind === "belt", atSite ? miningNow(g) : null);
     const t = g.ship.trip;
     const p = t ? progress(t) : 0;
     // The starfield follows the real speed, on a log scale: moving at once,

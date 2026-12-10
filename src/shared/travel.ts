@@ -45,6 +45,12 @@ export interface Location {
   /** Holding at a prospecting site on a belt (prospect.ts): its id; and closed in on the rock for the laser drill. */
   rock?: string;
   closed?: true;
+  /**
+   * Out at a belt's field (prospect.ts), or at a site of one: the field lies `arc` radians round the belt's ring from
+   * the belt's own place (its port, at a main-world belt), and `rel` is from the field, not the body. Kept as an angle,
+   * not an offset, so the field keeps to the ring as the belt turns.
+   */
+  field?: { arc: number; name: string };
   /** At a "spot": where, in the Planet map's net units, and the Pilot check to set down there. */
   spot?: { x: number; y: number; target: 6 | 8 | 10 | 12; base?: boolean;
     /** Set down at a settlement the detailed scan found (planetview.ts Land near it): its people, and how far off it stands, km. */
@@ -166,7 +172,7 @@ export function bodyAt(loc: Location, bodies: readonly Body[]): Body {
 export function positionOf(loc: Location, system: StarSystem, bodies: readonly Body[]): { x: number; y: number } {
   if (loc.rel) {
     const k = bodyByKey(bodies, loc.body), b = k && centreOf(k);
-    if (b) return { x: b.x + loc.rel.x, y: b.y + loc.rel.y };
+    if (b) { const f = loc.field ? roundRing(b, loc.field.arc) : b; return { x: f.x + loc.rel.x, y: f.y + loc.rel.y }; }
   }
   if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) return { x: loc.x, y: loc.y };
   const at = bodyAt(loc, bodies);
@@ -178,6 +184,12 @@ export function positionOf(loc: Location, system: StarSystem, bodies: readonly B
     return { x: c.x, y: c.y };
   }
   return { x: body.x, y: body.y };
+}
+
+/** A point `arc` radians round its ring (about the star) from `p`: a belt's field (prospect.ts). */
+export function roundRing(p: { x: number; y: number }, arc: number): { x: number; y: number } {
+  const c = Math.cos(arc), s = Math.sin(arc);
+  return { x: p.x * c - p.y * s, y: p.x * s + p.y * c };
 }
 
 /** How high our own ship holds in orbit: a point over the body, this far above its surface (km). */
@@ -225,8 +237,12 @@ const kmWords = (km: number) => km >= AU_KM * 0.1 ? `${(km / AU_KM).toFixed(2)} 
 export function describe(loc: Location, bodies: readonly Body[]): string {
   if (loc.mode === "space" && loc.rel) {
     const b = bodyByKey(bodies, loc.body);
-    // Holding at a prospecting site on a belt (prospect.ts).
-    if (b && loc.rock) return `At ${loc.rock.split("|").length > 1 ? `Site ${String.fromCharCode(65 + Number(loc.rock.split("|").pop()))}` : "a site"}, ${b.name}${loc.closed ? ", closed in on the rock" : ""}`;
+    // Holding at a prospecting site on a belt (prospect.ts), or at the belt's field.
+    if (b && loc.rock) return `At ${loc.rock.split("|").length > 1 ? `Site ${String.fromCharCode(65 + Number(loc.rock.split("|").pop()))}` : "a site"}, ${loc.field?.name ?? b.name}${loc.closed ? ", closed in on the rock" : ""}`;
+    if (b && loc.field) {
+      const km = Math.hypot(loc.rel.x, loc.rel.y) * AU_KM;
+      return km < 2 ? `At ${loc.field.name}` : `In open space, ${kmWords(km)} from ${loc.field.name}`;
+    }
     if (b) return `In open space, ${kmWords(Math.hypot(loc.rel.x, loc.rel.y) * AU_KM)} from ${b.name}`;
   }
   if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) {
@@ -246,6 +262,7 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
 /** The same place? ("main" and the main world's own key are one body.) */
 export function samePlace(a: Location, b: Location, bodies: readonly Body[]): boolean {
   if (a.mode !== b.mode || bodyAt(a, bodies) !== bodyAt(b, bodies) || (a.site ?? "") !== (b.site ?? "")) return false;
+  if (Math.abs((a.field?.arc ?? 0) - (b.field?.arc ?? 0)) > 1e-12) return false;
   if (a.spot || b.spot) return !!a.spot && !!b.spot && Math.abs(a.spot.x - b.spot.x) < 1e-6 && Math.abs(a.spot.y - b.spot.y) < 1e-6;
   if (a.mode !== "space") return true;
   // Two points in open space: the same only if within a kilometre or so of each other.

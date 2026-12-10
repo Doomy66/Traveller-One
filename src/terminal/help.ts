@@ -177,27 +177,30 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "prospecting", title: "Prospecting and mining: Sensors' Belt tab", html: `
       <p>A ship with mining drones or a laser drill can work an asteroid belt for ore. It all happens on Sensors' Belt
-      tab, there while the ship is at a belt (the Planet tab keeps to the world, at a belt that is a main world): the belt's sites in a table on the left, the site the ship is at
-      beside them, and the scan at the console on the right, with the belt's log under it. Piloting only travels to the
-      belt and its sites. There are three steps, and each one's Effect carries on to the next as a DM, as the book's
+      tab, there while the ship is at a belt (the Planet tab keeps to the world, at a belt that is a main world): the belt's field and its sites in a table on the left, the site the ship is at
+      beside them, prospecting for a new field under them, and the scan at the console on the right, with the belt's
+      log under it. Piloting only travels to the field and its sites. Each step's Effect carries on to the next as a DM, as the book's
       task chains do (Effect 6 or more DM+3, 1 to 5 DM+2, 0 DM+1, worse below). The table gives each site's prospects
       as a word, the Effect and the DM ("rich: Effect +6 &rarr; DM+3, the maximum"), and the site panel each check
       with its skill, its DMs and the total.</p>
       <ol>
-        <li><b>Scan for sites.</b> Travel to the belt, and press <b>Scan for sites</b> at the console: a Routine (6+)
-        Electronics (sensors) check with INT or EDU, 1D hours. A densitometer helps, a mineral detection
-        suite more; the suite also shows what each site holds. It finds 1D+1 sites along the belt and says how good
-        their prospects are. Its DM goes on every day's mining at them. A good scan finds more and better: a site more
-        at Effect 4+, each site's tons × (1 + Effect/13.5), and radioactive traces on 1D of 2 + Effect/7 or less (at
-        most 5) instead of 1 or 2.</li>
-        <li><b>Travel to a site</b>, with its <b>Travel to</b> button in the table; the ship holds station by its rock.</li>
-        <li><b>Prospect the site</b>, if anyone aboard has Science (planetology) or Profession (belter): an Average (8+)
-        check, 1D hours, once a site, with the scan's DM on the roll. It shows the site's tonnage and traces, and its
-        DM takes the scan's place for every day's mining there, better or worse. DM+3 (Effect 6 or more) is the most a
-        chain gives, so after a scan that gave DM+3 prospecting can't raise it: it is only worth it for the tonnage
-        and traces.</li>
+        <li><b>Go to the field.</b> Each belt has a <b>field</b>, the stretch of it worth working, a small hollow
+        square on its ring on the map, named beside it. A belt's first field is there when you arrive: at most belts,
+        the belt's own place; at a belt that is the main world, whose rock near the starport is worked out, 0.15 to
+        0.35 AU round the ring from the port, about a day out at Thrust 2. The Belt tab and Piloting have a button to
+        travel there. Out there the port's patrols don't reach: encounters are the system's own, not those near a
+        highport. A system with several belts has a field on each, each with its own sites.</li>
+        <li><b>Scan for sites</b> at the console, within 5 million km of the field: a Routine (6+) Electronics
+        (sensors) check with INT or EDU, 1D hours. A densitometer helps, a mineral detection suite more; the suite
+        also shows what each site holds. It finds 1D+1 sites round the field and says how good their prospects are.
+        Its DM goes on every day's mining at them. A good scan finds more and better: a site more at Effect 4+, each
+        site's tons × (1 + Effect/13.5), and radioactive traces on 1D of 2 + Effect/7 or less (at most 5) instead of 1
+        or 2. A field is scanned once: a failure can be tried again, but once it has found sites, more come only from
+        a new field.</li>
+        <li><b>Travel to a site</b>, with its <b>Travel to</b> button in the table; the ship holds station by its rock.
+        Sites lie up to 3 million km along the belt from the field, a few hours out.</li>
         <li><b>Mine</b>: <b>Mine for a day</b>, or <b>Mine until the hold is full</b>, which goes on day after day
-        until the hold is full, the site is mined out, its scan goes stale, or something goes badly wrong. Either one fast-forwards the clock.
+        until the hold is full, the site is mined out, or something goes badly wrong. Either one fast-forwards the clock.
         Each day's tons come at an even rate through it, so the work ends at the hour the hold fills or the rock runs
         dry, and <b>Stop mining</b> keeps the share of the day already dug. Something going badly wrong (Effect −6 or
         worse) happens at a random hour of the day: what was dug till then counts. The drones are a Routine (6+) Electronics (remote
@@ -206,6 +209,13 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         (turret) check with DEX, 2D tons a turret and more for each extra drill in it. The best of the crew makes
         each check, and each drill turret has a gunner of its own: the best gunner aboard takes the first, the next best
         the second, and so on.</li>
+        <li><b>Prospect for a new field</b> once the sites are worked out, or you don't like them: an Average (8+)
+        Science (planetology) or Profession (belter) check with INT or EDU, from anywhere at the belt. Anyone can try,
+        at DM−3 without either skill. <b>Prospect</b> takes 1D × 10 hours; <b>Prospect quickly</b> 1D × 4 hours at
+        DM−2; <b>Prospect carefully</b> 1D days at DM+2. A failure finds nothing. The Effect sets how near the ship the
+        new field lies, round the ring: 0 or 1 anywhere on it, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6 or more
+        within 0.05 AU; and it gives the field's scan its DM. The new field replaces the belt's old one, and the old
+        field's sites go with it: mine them first.</li>
       </ol>
       <ul>
         <li><b>The ore</b> follows the day's Effect on smooth curves: a poor day is mostly Common Ore; from Effect 3 or
@@ -216,8 +226,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Common Ore</b> is left on the rock unless you untick <b>Leave Common Ore on the rock</b> beside the
         mining buttons: it still comes out of the site, but not into the hold. <b>Leave Uncommon Ore on the rock</b>
         does the same for the Uncommon Ore; it is off unless you tick it.</li>
-        <li><b>How long a site lasts:</b> its scan holds for 28 days, or until the belt is scanned again. A site has
-        50 to 300 tons in it. Without the suite or prospecting, the first day's mining shows whether it has traces,
+        <li><b>How long a site lasts:</b> until it is mined out, or a new field is found on its belt. A site has
+        50 to 300 tons in it. Without the suite, the first day's mining shows whether it has traces,
         and its tonnage shows when it is mined out.</li>
         <li><b>A bad failure</b> (Effect −6 or worse) stops the work: a drone smashed on the rock and lost, the drill
         burnt out (a fault to repair at Engineering), or the hull grazed closing in. Lost drones are replaced at a

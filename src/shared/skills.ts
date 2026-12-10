@@ -65,7 +65,9 @@ export const untrainedDM = (m: CrewMember | undefined): number => Math.min(0, UN
 export function skillOf(m: CrewMember | undefined, name: string, spec?: string): number {
   const s = m?.skills[name];
   if (!s) return UNTRAINED;
-  if (spec !== undefined) return s.specs[spec] ?? s.level;
+  // Profession is the exception (Core p70): its levels give no other speciality at 0, each is learnt on its own, and
+  // Profession 0 alone is "a general grasp of working for a living", no speciality.
+  if (spec !== undefined) return s.specs[spec] ?? (name === "Profession" ? UNTRAINED : s.level);
   return Math.max(s.level, ...Object.values(s.specs));
 }
 
@@ -155,18 +157,24 @@ export const untrainedText = (h: Pick<Hand, "jack" | "level">) =>
 /** Nobody to make it: DM-3. */
 export const nobody = (skill: string): Hand => ({ name: "nobody", skill, level: UNTRAINED, statDM: 0, dm: UNTRAINED, untrained: true });
 
-/** The crew member best at a check, each with their best way of making it: the first of them on a tie. */
+/**
+ * Which of two hands is better, for sorting (best first): the higher DM, and on a tie the higher skill (the user's, 10
+ * December 2026: Profession (belter) 2 with EDU +0 over Profession 0 with EDU +2); then neither, the first kept.
+ */
+export const byHand = (a: { dm: number; level: number }, b: { dm: number; level: number }): number => b.dm - a.dm || b.level - a.level;
+
+/** The crew member best at a check, each with their best way of making it: on a tie the higher skill, then the first. */
 export function bestHand(crew: readonly CrewMember[], ways: Way | readonly Way[]): Hand {
   const list: readonly Way[] = Array.isArray(ways) ? ways : [ways as Way];
   let best: Hand | null = null;
   // Anyone refusing duty (crew.ts refusing: a shareholder who can't be paid out) makes no checks for the ship.
-  for (const m of crew) if (!m.refusing) for (const w of list) { const h = handOf(m, w); if (!best || h.dm > best.dm) best = h; }
+  for (const m of crew) if (!m.refusing) for (const w of list) { const h = handOf(m, w); if (!best || byHand(best, h) > 0) best = h; }
   return best ?? nobody(list[0]!.skill);
 }
 
-/** The best of several hands (one skill's best against another's): the first of them on a tie. */
+/** The best of several hands (one skill's best against another's): on a tie the higher skill, then the first. */
 export function better(...hands: Hand[]): Hand {
-  return hands.reduce((a, b) => (b.dm > a.dm ? b : a));
+  return hands.reduce((a, b) => (byHand(a, b) > 0 ? b : a));
 }
 
 /** "Engineer (j-drive)", "Persuade". */

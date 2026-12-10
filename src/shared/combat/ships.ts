@@ -454,7 +454,8 @@ function handOf(m: CrewMember | undefined, skill: string, spec: string | undefin
 
 /** The best aboard for a skill (nobody, at -3, if nobody does better than that). */
 function bestHand(crew: readonly CrewMember[], skill: string, spec: string | undefined, stats: (keyof CrewMember["dm"])[]): Hand {
-  return crew.map((m) => handOf(m, skill, spec, stats)).reduce((a, b) => (b.dm > a.dm ? b : a), { name: "nobody", dm: -3, skill: -3 });
+  // On a tie, the higher skill (skills.ts byHand).
+  return crew.map((m) => handOf(m, skill, spec, stats)).reduce((a, b) => (b.dm > a.dm || (b.dm === a.dm && b.skill > a.skill) ? b : a), { name: "nobody", dm: -3, skill: -3 });
 }
 
 const postsOf = (m: CrewMember) => rolesOf(m);
@@ -518,7 +519,7 @@ export function playerCrew(crew: readonly CrewMember[], mounts: number): Crew {
  */
 function rosterOf(all: readonly CrewMember[], standing: readonly CrewMember[]): Roster {
   const best = (skill: string, spec: string | undefined, stats: (keyof CrewMember["dm"])[]) =>
-    standing.map((m) => handOf(m, skill, spec, stats)).sort((a, b) => b.dm - a.dm);
+    standing.map((m) => handOf(m, skill, spec, stats)).sort((a, b) => b.dm - a.dm || b.skill - a.skill);
   const command = commandOrder(standing);
   return {
     phys: Object.fromEntries(all.map((m) => [m.name, currentPhys(m)])),

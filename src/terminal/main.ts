@@ -7,7 +7,7 @@ import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY, hullAir, hu
 import { parseImperialDate } from "@planethex/traveller";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
-import { clearOf, clearFrom, clearSpot, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
+import { roundRing, clearOf, clearFrom, clearSpot, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
 import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, type Target, type Chase } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { lurk, LURKING } from "../shared/lurk";
@@ -42,8 +42,9 @@ import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance, lootPrize } from "../shared/combat/game";
 import { reportAttack, piracySeverity, lawNow, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
-import { siteHere, planMining, miningTask, mineBlock, surveyRoll, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET, type Site } from "../shared/prospect";
-import { kitOf, sitesOnMap, sitePilotHtml, beltPilotHtml, beltConsoleHtml, beltMainHtml, dronesHtml, sitePlace } from "./prospectview";
+import { siteHere, planMining, miningTask, mineBlock, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET,
+  prospectRoll, newFieldArc, fieldOf, fieldLoc, fieldPlace, beltNameOf, PACES, type Site, type BeltScan, type Pace } from "../shared/prospect";
+import { kitOf, sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltConsoleHtml, beltMainHtml, dronesHtml, sitePlace } from "./prospectview";
 import { critEffect, thrustNow, repairable, outcomeText, enemiesOf, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
@@ -1308,18 +1309,8 @@ function siteHtmlNow(g: GameState): string {
     holdsShip(g) && !(g.ship.busy?.tasks ?? []).some((t) => t.prospect) ? busyText(g) : null);
 }
 
-/** Its buttons: a site's survey; a day's mining, or until the hold is full; stopping it. */
+/** Its buttons: a day's mining, or until the hold is full; stopping it. */
 function wireSite(side: HTMLElement): void {
-  side.querySelector<HTMLButtonElement>("#site-survey")?.addEventListener("click", () => {
-    const g0 = game!, h = siteHere(g0);
-    if (!h || h.site.survey) return;
-    const r = surveyRoll(h.site, h.scan, crew, moraleDM(g0));
-    if (!r) return;
-    const dm = chainDM(r.effect);
-    const line = `${r.check}: ${r.ok ? `${h.site.name} prospected` : `${h.site.name} prospected poorly`}; its prospects ${prospectsWord(dm)} (${chainText(r.effect)}) for every day's mining there, and its tonnage and traces are known.`;
-    writeGame(addTask(g0, { label: `Prospecting ${h.site.name}, ${h.scan.belt}`, hours: r.hours, hud: true, log: `${g0.date} ${line}`,
-      prospect: { kind: "survey", at: g0.at, body: h.scan.body, site: h.site.id, effect: r.effect, who: r.who } }));
-  });
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-mine]")) b.addEventListener("click", () => {
     const g0 = game!, h = siteHere(g0);
     if (!h) return;
@@ -1385,8 +1376,11 @@ function beltLogHtml(g: GameState, belt: string): string {
   return `<h3>Log</h3>${out.length ? `<ol class="log belt-log">${out.map((l) => logLine(l, esc)).join("")}</ol><p class="note">Newest first; the full log is in Admin.</p>` : `<p class="note">Nothing yet at ${esc(belt)}.</p>`}`;
 }
 
-/** Where a belt's site is, to travel to. */
-const siteLoc = (belt: Body, s: Site): Location => { const p = sitePlace(belt, s); return { mode: "space", body: belt.key, x: p.x, y: p.y, rel: s.rel, rock: s.id }; };
+/** Where a belt's site is, to travel to: by its field (`scan`'s), or by the belt's own place for a scan from before fields. */
+const siteLoc = (belt: Body, s: Site, scan?: BeltScan): Location => {
+  const p = sitePlace(belt, s, scan?.arc);
+  return { mode: "space", body: belt.key, x: p.x, y: p.y, rel: s.rel, rock: s.id, ...(scan?.arc !== undefined ? { field: { arc: scan.arc, name: scan.belt } } : {}) };
+};
 
 /**
  * Set a course from where the ship is to `to`: Piloting's buttons, and a belt's sites on Sensors' Belt tab. Under way
@@ -1548,7 +1542,7 @@ function piloting(): () => void {
   const posAttrs = (to: Location) => to.rel ? ` data-rx="${to.rel.x}" data-ry="${to.rel.y}"`
     : to.mode === "space" && to.x !== undefined && to.y !== undefined ? ` data-x="${to.x}" data-y="${to.y}"` : "";
   /** Landing in the wilds: where, on the button (read back by the handler below). */
-  const placeAttrs = (to: Location) => `${to.rock ? ` data-rock="${esc(to.rock)}"` : ""}${to.site ? ` data-site="${to.site}"` : ""}${to.spot ? ` data-sx="${to.spot.x}" data-sy="${to.spot.y}" data-st="${to.spot.target}"${to.spot.base ? ` data-sb="1"` : ""}` : ""}`;
+  const placeAttrs = (to: Location) => `${to.rock ? ` data-rock="${esc(to.rock)}"` : ""}${to.field ? ` data-farc="${to.field.arc}" data-fname="${esc(to.field.name)}"` : ""}${to.site ? ` data-site="${to.site}"` : ""}${to.spot ? ` data-sx="${to.spot.x}" data-sy="${to.spot.y}" data-st="${to.spot.target}"${to.spot.base ? ` data-sb="1"` : ""}` : ""}`;
   /** A landing site marked on the Planet map (landing.ts), on a body of this system: land there. */
   const markHere = (): string => {
     const m = g.ship.mark;
@@ -1616,7 +1610,7 @@ function piloting(): () => void {
         ${scannedRow(b)}
       </dl>
       ${actions}
-      ${b.kind === "belt" ? beltPilotHtml(g, b, (s) => go(siteLoc(b, s), `Travel to ${esc(s.name)}`)) : ""}`;
+      ${b.kind === "belt" ? beltPilotHtml(g, b, (s) => go(siteLoc(b, s, beltScanOf(g, g.at, b.key)), `Travel to ${esc(s.name)}`), go(fieldLoc(b, fieldOf(g, b)), `Go to ${esc(fieldOf(g, b).name)}`)) : ""}`;
   };
 
   const portInfo = `
@@ -1771,7 +1765,9 @@ function piloting(): () => void {
         const rel = btn.dataset.rx !== undefined ? { x: Number(btn.dataset.rx), y: Number(btn.dataset.ry) } : null;
         const kept = rel ? bodies.find((b) => b.key === btn.dataset.body) : undefined;
         const fixed = btn.dataset.x !== undefined && btn.dataset.mode === "space" ? { x: Number(btn.dataset.x), y: Number(btn.dataset.y) } : null;
-        const to: Location = rel && kept ? { mode: "space", body: kept.key, x: kept.x + rel.x, y: kept.y + rel.y, rel, ...(btn.dataset.rock ? { rock: btn.dataset.rock } : {}) }
+        const field = btn.dataset.farc !== undefined ? { arc: Number(btn.dataset.farc), name: btn.dataset.fname ?? "" } : undefined;
+        const fAt = kept && field ? roundRing(kept, field.arc) : kept;
+        const to: Location = rel && kept && fAt ? { mode: "space", body: kept.key, x: fAt.x + rel.x, y: fAt.y + rel.y, rel, ...(btn.dataset.rock ? { rock: btn.dataset.rock } : {}), ...(field ? { field } : {}) }
           : fixed ? { mode: "space", body: btn.dataset.body!, ...fixed }
           : { mode: btn.dataset.mode as Location["mode"], body: btn.dataset.body!, ...(btn.dataset.site ? { site: btn.dataset.site as "shore" | "ice" | "spot" } : {}),
             ...(btn.dataset.sx ? { spot: { x: Number(btn.dataset.sx), y: Number(btn.dataset.sy), target: Number(btn.dataset.st) as LandingTarget, ...(btn.dataset.sb ? { base: true } : {}) } } : {}) };
@@ -1859,6 +1855,7 @@ function piloting(): () => void {
   });
   return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow, keep: `pilot|${g.at}`, areas: areasNow,
     sites: () => sitesOnMap(game!, bodies),
+    fields: () => fieldsOnMap(game!, bodies, game!.ship.trip ? null : shipPlace(game!.ship.loc, system, bodies)),
     contact: pilotContact ?? (g.ship.target?.at === g.at ? g.ship.target.id : null),
     courses: () => {
       const gNow = game!, tg = gNow.ship.target;
@@ -3317,8 +3314,10 @@ function gunnery(): () => void {
     try {
       const g = game!;
       if (g.ship.jump) return null;
-      const { system, names } = systemOfWorld(u, here, g.date, g.hour), b = planetHere(g, bodiesFor(system, names, here));
-      return b.kind === "belt" ? b : null;
+      const { system, names } = systemOfWorld(u, here, g.date, g.hour), bodies = bodiesFor(system, names, here), b = planetHere(g, bodies);
+      if (b.kind !== "belt") return null;
+      // Anywhere at it: its port, its field, a site, or elsewhere on its ring. Each belt has its own field and sites.
+      return b;
     } catch { return null; }
   };
   const drawTabs = () => {
@@ -3368,7 +3367,7 @@ function gunnery(): () => void {
     // The belt the ship is at: its sites and the work at the one she is by (filled by showSide).
     if (gunSheet === "belt") {
       const b = beltBody();
-      sheet.innerHTML = b ? `<div class="planet"><h3 class="top">${esc(b.name)}</h3><div class="belt-work"></div></div>` : `<p class="note">The ship is not at a belt.</p>`;
+      sheet.innerHTML = b ? `<div class="planet"><h3 class="top">${esc(beltNameOf(b))}</h3><div class="belt-work"></div></div>` : `<p class="note">The ship is not at a belt.</p>`;
     }
     // The world the ship is at, in detail (planetview.ts): its map drawn by the surface worker as soon as it is ready.
     if (gunSheet === "planet") {
@@ -3446,7 +3445,8 @@ function gunnery(): () => void {
   const inGame = () => !game!.ship.jump;
   /** The figures that move on their own (data-live spans), and the panel's last drawing with them taken out. */
   const LIVE = /(<span[^>]*data-live="[^"]*"[^>]*>)[^<]*(<\/span>)/g, LIVE_VALUE = /<span[^>]*data-live="([^"]*)"[^>]*>([^<]*)<\/span>/g;
-  const sideShape = { shape: "" }, lowShape = { shape: "" }, beltShape = { shape: "" };
+  // Nothing drawn yet: a shape no drawing has, so an empty one (the Belt tab's lower strip) still clears what is there.
+  const sideShape = { shape: "\0" }, lowShape = { shape: "\0" }, beltShape = { shape: "\0" };
   /**
    * A panel drawn again: in full when what it shows has changed, else only its moving figures (ranges, bearing) written
    * in place, so buttons, tooltips and focus survive and a click mid-update isn't lost. True if it was drawn in full.
@@ -3542,17 +3542,34 @@ function gunnery(): () => void {
       };
       // A belt (prospect.ts): the scan at the console on the right; its sites, to travel to, and the site the ship is at,
       // with its survey and mining, on the page (planetview.ts's .belt-work). One that isn't the main world has nothing else.
-      const beltHtml = belting && shown.kind === "belt" ? beltConsoleHtml(g, shown, kitOf(g, crew), Math.hypot(centre[0], centre[1]), crew, op ?? undefined) : "";
-      const work = belting && shown.kind === "belt" ? sheet.querySelector<HTMLElement>(".belt-work") : null;
-      const away = g.ship.trip || g.ship.loc.body !== shown.key;
-      if (work && writeLive(work, beltMainHtml(g, shown, (s) => courseButton(siteLoc(shown, s), `Travel to ${esc(s.name)}`, `data-flysite="${esc(s.id)}"`),
-        away ? courseButton({ mode: "orbit", body: shown.key }, `Travel to ${esc(shown.name)}`, `data-flybelt="1"`) : "",
-        siteHere(g)?.scan.body === shown.key ? siteHtmlNow(g) : ""), beltShape)) {
+      // The belt's field now (prospect.ts), and how far the ship is from it: the scan is made within reach of it.
+      const field = belting && shown.kind === "belt" ? fieldOf(g, shown) : null, fp = field ? fieldPlace(shown, field.arc) : null;
+      const fieldKm = fp ? Math.hypot(shown.x + centre[0] / AU_KM - fp.x, shown.y + centre[1] / AU_KM - fp.y) * AU_KM : 0;
+      const beltHtml = field ? beltConsoleHtml(g, shown, kitOf(g, crew), fieldKm, crew, op ?? undefined) : "";
+      const work = field ? sheet.querySelector<HTMLElement>(".belt-work") : null;
+      const away = !!g.ship.trip || fieldKm > 10_000, beltScan = beltScanOf(g, g.at, shown.key);
+      if (field && work && writeLive(work, beltMainHtml(g, shown, crew, (s) => courseButton(siteLoc(shown, s, beltScan), `Travel to ${esc(s.name)}`, `data-flysite="${esc(s.id)}"`),
+        away ? courseButton(fieldLoc(shown, field), `Travel to ${esc(field.name)}`, `data-flyfield="1"`) : "",
+        siteHere(g)?.scan.body === shown.key ? siteHtmlNow(g) : "", holdsShip(g) ? busyText(g) : null), beltShape)) {
         for (const b of work.querySelectorAll<HTMLButtonElement>("button[data-flysite]")) b.addEventListener("click", () => {
-          const s = beltScanOf(game!, game!.at, shown.key)?.sites.find((x) => x.id === b.dataset.flysite);
-          if (s) setCourse(siteLoc(shown, s));
+          const sc = beltScanOf(game!, game!.at, shown.key), s = sc?.sites.find((x) => x.id === b.dataset.flysite);
+          if (s) setCourse(siteLoc(shown, s, sc));
         });
-        work.querySelector<HTMLButtonElement>("button[data-flybelt]")?.addEventListener("click", () => setCourse({ mode: "orbit", body: shown.key }));
+        work.querySelector<HTMLButtonElement>("button[data-flyfield]")?.addEventListener("click", () => setCourse(fieldLoc(shown, fieldOf(game!, shown))));
+        // Prospecting for a new field (the user's, 10 December 2026): rolled now, where it lies by the Effect and where
+        // the ship is; found when the task is done, replacing the belt's field and its sites.
+        for (const b of work.querySelectorAll<HTMLButtonElement>("button[data-prospect]")) b.addEventListener("click", () => {
+          const g2 = game!, pace = b.dataset.prospect as Pace, f0 = fieldOf(g2, shown), name = beltNameOf(shown);
+          const r = prospectRoll(name, crew, moraleDM(g2), pace), sys = systemNow();
+          const ship = shipPlace(g2.ship.loc, sys.system, sys.bodies), belt = bodyByKey(sys.bodies, shown.key) ?? shown;
+          const arc = newFieldArc(r.effect, belt, ship), at = fieldPlace(belt, arc), n = f0.n + 1;
+          const fname = `${name} field ${n}`, au = Math.hypot(at.x - ship.x, at.y - ship.y);
+          const line = `${r.check}: ${r.ok ? `found ${fname}, ${au.toFixed(2)} AU from where the ship was, ${chainText(r.effect)} to its scan; ${f0.name} and its sites given up` : "no field worth working found"}.`;
+          const g3 = addTask(g2, { label: `${PACES[pace].label.replace("Prospect", "Prospecting")} ${name}`, hours: r.hours, hud: true, log: `${g2.date} ${line}`,
+            prospect: { kind: "field", at: g2.at, body: shown.key, ok: r.ok, arc, n, effect: r.effect, who: r.who } });
+          const k = g3.ship.busy?.tasks[g3.ship.busy.tasks.length - 1], ff = fastForwarding(g3);
+          writeGame(readSettings().fastManoeuvres && k && !g3.ship.trip && !g3.ship.jump && !ff.busy ? fastForwardTo(g3, k.startH + k.hours) : g3);
+        });
         wireSite(work);
       }
       const sideHtml = belting ? `<h2>Sensors</h2>${atStation("gunnery")}${beltHtml}${beltLogHtml(g, shown.name)}`
@@ -3560,14 +3577,14 @@ function gunnery(): () => void {
       if (writeLive(side, sideHtml, sideShape)) {
         // Scan a belt for deposits: the sites it finds along the belt, and the task chain DM its mining takes.
         side.querySelector<HTMLButtonElement>("#belt-scan")?.addEventListener("click", () => {
-          const g2 = game!, kit = kitOf(g2, crew), s = beltScanRoll(shown.name, crew, kit, moraleDM(g2), sensorOperator(crew));
-          const r = Math.hypot(shown.x, shown.y) || 1, along = { x: -shown.y / r, y: shown.x / r }, suite = kit.suite && kit.densitometer;
-          const sites = s.ok ? newSites(`${g2.at}|${shown.key}|${g2.date}|${Math.floor(Math.random() * 1e6)}`, along, suite, s.effect) : [];
+          const g2 = game!, kit = kitOf(g2, crew), f = fieldOf(g2, shown), s = beltScanRoll(f.name, crew, kit, moraleDM(g2), sensorOperator(crew), f.effect);
+          const suite = kit.suite && kit.densitometer;
+          const sites = s.ok ? newSites(`${g2.at}|${shown.key}|${g2.date}|${Math.floor(Math.random() * 1e6)}`, fieldPlace(shown, f.arc), suite, s.effect) : [];
           const prev = beltScanOf(g2, g2.at, shown.key), stands = !s.ok && scanHolds(prev, g2.date);
-          const line = `${s.check}: ${s.ok ? `${sites.length} sites along the belt, prospects ${prospectsWord(chainDM(s.effect))} (${chainText(s.effect)})${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
+          const line = `${s.check}: ${s.ok ? `${sites.length} sites round ${f.name}, prospects ${prospectsWord(chainDM(s.effect))} (${chainText(s.effect)})${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
             : stands ? `nothing more to be made of it: the scan of ${prev!.date} stands` : "nothing to be made of it"}.`;
-          const g3 = addTask(g2, { label: `Scanning ${shown.name}`, hours: s.minutes / 60, onTheWay: true, hud: true, log: `${g2.date} ${line}`,
-            prospect: { kind: "scan", scan: { at: g2.at, body: shown.key, belt: shown.name, date: g2.date, ok: s.ok, effect: s.effect, ...(suite ? { suite: true as const } : {}), sites } } });
+          const g3 = addTask(g2, { label: `Scanning ${f.name}`, hours: s.minutes / 60, onTheWay: true, hud: true, log: `${g2.date} ${line}`,
+            prospect: { kind: "scan", scan: { at: g2.at, body: shown.key, belt: f.name, date: g2.date, ok: s.ok, effect: s.effect, arc: f.arc, ...(suite ? { suite: true as const } : {}), sites } } });
           const mineT = g3.ship.busy?.tasks[g3.ship.busy.tasks.length - 1], ff = fastForwarding(g3);
           const quick = readSettings().fastManoeuvres && mineT && !g3.ship.trip && !g3.ship.jump && !ff.busy;
           writeGame(quick ? fastForwardTo(g3, mineT.startH + mineT.hours) : g3);
@@ -5762,7 +5779,14 @@ const encounterTick = () => {
   const met = resolveEncounters(game, now(game), universe, (g, hour, kind) => startFight(g, hour,
     kind === "hostile" ? { foe: hostileFor(universe!, hereOf(universe!, g), seededRandom(hour)) }
     : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g) }
-    : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g) } : {}));
+    : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g) } : {}),
+    // How far from the main world she is: the highport's DM counts only near it (encounters.ts NEAR_PORT_KM).
+    (g) => {
+      const { system, bodies } = nowSystem(g), t = g.ship.trip;
+      const at = t ? tripPosition(t, progress(t), system, bodies) : shipPlace(g.ship.loc, system, bodies);
+      const main = positionOf({ mode: "orbit", body: "main" }, system, bodies);
+      return Math.hypot(at.x - main.x, at.y - main.y) * AU_KM;
+    });
   if (!met) return;
   // An encounter that needs the captain stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).
   // One only logged (a sighting, a flare...) lets it run on.

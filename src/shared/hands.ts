@@ -50,7 +50,7 @@ export function handSearch(w: World, crew: readonly CrewMember[]) { return handS
 
 /** Everyone who could go, best first, each with their search. */
 export function handSearchers(w: World, crew: readonly CrewMember[]) {
-  return able(crew).map((m) => ({ m, ...handSearchBy(w, m) })).sort((a, b) => b.dm - a.dm);
+  return able(crew).map((m) => ({ m, ...handSearchBy(w, m) })).sort((a, b) => b.dm - a.dm || b.hand.level - a.hand.level);
 }
 
 /** "123-1107" as a day count, for comparing dates. */

@@ -1,19 +1,22 @@
 /**
  * Prospecting a belt (the user's design, 6 and 7 December 2026, built on the books where they speak):
  *
- * 1. A Detailed Scan of the belt (Core p67, Electronics (sensors), Routine (6+), INT or EDU; 1D hours, the user's, 9 December 2026: the book's
- *    1D x 10 minutes is for a world, and a belt is far bigger) finds
- *    1D+1 sites round the ship's stretch of it, places Piloting can fly to and hold at. It is the first check of a task
- *    chain (Core p63): its Effect gives the DM every day's mining at a site takes, unless a survey replaces it (the
- *    user's: the book gives it to the next check only, and so it was for a day, 7 December 2026, until mining stopped
- *    paying). A
- *    densitometer (Improved or Advanced sensors) gives DM+1; a mineral detection suite (High Guard, Spacecraft Options:
- *    it "determines types of minerals present and their quantities") DM+2 instead, and shows each site's tonnage and
- *    whether it has radioactive traces. The DMs are house rules: the books give the kit, not a number.
- * 2. A survey of a site (optional, once a site): Science (planetology) or Profession (belter), whichever the crew is
- *    better at, Average (8+), 1D hours, INT or EDU. Only offered when someone aboard has one of them: most crews
- *    don't, and the user wanted no DM-3 for them. Its Effect replaces the scan's, and it shows the site's tonnage and
- *    radioactive traces. Its DM goes on every day's mining at the site, better or worse.
+ * 1. A field (the user's, 10 December 2026): a place on the belt's ring worth working. Every belt has one to start
+ *    with (bodies.ts startFieldArc: a main-world belt's 0.15 to 0.35 AU round from its port, any other belt's at its
+ *    own place). Once its sites are worked out, or not liked, prospecting finds the next, which replaces it and its
+ *    sites: Science (planetology) or Profession (belter), whichever the crew is better at, untrained DM-3, Average
+ *    (8+), INT or EDU, 1D x 10 hours (house rule: the books give no time; Core p62's Timeframes put a search between
+ *    repairing a ship and combing a city), quicker or slower a step at DM-2 or DM+2 (Core p62). Its Effect sets how
+ *    near the ship the field lies (fieldReach), and gives the field's scan its DM (a task chain, Core p63).
+ * 2. A Detailed Scan of the field (Core p67, Electronics (sensors), Routine (6+), INT or EDU; 1D hours, the user's, 9
+ *    December 2026: the book's 1D x 10 minutes is for a world, and a belt is far bigger), once a field (again only
+ *    after a failure), finds 1D+1 sites round it, places Piloting can fly to and hold at. Its Effect gives the DM every
+ *    day's mining at a site takes (the user's: the book gives it to the next check only, and so it was for a day, 7
+ *    December 2026, until mining stopped paying). A densitometer (Improved or Advanced sensors) gives DM+1; a mineral
+ *    detection suite (High Guard, Spacecraft Options: it "determines types of minerals present and their quantities")
+ *    DM+2 instead, and shows each site's tonnage and whether it has radioactive traces. The DMs are house rules: the
+ *    books give the kit, not a number. (A survey of each site came between the scan and the mining until 10 December
+ *    2026: sites surveyed then keep its Effect.)
  * 3. Mining, a day at a time (the book's figures are per day; its 1D hours is setting the drones going):
  *    - Mining drones (Core p158; High Guard 2022: 5D tons a day a set of five): Electronics (remote ops), Routine
  *      (6+), DEX (Core p67, "Using a Mining Drone to Excavate an Asteroid"). Each drone working digs 1D.
@@ -29,25 +32,25 @@
  *    (ShipState.keepCommon, the user's), and so is the Uncommon Ore if they choose (ShipState.leaveUncommon, the user's,
  *    9 December 2026; kept by default): the hold takes the rest, as trade goods paid nothing, sold at the book's prices.
  *
- * A site lasts 28 days from the scan, or until a new scan of the belt replaces it, or until it is mined out: it
- * holds 1D x 50 tons. The first day's mining shows whether it has radioactive traces; its tonnage, unless surveyed
- * or seen by the suite, shows when it runs dry.
+ * A site lasts until it is mined out, or until a new field replaces its own (the user's, 10 December 2026: they lasted
+ * 28 days before): it holds 1D x 50 tons. The first day's mining shows whether it has radioactive traces; its tonnage,
+ * unless seen by the suite, shows when it runs dry.
  */
 import type { CrewMember } from "./crew";
 import type { Fault } from "./upkeep";
 import type { GameState, ShipState, Lot, Task } from "./game";
 import { addDays } from "./game";
-import { dayOf } from "./universe";
-import { bestHand, handOf, nobody, handDMs, skillOf, UNTRAINED, type DM, type Hand, type Way } from "./skills";
+
+import { bestHand, byHand, handOf, nobody, handDMs, type DM, type Hand, type Way } from "./skills";
+import { startFieldArc, type Body } from "./bodies";
+import { roundRing, type Location } from "./travel";
 import { check, describeCheck, d6, dice, spanD, hoursText } from "./rules";
 import { AU_KM } from "@planethex/gen/jump";
 
-export const BELT_SCAN_TARGET = 6, SURVEY_TARGET = 8, DRONE_TARGET = 6, DRILL_TARGET = 8, CLOSE_TARGET = 6;
-/** How long a belt scan's sites last (the user's): as long as a world's scan holds. */
-export const SITE_DAYS = 28;
+export const BELT_SCAN_TARGET = 6, FIELD_TARGET = 8, DRONE_TARGET = 6, DRILL_TARGET = 8, CLOSE_TARGET = 6;
 /** A drone lost, replaced at a starport (a set of five is MCr1). */
 export const DRONE_PRICE = 200_000;
-/** Near enough to a belt's place to scan it, km: its sites are found within this of it. */
+/** Near enough to a field to scan it, km: its sites are found within this of it. */
 export const BELT_REACH_KM = 5_000_000;
 /** The ores, by their d66 on the Trade Goods table (Core p244). */
 export const ORE = { common: 16, uncommon: 53, crystals: 31, radioactives: 45 } as const;
@@ -86,7 +89,38 @@ export interface BeltScan {
   effect: number;
   /** Made with a mineral detection suite: tonnage and traces shown. */
   suite?: true;
+  /** The field it was made at, radians round the ring from the belt's place (Location.field); missing, the belt's place. */
+  arc?: number;
   sites: Site[];
+}
+
+/** A belt's field found by prospecting: where on the ring (Location.field), its number, and the prospecting's Effect. */
+export interface BeltField { at: string; body: string; arc: number; n: number; date: string; effect: number; who: string }
+
+/** The belt as its fields are named: a main world's is "<world> Belt". */
+export const beltNameOf = (belt: Body): string => belt.main ? `${belt.name} Belt` : belt.name;
+
+/** A belt's field now: the last prospecting found, else its first (bodies.ts startFieldArc). */
+export interface FieldNow { arc: number; n: number; name: string; effect?: number; date?: string; who?: string }
+export function fieldOf(g: GameState, belt: Body): FieldNow {
+  const f = (g.ship.fields ?? []).find((x) => x.at === g.at && x.body === belt.key), n = f?.n ?? 1;
+  const name = `${beltNameOf(belt)} field${n > 1 ? ` ${n}` : ""}`;
+  return f ? { arc: f.arc, n, name, effect: f.effect, date: f.date, who: f.who } : { arc: startFieldArc(belt), n, name };
+}
+
+/** Where a field is now, AU. */
+export const fieldPlace = (belt: Body, arc: number) => roundRing(belt, arc);
+
+/** Out at a field, for Piloting to fly to. */
+export function fieldLoc(belt: Body, f: FieldNow): Location {
+  const p = fieldPlace(belt, f.arc);
+  return { mode: "space", body: belt.key, x: p.x, y: p.y, rel: { x: 0, y: 0 }, field: { arc: f.arc, name: f.name } };
+}
+
+/** The scan of a field, if it has had one (a scan made elsewhere on the belt, before fields, isn't its). */
+export function fieldScan(g: GameState, belt: Body, f: FieldNow): BeltScan | undefined {
+  const s = beltScanOf(g, g.at, belt.key);
+  return s && Math.abs((s.arc ?? 0) - f.arc) < 1e-9 ? s : undefined;
 }
 
 /** What the ship has to prospect with. */
@@ -132,10 +166,8 @@ export function chainText(effect: number): string {
 /** Whether a site has been mined a day already, so the chain's DM is spent (sites mined before the flag count by their tons). */
 export const siteWorked = (site: Site): boolean => site.worked ?? site.mined > 0;
 
-/** The date a scan's sites go stale. */
-export const scanUntil = (scan: BeltScan): string => addDays(scan.date, SITE_DAYS);
-/** Whether a belt scan holds: it succeeded and is under 28 days old. */
-export const scanHolds = (scan: BeltScan | undefined, today: string): boolean => !!scan && scan.ok && dayOf(today) <= dayOf(scanUntil(scan));
+/** Whether a belt scan holds: it succeeded (its sites last until mined out, or a new field replaces them). */
+export const scanHolds = (scan: BeltScan | undefined, _today?: string): boolean => !!scan && scan.ok;
 
 /** The last scan of a belt. */
 export function beltScanOf(g: GameState, at: string, body: string): BeltScan | undefined {
@@ -158,8 +190,11 @@ export const siteLeft = (s: Site): number => Math.max(0, Math.round((s.tons - s.
 
 export interface BeltScanRoll { ok: boolean; effect: number; check: string; minutes: number; who: string }
 
-/** Who scans a belt for sites, and the check's DMs: the operator's, the sensors and their kit, the crew's pay. */
-export function scanDMs(crew: readonly CrewMember[], kit: Kit, crewDM: number, op?: CrewMember): { who: string; dms: DM[] } {
+/**
+ * Who scans a field for sites, and the check's DMs: the operator's, the sensors and their kit, the prospecting that
+ * found the field (its Effect, a task chain: Core p63; none for a belt's first field), the crew's pay.
+ */
+export function scanDMs(crew: readonly CrewMember[], kit: Kit, crewDM: number, op?: CrewMember, found?: number): { who: string; dms: DM[] } {
   const hand: Hand = op ? bestHand([op], { skill: "Electronics", spec: "sensors", stats: ["INT", "EDU"] })
     : bestHand(crew, { skill: "Electronics", spec: "sensors", stats: ["INT", "EDU"] });
   return { who: hand.name, dms: [
@@ -167,32 +202,38 @@ export function scanDMs(crew: readonly CrewMember[], kit: Kit, crewDM: number, o
     { label: "sensors", dm: kit.sensorDM },
     { label: kit.suite ? "mineral detection suite" : "densitometer", dm: kit.suite && kit.densitometer ? 2 : kit.densitometer ? 1 : 0 },
     { label: "damaged sensors", dm: kit.damagedSensors ? -1 : 0 },
+    { label: "the prospecting", dm: found === undefined ? 0 : chainDM(found) },
     { label: "crew unpaid", dm: crewDM },
   ] };
 }
 
-export function beltScanRoll(belt: string, crew: readonly CrewMember[], kit: Kit, crewDM: number, op?: CrewMember): BeltScanRoll {
-  const { who, dms } = scanDMs(crew, kit, crewDM, op);
+export function beltScanRoll(belt: string, crew: readonly CrewMember[], kit: Kit, crewDM: number, op?: CrewMember, found?: number): BeltScanRoll {
+  const { who, dms } = scanDMs(crew, kit, crewDM, op, found);
   const c = check(`Scan of ${belt} for sites (${who})`, BELT_SCAN_TARGET, dms);
   return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 60, who };
 }
 
+/** How far along the belt a scan's sites lie from its place, km, both ways. */
+export const SITE_KM = { min: 400_000, max: 3_000_000 };
+
 /**
- * The sites a scan finds: 1D+1, each a few hundred thousand to three million km along the belt from its place, 1D x 50
- * tons, radioactive traces on 1 or 2 on 1D. `along`: the belt's direction at its place (a unit vector, AU).
+ * The sites a scan finds: 1D+1, each SITE_KM along the belt from its field, on the belt's own curve, 1D x 50 tons, radioactive traces on 1 or 2 on 1D. `place`: the
+ * belt's place (AU from the star).
  * The scan's Effect counts too (the user's, 9 December 2026): a site more at Effect 4+; each site's tons x (1 +
  * Effect/13.5); and traces on 1D of 2 + Effect/7 or less (rounded down), at most 5. (First tons x (1 + Effect/6) and
  * traces on 2 + Effect/3: too high, the user said, what Effect 4 gave should come at Effect 9.)
  */
-export function newSites(id: string, along: { x: number; y: number }, suite: boolean, effect = 0, r: () => number = Math.random): Site[] {
+export function newSites(id: string, place: { x: number; y: number }, suite: boolean, effect = 0, r: () => number = Math.random): Site[] {
   const d = () => 1 + Math.floor(r() * 6);
   const e = Math.max(0, effect), bigger = 1 + e / 13.5, traces = Math.min(5, 2 + Math.floor(e / 7));
   const n = d() + 1 + (e >= 4 ? 1 : 0), out: Site[] = [];
-  const out0 = { x: along.y, y: -along.x };
+  const span = SITE_KM, radius = Math.hypot(place.x, place.y) || 1;
+  const outward = { x: place.x / radius, y: place.y / radius };
   for (let k = 0; k < n; k++) {
-    // Spread along the belt, both ways, and a little in or out of it.
-    const side = k % 2 === 0 ? 1 : -1, km = (400_000 + r() * 2_600_000) * side, off = (r() - 0.5) * 300_000;
-    const rel = { x: (along.x * km + out0.x * off) / AU_KM, y: (along.y * km + out0.y * off) / AU_KM };
+    // Spread along the belt, both ways, round its curve, and a little in or out of it.
+    const side = k % 2 === 0 ? 1 : -1, km = (span.min + r() * (span.max - span.min)) * side, off = (r() - 0.5) * 300_000;
+    const a = km / (radius * AU_KM), c = Math.cos(a), s = Math.sin(a);
+    const rel = { x: place.x * c - place.y * s - place.x + outward.x * off / AU_KM, y: place.x * s + place.y * c - place.y + outward.y * off / AU_KM };
     const radio = d() <= traces;
     out.push({ id: `${id}|${k}`, name: `Site ${String.fromCharCode(65 + k)}`, rel, tons: Math.round(d() * 50 * bigger), mined: 0, radio,
       ...(suite ? { seenTons: true as const, seenRadio: true as const } : {}) });
@@ -200,28 +241,44 @@ export function newSites(id: string, along: { x: number; y: number }, suite: boo
   return out;
 }
 
-/* The survey -------------------------------------------------------------------------------------------------------- */
+/* Prospecting for a field ------------------------------------------------------------------------------------------- */
 
-/** Who would survey a site: the crew's best at Science (planetology) or Profession (belter); null if nobody has either. */
-export function surveyor(crew: readonly CrewMember[]): Hand | null {
-  const ways: Way[] = [{ skill: "Science", spec: "planetology", stats: ["INT", "EDU"] }, { skill: "Profession", spec: "belter", stats: ["INT", "EDU"] }];
-  // Only someone with one of the skills: Jack-of-all-Trades alone doesn't make a surveyor.
-  const able = crew.filter((m) => ways.some((w) => skillOf(m, w.skill, w.spec) > UNTRAINED));
-  return able.length ? bestHand(able, ways) : null;
+/** How fast to prospect (Core p62, Going Faster or Slower): a step quicker at DM-2, or slower at DM+2. */
+export type Pace = "quick" | "normal" | "careful";
+export const PACES: Record<Pace, { hours: number; dm: number; label: string; time: string }> = {
+  quick: { hours: 4, dm: -2, label: "Prospect quickly", time: "1D × 4 hours" },
+  normal: { hours: 10, dm: 0, label: "Prospect", time: "1D × 10 hours" },
+  careful: { hours: 24, dm: 2, label: "Prospect carefully", time: "1D days" },
+};
+
+const PROSPECTING: Way[] = [{ skill: "Science", spec: "planetology", stats: ["INT", "EDU"] }, { skill: "Profession", spec: "belter", stats: ["INT", "EDU"] }];
+
+/** Who prospects for a field, and the check's DMs: the best aboard at either skill (untrained DM-3), the pace, the crew's pay. */
+export function prospectDMs(crew: readonly CrewMember[], crewDM: number, pace: Pace): { who: string; dms: DM[] } {
+  const hand = bestHand(crew, PROSPECTING);
+  return { who: hand.name, dms: [...handDMs(hand), { label: pace === "quick" ? "quickly" : "carefully", dm: PACES[pace].dm }, { label: "crew unpaid", dm: crewDM }] };
 }
 
-/** Who would prospect a site, and the check's DMs; null if nobody aboard has the skill. */
-export function surveyDMs(crew: readonly CrewMember[], scan: BeltScan, crewDM: number): { who: string; dms: DM[] } | null {
-  const hand = surveyor(crew);
-  // The task chain (Core p63): the scan's Effect gives the prospecting its DM, as prospecting's gives the mining its own.
-  return hand ? { who: hand.name, dms: [...handDMs(hand), { label: "the scan", dm: chainDM(scan.effect) }, { label: "crew unpaid", dm: crewDM }] } : null;
+export function prospectRoll(belt: string, crew: readonly CrewMember[], crewDM: number, pace: Pace): { ok: boolean; effect: number; check: string; hours: number; who: string } {
+  const { who, dms } = prospectDMs(crew, crewDM, pace);
+  const c = check(`Prospecting ${belt} for a new field (${who})`, FIELD_TARGET, dms);
+  // Whole dice (1D x 10 hours is 10 to 60): a spread from nothing would make it quicker than the user wanted.
+  return { ok: c.success, effect: c.effect, check: describeCheck(c), hours: d6() * PACES[pace].hours, who };
 }
 
-export function surveyRoll(site: Site, scan: BeltScan, crew: readonly CrewMember[], crewDM: number): { ok: boolean; effect: number; check: string; hours: number; who: string } | null {
-  const hand = surveyor(crew);
-  if (!hand) return null;
-  const c = check(`Prospecting ${site.name}, ${scan.belt} (${hand.name})`, SURVEY_TARGET, surveyDMs(crew, scan, crewDM)!.dms);
-  return { ok: c.success, effect: c.effect, check: describeCheck(c), hours: spanD(1), who: hand.name };
+/**
+ * How near the ship a new field lies, round the ring, by the prospecting's Effect (the user's, 10 December 2026): AU,
+ * or null for anywhere on the ring.
+ */
+export const fieldReach = (effect: number): number | null => effect >= 6 ? 0.05 : effect >= 4 ? 0.2 : effect >= 2 ? 0.5 : null;
+
+/** Where the new field lies, radians round the ring from the belt's place: `ship`, where the ship is (AU from the star). */
+export function newFieldArc(effect: number, belt: { x: number; y: number }, ship: { x: number; y: number }, r: () => number = Math.random): number {
+  const radius = Math.hypot(belt.x, belt.y) || 1, reach = fieldReach(effect);
+  const shipArc = Math.atan2(ship.y, ship.x) - Math.atan2(belt.y, belt.x);
+  // Not on top of the ship: a tenth of the reach at least.
+  const a = reach === null ? r() * Math.PI * 2 : shipArc + (r() < 0.5 ? -1 : 1) * (0.1 + 0.9 * r()) * reach / radius;
+  return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
 /* Mining ------------------------------------------------------------------------------------------------------------ */
@@ -255,7 +312,7 @@ export function mineDMs(crew: readonly CrewMember[], scan: BeltScan, site: Site,
   const gunnery: Way = { skill: "Gunner", spec: "turret", stats: ["DEX"] };
   const hand = tool === "drones" ? bestHand(crew, { skill: "Electronics", spec: "remote ops", stats: ["DEX"] })
     : nth === 0 ? bestHand(crew, gunnery)
-    : crew.filter((m) => !m.refusing).map((m) => handOf(m, gunnery)).sort((a, b) => b.dm - a.dm)[nth] ?? nobody("Gunner");
+    : crew.filter((m) => !m.refusing).map((m) => handOf(m, gunnery)).sort(byHand)[nth] ?? nobody("Gunner");
   return { who: hand.name, dms: [...handDMs(hand), { label: site.survey ? "the prospecting" : "the scan", dm: siteDM(scan, site) }, { label: "crew unpaid", dm: crewDM }] };
 }
 
@@ -320,9 +377,8 @@ export function planMining(o: {
   pilot: (extra: DM[]) => { ok: boolean; effect: number; text: string };
 }): MineResult {
   const { g, crew, scan, site, kit, crewDM } = o;
-  // The task chain (Core p63): the scan's DM, or the survey's in its place, on every day's mining there (the user's):
+  // The task chain (Core p63): the scan's DM, or an old survey's in its place, on every day's mining there (the user's):
   // mineDMs.
-  const until = dayOf(scanUntil(scan));
   let left = siteLeft(site), room = Math.round(o.room * 10) / 10, closed = o.closed, lost = kit.dronesLost;
   const hurt = new Set(kit.drills.filter((d) => d.faulty).map((d) => d.mount));
   const days: MineDay[] = [];
@@ -330,7 +386,6 @@ export function planMining(o: {
   let why = "";
   for (let i = 0; i < o.days; i++) {
     const from = 24 * i, endH = 24 * (i + 1), date = addDays(g.date, Math.floor((g.hour + endH) / 24));
-    if (i > 0 && dayOf(addDays(g.date, Math.floor((g.hour + 24 * i) / 24))) > until) { why = `the scan's sites went stale on ${scanUntil(scan)}`; break; }
     const day: MineDay = { from, h: endH, date, tons: {}, lines: [], work: { drones: Math.max(0, kit.droneSets * 5 - lost), drills: 0 } };
     // A mishap (Effect -6 or worse) comes at a random hour of the day, a graze closing in as she closes: the work up to
     // then counts, then it stops. Held until the day's end is known: the hold full or the rock dry first, it never comes.
@@ -458,6 +513,9 @@ export function replaceDrones(g: GameState): GameState | null {
 /** What a prospecting task carries, to be put on the ship when it is done (game.ts). */
 export type ProspectTask =
   | { kind: "scan"; scan: BeltScan }
+  /** Prospecting for a new field: where it lies, if found. */
+  | { kind: "field"; at: string; body: string; ok: boolean; arc: number; n: number; effect: number; who: string }
+  /** A site's survey, in a save from before 10 December 2026. */
   | { kind: "survey"; at: string; body: string; site: string; effect: number; who: string }
   | ({ kind: "mine" } & MineResult);
 
@@ -480,7 +538,7 @@ function stow(hold: Lot[], tons: Record<number, number>, at: string, belt: strin
 export function prospectAfter(ship: ShipState, done: readonly Task[], date: string, at: string, hullPoints: number): { ship: Partial<ShipState>; log: string[]; hud: string[] } | null {
   const tasks = done.filter((k) => k.prospect);
   if (!tasks.length) return null;
-  let belts = [...(ship.belts ?? [])], hold = ship.hold, condition = ship.condition, faults = [...(ship.faults ?? [])];
+  let belts = [...(ship.belts ?? [])], fields = [...(ship.fields ?? [])], hold = ship.hold, condition = ship.condition, faults = [...(ship.faults ?? [])];
   let lost = ship.dronesLost ?? 0, loc = ship.loc;
   const log: string[] = [], hud: string[] = [];
   const withSite = (a: string, body: string, id: string, f: (s: Site) => Site) => {
@@ -492,6 +550,13 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
       const prev = belts.find((s) => s.at === p.scan.at && s.body === p.scan.body);
       if (!p.scan.ok && prev && scanHolds(prev, date)) continue;
       belts = [p.scan, ...belts.filter((s) => s !== prev)].slice(0, 60);
+    } else if (p.kind === "field") {
+      // A new field: it replaces the belt's last, and that field's sites go with it (the user's, 10 December 2026). A
+      // ship holding at one of them is left where she was, in open space.
+      if (!p.ok) continue;
+      fields = [{ at: p.at, body: p.body, arc: p.arc, n: p.n, date, effect: p.effect, who: p.who }, ...fields.filter((f) => !(f.at === p.at && f.body === p.body))].slice(0, 60);
+      belts = belts.filter((s) => !(s.at === p.at && s.body === p.body));
+      if (at === p.at && loc.rock && loc.body === p.body) { const { rock: _r, closed: _c, ...rest } = loc; loc = rest; }
     } else if (p.kind === "survey") {
       withSite(p.at, p.body, p.site, (s) => ({ ...s, survey: { effect: p.effect, date, who: p.who }, seenTons: true, seenRadio: true, worked: false }));
     } else {
@@ -536,10 +601,10 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
       if (lost > (ship.dronesLost ?? 0)) hud.push("A mining drone was lost: replace it at a starport.");
     }
   }
-  return { ship: { belts, hold, condition, faults, loc, ...(lost ? { dronesLost: lost } : {}) }, log: log.reverse(), hud };
+  return { ship: { belts, fields, hold, condition, faults, loc, ...(lost ? { dronesLost: lost } : {}) }, log: log.reverse(), hud };
 }
 
-/** The site's prospects in words, for its panel (no DMs: the user's, 7 December 2026): the survey's, else the scan's. */
+/** The site's prospects in words, for its panel (no DMs: the user's, 7 December 2026): the scan's, or an old survey's. */
 export function prospectsText(scan: BeltScan, site: Site): string {
-  return `Prospects ${prospectsWord(siteDM(scan, site))}, from ${site.survey ? "prospecting" : "the scan"}: ${chainText(siteEffect(scan, site))}`;
+  return `Prospects ${prospectsWord(siteDM(scan, site))}, from ${site.survey ? "its survey" : "the scan"}: ${chainText(siteEffect(scan, site))}`;
 }

@@ -47,6 +47,8 @@ export interface SystemViewOptions {
   areas?: () => { x: number; y: number; km: number; patches: number; covered: number[]; colour: string; label: string }[];
   /** Prospecting sites a belt's scan found (prospect.ts), asked every frame: where (AU), what to call them, the one the ship is at. */
   sites?: () => { x: number; y: number; label: string; here: boolean }[];
+  /** Each belt's field (prospect.ts), a hollow square named beside it; `belt`, its belt's key. */
+  fields?: () => { x: number; y: number; label: string; here: boolean; belt: string }[];
 }
 
 /** The view kept between drawings of a map (SystemViewOptions.keep). */
@@ -420,6 +422,7 @@ export function mountSystemView(
       const [sx, sy] = project(0, 0), ct = Math.cos(view.tilt);
       ctx.font = "italic 11px Segoe UI, sans-serif";
       for (const b of bodies) {
+        // A main-world belt's ring is named by the main world.
         if (b.kind !== "belt" || b.main) continue;
         const r = b.orbit.au * view.scale;
         if (r < 40) continue;
@@ -458,13 +461,24 @@ export function mountSystemView(
       }
     }
 
-    // A belt's place (where a ship going to it holds), and the prospecting sites found along it: small rings.
-    {
-      for (const b of bodies) {
-        if (b.kind !== "belt" || b.main || b.orbit.au * view.scale < 40 || !visible(b)) continue;
-        const [x, y] = project(b.x, b.y);
-        ctx.strokeStyle = b === selected ? "rgba(232,236,245,0.95)" : "rgba(190,198,214,0.6)"; ctx.lineWidth = b === selected ? 2 : 1;
-        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1;
+    // Each belt's field (where it is scanned for sites: prospect.ts), a small hollow square named beside it (the
+    // user's, 10 December 2026), and the prospecting sites found round it, diamonds.
+    if (opts.fields) {
+      ctx.font = "italic 11px Segoe UI, sans-serif";
+      for (const f of opts.fields()) {
+        const b = bodies.find((x) => x.key === f.belt);
+        if (!b || b.orbit.au * view.scale < 40) continue;
+        const [x, y] = project(f.x, f.y);
+        if (x < -20 || y < -20 || x > w + 20 || y > h + 20) continue;
+        const on = b === selected || f.here;
+        ctx.strokeStyle = on ? "rgba(232,236,245,0.95)" : "rgba(190,198,214,0.75)"; ctx.lineWidth = on ? 2 : 1.2;
+        ctx.strokeRect(x - 4, y - 4, 8, 8); ctx.lineWidth = 1;
+        const lw = ctx.measureText(f.label).width, lx = x + 8, ly = y + 4;
+        if (!hits(lx, ly - 9, lx + lw, ly + 3)) {
+          boxes.push({ x0: lx, y0: ly - 9, x1: lx + lw, y1: ly + 3 });
+          taken.push({ x: lx, y: ly, w: lw, more: 0 });
+          ctx.fillStyle = "rgba(190,198,214,0.8)"; ctx.fillText(f.label, lx, ly);
+        }
       }
     }
     if (opts.sites) {

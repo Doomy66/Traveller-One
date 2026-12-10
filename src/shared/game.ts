@@ -450,6 +450,8 @@ export interface ShipState {
   paidShares?: Record<string, number>;
   /** Belts scanned for prospecting (prospect.ts): the last scan of each, and the sites it found. */
   belts?: import("./prospect").BeltScan[];
+  /** Belt fields found by prospecting (prospect.ts): each belt's latest, in place of its first. */
+  fields?: import("./prospect").BeltField[];
   /** Mining drones lost (prospect.ts), until replaced at a starport. */
   dronesLost?: number;
   /** Ship shares each crew member has spent on a ship (pooled when it was paid off, sold or repossessed), by member (funds.ts). */

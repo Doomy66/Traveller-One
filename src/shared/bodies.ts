@@ -50,6 +50,20 @@ export function unit(s: string): number {
   return (h >>> 0) / 4294967296;
 }
 
+/** How far round a main-world belt from its port its first field lies, AU: 0.15 to 0.35, by the world's seed. */
+export const FIELD_AU = { min: 0.15, max: 0.35 };
+
+/**
+ * Where a belt's first field lies (prospect.ts), radians round its ring from the belt's own place: at a main-world
+ * belt FIELD_AU from the port, one way or the other, by the world's seed; at any other belt, its own place.
+ */
+export function startFieldArc(belt: Body): number {
+  if (!belt.main) return 0;
+  const seed = belt.seed ?? belt.key, r = Math.hypot(belt.x, belt.y) || 1;
+  const arc = FIELD_AU.min + unit(`${seed}:field`) * (FIELD_AU.max - FIELD_AU.min);
+  return (unit(`${seed}:field-side`) < 0.5 ? -1 : 1) * arc / r;
+}
+
 /** A station round the main world: the highport, a naval base or a scout base. */
 export const isStation = (b: Body): boolean => b.kind === "highport" || b.kind === "naval" || b.kind === "scout";
 

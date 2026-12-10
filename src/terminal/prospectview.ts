@@ -1,6 +1,7 @@
 /**
- * Prospecting on the terminal (prospect.ts): on Sensors' Belt tab, the belt's scan, its sites to travel to, and the
- * site the ship is holding at, with its survey and mining; on Piloting, the sites on the map, to travel to.
+ * Prospecting on the terminal (prospect.ts): on Sensors' Belt tab, the belt's field, prospecting for a new one, the
+ * field's scan, its sites to travel to, and the site the ship is holding at, with its mining; on Piloting, the fields
+ * and sites on the map, to travel to.
  */
 import type { Body } from "../shared/bodies";
 import type { CrewMember } from "../shared/crew";
@@ -12,11 +13,12 @@ import { hullLost } from "../shared/upkeep";
 import { runningSoftware } from "../shared/software";
 import { moraleDM } from "../shared/payroll";
 import { pilotDMs } from "../shared/piloting";
+import { AU_KM } from "@planethex/gen/jump";
 import type { DM } from "../shared/skills";
 import {
-  beltScanOf, scanHolds, scanUntil, chainDM, prospectsWord, siteLeft, siteHere, surveyor, mineBlock, prospectsText, siteDM, siteEffect, chainText, miningLabel,
-  scanDMs, surveyDMs, mineDMs, CHAIN_MAX, BELT_REACH_KM, BELT_SCAN_TARGET, SURVEY_TARGET, DRONE_TARGET, DRILL_TARGET, CLOSE_TARGET, DRONE_PRICE,
-  type Kit, type BeltScan, type Site,
+  beltScanOf, scanHolds, prospectsWord, siteLeft, siteHere, mineBlock, prospectsText, siteDM, siteEffect, chainText, miningLabel,
+  scanDMs, mineDMs, prospectDMs, fieldOf, fieldPlace, fieldScan, BELT_REACH_KM, BELT_SCAN_TARGET, FIELD_TARGET, DRONE_TARGET, DRILL_TARGET, CLOSE_TARGET, DRONE_PRICE, PACES,
+  type Kit, type BeltScan, type Site, type FieldNow, type Pace,
 } from "../shared/prospect";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -63,8 +65,16 @@ export function kitText(k: Kit): string {
   ].filter(Boolean).join(", ") || "no mining drones or laser drill";
 }
 
-/** Where a site is now, AU: the belt's place and the site's offset from it. */
-export const sitePlace = (belt: Body, s: Site) => ({ x: belt.x + s.rel.x, y: belt.y + s.rel.y });
+/** Where a site is now, AU: its field's place (`arc` round the ring from the belt's) and the site's offset from it. */
+export const sitePlace = (belt: Body, s: Site, arc = 0) => { const f = fieldPlace(belt, arc); return { x: f.x + s.rel.x, y: f.y + s.rel.y }; };
+
+/** Each belt's field now, for the Piloting map: a hollow square, named; `here`, the ship is at it. */
+export function fieldsOnMap(g: GameState, bodies: readonly Body[], shipAt: { x: number; y: number } | null): { x: number; y: number; label: string; here: boolean; belt: string }[] {
+  return bodies.filter((b) => b.kind === "belt").map((b) => {
+    const f = fieldOf(g, b), p = fieldPlace(b, f.arc);
+    return { ...p, label: f.name, belt: b.key, here: !!shipAt && Math.hypot(shipAt.x - p.x, shipAt.y - p.y) * AU_KM < 10_000 };
+  });
+}
 
 /** The sites of this system's belts whose scans hold, for the Piloting map. */
 export function sitesOnMap(g: GameState, bodies: readonly Body[]): { x: number; y: number; label: string; here: boolean }[] {
@@ -74,59 +84,75 @@ export function sitesOnMap(g: GameState, bodies: readonly Body[]): { x: number; 
     const belt = bodies.find((b) => b.key === scan.body);
     if (!belt) continue;
     for (const s of scan.sites) {
-      const p = sitePlace(belt, s);
+      const p = sitePlace(belt, s, scan.arc);
       out.push({ ...p, label: `${s.name}${siteLeft(s) <= 0 ? " (mined out)" : ""}`, here: !g.ship.trip && g.ship.loc.rock === s.id });
     }
   }
   return out;
 }
 
-/** What is known of a site, in a few words: tonnage and traces where known, how much is mined, the survey's prospects (`survey`). */
-export function siteText(s: Site, survey = true): string {
+/** What is known of a site, in a few words: tonnage and traces where known, how much is mined. */
+export function siteText(s: Site): string {
   return [
     s.seenTons ? (siteLeft(s) > 0 ? `${t1(siteLeft(s))} of ${s.tons} t left` : "mined out") : s.mined > 0 ? `${t1(s.mined)} t mined, size unknown` : "size unknown",
     s.seenRadio ? (s.radio ? "radioactive traces" : "no radioactive traces") : "traces unknown",
-    s.survey && survey ? `prospected: ${prospectsWord(chainDM(s.survey.effect))}` : "",
-  ].filter(Boolean).join(", ");
+  ].join(", ");
 }
 
-/** Why a belt can't be scanned for deposits now, or null. */
-export function beltScanBlock(g: GameState, km: number): string | null {
+/** Why a field can't be scanned for sites now, or null: `km`, how far the ship is from it. */
+export function beltScanBlock(g: GameState, km: number, field: FieldNow, scanned: BeltScan | undefined): string | null {
   if (g.ship.jump) return "In Jump Space";
   if (g.ship.trip) return "Under way";
+  if (scanned?.ok) return `${field.name} has been scanned: prospect for a new field for more sites`;
   if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "Out in space";
-  if (km > BELT_REACH_KM) return `Too far: within ${(BELT_REACH_KM / 1_000_000).toLocaleString()} million km of the belt's place (Piloting: go to it)`;
+  if (km > BELT_REACH_KM) return `Too far: it is scanned within ${(BELT_REACH_KM / 1_000_000).toLocaleString()} million km of ${field.name} (travel to it)`;
   if ((g.ship.busy?.tasks ?? []).some((t) => t.prospect?.kind === "scan")) return "Scanning…";
   return null;
 }
 
-/** The belt's scan on Sensors' right panel, at the console: the button, and a word on what it does. */
+/** The field's scan on Sensors' right panel, at the console: the button, and a word on what it does. `km`: from the field. */
 export function beltConsoleHtml(g: GameState, belt: Body, kit: Kit, km: number, crew: readonly CrewMember[], op?: CrewMember): string {
-  const scan = beltScanOf(g, g.at, belt.key), holds = scanHolds(scan, g.date), why = beltScanBlock(g, km);
-  const suite = kit.suite && kit.densitometer, c = scanDMs(crew, kit, moraleDM(g), op);
-  return `<h3>Scan ${esc(belt.name)} for sites</h3>
-    <button type="button" class="act" id="belt-scan" ${why ? `disabled title="${esc(why)}"` : ""}>${scan?.ok && holds ? "Scan again for sites" : "Scan for sites"} · 1D hours</button>
+  const field = fieldOf(g, belt), scanned = fieldScan(g, belt, field), why = beltScanBlock(g, km, field, scanned);
+  const suite = kit.suite && kit.densitometer, c = scanDMs(crew, kit, moraleDM(g), op, field.effect);
+  return `<h3>Scan ${esc(field.name)} for sites</h3>
+    <button type="button" class="act" id="belt-scan" ${why ? `disabled title="${esc(why)}"` : ""}>${scanned ? "Scan again for sites" : "Scan for sites"} · 1D hours</button>
     <p class="m">${esc(checkText(BELT_SCAN_TARGET, c.who, c.dms))}.</p>
-    <p class="note">${why ? `${esc(why)}. ` : ""}It finds 1D+1 sites along the belt, listed on the left (one more at Effect 4+, bigger and likelier to hold radioactive traces the higher the Effect), and its Effect gives the DM for every day's mining at them. The sites last 28 days, or until the belt is scanned again.${suite ? " The mineral detection suite shows what each holds." : ""}</p>`;
+    <p class="note">${why ? `${esc(why)}. ` : ""}It finds 1D+1 sites round the field, listed on the left (one more at Effect 4+, bigger and likelier to hold radioactive traces the higher the Effect), and its Effect gives the DM for every day's mining at them. A field is scanned once: a failure can be tried again, but once it has found its sites, more come only from a new field. The sites last until they are mined out, or a new field is found.${suite ? " The mineral detection suite shows what each holds." : ""}</p>`;
+}
+
+/** Prospecting for a new field, on the Belt tab: who, the check, and the three paces. `busy`: why not now. */
+function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember[], busy: string | null): string {
+  const going = (g.ship.busy?.tasks ?? []).some((t) => t.prospect?.kind === "field");
+  const why = going ? "Prospecting…" : g.ship.jump ? "In Jump Space" : g.ship.trip ? "Under way" : busy ? `Busy: ${busy}` : null;
+  const c = prospectDMs(crew, moraleDM(g), "normal");
+  const btn = (p: Pace) => `<button type="button" class="small" data-prospect="${p}" ${why ? `disabled title="${esc(why)}"` : ""}>${PACES[p].label} · ${PACES[p].time}</button>`;
+  const pace = (p: Pace) => `${PACES[p].label.toLowerCase()}, DM${sign(PACES[p].dm)}`;
+  return `<h3>Prospect for a new field</h3>
+    <div class="acts">${btn("quick")}${btn("normal")}${btn("careful")}</div>
+    <p class="m">${esc(checkText(FIELD_TARGET, c.who, c.dms))}; ${pace("quick")}, ${pace("careful")}.</p>
+    <p class="note">${why ? `${esc(why)}. ` : ""}Science (planetology) or Profession (belter), INT or EDU. A new field replaces this one, and its sites go: mine them first. The Effect sets how near the ship it lies, round ${esc(belt.main ? `${belt.name}'s belt` : belt.name)}: 0 or 1 anywhere on it, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6+ within 0.05 AU; and it gives the field's scan its DM. A failure finds nothing.</p>`;
 }
 
 /**
- * The belt's page on Sensors' Belt tab: its scan, its sites in a table (each to travel to: `travel`), a button to travel
- * to the belt itself (`toBelt`, when away from it), and the site the ship is at, with its survey and mining (`siteHtml`).
+ * The belt's page on Sensors' Belt tab: its field (a button to travel to it, `toField`, when away from it), prospecting
+ * for a new one, the field's sites in a table (each to travel to: `travel`), and the site the ship is at, with its
+ * mining (`siteHtml`). `busy`: what else the crew are doing, if anything.
  */
-export function beltMainHtml(g: GameState, belt: Body, travel: (s: Site) => string, toBelt: string, siteHtml: string): string {
-  const scan = beltScanOf(g, g.at, belt.key), holds = scanHolds(scan, g.date);
-  const head = !scan ? `<p>Not scanned yet: scan it for sites from the console on the right, from near the belt. Then travel to a site, prospect it, and mine it.</p>`
+export function beltMainHtml(g: GameState, belt: Body, crew: readonly CrewMember[], travel: (s: Site) => string, toField: string, siteHtml: string, busy: string | null): string {
+  const field = fieldOf(g, belt), scan = beltScanOf(g, g.at, belt.key), holds = scanHolds(scan), own = fieldScan(g, belt, field);
+  const found = field.date ? `Found by prospecting ${esc(field.date)} (${esc(field.who ?? "")}): ${esc(chainText(field.effect ?? 0))} to its scan.` : `The belt's first field.`;
+  const head = !scan ? `<p>Not scanned yet: scan the field for sites from the console on the right, once the ship is there. Then travel to a site and mine it.</p>`
     : !scan.ok ? `<p>Scanned ${esc(scan.date)}: nothing to be made of it. Scan again from the console on the right.</p>`
-    : holds ? `<p>Scanned ${esc(scan.date)}: ${scan.sites.length} site${scan.sites.length === 1 ? "" : "s"}, good until ${esc(scanUntil(scan))}.</p>`
-    : `<p>Scanned ${esc(scan.date)}: the sites it found are stale now. Scan again from the console on the right.</p>`;
-  return `<div class="belt-sites"><h3>Sites</h3>${toBelt ? `<div class="acts">${toBelt}</div>` : ""}${head}${holds ? sitesTable(scan!, travel) : ""}</div>
-    ${siteHtml ? `<div class="belt-site">${siteHtml}</div>` : ""}`;
+    : `<p>Scanned ${esc(scan.date)}: ${scan.sites.length} site${scan.sites.length === 1 ? "" : "s"}${own ? "" : `, found before ${esc(field.name)}, round the belt's own place`}.</p>`;
+  return `<div class="belt-sites"><h3>${esc(field.name)}</h3><p>${found}</p>${toField ? `<div class="acts">${toField}</div>` : ""}
+    <h3>Sites</h3>${head}${holds ? sitesTable(scan!, travel) : ""}</div>
+    ${siteHtml ? `<div class="belt-site">${siteHtml}</div>` : ""}
+    <div class="belt-prospect">${prospectHtml(g, belt, crew, busy)}</div>`;
 }
 
 /** A site's prospects, in a word or two, for the table. */
 function prospectsCell(scan: BeltScan, s: Site): string {
-  return `${prospectsWord(siteDM(scan, s))}: ${chainText(siteEffect(scan, s))} (${s.survey ? "prospected" : "scan"})`;
+  return `${prospectsWord(siteDM(scan, s))}: ${chainText(siteEffect(scan, s))} (${s.survey ? "survey" : "scan"})`;
 }
 
 function sitesTable(scan: BeltScan, travel: (s: Site) => string): string {
@@ -147,12 +173,12 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   if (!here) return "";
   const { scan, site } = here;
   const mining = (g.ship.busy?.tasks ?? []).find((t) => t.prospect?.kind === "mine");
-  const surveying = (g.ship.busy?.tasks ?? []).some((t) => t.prospect?.kind === "survey");
-  const sv = surveyor(crew), block = mineBlock(kit, site, room);
-  const why = mining ? null : surveying ? "Prospecting" : busyText ? `Busy: ${busyText}` : block;
+  const prospecting = (g.ship.busy?.tasks ?? []).some((t) => t.prospect?.kind === "field");
+  const block = mineBlock(kit, site, room);
+  const why = mining ? null : prospecting ? "Prospecting for a new field" : busyText ? `Busy: ${busyText}` : block;
   const closed = !!g.ship.loc.closed;
-  const prospects = surveying ? "Prospecting: it will set the prospects" : `${prospectsText(scan, site)} to every day's mining`;
-  const crewDM = moraleDM(g), sd = surveyDMs(crew, scan, crewDM);
+  const prospects = `${prospectsText(scan, site)} to every day's mining`;
+  const crewDM = moraleDM(g);
   const drones = kit.droneSets * 5 - kit.dronesLost, drills = kit.drills.filter((d) => !d.faulty);
   const dr = mineDMs(crew, scan, site, crewDM, "drones"), pl = pilotDMs(g, crew);
   // Bars (the user's, 9 December 2026): the ore left in the rock, once its tonnage is known, and the hold's room.
@@ -160,20 +186,18 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   const oreBar = site.seenTons ? bar("Ore left", site.tons > 0 ? siteLeft(site) / site.tons : 0, `${t1(siteLeft(site))} t`) : "";
   const holdBar = bar("Hold free", SHIP.cargoCapacity > 0 ? room / SHIP.cargoCapacity : 0, `${t1(Math.max(0, room))} t`);
   return `<h3 class="mission-head">${esc(site.name)}, ${esc(scan.belt)}</h3>
-    <p>${esc(siteText(site, false))}. ${esc(prospects)}.</p>
+    <p>${esc(siteText(site))}. ${esc(prospects)}.</p>
     <div class="bars">${oreBar}${holdBar}</div>
-    <p class="m">Kit: ${esc(kitText(kit))}. The hold has ${t1(Math.max(0, room))} t free of ${t1(SHIP.cargoCapacity)} t. The sites are good until ${esc(scanUntil(scan))}.</p>
+    <p class="m">Kit: ${esc(kitText(kit))}. The hold has ${t1(Math.max(0, room))} t free of ${t1(SHIP.cargoCapacity)} t.</p>
     ${mining ? `<p>${esc(mining.label)}.</p><div class="acts"><button type="button" class="small" id="mine-stop">Stop mining</button></div>
       <p class="note">Stopped, what has been dug stands, today's share by the hour.</p>`
     : `<div class="acts">
-      ${!site.survey && sv ? `<button type="button" class="small" id="site-survey" ${surveying || busyText ? `disabled title="${esc(surveying ? "Prospecting…" : `Busy: ${busyText}`)}"` : ""}>Prospect the site · 1D hours</button>` : ""}
       <button type="button" class="act" data-mine="1" ${why ? `disabled title="${esc(why)}"` : ""}>Mine for a day</button>
       <button type="button" class="act" data-mine="28" ${why ? `disabled title="${esc(why)}"` : ""}>Mine until the hold is full</button></div>
       <label class="m"><input type="checkbox" id="leave-common" ${g.ship.keepCommon ? "" : "checked"}> Leave Common Ore on the rock</label>
       <label class="m"><input type="checkbox" id="leave-uncommon" ${g.ship.leaveUncommon ? "checked" : ""}> Leave Uncommon Ore on the rock</label>
       <p class="note">${why ? `${esc(why)}. ` : ""}${[
-        !site.survey && sd && !surveying ? `Prospecting: ${esc(checkText(SURVEY_TARGET, sd.who, sd.dms))}. It shows what the site holds, and its DM takes the scan's place, better or worse.${siteDM(scan, site) >= CHAIN_MAX ? ` The scan's DM+${CHAIN_MAX} is the maximum: prospecting can't better it, only match it or lose some of it.` : ""}` : "",
-        drones > 0 || drills.length ? `Until the hold is full stops when the hold fills, the site runs dry or the sites go stale. Effect −6 or worse on a day stops the work: ${[drones > 0 ? "a drone lost" : "", drills.length ? "the drill damaged" : "", drills.length && !closed ? "the hull grazed closing in" : ""].filter(Boolean).join(", ")}.` : "",
+        drones > 0 || drills.length ? `Until the hold is full stops when the hold fills or the site runs dry. Effect −6 or worse on a day stops the work: ${[drones > 0 ? "a drone lost" : "", drills.length ? "the drill damaged" : "", drills.length && !closed ? "the hull grazed closing in" : ""].filter(Boolean).join(", ")}.` : "",
       ].filter(Boolean).join(" ")}</p>`}
     ${drones > 0 || drills.length ? `<ul class="checks m">
       ${drones > 0 ? `<li>Drones: ${esc(checkText(DRONE_TARGET, dr.who, dr.dms))}; ${drones} drones dig 1D t each.</li>` : ""}
@@ -182,11 +206,12 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
     </ul><p class="note">A higher Effect brings up better ore (Help: Prospecting and mining).</p>` : ""}`;
 }
 
-/** The belt's sites on Piloting's panel for the belt: only to travel to (`go` makes the button); the rest is on Sensors. */
-export function beltPilotHtml(g: GameState, belt: Body, go: (s: Site) => string): string {
-  const scan = beltScanOf(g, g.at, belt.key);
-  if (!scan || !scanHolds(scan, g.date)) return `<p class="note">Scan it for sites on Sensors' Belt tab, once the ship is at it.</p>`;
-  return `<h3>Sites</h3>${scan.sites.map(go).join("")}<p class="note">What each holds, prospecting and mining are on Sensors' Belt tab.</p>`;
+/** The belt's field and sites on Piloting's panel for the belt: only to travel to (`go` and `goField` make the buttons); the rest is on Sensors. */
+export function beltPilotHtml(g: GameState, belt: Body, go: (s: Site) => string, goField: string): string {
+  const scan = beltScanOf(g, g.at, belt.key), field = fieldOf(g, belt);
+  return `<h3>${esc(field.name)}</h3>${goField}
+    ${scan && scanHolds(scan) ? `<h3>Sites</h3>${scan.sites.map(go).join("")}` : `<p class="note">Scan it for sites on Sensors' Belt tab, once the ship is at it.</p>`}
+    <p class="note">What each site holds, prospecting and mining are on Sensors' Belt tab.</p>`;
 }
 
 /** The mining drones on Engineering: how many, how many lost, and replacing them at a starport. */

@@ -14,10 +14,39 @@
 
 ### Mining
 
+- **Belt fields**: each belt has a field, the stretch of it worth working,
+  a hollow square on its ring on the Piloting map. A field is scanned for
+  sites once, and its sites lie round it. A belt's first field is there
+  when you arrive: at most belts, the belt's own place; at a main world's
+  belt, whose rock near the starport is worked out, 0.15 to 0.35 AU round
+  the ring from the port, about a day out at Thrust 2. The Belt tab and
+  Piloting have a button to travel there.
+- **Prospecting finds a new field**, in place of prospecting each site:
+  an Average (8+) Science (planetology) or Profession (belter) check, DM−3
+  untrained, 1D × 10 hours, or quickly (1D × 4 hours, DM−2) or carefully
+  (1D days, DM+2). The better the Effect, the nearer the ship the new field
+  lies, and its DM goes on the field's scan. The new field replaces the old
+  one and its sites.
+- **Sites last until they are mined out**, not 28 days.
+- **The highport's protection stops a million km out**: its DM+3 on the
+  Space Encounters table counts only within a million km of the main
+  world, wherever the ship is, under way or not. Out at the sites the
+  encounters are the system's own.
+- **The Belt tab no longer shows the weapons under the sites** when the
+  Sensors station was redrawn while on it.
 - **A radiation symbol for radioactive traces**: the belt's sites table
   drops its Radioactive traces column and marks the prospects of a site
   with traces with a yellow radiation symbol, greyed where a site is known
   to have none.
+
+### Crew
+
+- **A tie goes to the higher skill**: when two crew make a check equally
+  well, the one with more skill makes it, not whoever is first on the crew
+  list.
+- **Profession counts only in its own speciality**, as the Core Rulebook
+  has it: Profession 0, or a level in another speciality, no longer counts
+  as Profession (belter) 0 for prospecting or the Belter post.
 
 ## 1.6.0, 2026-12-10
 
