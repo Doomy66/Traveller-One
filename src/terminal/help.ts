@@ -202,7 +202,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         ops) check with DEX each day, every working drone digging 1D tons. A laser drill must first close in on the
         rock, a Routine (6+) Pilot check once a site (a failure costs 1D hours getting in close), then cuts with an Average (8+) Gunner
         (turret) check with DEX, 2D tons a turret and more for each extra drill in it. The best of the crew makes
-        each check.</li>
+        each check, and each drill turret has a gunner of its own: the best gunner aboard takes the first, the next best
+        the second, and so on.</li>
       </ol>
       <ul>
         <li><b>The ore</b> follows the day's Effect on smooth curves: a poor day is mostly Common Ore; from Effect 3 or
@@ -293,10 +294,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         then 3, 4, 5 and 6, up to 8 at population 10 or more; one more at a class A starport, one fewer at D or E. Where
         the system has an asteroid belt, belters off the rocks (asteroid miners, with Profession (belter) or Electronics
         (remote ops)) are listed too: one, or two at an asteroid-belt world.</li>
-        <li><b>Ask round for someone:</b> on the hiring screen, pick a skill and the crew's best at Admin (EDU) or
-        Streetwise (INT or SOC) asks round the port: 8+, 1D days, DM−2 at population 3 or less, DM−1 at 4 or 5, DM+1
-        at 9 or more. Success finds one person with that skill, Effect 4+ two. Once the asking is done they are listed
-        on the hiring screen, and can take any post there for four weeks.</li>
+        <li><b>Ask round for someone:</b> on the hiring screen, tick who goes and pick the skill each of them asks
+        for. Each asks round the port on their own, all at once, with Admin (EDU) or Streetwise (INT or SOC): 8+, 1D
+        days, DM−2 at population 3 or less, DM−1 at 4 or 5, DM+1 at 9 or more. Each success finds one person with that
+        skill, Effect 4+ two. The search ends when the last of them is back; then everyone found is listed on the
+        hiring screen, and can take any post there for four weeks. A later search adds to them.</li>
         <li>A check is rolled by the best of those holding the post for it, or anyone aboard if nobody does. A role's
         Choose list shows each person's skill and characteristic DM. <b>Assess skills</b>, by the Crew heading, lists
         every skill aboard and who has it, best first, with the characteristic DM added. Without the skill a check is

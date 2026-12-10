@@ -22,6 +22,10 @@
   4+, each site's tons × (1 + Effect/13.5), and a better chance of
   radioactive traces (2 in 6, plus 1 for every 7 of Effect, at most 5).
 
+- **Each drill turret has its own gunner**: the best gunner aboard on
+  the first, the next best on the second, and so on. One gunner had
+  worked every drill turret at once.
+
 ### Fights
 
 - **Jump out sits beside Surrender** on the fight panel all through a
@@ -40,6 +44,18 @@
   works side by side, each on a lost hull point of their own, so two
   Mechanics take half the time. Each point is still a Routine (6+) check
   of an hour.
+
+### Crew
+
+- **Ask round with several of the crew at once**: on the hiring screen,
+  tick who goes and pick the skill each asks for. Each makes their own
+  check, and the search ends when the last of them is back.
+- **People found asking round stay listed** for four weeks, and a later
+  search adds to them instead of replacing them.
+- **Gunners for hire have Gunner (turret)**: outside the Navy (and the
+  Aslan fleet), a gunner rolled for the post takes the turret speciality,
+  not the bay, screen or ortillery ones that only warships use (in
+  Traveller-Char-Gen's crew rolling).
 
 ### Fixes
 

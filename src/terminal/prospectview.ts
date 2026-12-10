@@ -152,7 +152,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   const prospects = surveying ? "Prospecting: it will set the prospects" : `${prospectsText(scan, site)} to every day's mining`;
   const crewDM = moraleDM(g), sd = surveyDMs(crew, scan, crewDM);
   const drones = kit.droneSets * 5 - kit.dronesLost, drills = kit.drills.filter((d) => !d.faulty);
-  const dr = mineDMs(crew, scan, site, crewDM, "drones"), dl = mineDMs(crew, scan, site, crewDM, "drill"), pl = pilotDMs(g, crew);
+  const dr = mineDMs(crew, scan, site, crewDM, "drones"), pl = pilotDMs(g, crew);
   // Bars (the user's, 9 December 2026): the ore left in the rock, once its tonnage is known, and the hold's room.
   const bar = (label: string, frac: number, text: string) => `<div class="bar site-bar"><span>${label}</span><div class="track"><div class="fill" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 1000) / 10}%"></div></div><span>${text}</span></div>`;
   const oreBar = site.seenTons ? bar("Ore left", site.tons > 0 ? siteLeft(site) / site.tons : 0, `${t1(siteLeft(site))} t`) : "";
@@ -176,7 +176,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
     ${drones > 0 || drills.length ? `<ul class="checks m">
       ${drones > 0 ? `<li>Drones: ${esc(checkText(DRONE_TARGET, dr.who, dr.dms))}; ${drones} drones dig 1D t each.</li>` : ""}
       ${drills.length && !closed ? `<li>Closing in, once: ${esc(checkText(CLOSE_TARGET, pl.who, pl.dms))}; a failure costs 1D hours.</li>` : ""}
-      ${drills.map((d) => `<li>Laser drill, ${esc(d.mount)}: ${esc(checkText(DRILL_TARGET, dl.who, dl.dms))}; 2D${d.count > 1 ? `+${2 * (d.count - 1)}` : ""} t.</li>`).join("")}
+      ${drills.map((d, n) => { const dl = mineDMs(crew, scan, site, crewDM, "drill", n); return `<li>Laser drill, ${esc(d.mount)}: ${esc(checkText(DRILL_TARGET, dl.who, dl.dms))}; 2D${d.count > 1 ? `+${2 * (d.count - 1)}` : ""} t.</li>`; }).join("")}
     </ul><p class="note">A higher Effect brings up better ore (Help: Prospecting and mining).</p>` : ""}`;
 }
 

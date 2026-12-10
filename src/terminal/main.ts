@@ -25,7 +25,7 @@ import { addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft
 import { openWaitPicker } from "../shared/waituntil";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
-import { askingRound, handSearch, handsHere, lookForHand } from "../shared/hands";
+import { askingRound, handSearchers, handsHere, lookForHand, withoutFound, type HandAsk } from "../shared/hands";
 import { EXPERT_SKILLS, EXPERT_LEVELS, canRunExperts, expertsOwned, expertsRunning, expertOffers, buyExpert, expertDoes } from "../shared/expert";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
 import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, tipDM, type Prospect, type Route } from "../shared/trade/market";
@@ -3208,6 +3208,8 @@ function cannotLandOn(b: Body): string | null {
 }
 /** Who the captain sends to look for the black market (Comms), by name: empty, the crew's best. */
 const bmPicked = new Set<string>();
+/** Who goes asking round for someone to hire (Admin), each with the skill they ask for: empty, the crew's best. */
+const handPicked = new Map<string, string>();
 
 /** The longest "until one comes" wait: a fortnight. */
 const LURK_MAX = 14 * 24;
@@ -4141,7 +4143,13 @@ function office(): () => void {
     const m = i === null ? null : crew[i]!;
     side.innerHTML = `<h2>Admin</h2><p class="note">Looking for a ${esc(postName.toLowerCase())} at the port…</p>`;
     const { key, list, beltKey, belters } = await applicantsFor(post);
-    const here = hereOf(universe!, g), search = handSearch(here, crew), found = handsHere(g, here, dayOf);
+    const here = hereOf(universe!, g), searchers = handSearchers(here, crew), found = handsHere(g, here, dayOf);
+    // Who goes asking, and for what (the user's picks, 10 December 2026): any of the crew, each for a skill of their own;
+    // the crew's best, for the skill last asked for, unless chosen.
+    const lastSkill = g.ship.handsAsking?.party[0]?.skill ?? g.ship.foundHands?.skill ?? HAND_SKILLS[0]!;
+    const picks = handPicked.size ? handPicked : new Map(searchers.slice(0, 1).map((s) => [s.m.name, lastSkill] as const));
+    const pop = searchers[0]?.dms.find((d) => d.label.startsWith("population"));
+    const skillOptions = (sel: string) => HAND_SKILLS.map((s) => `<option value="${esc(s)}"${s === sel ? " selected" : ""}>${esc(s)}</option>`).join("");
     const card = (c: CrewMember, attr: string, k: number) => `<div class="applicant">
         <div class="applicant-head"><p class="world"><b>${esc(c.name)}</b> <span class="uwp">${c.upp}</span></p>
           <button type="button" class="act" data-${attr}="${k}">Hire ${esc(c.name)}</button></div>
@@ -4168,11 +4176,12 @@ function office(): () => void {
         <p class="where">was ${esc(f.m.postName || "crew")} · left ${f.date} · ${esc(postName.toLowerCase())} skill ${Math.max(0, levelFor(f.m, post))} · Cr${f.m.salary.toLocaleString()} every four weeks</p>
         ${skillsHtml(f.m, post)}</div>`).join("")}` : ""}
       <h3>Ask round for someone</h3>
-      ${askingRound(g) ? `<p class="note">${esc(search.hand.m ? search.hand.name : "The crew")} is asking round for someone with ${esc(g.ship.foundHands?.skill ?? "a skill")}.</p>`
-        : `<p class="note">${search.hand.m ? `${esc(search.hand.name)} asks` : "The crew ask"} round ${esc(here.name)} for someone with one skill: Admin (EDU) or Streetwise (INT or SOC), 8+, 1D days (${search.dms.map((d) => `${esc(d.label)} ${d.dm >= 0 ? "+" : "−"}${Math.abs(d.dm)}`).join(", ")}): ${Math.round(search.chance * 100)}%. Effect 4+ finds two. Whoever is found can take any post here for four weeks.</p>
-      <div class="row"><select id="handskill">${HAND_SKILLS.map((s) => `<option value="${esc(s)}"${s === g.ship.foundHands?.skill ? " selected" : ""}>${esc(s)}</option>`).join("")}</select>
-        <button type="button" class="act" id="askround">Ask round</button></div>`}
-      ${found.length ? `<h3>Found asking round: ${esc(g.ship.foundHands!.skill)}</h3>${found.map((c, k) => card(forPost(c, post), "found", k)).join("")}` : ""}
+      ${askingRound(g) ? `<p class="note">Asking round ${esc(here.name)}: ${esc((g.ship.handsAsking?.party ?? []).map((p) => `${p.who} for someone with ${p.skill}`).join("; ") || `the crew, for someone with ${g.ship.foundHands?.skill ?? "a skill"}`)}. Anyone found earlier is still listed below.</p>`
+        : `<p class="note">Tick who goes and pick the skill each asks for. Each asks round ${esc(here.name)} on their own, all at once: Admin (EDU) or Streetwise (INT or SOC), 8+, 1D days${pop ? `, ${esc(pop.label)} ${pop.dm >= 0 ? "+" : "−"}${Math.abs(pop.dm)}` : ""}. Each success finds one, Effect 4+ two. The search ends when the last of them is back; whoever is found can take any post here for four weeks.</p>
+      ${searchers.map((s) => `<div class="row"><label><input type="checkbox" data-handwho="${esc(s.m.name)}" ${picks.has(s.m.name) ? "checked" : ""}> ${esc(s.m.name)} <span class="m">${esc(s.hand.skill)} ${s.dm >= 0 ? "+" : "−"}${Math.abs(s.dm)}, ${Math.round(s.chance * 100)}%</span></label>
+        <select data-handskill="${esc(s.m.name)}">${skillOptions(picks.get(s.m.name) ?? lastSkill)}</select></div>`).join("")}
+      <div class="acts"><button type="button" class="act" id="askround">Ask round · 1D days</button></div>`}
+      ${found.length ? `<h3>Found asking round</h3>${found.map((f, k) => `<p class="m">Asked for: ${esc(f.skill)}; here until ${f.until}.</p>${card(forPost(f.m, post), "found", k)}`).join("")}` : ""}
       <h3>Or someone you made</h3>
       <button type="button" class="act" id="load">Load a saved character…</button>
       <input type="file" id="loadfile" accept=".traveller,.json,application/json" hidden>
@@ -4185,9 +4194,9 @@ function office(): () => void {
       // A stakeholder in the paid-off ship goes only if the account can pay out their shares (funds.ts canLeave).
       if (m && !keeps && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
       // Someone found asking round: taken on for this post, and off the list of those found.
-      if (found.includes(who)) {
-        const f = game!.ship.foundHands!;
-        writeGame({ ...game!, ship: { ...game!.ship, foundHands: { ...f, people: f.people.filter((c) => c !== who) } } });
+      const fh = found.find((f) => f.m === who);
+      if (fh) {
+        writeGame(withoutFound(game!, fh));
         who = forPost(who, post);
       }
       if (list.includes(who)) writePool(key, list.filter((c) => c !== who));
@@ -4233,20 +4242,36 @@ function office(): () => void {
       btn.addEventListener("click", () => hire(list[Number(btn.dataset.hire)]!));
     }
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-found]")) {
-      btn.addEventListener("click", () => hire(found[Number(btn.dataset.found)]!));
+      btn.addEventListener("click", () => hire(found[Number(btn.dataset.found)]!.m));
     }
-    // Ask round: two people rolled leaning to the skill now, and the check says how many of them are found.
+    // Who goes and for what, remembered as they are ticked and picked (handPicked).
+    const readPicks = () => {
+      handPicked.clear();
+      for (const cb of side.querySelectorAll<HTMLInputElement>("input[data-handwho]")) {
+        if (!cb.checked) continue;
+        const who = cb.dataset.handwho!, sel = [...side.querySelectorAll<HTMLSelectElement>("select[data-handskill]")].find((s) => s.dataset.handskill === who);
+        handPicked.set(who, sel?.value ?? lastSkill);
+      }
+    };
+    for (const el of side.querySelectorAll<HTMLElement>("input[data-handwho], select[data-handskill]")) el.addEventListener("change", readPicks);
+    // Ask round: for each who goes, two people rolled leaning to their skill now, and their check says how many are found.
     side.querySelector<HTMLButtonElement>("#askround")?.addEventListener("click", async (e) => {
-      const btn = e.currentTarget as HTMLButtonElement, skill = side.querySelector<HTMLSelectElement>("#handskill")!.value;
-      const [, name, spec] = /^(.+?)(?: \((.+)\))?$/.exec(skill)!;
+      const btn = e.currentTarget as HTMLButtonElement;
+      readPicks();
+      if (!handPicked.size) { showMessage("Tick at least one of the crew to go asking."); return; }
       btn.disabled = true; btn.textContent = "Asking…";
       try {
-        const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + dayOf(g.date) * 17 + g.hour + skill.length * 131)) * 2 ** 31);
-        const pool = await rollLeaning(post, leanFor(name!, spec), seed, 2);
-        writeGame(lookForHand(game!, here, crew, skill, pool));
+        const asks: HandAsk[] = [];
+        for (const [who, skill] of handPicked) {
+          const [, name, spec] = /^(.+?)(?: \((.+)\))?$/.exec(skill)!;
+          const salt = [...who].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 9973;
+          const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + dayOf(g.date) * 17 + g.hour + skill.length * 131 + salt)) * 2 ** 31);
+          asks.push({ who, skill, pool: await rollLeaning(post, leanFor(name!, spec), seed, 2) });
+        }
+        writeGame(lookForHand(game!, here, crew, asks));
       } catch (err) {
         showMessage(errText(err));
-        btn.disabled = false; btn.textContent = "Ask round";
+        btn.disabled = false; btn.textContent = "Ask round · 1D days";
       }
     });
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-belter]")) {

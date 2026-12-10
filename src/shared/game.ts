@@ -409,6 +409,10 @@ export interface ShipState {
    * failed), shown once the asking is done, and hireable into any post there until `until`.
    */
   foundHands?: { at: string; until: string; skill: string; people: import("./crew").CrewMember[] };
+  /** Everyone found asking round (hands.ts), each with the skill asked for, the port and until when; replaces foundHands. */
+  handsFound?: import("./hands").FoundHand[];
+  /** The search under way or last made (hands.ts): its number, and who went asking for what. */
+  handsAsking?: { batch: number; party: { who: string; skill: string }[] };
   /** Mining (prospect.ts): keep the Common Ore dug, not leave it on the rock (the Belt tab's option; left by default). */
   keepCommon?: true;
   /** Mining: leave the Uncommon Ore on the rock too (the Belt tab's option, the user's, 9 December 2026; kept by default). */
