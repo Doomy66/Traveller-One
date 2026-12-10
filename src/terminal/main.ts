@@ -2609,7 +2609,7 @@ function comms(): () => void {
     const holdBeds = Math.max(0, Math.floor(free / 2));
     const top = `<h3 class="top">Berths and stewards</h3>
       <dl class="berths">
-        <dt>Staterooms</dt><dd><b>${berths.freeRooms}</b> free of ${berths.staterooms} <span class="m">the crew use ${berths.crewRooms}${SHIP.doubleOccupancy ? " (two to a room)" : ""}, passengers ${berths.passengerRooms}</span></dd>
+        <dt>Staterooms</dt><dd><b>${berths.freeRooms}</b> free of ${berths.staterooms} <span class="m">the crew use ${berths.crewRooms}${SHIP.doubleOccupancy ? " (double occupancy)" : ""}, passengers ${berths.passengerRooms}</span></dd>
         <dt>Takes</dt><dd>${berths.freeRooms} high or middle passenger${berths.freeRooms === 1 ? "" : "s"}, or ${berths.freeRooms * 2} basic <span class="m">and ${holdBeds} more basic bedded down in the hold, 2 t each</span></dd>
         <dt>Low berths</dt><dd><b>${berths.freeLow}</b> free of ${berths.lowBerths}</dd>
         <dt>Stewards</dt><dd>${stewards.length ? stewards.map((m) => `${esc(m.name)} <span class="m">Steward ${Math.max(0, skillOf(m, "Steward"))}</span>`).join(", ") : `<span class="loss">nobody holds the steward post</span>`}</dd>
@@ -2711,7 +2711,7 @@ function comms(): () => void {
           ${row("Power", `${s.power}`, `${SHIP.power}`)}
           ${row("Fuel", `${s.fuelCapacity} t${s.fuelScoops ? ", scoops" : ""}${s.processorTons ? `, ${s.processorTons} t processor` : ""}`, `${SHIP.fuelCapacity} t${SHIP.fuelScoops ? ", scoops" : ""}${SHIP.processorTons ? `, ${SHIP.processorTons} t processor` : ""}`)}
           ${row("Hold", `${s.cargoCapacity} t`, `${SHIP.cargoCapacity} t`)}
-          ${row("Staterooms", `${s.staterooms}${s.doubleOccupancy ? " (two to a room)" : ""}, ${s.lowBerths} low berths`, `${SHIP.staterooms}, ${SHIP.lowBerths} low berths`)}
+          ${row("Staterooms", `${s.staterooms}${s.doubleOccupancy ? " (double occupancy)" : ""}, ${s.lowBerths} low berths`, `${SHIP.staterooms}, ${SHIP.lowBerths} low berths`)}
           ${row("Crewing", `<label><input type="radio" name="yardcrew" value="commercial" ${mil ? "" : "checked"}> Commercial${built ? "" : " (as designed)"}</label> <label><input type="radio" name="yardcrew" value="military" ${mil ? "checked" : ""}> Military${built ? " (as designed)" : ""}</label>`, SHIP.militaryCrew ? "Military" : "Commercial")}
           ${row("Crew", esc(crewText(s)), esc(crewText(SHIP)))}
           ${row("Armed", yes(s.armed), yes(SHIP.armed))}
@@ -4555,7 +4555,7 @@ function refitContext(g: GameState, here: World): RefitContext {
   return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here) * yardK, cargo: cargoTons(g), fuel: g.ship.fuel,
     ...(dockedBase(g) === "naval" ? { surplus: SURPLUS_PRICE } : {}),
     inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
-    rooms: be.crewRooms + be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length };
+    crewInRooms: be.crewInRooms, passengerRooms: be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length };
 }
 
 /** Why no refit can be ordered here and now, if it can't. */
@@ -4610,6 +4610,7 @@ function refitHtml(g: GameState, here: World): string {
     <p>Extra tankage ${num("tank", f.extraFuelTons)} t <span class="m">over what the drives and plant need · only the tons</span></p>
     </fieldset><fieldset class="group"><legend>Accommodation</legend>
     <p>Staterooms ${num("staterooms", f.staterooms)} <span class="m">4 t, MCr0.5 each</span></p>
+    <p><label><input type="checkbox" data-rf="double"${f.doubleOccupancy ? " checked" : ""}> Double occupancy</label> <span class="m">bunks in the staterooms, two crew to a room · free, and no time in the yard on its own (High Guard p24)</span></p>
     <p>Low berths ${num("low", f.lowBerths)} <span class="m">0.5 t, MCr0.05 each</span></p>
     <p>Medical bays ${num("med", f.medicalBays, 3)} <span class="m">4 t, MCr2, 1 power each: the wounded get care in flight</span></p>
     </fieldset><fieldset class="group"><legend>Hidden compartments</legend>
@@ -4619,12 +4620,13 @@ function refitHtml(g: GameState, here: World): string {
     </fieldset><fieldset class="group"><legend>The refit</legend>
     ${q.jobs.length ? `<table class="trade"><tr><th>Work</th><th>In</th><th>Out</th><th class="num">Cost</th></tr>
       ${q.jobs.map((j) => `<tr><td>${CAT_LABEL[j.cat]}</td><td>${j.fit.map(esc).join(", ") || "—"}</td><td>${j.out.map(esc).join(", ") || "—"}</td><td class="num">${cr(j.cost)}</td></tr>`).join("")}
-      <tr><td colspan="3"><b>${q.days} day${q.days === 1 ? "" : "s"} in the yard</b>${ctx.surcharge > 1 ? ` <span class="loss">(+10%: the bank has flagged the ship)</span>` : ""}</td><td class="num"><b>${cr(q.cost)}</b></td></tr></table>
+      <tr><td colspan="3"><b>${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard` : "No time in the yard"}</b>${ctx.surcharge > 1 ? ` <span class="loss">(+10%: the bank has flagged the ship)</span>` : ""}</td><td class="num"><b>${cr(q.cost)}</b></td></tr></table>
       <table class="trade"><tr><th>The ship</th><th class="num">Now</th><th class="num">After</th></tr>
         ${row("Cargo hold", `${q.hold[0]} t`, `${q.hold[1]} t`)}
         ${row("Fuel tanks", `${q.tanks[0]} t`, `${q.tanks[1]} t`)}
         ${row("Power, running (the plant makes)", `${q.power[0]} (${q.before.powerAvailable})`, `${q.power[1]} (${q.after.powerAvailable})`)}
         ${row("Staterooms · low berths", `${design.staterooms ?? 0} · ${design.lowBerths ?? 0}`, `${q.design.staterooms ?? 0} · ${q.design.lowBerths ?? 0}`)}
+        ${row("Double occupancy", design.doubleOccupancy ? "yes" : "no", q.design.doubleOccupancy ? "yes" : "no")}
         ${roles.filter((l) => crewOf(q.before, l) !== crewOf(q.after, l)).map((l) => row(`Crew: ${esc(l)}`, crewOf(q.before, l), crewOf(q.after, l))).join("")}
         ${row("Worth", mcr(q.before.purchaseCost), mcr(q.after.purchaseCost))}
         ${row("Maintenance, four weeks", cr(q.before.maintenanceCost), cr(q.after.maintenanceCost))}
@@ -4666,6 +4668,7 @@ function wireRefit(b: HTMLElement, here: World): void {
     else if (k === "processor") f.processorTons = n;
     else if (k === "tank") f.extraFuelTons = n;
     else if (k === "staterooms") f.staterooms = n;
+    else if (k === "double") f.doubleOccupancy = (el as HTMLInputElement).checked;
     else if (k === "low") f.lowBerths = n;
     else if (k === "med") f.medicalBays = Math.min(3, n);
     else if (k === "concealed") f.concealedTons = Math.min(Math.floor(SHIP.tons * 0.05), n);
@@ -4679,7 +4682,7 @@ function wireRefit(b: HTMLElement, here: World): void {
 
 ${q.jobs.map((j) => `${CAT_LABEL[j.cat]}: ${[...j.fit.map((x) => `in ${x}`), ...j.out.map((x) => `out ${x}`)].join(", ")}`).join("\n")}
 
-Cr${q.cost.toLocaleString()}, and ${q.days} day${q.days === 1 ? "" : "s"} in the yard. Both windows reload with the refitted ship.`)) return;
+${q.cost ? `Cr${q.cost.toLocaleString()}` : "No charge"}, and ${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard` : "no time in the yard"}. Both windows reload with the refitted ship.`)) return;
       writeGame(orderRefit(g, q, SHIP.cost, here.name));
       refitDraft = null;
       writeShipChoice({ design: serialiseDesign(q.design) }); location.reload();
@@ -5049,7 +5052,7 @@ function gameSettings(): string {
         <option value="commercial" ${SHIP.militaryCrew ? "" : "selected"}>Commercial${SHIP.military ? "" : " (as designed)"}</option>
         <option value="military" ${SHIP.militaryCrew ? "selected" : ""}>Military${SHIP.military ? " (as designed)" : ""}</option>
       </select></label>
-      <p class="m">The Crew Requirements table's two columns (High Guard p23). Military adds a captain, three pilots rather than one, two gunners to a turret, barbette or screen, twice the maintenance crew and administrators, three times the sensor operators, and an officer for every ten crew rather than twenty; its medics count the crew alone, not the passengers. Bay and spinal weapons are crewed at the military rate either way. Changing it reloads both windows and hires nobody: the posts it adds show as vacant in Admin, and crew it has no post for wait there.</p>
+      <p class="m">The Crew Requirements table's two columns (High Guard p23). Military adds a captain, three pilots rather than one, two gunners to a turret, barbette or screen, twice the maintenance crew and administrators, three times the sensor operators, and an officer for every ten crew rather than twenty; its medics count the crew alone, not the passengers. Bay and spinal weapons are crewed at the military rate either way. A design that sets its own crew keeps it, and Military adds the column's posts where it asks for more. Changing it reloads both windows and hires nobody: the posts it adds show as vacant in Admin, and crew it has no post for wait there.</p>
       <p class="m">${esc(SHIP.type)}: ${SHIP.tons.toLocaleString()} t, Thrust ${SHIP.thrust}, Jump-${SHIP.jump}, fuel ${SHIP.fuelCapacity} t, cargo ${SHIP.cargoCapacity} t${SHIP.streamlined ? ", streamlined" : ""}${SHIP.fuelScoops ? ", fuel scoops" : ""}. Another design reloads both windows. Nobody is hired for it: crew whose post it still has keep it, its other posts show as vacant in Admin (Hire, at a starport), and crew it has no post for wait there for another post or to be let go.</p>
     </fieldset>
     <fieldset><legend>Quirks</legend>

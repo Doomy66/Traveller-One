@@ -127,7 +127,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         check of an hour, and everyone aboard with Mechanic works side by side, each on a point of their own, so two
         Mechanics patch the hull in half the time.</li>
         <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
-        accommodation, hidden compartments) and have a class A or B yard fit it. Software for the ship's computer is
+        accommodation, hidden compartments) and have a class A or B yard fit it. <b>Double occupancy</b>, under
+        Accommodation, puts bunks in the staterooms, two crew to a room (High Guard p24): it is free, and on its own
+        takes no time in the yard. Software for the ship's computer is
         sold at class A and B ports; the list shows each package's bandwidth. Software bought goes with the crew to a
         new ship, and every level bought is kept: where the highest won't fit the computer, a lower one runs.
         <b>Expert software</b> (Core p110) is sold there too, one package to a skill: Expert/1, /2 and /3 at Cr1,000,
@@ -209,7 +211,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>The ore</b> follows the day's Effect on smooth curves: a poor day is mostly Common Ore; from Effect 3 or
         so it is nearly all Uncommon Ore; above Effect 6 Crystals &amp; Gems take a growing share, up to nearly half.
         A site with radioactive traces (about one in three) also gives Radioactives above Effect 6, up to about 8% on
-        the best days. The ore goes into the hold as goods that cost nothing, and sells at any market.</li>
+        the best days. The sites table marks them with a yellow radiation symbol before the prospects, greyed where a
+        site is known to have none. The ore goes into the hold as goods that cost nothing, and sells at any market.</li>
         <li><b>Common Ore</b> is left on the rock unless you untick <b>Leave Common Ore on the rock</b> beside the
         mining buttons: it still comes out of the site, but not into the hold. <b>Leave Uncommon Ore on the rock</b>
         does the same for the Uncommon Ore; it is off unless you tick it.</li>

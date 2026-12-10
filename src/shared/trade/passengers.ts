@@ -129,6 +129,8 @@ export function trafficFor(total: number, roll: (n: number) => number, extra: Pa
 /** Berths: staterooms and low berths, what the crew and passengers aboard use, and what is free. */
 export interface Berths {
   staterooms: number;
+  /** The crew who sleep in the staterooms (the marines in barracks don't), and the staterooms they take. */
+  crewInRooms: number;
   crewRooms: number;
   /** Staterooms the passengers aboard take: one each for high and middle, one for every two basic. */
   passengerRooms: number;
@@ -165,10 +167,11 @@ export function berthsOf(g: GameState, crew: readonly CrewMember[]): Berths {
   // The design's marines live in its barracks, not the staterooms (ship.ts: as many as it carries).
   const barracks = SHIP.crew.find((c) => c.role === "marine")?.count ?? 0;
   const inBarracks = Math.min(barracks, crew.filter((m) => m.post === "marine").length);
-  const crewRooms = Math.ceil((crew.length - inBarracks) / (SHIP.doubleOccupancy ? 2 : 1));
+  const crewInRooms = crew.length - inBarracks;
+  const crewRooms = Math.ceil(crewInRooms / (SHIP.doubleOccupancy ? 2 : 1));
   const passengerRooms = roomsFor(n, basicInHold(g));
   return {
-    staterooms: SHIP.staterooms, crewRooms, passengerRooms,
+    staterooms: SHIP.staterooms, crewInRooms, crewRooms, passengerRooms,
     freeRooms: Math.max(0, SHIP.staterooms - crewRooms - passengerRooms),
     lowBerths: SHIP.lowBerths, freeLow: Math.max(0, SHIP.lowBerths - n.low),
     high: n.high, middle: n.middle, stewards: stewardsOf(crew).length, service: serviceOf(crew), room: stewardRoom(serviceOf(crew), n.high, n.middle),

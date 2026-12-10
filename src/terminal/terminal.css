@@ -532,6 +532,10 @@ dt.goto:hover { color: #fff; text-decoration: underline; }
 /* A site mined out: greyed, the prospects' colours too. */
 /* Its Travel to button keeps its colour: it still works. */
 .belt-table tr.mined-out td, .belt-table tr.mined-out td *:not(button) { color: var(--dim); }
+/* A site's radioactive traces, before its prospects: yellow, greyed where it has none, a blank where it isn't known. */
+.belt-table .radio { display: inline-block; width: 1.1em; text-align: center; color: #ffd54a; font-family: "Segoe UI Symbol", "Segoe UI", sans-serif; cursor: default; }
+.belt-table .radio.none { color: var(--dim); opacity: 0.45; }
+.belt-table .radio.unknown { visibility: hidden; }
 @media (max-width: 1100px) { .belt-work { grid-template-columns: minmax(0, 1fr); } }
 .weapons-plot { position: relative; min-height: 0; }
 .weapons-plot .sheet { position: absolute; inset: 0; }

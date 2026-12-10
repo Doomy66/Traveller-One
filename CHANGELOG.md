@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Ship
+
+- **Double occupancy at a refit**: a Double occupancy tick under the refit's
+  Accommodation puts bunks in the staterooms, two crew to a room (High
+  Guard p24). It is free and, ordered on its own, takes no time in the yard.
+- **Military crewing works for designs with their own crew**: a design that
+  sets its own crew list ignored the Crewing setting. Crewed Military now,
+  each job gets the larger of the design's number and the Military
+  column's: a Lodestar Mining Ship goes from 14 posts to 28.
+
+### Mining
+
+- **A radiation symbol for radioactive traces**: the belt's sites table
+  drops its Radioactive traces column and marks the prospects of a site
+  with traces with a yellow radiation symbol, greyed where a site is known
+  to have none.
+
 ## 1.6.0, 2026-12-10
 
 ### Crew

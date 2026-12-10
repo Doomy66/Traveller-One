@@ -133,6 +133,29 @@ export function designMilitary(text: string): boolean {
   return design.military === true;
 }
 
+/**
+ * The ship's crew posts, from Ship-Design's sheet. A design that sets its own crew has it in place of the Crew
+ * Requirements table, in either column; crewed Military when she was not built so (`topUp`), each job gets the larger
+ * of the design's own number and the Military column's (the user's choice, 10 December 2026), so the column's
+ * captain, extra pilots, gunners and officers are posts to fill while the design's own extras (a sensor operator the
+ * table doesn't ask for) stay.
+ */
+function crewOf(s: ReturnType<typeof sheet>, topUp: boolean): Ship["crew"] {
+  const crew: Ship["crew"] = s.crew.map((c) => ({ role: c.role, ...(c.roles && c.roles.length > 1 ? { roles: [...c.roles] } : {}), label: c.label, count: c.count, salary: c.salary }));
+  if (!topUp) return crew;
+  const covered = (role: string) => crew.reduce((t, c) => t + ((c.roles ?? [c.role]).includes(role) ? c.count : 0), 0);
+  const wanted = new Map<string, (typeof s.tableCrew)[number]>();
+  for (const c of s.tableCrew) { const was = wanted.get(c.role); wanted.set(c.role, was ? { ...was, count: was.count + c.count } : c); }
+  for (const [role, t] of wanted) {
+    const more = t.count - covered(role);
+    if (more <= 0) continue;
+    const own = crew.find((c) => c.role === role && !c.roles);
+    if (own) own.count += more;
+    else crew.push({ role, label: t.label, count: more, salary: t.salary });
+  }
+  return crew;
+}
+
 function shipFrom(text: string, name: string, military?: boolean): Ship {
   const design = parse(text);
   if (!design) throw new Error("The ship design could not be read.");
@@ -167,7 +190,7 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     militaryCrew,
     // The marines or ship's troops the design carries (in barracks), as crew posts to hire at the Core Rulebook's Cr1,000
     // (p154): Ship-Design counts them as passengers, with no wage.
-    crew: [...s.crew.map((c) => ({ role: c.role, ...(c.roles && c.roles.length > 1 ? { roles: [...c.roles] } : {}), label: c.label, count: c.count, salary: c.salary })),
+    crew: [...crewOf(s, militaryCrew && design.crew !== undefined && design.military !== true),
       ...(s.marines > 0 ? [{ role: "marine", label: "Marine", count: s.marines, salary: 1_000 }] : [])],
     staterooms: design.staterooms ?? 0,
     doubleOccupancy: design.doubleOccupancy === true,

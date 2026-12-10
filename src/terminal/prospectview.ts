@@ -131,9 +131,11 @@ function prospectsCell(scan: BeltScan, s: Site): string {
 
 function sitesTable(scan: BeltScan, travel: (s: Site) => string): string {
   const left = (s: Site) => s.seenTons ? (siteLeft(s) > 0 ? `${t1(siteLeft(s))} of ${s.tons} t` : "mined out") : s.mined > 0 ? `${t1(s.mined)} t mined` : "unknown";
-  const traces = (s: Site) => !s.seenRadio ? "unknown" : s.radio ? "yes" : "no";
-  return `<table class="faults belt-table"><thead><tr><th>Site</th><th>Ore left</th><th>Radioactive traces</th><th>Prospects</th><th></th></tr></thead><tbody>
-    ${scan.sites.map((s) => `<tr${s.seenTons && siteLeft(s) <= 0 ? ` class="mined-out"` : ""}><td>${esc(s.name)}</td><td>${left(s)}</td><td>${traces(s)}</td><td>${esc(prospectsCell(scan, s))}</td><td>${travel(s)}</td></tr>`).join("")}</tbody></table>`;
+  // Radioactive traces (the user's, 10 December 2026): no column of their own, a radiation symbol at the start of the
+  // prospects; greyed where the site is known to have none, a blank space where it isn't known.
+  const traces = (s: Site) => `<span class="radio${!s.seenRadio ? " unknown" : s.radio ? "" : " none"}" title="${!s.seenRadio ? "Radioactive traces unknown" : s.radio ? "Radioactive traces" : "No radioactive traces"}">\u2622\uFE0E</span>`;
+  return `<table class="faults belt-table"><thead><tr><th>Site</th><th>Ore left</th><th>Prospects</th><th></th></tr></thead><tbody>
+    ${scan.sites.map((s) => `<tr${s.seenTons && siteLeft(s) <= 0 ? ` class="mined-out"` : ""}><td>${esc(s.name)}</td><td>${left(s)}</td><td>${traces(s)} ${esc(prospectsCell(scan, s))}</td><td>${travel(s)}</td></tr>`).join("")}</tbody></table>`;
 }
 
 /**

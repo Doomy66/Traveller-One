@@ -10,11 +10,14 @@
  *
  * What the game offers, because it is what the game models: turrets (their weapons, single to double to triple,
  * pop-up, or a barbette in their place) on the hardpoints, the sensors, the computer, the fuel kit (scoops, processor,
- * extra tankage), the accommodation (staterooms, low berths, a medical bay), and hidden compartments (concealed
+ * extra tankage), the accommodation (staterooms, double occupancy, low berths, a medical bay), and hidden compartments (concealed
  * ones, up to 5% of the hull, and fuel tank compartments, which take their tons from the tanks: ship.ts holdAndTanks). House rules on what the book leaves
  * open: the yard's tech level caps anything newly fitted; each kind of work is charged as one job (1.1 times what is
  * fitted, or a tenth of what comes out if nothing goes in); nothing is paid back for parts taken out; a refit's time
  * is a tenth of the ship's own build time (Ship-Design's construction days), whatever is done.
+ *
+ * Double occupancy (High Guard p24, and the Core Rulebook in the same words: bunks in place of beds, two to a stateroom) costs nothing,
+ * so it is a free job; the user's choice (10 December 2026): ordered on its own it takes no time in the yard.
  *
  * The refit is a change to the design (Ship-Design), worked out again by its engine: a refit it rejects (too many
  * tons, too many mounts for the hardpoints), or that leaves the power plant short, can't be ordered.
@@ -51,6 +54,8 @@ export interface Fit {
   processorTons: number;
   extraFuelTons: number;
   staterooms: number;
+  /** Two to a stateroom, bunks in place of beds (High Guard p24): free. */
+  doubleOccupancy: boolean;
   lowBerths: number;
   medicalBays: number;
   /** Hidden compartments: concealed (tons, up to 5% of the hull) and in the fuel tanks (tons). */
@@ -82,6 +87,7 @@ export function fitOf(d: Design): Fit {
     processorTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
     extraFuelTons: d.extraFuelTons ?? 0,
     staterooms: d.staterooms ?? 0,
+    doubleOccupancy: d.doubleOccupancy === true,
     lowBerths: d.lowBerths ?? 0,
     medicalBays: sys.reduce((t, x) => t + ("flat" in x && x.flat === "medicalBay" ? x.quantity ?? 1 : 0), 0),
     concealedTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "concealedCompartment" ? x.tons ?? 0 : 0), 0),
@@ -110,7 +116,7 @@ export function withFit(d: Design, f: Fit): Design {
   if (f.fuelCompartmentTons > 0) systems.push({ perTon: "fuelTankCompartment", tons: f.fuelCompartmentTons });
   // Sized by the rules (1% of the hull, a ton at least), as the designer leaves them.
   if (f.repairDrones) systems.push((d.systems ?? []).find((x) => "perTon" in x && x.perTon === "repairDrones") ?? { perTon: "repairDrones" });
-  const { weapons: _w, systems: _s, extraFuelTons: _e, staterooms: _r, lowBerths: _l, sensors: _n, ...rest } = d;
+  const { weapons: _w, systems: _s, extraFuelTons: _e, staterooms: _r, doubleOccupancy: _d, lowBerths: _l, sensors: _n, ...rest } = d;
   return {
     ...rest,
     ...(weapons.length ? { weapons } : {}),
@@ -119,6 +125,7 @@ export function withFit(d: Design, f: Fit): Design {
     ...(systems.length ? { systems } : {}),
     ...(f.extraFuelTons > 0 ? { extraFuelTons: f.extraFuelTons } : {}),
     ...(f.staterooms > 0 ? { staterooms: f.staterooms } : {}),
+    ...(f.doubleOccupancy ? { doubleOccupancy: true } : {}),
     ...(f.lowBerths > 0 ? { lowBerths: f.lowBerths } : {}),
   };
 }
@@ -153,6 +160,7 @@ function partsOf(d: Design): Part[] {
   if (f.processorTons > 0) add({ cat: "fuel", id: "processor", label: "fuel processor", cost: PER_TON_SYSTEMS.fuelProcessor.costPerTon, tl: PER_TON_SYSTEMS.fuelProcessor.tl ?? 0, unit: "t" }, f.processorTons);
   if (f.extraFuelTons > 0) add({ cat: "fuel", id: "tank", label: "extra fuel tankage", cost: 0, tl: 0, unit: "t" }, f.extraFuelTons);
   if (f.staterooms > 0) add({ cat: "berths", id: "stateroom", label: STATEROOM.label, cost: STATEROOM.cost, tl: 0 }, f.staterooms);
+  if (f.doubleOccupancy) add({ cat: "berths", id: "double", label: DOUBLE_OCCUPANCY, cost: 0, tl: 0 });
   if (f.lowBerths > 0) add({ cat: "berths", id: "lowBerth", label: LOW_BERTH.label, cost: LOW_BERTH.cost, tl: 0 }, f.lowBerths);
   if (f.medicalBays > 0) add({ cat: "berths", id: "medicalBay", label: FLAT_SYSTEMS.medicalBay.label, cost: FLAT_SYSTEMS.medicalBay.cost, tl: FLAT_SYSTEMS.medicalBay.tl ?? 0 }, f.medicalBays);
   if (f.repairDrones) {
@@ -163,6 +171,8 @@ function partsOf(d: Design): Part[] {
   if (f.fuelCompartmentTons > 0) add({ cat: "hidden", id: "fuelCompartment", label: "fuel tank compartment", cost: PER_TON_SYSTEMS.fuelTankCompartment.costPerTon, tl: 0, unit: "t" }, f.fuelCompartmentTons);
   return [...out.values()];
 }
+
+const DOUBLE_OCCUPANCY = "double occupancy";
 
 const partText = (p: Part, n: number) => p.unit ? `${n} ${p.unit} ${p.label}` : `${n > 1 ? `${n} × ` : ""}${p.label}`;
 
@@ -178,8 +188,9 @@ export interface RefitContext {
   /** Tons in the hold now (cargo, spares, luggage, basic passengers bedded there). */
   cargo: number;
   fuel: number;
-  /** Staterooms the crew and the passengers aboard take, and low passengers aboard. */
-  rooms: number;
+  /** The crew who sleep in the staterooms (not the marines in barracks), the staterooms the passengers aboard take, and low passengers aboard. */
+  crewInRooms: number;
+  passengerRooms: number;
   low: number;
   /** Weapon faults outstanding (a damaged or destroyed mount). */
   weaponFaults: number;
@@ -243,7 +254,9 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   });
   if (ctx.surplus && list.some((j) => j.cat !== "weapons")) why.push("A naval base fits navy-surplus weapons, turrets and barbettes only: the rest needs a shipyard.");
   const cost = list.reduce((t, j) => t + j.cost, 0);
-  const days = list.length ? Math.max(1, Math.ceil(before.constructionDays / 10)) : 0;
+  // Double occupancy alone is bunks for beds: no time in the yard.
+  const bunksOnly = list.every((j) => j.cat === "berths" && [...j.fit, ...j.out].every((x) => x === DOUBLE_OCCUPANCY));
+  const days = list.length && !bunksOnly ? Math.max(1, Math.ceil(before.constructionDays / 10)) : 0;
   // The design engine's own checks: anything it now rejects that it didn't before.
   const old = new Set(before.problems.filter((p) => p.severity === "error").map((p) => p.message));
   for (const p of after.problems) if (p.severity === "error" && !old.has(p.message)) why.push(p.message);
@@ -254,7 +267,8 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   if (ctx.inConcealed > capNow.concealedTons + ctx.quirkConcealed + 1e-9) why.push(`${ctx.inConcealed} t is stowed in the concealed compartments; the refit leaves ${capNow.concealedTons + ctx.quirkConcealed} t of them. Bring some out first.`);
   if (ctx.inFuel > capNow.fuelCompartmentTons + 1e-9) why.push(`${ctx.inFuel} t is stowed in the fuel tank compartments; the refit leaves ${capNow.fuelCompartmentTons} t of them. Bring some out first.`);
   if (capNow.fuelCompartmentTons > capWas.fuelCompartmentTons && capNow.fuelCapacity < 1) why.push("The fuel tank compartments would leave no room for fuel.");
-  if (ctx.rooms > (design.staterooms ?? 0)) why.push(`The crew and passengers aboard need ${ctx.rooms} staterooms; the refit leaves ${design.staterooms ?? 0}.`);
+  const rooms = Math.ceil(ctx.crewInRooms / (design.doubleOccupancy ? 2 : 1)) + ctx.passengerRooms;
+  if (rooms > (design.staterooms ?? 0)) why.push(`The crew and passengers aboard need ${rooms} staterooms${design.doubleOccupancy ? " with double occupancy" : ""}; the refit leaves ${design.staterooms ?? 0}.`);
   if (ctx.low > (design.lowBerths ?? 0)) why.push(`${ctx.low} low passengers are aboard; the refit leaves ${design.lowBerths ?? 0} low berths.`);
   if (ctx.weaponFaults && jobs.has("weapons")) why.push("A weapon is damaged or destroyed: repair or replace it before refitting the weapons.");
   if (list.length && cost > ctx.credits) why.push(`The account is Cr${(cost - ctx.credits).toLocaleString()} short.`);
@@ -289,8 +303,8 @@ export function orderRefit(g: GameState, q: Quote, shipCostMCr: number, where: s
   const refitValue = (g.ship.refitValue ?? 0) + Math.round((q.after.purchaseCost - q.before.purchaseCost) * 1_000_000);
   const fuel = Math.min(g.ship.fuel, q.tanks[1]), unrefined = Math.min(g.ship.unrefined ?? 0, fuel);
   const what = q.jobs.map((j) => `${CAT_LABEL[j.cat].toLowerCase()} (${[j.fit.length ? `fitted ${j.fit.join(", ")}` : "", j.out.length ? `took out ${j.out.join(", ")}` : ""].filter(Boolean).join("; ")})`).join(", ");
-  const log = `${g.date} Ordered a refit at ${where}: ${what}. Cr${q.cost.toLocaleString()}, ${q.days} day${q.days === 1 ? "" : "s"} in the yard.`;
-  return addTask({ ...g, ship: { ...g.ship, price, refitValue, fuel, ...(g.ship.unrefined !== undefined ? { unrefined } : {}),
-    credits: g.ship.credits - q.cost, log: [log, ...(g.ship.log ?? [])].slice(0, 500) } },
-    { label: REFITTING, hours: q.days * 24, log: `${g.date} The refit at ${where} is done.` });
+  const log = `${g.date} ${q.days ? "Ordered a refit" : "Refitted"} at ${where}: ${what}. ${q.cost ? `Cr${q.cost.toLocaleString()}` : "No charge"}, ${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard` : "no time in the yard"}.`;
+  const next: GameState = { ...g, ship: { ...g.ship, price, refitValue, fuel, ...(g.ship.unrefined !== undefined ? { unrefined } : {}),
+    credits: g.ship.credits - q.cost, log: [log, ...(g.ship.log ?? [])].slice(0, 500) } };
+  return q.days ? addTask(next, { label: REFITTING, hours: q.days * 24, log: `${g.date} The refit at ${where} is done.` }) : next;
 }
