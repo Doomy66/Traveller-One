@@ -25,6 +25,14 @@
 - **Each drill turret has its own gunner**: the best gunner aboard on
   the first, the next best on the second, and so on. One gunner had
   worked every drill turret at once.
+- **A Belt tab of its own**: Sensors shows a Belt tab beside the Planet
+  tab only while the ship is at a belt. At a belt that is the main world,
+  the Planet tab keeps to the world (starport, law, the detailed scan) and
+  the sites, scan and mining are on the Belt tab.
+- **Shorter landings at a belt's port**: fast-forwarded, a landing on (or
+  lift-off from) a belt's port rock takes about 10 seconds, not 20, and
+  goes straight from the turn to the descent. The approach to a world that
+  isn't there had left the first 12 seconds or so blank.
 
 ### Fights
 

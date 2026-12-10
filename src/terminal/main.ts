@@ -3165,7 +3165,7 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
  * comes later.
  */
 /** Sensors' main view: the range plot, or the list of the system's traffic. Kept while the station is revisited. */
-let gunSheet: "plot" | "traffic" | "training" | "planet" | "port" | "lastfight" = "plot";
+let gunSheet: "plot" | "traffic" | "training" | "planet" | "belt" | "port" | "lastfight" = "plot";
 /**
  * The observation port (bridge/port.ts): its own small scene of what is outside, built when the tab is opened. Kept
  * over a redraw of the station (its canvas put back in the new view), thrown away when the tab or the station is left.
@@ -3311,19 +3311,22 @@ function gunnery(): () => void {
   // The tabs switch what the main view shows, so they sit over it.
   const tabsNav = document.createElement("nav");
   tabsNav.className = "subtabs weapons-tabs";
-  // The Planet tab is the Belt tab while it shows a belt (the user's, 7 December 2026).
-  const shownKind = () => {
+  // The belt the ship is at, if any: the Belt tab is there only then, beside the Planet tab, which keeps to the world
+  // (the user's, 10 December 2026: at a main-world belt the two on one tab were cluttered).
+  const beltBody = (): Body | null => {
     try {
       const g = game!;
-      if (g.ship.jump) return "";
-      const { system, names } = systemOfWorld(u, here, g.date, g.hour);
-      return planetShown(g, bodiesFor(system, names, here), planetPick).kind;
-    } catch { return ""; }
+      if (g.ship.jump) return null;
+      const { system, names } = systemOfWorld(u, here, g.date, g.hour), b = planetHere(g, bodiesFor(system, names, here));
+      return b.kind === "belt" ? b : null;
+    } catch { return null; }
   };
   const drawTabs = () => {
-    const planetLabel = shownKind() === "belt" ? "Belt" : "Planet";
-    tabsNav.innerHTML = ([["plot", "Local"], ["planet", planetLabel], ["traffic", "Traffic"], ["port", "Observation port"], ["training", "Combat training"], ["lastfight", "Last fight"]] as const)
-      .map(([id, label]) => `<button type="button" data-gsheet="${id}" class="${gunSheet === id ? "on" : ""}">${label}</button>`).join("");
+    const belt = beltBody();
+    if (gunSheet === "belt" && !belt) gunSheet = "planet";
+    const tabs: [typeof gunSheet, string][] = [["plot", "Local"], ["planet", "Planet"], ...(belt ? [["belt", "Belt"] as [typeof gunSheet, string]] : []),
+      ["traffic", "Traffic"], ["port", "Observation port"], ["training", "Combat training"], ["lastfight", "Last fight"]];
+    tabsNav.innerHTML = tabs.map(([id, label]) => `<button type="button" data-gsheet="${id}" class="${gunSheet === id ? "on" : ""}">${label}</button>`).join("");
   };
   drawTabs();
   outer.append(tabsNav, view, status);
@@ -3362,6 +3365,11 @@ function gunnery(): () => void {
     if (gunSheet === "traffic") sheet.innerHTML = game!.ship.jump ? `<p class="note">In Jump Space: nothing to see.</p>` : trafficHtml(u, here, game!);
     if (gunSheet === "training") sheet.innerHTML = trainingHtml();
     if (gunSheet === "lastfight") sheet.innerHTML = lastFightHtml(game!);
+    // The belt the ship is at: its sites and the work at the one she is by (filled by showSide).
+    if (gunSheet === "belt") {
+      const b = beltBody();
+      sheet.innerHTML = b ? `<div class="planet"><h3 class="top">${esc(b.name)}</h3><div class="belt-work"></div></div>` : `<p class="note">The ship is not at a belt.</p>`;
+    }
     // The world the ship is at, in detail (planetview.ts): its map drawn by the surface worker as soon as it is ready.
     if (gunSheet === "planet") {
       const g = game!, { system, names } = systemOfWorld(u, here, g.date, g.hour);
@@ -3492,8 +3500,9 @@ function gunnery(): () => void {
   const showSide = (id: string | null) => {
     if (!outer.isConnected) return; // drawn afresh (showSheet)
     // Each tab's own right panel and lower strip.
-    if (gunSheet === "planet") {
-      const g = game!, { system, bodies } = systemNow(), shown = planetShown(g, bodies, planetPick);
+    if (gunSheet === "planet" || gunSheet === "belt") {
+      const g = game!, { system, bodies } = systemNow(), belting = gunSheet === "belt";
+      const shown = (belting ? beltBody() : null) ?? planetShown(g, bodies, planetPick);
       // The detailed scan (scan.ts): the worlds whose scan holds show their settlements on the map.
       showScans(bodies.filter((b) => b.seed && lastScan(g.ship.scans, b.seed, g.date)?.holds).map((b) => b.seed!));
       // Hidden corsair bases found here (corsair.ts): on the map for good.
@@ -3533,8 +3542,8 @@ function gunnery(): () => void {
       };
       // A belt (prospect.ts): the scan at the console on the right; its sites, to travel to, and the site the ship is at,
       // with its survey and mining, on the page (planetview.ts's .belt-work). One that isn't the main world has nothing else.
-      const beltHtml = shown.kind === "belt" ? beltConsoleHtml(g, shown, kitOf(g, crew), Math.hypot(centre[0], centre[1]), crew, op ?? undefined) : "";
-      const work = shown.kind === "belt" ? sheet.querySelector<HTMLElement>(".belt-work") : null;
+      const beltHtml = belting && shown.kind === "belt" ? beltConsoleHtml(g, shown, kitOf(g, crew), Math.hypot(centre[0], centre[1]), crew, op ?? undefined) : "";
+      const work = belting && shown.kind === "belt" ? sheet.querySelector<HTMLElement>(".belt-work") : null;
       const away = g.ship.trip || g.ship.loc.body !== shown.key;
       if (work && writeLive(work, beltMainHtml(g, shown, (s) => courseButton(siteLoc(shown, s), `Travel to ${esc(s.name)}`, `data-flysite="${esc(s.id)}"`),
         away ? courseButton({ mode: "orbit", body: shown.key }, `Travel to ${esc(shown.name)}`, `data-flybelt="1"`) : "",
@@ -3546,8 +3555,8 @@ function gunnery(): () => void {
         work.querySelector<HTMLButtonElement>("button[data-flybelt]")?.addEventListener("click", () => setCourse({ mode: "orbit", body: shown.key }));
         wireSite(work);
       }
-      const sideHtml = shown.kind === "belt" && !shown.seed ? `<h2>Sensors</h2>${atStation("gunnery")}${beltHtml}${beltLogHtml(g, shown.name)}`
-        : planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("gunnery"), shown.kind === "belt" ? beltHtml + beltLogHtml(g, shown.name) : "");
+      const sideHtml = belting ? `<h2>Sensors</h2>${atStation("gunnery")}${beltHtml}${beltLogHtml(g, shown.name)}`
+        : planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("gunnery"));
       if (writeLive(side, sideHtml, sideShape)) {
         // Scan a belt for deposits: the sites it finds along the belt, and the task chain DM its mining takes.
         side.querySelector<HTMLButtonElement>("#belt-scan")?.addEventListener("click", () => {
@@ -3631,7 +3640,8 @@ function gunnery(): () => void {
           writeGame(quick ? fastForwardTo(g3, mineT.startH + mineT.hours) : g3);
         });
       }
-      if (writeLive(status, game!.ship.jump ? `<p class="note">In Jump Space.</p>` : bodiesHtml(game!, bodies, shown), lowShape)) {
+      // The system's bodies to pick from, on the Planet tab: on the Belt tab a pick would change the other tab.
+      if (writeLive(status, game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(game!, bodies, shown), lowShape)) {
         for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; drawTabs(); showSheet(); showSide(gunTarget); });
       }
       return;

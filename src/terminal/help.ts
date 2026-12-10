@@ -175,7 +175,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
   {
     id: "prospecting", title: "Prospecting and mining: Sensors' Belt tab", html: `
       <p>A ship with mining drones or a laser drill can work an asteroid belt for ore. It all happens on Sensors' Belt
-      tab (the Planet tab, while it shows a belt): the belt's sites in a table on the left, the site the ship is at
+      tab, there while the ship is at a belt (the Planet tab keeps to the world, at a belt that is a main world): the belt's sites in a table on the left, the site the ship is at
       beside them, and the scan at the console on the right, with the belt's log under it. Piloting only travels to the
       belt and its sites. There are three steps, and each one's Effect carries on to the next as a DM, as the book's
       task chains do (Effect 6 or more DM+3, 1 to 5 DM+2, 0 DM+1, worse below). The table gives each site's prospects
@@ -355,8 +355,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         to dock or land.</li>
         <li><b>Lie in wait</b> holds the ship where she is until a ship comes in range. <b>Stop waiting</b> (here, or Stop on the bridge HUD) ends it where the clock has got to.</li>
         <li><b>Planet:</b> the world the ship is at (or the moon, or the gas giant): its map as PlanetHex draws it,
-        what it is like, its profile digit by digit, and for a main world its starport, law and trade. At an asteroid
-        belt it is the Belt tab: its sites, the scan and the mining (see Prospecting and mining).</li>
+        what it is like, its profile digit by digit, and for a main world its starport, law and trade.</li>
+        <li><b>Belt:</b> there only while the ship is at an asteroid belt: its sites, the scan and the mining (see
+        Prospecting and mining).</li>
         <li><b>Detailed scan:</b> on the Planet tab, within 50,000 km of a world but not landed. The sensor operator
         takes 10 to 60 minutes, which can be fast-forwarded. If it works, the world's settlements appear on its map
         and in the list on the right; click one to zoom to it, and <b>Land near it</b> marks a landing site there. It

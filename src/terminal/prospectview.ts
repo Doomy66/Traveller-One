@@ -183,7 +183,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
 /** The belt's sites on Piloting's panel for the belt: only to travel to (`go` makes the button); the rest is on Sensors. */
 export function beltPilotHtml(g: GameState, belt: Body, go: (s: Site) => string): string {
   const scan = beltScanOf(g, g.at, belt.key);
-  if (!scan || !scanHolds(scan, g.date)) return `<p class="note">Scan it for sites on Sensors' Belt tab, from near it.</p>`;
+  if (!scan || !scanHolds(scan, g.date)) return `<p class="note">Scan it for sites on Sensors' Belt tab, once the ship is at it.</p>`;
   return `<h3>Sites</h3>${scan.sites.map(go).join("")}<p class="note">What each holds, prospecting and mining are on Sensors' Belt tab.</p>`;
 }
 

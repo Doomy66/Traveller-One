@@ -276,6 +276,11 @@ export interface Trip {
   docking?: boolean;
   /** Its landing hour slowed to be seen, after a fast-forward from beyond orbit (landingPaced). */
   landPaced?: boolean;
+  /**
+   * Landing on, or lifting off, a belt's port rock: there is no world to turn to and close on, so a fast-forward
+   * plays it in BELT_LAND_FF_MS, straight from the turn to the descent (bridge outside.ts fallPhases).
+   */
+  beltPort?: boolean;
   /** A lift-off's check (a tilted ship, landing.ts): a failure costs an hour and a hull point. */
   liftoff?: boolean;
   /** A landing in the wild (landing.ts wildLanding): the table's outcome; its hull damage is in `damage`. */
@@ -392,7 +397,9 @@ export function startTrip(from: Location, to: Location, system: StarSystem, bodi
   const km = Math.hypot(a.x - b.x, a.y - b.y) * AU_KM;
   // Real time: an hour of travel is an hour at the console, docking and landing included (the bridge HUD can
   // fast-forward, and the Fast-forward manoeuvres setting does it as the ship sets off: game.ts setOff).
-  return { from, to, hours, realStart: gameNow(), realMs: Math.round(hours * 3_600_000), km };
+  const ground = to.mode === "landed" ? to : from.mode === "landed" ? from : null;
+  const beltPort = !!ground && bodyByKey(bodies, ground.body)?.kind === "belt";
+  return { from, to, hours, realStart: gameNow(), realMs: Math.round(hours * 3_600_000), km, ...(beltPort ? { beltPort } : {}) };
 }
 
 /**
@@ -436,9 +443,15 @@ export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodie
 }
 
 /** Real ms a fast-forward plays the rest of a trip in: docking, landing or lifting off about twenty (so it can be watched), a trip across the system about four. */
-export const ffMs = (t: Trip): number => (t.km < LOCAL_KM || t.landPaced ? LANDING_FF_MS : 4000);
+export const ffMs = (t: Trip): number => (t.km < LOCAL_KM || t.landPaced ? landingMs(t) : 4000);
 /** A landing (or docking, or lift-off) fast-forwarded: about twenty seconds, so it can be seen. */
 const LANDING_FF_MS = 20_000;
+/**
+ * The same at a belt's port rock: about ten, the turn and the descent with nothing between (the user's, 10 December
+ * 2026: closing on a world that isn't there left the first twelve seconds or so blank).
+ */
+const BELT_LAND_FF_MS = 10_000;
+const landingMs = (t: Trip): number => (t.beltPort ? BELT_LAND_FF_MS : LANDING_FF_MS);
 
 /**
  * A trip from beyond orbit (or another world's ground) down to the ground, played fast (a fast-forward): once into its landing hour, the rest is
@@ -450,7 +463,7 @@ export function landingPaced(t: Trip, now = gameNow()): Trip | null {
   if (t.landPaced || t.to.mode !== "landed" || t.km < LOCAL_KM) return null;
   const p = progress(t, now), start = Math.max(0, 1 - LANDING_HOURS / t.hours);
   if (p < start || p >= 0.999) return null;
-  const ms = LANDING_FF_MS * (1 - p) / (1 - start);
+  const ms = landingMs(t) * (1 - p) / (1 - start);
   if (t.realMs * (1 - p) >= ms) return null;
   const realMs = ms / (1 - p);
   return { ...t, realMs, realStart: now - p * realMs, landPaced: true };

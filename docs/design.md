@@ -453,7 +453,7 @@ Ship shares when crew leave or die (the user's rules, 22 November 2026; funds.ts
 
 ## Prospecting and mining (2026-12-04 to 07, the user's design)
 
-At an asteroid belt, Sensors' Planet tab is the Belt tab (prospectview.ts, prospect.ts); Piloting only travels to the belt and its sites.
+At an asteroid belt, Sensors has a Belt tab (prospectview.ts, prospect.ts), there only while the ship is at a belt; the Planet tab keeps to the world, so at a main-world belt the world (starport, law, the Detailed Scan) and the belt's work are on tabs of their own (2026-12-10, the user's: on one tab they were cluttered; it had been the Planet tab renamed). Piloting only travels to the belt and its sites.
 - Rules as written: the task chain (Core p63): Effect 6+ DM+3, 1 to 5 DM+2, 0 DM+1, −1 DM−1, −2 to −5 DM−2, −6 or worse DM−3. The scan's DM goes on the prospecting roll.
 - Scan for sites: Routine (6+) Electronics (sensors), INT or EDU, 1D × 10 minutes; DM+1 densitometer, DM+2 mineral detection suite (which also shows what each site holds). 1D+1 sites, each 1D × 50 t, a third with radioactive traces; they last 28 days or until the belt is scanned again. The scan's Effect counts (2026-12-09, the user's pick, a house rule): a site more at Effect 4+, each site's tons × (1 + Effect/13.5), and traces on 1D of 2 + ⌊Effect/7⌋ or less, at most 5 (first Effect/6 and Effect/3, which the user found too high: Effect 4's should come at 9).
 - Prospect the site: Average (8+) Science (planetology) or Profession (belter), 1D hours, once a site; shows tonnage and traces.

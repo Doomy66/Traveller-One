@@ -132,6 +132,12 @@ const fallsDown = (tr: NonNullable<GameState["ship"]["trip"]>): boolean =>
   tr.to.mode === "landed" && (tr.from.mode !== "landed" || tr.km >= LOCAL_KM || progress(tr) >= 0.5);
 const FALL_FACE = 0.2, FALL_GROUND = 0.62, DESCENT_ALT = 1800, DESCENT_AHEAD = 5000;
 /**
+ * Where the turn ends and the ground takes over (fallOf). At a belt's port rock there is no world to close on, so
+ * the descent follows the turn at once (travel.ts beltPort, played in half the time).
+ */
+const fallPhases = (tr: GameState["ship"]["trip"]): { face: number; ground: number } =>
+  tr?.beltPort ? { face: 0.2, ground: 0.2 } : { face: FALL_FACE, ground: FALL_GROUND };
+/**
  * Lifting off (the user's design, 23 November 2026), `u` 0 on the ground to 1 where space takes over: straight up
  * LIFT_HOVER metres, then forward and up, gathering speed, the nose coming up; the sky clearing to the stars.
  */
@@ -341,7 +347,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
         // falling away, then swinging round to where it sits in orbit.
         const swing = down ? -BODY_BEARING : Math.PI - BODY_BEARING;
         if (key !== tripKey) { tripKey = key; tripFalls = true; tripStartHeading = down ? heading : heading - swing; }
-        const facing = ease(Math.min(1, fall / FALL_FACE));
+        const facing = ease(Math.min(1, fall / fallPhases(tr).face));
         heading = tripStartHeading + swing * facing;
         bodyAngle = swing * facing;
       } else if (tr) {
@@ -376,7 +382,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const nearNow = shownBody === `${g.at}|${v.body.key}` ? d0 / (d0 + v.km) : 0;
     space.setNear(nearNow);
     // Closing on the world to land, after the turn to face it; the ground takes over at FALL_GROUND.
-    space.setApproach(fall === null ? 0 : Math.max(0, Math.min(1, (fall - FALL_FACE) / (FALL_GROUND - FALL_FACE))));
+    const { face, ground } = fallPhases(g.ship.trip);
+    space.setApproach(fall === null || ground <= face ? 0 : Math.max(0, Math.min(1, (fall - face) / (ground - face))));
     // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts).
     skim.frame(g, nearNow);
     // At a belt: the rocks all round, and the port's rock if it has a starport (belt.ts). Only while the ship
@@ -429,20 +436,20 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // until the ground takes over.
     const fallDown = !!t && fall !== null && fallsDown(t);
     const fallSite = t && fall !== null ? wildPlace(fallDown ? t.to : t.from) : undefined;
-    const portAhead = fall !== null && fallDown && !fallSite && v.body.main && fall >= FALL_FACE && fall < FALL_GROUND;
+    const portAhead = fall !== null && fallDown && !fallSite && v.body.main && fall >= face && fall < ground;
     space.setPort((atMain && fall === null || portAhead) && /^[A-E]/.test(v.body.uwp ?? ""));
     // Landed: the ground and sky instead of the world from space; and coming down onto it, the last of a landing.
     // In the wilds (loc.site) the ground there, built when first wanted; else the port's.
     // Down to the wilds (Wild Refuel): its ground built as she sets off, so it is there when she comes down to it.
-    if (fallSite && v.body.seed && v.body.uwp && fall! < FALL_GROUND) buildWildLook(`${g.at}|${v.body.key}`, fallSite, v.s.system, v.body);
-    const descending = fall !== null && fall >= FALL_GROUND;
+    if (fallSite && v.body.seed && v.body.uwp && fall! < ground) buildWildLook(`${g.at}|${v.body.key}`, fallSite, v.s.system, v.body);
+    const descending = fall !== null && fall >= ground;
     const isLanded = (!t && g.ship.loc.mode === "landed") || descending || rising !== null;
     const site = descending ? fallSite : rising !== null ? wildPlace(t!.from) : isLanded ? wildPlace(g.ship.loc) : undefined;
     if (rising !== null) takeoffAt(rising);
-    else if (descending && !fallDown) liftOff(1 - (fall - FALL_GROUND) / (1 - FALL_GROUND));
+    else if (descending && !fallDown) liftOff(1 - (fall - ground) / (1 - ground));
     else if (descending) {
       // Down a glide path to the pad, the nose on it, flaring out at the end; out of the haze as she comes.
-      const d = (fall - FALL_GROUND) / (1 - FALL_GROUND), alt = DESCENT_ALT * Math.pow(1 - d, 1.6), ahead = DESCENT_AHEAD * Math.pow(1 - d, 1.3);
+      const d = (fall - ground) / (1 - ground), alt = DESCENT_ALT * Math.pow(1 - d, 1.6), ahead = DESCENT_AHEAD * Math.pow(1 - d, 1.3);
       setDescent(alt, ahead, Math.atan2(alt, ahead + 150), Math.pow(1 - d, 2));
     } else setDescent(0, 0, 0, 0);
     // Keyed by the body shown: a body still being drawn shows no ground until its look is ready, and then does.
