@@ -737,7 +737,7 @@ async function main(): Promise<void> {
       // fast-forward does it.
       const ffBg = ffing.busy && (g.ship.busy?.tasks ?? []).some((k) => k.waiting);
       body += backgroundLeft(g).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
-          ${t || j ? "" : ffBg ? stopBtn : `<button type="button" class="ffbg" data-until="${k.until}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
+          ${t || j ? "" : ffBg ? stopBtn : `<button type="button" class="ffk" data-until="${k.until}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
       // Waiting until a date and time (waituntil.ts): where it is going; stopped short, the offer to carry on.
       const wt = g.ship.wait;
       if (wt?.on) body += `<div class="trip">Waiting until <b>${waitWhen(g, wt.until)}</b>, then pausing</div>`;
@@ -887,8 +887,9 @@ async function main(): Promise<void> {
       else if (btn.id === "updnotes") window.traveller?.openUpdate?.("notes");
       else if (btn.id === "upddl") { window.traveller?.openUpdate?.("download"); updateSteps = true; showWhere(latest); }
       else if (btn.id === "updx") { update = null; updateSteps = false; showWhere(latest); }
+      // A task's (busy hours), or background work's (game hours: prospecting): the same button, the same fast-forward.
+      else if (btn.classList.contains("ffk") && btn.dataset.until) { const next = waitForBackground(latest, Number(btn.dataset.until)); if (next) writeGame(next); }
       else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest, Number(btn.dataset.end)));
-      else if (btn.classList.contains("ffbg")) { const next = waitForBackground(latest, Number(btn.dataset.until)); if (next) writeGame(next); }
       else if (btn.id === "ff") fastForward();
       else if (btn.id === "ffrefine") {
         const waiting = waitForRefining(latest);

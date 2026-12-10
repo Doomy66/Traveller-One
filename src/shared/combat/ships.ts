@@ -476,6 +476,14 @@ function gunnerOrder(crew: readonly CrewMember[]): CrewMember[] {
     .sort((a, b) => handOf(b, "Gunner", "turret", ["DEX"]).dm - handOf(a, "Gunner", "turret", ["DEX"]).dm);
 }
 
+/**
+ * Who is on each mount, in order (playerCrew's gunners, before any Virtual Gunner): those aboard and fit for duty. The
+ * weapons table on Sensors shows them; a drill turret's gunner works its drill (prospect.ts drillHands).
+ */
+export function mountGunners(crew: readonly CrewMember[]): CrewMember[] {
+  return gunnerOrder(crew.filter((m) => !m.away && !unconscious(m) && !m.refusing));
+}
+
 /** One captain (Core p164): the crew's captain if there is one, else the best at Tactics and Leadership together; the rest after, best first. */
 function commandOrder(crew: readonly CrewMember[]): CrewMember[] {
   const command = (m: CrewMember) => Math.max(-3, skillOf(m, "Tactics", "naval")) + Math.max(-3, skillOf(m, "Leadership"));

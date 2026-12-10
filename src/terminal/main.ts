@@ -43,8 +43,8 @@ import { attackCircumstance, lootPrize } from "../shared/combat/game";
 import { reportAttack, piracySeverity, lawNow, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
 import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
 import { siteHere, planMining, miningTask, mineBlock, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET,
-  prospectRoll, newFieldArc, fieldOf, fieldLoc, fieldPlace, beltNameOf, PACES, type Site, type BeltScan, type Pace } from "../shared/prospect";
-import { kitOf, sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltConsoleHtml, beltMainHtml, dronesHtml, sitePlace } from "./prospectview";
+  prospectRoll, newFieldArc, fieldFromArc, fieldOf, fieldLoc, fieldPlace, beltNameOf, PACES, type Site, type BeltScan, type Pace } from "../shared/prospect";
+import { kitOf, sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltConsoleHtml, beltMainHtml, prospectHtml, dronesHtml, sitePlace } from "./prospectview";
 import { critEffect, thrustNow, repairable, outcomeText, enemiesOf, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
@@ -3116,6 +3116,7 @@ function weaponsStatusHtml(g: GameState): string {
   const st = sh.stores ?? { sand: 0, missiles: 0 };
   return `<h3 class="top">Our weapons</h3>
     ${sh.mounts.length ? `<table class="trade"><tr><th>Mount</th><th>Weapons</th><th>Gunner</th><th>Loaded</th><th>State</th></tr>${rows}</table>` : `<p class="note">The ship carries no weapons.</p>`}
+    ${sh.mounts.length ? `<p class="note">The gunners and marines aboard take the mounts in order, the best at Gunner (turret) first. A drill turret's gunner works its drill when mining.</p>` : ""}
     ${defencesText(sh) ? `<p class="m">Defences: ${esc(defencesText(sh))}</p>` : ""}
     <p class="m">Magazine: ${st.sand} sand canisters, ${st.missiles} missiles${Object.entries(st.ord ?? {}).filter(([, n]) => n > 0).map(([k, n]) => `, ${n} ${esc(warheadOf(k).label.toLowerCase())}s`).join("")} · Fire Control/${sh.fireControl ?? 0} · Evade/${sh.evade ?? 0} · armour ${sh.armour} · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)})</p>`;
 }
@@ -3548,7 +3549,7 @@ function gunnery(): () => void {
       const beltHtml = field ? beltConsoleHtml(g, shown, kitOf(g, crew), fieldKm, crew, op ?? undefined) : "";
       const work = field ? sheet.querySelector<HTMLElement>(".belt-work") : null;
       const away = !!g.ship.trip || fieldKm > 10_000, beltScan = beltScanOf(g, g.at, shown.key);
-      if (field && work && writeLive(work, beltMainHtml(g, shown, crew, (s) => courseButton(siteLoc(shown, s, beltScan), `Travel to ${esc(s.name)}`, `data-flysite="${esc(s.id)}"`),
+      if (field && work && writeLive(work, beltMainHtml(g, shown, (s) => courseButton(siteLoc(shown, s, beltScan), `Travel to ${esc(s.name)}`, `data-flysite="${esc(s.id)}"`),
         away ? courseButton(fieldLoc(shown, field), `Travel to ${esc(field.name)}`, `data-flyfield="1"`) : "",
         siteHere(g)?.scan.body === shown.key ? siteHtmlNow(g) : ""), beltShape)) {
         for (const b of work.querySelectorAll<HTMLButtonElement>("button[data-flysite]")) b.addEventListener("click", () => {
@@ -3556,24 +3557,25 @@ function gunnery(): () => void {
           if (s) setCourse(siteLoc(shown, s, sc));
         });
         work.querySelector<HTMLButtonElement>("button[data-flyfield]")?.addEventListener("click", () => setCourse(fieldLoc(shown, fieldOf(game!, shown))));
-        // Prospecting for a new field (the user's, 10 December 2026): rolled now, where it lies by the Effect and where
-        // the ship is; found when it is done, replacing the belt's field and its sites. Office work, in the background
-        // (game.ts Background): it holds nothing and fast-forwards nothing.
-        for (const b of work.querySelectorAll<HTMLButtonElement>("button[data-prospect]")) b.addEventListener("click", () => {
+        wireSite(work);
+      }
+      // Prospecting for a new field (the user's, 10 December 2026), in the lower strip: rolled now, where it lies by the
+      // Effect and where the ship is; found when it is done, replacing the belt's field and its sites. Office work, in
+      // the background (game.ts Background): it holds nothing and fast-forwards nothing.
+      const wireProspect = (root: HTMLElement) => {
+        for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-prospect]")) b.addEventListener("click", () => {
           const g2 = game!, pace = b.dataset.prospect as Pace, f0 = fieldOf(g2, shown), name = beltNameOf(shown);
           const r = prospectRoll(name, crew, moraleDM(g2), pace), sys = systemNow();
-          // Where the ship is now: under way, along her course.
-          const tr = g2.ship.trip, ship = tr ? tripPosition(tr, progress(tr), sys.system, sys.bodies) : shipPlace(g2.ship.loc, sys.system, sys.bodies);
-          const belt = bodyByKey(sys.bodies, shown.key) ?? shown;
-          const arc = newFieldArc(r.effect, belt, ship), at = fieldPlace(belt, arc), n = f0.n + 1;
-          const fname = `${name} field ${n}`, au = Math.hypot(at.x - ship.x, at.y - ship.y);
-          const line = `${r.check}: ${r.ok ? `found ${fname}, ${au.toFixed(2)} AU from where the ship was, ${chainText(r.effect)} to its scan; ${f0.name} and its sites given up` : "no field worth working found"}.`;
+          // Measured from the starport, on a belt with one; else from the field now (the user's, 10 December 2026).
+          const belt = bodyByKey(sys.bodies, shown.key) ?? shown, from = fieldFromArc(belt, f0);
+          const arc = newFieldArc(r.effect, belt, from), at = fieldPlace(belt, arc), o = fieldPlace(belt, from), n = f0.n + 1;
+          const fname = `${name} field ${n}`, au = Math.hypot(at.x - o.x, at.y - o.y);
+          const line = `${r.check}: ${r.ok ? `found ${fname}, ${au.toFixed(2)} AU from ${portOf(belt) ? "the starport" : f0.name}, ${chainText(r.effect)} to its scan; ${f0.name} and its sites given up` : "no field worth working found"}.`;
           const job = { label: `${PACES[pace].label.replace("Prospect", "Prospecting")} ${name} (${r.who})`, until: clockHours(now(g2)) + r.hours, hud: true, log: line,
             prospect: { kind: "field" as const, at: g2.at, body: shown.key, ok: r.ok, arc, n, effect: r.effect, who: r.who } };
           writeGame({ ...g2, ship: { ...g2.ship, background: [...(g2.ship.background ?? []), job] } });
         });
-        wireSite(work);
-      }
+      };
       const sideHtml = belting ? `<h2>Sensors</h2>${atStation("gunnery")}${beltHtml}${beltLogHtml(g, shown.name)}`
         : planetSideHtml(u, here, g, shown, SHIP.fuelScoops, system, bodies, scan, landing, atStation("gunnery"));
       if (writeLive(side, sideHtml, sideShape)) {
@@ -3659,8 +3661,11 @@ function gunnery(): () => void {
           writeGame(quick ? fastForwardTo(g3, mineT.startH + mineT.hours) : g3);
         });
       }
-      // The system's bodies to pick from, on the Planet tab: on the Belt tab a pick would change the other tab.
-      if (writeLive(status, game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(game!, bodies, shown), lowShape)) {
+      // The system's bodies to pick from, on the Planet tab (on the Belt tab a pick would change the other tab); on the
+      // Belt tab, prospecting for a new field.
+      const lower = field ? `<div class="belt-prospect">${prospectHtml(g, shown, crew)}</div>` : game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(game!, bodies, shown);
+      if (writeLive(status, lower, lowShape)) {
+        if (field) wireProspect(status);
         for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; drawTabs(); showSheet(); showSide(gunTarget); });
       }
       return;
@@ -4043,7 +4048,8 @@ function office(): () => void {
       }).join("")}
       <tr><td colspan="6"><b>Payroll</b></td><td class="num"><b>${pay.toLocaleString()}</b></td><td></td></tr></table>
     <p><select id="addrole">${standardRoles().map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select>
-      <button type="button" class="small" id="addrolebtn">Add a role</button></p>
+      <button type="button" class="small" id="addrolebtn">Add a role</button>
+      ${SHIP.armed ? `<button type="button" class="small" id="gunnersbtn" title="Sensors' Local tab: each mount and the gunner on it">Gunners</button>` : ""}</p>
     <h3>Who sits where</h3>
     ${(() => {
       const seats = seatsFor(crew);
@@ -4403,6 +4409,12 @@ function office(): () => void {
       if (s.member !== null) { crew = crew.map((m, j) => (j === s.member ? takeRole(m, s.post) : m)); writeCrew(g.ship.crewSeed, crew); }
       writeGame({ ...game!, ship: { ...game!.ship, extraRoles: extraRoles.filter((_, j) => j !== x) } });
       show("office");
+      return;
+    }
+    // Who mans which mount is on Sensors' Local tab, under the range plot (weaponsStatusHtml): the user's, 10 December 2026.
+    if (btn?.id === "gunnersbtn") {
+      gunSheet = "plot";
+      show("gunnery");
       return;
     }
     if (btn?.id === "addrolebtn") {

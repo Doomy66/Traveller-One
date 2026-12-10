@@ -207,13 +207,14 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         ops) check with DEX each day, every working drone digging 1D tons. A laser drill must first close in on the
         rock, a Routine (6+) Pilot check once a site (a failure costs 1D hours getting in close), then cuts with an Average (8+) Gunner
         (turret) check with DEX, 2D tons a turret and more for each extra drill in it. The best of the crew makes
-        each check, and each drill turret has a gunner of its own: the best gunner aboard takes the first, the next best
-        the second, and so on.</li>
-        <li><b>Prospect for a new field</b> once the sites are worked out, or you don't like them: an Average (8+)
+        each check, and each drill turret has a gunner of its own: the one on it in the weapons table on Sensors' Local
+        tab (the crew list's Gunners button goes there), or, for a turret with no gunner, the best of the rest of the
+        crew.</li>
+        <li><b>Prospect for a new field</b> (at the foot of the Belt tab) once the sites are worked out, or you don't like them: an Average (8+)
         Science (planetology) or Profession (belter) check with INT or EDU, from anywhere at the belt. Anyone can try,
         at DM−3 without either skill. <b>Prospect</b> takes 1D × 10 hours; <b>Prospect quickly</b> 1D × 4 hours at
-        DM−2; <b>Prospect carefully</b> 1D days at DM+2. A failure finds nothing. The Effect sets how near the ship the
-        new field lies, round the ring: 0 or 1 anywhere on it more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6 or more
+        DM−2; <b>Prospect carefully</b> 1D days at DM+2. A failure finds nothing. The Effect sets how near the new field
+        lies, round the ring, to the starport on a belt with one, or to the old field on a belt without: 0 or 1 anywhere on it more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6 or more
         within 0.05 AU; and it gives the field's scan its DM. The new field replaces the belt's old one, and the old
         field's sites go with it: mine them first. It is office work, done in the background: the ship can travel,
         mine and even jump while it goes on, and the clock isn't fast-forwarded for it. The Belt tab and the bridge's

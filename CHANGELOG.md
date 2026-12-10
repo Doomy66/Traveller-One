@@ -4,6 +4,14 @@
 
 ### Ship
 
+- **A gunner post for every gun**: a design that sets its own crew list
+  kept its own number of gunners when a turret or barbette was added at a
+  refit, so the new gun had nobody to man it. There is now always a gunner
+  post for each turret and barbette, Commercial crewing or Military.
+- **Gunners by mount**: a Gunners button on the crew list opens Sensors'
+  Local tab, whose weapons table shows the gunner on each mount. A drill
+  turret's gunner there now works its drill when mining; a turret with
+  no gunner gets the best of the rest of the crew.
 - **Double occupancy at a refit**: a Double occupancy tick under the refit's
   Accommodation puts bunks in the staterooms, two crew to a room (High
   Guard p24). It is free and, ordered on its own, takes no time in the yard.
@@ -14,6 +22,13 @@
 
 ### Mining
 
+- **Prospecting at the foot of the Belt tab**: it was under the sites,
+  scrolled out of sight once there were a few, and the strip below was
+  empty. It has the strip to itself now.
+- **A field on Piloting's map can be clicked**: its square, or one of its
+  sites, picks the belt, with the buttons to go there. A main world's
+  belt was picked only at its own place, and the field lies round the
+  ring from it.
 - **Belt fields**: each belt has a field, the stretch of it worth working,
   a hollow square on its ring on the Piloting map. A field is scanned for
   sites once, and its sites lie round it. A belt's first field is there
@@ -24,8 +39,9 @@
 - **Prospecting finds a new field**, in place of prospecting each site:
   an Average (8+) Science (planetology) or Profession (belter) check, DM−3
   untrained, 1D × 10 hours, or quickly (1D × 4 hours, DM−2) or carefully
-  (1D days, DM+2). The better the Effect, the nearer the ship the new field
-  lies, and its DM goes on the field's scan. The new field replaces the old
+  (1D days, DM+2). The better the Effect, the nearer the new field lies to
+  the starport, on a belt with one, or to the old field, on a belt
+  without; and its DM goes on the field's scan. The new field replaces the old
   one and its sites. It goes on in the background: the ship can travel, mine
   and jump meanwhile, and the clock isn't fast-forwarded for it. The HUD
   shows how long it has to go, with a button to fast-forward to the end.

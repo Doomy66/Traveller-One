@@ -138,15 +138,17 @@ export function designMilitary(text: string): boolean {
  * Requirements table, in either column; crewed Military when she was not built so (`topUp`), each job gets the larger
  * of the design's own number and the Military column's (the user's choice, 10 December 2026), so the column's
  * captain, extra pilots, gunners and officers are posts to fill while the design's own extras (a sensor operator the
- * table doesn't ask for) stay.
+ * table doesn't ask for) stay. Gunners are topped up so in either column (`gunners`): one to each turret and barbette
+ * (the user's, 10 December 2026: a gun added at a refit to a design with its own crew list had nobody to man it).
  */
-function crewOf(s: ReturnType<typeof sheet>, topUp: boolean): Ship["crew"] {
+function crewOf(s: ReturnType<typeof sheet>, topUp: boolean, gunners = false): Ship["crew"] {
   const crew: Ship["crew"] = s.crew.map((c) => ({ role: c.role, ...(c.roles && c.roles.length > 1 ? { roles: [...c.roles] } : {}), label: c.label, count: c.count, salary: c.salary }));
-  if (!topUp) return crew;
+  if (!topUp && !gunners) return crew;
   const covered = (role: string) => crew.reduce((t, c) => t + ((c.roles ?? [c.role]).includes(role) ? c.count : 0), 0);
   const wanted = new Map<string, (typeof s.tableCrew)[number]>();
   for (const c of s.tableCrew) { const was = wanted.get(c.role); wanted.set(c.role, was ? { ...was, count: was.count + c.count } : c); }
   for (const [role, t] of wanted) {
+    if (!topUp && role !== "gunner") continue;
     const more = t.count - covered(role);
     if (more <= 0) continue;
     const own = crew.find((c) => c.role === role && !c.roles);
@@ -190,7 +192,7 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     militaryCrew,
     // The marines or ship's troops the design carries (in barracks), as crew posts to hire at the Core Rulebook's Cr1,000
     // (p154): Ship-Design counts them as passengers, with no wage.
-    crew: [...crewOf(s, militaryCrew && design.crew !== undefined && design.military !== true),
+    crew: [...crewOf(s, militaryCrew && design.crew !== undefined && design.military !== true, design.crew !== undefined),
       ...(s.marines > 0 ? [{ role: "marine", label: "Marine", count: s.marines, salary: 1_000 }] : [])],
     staterooms: design.staterooms ?? 0,
     doubleOccupancy: design.doubleOccupancy === true,

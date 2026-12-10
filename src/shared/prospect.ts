@@ -42,7 +42,7 @@ import type { GameState, ShipState, Lot, Task } from "./game";
 import { addDays } from "./game";
 
 import { bestHand, byHand, handOf, nobody, handDMs, type DM, type Hand, type Way } from "./skills";
-import { startFieldArc, type Body } from "./bodies";
+import { portOf, startFieldArc, type Body } from "./bodies";
 import { roundRing, type Location } from "./travel";
 import { check, describeCheck, d6, dice, spanD, hoursText } from "./rules";
 import { AU_KM } from "@planethex/gen/jump";
@@ -133,8 +133,11 @@ export interface Kit {
   /** Mining drones: sets of five, and how many have been lost. */
   droneSets: number;
   dronesLost: number;
-  /** Turrets carrying laser drills (their combat labels, as weapon faults name them), how many drills in each, and whether one is out of action. */
-  drills: { mount: string; count: number; faulty: boolean }[];
+  /**
+   * Turrets carrying laser drills (their combat labels, as weapon faults name them), how many drills in each, whether one
+   * is out of action, and the gunner on it (the weapons table's, combat/ships.ts mountGunners), if it has one.
+   */
+  drills: { mount: string; count: number; faulty: boolean; gunner?: string }[];
 }
 
 /** The Task Chain table (Core p63): the DM one check's Effect gives the next. */
@@ -267,20 +270,25 @@ export function prospectRoll(belt: string, crew: readonly CrewMember[], crewDM: 
 }
 
 /**
- * How near the ship a new field lies, round the ring, by the prospecting's Effect (the user's, 10 December 2026): AU,
- * or null for anywhere on the ring further than the next band's 0.5 AU (a weak find landing beside the ship beat a
- * good one, the user found).
+ * How near a new field lies, round the ring, to the starport or the old field (fieldFromArc), by the prospecting's
+ * Effect (the user's, 10 December 2026): AU, or null for anywhere on the ring further than the next band's 0.5 AU (a
+ * weak find landing beside a good one's place beat it, the user found).
  */
 export const fieldReach = (effect: number): number | null => effect >= 6 ? 0.05 : effect >= 4 ? 0.2 : effect >= 2 ? 0.5 : null;
 
-/** Where the new field lies, radians round the ring from the belt's place: `ship`, where the ship is (AU from the star). */
-export function newFieldArc(effect: number, belt: { x: number; y: number }, ship: { x: number; y: number }, r: () => number = Math.random): number {
+/**
+ * What a new field is measured from (the user's, 10 December 2026): a belt with a starport, the port (the belt's own
+ * place, arc 0), so a good Effect finds rock near it; a belt without one, its field now. Radians round the ring.
+ */
+export const fieldFromArc = (belt: Body, field: { arc: number }): number => (portOf(belt) ? 0 : field.arc);
+
+/** Where the new field lies, radians round the ring from the belt's place: `from`, the arc it is measured from (fieldFromArc). */
+export function newFieldArc(effect: number, belt: { x: number; y: number }, from: number, r: () => number = Math.random): number {
   const radius = Math.hypot(belt.x, belt.y) || 1, reach = fieldReach(effect);
-  const shipArc = Math.atan2(ship.y, ship.x) - Math.atan2(belt.y, belt.x);
-  // Not on top of the ship: a tenth of the reach at least. Anywhere: anywhere further round than 0.5 AU, either way.
+  // Not on top of it: a tenth of the reach at least. Anywhere: anywhere further round than 0.5 AU, either way.
   const far = Math.min(Math.PI, 0.5 / radius);
-  const a = reach === null ? shipArc + (r() < 0.5 ? -1 : 1) * (far + r() * (Math.PI - far))
-    : shipArc + (r() < 0.5 ? -1 : 1) * (0.1 + 0.9 * r()) * reach / radius;
+  const a = reach === null ? from + (r() < 0.5 ? -1 : 1) * (far + r() * (Math.PI - far))
+    : from + (r() < 0.5 ? -1 : 1) * (0.1 + 0.9 * r()) * reach / radius;
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
 
@@ -305,17 +313,30 @@ export function oreMix(effect: number, radio: boolean): Record<number, number> {
   return { [ORE.uncommon]: better - crystalsUp, [ORE.crystals]: crystalsUp - radioactives, [ORE.radioactives]: radioactives, [ORE.common]: 1 - better };
 }
 
+const GUNNERY: Way = { skill: "Gunner", spec: "turret", stats: ["DEX"] };
+
+/**
+ * Who works each drill turret (the user's, 10 December 2026): the gunner the weapons table puts on it; a turret with
+ * none gets the best of the rest of the crew at Gunner (turret), untrained hands when the gunners run out, nobody
+ * (DM-3) when the crew do. One to a turret (one gunner had worked them all at once).
+ */
+export function drillHands(crew: readonly CrewMember[], drills: readonly { gunner?: string }[]): Hand[] {
+  const manned = new Set(drills.map((d) => d.gunner).filter((n): n is string => !!n));
+  const spare = crew.filter((m) => !m.refusing && !manned.has(m.name)).map((m) => handOf(m, GUNNERY)).sort(byHand);
+  let i = 0;
+  return drills.map((d) => {
+    const m = d.gunner ? crew.find((c) => c.name === d.gunner && !c.refusing) : undefined;
+    return m ? handOf(m, GUNNERY) : spare[i++] ?? nobody("Gunner");
+  });
+}
+
 /**
  * The mining checks' DMs: the drones' operator's (Electronics (remote ops), DEX) or a drill's gunner's (Gunner (turret),
- * DEX), the site's chain DM, the crew's pay. Each drill turret has a gunner of its own (the user's, 10 December 2026: one
- * gunner had worked them all at once): `nth` 0 the best Gunner (turret) aboard, 1 the next, and so on, untrained hands
- * when the gunners run out, nobody (DM-3) when the crew do.
+ * DEX: `hand`, from drillHands), the site's chain DM, the crew's pay.
  */
-export function mineDMs(crew: readonly CrewMember[], scan: BeltScan, site: Site, crewDM: number, tool: "drones" | "drill", nth = 0): { who: string; dms: DM[] } {
-  const gunnery: Way = { skill: "Gunner", spec: "turret", stats: ["DEX"] };
+export function mineDMs(crew: readonly CrewMember[], scan: BeltScan, site: Site, crewDM: number, tool: "drones" | "drill", hand0?: Hand): { who: string; dms: DM[] } {
   const hand = tool === "drones" ? bestHand(crew, { skill: "Electronics", spec: "remote ops", stats: ["DEX"] })
-    : nth === 0 ? bestHand(crew, gunnery)
-    : crew.filter((m) => !m.refusing).map((m) => handOf(m, gunnery)).sort(byHand)[nth] ?? nobody("Gunner");
+    : hand0 ?? bestHand(crew, GUNNERY);
   return { who: hand.name, dms: [...handDMs(hand), { label: site.survey ? "the prospecting" : "the scan", dm: siteDM(scan, site) }, { label: "crew unpaid", dm: crewDM }] };
 }
 
@@ -433,8 +454,9 @@ export function planMining(o: {
         }
       }
       if (ready) day.work!.drills = drills.length;
+      const hands = drillHands(crew, drills);
       if (ready) for (const [n, d] of drills.entries()) {
-        const m = mineDMs(crew, scan, site, crewDM, "drill", n);
+        const m = mineDMs(crew, scan, site, crewDM, "drill", hands[n]);
         const c = check(`Laser drill, ${d.mount} (${m.who})`, DRILL_TARGET, m.dms);
         if (c.success) {
           // A day's cut, less the hours spent getting in close.

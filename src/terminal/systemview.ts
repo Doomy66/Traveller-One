@@ -600,6 +600,21 @@ export function mountSystemView(
       const d = Math.hypot(x - mx, y - my);
       if (d < bd) { bd = d; best = b; }
     }
+    // A belt's field (its square) or one of its sites (a diamond, the belt of the field nearest it), clicked: that belt
+    // picked, so Piloting shows the way to them (the user's, 10 December 2026: a main world's belt was picked only at its
+    // own place, and the field lies round the ring from it). Nearer than a body's place wins.
+    if (opts.fields) {
+      const fields = opts.fields().filter((f) => { const b = bodies.find((x) => x.key === f.belt); return b && b.orbit.au * view.scale >= 40; });
+      const marks = [...fields.map((f) => ({ x: f.x, y: f.y, belt: f.belt })),
+        ...(opts.sites?.() ?? []).map((s) => {
+          const f = fields.reduce<(typeof fields)[number] | null>((a, x) => (!a || Math.hypot(x.x - s.x, x.y - s.y) < Math.hypot(a.x - s.x, a.y - s.y) ? x : a), null);
+          return f ? { x: s.x, y: s.y, belt: f.belt } : null;
+        }).filter((m): m is { x: number; y: number; belt: string } => !!m)];
+      for (const m of marks) {
+        const [x, y] = project(m.x, m.y), d = Math.hypot(x - mx, y - my);
+        if (d < Math.min(bd, 10)) { const b = bodies.find((k) => k.key === m.belt); if (b) { bd = d; best = b; } }
+      }
+    }
     if (best) return best;
     // A belt is its dotted ring: clicked on the ring (or its place), it is picked.
     const [sx, sy] = project(0, 0), ct = Math.max(0.05, Math.cos(view.tilt));

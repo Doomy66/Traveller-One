@@ -3,13 +3,13 @@
  * field's scan, its sites to travel to, and the site the ship is holding at, with its mining; on Piloting, the fields
  * and sites on the map, to travel to.
  */
-import type { Body } from "../shared/bodies";
+import { portOf, type Body } from "../shared/bodies";
 import type { CrewMember } from "../shared/crew";
 import { clockHours, now, type GameState } from "../shared/game";
 import { hoursText } from "../shared/rules";
 import { SHIP } from "../shared/ship";
 import { readShipChoice } from "../shared/ship";
-import { playerShip } from "../shared/combat/ships";
+import { mountGunners, playerShip } from "../shared/combat/ships";
 import { hullLost } from "../shared/upkeep";
 import { runningSoftware } from "../shared/software";
 import { moraleDM } from "../shared/payroll";
@@ -18,7 +18,7 @@ import { AU_KM } from "@planethex/gen/jump";
 import type { DM } from "../shared/skills";
 import {
   beltScanOf, scanHolds, prospectsWord, siteLeft, siteHere, mineBlock, prospectsText, siteDM, siteEffect, chainText, miningLabel,
-  scanDMs, mineDMs, prospectDMs, fieldOf, fieldPlace, fieldScan, BELT_REACH_KM, BELT_SCAN_TARGET, FIELD_TARGET, DRONE_TARGET, DRILL_TARGET, CLOSE_TARGET, DRONE_PRICE, PACES,
+  scanDMs, mineDMs, drillHands, prospectDMs, fieldOf, fieldPlace, fieldScan, BELT_REACH_KM, BELT_SCAN_TARGET, FIELD_TARGET, DRONE_TARGET, DRILL_TARGET, CLOSE_TARGET, DRONE_PRICE, PACES,
   type Kit, type BeltScan, type Site, type FieldNow, type Pace,
 } from "../shared/prospect";
 
@@ -41,7 +41,7 @@ const t1 = (t: number) => (Math.round(t * 10) / 10).toLocaleString(undefined, { 
 export function kitOf(g: GameState, crew: readonly CrewMember[]): Kit {
   const choice = readShipChoice();
   const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
-  const faults = (g.ship.faults ?? []).filter((f) => f.kind === "weapon");
+  const faults = (g.ship.faults ?? []).filter((f) => f.kind === "weapon"), gunners = mountGunners(crew);
   return {
     sensorDM: SHIP.sensorDM,
     densitometer: SHIP.sensors === "improved" || SHIP.sensors === "advanced",
@@ -49,8 +49,9 @@ export function kitOf(g: GameState, crew: readonly CrewMember[]): Kit {
     damagedSensors: (g.ship.quirks ?? []).includes("sensors"),
     droneSets: SHIP.miningDrones,
     dronesLost: Math.min(g.ship.dronesLost ?? 0, SHIP.miningDrones * 5),
-    drills: sh.mounts.filter((m) => m.groups.some((x) => x.kind === "laserDrill")).map((m) => ({
+    drills: sh.mounts.map((m, i) => ({ m, i })).filter(({ m }) => m.groups.some((x) => x.kind === "laserDrill")).map(({ m, i }) => ({
       mount: m.label,
+      ...(gunners[i] ? { gunner: gunners[i]!.name } : {}),
       count: m.groups.filter((x) => x.kind === "laserDrill").reduce((t, x) => t + x.count, 0),
       faulty: m.state !== "ok" || faults.some((f) => f.mount === m.label),
     })),
@@ -121,8 +122,11 @@ export function beltConsoleHtml(g: GameState, belt: Body, kit: Kit, km: number, 
     <p class="note">${why ? `${esc(why)}. ` : ""}It finds 1D+1 sites round the field, listed on the left (one more at Effect 4+, bigger and likelier to hold radioactive traces the higher the Effect), and its Effect gives the DM for every day's mining at them. A field is scanned once: a failure can be tried again, but once it has found its sites, more come only from a new field. The sites last until they are mined out, or a new field is found.${suite ? " The mineral detection suite shows what each holds." : ""}</p>`;
 }
 
-/** Prospecting for a new field, on the Belt tab: who, the check, and the three paces. `busy`: why not now. */
-function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember[]): string {
+/**
+ * Prospecting for a new field, in the Belt tab's lower strip (the user's, 10 December 2026: under the sites it was
+ * scrolled out of sight, and the strip was empty): who, the check, and the three paces.
+ */
+export function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember[]): string {
   // Office work (the user's, 10 December 2026): it goes on in the background, holding nothing; one search at a time.
   const going = (g.ship.background ?? []).find((t) => t.prospect?.kind === "field");
   const why = going ? "Prospecting already" : g.ship.jump ? "In Jump Space" : null;
@@ -134,15 +138,15 @@ function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember[]): st
     ${going ? `<p>${esc(going.label)}: ${esc(hoursText(left))} to go.</p>` : ""}
     <div class="acts">${btn("quick")}${btn("normal")}${btn("careful")}</div>
     <p class="m">${esc(checkText(FIELD_TARGET, c.who, c.dms))}; ${pace("quick")}, ${pace("careful")}.</p>
-    <p class="note">${why ? `${esc(why)}. ` : ""}Science (planetology) or Profession (belter), INT or EDU. A new field replaces this one, and its sites go: mine them first. The Effect sets how near the ship it lies, round ${esc(belt.main ? `${belt.name}'s belt` : belt.name)}: 0 or 1 anywhere on it more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6+ within 0.05 AU; and it gives the field's scan its DM. A failure finds nothing. It goes on in the background: the ship can travel, mine and jump meanwhile.</p>`;
+    <p class="note">${why ? `${esc(why)}. ` : ""}Science (planetology) or Profession (belter), INT or EDU. A new field replaces this one, and its sites go: mine them first. The Effect sets how near ${portOf(belt) ? "the starport" : "this field"} it lies, round ${esc(belt.main ? `${belt.name}'s belt` : belt.name)}: 0 or 1 anywhere on it more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6+ within 0.05 AU; and it gives the field's scan its DM. A failure finds nothing. It goes on in the background: the ship can travel, mine and jump meanwhile.</p>`;
 }
 
 /**
- * The belt's page on Sensors' Belt tab: its field (a button to travel to it, `toField`, when away from it), prospecting
- * for a new one, the field's sites in a table (each to travel to: `travel`), and the site the ship is at, with its
- * mining (`siteHtml`).
+ * The belt's page on Sensors' Belt tab: its field (a button to travel to it, `toField`, when away from it), the field's
+ * sites in a table (each to travel to: `travel`), and the site the ship is at, with its mining (`siteHtml`).
+ * Prospecting for a new field is in the strip below (prospectHtml).
  */
-export function beltMainHtml(g: GameState, belt: Body, crew: readonly CrewMember[], travel: (s: Site) => string, toField: string, siteHtml: string): string {
+export function beltMainHtml(g: GameState, belt: Body, travel: (s: Site) => string, toField: string, siteHtml: string): string {
   const field = fieldOf(g, belt), scan = beltScanOf(g, g.at, belt.key), holds = scanHolds(scan), own = fieldScan(g, belt, field);
   const found = field.date ? `Found by prospecting ${esc(field.date)} (${esc(field.who ?? "")}): ${esc(chainText(field.effect ?? 0))} to its scan.` : `The belt's first field.`;
   const head = !scan ? `<p>Not scanned yet: scan the field for sites from the console on the right, once the ship is there. Then travel to a site and mine it.</p>`
@@ -150,8 +154,7 @@ export function beltMainHtml(g: GameState, belt: Body, crew: readonly CrewMember
     : `<p>Scanned ${esc(scan.date)}: ${scan.sites.length} site${scan.sites.length === 1 ? "" : "s"}${own ? "" : `, found before ${esc(field.name)}, round the belt's own place`}.</p>`;
   return `<div class="belt-sites"><h3>${esc(field.name)}</h3><p>${found}</p>${toField ? `<div class="acts">${toField}</div>` : ""}
     <h3>Sites</h3>${head}${holds ? sitesTable(scan!, travel) : ""}</div>
-    ${siteHtml ? `<div class="belt-site">${siteHtml}</div>` : ""}
-    <div class="belt-prospect">${prospectHtml(g, belt, crew)}</div>`;
+    ${siteHtml ? `<div class="belt-site">${siteHtml}</div>` : ""}`;
 }
 
 /** A site's prospects, in a word or two, for the table. */
@@ -205,7 +208,7 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
     ${drones > 0 || drills.length ? `<ul class="checks m">
       ${drones > 0 ? `<li>Drones: ${esc(checkText(DRONE_TARGET, dr.who, dr.dms))}; ${drones} drones dig 1D t each.</li>` : ""}
       ${drills.length && !closed ? `<li>Closing in, once: ${esc(checkText(CLOSE_TARGET, pl.who, pl.dms))}; a failure costs 1D hours.</li>` : ""}
-      ${drills.map((d, n) => { const dl = mineDMs(crew, scan, site, crewDM, "drill", n); return `<li>Laser drill, ${esc(d.mount)}: ${esc(checkText(DRILL_TARGET, dl.who, dl.dms))}; 2D${d.count > 1 ? `+${2 * (d.count - 1)}` : ""} t.</li>`; }).join("")}
+      ${drills.map((d, n, all) => { const dl = mineDMs(crew, scan, site, crewDM, "drill", drillHands(crew, all)[n]); return `<li>Laser drill, ${esc(d.mount)}: ${esc(checkText(DRILL_TARGET, dl.who, dl.dms))}; 2D${d.count > 1 ? `+${2 * (d.count - 1)}` : ""} t.</li>`; }).join("")}
     </ul><p class="note">A higher Effect brings up better ore (Help: Prospecting and mining).</p>` : ""}`;
 }
 
