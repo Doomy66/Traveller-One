@@ -350,6 +350,18 @@ table.damage th { text-align: left; color: var(--dim); font-weight: 500; font-si
 
 /* Crew portraits, rendered from their bridge figures (portrait.ts). */
 table.crew td.who { white-space: nowrap; }
+/* Ask round on the hiring screen: folded under its heading; who goes in lined-up columns. */
+details.ask-fold > summary { cursor: pointer; list-style: none; }
+details.ask-fold > summary::-webkit-details-marker { display: none; }
+details.ask-fold > summary h3 { display: inline-block; }
+details.ask-fold > summary h3::before { content: "\25B8"; display: inline-block; width: 1.1em; }
+details.ask-fold[open] > summary h3::before { content: "\25BE"; }
+table.ask-table { border-collapse: collapse; margin: 6px 0 10px; font-size: 13px; }
+table.ask-table th { text-align: left; color: var(--dim); font-weight: normal; font-size: 11px; padding: 0 8px 4px 0; white-space: nowrap; }
+table.ask-table td { padding: 2px 8px 2px 0; white-space: nowrap; vertical-align: middle; }
+table.ask-table .num { text-align: right; }
+table.ask-table label { cursor: pointer; }
+table.ask-table select { width: 100%; }
 /* A marine on duty: a shield by the name; greyed for one at a gun. */
 table.crew .duty { margin-left: 4px; color: #7dffb0; font-family: "Segoe UI Symbol", "Segoe UI", sans-serif; cursor: default; }
 table.crew .duty.off { color: var(--dim); opacity: 0.5; }

@@ -3975,6 +3975,9 @@ function wireLaw(b: HTMLElement, u: Universe, here: World): void {
 /** How long crew let go stay at the port looking for a berth, to be hired back (house rule): four weeks. */
 const FORMER_DAYS = 28;
 
+/** Whether the hiring screen's Ask round block is open: folded to start with (the user's, 11 December 2026). */
+let askRoundOpen = false;
+
 function office(): () => void {
   const g = game!;
   const lawHere = universe ? hereOf(universe, g) : null;
@@ -4265,12 +4268,15 @@ function office(): () => void {
           <button type="button" class="act" data-rehire="${k}">Take ${esc(f.m.name)} back</button></div>
         <p class="where">was ${esc(f.m.postName || "crew")} · left ${f.date} · ${esc(postName.toLowerCase())} skill ${Math.max(0, levelFor(f.m, post))} · Cr${f.m.salary.toLocaleString()} every four weeks</p>
         ${skillsHtml(f.m, post)}</div>`).join("")}` : ""}
-      <h3>Ask round for someone</h3>
+      <details class="ask-fold" id="askfold"${askRoundOpen ? " open" : ""}><summary><h3>Ask round for someone${askingRound(g) ? ` <span class="m">· asking now</span>` : ""}</h3></summary>
       ${askingRound(g) ? `<p class="note">Asking round ${esc(here.name)}: ${esc((g.ship.handsAsking?.party ?? []).map((p) => `${p.who} for someone with ${p.skill}`).join("; ") || `the crew, for someone with ${g.ship.foundHands?.skill ?? "a skill"}`)}. Anyone found earlier is still listed below.</p>`
         : `<p class="note">Tick who goes and pick the skill each asks for. Each asks round ${esc(here.name)} on their own, all at once: Admin (EDU) or Streetwise (INT or SOC), 8+, 1D days${pop ? `, ${esc(pop.label)} ${pop.dm >= 0 ? "+" : "−"}${Math.abs(pop.dm)}` : ""}. Each success finds one, Effect 4+ two. The search ends when the last of them is back; whoever is found can take any post here for four weeks.</p>
-      ${searchers.map((s) => `<div class="row"><label><input type="checkbox" data-handwho="${esc(s.m.name)}" ${picks.has(s.m.name) ? "checked" : ""}> ${esc(s.m.name)} <span class="m">${esc(s.hand.skill)} ${s.dm >= 0 ? "+" : "−"}${Math.abs(s.dm)}, ${Math.round(s.chance * 100)}%</span></label>
-        <select data-handskill="${esc(s.m.name)}">${skillOptions(picks.get(s.m.name) ?? lastSkill)}</select></div>`).join("")}
+      <table class="ask-table"><thead><tr><th></th><th>Who</th><th>Asks with</th><th class="num">DM</th><th class="num">Chance</th><th>Asks for</th></tr></thead><tbody>
+      ${searchers.map((s, k) => `<tr><td><input type="checkbox" id="askwho${k}" data-handwho="${esc(s.m.name)}" ${picks.has(s.m.name) ? "checked" : ""}></td>
+        <td><label for="askwho${k}">${esc(s.m.name)}</label></td><td class="m">${esc(s.hand.skill)}</td><td class="num m">${s.dm >= 0 ? "+" : "−"}${Math.abs(s.dm)}</td><td class="num m">${Math.round(s.chance * 100)}%</td>
+        <td><select data-handskill="${esc(s.m.name)}">${skillOptions(picks.get(s.m.name) ?? lastSkill)}</select></td></tr>`).join("")}</tbody></table>
       <div class="acts"><button type="button" class="act" id="askround">Ask round · 1D days</button></div>`}
+      </details>
       ${found.length ? `<h3>Found asking round</h3>${found.map((f, k) => `<p class="m">Asked for: ${esc(f.skill)}; here until ${f.until}.</p>${card(forPost(f.m, post), "found", k)}`).join("")}` : ""}
       <h3>Or someone you made</h3>
       <button type="button" class="act" id="load">Load a saved character…</button>
@@ -4344,6 +4350,8 @@ function office(): () => void {
       }
     };
     for (const el of side.querySelectorAll<HTMLElement>("input[data-handwho], select[data-handskill]")) el.addEventListener("change", readPicks);
+    // Folded until opened (the user's, 11 December 2026), and kept as it was left while the screen is drawn again.
+    side.querySelector<HTMLDetailsElement>("#askfold")?.addEventListener("toggle", (e) => { askRoundOpen = (e.currentTarget as HTMLDetailsElement).open; });
     // Ask round: for each who goes, two people rolled leaning to their skill now, and their check says how many are found.
     side.querySelector<HTMLButtonElement>("#askround")?.addEventListener("click", async (e) => {
       const btn = e.currentTarget as HTMLButtonElement;
