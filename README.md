@@ -6,7 +6,7 @@ mortgage due every four weeks.
 
 **[TravellerOne's page](https://doomy66.github.io/Traveller-One/)** ·
 **[Download the latest release](https://github.com/Doomy66/Traveller-One/releases/latest)**,
-version 1.7.0, for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server.
+version 1.8.0, for Windows: an installer, or a single `.exe` that runs without installing. It keeps nothing on a server.
 It fetches a published sector from [travellermap.com](https://travellermap.com),
 once, when you choose one, and at start-up asks GitHub whether there is a newer
 release, saying so on the HUD with its release notes and download (Settings

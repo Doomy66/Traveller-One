@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.8.0, 2026-12-11
+
+### Ship
+
+- **Refits timed by the job**: the yard takes a tenth of a day for each
+  MCr1 of what it fits, at least a day, the biggest job setting the time.
+  The book's tenth of the ship's build time, however little was done,
+  gave a Lodestar 28 days to swap two turrets' weapons; it is now a day.
+- **Hardpoints in the order you choose**: ▲ and ▼ by each hardpoint on
+  the refit page move it up or down, at once and free. The gunners take
+  the guns in that order, the best gunner the first. A weapon fault moves
+  with its turret. Not while the drills are mining, nor with changes to
+  the hardpoints planned.
+- **Gun order**: the guns go to the gunners, then the marines and crew
+  with no post of their own in a fight who have Gunner, then the rest of
+  those (Core p164). Pilots, engineers, the captain and the sensor
+  operator stay at their posts.
+- **Marines on duty**: a marine at a gun isn't on duty, and with none off
+  the guns a boarding against us is at DM−2 (Core p175). The boarding
+  options and log name the marines who leave a gun to go across. The crew
+  list shows a shield by each marine on duty, greyed for one at a gun,
+  and says so when none are on duty.
+
+### Crew
+
+- **Roles grouped by kind**: an added role sits after the design's roles
+  of its kind on the crew list, so a second sensor operator is under the
+  first and the marines are together.
+- **Ask round folded away**: the hiring screen's Ask round starts folded,
+  and its list of who goes is in lined-up columns: who, the skill they
+  ask with, DM, chance and the skill they ask for.
+- **Sensor checks to the best aboard**: a sensor check, the field scan
+  among them, goes to whoever aboard is best at Electronics (sensors), as
+  Help said, not only to the sensor operators.
+
+### Mining
+
+- **Prospecting from 1 to 60 hours**: any whole hour, not 1D × 10 hours
+  in lumps of ten. Quickly takes 1 to 24 hours, carefully 1 to 6 days.
+- **The hold's level atop the Belt tab**: a Cargo bar right of
+  prospecting, kept in sight as the page scrolls.
+
+### Look
+
+- **Dark drop-downs**: drop-downs and number boxes are in the panel's
+  colours, and the list that opens is dark, not white.
+
 ## 1.7.0, 2026-12-10
 
 ### Ship

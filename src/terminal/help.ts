@@ -127,7 +127,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         check of an hour, and everyone aboard with Mechanic works side by side, each on a point of their own, so two
         Mechanics patch the hull in half the time.</li>
         <li><b>Refits and software:</b> plan a minor refit (weapons, sensors, computer, repair drones, fuel kit,
-        accommodation, hidden compartments) and have a class A or B yard fit it. <b>Double occupancy</b>, under
+        accommodation, hidden compartments) and have a class A or B yard fit it. The yard takes a tenth of a day for
+        each MCr1 of what it fits, at least a day; the jobs are done at once, so the biggest sets the time (a house
+        rule: the book's tenth of the ship's build time ran to weeks for any job). The ▲ and ▼ by each hardpoint move
+        it up or down the list, at once and free, anywhere: the gunners take the guns in that order, the best gunner
+        the first. <b>Double occupancy</b>, under
         Accommodation, puts bunks in the staterooms, two crew to a room (High Guard p24): it is free, and on its own
         takes no time in the yard. Software for the ship's computer is
         sold at class A and B ports; the list shows each package's bandwidth. Software bought goes with the crew to a
