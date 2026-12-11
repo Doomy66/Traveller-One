@@ -400,7 +400,11 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         once a jump is plotted, and is the engineer's action in the Actions step; under way, the ship stops where she is
         and jumps from there. The marines board, or the marines and the gunners who can fight,
         who add to the numbers; with no marines, everyone who can fight goes and the posts they leave pass to whoever
-        stays until they're back. A gunner across leaves the guns firing at DM−2. A boarding party can be wounded or killed, and any left aboard
+        stays until they're back. Anyone across who was at a gun, a marine too, leaves it firing at DM−2. The guns go to
+        the gunners first, then to the marines and the crew with no post of their own in a fight (those with Gunner
+        first), then to the rest of those; the pilots, engineers, captain and sensor operator stay at their posts. A
+        marine at a gun isn't on duty as a marine: with none on duty, we are boarded at DM−2. The crew list shows a
+        shield by each marine on duty, greyed for one at a gun. A boarding party can be wounded or killed, and any left aboard
         the other ship when we jump, she gets away or she blows apart are lost. The fighting aboard costs her hull,
         and can wreck her: then it goes on in the dark until it's settled, and the boarders come back. The fight aboard is
         rolled on the book's table as it begins, and each round says how it is going and where; a strip of her

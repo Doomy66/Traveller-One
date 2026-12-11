@@ -467,13 +467,29 @@ const posted = (crew: readonly CrewMember[], posts: readonly string[]) => {
 };
 const PILOTS = ["pilot", "captain-pilot", "pilot-astrogator", "small-craft-pilot"], ENGINEERS = ["engineer", "astrogator-engineer"];
 
+/** Posts with a duty of their own in a fight (Core p164): those holding them stay at it rather than take a gun. */
+const DUTY_POSTS = [...PILOTS, ...ENGINEERS, "captain", "sensor-operator"];
+
 /**
- * Those who man the mounts, in order: the gunners and marines aboard, best first. Who sits at which console is for
- * show (a ship may have several of a kind): it doesn't decide who mans the guns.
+ * Those who man the mounts, in order (the user's, 11 December 2026; Core p164, anyone aboard can take a turret): the
+ * gunners, best first; then the marines and the crew with no duty of their own in a fight who have Gunner, best first;
+ * then the rest of those, untrained. The pilots, engineers, captain and sensor operator stay at their posts. Who sits
+ * at which console is for show (a ship may have several of a kind): it doesn't decide who mans the guns.
  */
 function gunnerOrder(crew: readonly CrewMember[]): CrewMember[] {
-  return crew.filter((m) => postsOf(m).some((p) => p === "gunner" || p === "marine"))
-    .sort((a, b) => handOf(b, "Gunner", "turret", ["DEX"]).dm - handOf(a, "Gunner", "turret", ["DEX"]).dm);
+  const gun = (m: CrewMember) => handOf(m, "Gunner", "turret", ["DEX"]);
+  const best = (list: readonly CrewMember[]) => [...list].sort((a, b) => gun(b).dm - gun(a).dm || gun(b).skill - gun(a).skill);
+  const gunners = crew.filter((m) => postsOf(m).includes("gunner"));
+  const free = crew.filter((m) => !gunners.includes(m) && !postsOf(m).some((p) => DUTY_POSTS.includes(p)));
+  return [...best(gunners), ...best(free.filter((m) => gun(m).skill >= 0)), ...best(free.filter((m) => gun(m).skill < 0))];
+}
+
+/**
+ * The marines on duty (Core p164: ready to board or repel boarders), not at a gun: `atGuns`, the names on the mounts.
+ * With none on duty, a defender takes DM-2 (Core p175).
+ */
+export function marinesOnDuty(crew: readonly CrewMember[], atGuns: readonly string[]): CrewMember[] {
+  return crew.filter((m) => postsOf(m).includes("marine") && !atGuns.includes(m.name));
 }
 
 /**

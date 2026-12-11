@@ -8,6 +8,7 @@ import type { CrewMember } from "../shared/crew";
 import { clockHours, now, type GameState } from "../shared/game";
 import { hoursText } from "../shared/rules";
 import { SHIP } from "../shared/ship";
+import { cargoTons } from "../shared/trade/market";
 import { readShipChoice } from "../shared/ship";
 import { mountGunners, playerShip } from "../shared/combat/ships";
 import { hullLost } from "../shared/upkeep";
@@ -163,10 +164,20 @@ export function beltMainHtml(g: GameState, belt: Body, km: number, travel: (s: S
   const sites = !scan ? `<p>Not scanned yet. ${scanBtn}</p>`
     : !scan.ok ? `<p>Scanned ${esc(scan.date)}: nothing found. ${scanBtn}</p>`
     : `<p>Scanned ${esc(scan.date)} · ${scan.sites.length} site${scan.sites.length === 1 ? "" : "s"} · prospects ${esc(prospectsWord(chainDM(scan.effect)))} (${esc(chainText(scan.effect))})${own ? "" : `, found before ${esc(field.name)}, round the belt's own place`}.</p>`;
-  return `${prospect}<h3 title="${esc(found)}">${esc(field.name)}</h3>
+  // The hold's level at the top, right of prospecting, always in sight (the user's, 11 December 2026).
+  return `<div class="belt-top">${prospect}<div class="belt-hold">${holdBar(g)}</div></div><h3 title="${esc(found)}">${esc(field.name)}</h3>
     <div class="belt-sites"><p class="belt-field">${toField ? `<span class="acts">${toField}</span>` : "The ship is at the field."}</p>
     <h3>Sites</h3>${sites}${holds ? sitesTable(scan!, travel, siteHere(g)?.site.id) : ""}</div>
     ${siteHtml ? `<div class="belt-site">${siteHtml}</div>` : ""}`;
+}
+
+/** A bar: its label, how full (0 to 1) and its figure. */
+const bar = (label: string, frac: number, text: string, title = "") => `<div class="bar site-bar"${title ? ` title="${esc(title)}"` : ""}><span>${label}</span><div class="track"><div class="fill" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 1000) / 10}%"></div></div><span>${text}</span></div>`;
+
+/** The cargo hold's level: tons aboard of its capacity, what is free on the tooltip. */
+function holdBar(g: GameState): string {
+  const cap = SHIP.cargoCapacity, used = cargoTons(g);
+  return bar("Cargo", cap > 0 ? used / cap : 0, `${t1(used)} of ${t1(cap)} t`, `${t1(Math.max(0, cap - used))} t free`);
 }
 
 /**
@@ -203,15 +214,13 @@ export function sitePilotHtml(g: GameState, crew: readonly CrewMember[], kit: Ki
   const crewDM = moraleDM(g);
   const drones = kit.droneSets * 5 - kit.dronesLost, drills = kit.drills.filter((d) => !d.faulty);
   const dr = mineDMs(crew, scan, site, crewDM, "drones"), pl = pilotDMs(g, crew);
-  // Bars (the user's, 9 December 2026): the ore left in the rock, once its tonnage is known, and the hold's room.
-  const bar = (label: string, frac: number, text: string) => `<div class="bar site-bar"><span>${label}</span><div class="track"><div class="fill" style="width:${Math.round(Math.max(0, Math.min(1, frac)) * 1000) / 10}%"></div></div><span>${text}</span></div>`;
+  // The ore left in the rock, once its tonnage is known (the user's, 9 December 2026); the hold's level heads the page.
   const oreBar = site.seenTons ? bar("Ore left", site.tons > 0 ? siteLeft(site) / site.tons : 0, `${t1(siteLeft(site))} t`) : "";
-  const holdBar = bar("Hold free", SHIP.cargoCapacity > 0 ? room / SHIP.cargoCapacity : 0, `${t1(Math.max(0, room))} t`);
-  // The kit only when some of it is lost or damaged: the hold's room is on its bar (the review's layout).
+  // The kit only when some of it is lost or damaged.
   const hurt = kit.dronesLost > 0 || kit.drills.some((d) => d.faulty);
   return `<h3 class="mission-head">${esc(site.name)}</h3>
     <p>${esc(siteText(site))}.${site.survey ? ` ${esc(prospectsText(scan, site))} to every day's mining.` : ""}</p>
-    <div class="bars">${oreBar}${holdBar}</div>
+    ${oreBar ? `<div class="bars">${oreBar}</div>` : ""}
     ${hurt ? `<p class="m">Kit: ${esc(kitText(kit))}.</p>` : ""}
     ${mining ? `<p>${esc(mining.label)}.</p><div class="acts"><button type="button" class="small" id="mine-stop">Stop mining</button></div>
       <p class="note">Stopped, what has been dug stands, today's share by the hour.</p>`

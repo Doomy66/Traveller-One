@@ -350,6 +350,9 @@ table.damage th { text-align: left; color: var(--dim); font-weight: 500; font-si
 
 /* Crew portraits, rendered from their bridge figures (portrait.ts). */
 table.crew td.who { white-space: nowrap; }
+/* A marine on duty: a shield by the name; greyed for one at a gun. */
+table.crew .duty { margin-left: 4px; color: #7dffb0; font-family: "Segoe UI Symbol", "Segoe UI", sans-serif; cursor: default; }
+table.crew .duty.off { color: var(--dim); opacity: 0.5; }
 table.assess tr.skill-head th { text-align: left; color: var(--accent); padding-top: 10px; border-bottom: 1px solid var(--line); }
 table.assess tr.skill-head .mi { font-weight: normal; }
 table.assess tr[data-assess] { cursor: pointer; }
@@ -533,8 +536,14 @@ dt.goto:hover { color: #fff; text-decoration: underline; }
 .belt-site .opt-line { display: block; margin: 2px 0; }
 .belt-table tr.here td { color: var(--ink, inherit); background: rgba(125, 255, 176, 0.06); }
 .belt-work .next, .belt-prospect.next h3 { color: #ffd27a; }
-/* Prospecting heads the page, set off from the field below it; the strip at the foot isn't used on this tab. */
-.belt-work .belt-prospect { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+/* Prospecting heads the page with the cargo hold's level on its right, held in sight as the page scrolls, set off from
+   the field below it; the strip at the foot isn't used on this tab. */
+.belt-work .belt-top { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 30%); gap: 0 24px;
+  align-items: start; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); background: var(--bg); }
+.belt-work .belt-hold .bar { grid-template-columns: auto 1fr; grid-template-areas: "label fig" "track track"; gap: 4px 10px; padding-top: 4px; }
+.belt-hold .bar > span:first-child { grid-area: label; color: var(--dim); letter-spacing: 0.16em; text-transform: uppercase; font-weight: 600; }
+.belt-hold .bar > span:last-child { grid-area: fig; }
+.belt-hold .bar .track { grid-area: track; }
 .weapons-view.belting { grid-template-rows: auto 1fr; }
 .weapons-view.belting .weapons-status { display: none; }
 /* The belt's log: one line an event, its dice behind a click. */

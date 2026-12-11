@@ -665,9 +665,12 @@ export function rangeBand(km: number): RangeBand {
     : km <= 25_000 ? "Long" : km <= 50_000 ? "Very Long" : "Distant";
 }
 
-/** Who reads the sensors: the sensor operator, else whoever is best at Electronics (sensors). */
+/**
+ * Who makes the sensor checks: whoever aboard is best at Electronics (sensors), wherever they sit (Help: Sensors; the
+ * user's, 11 December 2026: it was the best of the sensor operators, passing over an engineer better at it).
+ */
 export function sensorOperator(crew: readonly CrewMember[]): CrewMember | undefined {
-  return bestFor(crew, ["sensor-operator"], "Electronics", "sensors", "EDU");
+  return bestFor(crew, [], "Electronics", "sensors", "EDU");
 }
 
 /**

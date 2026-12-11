@@ -723,10 +723,12 @@ export function actions(s: CombatState): Action[] {
     if (kept > 0) out.push({ id: "keep:less", label: "Keep one point less", group: "step" });
     // Clamping on in a dogfight (High Guard p125): win the round alongside with more Thrust than hers, and the boarders go across.
     const why = clampBlocked(s);
-    const all = pickParty(me, false).marines ? pickParty(me, true) : { gunners: [] as string[] };
-    out.push({ id: "clamp", label: `${t.board === true ? "● " : ""}Clamp on and board her${all.gunners.length ? " with the marines" : ""}`, detail: `If ${me.crew.pilot.name} wins the round at Adjacent, we dock and ${partyText(me)} go across`, group: "step", ...(why ? { disabled: why } : {}) });
+    // A marine at a gun leaves it to go across, as a gunner does: the gun fires at DM-2 (the user's, 11 December 2026).
+    const solo = pickParty(me, false), all = solo.marines ? pickParty(me, true) : solo, more = all.n > solo.n;
+    const gunsLeft = solo.gunners.length ? `. ${andList(solo.gunners)} ${solo.gunners.length === 1 ? "leaves a gun, which fires" : "leave the guns, which fire"} at DM−2 until they're back` : "";
+    out.push({ id: "clamp", label: `${t.board === true ? "● " : ""}Clamp on and board her${more ? " with the marines" : ""}`, detail: `If ${me.crew.pilot.name} wins the round at Adjacent, we dock and ${partyText(me)} go across${gunsLeft}`, group: "step", ...(why ? { disabled: why } : {}) });
     // The gunners with them, as boarding in the Actions step offers (the user's, 6 December 2026: only the marines went).
-    if (all.gunners.length) out.push({ id: "clamp:gunners", label: `${t.board === "gunners" ? "● " : ""}Clamp on and board her with the marines and gunners`,
+    if (more) out.push({ id: "clamp:gunners", label: `${t.board === "gunners" ? "● " : ""}Clamp on and board her with the marines and gunners`,
       detail: `If ${me.crew.pilot.name} wins the round at Adjacent, we dock and ${partyText(me, true)} go across. The guns they leave fire at DM−2 until they're back`, group: "step", ...(why ? { disabled: why } : {}) });
   }
   if (s.step === "attack" && !s.docked) {
@@ -791,13 +793,13 @@ export function actions(s: CombatState): Action[] {
     if (!s.boarding) {
       const why = boardBlocked(s), inert = thrustNow(s, "pirate") === 0;
       const come = `${c.pilot.name}: ${inert ? "Pilot 6+ to come alongside" : "Pilot at DM−2, opposed by hers, to clamp on"}`, tubeText = inert && me.breachingTube ? " through the breaching tube (DM+1)" : "";
-      const solo = pickParty(me, false), all = solo.marines ? pickParty(me, true) : { gunners: [] as string[] };
+      const solo = pickParty(me, false), all = solo.marines ? pickParty(me, true) : solo, more = all.n > solo.n;
       const leave = (who: string[], what: string) => (who.length ? `; ${andList(who)} ${who.length === 1 ? "leaves" : "leave"} ${what}` : "");
-      out.push({ id: "board", label: `Board the ${s.ships.pirate.name}${all.gunners.length ? " with the marines" : ""}`,
-        detail: `${come}; then ${partyText(me)} go across${tubeText}, settled in 2D rounds${solo.marines ? "" : leave(solo.gunners, "the guns, which fire at DM−2 until they're back") + leave(solo.away, "their posts to whoever stays")}`,
+      out.push({ id: "board", label: `Board the ${s.ships.pirate.name}${more ? " with the marines" : ""}`,
+        detail: `${come}; then ${partyText(me)} go across${tubeText}, settled in 2D rounds${leave(solo.gunners, "the guns, which fire at DM−2 until they're back")}${solo.marines ? "" : leave(solo.away, "their posts to whoever stays")}`,
         group: "step", ...(why ? { disabled: why } : {}) });
       // With marines aboard, the gunners who can fight may go across with them (the user's, 5 December 2026).
-      if (all.gunners.length) out.push({ id: "board:gunners", label: `Board the ${s.ships.pirate.name} with the marines and gunners`,
+      if (more) out.push({ id: "board:gunners", label: `Board the ${s.ships.pirate.name} with the marines and gunners`,
         detail: `${come}; then ${partyText(me, true)} go across${tubeText}, settled in 2D rounds. The guns they leave fire at DM−2 until they're back`,
         group: "step", ...(why ? { disabled: why } : {}) });
     }
@@ -2094,7 +2096,8 @@ function pickParty(sh: CombatShip, gunners: boolean): { names: string[]; n: numb
     : fight;
   const hand = (marines ? r.duties.boarders.find((h) => r.marines.includes(h.name) && names.includes(h.name)) : undefined)
     ?? r.duties.boarders.find((h) => names.includes(h.name)) ?? c.boarders;
-  const going = atGuns.filter((n) => names.includes(n) && !(marines && r.marines.includes(n)));
+  // Marines at a gun leave it too (the user's, 11 December 2026: they were left out of the guns' DM-2 in the words).
+  const going = atGuns.filter((n) => names.includes(n));
   const posts = [c.pilot, c.sensors, c.engineer, c.tactics, c.leadership].map((h) => h.name);
   const away = marines ? [] : names.filter((n) => posts.includes(n) && !atGuns.includes(n));
   return { names, n: names.length, hand, marines, gunners: [...new Set(going)], away: [...new Set(away)] };
@@ -2104,8 +2107,20 @@ function pickParty(sh: CombatShip, gunners: boolean): { names: string[]; n: numb
 function partyText(sh: CombatShip, gunners = false): string {
   const p = pickParty(sh, gunners);
   if (!p.marines) return `${p.n} of the crew`;
-  const m = p.n - p.gunners.length;
-  return `our ${m} marine${m === 1 ? "" : "s"}${p.gunners.length ? ` and ${p.gunners.length} gunner${p.gunners.length === 1 ? "" : "s"}` : ""}`;
+  const r = sh.roster, m = r ? p.names.filter((n) => r.marines.includes(n)).length : p.n, rest = p.n - m;
+  return `our ${m} marine${m === 1 ? "" : "s"}${rest ? ` and ${rest} gunner${rest === 1 ? "" : "s"}` : ""}`;
+}
+
+/**
+ * A side's marines on duty (Core p164, p175: DM-2 to a defender with none): ours aboard and standing, not at a gun
+ * (the user's, 11 December 2026) nor across; theirs, all their marines.
+ */
+function marinesHome(s: CombatState, side: Side): number {
+  const sh = s.ships[side], r = sh.roster;
+  if (side !== "player" || !r) return sh.crew.marines ?? 0;
+  const gone = new Set([...(sh.down ?? []), ...(sh.lost ?? []), ...acrossNow(s)]);
+  const atGuns = sh.crew.gunners.filter((g): g is Hand => !!g).map((g) => g.name);
+  return r.marines.filter((n) => !gone.has(n) && !atGuns.includes(n)).length;
 }
 
 /** Our boarding party across now: those who went and are still standing (a fight saved before names were kept: as then). */
@@ -2395,7 +2410,7 @@ function boardingDMs(s: CombatState) {
     { label: "numbers", dm: numbers(held.n, party.n) },
     { label: "armour from the armoury", dm: kit(dfn, att) },
     { label: "weapons from the armoury", dm: kit(dfn, att) },
-    { label: "no marines on duty", dm: (dfn.crew.marines ?? 0) === 0 ? -2 : 0 },
+    { label: "no marines on duty", dm: marinesHome(s, def) === 0 ? -2 : 0 },
     { label: "the fight so far", dm: b.dm < 0 ? 2 : 0 },
   ];
   return { by, atk, defence, party, held };
@@ -2483,7 +2498,7 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
     const hold = [
       { label: "defenders' skill", dm: us.boarders.dm > held.hand.dm ? 2 : 0 },
       { label: "numbers", dm: ours0 >= 2 * Math.max(1, held.n) ? 3 : ours0 > held.n ? 1 : 0 },
-      { label: "no marines on duty", dm: (us.marines ?? 0) === 0 ? -2 : 0 },
+      { label: "no marines on duty", dm: marinesHome(s, "player") === 0 ? -2 : 0 },
     ];
     const theirs = check(s, "her crew", "Counter-boarding", counter, 0), ours = check(s, us.boarders.name, "Hold the ship", hold, 0);
     if (theirs.total - ours.total >= 4) { say(s, "pirate", `They fight their way aboard and take the ship (${theirs.total} against ${ours.total}).`, theirs, "end"); s.outcome = "boarded"; return; }

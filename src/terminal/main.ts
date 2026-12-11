@@ -41,7 +41,7 @@ import { startPirates, startAttack, startTraining, combatAct, combatActions, hus
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance, lootPrize } from "../shared/combat/game";
 import { reportAttack, piracySeverity, lawNow, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
-import { playerShip, BAND_NAME, type Band } from "../shared/combat/ships";
+import { playerShip, marinesOnDuty, BAND_NAME, type Band } from "../shared/combat/ships";
 import { siteHere, planMining, miningTask, mineBlock, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET,
   prospectRoll, newFieldArc, fieldFromArc, fieldOf, fieldLoc, fieldPlace, beltNameOf, PACES, type Site, type BeltScan, type Pace } from "../shared/prospect";
 import { kitOf, sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltScanCheck, beltMainHtml, prospectHtml, dronesHtml, sitePlace } from "./prospectview";
@@ -3149,7 +3149,7 @@ function weaponsStatusHtml(g: GameState): string {
   const st = sh.stores ?? { sand: 0, missiles: 0 };
   return `<h3 class="top">Our weapons</h3>
     ${sh.mounts.length ? `<table class="trade"><tr><th>Mount</th><th>Weapons</th><th>Gunner</th><th>Loaded</th><th>State</th></tr>${rows}</table>` : `<p class="note">The ship carries no weapons.</p>`}
-    ${sh.mounts.length ? `<p class="note">The gunners and marines aboard take the mounts in order, the best at Gunner (turret) first. A drill turret's gunner works its drill when mining.</p>` : ""}
+    ${sh.mounts.length ? `<p class="note">The gunners take the mounts first, the best at Gunner (turret) first; then the marines and the crew with no post of their own in a fight, those with Gunner first. The pilots, engineers, captain and sensor operator stay at their posts. A drill turret's gunner works its drill when mining.</p>` : ""}
     ${defencesText(sh) ? `<p class="m">Defences: ${esc(defencesText(sh))}</p>` : ""}
     <p class="m">Magazine: ${st.sand} sand canisters, ${st.missiles} missiles${Object.entries(st.ord ?? {}).filter(([, n]) => n > 0).map(([k, n]) => `, ${n} ${esc(warheadOf(k).label.toLowerCase())}s`).join("")} · Fire Control/${sh.fireControl ?? 0} · Evade/${sh.evade ?? 0} · armour ${sh.armour} · sensors ${esc(SHIP.sensors)} (DM${SHIP.sensorDM >= 0 ? "+" : "−"}${Math.abs(SHIP.sensorDM)})</p>`;
 }
@@ -3582,7 +3582,8 @@ function gunnery(): () => void {
       // The belt's field now (prospect.ts), and how far the ship is from it: the scan is made within reach of it.
       const field = belting && shown.kind === "belt" ? fieldOf(g, shown) : null, fp = field ? fieldPlace(shown, field.arc) : null;
       const fieldKm = fp ? Math.hypot(shown.x + centre[0] / AU_KM - fp.x, shown.y + centre[1] / AU_KM - fp.y) * AU_KM : 0;
-      const scanCheck = field ? beltScanCheck(g, shown, kitOf(g, crew), crew, op ?? undefined) : "";
+      // The best aboard by INT or EDU, whichever serves them better (prospect.ts scanDMs).
+      const scanCheck = field ? beltScanCheck(g, shown, kitOf(g, crew), crew) : "";
       // Prospecting for a new field (the user's, 10 December 2026), in the lower strip: rolled now, where it lies by the
       // Effect and where the ship is; found when it is done, replacing the belt's field and its sites. Office work, in
       // the background (game.ts Background): it holds nothing and fast-forwards nothing.
@@ -3603,7 +3604,7 @@ function gunnery(): () => void {
       // Scanning the field for sites: the page's button, until the field has its sites.
       const wireScan = (root: HTMLElement) => {
         for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-beltscan]")) b.addEventListener("click", () => {
-            const g2 = game!, kit = kitOf(g2, crew), f = fieldOf(g2, shown), s = beltScanRoll(f.name, crew, kit, moraleDM(g2), sensorOperator(crew), f.effect);
+            const g2 = game!, kit = kitOf(g2, crew), f = fieldOf(g2, shown), s = beltScanRoll(f.name, crew, kit, moraleDM(g2), undefined, f.effect);
             const suite = kit.suite && kit.densitometer;
             const sites = s.ok ? newSites(`${g2.at}|${shown.key}|${g2.date}|${Math.floor(Math.random() * 1e6)}`, fieldPlace(shown, f.arc), suite, s.effect) : [];
             const prev = beltScanOf(g2, g2.at, shown.key), stands = !s.ok && scanHolds(prev, g2.date);
@@ -3998,6 +3999,15 @@ function office(): () => void {
   const extraRoles = g.ship.extraRoles ?? [];
   const roster = rosterOf(crew, extraRoles);
   const spareSet = new Set(roster.spare);
+  // The marines on duty, ready to board or repel boarders, a shield by their name; one at a gun, the shield greyed
+  // (the user's, 11 December 2026). With none on duty, a defender takes DM-2 (Core p175).
+  const choiceNow = readShipChoice(), gunsNow = playerShip(choiceNow.design, choiceNow.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) }).crew.gunners;
+  const atGuns = gunsNow.filter((h) => !!h).map((h) => h!.name), aboardNow = crew.filter((m) => !m.away);
+  const onDuty = new Set(marinesOnDuty(aboardNow, atGuns).map((m) => m.name));
+  const marinesAboard = aboardNow.filter((m) => rolesOf(m).includes("marine")).length;
+  const marineMark = (m: CrewMember, post: string) => post !== "marine" || m.away ? ""
+    : onDuty.has(m.name) ? ` <span class="duty" title="On duty: ready to board or repel boarders">\u26E8</span>`
+    : ` <span class="duty off" title="At a gun: not on duty as a marine">\u26E8</span>`;
   /**
    * Who to put in a role: blank to start with, then everyone who could take it, with their skill for it. On a
    * filled role, Assign with blank takes the holder off it; on a vacant one, Assign waits for someone to be picked.
@@ -4075,7 +4085,7 @@ function office(): () => void {
         const lockedHeld = roster.slots.filter((y) => y.locked && y.member === i).length;
         const warn = s.locked && lockedHeld > 1 ? ` <span class="soon" title="${esc(m.name)} fills ${lockedHeld} of the ${esc(SHIP.type)} design's own roles; the crew rules expect one person to each">⚠ ${lockedHeld} design roles</span>` : "";
         const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
-        return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${marineMark(m, s.post)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num" title="${(() => { const st = postStatOf(m, s.post), sc = statScore(m, st), d = m.dm[st] ?? 0;
             return `${st}${sc !== null ? ` ${sc}` : ""}, DM ${d >= 0 ? "+" : "−"}${Math.abs(d)}${lv >= 0 ? `: ${lv + d >= 0 ? "+" : "−"}${Math.abs(lv + d)} in all` : ""}`; })()}">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
           <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${goOnly(m, rolesOf(m).length <= 1)}>Replace</button>${remove}</div></td></tr>`;
@@ -4088,6 +4098,7 @@ function office(): () => void {
           <td class="num"><button type="button" class="small" data-letgo="${i}" ${goOnly(m, true)}>Let go</button></td></tr>`;
       }).join("")}
       <tr><td colspan="6"><b>Payroll</b></td><td class="num"><b>${pay.toLocaleString()}</b></td><td></td></tr></table>
+    ${marinesAboard && !onDuty.size ? `<p class="m">No marines on duty: every one is at a gun, so if we are boarded it is at DM−2.</p>` : ""}
     <p><select id="addrole">${standardRoles().map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select>
       <button type="button" class="small" id="addrolebtn">Add a role</button>
       ${SHIP.armed ? `<button type="button" class="small" id="gunnersbtn" title="Sensors' Local tab: each mount and the gunner on it">Gunners</button>` : ""}</p>
