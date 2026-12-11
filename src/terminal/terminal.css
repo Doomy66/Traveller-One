@@ -5,7 +5,17 @@
   --text: #cfe8ff;
   --dim: #6f8aa3;
   --accent: #5fd4ff;
+  /* The browser's own controls dark too: a drop-down's open list, spin buttons, scroll bars. */
+  color-scheme: dark;
 }
+
+/* Drop-downs and boxes in the panel colours (the user's, 11 December 2026: white with black text was garish). :where()
+   keeps these at no weight, so any control styled on its own keeps its look. */
+:where(select, input[type=text], input[type=number], input[type=time]) {
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 3px; font: 13px "Segoe UI", system-ui, sans-serif; padding: 2px 4px; }
+:where(select, input[type=text], input[type=number], input[type=time]):focus { outline: none; border-color: var(--accent); }
+:where(select, input):disabled { color: var(--dim); }
+:where(option, optgroup) { background: var(--panel); color: var(--text); }
 
 html, body {
   margin: 0;
@@ -301,6 +311,9 @@ table.trade td { vertical-align: top; }
 table.trade .m, .route .m { display: block; color: var(--dim); font-size: 11px; }
 table.refit label.m { display: inline; white-space: nowrap; }
 table.refit select { margin: 1px 0; max-width: 100%; }
+/* The hardpoint's place, and the arrows to move it (the first has no up, the last no down). */
+table.refit td.order { white-space: nowrap; }
+table.refit button.arrow { padding: 0 4px; min-width: 0; margin-left: 2px; line-height: 1.4; }
 table.trade .best { display: block; }
 /* Dim, on the same line. */
 table.trade .mi { color: var(--dim); font-size: 11px; margin-left: 6px; }

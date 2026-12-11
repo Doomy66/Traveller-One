@@ -69,7 +69,7 @@ import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
 import { fuelPlanFor, plotFuelledCourse, routeStopsOf, ROUTE_TARGET_KEY } from "../shared/route";
 import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, runningSoftware, setSoftwareOn, runSoftwareAt, SOFTWARE_DOES, type ForSale } from "../shared/software";
-import { fitOf, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
+import { fitOf, moveMount, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
 import { applyWounds, firstAid, healCrew, careFor, placesFor, surgeonFor, currentPhys, physOf, unconscious } from "../shared/injury";
@@ -4671,6 +4671,13 @@ function refitHtml(g: GameState, here: World): string {
   const opt = (v: string, label: string, on: boolean, tl?: number) => `<option value="${v}"${on ? " selected" : ""}>${esc(label)}${tl && tl > ctx.tl ? ` (TL${tl}: not here)` : ""}</option>`;
   const others = (design.weapons ?? []).filter((w) => w.kind !== "turret" && w.kind !== "barbette");
   const hp = q.after.hardpoints;
+  // Moving a hardpoint up or down: free and at once, the ship's own order (refit.ts moveMount). Not with turrets added,
+  // taken out or changed in the plan (the rows would not be the ship's), nor while the drills are mining.
+  const why = moveBlocked(g, design, f);
+  const arrows = (i: number) => {
+    const btn = (dir: "up" | "down", sym: string, tip: string) => `<button type="button" class="small arrow" data-rf="${dir}:${i}" ${why ? `disabled title="${esc(why)}"` : `title="${tip}"`}>${sym}</button>`;
+    return `${i > 0 ? btn("up", "▲", "Move up a place: its gunner is picked before the one above it now") : ""}${i < f.mounts.length - 1 ? btn("down", "▼", "Move down a place: its gunner is picked after the one below it now") : ""}`;
+  };
   const rows = f.mounts.map((m, i) => {
     const kind = m.kind === "turret" ? m.mount : "barbette";
     const mountSel = `<select data-rf="mount:${i}">${MOUNT_KINDS.map((k) => opt(k, `${MOUNTS[k].label} · ${mcr(MOUNTS[k].cost)}`, kind === k, MOUNTS[k].tl)).join("")}${opt("barbette", "Barbette (5 t)", kind === "barbette")}</select>`;
@@ -4678,7 +4685,7 @@ function refitHtml(g: GameState, here: World): string {
       ? Array.from({ length: MOUNTS[m.mount].weapons }, (_, k) => `<select data-rf="w:${i}:${k}">${opt("", "empty", !m.weapons[k])}${TURRET_WEAPON_KINDS.map((w) => opt(w, `${TURRET_WEAPONS[w].label} · ${mcr(TURRET_WEAPONS[w].cost)}`, m.weapons[k] === w, TURRET_WEAPONS[w].tl)).join("")}</select>`).join(" ")
       : `<select data-rf="bw:${i}">${BARBETTE_KINDS.map((w) => opt(w, `${BARBETTES[w].label} · ${mcr(BARBETTES[w].cost)}`, m.weapon === w, BARBETTES[w].tl)).join("")}</select>`;
     const pop = m.kind === "turret" ? `<label class="m"><input type="checkbox" data-rf="pop:${i}"${m.popUp ? " checked" : ""}> pop-up</label>` : "";
-    return `<tr><td>${i + 1}</td><td>${mountSel}</td><td>${weapons}</td><td>${pop}</td><td class="num"><button type="button" class="small" data-rf="del:${i}">Remove</button></td></tr>`;
+    return `<tr><td class="order">${i + 1} ${arrows(i)}</td><td>${mountSel}</td><td>${weapons}</td><td>${pop}</td><td class="num"><button type="button" class="small" data-rf="del:${i}">Remove</button></td></tr>`;
   }).join("");
   const num = (id: string, v: number, max?: number) => `<input type="number" class="tons" data-rf="${id}" min="0" step="1"${max !== undefined ? ` max="${max}"` : ""} value="${v}">`;
   const row = (label: string, a: string | number, b: string | number) => `<tr><td>${label}</td><td class="num">${a}</td><td class="num">${a === b ? b : `<b>${b}</b>`}</td></tr>`;
@@ -4686,9 +4693,10 @@ function refitHtml(g: GameState, here: World): string {
   const crewOf = (s: typeof q.before, l: string) => s.crew.filter((c) => c.label === l).reduce((t, c) => t + c.count, 0);
   const dm = (n: number) => `DM${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
   return `
-    <details class="why how"><summary>How this works</summary><p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. The work takes a tenth of the ship's build time, however much is done. Hull, armour, drives and power plant can't be changed.</p></details>
+    <details class="why how"><summary>How this works</summary><p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. The work takes a tenth of a day for each MCr1 of what is fitted, at least a day, the jobs done at once, so the biggest sets it (house rule: the book's tenth of the ship's build time, however little is done, ran to weeks). Hull, armour, drives and power plant can't be changed.</p></details>
     <fieldset class="group"><legend>Hardpoints <span class="m">${hp.used} of ${hp.available} ${hp.firmpoints ? "firmpoints" : "hardpoints"} in use after</span></legend>
-    ${f.mounts.length ? `<table class="trade refit"><tr><th>#</th><th>Mount</th><th>Weapons</th><th></th><th></th></tr>${rows}</table>` : `<p class="note">No turrets or barbettes.</p>`}
+    ${f.mounts.length ? `<table class="trade refit"><tr><th>#</th><th>Mount</th><th>Weapons</th><th></th><th></th></tr>${rows}</table>
+      <p class="m">The gunners take the guns in this order, the best gunner the first. Moving one up or down costs nothing and takes no time.</p>` : `<p class="note">No turrets or barbettes.</p>`}
     <p><button type="button" class="small" data-rf="add" ${hp.used >= hp.available ? `disabled title="Every hardpoint is in use"` : ""}>Add a turret</button>
       ${others.length ? `<span class="m">Also aboard, not refitted here: ${others.map((w) => esc(w.kind === "bay" ? `${w.size} bay` : w.kind === "pointDefence" ? "point defence" : w.kind === "blackGlobe" ? "black globe" : w.kind)).join(", ")}</span>` : ""}</p>
     </fieldset><fieldset class="group"><legend>Sensors and computer</legend>
@@ -4731,6 +4739,23 @@ function refitHtml(g: GameState, here: World): string {
       : `<p class="note">Change something above to see what it costs. ${bar ? esc(bar) : ""}</p>`}</fieldset>`;
 }
 
+/** Why the hardpoints can't be moved up or down now, if they can't. */
+function moveBlocked(g: GameState, design: NonNullable<ReturnType<typeof parseDesign>>, f: Fit): string | null {
+  if (JSON.stringify(fitOf(design).mounts) !== JSON.stringify(f.mounts)) return "Order or clear the changes to the hardpoints first";
+  if ((g.ship.busy?.tasks ?? []).some((t) => t.prospect?.kind === "mine")) return "Not while the drills are mining";
+  return null;
+}
+
+/** Faults that name a mount, renamed as the mounts move (refit.ts moveMount): its name, and in its text. */
+function renameMounts<T extends { mount?: string; text?: string }>(faults: T[], labels: ReadonlyMap<string, string>): T[] {
+  if (!labels.size || !faults.some((x) => x.mount && labels.has(x.mount))) return faults;
+  const lower = new Map([...labels].map(([a, b]) => [a.toLowerCase(), b.toLowerCase()]));
+  const re = new RegExp([...labels.keys(), ...lower.keys()].map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  return faults.map((x) => x.mount && labels.has(x.mount)
+    ? { ...x, mount: labels.get(x.mount)!, ...(x.text ? { text: x.text.replace(re, (s) => labels.get(s) ?? lower.get(s) ?? s) } : {}) }
+    : x);
+}
+
 /** Wire the refit planner: every change redraws it; ordering pays, books the yard, saves the design and reloads. */
 function wireRefit(b: HTMLElement, here: World): void {
   const box = b.querySelector<HTMLElement>("#refit");
@@ -4766,6 +4791,16 @@ function wireRefit(b: HTMLElement, here: World): void {
     else if (k === "concealed") f.concealedTons = Math.min(Math.floor(SHIP.tons * 0.05), n);
     else if (k === "fuelcomp") f.fuelCompartmentTons = n;
     else if (k === "reset") refitDraft = null;
+    else if (k === "up" || k === "down") {
+      const choice = readShipChoice(), design = parseDesign(choice.design)!, g = game!;
+      if (moveBlocked(g, design, f)) return;
+      const r = moveMount(design, i, k === "up" ? i - 1 : i + 1);
+      writeShipChoice({ design: serialiseDesign(r.design) });
+      // The plan keeps its other changes, over the ship as she is now.
+      refitDraft = { base: readShipChoice().design, fit: { ...f, mounts: fitOf(r.design).mounts } };
+      const faults = renameMounts(g.ship.faults ?? [], r.labels);
+      if (faults !== g.ship.faults) { writeGame({ ...g, ship: { ...g.ship, faults } }); return; }
+    }
     else if (k === "order") {
       const design = parseDesign(readShipChoice().design)!, g = game!;
       const q = quoteRefit(design, f, refitContext(g, here));

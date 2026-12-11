@@ -208,11 +208,32 @@ export function rosterOf(crew: readonly CrewMember[], extra: readonly string[] =
     return i >= 0 ? i : null;
   };
   const name = (post: string) => { try { return findPosition(post).name; } catch { return post; } };
-  const slots: RoleSlot[] = [
-    ...postsOfShip().map((post) => ({ post, postName: name(post), member: fill(post), locked: true })),
-    ...extra.map((post, x) => ({ post, postName: name(post), member: fill(post), locked: false, extra: x })),
-  ];
-  return { slots, spare: crew.map((_, k) => k).filter((k) => !filled.has(k)) };
+  // Filled in this order, the design's roles first, so a role's holder goes to its locked slot before an added one.
+  const own: RoleSlot[] = postsOfShip().map((post) => ({ post, postName: name(post), member: fill(post), locked: true }));
+  const added: RoleSlot[] = extra.map((post, x) => ({ post, postName: name(post), member: fill(post), locked: false, extra: x }));
+  return { slots: groupSlots(own, added), spare: crew.map((_, k) => k).filter((k) => !filled.has(k)) };
+}
+
+/** The kind of role a post is listed with: a combined or small-craft post with the main one it goes with. */
+const SLOT_GROUP: Readonly<Record<string, string>> = {
+  "small-craft-pilot": "pilot", "pilot-astrogator": "pilot", "captain-pilot": "captain", "astrogator-engineer": "astrogator",
+};
+const slotGroup = (post: string) => SLOT_GROUP[post] ?? post;
+
+/**
+ * The roles listed by kind (the user's, 11 December 2026): an added role straight after the design's own of its kind
+ * (an extra sensor operator under the sensor operator, an extra engineer after the engineers); one of a kind the design
+ * hasn't, after the design's roles, with the others added of its kind.
+ */
+function groupSlots(own: readonly RoleSlot[], added: readonly RoleSlot[]): RoleSlot[] {
+  const out = [...own];
+  for (const s of added) {
+    const g = slotGroup(s.post);
+    let at = -1;
+    out.forEach((x, k) => { if (slotGroup(x.post) === g) at = k; });
+    if (at < 0) out.push(s); else out.splice(at + 1, 0, s);
+  }
+  return out;
 }
 
 /** The standard roles (Char-Gen's crew positions) that can be added to a ship. */

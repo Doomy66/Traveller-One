@@ -13,8 +13,10 @@
  * extra tankage), the accommodation (staterooms, double occupancy, low berths, a medical bay), and hidden compartments (concealed
  * ones, up to 5% of the hull, and fuel tank compartments, which take their tons from the tanks: ship.ts holdAndTanks). House rules on what the book leaves
  * open: the yard's tech level caps anything newly fitted; each kind of work is charged as one job (1.1 times what is
- * fitted, or a tenth of what comes out if nothing goes in); nothing is paid back for parts taken out; a refit's time
- * is a tenth of the ship's own build time (Ship-Design's construction days), whatever is done.
+ * fitted, or a tenth of what comes out if nothing goes in); nothing is paid back for parts taken out. A refit's time
+ * goes by the job (the user's, 11 December 2026: the book's tenth of the ship's build time gave a Lodestar 28 days to
+ * swap two turrets' weapons): a tenth of the build time of what each job fits, at the book's one day a MCr, so a
+ * tenth of a day a MCr, at least a day; the jobs at once, as the book has them, so the longest sets it.
  *
  * Double occupancy (High Guard p24, and the Core Rulebook in the same words: bunks in place of beds, two to a stateroom) costs nothing,
  * so it is a free job; the user's choice (10 December 2026): ordered on its own it takes no time in the yard.
@@ -25,6 +27,7 @@
 import { sheet, type Sheet } from "@shipdesign/engine/sheet";
 import { addTask, type GameState } from "./game";
 import { holdAndTanks } from "./ship";
+import { shipOfDesign } from "./combat/ships";
 import type { Design, WeaponChoice, SystemChoice } from "@shipdesign/engine/design";
 import {
   BARBETTES, COMPUTERS, computerRule, FLAT_SYSTEMS, FUEL_SCOOPS, HARDENED_SYSTEMS, JUMP_CONTROL_SPECIALISATION,
@@ -94,6 +97,42 @@ export function fitOf(d: Design): Fit {
     fuelCompartmentTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "fuelTankCompartment" ? x.tons ?? 0 : 0), 0),
     repairDrones: sys.some((x) => "perTon" in x && x.perTon === "repairDrones"),
   };
+}
+
+/** A fitting as the design writes it. */
+const choiceOf = (m: Fitting): WeaponChoice => m.kind === "turret"
+  ? { kind: "turret", mount: m.mount, ...(m.weapons.length ? { weapons: [...m.weapons] } : {}), ...(m.popUp ? { popUp: true } : {}) }
+  : { kind: "barbette", weapon: m.weapon };
+
+/**
+ * Move a hardpoint up or down the ship's list (the user's, 11 December 2026): free and at once, anywhere, as it
+ * changes nothing aboard; the gunners take the guns in this order, the best to the first (combat/ships.ts
+ * playerCrew). Only the design's weapons change: its turrets and barbettes, in their new order, where the first of
+ * them stood. `labels`: the mounts' names that change with it ("Triple turret 3" becoming "Triple turret 4"), for the
+ * faults that name them.
+ */
+export function moveMount(d: Design, from: number, to: number): { design: Design; labels: Map<string, string> } {
+  const mounts = fitOf(d).mounts, ids = mounts.map((_, k) => k);
+  if (from < 0 || to < 0 || from >= mounts.length || to >= mounts.length || from === to) return { design: d, labels: new Map() };
+  [mounts[from], mounts[to]] = [mounts[to]!, mounts[from]!];
+  [ids[from], ids[to]] = [ids[to]!, ids[from]!];
+  const weapons: WeaponChoice[] = [];
+  let placed = false;
+  for (const w of d.weapons ?? []) {
+    if (turretOrBarbette(w)) { if (!placed) { weapons.push(...mounts.map(choiceOf)); placed = true; } }
+    else weapons.push(w);
+  }
+  const design: Design = { ...d, weapons };
+  // Each turret and barbette's name before and after, by the fitting it is (an empty turret is no mount, and no number).
+  const named = (x: Design) => shipOfDesign(x, "", false).mounts.map((m) => m.label).filter((l) => /^(\w+ turret|Fixed mount|Barbette) \d+$/.test(l));
+  const armed = (m: Fitting) => m.kind === "barbette" || m.weapons.length > 0;
+  const was = fitOf(d).mounts, before = named(d), after = named(design);
+  const oldIds = was.map((_, k) => k).filter((k) => armed(was[k]!)), newIds = ids.filter((k) => armed(was[k]!));
+  const labels = new Map<string, string>();
+  if (before.length === oldIds.length && after.length === newIds.length) {
+    oldIds.forEach((id, r) => { const now = after[newIds.indexOf(id)]!; if (now !== before[r]) labels.set(before[r]!, now); });
+  }
+  return { design, labels };
 }
 
 /** The design with a fit applied: turrets and barbettes replaced by the fit's (where the first of them stood), the rest kept. */
@@ -246,8 +285,11 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   }
   const design: Design = { ...next0, tl };
   const before = sheet(d), after = sheet(design);
+  // Each job's days: a tenth of a day a MCr of what it fits, at least a day (taking out only: a day).
+  let days = 0;
   const list: Job[] = (["weapons", "sensors", "computer", "drones", "fuel", "berths", "hidden"] as Cat[]).filter((c) => jobs.has(c)).map((c) => {
     const j = jobs.get(c)!;
+    days = Math.max(days, Math.max(1, Math.ceil(j.fitCr / 10)));
     // Removing and installing: 1.1 times the new; only removing: a tenth of the old.
     const mcr = j.fit.length ? j.fitCr * 1.1 : j.outCr * 0.1;
     return { cat: c, fit: j.fit, out: j.out, cost: Math.round(mcr * 1_000_000 * ctx.surcharge * (ctx.surplus && c === "weapons" ? ctx.surplus : 1)) };
@@ -256,7 +298,7 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   const cost = list.reduce((t, j) => t + j.cost, 0);
   // Double occupancy alone is bunks for beds: no time in the yard.
   const bunksOnly = list.every((j) => j.cat === "berths" && [...j.fit, ...j.out].every((x) => x === DOUBLE_OCCUPANCY));
-  const days = list.length && !bunksOnly ? Math.max(1, Math.ceil(before.constructionDays / 10)) : 0;
+  if (bunksOnly) days = 0;
   // The design engine's own checks: anything it now rejects that it didn't before.
   const old = new Set(before.problems.filter((p) => p.severity === "error").map((p) => p.message));
   for (const p of after.problems) if (p.severity === "error" && !old.has(p.message)) why.push(p.message);

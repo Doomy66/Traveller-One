@@ -212,8 +212,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         crew.</li>
         <li><b>Prospect for a new field</b> (at the head of the Belt tab) once the sites are worked out, or you don't like them: an Average (8+)
         Science (planetology) or Profession (belter) check with INT or EDU, from anywhere at the belt. Anyone can try,
-        at DM−3 without either skill. <b>Prospect</b> takes 1D × 10 hours; <b>Prospect quickly</b> 1D × 4 hours at
-        DM−2; <b>Prospect carefully</b> 1D days at DM+2. A failure finds nothing. The Effect sets how near the new field
+        at DM−3 without either skill. <b>Prospect</b> takes 1 to 60 hours; <b>Prospect quickly</b> 1 to 24 hours at
+        DM−2; <b>Prospect carefully</b> 1 to 6 days at DM+2. A failure finds nothing. The Effect sets how near the new field
         lies, round the ring, to the starport on a belt with one, or to the old field on a belt without: 0 or 1 anywhere on it more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6 or more
         within 0.05 AU; and it gives the field's scan its DM. The new field replaces the belt's old one, and the old
         field's sites go with it: mine them first. It is office work, done in the background: the ship can travel,

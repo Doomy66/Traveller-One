@@ -5,7 +5,7 @@
  *    with (bodies.ts startFieldArc: a main-world belt's 0.15 to 0.35 AU round from its port, any other belt's at its
  *    own place). Once its sites are worked out, or not liked, prospecting finds the next, which replaces it and its
  *    sites: Science (planetology) or Profession (belter), whichever the crew is better at, untrained DM-3, Average
- *    (8+), INT or EDU, 1D x 10 hours (house rule: the books give no time; Core p62's Timeframes put a search between
+ *    (8+), INT or EDU, 1 to 60 hours (house rule: the books give no time; Core p62's Timeframes put a search between
  *    repairing a ship and combing a city), quicker or slower a step at DM-2 or DM+2 (Core p62). Its Effect sets how
  *    near the ship the field lies (fieldReach), and gives the field's scan its DM (a task chain, Core p63).
  * 2. A Detailed Scan of the field (Core p67, Electronics (sensors), Routine (6+), INT or EDU; 1D hours, the user's, 9
@@ -249,10 +249,11 @@ export function newSites(id: string, place: { x: number; y: number }, suite: boo
 
 /** How fast to prospect (Core p62, Going Faster or Slower): a step quicker at DM-2, or slower at DM+2. */
 export type Pace = "quick" | "normal" | "careful";
-export const PACES: Record<Pace, { hours: number; dm: number; label: string; time: string }> = {
-  quick: { hours: 4, dm: -2, label: "Prospect quickly", time: "1D × 4 hours" },
-  normal: { hours: 10, dm: 0, label: "Prospect", time: "1D × 10 hours" },
-  careful: { hours: 24, dm: 2, label: "Prospect carefully", time: "1D days" },
+// Any whole hour from `min` to `max`, evenly (the user's, 11 December 2026: 1D x 10 hours came in lumps of ten).
+export const PACES: Record<Pace, { min: number; max: number; dm: number; label: string; time: string }> = {
+  quick: { min: 1, max: 24, dm: -2, label: "Prospect quickly", time: "1 to 24 hours" },
+  normal: { min: 1, max: 60, dm: 0, label: "Prospect", time: "1 to 60 hours" },
+  careful: { min: 24, max: 144, dm: 2, label: "Prospect carefully", time: "1 to 6 days" },
 };
 
 const PROSPECTING: Way[] = [{ skill: "Science", spec: "planetology", stats: ["INT", "EDU"] }, { skill: "Profession", spec: "belter", stats: ["INT", "EDU"] }];
@@ -266,8 +267,8 @@ export function prospectDMs(crew: readonly CrewMember[], crewDM: number, pace: P
 export function prospectRoll(belt: string, crew: readonly CrewMember[], crewDM: number, pace: Pace): { ok: boolean; effect: number; check: string; hours: number; who: string } {
   const { who, dms } = prospectDMs(crew, crewDM, pace);
   const c = check(`Prospecting ${belt} for a new field (${who})`, FIELD_TARGET, dms);
-  // Whole dice (1D x 10 hours is 10 to 60): a spread from nothing would make it quicker than the user wanted.
-  return { ok: c.success, effect: c.effect, check: describeCheck(c), hours: d6() * PACES[pace].hours, who };
+  const { min, max } = PACES[pace];
+  return { ok: c.success, effect: c.effect, check: describeCheck(c), hours: min + Math.floor(Math.random() * (max - min + 1)), who };
 }
 
 /**
