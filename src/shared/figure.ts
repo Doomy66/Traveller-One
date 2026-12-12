@@ -234,12 +234,13 @@ function closeMane(c: B.AssetContainer): void {
     }
     if (!tris.length) continue;
     // Its colours: the mane's at the same place on his other side, where it is whole (the vertex nearest each point's
-    // mirror image). The notch's own edge is the edge of the texture too, and plain brown.
+    // mirror image about the mane's middle, `mid` below). The notch's own edge is the edge of the texture too, and
+    // plain brown.
     const donor = (id: number) => {
-      const p = at(id);
+      const p = at(id), mx = 2 * mid - p.x;
       let best = 0, least = Infinity;
       for (let i = 0; i < pos.length / 3; i++) {
-        const d = (pos[i * 3]! + p.x) ** 2 + (pos[i * 3 + 1]! - p.y) ** 2 + (pos[i * 3 + 2]! - p.z) ** 2;
+        const d = (pos[i * 3]! - mx) ** 2 + (pos[i * 3 + 1]! - p.y) ** 2 + (pos[i * 3 + 2]! - p.z) ** 2;
         if (d < least) { least = d; best = i; }
       }
       return best;
@@ -281,14 +282,15 @@ function closeMane(c: B.AssetContainer): void {
     };
     // The mane's middle is not the model's (the head is modelled a little to one side): half way between its two
     // flanks, at the notch's top, where both are whole.
-    const zs = outline.map((o) => o[0]), topY = at(rim[top]!).y;
+    const zs = outline.map((o) => o[0]), topY = at(rim[top]!).y, zLow = Math.min(...zs), zHigh = Math.max(...zs);
     let left = Infinity, right = -Infinity;
     for (let i = 0; i < pos.length / 3; i++) {
-      if (Math.abs(pos[i * 3 + 1]! - topY) > 0.03 || pos[i * 3 + 2]! < Math.min(...zs) || pos[i * 3 + 2]! > Math.max(...zs)) continue;
+      if (Math.abs(pos[i * 3 + 1]! - topY) > 0.03 || pos[i * 3 + 2]! < zLow || pos[i * 3 + 2]! > zHigh) continue;
       left = Math.min(left, pos[i * 3]!);
       right = Math.max(right, pos[i * 3]!);
     }
     const mid = (left + right) / 2;
+    if (!Number.isFinite(mid)) continue; // no mane both sides of the notch's top: not the head this was made for
     const side = Math.sign(at(rim[top]!).x - mid) || -1; // the notch's side: the other is mirrored into it
     const copies = new Map<number, number>(), mirrored: number[] = [];
     const count = pos.length / 3 + used.length;
@@ -303,10 +305,11 @@ function closeMane(c: B.AssetContainer): void {
     // Each kind of vertex data, the new points' taken from their donors; their places and normals their own.
     // (All read before any is set: once one kind is longer, the others are read to its length, past their ends.)
     const kinds = m.getVerticesDataKinds().map((kind) => ({ kind, data: Array.from(m.getVerticesData(kind)!), size: m.getVertexBuffer(kind)!.getSize() }));
+    const donors = new Map(used.map((id) => [id, donor(id)] as const));
     for (const { kind, data, size } of kinds) {
       const all = data.slice();
       for (const id of used) {
-        const from = donor(id);
+        const from = donors.get(id)!;
         // Its normal: the panel's own and the other side's, mirrored, in equal parts, so it is lit as the mane there is.
         // (Drawn in a little, to lie under the mirrored mane.)
         const own = kind === B.VertexBuffer.PositionKind ? new B.Vector3(mid + (at(id).x - mid) * PANEL, at(id).y, at(id).z * PANEL)

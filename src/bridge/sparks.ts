@@ -36,6 +36,10 @@ export function buildSparks(scene: B.Scene, consoles: readonly Console[]): Spark
   sparks.colorDead = new B.Color4(0.6, 0.15, 0, 0);
   sparks.emitRate = 0;
   sparks.start();
+  // In the streamers' rendering group (skim.ts), depth kept: else the skim's streamers, drawn after all of group 0,
+  // were painted over the sparks and smoke.
+  scene.setRenderingAutoClearDepthStencil(1, false);
+  sparks.renderingGroupId = 1;
 
   // A white flash at the screen as it shorts out.
   const pop = new B.ParticleSystem("consolePop", 6, scene);
@@ -51,6 +55,7 @@ export function buildSparks(scene: B.Scene, consoles: readonly Console[]): Spark
   pop.colorDead = new B.Color4(1, 0.5, 0.2, 0);
   pop.emitRate = 0;
   pop.start();
+  pop.renderingGroupId = 1;
 
   const smoke = new B.ParticleSystem("consoleSmoke", 60, scene);
   smoke.particleTexture = flare;
@@ -70,6 +75,7 @@ export function buildSparks(scene: B.Scene, consoles: readonly Console[]): Spark
   smoke.colorDead = new B.Color4(0.1, 0.1, 0.1, 0);
   smoke.emitRate = 0;
   smoke.start();
+  smoke.renderingGroupId = 1;
 
   // After the first shower, it keeps spitting for a moment (sputtering, by tenths of a second), then smokes.
   let smokeUntil = 0, spitUntil = 0;

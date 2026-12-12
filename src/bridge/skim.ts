@@ -291,7 +291,9 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   veilMat.alpha = 0;
   veil.material = veilMat;
   veil.setEnabled(false);
-  haze.alphaIndex = 0; ceiling.alphaIndex = 0; veil.alphaIndex = 1;
+  // The deck too: fading in during the dive it is see-through, and left last it was drawn over the veil, then dropped
+  // under it at once when it came solid.
+  deck.alphaIndex = 0; haze.alphaIndex = 0; ceiling.alphaIndex = 0; veil.alphaIndex = 1;
   // Babylon draws particles before anything see-through, so the haze, the overcast and the veil were painted over
   // the streamers and hid them (the Deep showed none at all). They go in a later group, drawn after all of those,
   // the depth buffer kept so the bridge still stands in front of them.
@@ -330,18 +332,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
     look = LOOKS[layer];
     lookLayer = layer;
     lookFor = shownFor;
-    if (!bands.length) return;
-    const white = new B.Color3(1, 1, 1);
-    // Pale: the giant's bands lifted towards white; dark: its darker bands, deeper still.
-    const [light, dark] = look.tint === "pale" ? [vivid(B.Color3.Lerp(bands[1]!, white, 0.5)), vivid(B.Color3.Lerp(avg, white, 0.35))]
-      : look.tint === "dark" ? [vivid(bands[5]!.scale(0.85), 1.4), vivid(B.Color3.Lerp(bands[7]!, bands[3]!, 0.3).scale(0.7), 1.4)]
-      : [vivid(B.Color3.Lerp(bands[1]!, white, 0.2)), vivid(B.Color3.Lerp(bands[5]!, avg, 0.2))];
-    const a = look.tint === "dark" ? 0.45 : look.tint === "pale" ? 0.28 : 0.32;
-    for (const ps of [puffs, wisps]) {
-      ps.color1 = new B.Color4(light.r * 0.8, light.g * 0.8, light.b * 0.8, a);
-      ps.color2 = new B.Color4(dark.r * 0.8, dark.g * 0.8, dark.b * 0.8, a * 0.8);
-      ps.colorDead = new B.Color4(avg.r, avg.g, avg.b, 0);
-    }
+    // Where and how big the streamers are, whether or not the giant's colours are in yet.
     puffs.minSize = 120 * look.size; puffs.maxSize = 560 * look.size;
     puffs.minEmitBox.y = PUFFS_LOW - look.drop;
     puffs.maxEmitBox.y = PUFFS_HIGH - look.drop;
@@ -355,6 +346,27 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
     wisps.maxEmitBox.y = WISPS_HIGH - low;
     wisps.direction1.y = wisps.direction2.y = look.drop / PUFFS_AHEAD;
     wisps.minSize = 6 * look.size; wisps.maxSize = 28 * look.size;
+    if (!bands.length) return;
+    const white = new B.Color3(1, 1, 1);
+    // Pale: the giant's bands lifted towards white; dark: its darker bands, deeper still.
+    const [light, dark] = look.tint === "pale" ? [vivid(B.Color3.Lerp(bands[1]!, white, 0.5)), vivid(B.Color3.Lerp(avg, white, 0.35))]
+      : look.tint === "dark" ? [vivid(bands[5]!.scale(0.85), 1.4), vivid(B.Color3.Lerp(bands[7]!, bands[3]!, 0.3).scale(0.7), 1.4)]
+      : [vivid(B.Color3.Lerp(bands[1]!, white, 0.2)), vivid(B.Color3.Lerp(bands[5]!, avg, 0.2))];
+    const a = look.tint === "dark" ? 0.45 : look.tint === "pale" ? 0.28 : 0.32;
+    for (const ps of [puffs, wisps]) {
+      ps.color1 = new B.Color4(light.r * 0.8, light.g * 0.8, light.b * 0.8, a);
+      ps.color2 = new B.Color4(dark.r * 0.8, dark.g * 0.8, dark.b * 0.8, a * 0.8);
+      ps.colorDead = new B.Color4(avg.r, avg.g, avg.b, 0);
+    }
+    // The streamers fade in as they come: they are born out beyond the veil (2,500), which the particles are drawn
+    // after, and born at full strength they popped out of the murk in the Deep. In by a fifth of their life, about
+    // where they reach the veil; from there out to the end as before, fading to colorDead. (With gradients,
+    // color1/color2/colorDead are not used. Held at full strength instead, the Extreme Shallows came out a white haze.)
+    for (const gr of [...(puffs.getColorGradients() ?? [])]) puffs.removeColorGradient(gr.gradient);
+    const clear = (c: B.Color4) => new B.Color4(c.r, c.g, c.b, 0);
+    puffs.addColorGradient(0, clear(puffs.color1), clear(puffs.color2));
+    puffs.addColorGradient(0.2, B.Color4.Lerp(puffs.color1, puffs.colorDead, 0.2), B.Color4.Lerp(puffs.color2, puffs.colorDead, 0.2));
+    puffs.addColorGradient(1, puffs.colorDead.clone());
     const k = baseGlow * look.glow;
     deckMat.emissiveColor = new B.Color3(k, k, k);
     hazeMat.emissiveColor = look.tint === "dark" ? B.Color3.Lerp(avg, bands[5]!, 0.4) : B.Color3.Lerp(avg, white, look.tint === "pale" ? 0.45 : 0.25);

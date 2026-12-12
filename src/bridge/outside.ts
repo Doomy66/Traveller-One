@@ -133,6 +133,13 @@ const fallHours = (tr: NonNullable<GameState["ship"]["trip"]>): number =>
 const fallsDown = (tr: NonNullable<GameState["ship"]["trip"]>): boolean =>
   tr.to.mode === "landed" && (tr.from.mode !== "landed" || tr.km >= LOCAL_KM || progress(tr) >= 0.5);
 const FALL_FACE = 0.2, FALL_GROUND = 0.62, DESCENT_ALT = 1800, DESCENT_AHEAD = 5000;
+/** How high the glide path has her `ahead` metres out (the descent below, with alt and ahead each from how far down). */
+const glideAlt = (ahead: number) => DESCENT_ALT * Math.pow(Math.max(0, ahead) / DESCENT_AHEAD, 1.6 / 1.3);
+/**
+ * Hovering down onto a wild site (landed.ts hoverOf): the last HOVER_SHARE of the descent is the drop straight down,
+ * the glide path played in the rest; she comes level at the hover height HOVER_SLOPE metres up for every metre out.
+ */
+const HOVER_SHARE = 0.2, HOVER_SLOPE = 0.35;
 /**
  * Where the turn ends and the ground takes over (fallOf). At a belt's port rock there is no world to close on, so
  * the descent follows the turn at once (travel.ts beltPort, played in half the time).
@@ -269,10 +276,12 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const k = `${alt.toFixed(1)}|${ahead.toFixed(1)}|${pitch.toFixed(4)}|${haze.toFixed(3)}|${clear.toFixed(3)}`;
     if (k !== descentWas) { descentWas = k; space.setDescent(alt, ahead, pitch, haze, clear); }
   };
+  /** How high she rises straight up before climbing away: higher off a wild site with high ground ahead (landed.ts hoverOf). */
+  let liftHover = LIFT_HOVER;
   const liftOff = (v0: number) => {
-    if (v0 < LIFT_RISE) { setDescent(LIFT_HOVER * ease(v0 / LIFT_RISE), 0, 0, 0); return; }
+    if (v0 < LIFT_RISE) { setDescent(liftHover * ease(v0 / LIFT_RISE), 0, 0, 0); return; }
     const v = (v0 - LIFT_RISE) / (1 - LIFT_RISE);
-    setDescent(LIFT_HOVER + LIFT_CLIMB * v * v, -LIFT_FORWARD * v * v, -LIFT_PITCH * ease(Math.min(1, v * 2.5)), 0, ease(Math.max(0, (v - 0.25) / 0.75)));
+    setDescent(liftHover + LIFT_CLIMB * v * v, -LIFT_FORWARD * v * v, -LIFT_PITCH * ease(Math.min(1, v * 2.5)), 0, ease(Math.max(0, (v - 0.25) / 0.75)));
   };
   /**
    * Straight up off the ground, `u` 0 to 1, the nose coming up a little, then climbing away, gathering speed, as the
@@ -281,7 +290,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   const takeoffAt = (u: number) => {
     const part = (a: number, b: number) => Math.min(1, Math.max(0, (u - a) / (b - a)));
     const up = ease(part(0, 0.25)), nose = ease(part(0.18, 0.4)), v = part(0.35, 1);
-    setDescent(LIFT_HOVER * up + 200 * nose * nose + LIFT_CLIMB * v * v, -500 * nose * nose - LIFT_FORWARD * v * v,
+    setDescent(liftHover * up + 200 * nose * nose + LIFT_CLIMB * v * v, -500 * nose * nose - LIFT_FORWARD * v * v,
       -TAKEOFF_PITCH * nose, 0, ease(part(0.45, 0.95)));
   };
   /** The takeoff of a trip from the ground beyond orbit: how far through it (0 to 1), or null once it is over (or none). */
@@ -458,11 +467,23 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const descending = fall !== null && fall >= ground;
     const isLanded = (!t && g.ship.loc.mode === "landed") || descending || rising !== null;
     const site = descending ? fallSite : rising !== null ? wildPlace(t!.from) : isLanded ? wildPlace(g.ship.loc) : undefined;
+    // In the wilds, high ground by the site: she hovers down onto it and lifts higher off it (landed.ts hoverOf).
+    const hover = site && (descending || rising !== null) ? space.hover(glideAlt, LIFT_CLIMB / LIFT_FORWARD) : null;
+    liftHover = Math.max(LIFT_HOVER, hover?.up ?? 0);
     if (rising !== null) takeoffAt(rising);
     else if (descending && !fallDown) liftOff(1 - (fall - ground) / (1 - ground));
     else if (descending) {
       // Down a glide path to the pad, the nose on it, flaring out at the end; out of the haze as she comes.
-      const d = (fall - ground) / (1 - ground), alt = DESCENT_ALT * Math.pow(1 - d, 1.6), ahead = DESCENT_AHEAD * Math.pow(1 - d, 1.3);
+      const d = (fall - ground) / (1 - ground);
+      let alt = DESCENT_ALT * Math.pow(1 - d, 1.6), ahead = DESCENT_AHEAD * Math.pow(1 - d, 1.3);
+      if (hover && hover.from > 0) {
+        // The glide path in the first part, never below the hover height once near (coming level at it); then
+        // straight down, starting and ending gently.
+        const g = Math.min(1, d / (1 - HOVER_SHARE));
+        ahead = DESCENT_AHEAD * Math.pow(1 - g, 1.3);
+        alt = Math.max(DESCENT_ALT * Math.pow(1 - g, 1.6), hover.height - Math.max(0, ahead - hover.from) * HOVER_SLOPE);
+        if (d > 1 - HOVER_SHARE) { ahead = 0; alt = hover.height * (1 - ease((d - (1 - HOVER_SHARE)) / HOVER_SHARE)); }
+      }
       setDescent(alt, ahead, Math.atan2(alt, ahead + 150), Math.pow(1 - d, 2));
     } else setDescent(0, 0, 0, 0);
     // Keyed by the body shown: a body still being drawn shows no ground until its look is ready, and then does.

@@ -2,7 +2,7 @@ import * as B from "@babylonjs/core";
 import { starColour, type WorldLook } from "./world";
 import type { NearStar } from "../shared/sky";
 import { mergeFixed } from "./merge";
-import { buildLanded } from "./landed";
+import { buildLanded, type Hover } from "./landed";
 import { spinAxis, subsolar } from "./daylight";
 import { airMaterial, plainMap, ringMaterial, worldMaterial } from "./planetshade";
 import { bakedSky } from "./skybake";
@@ -36,6 +36,8 @@ export interface Space {
    * `pitch` radians down; `haze` (0 to 1) thickens the air's haze as the ship comes out of it. All 0 on the ground.
    */
   setDescent(alt: number, ahead: number, pitch: number, haze: number, clear?: number): void;
+  /** In the wilds, how the site shown is come down to and lifted off from (landed.ts hoverOf); null at a port. */
+  hover(glide: (ahead: number) => number, climb: number): Hover | null;
   /**
    * Which way the ship is facing, as a turn of everything outside about the
    * vertical: the sky, the stars and the sun swing round as the ship turns.
@@ -241,6 +243,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
       landed.setDescent(alt, ahead, pitch, haze, clear);
       if (clear !== clearing) { clearing = clear; showNightSky(); }
     },
+    hover: landed.hover,
     setPort: port.setOn,
     setLanded(look) {
       landed.show(look);

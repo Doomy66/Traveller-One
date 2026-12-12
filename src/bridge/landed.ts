@@ -131,6 +131,44 @@ function clearanceOf(g: PortGround): (z: number) => number {
   };
 }
 
+/**
+ * In the wilds she hovers down onto the site and lifts straight up off it (the user's choice, 12 December 2026). Only
+ * her own footing is levelled there (levelOf), and over the last 400 m, where clearanceOf's lift fades out, the
+ * glide path took her through rising ground beside the site at most wild sites: 55 of 69 shores measured. A port's
+ * apron is level for 560 m, so a port needs none of this.
+ *
+ * `under(z)`: how high the eye must be (m above where it sits landed) for her underside to clear the ground under
+ * her by HOVER_MARGIN, with the eye at `z`: her length from a little behind the eye to past the pad, and her width.
+ */
+const HOVER_MARGIN = 5;
+function underOf(g: PortGround): (z: number) => number {
+  return (z) => {
+    let top = -Infinity;
+    for (const dx of [-15, -7.5, 0, 7.5, 15]) for (let dz = -10; dz <= 60; dz += 2.5) top = Math.max(top, drawnY(g, EYE.x + dx, z + dz));
+    const rise = top - GROUND_Y;
+    return rise <= 0 ? 0 : rise + HOVER_MARGIN * smooth(0, 3, rise);
+  };
+}
+/** How a wild site is come down to and lifted off from (hoverOf). */
+export interface Hover {
+  /** Down: from this far out (m) the glide path would touch the ground, so she comes in level at `height` and down from there; 0, none. */
+  from: number;
+  height: number;
+  /** Up: how high she must rise straight up before she climbs away, at `climb` metres up for every metre ahead. */
+  up: number;
+}
+/** `glide(ahead)`: how high the glide path has her that far out; `climb`: the slope she climbs away at after lifting off. */
+function hoverOf(g: PortGround, glide: (ahead: number) => number, climb: number): Hover {
+  const under = underOf(g);
+  let from = 0;
+  for (let a = 400; a > 0; a -= 2) if (under(EYE.z - a) > glide(a)) { from = a + 20; break; }
+  let height = from > 0 ? glide(from) : 0;
+  for (let a = 0; a <= from; a += 2) height = Math.max(height, under(EYE.z - a));
+  let up = 0;
+  for (let x = 0; x <= 400; x += 2) up = Math.max(up, under(EYE.z + x) - climb * x);
+  return { from, height, up };
+}
+
 /** The ground as a mesh, and the sea's, from the rings. */
 function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.Material, town: { x: number; z: number; radius: number } | null): B.Mesh[] {
   const { rings, segments } = g;
@@ -640,6 +678,7 @@ function tintPort(mats: Record<string, B.Material>, seed: number, tl: number): v
 export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): {
   dome: B.Mesh; meshes: B.AbstractMesh[]; show(look: WorldLook | null): void; setSun(altitude: number): void;
   setDescent(alt: number, ahead: number, pitch: number, haze: number, clear?: number): void;
+  hover(glide: (ahead: number) => number, climb: number): Hover | null;
 } {
   const root = new B.TransformNode("landed", scene);
   const shipModels = new ShipModels(scene);
@@ -721,6 +760,8 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   let built: B.Mesh[] = [];
   /** How high the eye must be along the track over the ground shown (clearanceOf); null until there is ground. */
   let clearAt: ((z: number) => number) | null = null;
+  /** The ground shown, and how its wild site is come down to (hoverOf), worked out when first asked for. */
+  let groundShown: PortGround | null = null, hoverFor: PortGround | null = null, hovering: Hover | null = null;
   // The parked ships, whole: their meshes are in `built` too, but their roots (and the model's own root) go only with these.
   let parked: ShipBody[] = [];
   let builtFor: WorldLook | null = null;
@@ -813,6 +854,11 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       // The sky fades out as she climbs, to black and the stars (space.ts shows them).
       dome.visibility = 1 - c;
     },
+    hover(glide, climb) {
+      if (!groundShown?.wild) return null;
+      if (hoverFor !== groundShown) { hoverFor = groundShown; hovering = hoverOf(groundShown, glide, climb); }
+      return hovering;
+    },
     setSun(alt) {
       if (shownLook && !(Math.abs(alt - paintedAlt) < 0.004)) paint(shownLook, alt);
     },
@@ -837,6 +883,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       tintPort(mats, seed, look.tl);
       const ground = look.port ?? planetoidGround(seed, look.belt ? new B.Color3(0.55, 0.5, 0.46) : look.ground);
       clearAt = clearanceOf(ground);
+      groundShown = ground;
       // Beside a settlement in the wilds (look.town): its size from its people, as a population digit (at least 2).
       const pop = look.town ? Math.max(2, Math.min(10, Math.floor(Math.log10(Math.max(1, look.town.people))))) : look.population;
       const town = townSite(ground, look.portClass, pop, seed, look.town?.km);

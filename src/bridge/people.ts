@@ -134,8 +134,9 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
           const back = TALK_SWING + t.hold;
           const at = (x: number) => (x < 0 ? 0 : x < TALK_SWING ? ease(x / TALK_SWING) : x < back ? 1 : ease(Math.max(0, 1 - (x - back) / TALK_SWING)));
           t.chair.rotation.y = t.base + t.turn * at(e);
-          // The other's chair follows, and is the first to turn back.
-          t.other.chair.rotation.y = t.other.base + t.other.turn * (e < back ? at(e - HEAR_LAG) : at(e));
+          // The other's chair follows, and is the first to turn back. (The lesser of the two: switching from one to the
+          // other at `back` jumped the chair when a talk was cut short, the lagged turn not yet done.)
+          t.other.chair.rotation.y = t.other.base + t.other.turn * Math.min(at(e - HEAR_LAG), at(e));
           if (e >= back + TALK_SWING || !seated.has(t.id)) { t.chair.rotation.y = t.base; t.other.chair.rotation.y = t.other.base; talk = null; next = now + gap(); }
           return;
         }
