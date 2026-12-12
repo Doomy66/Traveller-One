@@ -94,7 +94,7 @@ import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, job
 import { missionViews, baseMark } from "./missionview";
 import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, lateNavyTick, springBait, springRival, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn,
-  missionWorlds, goalsOf, nobodyAboard, salvageHer, BESIDE_KM, TOO_FAR, lostShipJob, rescuePlea, scuttleWanted, scuttleHer, reportOutlook, rivalOf, rivalWords, warnOffRival, RIVAL_COLOUR, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
+  missionWorlds, goalsOf, nobodyAboard, targetsArrived, salvageHer, BESIDE_KM, TOO_FAR, lostShipJob, rescuePlea, scuttleWanted, scuttleHer, reportOutlook, rivalOf, rivalWords, warnOffRival, RIVAL_COLOUR, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
 import { targetAt, hourNow, betweenRel } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
@@ -6291,6 +6291,10 @@ const encounterTick = () => {
   // A find just met (encounters.ts Derelict): on the sensors where we were.
   const placed = placeFinds(game);
   if (placed) { game = placed; writeGame(placed); }
+  // A mission's target ship come into the system (missionplay.ts targetsArrived): any fast-forward stops there, and
+  // the bridge pings (the user's, 12 December 2026).
+  const tin = targetsArrived(game, now(game));
+  if (tin) { game = stopFastForward(tin); writeGame(game); }
   // A patron's betrayal (patrons.ts, roll 66): arrived in the system the job was for, out in space, the ambush is sprung.
   if (!game.ship.combat && game.ship.loc.mode !== "docked" && game.ship.loc.mode !== "landed") {
     const t = springTrap(game) ?? springBait(game);
@@ -6665,16 +6669,18 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __game: () => game, __setGame: (g: GameState) => { game = g; writeGame(g); show(current); } });
   // A game just set up (newGameSetup) opens on Settings' About tab (about.ts), once.
   try { if (sessionStorage.getItem(WELCOME_KEY)) { sessionStorage.removeItem(WELCOME_KEY); settingsTab = "about"; show("settings"); } } catch { /* no storage */ }
-  // A fast-forward has ended: Piloting's map recentres once the others under way have ended too (checked on every
-  // change of the game, and on the clock's tick in case the last one runs out with nothing written).
-  let frameDue = false;
-  // In a search area, the area rather than the ship (the user's, 12 December 2026): its patches big enough to see.
+  // Piloting's map reframed once nothing is fast-forwarding (checked on every change of the game, and on the clock's
+  // tick in case the last one runs out with nothing written). The user's, 12 December 2026: it zooms only for a new
+  // destination. A course set frames the ship and where she's going (frameCourse). Arrived (a trip or a jump over),
+  // it shows what she came for: the world she's at, or a search area big enough to see its patches. Only time skipped
+  // (a wait, a task, a fast-forward stopped short), it recentres on her at the zoom it was left at.
+  let frameDue: "arrive" | "follow" | null = null;
   const frameIfQuiet = (g: GameState) => {
     const f = fastForwarding(g);
     if (f.trip || f.jump || f.busy) return;
-    frameDue = false;
-    const a = searchAreaHere(g);
-    if (a) frameArea(a); else frameShip();
+    const a = frameDue === "arrive" ? searchAreaHere(g) : null;
+    if (a) frameArea(a); else frameShip(frameDue === "arrive");
+    frameDue = null;
   };
   // While under way: the clock in the header, and the panel's countdown.
   watchTrips(() => game, () => { encounterTick(); chaseTick(); showWhere(); tickPanel?.(); if (frameDue && game) frameIfQuiet(game); });
@@ -6682,23 +6688,21 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   onGame((g) => {
     const before = game!;
     game = g;
-    // A fast-forwarded trip over (arrived, or the fast-forward stopped): Piloting's map recentres on the ship, now or
-    // when next shown, rather than stay where it was left (the user's, 6 December 2026).
+    // Piloting's map, now or when next shown, rather than left where it was (the user's, 6 December 2026); held until
+    // nothing is fast-forwarding any more (9 December 2026: a scan done mid-trip left it recentring as the trip ran on).
+    const due = (k: "arrive" | "follow") => { if (frameDue !== "arrive") frameDue = k; };
     const fastTrip = (t: GameState["ship"]["trip"]) => !!t && t.realMs < Math.round(t.hours * 3_600_000) * 0.99;
     const bt = before.ship.trip, gt = g.ship.trip;
-    // Held until nothing is fast-forwarding any more (the user's, 9 December 2026): a scan done on the way, mid-trip,
-    // left the map recentring while the trip ran on.
-    let ended = fastTrip(bt) && !(gt && gt.realStart === bt!.realStart && fastTrip(gt));
-    // Arrived in a search area, at whatever speed: the map shows the area.
-    if (bt && !gt && searchAreaHere(g)) ended = true;
-    // So does a fast-forwarded task done (a search sweep, a scan, a wait: the user's, 8 December 2026), with the ship
-    // where she was: the map had been left wherever it was looked over meanwhile. And a fast-forwarded jump over.
+    // Arrived (or stopped) at whatever speed, with no new course: what she came for. A jump over: the same.
+    if (bt && !gt) due("arrive");
+    // A fast-forwarded trip stopped short, running on in real time: only time skipped.
+    else if (fastTrip(bt) && gt && gt.realStart === bt!.realStart && !fastTrip(gt)) due("follow");
+    if (before.ship.jump && !g.ship.jump) due("arrive");
+    // A fast-forwarded task done (a search sweep, a scan, a wait: the user's, 8 December 2026), with the ship where
+    // she was: only time skipped.
     const ffKey = (x: GameState) => { const b = x.ship.busy; return b && b.ffUntil !== undefined ? `${b.originReal}|${b.ffUntil}` : ""; };
     const kb = ffKey(before);
-    if (kb && (kb !== ffKey(g) || (g.ship.busy?.tasks.length ?? 0) < before.ship.busy!.tasks.length)) ended = true;
-    const bj = before.ship.jump;
-    if (bj && bj.realMs < bj.hours * 3_600_000 * 0.99 && !g.ship.jump) ended = true;
-    if (ended) frameDue = true;
+    if (kb && (kb !== ffKey(g) || (g.ship.busy?.tasks.length ?? 0) < before.ship.busy!.tasks.length)) due("follow");
     if (frameDue) frameIfQuiet(g);
     if (g.ship.hurt) { landingHurt(); return; }
     applyFaults(g);

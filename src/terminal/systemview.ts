@@ -56,8 +56,11 @@ let kept: { key: string; view: { cx: number; cy: number; scale: number; angle: n
 /** A framing asked for the next drawing: the ship and where it is going (AU), both in view. */
 let frameNext: { x: number; y: number } | null = null;
 
-/** A recentring on the ship asked for the next drawing of a map with the ship on it (Piloting's). */
-let shipNext = false;
+/**
+ * A recentring on the ship asked for the next drawing of a map with the ship on it (Piloting's): "arrive" zooms to
+ * the body she's at, "follow" keeps the zoom the map was left at.
+ */
+let shipNext: "arrive" | "follow" | null = null;
 
 /** A search area to fill the next drawing of a map that shades them (Piloting's): centre (AU) and radius (km). */
 let areaNext: { x: number; y: number; km: number } | null = null;
@@ -68,7 +71,7 @@ let areaNext: { x: number; y: number; km: number } | null = null;
  */
 export function frameArea(a: { x: number; y: number; km: number }): void {
   areaNext = a;
-  shipNext = false;
+  shipNext = null;
 }
 
 /** On the next drawing, frame the ship and this point (a course just set: the ship and its destination). */
@@ -77,11 +80,12 @@ export function frameCourse(to: { x: number; y: number }): void {
 }
 
 /**
- * On the next drawing of Piloting's map, glide to centre on the ship (a fast-forwarded trip just ended, the user's
- * 6 December 2026): close enough to see the world she is at, if she is at one; else at the zoom it was left at.
+ * On the next drawing of Piloting's map, glide to centre on the ship (a fast-forward just ended, the user's
+ * 6 December 2026). Arrived (`zoom`): close enough to see the world she is at, if she is at one. Only time skipped
+ * (the user's, 12 December 2026: the map rezoomed after every wait): at the zoom it was left at.
  */
-export function frameShip(): void {
-  shipNext = true;
+export function frameShip(zoom = true): void {
+  if (shipNext !== "arrive") shipNext = zoom ? "arrive" : "follow";
 }
 
 const COLOUR: Record<BodyKind | "main", string> = {
@@ -109,7 +113,7 @@ export function mountSystemView(
   let hover: Body | null = null;
   let raf = 0;
   /** Recentre on the ship at the first frame (frameShip), once the view and the ship's place are known. */
-  let wantShip = false;
+  let wantShip: "arrive" | "follow" | null = null;
   let w = 0, h = 0;
 
   const maxAu = Math.max(...system.orbits.map((o) => o.au), 1);
@@ -207,7 +211,7 @@ export function mountSystemView(
         goal.cx = (to.x + from.x) / 2; goal.cy = (to.y + from.y) / 2;
         goal.scale = (Math.min(w, h) * 0.72) / au;
       }
-      if (shipNext && opts.ship) { shipNext = false; wantShip = true; }
+      if (shipNext && opts.ship) { wantShip = shipNext; shipNext = null; }
       // The area across most of the map, with room round its edge.
       if (areaNext && opts.areas) {
         const a = areaNext;
@@ -259,7 +263,7 @@ export function mountSystemView(
     // Labels drawn this frame (bodies first), so traffic names keep clear of them.
     const taken: { x: number; y: number; w: number; more: number; label?: string; colour?: string }[] = [];
     ship = shipAt();
-    if (wantShip) { wantShip = false; centreShip(); }
+    if (wantShip) { centreShip(wantShip === "arrive"); wantShip = null; }
 
     // The star's jump shadow.
     const starShadow = starShadowAu(system);
@@ -668,13 +672,13 @@ export function mountSystemView(
     focus(at.x, at.y, Math.max(reach(at), off * 2.6));
   };
 
-  /** Centre on the ship herself; zoomed to the body she is at when she is near one, else at the zoom it was. */
-  const centreShip = () => {
+  /** Centre on the ship herself; zoomed (`zoom`) to the body she is at when she is near one, else at the zoom it was. */
+  const centreShip = (zoom: boolean) => {
     const near = bodies.reduce((a, b) => (Math.hypot(b.x - ship.x, b.y - ship.y) < Math.hypot(a.x - ship.x, a.y - ship.y) ? b : a), main ?? bodies[0]!);
     const at = centreOf(near), room = reach(at);
     const off = Math.hypot(ship.x - at.x, ship.y - at.y) * AU_KM;
     goal.cx = ship.x; goal.cy = ship.y;
-    if (off * 2.6 <= room) goal.scale = (Math.min(w, h) * 0.33) / (room / AU_KM);
+    if (zoom && off * 2.6 <= room) goal.scale = (Math.min(w, h) * 0.33) / (room / AU_KM);
   };
 
   let drag: { x: number; y: number; moved: number; rotate: boolean } | null = null;
@@ -750,7 +754,7 @@ export function mountSystemView(
     if (opts.keep) kept = { key: opts.keep, view: { ...goal } };
     // Taken down before its first frame (the station drawn twice over, as when landing writes the berth too): the
     // recentring still owed goes to the next drawing.
-    if (wantShip) shipNext = true;
+    if (wantShip) shipNext = wantShip;
     cancelAnimationFrame(raf); ro.disconnect(); window.removeEventListener("keydown", keys); canvas.remove(); zoomBox.remove();
   };
 }

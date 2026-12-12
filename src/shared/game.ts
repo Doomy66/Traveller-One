@@ -563,6 +563,8 @@ export interface ShipState {
   prizes?: import("./marque").Prize[];
   /** Finds on the sensors to salvage (encounters.ts Derelict), and salvage claims waiting on the starport. */
   derelicts?: import("./encounters").Derelict[];
+  /** Missions' target ships already announced in the system (missionplay.ts targetsArrived): `${patron id}|${stop}`. */
+  targetsSeen?: string[];
   claims?: import("./encounters").Claim[];
   /** The ship's name as a pirate (law.ts): where her known attacks put it, -4 (hero-outlaws) to +8, as of a date. */
   pirateName?: { value: number; date: string; /** Known attacks that made it: a name takes two at least. */ count?: number };
@@ -976,6 +978,8 @@ export const allScannedLine = (system: string) => `Every body in the ${system} s
 export const ALL_SCANNED = /\bEvery body in the .+? system has now been scanned\b/;
 /** A scan's HUD line that found a hidden corsair base (terminal/main.ts): the bridge pings for it too (the user's, 6 December 2026). */
 export const BASE_FOUND = /\band a hidden corsair base\b/;
+/** A mission's target ship come into our system (missionplay.ts targetsArrived): the bridge pings for it (the user's, 12 December 2026). */
+export const TARGET_IN = /\bthe target of .+? mission, is in the system\b/;
 
 /**
  * The ship's scans with those of finished tasks recorded (dated `date`), the latest of each world kept, and any hidden

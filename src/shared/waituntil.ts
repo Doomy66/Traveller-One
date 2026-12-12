@@ -1,7 +1,7 @@
 /**
  * Waiting until a date and time (the user's, 8 December 2026): picked beside Resume on the bridge HUD's pause bar, or
  * from the terminal's header. The clock is fast-forwarded there in about four seconds, as lying in wait is, and the
- * game pauses at that moment. A trip, a jump or a task that ends first stops the wait there; so does an encounter that
+ * game goes back to real time at that moment (it paused, until 12 December 2026). A trip, a jump or a task that ends first stops the wait there; so does an encounter that
  * needs the captain, as it stops any fast-forward. Stopped short, the HUD offers to carry on waiting until the time.
  * At most 28 days ahead.
  */
@@ -112,8 +112,7 @@ export function dropWait(g: GameState): GameState {
 }
 
 /**
- * The wait's watch, a few times a second (the bridge): at the time, everything back to real time where it stands, and
- * the game paused; stopped short of it (nothing fast-forwarding any more), the offer to carry on; the time passed, the
+ * The wait's watch, a few times a second (the bridge): at the time, everything back to real time where it stands; stopped short of it (nothing fast-forwarding any more), the offer to carry on; the time passed, the
  * offer gone. Null if nothing changes.
  */
 export function waitTick(g: GameState): GameState | null {
@@ -128,7 +127,10 @@ export function waitTick(g: GameState): GameState | null {
   return null;
 }
 
-/** The time reached: the trip and the jump put back to it and to real time, the game paused there. */
+/**
+ * The time reached: the trip and the jump put back to it and to real time, and the game runs on in real time from
+ * there (the user's, 12 December 2026: it used to pause).
+ */
 function arrive(g: GameState, until: number): GameState {
   let s = stopFastForward(g, true, until);
   const j = s.ship.jump;
@@ -138,10 +140,9 @@ function arrive(g: GameState, until: number): GameState {
   }
   // The waiting task done, and anything else ended with it: settled now, not left showing "0:00:00 to go" while paused.
   s = settled(s) ?? s;
-  const line = `Waited until ${whenText(s, until)}: paused.`;
+  const line = `Waited until ${whenText(s, until)}: back to real time.`;
   const d = dropWait(s);
-  s = withHud({ ...d, ship: { ...d.ship, log: [`${now(d).date} ${line}`, ...(d.ship.log ?? [])].slice(0, 500) } }, [line]);
-  return setPaused(s, true);
+  return withHud({ ...d, ship: { ...d.ship, log: [`${now(d).date} ${line}`, ...(d.ship.log ?? [])].slice(0, 500) } }, [line]);
 }
 
 // ---- The picker ---------------------------------------------------------------------------
@@ -238,7 +239,7 @@ export function openWaitPicker(doc: Document, get: () => GameState | null, apply
     const first = firstEnd(g), until = pick / 60;
     sum.textContent = first && first.at <= until
       ? `${spanText(until - n / 60)} from now. ${first.what[0]!.toUpperCase()}${first.what.slice(1)} first, at ${whenText(g, first.at)}: the wait stops there, and the HUD offers to carry on.`
-      : `${spanText(until - n / 60)} from now, fast-forwarded, then the game pauses. An encounter on the way stops it.`;
+      : `${spanText(until - n / 60)} from now, fast-forwarded, then back to real time. An encounter on the way stops it.`;
   };
   const close = () => { clearInterval(timer); back.remove(); };
   const timer = setInterval(() => { if (!back.isConnected) clearInterval(timer); else show(); }, 1000);

@@ -45,6 +45,32 @@ const BAR_DAYS = 84;
 /** A patron whose mission was done (in full or in part): called on directly at their world or base. */
 export interface Regular { id: string; who: string; title: string; roll: number; at: string; where: string; station?: Station; done: number; called?: number; since: string }
 
+/**
+ * A mission's target ship come into our system (the user's, 12 December 2026): in from jump, or there when we arrive.
+ * Logged and on the HUD (the bridge pings: game.ts TARGET_IN), once for each stop of her route; the caller stops any
+ * fast-forward. `n`: the game now (game.ts now). Null if none new.
+ */
+export function targetsArrived(g: GameState, n: GameState): GameState | null {
+  if (g.ship.jump) return null;
+  const h = hourNow(n), seen = new Set(g.ship.targetsSeen ?? []), keys: string[] = [], lines: string[] = [];
+  for (const p of g.ship.patrons ?? []) {
+    const t = p.mission.target;
+    if (!p.taken || p.done || !p.mission.goals || !t || t.destroyed) continue;
+    if (t.taken && !(p.mission.goals ?? []).some((x) => x.id === "destroy" && !x.done)) continue;
+    const at = targetAt(t, h);
+    if (!at || at.inJump || t.route[at.stop]!.at !== g.at) continue;
+    const key = `${p.id}|${at.stop}`;
+    if (seen.has(key)) continue;
+    keys.push(key);
+    lines.push(`The ${t.kind} ${t.name}, the target of ${p.who}'s mission, is in the system: find her at Sensors.`);
+  }
+  if (!keys.length) return null;
+  // Only the running missions' keys kept.
+  const live = (k: string) => (g.ship.patrons ?? []).some((p) => k.startsWith(`${p.id}|`) && p.taken && !p.done);
+  const ship = { ...g.ship, targetsSeen: [...(g.ship.targetsSeen ?? []).filter(live), ...keys], log: logged(g, ...lines) };
+  return withHud({ ...g, ship }, lines);
+}
+
 function logged(g: GameState, ...lines: string[]): string[] {
   return [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, 500);
 }

@@ -24,7 +24,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <p><b>Wait until.</b> To wait for a date and time, press <b>&#x23E9;</b> (Wait until) beside Resume on the bridge's
       pause bar, or at the top of the terminal. Set the date and time with &minus; and +, type them in, or pick In 1
       hour, 6 hours, a day or a week; at most 28 days ahead. The clock is fast-forwarded there, a trip, a jump or the
-      ship's work moving on with it, and the game pauses at that moment. An encounter on the way stops it, as it stops
+      ship's work moving on with it, and the game goes back to real time at that moment. An encounter on the way stops it, as it stops
       any fast-forward, and so does a trip, jump or task that ends first: the notice panel then offers <b>Carry on
       waiting</b> until the time.</p>
       <p>A new game is set up before it starts: the sector, the ship's name and design, the date, where she starts and
