@@ -535,14 +535,20 @@ function buildPlanet(scene: B.Scene): {
     mp = mp.subtract(ms.scale(B.Vector3.Dot(mp, ms)));
     if (mp.lengthSquared() < 1e-6) mp = B.Vector3.Cross(ms, B.Axis.Z);
     mp.normalize();
-    const L = toSun.normalizeToNew();
+    let L = toSun.normalizeToNew();
     let up = B.Axis.Y.subtract(L.scale(L.y));
     if (shown.giant) {
       // A giant leans its pole towards the ship (house rule on looks): seen from its equator's plane, as an upright
-      // world is, its rings would be a line and its bands ruled straight across.
+      // world is, its rings would be a line and its bands ruled straight across. The pole is the lean itself, and
+      // the face is turned to the sun about it as nearly as that allows. (Held square to the sun instead, as a
+      // world's pole is, the lean was lost whenever the sun stood behind the ship, and the rings were a line below
+      // the windows: seen in orbit round Debarre-7, 12 December 2026. A giant's light is worked out from where the
+      // sun is, not from how it is turned, so only which of its bands' longitudes face the sun changes.)
       const toShip = SHIP_EYE.subtract(axis.position).normalize();
-      const lean = B.Axis.Y.scale(Math.cos(GIANT_LEAN)).add(toShip.scale(Math.sin(GIANT_LEAN)));
-      up = lean.subtract(L.scale(B.Vector3.Dot(lean, L)));
+      up = B.Axis.Y.scale(Math.cos(GIANT_LEAN)).add(toShip.scale(Math.sin(GIANT_LEAN))).normalize();
+      L = L.subtract(up.scale(B.Vector3.Dot(L, up)));
+      if (L.lengthSquared() < 1e-6) L = B.Vector3.Cross(up, B.Axis.X);
+      L.normalize();
     }
     if (up.lengthSquared() < 1e-6) up = B.Axis.Z.subtract(L.scale(L.z));
     up.normalize();
