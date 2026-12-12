@@ -83,6 +83,8 @@ export interface Outside {
   shownBody(): string;
   /** Each frame first: a new system gets its own sky, and the last one's looks go (all but any built ahead for this one). */
   atSystem(g: GameState): void;
+  /** In jump space: draw the sky of the system she will come out in now, while nothing outside is seen, so arriving does not wait for it. */
+  skyAhead(hex: string): void;
   /** Each frame in jump space: nothing outside. */
   inJump(): void;
   /** Each frame otherwise: everything outside, from the game. What is outside, and how far down a landing is (fallOf). */
@@ -299,12 +301,18 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   // squeezes the trip's real time, and worked out afresh from that the turn would start again.
   let turnInT = 0, turnOutT = 0, lastTurnMs = performance.now();
 
+  // A system's own sky, drawn once and kept while there (or drawn ahead, in the jump to it: skyAhead).
+  let skyOf = "";
+  const paintSky = (hex: string) => {
+    const here = hex === skyOf ? undefined : u.byHex.get(hex);
+    if (!here) return;
+    skyOf = hex;
+    space.setSky(skySeed(u, here), nearStars(u, here));
+  };
   const atSystem = (g: GameState) => {
     if (g.at === shownAt) return;
     shownAt = g.at;
-    // A new system: its own sky, drawn once and kept while here.
-    const here = u.byHex.get(g.at);
-    if (here) space.setSky(skySeed(u, here), nearStars(u, here));
+    paintSky(g.at);
     // The last system's looks go, all but any built ahead for this one (during the jump). The one still on the planet
     // stays until showBody puts this system's up (disposed now, the planet drew a dead texture until then).
     for (const [k, l] of looks) {
@@ -486,13 +494,18 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   let trafficKey = "", contacts: Contact[] = [];
   const traffic = (g: GameState, sensorKm = 50_000) => {
     if (g.ship.jump || (!g.ship.trip && g.ship.loc.mode === "landed")) { shipsOut.set([]); return 0; }
+    const tr0 = performance.now();
     const s = systemFor(g), w = u.byHex.get(g.at);
     if (!w) return 0;
+    const tr1 = performance.now();
     // The clock as it is now (fast-forwards included): the watch's ships, each where it has got to.
     const gNow = now(g), hr = trafficHour(gNow, dayOf);
     // A new target (chase.ts) is among the contacts at once, not at the next watch.
     const key = `${g.at}|${Math.floor(hr / 6)}|${g.ship.target?.id ?? ""}`;
-    if (key !== trafficKey) { trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow, dayOf); }
+    if (key !== trafficKey) {
+      trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow, dayOf);
+      if (import.meta.env.DEV && performance.now() - tr0 > 50) console.log(`[perf] traffic for ${key}: the system ${(tr1 - tr0).toFixed(0)} ms, its ${contacts.length} ships ${(performance.now() - tr1).toFixed(0)}`);
+    }
     const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : shipPlace(g.ship.loc, s.system, s.bodies);
     const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies), hr)) }));
     // Beside the ship we're chasing (alongside, closing in, hailed, close): she is kept off the bow, where she can be
@@ -512,7 +525,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   };
 
   return {
-    parts, systemFor, looks, lookBuilt, buildLook, atSystem, inJump, frame, traffic,
+    parts, systemFor, looks, lookBuilt, buildLook, atSystem, inJump, frame, traffic, skyAhead: paintSky,
     shownBody: () => shownBody,
     dispose() { disposed = true; },
   };

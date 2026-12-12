@@ -1,8 +1,10 @@
 /**
  * The body outside the window. A world or moon is made by PlanetHex from its
  * seed and profile: the same surface PlanetHex draws, as an equirectangular
- * plate in its orbital colours, with its cloud cover and an atmosphere rim to
- * match the profile. A gas giant is banded, drawn here from its seed.
+ * plate in its orbital colours, with its relief, water, cloud cover and city
+ * lights as maps of their own for the bridge's shading (planetshade.ts), and
+ * air to match the profile. A gas giant is banded, painted from its name
+ * (giantplate.ts), and may have rings.
  */
 import * as B from "@babylonjs/core";
 import type { StarSystem } from "@planethex/gen/system";
@@ -18,10 +20,22 @@ import type { Star } from "@planethex/gen/star";
 import type { PlateDone, PlateJob } from "./world.worker";
 import { portGround, type PortGround } from "./portground";
 import { skyOf, type WorldSky } from "./daylight";
+import { giantPhases, giantPlate, giantRing } from "./giantplate";
 
 export interface WorldLook {
-  /** The surface with its clouds painted on: one layer, so nothing can flicker against it. */
+  /** The surface's colours, bare of cloud. Disposing it disposes the look's other maps with it. */
   surface: B.DynamicTexture;
+  /** The ground's slope east and south (red, green; 128 is level) and its open water (blue), the surface's size; null for a giant. */
+  detail: B.DynamicTexture | null;
+  /** Its cloud cover (red) and its settlements' lights by night (green); null with neither. */
+  veil: B.DynamicTexture | null;
+  /** How much the clouds and the lights show, 0 for none. */
+  cloudy: number;
+  lit: number;
+  /** Its air seen from space: how strongly it glows in the sun (0 none), and how deep it stands, in the world's radii. */
+  air: { amount: number; depth: number };
+  /** A gas giant: where its bands start (so the shader can set them flowing), and its rings if it has any. */
+  giant: { phases: [number, number]; ring: { inner: number; outer: number; strip: B.DynamicTexture } | null } | null;
   /** Diameter relative to a size-8 world (about 12,800 km). */
   scale: number;
   /** Rim colour, or null for no air worth drawing. */
@@ -58,6 +72,11 @@ export function portSeedOf(seed: string): number {
   return (h >>> 0) % 2147483647;
 }
 
+/**
+ * Whether the surface worker keeps what it draws on disk (world.worker.ts). Not while developing, where the drawing
+ * itself is what is being changed, unless the page's address says ?platecache.
+ */
+const KEEP_PLATES = !import.meta.env.DEV || new URLSearchParams(location.search).has("platecache");
 const PLATE = 1024;
 const CLOUDS = 512;
 
@@ -65,6 +84,9 @@ const CLOUDS = 512;
 interface Plate {
   colour: Uint8ClampedArray<ArrayBuffer>;
   cloud: Uint8ClampedArray<ArrayBuffer> | null;
+  /** The relief and water, and the lights (world.worker.ts): from the worker only. */
+  detail: Uint8ClampedArray<ArrayBuffer> | null;
+  lights: Uint8ClampedArray<ArrayBuffer> | null;
   diameterKm: number | null;
   rotationHours: number;
   port: PortGround | null;
@@ -135,7 +157,7 @@ async function plateHere(w: Body, settings: { orbitAu: number; luminosity: numbe
     }
   }
   const data = cctx.getImageData(0, 0, PLATE, PLATE / 2).data;
-  return { colour: new Uint8ClampedArray(data.buffer.slice(0) as ArrayBuffer), cloud, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours,
+  return { colour: new Uint8ClampedArray(data.buffer.slice(0) as ArrayBuffer), cloud, detail: null, lights: null, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours,
     port: port ? portGround(w.seed!, w.uwp!, w.name, settings, surf) : null };
 }
 
@@ -145,12 +167,14 @@ async function plateOf(w: Body, settings: { orbitAu: number; luminosity: number 
   // The ground round the starport as well, for the main world (the only one with a port to land at).
   const port = !!w.main;
   if (!wk) return plateHere(w, settings, port);
-  const job: PlateJob = { id: ++plateJobs, seed: w.seed!, uwp: w.uwp!, name: w.name, settings, width: PLATE, clouds: CLOUDS, port };
+  const job: PlateJob = { id: ++plateJobs, seed: w.seed!, uwp: w.uwp!, name: w.name, settings, width: PLATE, clouds: CLOUDS, port, cache: KEEP_PLATES };
   try {
     const d = await new Promise<PlateDone>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); });
     if (!d.colour) throw new Error("no surface came back");
+    if (import.meta.env.DEV && d.note) console.log(`[bridge] ${w.name}'s surface, in the worker: ${d.note}`);
     return {
       colour: new Uint8ClampedArray(d.colour), cloud: d.cloud ? new Uint8ClampedArray(d.cloud) : null,
+      detail: d.detail ? new Uint8ClampedArray(d.detail) : null, lights: d.lights ? new Uint8ClampedArray(d.lights) : null,
       diameterKm: d.diameterKm ?? null, rotationHours: d.rotationHours!, port: d.port ?? null,
     };
   } catch (err) {
@@ -159,7 +183,8 @@ async function plateOf(w: Body, settings: { orbitAu: number; luminosity: number 
   }
 }
 
-export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promise<WorldLook> {
+export async function lookOf(scene: B.Scene, system: StarSystem, w0: Body): Promise<WorldLook> {
+  const w = w0;
   if (w.kind === "giant") return giantLook(scene, system, w);
   if (!w.seed || !w.uwp) throw new Error(`${w.name} has nothing to draw`);
   const settings = worldSettings(system, w.orbit.index);
@@ -183,6 +208,8 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promi
   const detail = { diameterKm: plate.diameterKm, rotationHours: plate.rotationHours };
 
   const surface = new B.DynamicTexture(`world-${w.key}`, { width: PLATE, height: PLATE / 2 }, scene, true);
+  // Round the world and on: the shader slides the clouds (and a giant's bands) along it.
+  surface.wrapU = B.Texture.WRAP_ADDRESSMODE;
   const ctx = surface.getContext() as unknown as CanvasRenderingContext2D;
   const ground0 = new ImageData(plate.colour, PLATE, PLATE / 2);
   ctx.putImageData(ground0, 0, 0);
@@ -194,9 +221,10 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promi
   const bctx = band.getContext("2d", { willReadFrequently: true })!;
   bctx.putImageData(ground0, 0, -PLATE / 8);
 
-  // Cloud cover from PlanetHex's cloud model, sampled the plate's way round
-  // and painted over the ground. A separate cloud shell sat too close to the
-  // surface for the depth buffer at this distance, and flickered.
+  // Cloud cover from PlanetHex's cloud model, sampled the plate's way round: a map of its own (the veil, below), laid
+  // over the ground by the world's shader, where it drifts and casts shadows. (A separate cloud shell sat too close to
+  // the surface for the depth buffer at this distance, and flickered.) Here only over the band the ground's colour is
+  // taken from, as it always was.
   if (plate.cloud) {
     const cw = CLOUDS, ch = CLOUDS / 2;
     const layer = document.createElement("canvas");
@@ -209,10 +237,27 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promi
       img.data[i * 4 + 3] = plate.cloud[i]!;
     }
     lctx.putImageData(img, 0, 0);
-    ctx.drawImage(layer, 0, 0, PLATE, PLATE / 2);
     bctx.drawImage(layer, 0, -PLATE / 8, PLATE, PLATE / 2);
   }
   surface.update();
+  const mapOf = (name: string, w: number, h: number, fill: (px: Uint8ClampedArray) => void): B.DynamicTexture => {
+    const tex = new B.DynamicTexture(`${name}-${w0.key}`, { width: w, height: h }, scene, true);
+    tex.wrapU = B.Texture.WRAP_ADDRESSMODE;
+    const c2 = tex.getContext() as unknown as CanvasRenderingContext2D, img = c2.createImageData(w, h);
+    fill(img.data);
+    c2.putImageData(img, 0, 0);
+    tex.update();
+    return tex;
+  };
+  const detailTex = plate.detail ? mapOf("detail", PLATE, PLATE / 2, (px) => px.set(plate.detail!)) : null;
+  const veil = plate.cloud || plate.lights ? mapOf("veil", CLOUDS, CLOUDS / 2, (px) => {
+    for (let i = 0; i < CLOUDS * (CLOUDS / 2); i++) {
+      px[i * 4] = plate.cloud ? plate.cloud[i]! : 0;
+      px[i * 4 + 1] = plate.lights ? plate.lights[i]! : 0;
+      px[i * 4 + 3] = 255;
+    }
+  }) : null;
+  surface.onDisposeObservable.add(() => { detailTex?.dispose(); veil?.dispose(); });
   // The ground round the port: the average colour of the land (not the sea)
   // between the tropics, sampled coarsely; the whole surface where there is no land.
   const all = bctx.getImageData(0, 0, PLATE, PLATE / 4).data;
@@ -233,7 +278,11 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w: Body): Promi
     : atm <= 12 ? new B.Color3(0.75, 0.62, 0.32)       // exotic, corrosive, insidious
     : new B.Color3(0.5, 0.65, 0.9);                    // dense
   const km = detail.diameterKm ?? 12800;
+  // The air from space: a faint trace, a breathable blue, or the deep haze of something denser.
+  const air = atm === 0 ? { amount: 0, depth: 0 } : atm <= 3 ? { amount: 0.35, depth: 0.018 } : atm <= 9 ? { amount: 1, depth: 0.035 }
+    : atm <= 12 ? { amount: 1.05, depth: 0.045 } : { amount: 1.2, depth: 0.05 };
   return {
+    detail: detailTex, veil, cloudy: plate.cloud ? 1 : 0, lit: plate.lights ? 1 : 0, air, giant: null,
     surface, scale: Math.max(0.35, Math.min(1.25, km / 12800)), rim, belt,
     primary: system.stars.primary, rotationHours: detail.rotationHours, sky: skyOf(system, w, detail.rotationHours), diameterKm: km,
     atmosphere: atm, ground, port: plate.port, portClass: w.uwp![0] ?? "X", population: profile?.population ?? 0,
@@ -266,37 +315,65 @@ export async function wildLookOf(system: StarSystem, w: Body, base: WorldLook, s
   return { ...wild, port: ground };
 }
 
-/** A gas giant: soft bands in colours from its seed, Jupiter-like if large, Neptune-like if small. */
-function giantLook(scene: B.Scene, system: StarSystem, g: Body): WorldLook {
+/**
+ * A gas giant: stirred bands in colours from its name, Jupiter-like if large, Neptune-like if small (giantplate.ts),
+ * painted by the surface worker, or here if there is none. Two in five have rings: a strip of their colour and how
+ * much each part of them hides, from the giant outwards.
+ */
+async function giantLook(scene: B.Scene, system: StarSystem, g: Body): Promise<WorldLook> {
   const c = g.orbit.content;
   const large = c.kind === "giant" && c.large;
-  const w = 1024, h = 512;
+  const w = 2048, h = 1024;
   const tex = new B.DynamicTexture(`giant-${g.key}`, { width: w, height: h }, scene, true);
+  tex.wrapU = B.Texture.WRAP_ADDRESSMODE;
   const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
-  const r = (k: string) => unit(`${g.name}:${k}`);
-  // Base palettes: warm creams and browns, or cold blues and teals.
-  const warm: [number, number, number][] = [[214, 190, 150], [186, 140, 96], [232, 214, 180], [160, 112, 80], [204, 170, 126]];
-  const cold: [number, number, number][] = [[92, 140, 190], [70, 112, 168], [120, 170, 210], [60, 96, 150], [104, 156, 196]];
-  const pal = large ? warm : cold;
-  const shift = (r("hue") - 0.5) * 40;
-  for (let y = 0; y < h; y++) {
-    const lat = y / h;
-    // Bands: a sum of a few sines of latitude, with a wobble so they are not ruled lines.
-    const v = Math.sin(lat * 38 + r("a") * 6) * 0.5 + Math.sin(lat * 17 + r("b") * 6) * 0.35 + Math.sin(lat * 71) * 0.15;
-    const i = Math.floor(((v + 1) / 2) * (pal.length - 1));
-    const [cr, cg, cb] = pal[Math.max(0, Math.min(pal.length - 1, i))]!;
-    ctx.fillStyle = `rgb(${cr + shift},${cg + shift * 0.5},${cb})`;
-    ctx.fillRect(0, y, w, 1);
+  const wk = platesOffThread(), t0 = performance.now();
+  let face: Uint8ClampedArray<ArrayBuffer> | null = null;
+  if (wk) {
+    const job: PlateJob = { id: ++plateJobs, seed: "", uwp: "", name: g.name, settings: { orbitAu: 0, luminosity: 0 }, width: w, clouds: 0, giant: { large }, cache: KEEP_PLATES };
+    try {
+      const d = await new Promise<PlateDone>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); });
+      if (d.colour) face = new Uint8ClampedArray(d.colour);
+    } catch (err) {
+      console.warn(`[bridge] ${g.name}'s face: ${err instanceof Error ? err.message : String(err)}; painting it on the main thread`);
+    }
   }
-  // A few storms.
-  for (let k = 0; k < 4; k++) {
-    const x = r(`sx${k}`) * w, y = h * (0.3 + r(`sy${k}`) * 0.4), rx = 20 + r(`sr${k}`) * 50;
-    ctx.fillStyle = large ? "rgba(190,110,80,0.55)" : "rgba(220,235,255,0.5)";
-    ctx.beginPath(); ctx.ellipse(x, y, rx, rx * 0.45, 0, 0, Math.PI * 2); ctx.fill();
-  }
+  face ??= giantPlate(g.name, large, w, h);
+  if (import.meta.env.DEV) console.log(`[bridge] ${g.name}'s face painted in ${(performance.now() - t0).toFixed(0)} ms`);
+  ctx.putImageData(new ImageData(face, w, h), 0, 0);
   tex.update();
+  const ringed = giantRing(g.name);
+  let strip: B.DynamicTexture | null = null;
+  if (ringed) {
+    // Two rows: the rings' colour, and under it how much they hide (as red), each from the inner edge to the outer.
+    const n = 512;
+    strip = new B.DynamicTexture(`ring-${g.key}`, { width: n, height: 2 }, scene, false, B.Texture.BILINEAR_SAMPLINGMODE);
+    strip.wrapU = strip.wrapV = B.Texture.CLAMP_ADDRESSMODE;
+    const sctx = strip.getContext() as unknown as CanvasRenderingContext2D, img = sctx.createImageData(n, 2);
+    const rr = (k: string) => unit(`${g.name}:ring:${k}`);
+    const tint: [number, number, number] = ringed.icy ? [226, 222, 212] : [196, 170, 138];
+    // A few gaps, the widest about two thirds of the way out.
+    const gaps = [0.62 + rr("g0") * 0.1, 0.2 + rr("g1") * 0.25, 0.85 + rr("g2") * 0.1].map((at, k) => ({ at, wide: k === 0 ? 0.035 : 0.012 + rr(`w${k}`) * 0.012 }));
+    for (let i = 0; i < n; i++) {
+      const q = (i + 0.5) / n;
+      // Ringlets: fine and coarse ripples in how dense it is, thinning to nothing at both edges.
+      let dense = 0.55 + 0.25 * Math.sin(q * 61 + rr("p0") * 6) + 0.2 * Math.sin(q * 173 + rr("p1") * 6) + 0.12 * Math.sin(q * 409 + rr("p2") * 6);
+      dense *= Math.min(1, q / 0.06) * Math.min(1, (1 - q) / 0.05) * (0.55 + 0.45 * Math.min(1, q / 0.35));
+      for (const gp of gaps) dense *= Math.min(1, Math.abs(q - gp.at) / gp.wide) ** 2;
+      dense = Math.max(0, Math.min(0.92, dense));
+      const shade = 0.82 + 0.18 * Math.sin(q * 23 + rr("p3") * 6);
+      img.data[i * 4] = tint[0] * shade; img.data[i * 4 + 1] = tint[1] * shade; img.data[i * 4 + 2] = tint[2] * shade; img.data[i * 4 + 3] = 255;
+      const o = (n + i) * 4;
+      img.data[o] = dense * 255; img.data[o + 3] = 255;
+    }
+    sctx.putImageData(img, 0, 0);
+    strip.update();
+    tex.onDisposeObservable.add(() => strip?.dispose());
+  }
+  const giant = { phases: giantPhases(g.name), ring: ringed && strip ? { inner: ringed.inner, outer: ringed.outer, strip } : null };
   const km = g.diameterKm || 100000;
   return {
+    detail: null, veil: null, cloudy: 0, lit: 0, air: { amount: 0.8, depth: 0.03 }, giant,
     surface: tex, scale: Math.max(0.35, Math.min(2.2, km / 12800)), rim: large ? new B.Color3(0.6, 0.5, 0.35) : new B.Color3(0.35, 0.55, 0.9),
     belt: false, primary: system.stars.primary, rotationHours: 10, sky: skyOf(system, g, 10), diameterKm: km,
     atmosphere: 15, ground: new B.Color3(0.5, 0.45, 0.4), port: null, portClass: "X", population: 0, portSeed: 0, tl: 0,

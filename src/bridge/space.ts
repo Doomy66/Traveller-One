@@ -4,6 +4,8 @@ import type { NearStar } from "../shared/sky";
 import { mergeFixed } from "./merge";
 import { buildLanded } from "./landed";
 import { spinAxis, subsolar } from "./daylight";
+import { airMaterial, plainMap, ringMaterial, worldMaterial } from "./planetshade";
+import { bakedSky } from "./skybake";
 
 /**
  * Everything outside the windows: stars, a nebula haze, the sun and the world
@@ -61,6 +63,10 @@ export interface Space {
   setSky(seed: string, near: NearStar[]): void;
   /** In jump space: no sky, no stars, no sun, no world. */
   setInJump(on: boolean): void;
+  /** The surface of the world shown (a giant's, for the colours of its clouds: skim.ts), or null before any is. */
+  surface(): B.DynamicTexture | null;
+  /** The world's face glowing of itself, by this much of its own colour (a giant's, through the dive into it); 0 for none. */
+  setSelfLit(k: number): void;
 }
 
 /** A small seeded random generator so the sky is the same every run. */
@@ -177,7 +183,9 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   sunWorld.includedOnlyMeshes = worldMeshes;
   sun.excludedMeshes.push(...worldMeshes); // the hooked push refreshes the light (addOutside)
   const SHIP_AT = new B.Vector3(3.2, 1.3, 0);
-  const OFF_AXIS = (40 * Math.PI) / 180;
+  let OFF_AXIS = (40 * Math.PI) / 180;
+  // Developing: __worldSun(degrees) puts the world's sun elsewhere, to see its night side.
+  if (import.meta.env.DEV) (window as unknown as { __worldSun: (deg: number) => void }).__worldSun = (deg) => { OFF_AXIS = (deg * Math.PI) / 180; aimWorldSun(); };
   aimWorldSun = () => {
     const toWorld = (world.mesh.parent as B.TransformNode).position.subtract(SHIP_AT).normalize();
     // The true sunlight's direction, less its part along the line of sight.
@@ -225,7 +233,8 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   drawAfter(landed.dome, DRAW_SKY);
   scene.setRenderingOrder(0, nearestFirst);
   return {
-    sun, sky, planet: world.mesh, excludeFromGlow: [sky, sunDisc, ...stars, landed.dome], setWorld,
+    sun, sky, planet: world.mesh, excludeFromGlow: [sky, sunDisc, ...stars, landed.dome, ...(world.mesh.getChildMeshes() as B.Mesh[])], setWorld,
+    surface: world.surface, setSelfLit: world.setSelfLit,
     setNear: world.setNear, setTime: world.setTime,
     setApproach: world.setApproach,
     setDescent(alt, ahead, pitch, haze, clear = 0) {
@@ -304,6 +313,8 @@ export const BODY_BEARING = Math.atan2(BODY_AT.x, BODY_AT.z);
  * biggest gas giant's surface stays well clear of the ship and the highport.
  */
 const WORLD_GAIN = 1.8, LARGEST_WORLD = 2.5;
+/** How far a giant's pole leans towards the ship, radians (buildPlanet, turn). */
+const GIANT_LEAN = (22 * Math.PI) / 180;
 /** Coming in to land: the eye, and how close the world's surface comes (scene units) before the ground takes over. */
 const SHIP_EYE = new B.Vector3(3.2, 1.3, 0), APPROACH_GAP = 250;
 
@@ -361,62 +372,13 @@ async function buildStars(scene: B.Scene): Promise<{ meshes: B.Mesh[]; reseed(se
 }
 
 /**
- * The sky sphere: the galactic band and the faint unresolved stars, painted
- * into one texture that wraps the whole sky. Repainted on arriving in a system
- * (paint), with that system's nearby stars drawn in along the band.
+ * The sky sphere: the galactic band, the system's nebulae and the faint unresolved
+ * stars, drawn by the graphics card into one texture that wraps the whole sky
+ * (skybake.ts). Drawn again on arriving in a system (paint), with that system's
+ * nearby stars along the band.
  */
 function buildSky(scene: B.Scene, sunDir: B.Vector3): { mesh: B.Mesh; paint(seed: string, near: NearStar[]): void } {
-  const w = 4096, h = 2048;
-  const tex = new B.DynamicTexture("skyTex", { width: w, height: h }, scene, true);
-  const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
-  // Where the band runs, across the texture: a gentle wave round the sky.
-  const bandY = (x: number) => h * 0.5 + Math.sin((x / w) * Math.PI * 2) * h * 0.12;
-
-  const paint = (seed: string, near: NearStar[]) => {
-    ctx.fillStyle = "#000003";
-    ctx.fillRect(0, 0, w, h);
-
-    // The galactic band, the same from every system: it is the galaxy, not the system.
-    const band = mulberry32(1910);
-    for (let i = 0; i < 260; i++) {
-      const x = band() * w;
-      const y = bandY(x) + (band() - 0.5) * h * 0.16;
-      const r = 60 + band() * 260;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-      const hue = band() < 0.5 ? "70,90,160" : band() < 0.5 ? "150,70,140" : "60,130,150";
-      g.addColorStop(0, `rgba(${hue},${0.035 + band() * 0.05})`);
-      g.addColorStop(1, `rgba(${hue},0)`);
-      ctx.fillStyle = g;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-
-    // Unresolved stars as a faint dust, denser in the band; this system's own.
-    const rnd = mulberry32(hashSeed(`${seed}:dust`));
-    for (let i = 0; i < 30000; i++) {
-      const x = rnd() * w;
-      const y = rnd() < 0.6 ? bandY(x) + (rnd() + rnd() + rnd() - 1.5) * h * 0.1 : rnd() * h;
-      ctx.fillStyle = `rgba(220,228,255,${0.05 + rnd() * 0.18})`;
-      ctx.fillRect(x, y, 1, 1);
-    }
-
-    // The nearby systems from the map: along the band, by their direction and
-    // their small height off the plane, bright for near or luminous ones.
-    for (const n of near) {
-      const x = ((n.lon / (Math.PI * 2)) + 0.5) * w;
-      const y = bandY(x) - (n.lat / Math.PI) * h;
-      const [r, g, b] = n.colour.map((c) => Math.round(c * 255));
-      const halo = 4 + n.bright * 18;
-      const glow = ctx.createRadialGradient(x, y, 0, x, y, halo);
-      glow.addColorStop(0, `rgba(${r},${g},${b},${0.55 + n.bright * 0.45})`);
-      glow.addColorStop(0.25, `rgba(${r},${g},${b},${0.15 + n.bright * 0.25})`);
-      glow.addColorStop(1, `rgba(${r},${g},${b},0)`);
-      ctx.fillStyle = glow;
-      ctx.fillRect(x - halo, y - halo, halo * 2, halo * 2);
-      ctx.fillStyle = `rgb(${Math.min(255, r + 40)},${Math.min(255, g + 40)},${Math.min(255, b + 40)})`;
-      ctx.beginPath(); ctx.arc(x, y, 1 + n.bright * 1.6, 0, Math.PI * 2); ctx.fill();
-    }
-    tex.update();
-  };
+  const { texture: tex, paint } = bakedSky(scene, 4096, 2048);
   paint("start", []);
 
   const sky = B.MeshBuilder.CreateSphere("sky", { diameter: 16000, segments: 32, sideOrientation: B.Mesh.BACKSIDE }, scene);
@@ -467,7 +429,7 @@ function buildSunDisc(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
 }
 
 /**
- * The world sphere and an atmosphere rim. Hidden until a world is shown.
+ * The world sphere, its air and (a giant's) its rings. Hidden until a world is shown.
  * show() swaps in a new world; setNear() shrinks it with distance as the ship
  * moves away; setTime() turns it to the game clock.
  */
@@ -478,19 +440,21 @@ function buildPlanet(scene: B.Scene): {
   setSun(toSun: B.Vector3): void;
   /** The way to the sun from the world, in the scene (setSun). */
   sunward(): B.Vector3;
+  surface(): B.DynamicTexture | null;
+  setSelfLit(k: number): void;
   /** Where the shown world's starport is, a unit vector in the mesh's own frame; null where it has none on record. */
   portPlace(): B.Vector3 | null;
 } {
   const BASE = 2600;
   const planet = B.MeshBuilder.CreateSphere("planet", { diameter: BASE, segments: 96 }, scene);
   planet.position = new B.Vector3(2200, -120, 4300); // BODY_AT
-  const pm = new B.PBRMaterial("planetMat", scene);
-  // The sun is bright enough to light the bridge; a world's albedo under it
-  // would burn out to white, so its direct light is turned down.
-  pm.directIntensity = 0.32;
-  pm.metallic = 0;
-  pm.roughness = 0.75;
-  pm.environmentIntensity = 0;
+  // Its own shader (planetshade.ts): relief, the sea's glint, drifting cloud and its shadows, city lights, the air's haze.
+  const pm = worldMaterial(scene);
+  const levelMap = plainMap(scene, "levelMap", "rgb(128,128,0)"), noMap = plainMap(scene, "noMap", "rgb(0,0,0)");
+  pm.setTexture("surfaceMap", noMap);
+  pm.setTexture("detailMap", levelMap);
+  pm.setTexture("veilMap", noMap);
+  pm.setTexture("ringMap", noMap);
   planet.material = pm;
   planet.isPickable = false;
   planet.setEnabled(false);
@@ -500,27 +464,62 @@ function buildPlanet(scene: B.Scene): {
   planet.parent = axis;
   planet.position.setAll(0);
 
-  const atmo = B.MeshBuilder.CreateSphere("atmosphere", { diameter: BASE * 1.04, segments: 64 }, scene);
+  // The air: the inside of a shell round the world, so it shows beyond the limb as a glow lit by the sun, and is
+  // hidden by the world where the world is in front of it (the haze over the face is the world's own shader's).
+  const atmo = B.MeshBuilder.CreateSphere("atmosphere", { diameter: BASE, segments: 64, sideOrientation: B.Mesh.BACKSIDE }, scene);
   atmo.parent = planet;
-  const am = new B.StandardMaterial("atmoMat", scene);
-  am.disableLighting = true;
-  // A rim at the limb, nothing over the face: additive, and black adds nothing.
-  am.emissiveColor = B.Color3.Black();
-  am.emissiveFresnelParameters = new B.FresnelParameters();
-  am.emissiveFresnelParameters.leftColor = new B.Color3(0.35, 0.6, 1.0);
-  am.emissiveFresnelParameters.rightColor = B.Color3.Black();
-  am.emissiveFresnelParameters.power = 4;
-  am.alpha = 0.99; // forces the blended path so ALPHA_ADD applies
-  am.alphaMode = B.Constants.ALPHA_ADD;
-  // Never let the rim's depth fight the surface under it.
-  am.disableDepthWrite = true;
+  const am = airMaterial(scene);
   atmo.material = am;
   atmo.isPickable = false;
+  atmo.alphaIndex = 2;
+  // A giant's rings: a disc in the plane of its equator, turning with it; its inside is cut away by the shader.
+  const rings = B.MeshBuilder.CreateDisc("rings", { radius: 1, tessellation: 128 }, scene);
+  rings.rotation.x = Math.PI / 2;
+  rings.parent = planet;
+  const rm = ringMaterial(scene);
+  rm.setTexture("ringMap", noMap);
+  rings.material = rm;
+  rings.isPickable = false;
+  rings.alphaIndex = 1;
+  rings.setEnabled(false);
+  // Compiled now, not in the frame a world is first shown.
+  void pm.forceCompilationAsync(planet).catch(() => {});
+  void am.forceCompilationAsync(atmo).catch(() => {});
+  void rm.forceCompilationAsync(rings).catch(() => {});
 
   let shown: WorldLook | null = null;
   let near = 1, approach = 0;
   let hours = 0;
   const toSun = new B.Vector3(0, 0, -1);
+  // What the shaders are told each frame, once everything that moves the world has run.
+  let sunCol = new B.Color3(1, 0.95, 0.86), selfLit = 0;
+  const opts = new B.Vector4(), flow = new B.Vector4(), ringEdge = new B.Vector3(), air = new B.Vector3();
+  const airShape = new B.Vector4(), ringShape = new B.Vector3(), spin = new B.Vector3(0, 1, 0);
+  /** Seconds for the clouds to drift once round the world, and for a giant's winds to run through their cycle. */
+  const CLOUD_LAP = 2400, WIND_CYCLE = 110;
+  const began = performance.now();
+  scene.onBeforeCameraRenderObservable.add((cam) => {
+    if (!shown || !planet.isEnabled()) return;
+    const radius = (BASE / 2) * planet.scaling.x, secs = (performance.now() - began) / 1000;
+    // Where no pass after the scene maps the colours to the screen (port.ts), the shaders do it themselves.
+    const ip = scene.imageProcessingConfiguration, tone = ip.applyByPostProcess ? 0 : ip.exposure;
+    if (planet.rotationQuaternion) B.Axis.Y.rotateByQuaternionToRef(planet.rotationQuaternion, spin);
+    const ringed = shown.giant?.ring ?? null;
+    for (const m of [pm, am, rm]) {
+      m.setVector3("eye", cam.globalPosition);
+      m.setVector3("toSun", toSun);
+      m.setColor3("sunColour", sunCol);
+      m.setVector3("centre", axis.position);
+    }
+    pm.setVector3("ringAxis", spin);
+    rm.setVector3("ringAxis", spin);
+    pm.setVector4("opts", opts.set(shown.detail ? 0.7 : 0, shown.cloudy, shown.lit, shown.giant ? 1 : 0));
+    pm.setVector4("flow", flow.set((secs / CLOUD_LAP) % 1, shown.giant?.phases[0] ?? 0, shown.giant?.phases[1] ?? 0, (secs / WIND_CYCLE) % 1));
+    pm.setVector3("ring", ringEdge.set(ringed ? radius * ringed.inner : 0, ringed ? radius * ringed.outer : 1, ringed ? 1 : 0));
+    pm.setVector3("air", air.set(shown.rim ? shown.air.amount : 0, tone, selfLit));
+    am.setVector4("shape", airShape.set(radius, radius * (1 + shown.air.depth), shown.air.amount, tone));
+    rm.setVector3("shape", ringShape.set(ringed ? ringed.inner / ringed.outer : 0.5, radius, tone));
+  });
   /**
    * The world turned so the point its sun stands over at this hour (daylight.ts) faces the sun, its spin axis leaning
    * as near upright as its tilt lets it: a locked world's hot face to its star, a turning world's day where the clock
@@ -538,6 +537,13 @@ function buildPlanet(scene: B.Scene): {
     mp.normalize();
     const L = toSun.normalizeToNew();
     let up = B.Axis.Y.subtract(L.scale(L.y));
+    if (shown.giant) {
+      // A giant leans its pole towards the ship (house rule on looks): seen from its equator's plane, as an upright
+      // world is, its rings would be a line and its bands ruled straight across.
+      const toShip = SHIP_EYE.subtract(axis.position).normalize();
+      const lean = B.Axis.Y.scale(Math.cos(GIANT_LEAN)).add(toShip.scale(Math.sin(GIANT_LEAN)));
+      up = lean.subtract(L.scale(B.Vector3.Dot(lean, L)));
+    }
     if (up.lengthSquared() < 1e-6) up = B.Axis.Z.subtract(L.scale(L.z));
     up.normalize();
     // The rotation taking (ms, mp, ms x mp) onto (L, up, L x up), for Babylon's row vectors: E transposed times F.
@@ -574,9 +580,20 @@ function buildPlanet(scene: B.Scene): {
       // The look it replaces is not disposed here: outside.ts keeps each body's look while in the system, to show again
       // on a trip back (disposed here, the world came back blank), and disposes them when the ship leaves the system.
       shown = look;
-      pm.albedoTexture = look.surface;
-      atmo.setEnabled(look.rim !== null);
-      if (look.rim) am.emissiveFresnelParameters!.leftColor = look.rim;
+      const ringed = look.giant?.ring ?? null;
+      pm.setTexture("surfaceMap", look.surface);
+      pm.setTexture("detailMap", look.detail ?? levelMap);
+      pm.setTexture("veilMap", look.veil ?? noMap);
+      pm.setTexture("ringMap", ringed?.strip ?? noMap);
+      rm.setTexture("ringMap", ringed?.strip ?? noMap);
+      rings.setEnabled(!!ringed);
+      if (ringed) rings.scaling.setAll((BASE / 2) * ringed.outer);
+      atmo.setEnabled(look.rim !== null && look.air.amount > 0);
+      atmo.scaling.setAll(1 + look.air.depth);
+      const rim = look.rim ?? B.Color3.Black();
+      pm.setColor3("airColour", rim);
+      am.setColor3("airColour", rim);
+      sunCol = starColour(look.primary);
       size();
       turn();
       planet.setEnabled(!look.belt);
@@ -594,6 +611,8 @@ function buildPlanet(scene: B.Scene): {
       turn();
     },
     sunward: () => toSun,
+    surface: () => shown?.surface ?? null,
+    setSelfLit(k) { selfLit = k; },
     portPlace() {
       const g = shown?.port;
       if (!g) return null;

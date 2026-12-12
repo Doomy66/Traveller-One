@@ -12,7 +12,7 @@
  * other when developing with VITE_CHECK_PLATE=1.
  */
 import { planetDetail } from "@planethex/gen/detail";
-import { newPlanet } from "@planethex/planet";
+import { newPlanet, parseUwp } from "@planethex/planet";
 import { buildSurface, shaderFor } from "@planethex/surface";
 import { cloudAt } from "@planethex/gen/cloud";
 import { locate, faceWeights, ICO_FACES, ICO_VERTICES } from "@planethex/grid/icosahedron";
@@ -23,6 +23,7 @@ import { isIced } from "@planethex/gen/ice";
 import { parseRgb } from "@planethex/ui/colour";
 import { portGround, spotTerrain, type PortGround, type SpotTerrain } from "./portground";
 import { netDirection } from "../shared/landing";
+import { giantPlate } from "./giantplate";
 
 export interface PlateJob {
   id: number;
@@ -41,6 +42,13 @@ export interface PlateJob {
    * and outside the net transparent.
    */
   net?: boolean;
+  /**
+   * Keep what is drawn on disk (IndexedDB, below), and take it from there if it was drawn before: a world is the same
+   * every time, so coming back to a system, or starting the game again, need not draw it afresh.
+   */
+  cache?: boolean;
+  /** A gas giant's face instead (giantplate.ts), `width` across: large (warm) or small (cold). No seed or profile is used. */
+  giant?: { large: boolean };
   /** With `net`: find its starport (PlanetHex's site, gen/site.ts) and say where it falls on the net. */
   mark?: boolean;
   /**
@@ -90,12 +98,21 @@ export interface PlateDone {
   base?: [number, number][];
   /** The cloud layer's alpha, clouds x clouds/2, or none for a world without cloud. */
   cloud?: ArrayBuffer | null;
+  /**
+   * For the bridge's shading (planetshade.ts), RGBA the surface's size: the ground's slope east (red) and south (green),
+   * 128 for level, and how far it is open water, which glints (blue).
+   */
+  detail?: ArrayBuffer;
+  /** The lights of its settlements by night, clouds x clouds/2, or none where nobody lights the dark. */
+  lights?: ArrayBuffer | null;
   diameterKm?: number | null;
   rotationHours?: number;
   port?: PortGround | null;
   /** The ground at a probed point (`probe`), or null off the net or with no ground to read. */
   terrain?: SpotTerrain | null;
   ms?: number;
+  /** Developing: where the time went. */
+  note?: string;
   error?: string;
 }
 
@@ -120,10 +137,13 @@ function draw(job: PlateJob): PlateDone {
 
   const width = job.width, height = Math.round(width / 2);
   const colour = new Uint8ClampedArray(new ArrayBuffer(width * height * 4));
+  // Each pixel's height and each row's ice, kept for the relief, the water and the lights below.
+  const hmap = new Float32Array(width * height), icedRow = new Uint8Array(height);
   for (let y = 0; y < height; y++) {
     const lat = (0.5 - (y + 0.5) / height) * Math.PI;
     const cosLat = Math.cos(lat), sinLat = Math.sin(lat);
     const iced = isIced(surface.caps, sinLat);
+    icedRow[y] = iced ? 1 : 0;
     // A row is one latitude, and has far fewer heights than pixels: each colour is worked out once.
     const cache = new Map<number, readonly [number, number, number]>();
     for (let x = 0; x < width; x++) {
@@ -138,6 +158,7 @@ function draw(job: PlateJob): PlateDone {
         ? (1 - v) * corner(i0, j0) + (v - u) * corner(i0, j0 + 1) + u * corner(i0 + 1, j0 + 1)
         : (1 - u) * corner(i0, j0) + (u - v) * corner(i0 + 1, j0) + v * corner(i0 + 1, j0 + 1);
       h = h < 0 ? 0 : h > 1 ? 1 : h;
+      hmap[y * width + x] = h;
       const key = Math.round(h * 4096);
       let rgb = cache.get(key);
       if (!rgb) { rgb = parseRgb(shade(h, sinLat, iced)); cache.set(key, rgb); }
@@ -149,6 +170,7 @@ function draw(job: PlateJob): PlateDone {
     }
   }
 
+  const tColour = performance.now();
   // Cloud cover from PlanetHex's cloud model, as world.ts samples it.
   let cloud: Uint8ClampedArray<ArrayBuffer> | null = null;
   if (surface.clouds.cover > 0.01) {
@@ -164,11 +186,92 @@ function draw(job: PlateJob): PlateDone {
       }
     }
   }
+  const tCloud = performance.now();
+  // The ground's slope and its open water (planetshade.ts). The sea is level; the land's slopes are scaled so the
+  // steepest thirtieth of them are as steep as the picture can hold, whatever the world's roughness.
+  const sea = surface.seaLevel, wetWorld = (parseInt(job.uwp[3] ?? "0", 16) || 0) > 0;
+  const detailMap = new Uint8ClampedArray(new ArrayBuffer(width * height * 4));
+  const sx = new Float32Array(width * height), sy = new Float32Array(width * height);
+  const level = (x: number, y: number) => Math.max(sea, hmap[y * width + ((x + width) % width)]!);
+  const mags: number[] = [];
+  for (let y = 0; y < height; y++) {
+    const cosLat = Math.max(0.08, Math.cos((0.5 - (y + 0.5) / height) * Math.PI));
+    const ya = Math.max(0, y - 1), yb = Math.min(height - 1, y + 1);
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      sx[i] = (level(x + 1, y) - level(x - 1, y)) / (2 * cosLat);
+      sy[i] = (level(x, yb) - level(x, ya)) / (yb - ya);
+      if (i % 23 === 0 && hmap[i]! > sea) mags.push(Math.hypot(sx[i]!, sy[i]!));
+    }
+  }
+  mags.sort((a, b) => a - b);
+  const steep = mags.length ? mags[Math.floor(mags.length * 0.97)]! : 0;
+  const gain = steep > 1e-7 ? Math.min(0.85 / steep, RELIEF_MAX) : 0;
+  for (let i = 0, p = 0; i < width * height; i++, p += 4) {
+    detailMap[p] = 128 + 127 * Math.max(-1, Math.min(1, sx[i]! * gain));
+    detailMap[p + 1] = 128 + 127 * Math.max(-1, Math.min(1, sy[i]! * gain));
+    const wet = wetWorld ? clamp01((sea - hmap[i]!) * 600 + 0.5) : 0;
+    // Ice has a dull sheen of its own, sea or land.
+    detailMap[p + 2] = 255 * (icedRow[(i / width) | 0] ? 0.16 : wet);
+    detailMap[p + 3] = 255;
+  }
+  const tDetail = performance.now();
+  const lights = cityLights(job, surface, detail.population ?? 0, hmap, sea, icedRow, width, height);
+  const note = (`colour ${(tColour - t0).toFixed(0)} ms, cloud ${(tCloud - tColour).toFixed(0)}, detail ${(tDetail - tCloud).toFixed(0)}, lights ${(performance.now() - tDetail).toFixed(0)}, steep ${steep.toExponential(2)}, gain ${gain.toFixed(0)}, lit ${!!lights}`);
   const port = job.port ? portGround(job.seed, job.uwp, job.name, job.settings, surface) : null;
   return {
-    id: job.id, colour: colour.buffer, cloud: cloud ? cloud.buffer : null,
-    diameterKm: detail.diameterKm, rotationHours: detail.rotationHours, port, ms: performance.now() - t0,
+    id: job.id, colour: colour.buffer, cloud: cloud ? cloud.buffer : null, detail: detailMap.buffer, lights: lights ? lights.buffer : null,
+    diameterKm: detail.diameterKm, rotationHours: detail.rotationHours, port, ms: performance.now() - t0, note,
   };
+}
+
+/** The most the land's slopes are scaled up by (draw): past this a world is flat, and only its noise would show. */
+const RELIEF_MAX = 4000;
+
+/**
+ * The lights of a world's settlements, seen by night from space (house rule on looks): its settlements where PlanetHex's
+ * map puts them (gen/settle.ts, the starport the first when it has one), each a scatter of lights by its people. Towns of
+ * under about twenty thousand do not show; nor does anything below TL4, which has no lights to speak of.
+ */
+function cityLights(job: PlateJob, surface: ReturnType<typeof buildSurface>, people: number, hmap: Float32Array, sea: number,
+  icedRow: Uint8Array, width: number, height: number): Uint8ClampedArray<ArrayBuffer> | null {
+  const profile = parseUwp(job.uwp), tl = profile?.tech ?? 0;
+  const wanted = settlementCount(profile?.population ?? 0);
+  if (!wanted || tl < 4 || people < 20_000) return null;
+  const site = job.port ? starportSite(surface.grid, surface.heights, surface.seaLevel) : null;
+  const taken = site ? [site.cell] : [];
+  const sites = settlementSites(surface.grid, surface.heights, surface.seaLevel, surface.biome, surface.caps, Math.max(0, wanted - taken.length), taken);
+  const shares = populationShares(wanted, people);
+  const cw = job.clouds, ch = cw / 2, out = new Uint8ClampedArray(new ArrayBuffer(cw * ch));
+  const glow = tl < 7 ? 0.55 : 1;
+  let lit = false;
+  [...taken, ...sites].forEach((cell, rank) => {
+    const mag = Math.log10(Math.max(1, shares[rank] ?? 0));
+    if (mag < 4.3) return;
+    const c = surface.grid.cells[cell]!.centre, lat0 = Math.asin(Math.max(-1, Math.min(1, c[1]))), lon0 = Math.atan2(c[2], c[0]);
+    const dots = Math.round(Math.min(6, mag - 4.3) ** 2 * 6) + 3, spread = ((0.4 + 0.6 * Math.max(0, mag - 4.5)) * Math.PI) / 180;
+    let s = Math.floor(unitOf(`${job.seed}|lights|${rank}`) * 0x7fffffff) || 1;
+    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let d = 0; d < dots; d++) {
+      // The first at the heart of it, the rest thinning outwards.
+      const far = d === 0 ? 0 : spread * Math.sqrt(-2 * Math.log(Math.max(1e-6, rnd()))) * 0.7, way = rnd() * Math.PI * 2;
+      const lat = lat0 + Math.sin(way) * far, lon = lon0 + (Math.cos(way) * far) / Math.max(0.2, Math.cos(lat0));
+      if (Math.abs(lat) > 1.5) continue;
+      const u = ((lon / (2 * Math.PI) + 0.5) % 1 + 1) % 1, v = 0.5 - lat / Math.PI;
+      const hx = Math.min(width - 1, Math.floor(u * width)), hy = Math.min(height - 1, Math.floor(v * height));
+      // On dry land only, and not on the ice.
+      if (hmap[hy * width + hx]! <= sea || icedRow[hy]) continue;
+      const x0 = Math.floor(u * cw), y0 = Math.min(ch - 1, Math.floor(v * ch)), power = (d === 0 ? 255 : 90 + rnd() * 150) * glow;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const y = y0 + j;
+        if (y < 0 || y >= ch) continue;
+        const q = y * cw + ((x0 + i + cw) % cw);
+        out[q] = Math.min(255, out[q]! + power * (i === 0 && j === 0 ? 1 : i === 0 || j === 0 ? 0.45 : 0.2));
+      }
+      lit = true;
+    }
+  });
+  return lit ? out : null;
 }
 
 const dotOf = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
@@ -356,11 +459,67 @@ function drawNet(job: PlateJob): PlateDone {
   return { id: job.id, colour: colour.buffer, height, marks, places, base, diameterKm: detail.diameterKm, rotationHours: detail.rotationHours, ms: performance.now() - t0 };
 }
 
+/**
+ * What has been drawn, kept on disk: the surfaces of the last PLATES_KEPT worlds, their big pictures compressed. Bump
+ * PLATES_VERSION whenever anything here, in portground.ts or in giantplate.ts changes what is drawn; PlanetHex's own
+ * changes need no bump only if its seeds and profiles still draw the same worlds (else bump it for those too).
+ */
+const PLATES_VERSION = 1, PLATES_KEPT = 150, BIG = ["colour", "cloud", "detail", "lights"] as const;
+let platesDb: Promise<IDBDatabase | null> | undefined;
+const openPlates = (): Promise<IDBDatabase | null> => platesDb ??= new Promise((done) => {
+  try {
+    const rq = indexedDB.open("traveller1-plates", 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore("plates", { keyPath: "key" }).createIndex("used", "used");
+    rq.onsuccess = () => done(rq.result);
+    rq.onerror = () => done(null);
+  } catch { done(null); }
+});
+const squeeze = (b: ArrayBuffer, way: "in" | "out"): Promise<ArrayBuffer> =>
+  new Response(new Blob([b]).stream().pipeThrough(way === "in" ? new CompressionStream("deflate-raw") : new DecompressionStream("deflate-raw"))).arrayBuffer();
+const asked = <T>(rq: IDBRequest<T>): Promise<T> => new Promise((done, failed) => { rq.onsuccess = () => done(rq.result); rq.onerror = () => failed(rq.error); });
+interface Kept { key: string; used: number; done: PlateDone }
+
+/** A plate from the disk, or null if it is not there (or the disk cannot be read). */
+async function keptPlate(key: string, id: number): Promise<PlateDone | null> {
+  try {
+    const db = await openPlates();
+    if (!db) return null;
+    const rec = await asked(db.transaction("plates").objectStore("plates").get(key) as IDBRequest<Kept | undefined>);
+    if (!rec) return null;
+    // Used again: marked so, at most once a day, so the worlds longest unseen are the ones dropped.
+    if (Date.now() - rec.used > 86_400_000) db.transaction("plates", "readwrite").objectStore("plates").put({ ...rec, used: Date.now() });
+    const done: PlateDone = { ...rec.done, id };
+    for (const k of BIG) if (done[k]) done[k] = await squeeze(done[k]!, "out");
+    return done;
+  } catch { return null; }
+}
+/** Keep a plate on the disk (before its pictures are handed to the page), and drop the oldest past PLATES_KEPT. */
+async function keepPlate(key: string, done: PlateDone): Promise<void> {
+  try {
+    const db = await openPlates();
+    if (!db) return;
+    const small: PlateDone = { ...done };
+    for (const k of BIG) if (small[k]) small[k] = await squeeze(small[k]!, "in");
+    const store = db.transaction("plates", "readwrite").objectStore("plates");
+    store.put({ key, used: Date.now(), done: small } satisfies Kept);
+    const extra = (await asked(store.count())) - PLATES_KEPT;
+    if (extra > 0) {
+      let left = extra;
+      store.index("used").openKeyCursor().onsuccess = (e) => {
+        const c = (e.target as IDBRequest<IDBCursor | null>).result;
+        if (!c || left-- <= 0) return;
+        store.delete(c.primaryKey);
+        c.continue();
+      };
+    }
+  } catch { /* not kept: it is drawn again next time */ }
+}
+
 const scope = self as unknown as {
   onmessage: ((e: MessageEvent<PlateJob>) => void) | null;
   postMessage(message: PlateDone, transfer: Transferable[]): void;
 };
-scope.onmessage = (e) => {
+scope.onmessage = async (e) => {
   try {
     const job = e.data;
     if (job.wild) {
@@ -379,9 +538,25 @@ scope.onmessage = (e) => {
       return;
     }
     if (job.net) { const n = drawNet(job); scope.postMessage(n, [n.colour!]); return; }
+    const handed = (d: PlateDone): Transferable[] => {
+      const p = d.port;
+      return [d.colour!, ...(d.detail ? [d.detail] : []), ...(d.cloud ? [d.cloud] : []), ...(d.lights ? [d.lights] : []), ...(p ? [p.radiiKm.buffer, p.heightM.buffer, p.colour.buffer] : [])];
+    };
+    const key = !job.cache ? null : job.giant ? `${PLATES_VERSION}|giant|${job.name}|${job.giant.large}|${job.width}`
+      : `${PLATES_VERSION}|${job.seed}|${job.uwp}|${job.name}|${job.settings.orbitAu}|${job.settings.luminosity}|${job.width}|${job.clouds}|${job.port ? 1 : 0}`;
+    const kept = key ? await keptPlate(key, job.id) : null;
+    if (kept) { scope.postMessage({ ...kept, note: "from the disk" }, handed(kept)); return; }
+    if (job.giant) {
+      const t0 = performance.now(), face = giantPlate(job.name, job.giant.large, job.width, job.width / 2);
+      const painted: PlateDone = { id: job.id, colour: face.buffer, ms: performance.now() - t0 };
+      if (key) await keepPlate(key, painted);
+      scope.postMessage(painted, [face.buffer]);
+      return;
+    }
     const done = draw(job);
+    if (key) await keepPlate(key, done);
     const p = done.port;
-    scope.postMessage(done, [done.colour!, ...(done.cloud ? [done.cloud] : []), ...(p ? [p.radiiKm.buffer, p.heightM.buffer, p.colour.buffer] : [])]);
+    scope.postMessage(done, [done.colour!, done.detail!, ...(done.cloud ? [done.cloud] : []), ...(done.lights ? [done.lights] : []), ...(p ? [p.radiiKm.buffer, p.heightM.buffer, p.colour.buffer] : [])]);
   } catch (err) {
     scope.postMessage({ id: e.data.id, error: err instanceof Error ? err.message : String(err) }, []);
   }

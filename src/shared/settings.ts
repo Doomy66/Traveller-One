@@ -39,6 +39,8 @@ export interface Settings {
   lenientSentences: boolean;
   /** The bridge HUD shows each check's dice and DMs; off, just what came of it (plainroll.ts). The log keeps them. */
   hudRolls: boolean;
+  /** The bridge gives up some of its graphics while the frame rate is low, and takes them back when it can (bridge/main.ts). */
+  adaptiveQuality: boolean;
   /** Ask GitHub at start-up whether there is a later release, and say so on the HUD (electron/main.cjs). */
   checkUpdates: boolean;
 }
@@ -49,7 +51,7 @@ const KEY = SETTINGS_KEY;
  * A new player's settings (the user's, 28 November 2026, for the first release): the bills paid as they fall due,
  * lenient courts, and medium graphics, safer on a graphics card nobody has tried it on (Q on the bridge changes it).
  */
-const DEFAULTS: Settings = { quality: "medium", terminal: "auto", jumpStyle: 1, autoPaySalaries: true, autoPayMaintenance: true, autoPayMortgage: true, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, fastManoeuvres: false, lenientSentences: true, hudRolls: true, checkUpdates: true, bridge: "auto" };
+const DEFAULTS: Settings = { quality: "medium", terminal: "auto", jumpStyle: 1, autoPaySalaries: true, autoPayMaintenance: true, autoPayMortgage: true, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, fastManoeuvres: false, lenientSentences: true, hudRolls: true, adaptiveQuality: true, checkUpdates: true, bridge: "auto" };
 
 export function readSettings(): Settings {
   try {

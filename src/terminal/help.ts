@@ -45,6 +45,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li>A red alert means a fight. A yellow alert means the transponder is off and the ship is running dark.</li>
         <li><b>Q</b> changes the graphics quality, <b>C</b> how the crew are shown, <b>J</b> shows the Jump Space
         styles in turn, and <b>H</b> shows the frame rate. The bridge layout and the graphics are in Settings.</li>
+        <li>If the frame rate drops, the bridge eases its graphics by itself and restores them when it can. A
+        setting turns this off.</li>
       </ul>`,
   },
   {

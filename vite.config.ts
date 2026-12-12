@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from "vite";
 import { resolve } from "node:path";
-import { readFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -43,11 +43,28 @@ function universe(): Plugin {
 
 // Two pages: the bridge (main monitor) and the terminal (second monitor).
 // base is relative so Electron can load the built files from disk.
+/**
+ * Developing: the bridge's "[perf]" and "[bridge]" reports (src/bridge/main.ts sends them), kept in
+ * node_modules/.perf.log, started afresh with the server.
+ */
+function perfLog(): Plugin {
+  return {
+    name: "traveller-perf-log",
+    configureServer(server) {
+      const file = resolve(import.meta.dirname, "node_modules/.perf.log");
+      void writeFile(file, "").catch(() => {});
+      server.ws.on("t1:perf", (line: unknown) => {
+        void appendFile(file, `${new Date().toTimeString().slice(0, 8)} ${String(line)}\n`).catch(() => {});
+      });
+    },
+  };
+}
+
 export default defineConfig({
   base: "./",
   // The version, from package.json, for the About screen (src/terminal/about.ts).
   define: { __APP_VERSION__: JSON.stringify((require("./package.json") as { version: string }).version) },
-  plugins: [universe()],
+  plugins: [universe(), perfLog()],
   resolve: { alias: { "@planethex": PLANETHEX, "@shipdesign": SHIPDESIGN, "@chargen": CHARGEN } },
   server: { port: 5180, strictPort: true, fs: { allow: [import.meta.dirname, PLANETHEX, SHIPDESIGN, CHARGEN] } },
   build: {

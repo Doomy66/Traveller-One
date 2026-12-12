@@ -6057,6 +6057,7 @@ function settingsPanel(): () => void {
       ${check("showAvatars", "Show crew avatars", "on: the crew as figures in their bridge chairs, and their pictures in the ship's office; off: empty chairs and no pictures, lighter on the graphics card")}
     </fieldset>
     <fieldset><legend>The HUD</legend>
+      ${check("adaptiveQuality", "Ease the graphics when the frame rate drops", "on: the bridge gives up ambient shadowing, then fine anti-aliasing, then some sharpness while it cannot keep up, and takes them back when it can. Off: it keeps the quality chosen, whatever the frame rate")}
       ${check("hudRolls", "Show the rolls on the HUD", "on: each check's dice, DMs and Effect; off: just what came of it (success or failure, and what happened). The log keeps the rolls either way")}
     </fieldset>
     <fieldset><legend>Updates</legend>

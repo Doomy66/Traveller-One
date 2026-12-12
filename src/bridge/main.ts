@@ -33,6 +33,7 @@ import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
 import { bodyAt, describe, destination, manoeuvre, progress, tripAlong, speedKms, phaseOf, fastForwardTrip, landingPaced } from "../shared/travel";
 import { openWaitPicker, waitTick, carryOnWaiting, dropWait, whenText as waitWhen } from "../shared/waituntil";
 import { buildRedAlert } from "./redalert";
+import { bakeAo, registerBakedAo, setBakedAo } from "./aovolume";
 import { buildSparks, sparksFor } from "./sparks";
 import { BAND_NAME } from "../shared/combat/ships";
 import { nearestFirst } from "./space";
@@ -97,6 +98,22 @@ async function main(): Promise<void> {
   // The canvas has no alpha channel: nothing shows through it (the page behind is black), and an
   // opaque canvas is one less layer for the browser to blend. It keeps its own anti-aliasing:
   // without it High quality drew with heavy colour fringes (Medium and Low were unharmed).
+  // Developing: the "[perf]" and "[bridge]" reports go to the dev server too, which keeps them in
+  // node_modules/.perf.log (vite.config.ts), to be read without the terminal the server runs in.
+  if (import.meta.hot) {
+    const hot = import.meta.hot, log = console.log.bind(console);
+    console.log = (...a: unknown[]) => {
+      log(...a);
+      if (typeof a[0] === "string" && (a[0].startsWith("[perf]") || a[0].startsWith("[bridge]"))) hot.send("t1:perf", a[0]);
+    };
+    // Errors too, and whether the window is being drawn at all (a covered one is not, and its timings mean nothing).
+    const err = console.error.bind(console);
+    console.error = (...a: unknown[]) => { err(...a); hot.send("t1:perf", `[error] ${a.map(String).join(" ").slice(0, 400)}`); };
+    window.addEventListener("error", (e) => hot.send("t1:perf", `[error] ${e.message} (${e.filename.split("/").pop() ?? ""}:${e.lineno})`));
+    window.addEventListener("unhandledrejection", (e) => hot.send("t1:perf", `[error] unhandled: ${String(e.reason).slice(0, 400)}`));
+  }
+  // Before any material is made: the bridge's baked ambient shadowing reads through each of them (aovolume.ts).
+  registerBakedAo();
   const engine = new B.Engine(canvas, true, { stencil: true, antialias: true, alpha: DEV_OLD.has("alpha"), powerPreference: "high-performance" }, true);
   const scene = new B.Scene(engine);
   // The bridge does its own picking (setupStations), against the consoles alone: Babylon's own pick
@@ -210,6 +227,11 @@ async function main(): Promise<void> {
     (m) => !glassSet.has(m) && !(m.material?.metadata as { glass?: boolean } | undefined)?.glass,
   );
   if (shadows) for (const m of casters) shadows.addShadowCaster(m, false);
+  // What does not move (not the crew), measured once for the ambient shadowing used when the screen-space pass is off.
+  {
+    const crew = new Set<B.AbstractMesh>(seated.meshes);
+    bakeAo(scene, casters.filter((m) => !crew.has(m)));
+  }
   space.sun.shadowMinZ = 1;
   space.sun.shadowMaxZ = 60;
   space.sun.autoUpdateExtends = false;
@@ -256,12 +278,22 @@ async function main(): Promise<void> {
 
   let quality: Quality = "high";
   let ssaoOn = true;
+  /**
+   * What is given up, in order, while the frame rate is low (the T600 under its power limit, say), for each quality:
+   * the ambient shadowing, the four-sample anti-aliasing (the cheap kind instead), then the picture drawn smaller and
+   * stretched, by this much. `eased` is how many of them are given up now.
+   */
+  const easeSteps = (q: Quality): ("ssao" | "msaa" | number)[] => q === "high" ? ["ssao", "msaa", 1.15, 1.3, 1.5] : q === "medium" ? [1.15, 1.3, 1.5] : [1.2, 1.4];
+  let eased = 0, adaptive = readSettings().adaptiveQuality;
   const applyQuality = (q: Quality) => {
     quality = q;
-    const hi = q === "high", lo = q === "low";
+    const hi0 = q === "high", lo = q === "low";
+    const given = easeSteps(q).slice(0, eased);
+    const hi = hi0 && !given.includes("ssao"), msaa = hi0 && !given.includes("msaa");
+    const smaller = given.reduce<number>((s, x) => (typeof x === "number" ? x : s), 1);
     if (shadows) {
-      shadows.mapSize = hi ? 2048 : 1024;
-      shadows.filteringQuality = hi ? B.ShadowGenerator.QUALITY_MEDIUM : B.ShadowGenerator.QUALITY_LOW;
+      shadows.mapSize = hi0 ? 2048 : 1024;
+      shadows.filteringQuality = hi0 ? B.ShadowGenerator.QUALITY_MEDIUM : B.ShadowGenerator.QUALITY_LOW;
     }
     space.setShadowsAllowed(!lo);
     if (hi !== ssaoOn) {
@@ -269,19 +301,52 @@ async function main(): Promise<void> {
       else scene.postProcessRenderPipelineManager.detachCamerasFromRenderPipeline("ssao", camera);
       ssaoOn = hi;
     }
+    // Ambient shadowing all the same, from the room as measured when it was built, while the screen-space pass is off.
+    setBakedAo(hi ? 0 : 0.6);
     glow.isEnabled = !lo;
-    pipeline.samples = hi ? 4 : 1;
-    pipeline.fxaaEnabled = !hi;
+    pipeline.samples = msaa ? 4 : 1;
+    pipeline.fxaaEnabled = !msaa;
     pipeline.chromaticAberrationEnabled = !lo;
     pipeline.grainEnabled = !lo;
-    engine.setHardwareScalingLevel(lo ? 1.5 / window.devicePixelRatio : 1 / window.devicePixelRatio);
+    engine.setHardwareScalingLevel(((lo ? 1.5 : 1) * smaller) / window.devicePixelRatio);
   };
-  applyQuality(readSettings().quality);
+  // Developing, VITE_QUALITY=high|medium|low: that quality whatever the settings say (for measuring on a kept save).
+  applyQuality((import.meta.env.DEV && (import.meta.env.VITE_QUALITY as Quality | undefined)) || readSettings().quality);
+  // Each second: under 50 frames a second for four seconds, the next thing is given up; at 57 or better for half a
+  // minute, the last is taken back. If that proves too much within a few seconds, it is given up again, and the wait
+  // before trying once more doubles (to ten minutes at most), so the picture does not flicker between the two.
+  {
+    let lowFor = 0, highFor = 0, settle = 25, retryAfter = 30, sinceBack = 999;
+    setInterval(() => {
+      // Not while the window is hidden (its frames are held back), nor while the profiler is switching things itself.
+      if (!adaptive || document.hidden || import.meta.env.VITE_PROFILE) { lowFor = highFor = 0; return; }
+      sinceBack++;
+      if (settle > 0) { settle--; return; }
+      const fps = engine.getFps();
+      // A frame or two a second is a window held back (behind another, or minimised), not a card that cannot keep up.
+      if (fps < 5) { lowFor = highFor = 0; return; }
+      lowFor = fps < 50 ? lowFor + 1 : 0;
+      highFor = fps >= 57 ? highFor + 1 : 0;
+      if (lowFor >= 4 && eased < easeSteps(quality).length) {
+        if (sinceBack < 15) retryAfter = Math.min(600, retryAfter * 2);
+        eased++;
+        applyQuality(quality);
+        lowFor = 0; settle = 4;
+        if (import.meta.env.DEV) console.log(`[perf] eased to ${eased} (${String(easeSteps(quality)[eased - 1])}) at ${fps.toFixed(0)} fps`);
+      } else if (highFor >= retryAfter && eased > 0) {
+        eased--;
+        applyQuality(quality);
+        highFor = 0; settle = 3; sinceBack = 0;
+        if (import.meta.env.DEV) console.log(`[perf] eased back to ${eased} at ${fps.toFixed(0)} fps`);
+      }
+    }, 1000);
+  }
   // Changed on the terminal's Settings tab.
   window.addEventListener("storage", (e) => {
     if (e.key !== SETTINGS_KEY) return;
     const now0 = readSettings();
-    if (now0.quality !== quality) applyQuality(now0.quality);
+    if (now0.quality !== quality) { eased = 0; applyQuality(now0.quality); }
+    if (now0.adaptiveQuality !== adaptive) { adaptive = now0.adaptiveQuality; if (!adaptive && eased) { eased = 0; applyQuality(quality); } }
     if (now0.showAvatars !== avatars) { avatars = now0.showAvatars; setCrew(avatars ? "people" : "off"); }
     hudRolls = now0.hudRolls;
     // Another bridge: build it afresh.
@@ -306,7 +371,7 @@ async function main(): Promise<void> {
     hud.textContent =
       `${engine.getFps().toFixed(0)} fps   ${engine.getRenderWidth()}x${engine.getRenderHeight()}\n` +
       `WebGL2 · ${gpuName}\n` +
-      `Quality: ${quality}   (Q to change, H hides this)   Crew: ${crewMode} (C)\n` +
+      `Quality: ${quality}${eased ? `, eased ${eased} of ${easeSteps(quality).length}` : ""}   (Q to change, H hides this)   Crew: ${crewMode} (C)\n` +
       `Drag to look · click a console or press 1-6 · Esc closes · F11 full screen`;
   });
 
@@ -321,6 +386,27 @@ async function main(): Promise<void> {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries()) if (e.duration >= 200) console.log(`[perf] long task: ${e.duration.toFixed(0)} ms, ${(e.startTime / 1000).toFixed(1)} s in`);
     }).observe({ entryTypes: ["longtask"] });
+    // The same, with the scripts that ran in it named (where the browser can say).
+    try {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as (PerformanceEntry & { scripts?: { invoker: string; sourceFunctionName: string; sourceURL: string; duration: number }[] })[]) {
+          if (e.duration < 200) continue;
+          const who = (e.scripts ?? []).filter((s) => s.duration >= 40)
+            .map((s) => `${s.invoker}${s.sourceFunctionName ? ` in ${s.sourceFunctionName}` : ""} (${s.sourceURL.split("/").pop()?.split("?")[0] ?? ""}) ${s.duration.toFixed(0)} ms`).join("; ");
+          console.log(`[perf] held for ${e.duration.toFixed(0)} ms, ${(e.startTime / 1000).toFixed(1)} s in: ${who || "no script named"}`);
+        }
+      }).observe({ type: "long-animation-frame", buffered: true });
+    } catch { /* not in this browser */ }
+    // A frame that holds this thread for a fifth of a second: where in it the time went.
+    let f0 = 0, f1 = 0, f2 = 0, f3 = 0;
+    scene.onBeforeAnimationsObservable.add(() => { f0 = performance.now(); });
+    scene.onBeforeRenderObservable.add(() => { f1 = performance.now(); });
+    scene.onBeforeCameraRenderObservable.add(() => { f2 = performance.now(); });
+    scene.onBeforeDrawPhaseObservable.add(() => { f3 = performance.now(); });
+    scene.onAfterRenderObservable.add(() => {
+      const t = performance.now();
+      if (t - f0 >= 200) console.log(`[perf] slow frame: ${(t - f0).toFixed(0)} ms, ${(f0 / 1000).toFixed(1)} s in: animations ${(f1 - f0).toFixed(0)}, textures drawn first ${(f2 - f1).toFixed(0)}, getting ready ${(f3 - f2).toFixed(0)}, drawing ${(t - f3).toFixed(0)}`);
+    });
     let lastFrame = performance.now();
     scene.onAfterRenderObservable.add(() => {
       const t = performance.now();
@@ -329,7 +415,7 @@ async function main(): Promise<void> {
     });
     setInterval(() => {
       const gpuTime = einst.gpuFrameTimeCounter.average ? `${(einst.gpuFrameTimeCounter.average * 1e-6).toFixed(1)} ms GPU` : "GPU time n/a";
-      console.log(`[perf] ${engine.getFps().toFixed(0)} fps · frame ${inst.frameTimeCounter.average.toFixed(1)} ms · render ${inst.renderTimeCounter.average.toFixed(1)} ms · ${gpuTime} · ${inst.drawCallsCounter.current} draws · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()} · bridge ${layout.id} · ${gpuName.replace(/^ANGLE \(|,.*$/g, "")} · quality ${quality} · crew ${crewMode} · ${document.hidden ? "hidden" : "shown"}`);
+      console.log(`[perf] ${engine.getFps().toFixed(0)} fps · frame ${inst.frameTimeCounter.average.toFixed(1)} ms · render ${inst.renderTimeCounter.average.toFixed(1)} ms · ${gpuTime} · ${inst.drawCallsCounter.current} draws · ${scene.getActiveMeshes().length} meshes · ${engine.getRenderWidth()}x${engine.getRenderHeight()} · bridge ${layout.id} · ${gpuName.replace(/^ANGLE \(|,.*$/g, "")} · quality ${quality}${eased ? ` eased ${eased}` : ""} · crew ${crewMode} · ${document.hidden ? "hidden" : "shown"}`);
     }, 10_000);
     // VITE_PROFILE=<groups> npm run dev: half a minute in, count the frames drawn a second with each
     // thing switched off (or done the old, slower way) and on again in turn, looking ahead, and print
@@ -498,6 +584,7 @@ async function main(): Promise<void> {
     const tgt = e.target as HTMLElement | null;
     if (tgt && (tgt.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tgt.tagName))) return;
     if (e.key === "q" || e.key === "Q") {
+      eased = 0;
       applyQuality(quality === "high" ? "medium" : quality === "medium" ? "low" : "high");
       writeSettings({ ...readSettings(), quality });
     }
@@ -625,17 +712,22 @@ async function main(): Promise<void> {
       if (dev.holdWarm) { dev.warmed = looks.size > 0; return; }
       const j = g.ship.jump;
       const hex = j ? j.arrival.at : g.at;
+      // In Jump Space nothing outside is seen: the sky she will come out under is drawn now.
+      if (j) outside.skyAhead(hex);
+      const w0 = performance.now();
       if (warmSys?.hex !== hex) {
         const w = u.byHex.get(hex);
         if (!w) return;
         const { system, names } = systemOfWorld(u, w, g.date, g.hour);
         warmSys = { hex, system, bodies: bodiesFor(system, names, w) };
       }
+      const w1 = performance.now();
       const { system, bodies } = warmSys;
       const first = [j ? j.arrival.loc.body : g.ship.trip?.to.body, g.ship.loc.body]
         .flatMap((k) => { const b = k ? bodyByKey(bodies, k) : undefined; return b ? [round(b)] : []; });
       const next = [...first, ...bodies.filter((b) => !isStation(b))].find((b) => !looks.has(`${hex}|${b.key}`));
       if (next) buildLook(`${hex}|${next.key}`, system, next);
+      if (import.meta.env.DEV && performance.now() - w0 > 100) console.log(`[perf] drawing ahead held ${(performance.now() - w0).toFixed(0)} ms: the system ${(w1 - w0).toFixed(0)}, starting ${next?.name ?? "nothing"} ${(performance.now() - w1).toFixed(0)}`);
       dev.warmed = !next;
     }, 1500);
 
@@ -947,7 +1039,11 @@ async function main(): Promise<void> {
     // Sectors another window joined (a Settings import grows the galaxy too): joined here as well.
     window.addEventListener("storage", (e) => { if (e.key === GALAXY_REV_KEY) void joinKeptSectors(u); });
     // Every two seconds: which ships are near enough to see, and how many the sensors hold (outside.ts).
-    setInterval(() => { sensorCount = outside.traffic(latest); }, 2000);
+    setInterval(() => {
+      const t0 = performance.now();
+      sensorCount = outside.traffic(latest);
+      if (import.meta.env.DEV && performance.now() - t0 > 100) console.log(`[perf] traffic held ${(performance.now() - t0).toFixed(0)} ms`);
+    }, 2000);
     // Waiting until a date and time (waituntil.ts): paused there, or the offer to carry on once it's stopped short.
     setInterval(() => { const next = latest && waitTick(latest); if (next) writeGame(next); }, 100);
     const apply = (g: GameState) => {

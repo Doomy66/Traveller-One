@@ -321,7 +321,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
 
   /** Take the giant's own surface and colours, once its texture is there (it may load after the skim begins). */
   const takeColours = () => {
-    const surface = (space.planet.material as B.PBRMaterial | null)?.albedoTexture as B.DynamicTexture | null;
+    const surface = space.surface();
     if (surface && surface !== shownFor && surface.isReady()) {
       shownFor = surface;
       deckTex?.dispose();
@@ -367,9 +367,8 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
     active = true;
   };
   // The giant's face, lit through the dive even on its night side: the clouds come up out of it.
-  const planetMat = space.planet.material as B.PBRMaterial | null;
   const stop = () => {
-    if (planetMat) { planetMat.emissiveColor = B.Color3.Black(); planetMat.emissiveTexture = null; }
+    space.setSelfLit(0);
     root.setEnabled(false);
     skyHidden(false);
     puffs.stop();
@@ -430,11 +429,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
         // Swung under the bow it turns its night side to us (the sun stays where it was): its face glows as
         // brightly as the cloud deck will, from early in the dive, so it reads as the giant, not as empty space,
         // and the clouds come up out of it.
-        if (planetMat) {
-          const k = deckMat.emissiveColor.r * 1.4 * smooth(0, 0.3, down);
-          planetMat.emissiveTexture = planetMat.albedoTexture;
-          planetMat.emissiveColor = new B.Color3(k, k, k);
-        }
+        space.setSelfLit(deckMat.emissiveColor.r * 1.4 * smooth(0, 0.3, down));
       }
       deck.position.y = -6000 + (6000 + look.deckY) * into;
       ceiling.position.y = 450 + 4000 * (1 - into);
