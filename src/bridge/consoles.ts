@@ -5,6 +5,18 @@ import { SCREENS } from "./screens";
 import type { Indicator } from "../shared/game";
 import type { BridgeLayout, ConsoleSpec, Finish, SpareSpec } from "./layout";
 import { mergeByMaterial, mergeFixed } from "./merge";
+import { roundedBox } from "./rounded";
+
+/**
+ * A console's four blocks, their edges rounded (rounded.ts): the pedestal, the plinth it stands on, the desk top and
+ * the lip along its near edge. The pedestal's round is kept to 2 cm: its LED bars lie on its faces, out to its corners.
+ */
+const DESK = {
+  base: (scene: B.Scene, w: number) => roundedBox("base", { width: w, height: 0.76, depth: 0.28, radius: 0.02, segments: 2 }, scene),
+  plinth: (scene: B.Scene, w: number) => roundedBox("plinth", { width: w + 0.06, height: 0.06, depth: 0.6, radius: 0.02, segments: 2 }, scene),
+  top: (scene: B.Scene, w: number) => roundedBox("top", { width: w + 0.04, height: 0.06, depth: 0.66, radius: 0.025 }, scene),
+  lip: (scene: B.Scene, w: number) => roundedBox("lip", { width: w + 0.06, height: 0.07, depth: 0.04, radius: 0.018, segments: 2 }, scene),
+};
 
 /** A crew position: a console section with a live screen and a chair. Clicking it opens its terminal. */
 export interface Console {
@@ -247,14 +259,14 @@ function buildSpares(scene: B.Scene, spares: SpareSpec[], body: B.Material, trim
     root.rotation.y = Math.atan2(-s.faceX, -s.faceZ);
     const w = s.width;
     const add = (m: B.Mesh, mat: B.Material, parent: B.TransformNode = root) => { m.parent = parent; m.material = mat; parts.push(m); return m; };
-    add(B.MeshBuilder.CreateBox("base", { width: w, height: 0.76, depth: 0.28 }, scene), body).position.set(0, 0.38, 0.19);
-    add(B.MeshBuilder.CreateBox("plinth", { width: w + 0.06, height: 0.06, depth: 0.6 }, scene), trim).position.set(0, 0.03, 0.06);
+    add(DESK.base(scene, w), body).position.set(0, 0.38, 0.19);
+    add(DESK.plinth(scene, w), trim).position.set(0, 0.03, 0.06);
     const desk = new B.TransformNode("desk", scene);
     desk.parent = root;
     desk.position.set(0, 0.9, 0.02);
     desk.rotation.x = -0.32;
-    add(B.MeshBuilder.CreateBox("top", { width: w + 0.04, height: 0.06, depth: 0.66 }, scene), body, desk);
-    add(B.MeshBuilder.CreateBox("lip", { width: w + 0.06, height: 0.07, depth: 0.04 }, scene), trim, desk).position.set(0, 0.005, -0.34);
+    add(DESK.top(scene, w), body, desk);
+    add(DESK.lip(scene, w), trim, desk).position.set(0, 0.005, -0.34);
     const sw = w * 0.86, sh = Math.min(0.5, sw / 2);
     const tex = new B.DynamicTexture(`screen-spare${i}`, { width: 1024, height: 512 }, scene, true);
     // Dark to begin with (a picture never drawn is never ready, and the bridge waits on every texture).
@@ -330,9 +342,9 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
   };
 
   // Pedestal, set well back under the desk: the operator's knees and feet go in front of it.
-  const base = add(B.MeshBuilder.CreateBox("base", { width: w, height: 0.76, depth: 0.28 }, scene), body);
+  const base = add(DESK.base(scene, w), body);
   base.position.set(0, 0.38, 0.19);
-  const plinth = add(B.MeshBuilder.CreateBox("plinth", { width: w + 0.06, height: 0.06, depth: 0.6 }, scene), trim);
+  const plinth = add(DESK.plinth(scene, w), trim);
   plinth.position.set(0, 0.03, 0.06);
 
   // Sloped desk top, raised at the back, at a height the seated crew's hands reach.
@@ -340,9 +352,9 @@ function buildConsole(scene: B.Scene, s: ConsoleSpec, body: B.Material, trim: B.
   desk.parent = root;
   desk.position.set(0, 0.9, 0.02);
   desk.rotation.x = -0.32;
-  const top = add(B.MeshBuilder.CreateBox("top", { width: w + 0.04, height: 0.06, depth: 0.66 }, scene), body);
+  const top = add(DESK.top(scene, w), body);
   top.parent = desk;
-  const lip = add(B.MeshBuilder.CreateBox("lip", { width: w + 0.06, height: 0.07, depth: 0.04 }, scene), trim);
+  const lip = add(DESK.lip(scene, w), trim);
   lip.parent = desk;
   lip.position.set(0, 0.005, -0.34);
 
@@ -530,28 +542,31 @@ function makeChair(scene: B.Scene, metalMat: B.Material, f: Finish, grime: B.Tex
   if (grime) pad.albedoTexture = grime;
 
   const parts: B.Mesh[] = [];
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: B.Material, tilt = 0) => {
-    const m = B.MeshBuilder.CreateBox("chairPart", { width: w, height: h, depth: d }, scene);
+  // Every block has its edges rounded (rounded.ts): the padding deeply, as upholstery is, the metal a little.
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, mat: B.Material, tilt = 0, radius = 0.015, segments = 2) => {
+    const m = roundedBox("chairPart", { width: w, height: h, depth: d, radius, segments }, scene);
     m.position.set(x, y, z);
     m.rotation.x = tilt;
     m.material = mat;
     parts.push(m);
   };
-  const cyl = (r: number, h: number, y: number, mat: B.Material) => {
-    const m = B.MeshBuilder.CreateCylinder("chairPart", { diameter: r * 2, height: h, tessellation: 24 }, scene);
+  const cyl = (r: number, h: number, y: number, mat: B.Material, top = r) => {
+    const m = B.MeshBuilder.CreateCylinder("chairPart", { diameterBottom: r * 2, diameterTop: top * 2, height: h, tessellation: 32 }, scene);
     m.position.y = y;
     m.material = mat;
     parts.push(m);
   };
   // In chair space the sitter faces +z (towards the desk once rotated).
-  cyl(0.27, 0.04, 0.02, metalMat);
-  cyl(0.055, 0.36, 0.22, metalMat);
+  // The foot spreads to the floor and the column to the seat, in place of a disc and a plain post.
+  cyl(0.28, 0.05, 0.025, metalMat, 0.17);
+  cyl(0.055, 0.3, 0.2, metalMat);
+  cyl(0.055, 0.06, 0.36, metalMat, 0.13);
   box(0.4, 0.05, 0.4, 0, 0.41, 0, metalMat);
-  box(0.54, 0.09, 0.52, 0, 0.48, 0.02, pad);
-  box(0.52, 0.66, 0.1, 0, 0.88, -0.27, pad, -0.16);
+  box(0.54, 0.09, 0.52, 0, 0.48, 0.02, pad, 0, 0.04, 3);
+  box(0.52, 0.66, 0.1, 0, 0.88, -0.27, pad, -0.16, 0.045, 3);
   for (const x of [-0.3, 0.3]) {
-    box(0.06, 0.05, 0.36, x, 0.7, 0.0, pad);
-    box(0.035, 0.2, 0.035, x, 0.6, -0.12, metalMat);
+    box(0.06, 0.05, 0.36, x, 0.7, 0.0, pad, 0, 0.022);
+    box(0.035, 0.2, 0.035, x, 0.6, -0.12, metalMat, 0, 0.012);
   }
   const chair = B.Mesh.MergeMeshes(parts, true, true, undefined, false, true)!;
   chair.name = "chair";

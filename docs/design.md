@@ -134,6 +134,8 @@ The game reads `Spinward Marches.sector` from the PlanetHex saves folder by defa
 
 Each console has an upright LED bar running up its outer edge and round onto its end, where the chair in front of it doesn't hide it. The state of the ship can be read from the captain's chair without a HUD:
 
+The consoles and chairs are built in code from blocks with their edges rounded (rounded.ts, 2026-12-12): the chairs' padding by 4 cm, as upholstery is, their metal and the consoles by 1 to 2.5 cm, and a chair's foot and column spread where they meet the floor and the seat. Square-edged, every face was one flat tone and the furniture read as blocks. It costs nothing that could be measured: on the T600 at Medium, in orbit round Debarre-7 with no frame cap, 219 to 268 fps and 3.1 to 3.2 ms of GPU time, against 180 to 279 and 3.1 to 3.6 before. The pedestal's round is kept to 2 cm because its LED bars lie on its faces, out to its corners.
+
 | Console | Bar shows |
 | --- | --- |
 | Astrogation | Fuel in the tanks. |
