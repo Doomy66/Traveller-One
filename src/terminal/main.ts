@@ -178,9 +178,11 @@ let freshShow = true;
 
 function show(id: Tab | null): void {
   freshShow = id !== current;
+  if (freshShow) heldMessage = null;
   const scrollers = "section, aside";
   const kept = id === current ? [...content.querySelectorAll<HTMLElement>(scrollers)].map((e) => e.scrollTop) : [];
   showStation(id);
+  if (heldMessage) putMessage(heldMessage.text, heldMessage.bad);
   if (kept.length) [...content.querySelectorAll<HTMLElement>(scrollers)].forEach((e, i) => { if (kept[i]) e.scrollTop = kept[i]!; });
 }
 
@@ -628,8 +630,10 @@ function missionShipHtml(g: GameState, c: Contact): string {
 function salvageWork(r: { g: GameState; text: string; hours: number }): void {
   if (!r.text) return;
   const k = r.hours > 0 ? r.g.ship.busy?.tasks[r.g.ship.busy.tasks.length - 1] : undefined;
-  writeGame(k && !fastForwarding(r.g).busy && !r.g.ship.combat ? fastForwardTo(r.g, k.startH + k.hours) : r.g);
-  showMessage(r.text, false);
+  // On the HUD too, as the bridge shows what came of things (a salvage only put a Hazard there).
+  const g = (r.g.ship.hud ?? []).includes(r.text) ? r.g : withHud(r.g, [r.text]);
+  writeGame(k && !fastForwarding(g).busy && !g.ship.combat ? fastForwardTo(g, k.startH + k.hours) : g);
+  showMessage(r.text, false, true);
 }
 
 /** Salvage's colour on the plots: a find adrift (encounters.ts Derelict). */
@@ -2145,7 +2149,16 @@ function body(html: string): HTMLElement {
  * A message at the top of the panel showing: what came of something done there, or (bad) why it couldn't be done.
  * It stays until dismissed or the panel is drawn again. The terminal's one way of saying so, in place of alert boxes.
  */
-function showMessage(text: string, bad = true): void {
+function showMessage(text: string, bad = true, held = false): void {
+  heldMessage = held ? { text, bad } : null;
+  putMessage(text, bad);
+}
+/**
+ * A message kept through the panel's redrawing (showMessage `held`), until OK or another station: what came of work
+ * that fast-forwards, whose redraws wiped it (the user's, 12 December 2026: a salvage told nothing).
+ */
+let heldMessage: { text: string; bad: boolean } | null = null;
+function putMessage(text: string, bad: boolean): void {
   const panel = content.querySelector<HTMLElement>(".panel-body") ?? content.querySelector<HTMLElement>(".side");
   if (!panel) return;
   panel.querySelector(":scope > .msg")?.remove();
@@ -2153,7 +2166,7 @@ function showMessage(text: string, bad = true): void {
   p.className = bad ? "msg bad" : "msg";
   p.innerHTML = `<span></span><button type="button" class="small">OK</button>`;
   p.querySelector("span")!.textContent = text;
-  p.querySelector("button")!.addEventListener("click", () => p.remove());
+  p.querySelector("button")!.addEventListener("click", () => { p.remove(); heldMessage = null; });
   panel.prepend(p);
   panel.scrollTop = 0;
 }
