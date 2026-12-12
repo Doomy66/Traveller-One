@@ -18,7 +18,8 @@ import { DESIGNS, shipOf } from "../ship";
 import { GOODS } from "../trade/tables";
 import type { ContactKind } from "../traffic";
 import { FOES, type FoeId } from "./foes";
-import { pirateShip, shipOfDesign, type CombatShip, type Hand } from "./ships";
+import { crewedShip, pirateShip, shipOfDesign, type CombatShip, type Hand } from "./ships";
+import { randomFrom, seedOfId } from "./random";
 import { helpers, pirateActions, pointDefence, type CombatState, type PirateMind } from "./engine";
 import { PIRATES } from "./pirates";
 import { LOCATIONS, type Location } from "./ships";
@@ -38,7 +39,7 @@ const DESIGN_OF: Readonly<Record<ContactKind, string>> = {
   "Free Trader": "Free Trader", "Far Trader": "Far Trader", "Subsidised Merchant": "Subsidised Merchant", "Cargo Hauler": "Subsidised Merchant",
   "Passenger Liner": "Subsidised Liner", Scout: "Scout", "X-boat": "Express Boat", "Mining Ship": "Mining Ship", "Lab Ship": "Laboratory",
   "Safari Ship": "Safari", Yacht: "Yacht", "Police Cutter": "Modular Cutter", "System Defence Boat": "System Defence Boat",
-  "Patrol Corvette": "Patrol Corvette", Shuttle: "Pinnace", "Fuel Tanker": "Fleet Tanker", Unknown: "Free Trader",
+  "Patrol Corvette": "Patrol Corvette", Shuttle: "Pinnace", "Fuel Tanker": "Fleet Tanker", Swan: "Swan", Unknown: "Free Trader",
 };
 
 /** What a kind of craft is worth new (Cr), by its design: for a mission's salvage award or a ship delivered (missions.ts). */
@@ -69,10 +70,18 @@ export function kindStats(kind: ContactKind): { tons: number; hold: number; fuel
 const MAY_BE_ARMED = new Set<ContactKind>(["Free Trader", "Far Trader", "Subsidised Merchant", "Cargo Hauler", "Safari Ship", "Mining Ship"]);
 
 /** The ship behind a contact, her crew, and what she carries; who she fights as, and whether attacking her is a crime. */
-export function contactShip(c: { name: string; kind: ContactKind }, r: () => number): { ship: CombatShip; foe: FoeId; lawful: boolean } {
+export function contactShip(c: { name: string; kind: ContactKind; tons?: number; id?: string }, r: () => number): { ship: CombatShip; foe: FoeId; lawful: boolean } {
   const role = roleOf(c.kind);
-  if (role === "pirate") return { ship: pirateShip(r, FOES.pirates), foe: "pirates", lawful: false };
-  const want = DESIGN_OF[c.kind].toLowerCase();
+  if (role === "pirate") {
+    // Now and then a ship running dark is the FOO3, a stealth ship (the user's, 12 December 2026). Her own dice, from
+    // her id, so every other dark ship proves to be the pirate she always was.
+    const foo = c.id && randomFrom(seedOfId(`${c.id}|rare`))() < 0.08 ? DESIGNS.find((d) => d.name === "FOO3") : undefined;
+    if (foo) return { ship: crewedShip(foo.text, FOES.pirates.names[Math.floor(r() * FOES.pirates.names.length)] ?? "", FOES.pirates, r, false), foe: "pirates", lawful: false };
+    return { ship: pirateShip(r, FOES.pirates), foe: "pirates", lawful: false };
+  }
+  // Miners come in three sizes (traffic.ts), each its own design.
+  const want = c.kind === "Mining Ship" && (c.tons ?? 0) >= 1_000 ? "lodestar" : c.kind === "Mining Ship" && (c.tons ?? 0) >= 200 ? "rockhound"
+    : c.kind === "Yacht" && (c.tons ?? 200) < 100 ? "roam pod" : DESIGN_OF[c.kind].toLowerCase();
   const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(want)) ?? DESIGNS.find((d) => /free trader/i.test(d.name))!;
   const base = shipOfDesign(parse(entry.text)!, c.name, MAY_BE_ARMED.has(c.kind) && r() < 1 / 3);
   const foe = FOES[role === "patrol" ? "patrol" : "merchant"];

@@ -386,7 +386,7 @@ export function beatenFind(g: GameState, ev: PendingEvent, w: { name: string; ty
 
 /** The kinds a ship on the sensors can be (traffic.ts ContactKind): a beaten ship of another (a corsair) shows as Unknown. */
 const KIND_NAMES = new Set<string>(["Free Trader", "Far Trader", "Subsidised Merchant", "Cargo Hauler", "Passenger Liner", "Scout", "X-boat", "Mining Ship",
-  "Lab Ship", "Safari Ship", "Yacht", "Police Cutter", "System Defence Boat", "Patrol Corvette", "Shuttle", "Fuel Tanker"]);
+  "Lab Ship", "Safari Ship", "Yacht", "Police Cutter", "System Defence Boat", "Patrol Corvette", "Shuttle", "Fuel Tanker", "Swan"]);
 
 /**
  * A beaten ship on the sensors put back as the encounter she was (her wreck salvaged, her prize taken or looted, or

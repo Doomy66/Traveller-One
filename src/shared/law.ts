@@ -221,8 +221,8 @@ export function pardon(g: GameState, auth: Authority, mission: string, who: stri
 /**
  * The ships the law sends when its usual ones won't do (house rule): kept back, not in the traffic, and brought
  * in as we beat its patrols and hunters, or as the hunt it sends grows. Null for the usual ships. From the
- * designer's catalogue: escorts and a hired mercenary cruiser first, then frigates and a battle cruiser, last a
- * light cruiser.
+ * designer's catalogue: escorts and a hired mercenary cruiser first, then frigates, a battle cruiser and the
+ * Gremlin Strike Boat (the user's own warship, a privateer for hire: 12 December 2026), last a light cruiser.
  */
 export function lawShips(g: GameState, w: World): { name: string; weight: number }[] | null {
   const l = lawNow(g, authorityOf(w)), tons = (l.hunters ?? []).reduce((t, h) => t + h.tons, 0);
@@ -234,7 +234,7 @@ export function lawShips(g: GameState, w: World): { name: string; weight: number
 /** The heavier ships by tier (lawShips): one, three and five of the law's ships beaten (or the hunters' tonnage). */
 export const LAW_TIERS: readonly { name: string; weight: number }[][] = [
   [{ name: "Gazelle Close Escort", weight: 3 }, { name: "Destroyer Escort", weight: 2 }, { name: "Broadsword Mercenary Cruiser", weight: 1 }],
-  [{ name: "Kinunir Battle Cruiser", weight: 2 }, { name: "Musuna Frigate", weight: 2 }, { name: "Destroyer Escort", weight: 1 }],
+  [{ name: "Kinunir Battle Cruiser", weight: 2 }, { name: "Musuna Frigate", weight: 2 }, { name: "Destroyer Escort", weight: 1 }, { name: "Gremlin Strike Boat", weight: 1 }],
   [{ name: "Shibash Light Cruiser", weight: 1 }, { name: "Kinunir Battle Cruiser", weight: 1 }],
 ];
 

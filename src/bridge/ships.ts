@@ -91,7 +91,7 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
     s.asked = key;
     let h = 0;
     for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    const len = lengthFor(tons), model = modelFor(kind ?? null, h);
+    const len = lengthFor(tons), model = modelFor(kind ?? null, h, tons);
     void models.make(model, len, `trafficBody${i}`).then((b) => {
       if (s.asked !== key) { b.dispose(); return; }
       s.body?.dispose();

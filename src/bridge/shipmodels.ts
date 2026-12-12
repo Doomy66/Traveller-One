@@ -3,29 +3,43 @@ import "@babylonjs/loaders/glTF";
 import type { ContactKind } from "../shared/traffic";
 
 /**
- * Other ships' hulls: Quaternius's Ultimate Spaceships (CC0, public/assets/ships), their textures' detail brought
- * down to the bridge's painted look (scripts/ships/convert.mjs). There are no free Traveller ships; each kind of
- * ship in the traffic is shown as whichever of these reads most like it. Each model loads once and is copied for
- * every ship that wears it (the geometry and material shared).
+ * Other ships' hulls (public/assets/ships). The Traveller classes are our own, built in Blender from each class's
+ * published art and deck plans (scripts/ships/blender), one for every kind of traffic. Two have no published
+ * exterior and are designed in the fleet's style: the CargoHauler and the Yacht. The WaspHeavyFighter is the user's
+ * own design, laid out from its floor plan; the Rockhound and Lodestar are the user's too, designed from what they
+ * carry (their floor plans are the long default). The RoamPod (a small yacht) and FOO3 (a rare ship running dark)
+ * are the user's as well, and the Swan (an 800-ton merchant) and the Gremlin (a strike boat the law hires as a privateer,
+ * law.ts LAW_TIERS, never in the traffic) are laid out from their floor plans. Fights still have three of Quaternius's Ultimate Spaceships (CC0, their
+ * textures' detail brought down to the bridge's painted look, scripts/ships/convert.mjs) for what has no model of
+ * its own: Executioner for the Gazelle, Spitfire for the other fighters and Striker for corsairs. Each model loads
+ * once and is copied for every ship that wears it (the geometry and material shared).
  */
 const DIR = "assets/ships/";
-export const MODELS = ["Bob", "Challenger", "Dispatcher", "Executioner", "Imperial", "Insurgent", "Omen", "Pancake", "Spitfire", "Striker", "Zenith"] as const;
+export const MODELS = [
+  "Scout", "FreeTrader", "FarTrader", "SubsidisedMerchant", "PassengerLiner", "CargoHauler", "Shuttle", "PoliceCutter", "Pinnace",
+  "XBoat", "LabShip", "MiningShip", "Rockhound", "Lodestar", "Yacht", "RoamPod", "FOO3", "Swan", "Gremlin", "SafariShip", "SystemDefenceBoat", "PatrolCorvette", "FuelTanker", "WaspHeavyFighter",
+  "Executioner", "Spitfire", "Striker",
+] as const;
 export type Model = (typeof MODELS)[number];
 
 /** Which hulls stand in for each kind of ship (one picked by the ship's own seed). */
 const BY_KIND: Record<ContactKind, readonly Model[]> = {
-  "Free Trader": ["Insurgent"], "Far Trader": ["Insurgent"],
-  "Subsidised Merchant": ["Imperial"], "Cargo Hauler": ["Imperial"], "Passenger Liner": ["Imperial"], "Fuel Tanker": ["Imperial"],
-  "Scout": ["Omen"], "X-boat": ["Omen"],
-  "Lab Ship": ["Zenith"], "Mining Ship": ["Challenger"],
-  "Yacht": ["Pancake"], "Safari Ship": ["Pancake"],
-  "Police Cutter": ["Dispatcher"], "System Defence Boat": ["Executioner"], "Patrol Corvette": ["Challenger"],
-  "Shuttle": ["Bob"], "Unknown": ["Striker", "Spitfire"],
+  "Free Trader": ["FreeTrader"], "Far Trader": ["FarTrader"],
+  "Subsidised Merchant": ["SubsidisedMerchant"], "Cargo Hauler": ["CargoHauler"], "Passenger Liner": ["PassengerLiner"], "Fuel Tanker": ["FuelTanker"],
+  "Scout": ["Scout"], "X-boat": ["XBoat"],
+  "Lab Ship": ["LabShip"], "Mining Ship": ["MiningShip"],
+  "Yacht": ["Yacht"], "Safari Ship": ["SafariShip"],
+  "Police Cutter": ["PoliceCutter"], "System Defence Boat": ["SystemDefenceBoat"], "Patrol Corvette": ["PatrolCorvette"],
+  "Shuttle": ["Shuttle", "Pinnace"], "Swan": ["Swan"], "Unknown": ["Striker", "Spitfire"],
 };
 
-/** The hull for a ship of this kind (any, for a parked ship whose kind isn't known). */
-export function modelFor(kind: ContactKind | null, seed: number): Model {
-  const list = kind ? BY_KIND[kind] : (["Insurgent", "Imperial", "Omen", "Pancake", "Zenith", "Bob"] as const);
+/** The hull for a ship of this kind (any, for a parked ship whose kind isn't known). Miners by their size: the
+ * Seeker, the Rockhound Prospector at 200 tons, the Lodestar at 1,000. */
+export function modelFor(kind: ContactKind | null, seed: number, tons = 0): Model {
+  if (kind === "Mining Ship") return tons >= 1_000 ? "Lodestar" : tons >= 200 ? "Rockhound" : "MiningShip";
+  if (kind === "Yacht" && tons > 0 && tons < 100) return "RoamPod";
+  if (kind === "Unknown" && tons === 300) return "FOO3";  // the only 300-ton ship running dark (combat/targets.ts)
+  const list = kind ? BY_KIND[kind] : (["FreeTrader", "FarTrader", "SubsidisedMerchant", "Scout", "Shuttle", "Pinnace", "Yacht", "SafariShip", "MiningShip"] as const);
   return list[Math.abs(Math.floor(seed)) % list.length]!;
 }
 

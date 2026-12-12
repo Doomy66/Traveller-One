@@ -116,7 +116,7 @@ export function trafficOf(u: Universe, w: World): Traffic {
 export type ContactKind =
   | "Free Trader" | "Far Trader" | "Subsidised Merchant" | "Cargo Hauler" | "Passenger Liner" | "Scout"
   | "X-boat" | "Mining Ship" | "Lab Ship" | "Safari Ship" | "Yacht" | "Police Cutter" | "System Defence Boat"
-  | "Patrol Corvette" | "Shuttle" | "Fuel Tanker" | "Unknown";
+  | "Patrol Corvette" | "Shuttle" | "Fuel Tanker" | "Swan" | "Unknown";
 
 /** Tons, typical Thrust and how often each runs with its transponder off. */
 const KINDS: Record<ContactKind, { tons: number; thrust: number; dark: number }> = {
@@ -127,7 +127,8 @@ const KINDS: Record<ContactKind, { tons: number; thrust: number; dark: number }>
   "Lab Ship": { tons: 400, thrust: 2, dark: 0 }, "Safari Ship": { tons: 200, thrust: 1, dark: 0 },
   Yacht: { tons: 200, thrust: 1, dark: 0 }, "Police Cutter": { tons: 50, thrust: 4, dark: 0 },
   "System Defence Boat": { tons: 200, thrust: 6, dark: 0.3 }, "Patrol Corvette": { tons: 400, thrust: 4, dark: 0 },
-  Shuttle: { tons: 95, thrust: 3, dark: 0 }, "Fuel Tanker": { tons: 300, thrust: 1, dark: 0 }, Unknown: { tons: 100, thrust: 1, dark: 1 },
+  Shuttle: { tons: 95, thrust: 3, dark: 0 }, "Fuel Tanker": { tons: 300, thrust: 1, dark: 0 },
+  Swan: { tons: 800, thrust: 3, dark: 0 }, Unknown: { tons: 100, thrust: 1, dark: 1 },
 };
 
 /** A ship's name (shipnames.ts): traffic's, and ships at the yard. */
@@ -257,15 +258,35 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
         : k < (busy ? 0.68 : 0.58) ? "Cargo Hauler" : k < (busy ? 0.8 : 0.66) ? "Passenger Liner"
         : k < 0.78 ? "Scout" : k < 0.83 ? (u.routes.some((x) => (x as { kind?: string }).kind === "xboat" && (x.from === w.at || x.to === w.at)) ? "X-boat" : "Free Trader")
         : k < 0.87 ? "Yacht" : k < 0.9 ? "Lab Ship" : k < 0.93 ? "Safari Ship"
-        : k < 0.97 ? (naval ? "Patrol Corvette" : "Police Cutter") : space <= -1 ? "Unknown" : "Mining Ship";
+        : k < 0.97 ? (naval ? "Patrol Corvette" : "Police Cutter") : space <= -1 ? "Unknown" : belts.length ? "Mining Ship" : "Free Trader";
     }
+    // A merchant is now and then the Swan, the user's 800-ton jump-3 merchant (12 December 2026): her own dice, so
+    // the rest of the rolls stay as they were.
+    if (kind === "Subsidised Merchant" && rng(w.at, i, stay, "swan")() < 0.2) kind = "Swan";
     const spec = KINDS[kind];
+    let tons = spec.tons;
+    // A yacht is now and then the smaller Roam Pod, 50 tons (the user's, 12 December 2026): its own dice, so the
+    // rest of her rolls stay as they were.
+    if (kind === "Yacht" && rng(w.at, i, stay, "design")() < 0.35) tons = 50;
     // Where, and doing what.
     const p = r();
     let place: Contact["place"], mission: string, thrust = 0, runAt: number | undefined;
     const offset = () => 2_000 + r() * 40_000, bearing = () => r() * Math.PI * 2;
     if (kind === "Mining Ship" && belts.length) {
-      place = { body: pick(belts).key, mode: "orbit", km: 500 + r() * 20_000, bearing: bearing() }; mission = "prospecting";
+      // Miners work the belts (the user's, 12 December 2026): a Seeker most often, a Rockhound Prospector, now and
+      // then a Lodestar. About a third are on their way between the belt and the main world, hauling ore in or going
+      // back out; the rest are at the belt, prospecting.
+      const d = r(), belt = pick(belts);
+      tons = d < 0.55 ? 100 : d < 0.88 ? 200 : 1_000;
+      if (r() < 0.35) {
+        const there = { body: belt.key, mode: "orbit" as Location["mode"] }, home = { body: main.key, mode: (hasHigh ? "docked" : "orbit") as Location["mode"] };
+        const km = Math.hypot(main.x - belt.x, main.y - belt.y) * AU_KM, trip = km < LOCAL_KM ? 3 : runHours(km, spec.thrust, false);
+        const leaves = trip > life ? end - trip : start + r() * (life - trip), inward = r() < 0.5;
+        place = { from: inward ? there : home, to: inward ? home : there, along: 0, period: trip, phase: -leaves / trip, t0: leaves, once: true };
+        mission = inward ? `hauling ore in to ${main.name}` : `heading out to ${belt.name}`; thrust = spec.thrust;
+      } else {
+        place = { body: belt.key, mode: "orbit", km: 500 + r() * 20_000, bearing: bearing() }; mission = tons >= 1_000 ? "mining" : "prospecting";
+      }
     } else if (kind === "Fuel Tanker" && giants.length) {
       place = { body: pick(giants).key, mode: "skim", km: 1_000 + r() * 5_000, bearing: bearing() }; mission = "skimming fuel";
     } else if (kind === "System Defence Boat" || kind === "Police Cutter" || kind === "Patrol Corvette") {
@@ -324,7 +345,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       const from = runAt >= 0 && run <= life ? runAt : end - run;
       place.phase = -from / run; place.t0 = from;
     }
-    out.push({ id, name, kind, tons: spec.tons, mission, thrust, transponder, place: lifted(place), tl: w.profile.tech });
+    out.push({ id, name, kind, tons, mission, thrust, transponder, place: lifted(place), tl: w.profile.tech });
   }
   // The lanes' traders here now, as many as there's room for (the same ones each time: those here longest first).
   // Their runs to and from the jump limit take as long as it is far, at their own Thrust.
@@ -596,7 +617,9 @@ function fleetAt(u: Universe, w: World, hours: number, runFor: (thrust: number, 
       const r = rng(lane, k, "trader");
       const at = ((hours / 24 + r() * CYCLE) % CYCLE + CYCLE) % CYCLE - here;
       if (at < 0 || at >= STAY) { r(); continue; }
-      const kind = traderKind(l, r), spec = KINDS[kind], hoursIn = at * 24;
+      // On the busy lanes a merchant is now and then the Swan, built for jump-3 runs between busy worlds (her own dice).
+      const k0 = traderKind(l, r), kind: ContactKind = k0 === "Subsidised Merchant" && l.btn >= 10 && rng(lane, k, "swan")() < 0.25 ? "Swan" : k0;
+      const spec = KINDS[kind], hoursIn = at * 24;
       const name = shipName(r), transponder = r() >= spec.dark;
       // In: from the jump limit to the port; out: from the port to the jump limit, leaving in time to reach it as her
       // stay ends (her own Thrust, as far as the limit is): no trader vanishes before she gets where she is going.
