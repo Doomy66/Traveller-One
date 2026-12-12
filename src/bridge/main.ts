@@ -89,7 +89,7 @@ const target = document.getElementById("target")!;
  * measure it against the new (the profiler below switches some of them in turn while running).
  */
 const DEV_OLD = new Set<string>(import.meta.env.DEV ? [String(import.meta.env.VITE_OLD ?? ""), new URLSearchParams(location.search).get("old") ?? ""].join(",").split(",").filter(Boolean) : []);
-if (DEV_OLD.has("all")) for (const k of ["alpha", "lamps", "jumpLight", "order", "windows", "screens", "bake", "merge", "worker"]) DEV_OLD.add(k);
+if (DEV_OLD.has("all")) for (const k of ["alpha", "lamps", "jumpLight", "order", "windows", "screens", "crew", "merge", "worker"]) DEV_OLD.add(k);
 const startedOld = new Set(DEV_OLD);
 const dev: { old: Set<string>; jumpLight: B.PointLight | null; warmed: boolean; holdWarm: boolean } = { old: DEV_OLD, jumpLight: null, warmed: false, holdWarm: import.meta.env.DEV && !!import.meta.env.VITE_PROFILE_NOWARM };
 
@@ -188,7 +188,7 @@ async function main(): Promise<void> {
   // The crew at their consoles: Quaternius figures, or the plain ones made in code, or none (C switches).
   // Seated once the game (and so the crew) is known, below.
   // Spare consoles' chairs too: someone put at one sits there, and it works as their role's console.
-  const people = makePeople(scene, [...crewChairs, ...spareConsoles.map((sp) => ({ chair: sp.chair, id: sp.seat }))], !DEV_OLD.has("bake"));
+  const people = makePeople(scene, [...crewChairs, ...spareConsoles.map((sp) => ({ chair: sp.chair, id: sp.seat }))], DEV_OLD.has("crew"));
   /** The crew into their chairs, and each spare console lit for whoever sits at it (or dark). */
   const seatAll = (crew: Person[]) => {
     const seats = seatsFor(crew);

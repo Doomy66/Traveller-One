@@ -1,5 +1,5 @@
 import * as B from "@babylonjs/core";
-import type { Space } from "./space";
+import { SKY_REACH, type Space } from "./space";
 import { tasksLeft, type GameState } from "../shared/game";
 
 /**
@@ -33,11 +33,25 @@ interface Look {
   ceiling: number; glow: number;
   /** The streamers' colours: pale (lifted towards white), the giant's own, or its darker bands. */
   tint: "pale" | "own" | "dark";
+  /**
+   * How far below the ship's level the streamers start, so they come from the horizon (the user's, 12 December 2026:
+   * "at all skimming depths, the clouds are supposed to come from the horizon"). High over the deck its edge is well
+   * below the ship's level, and streamers at that level came out of space above it: 700 puts the highest on it.
+   * They climb from there to the ship's level as they come, so they fly at the ship and not under it.
+   */
+  drop: number;
+  /**
+   * The gas the ship is in (0 to 1): how much of everything outside it hides. The user's picture of the three
+   * (12 December 2026): the giant is a huge ball of gas; the Extreme Shallows is its very edge, with plenty of cloud
+   * flying at the ship still; the Deep is way down in it, "gas all around you. Lots of clouds, you can't see anything
+   * at all"; the Shallows is between the two.
+   */
+  veil: number;
 }
 const LOOKS: Record<2 | 3 | 4, Look> = {
-  2: { deckY: -1500, haze: 0.1, puffs: 140, wisps: 20, size: 0.7, buffet: 0.005, ceiling: 0, glow: 1.05, tint: "pale" },
-  3: { deckY: -300, haze: 0.18, puffs: 480, wisps: 70, size: 1, buffet: 0.012, ceiling: 0, glow: 1, tint: "own" },
-  4: { deckY: -120, haze: 0.45, puffs: 560, wisps: 120, size: 1.25, buffet: 0.022, ceiling: 0.9, glow: 0.78, tint: "dark" },
+  2: { deckY: -1500, haze: 0.1, puffs: 560, wisps: 40, size: 1, buffet: 0.005, ceiling: 0, glow: 1.05, tint: "pale", drop: 700, veil: 0 },
+  3: { deckY: -300, haze: 0.18, puffs: 480, wisps: 70, size: 1, buffet: 0.012, ceiling: 0, glow: 1, tint: "own", drop: 0, veil: 0.45 },
+  4: { deckY: -120, haze: 0.45, puffs: 560, wisps: 120, size: 1.25, buffet: 0.022, ceiling: 0.9, glow: 0.78, tint: "dark", drop: 0, veil: 0.88 },
 };
 /**
  * Real seconds the dive and the climb out take at most (the skim fills the rest). The climb is the shorter: most of
@@ -45,6 +59,10 @@ const LOOKS: Record<2 | 3 | 4, Look> = {
  * didn't fit in it, and the ship climbed out almost as soon as she reached the deck).
  */
 const DIVE_S = 25, CLIMB_S = 8;
+/** Where the streamers start, in the Shallows: this far below and above the ship's level (a look's `drop` lowers them), about this far ahead. */
+const PUFFS_LOW = -260, PUFFS_HIGH = 160, PUFFS_AHEAD = 4350;
+/** The same for the wisps by the canopy. */
+const WISPS_LOW = -20, WISPS_HIGH = 40, WISPS_AHEAD = 800;
 const DIVE_SHARE = 0.25, CLIMB_SHARE = 0.12;
 
 const smooth = (a: number, b: number, x: number) => {
@@ -216,8 +234,8 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   emitter.parent = root;
   puffs.emitter = emitter as unknown as B.AbstractMesh;
   puffs.isLocal = false;
-  puffs.minEmitBox = new B.Vector3(-2600, -260, 3500);
-  puffs.maxEmitBox = new B.Vector3(2600, 160, 5200);
+  puffs.minEmitBox = new B.Vector3(-2600, PUFFS_LOW, 3500);
+  puffs.maxEmitBox = new B.Vector3(2600, PUFFS_HIGH, 5200);
   puffs.direction1 = new B.Vector3(-0.04, 0, -1);
   puffs.direction2 = new B.Vector3(0.04, 0.01, -1);
   puffs.minEmitPower = 2600;
@@ -233,8 +251,8 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   wisps.particleTexture = puffs.particleTexture;
   wisps.blendMode = B.ParticleSystem.BLENDMODE_STANDARD;
   wisps.emitter = emitter as unknown as B.AbstractMesh;
-  wisps.minEmitBox = new B.Vector3(-90, -20, 700);
-  wisps.maxEmitBox = new B.Vector3(90, 40, 900);
+  wisps.minEmitBox = new B.Vector3(-90, WISPS_LOW, 700);
+  wisps.maxEmitBox = new B.Vector3(90, WISPS_HIGH, 900);
   wisps.direction1 = new B.Vector3(-0.02, 0, -1);
   wisps.direction2 = new B.Vector3(0.02, 0, -1);
   wisps.minEmitPower = 900;
@@ -259,8 +277,30 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   ceiling.material = ceilingMat;
   ceiling.setEnabled(false);
 
+  // The gas the ship is in: a shell round it in the haze's colour, over everything outside (a look's `veil`). The
+  // streamers are drawn after it, so they come out of the murk. Drawn after the haze and the overcast and before
+  // anything else see-through (the bridge's own), whatever their distances: hence the alpha indices.
+  const veil = B.MeshBuilder.CreateSphere("skimVeil", { diameter: 5000, segments: 16, sideOrientation: B.Mesh.BACKSIDE }, scene);
+  veil.parent = root;
+  veil.isPickable = false;
+  const veilMat = new B.StandardMaterial("skimVeilMat", scene);
+  veilMat.disableLighting = true;
+  veilMat.diffuseColor = B.Color3.Black();
+  veilMat.specularColor = B.Color3.Black();
+  veilMat.disableDepthWrite = true;
+  veilMat.alpha = 0;
+  veil.material = veilMat;
+  veil.setEnabled(false);
+  haze.alphaIndex = 0; ceiling.alphaIndex = 0; veil.alphaIndex = 1;
+  // Babylon draws particles before anything see-through, so the haze, the overcast and the veil were painted over
+  // the streamers and hid them (the Deep showed none at all). They go in a later group, drawn after all of those,
+  // the depth buffer kept so the bridge still stands in front of them.
+  scene.setRenderingAutoClearDepthStencil(1, false);
+  puffs.renderingGroupId = 1;
+  wisps.renderingGroupId = 1;
+
   // Lit by nothing but themselves: keep them out of the glow layer, which would bloom the whole deck.
-  for (const l of scene.effectLayers) if (l instanceof B.GlowLayer) { l.addExcludedMesh(deck); l.addExcludedMesh(haze); l.addExcludedMesh(ceiling); }
+  for (const l of scene.effectLayers) if (l instanceof B.GlowLayer) { l.addExcludedMesh(deck); l.addExcludedMesh(haze); l.addExcludedMesh(ceiling); l.addExcludedMesh(veil); }
 
   let active = false;
   /** When this skim was first seen (ms), for the dive. */
@@ -296,17 +336,29 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
     const [light, dark] = look.tint === "pale" ? [vivid(B.Color3.Lerp(bands[1]!, white, 0.5)), vivid(B.Color3.Lerp(avg, white, 0.35))]
       : look.tint === "dark" ? [vivid(bands[5]!.scale(0.85), 1.4), vivid(B.Color3.Lerp(bands[7]!, bands[3]!, 0.3).scale(0.7), 1.4)]
       : [vivid(B.Color3.Lerp(bands[1]!, white, 0.2)), vivid(B.Color3.Lerp(bands[5]!, avg, 0.2))];
-    const a = look.tint === "dark" ? 0.45 : look.tint === "pale" ? 0.22 : 0.32;
+    const a = look.tint === "dark" ? 0.45 : look.tint === "pale" ? 0.28 : 0.32;
     for (const ps of [puffs, wisps]) {
       ps.color1 = new B.Color4(light.r * 0.8, light.g * 0.8, light.b * 0.8, a);
       ps.color2 = new B.Color4(dark.r * 0.8, dark.g * 0.8, dark.b * 0.8, a * 0.8);
       ps.colorDead = new B.Color4(avg.r, avg.g, avg.b, 0);
     }
     puffs.minSize = 120 * look.size; puffs.maxSize = 560 * look.size;
+    puffs.minEmitBox.y = PUFFS_LOW - look.drop;
+    puffs.maxEmitBox.y = PUFFS_HIGH - look.drop;
+    puffs.direction1.y = look.drop / PUFFS_AHEAD;
+    puffs.direction2.y = look.drop / PUFFS_AHEAD + 0.01;
+    // The wisps by the canopy come up the same line as the streamers, from the horizon. Left at the ship's level in
+    // the Extreme Shallows they were a second source of cloud, above it ("light skim has 2 sources of clouds. lower
+    // it or drop it entirely": the user's, 12 December 2026).
+    const low = (look.drop * WISPS_AHEAD) / PUFFS_AHEAD;
+    wisps.minEmitBox.y = WISPS_LOW - low;
+    wisps.maxEmitBox.y = WISPS_HIGH - low;
+    wisps.direction1.y = wisps.direction2.y = look.drop / PUFFS_AHEAD;
     wisps.minSize = 6 * look.size; wisps.maxSize = 28 * look.size;
     const k = baseGlow * look.glow;
     deckMat.emissiveColor = new B.Color3(k, k, k);
     hazeMat.emissiveColor = look.tint === "dark" ? B.Color3.Lerp(avg, bands[5]!, 0.4) : B.Color3.Lerp(avg, white, look.tint === "pale" ? 0.45 : 0.25);
+    veilMat.emissiveColor = hazeMat.emissiveColor;
     // The overcast: the deck's own clouds again, seen from below, washed towards the giant's paler bands.
     ceiling.setEnabled(look.ceiling > 0);
     if (look.ceiling > 0 && deckTex && !ceilingTex) {
@@ -435,14 +487,26 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
       ceiling.position.y = 450 + 4000 * (1 - into);
       ceilingMat.alpha = look.ceiling * into;
       skyHidden(look.ceiling > 0 && into > 0.7);
+      // The haze ring only with the sky out (the Deep). It lies beyond the sky's sphere, which is what hid it in the
+      // Shallows; with the sky moved out to just short of it (space.ts SKY_REACH), the depth buffer could not tell
+      // the two apart, and the ring flickered through the sky a segment at a time (the user's, 12 December 2026).
+      haze.setEnabled(look.ceiling > 0 && into > 0.7);
       haze.position.y = deck.position.y + 900;
       // Pulled up, level over the cloud tops: the horizon across the middle of the window ahead, whichever
       // bridge it is, the clouds below it and space above.
-      root.rotation.x = pitch * into;
+      // The deck is seen only as far as the sky's sphere reaches (SKY_REACH), so its edge lies below the true horizon,
+      // the more the further down the deck is: the tilt is eased by that much, to put the edge the eye takes for the
+      // horizon there. (In the Extreme Shallows, 1,500 down, the edge was 11 degrees low with the sky at 8,000: below
+      // the panorama bridge's window, and nothing of the giant to see, only cloud. The user's, 12 December 2026.)
+      root.rotation.x = (pitch - Math.asin(Math.min(1, -look.deckY / SKY_REACH))) * into;
       deckMat.alpha = into;
       hazeMat.alpha = look.haze * into;
+      veilMat.alpha = look.veil * into;
+      veil.setEnabled(veilMat.alpha > 0.005);
       // Racing aft: the texture slides under the ship.
-      if (deckTex) deckTex.uOffset = (deckTex.uOffset + dt * 0.35 * into) % 1;
+      // (Aft is the offset falling: rising, the deck ran ahead of the ship, against the streamers, and the giant
+      // looked to be going backwards. The user's, 12 December 2026.)
+      if (deckTex) deckTex.uOffset = (deckTex.uOffset - dt * 0.35 * into + 1) % 1;
       if (ceilingTex && deckTex) ceilingTex.uOffset = (deckTex.uOffset * 1.5) % 1;
       puffs.emitRate = look.puffs * into;
       wisps.emitRate = look.wisps * into;

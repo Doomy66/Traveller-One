@@ -130,7 +130,10 @@ void main() {
   col *= 1.0 - 0.75 * ringShade;
 
   // The air over the face: thin looking straight down, deep towards the limb, lit only where the sun reaches it.
-  float rim = pow(1.0 - max(dot(N, V), 0.0), 2.6);
+  // Kept within 0 to 1: straight down at the middle of the face, rounding takes dot(N, V) a hair over 1, and the
+  // power of a number below 0 is no number at all on the T600 (a black square there, flickering, once bloom had
+  // spread the one bad pixel. The user's, 12 December 2026).
+  float rim = pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 2.6);
   col += airColour * sunC * rim * smoothstep(-0.22, 0.3, nl0) * air.x * 0.5;
   col += base * air.z;
   gl_FragColor = vec4(toScreen(col, air.y), 1.0);
@@ -186,6 +189,9 @@ void main() {
   vec3 tint = pow(texture2D(ringMap, at + vec2(0.0, 0.75)).rgb, vec3(2.2));
   float hide = texture2D(ringMap, at + vec2(0.0, 0.25)).r;
   if (q < 0.0 || q > 1.0) discard;
+  // The rings' two edges fade over a pixel or so. Cut hard, the edge crawled as the giant turned.
+  float soft = max(fwidth(q) * 1.5, 0.0015);
+  float rim = smoothstep(0.0, soft, q) * smoothstep(0.0, soft, 1.0 - q);
   // In the giant's shadow: behind it from the sun, and within its radius of the line through it.
   vec3 d = vPosW - centre;
   float t = dot(d, toSun);
@@ -194,7 +200,7 @@ void main() {
   float sunSide = dot(ringAxis, toSun) * dot(ringAxis, eye - vPosW);
   float face = sunSide > 0.0 ? 1.0 : 0.4;
   // Thinned to nothing close to the eye: there the rings are scattered boulders, not a sheet.
-  float alpha = hide * smoothstep(500.0, 2600.0, distance(eye, vPosW));
+  float alpha = hide * rim * smoothstep(500.0, 2600.0, distance(eye, vPosW));
   gl_FragColor = vec4(toScreen(tint * sunColour * 1.6 * (0.04 + 0.96 * lit) * face, shape.z), alpha);
 }`;
 

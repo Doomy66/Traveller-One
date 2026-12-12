@@ -166,6 +166,170 @@ function tuckRuff(c: B.AssetContainer): void {
   }
 }
 
+/**
+ * A lion's mane closed at the back of his right shoulder (12 December 2026, the user's: "the rear right of his hair
+ * doesn't meet up with his body ... you can see through it"). The model's mane hangs to 0.2 below the head joint all
+ * round, but for a notch on that side, 0.15 wide and reaching up to 0.02 below the joint: from behind his right
+ * shoulder the eye went up through it into the hollow head, to the inside of the face. The notch is found on the
+ * mane's lower rim (the longest open edge of the model: the stretch round its highest point, down to the mane's own
+ * depth either side) and filled with a panel between its two sides, and over that the mane of his other side, mirrored.
+ * Done once, on the loaded model every lion shares.
+ */
+function closeMane(c: B.AssetContainer): void {
+  const LEVEL = -0.2;
+  for (const m of c.meshes) {
+    const pos = m.getVerticesData(B.VertexBuffer.PositionKind), idx = m.getIndices();
+    if (!pos || !idx || !(m instanceof B.Mesh)) continue;
+    // The same point is several vertices where the texture is cut: one id for each place.
+    const ids = new Map<string, number>(), vid: number[] = [], first: number[] = [];
+    for (let i = 0; i < pos.length / 3; i++) {
+      const k = `${Math.round(pos[i * 3]! * 2000)},${Math.round(pos[i * 3 + 1]! * 2000)},${Math.round(pos[i * 3 + 2]! * 2000)}`;
+      let id = ids.get(k);
+      if (id === undefined) { id = ids.size; ids.set(k, id); first.push(i); }
+      vid.push(id);
+    }
+    const at = (id: number) => new B.Vector3(pos[first[id]! * 3]!, pos[first[id]! * 3 + 1]!, pos[first[id]! * 3 + 2]!);
+    // Open edges: used by one triangle only. Each kept the way its triangle runs, so they chain into loops.
+    const uses = new Map<string, number>();
+    const edge = (a: number, b: number) => (a < b ? `${a}_${b}` : `${b}_${a}`);
+    const sides = (f: (a: number, b: number) => void) => {
+      for (let t = 0; t < idx.length; t += 3) for (let e = 0; e < 3; e++) {
+        const a = vid[idx[t + e]!]!, b = vid[idx[t + ((e + 1) % 3)]!]!;
+        if (a !== b) f(a, b);
+      }
+    };
+    sides((a, b) => uses.set(edge(a, b), (uses.get(edge(a, b)) ?? 0) + 1));
+    const next = new Map<number, number>();
+    sides((a, b) => { if (uses.get(edge(a, b)) === 1) next.set(a, b); });
+    // The rim: the open loop that reaches furthest across.
+    let rim: number[] = [], span = 0;
+    const seen = new Set<number>();
+    for (const start of next.keys()) {
+      if (seen.has(start)) continue;
+      const loop: number[] = [];
+      for (let v: number | undefined = start; v !== undefined && !seen.has(v); v = next.get(v)) { seen.add(v); loop.push(v); }
+      const lo = new B.Vector3(Infinity, Infinity, Infinity), hi = lo.scale(-1);
+      for (const v of loop) { lo.minimizeInPlace(at(v)); hi.maximizeInPlace(at(v)); }
+      const s = hi.subtract(lo).length();
+      if (s > span) { span = s; rim = loop; }
+    }
+    if (rim.length < 12) continue;
+    // The notch: from the rim's highest point, each way down to the mane's own depth.
+    const y = (k: number) => at(rim[((k % rim.length) + rim.length) % rim.length]!).y;
+    let top = 0;
+    for (let k = 1; k < rim.length; k++) if (y(k) > y(top)) top = k;
+    if (y(top) < LEVEL + 0.05) continue;
+    const chain = (step: number) => {
+      const out = [rim[top]!];
+      for (let k = top + step, n = 0; n < rim.length / 2 && y(k - step) > LEVEL; k += step, n++) out.push(rim[((k % rim.length) + rim.length) % rim.length]!);
+      return out;
+    };
+    const a = chain(1), b = chain(-1);
+    // Zipped together from the top down, a triangle to whichever side's next point is the higher.
+    const tris: number[] = [];
+    for (let i = 0, j = 0; i < a.length - 1 || j < b.length - 1;) {
+      const stepA = j >= b.length - 1 || (i < a.length - 1 && at(a[i + 1]!).y >= at(b[j + 1]!).y);
+      const p = a[i]!, q = b[j]!, r = stepA ? a[++i]! : b[++j]!;
+      if (p !== q && p !== r && q !== r) tris.push(p, q, r);
+    }
+    if (!tris.length) continue;
+    // Its colours: the mane's at the same place on his other side, where it is whole (the vertex nearest each point's
+    // mirror image). The notch's own edge is the edge of the texture too, and plain brown.
+    const donor = (id: number) => {
+      const p = at(id);
+      let best = 0, least = Infinity;
+      for (let i = 0; i < pos.length / 3; i++) {
+        const d = (pos[i * 3]! + p.x) ** 2 + (pos[i * 3 + 1]! - p.y) ** 2 + (pos[i * 3 + 2]! - p.z) ** 2;
+        if (d < least) { least = d; best = i; }
+      }
+      return best;
+    };
+    // Which way round the model's triangles run, by its own normals; the panel's face outwards, from the head's middle.
+    const nor = m.getVerticesData(B.VertexBuffer.NormalKind);
+    let turn = 0;
+    if (nor) for (let t = 0; t < idx.length; t += 3) {
+      const [i0, i1, i2] = [idx[t]!, idx[t + 1]!, idx[t + 2]!];
+      const p0 = new B.Vector3(pos[i0 * 3]!, pos[i0 * 3 + 1]!, pos[i0 * 3 + 2]!), p1 = new B.Vector3(pos[i1 * 3]!, pos[i1 * 3 + 1]!, pos[i1 * 3 + 2]!), p2 = new B.Vector3(pos[i2 * 3]!, pos[i2 * 3 + 1]!, pos[i2 * 3 + 2]!);
+      turn += B.Vector3.Dot(B.Vector3.Cross(p1.subtract(p0), p2.subtract(p0)), new B.Vector3(nor[i0 * 3]!, nor[i0 * 3 + 1]!, nor[i0 * 3 + 2]!));
+    }
+    const middle = m.getBoundingInfo().boundingBox.center;
+    const used = [...new Set(tris)], slot = new Map(used.map((id, k) => [id, pos.length / 3 + k] as const));
+    const normals = new Map(used.map((id) => [id, new B.Vector3()] as const));
+    const added: number[] = [];
+    for (let t = 0; t < tris.length; t += 3) {
+      const [p, q, r] = [tris[t]!, tris[t + 1]!, tris[t + 2]!];
+      const n = B.Vector3.Cross(at(q).subtract(at(p)), at(r).subtract(at(p)));
+      const out = B.Vector3.Dot(n, at(p).subtract(middle)) >= 0;
+      for (const v of [p, q, r]) normals.get(v)!.addInPlace(out ? n : n.scale(-1));
+      // Outward by the model's own winding (turn's sign).
+      const asIs = out === turn >= 0;
+      added.push(slot.get(p)!, slot.get(asIs ? q : r)!, slot.get(asIs ? r : q)!);
+    }
+    // Over the panel, the mane itself: his other side's, where it is whole, mirrored into the notch (every triangle
+    // there whose mirror image falls in the notch seen from the side, or within 0.02 of it), a hair smaller so its
+    // edges lie under the mane round the notch. The panel stays beneath, to close what the two sides' differences leave.
+    const outline = [...b].reverse().concat(a.slice(1)).map((v) => at(v)).map((p) => [p.z, p.y] as const);
+    const inNotch = (z: number, yy: number) => {
+      let inside = false, near = Infinity;
+      for (let k = 0, j = outline.length - 1; k < outline.length; j = k++) {
+        const [z1, y1] = outline[k]!, [z2, y2] = outline[j]!;
+        if ((y1 > yy) !== (y2 > yy) && z < ((z2 - z1) * (yy - y1)) / (y2 - y1) + z1) inside = !inside;
+        const len = (z2 - z1) ** 2 + (y2 - y1) ** 2, u = len ? Math.max(0, Math.min(1, ((z - z1) * (z2 - z1) + (yy - y1) * (y2 - y1)) / len)) : 0;
+        near = Math.min(near, Math.hypot(z - z1 - u * (z2 - z1), yy - y1 - u * (y2 - y1)));
+      }
+      return inside || near < 0.02;
+    };
+    // The mane's middle is not the model's (the head is modelled a little to one side): half way between its two
+    // flanks, at the notch's top, where both are whole.
+    const zs = outline.map((o) => o[0]), topY = at(rim[top]!).y;
+    let left = Infinity, right = -Infinity;
+    for (let i = 0; i < pos.length / 3; i++) {
+      if (Math.abs(pos[i * 3 + 1]! - topY) > 0.03 || pos[i * 3 + 2]! < Math.min(...zs) || pos[i * 3 + 2]! > Math.max(...zs)) continue;
+      left = Math.min(left, pos[i * 3]!);
+      right = Math.max(right, pos[i * 3]!);
+    }
+    const mid = (left + right) / 2;
+    const side = Math.sign(at(rim[top]!).x - mid) || -1; // the notch's side: the other is mirrored into it
+    const copies = new Map<number, number>(), mirrored: number[] = [];
+    const count = pos.length / 3 + used.length;
+    for (let t = 0; t < idx.length; t += 3) {
+      const tri = [idx[t]!, idx[t + 1]!, idx[t + 2]!];
+      if (tri.some((i) => (pos[i * 3]! - mid) * side > -0.03)) continue;
+      if (!inNotch(tri.reduce((s, i) => s + pos[i * 3 + 2]!, 0) / 3, tri.reduce((s, i) => s + pos[i * 3 + 1]!, 0) / 3)) continue;
+      for (const i of tri) if (!copies.has(i)) copies.set(i, count + copies.size);
+      mirrored.push(copies.get(tri[0]!)!, copies.get(tri[2]!)!, copies.get(tri[1]!)!);
+    }
+    const TUCK = 0.985, PANEL = 0.94;
+    // Each kind of vertex data, the new points' taken from their donors; their places and normals their own.
+    // (All read before any is set: once one kind is longer, the others are read to its length, past their ends.)
+    const kinds = m.getVerticesDataKinds().map((kind) => ({ kind, data: Array.from(m.getVerticesData(kind)!), size: m.getVertexBuffer(kind)!.getSize() }));
+    for (const { kind, data, size } of kinds) {
+      const all = data.slice();
+      for (const id of used) {
+        const from = donor(id);
+        // Its normal: the panel's own and the other side's, mirrored, in equal parts, so it is lit as the mane there is.
+        // (Drawn in a little, to lie under the mirrored mane.)
+        const own = kind === B.VertexBuffer.PositionKind ? new B.Vector3(mid + (at(id).x - mid) * PANEL, at(id).y, at(id).z * PANEL)
+          : kind === B.VertexBuffer.NormalKind ? normals.get(id)!.normalize().add(new B.Vector3(-data[from * 3]!, data[from * 3 + 1]!, data[from * 3 + 2]!)).normalize()
+          : null;
+        if (own) all.push(own.x, own.y, own.z);
+        else for (let k = 0; k < size; k++) all.push(data[from * size + k]!);
+      }
+      for (const i of copies.keys()) {
+        for (let k = 0; k < size; k++) all.push(data[i * size + k]!);
+        // Mirrored: its place and its normal (and a tangent, whose handedness turns with it).
+        const o = all.length - size;
+        if (kind === B.VertexBuffer.PositionKind) { all[o] = mid + (mid - all[o]!) * TUCK; all[o + 2] = all[o + 2]! * TUCK; }
+        else if (kind === B.VertexBuffer.NormalKind) all[o] = -all[o]!;
+        else if (kind === B.VertexBuffer.TangentKind) { all[o] = -all[o]!; all[o + 3] = -all[o + 3]!; }
+      }
+      m.setVerticesData(kind, all);
+    }
+    m.setIndices([...idx, ...added, ...mirrored]);
+    m.refreshBoundingInfo();
+  }
+}
+
 /** Which part of the body a vertex is, by the bone that moves it most. */
 function partOf(bone: string): "skin" | "boots" | "uniform" {
   if (/^(Head|neck_01)$/.test(bone) || /hand|thumb|index|middle|ring|pinky/.test(bone)) return "skin";
@@ -221,7 +385,7 @@ export class Figures {
     if (!h) {
       h = B.LoadAssetContainerAsync(DIR + HEADS[kind].file, this.scene).then((c) => {
         if (kind === "lioness") slimNeck(c);
-        if (kind === "lion") tuckRuff(c);
+        if (kind === "lion") { closeMane(c); tuckRuff(c); }
         return c;
       });
       this.heads.set(kind, h);
@@ -331,6 +495,11 @@ export class Figures {
     root.name = name;
     const bones = new Map(root.getDescendants(false).map((n) => [n.name, n as B.TransformNode]));
     const skeleton = inst.skeletons[0]!;
+    // The bones go to the GPU as plain values, not as a texture rewritten every frame, and from the start: a mesh
+    // drawn before this is set keeps looking for the texture and comes out as rubbish (an Aslan's body did, its head
+    // being fetched while the body was already on screen). On the T600 the texture went with frames held for two
+    // seconds at a time once the crew moved (three runs of four, 12 December 2026); with plain values, none.
+    skeleton.useTextureToStoreBoneMatrices = false;
     const meshes: B.AbstractMesh[] = [];
     const hairColour = B.Color3.FromHexString(look.hairColour).toLinearSpace();
     let texKey = "";

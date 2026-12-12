@@ -313,6 +313,13 @@ export const BODY_BEARING = Math.atan2(BODY_AT.x, BODY_AT.z);
  * biggest gas giant's surface stays well clear of the ship and the highport.
  */
 const WORLD_GAIN = 1.8, LARGEST_WORLD = 2.5;
+/**
+ * How far out the sky's sphere is, and so how far anything outside can be seen: beyond the far side of the largest
+ * giant's rings, about 12,500 (at 8,000 it cut them off along a line that flickered: the user's, 12 December 2026),
+ * with room between the two for the depth buffer to tell them apart (it resolves about 250 units that far out).
+ * The skim (skim.ts) reckons with it: its cloud deck is seen only this far.
+ */
+export const SKY_REACH = 14500;
 /** How far a giant's pole leans towards the ship, radians (buildPlanet, turn). */
 const GIANT_LEAN = (22 * Math.PI) / 180;
 /** Coming in to land: the eye, and how close the world's surface comes (scene units) before the ground takes over. */
@@ -381,7 +388,7 @@ function buildSky(scene: B.Scene, sunDir: B.Vector3): { mesh: B.Mesh; paint(seed
   const { texture: tex, paint } = bakedSky(scene, 4096, 2048);
   paint("start", []);
 
-  const sky = B.MeshBuilder.CreateSphere("sky", { diameter: 16000, segments: 32, sideOrientation: B.Mesh.BACKSIDE }, scene);
+  const sky = B.MeshBuilder.CreateSphere("sky", { diameter: SKY_REACH * 2, segments: 32, sideOrientation: B.Mesh.BACKSIDE }, scene);
   const mat = new B.StandardMaterial("skyMat", scene);
   // StandardMaterial adds emissiveColor to the texture, so brighten with level instead.
   tex.level = 1.6;
@@ -472,8 +479,10 @@ function buildPlanet(scene: B.Scene): {
   atmo.material = am;
   atmo.isPickable = false;
   atmo.alphaIndex = 2;
-  // A giant's rings: a disc in the plane of its equator, turning with it; its inside is cut away by the shader.
-  const rings = B.MeshBuilder.CreateDisc("rings", { radius: 1, tessellation: 128 }, scene);
+  // A giant's rings: a disc in the plane of its equator, turning with it; its inside is cut away by the shader, and
+  // its outside too, at 1: the disc is a little larger, so the rings' rim is the shader's true circle and not the
+  // disc's 128 straight sides, which turned with the giant and made the rim flicker (the user's, 12 December 2026).
+  const rings = B.MeshBuilder.CreateDisc("rings", { radius: 1.02, tessellation: 128 }, scene);
   rings.rotation.x = Math.PI / 2;
   rings.parent = planet;
   const rm = ringMaterial(scene);

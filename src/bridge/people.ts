@@ -1,134 +1,25 @@
 import * as B from "@babylonjs/core";
-import { Figures, type Figure } from "../shared/figure";
+import { Figures, HEADS, type Figure } from "../shared/figure";
 import { lookOf, personKey, seatsFor, type Person, type SeatId } from "../shared/looks";
+import { buildRig, PELVIS_AT, type Rig } from "./crewpose";
+import { makeMotion } from "./crewmotion";
 
 /**
  * The crew at their consoles: each crew member as a figure (shared/figure.ts)
  * with their own look (shared/looks.ts), in the chair of the station their
  * post works. A chair whose post nobody holds stays empty. When the crew
  * change (hired, let go, given another post), only the chairs that changed
- * are rebuilt.
+ * are rebuilt. They move as they sit (crewmotion.ts), between poses worked out for each of them (crewpose.ts).
  */
-
-/** Where the hips should be in chair space: on the seat cushion, against the back. */
-const PELVIS_AT = new B.Vector3(0, 0.62, -0.06);
-
-/**
- * Where the wrists rest, in chair space (x for the right hand, mirrored for the left):
- * on the near edge of the console's desk, the fingers on its panel. Every chair stands
- * the same distance from its console, so one place serves them all.
- */
-const WRIST_AT = new B.Vector3(0.17, 0.87, 0.29);
-/** Which way the desk's top runs away from the sitter, in chair space: the hands lie along it. */
-const DESK_SLOPE = new B.Vector3(0, Math.sin(0.32), Math.cos(0.32));
-/** Straight into the desk's top, in chair space: the way the palms face. */
-const INTO_DESK = new B.Vector3(0, -Math.cos(0.32), Math.sin(0.32));
-/** How far each finger stays curled, of the way from open (0) to gripping the wheel (1): a hand at rest on a panel, not laid flat. */
-const CURL = { thumb: 0.3, index: 0.3, middle: 0.4, ring: 0.5, pinky: 0.58 };
-/** Which way the elbows point, in chair space: down, out and a little back. */
-const ELBOW_TO = new B.Vector3(0.45, -1, -0.35);
-
-/** Turn a bone about its own joint by the least turn that takes the direction `from` to `to` (both in the world). */
-function swing(bone: B.TransformNode, from: B.Vector3, to: B.Vector3): void {
-  const f = from.normalizeToNew(), t = to.normalizeToNew();
-  const axis = B.Vector3.Cross(f, t);
-  const sin = axis.length();
-  if (sin < 1e-6) return;
-  const angle = Math.atan2(sin, B.Vector3.Dot(f, t));
-  axis.scaleInPlace(1 / sin);
-  // Whichever sense takes `from` to `to`.
-  let turn = B.Matrix.RotationAxis(axis, angle);
-  if (B.Vector3.Dot(B.Vector3.TransformNormal(f, turn), t) < 0.999) turn = B.Matrix.RotationAxis(axis, -angle);
-  // The bone's place in the world, turned, and back into its parent's frame. (Not rotate() in
-  // world space: the figure's root is mirrored, which turns that the wrong way.)
-  const parent = (bone.parent as B.TransformNode).getWorldMatrix();
-  const local = bone.computeWorldMatrix(true).multiply(turn).multiply(parent.clone().invert());
-  const q = new B.Quaternion();
-  local.decompose(undefined, q, undefined);
-  bone.rotationQuaternion = q;
-}
-
-/** Bend an arm (shoulder, elbow, wrist) so the wrist is at `target`, or as near as the arm reaches, the elbow towards `pole`. */
-function reach(upper: B.TransformNode, lower: B.TransformNode, hand: B.TransformNode, target: B.Vector3, pole: B.Vector3): void {
-  const fresh = () => { for (const n of [upper, lower, hand]) n.computeWorldMatrix(true); };
-  fresh();
-  const s = upper.getAbsolutePosition().clone(), e = lower.getAbsolutePosition().clone(), h = hand.getAbsolutePosition().clone();
-  const a = B.Vector3.Distance(s, e), b = B.Vector3.Distance(e, h);
-  const to = target.subtract(s);
-  const d = Math.min(to.length(), (a + b) * 0.99);
-  const dir = to.normalizeToNew();
-  // The elbow: on the circle where the two arm lengths meet, on the pole's side.
-  const along = (a * a + d * d - b * b) / (2 * d);
-  const out = Math.sqrt(Math.max(0, a * a - along * along));
-  const side = pole.subtract(dir.scale(B.Vector3.Dot(pole, dir))).normalize();
-  const elbow = s.add(dir.scale(along)).add(side.scale(out));
-  const wrist = s.add(dir.scale(d));
-  swing(upper, e.subtract(s), elbow.subtract(s));
-  fresh();
-  swing(lower, hand.getAbsolutePosition().subtract(lower.getAbsolutePosition()), wrist.subtract(lower.getAbsolutePosition()));
-  fresh();
-}
-
-/** The seated pose with the hands brought down from the wheel onto the console: open, palms down, working its screen. */
-function handsOnConsole(bones: Map<string, B.TransformNode>, root: B.TransformNode, rest: Map<string, B.Quaternion>): void {
-  for (const n of [root, ...root.getDescendants(false)]) (n as B.TransformNode).computeWorldMatrix?.(true);
-  // Not yet in the chair: the figure's frame is the chair's, but for where its hips are.
-  const hips = bones.get("pelvis")!.getAbsolutePosition().clone();
-  for (const side of ["l", "r"]) {
-    const upper = bones.get(`upperarm_${side}`), lower = bones.get(`lowerarm_${side}`), hand = bones.get(`hand_${side}`);
-    if (!upper || !lower || !hand) continue;
-    const x = Math.sign(upper.getAbsolutePosition().x - hips.x) || 1;
-    const at = (v: B.Vector3) => new B.Vector3(v.x * x, v.y, v.z);
-    // The right hand a little further up the panel than the left.
-    const wrist = at(WRIST_AT).add(DESK_SLOPE.scale(side === "r" ? 0.03 : -0.01)).add(INTO_DESK.scale(-0.012));
-    reach(upper, lower, hand, hips.add(wrist.subtract(PELVIS_AT)), at(ELBOW_TO));
-    // Where a bone of this hand is, with the hand as it now lies.
-    const at3 = (name: string): B.Vector3 | null => {
-      const b = bones.get(`${name}_${side}`);
-      if (!b) return null;
-      const chain: B.Node[] = [];
-      for (let n: B.Node | null = b; n; n = n.parent) {
-        chain.unshift(n);
-        if (n === hand) break;
-      }
-      for (const n of chain) (n as B.TransformNode).computeWorldMatrix(true);
-      return b.getAbsolutePosition().clone();
-    };
-    // Which way the palm faces: the face the gripping fingers curl towards.
-    const palm = (): B.Vector3 | null => {
-      const w = hand.getAbsolutePosition(), first = at3("index_01"), last = at3("pinky_01"), k = at3("middle_01"), tip = at3("middle_03");
-      if (!first || !last || !k || !tip) return null;
-      const n = B.Vector3.Cross(first.subtract(w), last.subtract(w)).normalize();
-      return B.Vector3.Dot(n, tip.subtract(k)) < 0 ? n.scale(-1) : n;
-    };
-    // The hand laid along the desk, the fingers a little inwards, not gripping upwards.
-    const along = new B.Vector3((side === "l" ? -0.45 : -0.25) * x, DESK_SLOPE.y, DESK_SLOPE.z).normalize();
-    const across = (v: B.Vector3) => v.subtract(along.scale(B.Vector3.Dot(v, along)));
-    const knuckle = at3("middle_01");
-    if (knuckle) swing(hand, knuckle.subtract(hand.getAbsolutePosition()), along);
-    // Then rolled about its own line so the palm is down.
-    const down = across(INTO_DESK);
-    let face = palm();
-    if (face && B.Vector3.Dot(across(face).normalize(), down.normalizeToNew()) < -0.99) {
-      // Facing straight up there is no least turn: a quarter turn first.
-      swing(hand, across(face), B.Vector3.Cross(along, face));
-      face = palm();
-    }
-    if (face) swing(hand, across(face), down);
-    // And loosened: each finger part of the way back from its grip to open, the left hand a little more closed.
-    for (const [f, curl] of Object.entries(CURL)) {
-      for (const j of ["01", "02", "03"]) {
-        const b = bones.get(`${f}_${j}_${side}`), q = rest.get(`${f}_${j}_${side}`);
-        if (b?.rotationQuaternion && q) b.rotationQuaternion = B.Quaternion.Slerp(q, b.rotationQuaternion, curl + (side === "l" ? 0.1 : 0));
-      }
-    }
-  }
-}
 
 /** The most a chair turns to face someone (radians): a quarter turn, sideways on to the console, its knees clear of it. */
 const TALK_TURN = 1.6;
 /** How long a chair takes to turn round, and back (ms). */
-const TALK_SWING = 900;
+const TALK_SWING = 1100;
+/** Before the chair moves, the head turns and the hands come off the console (ms). */
+const TALK_LEAD = 550;
+/** The one spoken to turns their chair part of the way, a moment later: this share of the way, no further than this (radians), this long after (ms). */
+const HEAR_SHARE = 0.55, HEAR_TURN = 0.7, HEAR_LAG = 450;
 
 /** Smooth in and out, 0 to 1. */
 const ease = (x: number) => x * x * (3 - 2 * x);
@@ -149,15 +40,36 @@ export interface People {
   chatter(busy: (id: SeatId) => boolean): void;
 }
 
-export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: SeatId }[], still = true): People {
+/** A number from 0 to 1 out of a name, the same each time: how one person differs from the next. */
+function chance(key: string, salt: number): number {
+  let h = 2166136261 ^ salt;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 10007) / 10007;
+}
+
+/**
+ * `still`: the figures fixed in their working pose and never moving, as they were before 12 December 2026 (developing:
+ * to measure against).
+ */
+export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: SeatId }[], still = false): People {
   const figures = new Figures(scene);
   const seated = new Map<SeatId, { key: string; fig: Figure; seat: B.TransformNode }>();
+  const motion = makeMotion<SeatId>();
   let visible = true;
   let queue = Promise.resolve();
+  let busyNow: (id: SeatId) => boolean = () => false;
 
   const seat = async (chair: B.AbstractMesh, id: SeatId, p: Person, n: number) => {
-    // Still: held in the seated pose, which is fixed into the meshes (figure.ts).
-    const fig = await figures.build(lookOf(p), `crew-${id}`, "Driving_Loop", n * 37, still, handsOnConsole);
+    // Their poses are worked out on the bones as the figure is built (crewpose.ts), and it is left with its hands on
+    // the console. Still: fixed there, in the meshes themselves (figure.ts).
+    const look = lookOf(p), key = personKey(p);
+    const made: { rig: Rig | null } = { rig: null };
+    const fig = await figures.build(look, `crew-${id}`, "Driving_Loop", n * 37, still, (bones, root, rest) => {
+      made.rig = buildRig(bones, root, rest, {
+        folded: chance(key, 1) < 0.4, over: chance(key, 2) < 0.5 ? "l" : "r", vary: chance(key, 3) * 2 - 1,
+        headOnNeck: !!look.head && HEADS[look.head].bone !== "Head",
+      });
+    });
     const holder = new B.TransformNode(`crewSeat-${id}`, scene);
     holder.parent = chair;
     fig.root.parent = holder;
@@ -167,29 +79,64 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
     const inChair = B.Vector3.TransformCoordinates(pelvis, chair.getWorldMatrix().clone().invert());
     holder.position.addInPlace(PELVIS_AT.subtract(inChair));
     holder.setEnabled(visible);
-    // Held still in the seated pose: animating five skinned figures every frame cost frame rate.
+    // The seated animation is not played: it only set the pose the others are worked from.
     fig.pose.pause();
+    if (!still && made.rig) {
+      // Bent to its bones by the GPU, a mesh is still judged in or out of view by where it stood unbent: measured as
+      // it sits, with room to move.
+      for (const m of fig.meshes) {
+        if (!(m instanceof B.Mesh) || !m.skeleton) continue;
+        m.refreshBoundingInfo(true);
+        m.getBoundingInfo().scale(1.5);
+      }
+      motion.add(id, made.rig, chair, busyNow(id));
+    }
     return { fig, seat: holder };
   };
 
-  // A talk: whose chair turns, from where (its own yaw), by how much, when it began, and how long it holds there.
-  let talk: { id: SeatId; with: SeatId; chair: B.AbstractMesh; base: number; turn: number; start: number; hold: number } | null = null;
+  // A talk: whose chair turns, from where (its own yaw), by how much, when it began, and how long it holds there; and
+  // the chair of the one spoken to, which turns part of the way.
+  let talk: { id: SeatId; with: SeatId; chair: B.AbstractMesh; base: number; turn: number; start: number; hold: number;
+    other: { chair: B.AbstractMesh; base: number; turn: number } } | null = null;
+  // The figures' own movement, every frame they are in view.
+  scene.onBeforeRenderObservable.add(() => {
+    if (!visible || still) return;
+    const now = performance.now();
+    motion.update(now, busyNow, talk ? { a: talk.id, b: talk.with, on: now - talk.start < TALK_LEAD + TALK_SWING + talk.hold } : null);
+  });
+  /** One turns to another: the turn there, the short way round and no further than the console allows; the other part of the way back. */
+  const begin = (id: SeatId, withId: SeatId, hold = 3_500 + Math.random() * 5_500): boolean => {
+    const chair = chairOf(id), to = chairOf(withId);
+    if (!chair || !to || talk) return false;
+    // The sitter faces +z in chair space: a yaw of y faces (sin y, cos y).
+    const d = to.getAbsolutePosition().subtract(chair.getAbsolutePosition()), base = chair.rotation.y, ob = to.rotation.y;
+    const short = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+    const turn = Math.max(-TALK_TURN, Math.min(TALK_TURN, short(Math.atan2(d.x, d.z) - base)));
+    const ot = Math.max(-HEAR_TURN, Math.min(HEAR_TURN, short(Math.atan2(-d.x, -d.z) - ob) * HEAR_SHARE));
+    talk = { id, with: withId, chair, base, turn, start: performance.now(), hold, other: { chair: to, base: ob, turn: ot } };
+    return true;
+  };
+  if (import.meta.env.DEV) (window as unknown as { __crew: unknown }).__crew = { hold: motion.hold, ids: () => [...seated.keys()], talk: begin };
   const chairOf = (id: SeatId) => chairs.find((c) => c.id === id)?.chair;
   const gap = () => 15_000 + Math.random() * 35_000;
 
   const api: People = {
     chatter(busy) {
+      busyNow = busy;
       let next = performance.now() + gap();
       scene.onBeforeRenderObservable.add(() => {
         const now = performance.now();
         if (talk) {
-          const t = talk, e = now - t.start;
+          // The chair starts a moment after the talk does: the head turns first (crewmotion.ts).
+          const t = talk, e = now - t.start - TALK_LEAD;
           // Called back to work (or the other is, or has gone): straight back round.
           if (e < TALK_SWING + t.hold && (busy(t.id) || busy(t.with) || !seated.has(t.with))) t.hold = Math.max(0, e - TALK_SWING);
           const back = TALK_SWING + t.hold;
-          const f = e < TALK_SWING ? ease(e / TALK_SWING) : e < back ? 1 : ease(Math.max(0, 1 - (e - back) / TALK_SWING));
-          t.chair.rotation.y = t.base + t.turn * f;
-          if (e >= back + TALK_SWING || !seated.has(t.id)) { t.chair.rotation.y = t.base; talk = null; next = now + gap(); }
+          const at = (x: number) => (x < 0 ? 0 : x < TALK_SWING ? ease(x / TALK_SWING) : x < back ? 1 : ease(Math.max(0, 1 - (x - back) / TALK_SWING)));
+          t.chair.rotation.y = t.base + t.turn * at(e);
+          // The other's chair follows, and is the first to turn back.
+          t.other.chair.rotation.y = t.other.base + t.other.turn * (e < back ? at(e - HEAR_LAG) : at(e));
+          if (e >= back + TALK_SWING || !seated.has(t.id)) { t.chair.rotation.y = t.base; t.other.chair.rotation.y = t.other.base; talk = null; next = now + gap(); }
           return;
         }
         if (now < next || !visible) return;
@@ -206,14 +153,7 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
           .map((x) => ({ ...x, w: 1 / Math.max(0.5, B.Vector3.Distance(x.c.getAbsolutePosition(), at)) }));
         let roll = Math.random() * others.reduce((t, x) => t + x.w, 0);
         const to = others.find((x) => (roll -= x.w) < 0) ?? others.at(-1);
-        if (!to) return;
-        // The sitter faces +z in chair space: a yaw of y faces (sin y, cos y). The turn there, the short way round, and
-        // no further than the console allows.
-        const d = to.c.getAbsolutePosition().subtract(at), base = chair.rotation.y;
-        let turn = Math.atan2(d.x, d.z) - base;
-        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-        turn = Math.max(-TALK_TURN, Math.min(TALK_TURN, turn));
-        talk = { id, with: to.o, chair, base, turn, start: now, hold: 2_500 + Math.random() * 4_000 };
+        if (to) begin(id, to.o);
       });
     },
     meshes: () => [...seated.values()].flatMap((s) => s.fig.meshes),
@@ -233,7 +173,7 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
             const key = p ? `${personKey(p)}|${p.post}` : "";
             const now = seated.get(id);
             if ((now?.key ?? "") === key) continue;
-            if (now) { removed.push(...now.fig.meshes); now.fig.dispose(); now.seat.dispose(); seated.delete(id); }
+            if (now) { removed.push(...now.fig.meshes); motion.remove(id); now.fig.dispose(); now.seat.dispose(); seated.delete(id); }
             if (p) {
               const s = await seat(chair, id, p, n);
               seated.set(id, { key, ...s });
