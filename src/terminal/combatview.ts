@@ -13,11 +13,10 @@
  */
 import { hushCost } from "../shared/combat/game";
 import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, ammoText, defencesText, enemiesOf, boardingView, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
-import { BANDS, BAND_NAME, LOCATION_NAME, type Band, type Location } from "../shared/combat/ships";
+import { BANDS, BAND_KM, BAND_NAME, LOCATION_NAME, type Location } from "../shared/combat/ships";
 import { drawRings, plotRadius } from "./rangeplot";
 
 /** Where in each band a ship is drawn (km): inside it, nearer the near edge. */
-const BAND_KM: Readonly<Record<Band, number>> = { adjacent: 0.4, close: 4, short: 300, medium: 4_500, long: 17_000, veryLong: 36_000, distant: 120_000 };
 
 /** Another ship in the system, from ours (km east and north), drawn faint behind the fight. */
 export interface Bystander { id: string; dx: number; dy: number; label: string }
@@ -67,7 +66,8 @@ function boardStrip(s: CombatState): string {
 }
 
 export function mountCombat(onAct: (id: string) => void, onClose: () => void, traffic: () => Bystander[] = () => [], credits: () => number = () => 0,
-  hushers: () => { pay: string; threat: string } = () => ({ pay: "", threat: "" }), wantedDead: () => string | null = () => null): CombatView {
+  hushers: () => { pay: string; threat: string } = () => ({ pay: "", threat: "" }), wantedDead: () => string | null = () => null,
+  nobodyThere: () => string | null = () => null): CombatView {
   const view = document.createElement("section");
   view.className = "view combat-view";
   const canvas = document.createElement("canvas");
@@ -273,6 +273,8 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
   // A lawful ship that yielded to us: her crew can be paid off or threatened so she doesn't report it (combat/game.ts hushCrew).
   const hushHtml = (s: CombatState) => {
     if (s.training || (s.outcome !== "yielded" && s.outcome !== "taken") || s.by !== "player" || !s.lawful || s.scuttled) return "";
+    const nobody = nobodyThere();
+    if (nobody) return `<p class="m">Nobody aboard her to report it: ${esc(nobody)}.</p>`;
     if (s.hush) return `<p class="m">${s.hush.ok ? "She won't report the attack, though any distress call that got out and any ship that saw still count." : "Her crew will talk."}</p>`;
     const cost = hushCost(s), poor = cost > credits(), who = hushers();
     return `<p>So she doesn't report it, one try, against her captain's 2D+1:</p>

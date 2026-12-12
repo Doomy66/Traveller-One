@@ -92,6 +92,8 @@ export interface Rescue {
   cargoOff?: boolean;
   crewed?: string[];
   stripped?: boolean;
+  /** A wreck salvaged, once (missionplay.ts salvageHer). */
+  salvaged?: boolean;
 }
 
 /** A fault on a crippled ship (house rule): 1D of them, Severity 1D-2 (at least 1), destroyed on a 6 (a yard's work). */

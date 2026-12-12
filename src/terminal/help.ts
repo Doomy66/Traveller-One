@@ -88,8 +88,17 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Warning out on. A naval base also tightens security at its system's starport.</li>
         <li><b>Other ships</b> show on the map. Click one to chase it. A ship that hails you is answered here; a
         fight is played at Sensors.</li>
-        <li><b>Encounters</b> (a distress call, a wreck to salvage) and a court hearing wait at the top of Piloting
-        for your answer. A salvage find says how damaged it is before anyone goes aboard.</li>
+        <li><b>Encounters</b> (a distress call) and a court hearing wait at the top of Piloting for your answer. A
+        derelict, junk or a cargo pod met on the way is put on the sensors a few thousand km off, in tan and labelled
+        "salvage": see Salvage.</li>
+        <li><b>Salvage</b> (Core p156) is done at Sensors, from the find's own panel: stopped within 10,000 km of her,
+        or keeping station on her after an intercept. She says how damaged she is before anyone goes aboard. Salvage
+        her once: 2D on the Salvage table, with a DM for her damage, D3 rolls on 8+, taking 1D hours for each 200 tons
+        of her, plus an hour. Her fuel comes from her own tanks and her cargo from her own hold, no more than they
+        held. A Hazard ends the work and damages us. A 12 on a ship means she can be repaired: crew her home with a
+        prize crew of two and sell her at any starport, or claim her, paid once you dock or land at that system's
+        starport. A 12 on anything else is a claim paid the same way. Leave her, and she's gone from the sensors. A
+        mission's lost ship found a wreck is salvaged the same way, besides taking her cargo off.</li>
         <li><b>Asteroid belts</b> show as dotted rings; click one to go there. A belt's sites, once scanned, are
         marked on it (see Prospecting and mining).</li>
         <li>The find box at the bottom shows another system's map, to look at but not to fly to. On the map, <b>S</b>
@@ -272,7 +281,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>The mission colour:</b> a mission's ships and places show in orange everywhere: on Piloting's and
         Sensors' plots and lists, on Astrogation's map (its systems outlined), and on the bridge HUD, where a goal met
         goes up as "Mission: ...". A mission's target can be told from innocent traffic.</li>
-        <li><b>Search and rescue:</b> fly to the search area (shaded on Piloting) and Search it from Piloting's panel:
+        <li><b>Search and rescue:</b> fly to the search area (shaded on Piloting; arriving, the map zooms in on it) and Search it from Piloting's panel, which fast-forwards the hours it takes:
         each sweep is an Average (8+) Electronics (sensors) check of 1D hours, covering a patch, or two on Effect 4+.
         Another ship may come to search too: a rival, shown in purple and labelled "rival", not in the mission's
         orange. Hailed, she says who she is: a claim-jumper, a company ship with a contract on the lost ship, or a
@@ -286,7 +295,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         keeping station on her after an intercept (no need to close in); further off, her panel offers Intercept her.
         Her crew can be taken aboard (staterooms, low berths, then the hold), her cargo taken off, her damage repaired
         from Engineering, and a prize crew of two put aboard to bring her in once she can move: her cargo comes in with
-        her, so with a small hold that's the way to bring it all. Her crew live 2D+7 days from when she was lost.</li>
+        her, so with a small hold that's the way to bring it all. Found a wreck, she can be salvaged once (see Salvage):
+        what the patron said she carried is taken with Take her cargo and isn't lost to a Hazard. Her crew live 2D+7
+        days from when she was lost.</li>
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her
         on Piloting or Sensors, and attack, board or destroy her as the job asks. Her escort may be bigger than the
         patron said. A cargo, data or a person taken from her is handed over where the patron said, on docking there.
@@ -450,7 +461,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         a merchant decides whether to yield (8+, DM+2) and anyone else whether to surrender (10+), once for each ion hit;
         alongside her, boarding takes only Pilot 6+. When it ends, stand down to see what
         came of it. A pirate destroyed leaves a wreck to strip; one that strikes, or is crippled and her crew surrender, is a prize, paying
-        the bounty on each of her crew and a tenth of her value new for the ship, so taking her pays better. A ship
+        the bounty on each of her crew and a tenth of her value new for the ship, so taking her pays better. She stays on
+        the sensors where the fight ended: pick her at Sensors and, alongside her, salvage her, take her or let her go. A ship
         that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they
         fail to find, and the cash aboard: Cr10,000 of petty cash and Cr1,000 for each of those aboard. The ship's
         account is out of their reach.
@@ -503,7 +515,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       starport of the power (Admin, Law): Cr50,000, paid whether or not it is granted, and the answer in 1D days. A
       letter covers attacks on the enemy's ships in the enemy's space, with the transponder on. The enemy still calls
       it piracy, but a merchant that strikes, or an enemy patrol ship crippled or boarded, can be taken as a prize with
-      two of our crew aboard her. The power's prize court, at its class A or B starports, pays a tenth of her value new,
+      two of our crew aboard her, or looted, from her Sensors panel alongside her. The power's prize court, at its class A or B starports, pays a tenth of her value new,
       and for her cargo.</p>
       <p><b>The courts.</b> An Advocate aboard helps. Sentences are kept to fines and exile; turn off Lenient courts in
       Settings for the book's own, prison and death among them.</p>

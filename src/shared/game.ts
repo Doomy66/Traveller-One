@@ -561,6 +561,9 @@ export interface ShipState {
   marqueAsked?: import("./marque").MarqueAsk;
   marqueTried?: Record<string, string>;
   prizes?: import("./marque").Prize[];
+  /** Finds on the sensors to salvage (encounters.ts Derelict), and salvage claims waiting on the starport. */
+  derelicts?: import("./encounters").Derelict[];
+  claims?: import("./encounters").Claim[];
   /** The ship's name as a pirate (law.ts): where her known attacks put it, -4 (hero-outlaws) to +8, as of a date. */
   pirateName?: { value: number; date: string; /** Known attacks that made it: a name takes two at least. */ count?: number };
   /** The next pay day (imperial date): salaries fall due every four weeks (payroll.ts). */

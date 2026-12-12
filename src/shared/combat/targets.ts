@@ -55,6 +55,16 @@ export function kindTons(kind: ContactKind): number {
   try { return entry ? shipOf(entry.text, entry.name).tons : 200; } catch { return 200; }
 }
 
+/** A kind of craft's tons, hold and tanks (t), and Cr new, by its design (encounters.ts: a derelict's). */
+export function kindStats(kind: ContactKind): { tons: number; hold: number; fuel: number; value: number } {
+  const want = DESIGN_OF[kind].toLowerCase();
+  const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(want)) ?? DESIGNS.find((d) => /free trader/i.test(d.name));
+  try {
+    const s = shipOf(entry!.text, entry!.name);
+    return { tons: s.tons, hold: Math.floor(s.cargoCapacity), fuel: Math.floor(s.fuelCapacity), value: Math.round(s.cost * 1_000_000) };
+  } catch { return { tons: 200, hold: 60, fuel: 40, value: 40_000_000 }; }
+}
+
 /** Kinds that sometimes carry a gun in an empty turret. */
 const MAY_BE_ARMED = new Set<ContactKind>(["Free Trader", "Far Trader", "Subsidised Merchant", "Cargo Hauler", "Safari Ship", "Mining Ship"]);
 

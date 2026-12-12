@@ -18,7 +18,7 @@ import { inspectionBlock } from "../shared/game";
 import { dayOf } from "../shared/universe";
 import { missionText, crimeOf, type Patron } from "../shared/patrons";
 import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
-import { goalsOf, handInOf, missionComplete, reportHere, reportLate, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
+import { goalsOf, handInOf, missionComplete, reportHere, reportLate, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
 import { powerName, prizeCrewFrom } from "../shared/marque";
 import type { CrewMember } from "../shared/crew";
 import { basesAt, BASE_MARK, type Station } from "../shared/bases";
@@ -196,6 +196,9 @@ export function missionViews(c: MissionContext) {
     const s = r.ship, off = besideBlock(g, p, c.herKm?.(p)), btns: string[] = [], out: string[] = [];
     if (!f.dead && r.find !== "bait" && r.crewOff === undefined && !r.stripped) btns.push(`<button type="button" class="small" data-takecrew="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her crew aboard (${s.crew})</button>`);
     if (s.cargo.length && !r.cargoOff) btns.push(`<button type="button" class="small" data-takecargo="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her cargo (${s.cargo.reduce((t, x) => t + x.tons, 0)} t)</button>`);
+    // A wreck: salvaged once, alongside her (missionplay.ts salvageHer; the user's, 12 December 2026).
+    const wreck = wreckOf(p.id, r);
+    if (wreck && !r.salvaged) btns.push(`<button type="button" class="small" data-salvageher="${esc(p.id)}" ${off ? "disabled " : ""}title="${esc(off ?? `She is ${wreck.hurt}`)}">Salvage her</button>`);
     if (!r.crewed && !f.dead && !r.stripped && r.find !== "bait") {
       const why = off ?? fitToMove(r, p.at) ?? (prizeCrewFrom(c.crew) ? null : "Too few crew aboard to spare a prize crew of two");
       btns.push(`<button type="button" class="small" data-crewher="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Put a prize crew aboard</button>`);

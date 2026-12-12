@@ -21,8 +21,9 @@ import { act, actions, run, startCombat, outcomeText, playerOpens, firepowerAt, 
 import { foeOf, type FoeId } from "./foes";
 import { contactShip, mindOf } from "./targets";
 import { randomFrom, seedOfId } from "./random";
-import { wingOf, mountPrice, pirateShip, playerShip, strengthOf, craftShip, crewedShip, type Band, type CombatShip } from "./ships";
+import { wingOf, mountPrice, pirateShip, playerShip, strengthOf, craftShip, crewedShip, BAND_KM, type Band, type CombatShip } from "./ships";
 import { shipName } from "../traffic";
+import { beatenFind, withFind, type PendingEvent } from "../encounters";
 import { cargoTons } from "../trade/market";
 import { runningSoftware } from "../software";
 import { piracyCourt, violenceOf, SEARCH, STOWED_DM } from "../trade/contraband";
@@ -434,14 +435,17 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // Under a letter of marque, a merchant that yielded (or was crippled) can be taken whole as a prize, or looted: the
   // captain's choice, at Piloting (marque.ts). So can an enemy patrol ship crippled or taken by our boarders (the
   // user's word, 2 December 2026: a warship is a prize too, at the same tenth from the prize court).
-  const offer = c.marque && (o === "yielded" || (o === "pirates disabled" && (foe.id === "merchant" || foe.id === "patrol"))) && !ship.event;
+  // Left on the sensors where the fight ended, to be dealt with from Sensors alongside her (encounters.ts beatenFind;
+  // the user's, 12 December 2026: it was an encounter at Piloting).
+  const leave = (ev: PendingEvent, w: CombatShip) => { ship = withFind({ ...g, ship }, beatenFind(g, ev, w, BAND_KM[c.range])).ship; };
+  const offer = c.marque && (o === "yielded" || (o === "pirates disabled" && (foe.id === "merchant" || foe.id === "patrol")));
   if (offer) {
     const value = valueNew(them);
-    ship.event = { id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `Prize: the ${them.type} ${them.name}`,
+    leave({ id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `Prize: the ${them.type} ${them.name}`,
       text: `The ${them.name} ${c.outcome === "taken" ? "is held by our boarders" : "has struck to us"} under ${powers(c.marque!.issuer)} letter. Take her whole as a prize (two of the crew sail her to one of ${powers(c.marque!.issuer)} prize courts), or board her and take what our hold will carry.`,
       prizeOffer: { name: them.name, type: them.type, tons: them.tons, value, condition: Math.max(0, them.hull / them.hullMax), cargo: them.cargo ?? [],
-        purse: them.purse ?? 0, issuer: c.marque!.issuer, enemy: c.marque!.enemy } };
-    lines.push(`The ${them.name} is ours to take as a prize, or to loot (Piloting).`);
+        purse: them.purse ?? 0, issuer: c.marque!.issuer, enemy: c.marque!.enemy } }, them);
+    lines.push(`The ${them.name} is ours to take as a prize, or to loot: at Sensors, alongside her.`);
   }
   // A ship that yielded to us (or was crippled and gave up): we board her and take what our hold will carry, and her safe.
   if (!offer && (o === "yielded" || (o === "pirates disabled" && foe.id === "merchant")) && them.cargo) {
@@ -464,16 +468,17 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     .filter((b) => b.o === "pirates destroyed" || isPrize(b.o)).map((b) => ({ ship: b.ship, prize: isPrize(b.o), struck: b.o === "yielded" }))
     .sort((a, b) => Number(b.prize) - Number(a.prize) || b.ship.tons - a.ship.tons);
   const best = beatenShips[0];
-  if (best && !ship.event) {
+  if (best && !offer) {
     const prize = best.prize, victim = !!c.lawful, w = best.ship;
     const turrets = w.mounts.map((m) => ({ label: m.label, value: mountPrice(m), state: m.state }));
     // A prize: her crew for the bounty, one each, and her value for the captors' share (encounters.ts pirateSalvage).
     const held = prize ? { crew: Math.max(1, w.crew.aboard), value: valueNew(w), condition: Math.max(0, w.hull / w.hullMax) } : {};
-    ship.event = { id: `${g.at}|${c.seed}|pirate`, kind: "salvage", title: prize ? `Prize: the ${w.type} ${w.name}` : `Salvage: the ${w.type} ${w.name}`,
+    leave({ id: `${g.at}|${c.seed}|pirate`, kind: "salvage", title: prize ? `Prize: the ${w.type} ${w.name}` : `Salvage: the ${w.type} ${w.name}`,
       pirate: { prize, ship: `${w.type} ${w.name}`, turrets, ...held, ...(victim ? { victim } : {}) },
       text: prize ? `The ${w.name} ${best.struck ? "has struck: her crew have" : "is crippled and her crew have"} surrendered. Taking her means the bounty on each of her crew, and a tenth of her value when the authorities condemn the ship.`
         : victim ? `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. There's no claim to register for a ship we destroyed ourselves.`
-        : `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` };
+        : `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` }, w);
+    lines.push(prize ? `The ${w.name} is ours to take as a prize: at Sensors, alongside her.` : `The ${w.name}'s wreck is ours to salvage: at Sensors, alongside her.`);
     if (beatenShips.length > 1) lines.push(`Only one can be worked before the authorities arrive: the ${w.name}. The ${beatenShips.slice(1).map((b) => b.ship.name).join(" and the ")} ${beatenShips.length > 2 ? "are" : "is"} left for them.`);
   }
   // The law's own ships beaten: it will send heavier ones (law.ts lawShips).

@@ -11,8 +11,9 @@
  * - distress calls and escape pods: answer (time; usually survivors and a
  *   reward, now and then a trap that breaks off, or a wreck to salvage) or
  *   ignore (a crime the police may hear of);
- * - derelicts, junk and dumped cargo: salvage them (the book's Salvage table,
- *   2D with a DM for the damage, rolled for each find, D3 rolls on 8+) or leave them;
+ * - derelicts, junk and dumped cargo: a contact on the sensors where we met it (Derelict), to close in on and
+ *   salvage from Sensors (the book's Salvage table, 2D with a DM for the damage, rolled for each find, D3 rolls
+ *   on 8+, its fuel and cargo out of her own tanks and hold: salvageFind) or leave be;
  * - collisions with junk or micrometeorites: 1D hull damage;
  * - solar flares, rocks, stations and other ships: logged.
  * Pirates (11, 21, 61) start a fight (combat/game.ts startPirates, passed in by
@@ -31,6 +32,9 @@ import { cargoTons } from "./trade/market";
 import { policeBoard } from "./trade/contraband";
 import { huntersNear, warningOf } from "./law";
 import { PRIZE_SHARE } from "./marque";
+import { kindStats } from "./combat/targets";
+import { atStarport } from "./bases";
+import type { ContactKind } from "./traffic";
 
 function rng(...parts: (string | number)[]): () => number {
   let h = 2166136261;
@@ -224,16 +228,13 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
           text: o.what === "an escape pod" ? "An escape pod's beacon, close by. The law says any ship that hears an SOS must answer it." : "An SOS from a ship in trouble. The law says any ship that hears an SOS must answer it; now and then it's a trap." } } };
         return { state: s, happened: true, at };
       }
-      case "salvage": {
-        const hurt = damaged(id, o.worse);
-        s = { ...s, ship: { ...s.ship, event: { id, kind: "salvage", title: `Salvage: ${o.what}`, dm: hurt.dm,
-          text: `We've found ${o.what}, ${hurt.text}. Salvage is lawful once the claim is registered with the starport. Pirates have been known to use derelicts as bait.` } } };
-        return { state: s, happened: true, at };
-      }
-      case "pod": {
-        s = { ...s, ship: { ...s.ship, event: { id, kind: "salvage", title: "A dumped cargo pod", pod: true, dm: 0,
-          text: "A cargo pod someone jettisoned, drifting. It can be taken aboard if there is room in the hold." } } };
-        return { state: s, happened: true, at };
+      case "salvage": case "pod": {
+        // A contact on the sensors, close by (the user's, 12 December 2026: salvage is done at Sensors, alongside her).
+        const d = derelictOf(id, current.date, stored.at, o.k === "pod" ? null : o);
+        s = withFind(s, d);
+        const line = `On the sensors: ${d.what}, ${d.hurt}.`;
+        s = { ...s, ship: { ...s.ship, log: logAt(s, line) } };
+        return { state: s, happened: true, at, notice: { title: d.name, lines: [line, d.pod ? "Close in on her at Sensors to take it aboard, or leave it." : "Close in on her at Sensors to salvage her, or leave her be. Pirates have been known to use derelicts as bait."] } };
       }
     }
     // Only logged (a sighting, a ship shadowing us, a flare, a hail, the police waving us on): nothing
@@ -248,7 +249,8 @@ export function ignoreEvent(g: GameState): GameState {
   const e = g.ship.event;
   if (!e) return g;
   return { ...g, ship: { ...g.ship, event: undefined, ...(e.kind === "distress" ? { sosIgnored: g.date } : {}),
-    log: logged(g, e.kind === "distress" ? "Ignored a distress call: a crime, if anyone reports it." : `Left the ${e.title.replace(/^Salvage: /, "").toLowerCase()} alone.`) } };
+    log: logged(g, e.kind === "distress" ? "Ignored a distress call: a crime, if anyone reports it."
+      : e.prizeOffer || e.pirate?.prize ? `Let the ${e.title.replace(/^Prize: (the )?/i, "")} go.` : `Left the ${e.title.replace(/^Salvage: (the )?/i, "")} adrift.`) } };
 }
 
 /** Answer a distress call: a few hours; usually survivors and a reward, now and then a trap, sometimes a wreck worth salvaging. */
@@ -265,11 +267,10 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
   const reward = (d6(r) + d6(r)) * 1_000;
   const next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + reward,
     log: logged(g, `Answered the distress call: the survivors are safe aboard, and their insurers paid Cr${reward.toLocaleString()} for the rescue.`) } };
-  // Now and then the wreck itself can be salvaged afterwards.
-  const hurt = damaged(`${e.id}|wreck`);
-  const wreck: GameState = roll === 6 ? { ...next, ship: { ...next.ship, event: { id: `${e.id}|wreck`, kind: "salvage", title: "Salvage: the wreck", dm: hurt.dm,
-    text: `With the survivors aboard, the wreck itself is ours to salvage, once the claim is registered with the starport. She is ${hurt.text}.` } } }
-    : { ...next, ship: { ...next.ship, event: undefined } };
+  // Now and then the wreck itself can be salvaged afterwards: a find on the sensors, worked at Sensors.
+  const cleared: GameState = { ...next, ship: { ...next.ship, event: undefined } };
+  const wreck: GameState = roll === 6 ? withFind({ ...cleared, ship: { ...cleared.ship, log: logged(cleared, "With the survivors aboard, the wreck herself is ours to salvage: she's on the sensors.") } },
+    derelictOf(`${e.id}|wreck`, g.date, g.at, { what: "a derelict ship" })) : cleared;
   return spend(wreck, "Answering a distress call", hours);
 }
 
@@ -319,6 +320,196 @@ export function salvage(g: GameState, u: Universe): GameState {
   }
   const line = `Salvaged ${e.title.replace(/^Salvage: /, "").replace(/^A /, "the ").toLowerCase()}: ${found.join("; ")}. Claim registered with ${here} starport.`;
   return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1, r) + 1);
+}
+
+/**
+ * A find out in space to salvage (Core p156; the user's picks 1a and 3a, 12 December 2026): met on the Space
+ * Encounters table, or a wreck left after a rescue. She is a contact on the sensors where she was met (traffic.ts),
+ * worked from Sensors once alongside her (salvageFind), or left be. Kept while we stay in her system, four weeks.
+ */
+export interface Derelict {
+  id: string;
+  /** Her system (hex), and the date she was met. */
+  at: string; found: string;
+  /** "Derelict Free Trader", "Space junk": her name on the sensors; her kind (a ship's, or Unknown), tons. */
+  name: string; kind: ContactKind; tons: number;
+  /** What the table met: "a derelict ship". */
+  what: string;
+  /** The Salvage table's DM for her damage (0 to -6), and the damage in words (damaged()). */
+  dm: number; hurt: string;
+  /** Her tanks and hold, t: the most the table's fuel and cargo can come to ("not exceeding the derelict's maximum"). */
+  fuel: number; hold: number;
+  /** Cr new, if she is a ship: a 12 (repairable) makes her a prize worth a share of it. 0: junk, a station, a pod. */
+  value: number;
+  /** A jettisoned cargo pod: its cargo taken aboard, no roll. */
+  pod?: boolean;
+  /** Where she drifts: km from a body (the terminal sets it from where we were when she was met). */
+  place?: { frame: string; p: [number, number] };
+  /** A 12 on the table: she can be crewed home as a prize, or her claim sold at the starport. */
+  repairable?: boolean;
+  /** Km off us where she is put on the sensors (placeFinds), if not the usual few thousand: a fight's range. */
+  near?: number;
+  /**
+   * A ship beaten in a fight (combat/game.ts, missionplay.ts): a wreck to strip, or a prize to take or loot, worked
+   * from Sensors alongside her as the encounter it was at Piloting (the user's, 12 December 2026). asEvent.
+   */
+  beaten?: PendingEvent;
+}
+
+/** A salvage claim, paid on docking or landing at that system's starport (Core p156: registered with the starport). */
+export interface Claim { at: string; what: string; cr: number; date: string }
+
+/** The ships a derelict may be, by weight. */
+const DERELICT_SHIPS: [ContactKind, number][] = [["Free Trader", 3], ["Far Trader", 2], ["Scout", 2], ["Yacht", 1], ["Safari Ship", 1], ["Lab Ship", 1], ["Mining Ship", 1]];
+
+/** A find (null: a jettisoned cargo pod), her damage rolled now, so it's told before the captain decides. */
+export function derelictOf(id: string, date: string, at: string, o: { what: string; worse?: number } | null): Derelict {
+  if (!o) return { id, at, found: date, name: "Cargo pod", kind: "Unknown", tons: 10, what: "a jettisoned cargo pod", dm: 0, hurt: "sealed and intact", fuel: 0, hold: 12, value: 0, pod: true };
+  const hurt = damaged(id, o.worse), r = rng(id, "derelict");
+  const base = { id, at, found: date, what: o.what, dm: hurt.dm, hurt: hurt.text };
+  if (/alien/.test(o.what)) return { ...base, name: "Alien derelict", kind: "Unknown", tons: 400, fuel: 60, hold: 80, value: 0 };
+  if (/station/.test(o.what)) return { ...base, name: "Abandoned station", kind: "Unknown", tons: 2_000, fuel: 200, hold: 400, value: 0 };
+  if (/junk/.test(o.what)) return { ...base, name: "Space junk", kind: "Unknown", tons: 50, fuel: 5, hold: 10, value: 0 };
+  let pick = r() * DERELICT_SHIPS.reduce((t, [, w]) => t + w, 0), kind: ContactKind = "Free Trader";
+  for (const [k, w] of DERELICT_SHIPS) { if ((pick -= w) < 0) { kind = k; break; } }
+  const s = kindStats(kind);
+  return { ...base, name: `Derelict ${kind}`, kind, tons: s.tons, fuel: s.fuel, hold: s.hold, value: s.value };
+}
+
+/** A ship beaten in a fight, left on the sensors `km` off, where the fight ended: her wreck or prize to deal with. */
+export function beatenFind(g: GameState, ev: PendingEvent, w: { name: string; type: string; tons: number }, km: number): Derelict {
+  const kind: ContactKind = KIND_NAMES.has(w.type) ? (w.type as ContactKind) : "Unknown";
+  const prize = !!ev.prizeOffer || !!ev.pirate?.prize;
+  return { id: ev.id, at: g.at, found: g.date, name: `${w.type} ${w.name}`, kind, tons: w.tons, what: prize ? "struck to us" : "a wreck",
+    dm: 0, hurt: "", fuel: 0, hold: 0, value: 0, near: Math.max(1, km), beaten: ev };
+}
+
+/** The kinds a ship on the sensors can be (traffic.ts ContactKind): a beaten ship of another (a corsair) shows as Unknown. */
+const KIND_NAMES = new Set<string>(["Free Trader", "Far Trader", "Subsidised Merchant", "Cargo Hauler", "Passenger Liner", "Scout", "X-boat", "Mining Ship",
+  "Lab Ship", "Safari Ship", "Yacht", "Police Cutter", "System Defence Boat", "Patrol Corvette", "Shuttle", "Fuel Tanker"]);
+
+/**
+ * A beaten ship on the sensors put back as the encounter she was (her wreck salvaged, her prize taken or looted, or
+ * left: salvage, marque.ts takePrize, combat/game.ts lootPrize, ignoreEvent), and gone from the sensors. Null if not one.
+ */
+export function asEvent(g: GameState, id: string): GameState | null {
+  const d = (g.ship.derelicts ?? []).find((x) => x.id === id);
+  if (!d?.beaten) return null;
+  return { ...g, ship: { ...g.ship, event: d.beaten, derelicts: (g.ship.derelicts ?? []).filter((x) => x.id !== id) } };
+}
+
+/** A find added to the ship's list: only this system's, and none four weeks old. */
+export function withFind(g: GameState, d: Derelict): GameState {
+  const keep = (g.ship.derelicts ?? []).filter((x) => x.at === d.at && x.id !== d.id && dayOf(d.found) - dayOf(x.found) <= 28);
+  return { ...g, ship: { ...g.ship, derelicts: [...keep, d] } };
+}
+
+/** Leave a find be: gone from the sensors. */
+export function leaveFind(g: GameState, id: string): GameState {
+  const d = (g.ship.derelicts ?? []).find((x) => x.id === id);
+  if (!d) return g;
+  return { ...g, ship: { ...g.ship, derelicts: (g.ship.derelicts ?? []).filter((x) => x.id !== id), log: logged(g, `Left the ${d.name.toLowerCase()} adrift.`) } };
+}
+
+/** How long salvaging her takes, hours: 1D for each 200 tons of her (a pod, an hour). */
+export function salvageHours(f: { id: string; tons: number; pod?: boolean }): number {
+  return f.pod ? 1 : 1 + spanD(Math.max(1, Math.round(f.tons / 200)), rng(f.id, "hours"));
+}
+
+/** The Salvage table, worked on a find (Core p156) by whoever calls: what was found, and how the work ended. */
+export interface SalvageResult { g: GameState; lines: string[]; hazard: boolean; repairable: boolean }
+
+/**
+ * Salvage a find (Core p156): 2D + her damage's DM on the Salvage table; on 8+, D3 more rolls. Tied to her (the
+ * user's pick 3a, 12 December 2026): fuel from her own tanks and cargo from her own hold, no more than they held (and
+ * `held`, t already in it, e.g. a lost ship's cargo the patron named, is her own and not the table's); a Hazard ends
+ * the work there; a 12 on a ship (`value`) makes her repairable, a prize or a claim, and elsewhere a claim, paid at
+ * the starport once registered there. Junk, equipment, artefacts and fittings are sold as before. The hours are the
+ * caller's (salvageHours).
+ */
+export function salvageFind(g: GameState, f: { id: string; name: string; dm: number; pod?: boolean; fuel: number; hold: number; value: number }, held = 0): SalvageResult {
+  const r = rng(f.id, "salvage");
+  const first = f.pod ? 8 : d6(r) + d6(r) + f.dm;
+  const rolls = first >= 8 && !f.pod ? [first, ...Array.from({ length: Math.floor(r() * 3) }, () => d6(r) + d6(r) + f.dm)] : [first];
+  let ship = { ...g.ship };
+  const found: string[] = [];
+  let tanks = f.fuel, hold = Math.max(0, f.hold - held), hazard = false, repairable = false;
+  const cargo = (want: number) => {
+    const tons = Math.min(want, hold);
+    if (tons <= 0) { found.push("her hold, already empty"); return; }
+    hold -= tons;
+    const room = Math.max(0, SHIP.cargoCapacity - cargoTons({ ...g, ship }));
+    const t = Math.min(tons, Math.floor(room));
+    const legal = GOODS.filter((x) => !x.illegal);
+    const good = legal[Math.floor(r() * legal.length)]!;
+    if (t <= 0) { found.push(`${tons} t of ${good.name}, but no room in our hold`); return; }
+    const lot: Lot = { kind: "goods", d66: good.d66, name: good.name, tons: t, paid: 0, from: g.at, bought: g.date };
+    ship = { ...ship, hold: [...ship.hold, lot] };
+    found.push(`${t} t of ${good.name}${t < tons ? ` (of ${tons}; our hold is full)` : ""}`);
+  };
+  for (const n of rolls) {
+    if (n <= 3) {
+      const dmg = d6(r);
+      ship = { ...ship, condition: Math.max(0, ship.condition - dmg / SHIP.hullPoints) };
+      found.push(`a hazard: she started to break up as we worked, ${dmg} hull point${dmg === 1 ? "" : "s"} of damage, and we had to cast off`);
+      hazard = true;
+      break;
+    }
+    if (n === 4) found.push("nothing worth taking");
+    else if (n === 5) { const cr = d6(r) * 500; ship = { ...ship, credits: ship.credits + cr }; found.push(`junk worth Cr${cr.toLocaleString()}`); }
+    else if (n === 6) {
+      const want = Math.min((d6(r) + d6(r)) * 10, tanks), room = Math.max(0, SHIP.fuelCapacity - ship.fuel), t = Math.min(want, room);
+      tanks -= want;
+      if (want <= 0) found.push("her tanks, already dry");
+      else { ship = { ...ship, fuel: ship.fuel + t, unrefined: (ship.unrefined ?? 0) + t }; found.push(`${Math.round(t)} t of unrefined fuel from her tanks${t < want ? " (ours are full)" : ""}`); }
+    } else if (n === 7) { const cr = (d6(r) + d6(r)) * 2_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`equipment worth Cr${cr.toLocaleString()}`); }
+    else if (n === 8) cargo(d6(r) + d6(r));
+    else if (n === 9) cargo((d6(r) + d6(r)) * 10);
+    else if (n === 10) { const cr = (d6(r) + d6(r)) * 10_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`an artefact, sold to a collector for Cr${cr.toLocaleString()}`); }
+    else if (n === 11) { const cr = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`fittings (turrets, computers, an air/raft) worth Cr${cr.toLocaleString()}`); }
+    else if (f.value > 0) { repairable = true; found.push("she can be repaired: she can be crewed home as a prize, or her claim sold at the starport"); }
+    else {
+      const cr = (d6(r) + d6(r)) * 1_000_000;
+      ship = { ...ship, claims: [...(ship.claims ?? []), { at: g.at, what: f.name, cr, date: g.date }] };
+      found.push(`she's sound enough to be worth a salvage claim of Cr${cr.toLocaleString()}, paid once it's registered at the starport here`);
+    }
+  }
+  const lines = [`Salvaged the ${f.name.replace(/^the /i, "")}: ${found.join("; ")}.`];
+  return { g: hullHud({ ...g, ship: { ...ship, log: [...lines.map((l) => `${g.date} ${l}`), ...(g.ship.log ?? [])].slice(0, 500) } }, lines[0]!), lines, hazard, repairable };
+}
+
+/** Salvage a find on the sensors, alongside her (the caller checks): the work as a task, and she's gone, or (a 12) repairable. */
+export function salvageDerelict(g: GameState, id: string): { g: GameState; text: string; hours: number } {
+  const d = (g.ship.derelicts ?? []).find((x) => x.id === id);
+  if (!d || d.repairable) return { g, text: "", hours: 0 };
+  const res = salvageFind(g, { ...d, name: d.kind === "Unknown" ? d.name.toLowerCase() : d.name.replace(/^Derelict/, "derelict") }), hours = salvageHours(d);
+  const rest = (res.g.ship.derelicts ?? []).filter((x) => x.id !== id);
+  const derelicts = res.repairable ? [...rest, { ...d, repairable: true }] : rest;
+  const g2 = addTask({ ...res.g, ship: { ...res.g.ship, derelicts } }, { label: d.pod ? "Taking a cargo pod aboard" : "Salvaging", hours, hud: true });
+  return { g: g2, text: res.lines[0]!, hours };
+}
+
+/** A repairable find's claim sold at the starport: a twentieth of her value new, for her damage (a prize pays twice that). */
+export function claimWorth(d: Derelict): number {
+  return Math.round((d.value * PRIZE_SHARE * Math.max(0.2, 1 + d.dm / 10)) / 2 / 1000) * 1000;
+}
+
+/** Register a repairable find's claim: paid once we dock or land at this system's starport. She's left where she is. */
+export function claimFind(g: GameState, id: string): GameState {
+  const d = (g.ship.derelicts ?? []).find((x) => x.id === id);
+  if (!d?.repairable) return g;
+  const cr = claimWorth(d);
+  const line = `Claimed the ${d.name.toLowerCase()} as salvage: Cr${cr.toLocaleString()} once the claim is registered at the starport here.`;
+  return { ...g, ship: { ...g.ship, derelicts: (g.ship.derelicts ?? []).filter((x) => x.id !== id), claims: [...(g.ship.claims ?? []), { at: g.at, what: d.name, cr, date: g.date }], log: logged(g, line) } };
+}
+
+/** At a starport: the salvage claims from this system registered and paid. Null if none. */
+export function payClaims(g: GameState, u: Universe): GameState | null {
+  const due = (g.ship.claims ?? []).filter((c) => c.at === g.at);
+  if (!due.length || !atStarport(g.ship.loc)) return null;
+  const cr = due.reduce((t, c) => t + c.cr, 0), here = u.byHex.get(g.at)?.name ?? g.at;
+  const line = `Registered our salvage claim${due.length === 1 ? "" : "s"} with ${here} starport (${due.map((c) => c.what.toLowerCase()).join(", ")}): Cr${cr.toLocaleString()} paid.`;
+  return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits + cr, claims: (g.ship.claims ?? []).filter((c) => c.at !== g.at), log: logged(g, line) } }, [line]);
 }
 
 /**

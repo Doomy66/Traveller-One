@@ -152,6 +152,8 @@ export interface Contact {
   track?: import("./track").Track;
   /** A mission's own contact (missionplay.ts): its patron's id. Coloured as a mission target everywhere. */
   job?: string;
+  /** A find to salvage (encounters.ts Derelict): its id. Nobody aboard. */
+  derelict?: string;
   /** Where: around a body (with an offset, km, and a bearing), or between two places, part-way. */
   place: { body: string; mode: Location["mode"] | "skim"; km: number; bearing: number; rel?: { x: number; y: number } }
     | { from: { body: string; mode: Location["mode"]; rel?: { x: number; y: number } }; to: { body: string; mode: Location["mode"]; rel?: { x: number; y: number } }; along: number;
@@ -545,6 +547,12 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
       }
     }
   }
+  // Finds to salvage on the sensors (encounters.ts Derelict), where they were met: nobody aboard.
+  for (const d of g.ship.derelicts ?? []) {
+    if (d.at !== w.at || !d.place) continue;
+    out.push({ id: `d|${d.id}`, name: d.name, kind: d.kind, tons: d.tons, mission: d.beaten ? (d.beaten.prizeOffer || d.beaten.pirate?.prize ? "struck to us" : "a wreck, adrift") : d.repairable ? "adrift, repairable" : "adrift", thrust: 0, transponder: false,
+      place: { body: d.place.frame, mode: "space", km: 0, bearing: 0 }, track: still(d.place.frame, d.place.p), tl: w.profile.tech, derelict: d.id });
+  }
   return out;
 }
 
@@ -679,7 +687,8 @@ export function sensorOperator(crew: readonly CrewMember[]): CrewMember | undefi
  * (8+) Electronics (sensors) check, seeded by the contact (High Guard p77).
  */
 export function identified(c: Contact, g: GameState, crew: readonly CrewMember[]): boolean {
-  if (c.transponder || (g.ship.hailed ?? []).includes(c.id)) return true;
+  // A find to salvage (encounters.ts Derelict) was told when met.
+  if (c.transponder || c.derelict || (g.ship.hailed ?? []).includes(c.id)) return true;
   const op = sensorOperator(crew);
   // The sensor suite's DM counts on every sensor check (Core p181: Civilian -2, Military 0...).
   // The Initial Detection DMs (High Guard p76): her Thrust, her power plant (+1), our sensors, and +1 for each TL we

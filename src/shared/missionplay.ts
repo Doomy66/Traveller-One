@@ -24,7 +24,9 @@ import { repairerFor, repairDMs, sparesFree } from "./upkeep";
 import { moraleDM } from "./payroll";
 import { stationHere, type BaseKind, type Station } from "./bases";
 import { clearOf } from "./travel";
-import { damaged } from "./encounters";
+import { beatenFind, damaged, salvageFind, salvageHours, withFind } from "./encounters";
+import { BAND_KM } from "./combat/ships";
+import { kindStats } from "./combat/targets";
 import { AU_KM } from "@planethex/gen/jump";
 import { goalsEarned, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
 import { lotMission, NOTHING_ABOARD, NAVY_BAR_DAYS, surveyName, type Patron } from "./patrons";
@@ -175,7 +177,6 @@ export function startSweep(g: GameState, crew: readonly CrewMember[], id: string
       if (k === r.her) found = { date: g.date, h, by: "rival", dead: false };
     }
   }
-  let event: GameState["ship"]["event"] | undefined;
   if (found) {
     // Her awake crew lived 2D + 7 days from when she was lost; past it, she is found a wreck.
     const lostH = dayOf(r.lost) * 24, dead = r.find === "wreck" || (r.find === "crippled" && h > lostH + r.life * 24);
@@ -195,15 +196,13 @@ export function startSweep(g: GameState, crew: readonly CrewMember[], id: string
         found.dead = r.rival!.kind === "pirate" ? true : found.dead;
       }
     } else lines.push(`Found her: the ${s.kind} ${s.name}, ${r.find === "bait" ? "running a distress beacon" : dead ? "a dead wreck, her crew lost" : r.find === "frozen" ? "crippled, her crew frozen in the low berths" : "crippled, her crew alive"}.`);
-    // A wreck is worked as salvage always is (encounters.ts, CRB p156).
-    if ((dead || r.stripped) && r.find !== "bait" && !(r.stripped && r.rival!.kind !== "pirate")) {
-      const hurt = damaged(`${id}|wreck`, r.stripped ? 1 : 0);
-      event = { id: `${id}|wreck`, kind: "salvage", title: `Salvage: the ${s.kind} ${s.name}`, dm: hurt.dm,
-        text: `The ${s.name} is a wreck, ${hurt.text}. Her position is ours to report; what can be salvaged is lawful once the claim is registered with the starport.` };
-    }
+    // A wreck is salvaged from Sensors, alongside her (wreckOf, salvageHer; the user's, 12 December 2026: the Piloting
+    // pop-up's salvage and the mission's own buttons were two stories of one ship).
+    const wreck = wreckOf(id, r);
+    if (wreck) lines.push(`She is ${wreck.hurt}: salvage her from Sensors, once alongside.`);
   }
   const hud = lines.join(" ");
-  return { g: addTask(g, { label: SEARCHING, hours, hud: true, log: `${g.date} ${hud}`, sweep: { job: id, rescue: r, ...(event ? { event } : {}) } }), text: `${hand.name} works the sensors: ${hoursText(hours)}.` };
+  return { g: addTask(g, { label: SEARCHING, hours, hud: true, log: `${g.date} ${hud}`, sweep: { job: id, rescue: r } }), text: `${hand.name} works the sensors: ${hoursText(hours)}.` };
 }
 
 /** A lost ship baited by pirates (a patron's trap): the beacon was theirs, and they spring it once she is found. */
@@ -349,6 +348,29 @@ function captivesAboard(g0: GameState, crew: readonly CrewMember[], p: Patron, n
   return withHud({ ...g, ship: { ...g.ship, passengers: [...(g.ship.passengers ?? []), ...groups], log: logged(g, line) } }, [line]);
 }
 
+/** A found lost ship that is a wreck to salvage (dead, or stripped by a pirate), her damage: null if she isn't one. */
+export function wreckOf(id: string, r: Rescue): { dm: number; hurt: string } | null {
+  if (!r.found || r.find === "bait" || !(r.found.dead || r.stripped) || (r.stripped && r.rival?.kind !== "pirate")) return null;
+  const h = damaged(`${id}|wreck`, r.stripped ? 1 : 0);
+  return { dm: h.dm, hurt: h.text };
+}
+
+/**
+ * Salvage a lost ship found a wreck (encounters.ts salvageFind; the user's picks 2a and 3a, 12 December 2026), once:
+ * fuel from her tanks and cargo from her hold besides what the patron said she carried (that is taken with Take her
+ * cargo, and a Hazard doesn't lose it); a 12 is a claim, paid at the starport. The caller checks we're alongside.
+ */
+export function salvageHer(g: GameState, id: string): { g: GameState; text: string; hours: number } {
+  const p = (g.ship.patrons ?? []).find((x) => x.id === id), r = p?.mission.rescue, w = r ? wreckOf(id, r) : null;
+  if (!p || !r || !w || r.salvaged) return { g, text: "", hours: 0 };
+  const st = kindStats(r.ship.kind), held = r.ship.cargo.reduce((t, c) => t + c.tons, 0);
+  // Its own dice (`|salvage`): a wreck salvaged by the old Piloting pop-up rolled on `|wreck`, and isn't marked salvaged.
+  const res = salvageFind(g, { id: `${id}|salvage`, name: `${r.ship.kind} ${r.ship.name}`, dm: w.dm, fuel: st.fuel, hold: st.hold, value: 0 }, held);
+  const hours = salvageHours({ id: `${id}|wreck`, tons: r.ship.tons });
+  const g2 = withPatron(res.g, id, (x) => ({ ...x, mission: { ...x.mission, rescue: { ...r, salvaged: true } } }));
+  return { g: addTask(g2, { label: "Salvaging", hours, hud: true }), text: res.lines[0]!, hours };
+}
+
 /** Take her cargo off: as much as the hold will carry, the patron's, not ours to sell. */
 export function takeHerCargo(g: GameState, id: string): GameState {
   const p = (g.ship.patrons ?? []).find((x) => x.id === id), r = p?.mission.rescue;
@@ -445,11 +467,13 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
         g = withPatron(g, job.id, (p) => tick({ ...p, mission: { ...p.mission, target: { ...p.mission.target!, destroyed: g.date } } }, "destroy", g.date));
         lines.push(`The ${t.name} is destroyed: ${job.who}'s mission ${t.goal === "destroy" ? "is done; report it" : "has that much done"}.`);
       }
-      if (t.goal === "ship" && !g.ship.event) {
-        g = { ...g, ship: { ...g.ship, event: { id: `${job.id}|hijack`, kind: "salvage", title: `Prize: the ${t.kind} ${t.name}`,
+      // Not if the fight left her on the sensors as a prize already (combat/game.ts, under a letter of marque).
+      if (t.goal === "ship" && !(g.ship.derelicts ?? []).some((d) => d.beaten && d.id.startsWith(`${g.at}|${c.seed}|`))) {
+        g = withFind(g, beatenFind(g, { id: `${job.id}|hijack`, kind: "salvage", title: `Prize: the ${t.kind} ${t.name}`,
           text: `The ${t.name} is ours. Put a prize crew of two aboard to sail her to ${t.deliver?.name ?? job.where}, where ${job.who}'s people will take her over.`,
-          prizeOffer: { name: t.name, type: t.kind, tons: t.tons, value: t.value, condition: 1, cargo: [], purse: 0, issuer: job.mission.official ?? "", enemy: "", mission: job.id } } } };
-        lines.push(`The ${t.name} is ours to take (Piloting).`);
+          prizeOffer: { name: t.name, type: t.kind, tons: t.tons, value: t.value, condition: 1, cargo: [], purse: 0, issuer: job.mission.official ?? "", enemy: "", mission: job.id } },
+          { name: t.name, type: t.kind, tons: t.tons }, BAND_KM[c.range]));
+        lines.push(`The ${t.name} is ours to take: at Sensors, alongside her.`);
       }
     }
   }

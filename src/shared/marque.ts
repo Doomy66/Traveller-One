@@ -69,6 +69,8 @@ export interface Prize {
   crew: string[];
   /** A hijack for a patron (missionplay.ts): handed in at the world the patron named, not before a prize court. */
   mission?: string;
+  /** A derelict found repairable (encounters.ts, a 12 on the Salvage table): sold for salvage at any starport. */
+  salvage?: boolean;
 }
 /** What a fight leaves to take as a prize (combat/game.ts closeCombat). */
 export interface PrizeOffer { name: string; type: string; tons: number; value: number; condition: number;
@@ -260,9 +262,27 @@ export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameS
   return { g: withHud({ ...g, ship: { ...g.ship, event: undefined, prizes: [...(g.ship.prizes ?? []), prize], log: logged(g, line) } }, [line]), crew: nextCrew };
 }
 
+/**
+ * A repairable derelict (encounters.ts, a 12 on the Salvage table) crewed home: a prize crew of two aboard her, sold
+ * for salvage at any starport for a share of her value as a prize is (the user's pick 3a, 12 December 2026).
+ */
+export function crewFind(g: GameState, crew: readonly CrewMember[], id: string): { g: GameState; crew: CrewMember[] } {
+  const d = (g.ship.derelicts ?? []).find((x) => x.id === id);
+  if (!d?.repairable) return { g, crew: [...crew] };
+  const why = prizeBar(g, crew);
+  if (why) throw new Error(why);
+  const party = prizeCrewFrom(crew)!;
+  const prize: Prize = { id: `${d.id}|prize`, name: "derelict", type: d.kind, tons: d.tons, value: d.value, condition: Math.max(0.2, 1 + d.dm / 10), cargo: [],
+    issuer: "salvage", enemy: "", taken: g.date, crew: party.map((m) => m.name), salvage: true };
+  const nextCrew = crew.map((m) => (party.includes(m) ? { ...m, away: `the derelict ${d.kind}` } : m));
+  const line = `${party.map((m) => m.name).join(" and ")} go aboard the derelict ${d.kind} to bring her in: she keeps company with us until she's sold for salvage at a starport.`;
+  return { g: withHud({ ...g, ship: { ...g.ship, derelicts: (g.ship.derelicts ?? []).filter((x) => x.id !== id), prizes: [...(g.ship.prizes ?? []), prize], log: logged(g, line) } }, [line]), crew: nextCrew };
+}
+
 /** Whether a prize court sits here for a prize: a class A or B starport of the power whose letter she was taken under. */
 export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null {
   if (p.mission) return "Handed in where the patron said, not before a prize court";
+  if (p.salvage) return atStarport(g.ship.loc) ? null : "Dock or land at a starport first";
   if (authorityOf(w).id !== p.issuer) return `Only ${powers(p.issuer)} prize courts condemn her`;
   const cls = starportOf(w.uwp, w.seed).cls;
   if (cls !== "A" && cls !== "B") return "Prize courts sit at class A and B starports";
@@ -285,7 +305,8 @@ export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[]
   if (why) throw new Error(why);
   const a = prizeAward(p, cargoValue);
   const back = crew.map((m) => (p.crew.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
-  const line = `${w.name}'s prize court condemned the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
+  const line = p.salvage ? `Sold the salvaged ${p.type} at ${w.name}: Cr${a.ship.toLocaleString()} for her (${Math.round(p.condition * 100)}% sound)${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}.`
+    : `${w.name}'s prize court condemned the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
   const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
   return { g: addTask(next, { label: PRIZE_COURT, hours: spanD(1, unit(p.id, "court")) * 24 }), crew: back };
 }

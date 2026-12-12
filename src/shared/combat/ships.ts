@@ -30,6 +30,9 @@ import { currentPhys, unconscious, type Phys } from "../injury";
 /** Range bands, nearest first (Core p165). */
 export const BANDS = ["adjacent", "close", "short", "medium", "long", "veryLong", "distant"] as const;
 export type Band = (typeof BANDS)[number];
+
+/** A typical distance in each band, km (the plots; a beaten ship left on the sensors that far off). */
+export const BAND_KM: Readonly<Record<Band, number>> = { adjacent: 0.4, close: 4, short: 300, medium: 4_500, long: 17_000, veryLong: 36_000, distant: 120_000 };
 export const BAND_NAME: Readonly<Record<Band, string>> = {
   adjacent: "Adjacent", close: "Close", short: "Short", medium: "Medium", long: "Long", veryLong: "Very Long", distant: "Distant",
 };

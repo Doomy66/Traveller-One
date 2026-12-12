@@ -59,6 +59,18 @@ let frameNext: { x: number; y: number } | null = null;
 /** A recentring on the ship asked for the next drawing of a map with the ship on it (Piloting's). */
 let shipNext = false;
 
+/** A search area to fill the next drawing of a map that shades them (Piloting's): centre (AU) and radius (km). */
+let areaNext: { x: number; y: number; km: number } | null = null;
+
+/**
+ * On the next drawing of Piloting's map, glide to the search area the ship has reached, close enough to see its
+ * patches (the user's, 12 December 2026: arriving, the map stayed zoomed out on the whole world).
+ */
+export function frameArea(a: { x: number; y: number; km: number }): void {
+  areaNext = a;
+  shipNext = false;
+}
+
 /** On the next drawing, frame the ship and this point (a course just set: the ship and its destination). */
 export function frameCourse(to: { x: number; y: number }): void {
   frameNext = to;
@@ -196,6 +208,12 @@ export function mountSystemView(
         goal.scale = (Math.min(w, h) * 0.72) / au;
       }
       if (shipNext && opts.ship) { shipNext = false; wantShip = true; }
+      // The area across most of the map, with room round its edge.
+      if (areaNext && opts.areas) {
+        const a = areaNext;
+        areaNext = null;
+        goal.cx = a.x; goal.cy = a.y; goal.scale = Math.min(MAX_SCALE, (Math.min(w, h) * 0.4) / (a.km / AU_KM));
+      }
     }
   };
   const ro = new ResizeObserver(resize);
