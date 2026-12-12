@@ -437,11 +437,15 @@ export function fromSaved(text: string, postId: string): CrewMember {
  * roles and seat, wounds, being away or refusing duty, what they mustered out with (their shares and cash are already
  * in the ship's funds), and their looks. `post` is the role the file was loaded for, used only if they hold none.
  */
-export function updatedFrom(m: CrewMember, text: string, post: string): CrewMember {
+export function updatedFrom(m: CrewMember, text: string, post: string, bought?: { cashChange: number }): CrewMember {
   // A post the crew table hasn't (a belter's, or none): read for any, their level and pay kept as they were.
   const id = m.post || post;
-  if (CREW_POSITIONS.some((p) => p.id === id)) return keptFrom(m, fromSaved(text, id));
-  return { ...keptFrom(m, fromSaved(text, "steward")), level: m.level, salary: m.salary };
+  const f = CREW_POSITIONS.some((p) => p.id === id) ? fromSaved(text, id) : { ...fromSaved(text, "steward"), level: m.level, salary: m.salary };
+  const now = { ...keptFrom(m, f), ...(CREW_POSITIONS.some((p) => p.id === id) ? {} : { level: m.level, salary: m.salary }) };
+  // Back from Edit in Char-Gen (the user's, 12 December 2026: a Skill Augmentation bought there was lost): what they
+  // carry is the file's, and their cash changes by what it did there (bought or sold), so their savings aboard stay.
+  if (!bought) return now;
+  return { ...now, benefits: { ...m.benefits, possessions: f.benefits.possessions, cash: Math.max(0, (m.benefits.cash ?? 0) + bought.cashChange) } };
 }
 
 /**

@@ -60,6 +60,12 @@ export function rekeyMember(g: GameState, from: string, to: string): GameState {
   if (pooled) ship.pooled = pooled;
   if (spent) ship.spentShares = spent;
   if (paid) ship.paidShares = paid;
+  // Their stakes in ships laid up too (fleet.ts): missed before, so a member whose UPP or age changed (a term aboard,
+  // an edit in Char-Gen) looked to have left and was paid out for them (found 12 December 2026).
+  const laid = laidUp(g.ship);
+  if (laid.some((p) => p.vessel.paidShares && from in p.vessel.paidShares)) {
+    ship.laidUp = laid.map((p) => (p.vessel.paidShares && from in p.vessel.paidShares ? { ...p, vessel: { ...p.vessel, paidShares: move(p.vessel.paidShares) } } : p));
+  }
   return { ...g, ship };
 }
 

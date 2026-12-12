@@ -274,7 +274,15 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         goes up as "Mission: ...". A mission's target can be told from innocent traffic.</li>
         <li><b>Search and rescue:</b> fly to the search area (shaded on Piloting) and Search it from Piloting's panel:
         each sweep is an Average (8+) Electronics (sensors) check of 1D hours, covering a patch, or two on Effect 4+.
-        Another ship may come to search too. Found, she can be worked on from within 10,000 km of her, stopped, or
+        Another ship may come to search too: a rival, shown in purple and labelled "rival", not in the mission's
+        orange. Hailed, she says who she is: a claim-jumper, a company ship with a contract on the lost ship, or a
+        pirate. At Sensors she can be warned off the search, once: Persuade (INT or SOC), Average (8+) for a
+        claim-jumper and Difficult (10+) for the others; if it works she leaves the search. Or threatened, once:
+        Persuade (STR or SOC, Core p71), Very Difficult (12+), so it seldom works and is more a provocation. If it
+        doesn't work she rolls 2D and opens fire on 7+ for a pirate or 9+ for a claim-jumper, else ignores you; a
+        company ship never fights. If our guns at that range are worth twice hers, DM+1 to threaten her and DM−1 on
+        her roll to fire; if hers are worth twice ours, the other way round. The Sensors note says which. She opened fire, so the fight is no crime of ours. After either, she won't hear
+        another word. Beaten in a fight, she leaves too. Found, she can be worked on from within 10,000 km of her, stopped, or
         keeping station on her after an intercept (no need to close in); further off, her panel offers Intercept her.
         Her crew can be taken aboard (staterooms, low berths, then the hold), her cargo taken off, her damage repaired
         from Engineering, and a prize crew of two put aboard to bring her in once she can move: her cargo comes in with
@@ -314,20 +322,23 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         crew as Char-Gen characters too" under Save game (Settings, The game) saves the whole crew that way with each
         saved game, in a folder beside it with its name and ".chargen" on the end. In the desktop game, Edit in
         Char-Gen, beside it, opens them in Char-Gen in a window of its own: change what you like and press Save there,
-        and their record aboard is updated at once (characteristics, age, skills, careers), with no file to find. Save
+        and their record aboard is updated at once (characteristics, age, skills, careers, and gear or augments bought
+        there, paid from their own cash), with no file to find. Save
         as often as you like; close the window when done.</li>
         <li><b>Ageing:</b> every four years aboard, counted from the day each came aboard, is a term, and the Ageing
         button by the Crew heading lists everyone with a term ended (it says how many are due). Each term is served as
         in character creation: a skill roll on a table of the career their post stands for (a pilot or engineer the
         Merchant Marine, a gunner the Navy's line crew, a marine the Star Marines, a medic a physician, a scientist a
         scientist, a belter a scavenger; change it if you like), then an advancement roll, a pass giving a rank, any
-        skill it brings and another skill roll. From the fourth term of their life, counting their careers before
+        skill it brings and another skill roll. Anyone with a pension has four years of it paid into their own cash
+        each term. Gunner is always taken as turret, and any other skill raises the best speciality they have before
+        starting another. From the fourth term of their life, counting their careers before
         they came aboard, each term ends with a roll on the Ageing table (Core p49): 2D minus their terms in all, the
         physical characteristics lost in the order you pick for each, and the mental one you pick at −6. A
         characteristic at 0 is an ageing crisis: the ship pays the 1D × Cr10,000 of care if it can, or they die.
         Anagathics (Core p115) spare them the roll: Cr20,000 a dose, 52 doses a term, Cr1,040,000 a term, paid by the
         ship (the total is shown) or by each from their own cash (anyone who can't afford it takes the roll). See to
-        all does everyone due at once; the results stay in the panel and go in the ship's log. Skills stop at 4, and at
+        all does everyone due at once, and each card's own button does just them; the results stay in the panel and go in the ship's log. Skills stop at 4, and at
         3 × (INT + EDU) levels in all (Core p55).</li>
         <li><b>Applicants:</b> a new list each week for each post. Bigger worlds have more: 2 at population 3 or less,
         then 3, 4, 5 and 6, up to 8 at population 10 or more; one more at a class A starport, one fewer at D or E. Where

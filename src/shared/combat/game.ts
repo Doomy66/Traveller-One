@@ -17,7 +17,7 @@ import { handFor, type CrewMember } from "../crew";
 import { setPaused, passTime, stopFastForward, withHud, tenths, HULL_LOSS, type GameState, type Lot, type ShipState } from "../game";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
-import { act, actions, run, startCombat, outcomeText, playerOpens, type CombatState } from "./engine";
+import { act, actions, run, startCombat, outcomeText, playerOpens, firepowerAt, type CombatState } from "./engine";
 import { foeOf, type FoeId } from "./foes";
 import { contactShip, mindOf } from "./targets";
 import { randomFrom, seedOfId } from "./random";
@@ -172,6 +172,10 @@ export interface AttackStart {
   /** A mission's target (missionplay.ts): ships escorting her, by kind; a renowned pirate keeps company (her group). */
   escort?: ContactKind[];
   group?: boolean;
+  /** She opens fire on us (a rival searcher threatened, missionplay.ts warnOffRival): her fight, so no crime of ours. */
+  theyOpen?: boolean;
+  /** What she says as she opens fire. */
+  hail?: string;
 }
 
 /**
@@ -199,17 +203,32 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
     ...(opts.escort ?? []).map((k, i) => ({ ...contactShip({ name: `${contact.name}'s escort${(opts.escort?.length ?? 0) > 1 ? ` ${i + 1}` : ""}`, kind: k }, wr).ship })),
     ...(opts.group ? wingOf(wr, foeOf(target.foe), target.ship, strengthOf(player), true) : []),
   ];
-  const begun: CombatState = { ...startCombat({ player, pirate: target.ship, seed, range, canJump, foe: target.foe, by: "player", ...(wing.length ? { wing } : {}) }),
-    heldClock: g.ship.pausedAt === undefined, contact: contact.id, lawful: target.lawful,
+  const theirs = !!opts.theyOpen;
+  const begun: CombatState = { ...startCombat({ player, pirate: target.ship, seed, range, canJump, foe: target.foe, ...(theirs ? (opts.hail ? { hail: opts.hail } : {}) : { by: "player" as const }), ...(wing.length ? { wing } : {}) }),
+    heldClock: g.ship.pausedAt === undefined, contact: contact.id, lawful: theirs ? false : target.lawful,
     ...(opts.marque && target.lawful ? { marque: opts.marque } : {}),
     ...(nameYieldDM(g) ? { nameDM: nameYieldDM(g) } : {}),
-    cause: `${how === "fire" ? "We opened fire on" : "We called on"} the ${target.ship.type} ${target.ship.name}`,
+    cause: theirs ? `The ${target.ship.type} ${target.ship.name} opened fire on us` : `${how === "fire" ? "We opened fire on" : "We called on"} the ${target.ship.type} ${target.ship.name}`,
     ...(opts.law ? { law: opts.law } : {}), ...(opts.bearing !== undefined ? { bearing: opts.bearing } : {}), ...(opts.jumpFuel !== undefined ? { jumpFuel: { need: opts.jumpFuel, aboard: g.ship.fuel } } : {}) };
-  const combat = playerOpens(begun, how, mindOf(begun));
+  const combat = theirs ? begun : playerOpens(begun, how, mindOf(begun));
   const held = setPaused(stopFastForward(g), true);
   const band = range === "veryLong" ? "Very Long" : range[0]!.toUpperCase() + range.slice(1);
-  return passTime({ ...held, ship: { ...held.ship, combat, log: logged(g, `${how === "fire" ? "Opened fire on" : "Called on"} the ${target.ship.type} ${target.ship.name} at ${band} range${how === "demand" ? " to heave to" : ""}. Red alert.`) } },
+  const said = theirs ? `The ${target.ship.type} ${target.ship.name} opened fire on us at ${band} range. Red alert.` : `${how === "fire" ? "Opened fire on" : "Called on"} the ${target.ship.type} ${target.ship.name} at ${band} range${how === "demand" ? " to heave to" : ""}. Red alert.`;
+  return passTime({ ...held, ship: { ...held.ship, combat, log: logged(g, said) } },
     (combat.minutes - begun.minutes) / 60);
+}
+
+/**
+ * Who outguns whom two to one at this range, before a shot (a rival threatened, missionplay.ts warnOffRival; the
+ * user's, 12 December 2026, as the fight's own test, pirates.ts): 1 we outgun her, −1 she outguns us, 0 neither.
+ * Her ship as the fight would build it (the same seed from her id).
+ */
+export function outgunning(g: GameState, crew: readonly CrewMember[], contact: { id: string; name: string; kind: ContactKind }, range: Band): -1 | 0 | 1 {
+  const her = contactShip(contact, randomFrom(seedOfId(contact.id))).ship;
+  const choice = readShipChoice();
+  const us = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
+  const a = firepowerAt(us, range), b = firepowerAt(her, range);
+  return a > 2 * b ? 1 : b > 2 * a ? -1 : 0;
 }
 
 /** The player's choice in the fight (an id from combatActions), the other side's answer, and on until the player is needed; the clock moves on six minutes a round. */

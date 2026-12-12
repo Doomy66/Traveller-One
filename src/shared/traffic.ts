@@ -539,7 +539,7 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
       }
       const rv = sr.rival;
       if (rv && sr.sweeps > rv.after && !rv.covered.includes(-2) && !(sr.found && sr.found.by === "us" && rv.kind !== "pirate")) {
-        const k = rv.covered[rv.covered.length - 1] ?? (sr.her + 1) % sr.patches;
+        const k = rv.covered.filter((x) => x >= 0).pop() ?? (sr.her + 1) % sr.patches;
         out.push({ id: `m|${p.id}|r`, name: rv.name, kind: rv.ship, tons: KINDS[rv.ship].tons, mission: sr.found?.by === "rival" ? `alongside the ${sr.ship.name}` : `searching for the ${sr.ship.name} too`, thrust: 0, transponder: rv.kind !== "pirate",
           place: { body: frame, mode: "space", km: 0, bearing: 0 }, track: still(frame, sr.found?.by === "rival" ? [at(sr.her)[0] + 2, at(sr.her)[1]] : at(k)), tl: w.profile.tech, job: p.id });
       }

@@ -18,7 +18,7 @@ import { SHIP } from "./ship";
 import { cargoTons, dice } from "./trade/market";
 import { berthsOf, BASIC_HOLD_TONS } from "./trade/passengers";
 import { sensorOperator } from "./traffic";
-import { handOf, nobody, handDMs } from "./skills";
+import { handOf, nobody, handDMs, bestHand } from "./skills";
 import { check, describeCheck, spanD, hoursText } from "./rules";
 import { repairerFor, repairDMs, sparesFree } from "./upkeep";
 import { moraleDM } from "./payroll";
@@ -33,6 +33,8 @@ import type { CombatState } from "./combat/engine";
 
 /** Mission targets and places, wherever they show (the user's choice, 4 December 2026). */
 export const MISSION_COLOUR = "#ffa040";
+/** A rival searcher's colour (the user's pick 3a, 12 December 2026): told apart from the mission's own ships. */
+export const RIVAL_COLOUR = "#d79cff";
 /** The search task's label. */
 export const SEARCHING = "Searching the area";
 /** The patrons' naval bar, as Naval Intelligence's (patrons.ts). */
@@ -162,8 +164,8 @@ export function startSweep(g: GameState, crew: readonly CrewMember[], id: string
   const h = hourNow(g) + hours;
   let found: Rescue["found"] | undefined;
   if (ours.includes(r.her)) found = { date: g.date, h, by: "us", dead: false };
-  // The rival, once she has come: she sweeps too.
-  if (r.rival && r.sweeps > r.rival.after && !found) {
+  // The rival, once she has come: she sweeps too, unless beaten or warned off (−2).
+  if (r.rival && r.sweeps > r.rival.after && !r.rival.covered.includes(-2) && !found) {
     const first = r.sweeps === r.rival.after + 1;
     if (first) lines.push(`Another ship has come to search: the ${r.rival.name}.`);
     const theirs = uncovered(r);
@@ -214,6 +216,64 @@ export function springBait(g: GameState): { g: GameState; cause: string; seed: n
   let seed = 0;
   for (const c of p.id) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
   return { g: { ...g2, ship: { ...g2.ship, log: logged(g, line) } }, cause: "A pirate's trap: the lost ship was bait", seed: seed % 100_000 };
+}
+
+/**
+ * A rival searcher, by her contact (traffic.ts: `m|<job>|r`): her job and its rescue, while she is still in it. Her
+ * marks in `rival.covered`: −1 a pirate sprung, −2 gone from the search, −3 warned and won't listen again.
+ */
+export function rivalOf(g: GameState, contactId: string): { p: Patron; r: Rescue } | null {
+  const id = /^m\|(.+)\|r$/.exec(contactId)?.[1];
+  const p = id ? running(g).find((x) => x.id === id) : undefined, r = p?.mission.rescue;
+  return p && r?.rival ? { p, r } : null;
+}
+
+/** What a rival searcher says, hailed or hailing as we close (the user's pick 1a, 12 December 2026): by her kind. */
+export function rivalWords(r: Rescue, name: string, kind: string): string {
+  const rv = r.rival!, lost = r.ship.name, hers = r.found?.by === "rival";
+  if (rv.kind === "pirate") return hers ? `"She's ours. Come any closer and you join her."` : `"Turn about. Whatever's adrift out here is ours, and so is anyone who gets in the way."`;
+  if (rv.kind === "company") return hers ? `"This is the ${kind} ${name}. We have the ${lost}, under our company's contract. Stand off."`
+    : `"This is the ${kind} ${name}. Our company holds a contract on the ${lost} and her cargo. Keep clear of our search."`;
+  return hers ? `"This is the ${kind} ${name}. We found the ${lost} first, so she's ours. Salvage law's plain enough."`
+    : `"This is the ${kind} ${name}. Heard the ${lost} went missing. Salvage law's plain enough: whoever finds her first keeps her."`;
+}
+
+/** Warning a rival off the search: talked round, or threatened (Core p71: Persuade covers intimidation). */
+export type WarnHow = "warn" | "threaten";
+
+/** Threatened and not cowed, the 2D roll on which she opens fire (none: a company ship never fights). */
+export const RIVAL_FIRES: Record<NonNullable<Rescue["rival"]>["kind"], number | null> = { pirate: 7, jumper: 9, company: null };
+
+/**
+ * Warning a rival off (the user's, 12 December 2026; house rule, the books have no rule for it). Warned: Persuade with
+ * INT or SOC, Average (8+) for a claim-jumper, Difficult (10+) for a company ship (she has a contract) or a pirate;
+ * success, she leaves the search; failure, she won't listen again. Threatened (Persuade with STR or SOC, as the
+ * Core's Intimidating a Thug, p71): a provocation more than a way to be rid of her. It works only on Very Difficult (12+);
+ * otherwise she rolls 2D and opens fire on RIVAL_FIRES (a pirate 7+, a claim-jumper 9+, a company ship never), else
+ * ignores us. `outgun` (combat/game.ts outgunning, the fight's own two-to-one test): we outgun her, DM+1 to threaten
+ * and DM−1 on her roll to fire; she outguns us, the other way. `fight`: she opens fire on us.
+ */
+export function warnOffRival(g: GameState, crew: readonly CrewMember[], contactId: string, how: WarnHow, outgun: -1 | 0 | 1 = 0): { g: GameState; text: string; fight: boolean; hail?: string } {
+  const x = rivalOf(g, contactId);
+  if (!x || x.r.rival!.covered.some((k) => k <= -2)) return { g, text: "", fight: false };
+  const { p, r } = x, rv = r.rival!;
+  const hand = bestHand(crew, how === "warn" ? { skill: "Persuade", stats: ["INT", "SOC"] } : { skill: "Persuade", stats: ["STR", "SOC"] });
+  const target = how === "threaten" ? 12 : rv.kind === "jumper" ? 8 : 10;
+  const odds = how === "threaten" ? outgun : 0;
+  const c = check(`${how === "warn" ? "Warning" : "Threatening"} the ${rv.name} off (${hand.name})`, target, [...handDMs(hand), { label: "crew unpaid", dm: moraleDM(g) },
+    { label: odds > 0 ? "we outgun her two to one" : "she outguns us two to one", dm: odds }]);
+  const fires = RIVAL_FIRES[rv.kind], temper = !c.success && how === "threaten" && fires !== null ? 2 + Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) : 0;
+  const fight = fires !== null && temper > 0 && temper - odds >= fires;
+  const temperDM = odds ? ` ${odds > 0 ? "−" : "+"}1 ${odds > 0 ? "we outgun her" : "she outguns us"}` : "";
+  const mark = c.success ? -2 : -3;
+  const said = c.success ? `the ${rv.name} gives up the search for the ${r.ship.name} and sheers off.`
+    : fight ? `the ${rv.name} answers with her guns (2D ${temper}${temperDM} vs ${fires}+).`
+    : temper ? `the ${rv.name} ignores us and carries on searching (2D ${temper}${temperDM}, opening fire on ${fires}+), and won't hear another word from us.`
+    : `the ${rv.name} carries on searching${rv.kind === "company" ? `, and her master says the company will hear of it` : ""}, and won't hear another word from us.`;
+  const text = `${describeCheck(c)}: ${said}`;
+  const g2 = withPatron(g, p.id, (y) => ({ ...y, mission: { ...y.mission, rescue: { ...r, rival: { ...rv, covered: [...rv.covered, mark] } } } }));
+  const hail = rv.kind === "pirate" ? "You were told to turn about. Now you'll learn why." : `Threaten us over the ${r.ship.name}, would you? Let's see you take her.`;
+  return { g: { ...g2, ship: { ...g2.ship, log: logged(g, text) } }, text, fight, ...(fight ? { hail } : {}) };
 }
 
 /** A pirate rival who reached the find with us: she fights (a lawful fight for us). */

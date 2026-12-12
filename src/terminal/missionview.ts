@@ -217,7 +217,8 @@ export function missionViews(c: MissionContext) {
     if (p.taken && !p.done && !r.found) {
       const left = uncovered(r).length, rc = r.rival?.covered.filter((k) => k >= 0).length ?? 0;
       out.push(`<p>${left} of ${r.patches} patches of the area still to search; ${r.sweeps} sweep${r.sweeps === 1 ? "" : "s"} made. Fly to the area and search it from <button type="button" class="link" data-pilot>Piloting</button>: the area is shaded there.</p>
-        ${r.rival && r.sweeps > r.rival.after ? `<p class="loss">The ${esc(r.rival.name)} is searching too: ${rc} patch${rc === 1 ? "" : "es"} covered.</p>` : ""}`);
+        ${r.rival && r.sweeps > r.rival.after ? (r.rival.covered.includes(-2) ? `<p>The ${esc(r.rival.name)} has given up the search (${rc} patch${rc === 1 ? "" : "es"} covered).</p>`
+          : `<p class="loss">The ${esc(r.rival.name)} is searching too: ${rc} patch${rc === 1 ? "" : "es"} covered.${r.rival.covered.includes(-3) ? " She won't be warned off." : ""}</p>`) : ""}`);
     }
     if (r.found) {
       const f = r.found;

@@ -6,7 +6,7 @@ import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, unive
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY, hullAir, hullAirDMs } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
 import { charGenFiles } from "../shared/chargen-export";
-import { termsDue, termsOf, ageNow, ageingRolls, defaultPlan, tablesFor, serveTerm, termEnds, CAREER_CHOICES, LOSE_ORDERS, ANAGATHICS_CR, DOSES_A_TERM, DOSE_CR, AGEING_FROM, TERM_DAYS, type TermPlan, type AnagathicsPay } from "../shared/ageing";
+import { termsDue, termsOf, ageNow, ageingRolls, termPension, ownAnagathics, defaultPlan, tablesFor, serveTerm, termEnds, CAREER_CHOICES, LOSE_ORDERS, ANAGATHICS_CR, DOSES_A_TERM, DOSE_CR, AGEING_FROM, TERM_DAYS, type TermPlan, type AnagathicsPay } from "../shared/ageing";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
 import { roundRing, clearOf, clearFrom, clearSpot, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
@@ -41,7 +41,7 @@ import { mountCombat, fightLine, type CombatView } from "./combatview";
 import { hostileFor, foeOf, type FoeId } from "../shared/combat/foes";
 import { startPirates, startAttack, startTraining, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart, type Training } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
-import { attackCircumstance, lootPrize } from "../shared/combat/game";
+import { attackCircumstance, lootPrize, outgunning } from "../shared/combat/game";
 import { reportAttack, piracySeverity, lawNow, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
 import { playerShip, marinesOnDuty, BAND_NAME, type Band } from "../shared/combat/ships";
 import { siteHere, planMining, miningTask, mineBlock, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET,
@@ -94,7 +94,7 @@ import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, job
 import { missionViews, baseMark } from "./missionview";
 import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, lateNavyTick, springBait, springRival, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn,
-  missionWorlds, goalsOf, nobodyAboard, lostShipJob, rescuePlea, scuttleWanted, scuttleHer, reportOutlook } from "../shared/missionplay";
+  missionWorlds, goalsOf, nobodyAboard, lostShipJob, rescuePlea, scuttleWanted, scuttleHer, reportOutlook, rivalOf, rivalWords, warnOffRival, RIVAL_COLOUR, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
 import { targetAt, hourNow, betweenRel } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
@@ -445,7 +445,7 @@ const byRange = (g: GameState) => (a: { c: Contact; km: number }, b: { c: Contac
  */
 function contactColour(g: GameState, u: Universe, here: World, c: Contact, known: boolean): string {
   // A mission's own contact (missionplay.ts): always in the mission colour, so it can be told from innocent traffic.
-  if (missionContact(g, c)) return MISSION_COLOUR;
+  if (missionContact(g, c)) return rivalOf(g, c.id) ? RIVAL_COLOUR : MISSION_COLOUR;
   return !known ? "#ff8a7a" : coverOf(g, u, here, c) ? "#7dff8a" : /Police|Patrol|Defence/.test(c.kind) ? "#5fd4ff" : "#cfe8ff";
 }
 
@@ -453,7 +453,7 @@ function contactColour(g: GameState, u: Universe, here: World, c: Contact, known
 function missionKey(g: GameState): string {
   const h = hourNow(g);
   return running(g).map((p) => { const m = p.mission, at = m.target ? targetAt(m.target, h) : null;
-    return [p.id, m.rescue?.sweeps, m.rescue?.found?.h, m.rescue?.crewed?.length, m.target?.taken, m.target?.destroyed, at?.stop, at?.inJump].join(","); }).join(";");
+    return [p.id, m.rescue?.sweeps, m.rescue?.found?.h, m.rescue?.crewed?.length, m.rescue?.rival?.covered.length, m.target?.taken, m.target?.destroyed, at?.stop, at?.inJump].join(","); }).join(";");
 }
 
 /** Why we can't pick a fight with a contact now, if we can't. */
@@ -486,12 +486,49 @@ function attackContact(c: Contact, km: number, how: "demand" | "fire", bearing: 
   switchTo("gunnery");
 }
 
+/**
+ * Warning a rival searcher off (missionplay.ts warnOffRival): the check, and if she answers with her guns, the fight
+ * begun by her at the range she is.
+ */
+/** Who outguns whom two to one at this distance (combat/game.ts outgunning), for a rival threatened. */
+function outgunAt(g: GameState, c: Contact, km: number): -1 | 0 | 1 {
+  const band = rangeBand(km), key = `${c.id}|${band}|${(g.ship.faults ?? []).length}|${hullLost(g)}`;
+  // The Sensors panel redraws often: the ships are only built again when the range band or our damage changes.
+  if (outgunMemo?.key !== key) outgunMemo = { key, o: outgunning(g, crew, c, (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band) };
+  return outgunMemo.o;
+}
+let outgunMemo: { key: string; o: -1 | 0 | 1 } | null = null;
+
+function warnRival(c: Contact, km: number, how: WarnHow, bearing: number): void {
+  const g = game, u = universe;
+  if (!g || !u || g.ship.combat) return;
+  const r = warnOffRival(g, crew, c.id, how, how === "threaten" ? outgunAt(g, c, km) : 0);
+  if (!r.text) return;
+  gunHail = { id: c.id, text: r.text };
+  if (!r.fight) {
+    // Gone from the search, she's gone from the traffic: any chase of her ends where we are.
+    const gone = rivalOf(r.g, c.id)?.r.rival?.covered.includes(-2);
+    if (gone && r.g.ship.target?.id === c.id) {
+      const s = r.g.ship.trip && (r.g.ship.trip.path || r.g.ship.trip.escort) ? stopHere(r.g) : r.g;
+      const { chase: _c, target: _t, ...ship } = s.ship;
+      writeGame({ ...s, ship });
+    } else writeGame(r.g);
+    return;
+  }
+  const band = rangeBand(km), here = hereOf(u, r.g);
+  const range = (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band;
+  writeGame(startAttack(r.g, crew, c, range, "fire", { canJump: jumpReady(r.g), law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u) }, bearing, theyOpen: true, ...(r.hail ? { hail: r.hail } : {}) }));
+  switchTo("gunnery");
+}
+
 /** Hailing a contact: her answer, and (if she gives her name) she is identified from then on. */
 function hailContact(c: Contact, km: number): void {
   const g = game!;
   const role = roleOf(c.kind);
   const silent = nobodyAboard(g, c.id);
-  const answer = role === "pirate" || silent ? null
+  // A rival searcher answers as who she is (missionplay.ts rivalWords), a pirate with a threat.
+  const rival = rivalOf(g, c.id);
+  const answer = rival ? rivalWords(rival.r, c.name, c.kind) : role === "pirate" || silent ? null
     : role === "patrol" ? `"This is the ${c.kind} ${c.name}, on patrol. State your business."`
     : `"This is the ${c.kind} ${c.name}, ${c.mission}. Go ahead."`;
   const who = identified(c, g, crew) ? `the ${c.name}` : "an unidentified contact";
@@ -674,7 +711,9 @@ function closeIn(g: GameState, answered = false): GameState {
   const tg = g.ship.target!, { hail: _h, ...ch } = g.ship.chase!;
   // A lost ship's crew always call (missionplay.ts rescuePlea); nobody aboard her to get nervous if they're dead,
   // frozen or taken off (nobodyAboard).
-  const hail = answered ? null : rescuePlea(g, tg.id) ?? (nobodyAboard(g, tg.id) ? null : nervousHail(tg, !!g.ship.dark, Math.random));
+  // A rival searcher always has her say (missionplay.ts rivalWords).
+  const rival = rivalOf(g, tg.id);
+  const hail = answered ? null : rescuePlea(g, tg.id) ?? (rival ? rivalWords(rival.r, tg.name, tg.kind) : nobodyAboard(g, tg.id) ? null : nervousHail(tg, !!g.ship.dark, Math.random));
   const d = Math.hypot(...ch.off), u: Vec = d > 0 ? [ch.off[0] / d, ch.off[1] / d] : [1, 0];
   // She hails before we're in close: at about two thousand km.
   const to: Vec = hail ? [u[0] * Math.min(d, 2_000), u[1] * Math.min(d, 2_000)] : [u[0] * CLOSE_KM, u[1] * CLOSE_KM];
@@ -1880,7 +1919,7 @@ function piloting(): () => void {
     return contacts.map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
       const known = identified(c, gNow, crew) || !!c.job;
-      return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}${c.job ? " · mission" : ""}` : "unidentified", colour: contactColour(gNow, u, here, c, known) };
+      return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}${c.job ? (rivalOf(gNow, c.id) ? " · rival" : " · mission") : ""}` : "unidentified", colour: contactColour(gNow, u, here, c, known) };
     });
   };
   // A search area here (missionplay.ts): its patches still to cover shaded in the mission colour.
@@ -1970,6 +2009,7 @@ async function editInCharGen(m: CrewMember): Promise<void> {
     const f = charGenFiles(saveGameText(galaxyHome(universe!)), m)[0];
     if (!f || !window.traveller?.editInCharGen) return;
     await window.traveller.editInCharGen(f.text, memberKey(m));
+    charGenCash.set(memberKey(m), fileCash(f.text));
     showMessage(`${m.name} is open in Char-Gen. Save them there (its Save button) and their record here is updated; save as often as you like.`);
   } catch (err) {
     showMessage(/No handler registered/.test(String(err))
@@ -1980,6 +2020,9 @@ async function editInCharGen(m: CrewMember): Promise<void> {
 
 /** Who a crew member sent to Char-Gen is now, their record updated since (name, UPP or age changed): old key to new. */
 const charGenKeys = new Map<string, string>();
+/** The cash on the sheet last sent to or saved in Char-Gen, by who it is now: what they spent there is the change. */
+const charGenCash = new Map<string, number>();
+const fileCash = (text: string): number => { try { return Number(JSON.parse(text)?.traveller?.cash) || 0; } catch { return 0; } };
 
 /**
  * A character saved in the Char-Gen window: the crew member it was sent for brought up to date from it, as loading a
@@ -1992,11 +2035,17 @@ function charGenReturned(r: { key: string; text: string }): void {
   const j = crew.findIndex((x) => memberKey(x) === key);
   if (j < 0) { showMessage("A character saved in Char-Gen came back, but whoever it was sent for is no longer aboard.", true); return; }
   try {
-    const was = crew[j]!, now = updatedFrom(was, r.text, was.post);
+    const cash = fileCash(r.text), sent = charGenCash.get(key) ?? cash;
+    const was = crew[j]!, now = updatedFrom(was, r.text, was.post, { cashChange: cash - sent });
     crew = crew.map((x, k) => (k === j ? now : x));
     writeCrew(game.ship.crewSeed, crew);
-    charGenKeys.set(key, memberKey(now));
-    const line = `${now.name}'s record was updated from Char-Gen${now.upp !== was.upp || now.age !== was.age ? ` (${was.upp}, age ${was.age}, now ${now.upp}, age ${now.age})` : ""}${now.name !== was.name ? `, once ${was.name}` : ""}. Their roles stay as they were.`;
+    if (memberKey(now) !== key) { charGenKeys.set(key, memberKey(now)); charGenCash.delete(key); }
+    charGenCash.set(memberKey(now), cash);
+    const got = now.benefits.possessions.filter((p) => !was.benefits.possessions.includes(p));
+    const gone = was.benefits.possessions.filter((p) => !now.benefits.possessions.includes(p));
+    const spent = was.benefits.cash - now.benefits.cash;
+    const kit = [got.length ? `bought ${got.join(", ")}` : "", gone.length ? `gave up ${gone.join(", ")}` : "", spent ? `${spent > 0 ? "spent" : "got back"} Cr${Math.abs(spent).toLocaleString("en-GB")} of their own cash` : ""].filter(Boolean).join("; ");
+    const line = `${now.name}'s record was updated from Char-Gen${now.upp !== was.upp || now.age !== was.age ? ` (${was.upp}, age ${was.age}, now ${now.upp}, age ${now.age})` : ""}${now.name !== was.name ? `, once ${was.name}` : ""}${kit ? `: ${kit}` : ""}. Their roles stay as they were.`;
     const moved = rekeyMember(game, memberKey(was), memberKey(now));
     game = { ...moved, ship: { ...moved.ship, log: [`${moved.date} ${line}`, ...(moved.ship.log ?? [])].slice(0, 500) } };
     writeGame(game);
@@ -3594,6 +3643,13 @@ function gunnery(): () => void {
       const pick = relative().find((x) => x.c.id === gunTarget);
       if (pick) hailContact(pick.c, pick.km);
     });
+    for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-warn]")) b.addEventListener("click", () => {
+      const pick = relative().find((x) => x.c.id === gunTarget);
+      if (!pick || b.disabled) return;
+      if (b.dataset.warn === "threaten" && !confirm(`Threaten the ${pick.c.name}? If it goes badly she may open fire.`)) return;
+      warnRival(pick.c, pick.km, b.dataset.warn as WarnHow, Math.atan2(pick.dy, pick.dx));
+      showSide(gunTarget);
+    });
     for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-attack]")) b.addEventListener("click", () => {
       const pick = relative().find((x) => x.c.id === gunTarget);
       if (!pick || b.disabled) return;
@@ -3863,7 +3919,13 @@ function gunnery(): () => void {
         ${(() => {
           const why = attackBlocked(game!, c, km);
           const dis = why ? ` disabled title="${esc(why)}"` : "";
-          return `<div class="acts"><button type="button" class="act" data-hail="${esc(c.id)}">Hail</button>
+          // A rival searcher (missionplay.ts warnOffRival): warned or threatened off the search, once.
+          const rv = rivalOf(game!, c.id)?.r.rival, warnable = !!rv && !rv.covered.some((k) => k <= -2);
+          const warn = warnable ? `<div class="acts"><button type="button" class="act" data-warn="warn">Warn her off the search</button>
+            <button type="button" class="act" data-warn="threaten">Threaten her</button></div>
+            <p class="note">Warning her off: Persuade (INT or SOC), ${rv!.kind === "jumper" ? "Average (8+)" : "Difficult (10+)"}; if it works she leaves the search. Threatening her: Persuade (STR or SOC), Very Difficult (12+), so it seldom works${RIVAL_FIRES[rv!.kind] === null ? ", and a company ship won't fight over it" : `; if not, she opens fire on 2D ${RIVAL_FIRES[rv!.kind]}+, or ignores us`}${(() => { const o = outgunAt(game!, c, km); return o > 0 ? `. We outgun her two to one here: DM+1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM−1 on her roll to fire"}` : o < 0 ? `. She outguns us two to one here: DM−1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM+1 on her roll to fire"}` : ""; })()}. Either way, once: after that she won't hear another word.</p>`
+            : rv?.covered.includes(-3) ? `<p class="note">She won't be warned off the search.</p>` : "";
+          return `${warn}<div class="acts"><button type="button" class="act" data-hail="${esc(c.id)}">Hail</button>
             <button type="button" class="act" data-attack="demand"${dis}>Order her to heave to</button>
             <button type="button" class="act danger" data-attack="fire"${dis}>Open fire</button></div>
             ${why ? `<p class="note">${esc(why)}.</p>` : `<p class="note">Demanding: a merchant may heave to, or run. Opening fire without warning catches her unawares: she can take no actions in the first round. A patrol fights, and arrests; attacking a lawful ship is piracy. A ship running dark with no reason to may be a pirate, and fair game.</p>`}`;
@@ -4304,8 +4366,9 @@ function office(): () => void {
     const due = crew.filter((m) => termsDue(m, today) > 0);
     const planOf = (m: CrewMember) => ageingPlans.get(m.name) ?? defaultPlan(m);
     const rolls = (m: CrewMember) => ageingRolls(m, termsDue(m, today));
-    // Paid from their own cash, a term at a time while it lasts (pick 7a: those who can't afford it go without).
-    const ownTerms = (m: CrewMember) => Math.min(rolls(m), Math.floor((m.benefits?.cash ?? 0) / ANAGATHICS_CR));
+    // Paid from their own cash, a term at a time while it lasts, each term's pension in first (pick 7a: those who can't
+    // afford it go without).
+    const ownTerms = (m: CrewMember) => ownAnagathics(m, termsDue(m, today));
     const shipTotal = pay === "ship" ? due.reduce((n, m) => n + rolls(m) * ANAGATHICS_CR, 0) : 0;
     const short = shipTotal > credits;
     const next = crew.map((m) => ({ m, at: termEnds(m) })).filter((x): x is { m: CrewMember; at: string } => !!x.at).sort((a, b) => dayOf(a.at) - dayOf(b.at))[0];
@@ -4314,8 +4377,9 @@ function office(): () => void {
       const ended = addDays(m.joined!, ((m.termsAboard ?? 0) + n) * TERM_DAYS);
       const ana = !r || pay === "none" ? ""
         : pay === "ship" ? `Anagathics: ${cr(r * ANAGATHICS_CR)} from the ship's account, no ageing roll.`
-        : ownTerms(m) >= r ? `Anagathics: ${cr(r * ANAGATHICS_CR)} of their own ${cr(m.benefits.cash)}, no ageing roll.`
-        : `<span class="bad">Can't afford anagathics${ownTerms(m) ? ` for every term` : ""}: ${cr(m.benefits?.cash ?? 0)} of their own, ${cr(ANAGATHICS_CR)} a term.</span>`;
+        : ownTerms(m) >= r ? `Anagathics: ${cr(r * ANAGATHICS_CR)} of their own ${cr(m.benefits.cash + n * termPension(m))}, no ageing roll.`
+        : `<span class="bad">Can't afford anagathics${ownTerms(m) ? ` for every term` : ""}: ${cr(m.benefits?.cash ?? 0)} of their own${termPension(m) ? ` and ${cr(termPension(m))} of pension a term` : ""}, ${cr(ANAGATHICS_CR)} a term.</span>`;
+      const pension = termPension(m) ? `Pension: ${cr(n * termPension(m))} into their own cash (${cr(termPension(m) / 4)} a year${n > 1 ? `, ${n} terms` : ""}).` : "";
       const opt = (v: string, label: string, sel: boolean) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(label)}</option>`;
       return `<div class="age-card">
         <p><b>${esc(m.name)}</b> <span class="m">${esc(m.postName || "no post")} · age ${ageNow(m, today)} · ${terms} term${terms === 1 ? "" : "s"}</span></p>
@@ -4324,11 +4388,13 @@ function office(): () => void {
         <label class="row">Skill table <select data-agetable="${k}">${opt("auto", "Auto: the best for their post", p.table === "auto")}${tablesFor(m, p.career).map((t) => opt(t, t, t === p.table)).join("")}</select></label>
         ${r ? `<label class="row">Ageing takes <select data-agelose="${k}">${LOSE_ORDERS.map((o) => opt(o.join(","), o.join(", "), o.join(",") === p.lose.join(","))).join("")}</select>
           and at −6 <select data-agemental="${k}">${opt("EDU", "EDU", p.mental === "EDU")}${opt("INT", "INT", p.mental === "INT")}</select></label>` : ""}
+        ${pension ? `<p class="m">${pension}</p>` : ""}
         ${ana ? `<p class="m">${ana}</p>` : ""}
+        ${due.length > 1 ? `<div class="acts"><button type="button" class="small" data-agego="${k}"${pay === "ship" && r * ANAGATHICS_CR > credits ? ` disabled title="The account holds ${cr(credits)}"` : ""}>See to ${esc(m.name)} only</button></div>` : ""}
       </div>`;
     };
     side.innerHTML = `<h2>Admin</h2><h3 class="top">Ageing</h3>
-      <p class="note">Every four years aboard, from the day each came aboard, is a term: a roll on a skill table of the career their work stands for, then an advancement roll (on a pass, a rank, any skill it brings and another skill roll). From the fourth term in all, the Ageing table (Core p49): 2D minus their terms, the physical characteristics down in the order chosen. A characteristic at 0 is an ageing crisis: the ship pays the 1D × Cr10,000 of care if the account can, else they die. Skills stop at 4, and at 3 × (INT + EDU) levels in all.</p>
+      <p class="note">Every four years aboard, from the day each came aboard, is a term: a roll on a skill table of the career their work stands for, then an advancement roll (on a pass, a rank, any skill it brings and another skill roll), and four years of any pension into their own cash. From the fourth term in all, the Ageing table (Core p49): 2D minus their terms, the physical characteristics down in the order chosen. A characteristic at 0 is an ageing crisis: the ship pays the 1D × Cr10,000 of care if the account can, else they die. Skills stop at 4, and at 3 × (INT + EDU) levels in all.</p>
       <label class="row">Anagathics <select id="age-pay">
         <option value="none"${pay === "none" ? " selected" : ""}>None</option>
         <option value="own"${pay === "own" ? " selected" : ""}>Each pays from their own cash</option>
@@ -4347,14 +4413,17 @@ function office(): () => void {
     for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agetable]")) s.addEventListener("change", () => set(Number(s.dataset.agetable), { table: s.value }));
     for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agelose]")) s.addEventListener("change", () => set(Number(s.dataset.agelose), { lose: s.value.split(",") as TermPlan["lose"] }));
     for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agemental]")) s.addEventListener("change", () => set(Number(s.dataset.agemental), { mental: s.value as TermPlan["mental"] }));
-    side.querySelector<HTMLButtonElement>("#age-go")?.addEventListener("click", async (e) => {
-      const btn = e.currentTarget as HTMLButtonElement;
-      if (!confirm(`See to the terms aboard of ${due.map((m) => m.name).join(", ")}?${shipTotal ? `\n\nAnagathics: ${cr(shipTotal)} from the ship's account.` : ""}\n\nThe skill, advancement and ageing rolls are made now and can't be undone.`)) return;
+    // Everyone due at once, or one of them (the user's, 12 December 2026).
+    const go = async (btn: HTMLButtonElement, who: CrewMember[]) => {
+      const cost = pay === "ship" ? who.reduce((n, m) => n + rolls(m) * ANAGATHICS_CR, 0) : 0;
+      if (!confirm(`See to the terms aboard of ${who.map((m) => m.name).join(", ")}?${cost ? `\n\nAnagathics: ${cr(cost)} from the ship's account.` : ""}\n\nThe skill, advancement and ageing rolls are made now and can't be undone.`)) return;
       btn.disabled = true;
-      try { ageingDone = await processAgeing(due.map((m) => ({ m, plan: planOf(m) })), pay); }
+      try { ageingDone = await processAgeing(who.map((m) => ({ m, plan: planOf(m) })), pay); }
       catch (err) { showMessage(`Could not see to the ageing: ${errText(err)}`, true); return; }
       show("office");
-    });
+    };
+    side.querySelector<HTMLButtonElement>("#age-go")?.addEventListener("click", (e) => void go(e.currentTarget as HTMLButtonElement, due));
+    for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-agego]")) b.addEventListener("click", () => void go(b, [due[Number(b.dataset.agego)]!]));
   };
   const assessSkills = () => {
     ageingDone = null;
@@ -6233,6 +6302,12 @@ async function processAgeing(due: { m: CrewMember; plan: TermPlan }[], pay: Anag
     const lines: string[] = [];
     for (let k = termsDue(was, g.date); k > 0 && !died; k--) {
       let ana = false;
+      // Their pension for the term's four years, into their own cash first (the user's, 12 December 2026).
+      const pension = termPension(m);
+      if (pension > 0) {
+        m = { ...m, benefits: { ...m.benefits, cash: (m.benefits.cash ?? 0) + pension } };
+        lines.push(`Pension for the term: ${cr(pension)} (${cr(pension / 4)} a year) into their own cash.`);
+      }
       if (termsOf(m) + 1 >= AGEING_FROM && pay !== "none") {
         const own = m.benefits?.cash ?? 0;
         if (pay === "ship") { credits -= ANAGATHICS_CR; ana = true; lines.push(`Anagathics for the term: ${cr(ANAGATHICS_CR)} from the ship's account.`); }

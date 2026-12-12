@@ -563,6 +563,11 @@ function inRange(g: WeaponGroup, range: Band): boolean {
   return g.range !== null && bandIndex(range) <= bandIndex(g.range);
 }
 
+/** What a ship's guns are worth at this range: dice a round, as a rough measure of who outguns whom (pirates.ts, warnOffRival). */
+export function firepowerAt(sh: CombatShip, range: Band): number {
+  return sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.missile ? 4 * g.count : inRange(g, range) || g.range !== null ? g.dice * g.count * g.multiple : 0), 0), 0);
+}
+
 function freshTurn(keep = 0): Turn {
   return { intent: { move: "hold", keep, aid: false }, evade: 0, aidDM: 0, used: [], sanded: [], sensors: false, engineer: false, captain: false };
 }
@@ -581,6 +586,8 @@ export interface Start {
   foe?: FoeId;
   /** We start it (a ship picked out of the traffic): no hail from them; playerOpens() makes the opening. */
   by?: "player";
+  /** Their own words as it begins, in place of their kind's usual hail (a rival searcher threatened, missionplay.ts). */
+  hail?: string;
   /** More ships on their side (foes.ts groupOf): another of the band, or fighters launched. At the same range. */
   wing?: CombatShip[];
   /** Where the first lies from us (radians), for the plot; the others spread round it. */
@@ -609,7 +616,7 @@ export function startCombat(st: Start): CombatState {
   }
   if (st.by === "player") return s;
   const more = st.wing?.length ? ` With her: ${st.wing.map((w) => `${w.name} (${w.type}, ${w.tons} t)`).join(", ")}.` : "";
-  say(s, "pirate", `A ship at ${BAND_NAME[st.range]} range, ${st.pirate.name} (${st.pirate.type}, ${st.pirate.tons} t), hails: "${foeOf(st.foe).hail}"${more}`, undefined, "move");
+  say(s, "pirate", `A ship at ${BAND_NAME[st.range]} range, ${st.pirate.name} (${st.pirate.type}, ${st.pirate.tons} t), hails: "${st.hail ?? foeOf(st.foe).hail}"${more}`, undefined, "move");
   return s;
 }
 

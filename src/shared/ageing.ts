@@ -95,6 +95,23 @@ export function ageingRolls(m: CrewMember, n: number): number {
   return rolls;
 }
 
+/** Their pension (Char-Gen's, a year) for a term's four years, paid into their own cash as the term is seen to (the user's, 12 December 2026). */
+export const termPension = (m: CrewMember): number => Math.max(0, m.benefits?.pension ?? 0) * 4;
+
+/**
+ * How many of their next `n` terms' anagathics they can pay for from their own cash, a term at a time while it lasts,
+ * each term's pension paid in first.
+ */
+export function ownAnagathics(m: CrewMember, n: number): number {
+  const t = termsOf(m);
+  let cash = Math.max(0, m.benefits?.cash ?? 0), paid = 0;
+  for (let k = 1; k <= n; k++) {
+    cash += termPension(m);
+    if (t + k >= AGEING_FROM && cash >= ANAGATHICS_CR) { cash -= ANAGATHICS_CR; paid++; }
+  }
+  return paid;
+}
+
 /** The careers a term can count as: every Core career's assignments but prison and psionics. */
 export const CAREER_CHOICES: readonly { value: string; label: string }[] = CAREERS
   .filter((c) => c.setting === "core" && c.id !== "prisoner" && c.id !== "psion")
@@ -204,9 +221,19 @@ function answererFor(m: CrewMember, table: string, random: () => number): Answer
         return [i >= 0 ? i : autoTable(a.options, words)];
       }
       const fresh = enabled.filter((i) => !a.options[i]!.faded);
+      // A skill's speciality (the user's, 12 December 2026): Gunner is always turret, the ship's guns; otherwise the
+      // best one they hold is raised before another is begun, while that gains them something.
+      const spec = a.kind === "one" ? /^Which speciality of (.+)\?$/.exec(a.prompt)?.[1] : undefined;
+      if (spec) {
+        const turret = spec === "Gunner" ? fresh.find((i) => a.options[i]!.label === "Gunner (turret)") : undefined;
+        if (turret !== undefined) return [turret];
+        const level = (i: number) => Number(/^now (\d+)/.exec(a.options[i]!.detail ?? "")?.[1] ?? -1);
+        const best = fresh.filter((i) => level(i) >= 0).sort((x, y) => level(y) - level(x))[0];
+        if (best !== undefined) return [best];
+      }
       const useful = fresh.filter((i) => words.some((w) => a.options[i]!.label.includes(w)));
       if (a.kind === "many") return [...new Set([...(a.hint ?? []), ...useful, ...fresh, ...enabled])].slice(0, a.count ?? 1);
-      if (a.hint?.length) return [a.hint[0]!];
+      if (a.hint?.length && fresh.includes(a.hint[0]!)) return [a.hint[0]!];
       if (useful.length) return [useful[0]!];
       const pool = fresh.length ? fresh : enabled;
       return [pool[Math.floor(random() * pool.length)]!];

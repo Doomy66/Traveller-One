@@ -26,12 +26,11 @@
  */
 import { foeOf } from "./foes";
 import { LOCATIONS, type Location } from "./ships";
-import { breakOff, dock, heavyReaction, helpers, pirateActions, pointDefence, type CombatState, type Pending, type PirateMind, type Reaction } from "./engine";
+import { firepowerAt, breakOff, dock, heavyReaction, helpers, pirateActions, pointDefence, type CombatState, type Pending, type PirateMind, type Reaction } from "./engine";
 
 const { thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say } = helpers;
 const { lockOn, breakOurs, fixIt, jamIt, board } = pirateActions;
 
-/** What a ship's guns are worth at this range: dice a round, as a rough measure of who outguns whom. */
 /**
  * Drive dead and guns dark only from ion hits: her captain decides, once for each new ion hit, whether to surrender
  * (the user's, 9 December 2026: as a merchant does, but they don't give up as easily). 2D 10+: DM+1 if we outgun her two
@@ -53,9 +52,9 @@ function yieldToIon(s: CombatState, onlyIon: boolean, gunsNow: boolean, outgunne
   return false;
 }
 
+/** What a ship's guns are worth at this range (engine.ts firepowerAt). */
 function firepower(s: CombatState, side: "player" | "pirate"): number {
-  const sh = s.ships[side];
-  return sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.missile ? 4 * g.count : inRange(g, s.range) || g.range !== null ? g.dice * g.count * g.multiple : 0), 0), 0);
+  return firepowerAt(s.ships[side], s.range);
 }
 
 /** Holding fire, they call again for the ship to heave to: once a round. */
