@@ -43,6 +43,10 @@ export interface TravellerBridge {
   saveCharacter?(text: string, name: string): Promise<string | null>;
   /** Char-Gen files in a folder beside the saved game at `gamePath`, "<its name>.chargen", replacing those there; the folder. */
   saveCharGen?(gamePath: string, files: { name: string; text: string }[]): Promise<string>;
+  /** Open a crew member's Char-Gen file in Char-Gen, in a window of the game's; `key` says who they are here. */
+  editInCharGen?(text: string, key: string): Promise<boolean>;
+  /** A character saved in that Char-Gen window: who it was sent for, and the file's text. */
+  onCharGenReturned?(callback: (r: { key: string; text: string }) => void): void;
   /** Open PlanetHex or CharGen in the system's browser (an app started before this was added hasn't it). */
   openApp?(which: SisterApp): void;
   /** A later release of the game on GitHub, asked for once (null: none, offline, or run from source). */

@@ -83,6 +83,11 @@ export interface CrewMember {
   joined?: string;
   /** The last pay day some of their pay was put by for (payroll.ts putByPay), so no pay day is counted twice. */
   putBy?: string;
+  /**
+   * Terms served aboard and seen to (ageing.ts): four years each from the day they came aboard. Each added 4 to `age`
+   * and a term to `careers`, so `age` is their age at the end of the last of them (or when they came aboard).
+   */
+  termsAboard?: number;
 }
 
 /** Mustering-out benefits, as Char-Gen records them. */
@@ -416,6 +421,8 @@ export function fromSaved(text: string, postId: string): CrewMember {
   const t = s.traveller;
   if (!t) throw new Error("That save has no finished character in it.");
   if (s.post?.name?.trim()) t.name = s.post.name.trim();
+  // Sent to Char-Gen from here and back (chargen-export.ts), the file carries Char-Gen's note of the import: not their life.
+  t.history = t.history.filter((h) => !h.text.startsWith("Imported from TravellerOne"));
   // A character Char-Gen imported from one of our saves carries `traveller.pooled` (their part of that ship's account
   // and stake, for show) and an `imported` note on the wrapper: neither is read, here or in updatedFrom. Only the ship's
   // own funds say what anyone holds in her.
@@ -431,13 +438,32 @@ export function fromSaved(text: string, postId: string): CrewMember {
  * in the ship's funds), and their looks. `post` is the role the file was loaded for, used only if they hold none.
  */
 export function updatedFrom(m: CrewMember, text: string, post: string): CrewMember {
-  const f = fromSaved(text, m.post || post);
+  // A post the crew table hasn't (a belter's, or none): read for any, their level and pay kept as they were.
+  const id = m.post || post;
+  if (CREW_POSITIONS.some((p) => p.id === id)) return keptFrom(m, fromSaved(text, id));
+  return { ...keptFrom(m, fromSaved(text, "steward")), level: m.level, salary: m.salary };
+}
+
+/**
+ * A crew member's record made again from their character (ageing.ts, after a term aboard), as updatedFrom does from
+ * a file: the sheet, characteristics, age, skills and careers from `t`, the rest as the game has it.
+ */
+export function withTraveller(m: CrewMember, t: Traveller): CrewMember {
+  // A post the crew table has: pay follows their level in it, as when hired (the user's pick 14a, 12 December 2026).
+  // Else (no post, or a belter's) their level and pay stay as they were.
+  const p = CREW_POSITIONS.find((x) => x.id === m.post);
+  const f = p ? summarise(t, p.id, p.name, Math.max(0, crewLevel(t, p))) : { ...summarise(t, "steward", "", 0), level: m.level, salary: m.salary };
+  return { ...keptFrom(m, f), ...(p ? {} : { level: m.level, salary: m.salary }), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}) };
+}
+
+/** `f`, a record made afresh from a character, with what the game keeps of `m`'s (updatedFrom). */
+function keptFrom(m: CrewMember, f: CrewMember): CrewMember {
   return {
     ...f,
     post: m.post, postName: m.postName,
     ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
     ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.wounds ? { wounds: m.wounds } : {}),
-    ...(m.joined ? { joined: m.joined } : {}), ...(m.putBy ? { putBy: m.putBy } : {}),
+    ...(m.joined ? { joined: m.joined } : {}), ...(m.putBy ? { putBy: m.putBy } : {}), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
     ...(m.post ? {} : { level: m.level, salary: m.salary }),
   };

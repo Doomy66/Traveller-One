@@ -6,6 +6,7 @@ import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, unive
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY, hullAir, hullAirDMs } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
 import { charGenFiles } from "../shared/chargen-export";
+import { termsDue, termsOf, ageNow, ageingRolls, defaultPlan, tablesFor, serveTerm, termEnds, CAREER_CHOICES, LOSE_ORDERS, ANAGATHICS_CR, DOSES_A_TERM, DOSE_CR, AGEING_FROM, TERM_DAYS, type TermPlan, type AnagathicsPay } from "../shared/ageing";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
 import { roundRing, clearOf, clearFrom, clearSpot, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
@@ -1960,6 +1961,53 @@ function downloadText(text: string, name: string): void {
 const CHARGEN_PREF = "traveller1.saveCrewChargen";
 const saveCrewAsCharGen = (): boolean => { try { return localStorage.getItem(CHARGEN_PREF) === "1"; } catch { return false; } };
 
+/**
+ * A crew member opened in Char-Gen, in a window of the game's (electron main.cjs edit-in-chargen; the user's, 12
+ * December 2026). Saved there, they come back to charGenReturned.
+ */
+async function editInCharGen(m: CrewMember): Promise<void> {
+  try {
+    const f = charGenFiles(saveGameText(galaxyHome(universe!)), m)[0];
+    if (!f || !window.traveller?.editInCharGen) return;
+    await window.traveller.editInCharGen(f.text, memberKey(m));
+    showMessage(`${m.name} is open in Char-Gen. Save them there (its Save button) and their record here is updated; save as often as you like.`);
+  } catch (err) {
+    showMessage(/No handler registered/.test(String(err))
+      ? "Could not open Char-Gen: restart TravellerOne (this window predates it) and try again."
+      : `Could not open Char-Gen: ${errText(err)}`, true);
+  }
+}
+
+/** Who a crew member sent to Char-Gen is now, their record updated since (name, UPP or age changed): old key to new. */
+const charGenKeys = new Map<string, string>();
+
+/**
+ * A character saved in the Char-Gen window: the crew member it was sent for brought up to date from it, as loading a
+ * saved character over them does (crew.ts updatedFrom), their money and stake kept with them (funds.ts rekeyMember).
+ */
+function charGenReturned(r: { key: string; text: string }): void {
+  if (!game) return;
+  let key = r.key;
+  for (let n = 0; charGenKeys.has(key) && n < 100; n++) key = charGenKeys.get(key)!;
+  const j = crew.findIndex((x) => memberKey(x) === key);
+  if (j < 0) { showMessage("A character saved in Char-Gen came back, but whoever it was sent for is no longer aboard.", true); return; }
+  try {
+    const was = crew[j]!, now = updatedFrom(was, r.text, was.post);
+    crew = crew.map((x, k) => (k === j ? now : x));
+    writeCrew(game.ship.crewSeed, crew);
+    charGenKeys.set(key, memberKey(now));
+    const line = `${now.name}'s record was updated from Char-Gen${now.upp !== was.upp || now.age !== was.age ? ` (${was.upp}, age ${was.age}, now ${now.upp}, age ${now.age})` : ""}${now.name !== was.name ? `, once ${was.name}` : ""}. Their roles stay as they were.`;
+    const moved = rekeyMember(game, memberKey(was), memberKey(now));
+    game = { ...moved, ship: { ...moved.ship, log: [`${moved.date} ${line}`, ...(moved.ship.log ?? [])].slice(0, 500) } };
+    writeGame(game);
+    poolFunds();
+    if (current) show(current);
+    showMessage(line);
+  } catch (err) {
+    showMessage(`Could not take the character back from Char-Gen: ${errText(err)}`, true);
+  }
+}
+
 /** A crew member as a Char-Gen character file (chargen-export.ts), where the player picks. */
 async function saveCharacter(m: CrewMember): Promise<void> {
   try {
@@ -3270,6 +3318,13 @@ function cannotLandOn(b: Body): string | null {
 const bmPicked = new Set<string>();
 /** Who goes asking round for someone to hire (Admin), each with the skill they ask for: empty, the crew's best. */
 const handPicked = new Map<string, string>();
+/** Each crew member's choices for their terms aboard (Admin, Ageing), by name: none, ageing.ts defaultPlan. */
+const ageingPlans = new Map<string, TermPlan>();
+/** What the last ageing did, to show under it until the station is left. */
+let ageingDone: { name: string; lines: string[]; died: boolean }[] | null = null;
+/** Who pays for anagathics, for the whole crew (the user's pick 6b, 12 December 2026); kept as last chosen. */
+const ANAGATHICS_PREF = "traveller1.anagathics";
+const readAnagathics = (): AnagathicsPay => { try { const v = localStorage.getItem(ANAGATHICS_PREF); return v === "own" || v === "ship" ? v : "none"; } catch { return "none"; } };
 
 /** The longest "until one comes" wait: a fortnight. */
 const LURK_MAX = 14 * 24;
@@ -4104,7 +4159,7 @@ function office(): () => void {
     <p>${settings.poolCredits ? `The crew's mustering-out cash bought them <b>${Math.round(crewPart(g) * 100)}%</b> of the ship's account (a unit is worth Cr${unitValue(g).toFixed(2)}). Each takes their part of the account with them when they leave, profit or loss.` : "The crew keep their mustering-out cash: pooling credits is off."}</p>
     </div>
     <div class="otab" data-otab-panel="crew"${shown("crew")}>
-    <h3 class="top">Crew <button type="button" class="small" id="assess-skills">Assess skills</button> <button type="button" class="small" data-app="chargen">Open CharGen</button></h3>
+    <h3 class="top">Crew <button type="button" class="small" id="assess-skills">Assess skills</button> ${(() => { const n = crew.filter((m) => termsDue(m, g.date) > 0).length; return `<button type="button" class="small${n ? " due" : ""}" id="ageing" title="Terms aboard ended, with their skills and the Ageing table">Ageing${n ? ` (${n} due)` : ""}</button>`; })()} <button type="button" class="small" data-app="chargen">Open CharGen</button></h3>
     <table class="crew"><tr><th>Post</th><th>Name</th><th>Species</th><th class="num">Age</th><th>UPP</th><th class="num">Post skill</th><th class="num">Cr / 4 weeks</th><th></th></tr>
       ${roster.slots.map((s, k) => {
         const remove = s.locked ? "" : `<button type="button" class="small" data-removerole="${s.extra}" title="Remove this added role">Remove role</button>`;
@@ -4117,7 +4172,7 @@ function office(): () => void {
         const lockedHeld = roster.slots.filter((y) => y.locked && y.member === i).length;
         const warn = s.locked && lockedHeld > 1 ? ` <span class="soon" title="${esc(m.name)} fills ${lockedHeld} of the ${esc(SHIP.type)} design's own roles; the crew rules expect one person to each">⚠ ${lockedHeld} design roles</span>` : "";
         const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
-        return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${marineMark(m, s.post)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${marineMark(m, s.post)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${ageNow(m, g.date)}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num" title="${(() => { const st = postStatOf(m, s.post), sc = statScore(m, st), d = m.dm[st] ?? 0;
             return `${st}${sc !== null ? ` ${sc}` : ""}, DM ${d >= 0 ? "+" : "−"}${Math.abs(d)}${lv >= 0 ? `: ${lv + d >= 0 ? "+" : "−"}${Math.abs(lv + d)} in all` : ""}`; })()}">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
           <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${goOnly(m, rolesOf(m).length <= 1)}>Replace</button>${remove}</div></td></tr>`;
@@ -4125,7 +4180,7 @@ function office(): () => void {
       ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No role: assign them to one above, or let them go at a starport</td></tr>` : ""}
       ${roster.spare.map((i) => {
         const m = crew[i]!;
-        return `<tr data-i="${i}" class="spare"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${m.age}</td>
+        return `<tr data-i="${i}" class="spare"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${ageNow(m, g.date)}</td>
           <td><span class="uwp">${m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
           <td class="num"><button type="button" class="small" data-letgo="${i}" ${goOnly(m, true)}>Let go</button></td></tr>`;
       }).join("")}
@@ -4212,12 +4267,13 @@ function office(): () => void {
   };
   /** A crew member's record; the skills highlighted are those of the role they were picked in (else their main one). */
   const showMember = (m: CrewMember, role = m.post) => {
+    ageingDone = null;
     side.innerHTML = `<h2>Admin</h2>
       <div class="who-head${avatars ? "" : " no-pic"}">
         ${avatars ? `<img class="portrait" alt="${esc(m.name)}">` : ""}
         <div>
           <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
-          <p class="where">${esc(rolesText(m))}<br>${esc(m.species)} · ${esc(m.gender)} · age ${m.age}</p>
+          <p class="where">${esc(rolesText(m))}<br>${esc(m.species)} · ${esc(m.gender)} · age ${ageNow(m, game!.date)}</p>
           <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} every four weeks</dd>
             ${m.joined && crew.includes(m) ? `<dt>Aboard</dt><dd>${aboardText(m.joined, game!.date)} <span class="m">since ${esc(m.joined)}</span></dd>` : ""}</dl>
         </div>
@@ -4227,17 +4283,81 @@ function office(): () => void {
       <h3>Mustering-out benefits</h3><p>${esc(benefitText(m))}</p>
       ${holdingText(m) ? `<p class="m">Pooled into the ship: ${holdingText(m)}.</p>` : ""}
       ${fullRecord(m)}
-      ${crew.includes(m) ? `<div class="acts"><button type="button" class="small" id="save-chargen" title="A .traveller file Traveller-Char-Gen opens: their record as it stands in this game">Save as a Char-Gen character…</button></div>` : ""}`;
+      ${crew.includes(m) ? `<div class="acts">${window.traveller?.editInCharGen ? `<button type="button" class="small" id="edit-chargen" title="Opens them in Char-Gen, in a window of the game's. Save them there and their record here is updated">Edit in Char-Gen…</button> ` : ""}<button type="button" class="small" id="save-chargen" title="A .traveller file Traveller-Char-Gen opens: their record as it stands in this game">Save as a Char-Gen character…</button></div>` : ""}`;
     const img = side.querySelector<HTMLImageElement>("img.portrait");
     if (img) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
     side.querySelector<HTMLButtonElement>("#save-chargen")?.addEventListener("click", () => void saveCharacter(m));
+    side.querySelector<HTMLButtonElement>("#edit-chargen")?.addEventListener("click", () => void editInCharGen(m));
   };
   /**
    * Every skill aboard (the user's, 2026-12-03), each speciality on its own: who has it, best first by level plus the DM
    * of their best of the characteristics the book's examples use with the skill (skillStatOf, as the record's tooltips
    * have it). A name opens that crew member's record.
    */
+  /**
+   * Ageing (ageing.ts, the user's design of 12 December 2026): each crew member with a term aboard ended, their
+   * choices for it, the anagathics, and one button that sees to them all.
+   */
+  const showAgeing = () => {
+    const today = game!.date, pay = readAnagathics(), credits = game!.ship.credits;
+    const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
+    const due = crew.filter((m) => termsDue(m, today) > 0);
+    const planOf = (m: CrewMember) => ageingPlans.get(m.name) ?? defaultPlan(m);
+    const rolls = (m: CrewMember) => ageingRolls(m, termsDue(m, today));
+    // Paid from their own cash, a term at a time while it lasts (pick 7a: those who can't afford it go without).
+    const ownTerms = (m: CrewMember) => Math.min(rolls(m), Math.floor((m.benefits?.cash ?? 0) / ANAGATHICS_CR));
+    const shipTotal = pay === "ship" ? due.reduce((n, m) => n + rolls(m) * ANAGATHICS_CR, 0) : 0;
+    const short = shipTotal > credits;
+    const next = crew.map((m) => ({ m, at: termEnds(m) })).filter((x): x is { m: CrewMember; at: string } => !!x.at).sort((a, b) => dayOf(a.at) - dayOf(b.at))[0];
+    const card = (m: CrewMember, k: number) => {
+      const n = termsDue(m, today), r = rolls(m), p = planOf(m), terms = termsOf(m);
+      const ended = addDays(m.joined!, ((m.termsAboard ?? 0) + n) * TERM_DAYS);
+      const ana = !r || pay === "none" ? ""
+        : pay === "ship" ? `Anagathics: ${cr(r * ANAGATHICS_CR)} from the ship's account, no ageing roll.`
+        : ownTerms(m) >= r ? `Anagathics: ${cr(r * ANAGATHICS_CR)} of their own ${cr(m.benefits.cash)}, no ageing roll.`
+        : `<span class="bad">Can't afford anagathics${ownTerms(m) ? ` for every term` : ""}: ${cr(m.benefits?.cash ?? 0)} of their own, ${cr(ANAGATHICS_CR)} a term.</span>`;
+      const opt = (v: string, label: string, sel: boolean) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(label)}</option>`;
+      return `<div class="age-card">
+        <p><b>${esc(m.name)}</b> <span class="m">${esc(m.postName || "no post")} · age ${ageNow(m, today)} · ${terms} term${terms === 1 ? "" : "s"}</span></p>
+        <p class="m">${n === 1 ? "A term" : `${n} terms`} aboard ended${n > 1 ? `, the last` : ""} on ${ended}. ${r ? `${r === n ? (n === 1 ? "It ends" : "Each ends") : `${r} of them end`} with an ageing roll, 2D DM−${terms + 1 + n - r}${r > 1 ? " and worse" : ""}.` : "No ageing roll yet: under four terms."}</p>
+        <label class="row">Served as <select data-agecareer="${k}">${CAREER_CHOICES.map((c) => opt(c.value, c.label, c.value === p.career)).join("")}</select></label>
+        <label class="row">Skill table <select data-agetable="${k}">${opt("auto", "Auto: the best for their post", p.table === "auto")}${tablesFor(m, p.career).map((t) => opt(t, t, t === p.table)).join("")}</select></label>
+        ${r ? `<label class="row">Ageing takes <select data-agelose="${k}">${LOSE_ORDERS.map((o) => opt(o.join(","), o.join(", "), o.join(",") === p.lose.join(","))).join("")}</select>
+          and at −6 <select data-agemental="${k}">${opt("EDU", "EDU", p.mental === "EDU")}${opt("INT", "INT", p.mental === "INT")}</select></label>` : ""}
+        ${ana ? `<p class="m">${ana}</p>` : ""}
+      </div>`;
+    };
+    side.innerHTML = `<h2>Admin</h2><h3 class="top">Ageing</h3>
+      <p class="note">Every four years aboard, from the day each came aboard, is a term: a roll on a skill table of the career their work stands for, then an advancement roll (on a pass, a rank, any skill it brings and another skill roll). From the fourth term in all, the Ageing table (Core p49): 2D minus their terms, the physical characteristics down in the order chosen. A characteristic at 0 is an ageing crisis: the ship pays the 1D × Cr10,000 of care if the account can, else they die. Skills stop at 4, and at 3 × (INT + EDU) levels in all.</p>
+      <label class="row">Anagathics <select id="age-pay">
+        <option value="none"${pay === "none" ? " selected" : ""}>None</option>
+        <option value="own"${pay === "own" ? " selected" : ""}>Each pays from their own cash</option>
+        <option value="ship"${pay === "ship" ? " selected" : ""}>The ship pays</option></select></label>
+      <p class="m">${DOSES_A_TERM} doses a term at ${cr(DOSE_CR)} each (Core p115): ${cr(ANAGATHICS_CR)} a term, and no ageing roll for it.${pay === "ship" ? ` <b>${cr(shipTotal)}</b> in all from the account (${cr(credits)} in it).` : ""}</p>
+      ${ageingDone ? `<h3>Done</h3>${ageingDone.map((d) => `<h4>${esc(d.name)}${d.died ? ` <span class="bad">died</span>` : ""}</h4><ul class="age-lines">${d.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`).join("")}` : ""}
+      ${due.length ? `${due.map(card).join("")}
+        <div class="acts"><button type="button" class="act" id="age-go"${short ? ` disabled title="The account holds ${cr(credits)}"` : ""}>See to ${due.length === 1 ? "the term" : `all ${due.length}`}</button></div>`
+        : `<p class="note">Nobody has a term aboard ended.${next ? ` Next: ${esc(next.m.name)}, on ${next.at}.` : ""}</p>`}`;
+    const set = (k: number, change: Partial<TermPlan>) => { const m = due[k]!; ageingPlans.set(m.name, { ...planOf(m), ...change }); showAgeing(); };
+    side.querySelector<HTMLSelectElement>("#age-pay")?.addEventListener("change", (e) => {
+      try { localStorage.setItem(ANAGATHICS_PREF, (e.target as HTMLSelectElement).value); } catch { /* no storage */ }
+      showAgeing();
+    });
+    for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agecareer]")) s.addEventListener("change", () => set(Number(s.dataset.agecareer), { career: s.value, table: "auto" }));
+    for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agetable]")) s.addEventListener("change", () => set(Number(s.dataset.agetable), { table: s.value }));
+    for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agelose]")) s.addEventListener("change", () => set(Number(s.dataset.agelose), { lose: s.value.split(",") as TermPlan["lose"] }));
+    for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agemental]")) s.addEventListener("change", () => set(Number(s.dataset.agemental), { mental: s.value as TermPlan["mental"] }));
+    side.querySelector<HTMLButtonElement>("#age-go")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      if (!confirm(`See to the terms aboard of ${due.map((m) => m.name).join(", ")}?${shipTotal ? `\n\nAnagathics: ${cr(shipTotal)} from the ship's account.` : ""}\n\nThe skill, advancement and ageing rolls are made now and can't be undone.`)) return;
+      btn.disabled = true;
+      try { ageingDone = await processAgeing(due.map((m) => ({ m, plan: planOf(m) })), pay); }
+      catch (err) { showMessage(`Could not see to the ageing: ${errText(err)}`, true); return; }
+      show("office");
+    });
+  };
   const assessSkills = () => {
+    ageingDone = null;
     const sign = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
     const bySkill = new Map<string, { stats: readonly string[]; who: { i: number; level: number; dm: number; stat: string }[] }>();
     crew.forEach((m, i) => {
@@ -4527,6 +4647,7 @@ function office(): () => void {
       return;
     }
     if (btn?.id === "assess-skills") { assessSkills(); return; }
+    if (btn?.id === "ageing") { ageingDone = null; showAgeing(); return; }
     if (el.closest("select")) return;
     const row = el.closest("tr[data-i]") as HTMLElement | null;
     if (row) showMember(crew[Number(row.dataset.i)]!, row.dataset.post);
@@ -4582,7 +4703,9 @@ function office(): () => void {
   wireLedger(b, g);
   if (lawHere) wireLaw(b, universe!, lawHere);
   content.append(b, side);
-  sideForTab();
+  // Drawn again after the ageing was seen to: its results stay in the side panel.
+  if (ageingDone && officeTab === "crew") showAgeing();
+  else { ageingDone = null; sideForTab(); }
   // Where the Help page is read to, remembered as it scrolls, and gone back to when Admin is opened on it again.
   b.addEventListener("scroll", () => { if (officeTab === "help") helpScroll = b.scrollTop; });
   if (officeTab === "help") b.scrollTop = helpScroll;
@@ -6093,6 +6216,54 @@ const paySalaried = () => {
 };
 
 /** Bring the crew's pooled benefits into line with who is aboard and the settings. */
+/**
+ * Every term aboard ended, seen to at once (ageing.ts serveTerm), in crew order: anagathics paid for those who roll
+ * for ageing (the ship's account, or their own cash while it lasts), an ageing crisis's care from the account if it
+ * can (else they die: their shares and credits seen to as for anyone killed, funds.ts estateOfTheDead). Records
+ * changed in UPP or age keep their money and stake (funds.ts rekeyMember), and the log has a line for each.
+ */
+async function processAgeing(due: { m: CrewMember; plan: TermPlan }[], pay: AnagathicsPay): Promise<{ name: string; lines: string[]; died: boolean }[]> {
+  let g = game!;
+  let credits = g.ship.credits;
+  const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
+  const results: { name: string; lines: string[]; died: boolean }[] = [], dead: CrewMember[] = [], moved: [string, string][] = [];
+  const changed = new Map<CrewMember, CrewMember>();
+  for (const { m: was, plan } of due) {
+    let m = was, died = false;
+    const lines: string[] = [];
+    for (let k = termsDue(was, g.date); k > 0 && !died; k--) {
+      let ana = false;
+      if (termsOf(m) + 1 >= AGEING_FROM && pay !== "none") {
+        const own = m.benefits?.cash ?? 0;
+        if (pay === "ship") { credits -= ANAGATHICS_CR; ana = true; lines.push(`Anagathics for the term: ${cr(ANAGATHICS_CR)} from the ship's account.`); }
+        else if (own >= ANAGATHICS_CR) { m = { ...m, benefits: { ...m.benefits, cash: own - ANAGATHICS_CR } }; ana = true; lines.push(`Anagathics for the term: ${cr(ANAGATHICS_CR)} of their own.`); }
+        else lines.push(`No anagathics: ${cr(own)} of their own, short of ${cr(ANAGATHICS_CR)}.`);
+      }
+      const r = await serveTerm(m, plan, { ship: SHIP.name, anagathics: ana });
+      lines.push(...r.lines);
+      m = r.m;
+      if (r.crisisCr) {
+        if (credits >= r.crisisCr) { credits -= r.crisisCr; lines.push(`The ship's account paid the ${cr(r.crisisCr)} for their care.`); }
+        else { died = true; lines.push(`The account couldn't pay the ${cr(r.crisisCr)} for their care, and ${was.name} died.`); }
+      }
+    }
+    results.push({ name: was.name, lines, died });
+    if (died) dead.push(was);
+    else { changed.set(was, m); moved.push([memberKey(was), memberKey(m)]); }
+  }
+  crew = crew.filter((x) => !dead.includes(x)).map((x) => changed.get(x) ?? x);
+  writeCrew(g.ship.crewSeed, crew);
+  g = { ...g, ship: { ...g.ship, credits } };
+  for (const [from, to] of moved) g = rekeyMember(g, from, to);
+  if (dead.length) g = estateOfTheDead(g, dead, mortgageState(g).paidOff);
+  const log = results.map((x) => `${g.date} ${x.name}'s term${x.lines.filter((l) => /^Term \d+/.test(l)).length > 1 ? "s" : ""} aboard: ${x.lines.join(" ")}`);
+  g = { ...g, ship: { ...g.ship, log: [...log.reverse(), ...(g.ship.log ?? [])].slice(0, 500) } };
+  game = g;
+  writeGame(g);
+  poolFunds();
+  return results;
+}
+
 const poolFunds = () => {
   if (!game || !crew.length) return;
   repairCashOut();
@@ -6205,6 +6376,8 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
     game = { ...game, ship: { ...game.ship, repaired: [...(game.ship.repaired ?? []), PUT_BY_BACKDATED], ...(kept ? { log: [line, ...(game.ship.log ?? [])].slice(0, 500) } : {}) } };
     writeGame(game);
   }
+  // Characters saved in the Char-Gen window come back here.
+  window.traveller?.onCharGenReturned?.(charGenReturned);
   // Paid from the bridge, some of the crew's pay is put by on their record there: read again here.
   window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) crewPaid(); });
   // Another ship design may hold less fuel.

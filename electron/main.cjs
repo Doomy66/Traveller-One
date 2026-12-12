@@ -225,6 +225,65 @@ ipcMain.handle("save-character", async (e, text, name) => {
   await fs.writeFile(r.filePath, text, "utf8");
   return r.filePath;
 });
+// A crew member edited in Char-Gen and brought back (the user's, 12 December 2026): Char-Gen (the published site, as
+// Open CharGen has it) in a window of our own, with its own storage. The character goes in as Char-Gen's stored
+// session, and its Resume button opens it. Saving it there (a .traveller download) lands in a temp folder instead of
+// asking where, and goes back to the window that sent it, which updates the record. Other downloads ask as usual.
+const CHARGEN_STORE = "traveller-char-gen.session";
+const chargenTemp = () => path.join(app.getPath("temp"), "TravellerOne-chargen");
+/** @type {BrowserWindow | null} */ let chargen = null;
+/** Who the character came from: the window to send it back to, and who it is there. */
+/** @type {{ to: Electron.WebContents, key: string } | null} */ let chargenFor = null;
+let chargenWatched = false;
+function chargenWindow() {
+  if (chargen && !chargen.isDestroyed()) return chargen;
+  chargen = new BrowserWindow({
+    width: 1300, height: 900, title: "Char-Gen - TravellerOne", backgroundColor: "#000000", icon: path.join(__dirname, "icon.ico"),
+    autoHideMenuBar: true, webPreferences: { partition: "persist:chargen", contextIsolation: true, sandbox: true },
+  });
+  chargen.setMenu(null);
+  chargen.webContents.setWindowOpenHandler(({ url: to }) => {
+    if (/^https?:\/\//.test(to)) void shell.openExternal(to);
+    return { action: "deny" };
+  });
+  chargen.on("closed", () => { chargen = null; chargenFor = null; });
+  const ses = chargen.webContents.session;
+  if (!chargenWatched) {
+    chargenWatched = true;
+    ses.on("will-download", (_e, item) => {
+      const name = path.basename(item.getFilename());
+      const back = chargenFor;
+      if (!back || !/\.traveller$/i.test(name)) return;
+      const at = path.join(chargenTemp(), `${Date.now()}-${name}`);
+      item.setSavePath(at);
+      item.once("done", async (_d, state) => {
+        if (state !== "completed") return;
+        try {
+          const text = await fs.readFile(at, "utf8");
+          if (!back.to.isDestroyed()) back.to.send("chargen-returned", { key: back.key, text });
+        } catch (err) { console.error("Char-Gen return:", err); }
+        await fs.rm(at, { force: true });
+      });
+    });
+  }
+  return chargen;
+}
+ipcMain.handle("edit-in-chargen", async (e, text, key) => {
+  JSON.parse(text);
+  await fs.mkdir(chargenTemp(), { recursive: true });
+  const win = chargenWindow();
+  chargenFor = { to: e.sender, key: String(key) };
+  await win.loadURL(APPS.chargen);
+  await win.webContents.executeJavaScript(`localStorage.setItem(${JSON.stringify(CHARGEN_STORE)}, ${JSON.stringify(text)}); true`);
+  await win.loadURL(APPS.chargen);
+  // Its Resume button, once the landing page has drawn it (up to 5 seconds).
+  await win.webContents.executeJavaScript(`new Promise((done) => { let n = 0; const go = () => { const b = document.getElementById("landing-resume"); if (b) { b.click(); done(true); } else if (++n > 50) done(false); else setTimeout(go, 100); }; go(); })`);
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  return true;
+});
+
 // Beside a saved game "X.travellerone", the folder "X.chargen" (the user's, 12 December 2026). Saving over a game
 // saves over its characters too: .traveller files already in the folder go first, so no one who has since left stays.
 ipcMain.handle("save-chargen", async (_e, gamePath, files) => {

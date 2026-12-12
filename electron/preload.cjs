@@ -17,6 +17,9 @@ contextBridge.exposeInMainWorld("traveller", {
   // a saved game (the folder's path).
   saveCharacter: (text, name) => ipcRenderer.invoke("save-character", text, name),
   saveCharGen: (gamePath, files) => ipcRenderer.invoke("save-chargen", gamePath, files),
+  // A crew member opened in Char-Gen, in a window of the game's; saved there, they come back to onCharGenReturned.
+  editInCharGen: (text, key) => ipcRenderer.invoke("edit-in-chargen", text, key),
+  onCharGenReturned: (callback) => ipcRenderer.on("chargen-returned", (_e, r) => callback(r)),
   // Open PlanetHex or CharGen in the system's browser.
   openApp: (which) => ipcRenderer.send("open-app", which),
   // A later release on GitHub, asked for at start-up (null if none, or offline); its release notes or download opened.

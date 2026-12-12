@@ -312,7 +312,23 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         skills, careers) and they keep their roles, seat, wounds, stake and looks. The other way, Save as a Char-Gen
         character, at the foot of anyone's record, saves them as a .traveller file Char-Gen opens. Ticking "Save the
         crew as Char-Gen characters too" under Save game (Settings, The game) saves the whole crew that way with each
-        saved game, in a folder beside it with its name and ".chargen" on the end.</li>
+        saved game, in a folder beside it with its name and ".chargen" on the end. In the desktop game, Edit in
+        Char-Gen, beside it, opens them in Char-Gen in a window of its own: change what you like and press Save there,
+        and their record aboard is updated at once (characteristics, age, skills, careers), with no file to find. Save
+        as often as you like; close the window when done.</li>
+        <li><b>Ageing:</b> every four years aboard, counted from the day each came aboard, is a term, and the Ageing
+        button by the Crew heading lists everyone with a term ended (it says how many are due). Each term is served as
+        in character creation: a skill roll on a table of the career their post stands for (a pilot or engineer the
+        Merchant Marine, a gunner the Navy's line crew, a marine the Star Marines, a medic a physician, a scientist a
+        scientist, a belter a scavenger; change it if you like), then an advancement roll, a pass giving a rank, any
+        skill it brings and another skill roll. From the fourth term of their life, counting their careers before
+        they came aboard, each term ends with a roll on the Ageing table (Core p49): 2D minus their terms in all, the
+        physical characteristics lost in the order you pick for each, and the mental one you pick at −6. A
+        characteristic at 0 is an ageing crisis: the ship pays the 1D × Cr10,000 of care if it can, or they die.
+        Anagathics (Core p115) spare them the roll: Cr20,000 a dose, 52 doses a term, Cr1,040,000 a term, paid by the
+        ship (the total is shown) or by each from their own cash (anyone who can't afford it takes the roll). See to
+        all does everyone due at once; the results stay in the panel and go in the ship's log. Skills stop at 4, and at
+        3 × (INT + EDU) levels in all (Core p55).</li>
         <li><b>Applicants:</b> a new list each week for each post. Bigger worlds have more: 2 at population 3 or less,
         then 3, 4, 5 and 6, up to 8 at population 10 or more; one more at a class A starport, one fewer at D or E. Where
         the system has an asteroid belt, belters off the rocks (asteroid miners, with Profession (belter) or Electronics
