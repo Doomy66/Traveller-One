@@ -5,6 +5,7 @@ import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetc
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY, hullAir, hullAirDMs } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
+import { charGenFiles } from "../shared/chargen-export";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
 import { roundRing, clearOf, clearFrom, clearSpot, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
@@ -27,7 +28,7 @@ import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } fr
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, hireDM, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
 import { askingRound, handSearchers, handsHere, lookForHand, withoutFound, type HandAsk } from "../shared/hands";
 import { EXPERT_SKILLS, EXPERT_LEVELS, canRunExperts, expertsOwned, expertsRunning, expertOffers, buyExpert, expertDoes } from "../shared/expert";
-import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves } from "../shared/payroll";
+import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves, putByPay, paidPayDays, CREW_KEY } from "../shared/payroll";
 import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, tipDM, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck, LANDING, DOCKING, WILD_LANDING, UNHURRIED } from "../shared/piloting";
 import { skimRun } from "../shared/skimming";
@@ -1945,6 +1946,34 @@ function showMessage(text: string, bad = true): void {
 }
 /** An error's words, for showMessage. */
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** A file of text, downloaded: in a plain browser, or an app started before saving there was added. */
+function downloadText(text: string, name: string): void {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+/** Whether Save game also saves the crew as Char-Gen characters (the box under it, kept as last left). */
+const CHARGEN_PREF = "traveller1.saveCrewChargen";
+const saveCrewAsCharGen = (): boolean => { try { return localStorage.getItem(CHARGEN_PREF) === "1"; } catch { return false; } };
+
+/** A crew member as a Char-Gen character file (chargen-export.ts), where the player picks. */
+async function saveCharacter(m: CrewMember): Promise<void> {
+  try {
+    const f = charGenFiles(saveGameText(galaxyHome(universe!)), m)[0];
+    if (!f) { showMessage(`Could not save ${m.name}: not found among the crew.`, true); return; }
+    if (!window.traveller?.saveCharacter) { downloadText(f.text, f.name); showMessage(`Saved ${m.name} as ${f.name} (downloaded).`); return; }
+    const at = await window.traveller.saveCharacter(f.text, f.name);
+    if (at) showMessage(`Saved ${m.name} to ${at}.`);
+  } catch (err) {
+    showMessage(/No handler registered/.test(String(err))
+      ? "Could not save: restart TravellerOne (this window predates saving characters) and try again."
+      : `Could not save ${m.name}: ${errText(err)}`, true);
+  }
+}
 
 /**
  * Why a button can't be pressed, written under it, not only in its tooltip: every disabled button with a title in
@@ -4197,9 +4226,11 @@ function office(): () => void {
       <h3>Careers</h3><p>${esc(m.careers)}</p>
       <h3>Mustering-out benefits</h3><p>${esc(benefitText(m))}</p>
       ${holdingText(m) ? `<p class="m">Pooled into the ship: ${holdingText(m)}.</p>` : ""}
-      ${fullRecord(m)}`;
+      ${fullRecord(m)}
+      ${crew.includes(m) ? `<div class="acts"><button type="button" class="small" id="save-chargen" title="A .traveller file Traveller-Char-Gen opens: their record as it stands in this game">Save as a Char-Gen character…</button></div>` : ""}`;
     const img = side.querySelector<HTMLImageElement>("img.portrait");
     if (img) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
+    side.querySelector<HTMLButtonElement>("#save-chargen")?.addEventListener("click", () => void saveCharacter(m));
   };
   /**
    * Every skill aboard (the user's, 2026-12-03), each speciality on its own: who has it, best first by level plus the DM
@@ -4409,7 +4440,7 @@ function office(): () => void {
     const belters = beltN ? readPool(beltKey) ?? await rollLeaning(post, BELTER, seed ^ 0x5bd1e995, beltN, hdm) : [];
     return { key, list, beltKey, belters };
   };
-  b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => payCrew(game!, pay));
+  b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => { if (payCrew(game!, pay)) crewPaid(); });
   // Paying money into the account, or taking it out: a sum typed with thousands separators.
   const fundsBox = b.querySelector<HTMLInputElement>("#fundsamt");
   if (fundsBox) {
@@ -5222,6 +5253,8 @@ function gameSettings(): string {
     </fieldset>
     <fieldset><legend>Saved games</legend>
       <button type="button" class="act" id="g-save">Save game…</button>
+      <label class="row"><input type="checkbox" id="g-chargen"${saveCrewAsCharGen() ? " checked" : ""}> Save the crew as Char-Gen characters too</label>
+      <p class="m">Each of the crew as a .traveller file Traveller-Char-Gen opens, in a folder beside the saved game with its name and ".chargen" on the end. Saving over a game replaces the characters in its folder.</p>
       <button type="button" class="act" id="g-load">Load game…</button>
       <input type="file" id="g-loadfile" accept=".travellerone,.json,application/json" hidden>
       <p class="m">Save keeps a copy of this game in a file (Documents\\TravellerOne by default). Load replaces the game being played with a saved one. Either way the game in play keeps autosaving as before.</p>
@@ -5237,22 +5270,34 @@ function wireGameSettings(b: HTMLElement): void {
   const $ = <T extends HTMLElement>(id: string) => b.querySelector<T>(`#${id}`)!;
   // Saved games: the game's text to a file, or a file's in place of this game (game.ts).
   const say = (t: string) => showMessage(t, /^(Could not|Not )/.test(t));
+  const withCrew = $<HTMLInputElement>("g-chargen");
+  withCrew.addEventListener("change", () => { try { localStorage.setItem(CHARGEN_PREF, withCrew.checked ? "1" : "0"); } catch { /* no storage */ } });
   $<HTMLButtonElement>("g-save").addEventListener("click", async () => {
     const text = saveGameText(galaxyHome(u));
     const name = `${SHIP.name} ${game!.date}.travellerone`.replace(/[\\/:*?"<>|]/g, "-");
-    // In a plain browser, or an app started before saving was added: download it instead.
+    const files = withCrew.checked ? charGenFiles(text) : [];
+    const them = `${files.length} crew as Char-Gen characters`;
+    // In a plain browser, or an app started before saving was added: download it instead (the characters each on
+    // their own: a page can't make a folder).
     const download = () => {
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-      a.download = name;
-      a.click();
-      URL.revokeObjectURL(a.href);
-      say(`Saved as ${name} (downloaded).`);
+      downloadText(text, name);
+      for (const f of files) downloadText(f.text, f.name);
+      say(`Saved as ${name}${files.length ? ` and ${them}` : ""} (downloaded).`);
     };
     try {
       if (!window.traveller?.saveGame) { download(); return; }
       const at = await window.traveller.saveGame(text, name);
-      if (at) say(`Saved to ${at}.`);
+      if (!at) return;
+      if (!files.length) { say(`Saved to ${at}.`); return; }
+      try {
+        if (!window.traveller.saveCharGen) throw new Error("No handler registered");
+        const folder = await window.traveller.saveCharGen(at, files);
+        say(`Saved to ${at}, and ${them} in ${folder}.`);
+      } catch (err) {
+        say(/No handler registered/.test(String(err))
+          ? `Saved to ${at}. Could not save the crew as Char-Gen characters: restart TravellerOne (this window predates it) and save again.`
+          : `Saved to ${at}. Could not save the crew as Char-Gen characters: ${errText(err)}`);
+      }
     } catch (err) {
       if (/No handler registered/.test(String(err))) download();
       else say(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
@@ -6012,6 +6057,8 @@ const cantGo = (g: GameState, m: CrewMember) => {
  * whose record still shows what they mustered out with and who have nothing pooled now, and only once.
  */
 const CASH_OUT_REPAIR = "cash-out 216-1108";
+/** In ship.repaired once a game from before pay was put by (payroll.ts PUT_BY) has had it for the pay days already paid. */
+const PUT_BY_BACKDATED = "pay put by";
 const CASH_OUT_1105: [string, number, number][] = [
   ["Niael Forrwick", 21000, 30_449_259], ["Rzuknaz", 20000, 28_999_294], ["Hwokho'ryu", 41000, 18_909_875], ["Dava Elmford", 12500, 18_124_559],
   ["Maro Hartan", 10000, 203_176], ["Garan Brannton", 10000, 203_176], ["Corel Elmwick", 27500, 98_008], ["Unaon Kellwick", 35000, 63_291], ["Ftahftahiyryu", 30000, 61_146],
@@ -6063,11 +6110,18 @@ const poolFunds = () => {
   if (next !== game) { game = next; writeGame(next); }
 };
 
+/**
+ * The crew read again: a pay day put some of their pay by in their own cash, straight on the stored record (payroll.ts
+ * putByPay). The game too: paid while starting up, before onGame is listening, the next look at the pay saw it unpaid
+ * and paid it again from the same state.
+ */
+const crewPaid = () => { if (!game) return; game = readGame() ?? game; crew = readCrew(game.ship.crewSeed) ?? crew; };
+
 /** Pay owed: paid at once with auto-pay on, else shown in the header with a Pay button. */
 const showPay = () => {
   if (!crew.length) return;
   const pay = crew.reduce((s, m) => s + m.salary, 0);
-  if (autoPay(game!, pay)) return; // the write comes back through onGame
+  if (autoPay(game!, pay)) { crewPaid(); return; } // the game's write comes back through onGame
   const p = payState(game!, pay);
   const m = maintState(game!);
   const mg = mortgageState(game!);
@@ -6085,7 +6139,7 @@ const showPay = () => {
     mg.months ? `Mortgage due Cr${(autoMg ? mg.owed - mg.fees : mg.owed).toLocaleString()}${autoMg ? " · paid automatically" : mg.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
   ].filter(Boolean).join(" · ");
   payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => { const next = payMortgage(game!); if (next) writeGame(next); });
-  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => payCrew(game!, pay));
+  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => { if (payCrew(game!, pay)) crewPaid(); });
   payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => { const next = payMaintenance(game!); if (next) writeGame(next); });
 };
 
@@ -6141,6 +6195,18 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
     const dated = datedCrew(crew, game.date, oldest);
     if (dated) { crew = dated; writeCrew(game.ship.crewSeed, crew); }
   }
+  // A fifth of each salary put by in the crew's own mustering-out cash (payroll.ts PUT_BY, the user's, 12 December
+  // 2026), for the pay days paid before that came in, each since they came aboard: once, in a game from before then.
+  if (!game.ship.repaired?.includes(PUT_BY_BACKDATED)) {
+    const since = crew.map((m) => m.joined).filter((d): d is string => !!d).sort((x, y) => dayOf(x) - dayOf(y))[0] ?? game.date;
+    const kept = putByPay(paidPayDays(game.ship.payDue, since));
+    if (kept) crew = readCrew(game.ship.crewSeed) ?? crew;
+    const line = `${game.date} A fifth of the crew's pay is now put by in their mustering-out cash each pay day; for the pay days since they came aboard, Cr${kept.toLocaleString()} in all.`;
+    game = { ...game, ship: { ...game.ship, repaired: [...(game.ship.repaired ?? []), PUT_BY_BACKDATED], ...(kept ? { log: [line, ...(game.ship.log ?? [])].slice(0, 500) } : {}) } };
+    writeGame(game);
+  }
+  // Paid from the bridge, some of the crew's pay is put by on their record there: read again here.
+  window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) crewPaid(); });
   // Another ship design may hold less fuel.
   if (game.ship.fuel > SHIP.fuelCapacity) {
     game = { ...game, ship: { ...game.ship, fuel: SHIP.fuelCapacity } };

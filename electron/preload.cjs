@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld("traveller", {
   // Save and load games as files, through the system's own dialogs: resolves to the file's path (and text), or null if cancelled.
   saveGame: (text, name) => ipcRenderer.invoke("save-game", text, name),
   loadGame: () => ipcRenderer.invoke("load-game"),
+  // The crew as Char-Gen files: one where the player picks (its path, or null if cancelled), or all in a folder beside
+  // a saved game (the folder's path).
+  saveCharacter: (text, name) => ipcRenderer.invoke("save-character", text, name),
+  saveCharGen: (gamePath, files) => ipcRenderer.invoke("save-chargen", gamePath, files),
   // Open PlanetHex or CharGen in the system's browser.
   openApp: (which) => ipcRenderer.send("open-app", which),
   // A later release on GitHub, asked for at start-up (null if none, or offline); its release notes or download opened.

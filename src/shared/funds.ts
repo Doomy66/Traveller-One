@@ -207,9 +207,9 @@ export function crewPart(g: GameState): number {
  * Bring the pooled funds into line with the crew and the settings: those who
  * have left (or whose pooling was turned off) cash out, those who have joined
  * (or whose pooling was turned on) buy in. Returns the new state, or null if
- * nothing changed. What each member still aboard cashed out is set in `cashedOut` (by memberKey): the caller makes it
- * their own cash (CrewMember benefits.cash), so pooling again buys them in with what they took, not what they
- * mustered out with.
+ * nothing changed. What each member still aboard cashed out, with any cash of their own besides what they paid in, is
+ * set in `cashedOut` (by memberKey): the caller makes it their own cash (CrewMember benefits.cash), so pooling again
+ * buys them in with what they took, not what they mustered out with.
  */
 export function syncPooled(g: GameState, crew: readonly CrewMember[], cashedOut?: Map<string, number>): GameState | null {
   const s = readSettings();
@@ -236,7 +236,8 @@ export function syncPooled(g: GameState, crew: readonly CrewMember[], cashedOut?
       const took = Math.round(h.units * value);
       credits -= took;
       changed = true;
-      if (m) cashedOut?.set(key, took);
+      // Their own cash besides what they paid in (put by from their pay since, payroll.ts) stays theirs.
+      if (m) cashedOut?.set(key, took + Math.max(0, (m.benefits?.cash ?? 0) - h.paidIn));
       cashLines.push(`${g.date} ${key.split("|")[0]} took Cr${took.toLocaleString()}, their part of the ship's account${m ? " (pooled credits turned off)" : ", on leaving"}.`);
     }
     if (!keepShares && h.shares > 0) changed = true;

@@ -87,11 +87,61 @@ export function tallyPay(g: GameState, payroll: number): GameState | null {
   return { ...g, ship: { ...g.ship, payArrears: { due: g.ship.payDue, months: p.months, cr: p.owed } } };
 }
 
+/**
+ * What each of the crew puts by from their pay (house rule, the user's, 12 December 2026): a fifth of their salary,
+ * added to their mustering-out cash (CrewMember benefits.cash) each pay day they are paid for. It comes out of the
+ * salary, not on top: the ship's account pays the salaries as before.
+ */
+export const PUT_BY = 1 / 5;
+
+/** What a member puts by on one pay day. */
+const putByOf = (salary: number): number => Math.round((salary || 0) * PUT_BY);
+
+/**
+ * Add to each crew member's mustering-out cash what they put by on the pay days given, those on or after the day they
+ * came aboard (CrewMember joined; undated, all of them) and after the last already counted for them (putBy: a payment
+ * made twice from the same state, as the clock's ticks can, counts once). Straight on the stored record, as
+ * readPayroll reads it, so the bridge can pay without loading Char-Gen; a window holding the crew reads them again
+ * (the terminal's crewPaid). Returns the credits put by in all.
+ */
+export function putByPay(payDays: readonly string[]): number {
+  try {
+    const raw = localStorage.getItem(CREW_KEY);
+    if (!raw || !payDays.length) return 0;
+    const held = JSON.parse(raw) as { seed: number; crew: { salary: number; joined?: string; putBy?: string; benefits?: { cash?: number } }[] };
+    const days = payDays.map((date) => ({ date, day: dayNumber(date) }));
+    let total = 0;
+    for (const m of held.crew) {
+      const from = m.joined ? dayNumber(m.joined) : -Infinity, after = m.putBy ? dayNumber(m.putBy) : -Infinity;
+      const counted = days.filter((d) => d.day >= from && d.day > after);
+      const cr = putByOf(m.salary) * counted.length;
+      if (cr <= 0) continue;
+      m.benefits = { ...(m.benefits ?? {}), cash: (m.benefits?.cash ?? 0) + cr };
+      m.putBy = counted.reduce((a, b) => (b.day > a.day ? b : a)).date;
+      total += cr;
+    }
+    if (total) localStorage.setItem(CREW_KEY, JSON.stringify(held));
+    return total;
+  } catch {
+    return 0;
+  }
+}
+
+/** The pay days paid before `payDue` (the next unpaid one), each four weeks back from it, the latest first, back to `since`. */
+export function paidPayDays(payDue: string, since: string): string[] {
+  const out: string[] = [];
+  const first = dayNumber(since);
+  for (let d = addDays(payDue, -PAY_DAYS); dayNumber(d) >= first && out.length < 10_000; d = addDays(d, -PAY_DAYS)) out.push(d);
+  return out;
+}
+
 /** Pay everything owed: the credits go out, the next pay day moves on, and the log says so. Returns false if it could not. */
 export function payCrew(g: GameState, payroll: number, auto = false): boolean {
   const p = payState(g, payroll);
   if (!p.canPay) return false;
-  const line = `${g.date} Paid the crew${auto ? " automatically" : ""}: Cr${p.owed.toLocaleString()} in salaries${p.months > 1 ? ` for ${p.months} months` : ""}.`;
+  const days = Array.from({ length: p.months }, (_, i) => addDays(g.ship.payDue, i * PAY_DAYS));
+  const kept = putByPay(days);
+  const line = `${g.date} Paid the crew${auto ? " automatically" : ""}: Cr${p.owed.toLocaleString()} in salaries${p.months > 1 ? ` for ${p.months} months` : ""}${kept ? `, Cr${kept.toLocaleString()} of it put by in their mustering-out cash` : ""}.`;
   writeGame({ ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined,
     log: [line, ...(g.ship.log ?? [])].slice(0, 500) } });
   return true;

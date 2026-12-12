@@ -309,7 +309,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         port for four weeks, listed under "Recently let go here" when hiring, and can be taken back into any post. A
         character saved from Traveller Char-Gen can join too: Open CharGen, by the Crew heading. One saved under the
         name of someone already aboard is the same person: their record is updated from the file (characteristics, age,
-        skills, careers) and they keep their roles, seat, wounds, stake and looks.</li>
+        skills, careers) and they keep their roles, seat, wounds, stake and looks. The other way, Save as a Char-Gen
+        character, at the foot of anyone's record, saves them as a .traveller file Char-Gen opens. Ticking "Save the
+        crew as Char-Gen characters too" under Save game (Settings, The game) saves the whole crew that way with each
+        saved game, in a folder beside it with its name and ".chargen" on the end.</li>
         <li><b>Applicants:</b> a new list each week for each post. Bigger worlds have more: 2 at population 3 or less,
         then 3, 4, 5 and 6, up to 8 at population 10 or more; one more at a class A starport, one fewer at D or E. Where
         the system has an asteroid belt, belters off the rocks (asteroid miners, with Profession (belter) or Electronics
@@ -354,7 +357,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Accounts</b> shows the ship's account and how it has moved, and the side panel what is due now and
         next. Deposit or withdraw money for anything that happens outside the game.</li>
         <li>Salaries, maintenance and the mortgage are paid automatically as they fall due, if the account can cover
-        them. Settings turns that off, to pay each by hand.</li>
+        them. Settings turns that off, to pay each by hand. Each pay day the crew put a fifth of their pay by, added
+        to their mustering-out cash on their record; it comes out of the salary, not on top of it.</li>
         <li><b>The mortgage:</b> pay what is due, pay it off, or refinance. Miss payments and the bank flags the ship,
         then makes a final demand. Ignore that and its tracers hunt her down; found at a starport, she is
         repossessed.</li>

@@ -209,6 +209,32 @@ ipcMain.handle("load-game", async (e) => {
   return { path: r.filePaths[0], text: await fs.readFile(r.filePaths[0], "utf8") };
 });
 
+// The crew as Traveller-Char-Gen files (.traveller): one, where the player picks, or all beside a saved game.
+const CHAR_FILTERS = [{ name: "Traveller-Char-Gen character", extensions: ["traveller"] }, { name: "All files", extensions: ["*"] }];
+/** A file name the page sent: no folders in it, and a .traveller one. */
+const charFile = (name) => {
+  const base = path.basename(String(name));
+  if (!/\.traveller$/i.test(base) || base !== String(name)) throw new Error(`Not a character file name: ${name}`);
+  return base;
+};
+ipcMain.handle("save-character", async (e, text, name) => {
+  await fs.mkdir(savesFolder(), { recursive: true });
+  const win = BrowserWindow.fromWebContents(e.sender);
+  const r = await dialog.showSaveDialog(win, { title: "Save as a Char-Gen character", defaultPath: path.join(savesFolder(), charFile(name)), filters: CHAR_FILTERS });
+  if (r.canceled || !r.filePath) return null;
+  await fs.writeFile(r.filePath, text, "utf8");
+  return r.filePath;
+});
+// Beside a saved game "X.travellerone", the folder "X.chargen" (the user's, 12 December 2026). Saving over a game
+// saves over its characters too: .traveller files already in the folder go first, so no one who has since left stays.
+ipcMain.handle("save-chargen", async (_e, gamePath, files) => {
+  const folder = path.join(path.dirname(gamePath), `${path.basename(gamePath, path.extname(gamePath))}.chargen`);
+  await fs.mkdir(folder, { recursive: true });
+  for (const f of await fs.readdir(folder)) if (/\.traveller$/i.test(f)) await fs.rm(path.join(folder, f));
+  for (const f of files) await fs.writeFile(path.join(folder, charFile(f.name)), f.text, "utf8");
+  return folder;
+});
+
 // Open a station on the second monitor. If the player closed the terminal
 // window, open it again there; with one monitor the bridge shows it instead.
 ipcMain.on("open-terminal", (_e, station, anyScreen) => {

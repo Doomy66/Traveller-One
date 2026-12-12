@@ -81,6 +81,8 @@ export interface CrewMember {
    * are dated by datedCrew from the oldest record the save holds.
    */
   joined?: string;
+  /** The last pay day some of their pay was put by for (payroll.ts putByPay), so no pay day is counted twice. */
+  putBy?: string;
 }
 
 /** Mustering-out benefits, as Char-Gen records them. */
@@ -435,7 +437,7 @@ export function updatedFrom(m: CrewMember, text: string, post: string): CrewMemb
     post: m.post, postName: m.postName,
     ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
     ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.wounds ? { wounds: m.wounds } : {}),
-    ...(m.joined ? { joined: m.joined } : {}),
+    ...(m.joined ? { joined: m.joined } : {}), ...(m.putBy ? { putBy: m.putBy } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
     ...(m.post ? {} : { level: m.level, salary: m.salary }),
   };
