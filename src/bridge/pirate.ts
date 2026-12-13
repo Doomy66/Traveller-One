@@ -2,7 +2,7 @@ import * as B from "@babylonjs/core";
 import type { CombatState, LogLine } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Location } from "../shared/combat/ships";
 import { buildBlasts } from "./blasts";
-import { ShipModels, lengthFor, modelFor, type Model, type ShipBody } from "./shipmodels";
+import { ShipModels, lengthFor, modelFor, modelOfDesign, type Model, type ShipBody } from "./shipmodels";
 
 /**
  * Their ships in a fight, outside the windows (docs/design.md, Ship combat): every one of theirs still in it, each a
@@ -38,36 +38,7 @@ const BEAT = 320;
 
 /** Which hull stands in for a ship of a fight's type (shipmodels.ts has them by the traffic's kinds). */
 function modelOfType(type: string, seed: number): Model {
-  const t = type.toLowerCase();
-  if (t.includes("wasp")) return "WaspHeavyFighter";
-  if (t.includes("gremlin")) return "Gremlin";
-  if (t.includes("swan")) return "Swan";
-  if (t.includes("fighter")) return "Spitfire";
-  if (t.includes("corsair")) return "Striker";
-  if (t.includes("x-boat") || t.includes("express boat")) return "XBoat";
-  if (t.includes("scout") || t.includes("courier")) return "Scout";
-  if (t.includes("safari")) return "SafariShip";
-  if (t.includes("yacht")) return "Yacht";
-  if (t.includes("gazelle")) return "Executioner";
-  if (t.includes("defence boat") || t.includes("defense boat")) return "SystemDefenceBoat";
-  if (t.includes("corvette") || t.includes("patrol cruiser")) return "PatrolCorvette";
-  if (t.includes("lodestar")) return "Lodestar";
-  if (t.includes("foo3")) return "FOO3";
-  if (t.includes("roam pod")) return "RoamPod";
-  if (t.includes("rockhound")) return "Rockhound";
-  if (t.includes("mining") || t.includes("seeker") || t.includes("prospector")) return "MiningShip";
-  if (t.includes("cutter")) return "PoliceCutter";
-  if (t.includes("pinnace")) return "Pinnace";
-  if (t.includes("lab")) return "LabShip";
-  if (t.includes("shuttle")) return "Shuttle";
-  if (t.includes("subsidised merchant")) return "SubsidisedMerchant";
-  if (t.includes("liner")) return "PassengerLiner";
-  if (t.includes("hauler") || t.includes("freighter")) return "CargoHauler";
-  if (t.includes("tanker")) return "FuelTanker";
-  if (/subsidised|merchant/.test(t)) return "SubsidisedMerchant";
-  if (t.includes("far trader")) return "FarTrader";
-  if (t.includes("trader")) return "FreeTrader";
-  return modelFor("Unknown", seed);
+  return modelOfDesign(type) ?? modelFor("Unknown", seed);
 }
 
 type FoeState = "fighting" | "disabled" | "destroyed" | "gone";

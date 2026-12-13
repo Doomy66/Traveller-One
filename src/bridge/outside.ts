@@ -538,7 +538,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const stopped = !g.ship.chase && !g.ship.trip && g.ship.loc.mode === "space"
       ? km.filter((x) => x.c.job && x.km <= 10).sort((a, b) => a.km - b.km)[0] : undefined;
     const beside = chased ?? stopped;
-    const seen = (x: (typeof km)[number]) => ({ thrusting: x.c.thrust > 0, kind: x.c.kind, tons: x.c.tons, id: x.c.id });
+    const seen = (x: (typeof km)[number]) => ({ thrusting: x.c.thrust > 0, kind: x.c.kind, tons: x.c.tons, id: x.c.id, design: x.c.design });
     const others = km.filter((x) => x.km <= 1_250 && x !== beside).map(seen);
     // In a fight only their ships are outside (pirate.ts): the traffic, one of them perhaps, would be shown twice.
     shipsOut.set(g.ship.combat && !g.ship.combat.outcome ? [] : beside ? [{ ...seen(beside), ahead: seenMetres(beside.km) }, ...others] : others);

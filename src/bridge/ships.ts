@@ -1,6 +1,6 @@
 import * as B from "@babylonjs/core";
 import { merging } from "./merge";
-import { ShipModels, lengthFor, modelFor, type ShipBody } from "./shipmodels";
+import { ShipModels, lengthFor, modelFor, modelOfDesign, type ShipBody } from "./shipmodels";
 import type { ContactKind } from "../shared/traffic";
 
 /**
@@ -21,7 +21,7 @@ export interface Ships {
    * Show these ships (at most eight): for each, whether its drive is lit, and what she is (her hull and size). One
    * with `ahead` (only the first) is kept off the bow that far off (metres), beam on.
    */
-  set(ships: readonly { thrusting: boolean; kind?: ContactKind; tons?: number; id?: string; ahead?: number }[]): void;
+  set(ships: readonly { thrusting: boolean; kind?: ContactKind; tons?: number; id?: string; design?: string; ahead?: number }[]): void;
   /** Turn them all round the ship as it turns (radians, as the world and highport turn), so they keep their place in space. */
   setAngle(radians: number): void;
 }
@@ -85,13 +85,13 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
   });
 
   /** A slot's hull for the ship in it: the model for her kind, as long as her tonnage makes her, the lamps set round it. */
-  const dress = (i: number, kind: ContactKind | undefined, tons: number, id: string) => {
-    const s = ships[i]!, key = `${kind ?? "?"}|${Math.round(tons)}|${id}`;
+  const dress = (i: number, kind: ContactKind | undefined, tons: number, id: string, design?: string) => {
+    const s = ships[i]!, key = `${kind ?? "?"}|${Math.round(tons)}|${id}|${design ?? ""}`;
     if (s.asked === key) return;
     s.asked = key;
     let h = 0;
     for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    const len = lengthFor(tons), model = modelFor(kind ?? null, h, tons);
+    const len = lengthFor(tons), model = (design ? modelOfDesign(design) : null) ?? modelFor(kind ?? null, h, tons);
     void models.make(model, len, `trafficBody${i}`).then((b) => {
       if (s.asked !== key) { b.dispose(); return; }
       s.body?.dispose();
@@ -163,7 +163,7 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
           const ahead = i === 0 && it.ahead ? it.ahead : 0;
           if (!ahead) s.dist = 0;
           s.ahead = ahead;
-          dress(i, it.kind, it.tons ?? 200, it.id ?? String(i));
+          dress(i, it.kind, it.tons ?? 200, it.id ?? String(i), it.design);
         }
       }
       shown = n;

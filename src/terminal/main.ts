@@ -22,6 +22,7 @@ import { laidUpShip, type ParkedShip, secondShipTerms, buySecondShip, reclaimTer
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
+import { shipView } from "./shipview";
 import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
 import { clockHours, addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
 import { openWaitPicker } from "../shared/waituntil";
@@ -4945,6 +4946,13 @@ function office(): () => void {
         <dt>Mortgage</dt><dd>${mg.paidOff ? "paid off" : due(mg.months ? mg.owed : mg.payment, mg.months > 0, mg.due)}</dd>
         <dt>Every four weeks</dt><dd>Cr${(pay + upkeep + (mg.paidOff ? 0 : mg.payment)).toLocaleString()}</dd></dl>
       <p class="note">Salaries, maintenance and life support, and the mortgage: what the ship must earn every four weeks before any profit.</p>`;
+    // Our ship herself, if her design has a model of its own (shipview.ts).
+    const hull = shipView(SHIP.type, SHIP.tons);
+    if (hull) {
+      const h = document.createElement("h3");
+      h.textContent = `${SHIP.name}: ${SHIP.type}, ${SHIP.tons.toLocaleString()} tons`;
+      side.append(h, hull);
+    }
   };
   const logSide = () => {
     side.innerHTML = `<h2>Admin</h2><p class="note">The ship's log, newest first: ${(g.ship.log ?? []).length} ${(g.ship.log ?? []).length === 1 ? "entry" : "entries"} (the last 500 are kept).</p>`;

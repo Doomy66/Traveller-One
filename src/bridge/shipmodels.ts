@@ -9,16 +9,20 @@ import type { ContactKind } from "../shared/traffic";
  * own design, laid out from its floor plan; the Rockhound and Lodestar are the user's too, designed from what they
  * carry (their floor plans are the long default). The RoamPod (a small yacht) and FOO3 (a rare ship running dark)
  * are the user's as well, and the Swan (an 800-ton merchant) and the Gremlin (a strike boat the law hires as a privateer,
- * law.ts LAW_TIERS, never in the traffic) are laid out from their floor plans. Fights still have three of Quaternius's Ultimate Spaceships (CC0, their
- * textures' detail brought down to the bridge's painted look, scripts/ships/convert.mjs) for what has no model of
- * its own: Executioner for the Gazelle, Spitfire for the other fighters and Striker for corsairs. Each model loads
- * once and is copied for every ship that wears it (the geometry and material shared).
+ * law.ts LAW_TIERS, never in the traffic) are laid out from their floor plans. The ships that fight us are ours too: the
+ * Corsair, the Gazelle, the Kia and Rampart fighters, and the law's heavier ships (the Broadsword, the Destroyer
+ * Escort, the Kinunir, the Musuna and the Shibash, the last three designed in the fleet's style, having no published
+ * exterior). Two of Quaternius's Ultimate Spaceships (CC0, their textures' detail brought down to the bridge's painted
+ * look, scripts/ships/convert.mjs) are left, for a design with no model of its own: Striker and Spitfire. A ship
+ * running dark wears her real ship (traffic.ts shipBehind). Each model
+ * loads once and is copied for every ship that wears it (the geometry and material shared).
  */
 const DIR = "assets/ships/";
 export const MODELS = [
   "Scout", "FreeTrader", "FarTrader", "SubsidisedMerchant", "PassengerLiner", "CargoHauler", "Shuttle", "PoliceCutter", "Pinnace",
   "XBoat", "LabShip", "MiningShip", "Rockhound", "Lodestar", "Yacht", "RoamPod", "FOO3", "Swan", "Gremlin", "SafariShip", "SystemDefenceBoat", "PatrolCorvette", "FuelTanker", "WaspHeavyFighter",
-  "Executioner", "Spitfire", "Striker",
+  "Corsair", "Gazelle", "Kia", "Rampart", "Broadsword", "DestroyerEscort", "Kinunir", "Musuna", "Shibash",
+  "Spitfire", "Striker",
 ] as const;
 export type Model = (typeof MODELS)[number];
 
@@ -41,6 +45,50 @@ export function modelFor(kind: ContactKind | null, seed: number, tons = 0): Mode
   if (kind === "Unknown" && tons === 300) return "FOO3";  // the only 300-ton ship running dark (combat/targets.ts)
   const list = kind ? BY_KIND[kind] : (["FreeTrader", "FarTrader", "SubsidisedMerchant", "Scout", "Shuttle", "Pinnace", "Yacht", "SafariShip", "MiningShip"] as const);
   return list[Math.abs(Math.floor(seed)) % list.length]!;
+}
+
+/**
+ * The hull for a design by its name, if one has a model of her own (a fight's ship, or ours in Admin's Accounts):
+ * null for a design with none.
+ */
+export function modelOfDesign(type: string): Model | null {
+  const t = type.toLowerCase();
+  if (t.includes("wasp")) return "WaspHeavyFighter";
+  if (t.includes("gremlin")) return "Gremlin";
+  if (t.includes("swan")) return "Swan";
+  if (t.includes("kia heavy")) return "Kia";
+  if (t.includes("rampart")) return "Rampart";
+  if (t.includes("fighter")) return "Rampart";
+  if (t.includes("corsair")) return "Corsair";
+  if (t.includes("broadsword") || t.includes("mercenary cruiser")) return "Broadsword";
+  if (t.includes("destroyer escort")) return "DestroyerEscort";
+  if (t.includes("kinunir")) return "Kinunir";
+  if (t.includes("musuna")) return "Musuna";
+  if (t.includes("shibash")) return "Shibash";
+  if (t.includes("x-boat") || t.includes("express boat")) return "XBoat";
+  if (t.includes("scout") || t.includes("courier")) return "Scout";
+  if (t.includes("safari")) return "SafariShip";
+  if (t.includes("yacht")) return "Yacht";
+  if (t.includes("gazelle")) return "Gazelle";
+  if (t.includes("defence boat") || t.includes("defense boat")) return "SystemDefenceBoat";
+  if (t.includes("corvette") || t.includes("patrol cruiser")) return "PatrolCorvette";
+  if (t.includes("lodestar")) return "Lodestar";
+  if (t.includes("foo3")) return "FOO3";
+  if (t.includes("roam pod")) return "RoamPod";
+  if (t.includes("rockhound")) return "Rockhound";
+  if (t.includes("mining") || t.includes("seeker") || t.includes("prospector")) return "MiningShip";
+  if (t.includes("cutter")) return "PoliceCutter";
+  if (t.includes("pinnace")) return "Pinnace";
+  if (t.includes("lab")) return "LabShip";
+  if (t.includes("shuttle")) return "Shuttle";
+  if (t.includes("subsidised merchant")) return "SubsidisedMerchant";
+  if (t.includes("liner")) return "PassengerLiner";
+  if (t.includes("hauler") || t.includes("freighter")) return "CargoHauler";
+  if (t.includes("tanker")) return "FuelTanker";
+  if (/subsidised|merchant/.test(t)) return "SubsidisedMerchant";
+  if (t.includes("far trader")) return "FarTrader";
+  if (t.includes("trader")) return "FreeTrader";
+  return null;
 }
 
 /** A ship's length (m) for its tonnage: roughly what the deck plans give (100 t about 30 m, 200 t about 38 m). */

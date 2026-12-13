@@ -140,6 +140,8 @@ export interface Contact {
   name: string;
   kind: ContactKind;
   tons: number;
+  /** A ship running dark: the design she really is (shipBehind), for her hull outside the windows. */
+  design?: string;
   /** "inbound from Jenghe", "in orbit", "skimming", "on patrol"... */
   mission: string;
   transponder: boolean;
@@ -398,21 +400,23 @@ export function isGone(g: GameState, id: string): boolean {
 }
 
 /**
- * A ship running dark's true tonnage: the pirate design a fight with her would find (combat/game.ts startAttack, and
- * the Sensors' scan, roll her from her id the same way). Every one was listed as 100 t, whatever she proved to be (the
- * user's, 6 December 2026). Kept, as working her out means building the ship.
+ * A ship running dark's true tonnage and design: the pirate design a fight with her would find (combat/game.ts
+ * startAttack, and the Sensors' scan, roll her from her id the same way). Every one was listed as 100 t, whatever she
+ * proved to be (the user's, 6 December 2026); her hull outside the windows is her real ship too (13 December 2026).
+ * Kept, as working her out means building the ship.
  */
-const darkTons = new Map<string, number>();
-function tonsBehind(c: Contact): number {
-  let t = darkTons.get(c.id);
+const darkShips = new Map<string, { tons: number; design: string }>();
+function shipBehind(c: Contact): { tons: number; design: string } {
+  let t = darkShips.get(c.id);
   if (t === undefined) {
-    t = contactShip(c, randomFrom(seedOfId(c.id))).ship.tons;
-    if (darkTons.size > 500) darkTons.delete(darkTons.keys().next().value!);
-    darkTons.set(c.id, t);
+    const sh = contactShip(c, randomFrom(seedOfId(c.id))).ship;
+    t = { tons: sh.tons, design: sh.type };
+    if (darkShips.size > 500) darkShips.delete(darkShips.keys().next().value!);
+    darkShips.set(c.id, t);
   }
   return t;
 }
-const trueSize = (cs: Contact[]): Contact[] => cs.map((c) => (c.kind === "Unknown" ? { ...c, tons: tonsBehind(c) } : c));
+const trueSize = (cs: Contact[]): Contact[] => cs.map((c) => (c.kind === "Unknown" ? { ...c, ...shipBehind(c) } : c));
 
 /** A pirate's name: "Black Jack", "Grim Reaver". */
 const pirateName = (r: () => number) =>

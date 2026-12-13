@@ -395,7 +395,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "money", title: "The money: Admin", html: `
       <ul>
         <li><b>Accounts</b> shows the ship's account and how it has moved, and the side panel what is due now and
-        next. Deposit or withdraw money for anything that happens outside the game.</li>
+        next, with the ship herself below where her design has a model: drag to turn her, the wheel to zoom, a
+        double-click to go back. Deposit or withdraw money for anything that happens outside the game.</li>
         <li>Salaries, maintenance and the mortgage are paid automatically as they fall due, if the account can cover
         them. Settings turns that off, to pay each by hand. Each pay day the crew put a fifth of their pay by, added
         to their mustering-out cash on their record; it comes out of the salary, not on top of it.</li>

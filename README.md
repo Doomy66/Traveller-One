@@ -194,8 +194,8 @@ right-drag or Shift-drag turns and tilts it.
   (`public/assets/megakit/LICENSE.txt`).
 - Universal Base Characters and Universal Animation Library (Standard) by
   Quaternius, CC0, for the crew.
-- Ultimate Spaceships Pack by Quaternius, CC0, for the corsairs, fighters and
-  the Gazelle in fights (`public/assets/ships/LICENSE.txt`). The Traveller
+- Ultimate Spaceships Pack by Quaternius, CC0, for the few catalogue designs
+  with no model of their own (`public/assets/ships/LICENSE.txt`). The Traveller
   classes in space and at the starports are our own, built in Blender
   (`scripts/ships/blender`).
 - Aslan and Vargr heads (`public/assets/crew/LICENSE-heads.txt`): "Lion" by
