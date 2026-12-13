@@ -47,6 +47,25 @@ const PARKED_SEEN_M = 12_000;
 /** The eye's near plane over the ground (buildLanded nearFor), metres. */
 const FLYING_NEAR_M = 0.3;
 export const EYE = new B.Vector3(3.2, 1.5, 0);
+/**
+ * The sky's colours by the world's atmosphere code (house rule on how it looks): its zenith and horizon by day, and how
+ * much of it shows; and the light it throws down on the ground (paint's skylight) at full day, the sun up.
+ */
+export function groundSkyOf(atmosphere: number): { zen: number[]; hor: number[]; alphaDay: number; diffuse: [number, number, number]; intensity: number } {
+  // 0-1 none, 2-3 very thin, 4-5 thin, 6-9 standard to dense, A+ exotic.
+  const a = atmosphere;
+  const [zen, hor, alphaDay]: [number[], number[], number] =
+    a <= 1 ? [[0, 0, 0], [0, 0, 0], 0]
+    : a <= 3 ? [[20, 30, 60], [90, 110, 150], 0.55]
+    : a <= 5 ? [[40, 80, 150], [150, 180, 215], 0.8]
+    : a <= 9 ? [[46, 100, 190], [160, 192, 228], 1]
+    : [[140, 110, 60], [210, 180, 120], 1];
+  const diffuse: [number, number, number] = alphaDay > 0 ? [0.45 + zen[0]! / 510, 0.45 + zen[1]! / 510, 0.45 + zen[2]! / 510] : [0.5, 0.5, 0.55];
+  return { zen, hor, alphaDay, diffuse, intensity: alphaDay > 0 ? 0.55 * alphaDay + 0.15 : 0.12 };
+}
+/** The sea's own colour on the ground's view (its material's albedo), RGB 0 to 1. */
+export const seaAlbedoOf = (g: PortGround): [number, number, number] =>
+  [g.seaColour[0] / 255 * 0.5, g.seaColour[1] / 255 * 0.5, g.seaColour[2] / 255 * 0.6];
 
 type Rng = () => number;
 const rngFor = (seed: number): Rng => { let s = seed >>> 0 || 1; return () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) ^ (s + 0x6d2b79f5)) >>> 0) / 4294967296; };
@@ -685,6 +704,11 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
    * taking over from the world seen from space is not a blackout of a few seconds while they are (show).
    */
   prepare(look: WorldLook): void;
+  /**
+   * The colours of the ground built for `g` (prepare, show), point by point as its rings have them (RGBA, 0 to 1),
+   * varied as the ground's own view varies them (groundMeshes); null until it is built.
+   */
+  groundColours(g: PortGround): Float32Array | null;
   /** Returns the ground's tip as drawn (a rotation about x, radians), the pitch and any lift to clear the hills. */
   setDescent(alt: number, ahead: number, pitch: number, haze: number, clear?: number): number;
   hover(glide: (ahead: number) => number, climb: number): Hover | null;
@@ -815,14 +839,8 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
    * show through, and the light and haze dim with it. Without air (0-1) the sky is always night: black, with stars.
    */
   const paint = (look: WorldLook, alt: number) => {
-    // Sky by atmosphere code: 0-1 none, 2-3 very thin, 4-5 thin, 6-9 standard to dense, A+ exotic.
     const a = look.atmosphere;
-    const [zen, hor, alphaDay]: [number[], number[], number] =
-      a <= 1 ? [[0, 0, 0], [0, 0, 0], 0]
-      : a <= 3 ? [[20, 30, 60], [90, 110, 150], 0.55]
-      : a <= 5 ? [[40, 80, 150], [150, 180, 215], 0.8]
-      : a <= 9 ? [[46, 100, 190], [160, 192, 228], 1]
-      : [[140, 110, 60], [210, 180, 120], 1];
+    const { zen, hor, alphaDay, diffuse, intensity } = groundSkyOf(a);
     const day = smooth(-0.1, 0.14, alt), twilight = Math.max(0, 1 - Math.abs(alt) / 0.14);
     const zenNow = mix([4, 6, 14], zen, day), horNow = mix(mix([8, 12, 24], hor, day), [250, 160, 100], twilight * 0.35);
     const alpha = alphaDay > 0 ? alphaDay * (0.06 + 0.94 * day) : 0;
@@ -839,10 +857,9 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     dome.setEnabled(alpha > 0.01);
     seaSky.cubeTexture.resetRefreshCounter();
     // The skylight: the sky's own colour from above, the ground's from below; faint without air, and at night.
-    const [zr, zg, zb] = zen.map((v) => v / 255) as [number, number, number];
-    skylight.diffuse = alphaDay > 0 ? new B.Color3(0.45 + zr * 0.5, 0.45 + zg * 0.5, 0.45 + zb * 0.5) : new B.Color3(0.5, 0.5, 0.55);
+    skylight.diffuse = new B.Color3(...diffuse);
     skylight.groundColor = look.ground.scale(0.6);
-    skylight.intensity = (alphaDay > 0 ? 0.55 * alphaDay + 0.15 : 0.12) * (0.12 + 0.88 * day);
+    skylight.intensity = intensity * (0.12 + 0.88 * day);
     // Haze at the far edge, the colour of the horizon; none without air.
     if (alphaDay > 0) {
       const [hr, hg, hb] = horNow.map((v) => v / 255) as [number, number, number];
@@ -934,7 +951,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
         skylight.includedOnlyMeshes = [...built];
       });
     }
-    if (ground.seaM !== null) seaMat.albedoColor = new B.Color3(ground.seaColour[0] / 255 * 0.5, ground.seaColour[1] / 255 * 0.5, ground.seaColour[2] / 255 * 0.6);
+    if (ground.seaM !== null) seaMat.albedoColor = new B.Color3(...seaAlbedoOf(ground));
   };
   return {
     dome,
@@ -979,6 +996,12 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     },
     setSun(alt) {
       if (shownLook && !(Math.abs(alt - paintedAlt) < 0.004)) paint(shownLook, alt);
+    },
+    groundColours(g) {
+      if (builtFor?.port !== g) return null;
+      const m = built.find((b) => b.name === "landedGroundMesh");
+      const c = m && !m.isDisposed() ? m.getVerticesData(B.VertexBuffer.ColorKind) : null;
+      return c instanceof Float32Array ? c : c ? new Float32Array(c) : null;
     },
     prepare(look) {
       if (shownLook || builtFor === look) return;

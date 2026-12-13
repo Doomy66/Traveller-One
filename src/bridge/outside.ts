@@ -9,6 +9,7 @@ import { buildMining, type Mining } from "./mining";
 import { buildSkim, type Skim } from "./skim";
 import { buildStreaks, type Streaks } from "./streaks";
 import { buildCargo, type Cargo } from "./cargo";
+import { buildEntry, type Entry } from "./entry";
 import { lookOf, wildLookOf, portSeedOf, type WorldLook } from "./world";
 import { bodiesFor } from "../shared/bases";
 import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, tripPosition, shipPlace, roundRing, LOCAL_KM, LANDING_HOURS, type Location } from "../shared/travel";
@@ -44,6 +45,8 @@ export interface OutsideParts {
   pirateOut: PirateOut;
   /** Grav pallets plying between the ship and the port while cargo is loaded or sold, landed at a starport (cargo.ts). */
   cargo: Cargo;
+  /** Coming down into a world's air: the heat glow and the buffeting (entry.ts). */
+  entry: Entry;
 }
 
 /** Build the outside's parts: `skimPitch` is where the window's middle is, for a gas giant's horizon (skim.ts). */
@@ -64,6 +67,7 @@ export function buildOutside(scene: B.Scene, space: Space, camera: B.Camera, ski
     shipsOut: buildShips(scene, space.addOutside),
     pirateOut: buildPirate(scene, space.addOutside),
     cargo: buildCargo(scene, space.addOutside),
+    entry: buildEntry(scene, camera),
   };
 }
 
@@ -176,7 +180,7 @@ const ease = (x: number) => x * x * (3 - 2 * x);
 const smoothstep = (a: number, b: number, x: number) => ease(Math.max(0, Math.min(1, (x - a) / (b - a))));
 
 export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, log: (text: string) => void = () => {}): Outside {
-  const { space, highport, baseStations, streaks, skim, belt, mining, shipsOut, pirateOut, cargo } = parts;
+  const { space, highport, baseStations, streaks, skim, belt, mining, shipsOut, pirateOut, cargo, entry } = parts;
   let disposed = false;
 
   let sys: SystemNow | null = null;
@@ -368,6 +372,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     baseStations.naval.setVisible(false);
     baseStations.scout.setVisible(false);
     streaks.setSpeed(0);
+    entry.set(0);
     belt.set(0, false);
     mining.set(false, null);
     cargo.set(null);
@@ -446,6 +451,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
         catchUp = smoothstep(0, 1, approach);
       }
       space.setLanding(to);
+      space.setLandingGround(to ? pg! : null);
       // The ground built ahead, as soon as its look is ready, and its shaders made, so it takes over without a pause.
       const lk = t && fall !== null && fallsDown(t) && fall < ground ? landingLook(g, v.s.system, v.body) : undefined;
       if (lk) space.prepareLanded(lk);
@@ -474,6 +480,17 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const airOf = (parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0) > 1 ? 1 - smoothstep(0.35, 0.75, approach) : 1;
     const inSpace = fall === null ? 1 : fall >= ground ? 0 : airOf;
     streaks.setSpeed(kms <= 0 || rising !== null || g.ship.combat ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)), inSpace);
+    // Into the air (the user's design, 13 December 2026): the heat glow and the buffeting, building over the last of the
+    // closing on the world, at their worst at the handover, and gone by about 55 km up; as much as the world has air.
+    {
+      const atm = parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0;
+      const airK = atm === 0 ? 0 : atm === 1 ? 0.3 : atm <= 3 ? 0.65 : atm <= 9 ? 1 : 1.15;
+      let heat = 0;
+      if (t && fall !== null && fallsDown(t) && !t.beltPort && !g.ship.combat && v.body.kind !== "giant") {
+        heat = fall < ground ? smoothstep(0.55, 0.95, approach) : fall < low ? 1 - smoothstep(0.04, 0.15, (fall - ground) / (low - ground)) : 0;
+      }
+      entry.set(heat * airK);
+    }
     const f = t ? tripAlong(t, p) : 0;
     const docked = t ? (t.from.mode === "docked" && f < 0.002) || (t.to.mode === "docked" && f > 0.998) : g.ship.loc.mode === "docked";
     // The stations round the main world: the one docked at close by, off the port bow; the others, while the ship

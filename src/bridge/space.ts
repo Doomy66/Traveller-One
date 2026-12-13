@@ -2,10 +2,11 @@ import * as B from "@babylonjs/core";
 import { starColour, type WorldLook } from "./world";
 import type { NearStar } from "../shared/sky";
 import { mergeFixed } from "./merge";
-import { buildLanded, EYE as LANDED_EYE, GROUND_Y, PAD, type Hover } from "./landed";
+import { buildLanded, groundSkyOf, seaAlbedoOf, EYE as LANDED_EYE, GROUND_Y, PAD, type Hover } from "./landed";
 import { spinAxis, subsolar } from "./daylight";
 import { airMaterial, plainMap, ringMaterial, worldMaterial } from "./planetshade";
 import { bakedSky } from "./skybake";
+import type { PortGround } from "./portground";
 
 /**
  * Everything outside the windows: stars, a nebula haze, the sun and the world
@@ -38,6 +39,11 @@ export interface Space {
    * nose, ending just as the ground's own view begins there; null to close on the world's middle, as before.
    */
   setLanding(to: LandingTo | null): void;
+  /**
+   * The ground she is landing on (portground.ts), drawn into the world round the place as she closes on it, so it is
+   * as sharp there as the ground's own view, and the same; null for none.
+   */
+  setLandingGround(g: PortGround | null): void;
   /**
    * Coming down onto the ground (setLanded shown): `alt` metres up and `ahead` metres short of the pad, the nose
    * `pitch` radians down; `haze` (0 to 1) thickens the air's haze as the ship comes out of it. All 0 on the ground.
@@ -276,6 +282,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
       if ((a > 0) !== approaching) { approaching = a > 0; showNightSky(); }
     },
     setLanding: world.setLanding,
+    setLandingGround: (g) => world.setLandingGround(g, g ? landed.groundColours(g) : null),
     setDescent(alt, ahead, pitch, haze, clear = 0) {
       const tip = landed.setDescent(alt, ahead, pitch, haze, clear);
       if (tip !== landedTip) { landedTip = tip; applyLandedSun(); }
@@ -411,6 +418,41 @@ function slerpV(a: B.Vector3, b: B.Vector3, t: number): B.Vector3 {
   const s = Math.sin(w);
   return a.scale(Math.sin((1 - t) * w) / s).add(b.scale(Math.sin(t * w) / s)).normalize();
 }
+/** The steepest slope the close maps hold (closeMaps), rise over run: about 27 degrees. */
+const CLOSE_SLOPE = 0.5;
+/** How much the close maps' slopes are raised far off, to show as the world's own relief does (planetshade.ts). */
+const CLOSE_RAISED = 6;
+/**
+ * The ground she is landing on (portground.ts) as two maps for the world's shader (planetshade.ts closeMap,
+ * closeDetail), a row for each ring out from the place and a column for each bearing: its colours; and its slopes (as
+ * the world's own detail map has them: rising the way the world's map runs, east, and south), the sea taken as level,
+ * and where it is open water. Rise over run, as the ground's view will light it (raised by the shader while far off).
+ * The colours are the ground's own as its view varies them, once it is built (`varied`), else PlanetHex's.
+ */
+function closeMaps(g: PortGround, varied: Float32Array | null): { colour: Uint8Array; detail: Uint8Array } {
+  const S = g.segments, R = g.rings, sea = g.seaM;
+  const colour = new Uint8Array(S * R * 4), detail = new Uint8Array(S * R * 4);
+  const at = (k: number, s: number) => (k === 0 ? 0 : 1 + (k - 1) * S + (((s % S) + S) % S));
+  const level = (k: number, s: number) => { const h = g.heightM[at(k, s)]!; return sea === null ? h : Math.max(sea, h); };
+  const db = (2 * Math.PI) / S, unit = (v: number) => Math.max(-1, Math.min(1, v / CLOSE_SLOPE));
+  for (let k = 1; k <= R; k++) {
+    const r = g.radiiKm[k]! * 1000, kin = k - 1, kout = Math.min(R, k + 1);
+    const run = (g.radiiKm[kout]! - (kin === 0 ? 0 : g.radiiKm[kin]!)) * 1000;
+    for (let s = 0; s < S; s++) {
+      const i = at(k, s), o = ((k - 1) * S + s) * 4;
+      for (let c = 0; c < 3; c++) colour[o + c] = varied ? Math.round(varied[i * 4 + c]! * 255) : g.colour[i * 3 + c]!;
+      colour[o + 3] = 255;
+      // Rising outwards and clockwise, then east and north (the ground's), then the world map's way round.
+      const out = (level(kout, s) - level(kin, s)) / Math.max(1, run), round = (level(k, s + 1) - level(k, s - 1)) / (2 * r * db);
+      const b = s * db, east = out * Math.sin(b) + round * Math.cos(b), north = out * Math.cos(b) - round * Math.sin(b);
+      detail[o] = 128 + 127 * unit(-east);
+      detail[o + 1] = 128 + 127 * unit(-north);
+      detail[o + 2] = sea === null ? 0 : 255 * Math.max(0, Math.min(1, (sea - g.heightM[i]!) / 4 + 0.5));
+      detail[o + 3] = 255;
+    }
+  }
+  return { colour, detail };
+}
 /** Where a landing is, a unit vector in the planet mesh's frame (as buildPlanet's portPlace). */
 const landPlace = (to: LandingTo): B.Vector3 =>
   new B.Vector3(-Math.cos(to.lat) * Math.cos(to.lon), -Math.sin(to.lat), -Math.cos(to.lat) * Math.sin(to.lon));
@@ -542,6 +584,8 @@ function buildPlanet(scene: B.Scene): {
   /** Where the shown world's starport is, a unit vector in the mesh's own frame; null where it has none on record. */
   portPlace(): B.Vector3 | null;
   setLanding(to: LandingTo | null): void;
+  /** `colours`: the ground's own, as its view varies them (landed.ts groundColours), once it is built. */
+  setLandingGround(g: PortGround | null, colours: Float32Array | null): void;
   /** Where the world sits in orbit, before any landing moves it (setAngle). */
   basePos(): B.Vector3;
 } {
@@ -563,6 +607,8 @@ function buildPlanet(scene: B.Scene): {
   pm.setTexture("detailMap", levelMap);
   pm.setTexture("veilMap", noMap);
   pm.setTexture("ringMap", noMap);
+  pm.setTexture("closeMap", noMap);
+  pm.setTexture("closeDetail", levelMap);
   planet.material = pm;
   planet.isPickable = false;
   planet.setEnabled(false);
@@ -664,6 +710,43 @@ function buildPlanet(scene: B.Scene): {
   const subsolarMesh = new B.Vector3(0, 0, -1), litFrom = new B.Vector3(0, 0, -1);
   let landTo: LandingTo | null = null, spotKey = "";
   const landing = new B.Vector4();
+  // The ground she is landing on, as maps for the shader round the place (setLandingGround, closeMaps), and where it
+  // lies on the world: the place, and its east and north as the ground has them, in the mesh's frame.
+  let closeFor: PortGround | null = null, closeTex: B.RawTexture[] = [], closeVaried = false;
+  const closeA = new B.Vector4(), closeB = new B.Vector4(), closeC = new B.Vector3(), closeE = new B.Vector3(), closeN = new B.Vector3();
+  // Lit there as the ground's own view lights it, by the handover: the light its sky throws down, and its sea's colour.
+  const groundSky = new B.Vector4(), groundLook = new B.Vector4();
+  let skyFor = -1;
+  const setLandingGround = (g: PortGround | null, colours: Float32Array | null) => {
+    // Made again once the ground is built, with its own colours.
+    if (g === closeFor && (closeVaried || !colours)) return;
+    closeFor = g;
+    closeVaried = !!colours;
+    for (const t of closeTex) t.dispose();
+    closeTex = [];
+    if (!g || g.rings < 2) {
+      pm.setTexture("closeMap", noMap);
+      pm.setTexture("closeDetail", levelMap);
+      return;
+    }
+    const maps = closeMaps(g, colours);
+    closeTex = [maps.colour, maps.detail].map((data) => {
+      const t = B.RawTexture.CreateRGBATexture(data, g.segments, g.rings, scene, false, false, B.Texture.BILINEAR_SAMPLINGMODE);
+      t.wrapU = B.Texture.WRAP_ADDRESSMODE;
+      t.wrapV = B.Texture.CLAMP_ADDRESSMODE;
+      return t;
+    });
+    pm.setTexture("closeMap", closeTex[0]!);
+    pm.setTexture("closeDetail", closeTex[1]!);
+    // PlanetHex's frame (portground.ts frame), then the mesh's: (x, y, z) to (-x, -y, -z), as landPlace.
+    const cl = Math.cos(g.lat), c = [cl * Math.cos(g.lon), Math.sin(g.lat), cl * Math.sin(g.lon)] as const;
+    const el = Math.hypot(c[2], c[0]) || 1, e = [c[2] / el, 0, -c[0] / el] as const;
+    const n = [c[1] * e[2] - c[2] * e[1], c[2] * e[0] - c[0] * e[2], c[0] * e[1] - c[1] * e[0]] as const;
+    closeC.set(-c[0], -c[1], -c[2]);
+    closeE.set(-e[0], -e[1], -e[2]);
+    closeN.set(-n[0], -n[1], -n[2]);
+    closeA.set(g.rings, g.radiiKm[1]!, Math.log(g.radiiKm[2]! / g.radiiKm[1]!), g.radiusKm);
+  };
   // Closing on the place: the clouds, the air over the face and the air's shell fade, as the ground that takes over
   // has none of them (place).
   let landFade = 0;
@@ -694,6 +777,31 @@ function buildPlanet(scene: B.Scene): {
     pm.setVector3("ring", ringEdge.set(ringed ? radius * ringed.inner : 0, ringed ? radius * ringed.outer : 1, ringed ? 1 : 0));
     pm.setVector3("air", air.set(shown.rim ? shown.air.amount : 0, tone, selfLit));
     pm.setVector4("landing", landing.set(spot.isEnabled() ? 1 : 0, landFade, 0, 0));
+    // The ground's own maps round the place: at first only as far out as they are sharper than the world's (about a
+    // sixteenth of its radius), and by the handover all the way out, so the world there is what the ground will show.
+    const g = spot.isEnabled() ? closeFor : null;
+    if (g) {
+      const farKm = g.radiiKm[g.rings]!, sharpKm = Math.min(farKm, g.radiusKm * 0.06), k = smooth01(approach);
+      // Its slopes raised as the world's are while far off, to as they are by the handover.
+      closeB.set(1, sharpKm + (farKm * 0.97 - sharpKm) * k, g.segments, CLOSE_RAISED + (1 - CLOSE_RAISED) * smooth01((approach - 0.4) / 0.6));
+      if (shown.atmosphere !== skyFor) {
+        skyFor = shown.atmosphere;
+        const s = groundSkyOf(skyFor);
+        groundSky.set(s.diffuse[0], s.diffuse[1], s.diffuse[2], s.intensity);
+      }
+      const sea = seaAlbedoOf(g);
+      groundLook.set(sea[0], sea[1], sea[2], smooth01((approach - 0.6) / 0.4));
+    } else {
+      closeB.set(0, 1, 1, 1);
+      groundLook.w = 0;
+    }
+    pm.setVector4("groundSky", groundSky);
+    pm.setVector4("groundLook", groundLook);
+    pm.setVector4("closeA", closeA);
+    pm.setVector4("closeB", closeB);
+    pm.setVector3("closeC", closeC);
+    pm.setVector3("closeE", closeE);
+    pm.setVector3("closeN", closeN);
     am.setVector4("shape", airShape.set(radius, radius * (1 + shown.air.depth), shown.air.amount * (1 - landFade), tone));
     rm.setVector3("shape", ringShape.set(ringed ? ringed.inner / ringed.outer : 0.5, radius, tone));
   });
@@ -825,6 +933,7 @@ function buildPlanet(scene: B.Scene): {
       place();
     },
     basePos: () => basePos,
+    setLandingGround,
     setLanding(to) {
       if (to === landTo || (to && landTo && JSON.stringify(to) === JSON.stringify(landTo))) return;
       landTo = to;

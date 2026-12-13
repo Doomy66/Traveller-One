@@ -71,6 +71,22 @@ uniform vec3 air;
 // x: the map's place worked out from the point (a sphere built round the place she is landing at: space.ts);
 // y: how far the air over the face has faded, closing on that place
 uniform vec4 landing;
+// Close to the place she is landing at, the ground's own maps (space.ts closeMaps), a row for each ring out from it and
+// a column for each bearing: closeA, how many rings, the first's distance (km), the log of each one's growth, the
+// world's radius (km); closeB, whether they are shown, how far out (km), how many bearings, how much their slopes are
+// raised (to show from far off as the world's own do); closeC the place, closeE
+// and closeN its east and north as the ground has them.
+uniform sampler2D closeMap;
+uniform sampler2D closeDetail;
+uniform vec4 closeA;
+uniform vec4 closeB;
+uniform vec3 closeC;
+uniform vec3 closeE;
+uniform vec3 closeN;
+// Lit as the ground's own view lights it (landed.ts), so the handover to it shows no step: the light its sky throws
+// down (rgb, and its strength at full day), and its sea's colour (rgb) and how far over to that look (w).
+uniform vec4 groundSky;
+uniform vec4 groundLook;
 ${TONE}
 void main() {
   vec3 nl = normalize(vLocal);
@@ -82,6 +98,18 @@ void main() {
     float ua = fract(phi / 6.28318531), ub = fract(phi / 6.28318531 + 0.5) - 0.5;
     uvW = vec2(fwidth(ua) <= fwidth(ub) + 1e-6 ? ua : ub, acos(clamp(nl.y, -1.0, 1.0)) / 3.14159265);
   }
+  // How far the ground's own maps take over here, and where on them this point is.
+  float closeK = 0.0;
+  vec2 closeUv = vec2(0.0);
+  if (closeB.x > 0.5) {
+    float km = atan(length(cross(nl, closeC)), dot(nl, closeC)) * closeA.w;
+    closeK = 1.0 - smoothstep(closeB.y * 0.75, closeB.y, km);
+    float bearing = atan(dot(nl, closeE), dot(nl, closeN) + 1e-9);
+    float ringAt = log(max(km, closeA.y) / closeA.y) / closeA.z;
+    closeUv = vec2(bearing / 6.28318531 + 0.5 / closeB.z, (ringAt + 0.5) / closeA.x);
+  }
+  vec4 closeCol = texture2D(closeMap, closeUv);
+  vec4 closeDet = texture2D(closeDetail, closeUv);
   vec3 N = normalize(vNormalW);
   vec3 V = normalize(eye - vPosW);
   vec3 L = toSun;
@@ -92,8 +120,10 @@ void main() {
   vec3 S = normalize(mat3(world) * cross(eastL, nl));
 
   vec3 det = texture2D(detailMap, uvW).rgb;
-  vec2 slope = (det.rg * 255.0 - 128.0) / 127.0;
-  vec3 Nr = normalize(N - opts.x * (slope.x * E + slope.y * S));
+  // The world's slopes are raised to show from space; the ground's are as they are (CLOSE_SLOPE 0.5).
+  vec2 slope = mix((det.rg * 255.0 - 128.0) / 127.0 * opts.x, (closeDet.rg * 255.0 - 128.0) / 127.0 * 0.5 * closeB.w, closeK);
+  det.b = mix(det.b, closeDet.b, closeK);
+  vec3 Nr = normalize(N - (slope.x * E + slope.y * S));
 
   vec3 base;
   if (opts.w > 0.5) {
@@ -106,7 +136,7 @@ void main() {
     vec3 c1 = texture2D(surfaceMap, uvW + vec2(jet * 0.035 * (p1 - 0.5), 0.0)).rgb;
     base = mix(c0, c1, abs(2.0 * p0 - 1.0));
   } else {
-    base = texture2D(surfaceMap, uvW).rgb;
+    base = mix(texture2D(surfaceMap, uvW).rgb, closeCol.rgb, closeK);
   }
   base = pow(base, vec3(2.2));
 
@@ -115,7 +145,9 @@ void main() {
   float cloud = texture2D(veilMap, cuv).r * opts.y;
   vec2 sunward = vec2(dot(L, E) / (6.2832 * cosLat), -dot(L, S) / 3.1416) * 0.011;
   float shadow = texture2D(veilMap, cuv + sunward).r * opts.y;
-  float lights = texture2D(veilMap, uvW).g * opts.z;
+  // Not round the place she is landing at: there the map's coarse glow of its towns spread over everything in view by
+  // night, and the ground's own view has the town's lights (landed.ts).
+  float lights = texture2D(veilMap, uvW).g * opts.z * (1.0 - closeK);
 
   float nl0 = dot(N, L);
   float day = smoothstep(-0.1, 0.15, nl0);
@@ -128,9 +160,22 @@ void main() {
   // Open water: the sun's glint, and a broad sheen round it.
   float water = det.b * (1.0 - cloud);
   float nh = max(dot(normalize(mix(Nr, N, det.b)), normalize(L + V)), 0.0);
-  ground += water * (pow(nh, 800.0) * 2.0 + pow(nh, 60.0) * 0.1) * day;
+  vec3 glint = vec3(water * (pow(nh, 800.0) * 2.0 + pow(nh, 60.0) * 0.1) * day);
+  vec3 lit = (ground + glint) * warm * sunC;
+  // Closing on the place, over to the ground view's own light: its colours as they are (not taken as the screen's),
+  // under its mottle (about 0.75), lit by the sun (its 4.2 over pi is sunC's 1.34) and by its sky (and a little haze by
+  // night); its sea its own colour, lit less by the sun and more by the sky it mirrors. Measured against the ground's
+  // view at the handover, 13 December 2026, from evening to full day: within a few per cent.
+  float toGround = closeK * groundLook.w;
+  if (toGround > 0.0) {
+    float dayG = smoothstep(-0.1, 0.14, nl0);
+    vec3 sky = groundSky.rgb * groundSky.w * 1.1, sun = lam * (1.0 - 0.55 * shadow) * sunC;
+    vec3 seen = mix(closeCol.rgb * 0.76 * (sun + sky * (0.24 + 0.76 * dayG)), groundLook.rgb * 0.7 * (0.8 * sun + 1.6 * sky * (0.05 + 0.95 * dayG)), det.b)
+      + glint * sunC;
+    lit = mix(lit, seen, toGround);
+  }
   float cloudLit = clamp(nl0 * 1.1 + 0.12, 0.0, 1.0);
-  vec3 col = mix(ground, vec3(0.92) * cloudLit, cloud) * warm * sunC;
+  vec3 col = mix(lit, vec3(0.92) * cloudLit * warm * sunC, cloud);
   col += vec3(1.0, 0.76, 0.42) * lights * 1.6 * (1.0 - day) * (1.0 - 0.85 * cloud);
 
   // The rings' shadow: where the way to the sun passes through them.
@@ -221,8 +266,8 @@ const SHARED = ["world", "viewProjection", "eye", "toSun", "sunColour", "centre"
 export function worldMaterial(scene: B.Scene): B.ShaderMaterial {
   return new B.ShaderMaterial("worldMat", scene, { vertex: "t1World", fragment: "t1World" }, {
     attributes: ["position", "normal", "uv"],
-    uniforms: [...SHARED, "airColour", "ringAxis", "opts", "flow", "ring", "air", "landing"],
-    samplers: ["surfaceMap", "detailMap", "veilMap", "ringMap"],
+    uniforms: [...SHARED, "airColour", "ringAxis", "opts", "flow", "ring", "air", "landing", "closeA", "closeB", "closeC", "closeE", "closeN", "groundSky", "groundLook"],
+    samplers: ["surfaceMap", "detailMap", "veilMap", "ringMap", "closeMap", "closeDetail"],
   });
 }
 
