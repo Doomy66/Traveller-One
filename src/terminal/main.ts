@@ -2132,6 +2132,15 @@ function piloting(): () => void {
 
 // ---- The other stations: enough to show the layout ------------------------
 
+/** Our ship herself, where her design has a model of its own (shipview.ts): a heading and the view, for a side panel. */
+function hullNodes(): HTMLElement[] {
+  const hull = shipView(SHIP.type, SHIP.tons);
+  if (!hull) return [];
+  const h = document.createElement("h3");
+  h.textContent = `${SHIP.name}: ${SHIP.type}, ${SHIP.tons.toLocaleString()} tons`;
+  return [h, hull];
+}
+
 function sidePanel(title: string, html: string): HTMLElement {
   const side = document.createElement("aside");
   side.className = "side";
@@ -4946,13 +4955,7 @@ function office(): () => void {
         <dt>Mortgage</dt><dd>${mg.paidOff ? "paid off" : due(mg.months ? mg.owed : mg.payment, mg.months > 0, mg.due)}</dd>
         <dt>Every four weeks</dt><dd>Cr${(pay + upkeep + (mg.paidOff ? 0 : mg.payment)).toLocaleString()}</dd></dl>
       <p class="note">Salaries, maintenance and life support, and the mortgage: what the ship must earn every four weeks before any profit.</p>`;
-    // Our ship herself, if her design has a model of its own (shipview.ts).
-    const hull = shipView(SHIP.type, SHIP.tons);
-    if (hull) {
-      const h = document.createElement("h3");
-      h.textContent = `${SHIP.name}: ${SHIP.type}, ${SHIP.tons.toLocaleString()} tons`;
-      side.append(h, hull);
-    }
+    side.append(...hullNodes());
   };
   const logSide = () => {
     side.innerHTML = `<h2>Admin</h2><p class="note">The ship's log, newest first: ${(g.ship.log ?? []).length} ${(g.ship.log ?? []).length === 1 ? "entry" : "entries"} (the last 500 are kept).</p>`;
@@ -5543,11 +5546,15 @@ Try anyway?`)) return;
   const e = jumpEngineer(crew);
   const jdm = (e ? handOf(e, { skill: "Engineer", spec: "j-drive", stats: ["EDU"] }).dm : UNTRAINED) + moraleDM(g) + jumpConditions(g, 0).dms.reduce((t, x) => t + x.dm, 0);
   const last = g.ship.lastJump;
-  content.append(b, sidePanel("Engineering", `
+  const engSide = sidePanel("Engineering", `
     ${atStation("engineering")}
+    <div data-hull></div>
     <h3>Jump drive</h3>
     <p>Each jump is an Easy (4+) Engineer (j-drive) check, EDU, with the plot's Effect carried over (DM+1 for a bare success, up to +3). ${esc(e?.name ?? "Nobody")} makes it ${Math.round(chance(jdm + 1, 4) * 100)}% of the time on a bare plot${maintState(g).months ? `, ${maintState(g).months} month${maintState(g).months === 1 ? "" : "s"} behind on maintenance` : ""}. Unrefined fuel is DM−2; jumping inside 100 diameters DM−4.</p>
-    ${last ? `<h3>Last jump</h3><p>${esc(last.summary)}</p><ol class="log">${last.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>` : ""}`));
+    ${last ? `<h3>Last jump</h3><p>${esc(last.summary)}</p><ol class="log">${last.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>` : ""}`);
+  // Our ship herself at the top, as on Admin's Accounts (shipview.ts).
+  engSide.querySelector("[data-hull]")?.replaceWith(...hullNodes());
+  content.append(b, engSide);
   return () => {};
 }
 
