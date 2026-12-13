@@ -175,7 +175,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         service...), listed with the port's details. Some have something going on for four weeks (a boom, a clampdown,
         piracy in the region...), shown on Comms while you are in the system. Each says what it changes.</li>
         <li><b>Shipyard</b> (class A and B ports): buy another ship, trading this one in, or at a class A yard lay
-        this one up (as many as you can pay for, one mortgage among them) and take her back or sell her later.</li>
+        this one up (as many as you can pay for, one mortgage among them) and take her back or sell her later. The
+        ship picked shows under her name, to drag round and zoom with the wheel.</li>
         <li><b>Contacts:</b> ask round the startown (Carouse or Streetwise, 1D hours) for a rumour, and on a good
         result a patron with a well-paid job. Some patrons mean to betray you. Rumours are sometimes overheard on
         arriving, and show in gold on the bridge; a market tip is worth DM+4 on that good's price at that world for

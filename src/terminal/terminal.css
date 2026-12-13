@@ -662,8 +662,9 @@ ul.age-lines li { margin: 1px 0; }
 button.small.due { border-color: var(--accent); color: var(--accent); }
 .age-card .bad, h4 .bad { color: #ff8a7a; }
 
-/* Our ship's hull in Admin's Accounts panel (shipview.ts). */
+/* A ship's hull to turn and zoom (shipview.ts): ours in Accounts and Engineering, the one picked at the shipyard. */
 div.shipview { margin-top: 6px; }
+#shipdetail div.shipview { max-width: 480px; margin-bottom: 10px; }
 div.shipview canvas {
   display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 6px; cursor: grab; outline: none;
   background: radial-gradient(ellipse at 50% 42%, #1a2b40 0%, #0c1726 55%, #050b13 100%);

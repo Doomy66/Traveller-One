@@ -2995,6 +2995,8 @@ function comms(): () => void {
   const yardSeed = `${here.at}|${period}`;
   let yardHtml = "";
   let shipDetail: (pick: string | null) => string = () => "";
+  /** The picked ship herself, to turn and zoom (shipview.ts), where her design has a model of its own. */
+  let shipHull: (pick: string | null) => HTMLElement | null = () => null;
   let buyWhy: (l: Listing) => string | null = () => null;
   // The ships laid up (fleet.ts): where, how long, what each costs, and taking one back or selling her at her berth.
   const laidList = laidUp(g.ship);
@@ -3042,6 +3044,7 @@ function comms(): () => void {
       if (kind === "file") return yardFile;
       return kind === "used" ? yard.used[Number(n)] ?? null : yard.builds.includes(Number(n)) ? newListing(Number(n), yardSeed) : null;
     };
+    shipHull = (pick) => { const l = listingOf(pick); return l ? shipView(l.ship.type, l.ship.tons) : null; };
     shipDetail = (pick) => {
       const l = listingOf(pick);
       if (!l) return `<p class="note">Pick a used ship's row, or a design from the list, for its details.</p>`;
@@ -3123,13 +3126,21 @@ function comms(): () => void {
   const b = body(`<nav class="subtabs">${panels.map((x) => `<button type="button" data-panel="${x.id}" class="${x.id === shown.id ? "on" : ""}">${x.label}</button>`).join("")}</nav>
     ${complaintHtml}${shown.html}`);
 
-  // The shipyard: picking a ship (a used one's row, or a design from the list) shows its details below.
+  // The shipyard: picking a ship (a used one's row, or a design from the list) shows its details below, with the
+  // ship herself under her name to turn and zoom (the user's, 13 December 2026).
+  const fillDetail = () => {
+    const detail = b.querySelector<HTMLElement>("#shipdetail");
+    if (!detail) return;
+    detail.innerHTML = shipDetail(yardPick);
+    const hull = shipHull(yardPick);
+    if (hull) detail.querySelector("h3")?.after(hull);
+  };
+  fillDetail();
   const pickShip = (pick: string | null) => {
     if (pick !== yardPick) yardCrew = null;
     yardPick = pick;
     for (const r of b.querySelectorAll<HTMLElement>("tr[data-shippick]")) r.classList.toggle("on", r.dataset.shippick === pick);
-    const detail = b.querySelector<HTMLElement>("#shipdetail");
-    if (detail) detail.innerHTML = shipDetail(pick);
+    fillDetail();
     const buyNew = b.querySelector<HTMLButtonElement>("#buynew");
     if (buyNew) {
       // Nothing running or waiting, no passengers, and the hold's contents fit the new ship.
@@ -3157,8 +3168,7 @@ function comms(): () => void {
     const r = e.target as HTMLInputElement;
     if (r.name !== "yardcrew") return;
     yardCrew = r.value === "military";
-    const detail = b.querySelector<HTMLElement>("#shipdetail");
-    if (detail) detail.innerHTML = shipDetail(yardPick);
+    fillDetail();
   });
   for (const r of b.querySelectorAll<HTMLInputElement>('input[name="yardkeep"]')) {
     r.addEventListener("change", () => { yardKeep = r.value === "keep"; show("comms"); });

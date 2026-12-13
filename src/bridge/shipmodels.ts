@@ -58,7 +58,7 @@ export function modelOfDesign(type: string): Model | null {
   if (t.includes("swan")) return "Swan";
   if (t.includes("kia heavy")) return "Kia";
   if (t.includes("rampart")) return "Rampart";
-  if (t.includes("fighter")) return "Rampart";
+  if (t.includes("fighter") && !t.includes("carrier")) return "Rampart"; // not the Tern-class Fighter Carrier, 5,000 tons
   if (t.includes("corsair")) return "Corsair";
   if (t.includes("broadsword") || t.includes("mercenary cruiser")) return "Broadsword";
   if (t.includes("destroyer escort")) return "DestroyerEscort";
