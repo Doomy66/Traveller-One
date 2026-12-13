@@ -282,7 +282,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
       if ((a > 0) !== approaching) { approaching = a > 0; showNightSky(); }
     },
     setLanding: world.setLanding,
-    setLandingGround: (g) => world.setLandingGround(g, g ? landed.groundColours(g) : null),
+    setLandingGround: (g) => world.setLandingGround(g, () => (g ? landed.groundColours(g) : null)),
     setDescent(alt, ahead, pitch, haze, clear = 0) {
       const tip = landed.setDescent(alt, ahead, pitch, haze, clear);
       if (tip !== landedTip) { landedTip = tip; applyLandedSun(); }
@@ -528,6 +528,11 @@ function buildSky(scene: B.Scene, sunDir: B.Vector3): { mesh: B.Mesh; paint(seed
   mat.emissiveColor = B.Color3.Black();
   mat.disableLighting = true;
   mat.backFaceCulling = false;
+  // The backdrop to everything, so it leaves no depth behind to hide what is drawn after it. The sun's glow is a flat
+  // square facing the eye: off to the side its far edge reaches past the sky's sphere (on the ground, 19 km out against
+  // 19.6 km), and the sphere cut it off along a jagged line of its facets that crawled as the view turned (the user's,
+  // at sunset, 13 December 2026).
+  mat.disableDepthWrite = true;
   sky.material = mat;
   sky.infiniteDistance = true;
   sky.isPickable = false;
@@ -585,7 +590,8 @@ function buildPlanet(scene: B.Scene): {
   portPlace(): B.Vector3 | null;
   setLanding(to: LandingTo | null): void;
   /** `colours`: the ground's own, as its view varies them (landed.ts groundColours), once it is built. */
-  setLandingGround(g: PortGround | null, colours: Float32Array | null): void;
+  /** `colours`: the built ground's own, asked for only while they're still wanted (a copy of the mesh's, so not each frame). */
+  setLandingGround(g: PortGround | null, colours: () => Float32Array | null): void;
   /** Where the world sits in orbit, before any landing moves it (setAngle). */
   basePos(): B.Vector3;
 } {
@@ -717,9 +723,11 @@ function buildPlanet(scene: B.Scene): {
   // Lit there as the ground's own view lights it, by the handover: the light its sky throws down, and its sea's colour.
   const groundSky = new B.Vector4(), groundLook = new B.Vector4();
   let skyFor = -1;
-  const setLandingGround = (g: PortGround | null, colours: Float32Array | null) => {
+  const setLandingGround = (g: PortGround | null, colourOf: () => Float32Array | null) => {
     // Made again once the ground is built, with its own colours.
-    if (g === closeFor && (closeVaried || !colours)) return;
+    if (g === closeFor && closeVaried) return;
+    const colours = g ? colourOf() : null;
+    if (g === closeFor && !colours) return;
     closeFor = g;
     closeVaried = !!colours;
     for (const t of closeTex) t.dispose();
@@ -850,7 +858,7 @@ function buildPlanet(scene: B.Scene): {
     // Coming in to land (setApproach): the world swells until its surface is a few hundred metres off, the gap
     // closing at an even rate on a log scale, as it looks coming straight down at a steady speed.
     if (approach > 0) {
-      const d = axis.position.subtract(SHIP_EYE).length(), r0 = (BASE / 2) * k, gap0 = Math.max(1, d - r0);
+      const d = basePos.subtract(SHIP_EYE).length(), r0 = (BASE / 2) * k, gap0 = Math.max(1, d - r0);
       const gap = gap0 * Math.pow(Math.min(1, APPROACH_GAP / gap0), approach);
       k *= (d - gap) / r0;
     }
@@ -868,7 +876,8 @@ function buildPlanet(scene: B.Scene): {
    */
   const place = () => {
     const to = landTo;
-    if (!to || !shown || approach <= 0) {
+    // Not drawn (the ground's own view has taken over, near 0): nothing to place, and no size to place it by.
+    if (!to || !shown || approach <= 0 || orbitK <= 0 || !planet.isEnabled()) {
       axis.position.copyFrom(basePos);
       planet.rotationQuaternion = baseRot;
       planet.scaling.setAll(baseK);
@@ -926,9 +935,12 @@ function buildPlanet(scene: B.Scene): {
     B.Vector3.TransformNormalToRef(subsolarMesh, B.Matrix.FromQuaternionToRef(rot, tmpM), litFrom);
   };
   const tmpM = new B.Matrix();
+  let angleNow = NaN;
   return {
     mesh: planet,
     setAngle(theta) {
+      if (theta === angleNow) return;
+      angleNow = theta;
       basePos.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(2200, -120, 4300), B.Matrix.RotationY(theta)));
       place();
     },
@@ -957,11 +969,11 @@ function buildPlanet(scene: B.Scene): {
       pm.setColor3("airColour", rim);
       am.setColor3("airColour", rim);
       sunCol = starColour(look.primary);
+      // Drawn or not as size() has it (a belt never, nor a world too small to see, nor one hidden by the ground's view).
       size();
       turn();
-      planet.setEnabled(!look.belt);
     },
-    setNear(share) { near = share; size(); },
+    setNear(share) { if (share !== near) { near = share; size(); } },
     setApproach(a) { if (a !== approach) { approach = a; size(); } },
     setTime(h) {
       if (h === hours) return;

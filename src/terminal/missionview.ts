@@ -194,7 +194,8 @@ export function missionViews(c: MissionContext) {
     const r = p.mission.rescue, f = r?.found;
     if (!r || !f || !p.taken || p.done) return "";
     const s = r.ship, off = besideBlock(g, p, c.herKm?.(p)), btns: string[] = [], out: string[] = [];
-    if (!f.dead && r.find !== "bait" && r.crewOff === undefined && !r.stripped) btns.push(`<button type="button" class="small" data-takecrew="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her crew aboard (${s.crew})</button>`);
+    const left = s.crew - (r.crewOff ?? 0);
+    if (!f.dead && r.find !== "bait" && left > 0 && !r.stripped) btns.push(`<button type="button" class="small" data-takecrew="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>${r.crewOff ? `Take the rest of her crew aboard (${left})` : `Take her crew aboard (${s.crew})`}</button>`);
     if (s.cargo.length && !r.cargoOff) btns.push(`<button type="button" class="small" data-takecargo="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her cargo (${s.cargo.reduce((t, x) => t + x.tons, 0)} t)</button>`);
     // A wreck: salvaged once, alongside her (missionplay.ts salvageHer; the user's, 12 December 2026).
     const wreck = wreckOf(p.id, r, p.at);

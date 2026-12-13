@@ -734,10 +734,11 @@ function wireDerelict(root: HTMLElement): void {
       } catch (err) { showMessage(errText(err)); }
       return;
     }
-    if (d.beatleave) { const g1 = asEvent(g0, d.beatleave); if (g1) writeGame(ignoreEvent(g1)); return; }
+    // Left or claimed, an intercept of her ends where we are.
+    if (d.beatleave) { const g1 = asEvent(stopByFind(g0), d.beatleave); if (g1) writeGame(ignoreEvent(g1)); return; }
     if (d.findwork) salvageWork(salvageDerelict(stopByFind(g0), d.findwork));
-    else if (d.findleave) writeGame(leaveFind(g0, d.findleave));
-    else if (d.findclaim) writeGame(claimFind(g0, d.findclaim));
+    else if (d.findleave) writeGame(leaveFind(stopByFind(g0), d.findleave));
+    else if (d.findclaim) writeGame(claimFind(stopByFind(g0), d.findclaim));
     else if (d.findcrew) {
       try { const r = crewFind(stopByFind(g0), crew, d.findcrew); crew = r.crew; writeCrew(r.g.ship.crewSeed, crew); writeGame(r.g); } catch (err) { showMessage(errText(err)); }
     }

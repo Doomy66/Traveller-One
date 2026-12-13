@@ -160,7 +160,7 @@ function swatch(kind: "dot" | "ring" | "dash" | "line" | "lane" | "wash" | "cour
 function colourSection(view: MapView): string {
   const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
   if (view === "political") {
-    return `<h4>Who holds it: dot colour</h4><ul>${row(swatch("dot", "#4682ff"), "The polity's colour (Space held by, below)")}${row(swatch("dot", UNALIGNED), "Non-aligned or unknown")}</ul>
+    return `<h4>Who holds it: dot colour</h4><ul>${row(swatch("dot", "#4682ff"), "The polity's colour")}${row(swatch("dot", UNALIGNED), "Non-aligned or unknown")}</ul>
       <h4>Population: dot size</h4><ul>${[2, 5, 7, 9, 10].map((d) => row(swatch("dot", "#ffffff", Math.min(5.2, 1.3 + d * 0.38)), `${d === 10 ? "A" : d}: ${POP_TEXT[d]}`)).join("")}</ul>`;
   }
   if (view === "population") {
@@ -278,7 +278,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     for (const b of views.querySelectorAll<HTMLButtonElement>("button")) b.setAttribute("aria-pressed", String(b.dataset.view === v));
     key.querySelector(".map-key-colours")!.innerHTML = colourSection(v);
     // In the Political view a dot's size is its population: the starport is its letter alone.
-    key.querySelector(".map-key-port")!.textContent = v === "political" ? "Starport: letter (dot size is population here)" : "Starport: dot size and letter";
+    key.querySelector(".map-key-port")!.textContent = v === "political" ? "Starport: letter" : "Starport: dot size and letter";
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* no storage */ }
     dirty = true;
   };

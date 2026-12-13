@@ -158,9 +158,9 @@ const HOVER_SHARE = 0.2, HOVER_SLOPE = 0.35;
  * Where the turn ends and the ground takes over (fallOf). At a belt's port rock there is no world to close on, so
  * the descent follows the turn at once (travel.ts beltPort, played in half the time).
  */
-const fallPhases = (tr: GameState["ship"]["trip"]): { face: number; ground: number; low: number } =>
+const fallPhases = (tr: GameState["ship"]["trip"], onPlace: boolean): { face: number; ground: number; low: number } =>
   tr?.beltPort ? { face: 0.2, ground: 0.2, low: 0.2 }
-  : tr && fallsDown(tr) ? { face: LAND_FACE, ground: LAND_GROUND, low: LAND_LOW }
+  : tr && fallsDown(tr) && onPlace ? { face: LAND_FACE, ground: LAND_GROUND, low: LAND_LOW }
   : { face: FALL_FACE, ground: FALL_GROUND, low: FALL_GROUND };
 /**
  * Lifting off (the user's design, 23 November 2026), `u` 0 on the ground to 1 where space takes over: straight up
@@ -300,6 +300,13 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   // at the very end looked like a manoeuvre of its own, worst on a fast-forward).
   // The sky and sun turn with it.
   let heading = 0, tripStartHeading = 0, tripKey = "", tripFalls = false;
+  /**
+   * Whether a landing closes on the place she lands at (LAND_ phases) or swells in place as before (FALL_ phases): the
+   * first if the ground there was ready as her fall began. Decided once a landing, so the path never switches part way.
+   */
+  let landWay: { key: string; on: boolean } | null = null;
+  /** The world from space hidden last frame (the ground's own view shown instead): set once a frame, not shown then hidden. */
+  let worldHidden = false;
   let descentWas = "";
   const setDescent = (alt: number, ahead: number, pitch: number, haze: number, clear = 0) => {
     const k = `${alt.toFixed(1)}|${ahead.toFixed(1)}|${pitch.toFixed(4)}|${haze.toFixed(3)}|${clear.toFixed(3)}`;
@@ -390,6 +397,15 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const fall = held !== undefined && g.ship.trip && fallOf(g.ship.trip) !== null ? held : fallOf(g.ship.trip);
     // Off the ground for somewhere beyond orbit: the takeoff first, on the ground's view (takeoffOf).
     const rising = fall === null ? takeoffOf(g.ship.trip) : null;
+    let onPlace = false;
+    {
+      const tr = g.ship.trip;
+      if (tr && fall !== null && fallsDown(tr)) {
+        const k = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
+        if (landWay?.key !== k) landWay = { key: k, on: !!landingGround(g, v.s.system, v.body) };
+        onPlace = landWay.on;
+      }
+    }
     {
       const tr = g.ship.trip;
       let bodyAngle = 0;
@@ -401,7 +417,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
         // falling away, then swinging round to where it sits in orbit.
         const swing = down ? -BODY_BEARING : Math.PI - BODY_BEARING;
         if (key !== tripKey) { tripKey = key; tripFalls = true; tripStartHeading = down ? heading : heading - swing; }
-        const facing = ease(Math.min(1, fall / fallPhases(tr).face));
+        const facing = ease(Math.min(1, fall / fallPhases(tr, onPlace).face));
         heading = tripStartHeading + swing * facing;
         bodyAngle = swing * facing;
       } else if (tr) {
@@ -434,9 +450,9 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     }
     const d0 = Math.max(v.body.diameterKm * 1.5, 15000);
     const nearNow = shownBody === `${g.at}|${v.body.key}` ? d0 / (d0 + v.km) : 0;
-    space.setNear(nearNow);
+    space.setNear(worldHidden ? 0 : nearNow);
     // Closing on the world to land, after the turn to face it; the ground takes over at FALL_GROUND.
-    const { face, ground, low } = fallPhases(g.ship.trip);
+    const { face, ground, low } = fallPhases(g.ship.trip, onPlace);
     const approach = fall === null || ground <= face ? 0 : Math.max(0, Math.min(1, (fall - face) / (ground - face)));
     // How far the world's clock has caught up with the ground's (setTime below): none until she closes on the place.
     let catchUp = 0;
@@ -446,7 +462,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       const t = g.ship.trip, pg = t && fall !== null && fallsDown(t) ? landingGround(g, v.s.system, v.body) : undefined;
       let to: LandingTo | null = null;
       if (pg && low > ground) {
-        const top = handoverKm(pg.radiusKm) * 1000;
+        const top = Math.max(DESCENT_ALT, handoverKm(pg.radiusKm) * 1000);
         to = { lat: pg.lat, lon: pg.lon, faceBearing: pg.faceBearing, radiusM: pg.radiusKm * 1000, alt: top, ahead: top / Math.tan(GLIDE) - 150, pitch: GLIDE };
         catchUp = smoothstep(0, 1, approach);
       }
@@ -541,7 +557,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     else if (descending && fall < low) {
       // From the handover height down to the glide path's start, steadily on a log scale, along the glide path's own
       // slope with the place she is landing at on the nose; the sky coming in round her below about 40 km.
-      const top = handoverKm(landingGround(g, v.s.system, v.body)?.radiusKm ?? v.body.diameterKm / 2) * 1000, dh = (fall - ground) / (low - ground);
+      // Never below the glide path's start (a tiny world's handover height), or she would climb to it.
+      const top = Math.max(DESCENT_ALT, handoverKm(landingGround(g, v.s.system, v.body)?.radiusKm ?? v.body.diameterKm / 2) * 1000), dh = (fall - ground) / (low - ground);
       const alt = top * Math.pow(DESCENT_ALT / top, dh);
       setDescent(alt, alt / Math.tan(GLIDE) - 150, GLIDE, 0, smoothstep(12_000, 40_000, alt));
     } else if (descending) {
@@ -566,14 +583,18 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       landedKey = landedNow;
       const key = `${g.at}|${v.body.key}`;
       if (isLanded && site && v.body.seed && v.body.uwp) {
-        const wk = buildWildLook(key, site, v.s.system, v.body);
-        space.setLanded(null); landedLook = null;
-        void looks.get(wk)!.then((lk) => { if (!disposed && landedShown && landedKey === landedNow) { space.setLanded(lk); landedLook = lk; } })
+        const wk = buildWildLook(key, site, v.s.system, v.body), ready = lookReady.get(wk);
+        // Ready (built ahead for the landing): shown this frame, so the handover has no frame with neither.
+        space.setLanded(ready ?? null); landedLook = ready ?? null;
+        if (!ready) void looks.get(wk)!.then((lk) => { if (!disposed && landedShown && landedKey === landedNow) { space.setLanded(lk); landedLook = lk; } })
           .catch((err) => console.warn("[outside] wild ground", err));
-      } else if (isLanded && looks.has(key)) void looks.get(key)!.then((lk) => { if (!disposed && landedShown && landedKey === landedNow) { space.setLanded(lk); landedLook = lk; } });
+      } else if (isLanded && lookReady.has(key)) { const lk = lookReady.get(key)!; space.setLanded(lk); landedLook = lk; }
+      else if (isLanded && looks.has(key)) void looks.get(key)!.then((lk) => { if (!disposed && landedShown && landedKey === landedNow) { space.setLanded(lk); landedLook = lk; } });
       else { space.setLanded(null); landedLook = null; }
     }
-    if (isLanded) space.setNear(0);
+    // Coming down, the world stays until the ground is there to take over (a look still building).
+    const hide = isLanded && (!!landedLook || !descending);
+    if (hide !== worldHidden) { worldHidden = hide; space.setNear(hide ? 0 : nearNow); }
     const hoursNow = (dayOf(now(g).date) * 24) + now(g).hour;
     // Landing or lifting off, the world is held where it was as she set off, so the port stays dead ahead (an hour
     // passes, and fast-forwarded in twenty seconds it would slide away across the face).

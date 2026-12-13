@@ -100,8 +100,8 @@ export function nobodyAboard(g: GameState, id: string): string | null {
   if (r.find === "bait") return "only an automatic beacon";
   if (r.crewed) return null;
   if (r.found.dead) return "her crew are lost";
-  if (r.find === "frozen" && r.crewOff === undefined) return "her crew are frozen in the low berths";
-  if (r.crewOff !== undefined) return "her crew are aboard us";
+  if ((r.crewOff ?? 0) >= r.ship.crew) return "her crew are aboard us";
+  if (r.find === "frozen") return "her crew are frozen in the low berths";
   return null;
 }
 
@@ -354,11 +354,15 @@ export function besideBlock(g: GameState, p: Patron, km?: number): string | null
   return km !== undefined && km > BESIDE_KM ? `${TOO_FAR}, ${Math.round(km).toLocaleString()} km: stop within ${BESIDE_KM.toLocaleString()} km of her, or intercept her` : null;
 }
 
-/** Take her crew aboard: staterooms, then low berths (a frozen crew stays frozen), then the hold as basic passengers. */
+/**
+ * Take her crew aboard: staterooms, then low berths (a frozen crew stays frozen), then the hold as basic passengers.
+ * Those there was no room for can be fetched later, once room is made (a crippled ship is only abandoned with all off).
+ */
 export function takeHerCrew(g: GameState, crew: readonly CrewMember[], id: string): GameState {
   const p = (g.ship.patrons ?? []).find((x) => x.id === id), r = p?.mission.rescue;
-  if (!p || !r || !r.found || r.found.dead || r.crewOff || r.find === "bait") return g;
-  return captivesAboard(g, crew, p, r.ship.crew, r.find === "frozen", "rescued", (n) => withPatron(g, id, (x) => ({ ...x, mission: { ...x.mission, rescue: { ...r, crewOff: n } } })), `the ${r.ship.name}'s crew`);
+  const off = r?.crewOff ?? 0;
+  if (!p || !r || !r.found || r.found.dead || off >= r.ship.crew || r.find === "bait") return g;
+  return captivesAboard(g, crew, p, r.ship.crew - off, r.find === "frozen", "rescued", (n) => withPatron(g, id, (x) => ({ ...x, mission: { ...x.mission, rescue: { ...r, crewOff: off + n } } })), `the ${r.ship.name}'s crew`);
 }
 
 /** People taken aboard for a mission (rescued crew, captives): staterooms or low berths first, then the hold. */
@@ -371,9 +375,12 @@ function captivesAboard(g0: GameState, crew: readonly CrewMember[], p: Patron, n
   const g = after(taken);
   const groups: Passenger[] = [];
   const base = { from: g.at, to: p.at, fare: 0, boarded: g.date, mission: p.id, [what]: true } as const;
-  if (low) groups.push({ ...base, id: `${p.id}|${what}|low|${g.date}`, passage: "low", count: low });
-  if (rooms) groups.push({ ...base, id: `${p.id}|${what}|room|${g.date}`, passage: "middle", count: rooms });
-  if (hold) groups.push({ ...base, id: `${p.id}|${what}|hold|${g.date}`, passage: "basic", count: hold, inHold: hold });
+  // A second lot taken the same day (the rest of a crew) gets ids of its own.
+  const ids = new Set((g.ship.passengers ?? []).map((x) => x.id));
+  const idOf = (k: string) => { let id = `${p.id}|${what}|${k}|${g.date}`; for (let i = 2; ids.has(id); i++) id = `${p.id}|${what}|${k}|${g.date}|${i}`; return id; };
+  if (low) groups.push({ ...base, id: idOf("low"), passage: "low", count: low });
+  if (rooms) groups.push({ ...base, id: idOf("room"), passage: "middle", count: rooms });
+  if (hold) groups.push({ ...base, id: idOf("hold"), passage: "basic", count: hold, inHold: hold });
   const where = [low ? `${low} in low berths` : "", rooms ? `${rooms} in staterooms` : "", hold ? `${hold} in the hold` : ""].filter(Boolean).join(", ");
   const line = `Took ${taken} of ${who} aboard (${where})${taken < n ? `; no room for ${n - taken} more` : ""}.`;
   return withHud({ ...g, ship: { ...g.ship, passengers: [...(g.ship.passengers ?? []), ...groups], log: logged(g, line) } }, [line]);

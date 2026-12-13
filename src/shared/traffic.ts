@@ -385,8 +385,9 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     // prize targeted to intercept her lost her prize's actions and could be fired on (the user's, 13 December 2026).
     const was = out.find((c) => c.id === tg.id);
     const job = was?.job ?? (g.ship.patrons ?? []).find((p) => tg.id.startsWith(`m|${p.id}|`))?.id;
-    const derelict = was?.derelict ?? (tg.id.startsWith("d|") ? tg.id.slice(2) : undefined);
-    if (!isGone(g, tg.id) && trackState(tg.track, hours)) mine.push({ ...targetContact(tg, hours), ...(job ? { job } : {}), ...(derelict ? { derelict, mission: was?.mission ?? "adrift" } : {}) });
+    // A find no longer on the sensors (salvaged, taken, left) isn't shown at all.
+    const derelict = was?.derelict, lostFind = tg.id.startsWith("d|") && !derelict;
+    if (!lostFind && !isGone(g, tg.id) && trackState(tg.track, hours)) mine.push({ ...targetContact(tg, hours), ...(job ? { job } : {}), ...(derelict ? { derelict, mission: was?.mission ?? "adrift" } : {}) });
     return trueSize(mine);
   }
   return trueSize(out);

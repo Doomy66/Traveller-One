@@ -464,7 +464,7 @@ function drawNet(job: PlateJob): PlateDone {
  * PLATES_VERSION whenever anything here, in portground.ts or in giantplate.ts changes what is drawn; PlanetHex's own
  * changes need no bump only if its seeds and profiles still draw the same worlds (else bump it for those too).
  */
-const PLATES_VERSION = 1, PLATES_KEPT = 150, BIG = ["colour", "cloud", "detail", "lights"] as const;
+const PLATES_VERSION = 2, PLATES_KEPT = 150, BIG = ["colour", "cloud", "detail", "lights"] as const;
 let platesDb: Promise<IDBDatabase | null> | undefined;
 const openPlates = (): Promise<IDBDatabase | null> => platesDb ??= new Promise((done) => {
   try {
