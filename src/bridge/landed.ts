@@ -3,6 +3,7 @@ import type { WorldLook } from "./world";
 import type { PortGround } from "./portground";
 import { mergeFixed } from "./merge";
 import { ShipModels, modelFor, type ShipBody } from "./shipmodels";
+import { farSqueeze, SQUEEZE_BAND, SQUEEZE_FAR } from "./farsqueeze";
 
 /**
  * On the ground at a starport: the world's own ground round the ship
@@ -12,9 +13,12 @@ import { ShipModels, modelFor, type ShipBody } from "./shipmodels";
  * - The ground is one mesh of rings round the ship, coloured as PlanetHex colours
  *   the world, curving away with the world's radius. The port stands on a level
  *   apron cut into it, the ground blending back to its own shape beyond.
- * - The camera sees 20 km; the ground runs to 60. Beyond FAR_M every point is
- *   drawn pulled in towards the eye along its own line of sight, which keeps how
- *   it looks and what hides what, and haze (scene fog) softens the far edge.
+ * - The camera sees 20 km; the ground runs past the horizon seen from 100 km up
+ *   (portground.ts), so a landing comes down onto it from there. Beyond 15 km every
+ *   point is drawn pulled in towards the eye along its own line of sight
+ *   (farsqueeze.ts), which keeps how it looks and what hides what, and haze (scene
+ *   fog) softens the far edge. High up, the whole of it is drawn smaller round the
+ *   eye as well (setDescent), which looks the same and keeps it within reach.
  * - The port by class (CRB p256): A and B a terminal, a control tower, hangars,
  *   fuel tanks, cranes at A, several pads with other ships on them; C and D a
  *   hangar or two, a beacon tower and a tank; E a marked field with a beacon and a
@@ -24,9 +28,9 @@ import { ShipModels, modelFor, type ShipBody } from "./shipmodels";
  */
 
 /** Where the ship stands: the bridge's floor is at 0, the ground under the landing legs at GROUND_Y. */
-const GROUND_Y = -6;
+export const GROUND_Y = -6;
 /** The ship's pad, in front of the bridge. */
-const PAD: [number, number] = [3, 30];
+export const PAD: [number, number] = [3, 30];
 /** The apron: level out to APRON_M, back to the ground's own shape by BLEND_M. */
 const APRON_M = 560, BLEND_M = 1150;
 /**
@@ -34,22 +38,19 @@ const APRON_M = 560, BLEND_M = 1150;
  * 300 m from the water would be levelled flat out past it, burying the sea under dry ground).
  */
 const levelOf = (g: PortGround): [number, number] => (g.wild ? [25, 90] : [APRON_M, BLEND_M]);
-/** Beyond this the ground is drawn pulled in towards the eye (see above). */
-const FAR_M = 15_000, PULLED_TO_M = 18_500;
-const EYE = new B.Vector3(3.2, 1.5, 0);
+/** How far out the far ground is drawn pulled in to, at most (farsqueeze.ts). */
+const PULLED_TO_M = SQUEEZE_FAR + SQUEEZE_BAND;
+/** Coming down from higher than this (m), everything outside is drawn smaller round the eye (setDescent). */
+const SCALE_ALT_M = 2500;
+/** Parked ships are hidden past this far from the eye (m): too small to see, and their own materials aren't squeezed. */
+const PARKED_SEEN_M = 12_000;
+/** The eye's near plane over the ground (buildLanded nearFor), metres. */
+const FLYING_NEAR_M = 0.3;
+export const EYE = new B.Vector3(3.2, 1.5, 0);
 
 type Rng = () => number;
 const rngFor = (seed: number): Rng => { let s = seed >>> 0 || 1; return () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) ^ (s + 0x6d2b79f5)) >>> 0) / 4294967296; };
 const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-
-/** A point of the ground as the bridge draws it: pulled in towards the eye when far. */
-function pulled(x: number, y: number, z: number): [number, number, number] {
-  const dx = x - EYE.x, dy = y - EYE.y, dz = z - EYE.z, d = Math.hypot(dx, dy, dz);
-  if (d <= FAR_M) return [x, y, z];
-  // Distance past FAR_M squeezed into the band FAR_M..PULLED_TO_M, smoothly.
-  const k = (FAR_M + (PULLED_TO_M - FAR_M) * (1 - Math.exp(-(d - FAR_M) / 25_000))) / d;
-  return [EYE.x + dx * k, EYE.y + dy * k, EYE.z + dz * k];
-}
 
 /** A small rock for a belt's port: rings like PlanetHex's ground, cratered, with a close horizon. */
 function planetoidGround(seed: number, tint: B.Color3): PortGround {
@@ -180,7 +181,7 @@ function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.
     const pos: number[] = [], col: number[] = [], idx: number[] = [];
     const uv: number[] = [];
     const vert = (i: number, x: number, z: number) => {
-      pos.push(...pulled(x, yOf(i, x, z), z));
+      pos.push(x, yOf(i, x, z), z);
       uv.push(x / 40, z / 40);
       if (colours) col.push(g.colour[i * 3]! / 255, g.colour[i * 3 + 1]! / 255, g.colour[i * 3 + 2]! / 255, 1);
     };
@@ -461,8 +462,10 @@ function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, tl:
           const d = put("roof", B.MeshBuilder.CreateSphere("terminalDome", { diameter: kw * 0.7, segments: 24, slice: 0.5 }, scene));
           d.scaling.y = 0.45;
           d.position.set(kx, y0 + 1.2, kz);
-          const glass = put("glass", B.MeshBuilder.CreatePlane("terminalGlass", { width: kw * 0.38, height: kh * 0.7 }, scene));
-          glass.position.set(kx, y0 + 1.2 + kh * 0.35, kz - kw * 0.35 + 6);
+          // Its glass front stands just before the dome's foot: set back into the curve, the two crossed at so shallow
+          // an angle that they took turns to show along an arch, flickering (the user's, 13 December 2026).
+          const glass = put("glass", B.MeshBuilder.CreatePlane("terminalGlass", { width: kw * 0.26, height: kh * 0.7 }, scene));
+          glass.position.set(kx, y0 + 1.2 + kh * 0.35, kz - kw * 0.35 - 0.6);
         } else if (terminal === "stepped") {
           box("concrete", kw + 16, 1.2, kd + 20, kx, kz);
           box("hullLight", kw, kh, kd, kx, kz, 0, 1.2);
@@ -677,10 +680,22 @@ function tintPort(mats: Record<string, B.Material>, seed: number, tl: number): v
 
 export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): {
   dome: B.Mesh; meshes: B.AbstractMesh[]; show(look: WorldLook | null): void; setSun(altitude: number): void;
-  setDescent(alt: number, ahead: number, pitch: number, haze: number, clear?: number): void;
+  /**
+   * Coming down: the ground for `look` built ahead, not shown, and its shaders made over the next frames, so the ground
+   * taking over from the world seen from space is not a blackout of a few seconds while they are (show).
+   */
+  prepare(look: WorldLook): void;
+  /** Returns the ground's tip as drawn (a rotation about x, radians), the pitch and any lift to clear the hills. */
+  setDescent(alt: number, ahead: number, pitch: number, haze: number, clear?: number): number;
   hover(glide: (ahead: number) => number, climb: number): Hover | null;
 } {
+  // Everything outside on the ground hangs from `root`, which is moved and tipped round the eye coming down
+  // (setDescent); `scaler`, at the eye, draws it all smaller round the eye when high up.
+  const scaler = new B.TransformNode("landedScale", scene);
+  scaler.position.copyFrom(EYE);
   const root = new B.TransformNode("landed", scene);
+  root.parent = scaler;
+  root.position.copyFrom(EYE.scale(-1));
   const shipModels = new ShipModels(scene);
   const pbr = (name: string, rgb: [number, number, number], metal = 0, rough = 0.85) => {
     const m = new B.PBRMaterial(name, scene);
@@ -727,6 +742,8 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     road: pbr("landedRoad", [0.09, 0.09, 0.1], 0, 0.75),
   };
 
+  for (const m of [groundMat, seaMat, ...Object.values(mats)]) farSqueeze(m);
+
   // The sky: a dome over everything outside, blue for good air, thin and dark for thin air.
   const dome = B.MeshBuilder.CreateSphere("landedSky", { diameter: 15000, segments: 32, sideOrientation: B.Mesh.BACKSIDE }, scene);
   const skyTex = new B.DynamicTexture("landedSkyTex", { width: 16, height: 256 }, scene, false);
@@ -765,9 +782,30 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   // The parked ships, whole: their meshes are in `built` too, but their roots (and the model's own root) go only with these.
   let parked: ShipBody[] = [];
   let builtFor: WorldLook | null = null;
+  /**
+   * Coming down, the ground built ahead (prepare): the meshes whose shaders are still to be made, some each frame, as
+   * they will be drawn (lit by the sky, and in the haze where there is air: each makes shaders of its own). Babylon
+   * makes them as each is first drawn, about three seconds' worth on the ground's first frame, which went black
+   * (and the haze's for the bridge's own, another two).
+   */
+  let warming: B.AbstractMesh[] = [], warmFor: WorldLook | null = null, warmTries = 0;
+  scene.onBeforeRenderObservable.add(() => {
+    if (!warming.length || shownLook || !warmFor) return;
+    const fogNow = scene.fogMode;
+    if (warmFor.atmosphere > 1) scene.fogMode = B.Scene.FOGMODE_LINEAR;
+    skylight.setEnabled(true);
+    const t0 = performance.now(), left: B.AbstractMesh[] = [];
+    for (const m of warming) {
+      if (m.isDisposed()) continue;
+      if (performance.now() - t0 > 25 || !m.isReady(true)) left.push(m);
+    }
+    skylight.setEnabled(false);
+    scene.fogMode = fogNow;
+    warming = ++warmTries < 300 ? left : [];
+  });
   const fogWas = { mode: scene.fogMode, start: scene.fogStart, end: scene.fogEnd, colour: scene.fogColor.clone() };
 
-  root.setEnabled(false);
+  scaler.setEnabled(false);
   /** The look shown, the sun's height its sky was last painted for (radians), and painting it. */
   let shownLook: WorldLook | null = null, paintedAlt = NaN;
   const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i]! - v) * t);
@@ -820,15 +858,83 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
    * (coming down: setDescent) and once they hang from it. Else ground built partway down stayed where it was then,
    * high up and tipped, after landing.
    */
-  const refreeze = () => { for (const m of built) if (m.isWorldMatrixFrozen) m.freezeWorldMatrix(); };
+  const refreeze = () => {
+    scaler.computeWorldMatrix(true);
+    root.computeWorldMatrix(true);
+    for (const m of built) if (m.isWorldMatrixFrozen) m.freezeWorldMatrix();
+  };
   // Coming down (setDescent): the haze thicker high up, as if coming down out of it.
   // Climbing out (setDescent `clear`): the air thinning below her, the haze drawn far off and the sky fading out.
-  let fogBase: [number, number] = [5000, PULLED_TO_M + 1500], haze = 0, clear = 0;
+  let fogBase: [number, number] = [5000, PULLED_TO_M + 1500], haze = 0, clear = 0, high = 0;
+  /**
+   * Over the ground (coming down, on it, going up), the eye's near plane pushed out to FLYING_NEAR_M (nothing of the
+   * bridge is that near: the captain's chair, behind, is 0.44 m off), and back as it was in space. At 5 cm the depth
+   * buffer was too coarse out on the ground to tell the sea from the sea bed below it or the low land behind it, which
+   * then took turns to show from frame to frame: the picture shimmered (the user's "blurring/shaking", 13 December
+   * 2026); and on the ground, a terminal's glass front from its dome.
+   */
+  let nearWas: number | null = null;
+  const nearFor = (flying: boolean) => {
+    const cam = scene.activeCamera;
+    if (!cam) return;
+    if (flying && nearWas === null) { nearWas = cam.minZ; cam.minZ = Math.max(cam.minZ, FLYING_NEAR_M); }
+    else if (!flying && nearWas !== null) { cam.minZ = nearWas; nearWas = null; }
+  };
   const applyHaze = () => {
     // Both ends pushed out alike as she climbs (squaring the start's factor put it past the end, fogging the bridge).
     const k = 1 - 0.93 * haze, far = 1 / (1 - 0.9 * clear);
-    scene.fogStart = fogBase[0] * k * k * far;
-    scene.fogEnd = fogBase[1] * k * far;
+    // High up (`high`, 0 low down to 1 from about 30 km), what is near is drawn nearer still (the scaler) and the
+    // haze is kept to the far ground towards the horizon, in the band the squeeze draws it in.
+    const s = fogBase[0] * k * k * far, e = fogBase[1] * k * far;
+    scene.fogStart = s + (SQUEEZE_FAR - 3000 - s) * high;
+    scene.fogEnd = e + (PULLED_TO_M + 600 - e) * high;
+  };
+  /** The ground and the port for `look`: built once for each world (prepare, show). */
+  const build = (look: WorldLook) => {
+    builtFor = look;
+    for (const b of parked) b.dispose();
+    parked = [];
+    for (const m of built) if (!m.isDisposed()) m.dispose();
+    // The world's own seed, so no two ports are alike (worlds of one size, population and class used to share one).
+    const seed = look.portSeed || Math.round((look.diameterKm * 1000 + look.population * 7 + look.portClass.charCodeAt(0)) % 2147483647);
+    tintPort(mats, seed, look.tl);
+    const ground = look.port ?? planetoidGround(seed, look.belt ? new B.Color3(0.55, 0.5, 0.46) : look.ground);
+    clearAt = clearanceOf(ground);
+    groundShown = ground;
+    // Beside a settlement in the wilds (look.town): its size from its people, as a population digit (at least 2).
+    const pop = look.town ? Math.max(2, Math.min(10, Math.floor(Math.log10(Math.max(1, look.town.people))))) : look.population;
+    const town = townSite(ground, look.portClass, pop, seed, look.town?.km);
+    const parkedShips: Parked[] = [];
+    built = [...groundMeshes(scene, ground, groundMat, seaMat, town), ...portMeshes(scene, ground, look.portClass, pop, look.tl, seed, mats, town, parkedShips)];
+    for (const m of built) { m.parent = root; addOutside(m); }
+    refreeze();
+    skylight.includedOnlyMeshes = [...built];
+    // The parked ships' hulls, on their legs (loaded once, then copied).
+    const forLook = look;
+    for (const [k, p] of parkedShips.entries()) {
+      void shipModels.make(modelFor(null, p.seed), p.len, `parkedShip${k}`).then((b) => {
+        if (builtFor !== forLook) { b.dispose(); return; }
+        // On four landing legs, reaching up into the hull from the pad.
+        const lift = p.len * 0.06, legH = lift + b.size.y * 0.35, c = Math.cos(p.ry), sn = Math.sin(p.ry);
+        parked.push(b);
+        b.root.parent = root;
+        b.root.position.set(p.x, p.y + lift, p.z);
+        b.root.rotation.y = p.ry;
+        const legs: B.Mesh[] = [];
+        for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+          const ox = lx * b.size.x * 0.22, oz = lz * b.size.z * 0.25;
+          const leg = B.MeshBuilder.CreateBox("parkedLeg", { width: 1.2, height: legH, depth: 1.2 }, scene);
+          leg.position.set(p.x + ox * c + oz * sn, p.y + legH / 2, p.z - ox * sn + oz * c);
+          legs.push(leg);
+        }
+        const legMesh = mergeFixed(legs, `parkedLegs${k}`);
+        legMesh.material = mats.steel!;
+        legMesh.parent = root;
+        for (const m of [...b.meshes, legMesh]) { addOutside(m); built.push(m as B.Mesh); if (!shownLook) warming.push(m); }
+        skylight.includedOnlyMeshes = [...built];
+      });
+    }
+    if (ground.seaM !== null) seaMat.albedoColor = new B.Color3(ground.seaColour[0] / 255 * 0.5, ground.seaColour[1] / 255 * 0.5, ground.seaColour[2] / 255 * 0.6);
   };
   return {
     dome,
@@ -846,13 +952,25 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       // The ground moved and tipped round the eye rather than the ship flown: the nose down tips the ground up into
       // the window. (The sky dome is drawn round the eye wherever it is hung.)
       // A point p of the ground is drawn at R(p + off - EYE) + EYE: R the tip, about the eye.
+      // `root` hangs from `scaler` at the eye, so its place is from the eye.
       root.rotation.x = -pitch;
       const tip = B.Matrix.RotationX(-pitch);
-      root.position.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(-EYE.x, -alt - EYE.y, ahead - EYE.z), tip).add(EYE));
+      root.position.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(-EYE.x, -alt - EYE.y, ahead - EYE.z), tip));
+      // High up, all of it drawn smaller round the eye: it looks the same, and the ground below and the horizon stay
+      // within the camera's reach.
+      const sigma = Math.min(1, SCALE_ALT_M / Math.max(1, alt));
+      scaler.scaling.setAll(sigma);
+      // The sky kept its own size: drawn smaller it stood in front of the ground.
+      dome.scaling.setAll(1 / sigma);
       refreeze();
-      if (h !== haze || c !== clear) { haze = h; clear = c; if (shownLook && shownLook.atmosphere > 1) applyHaze(); }
+      // The parked ships, too small to see from far off (and their materials are the hulls' own, not squeezed).
+      const far = Math.hypot(alt, ahead) > PARKED_SEEN_M;
+      for (const b of parked) if (b.root.isEnabled() === far) b.root.setEnabled(!far);
+      const hi = smooth(SCALE_ALT_M, 30_000, alt);
+      if (h !== haze || c !== clear || hi !== high) { haze = h; clear = c; high = hi; if (shownLook && shownLook.atmosphere > 1) applyHaze(); }
       // The sky fades out as she climbs, to black and the stars (space.ts shows them).
       dome.visibility = 1 - c;
+      return -pitch;
     },
     hover(glide, climb) {
       if (!groundShown?.wild) return null;
@@ -862,62 +980,27 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     setSun(alt) {
       if (shownLook && !(Math.abs(alt - paintedAlt) < 0.004)) paint(shownLook, alt);
     },
+    prepare(look) {
+      if (shownLook || builtFor === look) return;
+      build(look);
+      // With air, the haze is on for all that is drawn, the bridge too (its consoles, the crew): theirs as well.
+      const hazed = look.atmosphere > 1 ? scene.meshes.filter((m) => m.applyFog && m.isEnabled() && m.material && !built.includes(m as B.Mesh)) : [];
+      warming = [dome, ...built, ...hazed];
+      warmFor = look;
+      warmTries = 0;
+    },
     show(look) {
-      root.setEnabled(look !== null);
+      scaler.setEnabled(look !== null);
       skylight.setEnabled(look !== null);
       shownLook = look;
+      warming = [];
+      nearFor(look !== null);
       if (!look) {
         scene.fogMode = fogWas.mode;
         return;
       }
       paint(look, Number.isNaN(paintedAlt) ? 1 : paintedAlt);
-
-      // The ground and the port: built once for each world.
-      if (builtFor === look) return;
-      builtFor = look;
-      for (const b of parked) b.dispose();
-      parked = [];
-      for (const m of built) if (!m.isDisposed()) m.dispose();
-      // The world's own seed, so no two ports are alike (worlds of one size, population and class used to share one).
-      const seed = look.portSeed || Math.round((look.diameterKm * 1000 + look.population * 7 + look.portClass.charCodeAt(0)) % 2147483647);
-      tintPort(mats, seed, look.tl);
-      const ground = look.port ?? planetoidGround(seed, look.belt ? new B.Color3(0.55, 0.5, 0.46) : look.ground);
-      clearAt = clearanceOf(ground);
-      groundShown = ground;
-      // Beside a settlement in the wilds (look.town): its size from its people, as a population digit (at least 2).
-      const pop = look.town ? Math.max(2, Math.min(10, Math.floor(Math.log10(Math.max(1, look.town.people))))) : look.population;
-      const town = townSite(ground, look.portClass, pop, seed, look.town?.km);
-      const parkedShips: Parked[] = [];
-      built = [...groundMeshes(scene, ground, groundMat, seaMat, town), ...portMeshes(scene, ground, look.portClass, pop, look.tl, seed, mats, town, parkedShips)];
-      for (const m of built) { m.parent = root; addOutside(m); }
-      refreeze();
-      skylight.includedOnlyMeshes = [...built];
-      // The parked ships' hulls, on their legs (loaded once, then copied).
-      const forLook = look;
-      for (const [k, p] of parkedShips.entries()) {
-        void shipModels.make(modelFor(null, p.seed), p.len, `parkedShip${k}`).then((b) => {
-          if (builtFor !== forLook) { b.dispose(); return; }
-          // On four landing legs, reaching up into the hull from the pad.
-          const lift = p.len * 0.06, legH = lift + b.size.y * 0.35, c = Math.cos(p.ry), sn = Math.sin(p.ry);
-          parked.push(b);
-          b.root.parent = root;
-          b.root.position.set(p.x, p.y + lift, p.z);
-          b.root.rotation.y = p.ry;
-          const legs: B.Mesh[] = [];
-          for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
-            const ox = lx * b.size.x * 0.22, oz = lz * b.size.z * 0.25;
-            const leg = B.MeshBuilder.CreateBox("parkedLeg", { width: 1.2, height: legH, depth: 1.2 }, scene);
-            leg.position.set(p.x + ox * c + oz * sn, p.y + legH / 2, p.z - ox * sn + oz * c);
-            legs.push(leg);
-          }
-          const legMesh = mergeFixed(legs, `parkedLegs${k}`);
-          legMesh.material = mats.steel!;
-          legMesh.parent = root;
-          for (const m of [...b.meshes, legMesh]) { addOutside(m); built.push(m as B.Mesh); }
-          skylight.includedOnlyMeshes = [...built];
-        });
-      }
-      if (ground.seaM !== null) seaMat.albedoColor = new B.Color3(ground.seaColour[0] / 255 * 0.5, ground.seaColour[1] / 255 * 0.5, ground.seaColour[2] / 255 * 0.6);
+      if (builtFor !== look) build(look);
     },
   };
 }

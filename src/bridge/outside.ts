@@ -1,5 +1,5 @@
 import * as B from "@babylonjs/core";
-import { BODY_BEARING, type Space } from "./space";
+import { BODY_BEARING, type LandingTo, type Space } from "./space";
 import { buildHighport, type Highport } from "./highport";
 import { buildBaseStation } from "./basestation";
 import { buildShips, type Ships } from "./ships";
@@ -21,6 +21,7 @@ import { nearStars, skySeed } from "../shared/sky";
 import { now, tasksLeft, busyHours, type GameState } from "../shared/game";
 import { parseUwp } from "@planethex/planet";
 import { sunAt } from "./daylight";
+import { handoverKm } from "./portground";
 
 /**
  * Everything outside the ship as the game has it, frame by frame: which body is out there and how far off, which way
@@ -133,6 +134,15 @@ const fallHours = (tr: NonNullable<GameState["ship"]["trip"]>): number =>
 const fallsDown = (tr: NonNullable<GameState["ship"]["trip"]>): boolean =>
   tr.to.mode === "landed" && (tr.from.mode !== "landed" || tr.km >= LOCAL_KM || progress(tr) >= 0.5);
 const FALL_FACE = 0.2, FALL_GROUND = 0.62, DESCENT_ALT = 1800, DESCENT_AHEAD = 5000;
+/**
+ * Coming down (the user's design, 13 December 2026: head for the place she is landing at, the detail coming as she
+ * nears): the turn to face the world to LAND_FACE, closing on it from space to LAND_GROUND, where the ground's own
+ * view takes over from the handover height (portground.ts handoverKm), down to the glide path's start by LAND_LOW,
+ * and the glide path from there. Lifting off is still as it was (FALL_FACE, FALL_GROUND).
+ */
+const LAND_FACE = 0.15, LAND_GROUND = 0.4, LAND_LOW = 0.7;
+/** The glide path's slope, held from the handover height down to its start, the place she is landing at on the nose. */
+const GLIDE = Math.atan2(DESCENT_ALT, DESCENT_AHEAD + 150);
 /** How high the glide path has her `ahead` metres out (the descent below, with alt and ahead each from how far down). */
 const glideAlt = (ahead: number) => DESCENT_ALT * Math.pow(Math.max(0, ahead) / DESCENT_AHEAD, 1.6 / 1.3);
 /**
@@ -144,8 +154,10 @@ const HOVER_SHARE = 0.2, HOVER_SLOPE = 0.35;
  * Where the turn ends and the ground takes over (fallOf). At a belt's port rock there is no world to close on, so
  * the descent follows the turn at once (travel.ts beltPort, played in half the time).
  */
-const fallPhases = (tr: GameState["ship"]["trip"]): { face: number; ground: number } =>
-  tr?.beltPort ? { face: 0.2, ground: 0.2 } : { face: FALL_FACE, ground: FALL_GROUND };
+const fallPhases = (tr: GameState["ship"]["trip"]): { face: number; ground: number; low: number } =>
+  tr?.beltPort ? { face: 0.2, ground: 0.2, low: 0.2 }
+  : tr && fallsDown(tr) ? { face: LAND_FACE, ground: LAND_GROUND, low: LAND_LOW }
+  : { face: FALL_FACE, ground: FALL_GROUND, low: FALL_GROUND };
 /**
  * Lifting off (the user's design, 23 November 2026), `u` 0 on the ground to 1 where space takes over: straight up
  * LIFT_HOVER metres, then forward and up, gathering speed, the nose coming up; the sky clearing to the stars.
@@ -161,6 +173,7 @@ const LIFT_RISE = 0.3, LIFT_HOVER = 100, LIFT_CLIMB = 3000, LIFT_FORWARD = 6000,
 const TAKEOFF_MS = 14000, TAKEOFF_SHARE = 0.5, TAKEOFF_PITCH = 0.22;
 const TURN_MS = 3000;
 const ease = (x: number) => x * x * (3 - 2 * x);
+const smoothstep = (a: number, b: number, x: number) => ease(Math.max(0, Math.min(1, (x - a) / (b - a))));
 
 export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, log: (text: string) => void = () => {}): Outside {
   const { space, highport, baseStations, streaks, skim, belt, mining, shipsOut, pirateOut, cargo } = parts;
@@ -215,11 +228,13 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   // ready to see by the time the ship gets there).
   const looks = new Map<string, Promise<WorldLook>>();
   const lookBuilt = new Set<string>();
+  /** The looks built so far, by key, to read at once (where a landing is headed: landingGround). */
+  const lookReady = new Map<string, WorldLook>();
   const buildLook = (key: string, system: System, body: Body) => {
     if (looks.has(key)) return;
     const p = lookOf(scene, system, body);
     looks.set(key, p);
-    void p.then(() => lookBuilt.add(key), () => lookBuilt.add(key));
+    void p.then((l) => { lookBuilt.add(key); if (looks.get(key) === p) lookReady.set(key, l); }, () => lookBuilt.add(key));
   };
   // Landed in the wilds (Wild Refuel, or a spot marked on the Planet map): the body's own look with the ground there
   // instead of the port's, kept as "<hex>|<body>|shore", "|ice" or "|spot:<x>,<y>" (wildPlace), built when the ship
@@ -234,13 +249,23 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const town = Number.isFinite(people) && Number.isFinite(km) ? { people: people!, km: km! } : undefined;
     const p = looks.get(base)!.then((look) => wildLookOf(system, body, look, site, dir, town));
     looks.set(key, p);
-    void p.then(() => lookBuilt.add(key), () => lookBuilt.add(key));
+    void p.then((l) => { lookBuilt.add(key); if (looks.get(key) === p) lookReady.set(key, l); }, () => lookBuilt.add(key));
     return key;
   };
   const wildKey = (k: string) => /\|(shore|ice|spot:[^|]*)$/.test(k);
   /** Where in the wilds a place is, as buildWildLook keys it: "shore", "ice", "spot:<x>,<y>" (",<people>,<km>" by a town); or undefined at a port. */
   const wildPlace = (l: Location | undefined): string | undefined =>
     !l?.site ? undefined : l.site === "spot" ? (l.spot ? `spot:${l.spot.x.toFixed(5)},${l.spot.y.toFixed(5)}${l.spot.town ? `,${l.spot.town.people},${l.spot.town.km}` : ""}` : undefined) : l.site;
+  /** The ground a landing under way is headed for (its port's, or the wild place's), once its look is built; built
+   * now if it is not, so it is ready before she closes on it. */
+  const landingLook = (g: GameState, system: System, body: Body) => {
+    const t = g.ship.trip;
+    if (!t || t.to.mode !== "landed" || t.beltPort || !body.seed || !body.uwp) return undefined;
+    const site = wildPlace(t.to), base = `${g.at}|${body.key}`;
+    const key = site ? buildWildLook(base, site, system, body) : (buildLook(base, system, body), base);
+    return lookReady.get(key);
+  };
+  const landingGround = (g: GameState, system: System, body: Body) => landingLook(g, system, body)?.port ?? undefined;
   let lookFor = "", shownBody = "";
   /** The surface of a look from the system just left that is still on the planet (atSystem), disposed once another is shown. */
   let retired: WorldLook["surface"] | null = null;
@@ -329,6 +354,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       if (!wildKey(k)) void l.then((x) => { if (k === shownBody) { retired?.dispose(); retired = x.surface; } else x.surface.dispose(); }).catch(() => {});
       looks.delete(k);
       lookBuilt.delete(k);
+      lookReady.delete(k);
     }
   };
 
@@ -354,7 +380,9 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // Landing or lifting off (a short trip with the ground at one end): how far down, 0 in orbit to 1 on the ground.
     // Down: turning to face the world, closing on it, then coming down out of the haze onto the pad; up, the same
     // backwards. Docking, undocking and trips elsewhere are as they were.
-    const fall = fallOf(g.ship.trip);
+    // Developing: __landAt = 0..1 holds a landing under way at that point of its fall (undefined lets it run).
+    const held = import.meta.env.DEV ? (window as unknown as { __landAt?: number }).__landAt : undefined;
+    const fall = held !== undefined && g.ship.trip && fallOf(g.ship.trip) !== null ? held : fallOf(g.ship.trip);
     // Off the ground for somewhere beyond orbit: the takeoff first, on the ground's view (takeoffOf).
     const rising = fall === null ? takeoffOf(g.ship.trip) : null;
     {
@@ -403,8 +431,26 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const nearNow = shownBody === `${g.at}|${v.body.key}` ? d0 / (d0 + v.km) : 0;
     space.setNear(nearNow);
     // Closing on the world to land, after the turn to face it; the ground takes over at FALL_GROUND.
-    const { face, ground } = fallPhases(g.ship.trip);
-    space.setApproach(fall === null || ground <= face ? 0 : Math.max(0, Math.min(1, (fall - face) / (ground - face))));
+    const { face, ground, low } = fallPhases(g.ship.trip);
+    const approach = fall === null || ground <= face ? 0 : Math.max(0, Math.min(1, (fall - face) / (ground - face)));
+    // How far the world's clock has caught up with the ground's (setTime below): none until she closes on the place.
+    let catchUp = 0;
+    // Coming down: the world turned and closed on to bring the place she is landing at onto the nose, ending as the
+    // ground's own view will begin (space.ts setLanding).
+    {
+      const t = g.ship.trip, pg = t && fall !== null && fallsDown(t) ? landingGround(g, v.s.system, v.body) : undefined;
+      let to: LandingTo | null = null;
+      if (pg && low > ground) {
+        const top = handoverKm(pg.radiusKm) * 1000;
+        to = { lat: pg.lat, lon: pg.lon, faceBearing: pg.faceBearing, radiusM: pg.radiusKm * 1000, alt: top, ahead: top / Math.tan(GLIDE) - 150, pitch: GLIDE };
+        catchUp = smoothstep(0, 1, approach);
+      }
+      space.setLanding(to);
+      // The ground built ahead, as soon as its look is ready, and its shaders made, so it takes over without a pause.
+      const lk = t && fall !== null && fallsDown(t) && fall < ground ? landingLook(g, v.s.system, v.body) : undefined;
+      if (lk) space.prepareLanded(lk);
+    }
+    space.setApproach(approach);
     // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts).
     skim.frame(g, nearNow);
     // At a belt: the rocks all round, and the port's rock if it has a starport (belt.ts). Only while the ship
@@ -423,7 +469,11 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // still building at hundreds of km/s. Not in a fight: it holds the clock, the trip stands still, and the stars
     // are as they are (their ships are outside, pirate.ts).
     const kms = t ? speedKms(t, p) : 0;
-    streaks.setSpeed(kms <= 0 || rising !== null || g.ship.combat ? 0 :Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)));
+    // Space's dust, not the air's (the user's, 13 December 2026): gone as she comes into the air closing on a world
+    // that has any, and on the ground's own view either way.
+    const airOf = (parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0) > 1 ? 1 - smoothstep(0.35, 0.75, approach) : 1;
+    const inSpace = fall === null ? 1 : fall >= ground ? 0 : airOf;
+    streaks.setSpeed(kms <= 0 || rising !== null || g.ship.combat ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)), inSpace);
     const f = t ? tripAlong(t, p) : 0;
     const docked = t ? (t.from.mode === "docked" && f < 0.002) || (t.to.mode === "docked" && f > 0.998) : g.ship.loc.mode === "docked";
     // The stations round the main world: the one docked at close by, off the port bow; the others, while the ship
@@ -454,12 +504,11 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     }
     // The downport, seen from the highport or from orbit round the main world.
     const atMain = v.body.main && !t && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "orbit");
-    // Coming in to land at the port: its lights (at its own place on the world, by night) once she faces the world,
-    // until the ground takes over.
     const fallDown = !!t && fall !== null && fallsDown(t);
     const fallSite = t && fall !== null ? wildPlace(fallDown ? t.to : t.from) : undefined;
-    const portAhead = fall !== null && fallDown && !fallSite && v.body.main && fall >= face && fall < ground;
-    space.setPort((atMain && fall === null || portAhead) && /^[A-E]/.test(v.body.uwp ?? ""));
+    // Its lights only while docked or in orbit, never manoeuvring: coming in to land they swelled over the world drawn
+    // round the place (the user's, 13 December 2026).
+    space.setPort(atMain && /^[A-E]/.test(v.body.uwp ?? ""));
     // Landed: the ground and sky instead of the world from space; and coming down onto it, the last of a landing.
     // In the wilds (loc.site) the ground there, built when first wanted; else the port's.
     // Down to the wilds (Wild Refuel): its ground built as she sets off, so it is there when she comes down to it.
@@ -472,9 +521,15 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     liftHover = Math.max(LIFT_HOVER, hover?.up ?? 0);
     if (rising !== null) takeoffAt(rising);
     else if (descending && !fallDown) liftOff(1 - (fall - ground) / (1 - ground));
-    else if (descending) {
-      // Down a glide path to the pad, the nose on it, flaring out at the end; out of the haze as she comes.
-      const d = (fall - ground) / (1 - ground);
+    else if (descending && fall < low) {
+      // From the handover height down to the glide path's start, steadily on a log scale, along the glide path's own
+      // slope with the place she is landing at on the nose; the sky coming in round her below about 40 km.
+      const top = handoverKm(landingGround(g, v.s.system, v.body)?.radiusKm ?? v.body.diameterKm / 2) * 1000, dh = (fall - ground) / (low - ground);
+      const alt = top * Math.pow(DESCENT_ALT / top, dh);
+      setDescent(alt, alt / Math.tan(GLIDE) - 150, GLIDE, 0, smoothstep(12_000, 40_000, alt));
+    } else if (descending) {
+      // Down a glide path to the pad, the nose on it, flaring out at the end.
+      const d = (fall - low) / (1 - low);
       let alt = DESCENT_ALT * Math.pow(1 - d, 1.6), ahead = DESCENT_AHEAD * Math.pow(1 - d, 1.3);
       if (hover && hover.from > 0) {
         // The glide path in the first part, never below the hover height once near (coming level at it); then
@@ -484,7 +539,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
         alt = Math.max(DESCENT_ALT * Math.pow(1 - g, 1.6), hover.height - Math.max(0, ahead - hover.from) * HOVER_SLOPE);
         if (d > 1 - HOVER_SHARE) { ahead = 0; alt = hover.height * (1 - ease((d - (1 - HOVER_SHARE)) / HOVER_SHARE)); }
       }
-      setDescent(alt, ahead, Math.atan2(alt, ahead + 150), Math.pow(1 - d, 2));
+      // Out of the haze as she comes, where the ground's own view took over here; coming from high up it is clear.
+      setDescent(alt, ahead, Math.atan2(alt, ahead + 150), low > ground ? 0 : Math.pow(1 - d, 2));
     } else setDescent(0, 0, 0, 0);
     // Keyed by the body shown: a body still being drawn shows no ground until its look is ready, and then does.
     const landedNow = site ? `${shownBody}|${site}` : shownBody;
@@ -505,7 +561,9 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     // Landing or lifting off, the world is held where it was as she set off, so the port stays dead ahead (an hour
     // passes, and fast-forwarded in twenty seconds it would slide away across the face).
     // Up, it is held where it will be in orbit, so nothing jumps on arriving.
-    space.setTime(t && fall !== null ? (fallDown ? hoursNow - fall * fallHours(t) : hoursNow + fall * fallHours(t)) : hoursNow);
+    // Closing on the place she lands at, the world's clock catches up with the time now, so its sun stands where the
+    // ground's will (space.ts setLanding: the place is brought onto the nose whichever way the world has turned).
+    space.setTime(t && fall !== null ? (fallDown ? hoursNow - (1 - catchUp) * fall * fallHours(t) : hoursNow + fall * fallHours(t)) : hoursNow);
     // Landed: the sun where the world's own day puts it over the ground.
     if (isLanded && landedLook) space.setLandedSun(sunOver(landedLook, hoursNow));
     return { v, fall };

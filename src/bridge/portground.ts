@@ -74,9 +74,22 @@ export interface PortGround {
   wild?: "shore" | "ice" | "water" | "land";
 }
 
-const RINGS = 72, SEGMENTS = 128;
-/** The first ring's distance, km, and the last's. */
-const NEAR_KM = 0.04, FAR_KM = 60;
+const SEGMENTS = 128;
+/** The first ring's distance, km; each ring this much further out than the last. */
+const NEAR_KM = 0.04, RING_GROWTH = 1.108;
+/**
+ * How high (km) a landing comes down from on the ground's own view, the world from space handing over to it there
+ * (outside.ts): 100 km, or lower on a small world so the horizon dips no more than 10 degrees (the same as from
+ * 100 km over a size-8 world), so the place she is landing at is always well inside it.
+ */
+export const handoverKm = (radiusKm: number): number => Math.min(100, radiusKm * 0.0156);
+/**
+ * How far out the ground runs, km: past the horizon seen from the handover height, so she comes down onto the
+ * world's own ground all the way from there (at least the 60 km it always ran to; at most most of a quarter of the way
+ * round a small world).
+ */
+const farKmOf = (radiusKm: number): number =>
+  Math.max(60, Math.min(1.15 * Math.sqrt(2 * radiusKm * handoverKm(radiusKm)), 0.45 * Math.PI * radiusKm));
 /** Lattice steps per face edge are held to these. */
 const MIN_SIZE = 256, MAX_SIZE = 2 ** 18;
 /** An icosahedron face's edge, as an angle on the unit sphere. */
@@ -362,9 +375,11 @@ export function portGround(seed: string, uwp: string, name: string, settings: { 
     if (best) centre = best.p;
   }
 
-  // Rings: geometric from 40 m out to the horizon.
+  // Rings: geometric from 40 m out past the horizon seen from the handover height.
+  const farKm = farKmOf(radiusKm);
+  const RINGS = Math.ceil(1 + Math.log(farKm / NEAR_KM) / Math.log(RING_GROWTH));
   const radiiKm = new Float32Array(RINGS + 1);
-  const growth = Math.pow(FAR_KM / NEAR_KM, 1 / (RINGS - 1));
+  const growth = Math.pow(farKm / NEAR_KM, 1 / (RINGS - 1));
   for (let k = 1; k <= RINGS; k++) radiiKm[k] = NEAR_KM * Math.pow(growth, k - 1);
   const count = 1 + RINGS * SEGMENTS;
   const raw = new Float32Array(count), colour = new Uint8Array(count * 3);

@@ -7,8 +7,8 @@ import * as B from "@babylonjs/core";
  * shorten again as it brakes.
  */
 export interface Streaks {
-  /** 0 when stopped, 1 at the fastest the view shows (a log scale of real speed). */
-  setSpeed(share: number): void;
+  /** 0 when stopped, 1 at the fastest the view shows (a log scale of real speed); `seen` 0 to 1 fades them (in air). */
+  setSpeed(share: number, seen?: number): void;
 }
 
 const COUNT = 260;
@@ -32,10 +32,10 @@ export function buildStreaks(scene: B.Scene): Streaks {
   // Centred on the bridge, so they pass the canopy.
   const origin = new B.Vector3(3.2, 1.2, 0);
 
-  let speed = 0;
+  let speed = 0, seen = 1;
   scene.onBeforeRenderObservable.add(() => {
     // They fade in as the ship gets moving and out as it comes to rest.
-    const show = Math.min(1, speed * 1.6);
+    const show = Math.min(1, speed * 1.6) * seen;
     if (show <= 0.01) { mesh.setEnabled(false); return; }
     mesh.setEnabled(true);
     const dt = Math.min(0.05, scene.getEngine().getDeltaTime() / 1000);
@@ -57,5 +57,5 @@ export function buildStreaks(scene: B.Scene): Streaks {
     mesh = B.MeshBuilder.CreateLineSystem("streaks", { lines, colors, instance: mesh });
   });
 
-  return { setSpeed(share) { speed = Math.max(0, Math.min(1, share)); } };
+  return { setSpeed(share, s = 1) { speed = Math.max(0, Math.min(1, share)); seen = Math.max(0, Math.min(1, s)); } };
 }

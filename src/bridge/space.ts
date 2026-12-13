@@ -2,7 +2,7 @@ import * as B from "@babylonjs/core";
 import { starColour, type WorldLook } from "./world";
 import type { NearStar } from "../shared/sky";
 import { mergeFixed } from "./merge";
-import { buildLanded, type Hover } from "./landed";
+import { buildLanded, EYE as LANDED_EYE, GROUND_Y, PAD, type Hover } from "./landed";
 import { spinAxis, subsolar } from "./daylight";
 import { airMaterial, plainMap, ringMaterial, worldMaterial } from "./planetshade";
 import { bakedSky } from "./skybake";
@@ -27,10 +27,17 @@ export interface Space {
   setPort(on: boolean): void;
   /** On the ground at a starport: ground, sky and port lights instead of the world in space. */
   setLanded(look: WorldLook | null): void;
+  /** Coming down: the ground for `look` built ahead, out of sight, so it takes over at once (landed.ts prepare). */
+  prepareLanded(look: WorldLook): void;
   /** Landed: where the sun is in the sky (a unit vector towards it, in the scene's frame: y up, z ahead). */
   setLandedSun(toSun: B.Vector3): void;
   /** Coming in to land, 0 (in orbit) to 1: the world swells until its surface is just ahead. */
   setApproach(a: number): void;
+  /**
+   * Where she is coming in to land (setApproach), so the world is turned and closed on to bring that place onto the
+   * nose, ending just as the ground's own view begins there; null to close on the world's middle, as before.
+   */
+  setLanding(to: LandingTo | null): void;
   /**
    * Coming down onto the ground (setLanded shown): `alt` metres up and `ahead` metres short of the pad, the nose
    * `pitch` radians down; `haze` (0 to 1) thickens the air's haze as the ship comes out of it. All 0 on the ground.
@@ -69,6 +76,18 @@ export interface Space {
   surface(): B.DynamicTexture | null;
   /** The world's face glowing of itself, by this much of its own colour (a giant's, through the dive into it); 0 for none. */
   setSelfLit(k: number): void;
+}
+
+/** Where a landing is headed, as the ground's own view will have it when it takes over (landed.ts setDescent). */
+export interface LandingTo {
+  /** The place, radians: latitude, and longitude from PlanetHex's zero (portground.ts). */
+  lat: number; lon: number;
+  /** The way she faces once down there, radians clockwise from north (portground.ts faceBearing). */
+  faceBearing: number;
+  /** The world's radius, m. */
+  radiusM: number;
+  /** Where the ground's view takes over: her height (m), how far short of the pad (m), the nose down (radians). */
+  alt: number; ahead: number; pitch: number;
 }
 
 /** A small seeded random generator so the sky is the same every run. */
@@ -121,7 +140,10 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     // The sky sphere has its own tilt; turn it about the world's vertical.
     sky.rotationQuaternion = B.Quaternion.RotationAxis(B.Axis.Y, theta).multiply(B.Quaternion.FromEulerVector(skyBase));
     for (const m of stars) m.rotation.y = theta;
-    sunDisc.position.copyFrom(B.Vector3.TransformCoordinates(sunDiscBase, B.Matrix.RotationY(theta)));
+    // Drawn further out closing on a world to land (showNightSky), as the stars are.
+    const k = farOut ? LANDED_STARS_M / 7000 : 1;
+    sunDisc.position.copyFrom(B.Vector3.TransformCoordinates(sunDiscBase, B.Matrix.RotationY(theta)).scale(k));
+    sunDisc.scaling.setAll(k);
     applyLandedSun();
   };
   let shadowsAllowed = true;
@@ -132,9 +154,12 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   let aimWorldSun = () => {};
   /** Landed: the sun where the world's day puts it (towards it, in the scene's frame), and how much daylight. */
   let landedSun: { toSun: B.Vector3; day: number } | null = null;
+  // How far the ground is tipped coming down or going up (landed.ts setDescent): its sun is tipped with it.
+  let landedTip = 0;
   const applyLandedSun = () => {
     if (!landedSun) return;
-    const dir = landedSun.toSun.scale(-1);
+    const toSun = landedTip ? B.Vector3.TransformNormal(landedSun.toSun, B.Matrix.RotationX(landedTip)) : landedSun.toSun;
+    const dir = toSun.scale(-1);
     sun.direction.copyFrom(dir);
     sun.position.copyFrom(dir.scale(-30).add(new B.Vector3(3.2, 1, 1.6)));
     sunOutside.direction.copyFrom(dir);
@@ -142,7 +167,8 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     const inside = Math.max(0, Math.min(1, (-dir.z + 0.15) / 0.5));
     sun.intensity = 4.2 * inside * landedSun.day;
     sun.shadowEnabled = shadowsAllowed && inside * landedSun.day > 0.05;
-    sunDisc.position.copyFrom(landedSun.toSun.scale(7000));
+    sunDisc.position.copyFrom(toSun.scale(LANDED_STARS_M));
+    sunDisc.scaling.setAll(LANDED_STARS_M / 7000);
     sunDisc.setEnabled(!inJump && landedSun.toSun.y > -0.03);
   };
   const turnSun = (theta: number) => {
@@ -189,7 +215,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   // Developing: __worldSun(degrees) puts the world's sun elsewhere, to see its night side.
   if (import.meta.env.DEV) (window as unknown as { __worldSun: (deg: number) => void }).__worldSun = (deg) => { OFF_AXIS = (deg * Math.PI) / 180; aimWorldSun(); };
   aimWorldSun = () => {
-    const toWorld = (world.mesh.parent as B.TransformNode).position.subtract(SHIP_AT).normalize();
+    const toWorld = world.basePos().subtract(SHIP_AT).normalize();
     // The true sunlight's direction, less its part along the line of sight.
     const true0 = sunOutside.direction;
     let across = true0.subtract(toWorld.scale(B.Vector3.Dot(true0, toWorld)));
@@ -214,6 +240,7 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
   const port = buildDownport(scene, world);
   /** Landed: the look and the sun's height, for whether the stars and space's own sky show. */
   let landedLook: WorldLook | null = null, landedAlt = 1, clearing = 0;
+  let approaching = false, farOut = false;
   const showNightSky = () => {
     // Stars without air, or at night (the sun more than about 5 degrees down); space's backdrop too, under thick
     // air only at night (by day the sky is opaque and would only show through the haze).
@@ -221,6 +248,12 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     const night = landedAlt < -0.09 || clearing > 0.3;
     for (const s of stars) s.setEnabled(!inJump && (!landedLook || landedLook.atmosphere < 2 || night));
     sky.setEnabled(!inJump && (!landedLook || landedLook.atmosphere < 6 || night));
+    // Over the ground, or closing on the world to land, drawn out past its far edge (LANDED_STARS_M), or they stood
+    // in front of it.
+    const out = !!landedLook || approaching;
+    for (const s of stars) s.scaling.setAll(out ? LANDED_STARS_M / 7000 : 1);
+    sky.scaling.setAll(out ? LANDED_SKY_M / SKY_REACH : 1);
+    if (out !== farOut) { farOut = out; if (!landedSun) turnFar(heading); }
   };
   // On the ground at a starport (landed.ts): the world's own ground from PlanetHex, the port and its town.
   const landed = buildLanded(scene, addOutside);
@@ -238,13 +271,19 @@ export async function buildSpace(scene: B.Scene): Promise<Space> {
     sun, sky, planet: world.mesh, excludeFromGlow: [sky, sunDisc, ...stars, landed.dome, ...(world.mesh.getChildMeshes() as B.Mesh[])], setWorld,
     surface: world.surface, setSelfLit: world.setSelfLit,
     setNear: world.setNear, setTime: world.setTime,
-    setApproach: world.setApproach,
+    setApproach(a) {
+      world.setApproach(a);
+      if ((a > 0) !== approaching) { approaching = a > 0; showNightSky(); }
+    },
+    setLanding: world.setLanding,
     setDescent(alt, ahead, pitch, haze, clear = 0) {
-      landed.setDescent(alt, ahead, pitch, haze, clear);
+      const tip = landed.setDescent(alt, ahead, pitch, haze, clear);
+      if (tip !== landedTip) { landedTip = tip; applyLandedSun(); }
       if (clear !== clearing) { clearing = clear; showNightSky(); }
     },
     hover: landed.hover,
     setPort: port.setOn,
+    prepareLanded: landed.prepare,
     setLanded(look) {
       landed.show(look);
       landedLook = look;
@@ -323,10 +362,58 @@ const WORLD_GAIN = 1.8, LARGEST_WORLD = 2.5;
  * The skim (skim.ts) reckons with it: its cloud deck is seen only this far.
  */
 export const SKY_REACH = 14500;
+/**
+ * Over the ground's view, and closing on a world to land, the stars and the sun's disc are drawn this far out (in
+ * space, 7,000) and the sky's sphere LANDED_SKY_M: beyond the far ground, drawn pulled in to 18,500 (landed.ts
+ * PULLED_TO_M), and beyond the world's far side as it swells, and short of the eye's reach (20,000). Nearer, they
+ * stood in front of them: the stars were seen through the world coming in to land (the user's, 13 December 2026).
+ */
+const LANDED_STARS_M = 19_000, LANDED_SKY_M = 19_600;
 /** How far a giant's pole leans towards the ship, radians (buildPlanet, turn). */
 const GIANT_LEAN = (22 * Math.PI) / 180;
 /** Coming in to land: the eye, and how close the world's surface comes (scene units) before the ground takes over. */
 const SHIP_EYE = new B.Vector3(3.2, 1.3, 0), APPROACH_GAP = 250;
+/**
+ * The sphere built round the place she is landing at (buildPlanet, laySpot): its rings, geometric from SPOT_NEAR
+ * radians out from the place (about 2 km on a size-8 world) to the far side, each of SPOT_SEGMENTS points.
+ */
+const SPOT_RINGS = 100, SPOT_SEGMENTS = 192, SPOT_NEAR = 3e-4;
+/** How big the world is drawn at the handover (its radius, scene units): any size looks the same; this keeps it in reach. */
+const LAND_RADIUS = 8000;
+/** The rotation taking the frame `e` (three unit vectors) onto `f`: for Babylon's row vectors, e transposed times f. */
+function frameTurn(e: B.Vector3[], f: B.Vector3[]): B.Quaternion {
+  const c = (v: B.Vector3, i: number) => (i === 0 ? v.x : i === 1 ? v.y : v.z);
+  const m: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    for (let j = 0; j < 3; j++) m.push(c(e[0]!, i) * c(f[0]!, j) + c(e[1]!, i) * c(f[1]!, j) + c(e[2]!, i) * c(f[2]!, j));
+    m.push(0);
+  }
+  m.push(0, 0, 0, 1);
+  return B.Quaternion.FromRotationMatrix(B.Matrix.FromArray(m));
+}
+const turnBy = (q: B.Quaternion, v: B.Vector3): B.Vector3 => v.rotateByQuaternionToRef(q, new B.Vector3());
+/**
+ * The turn taking direction `a` onto `A` exactly and `b` as near onto `B` as it can go (each pair the same angle
+ * apart, or near it); null where either pair lies along one line.
+ */
+function aimAt(a: B.Vector3, b: B.Vector3, A: B.Vector3, Bv: B.Vector3): B.Quaternion | null {
+  const side = (x: B.Vector3, y: B.Vector3) => y.subtract(x.scale(B.Vector3.Dot(x, y)));
+  const y = side(a, b), Y = side(A, Bv);
+  if (y.lengthSquared() < 1e-8 || Y.lengthSquared() < 1e-8) return null;
+  y.normalize(); Y.normalize();
+  return frameTurn([a, y, B.Vector3.Cross(a, y)], [A, Y, B.Vector3.Cross(A, Y)]);
+}
+const smooth01 = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
+/** Along the great circle from unit vector `a` to `b`, `t` of the way. */
+function slerpV(a: B.Vector3, b: B.Vector3, t: number): B.Vector3 {
+  const d = Math.max(-1, Math.min(1, B.Vector3.Dot(a, b))), w = Math.acos(d);
+  if (w < 1e-5) return B.Vector3.Lerp(a, b, t).normalize();
+  const s = Math.sin(w);
+  return a.scale(Math.sin((1 - t) * w) / s).add(b.scale(Math.sin(t * w) / s)).normalize();
+}
+/** Where a landing is, a unit vector in the planet mesh's frame (as buildPlanet's portPlace). */
+const landPlace = (to: LandingTo): B.Vector3 =>
+  new B.Vector3(-Math.cos(to.lat) * Math.cos(to.lon), -Math.sin(to.lat), -Math.cos(to.lat) * Math.sin(to.lon));
 
 /** A number from a string, for seeding. */
 function hashSeed(text: string): number {
@@ -454,9 +541,20 @@ function buildPlanet(scene: B.Scene): {
   setSelfLit(k: number): void;
   /** Where the shown world's starport is, a unit vector in the mesh's own frame; null where it has none on record. */
   portPlace(): B.Vector3 | null;
+  setLanding(to: LandingTo | null): void;
+  /** Where the world sits in orbit, before any landing moves it (setAngle). */
+  basePos(): B.Vector3;
 } {
   const BASE = 2600;
   const planet = B.MeshBuilder.CreateSphere("planet", { diameter: BASE, segments: 96 }, scene);
+  // The plate's columns run the other way round the sphere from Babylon's own: Babylon's frame is left-handed and
+  // PlanetHex's right-handed (three.js), so laid on as Babylon lays it the world came out a mirror image of PlanetHex's
+  // own, and of the ground she lands on (portground.ts). Found 13 December 2026, bringing the two together to land.
+  {
+    const uv = planet.getVerticesData(B.VertexBuffer.UVKind)!;
+    for (let i = 0; i < uv.length; i += 2) uv[i] = 1 - uv[i]!;
+    planet.setVerticesData(B.VertexBuffer.UVKind, uv);
+  }
   planet.position = new B.Vector3(2200, -120, 4300); // BODY_AT
   // Its own shader (planetshade.ts): relief, the sea's glint, drifting cloud and its shadows, city lights, the air's haze.
   const pm = worldMaterial(scene);
@@ -494,6 +592,59 @@ function buildPlanet(scene: B.Scene): {
   rings.isPickable = false;
   rings.alphaIndex = 1;
   rings.setEnabled(false);
+  // Coming in to land (setLanding): the world drawn instead as a sphere built round the place she is landing at, its
+  // rings close together there and further apart away from it, so it stays round close up where the plain sphere's
+  // facets would show; its map's place worked out from each point (planetshade.ts), as it has no seam of its own.
+  const spot = B.MeshBuilder.CreateSphere("planetSpot", { diameter: 2, segments: 4, updatable: true }, scene);
+  {
+    const vd = new B.VertexData(), n = 1 + SPOT_RINGS * SPOT_SEGMENTS + 1;
+    vd.positions = new Float32Array(n * 3);
+    vd.normals = new Float32Array(n * 3);
+    vd.uvs = new Float32Array(n * 2);
+    // Wound as Babylon's own sphere is: wound the other way, only the inside of the far side was drawn, a quite
+    // different part of the world.
+    const idx: number[] = [], last = n - 1;
+    for (let s = 0; s < SPOT_SEGMENTS; s++) idx.push(0, 1 + ((s + 1) % SPOT_SEGMENTS), 1 + s);
+    for (let k = 0; k < SPOT_RINGS - 1; k++) {
+      for (let s = 0; s < SPOT_SEGMENTS; s++) {
+        const a = 1 + k * SPOT_SEGMENTS + s, b = 1 + k * SPOT_SEGMENTS + ((s + 1) % SPOT_SEGMENTS);
+        idx.push(a, b, a + SPOT_SEGMENTS, b, b + SPOT_SEGMENTS, a + SPOT_SEGMENTS);
+      }
+    }
+    const end = 1 + (SPOT_RINGS - 1) * SPOT_SEGMENTS;
+    for (let s = 0; s < SPOT_SEGMENTS; s++) idx.push(end + s, end + ((s + 1) % SPOT_SEGMENTS), last);
+    vd.indices = idx;
+    vd.applyToMesh(spot, true);
+  }
+  spot.parent = planet;
+  spot.material = pm;
+  spot.isPickable = false;
+  spot.setEnabled(false);
+  spot.alwaysSelectAsActiveMesh = true;
+  /** Lay the spot sphere round `at` (a unit vector in the planet mesh's frame). */
+  const laySpot = (at: B.Vector3) => {
+    const pos = spot.getVerticesData(B.VertexBuffer.PositionKind) as Float32Array;
+    const nor = spot.getVerticesData(B.VertexBuffer.NormalKind) as Float32Array;
+    const e1 = (Math.abs(at.y) < 0.9 ? B.Vector3.Cross(at, B.Axis.Y) : B.Vector3.Cross(at, B.Axis.X)).normalize();
+    const e2 = B.Vector3.Cross(at, e1).normalize();
+    const put = (i: number, theta: number, alpha: number) => {
+      const c = Math.cos(theta), sn = Math.sin(theta), ca = Math.cos(alpha), sa = Math.sin(alpha);
+      const x = at.x * c + (e1.x * ca + e2.x * sa) * sn, y = at.y * c + (e1.y * ca + e2.y * sa) * sn, z = at.z * c + (e1.z * ca + e2.z * sa) * sn;
+      nor[i * 3] = x; nor[i * 3 + 1] = y; nor[i * 3 + 2] = z;
+      pos[i * 3] = x * BASE / 2; pos[i * 3 + 1] = y * BASE / 2; pos[i * 3 + 2] = z * BASE / 2;
+    };
+    put(0, 0, 0);
+    const growth = Math.pow(Math.PI * 0.999 / SPOT_NEAR, 1 / (SPOT_RINGS - 1));
+    for (let k = 0; k < SPOT_RINGS; k++) {
+      const theta = SPOT_NEAR * Math.pow(growth, k);
+      for (let s = 0; s < SPOT_SEGMENTS; s++) put(1 + k * SPOT_SEGMENTS + s, theta, (s / SPOT_SEGMENTS) * Math.PI * 2);
+    }
+    put(pos.length / 3 - 1, Math.PI, 0);
+    spot.updateVerticesData(B.VertexBuffer.PositionKind, pos);
+    spot.updateVerticesData(B.VertexBuffer.NormalKind, nor);
+    spot.refreshBoundingInfo();
+  };
+
   // Compiled now, not in the frame a world is first shown.
   void pm.forceCompilationAsync(planet).catch(() => {});
   void am.forceCompilationAsync(atmo).catch(() => {});
@@ -503,6 +654,19 @@ function buildPlanet(scene: B.Scene): {
   let near = 1, approach = 0;
   let hours = 0;
   const toSun = new B.Vector3(0, 0, -1);
+  /**
+   * The world as it sits in orbit (setAngle, turn, size); coming in to land (setLanding) it is moved, turned and drawn
+   * from that towards the ground's own view (place).
+   */
+  const basePos = new B.Vector3(2200, -120, 4300);
+  let baseRot = B.Quaternion.Identity(), baseK = 1, orbitK = 1;
+  /** Where its sun stands overhead, in the mesh's frame (turn); and the sun as the world is lit, in the scene. */
+  const subsolarMesh = new B.Vector3(0, 0, -1), litFrom = new B.Vector3(0, 0, -1);
+  let landTo: LandingTo | null = null, spotKey = "";
+  const landing = new B.Vector4();
+  // Closing on the place: the clouds, the air over the face and the air's shell fade, as the ground that takes over
+  // has none of them (place).
+  let landFade = 0;
   // What the shaders are told each frame, once everything that moves the world has run.
   let sunCol = new B.Color3(1, 0.95, 0.86), selfLit = 0;
   const opts = new B.Vector4(), flow = new B.Vector4(), ringEdge = new B.Vector3(), air = new B.Vector3();
@@ -519,17 +683,18 @@ function buildPlanet(scene: B.Scene): {
     const ringed = shown.giant?.ring ?? null;
     for (const m of [pm, am, rm]) {
       m.setVector3("eye", cam.globalPosition);
-      m.setVector3("toSun", toSun);
+      m.setVector3("toSun", litFrom);
       m.setColor3("sunColour", sunCol);
       m.setVector3("centre", axis.position);
     }
     pm.setVector3("ringAxis", spin);
     rm.setVector3("ringAxis", spin);
-    pm.setVector4("opts", opts.set(shown.detail ? 0.7 : 0, shown.cloudy, shown.lit, shown.giant ? 1 : 0));
+    pm.setVector4("opts", opts.set(shown.detail ? 0.7 : 0, shown.cloudy * (1 - landFade), shown.lit, shown.giant ? 1 : 0));
     pm.setVector4("flow", flow.set((secs / CLOUD_LAP) % 1, shown.giant?.phases[0] ?? 0, shown.giant?.phases[1] ?? 0, (secs / WIND_CYCLE) % 1));
     pm.setVector3("ring", ringEdge.set(ringed ? radius * ringed.inner : 0, ringed ? radius * ringed.outer : 1, ringed ? 1 : 0));
     pm.setVector3("air", air.set(shown.rim ? shown.air.amount : 0, tone, selfLit));
-    am.setVector4("shape", airShape.set(radius, radius * (1 + shown.air.depth), shown.air.amount, tone));
+    pm.setVector4("landing", landing.set(spot.isEnabled() ? 1 : 0, landFade, 0, 0));
+    am.setVector4("shape", airShape.set(radius, radius * (1 + shown.air.depth), shown.air.amount * (1 - landFade), tone));
     rm.setVector3("shape", ringShape.set(ringed ? ringed.inner / ringed.outer : 0.5, radius, tone));
   });
   /**
@@ -540,10 +705,12 @@ function buildPlanet(scene: B.Scene): {
   const turn = () => {
     if (!shown) return;
     const s = subsolar(shown.sky, hours), p = spinAxis(shown.sky);
-    // PlanetHex's frame on Babylon's sphere: the plate goes on with its top row at the sphere's foot, so the world's
-    // (x, y, z) is the mesh's (-x, -y, z), its north pole at the bottom of the mesh.
-    const ms = new B.Vector3(-s[0], -s[1], s[2]);
-    let mp = new B.Vector3(-p[0], -p[1], p[2]);
+    // PlanetHex's frame on Babylon's sphere: the plate goes on with its top row at the sphere's foot and its columns
+    // running the other way round (buildPlanet), so the world's (x, y, z) is the mesh's (-x, -y, -z), its north pole
+    // at the bottom of the mesh.
+    const ms = new B.Vector3(-s[0], -s[1], -s[2]);
+    subsolarMesh.copyFrom(ms);
+    let mp = new B.Vector3(-p[0], -p[1], -p[2]);
     mp = mp.subtract(ms.scale(B.Vector3.Dot(mp, ms)));
     if (mp.lengthSquared() < 1e-6) mp = B.Vector3.Cross(ms, B.Axis.Z);
     mp.normalize();
@@ -556,7 +723,7 @@ function buildPlanet(scene: B.Scene): {
       // world's pole is, the lean was lost whenever the sun stood behind the ship, and the rings were a line below
       // the windows: seen in orbit round Debarre-7, 12 December 2026. A giant's light is worked out from where the
       // sun is, not from how it is turned, so only which of its bands' longitudes face the sun changes.)
-      const toShip = SHIP_EYE.subtract(axis.position).normalize();
+      const toShip = SHIP_EYE.subtract(basePos).normalize();
       up = B.Axis.Y.scale(Math.cos(GIANT_LEAN)).add(toShip.scale(Math.sin(GIANT_LEAN))).normalize();
       L = L.subtract(up.scale(B.Vector3.Dot(L, up)));
       if (L.lengthSquared() < 1e-6) L = B.Vector3.Cross(up, B.Axis.X);
@@ -564,20 +731,14 @@ function buildPlanet(scene: B.Scene): {
     }
     if (up.lengthSquared() < 1e-6) up = B.Axis.Z.subtract(L.scale(L.z));
     up.normalize();
-    // The rotation taking (ms, mp, ms x mp) onto (L, up, L x up), for Babylon's row vectors: E transposed times F.
-    const E = [ms, mp, B.Vector3.Cross(ms, mp)], F = [L, up, B.Vector3.Cross(L, up)];
-    const c = (v: B.Vector3, i: number) => (i === 0 ? v.x : i === 1 ? v.y : v.z);
-    const m: number[] = [];
-    for (let i = 0; i < 3; i++) {
-      for (let j = 0; j < 3; j++) m.push(c(E[0]!, i) * c(F[0]!, j) + c(E[1]!, i) * c(F[1]!, j) + c(E[2]!, i) * c(F[2]!, j));
-      m.push(0);
-    }
-    m.push(0, 0, 0, 1);
-    planet.rotationQuaternion = B.Quaternion.FromRotationMatrix(B.Matrix.FromArray(m));
+    // The rotation taking (ms, mp, ms x mp) onto (L, up, L x up).
+    baseRot = frameTurn([ms, mp, B.Vector3.Cross(ms, mp)], [L, up, B.Vector3.Cross(L, up)]);
+    place();
   };
   const size = () => {
     if (!shown) return;
     let k = Math.min(LARGEST_WORLD, shown.scale * WORLD_GAIN) * near;
+    orbitK = k;
     // Coming in to land (setApproach): the world swells until its surface is a few hundred metres off, the gap
     // closing at an even rate on a log scale, as it looks coming straight down at a steady speed.
     if (approach > 0) {
@@ -585,14 +746,89 @@ function buildPlanet(scene: B.Scene): {
       const gap = gap0 * Math.pow(Math.min(1, APPROACH_GAP / gap0), approach);
       k *= (d - gap) / r0;
     }
-    planet.scaling.setAll(k);
+    baseK = k;
     // Too small to see is not drawn at all.
     planet.setEnabled(!shown.belt && shown.scale * near > 0.002);
+    place();
   };
+  /**
+   * The world where it is drawn. In orbit, as it sits (basePos, baseRot, baseK). Coming in to land (landTo), moved
+   * from there to where the ground's own view will have it as it takes over (landed.ts setDescent): the place she is
+   * landing at on the nose below, the world's north and her heading where the ground has them, at the handover
+   * height. Between the two, the world turns and her place over it moves along the great circle, her height falling
+   * steadily on a log scale; and it is lit by its own sun all the way (litFrom), so it ends lit as the ground is.
+   */
+  const place = () => {
+    const to = landTo;
+    if (!to || !shown || approach <= 0) {
+      axis.position.copyFrom(basePos);
+      planet.rotationQuaternion = baseRot;
+      planet.scaling.setAll(baseK);
+      planet.isVisible = true;
+      spot.setEnabled(false);
+      litFrom.copyFrom(toSun);
+      landFade = 0;
+      return;
+    }
+    const e = approach * approach * (3 - 2 * approach);
+    const f = Math.max(0, Math.min(1, (approach - 0.55) / 0.45));
+    landFade = f * f * (3 - 2 * f);
+    // In orbit: the eye's way from the middle, in the world's own frame, and how far off in radii.
+    const r0 = (BASE / 2) * orbitK;
+    const d0 = SHIP_EYE.subtract(basePos), rho0 = d0.length() / r0;
+    const u0 = turnBy(B.Quaternion.Inverse(baseRot), d0.normalize());
+    // At the handover: the ground's frame, tipped nose down, laid on the world at the place.
+    const tip = B.Matrix.RotationX(-to.pitch), fb = to.faceBearing;
+    const T = (v: B.Vector3) => B.Vector3.TransformNormal(v, tip);
+    const up = T(B.Axis.Y), north = T(new B.Vector3(-Math.sin(fb), 0, Math.cos(fb))), east = T(new B.Vector3(Math.cos(fb), 0, Math.sin(fb)));
+    const nl = landPlace(to);
+    let eastL = new B.Vector3(nl.z, 0, -nl.x);
+    if (eastL.lengthSquared() < 1e-9) eastL = new B.Vector3(1, 0, 0);
+    eastL.normalize();
+    const northL = B.Vector3.Cross(eastL, nl).normalize();
+    const rot1 = frameTurn([eastL, nl, northL], [east, up, north]);
+    // The world's middle from the eye (m, untipped ground frame first), then as drawn: LAND_RADIUS across.
+    const fromEye = T(new B.Vector3(PAD[0] - LANDED_EYE.x, GROUND_Y - to.radiusM - to.alt - LANDED_EYE.y, PAD[1] + to.ahead - LANDED_EYE.z));
+    const rho1 = fromEye.length() / to.radiusM;
+    const u1 = turnBy(B.Quaternion.Inverse(rot1), fromEye.scale(-1).normalize());
+    // Between: her place over it and her height, and how big it is drawn (which, at the same height in radii, only
+    // sets how far off it is drawn).
+    const rho = 1 + Math.exp(Math.log(Math.max(1e-6, rho0 - 1)) * (1 - e) + Math.log(Math.max(1e-6, rho1 - 1)) * e);
+    // Her track over it kept within her horizon as she comes down, so the place does not sink behind it on the way
+    // (coming down faster than she closed on it, it did): eased in, so it does not jump at the start.
+    const far0 = Math.acos(Math.max(-1, Math.min(1, B.Vector3.Dot(u0, u1))));
+    const planned = far0 * (1 - e), seen = 0.6 * Math.acos(1 / rho), w = smooth01(e / 0.3);
+    const left = planned - w * Math.max(0, planned - seen);
+    const u = slerpV(u0, u1, far0 > 1e-6 ? 1 - left / far0 : e);
+    // And turned so the place she is landing at moves steadily across the view from where it was to where it ends,
+    // the world's up over her coming round with it. (The two turns blended on their own rolled the place away over
+    // the horizon and back halfway in: the user's, 13 December 2026.)
+    const toPlace = (v: B.Vector3, h: number) => nl.subtract(v.scale(h)).normalize();
+    const rot = aimAt(toPlace(u, rho), u, slerpV(turnBy(baseRot, toPlace(u0, rho0)), turnBy(rot1, toPlace(u1, rho1)), e),
+      slerpV(turnBy(baseRot, u0), turnBy(rot1, u1), e)) ?? B.Quaternion.Slerp(baseRot, rot1, e);
+    const r = Math.exp(Math.log(r0) * (1 - e) + Math.log(LAND_RADIUS) * e);
+    axis.position.copyFrom(SHIP_EYE.subtract(turnBy(rot, u).scale(rho * r)));
+    planet.rotationQuaternion = rot;
+    planet.scaling.setAll(r / (BASE / 2));
+    // The plain sphere gives way to the one built round the place as she closes on it.
+    const key = `${to.lat}|${to.lon}`;
+    if (key !== spotKey) { spotKey = key; laySpot(nl); }
+    planet.isVisible = false;
+    spot.setEnabled(true);
+    B.Vector3.TransformNormalToRef(subsolarMesh, B.Matrix.FromQuaternionToRef(rot, tmpM), litFrom);
+  };
+  const tmpM = new B.Matrix();
   return {
     mesh: planet,
     setAngle(theta) {
-      axis.position.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(2200, -120, 4300), B.Matrix.RotationY(theta)));
+      basePos.copyFrom(B.Vector3.TransformCoordinates(new B.Vector3(2200, -120, 4300), B.Matrix.RotationY(theta)));
+      place();
+    },
+    basePos: () => basePos,
+    setLanding(to) {
+      if (to === landTo || (to && landTo && JSON.stringify(to) === JSON.stringify(landTo))) return;
+      landTo = to;
+      place();
     },
     show(look) {
       // The look it replaces is not disposed here: outside.ts keeps each body's look while in the system, to show again
@@ -628,14 +864,14 @@ function buildPlanet(scene: B.Scene): {
       toSun.copyFrom(dir);
       turn();
     },
-    sunward: () => toSun,
+    sunward: () => litFrom,
     surface: () => shown?.surface ?? null,
     setSelfLit(k) { selfLit = k; },
     portPlace() {
       const g = shown?.port;
       if (!g) return null;
       // PlanetHex's frame to the mesh's, as in turn().
-      return new B.Vector3(-Math.cos(g.lat) * Math.cos(g.lon), -Math.sin(g.lat), Math.cos(g.lat) * Math.sin(g.lon));
+      return new B.Vector3(-Math.cos(g.lat) * Math.cos(g.lon), -Math.sin(g.lat), -Math.cos(g.lat) * Math.sin(g.lon));
     },
   };
 }

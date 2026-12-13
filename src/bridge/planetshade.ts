@@ -68,19 +68,30 @@ uniform vec4 flow;
 uniform vec3 ring;
 // the air's amount, the tone-mapping exposure (0 for none), the face's own glow
 uniform vec3 air;
+// x: the map's place worked out from the point (a sphere built round the place she is landing at: space.ts);
+// y: how far the air over the face has faded, closing on that place
+uniform vec4 landing;
 ${TONE}
 void main() {
   vec3 nl = normalize(vLocal);
+  // The map's place for this point: the sphere's own; or, on a sphere built round the place she is landing at (which
+  // has no seam of its own), worked out from the point, the seam put where no block of pixels straddles it.
+  vec2 uvW = vUV;
+  if (landing.x > 0.5) {
+    float phi = atan(nl.z, nl.x);
+    float ua = fract(phi / 6.28318531), ub = fract(phi / 6.28318531 + 0.5) - 0.5;
+    uvW = vec2(fwidth(ua) <= fwidth(ub) + 1e-6 ? ua : ub, acos(clamp(nl.y, -1.0, 1.0)) / 3.14159265);
+  }
   vec3 N = normalize(vNormalW);
   vec3 V = normalize(eye - vPosW);
   vec3 L = toSun;
-  // East and south on the surface, as the maps run (world.ts: the plate goes on upside down and back to front).
+  // East and south on the surface as the maps run: the way the plate's columns and rows run (space.ts buildPlanet).
   float cosLat = max(length(nl.xz), 0.02);
-  vec3 eastL = vec3(nl.z, 0.0, -nl.x) / cosLat;
+  vec3 eastL = vec3(-nl.z, 0.0, nl.x) / cosLat;
   vec3 E = normalize(mat3(world) * eastL);
-  vec3 S = normalize(mat3(world) * cross(nl, eastL));
+  vec3 S = normalize(mat3(world) * cross(eastL, nl));
 
-  vec3 det = texture2D(detailMap, vUV).rgb;
+  vec3 det = texture2D(detailMap, uvW).rgb;
   vec2 slope = (det.rg * 255.0 - 128.0) / 127.0;
   vec3 Nr = normalize(N - opts.x * (slope.x * E + slope.y * S));
 
@@ -88,23 +99,23 @@ void main() {
   if (opts.w > 0.5) {
     // A giant: each latitude carried along by its own wind, east or west. Two copies half a cycle apart, each faded
     // out as it is about to start again, so the drift never ends and never shows its seam.
-    float lat = 1.0 - vUV.y;
+    float lat = 1.0 - uvW.y;
     float jet = cos(lat * 38.0 + flow.y) * 0.6 + cos(lat * 17.0 + flow.z) * 0.4;
     float p0 = flow.w, p1 = fract(flow.w + 0.5);
-    vec3 c0 = texture2D(surfaceMap, vUV + vec2(jet * 0.035 * (p0 - 0.5), 0.0)).rgb;
-    vec3 c1 = texture2D(surfaceMap, vUV + vec2(jet * 0.035 * (p1 - 0.5), 0.0)).rgb;
+    vec3 c0 = texture2D(surfaceMap, uvW + vec2(jet * 0.035 * (p0 - 0.5), 0.0)).rgb;
+    vec3 c1 = texture2D(surfaceMap, uvW + vec2(jet * 0.035 * (p1 - 0.5), 0.0)).rgb;
     base = mix(c0, c1, abs(2.0 * p0 - 1.0));
   } else {
-    base = texture2D(surfaceMap, vUV).rgb;
+    base = texture2D(surfaceMap, uvW).rgb;
   }
   base = pow(base, vec3(2.2));
 
   // The clouds, drifting; and their shadow, from the cloud that stands between this ground and the sun.
-  vec2 cuv = vUV + vec2(flow.x, 0.0);
+  vec2 cuv = uvW + vec2(flow.x, 0.0);
   float cloud = texture2D(veilMap, cuv).r * opts.y;
   vec2 sunward = vec2(dot(L, E) / (6.2832 * cosLat), -dot(L, S) / 3.1416) * 0.011;
   float shadow = texture2D(veilMap, cuv + sunward).r * opts.y;
-  float lights = texture2D(veilMap, vUV).g * opts.z;
+  float lights = texture2D(veilMap, uvW).g * opts.z;
 
   float nl0 = dot(N, L);
   float day = smoothstep(-0.1, 0.15, nl0);
@@ -134,7 +145,7 @@ void main() {
   // power of a number below 0 is no number at all on the T600 (a black square there, flickering, once bloom had
   // spread the one bad pixel. The user's, 12 December 2026).
   float rim = pow(clamp(1.0 - dot(N, V), 0.0, 1.0), 2.6);
-  col += airColour * sunC * rim * smoothstep(-0.22, 0.3, nl0) * air.x * 0.5;
+  col += airColour * sunC * rim * smoothstep(-0.22, 0.3, nl0) * air.x * 0.5 * (1.0 - landing.y);
   col += base * air.z;
   gl_FragColor = vec4(toScreen(col, air.y), 1.0);
 }`;
@@ -210,7 +221,7 @@ const SHARED = ["world", "viewProjection", "eye", "toSun", "sunColour", "centre"
 export function worldMaterial(scene: B.Scene): B.ShaderMaterial {
   return new B.ShaderMaterial("worldMat", scene, { vertex: "t1World", fragment: "t1World" }, {
     attributes: ["position", "normal", "uv"],
-    uniforms: [...SHARED, "airColour", "ringAxis", "opts", "flow", "ring", "air"],
+    uniforms: [...SHARED, "airColour", "ringAxis", "opts", "flow", "ring", "air", "landing"],
     samplers: ["surfaceMap", "detailMap", "veilMap", "ringMap"],
   });
 }
