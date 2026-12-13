@@ -23,7 +23,6 @@ import { check, describeCheck, spanD, hoursText } from "./rules";
 import { repairerFor, repairDMs, sparesFree } from "./upkeep";
 import { moraleDM } from "./payroll";
 import { stationHere, type BaseKind, type Station } from "./bases";
-import { clearOf } from "./travel";
 import { beatenFind, damaged, salvageFind, salvageHours, withFind } from "./encounters";
 import { BAND_KM } from "./combat/ships";
 import { kindStats } from "./combat/targets";
@@ -998,13 +997,12 @@ export function missionWorlds(g: GameState): { at: string; why: string }[] {
  * The search area's centre (AU) in a system as it is now: by a body, at the main world's jump limit, or between two
  * (`between`: missions.ts betweenRel, the fixed offset from the first body).
  */
-export function areaCentre(r: Rescue, system: import("@planethex/gen/system").StarSystem, bodies: readonly import("./bodies").Body[], between: { x: number; y: number }): { x: number; y: number } | null {
+export function areaCentre(r: Rescue, bodies: readonly import("./bodies").Body[], rel: { x: number; y: number }): { x: number; y: number } | null {
   const main = bodies.find((x) => x.main) ?? bodies[0];
-  const b = bodies.find((x) => x.key === r.body) ?? main;
-  if (!b || !main) return null;
-  if (r.mode === "clear") { const c = clearOf(system, bodies, main); return { x: c.x, y: c.y }; }
-  if (r.mode === "between") return { x: b.x + between.x, y: b.y + between.y };
-  return { x: b.x, y: b.y };
+  const b = r.mode === "clear" ? main : bodies.find((x) => x.key === r.body) ?? main;
+  if (!b) return null;
+  // Off the body by missions.ts areaRel: where the limit was, or the midpoint, the day she was lost.
+  return { x: b.x + rel.x, y: b.y + rel.y };
 }
 
 /** Whether the ship (AU) is within a search area: its rim, and a little beyond. */

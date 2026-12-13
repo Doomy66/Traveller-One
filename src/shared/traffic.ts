@@ -52,7 +52,7 @@ import { hasHiddenBase, hiddenBaseBody } from "./corsair";
 import { contactShip } from "./combat/targets";
 import { randomFrom, seedOfId } from "./combat/random";
 import { parsecs } from "./universe";
-import { targetAt, betweenRel } from "./missions";
+import { targetAt, areaRel } from "./missions";
 
 // ---- Dice -------------------------------------------------------------------
 
@@ -558,10 +558,9 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
     // Search and rescue: the lost ship found, and a rival searching.
     const sr = m.rescue;
     if (sr && sr.at === w.at) {
-      const frame = sr.mode === "clear" ? main.key : sr.body;
-      const centre: [number, number] = sr.mode === "clear" ? (() => { const l = limitOf(main.key, hours); return [l.x * AU_KM, l.y * AU_KM] as [number, number]; })()
-        : sr.mode === "between" ? (() => { const o = betweenRel(u, w, sr); return [o.x * AU_KM, o.y * AU_KM] as [number, number]; })()
-        : [0, 0];
+      // Where the area was the day she was lost, kept beside its body (missions.ts areaRel), as the search sees it.
+      const frame = sr.mode === "clear" ? main.key : sr.body, o = areaRel(u, w, sr);
+      const centre: [number, number] = [o.x * AU_KM, o.y * AU_KM];
       const R = 25_000 * Math.sqrt(sr.patches / 4) * 0.6;
       const at = (k: number): [number, number] => { const ang = ((k + 0.5) / sr.patches) * Math.PI * 2; return [centre[0] + Math.cos(ang) * R, centre[1] + Math.sin(ang) * R]; };
       if (sr.found && !sr.crewed && !(sr.stripped && sr.rival?.kind !== "pirate")) {

@@ -412,9 +412,13 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     let onPlace = false;
     {
       const tr = g.ship.trip;
-      // A short trip to the ground (a hop, or down from orbit): its ground built from the start, ready by the time she
-      // comes down to it. (A longer one may be from another world: its ground is built as its landing hour begins.)
-      if (tr && tr.to.mode === "landed" && tr.km < LOCAL_KM) landingLook(g, v.s.system, v.body);
+      // A trip to the ground: its ground built from the start, ready by the time she comes down to it. A longer one's
+      // was built only as its landing hour began, and a wild site's was seldom ready by the end of the turn to face
+      // the world, so she came straight down the old way (the user's, 13 December 2026).
+      if (tr && tr.to.mode === "landed") {
+        const dest = tr.km < LOCAL_KM ? v.body : v.s.bodies.find((b) => b.key === tr.to.body);
+        if (dest) landingLook(g, v.s.system, dest);
+      }
       if (tr && fall !== null && fallsDown(tr)) {
         const k = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
         if (landWay?.key !== k) landWay = { key: k, on: false, set: false };

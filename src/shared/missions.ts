@@ -17,6 +17,7 @@ import { canTrade } from "./trade/market";
 import { hasHiddenBase } from "./corsair";
 import { authorityOf } from "./law";
 import { bodiesFor } from "./bases";
+import { clearOf } from "./travel";
 import { SHIP } from "./ship";
 import { courseJumps, fuelPlanFor, jobDays, jumpsFrom } from "./route";
 import type { ContactKind } from "./traffic";
@@ -60,6 +61,25 @@ export function betweenRel(u: Universe, w: World, r: Pick<Rescue, "lost" | "body
   return rel;
 }
 const betweenHeld = new Map<string, { x: number; y: number }>();
+
+/**
+ * Where a search area is, as AU off its body (the main world, at its 100-diameter limit): the limit as it stood the
+ * day she was lost, kept there beside the world. Where the limit is the star's shadow it swings round with the
+ * world's orbit, millions of km a day, and worked out afresh she was found tens of millions of km from the area,
+ * and moved on again the next day (the user's, 13 December 2026). Between two bodies: betweenRel. By a body: on it.
+ */
+export function areaRel(u: Universe, w: World, r: Pick<Rescue, "lost" | "body" | "to" | "mode">): { x: number; y: number } {
+  if (r.mode === "between") return betweenRel(u, w, r);
+  if (r.mode !== "clear") return { x: 0, y: 0 };
+  const key = `${w.at}|${r.lost}|clear`, held = betweenHeld.get(key);
+  if (held) return held;
+  const { system, names } = systemOfWorld(u, w, r.lost, 0);
+  const bodies = bodiesFor(system, names, w), main = bodies.find((b) => b.main) ?? bodies[0];
+  const c = main ? clearOf(system, bodies, main) : undefined;
+  const rel = main && c ? { x: c.x - main.x, y: c.y - main.y } : { x: 0, y: 0 };
+  betweenHeld.set(key, rel);
+  return rel;
+}
 
 /** A search and rescue (the user's design): the last known position, the search area in patches, and what is found. */
 export interface Rescue {

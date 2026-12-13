@@ -96,7 +96,7 @@ import { missionViews, baseMark } from "./missionview";
 import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, lateNavyTick, springBait, springRival, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn, regularDM, regularPay,
   missionWorlds, goalsOf, nobodyAboard, targetsArrived, salvageHer, BESIDE_KM, TOO_FAR, lostShipJob, rescuePlea, scuttleWanted, scuttleHer, reportOutlook, rivalOf, rivalWords, warnOffRival, RIVAL_COLOUR, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
-import { targetAt, hourNow, betweenRel } from "../shared/missions";
+import { targetAt, hourNow, areaRel } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel } from "@planethex/gen/travel";
 
@@ -570,7 +570,7 @@ function searchAreaHere(g: GameState): { x: number; y: number; km: number } | nu
   for (const p of running(g)) {
     const r = p.mission.rescue;
     if (!r || r.at !== g.at || r.found) continue;
-    const c = areaCentre(r, system, bodies, betweenRel(u, here, r));
+    const c = areaCentre(r, bodies, areaRel(u, here, r));
     if (c && inSearchArea(r, c, at)) return { ...c, km: areaKm(r) };
   }
   return null;
@@ -1924,7 +1924,7 @@ function piloting(): () => void {
     ${ct.options.some((s) => s.k === "fine" && s.cr > g.ship.credits) ? `<p class="note">A fine the account can't cover leaves it overdrawn.</p>` : ""}</div>` : "";
   // A search and rescue's area here (missionplay.ts): go there, and search it as Lie in wait is offered at Sensors.
   const searchHtml = running(g).filter((p) => p.mission.rescue?.at === g.at && !p.mission.rescue.found).map((p) => {
-    const r = p.mission.rescue!, c = areaCentre(r, system, bodies, betweenRel(u, here, r));
+    const r = p.mission.rescue!, c = areaCentre(r, bodies, areaRel(u, here, r));
     const inArea = !trip && inSearchArea(r, c, shipAt), why = sweepBlock(g, p, inArea);
     const anchor = bodies.find((b) => b.key === (r.mode === "clear" ? main?.key : r.body)) ?? main;
     const goThere = c && anchor && !inArea && !g.ship.combat ? go({ mode: "space", body: anchor.key, x: c.x, y: c.y, rel: { x: c.x - anchor.x, y: c.y - anchor.y } }, "Go to the search area") : "";
@@ -2119,7 +2119,7 @@ function piloting(): () => void {
   };
   // A search area here (missionplay.ts): its patches still to cover shaded in the mission colour.
   const areasNow = () => running(game!).filter((p) => p.mission.rescue?.at === game!.at && !p.mission.rescue.found).map((p) => {
-    const r = p.mission.rescue!, c = areaCentre(r, system, bodies, betweenRel(u, here, r)) ?? { x: 0, y: 0 };
+    const r = p.mission.rescue!, c = areaCentre(r, bodies, areaRel(u, here, r)) ?? { x: 0, y: 0 };
     return { ...c, km: areaKm(r), patches: r.patches, covered: [...r.covered, ...(r.rival?.covered ?? [])], colour: MISSION_COLOUR, label: `Search: the ${r.ship.name}` };
   });
   return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow, keep: `pilot|${g.at}`, areas: areasNow,
