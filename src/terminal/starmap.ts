@@ -233,8 +233,8 @@ function mapKey(): HTMLElement {
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="9" cy="9" r="2" fill="#fff1c8"/><circle cx="15" cy="4" r="1.6" fill="rgba(200,220,255,0.75)"/></svg>`, "Small dot: gas giant to skim")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="9" r="2" fill="#fff1c8"/><text x="1" y="8" font-size="9" fill="${BASE_INK.naval}">★</text></svg>`, "Star, top left: naval base")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="7" r="2" fill="#fff1c8"/><text x="1" y="15" font-size="8" fill="${BASE_INK.scout}">▲</text></svg>`, "Triangle, bottom left: scout base")}
-        ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><text x="10" y="12" font-size="11" text-anchor="middle" fill="${CORSAIR_INK}">◆</text></svg>`, "Violet diamond after the starport letter: a corsair base we found")}
-        ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="7" cy="6" r="2" fill="#fff1c8"/><text x="14" y="15" font-size="9" text-anchor="middle" fill="${WANTED_INK}">⚠</text></svg>`, "Warning sign, bottom right: a Warning out on us there, or wanted there by extradition")}
+        ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><text x="10" y="12" font-size="11" text-anchor="middle" fill="${CORSAIR_INK}">◆</text></svg>`, "Known corsair base")}
+        ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="7" cy="6" r="2" fill="#fff1c8"/><text x="14" y="15" font-size="9" text-anchor="middle" fill="${WANTED_INK}">⚠</text></svg>`, "Wanted or extradition")}
         ${row(swatch("ring", "rgba(255,190,80,0.9)"), "Amber zone")}
         ${row(swatch("ring", "rgba(255,80,80,0.95)"), "Red zone")}
         ${row(swatch("dash", "rgba(95,212,255,0.8)"), "Your jump range")}
