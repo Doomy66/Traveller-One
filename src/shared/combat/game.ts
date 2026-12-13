@@ -17,7 +17,7 @@ import { handFor, type CrewMember } from "../crew";
 import { setPaused, passTime, stopFastForward, withHud, tenths, HULL_LOSS, type GameState, type Lot, type ShipState } from "../game";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
-import { act, actions, run, startCombat, outcomeText, playerOpens, firepowerAt, type CombatState } from "./engine";
+import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, firepowerAt, type CombatState } from "./engine";
 import { foeOf, type FoeId } from "./foes";
 import { contactShip, mindOf } from "./targets";
 import { randomFrom, seedOfId } from "./random";
@@ -437,7 +437,14 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // user's word, 2 December 2026: a warship is a prize too, at the same tenth from the prize court).
   // Left on the sensors where the fight ended, to be dealt with from Sensors alongside her (encounters.ts beatenFind;
   // the user's, 12 December 2026: it was an encounter at Piloting).
-  const leave = (ev: PendingEvent, w: CombatShip) => { ship = withFind({ ...g, ship }, beatenFind(g, ev, w, BAND_KM[c.range])).ship; };
+  // Still clamped to her (our boarders took her, or hers were thrown back): a kilometre off, not at the range the fight
+  // was at before we docked; and targeted, as she is if she was our target (the user's, 13 December 2026: after taking
+  // her she was left untargeted at the edge of Short range).
+  const aim = c.docked || (!!c.contact && ship.target?.id === c.contact);
+  const leave = (ev: PendingEvent, w: CombatShip) => {
+    const d = beatenFind(g, ev, w, c.docked ? BAND_KM.adjacent : BAND_KM[c.range]);
+    ship = withFind({ ...g, ship }, w === them && aim ? { ...d, aim: true } : d).ship;
+  };
   const offer = c.marque && (o === "yielded" || (o === "pirates disabled" && (foe.id === "merchant" || foe.id === "patrol")));
   if (offer) {
     const value = valueNew(them);
@@ -499,7 +506,8 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     if (ship.target?.id === c.contact) { delete ship.target; delete ship.chase; }
   }
   if (o === "destroyed") ship.ended = { date: g.date, where: g.at, why: foe.id === "pirates" ? `destroyed by pirates (the ${them.type} ${them.name})` : `destroyed in a fight with the ${them.type} ${them.name}` };
-  ship.log = logged(g, `${o ? outcomeText(c) : "The fight ended."}${c.round ? ` ${c.round} round${c.round === 1 ? "" : "s"}, ${fightTime(c.minutes + (c.dogfight?.on ? 0.1 : 6))}.` : ""}`, ...lines);
+  const boardText = boardFightText(c);
+  ship.log = logged(g, `${o ? outcomeText(c) : "The fight ended."}${boardText ? ` ${boardText}` : ""}${c.round ? ` ${c.round} round${c.round === 1 ? "" : "s"}, ${fightTime(c.minutes + (c.dogfight?.on ? 0.1 : 6))}.` : ""}`, ...lines);
   // The hull points lost go on the HUD, in red.
   const hull = lines.filter((l) => l.match(HULL_LOSS));
   return hull.length ? withHud({ ...g, ship }, hull) : { ...g, ship };

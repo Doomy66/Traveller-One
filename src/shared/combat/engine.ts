@@ -270,6 +270,11 @@ export interface CombatState {
   /** The two ships docked (the pirates clamped on, or we did), and a boarding fight under way. */
   docked: boolean;
   boarding: Boarding | null;
+  /**
+   * The boarding fight as it last stood (the user's, 13 December 2026: say who led it and how many fought on each side):
+   * whose boarding it was, who led ours (across, or holding our ship), and how many each side had.
+   */
+  boardFight?: { by: Side; lead: string; ours: number; theirs: number };
   /** Repairs under way: a side's location, and its cumulative DM (Core p172). */
   repairs: Record<string, number>;
   /** Thrust from overloading the drive: this round's, the next round's (gained in this round's Actions step), and the repeat penalty. */
@@ -2073,7 +2078,8 @@ export function board(s: CombatState): void {
   const tube = !!s.ships.pirate.breachingTube && (s.surrendered || thrustNow(s, "player") === 0);
   s.boarding = { rounds: sum(roll(s, 2)), dm: 0, ...(tube ? { tube: true } : {}) };
   lockBoarding(s);
-  say(s, "pirate", `Boarders cutting in${tube ? " through a breaching tube" : ""}: the fight aboard is settled in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`);
+  const f = noteBoardFight(s);
+  say(s, "pirate", `Boarders cutting in${tube ? " through a breaching tube" : ""}, ${f.theirs} of them against our ${f.ours}, ${f.lead} leading our defence: the fight aboard is settled in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`);
 }
 
 /**
@@ -2200,8 +2206,8 @@ function launchBoarders(s: CombatState, tube: boolean, gunners = false): void {
   const duties = { pilot: c.pilot, tactics: c.tactics, leadership: c.leadership, sensors: c.sensors, engineer: c.engineer, boarders: c.boarders };
   s.boarding = { rounds: sum(roll(s, 2)), dm: 0, by: "player", ...(tube ? { tube: true } : {}), ...(p.names.length ? { party: p.names } : {}), ...(!p.marines && p.names.length ? { duties } : {}) };
   lockBoarding(s);
-  const who = partyText(sh, gunners);
-  say(s, "player", `${who[0]!.toUpperCase()}${who.slice(1)}, led by ${p.hand.name}, ${p.n === 1 ? "goes" : "go"} across${tube ? " through the breaching tube" : ""}: the fight aboard her is settled in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`, undefined, "dock");
+  const who = partyText(sh, gunners), f = noteBoardFight(s);
+  say(s, "player", `${who[0]!.toUpperCase()}${who.slice(1)}, led by ${f.lead}, ${p.n === 1 ? "goes" : "go"} across${tube ? " through the breaching tube" : ""}, ${f.ours} against her ${f.theirs}: the fight aboard her is settled in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`, undefined, "dock");
   if (p.gunners.length) say(s, "player", `${andList(p.gunners)} ${p.gunners.length === 1 ? "leaves" : "leave"} the guns: they fire at DM−2 until the boarders are back.`);
   // With no marines, everyone who can fight goes: their posts (all but the guns) pass to whoever stays.
   if (!p.marines && p.names.length) {
@@ -2333,6 +2339,21 @@ function boardersBack(s: CombatState): void {
 const BOARD_WOUND_DICE = 3;
 const d3 = (s: CombatState) => Math.ceil(d6(s) / 2);
 
+/** The boarding fight as it stands now (boardFight), noted on the fight: who leads ours, and how many on each side. */
+function noteBoardFight(s: CombatState): NonNullable<CombatState["boardFight"]> {
+  const { by, party, held } = boardingDMs(s);
+  const f = by === "player" ? { by, lead: party.hand.name, ours: party.n, theirs: held.n } : { by, lead: held.hand.name, ours: held.n, theirs: party.n };
+  s.boardFight = f;
+  return f;
+}
+
+/** The boarding fight in a few words for the ship's log (boardFight), or "" if there was none. */
+export function boardFightText(s: CombatState): string {
+  const f = s.boardFight;
+  if (!f) return "";
+  return f.by === "player" ? `Led by ${f.lead}, ${f.ours} of ours against ${f.theirs} of hers.` : `Their boarders ${f.theirs} against our ${f.ours}, ${f.lead} leading our defence.`;
+}
+
 /** Ours who would be in a boarding fight, still standing: the marines going across (or the fighters), or the defenders. */
 function ourPeople(sh: CombatShip, across: boolean): string[] {
   const r = sh.roster;
@@ -2428,8 +2449,8 @@ function settleTheirs(s: CombatState, atk: { label: string; dm: number }[], defe
   const b = s.boarding!;
   const us = dfn.crew;
   const a = b.roll?.a ?? check(s, "the boarders", "Boarding action", atk, 0), d = b.roll?.d ?? check(s, us.boarders.name, "Repel boarders", defence, 0);
-  const diff = a.total - d.total;
-  say(s, "both", `The fight aboard: boarders ${a.total} against our ${d.total}.`, a);
+  const diff = a.total - d.total, f = noteBoardFight(s);
+  say(s, "both", `The fight aboard, ${f.theirs} of them against our ${f.ours}: boarders ${a.total} against our ${d.total}.`, a);
   const ours = ourPeople(dfn, false), left = (n: number) => (b.roll ? b.wounds ?? 0 : n);
   if (diff <= -4) woundOurs(s, ours, left(1), "Throwing them back");
   else if (diff >= 7) loseOurs(s, ours, d6(s), "killed holding the ship");
@@ -2472,8 +2493,8 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
   party: { n: number; hand: Hand }, held: { n: number; hand: Hand }): void {
   const b = s.boarding!, them = s.ships.pirate;
   const a = b.roll?.a ?? check(s, party.hand.name, "Boarding action", atk, 0), d = b.roll?.d ?? check(s, "her crew", "Repel boarders", defence, 0);
-  const diff = a.total - d.total, left = (n: number) => (b.roll ? b.wounds ?? 0 : n);
-  say(s, "both", `The fight aboard the ${them.name}: our boarders ${a.total} against her crew's ${d.total}.`, a);
+  const diff = a.total - d.total, left = (n: number) => (b.roll ? b.wounds ?? 0 : n), f = noteBoardFight(s);
+  say(s, "both", `The fight aboard the ${them.name}, ${f.ours} of ours against ${f.theirs} of hers: our boarders ${a.total} against her crew's ${d.total}.`, a);
   const castOff = () => { boardersBack(s); s.docked = false; s.boarding = null; s.moved = s.minutes; };
   const party0 = acrossNow(s);
   if (diff >= 7) { say(s, "player", `Our boarders storm the ${them.name} and take her at once: her crew surrender.`, undefined, "end"); woundOurs(s, party0, left(1), "Storming her"); boardersBack(s); s.outcome = "taken"; return; }

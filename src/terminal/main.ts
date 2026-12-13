@@ -746,9 +746,13 @@ function wireDerelict(root: HTMLElement): void {
 }
 
 /** Finds met while under way, or a wreck left after a rescue (encounters.ts): put on the sensors near where we are now. */
-function placeFinds(g: GameState): GameState | null {
-  const open = (g.ship.derelicts ?? []).filter((d) => !d.place && d.at === g.at);
-  if (!open.length || !universe || g.ship.jump) return null;
+function placeFinds(g0: GameState): GameState | null {
+  const open = (g0.ship.derelicts ?? []).filter((d) => !d.place && d.at === g0.at);
+  if (!open.length || !universe || g0.ship.jump) return null;
+  // One the fight left us beside: we stop where we are, beside her. Still keeping station on her as she was, we flew
+  // on along the course she had been on and left her behind (the user's, 13 December 2026: 1.3 days back to her).
+  const aiming = open.some((d) => d.aim) && !!(g0.ship.trip?.escort || g0.ship.trip?.path);
+  const g = aiming ? stopHere(g0) : g0;
   const { system, bodies } = nowSystem(g), t = g.ship.trip;
   const at = t ? tripPosition(t, progress(t), system, bodies) : shipPlace(g.ship.loc, system, bodies);
   // Stopped in space: kept from the same body as the ship, so the two stay together as the bodies orbit.
@@ -760,9 +764,21 @@ function placeFinds(g: GameState): GameState | null {
     let h = 0;
     for (const ch of d.id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
     const ang = ((h % 360) * Math.PI) / 180, off = d.near ?? 3_000 + (h % 2_000);
-    return { ...d, place: { frame: near.key, p: [(at.x - near.x) * AU_KM + Math.cos(ang) * off, (at.y - near.y) * AU_KM + Math.sin(ang) * off] as [number, number] } };
+    const { aim: _a, ...rest } = d;
+    return { ...rest, place: { frame: near.key, p: [(at.x - near.x) * AU_KM + Math.cos(ang) * off, (at.y - near.y) * AU_KM + Math.sin(ang) * off] as [number, number] } };
   });
-  return { ...g, ship: { ...g.ship, derelicts } };
+  // One the fight left us beside (combat/game.ts): targeted where she lies, adrift (traffic.ts has her so on the sensors).
+  const aimed = open.find((d) => d.aim), placed = aimed && derelicts.find((d) => d.id === aimed.id)?.place;
+  const target: Target | undefined = aimed && placed ? { id: `d|${aimed.id}`, at: g.at, name: aimed.name, kind: aimed.kind, tons: aimed.tons, transponder: false,
+    mission: aimed.beaten?.prizeOffer || aimed.beaten?.pirate?.prize ? "struck to us" : "a wreck, adrift",
+    track: { frame: placed.frame, legs: [{ t0: 0, t1: Infinity, p0: placed.p, v0: [0, 0], a: [0, 0] }], end: { kind: "stay", at: Infinity } } } : undefined;
+  if (!target) return { ...g, ship: { ...g.ship, derelicts } };
+  // Any chase of another ship ends here too (one we were after when these pirates came for us): left running, it sent
+  // us on after her as soon as we stopped.
+  const { chase: _c, ...ship } = g.ship;
+  // Picked at Sensors too, so her panel is up there (the user's, 13 December 2026: targeted, but nothing shown).
+  gunTarget = target.id;
+  return { ...g, ship: { ...ship, derelicts, target, log: chaseLog(g, `Alongside the ${aimed!.name}, ${(aimed!.near ?? 0) < 1 ? "a few hundred metres" : `${Math.round(aimed!.near!).toLocaleString()} km`} off: targeted, to deal with at Sensors.`) } };
 }
 
 /** The buttons missionShipHtml draws. */
@@ -4179,12 +4195,14 @@ function gunnery(): () => void {
     colour: contactColour(game!, u, here, c, known), first: missionContact(game!, c),
   })) : [], (id) => { gunTarget = id; showSide(id); });
   plot.select(gunTarget);
+  let plotted = gunTarget;
   // The sheet first: the Belt tab's page (.belt-work) is filled by showSide, so it must be there to fill, or it stays
   // blank until the next refresh (the user's, 7 December 2026: the Belt screen blanking out and redrawing).
   showSheet();
   showSide(gunTarget);
   // The ranges change as ships move: the panel (and the traffic list, if shown) follows every couple of seconds.
-  const timer = setInterval(() => { showSide(gunTarget); if (gunSheet === "traffic") showSheet(); }, 2000);
+  // A pick made elsewhere (a prize targeted as the fight ends, placeFinds) is marked on the plot too.
+  const timer = setInterval(() => { if (plotted !== gunTarget) { plotted = gunTarget; plot.select(gunTarget); } showSide(gunTarget); if (gunSheet === "traffic") showSheet(); }, 2000);
   return () => {
     clearInterval(timer); plot.dispose();
     // Redrawn in place, the port's canvas is back in the new view by now; otherwise the station was left.

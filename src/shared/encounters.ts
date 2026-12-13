@@ -349,6 +349,8 @@ export interface Derelict {
   repairable?: boolean;
   /** Km off us where she is put on the sensors (placeFinds), if not the usual few thousand: a fight's range. */
   near?: number;
+  /** Targeted as she is put on the sensors (placeFinds): a ship we were docked to, or had targeted, as the fight ended. */
+  aim?: boolean;
   /**
    * A ship beaten in a fight (combat/game.ts, missionplay.ts): a wreck to strip, or a prize to take or loot, worked
    * from Sensors alongside her as the encounter it was at Piloting (the user's, 12 December 2026). asEvent.
@@ -381,7 +383,7 @@ export function beatenFind(g: GameState, ev: PendingEvent, w: { name: string; ty
   const kind: ContactKind = KIND_NAMES.has(w.type) ? (w.type as ContactKind) : "Unknown";
   const prize = !!ev.prizeOffer || !!ev.pirate?.prize;
   return { id: ev.id, at: g.at, found: g.date, name: `${w.type} ${w.name}`, kind, tons: w.tons, what: prize ? "struck to us" : "a wreck",
-    dm: 0, hurt: "", fuel: 0, hold: 0, value: 0, near: Math.max(1, km), beaten: ev };
+    dm: 0, hurt: "", fuel: 0, hold: 0, value: 0, near: Math.max(0.1, km), beaten: ev };
 }
 
 /** The kinds a ship on the sensors can be (traffic.ts ContactKind): a beaten ship of another (a corsair) shows as Unknown. */
