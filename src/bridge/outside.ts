@@ -142,9 +142,16 @@ const FALL_FACE = 0.2, FALL_GROUND = 0.62, DESCENT_ALT = 1800, DESCENT_AHEAD = 5
  * Coming down (the user's design, 13 December 2026: head for the place she is landing at, the detail coming as she
  * nears): the turn to face the world to LAND_FACE, closing on it from space to LAND_GROUND, where the ground's own
  * view takes over from the handover height (portground.ts handoverKm), down to the glide path's start by LAND_LOW,
- * and the glide path from there. Lifting off is still as it was (FALL_FACE, FALL_GROUND).
+ * and the glide path from there. Lifting off has its own shares (LIFT_FACE, LIFT_GROUND).
  */
 const LAND_FACE = 0.15, LAND_GROUND = 0.4, LAND_LOW = 0.7;
+/**
+ * Lifting off to orbit, from the ground's end (fallOf counts down): the climb on the ground's own view to LIFT_GROUND,
+ * the world falling away astern to LIFT_FACE, then swinging round to where it sits in orbit. On the old shares (the
+ * climb only to FALL_GROUND) nearly two thirds of it was empty space, the world out of sight behind (the user's,
+ * 13 December 2026).
+ */
+const LIFT_FACE = 0.12, LIFT_GROUND = 0.3;
 /** The glide path's slope, held from the handover height down to its start, the place she is landing at on the nose. */
 const GLIDE = Math.atan2(DESCENT_ALT, DESCENT_AHEAD + 150);
 /** How high the glide path has her `ahead` metres out (the descent below, with alt and ahead each from how far down). */
@@ -161,6 +168,9 @@ const HOVER_SHARE = 0.2, HOVER_SLOPE = 0.35;
 const fallPhases = (tr: GameState["ship"]["trip"], onPlace: boolean): { face: number; ground: number; low: number } =>
   tr?.beltPort ? { face: 0.2, ground: 0.2, low: 0.2 }
   : tr && fallsDown(tr) && onPlace ? { face: LAND_FACE, ground: LAND_GROUND, low: LAND_LOW }
+  // Coming down the old way, the same turn as the new (LAND_FACE): the way down is chosen as the turn ends (landWay).
+  : tr && fallsDown(tr) ? { face: LAND_FACE, ground: FALL_GROUND, low: FALL_GROUND }
+  : tr && tr.from.mode === "landed" ? { face: LIFT_FACE, ground: LIFT_GROUND, low: LIFT_GROUND }
   : { face: FALL_FACE, ground: FALL_GROUND, low: FALL_GROUND };
 /**
  * Lifting off (the user's design, 23 November 2026), `u` 0 on the ground to 1 where space takes over: straight up
@@ -302,9 +312,11 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   let heading = 0, tripStartHeading = 0, tripKey = "", tripFalls = false;
   /**
    * Whether a landing closes on the place she lands at (LAND_ phases) or swells in place as before (FALL_ phases): the
-   * first if the ground there was ready as her fall began. Decided once a landing, so the path never switches part way.
+   * first if the ground there is ready by the end of the turn to face the world, the same turn either way (fallPhases).
+   * Decided then, once a landing, so the path never switches part way. Decided as the fall began, a wild site's ground
+   * (a corsair base's field) had only just started building, and she came down the old way (the user's, 13 December 2026).
    */
-  let landWay: { key: string; on: boolean } | null = null;
+  let landWay: { key: string; on: boolean; set: boolean } | null = null;
   /** The world from space hidden last frame (the ground's own view shown instead): set once a frame, not shown then hidden. */
   let worldHidden = false;
   let descentWas = "";
@@ -400,9 +412,16 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     let onPlace = false;
     {
       const tr = g.ship.trip;
+      // A short trip to the ground (a hop, or down from orbit): its ground built from the start, ready by the time she
+      // comes down to it. (A longer one may be from another world: its ground is built as its landing hour begins.)
+      if (tr && tr.to.mode === "landed" && tr.km < LOCAL_KM) landingLook(g, v.s.system, v.body);
       if (tr && fall !== null && fallsDown(tr)) {
         const k = `${JSON.stringify(tr.from)}>${JSON.stringify(tr.to)}`;
-        if (landWay?.key !== k) landWay = { key: k, on: !!landingGround(g, v.s.system, v.body) };
+        if (landWay?.key !== k) landWay = { key: k, on: false, set: false };
+        if (!landWay.set) {
+          const ready = !!landingGround(g, v.s.system, v.body);
+          if (ready || fall >= LAND_FACE) landWay = { key: k, on: ready, set: true };
+        }
         onPlace = landWay.on;
       }
     }
