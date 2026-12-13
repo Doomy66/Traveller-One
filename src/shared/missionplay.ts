@@ -28,7 +28,7 @@ import { beatenFind, damaged, salvageFind, salvageHours, withFind } from "./enco
 import { BAND_KM } from "./combat/ships";
 import { kindStats } from "./combat/targets";
 import { AU_KM } from "@planethex/gen/jump";
-import { goalsEarned, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
+import { goalsEarned, goalsPay, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
 import { lotMission, NOTHING_ABOARD, NAVY_BAR_DAYS, surveyName, type Patron } from "./patrons";
 import type { CrewMember } from "./crew";
 import type { CombatState } from "./combat/engine";
@@ -848,15 +848,45 @@ export function regularsHere(g: GameState, at: string, place: "port" | Station):
 
 /**
  * A call on a regular this 28-day period, as its dice fall: how long it takes, and whether there's work (1D 4+, DM+1
- * for each further mission done for them, at most +2) and, failing that, news (1D 4+). Fixed for the period, so the
+ * for each further mission done for them, at most +4; the user's, 13 December 2026) and, failing that, news (1D 4+). Fixed for the period, so the
  * game knows in advance when a regular has nothing for us.
  */
 function callRolls(g: GameState, r: Regular): { period: number; seed: string; hours: number; work: boolean; news: boolean } {
   const period = Math.floor(dayOf(g.date) / 28), seed = `${r.id}|${period}|call`;
   const d = dice(seed);
   const hours = spanD(1, d.random);
-  const work = d.d6() + Math.min(2, r.done - 1) >= 4, news = d.d6() >= 4;
+  const work = d.d6() + regularDM(r) >= 4, news = d.d6() >= 4;
   return { period, seed, hours, work, news };
+}
+
+/** A regular's DM for having work: +1 for each mission done for them after the first, at most +4. */
+export const regularDM = (r: Regular): number => Math.min(4, r.done - 1);
+
+/**
+ * What a regular pays, by the missions done for them (house rule, the user's picks 1c 2b, 13 December 2026; the books
+ * have no rule): 1 to 2 done x1, 3 to 4 x1.25, 5 to 9 x1.5, 10 or more x2. From 3 done, two jobs are rolled and the
+ * better paid is offered.
+ */
+export function regularPay(done: number): number {
+  return done >= 10 ? 2 : done >= 5 ? 1.5 : done >= 3 ? 1.25 : 1;
+}
+
+/** A regular's job at their rate: each goal's pay (or the job's own) multiplied, to the nearest Cr100. */
+function atRate(p: Patron, mult: number): Patron {
+  if (mult === 1) return p;
+  const r100 = (n: number) => Math.round(n * mult / 100) * 100;
+  const m = p.mission;
+  if (!m.goals) return { ...p, mission: { ...m, pay: r100(m.pay) } };
+  const goals = m.goals.map((x) => ({ ...x, pay: r100(x.pay) }));
+  return { ...p, mission: { ...m, goals, pay: goalsPay({ ...m, goals }) } };
+}
+
+/** A regular's work: rolled twice from 3 missions done, the better paid kept, then paid at their rate. */
+function regularWork(r: Regular, seed: string, work: (seed: string) => Patron | null): Patron | null {
+  const a = work(seed);
+  const b = r.done >= 3 ? work(`${seed}|2`) : null;
+  const best = a && b ? (b.mission.pay > a.mission.pay ? b : a) : a ?? b;
+  return best ? atRate(best, regularPay(r.done)) : null;
 }
 
 /** The first day of the next 28-day period. */
@@ -884,11 +914,11 @@ export function callBlock(g: GameState, r: Regular): string | null {
 
 /**
  * Call on a regular (house rule, the user's): no check, 1D hours. New work on 1D 4+, DM+1 for each further mission
- * done for them (at most +2), rolled by their own title; else a rumour on 1D 4+, as a Contact passes one on (CRB p91).
+ * done for them (at most +4), rolled by their own title, the better of two and paid more the more done (regularPay); else a rumour on 1D 4+, as a Contact passes one on (CRB p91).
  */
 export function callOn(g: GameState, r: Regular, work: (seed: string) => Patron | null, rumour: (seed: string) => import("./patrons").Rumour | null): GameState {
   const { period, seed, hours, work: hasWork, news } = callRolls(g, r);
-  const patron = hasWork ? work(seed) : null;
+  const patron = hasWork ? regularWork(r, seed, work) : null;
   const heard = patron ? null : news ? rumour(seed) : null;
   const text = patron ? `${r.who} has work for us: ${patron.mission.text.toLowerCase()} (Comms, Contacts).`
     : heard ? `${r.who} had no work, but passed on some news: ${heard.text}` : `${r.who} had no work for us this time, and no news.`;

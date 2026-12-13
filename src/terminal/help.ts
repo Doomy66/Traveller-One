@@ -318,7 +318,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         that day.</li>
         <li><b>Regulars:</b> a patron whose job was done on time becomes a regular: a mission that succeeded, or a
         dispatch, quiet cargo, reconnaissance, freight, passengers or data delivered in time. At their world, call on
-        them from Contacts (no check, 1D hours, once a month) for more of their kind of work or some news. A regular
+        them from Contacts (no check, 1D hours, once a month) for more of their kind of work or some news. Each
+        mission done for them after the first adds DM+1 to their having work, up to +4. From 3 done they offer the
+        better paid of two jobs, and pay more: 1.25 times from 3 done, 1.5 from 5, twice from 10. A regular
         with nothing for you this month is greyed out, with the date to try again.</li>
       </ul>`,
   },

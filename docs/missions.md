@@ -423,10 +423,14 @@ killed**. The patron and the briefing make it espionage.
   - **Easier to find**: at that world, a regular is called on directly from Contacts, with no check: 1D hours,
     in port or at the base. They don't expire after 28 days as other contacts do.
   - **More likely to reappear**: called on, a regular has new work on 1D 4+ (50%), DM+1 for each further mission
-    completed for them (at most +2: 83.3%). Once in each 28-day period. With no work, they pass on a rumour
+    completed for them (at most +4: 100%; it was +2 until 13 December 2026). Once in each 28-day period. With no work, they pass on a rumour
     instead on 1D 4+, as a Contact would (CRB p91).
   - Their work is rolled as any patron's is, on the Random Mission table, by their own title on the Random
     Patron table, so a Naval Officer goes on wanting crews found and a Corporate Executive cargoes.
+  - **Better work the more done** (the user's picks 1c 2b 3b 4a 5b, 13 December 2026; missionplay.ts regularPay):
+    from 3 missions done, two jobs are rolled and the better paid is offered. Pay by missions done: 1 to 2 x1,
+    3 to 4 x1.25, 5 to 9 x1.5, 10 or more x2, on each goal's pay. A late or part-done job changes nothing; only a
+    complete failure ends their standing, as before.
   - Listed among the patrons on Contacts, with the missions done for them.
 
 ## Pay (agreed 4 December 2026)
