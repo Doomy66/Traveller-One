@@ -43,7 +43,7 @@ import { hostileFor, foeOf, type FoeId } from "../shared/combat/foes";
 import { startPirates, startAttack, startTraining, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart, type Training } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance, lootPrize, outgunning } from "../shared/combat/game";
-import { reportAttack, piracySeverity, lawNow, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
+import { reportAttack, piracySeverity, lawNow, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf, wantedLookup } from "../shared/law";
 import { playerShip, marinesOnDuty, BAND_NAME, type Band } from "../shared/combat/ships";
 import { siteHere, planMining, miningTask, mineBlock, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET,
   prospectRoll, newFieldArc, fieldFromArc, fieldOf, fieldLoc, fieldPlace, beltNameOf, PACES, type Site, type BeltScan, type Pace } from "../shared/prospect";
@@ -1348,7 +1348,7 @@ function astrogation(): () => void {
       <p class="note">Buy fuel at Engineering, docked or landed at a starport; skim a gas giant or take on water in the wilds at Piloting.</p>${card ? "</details>" : ""}`;
     const courseHtml = `<h3>Course</h3>
       <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
-      ${target ? missionWorlds(game!).filter((m) => m.at === target.at).map((m) => `<p class="mission-note">Mission: ${esc(m.why)}</p>`).join("") : ""}${plot}${stops}`;
+      ${target ? missionWorlds(game!).filter((m) => m.at === target.at).map((m) => `<p class="mission-note">Mission: ${esc(m.why)}</p>`).join("") : ""}${target ? (() => { const why = wantedLookup(game!, u)(target); return why ? `<p class="wanted-note">⚠ Wanted here: ${esc(why)}. Its ports will try to arrest us.</p>` : ""; })() : ""}${plot}${stops}`;
     side.innerHTML = `
       <h2>Astrogation</h2>
       ${atStation("astrogation")}
@@ -1408,7 +1408,7 @@ The Engineer (j-drive) check is at DM-4: ${Math.round(jumpChance(j.dms) * 100)}%
     });
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
-  const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(game!), marks: () => missionWorlds(game!), corsairs: () => game!.ship.corsairs ?? [] });
+  const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(game!), marks: () => missionWorlds(game!), corsairs: () => game!.ship.corsairs ?? [], wanted: () => wantedLookup(game!, u) });
   // Opened afresh with a plot made or under way, the system it was plotted for; redrawn in place,
   // the destination chosen before the redraw (if the ship has not moved off since).
   const plotNow = (game!.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot ?? game!.ship.plot;

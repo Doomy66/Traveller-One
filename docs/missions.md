@@ -153,9 +153,15 @@ counter-espionage.
 - **Agreed** for a crippled ship:
   - Her damage: 1D faults, with Severity 1D-2 (at least 1), on the m-drive, power plant, j-drive, sensors and
     hull, rolled when found, worked as our own faults are (upkeep.ts). Any fault on a 6 is **destroyed**: it
-    must be replaced (CRB p159), which only a yard can do.
+    must be replaced (CRB p159), which only a yard can do. Not the hull (the user's pick 2a, 13 December 2026): a
+    ship whose hull is destroyed is gone, so a 6 there is Severity 4, and saves with one are read that way.
   - A destroyed m-drive or power plant means **she can't be moved**. Then the crew are taken off, the cargo
-    carried off if there is room, and her position reported: the lesser success for an owner or insurer.
+    carried off if there is room, and her position reported: the lesser success for an owner or insurer. So does
+    a destroyed jump drive with home a jump away.
+  - **Abandoned, she is a derelict** (the user's pick 1a, 13 December 2026; missionplay.ts neverMoved, wreckOf):
+    once she can never be moved and all her crew are off, Salvage her is offered as for a wreck. "Universal law
+    in space permits salvage" of a derelict (CRB p156); the Salvage table at DM-1 for each destroyed system, at
+    most -6. While she can still be repaired and brought in, she isn't offered.
   - Our spares run short: the repair can't be finished until more are brought, from the nearest starport.
   - **Her crew**: they can stay aboard her once she is fit to move, and help the prize crew. Taken off, they need
     staterooms, low berths, or the hold as basic passengers (two tons each, CRB p158), as captives do.

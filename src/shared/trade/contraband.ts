@@ -668,7 +668,8 @@ export function serve(g: GameState, choice: number): GameState {
   const line = (text: string) => logged(g, text);
   switch (s.k) {
     case "dismissed":
-      return { ...base, ship: { ...ship, log: line(`${c.where}'s court dismissed the case against us. What was seized stays seized.`) } };
+      // A piracy case seizes nothing (piracyCourt), so only a smuggling case has anything to keep.
+      return { ...base, ship: { ...ship, log: line(`${c.where}'s court dismissed the case against us.${piracy ? "" : " What was seized stays seized."}`) } };
     case "fine":
       return { ...base, ship: { ...ship, credits: ship.credits - s.cr, log: line(`${c.where}'s court fined us Cr${s.cr.toLocaleString()} for ${crime}.`) } };
     case "exile": {

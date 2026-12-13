@@ -27,6 +27,8 @@ export interface StarMapOptions {
   marks?: () => readonly { at: string }[];
   /** The corsair bases the ship has found (corsair.ts): a violet diamond after the starport letter. */
   corsairs?: () => readonly { at: string }[];
+  /** Why the ship is wanted at a world (law.ts wantedLookup), or null: a red warning sign bottom right. */
+  wanted?: () => (w: World) => string | null;
 }
 
 export interface StarMap {
@@ -209,6 +211,8 @@ function heldBy(u: Universe, onScreen: readonly World[]): string {
 const BASE_INK = { naval: BASE_MARK.naval.ink, scout: BASE_MARK.scout.ink } as const;
 /** A found corsair base's: the violet diamond the Planet map marks it with (planetview.ts). */
 const CORSAIR_INK = BASE_MARK.corsair.ink;
+/** A Warning out on us there (law.ts): a red warning sign, bottom right. */
+const WANTED_INK = "#ff5a4a";
 
 function mapKey(): HTMLElement {
   const KEY = "traveller1.starmapKey";
@@ -230,6 +234,7 @@ function mapKey(): HTMLElement {
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="9" r="2" fill="#fff1c8"/><text x="1" y="8" font-size="9" fill="${BASE_INK.naval}">★</text></svg>`, "Star, top left: naval base")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="12" cy="7" r="2" fill="#fff1c8"/><text x="1" y="15" font-size="8" fill="${BASE_INK.scout}">▲</text></svg>`, "Triangle, bottom left: scout base")}
         ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><text x="10" y="12" font-size="11" text-anchor="middle" fill="${CORSAIR_INK}">◆</text></svg>`, "Violet diamond after the starport letter: a corsair base we found")}
+        ${row(`<svg width="20" height="16" viewBox="0 0 20 16" aria-hidden="true"><circle cx="7" cy="6" r="2" fill="#fff1c8"/><text x="14" y="15" font-size="9" text-anchor="middle" fill="${WANTED_INK}">⚠</text></svg>`, "Warning sign, bottom right: a Warning out on us there, or wanted there by extradition")}
         ${row(swatch("ring", "rgba(255,190,80,0.9)"), "Amber zone")}
         ${row(swatch("ring", "rgba(255,80,80,0.95)"), "Red zone")}
         ${row(swatch("dash", "rgba(95,212,255,0.8)"), "Your jump range")}
@@ -478,6 +483,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     // Systems.
     const labels = scale > 22;
     const corsairs = new Set((opts.corsairs?.() ?? []).map((b) => b.at));
+    const wanted = opts.wanted?.() ?? null;
     for (const world of u.worlds) {
       const [x, y] = screenOf(world);
       if (x < -60 || y < -60 || x > w + 60 || y > h + 60) continue;
@@ -516,6 +522,16 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
           c.fillText(b.kind === "naval" ? "★" : "▲", x - size * 2.5, b.kind === "naval" ? y - size * 2.1 : y + size * 2.1);
         }
         c.globalAlpha = 1;
+        c.textBaseline = "alphabetic";
+      }
+      // A Warning out on us there, or wanted there by extradition (the user's, 13 December 2026): bottom right.
+      if (wanted?.(world)) {
+        const fs = Math.max(9, Math.min(16, size * 2.8));
+        c.font = `${fs}px Segoe UI Symbol, Segoe UI, sans-serif`;
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillStyle = WANTED_INK;
+        c.fillText("⚠", x + size * 2.5, y + size * 2.1);
         c.textBaseline = "alphabetic";
       }
       if (labels || near) {
@@ -599,7 +615,8 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       // In the Political view, who holds it too.
       const holder = u.allegianceNames.get(s.allegiance) ?? (s.allegiance && !s.allegiance.startsWith("Na") ? s.allegiance : "Non-aligned");
       // And its bases by name: "Regina · Naval Base, Scout Base".
-      const named = [...basesAt(s).map((b) => b.title), ...((opts.corsairs?.() ?? []).some((b) => b.at === s.at) ? ["a corsair base (found)"] : [])].join(", ");
+      const why = opts.wanted?.()(s);
+      const named = [...basesAt(s).map((b) => b.title), ...((opts.corsairs?.() ?? []).some((b) => b.at === s.at) ? ["a corsair base (found)"] : []), ...(why ? [why] : [])].join(", ");
       const text = (view === "political" ? `${s.name} (${holder})` : s.name) + (named ? ` · ${named}` : "");
       ctx.fillStyle = "#ffffff";
       ctx.fillText(text, x, y - 14);

@@ -92,7 +92,7 @@ The star map should look better than The Traveller Map. The hex grid may not be 
 
 Underneath, hexes still decide jump distance, routes and travel time. The map can show jump range as a radius around the ship instead of a ring of hexes.
 
-Three views colour the systems: Star type (spectral class), Population (one orange ramp, dark for few people to pale for billions) and Trade (the first of Industrial, Agricultural, Rich, High population, Non-industrial, Poor that applies; the six colours pass the colour-blind checks). In the Population and Trade views the territory wash is fainter. Starport class shows as dot size and as a coloured letter after the name. A key in the corner explains the current view and folds away.
+Three views colour the systems: Star type (spectral class), Population (one orange ramp, dark for few people to pale for billions) and Trade (the first of Industrial, Agricultural, Rich, High population, Non-industrial, Poor that applies; the six colours pass the colour-blind checks). In the Population and Trade views the territory wash is fainter. Starport class shows as dot size and as a coloured letter after the name. A key in the corner explains the current view and folds away. A red warning sign at a system's bottom right (the user's, 13 December 2026; law.ts wantedLookup) marks where the ship is wanted: a Warning out from the world's authority, or another's reaching it by extradition (extraditionAt). Hovering or picking the system says whose and until when.
 
 ## Art sources
 

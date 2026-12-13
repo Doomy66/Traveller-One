@@ -153,15 +153,19 @@ export function sweepBlock(g: GameState, p: Patron, inArea: boolean): string | n
   return null;
 }
 
-/** Her damage, rolled when a crippled ship is found: 1D faults, Severity 1D-2 (at least 1), destroyed on a 6. */
+/**
+ * Her damage, rolled when a crippled ship is found: 1D faults, Severity 1D-2 (at least 1), destroyed on a 6. Never
+ * the hull (the user's pick 2a, 13 December 2026): a ship whose hull is destroyed is gone, so a 6 there is Severity 4.
+ */
 function faultsOf(id: string): HerFault[] {
   const d = dice(id, "her faults"), n = d.d6(), out: HerFault[] = [];
   const kinds: HerFault["kind"][] = ["mdrive", "power", "jdrive", "sensors", "hull"];
   for (let i = 0; i < n; i++) {
     const kind = kinds[Math.floor(d.random() * kinds.length)]!, die = d.d6();
     const had = out.find((f) => f.kind === kind);
-    if (had) { had.severity = Math.max(had.severity, Math.max(1, die - 2)); if (die === 6) had.destroyed = true; continue; }
-    out.push({ id: `${id}|${kind}`, kind, severity: Math.max(1, die - 2), ...(die === 6 ? { destroyed: true } : {}) });
+    const gone = die === 6 && kind !== "hull";
+    if (had) { had.severity = Math.max(had.severity, Math.max(1, die - 2)); if (gone) had.destroyed = true; continue; }
+    out.push({ id: `${id}|${kind}`, kind, severity: Math.max(1, die - 2), ...(gone ? { destroyed: true } : {}) });
   }
   return out;
 }
@@ -224,7 +228,7 @@ export function startSweep(g: GameState, crew: readonly CrewMember[], id: string
     } else lines.push(`Found her: the ${s.kind} ${s.name}, ${r.find === "bait" ? "running a distress beacon" : dead ? "a dead wreck, her crew lost" : r.find === "frozen" ? "crippled, her crew frozen in the low berths" : "crippled, her crew alive"}.`);
     // A wreck is salvaged from Sensors, alongside her (wreckOf, salvageHer; the user's, 12 December 2026: the Piloting
     // pop-up's salvage and the mission's own buttons were two stories of one ship).
-    const wreck = wreckOf(id, r);
+    const wreck = wreckOf(id, r, p.at);
     if (wreck) lines.push(`She is ${wreck.hurt}: salvage her from Sensors, once alongside.`);
   }
   const hud = lines.join(" ");
@@ -319,6 +323,7 @@ export function fitToMove(r: Rescue, homeAt: string): string | null {
   if (f.some((x) => x.destroyed && (x.kind === "mdrive" || x.kind === "power"))) return "Her drive or power plant is destroyed: she can't be moved";
   const stuck = f.filter((x) => x.kind === "mdrive" || x.kind === "power").map((x) => `her ${HER_FAULT[x.kind]}`);
   if (stuck.length) return `Repair ${stuck.join(" and ")} first (Engineering)`;
+  if (homeAt !== r.at && f.some((x) => x.kind === "jdrive" && x.destroyed)) return "Her jump drive is destroyed and home is a jump away: she can't be moved";
   if (homeAt !== r.at && f.some((x) => x.kind === "jdrive")) return "Home is a jump away: repair her jump drive first (Engineering)";
   return null;
 }
@@ -374,11 +379,32 @@ function captivesAboard(g0: GameState, crew: readonly CrewMember[], p: Patron, n
   return withHud({ ...g, ship: { ...g.ship, passengers: [...(g.ship.passengers ?? []), ...groups], log: logged(g, line) } }, [line]);
 }
 
-/** A found lost ship that is a wreck to salvage (dead, or stripped by a pirate), her damage: null if she isn't one. */
-export function wreckOf(id: string, r: Rescue): { dm: number; hurt: string } | null {
-  if (!r.found || r.find === "bait" || !(r.found.dead || r.stripped) || (r.stripped && r.rival?.kind !== "pirate")) return null;
-  const h = damaged(`${id}|wreck`, r.stripped ? 1 : 0);
-  return { dm: h.dm, hurt: h.text };
+/**
+ * Why she can never be moved, or null: a destroyed drive or power plant, or a destroyed jump drive with home a jump
+ * away. Only a shipyard replaces a destroyed part (repairHer).
+ */
+export function neverMoved(r: Rescue, homeAt: string): string | null {
+  const gone = (r.faults ?? []).filter((x) => x.destroyed && (x.kind === "mdrive" || x.kind === "power" || (x.kind === "jdrive" && homeAt !== r.at)));
+  return gone.length ? `her ${gone.map((x) => HER_FAULT[x.kind]).join(" and ")} destroyed` : null;
+}
+
+/**
+ * A found lost ship that is a wreck to salvage, her damage: null if she isn't one. Dead, or stripped by a pirate; or
+ * crippled past moving with her crew all taken off (the user's pick 1a, 13 December 2026): abandoned, she is a
+ * derelict, which "universal law in space permits" to be salvaged (CRB p156), at DM-1 for each destroyed system (at
+ * most -6). `homeAt`: where the patron wants her brought, for whether a destroyed jump drive strands her.
+ */
+export function wreckOf(id: string, r: Rescue, homeAt: string): { dm: number; hurt: string } | null {
+  if (!r.found || r.find === "bait") return null;
+  if (r.found.dead || r.stripped) {
+    if (r.stripped && r.rival?.kind !== "pirate") return null;
+    const h = damaged(`${id}|wreck`, r.stripped ? 1 : 0);
+    return { dm: h.dm, hurt: h.text };
+  }
+  const stuck = neverMoved(r, homeAt);
+  if (!stuck || r.crewed || (r.crewOff ?? 0) < r.ship.crew) return null;
+  const dm = -Math.min(6, (r.faults ?? []).filter((x) => x.destroyed).length);
+  return { dm, hurt: `abandoned, ${stuck} (DM${dm} on the Salvage table: a Hazard on 2D ${3 - dm} or less)` };
 }
 
 /**
@@ -387,7 +413,7 @@ export function wreckOf(id: string, r: Rescue): { dm: number; hurt: string } | n
  * cargo, and a Hazard doesn't lose it); a 12 is a claim, paid at the starport. The caller checks we're alongside.
  */
 export function salvageHer(g: GameState, id: string): { g: GameState; text: string; hours: number } {
-  const p = (g.ship.patrons ?? []).find((x) => x.id === id), r = p?.mission.rescue, w = r ? wreckOf(id, r) : null;
+  const p = (g.ship.patrons ?? []).find((x) => x.id === id), r = p?.mission.rescue, w = p && r ? wreckOf(id, r, p.at) : null;
   if (!p || !r || !w || r.salvaged) return { g, text: "", hours: 0 };
   const st = kindStats(r.ship.kind), held = r.ship.cargo.reduce((t, c) => t + c.tons, 0);
   // Its own dice (`|salvage`): a wreck salvaged by the old Piloting pop-up rolled on `|wreck`, and isn't marked salvaged.

@@ -18,7 +18,7 @@ import { inspectionBlock } from "../shared/game";
 import { dayOf } from "../shared/universe";
 import { missionText, crimeOf, type Patron } from "../shared/patrons";
 import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
-import { goalsOf, handInOf, missionComplete, reportHere, reportLate, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
+import { goalsOf, handInOf, missionComplete, reportHere, reportLate, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
 import { powerName, prizeCrewFrom } from "../shared/marque";
 import type { CrewMember } from "../shared/crew";
 import { basesAt, BASE_MARK, type Station } from "../shared/bases";
@@ -197,7 +197,7 @@ export function missionViews(c: MissionContext) {
     if (!f.dead && r.find !== "bait" && r.crewOff === undefined && !r.stripped) btns.push(`<button type="button" class="small" data-takecrew="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her crew aboard (${s.crew})</button>`);
     if (s.cargo.length && !r.cargoOff) btns.push(`<button type="button" class="small" data-takecargo="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her cargo (${s.cargo.reduce((t, x) => t + x.tons, 0)} t)</button>`);
     // A wreck: salvaged once, alongside her (missionplay.ts salvageHer; the user's, 12 December 2026).
-    const wreck = wreckOf(p.id, r);
+    const wreck = wreckOf(p.id, r, p.at);
     if (wreck && !r.salvaged) btns.push(`<button type="button" class="small" data-salvageher="${esc(p.id)}" ${off ? "disabled " : ""}title="${esc(off ?? `She is ${wreck.hurt}`)}">Salvage her</button>`);
     if (!r.crewed && !f.dead && !r.stripped && r.find !== "bait") {
       const why = off ?? fitToMove(r, p.at) ?? (prizeCrewFrom(c.crew) ? null : "Too few crew aboard to spare a prize crew of two");
@@ -207,6 +207,9 @@ export function missionViews(c: MissionContext) {
     // Too far off: the intercept that brings us beside her, right here (the user's, 9 December 2026).
     if (off && btns.length) out.push(`<p class="m">${esc(off)}.${off.startsWith(TOO_FAR) ? ` <button type="button" class="small" data-herintercept="${esc(p.id)}">Intercept her</button>` : ""}</p>`);
     if (r.crewOff !== undefined) out.push(`<p class="m">${r.crewOff} of her crew taken aboard.</p>`);
+    // Crippled past moving (missionplay.ts neverMoved): once her crew are all off she is abandoned, a derelict to salvage.
+    const stuck = !f.dead && !r.stripped && r.find !== "bait" ? neverMoved(r, p.at) : null;
+    if (stuck && !wreck) out.push(`<p class="m">She can never be moved (${esc(stuck)}): take all her crew off and she is abandoned, a derelict to salvage.</p>`);
     // A dead wreck: nobody to take off. Say so, and what's still to be had (the user's, 4 December 2026).
     if (f.dead && !r.crewed) out.push(`<p class="m">Nobody to take off: her crew are lost. ${p.mission.goals?.some((x) => x.id === "found") ? `Report her position to ${esc(p.who)} at ${esc(p.where)} for the finding.` : ""}</p>`);
     if (r.crewed) out.push(`<p class="m">${esc(r.crewed.join(" and "))} aboard her, bringing her in to ${esc(p.where)}.</p>`);

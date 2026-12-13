@@ -159,6 +159,8 @@ td.num { text-align: right; font-family: Consolas, monospace; }
 .panel-body h3.top, .side h3.top { margin-top: 0; }
 /* Comms' Contacts: looking for a contact above, the black market and contraband aboard below, each scrolling on its own. */
 .mission-note { color: #ffa040; margin: 4px 0; }
+/* A Warning out on us at the destination (law.ts wantedLookup): the star map's red warning sign. */
+.wanted-note { color: #ff5a4a; margin: 4px 0; }
 h3.mission-head { color: #ffa040; }
 /* Contacts' missions and offers (missionplay.ts): a row picked shows in full in the side panel. */
 .mission { margin: 0 0 6px; padding: 6px 8px; border-radius: 4px; cursor: pointer; border-left: 2px solid transparent; }

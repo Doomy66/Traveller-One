@@ -712,6 +712,16 @@ export function readGame(): GameState | null {
       ship.regulars = regs;
       ship.navalRegulars = true;
     }
+    // A lost ship's hull rolled destroyed (missionplay.ts faultsOf, before the user's pick 2a of 13 December 2026): a
+    // ship whose hull is destroyed is gone, so it is Severity 4 now, mended as any other.
+    if (ship.patrons?.some((p) => p.mission.rescue?.faults?.some((f) => f.kind === "hull" && f.destroyed))) {
+      ship.patrons = ship.patrons.map((p) => {
+        const r = p.mission.rescue;
+        if (!r?.faults?.some((f) => f.kind === "hull" && f.destroyed)) return p;
+        const faults = r.faults.map((f) => { if (f.kind !== "hull" || !f.destroyed) return f; const { destroyed: _d, ...rest } = f; return { ...rest, severity: 4 }; });
+        return { ...p, mission: { ...p.mission, rescue: { ...r, faults } } };
+      });
+    }
     // Saves from before locations had only "orbit" or "jumpPoint".
     if (!held.loc) ship.loc = held.place === "jumpPoint" ? { mode: "clear", body: "main" } : { mode: "orbit", body: "main" };
     delete (ship as { place?: string }).place;

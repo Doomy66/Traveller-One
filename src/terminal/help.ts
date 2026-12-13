@@ -113,7 +113,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       <p>Astrogation shows the sector. Click a system, or find one by name, and the course appears: the fewest jumps
       the drive and the fuel allow, refuelling on the way where it can. Each stop opens to show its world and what fuel
       there is. The buttons at the top right colour the map by star, population, trade or Law Level; Political colours
-      each system by who holds it.</p>
+      each system by who holds it. A red ⚠ at a system's bottom right means its ports will try to arrest us: a Warning
+      out on us from whoever holds it, or another world's extradition request reaching it. Hover the system, or pick
+      it, for whose and until when.</p>
       <ol>
         <li>Pick where to arrive under "Arrive at": the main world, a moon or a gas giant. "Fuel there" says what that
         body has, and where else in the system there is fuel.</li>
@@ -298,7 +300,10 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         keeping station on her after an intercept (no need to close in); further off, her panel offers Intercept her.
         Her crew can be taken aboard (staterooms, low berths, then the hold), her cargo taken off, her damage repaired
         from Engineering, and a prize crew of two put aboard to bring her in once she can move: her cargo comes in with
-        her, so with a small hold that's the way to bring it all. Found a wreck, she can be salvaged once (see Salvage):
+        her, so with a small hold that's the way to bring it all. A destroyed drive or power plant, or a destroyed jump
+        drive with home a jump away, means she can never be moved: once all her crew are off she's abandoned, a
+        derelict, and can be salvaged like a wreck, at DM−1 on the Salvage table for each destroyed system. Found a
+        wreck, she can be salvaged once (see Salvage):
         what the patron said she carried is taken with Take her cargo and isn't lost to a Hazard. Her crew live 2D+7
         days from when she was lost.</li>
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her

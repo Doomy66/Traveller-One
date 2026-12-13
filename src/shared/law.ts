@@ -243,6 +243,23 @@ export const advisoryDM = (g: GameState, w: World) => Math.min(4, (lawNow(g, aut
 /** A Warning naming the ship from the authority at a world, if one is out. */
 export const warningOf = (g: GameState, w: World) => lawNow(g, authorityOf(w)).warning;
 
+/**
+ * Where the ship is wanted (the user's, 13 December 2026, for the star map's mark): a lookup from a world to why, or
+ * null. A Warning out from the world's own authority, or another's Warning reaching it by extradition (extraditionAt).
+ * The live Warnings are found once, so the map can ask of every world it draws.
+ */
+export function wantedLookup(g: GameState, u: Universe): (w: World) => string | null {
+  const ids = Object.keys(g.ship.laws ?? {}).filter((id) => lawNow(g, id).warning);
+  if (!ids.length) return () => null;
+  const extradite = ids.some((id) => lawNow(g, id).wanted);
+  return (w) => {
+    const a = authorityOf(w, u), l = ids.includes(a.id) ? lawNow(g, a.id).warning : undefined;
+    if (l) return `a Warning out on us from ${a.name}, until ${l.until}`;
+    const x = extradite ? extraditionAt(g, w, u) : null;
+    return x ? `wanted by ${x.from.name} (extradition), until ${x.warning.until}` : null;
+  };
+}
+
 /** A starport's DM on the Response table (p70). */
 export function portDM(cls: string): number {
   return ({ A: 6, B: 4, C: 2, D: 0, E: -2, X: -4 } as Record<string, number>)[cls] ?? 0;
