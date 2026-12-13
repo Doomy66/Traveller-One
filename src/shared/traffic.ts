@@ -381,9 +381,12 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   const tg = g.ship.target;
   if (tg && tg.at === w.at) {
     const mine = out.filter((c) => c.id !== tg.id);
-    // A mission's ship keeps her mission (the traffic's own contact had it).
-    const job = out.find((c) => c.id === tg.id)?.job ?? (g.ship.patrons ?? []).find((p) => tg.id.startsWith(`m|${p.id}|`))?.id;
-    if (!isGone(g, tg.id) && trackState(tg.track, hours)) mine.push({ ...targetContact(tg, hours), ...(job ? { job } : {}) });
+    // A mission's ship keeps her mission (the traffic's own contact had it), and a find on the sensors stays a find: a
+    // prize targeted to intercept her lost her prize's actions and could be fired on (the user's, 13 December 2026).
+    const was = out.find((c) => c.id === tg.id);
+    const job = was?.job ?? (g.ship.patrons ?? []).find((p) => tg.id.startsWith(`m|${p.id}|`))?.id;
+    const derelict = was?.derelict ?? (tg.id.startsWith("d|") ? tg.id.slice(2) : undefined);
+    if (!isGone(g, tg.id) && trackState(tg.track, hours)) mine.push({ ...targetContact(tg, hours), ...(job ? { job } : {}), ...(derelict ? { derelict, mission: was?.mission ?? "adrift" } : {}) });
     return trueSize(mine);
   }
   return trueSize(out);

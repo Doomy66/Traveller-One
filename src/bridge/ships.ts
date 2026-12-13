@@ -139,7 +139,7 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
         continue;
       }
       // Drift along the heading, faster with the drive lit; wrap round after a while so they stay in view.
-      const speed = s.thrusting ? 6 : 0.8, run = ((t + s.phase * 30) * speed) % 1500 - 750;
+      const speed = s.thrusting ? 12 : 1.6, run = ((t + s.phase * 30) * speed) % 1500 - 750;
       // Where it is in space, then turned round the ship by however far the ship has turned.
       const x = s.base.x + Math.sin(s.heading) * run, z = s.base.z + Math.cos(s.heading) * run;
       const c = Math.cos(angle), sn = Math.sin(angle);
