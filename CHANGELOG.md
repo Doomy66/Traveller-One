@@ -1,5 +1,76 @@
 # Changelog
 
+## 1.9.0, 2026-12-13
+
+### Ships
+
+- **Our own Traveller ships in space**: every kind of traffic, and every
+  ship that fights us, has a model of its own, shaped from the class's
+  published art or deck plans. Most are greys with darker bellies and a
+  stripe by trade. The Quaternius stand-ins are gone, except for a few
+  combat-training designs with no model.
+- **Ships running dark wear their real hulls**: an unidentified ship
+  looks like the ship she really is, the one a fight with her would find.
+- **The Swan and the Gremlin overhauled**: both have new equipment, new
+  floor plans and new models. The Swan now has crystaliron 2 and four
+  double turrets. She holds her own against a Corsair and is even with
+  the FOO3. Her bridge is held out over the cargo door on a neck that
+  sweeps into curved wings. The Gremlin, with her fusion barbette, is cut
+  in flat planes, with square-fronted wings that curve in to the drive.
+- **New traffic**: the Swan trades as a merchant. Mining ships come only
+  where there is a belt, as a Seeker, Rockhound or Lodestar, and a third
+  of them run ore to the main world. A yacht is now and then the 50-ton
+  Roam Pod, and some ships running dark are the FOO3.
+- **The Gremlin hires out to the law**: she's too strong for a pirate,
+  so she's one of the law's rarer heavy ships.
+- **Ships to turn and zoom**: Admin's Accounts and Engineering show our
+  ship. The shipyard shows the ship picked, a used one or a design to
+  build. Drag to turn her, the wheel to zoom, and double-click to go
+  back to the first view.
+
+### Crew
+
+- **Crew as Char-Gen characters**: save one crew member, or the whole
+  crew beside a saved game, as Char-Gen characters. Edit in Char-Gen
+  opens one in Char-Gen, and each save there comes straight back aboard.
+- **Ageing by the terms aboard**: every four years aboard is a term, as
+  in character creation: a skill roll, an advancement roll and, from the
+  fourth term of their life, the Ageing table. Anagathics spare the roll.
+  Each term pays a pension.
+- **Mustering-out cash**: a fifth of each pay day goes into each crew
+  member's own cash.
+- **Crew move in their chairs**: hands on the console when the station is
+  busy and in the lap when it isn't. Idle crew look round and cross their
+  ankles. In a talk, the head turns first, then the chair.
+
+### Salvage and missions
+
+- **Salvage from Sensors**: derelicts, junk, pods, stations and wrecks
+  show on the sensors, and are salvaged alongside on the Core p156 table.
+  A repairable ship can be crewed home and sold, or claimed. A ship beaten
+  in a fight stays where the fight ended, to salvage, take, loot or let
+  go. The results stay on screen and go on the HUD.
+- **Rival searchers**: a rival on a search shows in purple. She can be
+  warned off or threatened, and a failed threat may make her open fire.
+- **Mission targets** coming into the system stop any fast-forward,
+  ping, and go on the HUD.
+
+### Bridge and views
+
+- **Worlds, sky and gas giants reshaded**: relief, glinting seas,
+  drifting cloud with shadows, and city lights on the night side. Gas
+  giants have flowing bands and storms, and two in five have rings, which
+  show from orbit. The sky is drawn for each system, nebulae and all.
+- **The skim has three levels of gas**: the Extreme Shallows at the
+  cloud tops, the Deep in gas all round, and the Shallows between.
+- **Quality eases itself** when the frame rate drops, and comes back
+  when it can. A setting turns this off.
+- **Wild landings hover down** clear of high ground, and lift off
+  straight up.
+- **Bridge consoles and chairs** have rounded edges.
+- **Piloting's map** zooms for a new course or on arrival, and otherwise
+  stays where you left it. A finished Wait until goes back to real time.
+
 ## 1.8.0, 2026-12-11
 
 ### Ship
