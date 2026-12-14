@@ -6437,7 +6437,8 @@ const landingHurt = () => {
   const h = game?.ship.hurt;
   if (!game || !h) return;
   const roll = (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0);
-  const hits = crew.filter((m) => !m.dead).map((m) => ({ name: m.name, dmg: roll(h.dice) }));
+  // Those aboard: not a prize crew sailing another ship (playtest, 14 December 2026: hurt in our landing on Iron).
+  const hits = crew.filter((m) => !m.dead && !m.away).map((m) => ({ name: m.name, dmg: roll(h.dice) }));
   const w = applyWounds(crew, hits, game.date, h.how);
   let after = estateOfTheDead(game, newlyDead(crew, w.crew), mortgageState(game).paidOff);
   const fa = firstAid(w.crew, hits, after.date, roll);

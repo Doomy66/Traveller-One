@@ -148,7 +148,8 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly { name: str
   if (!waiting.length) return { crew: out, lines };
   // Those who can give it, best first, each free from `free` rounds in.
   const way = { skill: "Medic", stats: ["EDU"] } as const;
-  const medics = out.filter((m) => !unconscious(m) && !m.refusing && !m.dead).map((m) => ({ name: m.name, free: 0, dm: handOf(m, way).dm }));
+  // Those aboard: not a prize crew away on another ship.
+  const medics = out.filter((m) => !unconscious(m) && !m.refusing && !m.dead && !m.away).map((m) => ({ name: m.name, free: 0, dm: handOf(m, way).dm }));
   const order = () => medics.sort((a, b) => a.free - b.free || b.dm - a.dm);
   while (waiting.length) {
     order();

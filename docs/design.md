@@ -498,6 +498,15 @@ At an asteroid belt, Sensors has a Belt tab (prospectview.ts, prospect.ts), ther
 
 ## To do
 
+- A Claude skill to pilot the release (the user's, 2026-12-14; choices 1b, 2b, 3b). (1b) Started with `--pilot`, the
+  release opens a local debugging port (127.0.0.1 only; electron/main.cjs). The skill drives the game through it: it
+  reads the page text and clicks buttons, the way the playtests work in the dev pane. It must find the terminal either
+  as its own window or in the bridge's overlay iframe (`overlay-frame`), and must not use the dev-only hooks (`__game`,
+  `__pickBody`). (2b) A playbook from the trading, mining and adventure playtests, plus a Node script (no packages; Node
+  22+ has WebSocket) with commands such as launch, read a station, list buttons, click, the log, and wait for the clock.
+  (3b) Shipped with the game for players (electron-builder extraResources), with a note on installing it in
+  ~/.claude/skills.
+- Refits for every fitting a rule reads (the user's, 2026-12-14): Engineering's Refits should offer any feature the game's checks and roles use, not only what it offers now. Among them: the densitometer and mineral detection suite (prospecting's scan DMs), concealed compartments (searches), an armoury (boarding: DM+1 to attack and defend against a ship without one, combat/engine.ts), a breaching tube (boarding), a medical bay (injury and the medic's work), a brig (prisoners), and any others found that change a role's or a rule's numbers. Check which are already offered (refit.ts) and add the rest at High Guard's tonnage and cost.
 - Overwrite a cached sector with a PlanetHex file (2026-11-22): in the whole galaxy, each sector is kept as fetched from travellermap.com, so notes and worked-up worlds saved in PlanetHex don't reach it. A way to put the player's own .sector file in place of the kept one (matched by its sector) is wanted. Waiting for the user to describe how.
 - Other races suited to where the ship is (2026-11-22): with the whole galaxy the ship can reach Vargr, Aslan and Zhodani space, but the applicants, crews and traffic are still the Spinward Marches' mix. Waiting for the user to describe how it should work.
 - Land anywhere on a world, with landing and lift-off sequences drawn from its terrain (2026-11-23). The first part is built (see the end of this file): a spot marked on the Planet map, the check by its terrain, the ground there. Still ideas, not yet agreed: partial and unstreamlined hulls in air, the law, re-entry without a drive (a crash on a bad landing is now the Companion's Wilderness Landing table). The ideas as first written:

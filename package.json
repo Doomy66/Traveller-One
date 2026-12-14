@@ -41,6 +41,12 @@
       "package.json",
       "LICENSE.md"
     ],
+    "extraResources": [
+      {
+        "from": "skill/travellerone-pilot",
+        "to": "skill/travellerone-pilot"
+      }
+    ],
     "win": {
       "target": [
         "nsis",

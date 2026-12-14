@@ -26,6 +26,21 @@ app.on("second-instance", () => {
   bridge.focus();
 });
 
+// --pilot (or --pilot=<port>): Claude plays the game through the skill shipped beside it (skill/travellerone-pilot,
+// docs/design.md "A Claude skill to pilot the release"). It opens Chromium's remote debugging port, by default 9333,
+// on this machine only: the skill reads the pages and clicks their buttons through it, as a player would. The port has
+// no password, so anything running on this computer can drive the game while it is open; without the flag nothing is
+// opened. Given to a second copy, it does nothing: that copy exits, and the one already running has no port.
+{
+  const arg = process.argv.find((a) => a === "--pilot" || a.startsWith("--pilot="));
+  if (arg) {
+    const asked = Number(arg.slice("--pilot=".length));
+    const port = Number.isInteger(asked) && asked >= 1024 && asked <= 65535 ? asked : 9333;
+    app.commandLine.appendSwitch("remote-debugging-port", String(port));
+    app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
+  }
+}
+
 // Laptops with an NVIDIA GPU and an Intel iGPU otherwise often render on the iGPU.
 app.commandLine.appendSwitch("force_high_performance_gpu");
 
