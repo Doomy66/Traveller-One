@@ -67,6 +67,16 @@ export function hurtPhys(phys: Readonly<Record<Phys, number>>, dmg: number): Rec
 export const physDown = (c: Readonly<Record<Phys, number>>): "dead" | "out" | null =>
   c.STR <= 0 && c.DEX <= 0 && c.END <= 0 ? "dead" : c.STR <= 0 || c.DEX <= 0 ? "out" : null;
 
+/**
+ * Dead (crew.ts dead): kept on the roster until replaced, every point of STR, DEX and END gone (so nothing counts them
+ * as able), off their console, on no pay.
+ */
+export function markDead(m: CrewMember, date: string): CrewMember {
+  const p = physOf(m);
+  const { seat: _s, ...rest } = withWounds(m, { STR: p.STR, DEX: p.DEX, END: p.END }, m.wounds?.since ?? date);
+  return { ...rest, dead: date, salary: 0 };
+}
+
 /** Damage to one person: END first, then the higher of STR and DEX, then the other. Returns them, and whether they died. */
 export function wound(m: CrewMember, dmg: number, date: string): { m: CrewMember; dead: boolean } {
   const cur = hurtPhys(currentPhys(m), dmg);
@@ -76,19 +86,20 @@ export function wound(m: CrewMember, dmg: number, date: string): { m: CrewMember
 }
 
 /**
- * A fight's wounds landed on the crew: each hit on a named person. The dead leave the crew. If that would be all
- * of them, the last to fall survives on a point of END, unconscious. Returns the crew and lines for the log.
+ * A fight's wounds landed on the crew: each hit on a named person. The dead stay aboard, marked dead (markDead), until
+ * replaced. If that would be all of them, the last to fall survives on a point of END, unconscious. Returns the crew
+ * and lines for the log.
  */
 export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, how = "in the fight"): { crew: CrewMember[]; lines: string[] } {
   let out = [...crew];
   const lines: string[] = [];
   for (const h of hits) {
     const i = out.findIndex((m) => m.name === h.name);
-    if (i < 0 || h.dmg <= 0) continue;
+    if (i < 0 || h.dmg <= 0 || out[i]!.dead) continue;
     const r = wound(out[i]!, h.dmg, date);
-    if (r.dead && out.length > 1) {
+    if (r.dead && out.filter((m) => !m.dead).length > 1) {
       lines.push(`${h.name} (${out[i]!.postName || "crew"}) was killed ${how}.`);
-      out = out.filter((_, k) => k !== i);
+      out[i] = markDead(out[i]!, date);
       continue;
     }
     if (r.dead) {
@@ -130,13 +141,14 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly { name: str
   const lost = (m: CrewMember) => (m.wounds ? m.wounds.STR + m.wounds.DEX + m.wounds.END : 0);
   const member = (name: string) => out.find((m) => m.name === name);
   // The wounded, worst first; each can be started on from `from` (the end of a failed attempt).
-  const waiting = [...taken.keys()].filter((n) => member(n)?.wounds)
+  // Not the dead: there's no first aid for them.
+  const waiting = [...taken.keys()].filter((n) => member(n)?.wounds && !member(n)?.dead)
     .map((name, i) => ({ name, i, from: 0 }))
     .sort((a, b) => lost(member(b.name)!) - lost(member(a.name)!) || taken.get(b.name)! - taken.get(a.name)! || a.i - b.i);
   if (!waiting.length) return { crew: out, lines };
   // Those who can give it, best first, each free from `free` rounds in.
   const way = { skill: "Medic", stats: ["EDU"] } as const;
-  const medics = out.filter((m) => !unconscious(m) && !m.refusing).map((m) => ({ name: m.name, free: 0, dm: handOf(m, way).dm }));
+  const medics = out.filter((m) => !unconscious(m) && !m.refusing && !m.dead).map((m) => ({ name: m.name, free: 0, dm: handOf(m, way).dm }));
   const order = () => medics.sort((a, b) => a.free - b.free || b.dm - a.dm);
   while (waiting.length) {
     order();
@@ -195,7 +207,8 @@ export function healCrew(crew: readonly CrewMember[], date: string, dayOf: (d: s
   const lines: string[] = [];
   const to = dayOf(date);
   const healing = crew.map((m, i) => ({ m, i, from: m.wounds ? dayOf(m.wounds.since) : to, left: { STR: m.wounds?.STR ?? 0, DEX: m.wounds?.DEX ?? 0, END: m.wounds?.END ?? 0 }, phys: physOf(m) }))
-    .filter((h) => h.m.wounds && h.from < to);
+    // The dead don't heal.
+    .filter((h) => h.m.wounds && !h.m.dead && h.from < to);
   if (!healing.length) return null;
   const lost = (h: (typeof healing)[number]) => h.left.STR + h.left.DEX + h.left.END;
   for (let d = Math.min(...healing.map((h) => h.from)) + 1; d <= to; d++) {

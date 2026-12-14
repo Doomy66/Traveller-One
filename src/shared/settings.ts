@@ -43,6 +43,9 @@ export interface Settings {
   adaptiveQuality: boolean;
   /** Ask GitHub at start-up whether there is a later release, and say so on the HUD (electron/main.cjs). */
   checkUpdates: boolean;
+  /** Fast mode: no waiting at all. Every trip, jump, task and wait is over as soon as it starts (FAST_MS), and the
+   * landing, lift-off and skimming are not slowed to be watched. The clock still moves on by all of it. */
+  fastMode: boolean;
 }
 
 export const SETTINGS_KEY = "traveller1.settings";
@@ -51,7 +54,7 @@ const KEY = SETTINGS_KEY;
  * A new player's settings (the user's, 28 November 2026, for the first release): the bills paid as they fall due,
  * lenient courts, and medium graphics, safer on a graphics card nobody has tried it on (Q on the bridge changes it).
  */
-const DEFAULTS: Settings = { quality: "medium", terminal: "auto", jumpStyle: 1, autoPaySalaries: true, autoPayMaintenance: true, autoPayMortgage: true, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, fastManoeuvres: false, lenientSentences: true, hudRolls: true, adaptiveQuality: true, checkUpdates: true, bridge: "auto" };
+const DEFAULTS: Settings = { quality: "medium", terminal: "auto", jumpStyle: 1, autoPaySalaries: true, autoPayMaintenance: true, autoPayMortgage: true, poolShipShares: false, poolCredits: false, showAvatars: true, skipJump: true, fastManoeuvres: false, lenientSentences: true, hudRolls: true, adaptiveQuality: true, checkUpdates: true, bridge: "auto", fastMode: false };
 
 export function readSettings(): Settings {
   try {
@@ -69,3 +72,8 @@ export function writeSettings(s: Settings): void {
     // No storage: settings last only this session.
   }
 }
+
+/** How long anything takes in Fast mode, real ms: the trip watcher's tick (game.ts watchTrips), so it is over at the next. */
+export const FAST_MS = 200;
+/** A fast-forward's real ms: as given, or FAST_MS in Fast mode (the user's, 14 December 2026: "no waiting at all"). */
+export const paceMs = (ms: number): number => (readSettings().fastMode ? Math.min(ms, FAST_MS) : ms);

@@ -15,7 +15,7 @@ import type { World } from "./universe";
 import { addDays, addTask, type GameState } from "./game";
 import { dice } from "./trade/market";
 import { spanD, hoursText } from "./rules";
-import { bestHand, chance, handDMs, type Hand, type Way } from "./skills";
+import { bestHand, chance, handDMs, outCold, type Hand, type Way } from "./skills";
 import type { CrewMember } from "./crew";
 
 export const LOOKING_HAND = "Asking round for a hand";
@@ -35,7 +35,7 @@ export const populationDM = (w: World): number => {
 export const askingRound = (g: GameState): boolean => (g.ship.busy?.tasks ?? []).some((t) => t.label === LOOKING_HAND);
 
 /** Who can go asking: those aboard and not refusing duty. */
-const able = (crew: readonly CrewMember[]) => crew.filter((m) => !m.away && !m.refusing);
+const able = (crew: readonly CrewMember[]) => crew.filter((m) => !m.away && !m.refusing && !m.dead && !outCold(m));
 
 /** One crew member's search: their hand at it, their DM in all (with what makes it up) and their chance of finding anyone. */
 export function handSearchBy(w: World, m: CrewMember | undefined, crew: readonly CrewMember[] = m ? [m] : []): { hand: Hand; dm: number; dms: { label: string; dm: number }[]; chance: number } {

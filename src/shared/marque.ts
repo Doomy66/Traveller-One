@@ -32,7 +32,7 @@ import { dayOf, type Universe, type World } from "./universe";
 import { POWERS, authorityOf, warningOf, type Authority } from "./law";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
-import { bestHand } from "./skills";
+import { bestHand, outCold } from "./skills";
 import { spanD, hoursText } from "./rules";
 import { seatsFor } from "./looks";
 import { GOODS } from "./trade/tables";
@@ -229,7 +229,8 @@ export function voidMarque(g: GameState, why: string): GameState {
 
 /** Two crew for a prize: not at a bridge console, the least skilled at the posts first; null if too few would be left. */
 export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null {
-  const aboard = crew.filter((m) => !m.away);
+  // Not the dead (crew.ts dead), nor anyone out cold (skills.ts outCold): they can't sail her.
+  const aboard = crew.filter((m) => !m.away && !m.dead && !outCold(m));
   if (aboard.length - PRIZE_CREW < 2) return null;
   const seated = new Set(Object.values(seatsFor(aboard)).map((k) => aboard[k!]));
   // Those the ship can best spare: not at a console, holding no post it can't do without, the least skilled.

@@ -52,7 +52,7 @@ export interface SystemViewOptions {
 }
 
 /** The view kept between drawings of a map (SystemViewOptions.keep). */
-let kept: { key: string; view: { cx: number; cy: number; scale: number; angle: number; tilt: number } } | null = null;
+let kept: { key: string; view: { cx: number; cy: number; scale: number; angle: number; tilt: number }; body?: string } | null = null;
 /** A framing asked for the next drawing: the ship and where it is going (AU), both in view. */
 let frameNext: { x: number; y: number } | null = null;
 
@@ -142,9 +142,11 @@ export function mountSystemView(
   let sliding = false;
   zoomIn.addEventListener("pointerdown", () => { sliding = true; });
   zoomIn.addEventListener("pointerup", () => { sliding = false; });
+  // At once, as the wheel does: gliding there, the map was still rescaling when the player clicked on what they saw
+  // (playtest, 14 December 2026: a gas giant picked just after zooming came out as its neighbour).
   zoomIn.addEventListener("input", () => {
     const { lo, hi } = zoomRange();
-    goal.scale = Math.exp(lo + (Number(zoomIn.value) / 1000) * (hi - lo));
+    view.scale = goal.scale = Math.exp(lo + (Number(zoomIn.value) / 1000) * (hi - lo));
   });
   const showZoom = () => {
     const { lo, hi } = zoomRange(), z = goal.scale / fitScale();
@@ -201,7 +203,11 @@ export function mountSystemView(
     canvas.height = Math.round(h * devicePixelRatio);
     ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     if (first) {
-      if (opts.keep && kept?.key === opts.keep) { Object.assign(view, kept.view); Object.assign(goal, kept.view); }
+      if (opts.keep && kept?.key === opts.keep) {
+        Object.assign(view, kept.view); Object.assign(goal, kept.view);
+        // The body picked when the map was last left, picked again (the user's, 14 December 2026: lost on changing station).
+        if (kept.body && !picked) selected = bodies.find((b) => b.key === kept!.body) ?? null;
+      }
       else { fitSystem(); Object.assign(view, goal); }
       // A course just set: glide to show the ship and its destination together, with room round them.
       if (frameNext) {
@@ -749,9 +755,11 @@ export function mountSystemView(
     if (e.key === "a" || e.key === "A") { fitSystem(); goal.angle = 0; goal.tilt = 0; }
   };
   window.addEventListener("keydown", keys);
+  // A body picked again from the kept view: its panel shown, as a click would.
+  if (selected) opts.onSelect(selected);
 
   return () => {
-    if (opts.keep) kept = { key: opts.keep, view: { ...goal } };
+    if (opts.keep) kept = { key: opts.keep, view: { ...goal }, ...(selected ? { body: selected.key } : {}) };
     // Taken down before its first frame (the station drawn twice over, as when landing writes the berth too): the
     // recentring still owed goes to the next drawing.
     if (wantShip) shipNext = wantShip;

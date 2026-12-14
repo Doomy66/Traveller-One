@@ -22,6 +22,7 @@ import type { Design } from "@shipdesign/engine/design";
 import { BARBETTES, BAY_SIZES, BAY_WEAPONS, POINT_DEFENCE, SPINAL_WEAPONS, TURRET_WEAPONS, type TurretWeapon } from "@shipdesign/rules/weapons";
 import { ordnanceKey } from "./ordnance";
 import { DESIGNS } from "../ship";
+import { pirateName } from "../shipnames";
 import { type CrewMember } from "../crew";
 import { rolesOf } from "../looks";
 import { handOf as handAt, skillOf } from "../skills";
@@ -571,7 +572,7 @@ export function playerShip(designText: string, name: string, crew: readonly Crew
   const base = shipOfDesign(design, name, false);
   // Anyone already out cold from old wounds takes no duty; they are still aboard, and can be hurt again.
   // Anyone away aboard a prize (marque.ts) is not in the fight.
-  const here = crew.filter((m) => !m.away);
+  const here = crew.filter((m) => !m.away && !m.dead);
   // Anyone refusing duty (crew.ts refusing) is aboard, and can be hurt, but takes no part.
   const standing = here.filter((m) => !unconscious(m) && !m.refusing), out = here.filter((m) => unconscious(m)).map((m) => m.name);
   const ship: CombatShip = {
@@ -639,7 +640,17 @@ export function pirateShip(r: () => number, foe: Foe = FOES.pirates): CombatShip
   let x = r() * total, pick = ships[0]!;
   for (const p of ships) { if ((x -= p.weight) < 0) { pick = p; break; } }
   const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(pick.name.toLowerCase())) ?? DESIGNS.find((d) => /free trader/i.test(d.name))!;
-  return crewedShip(entry.text, foe.names[Math.floor(r() * foe.names.length)] ?? "", foe, r, true);
+  return crewedShip(entry.text, foeShipName(foe, r), foe, r, true);
+}
+
+/**
+ * A name for one of a foe's ships. Pirates mostly from the generator's 600-odd (shipnames.ts pirateName), now and then
+ * one of foes.ts's own: from those ten alone the same pirate came back twice in a hundred days, once after we'd
+ * surrendered to her and once to be destroyed (the user's playtest, 14 December 2026).
+ */
+export function foeShipName(foe: Foe, r: () => number): string {
+  if (foe.id === "pirates" && r() < 0.8) return pirateName(r);
+  return foe.names[Math.floor(r() * foe.names.length)] ?? "";
 }
 
 /**

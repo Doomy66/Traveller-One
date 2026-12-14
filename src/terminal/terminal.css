@@ -341,6 +341,9 @@ ol.log li { margin-bottom: 4px; }
 
 table.crew tr.vacant td { color: var(--dim); }
 table.crew tr.spare td { color: #ffc96b; }
+table.crew tr.dead td { color: var(--dim); }
+table.crew tr.dead img.face { filter: grayscale(1) brightness(0.55); }
+table.crew tr.dead .skull { color: #ff8a7a; text-decoration: none; display: inline-block; }
 table.crew td.spare-head { color: #ffc96b; font-size: 12px; padding-top: 10px; }
 table.crew select.assign { background: #07111c; color: var(--text); border: 1px solid var(--line); border-radius: 3px; margin-right: 4px; font-size: 12px; }
 
@@ -674,3 +677,8 @@ div.shipview canvas {
 }
 div.shipview canvas:active { cursor: grabbing; }
 div.shipview .note { margin-top: 6px; }
+
+/* A dead crew member's card (crew.ts dead): greyed, from the header down. */
+.dead-card, .dead-card ~ * { opacity: 0.5; }
+.dead-card img.portrait { filter: grayscale(1); }
+.skull { color: #ff8a7a; }

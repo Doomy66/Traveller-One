@@ -440,7 +440,9 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // Still clamped to her (our boarders took her, or hers were thrown back): a kilometre off, not at the range the fight
   // was at before we docked; and targeted, as she is if she was our target (the user's, 13 December 2026: after taking
   // her she was left untargeted at the edge of Short range).
-  const aim = c.docked || (!!c.contact && ship.target?.id === c.contact);
+  // The ship we fought is beside us however the fight began: targeted, and we stop there (main.ts placeFinds), not
+  // carried on along a course and away from her (the user's playtest, 14 December 2026).
+  const aim = true;
   const leave = (ev: PendingEvent, w: CombatShip) => {
     const d = beatenFind(g, ev, w, c.docked ? BAND_KM.adjacent : BAND_KM[c.range]);
     ship = withFind({ ...g, ship }, w === them && aim ? { ...d, aim: true } : d).ship;
@@ -460,8 +462,8 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     ship = r.ship;
     lines.push(r.line);
   }
-  // A group: what became of each of theirs that left the fight before the end.
-  for (const f of c.fallen ?? []) lines.push(`The ${f.ship.type} ${f.ship.name} ${FELL[f.outcome] ?? "left the fight"}.`);
+  // A group: what became of each of theirs that left the fight before the end, logged before the end itself.
+  const fell = (c.fallen ?? []).map((f) => `The ${f.ship.type} ${f.ship.name} ${FELL[f.outcome] ?? "left the fight"}.`);
   // Beaten ships: a wreck to strip, or, a pirate disabled and her crew surrendered, a prize (encounters.ts pirateSalvage).
   // A patrol or merchant disabled is no prize of ours; a wreck is ours to strip, with no claim to register for one we attacked.
   // Of a group's, there's time to work only one: a prize first, then the biggest.
@@ -507,7 +509,12 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   }
   if (o === "destroyed") ship.ended = { date: g.date, where: g.at, why: foe.id === "pirates" ? `destroyed by pirates (the ${them.type} ${them.name})` : `destroyed in a fight with the ${them.type} ${them.name}` };
   const boardText = boardFightText(c);
-  ship.log = logged(g, `${o ? outcomeText(c) : "The fight ended."}${boardText ? ` ${boardText}` : ""}${c.round ? ` ${c.round} round${c.round === 1 ? "" : "s"}, ${fightTime(c.minutes + (c.dogfight?.on ? 0.1 : 6))}.` : ""}`, ...lines);
+  // In a group fight the end is the last ship's doing: named, so it doesn't read as the one that cast off (playtest,
+  // 14 December 2026: "had her boarders thrown back" then "fought their way aboard", two ships, neither named).
+  const end = o ? outcomeText(c) : "The fight ended.";
+  const ended = `${fell.length && end ? `Last, the ${them.type} ${them.name}: ${end[0]!.toLowerCase()}${end.slice(1)}` : end}${boardText ? ` ${boardText}` : ""}${c.round ? ` ${c.round} round${c.round === 1 ? "" : "s"}, ${fightTime(c.minutes + (c.dogfight?.on ? 0.1 : 6))}.` : ""}`;
+  // In the order they happened: the log is newest first, so the last of them goes on top (as patrons.ts and paxevents.ts do).
+  ship.log = logged(g, ...[...fell, ended, ...lines].reverse());
   // The hull points lost go on the HUD, in red.
   const hull = lines.filter((l) => l.match(HULL_LOSS));
   return hull.length ? withHud({ ...g, ship }, hull) : { ...g, ship };

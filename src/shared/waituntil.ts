@@ -13,11 +13,12 @@ import {
 import { dayOf } from "./universe";
 import { fastForwardTrip, progress } from "./travel";
 import { gameNow } from "./clock";
+import { paceMs } from "./settings";
 
 /** The longest wait. */
 export const WAIT_MAX_DAYS = 28;
 /** How long the fast-forward takes, real milliseconds, as lying in wait's. */
-const WAIT_MS = 4000;
+const waitMs = () => paceMs(4000);
 
 /** A state's own date and hour as game hours from the epoch (day x 24 + hour). */
 export const hourOf = (g: { date: string; hour: number }) => dayOf(g.date) * 24 + g.hour;
@@ -70,8 +71,8 @@ export function startWait(g0: GameState, until0: number): GameState | null {
   if (first && first.at <= until + 1e-6) {
     // Something ends first: fast-forward to it, and the wait stops there (the HUD offers to carry on).
     const t = s.ship.trip, j = s.ship.jump;
-    if (first.kind === "jump" && j && jumpRemainingMs(j) > WAIT_MS) {
-      const p0 = jumpProgress(j), realMs = WAIT_MS / (1 - p0);
+    if (first.kind === "jump" && j && jumpRemainingMs(j) > waitMs()) {
+      const p0 = jumpProgress(j), realMs = waitMs() / (1 - p0);
       s = { ...s, ship: { ...s.ship, jump: { ...j, realMs, realStart: gameNow() - p0 * realMs } } };
     } else if (first.kind === "trip" && t) {
       const ff = fastForwardTrip(t);
@@ -81,11 +82,11 @@ export function startWait(g0: GameState, until0: number): GameState | null {
     // Everything moves on to the time, fast-forwarded together: the trip and the jump played faster, the tasks with them.
     const t = s.ship.trip, j = s.ship.jump;
     if (t) {
-      const p0 = progress(t), realMs = (WAIT_MS * t.hours) / span;
+      const p0 = progress(t), realMs = (waitMs() * t.hours) / span;
       s = { ...s, ship: { ...s.ship, trip: { ...t, realMs, realStart: gameNow() - p0 * realMs } } };
     }
     if (j) {
-      const p0 = jumpProgress(j), realMs = (WAIT_MS * j.hours) / span;
+      const p0 = jumpProgress(j), realMs = (waitMs() * j.hours) / span;
       s = { ...s, ship: { ...s.ship, jump: { ...j, realMs, realStart: gameNow() - p0 * realMs } } };
     }
     const b = s.ship.busy;

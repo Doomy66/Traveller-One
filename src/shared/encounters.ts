@@ -269,8 +269,10 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
     log: logged(g, `Answered the distress call: the survivors are safe aboard, and their insurers paid Cr${reward.toLocaleString()} for the rescue.`) } };
   // Now and then the wreck itself can be salvaged afterwards: a find on the sensors, worked at Sensors.
   const cleared: GameState = { ...next, ship: { ...next.ship, event: undefined } };
-  const wreck: GameState = roll === 6 ? withFind({ ...cleared, ship: { ...cleared.ship, log: logged(cleared, "With the survivors aboard, the wreck herself is ours to salvage: she's on the sensors.") } },
-    derelictOf(`${e.id}|wreck`, g.date, g.at, { what: "a derelict ship" })) : cleared;
+  // Beside us, as we took the survivors off her: we stop there with her targeted (main.ts placeFinds), as a fight's
+  // wreck is (playtest, 14 December 2026: left 746,000 km behind with nothing to act on at Local).
+  const wreck: GameState = roll === 6 ? withFind({ ...cleared, ship: { ...cleared.ship, log: logged(cleared, "With the survivors aboard, the wreck herself is ours to salvage: at Sensors, alongside her.") } },
+    { ...derelictOf(`${e.id}|wreck`, g.date, g.at, { what: "a derelict ship" }), aim: true }) : cleared;
   return spend(wreck, "Answering a distress call", hours);
 }
 

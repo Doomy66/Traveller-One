@@ -23,7 +23,7 @@ import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
 import { rolesOf } from "./looks";
-import { bestHand, bookStats, handText, skillOf, type Hand, type Stat } from "./skills";
+import { bestHand, bookStats, handText, outCold, skillOf, type Hand, type Stat } from "./skills";
 export { rolesOf, skillOf };
 
 /** Ship-Design's crew roles as Char-Gen's posts (Char-Gen's ui/ship-import.ts has the same table). */
@@ -43,6 +43,11 @@ export interface CrewMember {
    * at the next starport the account can pay them out at.
    */
   refusing?: string;
+  /**
+   * Dead (the user's, 14 December 2026): the date. They stay aboard, on the roster, until replaced, and do nothing:
+   * no checks, no console, no part in a fight, no pay, no healing.
+   */
+  dead?: string;
   /** Their main role, "" if they hold none (crew can be aboard without one). */
   post: string;
   postName: string;
@@ -383,7 +388,7 @@ export function shareCount(m: Pick<CrewMember, "benefits">): number {
 export function asPost(m: CrewMember, postId: string): CrewMember {
   const p = findPosition(postId);
   const level = Math.max(0, levelFor(m, postId));
-  return { ...m, post: p.id, postName: p.name, level, salary: crewSalary(p, Math.max(1, level)) };
+  return { ...m, post: p.id, postName: p.name, level, salary: m.dead ? 0 : crewSalary(p, Math.max(1, level)) };
 }
 
 /**
@@ -393,7 +398,7 @@ export function asPost(m: CrewMember, postId: string): CrewMember {
 export function payUnsalaried(crew: readonly CrewMember[]): { crew: CrewMember[]; who: { name: string; post: string; salary: number }[] } | null {
   const who: { name: string; post: string; salary: number }[] = [];
   const next = crew.map((m) => {
-    if (!m.post || m.salary > 0) return m;
+    if (!m.post || m.salary > 0 || m.dead) return m;
     let p: CrewPosition;
     try { p = findPosition(m.post); } catch { return m; }
     if (p.salary <= 0) return m;
@@ -466,7 +471,7 @@ function keptFrom(m: CrewMember, f: CrewMember): CrewMember {
     ...f,
     post: m.post, postName: m.postName,
     ...(m.posts ? { posts: m.posts } : {}), ...(m.seat ? { seat: m.seat } : {}), ...(m.away ? { away: m.away } : {}),
-    ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.wounds ? { wounds: m.wounds } : {}),
+    ...(m.refusing ? { refusing: m.refusing } : {}), ...(m.dead ? { dead: m.dead } : {}), ...(m.wounds ? { wounds: m.wounds } : {}),
     ...(m.joined ? { joined: m.joined } : {}), ...(m.putBy ? { putBy: m.putBy } : {}), ...(m.termsAboard ? { termsAboard: m.termsAboard } : {}),
     benefits: m.benefits, lookKey: m.lookKey ?? `${m.name}|${m.upp}|${m.age}`,
     ...(m.post ? {} : { level: m.level, salary: m.salary }),
@@ -593,7 +598,7 @@ export async function rollLeaning(post: string, lean: CrewPosition, seed: number
 /** Someone taken on for another post than the one they were rolled for: its pay and their skill at it. */
 export function forPost(m: CrewMember, post: string): CrewMember {
   const p = findPosition(post), level = Math.max(0, levelFor(m, post));
-  return { ...m, post: p.id, postName: p.name, level, salary: crewSalary(p, Math.max(1, level)) };
+  return { ...m, post: p.id, postName: p.name, level, salary: m.dead ? 0 : crewSalary(p, Math.max(1, level)) };
 }
 
 /**
@@ -693,6 +698,7 @@ export function bestFor(crew: readonly CrewMember[], posts: readonly string[], s
 /** The same, as the hand they bring to the check (skills.ts): nobody (DM-3) with nobody aboard. */
 export function handAt(crew: readonly CrewMember[], posts: readonly string[], skill: string, spec: string | undefined, stat: Stat): Hand {
   const way = { skill, stats: [stat], ...(spec !== undefined ? { spec } : {}) };
-  const at = crew.filter((m) => rolesOf(m).some((p) => posts.includes(p)));
+  // Only those at the posts who can act: with them all dead, out cold or refusing duty, anyone else aboard does it.
+  const at = crew.filter((m) => rolesOf(m).some((p) => posts.includes(p)) && !m.dead && !m.refusing && !outCold(m));
   return bestHand(at.length ? at : crew, way);
 }

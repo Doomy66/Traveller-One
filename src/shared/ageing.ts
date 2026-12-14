@@ -71,7 +71,7 @@ export function termsOf(m: CrewMember): number {
 
 /** Terms aboard ended and not yet seen to. */
 export function termsDue(m: CrewMember, today: string): number {
-  if (!m.joined) return 0;
+  if (!m.joined || m.dead) return 0;
   return Math.max(0, Math.floor((dayOf(today) - dayOf(m.joined)) / TERM_DAYS) - (m.termsAboard ?? 0));
 }
 

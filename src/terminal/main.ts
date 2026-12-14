@@ -64,7 +64,7 @@ import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
 import { dayOf, savedWorldOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
-import { JUMP_STYLES } from "../shared/settings";
+import { JUMP_STYLES, paceMs } from "../shared/settings";
 import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, SPARE_SEATS, bridgeForShip, bridgeOf } from "../shared/bridges";
 import { SHARE_CR, syncPooled, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey, moveFunds, stakeOf, canLeave, estateOfTheDead, rekeyMember } from "../shared/funds";
 import { parseUwp } from "@planethex/planet";
@@ -75,7 +75,8 @@ import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, ru
 import { fitOf, moveMount, quoteRefit, orderRefit, refitting, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
-import { applyWounds, firstAid, healCrew, careFor, placesFor, surgeonFor, currentPhys, physOf, unconscious } from "../shared/injury";
+import { sendSos, sosTick, sosTerms, sosHud, strandedWhy, powerOn, plantHoursLeft, PAX_LIFE } from "../shared/sos";
+import { applyWounds, firstAid, healCrew, careFor, placesFor, surgeonFor, currentPhys, physOf, unconscious, markDead, wound } from "../shared/injury";
 import { mountSystemView, frameCourse, frameShip, frameArea, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
@@ -179,6 +180,12 @@ let freshShow = true;
 
 function show(id: Tab | null): void {
   freshShow = id !== current;
+  // The ship picked at Piloting (on its map, or targeted) is the one picked at Sensors, and back again (the user's,
+  // 14 December 2026: a ship targeted at Piloting wasn't targeted at Sensors).
+  if (id === "gunnery" && current === "piloting" && game) {
+    const tg = game.ship.target, pick = pilotContact ?? (tg?.at === game.at ? tg.id : null);
+    if (pick) gunTarget = pick;
+  } else if (id === "piloting" && current === "gunnery" && gunTarget) pilotContact = gunTarget;
   if (freshShow) heldMessage = null;
   const scrollers = "section, aside";
   const kept = id === current ? [...content.querySelectorAll<HTMLElement>(scrollers)].map((e) => e.scrollTop) : [];
@@ -404,7 +411,7 @@ function engageJump(g: GameState, u: Universe, here: World, next: World, aim: st
   // Skip through jump space (Settings, on by default): the week plays in about fifteen seconds, as the HUD's fast-forward
   // would; the clock still moves on by all of it, and the way in and out are seen as ever.
   const jump0 = startJump(next.at, j.arrival, j.hours);
-  const jump = readSettings().skipJump ? { ...jump0, realMs: 15_000 } : jump0;
+  const st = readSettings(), jump = st.skipJump || st.fastMode ? { ...jump0, realMs: paceMs(15_000) } : jump0;
   const ship = { ...rest, fuel: gNow.ship.fuel - used, unrefined: pure ? unrefined : Math.max(0, unrefined - used), jump: { ...jump, aim: aimNameOf(u, next, aim, gNow.date) || undefined } };
   return { ...gNow, ship };
 }
@@ -751,7 +758,9 @@ function placeFinds(g0: GameState): GameState | null {
   if (!open.length || !universe || g0.ship.jump) return null;
   // One the fight left us beside: we stop where we are, beside her. Still keeping station on her as she was, we flew
   // on along the course she had been on and left her behind (the user's, 13 December 2026: 1.3 days back to her).
-  const aiming = open.some((d) => d.aim) && !!(g0.ship.trip?.escort || g0.ship.trip?.path);
+  // Any course: one under way when the pirates came for us flew on without her and left her behind (the user's
+  // playtest, 14 December 2026: "alongside" her, and 43M km off).
+  const aiming = open.some((d) => d.aim) && !!g0.ship.trip;
   const g = aiming ? stopHere(g0) : g0;
   const { system, bodies } = nowSystem(g), t = g.ship.trip;
   const at = t ? tripPosition(t, progress(t), system, bodies) : shipPlace(g.ship.loc, system, bodies);
@@ -1161,6 +1170,12 @@ function devFight(): void {
   switchTo("gunnery");
 }
 
+/** Those dead in `after` who weren't in `before` (crew.ts dead). */
+const newlyDead = (before: readonly CrewMember[], after: readonly CrewMember[]): CrewMember[] => {
+  const was = new Set(before.filter((m) => m.dead).map((m) => m.name));
+  return after.filter((m) => m.dead && !was.has(m.name));
+};
+
 /** The fight stood down at Sensors: its outcome applied; jumped out, the jump made. */
 function standDown(g0: GameState): GameState {
   const c = g0.ship.combat;
@@ -1186,9 +1201,8 @@ function standDown(g0: GameState): GameState {
   if (hits.length) {
     const w = applyWounds(crew, hits, after.date);
     // The dead's ship shares go to the ship's additional shares (once it is paid off, they just go), and their pooled
-    // credits stay as the ship's (funds.ts).
-    const left = new Set(w.crew.map(memberKey));
-    after = estateOfTheDead(after, crew.filter((m) => !left.has(memberKey(m))), mortgageState(after).paidOff);
+    // credits stay as the ship's (funds.ts). They stay aboard, dead, until replaced (crew.ts dead).
+    after = estateOfTheDead(after, newlyDead(crew, w.crew), mortgageState(after).paidOff);
     // First aid as the fight ends (injury.ts): within the minute, worst hurt first, best Medic first.
     const fa = firstAid(w.crew, hits, after.date, (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 6) + 1).reduce((a, b) => a + b, 0));
     const r = { crew: fa.crew, lines: [...w.lines, ...fa.lines] };
@@ -1328,6 +1342,8 @@ function astrogation(): () => void {
             : !plotted || !plotted.ok
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
                  <details class="why"><summary>Why?</summary><p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes up to an hour (1D × 10 minutes). Its Effect carries into the jump's check (a task chain).</p></details>`
+              : cantFly(game!)
+                ? `<button type="button" class="act" data-icon="✨" disabled>Can't jump</button><p class="note">${esc(cantFly(game!)!)}.</p>`
               : game!.ship.combat
                 ? `<button type="button" class="act" data-icon="✨" disabled>Red alert: jump from Sensors</button>
                    <p class="note">In a fight, <b>Jump out</b> is on the fight's panel at Sensors, with Surrender: the engineer's action in the Actions step, under way or not.</p>`
@@ -1646,6 +1662,38 @@ const siteLoc = (belt: Body, s: Site, scan?: BeltScan): Location => {
   return { mode: "space", body: belt.key, x: p.x, y: p.y, rel: s.rel, rock: s.id, ...(scan?.arc !== undefined ? { field: { arc: scan.arc, name: scan.belt } } : {}) };
 };
 
+/** A passenger's complaint holds the ship in port until the captain answers it at Comms (the user's, 14 December 2026). */
+const COMPLAINT_HOLDS = "A passenger's complaint waits at Comms: refund or refuse it before leaving port";
+const complaintHolds = (g: GameState): boolean => !!g.ship.paxComplaint && !g.ship.trip && atStarport(g.ship.loc);
+
+/** Why she can't fly at all: carried aboard a rescue ship, or nobody aboard alive (sos.ts; crew.ts dead). */
+const cantFly = (g: GameState): string | null =>
+  g.ship.sos?.aboard ? `Aboard the ${g.ship.sos.rescuer}, being carried to ${g.ship.sos.port} (due ${g.ship.sos.due})`
+  : crew.length && !crew.some((m) => !m.dead && !m.away) ? "Nobody aboard is alive to fly her: hire a crew at a starport (Admin)" : null;
+
+/** Stranded (sos.ts): Piloting's SOS, with what a rescue would take; once sent, how it stands. */
+const sosHtml = (g: GameState): string => {
+  if (!universe) return "";
+  const s = g.ship.sos;
+  if (s) { const h = sosHud(g)!; return `<h3>SOS</h3><p>${esc(h.line)}.</p>${h.warn ? `<p class="loss">${esc(h.warn)}</p>` : ""}`; }
+  const here = hereOf(universe, g), why = strandedWhy(g, here);
+  if (!why) return "";
+  const t = sosTerms(universe, here);
+  if (t.why || !t.port) return `<h3>Stranded</h3><p>${esc(why)}.</p><p class="m">${esc(t.why ?? "")}</p>`;
+  const alive = crew.some((m) => !m.dead && !m.away), soonest = 4 + t.leg, latest = 9 + t.leg, left = plantHoursLeft(g);
+  const crs = (n: number) => `Cr${n.toLocaleString()}`;
+  const lasts = left === Infinity ? "" : left < 48 ? `${Math.floor(left)} hours` : `${Math.floor(left / 24)} days`;
+  return `<h3>Stranded</h3><p>${esc(why)}.</p>
+    <p>An SOS registers the ship with the transport company at ${esc(t.port.name)}, the nearest class A starport${t.dist ? ` (${t.dist} parsec${t.dist === 1 ? "" : "s"})` : ", in this system"}: that takes 1D+3 days. Then the ${t.tons.toLocaleString()} t ship they send takes ${t.leg} days to reach us, and ${t.leg} more to carry us there. Alongside in ${soonest} to ${latest} days.</p>
+    <dl><dt>Her crew</dt><dd>${t.crew}: ${crs(t.wages)}</dd><dt>Life support</dt><dd>${crs(t.lifeSupport)}</dd>
+      <dt>Fuel</dt><dd>${crs(t.fuel)} <span class="m">there and back</span></dd><dt>Company's fee</dt><dd>${crs(t.fee)}</dd>
+      <dt>In all</dt><dd><b>${crs(t.cost)}</b>${g.ship.credits < t.cost ? ` <span class="loss">the account holds ${crs(g.ship.credits)}: it goes into debt</span>` : ""}</dd></dl>
+    ${g.ship.powerOut ? `<p class="loss">The power is out already, since ${esc(g.ship.powerOut.since)}: everyone aboard takes 1D damage a day until she comes, and few last ten days of it.</p>`
+      : lasts && left < latest * 24 ? `<p class="loss">The plant's fuel lasts ${lasts}${left < soonest * 24 ? ": it runs out before the rescue can come" : ": the rescue may come after it runs out"}. Then the power fails, and everyone aboard takes 1D damage a day until she comes: few last ten days of it.</p>` : lasts ? `<p class="m">The plant's fuel lasts ${lasts}.</p>` : ""}
+    <p><button type="button" class="act danger" id="sos-send" ${alive ? "" : `disabled title="Nobody aboard is alive to send it"`}>Send an SOS</button></p>
+    <p class="m">While we wait, the mortgage, salaries and maintenance still fall due, cargo and passengers' deadlines still run, and pirates may still find us.</p>`;
+};
+
 /**
  * Set a course from where the ship is to `to`: Piloting's buttons, and a belt's sites on Sensors' Belt tab. Under way
  * already, a change of course from where she is now; the law on leaving port, traffic control, and the Pilot checks
@@ -1658,6 +1706,9 @@ function setCourse(to: Location): void {
   // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
   let gNow = game!;
   const tNow = gNow.ship.trip;
+  if (SHIP.thrust === 0) { showMessage("The manoeuvre drive is out (Thrust 0): she goes nowhere until it's repaired at Engineering."); return; }
+  if (complaintHolds(gNow)) { showMessage(`${COMPLAINT_HOLDS}.`); return; }
+  { const why = cantFly(gNow); if (why) { showMessage(`${why}.`); return; } }
   const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
   if (toPort && exiledFrom(gNow, here)) { showMessage(`${here.name} traffic control: the ship is exiled from ${here.name}. Permission to dock or land refused.`); return; }
   // Leaving port with an informer behind: the port police search the ship first (contraband.ts).
@@ -1783,6 +1834,9 @@ function piloting(): () => void {
     }
     if (samePlace(loc, to, bodies)) return "";
     if (g.ship.court && !trip) return `<button type="button" class="act" disabled title="The court must be heard first">${label}</button>`;
+    if (SHIP.thrust === 0) return `<button type="button" class="act" disabled title="The manoeuvre drive is out (Thrust 0): repair it at Engineering first">${label}</button>`;
+    if (complaintHolds(g)) return `<button type="button" class="act" disabled title="${esc(COMPLAINT_HOLDS)}">${label}</button>`;
+    if (cantFly(g)) return `<button type="button" class="act" disabled title="${esc(cantFly(g)!)}">${label}</button>`;
     if (holdsShip(g)) return `<button type="button" class="act" disabled title="Busy: ${esc(busyText(g))}">${label}</button>`;
     const hours = tripHours(loc, to, system, bodies);
     return `<button type="button" class="act" data-mode="${to.mode}" data-body="${to.body}"${posAttrs(to)}${placeAttrs(to)}${warn}>${label} · ${travelLabel(hours)}</button>`;
@@ -1994,6 +2048,7 @@ function piloting(): () => void {
     side.innerHTML = `
       <h2>Piloting</h2>
       ${atStation("piloting")}
+      ${sosHtml(game!)}
       ${hailHtml(game!)}
       ${game!.ship.chase && game!.ship.target ? `<p>Chasing the ${esc(game!.ship.target.name)}. <button type="button" class="small" data-chaseoff="1">Break off the chase</button></p>
         <p class="m">Or set another course: that gives her up too.</p>
@@ -2063,6 +2118,15 @@ function piloting(): () => void {
     wireSystemFinder(side);
     side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent((g) => answerDistress(g, (x) => startFight(x, 7, { range: "close", cause: "A pirate's trap", surprise: true }))));
     side.querySelector<HTMLButtonElement>("#ev-salvage")?.addEventListener("click", () => settleEvent((g) => salvage(g, u)));
+    // Stranded: the SOS sent (sos.ts), charged now.
+    side.querySelector<HTMLButtonElement>("#sos-send")?.addEventListener("click", () => {
+      const g = game!, here = hereOf(u, g);
+      if (!strandedWhy(g, here)) return;
+      const r = sendSos(g, u, here, d6);
+      game = withHud(r.g, r.lines);
+      writeGame(game);
+      show("piloting");
+    });
     side.querySelector<HTMLButtonElement>("#ev-loot")?.addEventListener("click", () => settleEvent(lootPrize));
     side.querySelector<HTMLButtonElement>("#ev-takeprize")?.addEventListener("click", () => {
       try {
@@ -3139,7 +3203,8 @@ function comms(): () => void {
     <p>At ${esc(u.byHex.get(pc.at)?.name ?? pc.at)}, ${esc(pc.who)} ${esc(pc.why)}, and demands Cr${pc.refund.toLocaleString()} back.</p>
     <p><button type="button" class="act" data-complaint="grant">Refund Cr${pc.refund.toLocaleString()}</button>
       <button type="button" class="small danger" data-complaint="refuse">Refuse</button>
-      <span class="m">refusing costs the ship's name with passengers; refunding wins a little of it back</span></p></div>` : "";
+      <span class="m">refusing costs the ship's name with passengers; refunding wins a little of it back</span></p>
+    ${complaintHolds(g) ? `<p class="m">The ship can't leave port until it's answered.</p>` : ""}</div>` : "";
   const b = body(`<nav class="subtabs">${panels.map((x) => `<button type="button" data-panel="${x.id}" class="${x.id === shown.id ? "on" : ""}">${x.label}</button>`).join("")}</nav>
     ${complaintHtml}${shown.html}`);
 
@@ -4106,7 +4171,9 @@ function gunnery(): () => void {
   };
   const showLocal = (id: string | null, lowerOnly: boolean) => {
     const list = inGame() ? relative().filter((x) => x.km <= 300_000).sort(byRange(game!)) : [];
-    const pick = list.find((x) => x.c.id === id);
+    // Picked in Traffic (or at Piloting), she may be further off than Local's list reaches: shown all the same, to target
+    // and intercept (playtest, 14 December 2026: a wreck 43M km off picked there showed nothing).
+    const pick = list.find((x) => x.c.id === id) ?? (id && inGame() ? relative().find((x) => x.c.id === id) : undefined);
     const detail = pick ? (() => {
       const { c, km, known, dx, dy } = pick, band = rangeBand(km), dark = c.kind === "Unknown";
       const bearing = Math.round(((90 - (Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360);
@@ -4462,17 +4529,19 @@ function office(): () => void {
         const lockedHeld = roster.slots.filter((y) => y.locked && y.member === i).length;
         const warn = s.locked && lockedHeld > 1 ? ` <span class="soon" title="${esc(m.name)} fills ${lockedHeld} of the ${esc(SHIP.type)} design's own roles; the crew rules expect one person to each">⚠ ${lockedHeld} design roles</span>` : "";
         const others = rolesOf(m).length > 1 ? `<span class="m">also ${esc(rolesOf(m).filter((x) => x !== s.post).map((x) => roster.slots.find((y) => y.post === x)?.postName ?? x).join(", "))}</span>` : "";
-        return `<tr data-i="${i}" data-post="${s.post}"><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${marineMark(m, s.post)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${ageNow(m, g.date)}</td>
-          <td><span class="uwp">${m.upp}</span></td><td class="num" title="${(() => { const st = postStatOf(m, s.post), sc = statScore(m, st), d = m.dm[st] ?? 0;
+        // The dead (crew.ts dead): a skull, their details greyed and their UPP all zeros; Replace and Assign still work.
+        const skull = m.dead ? `<span class="skull" title="Dead since ${esc(m.dead)}">&#x2620;</span> ` : "";
+        return `<tr data-i="${i}" data-post="${s.post}"${m.dead ? ` class="dead"` : ""}><td>${roleCell(s)}</td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${skull}${esc(m.name)}${marineMark(m, s.post)}${warn}${others}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${ageNow(m, g.date)}</td>
+          <td><span class="uwp">${m.dead ? "000000" : m.upp}</span></td><td class="num" title="${(() => { const st = postStatOf(m, s.post), sc = statScore(m, st), d = m.dm[st] ?? 0;
             return `${st}${sc !== null ? ` ${sc}` : ""}, DM ${d >= 0 ? "+" : "−"}${Math.abs(d)}${lv >= 0 ? `: ${lv + d >= 0 ? "+" : "−"}${Math.abs(lv + d)} in all` : ""}`; })()}">${lv < 0 ? "untrained" : lv}${postStat(m, s.post) ? ` <span class="m">${postStat(m, s.post)}</span>` : ""}</td><td class="num">${s.post === m.post ? m.salary.toLocaleString() : ""}</td>
-          <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${goOnly(m, rolesOf(m).length <= 1)}>Replace</button>${remove}</div></td></tr>`;
+          <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-replace="${k}" ${m.dead ? portOnly : goOnly(m, rolesOf(m).length <= 1)}>Replace</button>${remove}</div></td></tr>`;
       }).join("")}
       ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No role: assign them to one above, or let them go at a starport</td></tr>` : ""}
       ${roster.spare.map((i) => {
         const m = crew[i]!;
-        return `<tr data-i="${i}" class="spare"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${esc(m.name)}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${ageNow(m, g.date)}</td>
-          <td><span class="uwp">${m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
-          <td class="num"><button type="button" class="small" data-letgo="${i}" ${goOnly(m, true)}>Let go</button></td></tr>`;
+        return `<tr data-i="${i}" class="spare${m.dead ? " dead" : ""}"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${m.dead ? `<span class="skull" title="Dead since ${esc(m.dead)}">&#x2620;</span> ` : ""}${esc(m.name)}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${ageNow(m, g.date)}</td>
+          <td><span class="uwp">${m.dead ? "000000" : m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
+          <td class="num"><button type="button" class="small" data-letgo="${i}" ${m.dead ? portOnly : goOnly(m, true)}>${m.dead ? "Remove" : "Let go"}</button></td></tr>`;
       }).join("")}
       <tr><td colspan="6"><b>Payroll</b></td><td class="num"><b>${pay.toLocaleString()}</b></td><td></td></tr></table>
     ${marinesAboard && !onDuty.size ? `<p class="m">No marines on duty: every one is at a gun, so if we are boarded it is at DM−2.</p>` : ""}
@@ -4558,11 +4627,13 @@ function office(): () => void {
   /** A crew member's record; the skills highlighted are those of the role they were picked in (else their main one). */
   const showMember = (m: CrewMember, role = m.post) => {
     ageingDone = null;
+    // The dead (crew.ts dead): greyed, a skull, their UPP all zeros; Replace and Assign are on the crew list.
     side.innerHTML = `<h2>Admin</h2>
-      <div class="who-head${avatars ? "" : " no-pic"}">
+      ${m.dead ? `<p class="loss"><span class="skull">&#x2620;</span> Dead since ${esc(m.dead)}. Replace them from the crew list, or remove them at a starport.</p>` : ""}
+      <div class="${m.dead ? "dead-card " : ""}who-head${avatars ? "" : " no-pic"}">
         ${avatars ? `<img class="portrait" alt="${esc(m.name)}">` : ""}
         <div>
-          <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.upp}</span></p>
+          <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.dead ? "000000" : m.upp}</span></p>
           <p class="where">${esc(rolesText(m))}<br>${esc(m.species)} · ${esc(m.gender)} · age ${ageNow(m, game!.date)}</p>
           <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} every four weeks</dd>
             ${m.joined && crew.includes(m) ? `<dt>Aboard</dt><dd>${aboardText(m.joined, game!.date)} <span class="m">since ${esc(m.joined)}</span></dd>` : ""}</dl>
@@ -4705,7 +4776,7 @@ function office(): () => void {
     const outText = h ? [h.units ? `Cr${worth(g, h).toLocaleString()} (they paid in Cr${h.paidIn.toLocaleString()})` : "", h.shares ? `${h.shares} ship share${h.shares === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ") : "";
     side.innerHTML = `<h2>Admin</h2>
       ${m ? `<p class="world"><b>Replace ${esc(m.name)}</b></p>
-      <p class="where">${esc(postName)} · now Cr${m.salary.toLocaleString()} every four weeks · skill ${Math.max(0, levelFor(m, post))}${postStat(m, post) ? `, ${postStat(m, post)}` : ""}${rolesOf(m).length > 1 ? ` · keeps ${esc(rolesText(takeRole(m, post)))}` : ""}</p>` : `<p class="world"><b>Hire a ${esc(postName.toLowerCase())}</b></p><p class="where">The role is vacant.</p>`}
+      <p class="where">${esc(postName)} · now Cr${m.salary.toLocaleString()} every four weeks · skill ${Math.max(0, levelFor(m, post))}${postStat(m, post) ? `, ${postStat(m, post)}` : ""}${rolesOf(m).length > 1 ? ` · keeps ${esc(rolesText(takeRole(m, post)))}` : ""}</p>` : `<p class="world"><b>Hire ${/^[aeiou]/i.test(postName) ? "an" : "a"} ${esc(postName.toLowerCase())}</b></p><p class="where">The role is vacant.</p>`}
       ${outText ? `<p class="m">Leaving, they take their part of the pot: ${outText}.</p>` : ""}
       <h3>Applicants at ${esc(hereOf(universe!, g).name)}</h3>
       ${list.length ? "" : `<p class="note">Nobody is looking for a berth.</p>`}
@@ -4734,9 +4805,10 @@ function office(): () => void {
     const hire = (who: CrewMember) => {
       // The one hired leaves the list. Replacing someone: if this was their only role they leave, and stay at the
       // port looking for a berth; if they have others, they keep those and only lose this one.
-      const keeps = m && rolesOf(m).length > 1;
+      // The dead (crew.ts dead) go whatever roles they held, and nothing is paid out: that was seen to when they died.
+      const keeps = m && !m.dead && rolesOf(m).length > 1;
       // A stakeholder in the paid-off ship goes only if the account can pay out their shares (funds.ts canLeave).
-      if (m && !keeps && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
+      if (m && !m.dead && !keeps && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
       // Someone found asking round: taken on for this post, and off the list of those found.
       const fh = found.find((f) => f.m === who);
       if (fh) {
@@ -4753,7 +4825,7 @@ function office(): () => void {
       crew = i === null ? [...crew, who] : keeps ? [...crew.map((x, j) => (j === i ? takeRole(x, post) : x)), who] : crew.map((x, j) => (j === i ? who : x));
       writeCrew(g.ship.crewSeed, crew);
       if (back) dropFormer(back);
-      if (m && !keeps) addFormer(m);
+      if (m && !keeps && !m.dead) addFormer(m);
       poolFunds();
       show("office");
     };
@@ -4934,11 +5006,13 @@ function office(): () => void {
     if (btn?.dataset.letgo) {
       // Let go at the port: they take their pooled funds and look for a berth here.
       const i = Number(btn.dataset.letgo), m = crew[i]!;
-      if (!canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
-      // They stay at the port looking for a berth, and can be hired back here for a while (formerHere).
+      if (!m.dead && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
+      // They stay at the port looking for a berth, and can be hired back here for a while (formerHere); the dead are
+      // given into the port's care.
       crew = crew.filter((_, j) => j !== i);
       writeCrew(g.ship.crewSeed, crew);
-      addFormer(m);
+      if (m.dead) { game = { ...g, ship: { ...g.ship, log: [`${g.date} ${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${hereOf(universe!, g).name}'s port.`, ...(g.ship.log ?? [])].slice(0, 500) } }; writeGame(game); }
+      else addFormer(m);
       poolFunds();
       show("office");
       return;
@@ -5435,7 +5509,7 @@ function engineering(): () => void {
       <button type="button" class="small" id="sellspares">${buyLabel(0.2, back, "Sell")}</button></p>` : ""; })(); })() : `<p class="note">Bought and sold at starports.</p>`}
     </fieldset><fieldset class="group"><legend>Running costs, every four weeks</legend>
     <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
-      <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${crew.length} crew</span></dd>
+      <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${crew.filter((m) => !m.dead).length} crew</span></dd>
       <dt>Mortgage</dt><dd>${cr((mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</dd>
       <dt>Total</dt><dd><b>${cr(pay + upkeepCost(g) + (mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</b></dd></dl>
     <p class="note">Maintenance and life support are one bill. Berthing is charged weekly while docked or landed at a starport (see the log).</p></fieldset>
@@ -6108,6 +6182,7 @@ function settingsPanel(): () => void {
       ${check("checkUpdates", "Check for a new version at start-up", "on: when the game starts it asks GitHub for the latest release, and if it is newer the HUD says so, with its release notes and the download; off: the only thing the game fetches is a sector you choose")}
     </fieldset>
     <fieldset><legend>Manoeuvres</legend>
+      ${check("fastMode", "Fast mode", "no waiting at all: every trip, jump, task and wait is over as soon as it starts, and landings, lift-offs and skimming aren't slowed to be watched. The clock still moves on by the whole time")}
       ${check("fastManoeuvres", "Fast-forward manoeuvres", "on: every trip fast-forwards as it starts, a trip across the system in about four seconds and docking, landing or lifting off in about twenty, and so does a Detailed Scan, in about four; off: they play in real time until you press the HUD's fast-forward or F. The clock moves on by the whole time either way")}
     </fieldset>
     <fieldset><legend>Jump Space</legend>
@@ -6226,10 +6301,9 @@ const landingHurt = () => {
   const h = game?.ship.hurt;
   if (!game || !h) return;
   const roll = (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0);
-  const hits = crew.map((m) => ({ name: m.name, dmg: roll(h.dice) }));
+  const hits = crew.filter((m) => !m.dead).map((m) => ({ name: m.name, dmg: roll(h.dice) }));
   const w = applyWounds(crew, hits, game.date, h.how);
-  const left = new Set(w.crew.map(memberKey));
-  let after = estateOfTheDead(game, crew.filter((m) => !left.has(memberKey(m))), mortgageState(game).paidOff);
+  let after = estateOfTheDead(game, newlyDead(crew, w.crew), mortgageState(game).paidOff);
   const fa = firstAid(w.crew, hits, after.date, roll);
   crew = fa.crew;
   writeCrew(after.ship.crewSeed, crew);
@@ -6265,7 +6339,8 @@ const upkeep = () => {
  * elsewhere, a day at a time; anyone fully healed is noted in the log.
  */
 const healTick = () => {
-  if (!game || !crew.some((m) => m.wounds)) return;
+  // With the power out (sos.ts) nobody heals, medical bay or not: it is dark too.
+  if (!game || game.ship.powerOut || !crew.some((m) => m.wounds && !m.dead)) return;
   // At a starport (docked or landed), its hospital or doctor; elsewhere a medical bay and a medic, if the ship has them.
   const inPort = !game.ship.trip && atStarport(game.ship.loc);
   // Docked at a naval base with ex-Navy aboard, its advanced hospital: care as at a class A starport (bases.ts).
@@ -6285,6 +6360,7 @@ const awayText = (m: CrewMember) => (m.away ? ` <span class="soon" title="Away: 
   + (m.refusing ? `<span class="m loss">wants to leave (since ${esc(m.refusing)}) but can't be paid out: refusing duty, on full pay</span>` : "");
 
 const woundText = (m: CrewMember) => {
+  if (m.dead) return `<span class="m loss">dead since ${esc(m.dead)}: replace them, or remove them at a starport</span>`;
   if (!m.wounds) return "";
   const c = currentPhys(m), p = physOf(m);
   return `<span class="m loss">${unconscious(m) ? "unconscious, " : "wounded, "}STR ${c.STR}/${p.STR} DEX ${c.DEX}/${p.DEX} END ${c.END}/${p.END}</span>`;
@@ -6341,6 +6417,82 @@ function crewBack(names: readonly string[]): void {
 }
 
 /**
+ * Stranded (sos.ts): the rescue's progress, then the power. Once the plant's fuel is gone and the power fails, low
+ * passengers die as their berths go cold, and everyone else aboard takes 1D damage a day (no healing: the medical bay
+ * is dark too) until the power is back: the dead stay aboard (crew.ts dead), the passengers die together once their
+ * days add up to PAX_LIFE. With nobody left alive and no SOS sent, the ship's computer sends it.
+ */
+const rescueTick = () => {
+  if (!game || !universe || game.ship.jump) return;
+  // The clock as it runs (game.ts now): a fast-forward moves it, and burns the plant's fuel, before the state's own
+  // date settles at its end, so a week's wait would pass the power failing by.
+  const r = sosTick(game, universe, now(game).date);
+  if (r) { game = stopFastForward(withHud(r.g, r.lines)); writeGame(game); }
+  const g = game, po = g.ship.powerOut, live = now(g);
+  const logOf = (x: GameState, lines: readonly string[]) => [...lines.map((l) => `${live.date} ${l}`).reverse(), ...(x.ship.log ?? [])].slice(0, 500);
+  if (powerOn(live)) {
+    if (!po) return;
+    const { powerOut: _p, ...ship } = g.ship;
+    // Healing starts again from today: the days without power healed nobody.
+    crew = crew.map((m) => (m.wounds && !m.dead ? { ...m, wounds: { ...m.wounds, since: live.date } } : m));
+    writeCrew(g.ship.crewSeed, crew);
+    const line = "The power is back on.";
+    game = withHud({ ...g, ship: { ...ship, log: logOf(g, [line]) } }, [line]);
+    writeGame(game);
+    return;
+  }
+  const today = dayOf(live.date);
+  if (!po) {
+    const low = (g.ship.passengers ?? []).filter((p) => p.passage === "low").reduce((t, p) => t + p.count, 0);
+    const lines = ["The power plant's fuel is gone, and the power has failed: no heat, no air scrubbers, no medical bay. Everyone aboard takes 1D damage a day until it is back."];
+    if (low) lines.push(`The low berths went cold with it: the ${low} low passenger${low === 1 ? "" : "s"} in them died.`);
+    const passengers = (g.ship.passengers ?? []).filter((p) => p.passage !== "low");
+    game = stopFastForward(withHud({ ...g, ship: { ...g.ship, passengers, powerOut: { since: live.date, day: today, pax: 0 }, log: logOf(g, lines) } }, lines));
+    writeGame(game);
+    return;
+  }
+  if (today <= po.day) return;
+  // Each day's lines dated that day: a fast-forward can pass several between ticks.
+  const before = crew, lines: string[] = [], dated: string[] = [];
+  let c = [...crew], pax = po.pax, passengers = g.ship.passengers ?? [];
+  for (let d = po.day + 1; d <= today; d++) {
+    const date = addDays(po.since, d - dayOf(po.since)), took: string[] = [], day: string[] = [];
+    c = c.map((m) => {
+      if (m.dead || m.away) return m;
+      const dmg = d6(), w = wound(m, dmg, date);
+      if (w.dead) { day.push(`${m.name} (${m.postName || "crew"}) was killed by the cold and the foul air, the power gone.`); return markDead(m, date); }
+      took.push(`${m.name} ${dmg}`);
+      return w.m;
+    });
+    if (took.length) day.unshift(`Day ${d - dayOf(po.since)} without power: ${took.join(", ")} damage.`);
+    const n = passengers.reduce((t, p) => t + p.count, 0);
+    if (n) { pax += d6(); if (pax >= PAX_LIFE) { day.push(`The ${n} passenger${n === 1 ? "" : "s"} aboard died of the cold and the foul air.`); passengers = []; } }
+    lines.push(...day);
+    dated.push(...day.map((l) => `${date} ${l}`));
+  }
+  const killed = newlyDead(before, c), paxDied = passengers.length < (g.ship.passengers ?? []).length;
+  crew = c;
+  writeCrew(g.ship.crewSeed, crew);
+  let next: GameState = { ...g, ship: { ...g.ship, passengers, powerOut: { ...po, day: today, pax } } };
+  if (killed.length) next = estateOfTheDead(next, killed, mortgageState(next).paidOff);
+  const allDead = killed.length > 0 && !c.some((m) => !m.dead && !m.away);
+  next = { ...next, ship: { ...next.ship, log: [...dated.reverse(), ...(next.ship.log ?? [])].slice(0, 500) } };
+  const hud = [...lines];
+  if (allDead && !next.ship.sos) {
+    // Nobody left to send it: the ship's computer does, when no one answers it (house rule: never stuck for good).
+    const here = hereOf(universe, next);
+    if (!sosTerms(universe, here).why) { const s = sendSos(next, universe, here, d6); next = s.g; hud.push(`With nobody left alive, the ship's computer sent the SOS itself. ${s.lines[0]}`); }
+  }
+  if (allDead) {
+    const line = `No one aboard is left alive.${next.ship.sos ? ` The ${next.ship.sos.rescuer} will still carry her to ${next.ship.sos.port}: hire a new crew there (Admin).` : ""}`;
+    next = { ...next, ship: { ...next.ship, log: logOf(next, [line]) } };
+    hud.push(line);
+  }
+  game = killed.length || paxDied ? stopFastForward(withHud(next, hud)) : withHud(next, hud);
+  writeGame(game);
+};
+
+/**
  * Space encounters as game time passes (encounters.ts): each comes up at its
  * own hour, live or fast-forwarded; when one needs the captain (a fight, or an event to answer), a fast-forward stops there.
  */
@@ -6349,6 +6501,18 @@ const encounterTick = () => {
   // A find just met (encounters.ts Derelict): on the sensors where we were.
   const placed = placeFinds(game);
   if (placed) { game = placed; writeGame(placed); }
+  // The manoeuvre drive knocked out under way (battle damage, a breakdown): she can't hold her course, and stops where
+  // she is, adrift; no longer under way, the crew can work on the drive (the user's, 14 December 2026: still flying
+  // at Thrust 0).
+  if (SHIP.thrust === 0 && game.ship.trip && !game.ship.combat && !game.ship.event) {
+    const s = stopHere(game);
+    game = { ...s, ship: { ...s.ship, log: chaseLog(s, "The manoeuvre drive is out (Thrust 0): she can't hold her course, and drifts where she is until it's repaired (Engineering).") } };
+    writeGame(game);
+  }
+  // Stranded (sos.ts): the rescue as the days pass, and the power failing with the plant's fuel. Carried aboard the
+  // rescue ship, nothing out here meets her.
+  rescueTick();
+  if (game.ship.sos?.aboard) return;
   // A mission's target ship come into the system (missionplay.ts targetsArrived): any fast-forward stops there, and
   // the bridge pings (the user's, 12 December 2026).
   const tin = targetsArrived(game, now(game));
@@ -6438,7 +6602,7 @@ const walkOff = () => {
     const r = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
     return Math.floor(r() * 6) + 1 + Math.floor(r() * 6) + 1;
   };
-  const wanting = crew.filter((m) => crewLeaves(roll2d(m), months));
+  const wanting = crew.filter((m) => !m.dead && crewLeaves(roll2d(m), months));
   if (!wanting.length) return;
   settleLeavers(wanting, `${months} months' pay owed`, true);
 };
@@ -6570,7 +6734,8 @@ async function processAgeing(due: { m: CrewMember; plan: TermPlan }[], pay: Anag
     if (died) dead.push(was);
     else { changed.set(was, m); moved.push([memberKey(was), memberKey(m)]); }
   }
-  crew = crew.filter((x) => !dead.includes(x)).map((x) => changed.get(x) ?? x);
+  // The dead stay aboard until replaced (crew.ts dead).
+  crew = crew.map((x) => (dead.includes(x) ? markDead(x, g.date) : changed.get(x) ?? x));
   writeCrew(g.ship.crewSeed, crew);
   g = { ...g, ship: { ...g.ship, credits } };
   for (const [from, to] of moved) g = rekeyMember(g, from, to);

@@ -18,14 +18,14 @@
  */
 import { runningSoftware } from "./software";
 import { seededRandom } from "@chargen/engine/dice";
-import { addDays, addTask, busyHours, now, writeGame, type GameState } from "./game";
+import { addDays, addTask, busyHours, now, withHud, writeGame, type GameState } from "./game";
 import { dayOf } from "./universe";
 import { SHIP, type Ship } from "./ship";
 import type { CrewMember } from "./crew";
 import { bestHand, chance as odds, handDMs, skillCheck, type DM, type Hand, type Way } from "./skills";
 import { readSettings } from "./settings";
 import { spanD, hoursText } from "./rules";
-import { storedCrew } from "./looks";
+import { livingCrew } from "./looks";
 import { moraleDM } from "./payroll";
 
 export const PERIOD_DAYS = 28;
@@ -47,7 +47,7 @@ export const LIFE_SUPPORT = 1_000;
  * support is taken when they board (trade/passengers.ts).
  */
 export function lifeSupportCost(g: GameState): number {
-  return (SHIP.staterooms + storedCrew(g.ship.crewSeed).length) * LIFE_SUPPORT;
+  return (SHIP.staterooms + livingCrew(g.ship.crewSeed).length) * LIFE_SUPPORT;
 }
 
 /** What falls due each period with the maintenance: the maintenance itself and the life support. */
@@ -135,11 +135,24 @@ export function maintState(g0: GameState): MaintState {
 export function payMaintenance(g: GameState, auto = false): GameState | null {
   const m = maintState(g);
   if (!m.canPay) return null;
-  const rooms = SHIP.staterooms, people = storedCrew(g.ship.crewSeed).length;
+  const rooms = SHIP.staterooms, people = livingCrew(g.ship.crewSeed).length;
   const line = `${g.date} Paid maintenance and life support${auto ? " automatically" : ""}: Cr${m.owed.toLocaleString()}${m.months > 1 ? ` for ${m.months} periods` : ""}`
     + ` (maintenance Cr${(maintenanceCost(g) * m.months).toLocaleString()}; life support Cr${(lifeSupportCost(g) * m.months).toLocaleString()}, for ${rooms} stateroom${rooms === 1 ? "" : "s"} and ${people} crew).`;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), maintRolled: m.overhaulLate,
-    log: [line, ...(g.ship.log ?? [])].slice(0, 500) } };
+  const paid = { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), maintRolled: m.overhaulLate,
+    log: [...(overhaulWarning(m) ? [`${g.date} ${overhaulWarning(m)}`] : []), line, ...(g.ship.log ?? [])].slice(0, 500) } };
+  const warn = overhaulWarning(m);
+  return warn ? withHud(paid, [warn]) : paid;
+}
+
+/**
+ * The annual overhaul coming due within a period, or late: said with each period's maintenance, in the log and on the
+ * HUD (playtest, 14 December 2026: it fell due with nothing said, and two periods on poor maintenance broke the jump
+ * drive). Null while it is further off.
+ */
+export function overhaulWarning(m: MaintState): string | null {
+  if (m.overhaulDays < 0) return `The annual overhaul is ${-m.overhaulDays} days overdue (due ${m.overhaulDue}): each period late adds 1 to the Poor Maintenance roll until a shipyard (class A or B) does it.`;
+  if (m.overhaulDays <= PERIOD_DAYS) return `The annual overhaul falls due on ${m.overhaulDue}, in ${m.overhaulDays} day${m.overhaulDays === 1 ? "" : "s"}: at a shipyard (class A or B).`;
+  return null;
 }
 
 /** At a shipyard: this period's maintenance done there, which counts as the annual overhaul. */
@@ -386,7 +399,7 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   const need = sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1));
   const have = sparesFree(g);
   if (need > have + 1e-9) {
-    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${c.text}: ${name} found the fault, but mending it needs ${need} t of spare parts and the ship had ${Math.floor(have * 10 + 1e-6) / 10} t free.` }), text };
+    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${c.text}: ${name} found the fault, but mending it needs ${need} t of spare parts and the ship had only ${Math.floor(have * 10 + 1e-6) / 10} t of spares to use.` }), text };
   }
   return { g: addTask(g, { label, hours, hud: true, repairing: faultId, fixFault: faultId, spares: -need,
     log: `${g.date} ${c.text}: ${name} repaired it in ${span}${need ? `, using ${need} t of spares` : ", a clean job that needed no spares"}.` }), text };
@@ -453,7 +466,19 @@ export function buySpares(g: GameState, tons: number, free: number, surcharge = 
   const cost = Math.round(tons * SPARES_PRICE * surcharge);
   if (tons <= 0 || tons > free || cost > g.ship.credits) return null;
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, spares: round1(g.ship.spares + tons),
-    log: logged(g, `Bought ${tons} t of spare parts for Cr${cost.toLocaleString()}.`) } };
+    log: sparesLog(g, "Bought", tons, cost) } };
+}
+
+/**
+ * A spares purchase or sale in the log, folded into the line above when that's the same deal on the same day: a ton
+ * at a time makes one line, not eight (playtest, 14 December 2026).
+ */
+function sparesLog(g: GameState, verb: "Bought" | "Sold", tons: number, cr: number): string[] {
+  const log = g.ship.log ?? [];
+  const m = log[0]?.match(new RegExp(`^${g.date} ${verb} ([\\d.]+) t of spare parts for Cr([\\d,]+)\\.$`));
+  if (!m) return logged(g, `${verb} ${tons} t of spare parts for Cr${cr.toLocaleString()}.`);
+  const t = round1(Number(m[1]) + tons), c = Number(m[2]!.replace(/,/g, "")) + cr;
+  return [`${g.date} ${verb} ${t} t of spare parts for Cr${c.toLocaleString()}.`, ...log.slice(1)];
 }
 
 /** What a starport pays for spare parts sold back: half their price (a house rule, the user's, 29 November 2026). */
@@ -467,7 +492,7 @@ export function sellSpares(g: GameState, tons: number): GameState | null {
   if (tons <= 0 || tons > sparesFree(g) + 1e-6) return null;
   const paid = Math.round(tons * SPARES_PRICE * SPARES_RESALE);
   return { ...g, ship: { ...g.ship, credits: g.ship.credits + paid, spares: round1(g.ship.spares - tons),
-    log: logged(g, `Sold ${tons} t of spare parts for Cr${paid.toLocaleString()}.`) } };
+    log: sparesLog(g, "Sold", tons, paid) } };
 }
 
 function round1(n: number): number {

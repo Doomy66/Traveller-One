@@ -18,7 +18,7 @@ import { DESIGNS, shipOf } from "../ship";
 import { GOODS } from "../trade/tables";
 import type { ContactKind } from "../traffic";
 import { FOES, type FoeId } from "./foes";
-import { crewedShip, pirateShip, shipOfDesign, type CombatShip, type Hand } from "./ships";
+import { crewedShip, foeShipName, pirateShip, shipOfDesign, type CombatShip, type Hand } from "./ships";
 import { randomFrom, seedOfId } from "./random";
 import { helpers, pirateActions, pointDefence, type CombatState, type PirateMind } from "./engine";
 import { PIRATES } from "./pirates";
@@ -76,7 +76,7 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
     // Now and then a ship running dark is the FOO3, a stealth ship (the user's, 12 December 2026). Her own dice, from
     // her id, so every other dark ship proves to be the pirate she always was.
     const foo = c.id && randomFrom(seedOfId(`${c.id}|rare`))() < 0.08 ? DESIGNS.find((d) => d.name === "FOO3") : undefined;
-    if (foo) return { ship: crewedShip(foo.text, FOES.pirates.names[Math.floor(r() * FOES.pirates.names.length)] ?? "", FOES.pirates, r, false), foe: "pirates", lawful: false };
+    if (foo) return { ship: crewedShip(foo.text, foeShipName(FOES.pirates, r), FOES.pirates, r, false), foe: "pirates", lawful: false };
     return { ship: pirateShip(r, FOES.pirates), foe: "pirates", lawful: false };
   }
   // Miners come in three sizes (traffic.ts), each its own design.

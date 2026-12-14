@@ -217,7 +217,9 @@ export function crewPart(g: GameState): number {
  * set in `cashedOut` (by memberKey): the caller makes it their own cash (CrewMember benefits.cash), so pooling again
  * buys them in with what they took, not what they mustered out with.
  */
-export function syncPooled(g: GameState, crew: readonly CrewMember[], cashedOut?: Map<string, number>): GameState | null {
+export function syncPooled(g: GameState, everyone: readonly CrewMember[], cashedOut?: Map<string, number>): GameState | null {
+  // The dead (crew.ts dead) are out of it: their part was seen to when they died (estateOfTheDead).
+  const crew = everyone.filter((m) => !m.dead);
   const s = readSettings();
   const old = g.ship.pooled ?? {};
   // The ship's own units: what the account held when pooling began, a unit to the credit.

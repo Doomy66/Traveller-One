@@ -74,7 +74,8 @@ export function payState(g0: GameState, payroll: number): PayState {
   // Pay days not yet counted are billed at today's payroll.
   const t = tallied(g, months);
   const owed = t.cr + (months - t.months) * payroll;
-  return { months, owed, due, days, canPay: owed > 0 && g.ship.credits >= owed };
+  // Nothing owed (nobody on pay: all dead, crew.ts dead) passes the pay day at once, or new hires would start months unpaid.
+  return { months, owed, due, days, canPay: owed > 0 ? g.ship.credits >= owed : months > 0 };
 }
 
 /**

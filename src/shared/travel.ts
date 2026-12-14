@@ -15,6 +15,7 @@ import { hoursStraight, hoursToStop } from "@planethex/gen/travel";
 import { SHIP } from "./ship";
 import { bodyByKey, centreOf, isStation, type Body } from "./bodies";
 import { gameNow } from "./clock";
+import { paceMs, readSettings } from "./settings";
 import { trackEnd, trackState } from "./track";
 
 /**
@@ -460,7 +461,7 @@ export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodie
 }
 
 /** Real ms a fast-forward plays the rest of a trip in: docking, landing or lifting off about twenty (so it can be watched), a trip across the system about four. */
-export const ffMs = (t: Trip): number => (t.km < LOCAL_KM || t.landPaced ? landingMs(t) : 4000);
+export const ffMs = (t: Trip): number => paceMs(t.km < LOCAL_KM || t.landPaced ? landingMs(t) : 4000);
 /** A landing (or docking, or lift-off) fast-forwarded: about twenty seconds, so it can be seen. */
 const LANDING_FF_MS = 20_000;
 /**
@@ -477,7 +478,7 @@ const landingMs = (t: Trip): number => (t.beltPort ? BELT_LAND_FF_MS : LANDING_F
  * its landing hour, already slowed, or playing slower than that anyway.
  */
 export function landingPaced(t: Trip, now = gameNow()): Trip | null {
-  if (t.landPaced || t.to.mode !== "landed" || t.km < LOCAL_KM) return null;
+  if (t.landPaced || t.to.mode !== "landed" || t.km < LOCAL_KM || readSettings().fastMode) return null;
   const p = progress(t, now), start = Math.max(0, 1 - LANDING_HOURS / t.hours);
   if (p < start || p >= 0.999) return null;
   const ms = landingMs(t) * (1 - p) / (1 - start);

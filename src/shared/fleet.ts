@@ -36,7 +36,7 @@ import { mortgageState, surchargeAt, MORTGAGE_DAYS, REPO_SALE } from "./mortgage
 import { spendShares, addStakes, SHARE_CR } from "./funds";
 import { noTradeIn, type Listing, type Shipyard } from "./shipyard";
 import { FAULT_TEXT, LIFE_SUPPORT, OVERHAUL_HOURS, PERIOD_DAYS, maintenanceOf, type Fault } from "./upkeep";
-import { storedCrew } from "./looks";
+import { livingCrew } from "./looks";
 import { plotFuelledCourse } from "./route";
 import { portFuelOf } from "./refuel";
 import { starportOf } from "./starport";
@@ -203,7 +203,7 @@ export function buySecondShip(g: GameState, w: World, yard: Shipyard, l: Listing
 /** What a period's upkeep would be for the laid-up ship, flown: her maintenance and the life support. */
 function upkeepOf(g: GameState, p: ParkedShip): number {
   const s = shipOf(p.design, p.name);
-  return maintenanceOf(s, p.vessel.quirks) + (s.staterooms + storedCrew(g.ship.crewSeed).length) * LIFE_SUPPORT;
+  return maintenanceOf(s, p.vessel.quirks) + (s.staterooms + livingCrew(g.ship.crewSeed).length) * LIFE_SUPPORT;
 }
 
 export interface ReclaimTerms {

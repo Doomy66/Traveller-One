@@ -472,7 +472,7 @@ export function repairHer(g: GameState, crew: readonly CrewMember[], id: string,
   if (!c.success) return { g: addTask(g, { label, hours, hud: true, log: `${g.date} ${describeCheck(c)}: ${name} spent ${span} on it and could not fix it.` }), text: `${name} is on it: ${span}.` };
   const effect = c.effect - Math.max(0, f.severity - 1);
   const need = effect >= 6 ? 0 : [1, 1, 0.8, 0.6, 0.4, 0.2][Math.max(0, effect)]!;
-  if (need > sparesFree(g) + 1e-9) return { g: addTask(g, { label, hours, hud: true, log: `${g.date} ${describeCheck(c)}: ${name} found the trouble, but mending it needs ${need} t of spare parts and we had ${Math.floor(sparesFree(g) * 10) / 10} t free.` }), text: `${name} is on it: ${span}.` };
+  if (need > sparesFree(g) + 1e-9) return { g: addTask(g, { label, hours, hud: true, log: `${g.date} ${describeCheck(c)}: ${name} found the trouble, but mending it needs ${need} t of spare parts and we had only ${Math.floor(sparesFree(g) * 10) / 10} t of spares to use.` }), text: `${name} is on it: ${span}.` };
   return { g: addTask(g, { label, hours, hud: true, spares: -need, herFix: { job: id, fault: faultId },
     log: `${g.date} ${describeCheck(c)}: ${name} repaired her ${HER_FAULT[f.kind]} in ${span}${need ? `, using ${need} t of spares` : ""}.` }), text: `${name} is on it: ${span}.` };
 }

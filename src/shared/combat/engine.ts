@@ -829,7 +829,8 @@ export function actions(s: CombatState): Action[] {
   // Jump out (Core p171, the engineer's action in the Actions step): shown with Surrender all through the fight, not among
   // the engineer's actions where it was missed (the user's, 9 December 2026); greyed outside the Actions step.
   if (s.canJump && !s.outcome) {
-    const why = jumpBlocked(s) ?? (s.step !== "actions" || s.order[s.acting] !== "player" ? "In our part of the Actions step" : s.turns.player.engineer ? "The engineer has acted this round" : null);
+    // A dogfight round has no Actions step (below): say so, not "wait for it" (the user's playtest, 14 December 2026).
+    const why = jumpBlocked(s) ?? (s.dogfight?.on ? "Not in a dogfight: a dogfight round has no Actions step. Break away to Short range first, or surrender" : null) ?? (s.step !== "actions" || s.order[s.acting] !== "player" ? "In our part of the Actions step" : s.turns.player.engineer ? "The engineer has acted this round" : null);
     const across = s.boarding?.by === "player" || (s.wing ?? []).some((p) => p.boarding?.by === "player");
     out.push({ id: "jump", label: "Jump out", detail: `${me.crew.engineer.name}: the jump in a hurry, a level harder (DM−2) than usual, with the risk of a misjump; the fight ends${across ? ". Our boarders across are left behind" : ""}`, group: "always", ...(why ? { disabled: why } : {}) });
   }
@@ -1124,7 +1125,9 @@ function resolveDogfight(s: CombatState, _first = true): void {
   const lead = df.winner === "player" ? df.margin : df.winner === "pirate" ? -df.margin : 0, own = diff - lead;
   df.winner = diff > 0 ? "player" : diff < 0 ? "pirate" : null;
   df.margin = df.winner === "player" ? Math.max(0, own) : df.winner === "pirate" ? Math.max(0, -own) : 0;
-  say(s, "both", df.winner ? `${df.winner === "player" ? `${s.ships.player.crew.pilot.name} outflies them` : "They outfly us"} (${Math.max(a.total, b.total)} against ${Math.min(a.total, b.total)}): DM+2 to the winner's attacks, DM−2 to the loser's.` : `Neither pilot gains the edge (${a.total} each): fixed mounts can't bear this round.`, a, "move");
+  // Whose total is whose: the roll shown under it is ours against the 8 the check needs (the user's playtest, 14 December
+  // 2026: "7 against 6" over "6 against 8").
+  say(s, "both", df.winner ? `${df.winner === "player" ? `${s.ships.player.crew.pilot.name} outflies them` : "They outfly us"} (ours ${a.total}, theirs ${b.total}): DM+2 to the winner's attacks, DM−2 to the loser's.` : `Neither pilot gains the edge (${a.total} each): fixed mounts can't bear this round.`, a, "move");
   }
   // Breaking away: more Thrust than the other, or the other letting you go (as one with no gun left to hold you with does).
   const armed = (side: Side) => s.ships[side].mounts.some((m) => canFire(s.ships[side], m) && m.groups.some((g) => !g.sand));

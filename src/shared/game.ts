@@ -17,7 +17,7 @@ import { dayOf, inHomeSector, remarksOf, systemOfWorld, type Universe, type Worl
 import { SHIP } from "./ship";
 import { progress, fastForwardTrip, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
-import { readSettings } from "./settings";
+import { paceMs, readSettings } from "./settings";
 import { gameNow, syncPause } from "./clock";
 import { setExperts } from "./skills";
 import { expertsRunning } from "./expert";
@@ -240,7 +240,11 @@ export function busyHours(b: Busy, at = gameNow()): number {
 export function addTask(g: GameState, task: Omit<Task, "startH">): GameState {
   if (!Number.isFinite(task.hours)) { console.error("[clock] a task of", task.hours, "hours:", task.label); task = { ...task, hours: 0 }; }
   const b = g.ship.busy ?? { originReal: gameNow(), originH: 0, rate: 1, tasks: [] };
-  return { ...g, ship: { ...g.ship, busy: { ...b, tasks: [...b.tasks, { ...task, startH: busyHours(b) }] } } };
+  const next: GameState = { ...g, ship: { ...g.ship, busy: { ...b, tasks: [...b.tasks, { ...task, startH: busyHours(b) }] } } };
+  // Fast mode: the tasks run straight through to the last of them.
+  if (!readSettings().fastMode) return next;
+  const nb = next.ship.busy!;
+  return fastForwardTo(next, Math.max(...nb.tasks.map((k) => k.startH + k.hours)));
 }
 
 /** The tasks, soonest done first, with the busy-clock hours left on each. */
@@ -315,7 +319,7 @@ export function fastForwardTo(g: GameState, end: number): GameState {
   // Skimming a gas giant gets longer, about twelve seconds: the bridge shows the dive, the run through the clouds and
   // the climb out (bridge/skim.ts), and four seconds left no time in the clouds.
   const skim = b.tasks.some((k) => k.label === "Skimming fuel" && k.startH + k.hours > h && k.startH + k.hours <= end + 1e-6);
-  const ms = skim ? 12_000 : 4000;
+  const ms = paceMs(skim ? 12_000 : 4000);
   return { ...g, ship: { ...g.ship, busy: { ...b, originReal: gameNow(), originH: h, rate: ((end - h) * 3_600_000) / ms, ffUntil: end } } };
 }
 
@@ -508,6 +512,10 @@ export interface ShipState {
   lawSeen?: string;
   /** The end of the ship's story: the crew jailed for years, for life, or executed. */
   ended?: { date: string; where: string; why: string };
+  /** An SOS sent, stranded (sos.ts): the rescue on its way, or carrying her. */
+  sos?: import("./sos").Sos;
+  /** The power out, the plant's fuel gone (sos.ts): everyone aboard takes 1D a day until it is back. */
+  powerOut?: import("./sos").PowerOut;
   /** When the ship last ignored a distress call: the police may hear of it. */
   sosIgnored?: string;
   /** When the mortgage was paid off early (mortgage.ts payOffMortgage): settled for good. */
@@ -867,6 +875,8 @@ export function addDays(date: string, days: number): string {
  */
 export function berthed(g: GameState): boolean {
   const l = g.ship.loc;
+  // Aboard a rescue ship (sos.ts), her power runs the ship the same way.
+  if (g.ship.sos?.aboard) return true;
   return !g.ship.trip && !g.ship.jump && (l.mode === "docked" || (l.mode === "landed" && !l.site));
 }
 
@@ -1061,7 +1071,24 @@ export function setOff(g: GameState, trip0: Trip): GameState {
   // December 2026: they were logged and lost).
   const pa = prospectAfter(ship, b.tasks.filter((k) => k.prospect?.kind === "scan"), moved.date, g.at, SHIP.hullPoints);
   return { ...moved, ship: { ...ship, ...(pa?.ship ?? {}), ...(plot ? { plot } : {}), ...scansAfter(ship, b.tasks, moved.date), trip,
-    log: [...(pa?.log ?? []), ...b.tasks.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500) } };
+    log: inDateOrder([...(pa?.log ?? []), ...(g.ship.log ?? [])], b.tasks.filter((k) => k.log).map((k) => k.log!)) } };
+}
+
+/**
+ * Lines dated when a task began (a skim, a repair), put into the log (newest first) below any written since with a
+ * later date: written when the task ended, they went on top, over the sightings made while it ran (the user's
+ * playtest, 14 December 2026: 177, 178, then 177 again).
+ */
+function inDateOrder(log: readonly string[], lines: readonly string[]): string[] {
+  const day = (l: string) => { const m = /^(\d{3})-(\d{4})/.exec(l); return m ? Number(m[2]) * 1000 + Number(m[1]) : NaN; };
+  const out = [...log];
+  for (const l of [...lines].reverse()) {
+    const d = day(l);
+    let i = 0;
+    while (i < out.length && day(out[i]!) > d) i++;
+    out.splice(i, 0, l);
+  }
+  return out.slice(0, 500);
 }
 
 /**
@@ -1079,7 +1106,8 @@ export function newCourse(g: GameState, trip: Trip, pace = true): GameState {
  * Keeping station beside a ship (an escort trip without a closing leg) is a day of holding, not a manoeuvre: never.
  */
 function paced(trip: Trip): Trip {
-  if (!readSettings().fastManoeuvres || (trip.escort && !trip.escort.off1)) return trip;
+  const s = readSettings();
+  if ((!s.fastManoeuvres && !s.fastMode) || (trip.escort && !trip.escort.off1)) return trip;
   return fastForwardTrip(trip) ?? trip;
 }
 
@@ -1120,7 +1148,9 @@ function settle(g: GameState): GameState | null {
       ...moved, at: a.at,
       ship: { ...ship, ...found, arrivals, loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks },
         ...(hazard ? { condition: Math.max(0, ship.condition - hazard / SHIP.hullPoints) } : {}),
-        ...(a.hunted || hazard ? { log: [...(hazard ? [`${moved.date} ${hazardLine}`] : []), ...log0].slice(0, 500) } : {}) },
+        // The jump in the log too, not only on the HUD (the user's playtest, 14 December 2026: plotted, then nothing
+        // until the landing at the far end).
+        log: [...(hazard ? [`${moved.date} ${hazardLine}`] : []), `${moved.date} ${a.summary}`, ...log0].slice(0, 500) },
     }, [a.summary, ...a.checks, ...(hazardLine ? [hazardLine] : []), ...(a.hunted ? ["The bank's tracers have found us here: berth at a starport in this system and the ship is repossessed."] : [])], true);
   }
   const b = g.ship.busy;
@@ -1148,7 +1178,7 @@ function settle(g: GameState): GameState | null {
       spares: Math.max(0, Math.round((g.ship.spares + sum((k) => k.spares)) * 10) / 10),
       condition: Math.min(1, g.ship.condition + sum((k) => k.condition)),
       faults: (g.ship.faults ?? []).filter((f) => !fixed.has(f.id)),
-      log: [...found.map((l) => `${at.date} ${l}`).reverse(), ...done.filter((k) => k.log).map((k) => k.log!), ...(g.ship.log ?? [])].slice(0, 500),
+      log: inDateOrder([...found.map((l) => `${at.date} ${l}`).reverse(), ...(g.ship.log ?? [])], done.filter((k) => k.log).map((k) => k.log!)),
       ...(court ? { court } : {}),
       ...(seize.length ? { hold: seized(g.ship.hold, seize) } : {}),
       ...(plot ? { plot } : {}),
@@ -1283,10 +1313,36 @@ export function watchTrips(get: () => GameState | null, tick: (g: GameState) => 
       if (gameNow() - lastIdleTick > 1000) { lastIdleTick = gameNow(); tick(g); }
       return;
     }
+    // Fast mode: anything put back to its own pace (an encounter stopping a fast-forward, a fight's end) is
+    // fast-forwarded again, so nothing is ever waited for.
+    const fast = fastAgain(g);
+    if (fast) { writeGame(fast); return; }
     const done = settled(g);
     if (done) writeGame(done);
     else tick(g);
   }, 200);
+}
+
+/** In Fast mode, a trip, jump or tasks playing at their own pace, fast-forwarded; null if none, or something is
+ * waiting on the captain (a fight, an encounter). Keeping station beside a ship is a day of holding: left as it is. */
+function fastAgain(g: GameState): GameState | null {
+  if (!readSettings().fastMode || g.ship.combat || g.ship.event) return null;
+  // A wreck or prize the fight just left, not yet put on the sensors (main.ts placeFinds stops us beside her).
+  if ((g.ship.derelicts ?? []).some((d) => !d.place && d.at === g.at)) return null;
+  const ff = fastForwarding(g), t = g.ship.trip, j = g.ship.jump, b = g.ship.busy;
+  if (t && !ff.trip && progress(t) < 0.999 && !(t.escort && !t.escort.off1)) {
+    const f = fastForwardTrip(t);
+    if (f) return { ...g, ship: { ...g.ship, trip: f } };
+  }
+  if (j && !ff.jump && jumpProgress(j) < 0.999) {
+    const p0 = jumpProgress(j), realMs = paceMs(15_000) / (1 - p0);
+    if (realMs < j.realMs) return { ...g, ship: { ...g.ship, jump: { ...j, realMs, realStart: gameNow() - p0 * realMs } } };
+  }
+  if (b && !ff.busy && b.tasks.length) {
+    const end = Math.max(...b.tasks.map((k) => k.startH + k.hours));
+    if (end > busyHours(b) + 0.001) return fastForwardTo(g, end);
+  }
+  return null;
 }
 
 /** "001-1105 14:30" */
@@ -1609,8 +1665,8 @@ export function fastForwardNext(g: GameState): GameState | null {
   const t = g.ship.trip, j = g.ship.jump;
   if (j) {
     const p0 = jumpProgress(j);
-    if (p0 >= 0.999 || jumpRemainingMs(j) < 16000) return null;
-    const realMs = 15000 / (1 - p0);
+    if (p0 >= 0.999 || jumpRemainingMs(j) < paceMs(15000) + 1000) return null;
+    const realMs = paceMs(15000) / (1 - p0);
     return { ...g, ship: { ...g.ship, jump: { ...j, realMs, realStart: gameNow() - p0 * realMs } } };
   }
   if (t) {

@@ -36,9 +36,11 @@ import { buildRedAlert } from "./redalert";
 import { bakeAo, registerBakedAo, setBakedAo } from "./aovolume";
 import { buildSparks, sparksFor } from "./sparks";
 import { BAND_NAME } from "../shared/combat/ships";
+import { sosHud } from "../shared/sos";
+import { dayOf } from "../shared/universe";
 import { nearestFirst } from "./space";
 import { buildJumpSpace, JUMP_STYLES } from "./jumpspace";
-import { readSettings, writeSettings, SETTINGS_KEY, type Quality } from "../shared/settings";
+import { readSettings, writeSettings, paceMs, SETTINGS_KEY, type Quality } from "../shared/settings";
 import { plainRolls } from "../shared/plainroll";
 
 /** The Settings tab's "Show the rolls on the HUD": off, the HUD gives each check's outcome without its dice. */
@@ -831,6 +833,16 @@ async function main(): Promise<void> {
       body += backgroundLeft(g).map((k) => k.left <= 1e-6 ? `<div class="trip">${k.label} · done when the work at the field ends</div>`
         : `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
           ${t || j ? "" : ffReaches(g, k.until) ? stopBtn : `<button type="button" class="ffk" data-until="${k.until}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
+      // Stranded (sos.ts): the rescue, with a fast-forward to its next step, and a warning if the plant's fuel runs out
+      // before she comes; the power out, in red.
+      const sh = sosHud(g);
+      if (sh) {
+        const s = g.ship.sos!, until = dayOf(s.aboard ? s.due : s.alongside) * 24;
+        body += `<div class="trip">${sh.line}
+          ${t || j ? "" : ffReaches(g, until) ? stopBtn : `<button type="button" class="ffk" data-until="${until}" title="Fast-forward to it">&#x23E9;</button>`}</div>`;
+        if (sh.warn) body += `<div class="alert">&#x26A0; ${sh.warn}</div>`;
+      }
+      if (g.ship.powerOut) body += `<div class="alert">Power out since ${g.ship.powerOut.since} · everyone aboard takes 1D damage a day${g.ship.sos && !g.ship.sos.aboard ? ` until the ${g.ship.sos.rescuer} comes` : ""}</div>`;
       // Waiting until a date and time (waituntil.ts): where it is going; stopped short, the offer to carry on.
       const wt = g.ship.wait;
       if (wt?.on) body += `<div class="trip">Waiting until <b>${waitWhen(g, wt.until)}</b>, then pausing</div>`;
@@ -996,8 +1008,8 @@ async function main(): Promise<void> {
         if (j2) {
           // Jump space carries on to the end: the rest of it in about fifteen seconds.
           const p0 = jumpProgress(j2);
-          if (p0 >= 0.999 || jumpRemainingMs(j2) < 16000) return;
-          const realMs = 15000 / (1 - p0);
+          if (p0 >= 0.999 || jumpRemainingMs(j2) < paceMs(15000) + 1000) return;
+          const realMs = paceMs(15000) / (1 - p0);
           writeGame({ ...g2, ship: { ...g2.ship, jump: { ...j2, realMs, realStart: gameNow() - p0 * realMs } } });
           return;
         }

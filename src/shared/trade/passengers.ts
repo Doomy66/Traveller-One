@@ -23,7 +23,7 @@
  */
 import type { CrewMember } from "../crew";
 import { rolesOf, skillOf } from "../crew";
-import { bestHand, chance, handDMs, skillCheck, UNTRAINED, type DM, type Way } from "../skills";
+import { bestHand, chance, handDMs, outCold, skillCheck, UNTRAINED, type DM, type Way } from "../skills";
 import type { GameState, Passenger } from "../game";
 import { SHIP } from "../ship";
 import type { World } from "../universe";
@@ -72,7 +72,8 @@ export const STEWARD_LOOKS_AFTER = { high: 10, middle: 100, middleAt0: 10 };
 
 /** The crew holding the steward post. */
 export function stewardsOf(crew: readonly CrewMember[]): CrewMember[] {
-  return crew.filter((m) => rolesOf(m).includes("steward"));
+  // Not the dead (crew.ts dead), nor anyone out cold (skills.ts outCold): they serve nobody.
+  return crew.filter((m) => rolesOf(m).includes("steward") && !m.dead && !outCold(m));
 }
 
 /** The stewards' service: their Steward levels added up, and how many of them have Steward 0. */

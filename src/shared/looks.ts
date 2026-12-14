@@ -10,7 +10,7 @@
  */
 import type { StationId } from "./stations";
 import { CREW_KEY } from "./payroll";
-import { checkStatsFor, type Stat } from "./skills";
+import { checkStatsFor, outCold, type Stat } from "./skills";
 
 /** As much of a crew member as their look and seat need (crew.ts's CrewMember has these). */
 export interface Person {
@@ -275,8 +275,11 @@ const sensorsHand = (m: Person) => !!m.skills?.Electronics && [null, "gunnery"].
 export function seatsFor<P extends Person>(crew: readonly P[]): Partial<Record<SeatId, number>> {
   const taken = new Set<number>();
   const out: Partial<Record<SeatId, number>> = {};
-  // Anyone away (a prize crew: marque.ts), or refusing duty (crew.ts), sits nowhere.
-  for (const [k, m] of crew.entries()) if ((m as { away?: string }).away || (m as { refusing?: string }).refusing) taken.add(k);
+  // Anyone away (a prize crew: marque.ts), refusing duty, dead (crew.ts) or out cold (skills.ts outCold), sits nowhere.
+  for (const [k, m] of crew.entries()) {
+    const x = m as { away?: string; refusing?: string; dead?: string; wounds?: { STR: number; DEX: number } };
+    if (x.away || x.refusing || x.dead || outCold({ upp: m.upp, wounds: x.wounds })) taken.add(k);
+  }
   for (const [k, m] of crew.entries()) {
     if (m.seat && out[m.seat] === undefined && !taken.has(k)) { out[m.seat] = k; taken.add(k); }
   }
@@ -304,6 +307,9 @@ export function roleStation(p: Person): StationId | null {
 }
 
 /** The crew as stored for this game (crew.ts writes them), or none. */
+/** The crew stored for this game who are alive (crew.ts dead): those who need life support. */
+export const livingCrew = (seed: number): Person[] => storedCrew(seed).filter((m) => !(m as { dead?: string }).dead);
+
 export function storedCrew(seed: number): Person[] {
   try {
     const held = JSON.parse(localStorage.getItem(CREW_KEY) ?? "null") as { seed: number; crew: Person[] } | null;
