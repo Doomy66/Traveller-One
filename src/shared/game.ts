@@ -528,6 +528,8 @@ export interface ShipState {
   held?: { at: string; fine: number };
   /** While the game is paused: when it was paused (ms). Everything that runs in real time stands still (clock.ts). */
   pausedAt?: number;
+  /** The clock held for an encounter waiting on the captain (writeGame holdForEvent): it runs again once dealt with. */
+  eventHeld?: boolean;
   /**
    * Waiting until a date and time (waituntil.ts, the user's, 8 December 2026): the game hour from the epoch (day x 24 +
    * hour). `on` while it is being fast-forwarded to; off once something stopped it short (an encounter, a trip, jump
@@ -767,9 +769,30 @@ export function clockUp(g: GameState): GameState {
   return { ...moved, ship: idle(moved) ? { ...ship, idleSince: gameNow() } : ship };
 }
 
-export function writeGame(state0: GameState): void {
+/**
+ * An encounter waiting on the captain (a distress call, a find, a prize) holds the clock, as a fight does (the user's,
+ * 14 December 2026: a distress call sat unanswered while the ship flew on and mined). Nothing runs on until it is
+ * answered or left; then the clock runs again, unless the game was already paused when it came.
+ */
+function holdForEvent(g: GameState): GameState {
+  if (g.ship.event && !g.ship.eventHeld && g.ship.pausedAt === undefined) {
+    const held = setPaused(stopFastForward(g), true);
+    return { ...held, ship: { ...held.ship, eventHeld: true } };
+  }
+  if (!g.ship.event && g.ship.eventHeld) {
+    const { eventHeld: _h, ...ship } = g.ship;
+    // Answered into a fight (a distress call's trap): the fight found the clock already held, so it takes the hold over
+    // and lets it go when stood down (playtest, 14 December 2026: the game stayed paused after the fight).
+    if (ship.combat && !ship.combat.outcome) return { ...g, ship: { ...ship, combat: { ...ship.combat, heldClock: true } } };
+    return setPaused({ ...g, ship }, false);
+  }
+  return g;
+}
+
+export function writeGame(state00: GameState): void {
   // A new game was started after this window loaded: it is about to reload, and must not write the old game back.
   try { if (Number(localStorage.getItem(NEW_GAME_KEY) ?? 0) > LOADED_AT) return; } catch { /* no storage */ }
+  const state0 = holdForEvent(state00);
   syncPause(state0.ship.pausedAt);
   setExperts(expertsRunning(state0));
   const state = withLedger(clockUp(state0));
@@ -809,6 +832,8 @@ const listeners = new Set<(s: GameState) => void>();
 export function setPaused(g: GameState, on: boolean): GameState {
   // A fight holds the clock (combat/game.ts): it moves on six minutes a round, and runs again when the fight is over.
   if (!on && g.ship.combat && !g.ship.combat.outcome) return g;
+  // So does an encounter waiting on the captain (holdForEvent): answered or left, it runs again.
+  if (!on && g.ship.event && g.ship.eventHeld) return g;
   const at = g.ship.pausedAt;
   if (on) return at !== undefined ? g : { ...g, ship: { ...g.ship, pausedAt: Date.now() } };
   if (at === undefined) return g;

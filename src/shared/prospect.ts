@@ -635,7 +635,8 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
       });
       const stopped = ran.length < p.days.length ? "stopped" : p.why;
       const line = `${hoursText(k.hours)} mining ${siteName}, ${p.belt}: ${oreText(all)}${waste >= 0.1 ? `; ${fmt(waste)} t of ${p.leftOre ?? "Common Ore"} left on the rock` : ""}${stopped ? ` (${stopped})` : ""}.`;
-      log.push(`${date} ${line}`);
+      // Dated by the last day dug (the log reads newest first: the job's start date put it below its own days' dice).
+      log.push(`${(part ?? ran[ran.length - 1])?.date ?? date} ${line}`);
       hud.push(line);
       const site = belts.find((s) => s.at === p.at && s.body === p.body)?.sites.find((s) => s.id === p.site);
       if (site && !site.survey && ran.length) hud.push(site.radio ? `${site.name} shows radioactive traces.` : `${site.name} shows no radioactive traces.`);

@@ -142,7 +142,11 @@ export function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember
     ${going ? `<p>${esc(going.label)}: ${left > 1e-6 ? `${esc(hoursText(left))} to go` : "done when the work at the field ends"}.</p>`
     : g.ship.jump ? `<p class="m">Not in Jump Space.</p>` : `<div class="acts">${btn("quick")}${btn("normal")}${btn("careful")}</div>`}
     <p class="m">${esc(checkText(FIELD_TARGET, c.who, c.dms))}.</p>
-    <p class="note">Replaces ${esc(field.name)} and its sites. It runs in the background: the ship can travel, mine and jump meanwhile.</p></div>`;
+    <p class="note">${going && going.prospect?.kind === "field" && going.prospect.body !== belt.key
+      // One search at a time, and the one under way is another belt's (playtest, 14 December 2026: Belt-2's page said
+      // Belt-1's search "Replaces Uakye Belt-2 field 15").
+      ? `That search is for another belt: this one's can start when it ends.`
+      : `Replaces ${esc(field.name)} and its sites.`} It runs in the background: the ship can travel, mine and jump meanwhile.</p></div>`;
 }
 
 /**

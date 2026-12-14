@@ -940,6 +940,8 @@ async function main(): Promise<void> {
       const fighting = !!fight && !fight.outcome;
       if (fighting) body = body.replace(/\s*<button type="button" (?:id="ff"|class="ffk"|class="ffstop"|id="ffrefine")[^>]*>(?:<span class="sq"><\/span>|[^<]*)<\/button>/g, "");
       const pauseBar = fighting ? `<div class="pausebar on"><b>Clock held</b> six minutes a round, round ${fight.round || 1}</div>`
+        // An encounter waiting on the captain holds it too (game.ts holdForEvent): answered at Piloting, it runs again.
+        : g.ship.event && g.ship.eventHeld ? `<div class="pausebar on"><b>Clock held</b> ${g.ship.event.title.replace(/[&<>"]/g, "")}: answer it at Piloting</div>`
         : paused ? `<div class="pausebar on"><b>Paused</b>
         <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button>
         <button type="button" id="waituntil" aria-label="Wait until" title="Wait until: fast-forward to a date and time, then pause">&#x23E9;</button></div>` : "";

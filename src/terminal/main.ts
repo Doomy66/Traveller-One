@@ -796,7 +796,9 @@ function placeFinds(g0: GameState): GameState | null {
   const { chase: _c, ...ship } = g.ship;
   // Picked at Sensors too, so her panel is up there (the user's, 13 December 2026: targeted, but nothing shown).
   gunTarget = target.id;
-  return { ...g, ship: { ...ship, derelicts, target, log: chaseLog(g, `Alongside the ${aimed!.name}, ${(aimed!.near ?? 0) < 1 ? "a few hundred metres" : `${Math.round(aimed!.near!).toLocaleString()} km`} off: targeted, to deal with at Sensors.`) } };
+  return { ...g, ship: { ...ship, derelicts, target, log: chaseLog(g, (aimed!.near ?? 0) < 1 ? `Alongside the ${aimed!.name}, a few hundred metres off: targeted, to deal with at Sensors.`
+    // Left at the range the fight ended at: not "alongside" (playtest, 14 December 2026: "Alongside ..., 120,000 km off").
+    : `Stopped with the ${aimed!.name} ${Math.round(aimed!.near!).toLocaleString()} km off, where the fight ended: targeted, to close on and deal with at Sensors.`) } };
 }
 
 /** The buttons missionShipHtml draws. */
@@ -6329,12 +6331,15 @@ const showWhere = () => {
   // Pause (P): the button says what it will do; "Paused" shows while it is.
   // In a fight the clock is held, six minutes a round, until the fight is stood down.
   const paused = game!.ship.pausedAt !== undefined, fighting = !!game!.ship.combat && !game!.ship.combat.outcome;
-  pauseBtn.innerHTML = fighting ? "Clock held" : paused ? "&#x25B6; Paused" : "&#x23F8; Pause";
-  pauseBtn.title = fighting ? "In a fight the clock moves six minutes a round; it runs again once the fight is stood down" : `${paused ? "Resume" : "Pause"} the game (P)`;
-  pauseBtn.disabled = fighting;
+  // An encounter waiting on the captain holds the clock too (game.ts holdForEvent), until it is answered or left.
+  const waiting = !fighting && !!game!.ship.event && !!game!.ship.eventHeld;
+  pauseBtn.innerHTML = fighting || waiting ? "Clock held" : paused ? "&#x25B6; Paused" : "&#x23F8; Pause";
+  pauseBtn.title = fighting ? "In a fight the clock moves six minutes a round; it runs again once the fight is stood down"
+    : waiting ? `${game!.ship.event!.title}: the clock waits for the captain's answer, at Piloting` : `${paused ? "Resume" : "Pause"} the game (P)`;
+  pauseBtn.disabled = fighting || waiting;
   pauseBtn.classList.toggle("on", paused);
-  waitBtn.disabled = fighting;
-  waitBtn.title = fighting ? "In a fight the clock is held" : "Wait until: fast-forward to a date and time, then pause";
+  waitBtn.disabled = fighting || waiting;
+  waitBtn.title = fighting ? "In a fight the clock is held" : waiting ? "The clock is held until the encounter is dealt with" : "Wait until: fast-forward to a date and time, then pause";
   showPay();
 };
 
@@ -6946,7 +6951,7 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   // Developing: pick a ship on Piloting's map by id, as a click on her would.
   if (import.meta.env.DEV) (window as unknown as { __pickContact: (id: string) => void }).__pickContact = (id) => { pilotContact = id; show(current); };
   // Developing: the game as the terminal holds it, and setting it (tests of the chase and the like).
-  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __game: () => game, __setGame: (g: GameState) => { game = g; writeGame(g); show(current); } });
+  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __universe: () => universe, __game: () => game, __setGame: (g: GameState) => { game = g; writeGame(g); show(current); } });
   // A game just set up (newGameSetup) opens on Settings' About tab (about.ts), once.
   try { if (sessionStorage.getItem(WELCOME_KEY)) { sessionStorage.removeItem(WELCOME_KEY); settingsTab = "about"; show("settings"); } } catch { /* no storage */ }
   // Piloting's map reframed once nothing is fast-forwarding (checked on every change of the game, and on the clock's

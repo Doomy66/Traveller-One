@@ -442,10 +442,13 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // her she was left untargeted at the edge of Short range).
   // The ship we fought is beside us however the fight began: targeted, and we stop there (main.ts placeFinds), not
   // carried on along a course and away from her (the user's playtest, 14 December 2026).
-  const aim = true;
-  const leave = (ev: PendingEvent, w: CombatShip) => {
-    const d = beatenFind(g, ev, w, c.docked ? BAND_KM.adjacent : BAND_KM[c.range]);
-    ship = withFind({ ...g, ship }, w === them && aim ? { ...d, aim: true } : d).ship;
+  // The one left to work, whichever of a group she is (playtest, 14 December 2026: a wingman that struck was the prize,
+  // and the ship flew on along her course without her): `them` was the only one stopped beside before.
+  // One that heaved to and was boarded ("we boarded her") is beside us too, not at the range the fight ended at
+  // (playtest, 14 December 2026: "we boarded her", then "alongside, 4,500 km off").
+  const leave = (ev: PendingEvent, w: CombatShip, boarded = false) => {
+    const d = beatenFind(g, ev, w, c.docked || boarded ? BAND_KM.adjacent : BAND_KM[c.range]);
+    ship = withFind({ ...g, ship }, { ...d, aim: true }).ship;
   };
   const offer = c.marque && (o === "yielded" || (o === "pirates disabled" && (foe.id === "merchant" || foe.id === "patrol")));
   if (offer) {
@@ -453,7 +456,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     leave({ id: `${g.at}|${c.seed}|prize`, kind: "salvage", title: `Prize: the ${them.type} ${them.name}`,
       text: `The ${them.name} ${c.outcome === "taken" ? "is held by our boarders" : "has struck to us"} under ${powers(c.marque!.issuer)} letter. Take her whole as a prize (two of the crew sail her to one of ${powers(c.marque!.issuer)} prize courts), or board her and take what our hold will carry.`,
       prizeOffer: { name: them.name, type: them.type, tons: them.tons, value, condition: Math.max(0, them.hull / them.hullMax), cargo: them.cargo ?? [],
-        purse: them.purse ?? 0, issuer: c.marque!.issuer, enemy: c.marque!.enemy } }, them);
+        purse: them.purse ?? 0, issuer: c.marque!.issuer, enemy: c.marque!.enemy } }, them, o === "yielded");
     lines.push(`The ${them.name} is ours to take as a prize, or to loot: at Sensors, alongside her.`);
   }
   // A ship that yielded to us (or was crippled and gave up): we board her and take what our hold will carry, and her safe.
@@ -486,7 +489,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       pirate: { prize, ship: `${w.type} ${w.name}`, turrets, ...held, ...(victim ? { victim } : {}) },
       text: prize ? `The ${w.name} ${best.struck ? "has struck: her crew have" : "is crippled and her crew have"} surrendered. Taking her means the bounty on each of her crew, and a tenth of her value when the authorities condemn the ship.`
         : victim ? `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. There's no claim to register for a ship we destroyed ourselves.`
-        : `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` }, w);
+        : `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. Salvage is lawful once the claim is registered with the starport.` }, w, best.struck);
     lines.push(prize ? `The ${w.name} is ours to take as a prize: at Sensors, alongside her.` : `The ${w.name}'s wreck is ours to salvage: at Sensors, alongside her.`);
     if (beatenShips.length > 1) lines.push(`Only one can be worked before the authorities arrive: the ${w.name}. The ${beatenShips.slice(1).map((b) => b.ship.name).join(" and the ")} ${beatenShips.length > 2 ? "are" : "is"} left for them.`);
   }

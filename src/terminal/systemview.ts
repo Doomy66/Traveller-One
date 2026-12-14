@@ -757,6 +757,12 @@ export function mountSystemView(
   window.addEventListener("keydown", keys);
   // A body picked again from the kept view: its panel shown, as a click would.
   if (selected) opts.onSelect(selected);
+  // Developing: pick a body by key or name from the console, as a click on it would (window.__pickBody("Uakye-2")).
+  if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__pickBody = (key: string) => {
+    const b = bodies.find((x) => x.key === key || x.name === key);
+    if (b) { selected = b; opts.onSelect(b); }
+    return b ? b.key : bodies.map((x) => `${x.key} ${x.name} (${x.kind})`);
+  };
 
   return () => {
     if (opts.keep) kept = { key: opts.keep, view: { ...goal }, ...(selected ? { body: selected.key } : {}) };
