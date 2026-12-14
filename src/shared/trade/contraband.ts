@@ -52,6 +52,8 @@
  *   life or death end the game. The lenient setting caps sentences at a fine
  *   or exile.
  */
+import { booked } from "../game";
+import { LOG_CAP } from "../logarchive";
 import { parsecs, type Universe, type World } from "../universe";
 import { baseInspectionDM } from "../bases";
 import { addDays, addTask, fastForwardTo, inspectionBlock, type Court, type GameState, type Lot, type Sentence } from "../game";
@@ -133,7 +135,7 @@ export const ARRANGING = "Arranging the port police";
 type Dice = { d6: () => number; roll: (n: number) => number };
 
 function logged(g: GameState, line: string, date = g.date): string[] {
-  return [`${date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
+  return [`${date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 }
 
 const goodOf = (d66: number): Good => GOODS.find((x) => x.d66 === d66)!;
@@ -329,7 +331,7 @@ export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d6
   const key = `${w.at}|${period}|black|${d66}`;
   market[key] = (market[key] ?? 0) + tons;
   const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(port !== w.at ? { port } : {}) };
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, market, hold: [...g.ship.hold, lot],
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "purchases", -cost, offer.good.name), market, hold: [...g.ship.hold, lot],
     log: logged(g, `Bought ${tons} t of ${offer.good.name} on the black market at ${w.name} for Cr${cost.toLocaleString()}.`) } },
     { label: `Buying ${offer.good.name}`, hours: spanD(1) });
 }
@@ -347,7 +349,7 @@ export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], i
   if (lot.hidden === "fuel" && !compartmentsOf(g).fuelOpen) throw new Error(`The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.`);
   const v = blackSaleValue(g, w, crew, lot, port);
   const gain = v.total - lot.paid * lot.tons;
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index),
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold: g.ship.hold.filter((_, i) => i !== index),
     log: logged(g, `Sold ${lot.tons} t of ${lot.name} on the black market at ${w.name} for Cr${v.total.toLocaleString()} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } },
     { label: `Selling ${lot.name}`, hours: spanD(1) });
 }
@@ -671,7 +673,7 @@ export function serve(g: GameState, choice: number): GameState {
       // A piracy case seizes nothing (piracyCourt), so only a smuggling case has anything to keep.
       return { ...base, ship: { ...ship, log: line(`${c.where}'s court dismissed the case against us.${piracy ? "" : " What was seized stays seized."}`) } };
     case "fine":
-      return { ...base, ship: { ...ship, credits: ship.credits - s.cr, log: line(`${c.where}'s court fined us Cr${s.cr.toLocaleString()} for ${crime}.`) } };
+      return { ...base, ship: { ...ship, credits: ship.credits - s.cr, books: booked(ship, "law", -s.cr), log: line(`${c.where}'s court fined us Cr${s.cr.toLocaleString()} for ${crime}.`) } };
     case "exile": {
       const here = g.at === c.at && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site)) && !g.ship.trip;
       return { ...base, ship: { ...ship, exiled: [...new Set([...(ship.exiled ?? []), c.at])], ...(here ? { loc: { mode: "orbit", body: "main" } } : {}),
@@ -757,11 +759,11 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
     const { wanted: _w, ...lapsed } = rest;
     void _w;
     const kept = what === "warning" ? lapsed : rest;
-    next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost } }, auth, kept);
+    next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost, books: booked(g.ship, "law", -entry.cost) } }, auth, kept);
     line = `${end} For Cr${entry.cost.toLocaleString()}, an official at ${w.name} saw to it that ${entry.label} went missing from ${auth.name}'s watch lists (${b.name}'s ${b.skill}, ${total}).`;
   } else if (effect <= -6) {
     const months = d.roll(1);
-    next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost } }, w, months);
+    next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost, books: booked(g.ship, "law", -entry.cost) } }, w, months);
     line = `${end} The official at ${w.name} took Cr${entry.cost.toLocaleString()} and reported us: a ship of our description is on ${auth.name}'s watch lists for trying to bribe an officer (${b.name}'s ${b.skill}, ${total}).`;
   } else {
     next = g;
@@ -798,7 +800,7 @@ export function doctorAtBase(g: GameState, w: World): GameState {
   const days = spanD(1, dice(w.at, g.date, g.hour.toFixed(3), "basedoctor").random), end = addDays(g.date, Math.floor(g.hour / 24 + days));
   const { warning: _w, advisory: _a, wanted: _x, hunters: _h, ...kept } = lawNow(g, d.auth);
   void _w; void _a; void _x; void _h;
-  const next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost } }, d.auth, kept);
+  const next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost, books: booked(g.ship, "law", -d.cost) } }, d.auth, kept);
   const list = d.clears.length < 2 ? d.clears.join("") : `${d.clears.slice(0, -1).join(", ")} and ${d.clears.at(-1)}`;
   const line = `${end} For Cr${d.cost.toLocaleString()}, the corsair base's forger saw to it that ${list} went missing from ${d.auth.name.endsWith("s") ? `${d.auth.name}'` : `${d.auth.name}'s`} records.`;
   return addTask(next, { label: DOCTORING, hours: days * 24, log: line });
@@ -829,10 +831,10 @@ export function arrangePolice(g: GameState, w: World, crew: readonly CrewMember[
   let next: GameState, line: string;
   if (effect >= 0) {
     const until = addDays(g.date, ARRANGED_DAYS);
-    next = { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, arranged: { ...(g.ship.arranged ?? {}), [w.at]: until } } };
+    next = { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost), arranged: { ...(g.ship.arranged ?? {}), [w.at]: until } } };
     line = `${g.date} For Cr${cost.toLocaleString()}, ${w.name}'s port police will wave us through until ${until}: no checks, no searches, whatever the lists say (${b.name}'s ${b.skill}, ${total}).`;
   } else if (effect <= -6) {
-    next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost } }, w, d.roll(1));
+    next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost) } }, w, d.roll(1));
     line = `${g.date} The police officer at ${w.name} took Cr${cost.toLocaleString()} and reported us: a ship of our description is on ${auth.name}'s watch lists for trying to bribe the police (${b.name}'s ${b.skill}, ${total}).`;
   } else {
     next = g;

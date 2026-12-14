@@ -28,6 +28,8 @@
  *   a world (a Detailed Scan), or finding a corsair base they suspect. Its jobs are taken and reported at the base,
  *   never a trap; one let down (late, or the cargo lost) closes that power's naval bases to the ship for 84 days.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "./universe";
 import { addDays, type GameState, type Lot } from "./game";
 import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
@@ -520,7 +522,7 @@ function withPatrons(g: GameState, list: Patron[]): GameState {
 }
 
 function logged(g: GameState, ...lines: string[]): string[] {
-  return [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, 500);
+  return [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 }
 
 /** The patron a job is for. */
@@ -633,7 +635,7 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
     navyBar = barred({ ...g, ship: { ...g.ship, navyBar } }, p);
     lines.push(`Naval Intelligence won't forget it: the naval bases of ${authorityName(p.navy)} are closed to us until ${addDays(g.date, NAVY_BAR_DAYS)}.`);
   }
-  return { g: { ...g, ship: { ...g.ship, credits, hold, passengers, patrons, ...(navyBar ? { navyBar } : {}), ...(regulars ? { regulars } : {}), log: logged(g, ...lines) } }, lines };
+  return { g: { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "missions", credits - g.ship.credits), hold, passengers, patrons, ...(navyBar ? { navyBar } : {}), ...(regulars ? { regulars } : {}), log: logged(g, ...lines) } }, lines };
 }
 
 /**

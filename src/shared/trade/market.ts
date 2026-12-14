@@ -18,13 +18,15 @@
  *   Trader's route numbers as the referee's DM; they are delivered and paid
  *   for automatically on arrival at the destination's starport.
  */
+import { booked } from "../game";
+import { LOG_CAP } from "../logarchive";
 import { atStarport } from "../bases";
 import { bodiesFor } from "../bases";
 import { seededRandom } from "@chargen/engine/dice";
 import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "../universe";
 import { portOf } from "../bodies";
 import { bodyAt } from "../travel";
-import { addDays, addTask, cancelTasks, inspectionBlock, withHud, type GameState, type Lot } from "../game";
+import { addDays, addTask, cancelTasks, inspectionBlock, withHud, type GameState, type Glut, type Lot } from "../game";
 import { spanD, hoursText } from "../rules";
 import { SHIP } from "../ship";
 import { readCrew, serviceRank, type CrewMember } from "../crew";
@@ -327,10 +329,76 @@ export function purchasePct(u: Universe, w: World, period: number, good: Good, d
   return pctFor(PURCHASE_PCT, r + purchaseDM(u, w, good, dealer) + tip + portPriceDM(w, period, good.d66, good.available === "all", "buy", port));
 }
 
-/** What a buyer offers at a starport (portAt), % of base. `tip`: a market tip's DM (patrons.ts). */
-export function salePct(u: Universe, w: World, period: number, good: Good, dealer: Dealer, port = w.at, tip = 0): number {
-  const r = dice(port, period, "sell", good.d66).roll(3);
-  return pctFor(SALE_PCT, r + saleDM(u, w, good, dealer) + tip + portPriceDM(w, period, good.d66, good.available === "all", "sell", port));
+/**
+ * What a buyer offers at a starport (portAt), % of base. `tip`: a market tip's DM (patrons.ts). `buyer`: which buyer
+ * there (buyerAt), the first 0, each rolling their own 3D; `glut`: the market's glut DM against it (buyerAt).
+ */
+export function salePct(u: Universe, w: World, period: number, good: Good, dealer: Dealer, port = w.at, tip = 0, buyer = 0, glut = 0): number {
+  const r = (buyer ? dice(port, period, "sell", good.d66, buyer) : dice(port, period, "sell", good.d66)).roll(3);
+  return pctFor(SALE_PCT, r + saleDM(u, w, good, dealer) + tip + portPriceDM(w, period, good.d66, good.available === "all", "sell", port) - glut);
+}
+
+/**
+ * Buyers and gluts (the user's ruling, 14 December 2026, on a gap in CRB p243: selling "works just like purchasing
+ * goods", and a supplier has only the good's Tons figure):
+ * - A buyer takes no more than the good's Tons figure (1D t of Radioactives, 1D x 5 t of Crystals & Gems). The next
+ *   is found at once, on their own 3D.
+ * - Each buyer filled leaves the market glutted: DM-1 to every later offer for that good at that port, cumulative.
+ * - A glut halves every four weeks (GLUT_HALF_DAYS), so a market can take a couple of loads, and has mostly
+ *   recovered by the time the ship has sold at others.
+ */
+export const GLUT_HALF_DAYS = 28;
+
+export interface Buyer {
+  /** Buyers filled at this port before this one (while the glut lasts). */
+  index: number;
+  /** Tons this buyer will still take. */
+  tons: number;
+  /** The glut's DM against the offer (positive: it is taken off). */
+  glut: number;
+  /** % of base offered (salePct). */
+  pct: number;
+}
+
+const glutKey = (port: string, d66: number) => `${port}|${d66}`;
+
+/** A port's glut of a good now: what it was, halved for every four weeks since; the buyers filled, and what the current one has taken. */
+export function glutNow(g: GameState, port: string, d66: number): Glut {
+  const r = g.ship.gluts?.[glutKey(port, d66)];
+  if (!r) return { glut: 0, day: dayOf(g.date), n: 0, taken: 0 };
+  const day = dayOf(g.date);
+  return { ...r, glut: r.glut * 0.5 ** (Math.max(0, day - r.day) / GLUT_HALF_DAYS), day };
+}
+
+/** The glut's DM against offers for a good at a port: the whole buyers' worth still unrecovered. */
+export function glutDM(g: GameState, port: string, d66: number): number {
+  return Math.floor(glutNow(g, port, d66).glut + 1e-9);
+}
+
+/** How many tons a buyer takes in all: the good's Tons figure, rolled for that buyer. */
+function buyerTons(port: string, good: Good, buyer: number): number {
+  return dice(port, "buyer", good.d66, buyer).roll(good.tons.dice) * good.tons.times;
+}
+
+/** The buyer a good would go to next at a port, what is left of their wants, and their offer. */
+export function buyerAt(g: GameState, u: Universe, w: World, good: Good, dealer: Dealer, port = w.at): Buyer {
+  const s = glutNow(g, port, good.d66), glut = Math.floor(s.glut + 1e-9);
+  return { index: s.n, glut, tons: Math.round((buyerTons(port, good, s.n) - s.taken) * 10) / 10,
+    pct: salePct(u, w, periodOf(g.date), good, dealer, port, tipDM(g, w, good.d66, "sell"), s.n, glut) };
+}
+
+/** The gluts after selling `tons` of a good to the current buyer at a port: a buyer filled adds one; spent ones go. */
+function glutted(g: GameState, port: string, good: Good, tons: number): Record<string, Glut> {
+  const s = glutNow(g, port, good.d66), taken = s.taken + tons;
+  const filled = taken >= buyerTons(port, good, s.n) - 1e-9;
+  const out: Record<string, Glut> = {};
+  for (const k of Object.keys(g.ship.gluts ?? {})) {
+    const [p, d] = [k.slice(0, k.lastIndexOf("|")), Number(k.slice(k.lastIndexOf("|") + 1))];
+    const r = glutNow(g, p, d);
+    if (r.glut >= 0.5 || r.taken > 0) out[k] = r;
+  }
+  out[glutKey(port, good.d66)] = filled ? { glut: s.glut + 1, day: s.day, n: s.n + 1, taken: 0 } : { ...s, taken: Math.round(taken * 10) / 10 };
+  return out;
 }
 
 /** The DM a market tip gives on the roll it is about (house rule, patrons.ts: rumours worth acting on). */
@@ -491,7 +559,7 @@ export function buy(g: GameState, u: Universe, w: World, crew: readonly CrewMemb
   market[key] = (market[key] ?? 0) + tons;
   const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(port !== w.at ? { port } : {}) };
   // Negotiating the deal is a Broker check, 1D hours (CRB p66).
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, market, hold: [...g.ship.hold, lot], tradedAt: tradedHere(g, w),
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "purchases", -cost, offer.good.name), market, hold: [...g.ship.hold, lot], tradedAt: tradedHere(g, w),
     log: logged(g, `Bought ${tons} t of ${offer.good.name} at ${w.name} for Cr${cost.toLocaleString()}.`) } },
     { label: `Buying ${offer.good.name}`, hours: spanD(1) });
 }
@@ -513,37 +581,102 @@ export function resaleBlock(g: GameState, w: World, lot: Lot, port = w.at): stri
 }
 
 /** What a lot of goods would fetch here now: Cr, after any broker's cut. */
-export function saleValue(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], lot: Lot): { perTon: number; total: number; pct: number; spoiled: number } {
-  if (lot.kind !== "goods") return { perTon: 0, total: 0, pct: 0, spoiled: 0 };
+/**
+ * What the next buyer here (buyerAt) offers for a lot: `tons` of it, the rest (`left`) for the buyers after. `whole`:
+ * the whole lot at that buyer's price, as a valuation (the prize court's, marque.ts; the cargo of a prize), not a sale.
+ */
+export function saleValue(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], lot: Lot, whole = false): SaleValue {
+  if (lot.kind !== "goods") return { perTon: 0, total: 0, pct: 0, spoiled: 0, tons: 0, left: 0, buyer: 0, wants: 0, glut: 0 };
   const good = GOODS.find((x) => x.d66 === lot.d66)!;
   const port = portAt(u, g, w), dealer = dealerAt(g, w, crew, port);
-  const pct = salePct(u, w, periodOf(g.date), good, dealer, port, tipDM(g, w, good.d66, "sell"));
+  const b = buyerAt(g, u, w, good, dealer, port);
   // What has spoiled in a tainted bay is worth nothing.
   const spoiled = spoiledPct(g, lot);
-  const perTon = Math.round(good.base * pct / 100 * (1 - spoiled / 100));
-  return { perTon, total: Math.round(perTon * lot.tons * (1 - dealer.cut)), pct, spoiled };
+  const perTon = Math.round(good.base * b.pct / 100 * (1 - spoiled / 100));
+  const tons = whole ? lot.tons : Math.min(lot.tons, b.tons);
+  return { perTon, total: Math.round(perTon * tons * (1 - dealer.cut)), pct: b.pct, spoiled, tons, left: Math.round((lot.tons - tons) * 10) / 10, buyer: b.index, wants: b.tons, glut: b.glut };
 }
 
-/** Sell a lot of goods here. */
-export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number): GameState {
-  const lot = g.ship.hold[index];
-  if (!lot || lot.kind !== "goods") return g;
+export interface SaleValue {
+  /** Cr a ton offered, less what has spoiled. */
+  perTon: number;
+  /** Cr for `tons`, after the broker's cut. */
+  total: number;
+  pct: number;
+  spoiled: number;
+  /** Tons this buyer takes of the lot. */
+  tons: number;
+  /** Tons of the lot left for the buyers after. */
+  left: number;
+  /** Which of the period's buyers this is (0 the first): DM-1 for each before. */
+  buyer: number;
+  /** Tons the buyer would still take. */
+  wants: number;
+  /** The market's glut DM against the offer (buyerAt). */
+  glut: number;
+}
+
+/** Why a lot of goods can't be sold here, if it can't: thrown. */
+function checkSale(g: GameState, u: Universe, w: World, lot: Lot & { kind: "goods" }): void {
   const held = inspectionBlock(g);
   if (held) throw new Error(`${held}.`);
   if (banOf(GOODS.find((x) => x.d66 === lot.d66)!, w.profile.law) !== null) throw new Error(`${lot.name} can't be sold openly at ${w.name}: only on the black market.`);
   const again = resaleBlock(g, w, lot, portAt(u, g, w));
   if (again) throw new Error(again);
   if (lot.hidden === "fuel" && g.ship.fuel > SHIP.fuelCapacity * 0.25 + 1e-9) throw new Error(`The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.`);
+}
+
+/** One buyer's deal (buyerAt): what they want of the lot, the rest left aboard, the market glutted the more. */
+function dealOnce(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number): GameState {
+  const lot = g.ship.hold[index] as Lot & { kind: "goods" };
+  const good = GOODS.find((x) => x.d66 === lot.d66)!;
   const v = saleValue(g, u, w, crew, lot);
-  const gain = v.total - lot.paid * lot.tons;
-  const sold: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, hold: g.ship.hold.filter((_, i) => i !== index), tradedAt: tradedHere(g, w),
-    log: logged(g, `Sold ${lot.tons} t of ${lot.name} at ${w.name} for Cr${v.total.toLocaleString()}${v.spoiled ? ` (${v.spoiled}% spoiled in the tainted bay)` : ""} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } };
+  const gain = v.total - lot.paid * v.tons;
+  const hold = v.left > 0 ? g.ship.hold.map((l, i) => (i === index ? { ...l, tons: v.left } : l)) : g.ship.hold.filter((_, i) => i !== index);
+  const line = `Sold ${v.tons} t of ${lot.name} at ${w.name} for Cr${v.total.toLocaleString()} (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled in the tainted bay` : ""}; ${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()})${v.left > 0 ? `: the buyer wanted no more, ${v.left} t left aboard` : ""}.`;
+  const sold: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold, gluts: glutted(g, portAt(u, g, w), good, v.tons), tradedAt: tradedHere(g, w), log: logged(g, line) } };
   // Stolen goods sold openly, with no papers: on 2D + the Advisory DM 10+, the buyer asks questions, and a ship of our
   // description lands on the watch lists (law.ts; the black market asks none).
   // Taken under a letter of marque, it sells openly in its issuer's space (marque.ts).
   // At a corsair base nobody asks (corsair.ts).
-  const asked = lot.stolen && !(lot.marque && lot.marque === authorityOf(w).id) && !atCorsairBase(g) ? stolenSale(sold, w, lot.name) : sold;
-  return addTask(asked, { label: `Selling ${lot.name}`, hours: spanD(1) });
+  return lot.stolen && !(lot.marque && lot.marque === authorityOf(w).id) && !atCorsairBase(g) ? stolenSale(sold, w, lot.name) : sold;
+}
+
+/** Sell to the next buyer here (buyerAt) as much of a lot of goods as they want. */
+export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number): GameState {
+  const lot = g.ship.hold[index];
+  if (!lot || lot.kind !== "goods") return g;
+  checkSale(g, u, w, lot);
+  // Negotiating the deal is a Broker check, 1D hours (CRB p66).
+  return addTask(dealOnce(g, u, w, crew, index), { label: `Selling ${lot.name}`, hours: spanD(1) });
+}
+
+/** The whole of a lot sold here, buyer after buyer, each at the glut the ones before left (sellAll). */
+function dealAll(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number): { g: GameState; buyers: number; lastPct: number } {
+  let buyers = 0, lastPct = 0;
+  for (let left = Infinity; left > 0 && buyers < 1000; buyers++) {
+    const v = saleValue(g, u, w, crew, g.ship.hold[index]!);
+    left = v.left; lastPct = v.pct;
+    g = dealOnce(g, u, w, crew, index);
+  }
+  return { g, buyers, lastPct };
+}
+
+/** What selling the whole of a lot here would bring, buyer after buyer (sellAll): Cr, the buyers, and the last one's %. */
+export function sellAllValue(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number): { total: number; buyers: number; lastPct: number } {
+  const lot = g.ship.hold[index];
+  if (!lot || lot.kind !== "goods") return { total: 0, buyers: 0, lastPct: 0 };
+  const r = dealAll(g, u, w, crew, index);
+  return { total: r.g.ship.credits - g.ship.credits, buyers: r.buyers, lastPct: r.lastPct };
+}
+
+/** Sell the whole of a lot of goods here: to buyer after buyer, each deal a Broker check of 1D hours. */
+export function sellAll(g: GameState, u: Universe, w: World, crew: readonly CrewMember[], index: number): GameState {
+  const lot = g.ship.hold[index];
+  if (!lot || lot.kind !== "goods") return g;
+  checkSale(g, u, w, lot);
+  const r = dealAll(g, u, w, crew, index);
+  return addTask(r.g, { label: `Selling ${lot.name} to ${r.buyers} buyer${r.buyers === 1 ? "" : "s"}`, hours: spanD(r.buyers) });
 }
 
 /** Stolen goods sold openly: maybe questions, and an Advisory (Drinaxian Companion p76: "attracted suspicion recently"). */
@@ -567,7 +700,7 @@ export function setLocalBroker(g: GameState, w: World, on: boolean, port = w.at)
 }
 
 function logged(g: GameState, line: string): string[] {
-  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
+  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 }
 
 // ---- Freight and mail ------------------------------------------------------------
@@ -756,7 +889,7 @@ export function board(g: GameState, here: World, route: Route, want: Record<Pass
   const support = PASSAGES.reduce((s, p) => s + n[p] * PASSENGER_LIFE_SUPPORT[p], 0);
   const who = groups.map((x) => `${x.count} ${x.passage}`).join(", ");
   // Boarding takes 1D hours (a house rule, the user's, 28 November 2026: the book gives no time; as long as a deal).
-  return addTask({ ...g, ship: { ...g.ship, market, credits: g.ship.credits + fares - support,
+  return addTask({ ...g, ship: { ...g.ship, market, credits: g.ship.credits + fares - support, books: booked(g.ship, "passengers", fares - support),
     passengers: [...(g.ship.passengers ?? []), ...groups],
     log: logged(g, `Boarded ${who} for ${route.to.name}: fares Cr${fares.toLocaleString()}, less Cr${support.toLocaleString()} life support.`) } },
     { label: `Boarding passengers for ${route.to.name}`, hours: spanD(1) });
@@ -832,7 +965,7 @@ export function dump(g: GameState, u: Universe, index: number): GameState {
   const until = addDays(g.date, l.kind === "freight" ? SHIPPER_GRUDGE_DAYS : MAIL_GRUDGE_DAYS);
   const from = u.byHex.get(l.from)?.name ?? l.from, to = u.byHex.get(l.to)?.name ?? l.to;
   const what = l.kind === "mail" ? `the mail for ${to}` : `${l.tons} t of freight from ${from} for ${to}`;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - c.owed, hold: g.ship.hold.filter((_, i) => i !== index),
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - c.owed, books: booked(g.ship, l.kind === "mail" ? "mail" : "freight", -c.owed), hold: g.ship.hold.filter((_, i) => i !== index),
     ...(l.kind === "freight" ? { shunned: [...(g.ship.shunned ?? []).filter((s) => s.at !== l.from), { at: l.from, until }] } : { noMailUntil: until }),
     log: logged(g, `Dumped ${what}${c.owed ? `, paying the shipper Cr${c.owed.toLocaleString()}` : ""}.`) } };
 }
@@ -877,7 +1010,7 @@ export function payFine(g: GameState): GameState {
   if (!h) return g;
   if (g.ship.credits < h.fine) throw new Error(`The fine is Cr${h.fine.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
   const freed = cancelTasks(g, (t) => t.label === HELD);
-  return { ...freed, ship: { ...freed.ship, held: undefined, credits: freed.ship.credits - h.fine, log: logged(g, `Paid the port authority's fine, Cr${h.fine.toLocaleString()}, and the ship is free to go.`) } };
+  return { ...freed, ship: { ...freed.ship, held: undefined, credits: freed.ship.credits - h.fine, books: booked(freed.ship, "law", -h.fine), log: logged(g, `Paid the port authority's fine, Cr${h.fine.toLocaleString()}, and the ship is free to go.`) } };
 }
 
 /** Berthing at a starport, Cr per 1D, by class (CRB): E and X charge nothing. */
@@ -899,11 +1032,17 @@ export function berth(g: GameState, u: Universe): GameState | null {
   // Leaving port ends the stay, and a search for a black-market contact still unfinished; a contact found stays its
   // 28 days (contraband.ts, the user's rule), there to deal with again on coming back.
   const bm = g.ship.blackMarket, keepBm = bm?.found && bm.until ? bm : undefined;
-  if (!atMarket(g)) return g.ship.berth || (bm && !keepBm) ? { ...g, ship: { ...g.ship, berth: undefined, blackMarket: keepBm } } : null;
-  const b = g.ship.berth;
+  // Leaving port: the week paid stays paid (the user's ruling, 14 December 2026: a ship back within the week paid for
+  // it twice), so a return before it runs out costs nothing.
+  if (!atMarket(g)) {
+    const b = g.ship.berth, kept = b && typeof b === "object" && dayOf(g.date) < dayOf(b.until) ? { ...b, left: true as const } : undefined;
+    const same = kept && typeof b === "object" && b.left;
+    return (b && !same) || (bm && !keepBm) ? { ...g, ship: { ...g.ship, berth: kept, blackMarket: keepBm } } : null;
+  }
+  const b0 = g.ship.berth;
   // A stay recorded before berthing was weekly: paid for a week from now.
-  if (typeof b === "string") return { ...g, ship: { ...g.ship, berth: { at: b, until: addDays(g.date, 7) } } };
-  if (b && b.at === g.at && dayOf(g.date) < dayOf(b.until)) return null;
+  if (typeof b0 === "string") return { ...g, ship: { ...g.ship, berth: { at: b0, until: addDays(g.date, 7) } } };
+  if (b0 && !b0.left && b0.at === g.at && dayOf(g.date) < dayOf(b0.until)) return null;
   const here = u.byHex.get(g.at);
   if (!here) return null;
   // Docked: the main world's port; landed: the port of the body it is on (a moon's may differ).
@@ -914,20 +1053,28 @@ export function berth(g: GameState, u: Universe): GameState | null {
     cls = portOf(b) ?? cls;
     name = b.name;
   }
+  // Back at the port she left, within the week paid: nothing more to pay. Anywhere else, or later, a new stay.
+  if (b0?.left) {
+    if (b0.at === g.at && (b0.port ?? name) === name && dayOf(g.date) < dayOf(b0.until)) {
+      const { left: _l, ...stay } = b0;
+      return { ...g, ship: { ...g.ship, berth: { ...stay, port: name }, log: [`${g.date} Berthing at ${name}: paid until ${b0.until}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+    }
+  }
+  const b = b0?.left ? undefined : b0;
   const again = b && b.at === g.at;
   // Every week that has run out is paid for, however long the stay ran on (a long task, a spell in prison).
   const weeks = again ? Math.floor((dayOf(g.date) - dayOf(b.until)) / 7) + 1 : 1;
   const cost = berthRate(g.at, name, cls) * weeks;
   const span = weeks === 1 ? "week" : `${weeks} weeks`;
-  let log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 500) : g.ship.log;
-  let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, until: again ? addDays(b.until, weeks * 7) : addDays(g.date, 7) }, credits: g.ship.credits - cost, log } };
+  let log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) : g.ship.log;
+  let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, port: name, until: again ? addDays(b.until, weeks * 7) : addDays(g.date, 7) }, credits: g.ship.credits - cost, books: booked(g.ship, "berthing", -cost), log } };
   // A Black-listed ship arriving at a strict port (a Red Zone, or Law Level 9+): on 8+ the
   // authorities hold it for 1D days, unless the fine is paid (house rule).
   if (!again && (g.ship.quirks ?? []).includes("blacklisted") && (here.zone === "R" || here.profile.law >= 9)) {
     const d = dice(g.at, g.date, "inspect");
     if (d.roll(2) >= 8) {
       const days = spanD(1, d.random), fine = d.roll(1) * 5_000;
-      log = [`${g.date} The port authority at ${name} has the ship on its black list: held for ${hoursText(days * 24)}, or a fine of Cr${fine.toLocaleString()}.`, ...(log ?? [])].slice(0, 500);
+      log = [`${g.date} The port authority at ${name} has the ship on its black list: held for ${hoursText(days * 24)}, or a fine of Cr${fine.toLocaleString()}.`, ...(log ?? [])].slice(0, LOG_CAP);
       next = addTask({ ...next, ship: { ...next.ship, held: { at: g.at, fine }, log } }, { label: HELD, hours: days * 24 });
     }
   }
@@ -961,12 +1108,12 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
     // The revivals rest on the Medic aboard: on the bridge HUD with the rest of the arrival.
     const revived = log.slice(0, log.length - (g0.ship.log ?? []).length).filter((l) => l.includes("low passenger"));
     // How their trip went: the service, any event, the ship's name with passengers (paxevents.ts).
-    g = settleVoyages({ ...g0, ship: { ...g0.ship, log: log.slice(0, 500) } }, here, crew, leaving, lost, u);
+    g = settleVoyages({ ...g0, ship: { ...g0.ship, log: log.slice(0, LOG_CAP) } }, here, crew, leaving, lost, u);
     g = withHud({ ...g, ship: { ...g.ship, passengers: (g.ship.passengers ?? []).filter((p) => !leaving.includes(p)) } }, [...revived].reverse());
   }
   const due = g.ship.hold.filter((l) => l.kind !== "goods" && l.to === g.at && !(l.kind === "freight" && l.mission));
   if (!due.length) return leaving.length ? g : null;
-  let credits = g.ship.credits;
+  let credits = g.ship.credits, mailIn = 0;
   let log = g.ship.log ?? [];
   for (const l of due) {
     if (l.kind === "goods") continue;
@@ -974,8 +1121,9 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
     const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
     if (late) fee = Math.round(fee * Math.max(0, 1 - (dice(l.id, "late").roll(1) + 4) / 10));
     credits += fee;
+    if (l.kind === "mail") mailIn += fee;
     const what = l.kind === "mail" ? `${l.containers} mail container${l.containers === 1 ? "" : "s"}` : `${l.tons} t of freight`;
-    log = [`${g.date} Delivered ${what} at ${here.name}: Cr${fee.toLocaleString()}${late ? " (late)" : ""}.`, ...log].slice(0, 500);
+    log = [`${g.date} Delivered ${what} at ${here.name}: Cr${fee.toLocaleString()}${late ? " (late)" : ""}.`, ...log].slice(0, LOG_CAP);
   }
-  return { ...g, ship: { ...g.ship, credits, log, hold: g.ship.hold.filter((l) => !due.includes(l)) } };
+  return { ...g, ship: { ...g.ship, credits, books: booked({ ...g.ship, books: booked(g.ship, "mail", mailIn) }, "freight", credits - g.ship.credits - mailIn), log, hold: g.ship.hold.filter((l) => !due.includes(l)) } };
 }

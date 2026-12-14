@@ -12,6 +12,7 @@
  * die as it fails (their berths go cold); the others die once the days add up to an ordinary person's STR, DEX and END
  * (21). The crew die as their own wounds take them, and stay aboard, dead, until they are replaced (crew.ts dead).
  */
+import { LOG_CAP } from "./logarchive";
 import { addDays, berthed, startLoc, type GameState } from "./game";
 import { dayOf, parsecs, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
@@ -120,7 +121,7 @@ export function sosTerms(u: Universe, here: World): SosTerms {
 }
 
 const crText = (n: number) => `${n < 0 ? "-" : ""}Cr${Math.abs(n).toLocaleString()}`;
-const logged = (g: GameState, lines: readonly string[], date = g.date) => [...lines.map((l) => `${date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, 500);
+const logged = (g: GameState, lines: readonly string[], date = g.date) => [...lines.map((l) => `${date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 
 /** Send the SOS: registered with the company in 1D+3 days (`d6`), charged now (into debt if need be). */
 export function sendSos(g: GameState, u: Universe, here: World, d6: () => number): { g: GameState; lines: string[] } {

@@ -22,7 +22,7 @@ import { CREW_KEY } from "../shared/payroll";
 import { fetchGameSectors, loadUniverse, subsectorOfWorld, systemOfWorld, growGalaxy, joinKeptSectors, GALAXY_REV_KEY, UNIVERSE_REV_KEY } from "../shared/universe";
 import { SHIP, SHIP_KEY } from "../shared/ship";
 import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
-import { maintState, payMaintenance, applyFaults, overhauling } from "../shared/upkeep";
+import { maintState, payMaintenance, applyFaults, overhauling, OVERHAUL_NOTICE_DAYS } from "../shared/upkeep";
 import { marqueWait } from "../shared/marque";
 import { hoursText } from "../shared/rules";
 import { LURKING } from "../shared/lurk";
@@ -914,8 +914,8 @@ async function main(): Promise<void> {
         body += `<div class="pay">Maintenance due <b>Cr${ms.owed.toLocaleString()}</b>
           <button type="button" id="paymaint" ${ms.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay maintenance</button></div>`;
       }
-      // The annual overhaul, from two weeks before it falls due (and once it is late), in red.
-      if (ms.overhaulDays <= 14 && !overhauling(g)) {
+      // The annual overhaul, from four weeks before it falls due (and once it is late), in red.
+      if (ms.overhaulDays <= OVERHAUL_NOTICE_DAYS && !overhauling(g)) {
         const d = Math.abs(ms.overhaulDays), days = `${d} day${d === 1 ? "" : "s"}`;
         body += `<div class="pay red">Annual overhaul ${ms.overhaulDays > 0 ? `due in <b>${days}</b>` : ms.overhaulDays === 0 ? "due <b>today</b>" : `<b>${days}</b> overdue`}</div>`;
       }

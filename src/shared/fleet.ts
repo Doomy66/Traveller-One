@@ -27,6 +27,8 @@
  *
  * The 2022 books say nothing of laying a ship up, so all of this is house rule beside the book's berthing (p154).
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { addDays, addTask, laidUp, loanParked, replaceLaidUp, type GameState, type ShipState } from "./game";
 import type { Location } from "./travel";
 import { dayOf, parsecs, type Universe, type World } from "./universe";
@@ -102,7 +104,7 @@ export function laidUpShip(g: GameState, id: string): ParkedShip | undefined {
 }
 const NONE = "That ship isn't laid up.";
 
-const logged = (g: GameState, lines: string[]) => [...lines.map((l) => `${g.date} ${l}`), ...(g.ship.log ?? [])].slice(0, 500);
+const logged = (g: GameState, lines: string[]) => [...lines.map((l) => `${g.date} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
 
 /** The ship flown, laid up here as she is: her price kept (the loan and a sale are worked from it). */
@@ -174,7 +176,7 @@ export function buySecondShip(g: GameState, w: World, yard: Shipyard, l: Listing
     // A new ship's tanks and hold are empty; her upkeep starts from today.
     fuel: 0, hold: [], spares: 0, condition: l.condition, faults, quirks: l.quirks,
     maintDue: addDays(g.date, PERIOD_DAYS), lastOverhaul: g.date, price: l.price,
-    credits: g.ship.credits - t.pay,
+    credits: g.ship.credits - t.pay, books: booked(g.ship, "crew", -t.pay),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
   };
   const lines = [`Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for ${cr(l.price)}${t.mortgage ? ", on a mortgage" : ", paid in full"}; the ${SHIP.name} is laid up there${parked.loan ? ", with the mortgage still on her" : ""}.`];
@@ -248,7 +250,7 @@ export function reclaimShip(g: GameState, w: World, id: string): GameState {
   let next: GameState = { ...g, ship };
   if (t.overhaul) {
     // Laid up a month or more: the yard overhauls her before she flies (two weeks, as the annual overhaul).
-    next = addTask({ ...next, ship: { ...next.ship, credits: next.ship.credits - t.cost, lastOverhaul: g.date, maintDue: addDays(g.date, PERIOD_DAYS), maintRolled: 0 } },
+    next = addTask({ ...next, ship: { ...next.ship, credits: next.ship.credits - t.cost, books: booked(next.ship, "yard", -t.cost), lastOverhaul: g.date, maintDue: addDays(g.date, PERIOD_DAYS), maintRolled: 0 } },
       { label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${g.date} The annual overhaul at the shipyard is done.` });
     lines.push(`After ${days} days laid up she goes through the annual overhaul before she flies: ${cr(t.cost)}.`);
   }
@@ -294,7 +296,7 @@ export function sellParked(g: GameState, id: string): GameState {
   }
   // A stake the crew had in her carries over (as with a trade-in): what she fetched went into the account, which pays it.
   const ship = { ...next.ship, laidUp: replaceLaidUp(next.ship, id, null) };
-  return { ...next, ship: { ...ship, credits: next.ship.credits + s.net, paidShares: addStakes(ship.paidShares, p.vessel.paidShares),
+  return { ...next, ship: { ...ship, credits: next.ship.credits + s.net, books: booked(next.ship, "ships", s.net), paidShares: addStakes(ship.paidShares, p.vessel.paidShares),
     log: logged(g, [`Sold the ${p.name}, laid up at ${p.port}, for ${cr(s.value)}${s.owed ? `, ${cr(s.owed)} of it to the bank` : ""}.${sharesLine}`]) } };
 }
 
@@ -363,7 +365,7 @@ export function orderDelivery(g: GameState, u: Universe, w: World, id: string): 
   const p = laidUpShip(g, id), t = deliveryTerms(g, u, w, id);
   if (!p || t.why) throw new Error(t.why ?? NONE);
   const delivery = { at: g.at, port: w.name, cls: starportOf(w.uwp, w.seed).cls, loc: g.ship.loc, due: t.due };
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - t.cost, laidUp: replaceLaidUp(g.ship, id, { ...p, delivery }),
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - t.cost, books: booked(g.ship, "ships", -t.cost), laidUp: replaceLaidUp(g.ship, id, { ...p, delivery }),
     log: logged(g, [`Sent for the ${p.name}, laid up at ${p.port}: a delivery crew of ${t.crew} brings her here in ${t.jumps} jump${t.jumps === 1 ? "" : "s"}, due ${t.due}. ${cr(t.cost)}.`]) } };
 }
 
@@ -398,7 +400,7 @@ function upkeepParked(g: GameState, p: ParkedShip): GameState | null {
       const debt = m.principalLeft + m.fees, over = Math.max(0, sale - debt);
       const r = spendShares(g);
       const ship = { ...r.state.ship, laidUp: replaceLaidUp(r.state.ship, p.id, null) };
-      return { ...r.state, ship: { ...ship, credits: ship.credits + over, mortgageCleared: g.date,
+      return { ...r.state, ship: { ...ship, credits: ship.credits + over, books: booked(ship, "ships", over), mortgageCleared: g.date,
         log: logged(g, [`The bank repossessed the ${p.name}, laid up at ${p.port}: sold for ${cr(sale)} against ${cr(debt)} owed${over ? `; ${cr(over)} came back` : ""}${r.spent ? `. The ${r.spent} ship share${r.spent === 1 ? "" : "s"} pooled into her went with her` : ""}.`]) } };
     }
   }
@@ -407,6 +409,6 @@ function upkeepParked(g: GameState, p: ParkedShip): GameState | null {
   while (dayOf(until) <= today && dayOf(until) < end) { until = addDays(until, 7); weeks++; }
   if (!weeks) return null;
   const cost = berthRate(p.at, p.port, p.cls) * weeks;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, laidUp: replaceLaidUp(g.ship, p.id, { ...p, berthUntil: until }),
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "berthing", -cost), laidUp: replaceLaidUp(g.ship, p.id, { ...p, berthUntil: until }),
     log: cost ? logged(g, [`Berthing for the ${p.name}, laid up at ${p.port}, ${weeks === 1 ? "a week" : `${weeks} weeks`}: ${cr(cost)}.`]) : g.ship.log } };
 }

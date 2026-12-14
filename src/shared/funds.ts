@@ -22,6 +22,8 @@
  * Turning a setting off cashes everyone out; turning it on buys them in, the
  * same as leaving and joining.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { laidUp, loanParked, type GameState } from "./game";
 import { shareCount, type CrewMember } from "./crew";
 import { readSettings } from "./settings";
@@ -183,7 +185,7 @@ export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidO
         ...(moved && x.loan ? { extraShares: Math.max(0, Math.round(x.vessel.extraShares ?? 0)) + moved } : {}) } })) } : {}),
       ...(units ? { fundUnits: (g.ship.fundUnits ?? 0) + units } : {}),
       ...(moved && !onParked ? { extraShares: Math.max(0, Math.round(g.ship.extraShares ?? 0)) + moved } : {}),
-      ...(lines.length ? { log: [...lines, ...(g.ship.log ?? [])].slice(0, 500) } : {}),
+      ...(lines.length ? { log: [...lines, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } : {}),
     },
   };
 }
@@ -278,9 +280,9 @@ export function syncPooled(g: GameState, everyone: readonly CrewMember[], cashed
   }
   if (!changed) return null;
   const said = [...cashLines, ...lines];
-  return { ...g, ship: { ...g.ship, pooled: next, fundUnits: ownUnits, credits, paidShares,
+  return { ...g, ship: { ...g.ship, pooled: next, fundUnits: ownUnits, credits, books: booked(g.ship, "crew", credits - g.ship.credits), paidShares,
     ...(laid.length ? { laidUp: laid.map((p, i) => ({ ...p, vessel: { ...p.vessel, paidShares: laidStakes[i] } })) } : {}),
-    ...(said.length ? { log: [...said, ...(g.ship.log ?? [])].slice(0, 500) } : {}) } };
+    ...(said.length ? { log: [...said, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } : {}) } };
 }
 
 /**
@@ -292,5 +294,5 @@ export function moveFunds(g: GameState, amount: number): GameState | null {
   const cr = Math.round(amount);
   if (!cr || (cr < 0 && -cr > Math.max(0, g.ship.credits))) return null;
   const line = cr > 0 ? `Paid Cr${cr.toLocaleString()} into the ship's account.` : `Took Cr${(-cr).toLocaleString()} out of the ship's account.`;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits + cr, log: [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500) } };
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits + cr, books: booked(g.ship, "bank", cr), log: [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
 }

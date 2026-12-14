@@ -11,6 +11,8 @@
  * - Reported where the patron was met: paid for the goals met by the due date, however late the report (a goal met
  *   after it, nothing; a trap, nothing), a pardon given for any success, the patron becoming a regular; complete failure, a Naval patron's bar once the ship has left.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { addDays, addTask, withHud, tenths, type GameState, type Passenger } from "./game";
 import { dayOf, type World } from "./universe";
 import { pardon, POWERS, type Authority } from "./law";
@@ -71,7 +73,7 @@ export function targetsArrived(g: GameState, n: GameState): GameState | null {
 }
 
 function logged(g: GameState, ...lines: string[]): string[] {
-  return [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, 500);
+  return [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 }
 const withPatron = (g: GameState, id: string, f: (p: Patron) => Patron): GameState =>
   ({ ...g, ship: { ...g.ship, patrons: (g.ship.patrons ?? []).map((p) => (p.id === id ? f(p) : p)) } });
@@ -796,7 +798,7 @@ export function reportMission(g: GameState, id: string): { g: GameState; lines: 
     const r = m.rescue!;
     lines.push(`Her owners pay a salvage award: ${[award.ship ? `Cr${award.ship.toLocaleString()} for the ${r.ship.name} brought in` : "", award.cargo ? `Cr${award.cargo.toLocaleString()} for her cargo` : ""].filter(Boolean).join(", and ")}.`);
   }
-  let next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + earned + award.ship + award.cargo,
+  let next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + earned + award.ship + award.cargo, books: booked(g.ship, "missions", earned + award.ship + award.cargo),
     hold: g.ship.hold.filter((l) => !(l.kind === "goods" && l.mission === id)),
     passengers: (g.ship.passengers ?? []).filter((x) => x.mission !== id),
     patrons: (g.ship.patrons ?? []).map((x) => (x.id === id ? { ...p, done, paid: earned, until: addDays(g.date, 28) } : x)) } };
@@ -857,7 +859,7 @@ export function lateNavyTick(g: GameState): { g: GameState; lines: string[] } | 
   const patrons = (g.ship.patrons ?? []).map((p) => (closed.has(p.id) ? { ...p, done: closed.get(p.id)!, lateBarred: true as const, until: addDays(g.date, 28) } : p));
   // Its cargo, no longer the job's: ours now.
   const hold = g.ship.hold.map((l) => { const id = lotMission(l); if (!id || !closed.has(id)) return l; const { mission: _m, ...rest } = l as typeof l & { mission?: string }; return rest as typeof l; });
-  const next = { ...g, ship: { ...g.ship, navyBar, patrons, hold, ...(regulars ? { regulars } : {}), log: [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, 500) } };
+  const next = { ...g, ship: { ...g.ship, navyBar, patrons, hold, ...(regulars ? { regulars } : {}), log: [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
   return { g: withHud(next, lines.map((l) => `Mission: ${l}`)), lines };
 }
 

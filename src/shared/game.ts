@@ -25,6 +25,7 @@ import { dice, spanD } from "./rules";
 import type { Fault } from "./upkeep";
 import type { CombatState } from "./combat/engine";
 import { prospectAfter } from "./prospect";
+import { archiveLog, LOG_CAP, LOG_KEEP } from "./logarchive";
 
 export { SHIP };
 
@@ -161,7 +162,7 @@ export function backgroundDone(g: GameState): GameState | null {
   const pa = prospectAfter(g.ship, done.map((j) => ({ label: j.label, startH: 0, hours: 0, ...(j.prospect ? { prospect: j.prospect } : {}) })), at.date, g.at, SHIP.hullPoints);
   const { background: _jobs, ...ship } = g.ship;
   const s: GameState = { ...g, ship: { ...ship, ...(pa?.ship ?? {}), ...(rest.length ? { background: rest } : {}),
-    log: [...(pa?.log ?? []), ...lines.map((l) => `${at.date} ${l}`), ...(g.ship.log ?? [])].slice(0, 500) } };
+    log: [...(pa?.log ?? []), ...lines.map((l) => `${at.date} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
   return withHud(s, [...done.filter((j) => j.hud && j.log).map((j) => j.log!), ...(pa?.hud ?? [])]);
 }
 
@@ -203,6 +204,8 @@ export interface Task {
   siteSearch?: { x: number; y: number; far?: string; none?: string };
   /** The fault being worked on, whatever comes of it. */
   repairing?: string;
+  /** Shipyard work (a refit, a part replaced, the yard's repairs): one job at a time, queued (addYardTask). */
+  yard?: true;
   spares?: number;
   condition?: number;
   log?: string;
@@ -236,15 +239,25 @@ export function busyHours(b: Busy, at = gameNow()): number {
   return b.ffUntil + (at - reached) / 3_600_000;
 }
 
-/** Start something the ship is busy with, alongside anything already running. */
-export function addTask(g: GameState, task: Omit<Task, "startH">): GameState {
+/** Start something the ship is busy with, alongside anything already running (or, `startH`, later on the busy clock). */
+export function addTask(g: GameState, task: Omit<Task, "startH">, startH?: number): GameState {
   if (!Number.isFinite(task.hours)) { console.error("[clock] a task of", task.hours, "hours:", task.label); task = { ...task, hours: 0 }; }
   const b = g.ship.busy ?? { originReal: gameNow(), originH: 0, rate: 1, tasks: [] };
-  const next: GameState = { ...g, ship: { ...g.ship, busy: { ...b, tasks: [...b.tasks, { ...task, startH: busyHours(b) }] } } };
+  const next: GameState = { ...g, ship: { ...g.ship, busy: { ...b, tasks: [...b.tasks, { ...task, startH: Math.max(busyHours(b), startH ?? 0) }] } } };
   // Fast mode: the tasks run straight through to the last of them.
   if (!readSettings().fastMode) return next;
   const nb = next.ship.busy!;
   return fastForwardTo(next, Math.max(...nb.tasks.map((k) => k.startH + k.hours)));
+}
+
+/**
+ * Shipyard work (refits, parts replaced, the yard's repairs: the user's ruling, 14 December 2026): the yard does one
+ * job at a time, each queued after the last; the annual overhaul runs alongside them, as that is when they'd be done.
+ */
+export function addYardTask(g: GameState, task: Omit<Task, "startH" | "yard">): GameState {
+  const b = g.ship.busy;
+  const free = b ? Math.max(busyHours(b), ...b.tasks.filter((k) => k.yard).map((k) => k.startH + k.hours)) : 0;
+  return addTask(g, { ...task, yard: true }, free);
 }
 
 /** The tasks, soonest done first, with the busy-clock hours left on each. */
@@ -395,6 +408,18 @@ export interface Court {
 }
 
 /** The ship's running figures. */
+/** A market glutted by our sales of a good (trade/market.ts buyerAt): DM-1 to its offers for each buyer filled, halving every four weeks. */
+export interface Glut {
+  /** The glut on `day`: buyers' worth, not yet recovered. */
+  glut: number;
+  /** dayOf the date it was last worked out. */
+  day: number;
+  /** Buyers filled while it has lasted: the next buyer's number (their own tons and 3D). */
+  n: number;
+  /** Tons the current buyer has taken already. */
+  taken: number;
+}
+
 export interface ShipState {
   /** Where it is in the system: docked, landed, in orbit or clear of the shadows, at which body. */
   loc: Location;
@@ -536,8 +561,11 @@ export interface ShipState {
    * or task ending first, the stop button), when the HUD offers to carry on waiting until then.
    */
   wait?: { until: number; on: boolean };
-  /** The starport the ship has paid berthing at, and the date it is paid until, while it stays (market.ts berth()). */
-  berth?: { at: string; until: string } | string;
+  /**
+   * The starport the ship has paid berthing at (its system's hex, and the port's name), and the date it is paid until
+   * (market.ts berth()). `left`: she has left it, the week still paid, so a return before then costs nothing.
+   */
+  berth?: { at: string; until: string; port?: string; left?: true } | string;
   /**
    * Ship shares each crew member had pooled into this ship when its mortgage was paid off, by member (funds.ts): their
    * stake in it, kept through a trade-in. Leaving, they take Cr1,000,000 a share from the account.
@@ -623,8 +651,14 @@ export interface ShipState {
   hold: Lot[];
   /** This period's dealings: tons bought from each market, freight taken, brokers hired (trade/market.ts). */
   market?: Record<string, number>;
-  /** The latest dealings and deliveries, newest first. */
+  /** Markets glutted by our sales, by port and good, `${port}|${d66}` (trade/market.ts buyerAt). */
+  gluts?: Record<string, Glut>;
+  /** The latest dealings and deliveries, newest first: the newest 500 (logarchive.ts LOG_KEEP), the rest archived. */
   log?: string[];
+  /** Log entries moved to the archive (logarchive.ts), all told. */
+  logArchived?: number;
+  /** The account's money by kind (booked), for Admin's Accounts: since a date, by year. */
+  books?: Books;
   /** Shippers the ship has let down (freight dumped): no freight from those worlds until the date. */
   shunned?: { at: string; until: string }[];
   /** Mail dumped: the post office trusts the ship with none until this date. */
@@ -640,6 +674,8 @@ export interface ShipState {
   maintRolled?: number;
   /** The last annual overhaul at a shipyard. */
   lastOverhaul: string;
+  /** The overhaul due date the 28-day notice was given for (upkeep.ts overhaulNotice): once each year. */
+  overhaulNoticed?: string;
   /** What is broken (upkeep.ts). */
   faults?: Fault[];
   /** Tons of spare parts aboard, in the hold. */
@@ -795,7 +831,7 @@ export function writeGame(state00: GameState): void {
   const state0 = holdForEvent(state00);
   syncPause(state0.ship.pausedAt);
   setExperts(expertsRunning(state0));
-  const state = withLedger(clockUp(state0));
+  const state = archived(withBooks(withLedger(clockUp(state0))));
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
@@ -804,7 +840,61 @@ export function writeGame(state00: GameState): void {
   for (const f of listeners) f(state);
 }
 
-/** Note the balance in the ledger when it has changed (the last 600 changes are kept). */
+/**
+ * The account's money by kind (the user's ruling, 14 December 2026: the playtest couldn't tell where 2.5 years'
+ * money came from): each change to the credits is booked to a kind as it is made (booked), and writeGame files it
+ * under the year. Whatever changed the credits without being booked goes down as Other, so the books always add up.
+ */
+export const BOOK_KINDS = {
+  sales: "Goods sold", purchases: "Goods bought", freight: "Freight", mail: "Mail", passengers: "Passengers",
+  missions: "Patrons and missions", bounties: "Bounties", prizes: "Prizes", salvage: "Salvage and rewards",
+  wages: "Salaries", crew: "Crew funds (pooled, paid out, taken)", maintenance: "Maintenance and life support",
+  mortgage: "Mortgage", berthing: "Berthing", fuel: "Fuel", yard: "Shipyard (repairs, parts, overhaul)",
+  refits: "Refits", spares: "Spare parts", equipment: "Equipment (drones)", software: "Software",
+  medical: "Medical care", law: "Fines, bribes and fees", losses: "Taken by pirates", ships: "Ships bought, sold and laid up",
+  bank: "Paid in and taken out", other: "Other",
+} as const;
+export type BookKind = keyof typeof BOOK_KINDS;
+
+export interface Books {
+  /** When the books were started (an older game's: when it was first saved with them). */
+  since: string;
+  /** The credits the books account for. */
+  bal: number;
+  /** By year ("1106"), then kind or kind:detail ("sales:Radioactives"), Cr (income positive). */
+  years: Record<string, Record<string, number>>;
+  /** Booked since the last save, to be filed under its year. */
+  pending?: Record<string, number>;
+}
+
+/** The books with a change to the credits booked (`amount`, Cr, income positive): set them on the ship with its new credits. */
+export function booked(ship: ShipState, kind: BookKind, amount: number, detail?: string): Books | undefined {
+  if (!amount || !Number.isFinite(amount)) return ship.books;
+  const b = ship.books ?? { since: "", bal: ship.credits, years: {} };
+  const key = detail ? `${kind}:${detail}` : kind;
+  return { ...b, bal: b.bal + amount, pending: { ...(b.pending ?? {}), [key]: (b.pending?.[key] ?? 0) + amount } };
+}
+
+/** The books filed for the save: what was booked under this year, and anything the credits did unbooked as Other. */
+function withBooks(g: GameState): GameState {
+  const b = g.ship.books;
+  if (!b) return { ...g, ship: { ...g.ship, books: { since: g.date, bal: g.ship.credits, years: {} } } };
+  const odd = Math.round(g.ship.credits - b.bal);
+  if (!b.pending && !odd && b.since) return g;
+  const year = g.date.slice(-4), y = { ...(b.years[year] ?? {}) };
+  for (const [k, v] of Object.entries({ ...(b.pending ?? {}), ...(odd ? { other: (b.pending?.other ?? 0) + odd } : {}) })) y[k] = Math.round((y[k] ?? 0) + v);
+  return { ...g, ship: { ...g.ship, books: { since: b.since || g.date, bal: g.ship.credits, years: { ...b.years, [year]: y } } } };
+}
+
+/** The log's newest LOG_KEEP entries kept in the save; the rest to the archive (logarchive.ts), numbered on from those before. */
+function archived(g: GameState): GameState {
+  const log = g.ship.log;
+  if (!log || log.length <= LOG_KEEP) return g;
+  const from = g.ship.logArchived ?? 0, extra = log.slice(LOG_KEEP).reverse();
+  archiveLog(g.ship.crewSeed, from, extra);
+  return { ...g, ship: { ...g.ship, log: log.slice(0, LOG_KEEP), logArchived: from + extra.length } };
+}
+
 /** The goods in the hold at what was paid for them, Cr. */
 export function cargoAtCost(g: GameState): number {
   return g.ship.hold.reduce((s, l) => s + (l.kind === "goods" ? l.paid * l.tons : 0), 0);
@@ -1113,7 +1203,7 @@ function inDateOrder(log: readonly string[], lines: readonly string[]): string[]
     while (i < out.length && day(out[i]!) > d) i++;
     out.splice(i, 0, l);
   }
-  return out.slice(0, 500);
+  return out.slice(0, LOG_CAP);
 }
 
 /**
@@ -1175,7 +1265,7 @@ function settle(g: GameState): GameState | null {
         ...(hazard ? { condition: Math.max(0, ship.condition - hazard / SHIP.hullPoints) } : {}),
         // The jump in the log too, not only on the HUD (the user's playtest, 14 December 2026: plotted, then nothing
         // until the landing at the far end).
-        log: [...(hazard ? [`${moved.date} ${hazardLine}`] : []), `${moved.date} ${a.summary}`, ...log0].slice(0, 500) },
+        log: [...(hazard ? [`${moved.date} ${hazardLine}`] : []), `${moved.date} ${a.summary}`, ...log0].slice(0, LOG_CAP) },
     }, [a.summary, ...a.checks, ...(hazardLine ? [hazardLine] : []), ...(a.hunted ? ["The bank's tracers have found us here: berth at a starport in this system and the ship is repossessed."] : [])], true);
   }
   const b = g.ship.busy;
@@ -1216,7 +1306,7 @@ function settle(g: GameState): GameState | null {
     // The crew's own work (a repair, a skim) done: its outcome on the HUD, in place of the last action's.
     // Prospecting done (prospect.ts): a belt's sites, a survey, the ore mined and what went wrong.
     const pa = prospectAfter({ ...g.ship, ...results } as ShipState, done, at.date, g.at, SHIP.hullPoints);
-    if (pa) Object.assign(results, pa.ship, { log: [...pa.log, ...(results.log ?? [])].slice(0, 500) });
+    if (pa) Object.assign(results, pa.ship, { log: [...pa.log, ...(results.log ?? [])].slice(0, LOG_CAP) });
     const hudDone = [...done.filter((k) => k.hud && k.log).map((k) => k.log!), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found, ...(pa?.hud ?? [])];
     const shown = (s: GameState) => (hudDone.length ? withHud(s, hudDone, true) : s);
     if (rest.length) return shown({ ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } });
@@ -1239,15 +1329,15 @@ function settle(g: GameState): GameState | null {
   const w = t.wild, lost = t.damage ? `${t.damage} hull point${t.damage === 1 ? "" : "s"} lost` : "";
   const checkLine = !t.check ? "" : w ? `Landing: ${t.check}. 2D + Effect ${w.result} on the Wilderness Landing table: ${w.text}${lost ? `, ${lost}` : ""}${w.tilt ? ` (DM-${w.tilt} to lift off)` : ""}.`
     : `${t.docking ? "Docking" : t.liftoff ? "Lift-off" : "Landing"}: ${t.check}${t.damage ? `; ${t.liftoff ? "a scraping lift-off" : "a hard landing"}, ${lost}` : t.docking && /failure/.test(t.check) ? "; a missed approach, half an hour lost" : ""}.`;
-  let log = t.check ? [`${moved.date} ${checkLine}`, ...(ship.log ?? [])].slice(0, 500) : ship.log;
-  if (t.tcLog) log = [`${moved.date} ${t.tcLog}`, ...(log ?? [])].slice(0, 500);
+  let log = t.check ? [`${moved.date} ${checkLine}`, ...(ship.log ?? [])].slice(0, LOG_CAP) : ship.log;
+  if (t.tcLog) log = [`${moved.date} ${t.tcLog}`, ...(log ?? [])].slice(0, LOG_CAP);
   // The law on arrival (trade/contraband.ts): checked, searched, and anything found seized for the court.
-  if (t.law) log = [...t.law.log.map((l) => `${moved.date} ${l}`).reverse(), ...(log ?? [])].slice(0, 500);
+  if (t.law) log = [...t.law.log.map((l) => `${moved.date} ${l}`).reverse(), ...(log ?? [])].slice(0, LOG_CAP);
   // What a search finds waits for its end (the search's or customs' task, below); with neither, it is known now.
   const searching = !!t.law?.searchHours || !!t.customs;
   const found = t.law && (t.law.after?.length || t.law.court) ? { log: t.law.after ?? [], ...(t.law.court ? { court: t.law.court } : {}), ...(t.law.seize?.length ? { seize: t.law.seize } : {}) } : undefined;
   const now = found && !searching ? found : undefined;
-  if (now) log = [...now.log.map((l) => `${moved.date} ${l}`).reverse(), ...(log ?? [])].slice(0, 500);
+  if (now) log = [...now.log.map((l) => `${moved.date} ${l}`).reverse(), ...(log ?? [])].slice(0, LOG_CAP);
   const hold = seized(ship.hold, now?.seize);
   const condition = t.damage ? Math.max(0, ship.condition - t.damage / SHIP.hullPoints) : ship.condition;
   // Lifting off leaves any tilt behind; a wild landing may leave her tilted, stuck, and the crew hurt (landing.ts).
@@ -1571,7 +1661,7 @@ function rechart(u: Universe, g: GameState): GameState | null {
     ship = rest;
   }
   if (at === g.at && ship === g.ship) return null;
-  const log = [...lines.map((l) => `${g.date} ${l}`), ...(ship.log ?? [])].slice(0, 500);
+  const log = [...lines.map((l) => `${g.date} ${l}`), ...(ship.log ?? [])].slice(0, LOG_CAP);
   return withHud({ ...g, at, ship: { ...ship, log } }, lines);
 }
 

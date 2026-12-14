@@ -36,6 +36,8 @@
  * 28 days before): it holds 1D x 50 tons. The first day's mining shows whether it has radioactive traces; its tonnage,
  * unless seen by the suite, shows when it runs dry.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import type { CrewMember } from "./crew";
 import type { Fault } from "./upkeep";
 import type { GameState, ShipState, Lot, Task } from "./game";
@@ -536,7 +538,7 @@ export function replaceDrones(g: GameState): GameState | null {
   const n = g.ship.dronesLost ?? 0, cost = n * DRONE_PRICE;
   if (n <= 0 || g.ship.credits < cost) return null;
   const { dronesLost: _gone, ...ship } = g.ship;
-  return { ...g, ship: { ...ship, credits: ship.credits - cost, log: [`${g.date} Replaced ${n} mining drone${n === 1 ? "" : "s"}: Cr${cost.toLocaleString()}.`, ...(ship.log ?? [])].slice(0, 500) } };
+  return { ...g, ship: { ...ship, credits: ship.credits - cost, books: booked(ship, "equipment", -cost), log: [`${g.date} Replaced ${n} mining drone${n === 1 ? "" : "s"}: Cr${cost.toLocaleString()}.`, ...(ship.log ?? [])].slice(0, LOG_CAP) } };
 }
 
 /** What a prospecting task carries, to be put on the ship when it is done (game.ts). */

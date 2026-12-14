@@ -396,7 +396,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         surgery). The badly hurt need surgery.</li>
         <li><b>Law:</b> the ship's record with each power, letters of marque, and the corsair bases known (see The
         law).</li>
-        <li><b>Ship's log:</b> the last 500 entries, every check with its dice, and the salaries and upkeep paid.</li>
+        <li><b>Ship's log:</b> every entry, newest first, every check with its dice, and the salaries and upkeep paid; the newest 500 are kept with the game and older ones archived, to page back through or search.</li>
       </ul>`,
   },
   {

@@ -26,6 +26,8 @@
  * short has to come from it. The new ship comes with a fresh mortgage on its
  * price (mortgage.ts), and its quirks go with it (quirkEffects).
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { seededRandom } from "@chargen/engine/dice";
 import { DESIGNS, SHIP, shipOf, type Ship } from "./ship";
 import { parse, serialise } from "@shipdesign/io/save";
@@ -285,10 +287,10 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   const { mortgageRefi: _r, repossessed: _p, laws: _l, pirateName: _n, ...ship } = g.ship;
   // The additional shares (Settings) were the old ship's: the new one starts without any.
   // Ships laid up (fleet.ts) stay: paid off (secondLoan), so the new ship's mortgage is the only one.
-  const next: GameState = { ...g, ship: { ...ship, ...(ship.laidUp ? { laidUp: ship.laidUp.map(({ loan: _l, ...p }) => p) } : {}), extraShares: undefined, refitValue: undefined, credits, price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
+  const next: GameState = { ...g, ship: { ...ship, ...(ship.laidUp ? { laidUp: ship.laidUp.map(({ loan: _l, ...p }) => p) } : {}), extraShares: undefined, refitValue: undefined, credits, books: booked(g.ship, "ships", t.net), price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date,
     hold: ship.hold.map((x) => (x.kind === "goods" && x.hidden ? (({ hidden: _h, ...rest }) => rest)(x) : x)),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
-    log: [`${g.date} Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`, ...(g.ship.log ?? [])].slice(0, 500) } };
+    log: [`${g.date} Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
   return next;
 }

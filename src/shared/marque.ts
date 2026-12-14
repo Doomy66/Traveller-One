@@ -26,6 +26,8 @@
  * - At a class A or B starport of the issuing power, the prize court condemns her (1D days): a tenth of her value new
  *   for the damage she took, and her cargo at what it fetches there. The prize crew come back aboard.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { atStarport } from "./bases";
 import { addDays, addTask, cancelTasks, now, tasksLeft, withHud, type GameState } from "./game";
 import { dayOf, type Universe, type World } from "./universe";
@@ -80,7 +82,7 @@ const powerName = (id: string) => POWERS.find(([p]) => p === id)?.[1] ?? id;
 /** "the Imperium's", "the Sword Worlds'". */
 export const powers = (id: string) => { const n = powerName(id); return n.endsWith("s") ? `${n}'` : `${n}'s`; };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const logged = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
+const logged = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 
 /** Numbers from 0 to 1 for one purpose: the same parts give the same run. */
 function unit(...parts: (string | number)[]) {
@@ -137,7 +139,7 @@ export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember
   const dueH = dayOf(g.date) * 24 + g.hour + days * 24, due = addDays(g.date, Math.floor(g.hour / 24 + days));
   const asked = `${hand.who?.name ?? "The captain"} asked ${h.name} for a letter of marque against ${against}, Cr${MARQUE_FEE.toLocaleString()} paid: the answer comes in ${hoursText(days * 24)}, by ${due}, wherever we are.`;
   const marqueAsked: MarqueAsk = { issuer: h.issuer, name: h.name, against: h.against, at: w.at, asked: g.date, due, dueH, ok, line };
-  return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits - MARQUE_FEE, marqueAsked, log: logged(g, asked) } }, [asked], true);
+  return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits - MARQUE_FEE, books: booked(g.ship, "law", -MARQUE_FEE), marqueAsked, log: logged(g, asked) } }, [asked], true);
 }
 
 /**
@@ -155,7 +157,7 @@ export function marqueAnswer(g: GameState): GameState | null {
     ? { ...g, ship: { ...ship, marque: { issuer: a.issuer, name: a.name, against: a.against, granted: a.due, until: addDays(a.due, MARQUE_DAYS) } } }
     : { ...g, ship: { ...ship, marqueTried: { ...ship.marqueTried, [a.issuer]: a.due } } };
   const line = a.line;
-  return withHud({ ...next, ship: { ...next.ship, log: [`${a.due} ${line}`, ...(next.ship.log ?? [])].slice(0, 500) } }, [line], true);
+  return withHud({ ...next, ship: { ...next.ship, log: [`${a.due} ${line}`, ...(next.ship.log ?? [])].slice(0, LOG_CAP) } }, [line], true);
 }
 
 /** The game hours until a letter asked for is answered (0 if it is due, held back by Jump Space), or null if none is. */
@@ -308,7 +310,7 @@ export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[]
   const back = crew.map((m) => (p.crew.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
   const line = p.salvage ? `Sold the salvaged ${p.type} at ${w.name}: Cr${a.ship.toLocaleString()} for her (${Math.round(p.condition * 100)}% sound)${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}.`
     : `${w.name}'s prize court condemned the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
-  const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
+  const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, books: booked(g.ship, "prizes", a.total), prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
   return { g: addTask(next, { label: PRIZE_COURT, hours: spanD(1, unit(p.id, "court")) * 24 }), crew: back };
 }
 

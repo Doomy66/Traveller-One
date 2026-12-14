@@ -15,6 +15,8 @@
  * below it). A package can be switched off to make room for another (Fire Control and Advanced Fire Control don't add together, so running both
  * wastes the bandwidth). A package needs the world's tech level to be had there. The price is the book's.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { SOFTWARE, type SoftwarePackage } from "@shipdesign/rules/software";
 import { SHIP } from "./ship";
 import type { GameState } from "./game";
@@ -205,7 +207,7 @@ export function buySoftware(g: GameState, pkg: ForSale, level: number, tl: numbe
   const [top, ...lower] = [...new Set(bought)];
   const { [pkg]: _k, ...keptRest } = g.ship.softwareKept ?? {};
   const kept = lower.length ? { ...keptRest, [pkg]: lower } : keptRest;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - o.cost, software: { ...g.ship.software, [pkg]: top! },
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - o.cost, books: booked(g.ship, "software", -o.cost), software: { ...g.ship.software, [pkg]: top! },
     softwareKept: Object.keys(kept).length ? kept : undefined,
-    log: [`${g.date} Bought ${o.label} for the ship's computer: Cr${o.cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 500) } };
+    log: [`${g.date} Bought ${o.label} for the ship's computer: Cr${o.cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
 }

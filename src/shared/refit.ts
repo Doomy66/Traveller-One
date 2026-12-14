@@ -14,9 +14,11 @@
  * ones, up to 5% of the hull, and fuel tank compartments, which take their tons from the tanks: ship.ts holdAndTanks). House rules on what the book leaves
  * open: the yard's tech level caps anything newly fitted; each kind of work is charged as one job (1.1 times what is
  * fitted, or a tenth of what comes out if nothing goes in); nothing is paid back for parts taken out. A refit's time
- * goes by the job (the user's, 11 December 2026: the book's tenth of the ship's build time gave a Lodestar 28 days to
- * swap two turrets' weapons): a tenth of the build time of what each job fits, at the book's one day a MCr, so a
- * tenth of a day a MCr, at least a day; the jobs at once, as the book has them, so the longest sets it.
+ * goes by the job (the user's rulings: 11 December 2026, the book's tenth of the ship's build time gave a Lodestar 28
+ * days to swap two turrets' weapons; 14 December 2026, the yard works one job at a time): the book's build rate, a day
+ * a MCr, on what each job is charged, cut for a yard of TL12 and up (the book's Construction Time Reduction, upkeep.ts
+ * yardDays), whole days, at least one; the jobs one after another, the refit queued behind
+ * the yard's other work (game.ts addYardTask), alongside the annual overhaul.
  *
  * Double occupancy (High Guard p24, and the Core Rulebook in the same words: bunks in place of beds, two to a stateroom) costs nothing,
  * so it is a free job; the user's choice (10 December 2026): ordered on its own it takes no time in the yard.
@@ -24,8 +26,11 @@
  * The refit is a change to the design (Ship-Design), worked out again by its engine: a refit it rejects (too many
  * tons, too many mounts for the hardpoints), or that leaves the power plant short, can't be ordered.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { sheet, type Sheet } from "@shipdesign/engine/sheet";
-import { addTask, type GameState } from "./game";
+import { addYardTask, type GameState } from "./game";
+import { yardDays } from "./upkeep";
 import { holdAndTanks } from "./ship";
 import { shipOfDesign } from "./combat/ships";
 import type { Design, WeaponChoice, SystemChoice } from "@shipdesign/engine/design";
@@ -285,13 +290,13 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   }
   const design: Design = { ...next0, tl };
   const before = sheet(d), after = sheet(design);
-  // Each job's days: a tenth of a day a MCr of what it fits, at least a day (taking out only: a day).
+  // Each job's days: a day a MCr of what it is charged, cut for a high-tech yard, at least a day; the jobs one after another.
   let days = 0;
   const list: Job[] = (["weapons", "sensors", "computer", "drones", "fuel", "berths", "hidden"] as Cat[]).filter((c) => jobs.has(c)).map((c) => {
     const j = jobs.get(c)!;
-    days = Math.max(days, Math.max(1, Math.ceil(j.fitCr / 10)));
     // Removing and installing: 1.1 times the new; only removing: a tenth of the old.
     const mcr = j.fit.length ? j.fitCr * 1.1 : j.outCr * 0.1;
+    days += yardDays(mcr, ctx.tl);
     return { cat: c, fit: j.fit, out: j.out, cost: Math.round(mcr * 1_000_000 * ctx.surcharge * (ctx.surplus && c === "weapons" ? ctx.surplus : 1)) };
   });
   if (ctx.surplus && list.some((j) => j.cat !== "weapons")) why.push("A naval base fits navy-surplus weapons, turrets and barbettes only: the rest needs a shipyard.");
@@ -347,6 +352,6 @@ export function orderRefit(g: GameState, q: Quote, shipCostMCr: number, where: s
   const what = q.jobs.map((j) => `${CAT_LABEL[j.cat].toLowerCase()} (${[j.fit.length ? `fitted ${j.fit.join(", ")}` : "", j.out.length ? `took out ${j.out.join(", ")}` : ""].filter(Boolean).join("; ")})`).join(", ");
   const log = `${g.date} ${q.days ? "Ordered a refit" : "Refitted"} at ${where}: ${what}. ${q.cost ? `Cr${q.cost.toLocaleString()}` : "No charge"}, ${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard` : "no time in the yard"}.`;
   const next: GameState = { ...g, ship: { ...g.ship, price, refitValue, fuel, ...(g.ship.unrefined !== undefined ? { unrefined } : {}),
-    credits: g.ship.credits - q.cost, log: [log, ...(g.ship.log ?? [])].slice(0, 500) } };
-  return q.days ? addTask(next, { label: REFITTING, hours: q.days * 24, log: `${g.date} The refit at ${where} is done.` }) : next;
+    credits: g.ship.credits - q.cost, books: booked(g.ship, "refits", -q.cost), log: [log, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+  return q.days ? addYardTask(next, { label: REFITTING, hours: q.days * 24, log: `${g.date} The refit at ${where} is done.` }) : next;
 }

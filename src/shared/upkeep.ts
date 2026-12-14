@@ -16,9 +16,11 @@
  *
  * Rolls are seeded by the game and the period, so reloading changes nothing.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { runningSoftware } from "./software";
 import { seededRandom } from "@chargen/engine/dice";
-import { addDays, addTask, busyHours, now, withHud, writeGame, type GameState } from "./game";
+import { addDays, addTask, addYardTask, busyHours, now, withHud, writeGame, type GameState } from "./game";
 import { dayOf } from "./universe";
 import { SHIP, type Ship } from "./ship";
 import type { CrewMember } from "./crew";
@@ -138,8 +140,8 @@ export function payMaintenance(g: GameState, auto = false): GameState | null {
   const rooms = SHIP.staterooms, people = livingCrew(g.ship.crewSeed).length;
   const line = `${g.date} Paid maintenance and life support${auto ? " automatically" : ""}: Cr${m.owed.toLocaleString()}${m.months > 1 ? ` for ${m.months} periods` : ""}`
     + ` (maintenance Cr${(maintenanceCost(g) * m.months).toLocaleString()}; life support Cr${(lifeSupportCost(g) * m.months).toLocaleString()}, for ${rooms} stateroom${rooms === 1 ? "" : "s"} and ${people} crew).`;
-  const paid = { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), maintRolled: m.overhaulLate,
-    log: [...(overhaulWarning(m) ? [`${g.date} ${overhaulWarning(m)}`] : []), line, ...(g.ship.log ?? [])].slice(0, 500) } };
+  const paid = { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, books: booked(g.ship, "maintenance", -m.owed), maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), maintRolled: m.overhaulLate,
+    log: [...(overhaulWarning(m) ? [`${g.date} ${overhaulWarning(m)}`] : []), line, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
   const warn = overhaulWarning(m);
   return warn ? withHud(paid, [warn]) : paid;
 }
@@ -168,9 +170,30 @@ export function overhaul(g: GameState, surcharge = 1): GameState | null {
   const cost = Math.round((m.owed || upkeepCost(g)) * surcharge);
   if (g.ship.credits < cost) return null;
   // Two weeks in the yard: a task like any other, so the ship stays put and the HUD can fast-forward it.
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, lastOverhaul: g.date,
+  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost), lastOverhaul: g.date,
     maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), maintRolled: 0 } },
     { label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${g.date} The annual overhaul at the shipyard is done.` });
+}
+
+/** How far ahead of the annual overhaul the captain is told, stopping the clock (overhaulNotice). */
+export const OVERHAUL_NOTICE_DAYS = 28;
+
+/** The notice's HUD line, for the bridge's ping (bridge/ping.ts). */
+export const OVERHAUL_SOON = /\bThe annual overhaul falls due in \d+ days?, on\b/;
+
+/**
+ * The annual overhaul 28 days off (the user's, 14 December 2026: the playtest's only reminder came with a period's
+ * maintenance, which can fall 29 days before it, or on the bridge 14 days before): once a year, on the HUD and in the
+ * log; the caller stops any fast-forward and the bridge pings. Null if not due yet, already said, or under way.
+ * `n`: the game now (game.ts now), for the date.
+ */
+export function overhaulNotice(g: GameState, n: GameState = g): GameState | null {
+  if (!g.ship.lastOverhaul || overhauling(g)) return null;
+  const m = maintState(n);
+  if (m.overhaulDays > OVERHAUL_NOTICE_DAYS || m.overhaulDays < 0 || g.ship.overhaulNoticed === m.overhaulDue) return null;
+  const d = m.overhaulDays;
+  const line = `The annual overhaul falls due in ${d} day${d === 1 ? "" : "s"}, on ${m.overhaulDue}: at a shipyard (class A or B). Each period late adds 1 to the Poor Maintenance roll.`;
+  return withHud({ ...g, ship: { ...g.ship, overhaulNoticed: m.overhaulDue, log: logged(n, line) } }, [line]);
 }
 
 /** Whether the ship is in the middle of its annual overhaul. */
@@ -220,7 +243,7 @@ export function rollPoorMaintenance(g: GameState): GameState | null {
     if (kind === "power") s.condition = Math.max(0, s.condition - d(1) / SHIP.hullPoints);
     log = [`${g.date} Poor maintenance broke the ${FAULT_NAME[kind]}.`, ...log];
   }
-  s = { ...s, maintRolled: toRoll, log: log.slice(0, 500) };
+  s = { ...s, maintRolled: toRoll, log: log.slice(0, LOG_CAP) };
   return { ...g, ship: s };
 }
 
@@ -465,7 +488,7 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
 export function buySpares(g: GameState, tons: number, free: number, surcharge = 1): GameState | null {
   const cost = Math.round(tons * SPARES_PRICE * surcharge);
   if (tons <= 0 || tons > free || cost > g.ship.credits) return null;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, spares: round1(g.ship.spares + tons),
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "spares", -cost), spares: round1(g.ship.spares + tons),
     log: sparesLog(g, "Bought", tons, cost) } };
 }
 
@@ -491,7 +514,7 @@ export const SPARES_RESALE = 0.5;
 export function sellSpares(g: GameState, tons: number): GameState | null {
   if (tons <= 0 || tons > sparesFree(g) + 1e-6) return null;
   const paid = Math.round(tons * SPARES_PRICE * SPARES_RESALE);
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits + paid, spares: round1(g.ship.spares - tons),
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits + paid, books: booked(g.ship, "spares", paid), spares: round1(g.ship.spares - tons),
     log: sparesLog(g, "Sold", tons, paid) } };
 }
 
@@ -500,25 +523,44 @@ function round1(n: number): number {
 }
 
 function logged(g: GameState, line: string): string[] {
-  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
+  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 }
 
 /** The chance of making a roll: 2D + dm on target or more (skills.ts), Average (8+) unless said. */
 export const chance = (dm: number, target = 8): number => odds(dm, target);
 
+/** High Guard's Construction Time Reduction (p8): a yard of TL12 and up works faster, 90% of the time at TL12 down to 50% at TL16. */
+export function yardTimeFactor(tl: number): number {
+  return tl >= 16 ? 0.5 : tl >= 12 ? Math.round((1 - (tl - 11) * 0.1) * 10) / 10 : 1;
+}
+
+/** Days in the yard for work charged at `mcr` (the user's ruling, 14 December 2026): the book's build rate, a day a MCr, cut for the yard's TL; whole days, at least one. */
+export function yardDays(mcr: number, tl: number): number {
+  return Math.max(1, Math.ceil(mcr * yardTimeFactor(tl) - 1e-9));
+}
+
 /**
- * Replace a destroyed part at a shipyard (Core p159: destroyed equipment is replaced, not repaired): its price,
- * and 1D days in the yard as a task.
+ * A destroyed part replaced at a shipyard (Core p159: destroyed equipment is replaced, not repaired), as a refit
+ * (High Guard, Refitting Ships): 1.1 times the new part's price, a jump drive (a major refit) 1.5 times. Its time:
+ * yardDays at the yard's TL on that price, as a refit's, but a jump drive's on its own price (the user's ruling, 14
+ * December 2026: 1.5 times kept a Lodestar 99 days at a TL13 yard); queued behind the yard's other work (addYardTask).
  */
-export function replaceAtYard(g: GameState, faultId: string): GameState | null {
+export function replacePrice(f: Fault): number {
+  return Math.round((f.replaceCost ?? 0) * (f.kind === "jdrive" ? 1.5 : 1.1));
+}
+
+export function replaceDays(f: Fault, tl: number): number {
+  return yardDays((f.kind === "jdrive" ? f.replaceCost ?? 0 : replacePrice(f)) / 1_000_000, tl);
+}
+
+export function replaceAtYard(g: GameState, faultId: string, tl: number): GameState | null {
   const f = (g.ship.faults ?? []).find((x) => x.id === faultId);
   if (!f || !f.destroyed) return null;
-  const cost = f.replaceCost ?? 0;
+  const cost = replacePrice(f), days = replaceDays(f, tl);
   if (g.ship.credits < cost) return null;
-  const days = spanD(1, rng(g.ship.crewSeed, faultId, "replace"));
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost } },
+  return addYardTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost) } },
     { label: `Replacing the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}`, hours: days * 24, fixFault: faultId, repairing: faultId,
-      log: `${g.date} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: Cr${cost.toLocaleString()}, ${hoursText(days * 24)}.` });
+      log: `${g.date} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: Cr${cost.toLocaleString()}, ${days} day${days === 1 ? "" : "s"}.` });
 }
 
 /** The shipyard's charge for labour, on top of the parts (house rule). */
@@ -544,7 +586,7 @@ export function yardRepair(g: GameState, surcharge = 1, hullOnly = false, yard =
   const q = yardRepairQuote(g, surcharge, hullOnly);
   if ((!q.hull && !q.faults.length) || g.ship.credits < q.cost) return null;
   const what = [q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
-  return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - q.cost } }, {
+  return addYardTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - q.cost, books: booked(g.ship, "yard", -q.cost) } }, {
     label: "Shipyard repairs", hours: q.hours, condition: q.hull / SHIP.hullPoints, fixFaults: q.faults.map((f) => f.id),
     log: `${g.date} ${yard[0]!.toUpperCase()}${yard.slice(1)} repaired ${what}: Cr${q.cost.toLocaleString()}, ${hoursText(q.hours)}.`,
   });

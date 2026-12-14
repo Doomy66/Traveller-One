@@ -21,6 +21,8 @@
  * (24, 51) still only shadow the ship and break off.
  * Rolls are seeded by the system and the day.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { addTask, withHud, HULL_LOSS, type GameState, type Lot } from "./game";
 import { dayOf, parsecs, type Universe, type World } from "./universe";
 import { spaceOf } from "./traffic";
@@ -75,7 +77,7 @@ function spend(g: GameState, label: string, hours: number): GameState {
 }
 
 function logged(g: GameState, line: string): string[] {
-  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
+  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 }
 
 /**
@@ -163,7 +165,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
     return stored.ship.encounterHour === thisHour ? null : { state: { ...stored, ship: { ...stored.ship, encounterHour: thisHour } }, happened: false };
   }
   let s: GameState = stored;
-  const logAt = (g: GameState, line: string) => [`${current.date} ${line}`, ...(g.ship.log ?? [])].slice(0, 500);
+  const logAt = (g: GameState, line: string) => [`${current.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
   // Hunters sent after us (law.ts), searching within 3 parsecs of where they were sent: their tons.
   const hunting = pirates ? huntersNear(s, w, (hex) => { const h = u.byHex.get(hex); return h ? parsecs(w, h) : 99; }) : 0;
   for (let hour = Math.max(last + 1, thisHour - 72); hour <= thisHour; hour++) {
@@ -219,7 +221,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         // A fine for an ignored distress call, if the police have heard of it (within four weeks).
         const sos = s.ship.sosIgnored && today - dayOf(s.ship.sosIgnored) <= 28;
         const fine = sos ? d6(r) * 5_000 : 0;
-        s = { ...s, ship: { ...s.ship, credits: s.ship.credits - fine, ...(sos ? { sosIgnored: undefined } : {}),
+        s = { ...s, ship: { ...s.ship, credits: s.ship.credits - fine, books: booked(s.ship, "law", -fine), ...(sos ? { sosIgnored: undefined } : {}),
           log: logAt(s, sos ? `A police vessel stopped us: the distress call we ignored was reported. Fined Cr${fine.toLocaleString()}.` : "A police vessel hailed us, scanned the ship and waved us on.") } };
         break;
       }
@@ -265,7 +267,7 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
     return trap ? trap(sprung) : spend({ ...sprung, ship: { ...sprung.ship, log: logged(g, "Answered the distress call: a trap. As we closed, the 'wreck' lit its drives and ran.") } }, "Answering a distress call", hours);
   }
   const reward = (d6(r) + d6(r)) * 1_000;
-  const next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + reward,
+  const next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + reward, books: booked(g.ship, "salvage", reward),
     log: logged(g, `Answered the distress call: the survivors are safe aboard, and their insurers paid Cr${reward.toLocaleString()} for the rescue.`) } };
   // Now and then the wreck itself can be salvaged afterwards: a find on the sensors, worked at Sensors.
   const cleared: GameState = { ...next, ship: { ...next.ship, event: undefined } };
@@ -308,17 +310,17 @@ export function salvage(g: GameState, u: Universe): GameState {
       ship = { ...ship, condition: Math.max(0, ship.condition - dmg / SHIP.hullPoints) };
       found.push(`a hazard: the wreck broke up as we worked, ${dmg} hull point${dmg === 1 ? "" : "s"} of damage`);
     } else if (n === 4) found.push("nothing worth taking");
-    else if (n === 5) { const cr = d6(r) * 500; ship = { ...ship, credits: ship.credits + cr }; found.push(`junk worth Cr${cr.toLocaleString()}`); }
+    else if (n === 5) { const cr = d6(r) * 500; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`junk worth Cr${cr.toLocaleString()}`); }
     else if (n === 6) {
       const tons = (d6(r) + d6(r)) * 10, room = Math.max(0, SHIP.fuelCapacity - ship.fuel), t = Math.min(tons, room);
       ship = { ...ship, fuel: ship.fuel + t, unrefined: (ship.unrefined ?? 0) + t };
       found.push(`${Math.round(t)} t of unrefined fuel${t < tons ? " (the tanks are full)" : ""}`);
-    } else if (n === 7) { const cr = (d6(r) + d6(r)) * 2_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`equipment worth Cr${cr.toLocaleString()}`); }
+    } else if (n === 7) { const cr = (d6(r) + d6(r)) * 2_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`equipment worth Cr${cr.toLocaleString()}`); }
     else if (n === 8) cargo(d6(r) + d6(r));
     else if (n === 9) cargo((d6(r) + d6(r)) * 10);
-    else if (n === 10) { const cr = (d6(r) + d6(r)) * 10_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`an artefact, sold to a collector for Cr${cr.toLocaleString()}`); }
-    else if (n === 11) { const cr = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`fittings (turrets, computers, an air/raft) worth Cr${cr.toLocaleString()}`); }
-    else { const cr = (d6(r) + d6(r)) * 1_000_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`a repairable ship: the salvage claim sold for Cr${cr.toLocaleString()}`); }
+    else if (n === 10) { const cr = (d6(r) + d6(r)) * 10_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`an artefact, sold to a collector for Cr${cr.toLocaleString()}`); }
+    else if (n === 11) { const cr = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`fittings (turrets, computers, an air/raft) worth Cr${cr.toLocaleString()}`); }
+    else { const cr = (d6(r) + d6(r)) * 1_000_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`a repairable ship: the salvage claim sold for Cr${cr.toLocaleString()}`); }
   }
   const line = `Salvaged ${e.title.replace(/^Salvage: /, "").replace(/^A /, "the ").toLowerCase()}: ${found.join("; ")}. Claim registered with ${here} starport.`;
   return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1, r) + 1);
@@ -460,17 +462,17 @@ export function salvageFind(g: GameState, f: { id: string; name: string; dm: num
       break;
     }
     if (n === 4) found.push("nothing worth taking");
-    else if (n === 5) { const cr = d6(r) * 500; ship = { ...ship, credits: ship.credits + cr }; found.push(`junk worth Cr${cr.toLocaleString()}`); }
+    else if (n === 5) { const cr = d6(r) * 500; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`junk worth Cr${cr.toLocaleString()}`); }
     else if (n === 6) {
       const want = Math.min((d6(r) + d6(r)) * 10, tanks), room = Math.max(0, SHIP.fuelCapacity - ship.fuel), t = Math.min(want, room);
       tanks -= want;
       if (want <= 0) found.push("her tanks, already dry");
       else { ship = { ...ship, fuel: ship.fuel + t, unrefined: (ship.unrefined ?? 0) + t }; found.push(`${Math.round(t)} t of unrefined fuel from her tanks${t < want ? " (ours are full)" : ""}`); }
-    } else if (n === 7) { const cr = (d6(r) + d6(r)) * 2_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`equipment worth Cr${cr.toLocaleString()}`); }
+    } else if (n === 7) { const cr = (d6(r) + d6(r)) * 2_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`equipment worth Cr${cr.toLocaleString()}`); }
     else if (n === 8) cargo(d6(r) + d6(r));
     else if (n === 9) cargo((d6(r) + d6(r)) * 10);
-    else if (n === 10) { const cr = (d6(r) + d6(r)) * 10_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`an artefact, sold to a collector for Cr${cr.toLocaleString()}`); }
-    else if (n === 11) { const cr = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + cr }; found.push(`fittings (turrets, computers, an air/raft) worth Cr${cr.toLocaleString()}`); }
+    else if (n === 10) { const cr = (d6(r) + d6(r)) * 10_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`an artefact, sold to a collector for Cr${cr.toLocaleString()}`); }
+    else if (n === 11) { const cr = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`fittings (turrets, computers, an air/raft) worth Cr${cr.toLocaleString()}`); }
     else if (f.value > 0) { repairable = true; found.push("she can be repaired: she can be crewed home as a prize, or her claim sold at the starport"); }
     else {
       const cr = (d6(r) + d6(r)) * 1_000_000;
@@ -479,7 +481,7 @@ export function salvageFind(g: GameState, f: { id: string; name: string; dm: num
     }
   }
   const lines = [`Salvaged the ${f.name.replace(/^the /i, "")}: ${found.join("; ")}.`];
-  return { g: hullHud({ ...g, ship: { ...ship, log: [...lines.map((l) => `${g.date} ${l}`), ...(g.ship.log ?? [])].slice(0, 500) } }, lines[0]!), lines, hazard, repairable };
+  return { g: hullHud({ ...g, ship: { ...ship, log: [...lines.map((l) => `${g.date} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }, lines[0]!), lines, hazard, repairable };
 }
 
 /** Salvage a find on the sensors, alongside her (the caller checks): the work as a task, and she's gone, or (a 12) repairable. */
@@ -513,7 +515,7 @@ export function payClaims(g: GameState, u: Universe): GameState | null {
   if (!due.length || !atStarport(g.ship.loc)) return null;
   const cr = due.reduce((t, c) => t + c.cr, 0), here = u.byHex.get(g.at)?.name ?? g.at;
   const line = `Registered our salvage claim${due.length === 1 ? "" : "s"} with ${here} starport (${due.map((c) => c.what.toLowerCase()).join(", ")}): Cr${cr.toLocaleString()} paid.`;
-  return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits + cr, claims: (g.ship.claims ?? []).filter((c) => c.at !== g.at), log: logged(g, line) } }, [line]);
+  return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits + cr, books: booked(g.ship, "salvage", cr), claims: (g.ship.claims ?? []).filter((c) => c.at !== g.at), log: logged(g, line) } }, [line]);
 }
 
 /**
@@ -537,7 +539,7 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
     const each = (d6(r) + d6(r)) * 5_000, crew = p.crew ?? 1, bounty = each * crew;
     const sound = Math.max(0.2, p.condition ?? 1);
     const claim = p.value ? Math.round(p.value * PRIZE_SHARE * sound / 1000) * 1000 : d6(r) * 100_000;
-    ship = { ...ship, credits: ship.credits + bounty + claim };
+    ship = { ...ship, credits: ship.credits + bounty + claim, books: booked({ ...ship, books: booked(ship, "bounties", bounty) }, "prizes", claim) };
     found.push(crew > 1 ? `her ${crew} crew handed over for the bounty, ${cr(each)} a head, ${cr(bounty)}` : `her crew handed over for the bounty, ${cr(bounty)}`,
       p.value ? `the ${p.ship} herself condemned, our share a tenth of her value${sound < 1 ? ` (${Math.round(sound * 100)}% sound)` : ""}, ${cr(claim)}` : `the ${p.ship} herself impounded, our finder's share ${cr(claim)}`);
     const line = `Took the ${p.ship} as a prize: ${found.join("; ")}. Claim registered with ${here} starport.`;
@@ -547,7 +549,7 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
     if (t.state === "destroyed") continue;
     const share = (d6(r) + d6(r)) * 0.05 * (t.state === "damaged" ? 0.75 : t.state === "disabled" ? 0.5 : 1);
     const worth = Math.round(t.value * share / 1000) * 1000;
-    ship = { ...ship, credits: ship.credits + worth };
+    ship = { ...ship, credits: ship.credits + worth, books: booked(ship, "salvage", worth) };
     found.push(`${t.label}${t.state === "ok" ? "" : ` (${t.state})`} stripped and sold for ${cr(worth)}`);
   }
   const tons = (d6(r) + d6(r)) * 2, room = Math.max(0, Math.floor(SHIP.fuelCapacity - ship.fuel)), fuel = Math.min(tons, room);
@@ -558,9 +560,9 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
   // The rest of the wreck, by the book's Salvage table.
   const n = d6(r) + d6(r) - 2;
   if (n <= 3) { const dmg = d6(r); ship = { ...ship, condition: Math.max(0, ship.condition - dmg / SHIP.hullPoints) }; found.push(`${found.length ? "then " : ""}the wreck broke up as we worked, ${dmg} hull point${dmg === 1 ? "" : "s"} of damage`); }
-  else if (n <= 6) { const c = (d6(r) + d6(r)) * 2_000; ship = { ...ship, credits: ship.credits + c }; found.push(`equipment worth ${cr(c)}`); }
+  else if (n <= 6) { const c = (d6(r) + d6(r)) * 2_000; ship = { ...ship, credits: ship.credits + c, books: booked(ship, "salvage", c) }; found.push(`equipment worth ${cr(c)}`); }
   else if (n <= 9) { const sp = Math.min(d6(r), Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons({ ...g, ship })))); if (sp > 0) { ship = { ...ship, spares: (ship.spares ?? 0) + sp }; found.push(`${sp} t of spare parts`); } }
-  else { const c = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + c }; found.push(`fittings (computers, an air/raft) worth ${cr(c)}`); }
+  else { const c = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + c, books: booked(ship, "salvage", c) }; found.push(`fittings (computers, an air/raft) worth ${cr(c)}`); }
   const line = `Salvaged the wreck of the ${p.ship}: ${found.join("; ") || "nothing worth taking"}.${p.victim ? "" : ` Claim registered with ${here} starport.`}`;
   return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1, r) + 1);
 }

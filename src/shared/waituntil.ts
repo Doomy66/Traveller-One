@@ -5,6 +5,7 @@
  * needs the captain, as it stops any fast-forward. Stopped short, the HUD offers to carry on waiting until the time.
  * At most 28 days ahead.
  */
+import { LOG_CAP } from "./logarchive";
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR } from "@planethex/traveller";
 import {
   addDays, addTask, busyHours, clockUp, settled, fastForwardTo, fastForwarding, jumpProgress, jumpRemainingMs, now, setPaused, stopFastForward,
@@ -143,7 +144,7 @@ function arrive(g: GameState, until: number): GameState {
   s = settled(s) ?? s;
   const line = `Waited until ${whenText(s, until)}: back to real time.`;
   const d = dropWait(s);
-  return withHud({ ...d, ship: { ...d.ship, log: [`${now(d).date} ${line}`, ...(d.ship.log ?? [])].slice(0, 500) } }, [line]);
+  return withHud({ ...d, ship: { ...d.ship, log: [`${now(d).date} ${line}`, ...(d.ship.log ?? [])].slice(0, LOG_CAP) } }, [line]);
 }
 
 // ---- The picker ---------------------------------------------------------------------------

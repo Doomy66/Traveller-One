@@ -9,6 +9,7 @@
  * Strand's (12 t to Terdis, 50 days): the user's word, 28 November 2026. Her job is put in its place, taken on
  * 140-1111, her goods in the hold; his goes back to being offered, his goods out of the hold.
  */
+import { LOG_CAP } from "./logarchive";
 import type { ShipState } from "./game";
 import type { Patron } from "./patrons";
 
@@ -41,7 +42,7 @@ export function repairJobs(ship: ShipState, today: string, addDays: (date: strin
     patrons.splice(patrons.indexOf(rhea), 1, { ...rhea, taken, due });
     hold = [...hold.filter((l) => !(l.kind === "freight" && l.mission === NYMA)),
       { kind: "freight", id: `${rhea.id}|lot`, tons: rhea.mission.tons ?? 0, from: rhea.at, to: rhea.mission.to, fee: 0, due, mission: rhea.id }];
-    log = [`${today} Put right: the job taken at Nyma was Rhea Strand's, ${rhea.mission.tons} t to ${rhea.mission.toName} by ${due}, not Corin Dellacroix's (still on offer until ${corin.until}).`, ...log].slice(0, 500);
+    log = [`${today} Put right: the job taken at Nyma was Rhea Strand's, ${rhea.mission.tons} t to ${rhea.mission.toName} by ${due}, not Corin Dellacroix's (still on offer until ${corin.until}).`, ...log].slice(0, LOG_CAP);
   }
   return { ...ship, patrons, hold, log };
 }

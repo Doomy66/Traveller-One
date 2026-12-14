@@ -22,6 +22,8 @@
  * - The low passengers' lottery (the book's custom): each bets on how many won't
  *   wake; the pot goes to whoever guesses right, else to the ship's steward.
  */
+import { booked } from "../game";
+import { LOG_CAP } from "../logarchive";
 import { seededRandom } from "@chargen/engine/dice";
 import type { CrewMember } from "../crew";
 import { bestHand, type Way } from "../skills";
@@ -142,7 +144,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
         const order = Array.from({ length: p.count }, (_, i) => i).sort(() => r() - 0.5), dead = new Set(order.slice(0, lost));
         const right = guesses.map((x, i) => (x === alive ? i : -1)).filter((i) => i >= 0), living = right.filter((i) => !dead.has(i));
         const paidOut = right.length ? Math.round((pot * living.length) / right.length) : 0;
-        if (paidOut) g = { ...g, ship: { ...g.ship, credits: g.ship.credits - paidOut } };
+        if (paidOut) g = { ...g, ship: { ...g.ship, credits: g.ship.credits - paidOut, books: booked(g.ship, "passengers", -paidOut) } };
         const runs = chief.m && stewards.includes(chief.m) ? chief.m.name : "the ship's steward";
         say(`The low passengers' lottery on how many would survive (${alive}), run by ${runs}, Cr${pot} from the captain: ${
           !right.length ? "nobody guessed right, and the pot stays with the captain"
@@ -186,7 +188,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
         if (e >= 0) {
           const tip = d.roll(1) * 1_000;
           rep += 0.5;
-          g = { ...g, ship: { ...g.ship, credits: g.ship.credits + tip } };
+          g = { ...g, ship: { ...g.ship, credits: g.ship.credits + tip, books: booked(g.ship, "passengers", tip) } };
           say(`A high passenger with exacting tastes was delighted with ${chief.m?.name ?? "the crew"}'s table (Steward, Effect ${sign(e)}): a tip of Cr${tip.toLocaleString()}.`);
         } else { rep -= 0.5; say(`A high passenger with exacting tastes found the table wanting (Steward, Effect ${sign(e)}) and said so at the port.`); }
       } else if (kind === "sick") {
@@ -201,7 +203,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
         else {
           const cost = d.roll(1) * 500;
           rep -= 0.5;
-          g = { ...g, ship: { ...g.ship, credits: g.ship.credits - cost } };
+          g = { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "passengers", -cost) } };
           say(`A fight broke out among the ${people} (Effect ${sign(e)}): Cr${cost.toLocaleString()} of damage to put right.`);
         }
       }
@@ -214,7 +216,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
   if (Math.trunc(was) !== Math.trunc(now)) say(`The ship's name with passengers is now ${paxRepText(g)} (DM${sign(Math.trunc(now))} to high and middle passengers).`);
   // On the bridge HUD with the rest of the arrival: everything here rests on the crew's checks, bar the lottery.
   const hudLines = lines.filter((l) => !l.includes("lottery"));
-  const logged = { ...g, ship: { ...g.ship, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, 500) } };
+  const logged = { ...g, ship: { ...g.ship, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
   return withHud(logged, hudLines);
 }
 
@@ -226,6 +228,6 @@ export function answerComplaint(g: GameState, grant: boolean): GameState {
   const line = grant
     ? `${g.date} Refunded Cr${c.refund.toLocaleString()} to ${c.who}.`
     : `${g.date} Refused ${c.who} a refund: they will tell everyone at the port.`;
-  const next: GameState = { ...g, ship: { ...ship, credits: ship.credits - (grant ? c.refund : 0), log: [line, ...(ship.log ?? [])].slice(0, 500) } };
+  const next: GameState = { ...g, ship: { ...ship, credits: ship.credits - (grant ? c.refund : 0), books: booked(ship, "passengers", -(grant ? c.refund : 0)), log: [line, ...(ship.log ?? [])].slice(0, LOG_CAP) } };
   return grant ? withRep(next, 0.5) : withRep(next, -1);
 }

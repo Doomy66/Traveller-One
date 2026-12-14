@@ -10,6 +10,8 @@
  *   lost, critical hits as faults, fuel and cargo lost, and if the pirates won,
  *   the cargo their hold will take and the cash aboard (not the account).
  */
+import { booked } from "../game";
+import { LOG_CAP } from "../logarchive";
 import { marqueNow, voidMarque, powers } from "../marque";
 import { DESIGNS, shipOf } from "../ship";
 import { readShipChoice, SHIP } from "../ship";
@@ -38,7 +40,7 @@ function seedOf(g: GameState, extra = 0): number {
 }
 
 function logged(g: GameState, ...lines: string[]): string[] {
-  return [...lines.map((l) => `${g.date} ${l}`), ...(g.ship.log ?? [])].slice(0, 500);
+  return [...lines.map((l) => `${g.date} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 }
 
 export interface PirateStart {
@@ -399,7 +401,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       // Rolled from the fight's seed, so reloading a save doesn't roll the fine again.
       const fr = randomFrom(c.seed ^ 0x2f1e5a3d);
       const fine = tons * 1_000 + (o === "complied" ? 0 : (Math.floor(fr() * 6) + Math.floor(fr() * 6) + 2) * 10_000);
-      ship = { ...ship, hold: ship.hold.filter((l) => !seized.includes(l)), credits: ship.credits - fine };
+      ship = { ...ship, hold: ship.hold.filter((l) => !seized.includes(l)), credits: ship.credits - fine, books: booked(ship, "law", -fine) };
       lines.push(tons || fine ? `${they} searched the ship${tons ? `, seized ${tons} t of contraband` : ""}${fine ? ` and fined us Cr${fine.toLocaleString()}` : ""}.` : `${they} searched the ship, found nothing and let us go.`);
       if (looked) lines.push(looked);
     } else if (!take.arrest) {
@@ -413,7 +415,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       // and the crew's pocket money, never the account, which they can't reach. It used to be a share of the account,
       // up to 24%, and took millions.
       const cr = take.credits ? Math.max(0, Math.min(Math.floor(ship.credits), cashAboard(me.crew.aboard))) : 0;
-      if (cr) { took.push(`Cr${cr.toLocaleString()} ${foe.id === "terrorists" ? "in cash aboard, in ransom for the hostages" : "in cash aboard"}`); ship = { ...ship, credits: ship.credits - cr }; }
+      if (cr) { took.push(`Cr${cr.toLocaleString()} ${foe.id === "terrorists" ? "in cash aboard, in ransom for the hostages" : "in cash aboard"}`); ship = { ...ship, credits: ship.credits - cr, books: booked(ship, "losses", -cr) }; }
       lines.push(`${they} took ${took.join(", ") || "nothing worth having"}.`);
       if (looked) lines.push(looked);
     }
@@ -547,7 +549,7 @@ export function boardAndLoot(g: GameState, them: { name: string; cargo: readonly
   const carried = them.cargo.reduce((t, l) => t + l.tons, 0);
   if (them.purse) took.push(`Cr${them.purse.toLocaleString()} from her safe`);
   const list = took.length > 1 ? `${took.slice(0, -1).join(", ")} and ${took[took.length - 1]}` : took[0] ?? "nothing";
-  return { ship: { ...g.ship, hold, credits: g.ship.credits + them.purse },
+  return { ship: { ...g.ship, hold, credits: g.ship.credits + them.purse, books: booked(g.ship, "prizes", them.purse) },
     line: `We boarded the ${them.name} and took ${list}${carried > room ? `; our hold had room for ${room} t of her ${carried} t` : ""}.` };
 }
 
@@ -562,7 +564,7 @@ export function lootPrize(g: GameState): GameState {
   const o = g.ship.event?.prizeOffer;
   if (!o) return g;
   const r = boardAndLoot(g, { name: o.name, cargo: o.cargo, purse: o.purse }, o.issuer);
-  return { ...g, ship: { ...r.ship, event: undefined, log: [`${g.date} ${r.line}`, ...(r.ship.log ?? [])].slice(0, 500) } };
+  return { ...g, ship: { ...r.ship, event: undefined, log: [`${g.date} ${r.line}`, ...(r.ship.log ?? [])].slice(0, LOG_CAP) } };
 }
 
 /** What paying off a yielded ship's crew costs: Cr2,000 a head. */
@@ -596,7 +598,7 @@ export function hushCrew(g: GameState, how: "pay" | "threat", crew: readonly Cre
   const roll = { who: best.name, what: how === "pay" ? "Persuade: pay them off" : "Persuade: threaten them", dice: ours,
     dms: [{ label: "Persuade", dm: best.dm }, ...(how === "pay" ? [{ label: "paying", dm: 2 }] : [])], total: us, target: them, effect: us - them };
   const next: CombatState = { ...c, hush: { how, ok, cost: ok ? cost : 0 }, log: [...c.log, { round: c.round, step: c.step, side: "player", text, roll }] };
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - (ok ? cost : 0), combat: next } };
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - (ok ? cost : 0), books: booked(g.ship, "losses", -(ok ? cost : 0)), combat: next } };
 }
 
 /** Whether we fired on them: a shot, a hit or a missile away, or an attack roll of ours that missed or did no damage. */

@@ -11,6 +11,8 @@
  *
  * The skills are those the game's checks make with INT or EDU.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import type { GameState } from "./game";
 import { SHIP } from "./ship";
 import { bandwidthUsed } from "./software";
@@ -72,8 +74,8 @@ export function expertOffers(g: GameState, tl: number, surcharge = 1): ExpertOff
 export function buyExpert(g: GameState, skill: string, level: number, tl: number, surcharge = 1): GameState | null {
   const o = expertOffers(g, tl, surcharge).find((x) => x.skill === skill && x.level === level);
   if (!o || o.why) return null;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - o.cost, experts: { ...expertsOwned(g), [skill]: level },
-    log: [`${g.date} Bought ${o.label} for the ship's computer: Cr${o.cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, 500) } };
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - o.cost, books: booked(g.ship, "software", -o.cost), experts: { ...expertsOwned(g), [skill]: level },
+    log: [`${g.date} Bought ${o.label} for the ship's computer: Cr${o.cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
 }
 
 /** What a package does, for the shop: "Medic checks with INT or EDU: as Medic 1 without the skill, DM+1 with it". */

@@ -8,6 +8,8 @@
  * Kept apart from crew.ts so the bridge can read the payroll without loading
  * Char-Gen.
  */
+import { booked } from "./game";
+import { LOG_CAP } from "./logarchive";
 import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { addDays, now, writeGame, type GameState } from "./game";
 import { readSettings } from "./settings";
@@ -143,8 +145,8 @@ export function payCrew(g: GameState, payroll: number, auto = false): boolean {
   const days = Array.from({ length: p.months }, (_, i) => addDays(g.ship.payDue, i * PAY_DAYS));
   const kept = putByPay(days);
   const line = `${g.date} Paid the crew${auto ? " automatically" : ""}: Cr${p.owed.toLocaleString()} in salaries${p.months > 1 ? ` for ${p.months} months` : ""}${kept ? `, Cr${kept.toLocaleString()} of it put by in their mustering-out cash` : ""}.`;
-  writeGame({ ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined,
-    log: [line, ...(g.ship.log ?? [])].slice(0, 500) } });
+  writeGame({ ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, books: booked(g.ship, "wages", -p.owed), payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined,
+    log: [line, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } });
   return true;
 }
 
