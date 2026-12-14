@@ -152,7 +152,7 @@ function spaceDM(g: GameState, w: World, atH: number, portKm?: (g: GameState, at
  */
 export function resolveEncounters(stored: GameState, current: GameState, u: Universe,
   pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile" | "arrest" | "hunters") => GameState,
-  portKm?: (g: GameState, atH: number) => number): { state: GameState; happened: boolean; at?: number; notice?: { title: string; lines: string[] } } | null {
+  portKm?: (g: GameState, atH: number) => number): { state: GameState; happened: boolean; at?: number; notice?: { title: string; lines: string[]; find?: string } } | null {
   const w = u.byHex.get(stored.at);
   if (!w) return null;
   const today = dayOf(current.date), nowH = today * 24 + current.hour, thisHour = Math.floor(nowH);
@@ -234,7 +234,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         s = withFind(s, d);
         const line = `On the sensors: ${d.what}, ${d.hurt}.`;
         s = { ...s, ship: { ...s.ship, log: logAt(s, line) } };
-        return { state: s, happened: true, at, notice: { title: d.name, lines: [line, d.pod ? "Close in on her at Sensors to take it aboard, or leave it." : "Close in on her at Sensors to salvage her, or leave her be. Pirates have been known to use derelicts as bait."] } };
+        return { state: s, happened: true, at, notice: { title: d.name, find: d.id, lines: [line, d.pod ? "Close in on it to take it aboard, or leave it." : "Close in on her to salvage her, or leave her be. Pirates have been known to use derelicts as bait."] } };
       }
     }
     // Only logged (a sighting, a ship shadowing us, a flare, a hail, the police waving us on): nothing

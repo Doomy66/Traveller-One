@@ -58,7 +58,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       and docking are Pilot checks: a bad landing at a port costs a hull point, and one in the wilds can do far worse.
       The wheel or the Zoom slider at the top right zooms the map.</p>
       <ul>
-        <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is. A jump can be made from inside a shadow, but at DM−4 to the engineer's check (Core p157), with a red warning first.</li>
+        <li><b>Before a jump</b>, travel clear of the jump shadows: the button says how far out that is. Docked or landed there is no jump. Out in space, a jump from inside a shadow is a last resort, tucked under "Jump from here anyway": DM−4 to the engineer's check inside 100 diameters, DM−8 inside 10 (in orbit, say), as the Companion has it.</li>
         <li><b>Coming in to a starport</b>, traffic control may hold you off or call a customs inspection. Until the
         search is over the ship can't leave and nothing comes off her: no goods sold, no freight, mail or passengers
         delivered, nothing moved in or out of hidden compartments. Refuelling, hiring and asking round carry on. A
@@ -121,7 +121,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         body has, and where else in the system there is fuel.</li>
         <li><b>Plot the jump.</b> The astrogator makes an Astrogation check, up to an hour. A good plot helps the
         jump.</li>
-        <li><b>Jump</b>, with fuel enough, best once clear of the jump shadows (inside one, DM−4). The engineer makes a check. Fail, and the
+        <li><b>Jump</b>, with fuel enough, once clear of the jump shadows (inside one, as a last resort, DM−4, or DM−8 within 10 diameters). The engineer makes a check. Fail, and the
         ship may arrive days late, far from the target, or misjump. Unrefined fuel makes it harder.</li>
       </ol>
       <p>A jump takes a week, skipped through in about fifteen seconds (Settings can make you sit it out). Freight,

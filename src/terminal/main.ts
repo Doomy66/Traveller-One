@@ -9,7 +9,7 @@ import { charGenFiles } from "../shared/chargen-export";
 import { termsDue, termsOf, ageNow, ageingRolls, termPension, ownAnagathics, defaultPlan, tablesFor, serveTerm, termEnds, CAREER_CHOICES, LOSE_ORDERS, ANAGATHICS_CR, DOSES_A_TERM, DOSE_CR, AGEING_FROM, TERM_DAYS, type TermPlan, type AnagathicsPay } from "../shared/ageing";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhauling, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
-import { roundRing, clearOf, clearFrom, clearSpot, nearestBody, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
+import { roundRing, clearOf, clearFrom, clearSpot, nearestBody, clearHere, shadowDepth, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
 import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, type Target, type Chase } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { lurk, LURKING } from "../shared/lurk";
@@ -51,7 +51,7 @@ import { kitOf, sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltScanC
 import { critEffect, thrustNow, repairable, outcomeText, enemiesOf, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
-import { resolveEncounters, answerDistress, salvage, ignoreEvent, salvageDerelict, leaveFind, claimFind, claimWorth, payClaims, salvageHours, asEvent, type PendingEvent } from "../shared/encounters";
+import { resolveEncounters, answerDistress, salvage, ignoreEvent, salvageDerelict, leaveFind, derelictOf, withFind, claimFind, claimWorth, payClaims, salvageHours, asEvent, type PendingEvent } from "../shared/encounters";
 import {
   arrivalLaw, wantedAt, navyWantedAt, navalInspection, departureLaw, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
   briber, fixerBriber, doctorable, doctorLists, baseDoctoring, doctorAtBase, arrangePolice, arrangedAt, policeCost, bribeLawDM, DOCTORING, ARRANGING,
@@ -391,13 +391,13 @@ function jumpConditions(g: GameState, used: number): { dms: { label: string; dm:
 }
 
 function engageJump(g: GameState, u: Universe, here: World, next: World, aim: string,
-  hurry: { extra?: { label: string; dm: number }[]; insideShadow?: boolean } = {}): GameState {
+  hurry: { extra?: { label: string; dm: number }[]; shadow?: 0 | 1 | 2 } = {}): GameState {
   // The tanks as they are this moment (the idle clock has been refining).
   const gNow = clockUp(g);
   const used = jumpFuel(parsecs(here, next));
   const { dms, pure, unrefined } = jumpConditions(gNow, used);
   // The plot's Effect goes on to the jump as a task chain DM (CRB p157).
-  const j = makeJump(u, here, next, aim, gNow.date, !!hurry.insideShadow, crew, [...(hurry.extra ?? []), ...dms], moraleDM(gNow), gNow.ship.plot?.effect ?? 0, gNow.hour);
+  const j = makeJump(u, here, next, aim, gNow.date, hurry.shadow ?? 0, crew, [...(hurry.extra ?? []), ...dms], moraleDM(gNow), gNow.ship.plot?.effect ?? 0, gNow.hour);
   // Skipping on debts (Core p153): whether the bank's tracers find the ship where she comes out, rolled now with the rest.
   let skip = gNow.ship.skip;
   if (skipping(gNow)) {
@@ -419,7 +419,7 @@ function engageJump(g: GameState, u: Universe, here: World, next: World, aim: st
 /**
  * Whether the ship could jump out of a fight now: a plot ready, the jump drive working and the fuel for it. Under
  * way too, in a fight only (the user's, 9 December 2026: most fights find her flying somewhere): the trip stops where
- * she is as the drive fires (afterFight). Inside a world's jump shadow it may still try, at DM-4 (Core p157).
+ * she is as the drive fires (afterFight). Inside a world's jump shadow it may still try, at DM-4, or DM-8 within 10 diameters (Companion p149).
  */
 function jumpReady(g: GameState): boolean {
   const u = universe, plot = g.ship.plot;
@@ -566,6 +566,15 @@ function shipClear(g: GameState): boolean {
   if (!u) return true;
   const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
   return clearHere(loc, system, bodiesFor(system, names, here));
+}
+
+/** How deep in the jump shadows the ship is: 0 clear, 1 inside 100 diameters (DM-4), 2 inside 10 (DM-8; docked, landed or in orbit). */
+function shipShadow(g: GameState): 0 | 1 | 2 {
+  const loc = g.ship.loc, u = universe;
+  if (shipClear(g)) return 0;
+  if (loc.mode !== "space" || !u) return 2;
+  const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
+  return shadowDepth(loc, system, bodiesFor(system, names, here));
 }
 
 /** The system as it is now, for the chase's sums: its bodies, and the game hour. */
@@ -952,6 +961,21 @@ function interceptHer(g: GameState, pid: string): GameState | string {
   return { ...r, ship: { ...r.ship, log: chaseLog(r, `Set an intercept on the ${c.name}: beside her in ${travelLabel(r.ship.chase!.hours!)}.`) } };
 }
 
+/** A find on the sensors (a derelict, a pod), targeted and intercepted in one: the Close in on its notice. */
+function interceptFind(g: GameState, id: string): GameState | string {
+  if (g.ship.combat) return "In a fight";
+  const u = universe;
+  if (!u) return "The map isn't loaded";
+  const { system, bodies, hr } = nowSystem(g);
+  const c = contactsIn(u, hereOf(u, g), bodies, now(g), dayOf).find((x) => x.derelict === id);
+  if (!c) return "She is no longer on the sensors";
+  const blocked = chaseBlocked(g);
+  if (blocked) return blocked;
+  const r = chaseTarget(targetShip(g, c, system, bodies, hr));
+  if (typeof r === "string") return r;
+  return { ...r, ship: { ...r.ship, log: chaseLog(r, `Set an intercept on the ${c.name}: beside her in ${travelLabel(r.ship.chase!.hours!)}.`) } };
+}
+
 /** Why the ship can't set off after another now, or null (the chase controls). */
 function chaseBlocked(g: GameState): string | null {
   const t = g.ship.trip, loc = g.ship.loc;
@@ -1246,9 +1270,9 @@ function standDown(g0: GameState): GameState {
   // The fight checked the fuel as it went; this is the last word before the drive fires.
   const here = hereOf(u, after);
   if (after.ship.fuel < jumpFuel(parsecs(here, next))) return { ...after, ship: { ...after.ship, log: [`${after.date} Not enough fuel left to jump.`, ...(after.ship.log ?? [])] } };
-  // A jump in a hurry is a level harder (Core p171), and a damaged jump drive DM-2 more (p170); inside a jump shadow DM-4.
-  const insideShadow = !shipClear(after);
-  return engageJump(after, u, here, next, plot.target, { insideShadow, extra: [
+  // A jump in a hurry is a level harder (Core p171), and a damaged jump drive DM-2 more (p170); inside a jump shadow
+  // DM-4, or DM-8 within 10 diameters (Companion p149).
+  return engageJump(after, u, here, next, plot.target, { shadow: shipShadow(after), extra: [
     { label: "in a hurry, in a fight", dm: -2 },
     ...((c.ships.player.crits.jdrive ?? 0) === 1 ? [{ label: "jump drive damaged", dm: -2 }] : []),
     // A jumpbreaker missile's hit, this round or last (High Guard p37).
@@ -1266,7 +1290,8 @@ function astrogation(): () => void {
 
   const fuelPerJump = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
   const g0 = game!;
-  const isClear = shipClear(g0) && !g0.ship.trip;
+  const isClear = shipClear(g0) && !g0.ship.trip, depth = isClear ? 0 : shipShadow(g0);
+  const grounded = g0.ship.loc.mode === "docked" || g0.ship.loc.mode === "landed";
   // Where in the next system the jump is aimed (set for each course drawn, below): the main world unless chosen otherwise.
   const running = (g0.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot;
   let aim = "main";
@@ -1360,11 +1385,17 @@ function astrogation(): () => void {
                 : jumpPowerShort(game!)
                   ? `<button type="button" class="act" data-icon="✨" disabled>Not enough power</button>
                      <p class="note">${esc(jumpPowerShort(game!)!)}. Repair the power plant at Engineering.</p>`
-                  // Still inside a jump shadow (Core p157): the jump can be made, at DM-4 to the Engineer check.
-                  : `<button type="button" class="act${isClear ? "" : " danger"}" id="jump"${isClear ? "" : ` data-shadow="1" data-icon="⚠️"`}>${isClear ? "Jump" : "Jump inside the shadow (DM−4)"} to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button>
-                   ${isClear ? "" : `<div class="shadow-warn"><span class="icon" aria-hidden="true">⚠️</span><p><b>Inside the jump shadow.</b> The jump drive's check is at DM−4 (${Math.round(jumpChance(jumpDMs(crew, plotted.effect ?? 0, true, jumpConditions(game!, need).dms, moraleDM(game!)).dms) * 100)}% on target), and a failure is a misjump: days late, far from the target, or parsecs off course. Travel clear of the shadows first (Piloting) and there is no DM.</p></div>`}
+                  // Docked or landed: no jump from a berth or the ground (the books are silent; a house rule). Inside a
+                  // jump shadow in space: a last resort (Companion p149, DM-4 within 100 diameters, DM-8 within 10), kept
+                  // out of the way behind a closed line, the way out being to travel clear first.
+                  : !isClear
+                    ? `<button type="button" class="act" data-icon="✨" disabled>Clear the jump shadow first</button>
+                       <p class="note">${grounded ? `${g0.ship.loc.mode === "docked" ? "Docked" : "Landed"}: a ship jumps only out in space. ` : ""}Travel clear of the jump shadows at Piloting, 100 diameters out, then jump from there.</p>
+                       ${grounded ? "" : `<details class="desperate"><summary>Jump from here anyway</summary><div class="shadow-warn"><span class="icon" aria-hidden="true">⚠️</span><p><b>Inside ${depth === 2 ? "10" : "100"} diameters.</b> The jump drive's check is at DM−${depth === 2 ? 8 : 4} (${Math.round(jumpChance(jumpDMs(crew, plotted.effect ?? 0, depth, jumpConditions(game!, need).dms, moraleDM(game!)).dms) * 100)}% on target), and a failure is a misjump: days late, far from the target, or parsecs off course. Spacers try it only in the most desperate circumstances.</p></div>
+                         <button type="button" class="small danger" id="jump" data-shadow="${depth}">Jump inside ${depth === 2 ? "10" : "100"} diameters (DM−${depth === 2 ? 8 : 4}) to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button></details>`}`
+                  : `<button type="button" class="act" id="jump">Jump to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button>
                    <details class="why"><summary>Why?</summary><p class="note">${(() => {
-                     const j = jumpDMs(crew, plotted.effect ?? 0, !isClear, jumpConditions(game!, need).dms, moraleDM(game!));
+                     const j = jumpDMs(crew, plotted.effect ?? 0, 0, jumpConditions(game!, need).dms, moraleDM(game!));
                      const shown = j.dms.filter((x) => x.dm !== 0).map((x) => `${x.dm >= 0 ? "+" : "−"}${Math.abs(x.dm)} ${x.label}`).join(", ");
                      return `The jump: Easy (4+) Engineer (j-drive), ${esc(j.hand.name)}: ${esc(shown)}. ${Math.round(jumpChance(j.dms) * 100)}% to arrive on target. Failed by 1, 1D days late; by 2, 1D × 100 diameters from the target; worse, a misjump of 1D × 1D parsecs.`;
                    })()}</p></details>`}
@@ -1429,15 +1460,15 @@ function astrogation(): () => void {
         : addTask(g, { label: `Plotting the jump to ${where}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${g.date} ${p.who} plotted the jump to ${where}: ${p.ok ? "a good plot" : "the plot is bad"}.` }));
     });
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", (e) => {
-      // Inside a jump shadow (Core p157): DM-4, asked first with the odds.
-      const inside = (e.currentTarget as HTMLElement).dataset.shadow === "1";
-      if (inside) {
-        const g1 = game!, next = course![1]!, j = jumpDMs(crew, g1.ship.plot?.effect ?? 0, true, jumpConditions(g1, jumpFuel(parsecs(here, next))).dms, moraleDM(g1));
-        if (!confirm(`Jump from inside the jump shadow?
+      // Inside a jump shadow (Companion p149): DM-4, or DM-8 within 10 diameters, asked first with the odds.
+      const depth = Number((e.currentTarget as HTMLElement).dataset.shadow ?? 0) as 0 | 1 | 2;
+      if (depth) {
+        const g1 = game!, next = course![1]!, j = jumpDMs(crew, g1.ship.plot?.effect ?? 0, depth, jumpConditions(g1, jumpFuel(parsecs(here, next))).dms, moraleDM(g1));
+        if (!confirm(`Jump from inside ${depth === 2 ? 10 : 100} diameters?
 
-The Engineer (j-drive) check is at DM-4: ${Math.round(jumpChance(j.dms) * 100)}% to arrive on target. Failed by 1, 1D days late; by 2, 1D x 100 diameters from the target; worse, a misjump of 1D x 1D parsecs.`)) return;
+The Engineer (j-drive) check is at DM-${depth === 2 ? 8 : 4}: ${Math.round(jumpChance(j.dms) * 100)}% to arrive on target. Failed by 1, 1D days late; by 2, 1D x 100 diameters from the target; worse, a misjump of 1D x 1D parsecs.`)) return;
       }
-      writeGame(engageJump(game!, u, here, course![1]!, aim, { insideShadow: inside }));
+      writeGame(engageJump(game!, u, here, course![1]!, aim, { shadow: depth }));
     });
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
@@ -1961,9 +1992,13 @@ function piloting(): () => void {
   const fuel = trip ? [] : fuelOptions(g, loc, at, main, surchargeAt(g, here)).filter((o) => o.task !== "Refuelling");
   // An encounter waiting on the captain (encounters.ts): answer or salvage, or leave it.
   const ev = g.ship.event;
+  // A find on the sensors (a derelict, a pod): the notice asks what to do with her, Close in or Leave her (the user's,
+  // 14 December 2026), so a sighting is never just waved away with OK; she stays on the sensors either way until chosen.
+  const find = eventResult?.find ? (g.ship.derelicts ?? []).find((d) => d.id === eventResult!.find) : undefined;
   const resultHtml = !ev && eventResult ? `<div class="event"><p class="world"><b>${esc(eventResult.title)}</b></p>
     ${eventResult.lines.map((l) => `<p>${esc(l)}</p>`).join("")}
-    <button type="button" class="small" id="ev-ok">OK</button>${eventResult.until !== undefined ? ` <span class="m">The clock moves on to the end of the ${esc(eventResult.work ?? "work")}${eventResult.hours ? `, ${hoursText(eventResult.hours)}` : ""}.</span>` : ""}</div>` : "";
+    ${find ? `<button type="button" class="act" id="ev-closein">Close in on ${find.pod ? "it" : "her"}</button> <button type="button" class="small" id="ev-leavefind">Leave ${find.pod ? "it" : "her"}</button>`
+      : `<button type="button" class="small" id="ev-ok">OK</button>`}${eventResult.until !== undefined ? ` <span class="m">The clock moves on to the end of the ${esc(eventResult.work ?? "work")}${eventResult.hours ? `, ${hoursText(eventResult.hours)}` : ""}.</span>` : ""}</div>` : "";
   const eventHtml = resultHtml + (ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
     ${ev.prizeOffer ? (() => { const why = prizeBar(g, crew); return `<button type="button" class="act" id="ev-takeprize" ${why ? `disabled title="${esc(why)}"` : ""}>Take her as a prize</button>
       <button type="button" class="act" id="ev-loot">Loot her</button>${why ? `<p class="note">${esc(why)}.</p>` : `<p class="m">Prize crew: ${esc(prizeCrewFrom(crew)!.map((m) => m.name).join(" and "))}. She's worth about Cr${(Math.round(ev.prizeOffer.value * PRIZE_SHARE * Math.max(0.2, ev.prizeOffer.condition) / 1000) * 1000).toLocaleString()} to a prize court, and her cargo (${ev.prizeOffer.cargo.reduce((t, x) => t + x.tons, 0)} t) about Cr${Math.round(ev.prizeOffer.cargo.reduce((t, x) => t + cargoBase(x), 0)).toLocaleString()} at base prices.</p>`}`; })()
@@ -2137,6 +2172,20 @@ function piloting(): () => void {
       } catch (err) { showMessage(errText(err)); }
     });
     side.querySelector<HTMLButtonElement>("#ev-ignore")?.addEventListener("click", () => settleEvent(ignoreEvent));
+    // A find's notice: intercept her (targeted, as Sensors would), or leave her adrift.
+    side.querySelector<HTMLButtonElement>("#ev-closein")?.addEventListener("click", () => {
+      const r = interceptFind(game!, eventResult?.find ?? "");
+      if (typeof r === "string") { showMessage(r); return; }
+      eventResult = null;
+      writeGame(r);
+      show(current);
+    });
+    side.querySelector<HTMLButtonElement>("#ev-leavefind")?.addEventListener("click", () => {
+      const id = eventResult?.find ?? "";
+      eventResult = null;
+      writeGame(leaveFind(stopByFind(game!), id));
+      show(current);
+    });
     side.querySelector<HTMLButtonElement>("#ev-ok")?.addEventListener("click", () => {
       // The time the work takes passes now: the clock fast-forwards to its end (if it is still going).
       const until = eventResult?.until;
@@ -5653,7 +5702,7 @@ Try anyway?`)) return;
     ${atStation("engineering")}
     <div data-hull></div>
     <h3>Jump drive</h3>
-    <p>Each jump is an Easy (4+) Engineer (j-drive) check, EDU, with the plot's Effect carried over (DM+1 for a bare success, up to +3). ${esc(e?.name ?? "Nobody")} makes it ${Math.round(chance(jdm + 1, 4) * 100)}% of the time on a bare plot${maintState(g).months ? `, ${maintState(g).months} month${maintState(g).months === 1 ? "" : "s"} behind on maintenance` : ""}. Unrefined fuel is DM−2; jumping inside 100 diameters DM−4.</p>
+    <p>Each jump is an Easy (4+) Engineer (j-drive) check, EDU, with the plot's Effect carried over (DM+1 for a bare success, up to +3). ${esc(e?.name ?? "Nobody")} makes it ${Math.round(chance(jdm + 1, 4) * 100)}% of the time on a bare plot${maintState(g).months ? `, ${maintState(g).months} month${maintState(g).months === 1 ? "" : "s"} behind on maintenance` : ""}. Unrefined fuel is DM−2; jumping inside 100 diameters DM−4, inside 10 DM−8.</p>
     ${last ? `<h3>Last jump</h3><p>${esc(last.summary)}</p><ol class="log">${last.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>` : ""}`);
   // Our ship herself at the top, as on Admin's Accounts (shipview.ts).
   engSide.querySelector("[data-hull]")?.replaceWith(...hullNodes());
@@ -6585,7 +6634,7 @@ const settleEvent = (f: (g: GameState) => GameState) => {
   if (game!.ship.combat && current !== "gunnery") switchTo("gunnery");
 };
 /** The outcome of the last encounter settled (salvage found, a rescue's reward), shown at Piloting until dismissed. */
-let eventResult: { title: string; lines: string[]; until?: number; work?: string; hours?: number } | null = null;
+let eventResult: { title: string; lines: string[]; until?: number; work?: string; hours?: number; find?: string } | null = null;
 
 /**
  * Unpaid crew (house rule): arriving at a starport with two or more months' pay
@@ -6886,6 +6935,14 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   window.addEventListener("storage", (e) => { if (e.key === SETTINGS_KEY) { poolFunds(); show(current); } });
   // Developing: start a real pirate attack from the console (window.__pirates()).
   if (import.meta.env.DEV) (window as unknown as { __pirates: () => void }).__pirates = devFight;
+  // Developing: a derelict sighted now, with its notice, as an encounter would (window.__derelict()).
+  if (import.meta.env.DEV) (window as unknown as { __derelict: () => void }).__derelict = () => {
+    const d = derelictOf(`${game!.at}|dev${Date.now() % 100000}`, game!.date, game!.at, { what: "a derelict" });
+    game = withFind(game!, d);
+    eventResult = { title: d.name, find: d.id, lines: [`On the sensors: ${d.what}, ${d.hurt}.`, "Close in on her to salvage her, or leave her be."] };
+    writeGame(game);
+    switchTo("piloting");
+  };
   // Developing: pick a ship on Piloting's map by id, as a click on her would.
   if (import.meta.env.DEV) (window as unknown as { __pickContact: (id: string) => void }).__pickContact = (id) => { pilotContact = id; show(current); };
   // Developing: the game as the terminal holds it, and setting it (tests of the chase and the like).

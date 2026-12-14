@@ -151,6 +151,25 @@ export function inShadow(x: number, y: number, system: StarSystem, bodies: reado
   return bodies.some((b) => b.shadowKm > 0 && (px - b.x * AU_KM) ** 2 + (py - b.y * AU_KM) ** 2 < b.shadowKm * b.shadowKm);
 }
 
+/** Whether a point (AU) is within 10 diameters of the star or a body: DM-8 to jump from, not 100 diameters' DM-4 (Companion p149). */
+export function inDeepShadow(x: number, y: number, system: StarSystem, bodies: readonly Body[]): boolean {
+  const px = x * AU_KM, py = y * AU_KM, starR = starShadowAu(system) * AU_KM / 10;
+  if (px * px + py * py < starR * starR) return true;
+  return bodies.some((b) => b.shadowKm > 0 && (px - b.x * AU_KM) ** 2 + (py - b.y * AU_KM) ** 2 < (b.shadowKm / 10) ** 2);
+}
+
+/**
+ * How deep in the jump shadows the ship is (Companion p149): 0 clear of them; 1 inside 100 diameters, DM-4 to jump;
+ * 2 inside 10, DM-8: in orbit, docked or landed, or a point in space that close in.
+ */
+export function shadowDepth(loc: Location, system: StarSystem, bodies: readonly Body[]): 0 | 1 | 2 {
+  if (clearHere(loc, system, bodies)) return 0;
+  if (loc.mode !== "space") return 2;
+  if ((loc.x === undefined || loc.y === undefined) && !loc.rel) return 1;
+  const p = positionOf(loc, system, bodies);
+  return inDeepShadow(p.x, p.y, system, bodies) ? 2 : 1;
+}
+
 /** Whether the ship is clear of the jump shadows where it is: out at a body's jump limit, or a point in space clear of them all. */
 export function clearHere(loc: Location, system: StarSystem, bodies: readonly Body[]): boolean {
   if (loc.mode === "clear") return true;
@@ -500,6 +519,8 @@ export function fastForwardTrip(t: Trip, now = gameNow()): Trip | null {
 
 /** How far through the trip's playing time we are, 0 to 1. */
 export function progress(trip: Trip, now = gameNow()): number {
+  // A trip of no length (an intercept of a find beside us, "in moments"): there already, not 0/0 = NaN.
+  if (!(trip.realMs > 0)) return 1;
   return Math.max(0, Math.min(1, (now - trip.realStart) / trip.realMs));
 }
 

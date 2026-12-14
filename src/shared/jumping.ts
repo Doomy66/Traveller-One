@@ -43,15 +43,17 @@ export const JUMP_TARGET = 4;
 
 /**
  * The jump's DMs: the engineer's hand, the plot's task chain DM (from its Effect), DM-4 still within the
- * 100-diameter limit, the conditions (unrefined fuel, maintenance behind, a hurry in a fight...), and unpaid crew.
+ * 100-diameter limit and DM-8 within 10 (Companion p149; `shadow`, true being 1), the conditions (unrefined fuel,
+ * maintenance behind, a hurry in a fight...), and unpaid crew.
  */
-export function jumpDMs(crew: readonly CrewMember[], plotEffect: number, insideShadow: boolean, extra: readonly DM[] = [], crewDM = 0): { hand: Hand; dms: DM[] } {
+export function jumpDMs(crew: readonly CrewMember[], plotEffect: number, shadow: boolean | 0 | 1 | 2, extra: readonly DM[] = [], crewDM = 0): { hand: Hand; dms: DM[] } {
+  const depth = shadow === true ? 1 : shadow || 0;
   const e = jumpEngineer(crew);
   const hand = e ? handOf(e, { skill: "Engineer", spec: "j-drive", stats: ["EDU"] }) : nobody("Engineer");
   return { hand, dms: [
     ...handDMs(hand),
     { label: "the plot (task chain)", dm: chainDM(plotEffect) },
-    ...(insideShadow ? [{ label: "inside 100 diameters", dm: -4 }] : []),
+    ...(depth === 2 ? [{ label: "inside 10 diameters", dm: -8 }] : depth ? [{ label: "inside 100 diameters", dm: -4 }] : []),
     ...extra,
     { label: "crew unpaid", dm: crewDM },
   ] };
@@ -64,7 +66,7 @@ export const jumpChance = (dms: readonly DM[]) => chance(dms.reduce((t, d) => t 
  * The jump drive fires and the ship jumps: the check is made now and decides where it will emerge, a week later
  * (Core p157). `plotEffect`: the Effect of the plot's Astrogation check, passed on as a task chain DM.
  */
-export function makeJump(u: Universe, from: World, to: World, targetKey: string, date: string, insideShadow: boolean,
+export function makeJump(u: Universe, from: World, to: World, targetKey: string, date: string, insideShadow: boolean | 0 | 1 | 2,
   crew: readonly CrewMember[], extra: { label: string; dm: number }[] = [], crewDM = 0, plotEffect = 0, hour = 0): { hours: number; arrival: Jump["arrival"] } {
   const { hand, dms } = jumpDMs(crew, plotEffect, insideShadow, extra, crewDM);
   const jump = check(`Engineer (j-drive) (${hand.name})`, JUMP_TARGET, dms);
