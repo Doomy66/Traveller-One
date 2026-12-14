@@ -25,6 +25,8 @@ import { contactShip, mindOf } from "./targets";
 import { randomFrom, seedOfId } from "./random";
 import { wingOf, mountPrice, pirateShip, playerShip, strengthOf, craftShip, crewedShip, BAND_KM, type Band, type CombatShip } from "./ships";
 import { shipName } from "../traffic";
+import { dayOf } from "../universe";
+import { freshName, metBefore, raidersOf, remembered, returning } from "./raiders";
 import { beatenFind, withFind, type PendingEvent } from "../encounters";
 import { cargoTons } from "../trade/market";
 import { runningSoftware } from "../software";
@@ -78,9 +80,23 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   player.fuelTons = g.ship.fuel;
   const foe = how.ships ? { ...foeOf(how.foe), ships: how.ships, ...(how.temper ? { temper: how.temper } : {}) } : foeOf(how.foe);
-  const pirate = pirateShip(rnd, foe);
+  // Pirates (raiders.ts): one that got away may be back, under her own name; else no ship is given a name met before.
+  // Rolled apart from the fight's own dice, so the fight goes as it would have.
+  const isPirates = foe.id === "pirates", pr = randomFrom(seed ^ 0x6a09e667);
+  const taken = new Set((g.ship.raiders ?? []).map((x) => x.name));
+  const back = isPirates ? returning(g.ship.raiders, g.at, dayOf(g.date), dayOf, pr) : null;
+  const backDesign = back ? DESIGNS.find((d) => d.name === back.type) : undefined;
+  const rolled = pirateShip(rnd, foe);
+  const pirate = back && backDesign ? crewedShip(backDesign.text, back.name, foe, pr, true)
+    : isPirates ? { ...rolled, name: freshName(rolled.name, taken, pr) } : rolled;
+  taken.add(pirate.name);
   // Those with her (foes.ts group): held to a share of our own strength.
-  const wing = how.group === "none" ? [] : wingOf(rnd, foe, pirate, strengthOf(player), how.group === "force");
+  const wing = (how.group === "none" ? [] : wingOf(rnd, foe, pirate, strengthOf(player), how.group === "force")).map((w) => {
+    if (!isPirates || w.tons < 100) return w;
+    const name = freshName(w.name, taken, pr);
+    taken.add(name);
+    return { ...w, name };
+  });
   const range: Band = how.range ?? (rnd() < 0.4 ? "long" : "medium");
   // Jumping out needs a plot ready and the ship clear of the jump shadows.
   const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
@@ -91,7 +107,7 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
     ...(how.temper ? { temper: how.temper } : {}) };
   const held = setPaused(stopFastForward(g), true);
   const others = wing.length ? `, with ${wing.length === 1 ? `the ${wing[0]!.type} ${wing[0]!.name}` : `${wing.length} more (${wing.map((w) => w.type).join(", ")})`}` : "";
-  return { ...held, ship: { ...held.ship, combat, log: logged(g, `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${pirate.type} ${pirate.name}${others} hailed us at ${range === "veryLong" ? "Very Long" : range[0]!.toUpperCase() + range.slice(1)} range. Red alert.`) } };
+  return { ...held, ship: { ...held.ship, combat, log: logged(g, `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${pirate.type} ${pirate.name}${others} hailed us at ${range === "veryLong" ? "Very Long" : range[0]!.toUpperCase() + range.slice(1)} range. Red alert.${back ? ` ${metBefore(back, g.at)}` : ""}`) } };
 }
 
 /** Combat training (Sensors): who they are, how it starts, at what range, their ships and their crews. */
@@ -507,6 +523,9 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       : crossed(1) ? "The law has lost a ship to us: next time it will send warships, not patrol boats."
       : `The law has lost ${beaten} ships to us.`);
   }
+  // Pirate ships met, and what became of them (raiders.ts): their names never given to another, and those that got away
+  // free to come back.
+  if (foe.id === "pirates") ship.raiders = remembered(ship.raiders, raidersOf(c, g.at, g.date));
   // A ship we fought is gone from the traffic: run off, taken, or a wreck.
   if (c.contact) {
     ship.gone = [c.contact, ...(ship.gone ?? []).filter((x) => x !== c.contact)].slice(0, 40);

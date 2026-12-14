@@ -103,10 +103,15 @@ export function uniqueName(name: string, taken: ReadonlySet<string>): string {
 const PIRATE_A = [
   "Black", "Red", "Grim", "Iron", "Savage", "Bloody", "Night", "Cruel", "Mad", "Hungry", "Crooked", "Rusty", "Ragged",
   "Sly", "Sharp", "Wicked", "Bitter", "Feral", "Howling", "Cold", "Dead", "Rotten", "Scarred", "Lean", "Greedy",
+  // Fifteen more each side (the user's, 14 December 2026): 40 x 40, 1,600 names, as a name met is never used again.
+  "Silent", "Hollow", "Broken", "Burning", "Vicious", "Lucky", "Hard", "Mean", "Restless", "Vengeful", "Shadow",
+  "Starving", "Pale", "Ruthless", "Brazen",
 ] as const;
 const PIRATE_B = [
   "Jack", "Wolf", "Reaver", "Hound", "Fang", "Shrike", "Knife", "Corsair", "Viper", "Harrier", "Cutlass", "Hook",
   "Jackal", "Buzzard", "Crow", "Rat", "Shark", "Talon", "Razor", "Cleaver", "Grin", "Debt", "Toll", "Tithe", "Ledger",
+  "Blade", "Raven", "Vulture", "Dagger", "Spike", "Claw", "Hammer", "Scythe", "Wraith", "Bargain", "Ransom", "Grudge",
+  "Wager", "Marauder", "Hyena",
 ] as const;
 
 /** A pirate's name: "Rusty Cleaver", "Sly Jackal". */

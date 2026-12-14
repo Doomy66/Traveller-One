@@ -26,7 +26,7 @@ import { mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOf
 import { portraitOf, portraitStage } from "./portrait";
 import { shipView } from "./shipview";
 import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { clockHours, addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
+import { clockHours, addDays, addTask, endTaskNow, miningStopped, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
 import { openWaitPicker } from "../shared/waituntil";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, hireDM, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
@@ -6660,10 +6660,10 @@ const encounterTick = () => {
   // A patron's betrayal (patrons.ts, roll 66): arrived in the system the job was for, out in space, the ambush is sprung.
   if (!game.ship.combat && game.ship.loc.mode !== "docked" && game.ship.loc.mode !== "landed") {
     const t = springTrap(game) ?? springBait(game);
-    if (t) { game = startFight(stopFastForward(t.g), t.seed, { cause: t.cause, surprise: true }); writeGame(game); switchTo("gunnery"); return; }
+    if (t) { game = miningStopped(game, startFight(stopFastForward(t.g), t.seed, { cause: t.cause, surprise: true })); writeGame(game); switchTo("gunnery"); return; }
     // A pirate who found the lost ship with us turns on us (missionplay.ts): pirates, so the fight is lawful.
     const rv = springRival(game);
-    if (rv) { game = startFight(stopFastForward(rv.g), rv.seed, { cause: rv.cause, range: "medium" }); writeGame(game); switchTo("gunnery"); return; }
+    if (rv) { game = miningStopped(game, startFight(stopFastForward(rv.g), rv.seed, { cause: rv.cause, range: "medium" })); writeGame(game); switchTo("gunnery"); return; }
   }
   // A navy bar pending from a failed mission starts once the ship has left (missionplay.ts).
   const mt = missionsTick(game);
@@ -6687,8 +6687,9 @@ const encounterTick = () => {
     });
   if (!met) return;
   // An encounter that needs the captain stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).
-  // One only logged (a sighting, a flare...) lets it run on.
-  game = met.happened ? stopFastForward(met.state, false, met.at) : met.state;
+  // One only logged (a sighting, a flare...) lets it run on. One that needs the captain stops any mining too, the ore
+  // dug so far stowed (game.ts miningStopped).
+  game = met.happened ? miningStopped(game, stopFastForward(met.state, false, met.at)) : met.state;
   // A collision's report, shown at Piloting until it is dismissed.
   if (met.notice) eventResult = met.notice;
   writeGame(game);

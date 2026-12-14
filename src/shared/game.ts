@@ -496,6 +496,8 @@ export interface ShipState {
   lastFight?: { date: string; title: string; training?: boolean; log: import("./combat/engine").LogLine[]; names: Record<string, string> };
   /** Contacts in the traffic we have fought (gone from it: run off, taken or wrecked), and those we have hailed (they named themselves). */
   gone?: string[];
+  /** Pirate ships fought (combat/raiders.ts): newest first, with what became of each. */
+  raiders?: import("./combat/raiders").Raider[];
   hailed?: string[];
   /** What each authority's law makes of our piracy (law.ts), by its key: PRI, the watch lists, bounties and hunters. */
   laws?: Record<string, import("./law").Law>;
@@ -1086,6 +1088,26 @@ export function endTaskNow(g: GameState, label: string, log: (ran: number) => st
     return { ...k, hours: ran, log: log(ran) };
   });
   return { ...g1, ship: { ...g1.ship, busy: { ...b, tasks } } };
+}
+
+/**
+ * An encounter that needs the captain (a hail, a fight, a distress call, a find) stops any mining at its hour (the
+ * user's, 14 December 2026, design question 8: the work had run on to its planned end, the encounter forgotten). The
+ * ore dug so far goes into the hold first, where pirates can take it, as the Stop button would put it; the mining's lines
+ * go below the encounter's in the log, as they came before it. The captain sets the drills going again. `before`: the
+ * game before the encounter, `g` with it.
+ */
+export function miningStopped(before: GameState, g: GameState): GameState {
+  const k = (g.ship.busy?.tasks ?? []).find((t) => t.prospect?.kind === "mine");
+  if (!k) return g;
+  const ended = endTaskNow(g, k.label, () => "");
+  const done = settled(ended);
+  if (!done) return ended;
+  const old = new Set(before.ship.log ?? []), mid = new Set(g.ship.log ?? []);
+  const met = (g.ship.log ?? []).filter((l) => !old.has(l)), metSet = new Set(met);
+  const log = done.ship.log ?? [];
+  const mined = log.filter((l) => !mid.has(l)), rest = log.filter((l) => mid.has(l) && !metSet.has(l));
+  return { ...done, ship: { ...done.ship, log: [...met, ...inDateOrder(rest, mined)].slice(0, LOG_CAP) } };
 }
 
 export function cancelTasks(g: GameState, drop: (t: Task) => boolean): GameState {

@@ -655,7 +655,8 @@ export function foeShipName(foe: Foe, r: () => number): string {
 
 /**
  * A ship of a design, crewed for their side: a crew at the foe's skill (and one better at its odds), a
- * characteristic DM of 0 or +1, and raiders aboard to board and to crew a prize (a patrol cutter's marines too).
+ * characteristic DM of 0 or +1, and raiders aboard to board and to crew a prize (a patrol cutter's marines too), no
+ * more in all than two to a stateroom, two staterooms kept to one (her officers').
  * `armEmpty`: an unarmed design armed as pirates arm her, with a double turret (a pulse laser and a sandcaster).
  */
 export function crewedShip(text: string, name: string, foe: Foe, r: () => number, armEmpty: boolean): CombatShip {
@@ -665,7 +666,12 @@ export function crewedShip(text: string, name: string, foe: Foe, r: () => number
   if (armEmpty && !base.mounts.length) base.mounts.push({ id: "m0", label: "Double turret 1", groups: [groupOfWeapon("pulseLaser", 1), groupOfWeapon("sandcaster", 1)], sand: 20, missiles: 0, state: "ok" });
   // A crew at skill 1 or 2, with a characteristic DM of 0 or +1; raiders aboard to board and to crew a prize.
   const hand = (name: string): Hand => { const skill = foe.skill + (r() < foe.better ? 1 : 0), dm = skill + (r() < 0.4 ? 1 : 0); return { name, dm, skill }; };
-  const raiders = 4 + Math.floor(r() * 6);
+  // No more aboard than she can house, two to a stateroom (the user's, 14 December 2026, design question 7: a 100 t
+  // Scout/Courier, four staterooms, came with 13; double occupancy, High Guard 2022), but two staterooms kept to one,
+  // for her captain and an officer, whatever her size. A design with no staterooms (a cutter) keeps the roll.
+  const rooms = design.staterooms ?? 0, single = Math.min(rooms, 2);
+  const rolled = 4 + Math.floor(r() * 6), room = rooms ? single + (rooms - single) * 2 : 0;
+  const raiders = room > 0 ? Math.max(1, Math.min(rolled, room - 3 - base.mounts.length)) : rolled;
   return {
     ...base,
     crew: {
