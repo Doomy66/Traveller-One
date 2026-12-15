@@ -377,7 +377,7 @@ export function takeHerCrew(g: GameState, crew: readonly CrewMember[], id: strin
  * People taken aboard for a mission (rescued crew, captives): captives in the brigs first (the user's pick 3b,
  * 15 December 2026), then staterooms or low berths, then the hold.
  */
-function captivesAboard(g0: GameState, crew: readonly CrewMember[], p: Patron, n: number, frozen: boolean, what: "rescued" | "captive", after: (n: number) => GameState, who: string): GameState {
+export function captivesAboard(g0: GameState, crew: readonly CrewMember[], p: Patron, n: number, frozen: boolean, what: "rescued" | "captive", after: (n: number) => GameState, who: string): GameState {
   const b = berthsOf(g0, crew);
   const room = holdRoom(g0);
   const brig = what === "captive" ? Math.min(n, freeBrig(g0)) : 0;
@@ -510,7 +510,12 @@ export function missionOfAttack(g: GameState, contact: string | undefined): stri
 
 /** Whether a system is in a running anti-piracy mission's area (or is its base's system). */
 export function antiAreaOf(g: GameState, at: string): Patron | undefined {
-  return running(g).find((p) => p.mission.anti && (p.mission.anti.area.includes(at) || p.mission.anti.base === at));
+  return antiAreasOf(g, at)[0];
+}
+
+/** Every running anti-piracy mission covering a system: two may cover the same space. */
+export function antiAreasOf(g: GameState, at: string): Patron[] {
+  return running(g).filter((p) => p.mission.anti && (p.mission.anti.area.includes(at) || p.mission.anti.base === at));
 }
 
 /**
@@ -580,13 +585,20 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
     lines.push(`The ${r.rival!.name} won't trouble the search again.`);
   }
   // Pirates beaten in an anti-piracy area (the lead and any of her group): counted; captives from a crippled one.
-  const anti = antiAreaOf(g, g.at);
-  if (anti && (c.foe === "pirates" || (job === anti && beaten))) {
-    const down = [...(c.fallen ?? []).map((f) => asDisabled(f.outcome)), o].filter((x) => x === "pirates destroyed" || x === "pirates disabled").length;
-    if (down) {
-      g = withPatron(g, anti.id, (p) => count(p, "ships", down, g.date));
-      lines.push(`${down} pirate ship${down === 1 ? "" : "s"} dealt with for ${anti.who}.`);
+  // Two missions over the same space (the user's, 15 December 2026): each ship counts once, to the first still wanting
+  // ships, and the captives go to the first still wanting captives. All went to the first, its goal long met.
+  const antis = antiAreasOf(g, g.at);
+  if (antis.length && (c.foe === "pirates" || (beaten && antis.some((a) => a === job)))) {
+    let down = [...(c.fallen ?? []).map((f) => asDisabled(f.outcome)), o].filter((x) => x === "pirates destroyed" || x === "pirates disabled").length;
+    for (const a of antis) {
+      const goal = (a.mission.goals ?? []).find((x) => x.id === "ships");
+      const n = Math.min(down, goal ? Math.max(0, (goal.need ?? 0) - (goal.have ?? 0)) : 0);
+      if (!n) continue;
+      g = withPatron(g, a.id, (p) => count(p, "ships", n, g.date));
+      lines.push(`${n} pirate ship${n === 1 ? "" : "s"} dealt with for ${a.who}.`);
+      down -= n;
     }
+    const anti = antis.find((a) => a.mission.anti!.captives > captivesOf(g, a.id)) ?? antis[0]!;
     const want = anti.mission.anti!.captives - captivesOf(g, anti.id);
     if (want > 0 && o === "pirates disabled") {
       const n = Math.min(want, 2 + Math.floor(dice(c.seed, "captives").d6() / 2));

@@ -2531,7 +2531,7 @@ function settleTheirs(s: CombatState, atk: { label: string; dm: number }[], defe
   const us = dfn.crew;
   const a = b.roll?.a ?? check(s, "the boarders", "Boarding action", atk, 0), d = b.roll?.d ?? check(s, us.boarders.name, "Repel boarders", defence, 0);
   const diff = a.total - d.total, f = noteBoardFight(s);
-  say(s, "both", `The fight aboard, ${f.theirs} of them against our ${f.ours}: boarders ${a.total} against our ${d.total}.`, a);
+  say(s, "both", `The fight aboard, ${f.theirs} of them against our ${f.ours}: their boarders roll ${a.total}, our defence ${d.total}.`, a);
   const ours = ourPeople(dfn, false), left = (n: number) => (b.roll ? b.wounds ?? 0 : n);
   if (diff <= -4) woundOurs(s, ours, left(1), "Throwing them back");
   else if (diff >= 7) loseOurs(s, ours, d6(s), "killed holding the ship");
@@ -2575,7 +2575,7 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
   const b = s.boarding!, them = s.ships.pirate;
   const a = b.roll?.a ?? check(s, party.hand.name, "Boarding action", atk, 0), d = b.roll?.d ?? check(s, "her crew", "Repel boarders", defence, 0);
   const diff = a.total - d.total, left = (n: number) => (b.roll ? b.wounds ?? 0 : n), f = noteBoardFight(s);
-  say(s, "both", `The fight aboard the ${them.name}, ${f.ours} of ours against ${f.theirs} of hers${hersOf(f)}: our boarders ${a.total} against her crew's ${d.total}.`, vs(a, d));
+  say(s, "both", `The fight aboard the ${them.name}, ${f.ours} of ours against ${f.theirs} of hers${hersOf(f)}: our boarders roll ${a.total}, her crew ${d.total}.`, vs(a, d));
   const castOff = () => { boardersBack(s); s.docked = false; s.boarding = null; s.moved = s.minutes; };
   const party0 = acrossNow(s);
   if (diff >= 7) { say(s, "player", `Our boarders storm the ${them.name} and take her at once: her crew surrender.`, undefined, "end"); woundOurs(s, party0, left(1), "Storming her"); boardersBack(s); s.outcome = "taken"; return; }
@@ -2645,7 +2645,7 @@ function fightInTheDark(s: CombatState): void {
     const { atk, defence, party } = boardingDMs(s);
     const a = check(s, party.hand.name, "Boarding action (in the dark)", atk, 0), d = check(s, "her crew", "Repel boarders", defence, 0);
     const diff = a.total - d.total;
-    say(s, "both", `In the dark aboard the ${them.name}: our boarders ${a.total} against her crew's ${d.total}.`, vs(a, d));
+    say(s, "both", `In the dark aboard the ${them.name}: our boarders roll ${a.total}, her crew ${d.total}.`, vs(a, d));
     if (diff >= 4) { say(s, "player", "Her crew give in; our boarders come back across.", undefined, "dock"); if (diff < 7) woundOurs(s, party0, 1, "The last of the fighting"); break; }
     if (diff <= -7) { loseOurs(s, party0, d6(s), `killed or captured aboard the wreck of the ${them.name}`); say(s, "player", "The rest of our boarders get back across.", undefined, "dock"); break; }
     if (diff <= -4) { woundOurs(s, party0, d3(s), "Falling back"); say(s, "player", "Our boarders are beaten back across the tube.", undefined, "dock"); break; }
