@@ -65,15 +65,47 @@ export function kindStats(kind: ContactKind): { tons: number; hold: number; fuel
 }
 
 
+/** A hold two-fifths to full of one to three goods, from `goods`: a merchant's cargo, or a pirate's plunder. */
+function holdOf(hold: number, goods: readonly (typeof GOODS)[number][], r: () => number): NonNullable<CombatShip["cargo"]> {
+  let left = Math.round(hold * (0.4 + 0.6 * r()));
+  const lots = 1 + Math.floor(r() * 3), cargo: NonNullable<CombatShip["cargo"]> = [];
+  for (let i = 0; i < lots && left > 0; i++) {
+    const g = goods[Math.floor(r() * goods.length)]!, tons = i === lots - 1 ? left : Math.max(1, Math.round(left * (0.3 + 0.4 * r())));
+    const had = cargo.find((x) => x.d66 === g.d66);
+    if (had) had.tons += tons; else cargo.push({ d66: g.d66, name: g.name, tons });
+    left -= tons;
+  }
+  return cargo;
+}
+
+/** A trader's safe: 2D x Cr5,000 for each 200 tons of her. */
+const safeOf = (tons: number, r: () => number) => (Math.floor(r() * 6) + Math.floor(r() * 6) + 2) * 5_000 * Math.max(1, Math.round(tons / 200));
+
+/**
+ * What a pirate carries (house rule, the user's, 15 December 2026: the books are silent). Bound home, to her base's
+ * system or inbound to it there, she has her plunder: a hold two-fifths to full of any goods, illegal ones too, and a
+ * safe a merchant's size. Hunting or setting out, an empty hold and 1D x Cr1,000.
+ */
+function pirateHold(ship: CombatShip, mission: string | undefined, r: () => number): void {
+  if (mission && /^(inbound to|outbound for) /.test(mission)) {
+    ship.cargo = holdOf(ship.hold, GOODS, r);
+    ship.purse = safeOf(ship.tons, r);
+  } else {
+    ship.cargo = [];
+    ship.purse = (Math.floor(r() * 6) + 1) * 1_000;
+  }
+}
+
 /** The ship behind a contact, her crew, and what she carries; who she fights as, and whether attacking her is a crime. */
-export function contactShip(c: { name: string; kind: ContactKind; tons?: number; id?: string }, r: () => number): { ship: CombatShip; foe: FoeId; lawful: boolean } {
+export function contactShip(c: { name: string; kind: ContactKind; tons?: number; id?: string; mission?: string }, r: () => number): { ship: CombatShip; foe: FoeId; lawful: boolean } {
   const role = roleOf(c.kind);
   if (role === "pirate") {
     // Now and then a ship running dark is the FOO3, a stealth ship (the user's, 12 December 2026). Her own dice, from
     // her id, so every other dark ship proves to be the pirate she always was.
     const foo = c.id && randomFrom(seedOfId(`${c.id}|rare`))() < 0.08 ? DESIGNS.find((d) => d.name === "FOO3") : undefined;
-    if (foo) return { ship: crewedShip(foo.text, foeShipName(FOES.pirates, r), FOES.pirates, r, false), foe: "pirates", lawful: false };
-    return { ship: pirateShip(r, FOES.pirates), foe: "pirates", lawful: false };
+    const ship = foo ? crewedShip(foo.text, foeShipName(FOES.pirates, r), FOES.pirates, r, false) : pirateShip(r, FOES.pirates);
+    pirateHold(ship, c.mission, r);
+    return { ship, foe: "pirates", lawful: false };
   }
   // Miners come in three sizes, yachts in two, each its own design (kinds.ts).
   const entry = designFor(c.kind, c.tons ?? 0)!;
@@ -91,18 +123,8 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
   };
   if (role === "merchant") {
     // Her cargo: the hold two-fifths to full, of one to three legal goods; and her safe.
-    const goods = GOODS.filter((g) => !g.illegal);
-    let left = Math.round(base.hold * (0.4 + 0.6 * r()));
-    const lots = 1 + Math.floor(r() * 3), cargo: NonNullable<CombatShip["cargo"]> = [];
-    for (let i = 0; i < lots && left > 0; i++) {
-      const g = goods[Math.floor(r() * goods.length)]!, tons = i === lots - 1 ? left : Math.max(1, Math.round(left * (0.3 + 0.4 * r())));
-      const had = cargo.find((x) => x.d66 === g.d66);
-      if (had) had.tons += tons; else cargo.push({ d66: g.d66, name: g.name, tons });
-      left -= tons;
-    }
-    ship.cargo = cargo;
-    ship.purse = KIND[c.kind].working ? (Math.floor(r() * 6) + 1) * 1_000
-      : (Math.floor(r() * 6) + Math.floor(r() * 6) + 2) * 5_000 * Math.max(1, Math.round(base.tons / 200));
+    ship.cargo = holdOf(base.hold, GOODS.filter((g) => !g.illegal), r);
+    ship.purse = KIND[c.kind].working ? (Math.floor(r() * 6) + 1) * 1_000 : safeOf(base.tons, r);
   }
   return { ship, foe: foe.id, lawful: true };
 }
