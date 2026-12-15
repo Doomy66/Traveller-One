@@ -155,7 +155,16 @@ export function aboard(g: GameState): Record<Passage, number> {
 /** Basic passengers bedded down in the hold, 2 t each. */
 export const BASIC_HOLD_TONS = 2;
 export function basicInHold(g: GameState): number {
-  return (g.ship.passengers ?? []).reduce((s, p) => s + (p.inHold ?? 0), 0);
+  return (g.ship.passengers ?? []).reduce((s, p) => s + (p.passage === "low" ? 0 : p.inHold ?? 0), 0);
+}
+
+/**
+ * A frozen crew's own low berths, brought across and stowed in our hold when ours are full (the user's, 15 December
+ * 2026): half a ton each (High Guard), the sleepers in them still frozen.
+ */
+export const POD_TONS = 0.5;
+export function podsInHold(g: GameState): number {
+  return (g.ship.passengers ?? []).reduce((s, p) => s + (p.passage === "low" ? p.inHold ?? 0 : 0), 0);
 }
 
 /** Prisoners a brig holds (High Guard p52). */
@@ -183,7 +192,7 @@ export function berthsOf(g: GameState, crew: readonly CrewMember[]): Berths {
   return {
     staterooms: SHIP.staterooms, crewInRooms, crewRooms, passengerRooms,
     freeRooms: Math.max(0, SHIP.staterooms - crewRooms - passengerRooms),
-    lowBerths: SHIP.lowBerths, freeLow: Math.max(0, SHIP.lowBerths - n.low),
+    lowBerths: SHIP.lowBerths, freeLow: Math.max(0, SHIP.lowBerths - (n.low - podsInHold(g))),
     high: n.high, middle: n.middle, stewards: stewardsOf(crew).length, service: serviceOf(crew), room: stewardRoom(serviceOf(crew), n.high, n.middle),
   };
 }

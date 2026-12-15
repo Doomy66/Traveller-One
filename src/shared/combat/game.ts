@@ -510,7 +510,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   }
   // A ship that yielded to us (or was crippled and gave up): we board her and take what our hold will carry, and her safe.
   if (!offer && (o === "yielded" || (o === "pirates disabled" && foe.id === "merchant")) && them.cargo && !c.hijack) {
-    const r = boardAndLoot({ ...g, ship }, { name: them.name, cargo: them.cargo, purse: them.purse ?? 0 });
+    const r = boardAndLoot({ ...g, ship }, { name: them.name, type: them.type, cargo: them.cargo, purse: them.purse ?? 0 });
     ship = r.ship;
     lines.push(r.line);
   }
@@ -589,15 +589,21 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
  * Board a ship that struck to us and take what our hold will carry, the most valuable first, and her safe. Under a
  * letter of marque the goods are marked as its issuer's prize goods: they sell openly in its space (marque.ts).
  */
-export function boardAndLoot(g: GameState, them: { name: string; cargo: readonly { d66: number; name: string; tons: number }[]; purse: number }, marque?: string): { ship: GameState["ship"]; line: string; rest: { d66: number; name: string; tons: number }[] } {
+export function boardAndLoot(g: GameState, them: { name: string; type?: string; cargo: readonly { d66: number; name: string; tons: number }[]; purse: number }, marque?: string): { ship: GameState["ship"]; line: string; rest: { d66: number; name: string; tons: number }[] } {
   const worth = (d66: number) => GOODS.find((x) => x.d66 === d66)?.base ?? 0;
   const { hold, took, rest, room } = fillHold(g, [...them.cargo].sort((a, b) => worth(b.d66) - worth(a.d66)),
     (l, tons) => ({ kind: "goods", d66: l.d66, name: l.name, tons, paid: 0, from: g.at, bought: g.date, stolen: true, ...(marque ? { marque } : {}) }));
   const carried = them.cargo.reduce((t, l) => t + l.tons, 0);
   if (them.purse) took.push(`Cr${them.purse.toLocaleString()} from her safe`);
+  // A tanker's load is fuel, refined aboard her (the Fuel Skimmer's purification plant): pumped across to top up our
+  // tanks (the year-long pirate run: looting a tanker took none of it). Her tanks taken as full.
+  const entry = them.type && /Tanker|Skimmer/.test(them.type) ? DESIGNS.find((d) => d.name === them.type) : undefined;
+  const hers = entry ? Math.floor(shipOf(entry.text, them.name).fuelCapacity) : 0;
+  const fuel = Math.max(0, Math.min(hers, Math.floor(SHIP.fuelCapacity - g.ship.fuel)));
+  if (fuel) took.push(`${fuel} t of refined fuel pumped from her tanks to ours`);
   const list = took.length > 1 ? `${took.slice(0, -1).join(", ")} and ${took[took.length - 1]}` : took[0] ?? "nothing";
   // Her safe is plunder, not a prize court's award (the user's pick 17b, 14 December 2026).
-  return { rest, ship: { ...g.ship, hold, credits: g.ship.credits + them.purse, books: booked(g.ship, "plunder", them.purse) },
+  return { rest, ship: { ...g.ship, hold, fuel: g.ship.fuel + fuel, credits: g.ship.credits + them.purse, books: booked(g.ship, "plunder", them.purse) },
     line: `We boarded the ${them.name} and took ${list}${carried > room ? `; our hold had room for ${room} t of her ${carried} t` : ""}.` };
 }
 
@@ -611,7 +617,7 @@ function valueNew(s: CombatShip): number {
 export function lootPrize(g: GameState): GameState {
   const o = g.ship.event?.prizeOffer;
   if (!o) return g;
-  const r = boardAndLoot(g, { name: o.name, cargo: o.cargo, purse: o.purse }, o.issuer);
+  const r = boardAndLoot(g, { name: o.name, type: o.type, cargo: o.cargo, purse: o.purse }, o.issuer);
   return { ...g, ship: { ...r.ship, event: undefined, log: logged({ ...g, ship: r.ship }, r.line) } };
 }
 

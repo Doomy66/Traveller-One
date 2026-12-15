@@ -17,7 +17,8 @@ import { dayOf, type Universe, type World } from "./universe";
 import { pardon, POWERS, type Authority } from "./law";
 import { SHIP } from "./ship";
 import { dice, fillHold, holdRoom } from "./trade/market";
-import { berthsOf, freeBrig, BASIC_HOLD_TONS } from "./trade/passengers";
+import { berthsOf, freeBrig, revive, BASIC_HOLD_TONS, POD_TONS } from "./trade/passengers";
+import { characteristicDM } from "@chargen/rules/tables";
 import { sensorOperator } from "./traffic";
 import { handOf, nobody, handDMs, bestHand } from "./skills";
 import { check, describeCheck, spanD, hoursText } from "./rules";
@@ -380,8 +381,19 @@ function captivesAboard(g0: GameState, crew: readonly CrewMember[], p: Patron, n
   const b = berthsOf(g0, crew);
   const room = holdRoom(g0);
   const brig = what === "captive" ? Math.min(n, freeBrig(g0)) : 0;
-  const low = Math.min(n - brig, b.freeLow), rooms = frozen && low ? 0 : Math.min(n - brig - low, b.freeRooms), hold = Math.min(n - brig - low - rooms, Math.floor(room / BASIC_HOLD_TONS));
-  const taken = brig + low + rooms + hold;
+  // A frozen crew stays frozen: our low berths, then their own brought across into the hold (POD_TONS each); with no
+  // room for those, the rest are woken (the user's, 15 December 2026), each a revival (Core p158: Medic 6+, or they
+  // die), and the survivors go to staterooms, then the hold, as any rescued crew.
+  const low = Math.min(n - brig, b.freeLow);
+  const pods = frozen ? Math.min(n - brig - low, Math.floor(room / POD_TONS)) : 0;
+  // Only as many woken as we can house; the rest stay frozen aboard her, to be fetched once room is made.
+  const space = b.freeRooms + Math.floor((room - pods * POD_TONS) / BASIC_HOLD_TONS);
+  const rest = frozen ? Math.min(n - brig - low - pods, space) : n - brig - low - pods, d = frozen && rest ? dice(p.id, g0.date, g0.hour.toFixed(3), "woken") : null;
+  const died = d ? Array.from({ length: rest }, () => !revive(crew, d.roll(2), characteristicDM(d.roll(2)), SHIP.tl, moraleDM(g0))).filter(Boolean).length : 0;
+  const awake = rest - died, left = room - pods * POD_TONS;
+  const rooms = Math.min(awake, b.freeRooms), inHold = Math.min(awake - rooms, Math.floor(left / BASIC_HOLD_TONS));
+  // The dead are off her too: none left to fetch.
+  const taken = brig + low + pods + died + rooms + inHold;
   if (!taken) return { ...g0, ship: { ...g0.ship, log: loggedInOrder(g0, `No room for ${who}: no free ${SHIP.brigs ? "brig, " : ""}stateroom, low berth or hold space.`) } };
   const g = after(taken);
   const groups: Passenger[] = [];
@@ -392,9 +404,11 @@ function captivesAboard(g0: GameState, crew: readonly CrewMember[], p: Patron, n
   if (brig) groups.push({ ...base, id: idOf("brig"), passage: "basic", count: brig, inBrig: brig });
   if (low) groups.push({ ...base, id: idOf("low"), passage: "low", count: low });
   if (rooms) groups.push({ ...base, id: idOf("room"), passage: "middle", count: rooms });
-  if (hold) groups.push({ ...base, id: idOf("hold"), passage: "basic", count: hold, inHold: hold });
-  const where = [brig ? `${brig} in the brig${SHIP.brigs > 1 ? "s" : ""}` : "", low ? `${low} in low berths` : "", rooms ? `${rooms} in staterooms` : "", hold ? `${hold} in the hold` : ""].filter(Boolean).join(", ");
-  const line = `Took ${taken} of ${who} aboard (${where})${taken < n ? `; no room for ${n - taken} more` : ""}.`;
+  if (pods) groups.push({ ...base, id: idOf("pods"), passage: "low", count: pods, inHold: pods });
+  if (inHold) groups.push({ ...base, id: idOf("hold"), passage: "basic", count: inHold, inHold });
+  const where = [brig ? `${brig} in the brig${SHIP.brigs > 1 ? "s" : ""}` : "", low ? `${low} in low berths` : "", rooms ? `${rooms} in staterooms` : "", pods ? `${pods} in her own low berths, brought across into our hold` : "", inHold ? `${inHold} in the hold` : ""].filter(Boolean).join(", ");
+  const woke = rest ? `; with no room for their low berths, ${rest} woken: ${died ? `${died} didn't survive revival` : "all survived revival"}` : "";
+  const line = `Took ${taken - died} of ${who} aboard (${where || "none"})${woke}${taken < n ? `; no room for ${n - taken} more` : ""}.`;
   return withHud({ ...g, ship: { ...g.ship, passengers: [...(g.ship.passengers ?? []), ...groups], log: loggedInOrder(g, line) } }, [line]);
 }
 
@@ -818,12 +832,14 @@ export function reportLate(g: GameState, p: Patron): boolean {
  * the goals not met. A trap isn't given away. For the Report button's warning (the user's, 9 December 2026: a hijack
  * reported before the ship was handed in, and failed).
  */
-export function reportOutlook(g: GameState, id: string): { how: "full" | "partial" | "none"; missing: string[] } | null {
+export function reportOutlook(g: GameState, id: string): { how: "full" | "partial" | "none" | "late"; missing: string[] } | null {
   const p0 = (g.ship.patrons ?? []).find((x) => x.id === id);
   if (!p0 || !p0.taken || p0.done || !p0.mission.goals) return null;
   const m = inTime(g, deliveredNow(g, p0, true));
+  // Done, but only after the due date: late, as reportMission closes it, not failed (a lost crew found a day late).
+  const late = successOf(m) === "none" && successOf(deliveredNow(g, p0, true).mission) !== "none";
   const met = (x: Goal) => !!x.done || (x.need ? (x.have ?? 0) >= x.need : false);
-  return { how: successOf(m), missing: (m.goals ?? []).filter((x) => !met(x) && !(m.rescue && x.part)).map((x) => x.text) };
+  return { how: late ? "late" : successOf(m), missing: (m.goals ?? []).filter((x) => !met(x) && !(m.rescue && x.part)).map((x) => x.text) };
 }
 
 /**
@@ -908,12 +924,14 @@ export function lateNavyTick(g: GameState): { g: GameState; lines: string[] } | 
     const m = p.mission;
     const auth = m.goals ? ((p.station === "naval" || p.roll === 53) && m.official && successOf(m) === "none" ? m.official : null) : p.navy ?? null;
     if (!auth) continue;
-    closed.set(p.id, m.goals ? "failed" : "late");
+    // A delivery or dispatch never made is a failure, not a late one (docs/missions.md: only a complete failure ends a
+    // regular's standing; the naval rerun kept a patron whose dispatch never arrived).
+    closed.set(p.id, "failed");
     if (p.lateBarred) { lines.push(`${p.who}'s job (${m.text}) is over: it fell due on ${p.due}.`); continue; }
     const until = addDays(g.date, m.goals ? BAR_DAYS : NAVY_BAR_DAYS);
     navyBar = { ...(navyBar ?? {}), [auth]: until };
     lines.push(`${p.who}'s job (${m.text}) fell due on ${p.due}${m.goals ? " with nothing done" : ""}, and is over: the Navy won't forget it. The naval bases of ${authOf(auth, p.where).name} are closed to us until ${until}.`);
-    if (m.goals && regularOf(regulars, p)) { regulars = dropRegular(regulars, p); lines.push(`${p.who} won't be calling on us again.`); }
+    if (regularOf(regulars, p)) { regulars = dropRegular(regulars, p); lines.push(`${p.who} won't be calling on us again.`); }
   }
   if (!closed.size) return null;
   const patrons = (g.ship.patrons ?? []).map((p) => (closed.has(p.id) ? { ...p, done: closed.get(p.id)!, lateBarred: true as const, until: addDays(g.date, 28) } : p));
@@ -970,9 +988,9 @@ function atRate(p: Patron, mult: number): Patron {
   if (mult === 1) return p;
   const r100 = (n: number) => Math.round(n * mult / 100) * 100;
   const m = p.mission;
-  if (!m.goals) return { ...p, mission: { ...m, pay: r100(m.pay) } };
+  if (!m.goals) return { ...p, rate: mult, mission: { ...m, pay: r100(m.pay) } };
   const goals = m.goals.map((x) => ({ ...x, pay: r100(x.pay) }));
-  return { ...p, mission: { ...m, goals, pay: goalsPay({ ...m, goals }) } };
+  return { ...p, rate: mult, mission: { ...m, goals, pay: goalsPay({ ...m, goals }) } };
 }
 
 /** A regular's work: rolled twice from 3 missions done, the better paid kept, then paid at their rate. */
@@ -980,7 +998,7 @@ function regularWork(r: Regular, seed: string, work: (seed: string) => Patron | 
   const a = work(seed);
   const b = r.done >= 3 ? work(`${seed}|2`) : null;
   const best = a && b ? (b.mission.pay > a.mission.pay ? b : a) : a ?? b;
-  return best ? atRate(best, regularPay(r.done)) : null;
+  return best ? atRate(b ? { ...best, betterOf: true } : best, regularPay(r.done)) : null;
 }
 
 /**

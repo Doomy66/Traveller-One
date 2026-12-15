@@ -140,6 +140,9 @@ export interface Patron {
   roll?: number;
   /** Met by calling on a regular (missionplay.ts). */
   regular?: boolean;
+  /** A regular's job: their pay multiplier (missionplay.ts regularPay), and whether it was the better of two offered. */
+  rate?: number;
+  betterOf?: boolean;
   /** What the report paid, and whether a pardon was given. */
   paid?: number;
   pardoned?: boolean;

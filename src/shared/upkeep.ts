@@ -188,7 +188,9 @@ export const OVERHAUL_SOON = /\bThe annual overhaul falls due in \d+ days?, on\b
  * `n`: the game now (game.ts now), for the date.
  */
 export function overhaulNotice(g: GameState, n: GameState = g): GameState | null {
-  if (!g.ship.lastOverhaul || overhauling(g)) return null;
+  // Not in Jump Space: the clock there is projected to the jump's end, and the line came out dated days ahead of the
+  // arrival (year-long runs, 15 December 2026); it is said on arrival instead.
+  if (!g.ship.lastOverhaul || overhauling(g) || g.ship.jump) return null;
   const m = maintState(n);
   if (m.overhaulDays > OVERHAUL_NOTICE_DAYS || m.overhaulDays < 0 || g.ship.overhaulNoticed === m.overhaulDue) return null;
   const d = m.overhaulDays;

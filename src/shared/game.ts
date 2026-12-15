@@ -935,7 +935,9 @@ function withBooks(g: GameState): GameState {
   if (!b) return { ...g, ship: { ...g.ship, books: { since: g.date, bal: g.ship.credits, years: {} } } };
   const odd = Math.round(g.ship.credits - b.bal);
   if (!b.pending && !odd && b.since) return g;
-  const year = g.date.slice(-4), y = { ...(b.years[year] ?? {}) };
+  // The year as the clock has it now (now()): the stored date stands at a task's or trip's start until it ends, so a
+  // payment made on 003-1106 in the yard was filed under 1105 (the naval rerun, 15 December 2026).
+  const year = now(g).date.slice(-4), y = { ...(b.years[year] ?? {}) };
   for (const [k, v] of Object.entries({ ...(b.pending ?? {}), ...(odd ? { other: (b.pending?.other ?? 0) + odd } : {}) })) y[k] = Math.round((y[k] ?? 0) + v);
   return { ...g, ship: { ...g.ship, books: { since: b.since || g.date, bal: g.ship.credits, years: { ...b.years, [year]: y } } } };
 }

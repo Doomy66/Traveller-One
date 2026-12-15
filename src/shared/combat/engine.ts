@@ -411,6 +411,12 @@ function check(s: CombatState, who: string, what: string, dms: { label: string; 
   return { who, what, dice, dms: real, total, target, effect: total - target };
 }
 
+/**
+ * An opposed check's roll as the log shows it: against the other side's total, not the fixed 8 it was rolled at (a
+ * year-long run: "clamps on (6 against 4)" over a roll line "6 against 8, Effect -2").
+ */
+const vs = (a: Roll, b: Roll): Roll => ({ ...a, target: b.total, effect: a.total - b.total });
+
 function say(s: CombatState, side: Side | "both", text: string, roll?: Roll, fx?: LogLine["fx"]): void {
   s.log.push({ round: s.round, step: s.step, side, text, ...(roll ? { roll } : {}), ...(fx ? { fx } : {}), ...(s.focus ? { foe: s.focus } : {}) });
 }
@@ -1947,7 +1953,7 @@ function breakLock(s: CombatState, side: Side): void {
   const broke = a.total > b.total;
   if (broke) s.locks[other(side)] = false;
   if (!broke && side === "pirate" && s.boarding?.by === "player") return;
-  say(s, side, broke ? `${me.name} breaks their lock (${a.total} against ${b.total}).` : `${me.name} can't shake their lock (${a.total} against ${b.total}).`, a);
+  say(s, side, broke ? `${me.name} breaks their lock (${a.total} against ${b.total}).` : `${me.name} can't shake their lock (${a.total} against ${b.total}).`, vs(a, b));
 }
 
 function jam(s: CombatState, side: Side, salvoId: string): void {
@@ -2085,8 +2091,8 @@ function breakFree(s: CombatState, side: Side): void {
   const me = s.ships[side].crew.pilot;
   const a = check(s, me.name, "Pilot: break the tractor beam", [{ label: "Pilot + DEX", dm: me.dm }, { label: "a large bay's beam", dm: (m?.groups[0]?.repulsor?.mult ?? 1) >= 5 ? -2 : 0 }, ...mdriveDM(s.ships[side]), radDM(s.ships[side])], 8);
   const b = check(s, op.name, "Gunner (capital): hold the beam", [{ label: "Gunner + DEX", dm: op.dm }, ...acrossDM(s, t.by, op), radDM(holder)], 8);
-  if (a.total > b.total) { s.tractor = undefined; say(s, side, `${side === "player" ? "We tear" : "They tear"} free of the tractor beam (${a.total} against ${b.total}).`, a, "move"); }
-  else say(s, side, `${side === "player" ? "We can't" : "They can't"} break the tractor beam (${a.total} against ${b.total}).`, a, "move");
+  if (a.total > b.total) { s.tractor = undefined; say(s, side, `${side === "player" ? "We tear" : "They tear"} free of the tractor beam (${a.total} against ${b.total}).`, vs(a, b), "move"); }
+  else say(s, side, `${side === "player" ? "We can't" : "They can't"} break the tractor beam (${a.total} against ${b.total}).`, vs(a, b), "move");
 }
 
 /** Why the ship can't jump out now, if it can't: the jump drive out, no power to divert to it, or the fuel gone (Core pp157, 170). */
@@ -2137,8 +2143,8 @@ export function dock(s: CombatState): void {
     if (theirs <= ours) { say(s, "pirate", "They try to close and clamp on, but can't match our manoeuvres.", undefined, "dock"); return; }
     const a = check(s, them.name, "Pilot: dock with an unwilling ship", [{ label: "Pilot + DEX", dm: them.dm }, { label: "unwilling target", dm: -2 }, ...mdriveDM(s.ships.pirate)], 8);
     const b = check(s, me.name, "Pilot: keep them off", [{ label: "Pilot + DEX", dm: me.dm }, ...mdriveDM(s.ships.player)], 8);
-    if (a.total <= b.total) { say(s, "pirate", `They try to dock; ${me.name} keeps them off (${b.total} against ${a.total}).`, a, "dock"); return; }
-    say(s, "pirate", `They match our course and clamp on (${a.total} against ${b.total}).`, a, "dock");
+    if (a.total <= b.total) { say(s, "pirate", `They try to dock; ${me.name} keeps them off (${b.total} against ${a.total}).`, vs(a, b), "dock"); return; }
+    say(s, "pirate", `They match our course and clamp on (${a.total} against ${b.total}).`, vs(a, b), "dock");
   }
   s.docked = true;
 }
@@ -2264,8 +2270,8 @@ function boardThem(s: CombatState, gunners = false): void {
     } else {
       const a = check(s, me.name, "Pilot: clamp on to an unwilling ship", [{ label: "Pilot + DEX", dm: me.dm }, { label: "unwilling target", dm: -2 }, ...mdriveDM(us)], 8);
       const b = check(s, them.crew.pilot.name, "Pilot: keep them off", [{ label: "Pilot + DEX", dm: them.crew.pilot.dm }, ...mdriveDM(them)], 8);
-      if (a.total <= b.total) { say(s, "player", `${me.name} tries to clamp on; the ${them.name} slips away (${b.total} against ${a.total}).`, a, "dock"); return; }
-      say(s, "player", `${me.name} matches her course and clamps on (${a.total} against ${b.total}).`, a, "dock");
+      if (a.total <= b.total) { say(s, "player", `${me.name} tries to clamp on; the ${them.name} slips away (${b.total} against ${a.total}).`, vs(a, b), "dock"); return; }
+      say(s, "player", `${me.name} matches her course and clamps on (${a.total} against ${b.total}).`, vs(a, b), "dock");
     }
     s.docked = true; s.moved = s.minutes;
   }
@@ -2569,7 +2575,7 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
   const b = s.boarding!, them = s.ships.pirate;
   const a = b.roll?.a ?? check(s, party.hand.name, "Boarding action", atk, 0), d = b.roll?.d ?? check(s, "her crew", "Repel boarders", defence, 0);
   const diff = a.total - d.total, left = (n: number) => (b.roll ? b.wounds ?? 0 : n), f = noteBoardFight(s);
-  say(s, "both", `The fight aboard the ${them.name}, ${f.ours} of ours against ${f.theirs} of hers${hersOf(f)}: our boarders ${a.total} against her crew's ${d.total}.`, a);
+  say(s, "both", `The fight aboard the ${them.name}, ${f.ours} of ours against ${f.theirs} of hers${hersOf(f)}: our boarders ${a.total} against her crew's ${d.total}.`, vs(a, d));
   const castOff = () => { boardersBack(s); s.docked = false; s.boarding = null; s.moved = s.minutes; };
   const party0 = acrossNow(s);
   if (diff >= 7) { say(s, "player", `Our boarders storm the ${them.name} and take her at once: her crew surrender.`, undefined, "end"); woundOurs(s, party0, left(1), "Storming her"); boardersBack(s); s.outcome = "taken"; return; }
@@ -2604,8 +2610,8 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
       { label: "no marines on duty", dm: marinesHome(s, "player") === 0 ? -2 : 0 },
     ];
     const theirs = check(s, "her crew", "Counter-boarding", counter, 0), ours = check(s, us.boarders.name, "Hold the ship", hold, 0);
-    if (theirs.total - ours.total >= 4) { say(s, "pirate", `They fight their way aboard and take the ship (${theirs.total} against ${ours.total}).`, theirs, "end"); s.outcome = "boarded"; return; }
-    say(s, "player", `They're thrown back (${ours.total} against ${theirs.total}), and both ships cast off.`, theirs, "dock");
+    if (theirs.total - ours.total >= 4) { say(s, "pirate", `They fight their way aboard and take the ship (${theirs.total} against ${ours.total}).`, vs(theirs, ours), "end"); s.outcome = "boarded"; return; }
+    say(s, "player", `They're thrown back (${ours.total} against ${theirs.total}), and both ships cast off.`, vs(ours, theirs), "dock");
     castOff();
     return;
   }
@@ -2639,7 +2645,7 @@ function fightInTheDark(s: CombatState): void {
     const { atk, defence, party } = boardingDMs(s);
     const a = check(s, party.hand.name, "Boarding action (in the dark)", atk, 0), d = check(s, "her crew", "Repel boarders", defence, 0);
     const diff = a.total - d.total;
-    say(s, "both", `In the dark aboard the ${them.name}: our boarders ${a.total} against her crew's ${d.total}.`, a);
+    say(s, "both", `In the dark aboard the ${them.name}: our boarders ${a.total} against her crew's ${d.total}.`, vs(a, d));
     if (diff >= 4) { say(s, "player", "Her crew give in; our boarders come back across.", undefined, "dock"); if (diff < 7) woundOurs(s, party0, 1, "The last of the fighting"); break; }
     if (diff <= -7) { loseOurs(s, party0, d6(s), `killed or captured aboard the wreck of the ${them.name}`); say(s, "player", "The rest of our boarders get back across.", undefined, "dock"); break; }
     if (diff <= -4) { woundOurs(s, party0, d3(s), "Falling back"); say(s, "player", "Our boarders are beaten back across the tube.", undefined, "dock"); break; }

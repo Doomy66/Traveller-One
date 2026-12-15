@@ -36,7 +36,7 @@ import { moraleDM } from "../payroll";
 import { settleVoyages, paxRepDM } from "./paxevents";
 import {
   PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, PASSENGER_LIFE_SUPPORT, aboard, berthsOf, fareFor, findingEffect, passengerWorldDM,
-  revive, stewardSkill, stewardsCover, trafficFor, basicInHold, inBrigs, BASIC_HOLD_TONS, type Passage,
+  revive, stewardSkill, stewardsCover, trafficFor, basicInHold, podsInHold, POD_TONS, inBrigs, BASIC_HOLD_TONS, type Passage,
 } from "./passengers";
 import {
   GOODS, PURCHASE_PCT, SALE_PCT, pctFor, FREIGHT_RATE, freightLotDice, LOTS, freightWorldDM, mailTrafficDM, MAIL,
@@ -551,7 +551,7 @@ export function cargoTons(g: GameState): number {
   // Basic passengers bedded down in the hold take two tons each.
   // Goods stowed in hidden compartments (contraband.ts) take none of it.
   return Math.round((g.ship.hold.reduce((s, l) => s + (l.kind === "goods" && l.hidden ? 0 : l.tons), 0) + (g.ship.spares ?? 0) + PASSAGES.reduce((s, p) => s + n[p] * LUGGAGE_TONS[p], 0)
-    + basicInHold(g) * BASIC_HOLD_TONS) * 10) / 10;
+    + basicInHold(g) * BASIC_HOLD_TONS + podsInHold(g) * POD_TONS) * 10) / 10;
 }
 
 /** Keep only this period's market records. */
@@ -650,7 +650,7 @@ function dealOnce(g: GameState, u: Universe, w: World, crew: readonly CrewMember
   const v = saleValue(g, u, w, crew, lot);
   const gain = v.total - lot.paid * v.tons;
   const hold = v.left > 0 ? g.ship.hold.map((l, i) => (i === index ? { ...l, tons: v.left } : l)) : g.ship.hold.filter((_, i) => i !== index);
-  const line = `Sold ${v.tons} t of ${lot.name} at ${w.name} for Cr${v.total.toLocaleString()} (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled in the tainted bay` : ""}; ${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()})${v.left > 0 ? `: the buyer wanted no more, ${v.left} t left aboard` : ""}.`;
+  const line = `Sold ${v.tons} t of ${lot.name} at ${w.name} for Cr${v.total.toLocaleString()} (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled in the tainted bay` : ""}; ${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()})${v.left > 0 ? `: the this buyer would take no more, ${v.left} t left aboard` : ""}.`;
   const sold: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold, gluts: glutted(g, portAt(u, g, w), good, v.tons), tradedAt: tradedHere(g, w), log: logged(g, line) } };
   // Stolen goods sold openly, with no papers: on 2D + the Advisory DM 10+, the buyer asks questions, and a ship of our
   // description lands on the watch lists (law.ts; the black market asks none).
@@ -704,7 +704,7 @@ function stolenSale(g: GameState, w: World, what: string): GameState {
   const auth = authorityOf(w), law = lawNow(g, auth), advisory = raisedAdvisory(law, g.date, d.roll(1)), dm = advisory.dm;
   const listed = withLaw(g, auth, { ...law, advisory });
   return { ...listed, ship: { ...listed.ship,
-    log: logged(g, `The buyer asked where the ${what} came from, with no papers for it: a ship of our description is on the watch lists (Advisory DM+${dm}).`) } };
+    log: logged(g, `The buyer asked where the ${what} came from, with no papers for it: a ship of our description is on ${auth.name}'s watch lists (Advisory DM+${dm}, until ${advisory.until}).`) } };
 }
 
 /** Hire (or let go) the local broker at this world for the period. */

@@ -144,9 +144,10 @@ export interface Law {
   /**
    * The world government's answer to a named attack (Companion p144, worldResponse): the world (hex, name, Law
    * Level), how far its extradition request reaches (parsecs), any bounty on the crew and agents sent, and until when
-   * (the Warning's end: the warrant lapses with it).
+   * (the Warning's end: the warrant lapses with it). `attacks`: the ids of the attacks it was raised for (the user's,
+   * 15 December 2026): an arrest on it tries one of those, and it lapses once all are tried. One from before has none.
    */
-  wanted?: { at: string; where: string; level: number; parsecs: number; bounty?: number; agents?: number; taskForce?: boolean; until: string };
+  wanted?: { at: string; where: string; level: number; parsecs: number; bounty?: number; agents?: number; taskForce?: boolean; until: string; attacks?: string[] };
   /**
    * The attacks on record (named or described), each until its notice lapses, and the mission it was part of if any
    * (missionplay.ts): a pardon wipes the record only when every attack on it was the mission's (docs/missions.md).
@@ -525,8 +526,9 @@ export function mergedWanted(old: Law["wanted"], next: NonNullable<Law["wanted"]
   const base = old.parsecs > next.parsecs ? old : next;
   const bounty = Math.max(old.bounty ?? 0, next.bounty ?? 0), agents = Math.max(old.agents ?? 0, next.agents ?? 0);
   const { bounty: _b, agents: _a, taskForce: _t, ...rest } = base;
+  const attacks = [...new Set([...(old.attacks ?? []), ...(next.attacks ?? [])])];
   return { ...rest, until: later(old.until, next.until), ...(bounty ? { bounty } : {}), ...(agents ? { agents } : {}),
-    ...(old.taskForce || next.taskForce ? { taskForce: true } : {}) };
+    ...(old.taskForce || next.taskForce ? { taskForce: true } : {}), ...(attacks.length ? { attacks } : {}) };
 }
 
 /**
@@ -538,7 +540,7 @@ export function worldResponse(g: GameState, a: Attack, law: Law): { wanted?: Non
   const r = rng(a.at, g.date, g.hour.toFixed(3), a.victim, "government");
   const resp = governmentResponse(r, a.lawLevel, violenceOf(a.circumstance));
   const line = `${cap(a.where)}'s government: ${resp.text}.`;
-  return resp.wanted ? { line, wanted: { at: a.at, where: a.where, level: a.lawLevel, until: law.warning.until, ...resp.wanted } } : { line };
+  return resp.wanted ? { line, wanted: { at: a.at, where: a.where, level: a.lawLevel, until: law.warning.until, ...resp.wanted, attacks: [attackId(g.date, a.victim, a.where)] } } : { line };
 }
 
 /** An extradition treaty between two worlds (Companion p144): 2D + their average Law Level - parsecs apart, +4 within one polity, 8+. Seeded by the pair: it stays put. */
@@ -562,7 +564,14 @@ export function extraditionAt(g: GameState, w: World, u: Universe): { from: Worl
     const l = lawNow(g, id), want = l.wanted, from = want ? u.byHex.get(want.at) : undefined;
     if (!l.warning || !want || !from || from.at === w.at) continue;
     if (l.warning.marque && here === (l.warning.marqueBy ?? g.ship.marque?.issuer)) continue;
-    if (parsecsApart(from, w) <= want.parsecs && treatyBetween(from, w)) return { from, level: want.level, warning: l.warning };
+    if (parsecsApart(from, w) > want.parsecs || !treatyBetween(from, w)) continue;
+    // The request is for its own attacks (the user's, 15 December 2026: Margesi's, raised for an attack there, was used
+    // to try one at Vilis): the latest of them still on the record, tried as the Warning's would be. Spent, it's no
+    // warrant. One from before requests named their attacks stands on the Warning.
+    if (!want.attacks) return { from, level: want.level, warning: l.warning };
+    const o = (l.offences ?? []).filter((x) => want.attacks!.some((k) => isOffence(x, k))).at(-1);
+    if (!o) continue;
+    return { from, level: want.level, warning: { ...l.warning, why: o.why, ...(o.id ? { id: o.id } : {}), ...(o.marque ? { marque: true, ...(o.marqueBy ? { marqueBy: o.marqueBy } : {}) } : { marque: undefined }) } };
   }
   return null;
 }

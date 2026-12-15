@@ -664,14 +664,19 @@ function settleWarning(g: GameState, auth: string, tried?: string): { g: GameSta
   if (!law) return { g };
   const today = dayOf(g.date), offences = [...(law.offences ?? [])];
   const i = tried ? offences.findIndex((o) => isOffence(o, tried)) : -1;
+  const gone = i >= 0 ? offences[i] : undefined;
   if (i >= 0) offences.splice(i, 1);
+  // An extradition request raised for named attacks lapses once all of them are tried (law.ts extraditionAt).
+  const asks = law.wanted?.attacks, still = asks && gone ? asks.filter((k) => !isOffence(gone, k)) : asks;
+  const wanted = law.wanted && still && !still.length ? undefined : law.wanted && still !== asks ? { ...law.wanted, attacks: still } : law.wanted;
   const named = tried ? offences.filter((o) => o.named && dayOf(o.until) >= today) : [];
   const withOffences = offences.length ? { offences } : {};
   // What's left of the Warning: the named attacks still on the record (law.ts warningFrom).
   const warning = named.length && law.warning ? warningFrom(offences, g.date) : undefined;
   if (warning) {
     const others = named.length === 1 ? warning.why : `${named.length} attacks, the latest ${warning.why}`;
-    return { g: withLaw(g, auth, { ...law, ...withOffences, warning }), left: `The Warning stands for ${others}, until ${warning.until}.` };
+    const { wanted: _old, ...rest } = law;
+    return { g: withLaw(g, auth, { ...rest, ...withOffences, warning, ...(wanted ? { wanted } : {}) }), left: `The Warning stands for ${others}, until ${warning.until}.` };
   }
   const { warning: _w, wanted: _x, hunters: _h, offences: _o, ...kept } = law;
   void _w; void _x; void _h; void _o;

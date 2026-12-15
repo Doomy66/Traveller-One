@@ -1,7 +1,7 @@
 import { booked, BOOK_KINDS, type BookKind } from "../shared/game";
 import { LOG_CAP, LOG_KEEP, archivedLog, searchArchive } from "../shared/logarchive";
 import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED, untrainedDM, untrainedText, jackOf, bookStats, augmentedSkill } from "../shared/skills";
-import { marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, oldMarqueAsk, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, crewFind, prizeCourtHere, prizeAward, prizeWorth, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE, type PrizeOffer } from "../shared/marque";
+import { marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, oldMarqueAsk, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, crewFind, prizeCourtHere, prizeAward, prizeWorth, condemnPrize, cargoBase, powerName, powers, standingDM, MARQUE_FEE, PRIZE_SHARE, type PrizeOffer } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
@@ -741,7 +741,7 @@ function eventWork(before: GameState, after: GameState): { g: GameState; text: s
 /** A prize on offer, for its panel: the prize crew who would sail her, and what she and her cargo are worth. */
 function prizeNote(o: PrizeOffer, party: readonly CrewMember[]): string {
   const tons = o.cargo.reduce((t, x) => t + x.tons, 0), base = Math.round(o.cargo.reduce((t, x) => t + cargoBase(x), 0));
-  return `<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about Cr${prizeWorth(o.value, o.condition).toLocaleString()} to a prize court, and her cargo (${tons} t) about Cr${base.toLocaleString()} at base prices.</p>`;
+  return `<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about Cr${prizeWorth(o.value, o.condition).toLocaleString()} to a prize court, and her cargo (${tons} t) about Cr${Math.round(base * PRIZE_SHARE).toLocaleString()} (a tenth of its Cr${base.toLocaleString()} at base prices).</p>`;
 }
 
 /** A find picked at Sensors (encounters.ts Derelict; the user's, 12 December 2026): salvage her, or leave her be. */
@@ -1433,7 +1433,7 @@ function astrogation(): () => void {
             <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd></dl>`;
         // Each stop on the way, the destination last: opened, the system's details and its map; the next one open.
         stops = `<h3>Stops</h3><ol class="stops">${legs.map((l, i) => `<li><details${i === 0 ? " open" : ""}>
-            <summary><b>${esc(l.to.name)}</b>${l.to === target ? " (destination)" : ""} <span class="m">J-${l.pc} · ${fuelPerJump(l.pc)} t · refuel: ${refuel(l.to)}</span></summary>
+            <summary><b>${esc(l.to.name)}</b>${l.to === target ? " (destination)" : ""} <span class="m">J-${l.pc} · ${fuelPerJump(l.pc)} t · refuel: ${refuel(l.to, "main")}</span></summary>
             ${worldInfo(u, l.to)}
             <button type="button" class="small viewstop" data-at="${l.to.at}">View ${esc(l.to.name)}'s system map</button>
           </details></li>`).join("")}</ol>`;
@@ -2861,20 +2861,28 @@ const openGuides = new Set<string>();
 /** The market's order at the world and period it was first seen. */
 let marketOrder: { key: string; d66s: number[] } = { key: "", d66s: [] };
 
+/** Asking the Navy for a letter of marque (marque.ts), on Comms at a naval base. */
+function marqueAsk(g: GameState, u: Universe, here: World): string {
+  const h = marqueHere(g, here, u), hand = marqueHand(g, crew);
+  if (!h) return `<h3>Letters of marque</h3><p class="note">${esc(authorityOf(here, u).name)} grants no letters of marque.</p>`;
+  const standing = standingDM(h.missions), dm = hand.dm + standing;
+  return `<h3>Letters of marque</h3>
+    <p><button type="button" class="act" id="mq-apply" ${h.why ? `disabled title="${esc(h.why)}"` : ""}>Ask ${esc(h.name)}'s Navy for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
+      <span class="m">Cr${MARQUE_FEE.toLocaleString()} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it. ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}; standing with the Navy ${standing >= 0 ? "+" : "−"}${Math.abs(standing)} (${h.missions} naval mission${h.missions === 1 ? "" : "s"} done for it, +1 each up to five): ${Math.round(chance2D(dm, 8) * 100)}% to be granted</span></p>
+    ${h.why ? `<p class="note">${esc(h.why)}.</p>` : ""}`;
+}
+
 /** Letters of marque and prizes (marque.ts): the letter held, asking for one here, and the prize court. Admin's Law tab. */
 function marqueSection(g: GameState, u: Universe, here: World): string {
   const trading = (atMarket(g) && canTrade(here)) || atCorsairBase(g);
-  const m = marqueNow(g), h = marqueHere(g, here), hand = marqueHand(g, crew), prizes = g.ship.prizes ?? [];
+  const m = marqueNow(g), prizes = g.ship.prizes ?? [];
   const cargoHere = (c: { d66: number; name: string; tons: number }) => (trading ? saleValue(g, u, here, crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: g.date }, true).total : cargoBase(c));
   const letter = m ? `<p>We hold <b>${esc(powers(m.issuer))} letter of marque</b> against ${esc(m.against.map(powerName).join(" and "))}, granted ${m.granted}, until ${m.until}${(() => { const d = dayOf(m.until) - dayOf(g.date); return d > 1 ? `, ${d} days left` : d === 1 ? ", 1 day left" : ", its last day"; })()}.</p>
     <p class="m">It covers attacks on their ships (a lane trader's home world, else the system she is met in) in their space, with our transponder on. Any other attack on a lawful ship voids it.</p>`
     : `<p>We hold no letter of marque.</p>`;
   const asked = g.ship.marqueAsked;
   const waiting = asked ? `<p>We asked ${esc(asked.name)} on ${asked.asked} for a letter against ${esc(asked.against.map(powerName).join(" and "))}: the answer comes by ${asked.due}, wherever we are. Until then no letter covers us.</p>` : "";
-  const ask = !h ? `<p class="note">${esc(here.name)} answers to ${esc(authorityOf(here, u).name)}, which grants no letters of marque. The Imperium grants them against the Zhodani and the Sword Worlds; the Sword Worlds against the Imperium and the Darrians; the Darrians against the Sword Worlds; the Zhodani against the Imperium.</p>`
-    : `<p><button type="button" class="act" id="mq-apply" ${h.why || !atMarket(g) ? `disabled title="${esc(h.why ?? "Dock or land at the starport first")}"` : ""}>Ask ${esc(h.name)} for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
-      <span class="m">Cr${MARQUE_FEE.toLocaleString()} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it; ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}: ${Math.round(chance2D(hand.dm, 8) * 100)}% to be granted</span></p>
-      ${h.why ? `<p class="note">${esc(h.why)}.</p>` : ""}`;
+  const ask = `<p class="note">Letters of marque are granted by the Navy: ask at a naval base by a class A or B starport, on Comms there. The Imperium grants them against the Zhodani and the Sword Worlds; the Sword Worlds against the Imperium and the Darrians; the Darrians against the Sword Worlds; the Zhodani against the Imperium.</p>`;
   const prizeRows = prizes.map((p) => {
     const why = prizeCourtHere(g, here, p), a = prizeAward(p, why ? cargoBase : cargoHere);
     return `<tr><td>${esc(p.type)} ${esc(p.name)}<span class="m">${p.salvage ? `found adrift ${p.taken}, for salvage` : `taken ${p.taken} under ${esc(powers(p.issuer))} letter`} · ${Math.round(p.condition * 100)}% sound · prize crew ${esc(p.crew.join(" and "))}</span></td>
@@ -2884,7 +2892,7 @@ function marqueSection(g: GameState, u: Universe, here: World): string {
   return `<h3 class="top">Letters of marque</h3>${letter}${waiting}${ask}
     <h3>Prizes in company</h3>
     ${prizes.length ? `<table class="trade"><tr><th>Prize</th><th>Cargo</th><th class="num">Award</th><th></th></tr>${prizeRows}</table>` : `<p class="note">None. A merchant that strikes to an attack a letter covers can be taken whole (Piloting, after the fight): two of the crew sail her as the prize crew.</p>`}
-    <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and her cargo at what it fetches there, in 1D days. Goods looted under a letter sell openly in its issuer's space. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
+    <details class="why how"><summary>How this works</summary><p class="note">House rules after the Drinaxian Companion: a prize court of the power whose letter she was taken under (a class A or B starport) condemns her, paying ${Math.round(PRIZE_SHARE * 100)}% of her value new for her damage, and ${Math.round(PRIZE_SHARE * 100)}% of what her cargo fetches there, in 1D days. Goods looted under a letter sell openly in its issuer's space. Caught by the enemy, a letter is DM−2 on the sentence (not in the Imperium's courts).</p></details>`;
 }
 
 function comms(): () => void {
@@ -3657,6 +3665,8 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
     } else if (el.dataset.stow) {
       const [i, to] = el.dataset.stow.split(":");
       act(() => stow(game!, Number(i), to as "hold" | "compartment" | "fuel"));
+    } else if (el.id === "mq-apply") {
+      act(() => applyForMarque(game!, here, crew, u));
     } else if (el.id === "ask-round") {
       // Asking round (patrons.ts): rolled now, known when the 1D hours are up; a rumour heard goes up on the HUD.
       const g0 = game!, hand = workHand(crew), tries = workTries(g0, here);
@@ -3717,6 +3727,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
   };
   const side = commsPanel === "black" ? sidePanel("Contacts", contactsSide()) : sidePanel("Comms", `
     ${atStation("comms")}
+    ${station === "naval" ? marqueAsk(g, u, here) : ""}
     <h3>Dealing</h3>
     <p>${esc(dealer.name)} deals for the ship (${dealer.dm >= 0 ? "+" : ""}${dealer.dm} on the price roll${dealer.cut ? `, takes ${dealer.cut * 100}%` : ""}).</p>
     ${canTrade(here) ? `<p>Trade lanes: ${esc(laneHere.label)} <span class="m">${laneNote(laneHere)}</span></p>` : ""}
@@ -3738,7 +3749,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
     else if (d.report) {
       // Not all done: reporting ends the job, paid only for what's done (nothing done: failed), so asked first.
       const o = reportOutlook(g0, d.report);
-      if (o && o.how !== "full" && !confirm(`${o.how === "none" ? "Nothing of this mission is done yet: reporting now ends it as failed, unpaid." : "This mission is only done in part: reporting now ends it, paid for what's done."}${o.missing.length ? `
+      if (o && o.how !== "full" && !confirm(`${o.how === "late" ? `Done only after the due date (${(g0.ship.patrons ?? []).find((x) => x.id === d.report)?.due}): reporting now ends it as late, unpaid.` : o.how === "none" ? "Nothing of this mission is done yet: reporting now ends it as failed, unpaid." : "This mission is only done in part: reporting now ends it, paid for what's done."}${o.missing.length ? `
 
 Not done: ${o.missing.join("; ")}.` : ""}
 
@@ -3821,7 +3832,8 @@ function weaponsLine(g: GameState): string {
 }
 
 /** What came of the last fight, shown at Sensors until dismissed. */
-let fightResult: { title: string; lines: string[] } | null = null;
+/** What came of the last fight, for Sensors > Local, and where it was (gone once we leave, as its wrecks are). */
+let fightResult: { title: string; lines: string[]; at?: string } | null = null;
 
 /** The contact picked on the Sensors plot, kept while the station is redrawn; and her answer if we hailed her. */
 let gunTarget: string | null = null;
@@ -3986,7 +3998,7 @@ function gunnery(): () => void {
         const title = c?.outcome ? outcomeText(c) : "The fight is over";
         // The outcome's own log line is the box's title (with the fight's length): kept once, as the title.
         const lines = added.map((l) => l.replace(/^\d{3}-\d{4} /, "")).reverse(), own = lines.find((l) => l.startsWith(title));
-        fightResult = lines.length ? { title: own ?? title, lines: lines.filter((l) => l !== own) } : null;
+        fightResult = lines.length ? { title: own ?? title, lines: lines.filter((l) => l !== own), at: after.at } : null;
         writeGame(after);
       },
       () => bystanders(game!),
@@ -4416,6 +4428,8 @@ function gunnery(): () => void {
     showLocal(id, false);
   };
   const showLocal = (id: string | null, lowerOnly: boolean) => {
+    // A fight's result, once we've left its system (a year-long run: a week-old one still showed at another world).
+    if (fightResult?.at && (fightResult.at !== game!.at || game!.ship.jump)) fightResult = null;
     const list = inGame() ? relative().filter((x) => x.km <= 300_000).sort(byRange(game!)) : [];
     // Picked in Traffic (or at Piloting), she may be further off than Local's list reaches: shown all the same, to target
     // and intercept (playtest, 14 December 2026: a wreck 43M km off picked there showed nothing).
@@ -4633,14 +4647,13 @@ function lawSection(g: GameState, u: Universe, here: World): string {
     <details class="why how"><summary>How this works</summary><p class="note">Each power keeps its own record on the ship (the Drinaxian Companion pp70-73, and house rules), and the record stays with the ship if she is laid up. The Warning is what gets us arrested; an extradition request reaches other powers' ports only while it stands. A starport official, found through the black market, can doctor one entry off the local power's lists, for a price and a check. A corsair base pays no heed to any of it, and its forger reworks the record with the power whose space it is in: the Warning, the Advisory, the extradition request and the hunters, for five times a starport official's price, with no check.</p></details>`;
 }
 
-/** The Law tab's buttons: asking for a letter, the prize court, the corsair base's forger. */
+/** The Law tab's buttons: the prize court, the corsair base's forger. */
 function wireLaw(b: HTMLElement, u: Universe, here: World): void {
   b.addEventListener("click", (e) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>("#mq-apply, [data-prizecourt], #law-basedoctor");
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-prizecourt], #law-basedoctor");
     if (!el || (el as HTMLButtonElement).disabled) return;
     try {
-      if (el.id === "mq-apply") writeGame(applyForMarque(game!, here, crew));
-      else if (el.id === "law-basedoctor") writeGame(doctorAtBase(game!, here));
+      if (el.id === "law-basedoctor") writeGame(doctorAtBase(game!, here));
       else if (el.dataset.prizecourt) {
         const r = condemnPrize(game!, here, crew, el.dataset.prizecourt, (c) => saleValue(game!, u, here, crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: game!.date }, true).total);
         crew = r.crew;

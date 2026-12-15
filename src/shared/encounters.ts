@@ -332,6 +332,8 @@ export function salvage(g: GameState, u: Universe): GameState {
     ship = { ...ship, hold: [...ship.hold, lot] };
     found.push(`${t} t of ${good.name}${t < tons ? ` (of ${tons}; the hold is full)` : ""}`);
   };
+  // The ship result (12) is one ship, however often it is rolled (CRB p156).
+  let shipSold = false;
   for (const n of rolls) {
     if (n <= 3) {
       const dmg = d6(r);
@@ -348,7 +350,8 @@ export function salvage(g: GameState, u: Universe): GameState {
     else if (n === 9) cargo((d6(r) + d6(r)) * 10);
     else if (n === 10) { const cr = (d6(r) + d6(r)) * 10_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`an artefact, sold to a collector for Cr${cr.toLocaleString()}`); }
     else if (n === 11) { const cr = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`fittings (turrets, computers, an air/raft) worth Cr${cr.toLocaleString()}`); }
-    else { const cr = (d6(r) + d6(r)) * 1_000_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`a repairable ship: the salvage claim sold for Cr${cr.toLocaleString()}`); }
+    else if (shipSold) continue;
+    else { shipSold = true; const cr = (d6(r) + d6(r)) * 1_000_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`a repairable ship: the salvage claim sold for Cr${cr.toLocaleString()}`); }
   }
   const line = `Salvaged ${e.title.replace(/^Salvage: /, "").replace(/^A /, "the ").toLowerCase()}: ${found.join("; ")}. Claim registered with ${here} starport.`;
   return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1, r) + 1);
@@ -478,6 +481,7 @@ export function salvageFind(g: GameState, f: { id: string; name: string; dm: num
     ship = { ...ship, hold: [...ship.hold, lot] };
     found.push(`${t} t of ${good.name}${t < tons ? ` (of ${tons}; our hold is full)` : ""}`);
   };
+  let shipDone = false;
   for (const n of rolls) {
     if (n <= 3) {
       const dmg = d6(r);
@@ -498,7 +502,10 @@ export function salvageFind(g: GameState, f: { id: string; name: string; dm: num
     else if (n === 9) cargo((d6(r) + d6(r)) * 10);
     else if (n === 10) { const cr = (d6(r) + d6(r)) * 10_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`an artefact, sold to a collector for Cr${cr.toLocaleString()}`); }
     else if (n === 11) { const cr = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`fittings (turrets, computers, an air/raft) worth Cr${cr.toLocaleString()}`); }
-    else if (f.value > 0) { repairable = true; found.push("she can be repaired: she can be crewed home as a prize, or her claim sold at the starport"); }
+    // 12, "Ship: the ship is potentially repairable" (CRB p156), is one ship: rolled again, it adds nothing (the naval
+    // rerun, 15 December 2026: two claims, Cr8M and Cr3M, on the one Free Trader).
+    else if (shipDone) continue;
+    else if ((shipDone = true) && f.value > 0) { repairable = true; found.push("she can be repaired: she can be crewed home as a prize, or her claim sold at the starport"); }
     else {
       const cr = (d6(r) + d6(r)) * 1_000_000;
       ship = { ...ship, claims: [...(ship.claims ?? []), { at: g.at, what: f.name, cr, date: g.date }] };

@@ -107,7 +107,7 @@ export function missionViews(c: MissionContext) {
     const w = c.world?.(p.at), base = w ? basesAt(w).find((b) => b.kind === p.station) : undefined;
     return `the ${p.where} ${base?.title ?? (p.station === "naval" ? "Naval Base" : "Scout Base")}`;
   };
-  const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p.station)}</b><span class="m">${esc(p.title)}${p.mission.official ? `, an official of ${esc(officialName(p.mission.official, p.where))}` : ""}${p.regular ? ", a regular" : ""}; met at ${esc(metAt(p))} on ${p.met}</span>`;
+  const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p.station)}</b><span class="m">${esc(p.title)}${p.mission.official ? `, an official of ${esc(officialName(p.mission.official, p.where))}` : ""}${p.regular ? `, a regular${p.betterOf || p.rate ? ` (${[p.betterOf ? "the better paid of two jobs" : "", p.rate ? `${p.rate} times the pay` : ""].filter(Boolean).join(", at ")})` : ""}` : ""}; met at ${esc(metAt(p))} on ${p.met}</span>`;
   /** What its crime means, for the mark's hover and the right panel. */
   const crimeText = (p: Patron) => {
     const m = p.mission, k = crimeOf(m);

@@ -30,7 +30,7 @@
 import { moraleDM } from "./payroll";
 import { booked, logged } from "./game";
 import { LOG_CAP } from "./logarchive";
-import { atStarport } from "./bases";
+import { atStarport, dockedBase } from "./bases";
 import { addDays, addTask, cancelTasks, now, tasksLeft, withHud, type GameState } from "./game";
 import { dayOf, type Universe, type World } from "./universe";
 import { POWERS, authorityOf, warningOf, type Authority } from "./law";
@@ -43,10 +43,17 @@ import { GOODS } from "./trade/tables";
 
 /** Who grants letters against whom (authority ids: law.ts authorityOf). */
 export const ENEMIES: Readonly<Record<string, readonly string[]>> = { Im: ["Zh", "Sw"], Sw: ["Im", "Da"], Da: ["Sw"], Zh: ["Im"] };
-export const MARQUE_FEE = 50_000;
+/** The fee, paid on asking (the user's, 15 December 2026: ten times the Cr50,000 it was). */
+export const MARQUE_FEE = 500_000;
+/**
+ * Standing with the Navy (the user's picks 1a and 2b, 15 December 2026; the books give no rules for granting letters):
+ * DM−5 on the check, +1 for each naval mission done for that power, at most +5, so five bring back the plain roll. A
+ * mission failed ends that officer's standing as a regular, and their missions stop counting.
+ */
+export const STANDING_DM = -5, STANDING_MAX = 5;
 const MARQUE_DAYS = 365, RETRY_DAYS = 28;
 export const PRIZE_CREW = 2;
-/** The prize court's award for the ship herself: this share of her value new, for her damage (her cargo is paid as well). */
+/** The prize court's award: this share of her value new, for her damage, and the same share of what her cargo fetches. */
 export const PRIZE_SHARE = 0.1;
 export const SEEKING = "Seeking a letter of marque";
 export const PRIZE_COURT = "Before the prize court";
@@ -119,20 +126,32 @@ export function letterCoversStop(g: GameState, w: World, date: string): "covers"
 }
 
 /** The letters a world's power grants, and why the ship can't have one here now (null: it can ask). */
-export function marqueHere(g: GameState, w: World): { issuer: string; name: string; against: string[]; why: string | null } | null {
-  const auth = authorityOf(w), against = ENEMIES[auth.id];
+export function marqueHere(g: GameState, w: World, u?: Universe): { issuer: string; name: string; against: string[]; why: string | null; missions: number } | null {
+  const auth = authorityOf(w, u), against = ENEMIES[auth.id];
   if (!against) return null;
   const cls = starportOf(w.uwp, w.seed).cls;
-  const tried = g.ship.marqueTried?.[auth.id];
-  const why = cls !== "A" && cls !== "B" ? "Letters are granted at class A and B starports"
+  const tried = g.ship.marqueTried?.[auth.id], barred = g.ship.navyBar?.[auth.id];
+  // The Navy grants them, at a naval base by a class A or B starport (the user's picks, 15 December 2026).
+  const why = dockedBase(g) !== "naval" ? "Letters are granted by the Navy: ask at one of its naval bases"
+    : cls !== "A" && cls !== "B" ? "Letters are granted at naval bases by class A and B starports"
+    : barred && dayOf(g.date) < dayOf(barred) ? `${cap(auth.name)}'s naval bases are closed to us until ${barred}: no letter while they are`
     : marqueNow(g) ? `We hold a letter already, from ${marqueNow(g)!.name}`
     : g.ship.marqueAsked ? `We have asked ${g.ship.marqueAsked.name} for one already: the answer comes by ${g.ship.marqueAsked.due}`
     : warningOf(g, w) ? `${cap(auth.name)} has a Warning out on us: no letter while it stands`
     : tried && dayOf(g.date) < dayOf(tried) + RETRY_DAYS ? `Refused on ${tried}: ask again from ${addDays(tried, RETRY_DAYS)}`
     : g.ship.credits < MARQUE_FEE ? "Not enough credits for the fee"
     : null;
-  return { issuer: auth.id, name: auth.name, against: [...against], why };
+  return { issuer: auth.id, name: auth.name, against: [...against], why, missions: navalMissions(g, auth.id, u) };
 }
+
+/** The naval missions done for a power: its naval regulars' (a world's own power needs the universe to tell). */
+export function navalMissions(g: GameState, auth: string, u?: Universe): number {
+  return (g.ship.regulars ?? []).filter((r) => r.station === "naval" && (() => { const w = u?.byHex.get(r.at); return w ? authorityOf(w, u).id === auth : false; })())
+    .reduce((t, r) => t + r.done, 0);
+}
+
+/** The standing DM for that many naval missions done. */
+export const standingDM = (missions: number) => STANDING_DM + Math.min(STANDING_MAX, missions);
 
 /** Who asks: the best at Diplomat (SOC or EDU) or Admin (EDU); their DM with the unpaid crew's (payroll.ts moraleDM). */
 export function marqueHand(g: GameState, crew: readonly CrewMember[]): { who?: CrewMember; skill: string; dm: number } {
@@ -141,16 +160,17 @@ export function marqueHand(g: GameState, crew: readonly CrewMember[]): { who?: C
 }
 
 /** Ask for a letter of marque here: the fee paid and the check made now, the answer kept for 1D days (marqueAnswer). */
-export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember[]): GameState {
-  const h = marqueHere(g, w);
+export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember[], u?: Universe): GameState {
+  const h = marqueHere(g, w, u);
   if (!h || h.why) throw new Error(h?.why ?? `${w.name}'s government grants no letters of marque.`);
   const d = dice(w.at, g.date, g.hour.toFixed(3), "marque"), hand = marqueHand(g, crew);
-  const a = d(), b = d(), total = a + b + hand.dm, days = spanD(1, unit(w.at, g.date, g.hour.toFixed(3), "marque days"));
+  const standing = standingDM(h.missions), dm = hand.dm + standing;
+  const a = d(), b = d(), total = a + b + dm, days = spanD(1, unit(w.at, g.date, g.hour.toFixed(3), "marque days"));
   const against = h.against.map(powerName).join(" and ");
   const ok = total >= 8;
   const line = ok
-    ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year (${hand.who?.name ?? "the captain"}'s ${hand.skill}, 2D ${a + b} ${hand.dm >= 0 ? "+" : "−"} ${Math.abs(hand.dm)} = ${total} vs 8+).`
-    : `${cap(h.name)} refused us a letter of marque (${hand.who?.name ?? "the captain"}'s ${hand.skill}, 2D ${a + b} ${hand.dm >= 0 ? "+" : "−"} ${Math.abs(hand.dm)} = ${total} vs 8+): we may ask again in four weeks.`;
+    ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year (${hand.who?.name ?? "the captain"}'s ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}, standing with the Navy ${standing >= 0 ? "+" : "−"}${Math.abs(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+).`
+    : `${cap(h.name)} refused us a letter of marque (${hand.who?.name ?? "the captain"}'s ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}, standing with the Navy ${standing >= 0 ? "+" : "−"}${Math.abs(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+): we may ask again in four weeks.`;
   const dueH = dayOf(g.date) * 24 + g.hour + days * 24, due = addDays(g.date, Math.floor(g.hour / 24 + days));
   const asked = `${hand.who?.name ?? "The captain"} asked ${h.name} for a letter of marque against ${against}, Cr${MARQUE_FEE.toLocaleString()} paid: the answer comes in ${hoursText(days * 24)}, by ${due}, wherever we are.`;
   const marqueAsked: MarqueAsk = { issuer: h.issuer, name: h.name, against: h.against, at: w.at, asked: g.date, due, dueH, ok, line };
@@ -308,13 +328,15 @@ export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null 
   return null;
 }
 
-/** What the prize court pays for her: a share of her value new (PRIZE_SHARE), for her damage; her cargo at what it fetches here. */
 /** What a prize court (or a yard, for a derelict crewed home) pays for a ship: PRIZE_SHARE of her value by her condition, at least a fifth. */
 export const prizeWorth = (value: number, condition: number) => Math.round(value * PRIZE_SHARE * Math.max(0.2, condition) / 1000) * 1000;
 
 export function prizeAward(p: Prize, cargoValue: (c: Prize["cargo"][number]) => number): { ship: number; cargo: number; total: number } {
   const ship = prizeWorth(p.value, p.condition);
-  const cargo = Math.round(p.cargo.reduce((t, c) => t + cargoValue(c), 0) / 1000) * 1000;
+  // A prize's cargo at the court's share too (the user's, 15 December 2026: the pirate run was paid Cr493M in a year,
+  // her cargo in full). A derelict's, crewed home, is ours whole, as salvage taken off her is.
+  const share = p.salvage ? 1 : PRIZE_SHARE;
+  const cargo = Math.round(p.cargo.reduce((t, c) => t + cargoValue(c), 0) * share / 1000) * 1000;
   return { ship, cargo, total: ship + cargo };
 }
 
