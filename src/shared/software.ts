@@ -15,6 +15,7 @@
  * below it). A package can be switched off to make room for another (Fire Control and Advanced Fire Control don't add together, so running both
  * wastes the bandwidth). A package needs the world's tech level to be had there. The price is the book's.
  */
+import { ehexDigit } from "./skills";
 import { booked } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { SOFTWARE, type SoftwarePackage } from "@shipdesign/rules/software";
@@ -62,11 +63,6 @@ const boughtLevel = (g: GameState, p: ForSale) => g.ship.software?.[p] ?? NONE;
 export function levelsOwned(g: GameState, p: ForSale): number[] {
   const all = [boughtLevel(g, p), ...(g.ship.softwareKept?.[p] ?? []), builtLevel(p)];
   return [...new Set(all)].filter((l) => l !== NONE && ruleAt(p, l)).sort((a, b) => b - a);
-}
-
-/** A package's highest level owned (NONE if none), whether or not it runs. */
-export function ownedOf(g: GameState, p: ForSale): number {
-  return levelsOwned(g, p)[0] ?? NONE;
 }
 
 /** Whether the captain has switched a package off. */
@@ -163,8 +159,7 @@ export function runSoftwareAt(g: GameState, p: ForSale, level: number): GameStat
 
 /** A world's tech level, from its UWP (the digit after the dash, in eHex). */
 export function worldTL(uwp: string): number {
-  const c = uwp.split("-")[1]?.[0] ?? "0";
-  return Math.max(0, "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ".indexOf(c.toUpperCase()));
+  return ehexDigit(uwp.split("-")[1]?.[0]);
 }
 
 export interface Offer { pkg: ForSale; level: number; label: string; does: string; tl: number; bandwidth: number; cost: number; why?: string;

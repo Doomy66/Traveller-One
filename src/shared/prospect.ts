@@ -169,9 +169,6 @@ export function chainText(effect: number): string {
   return `Effect ${sign(effect)} → DM${sign(dm)}${dm === CHAIN_MAX ? ", the maximum" : ""}`;
 }
 
-/** Whether a site has been mined a day already, so the chain's DM is spent (sites mined before the flag count by their tons). */
-export const siteWorked = (site: Site): boolean => site.worked ?? site.mined > 0;
-
 /** Whether a belt scan holds: it succeeded (its sites last until mined out, or a new field replaces them). */
 export const scanHolds = (scan: BeltScan | undefined, _today?: string): boolean => !!scan && scan.ok;
 

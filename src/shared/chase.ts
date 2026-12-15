@@ -20,7 +20,7 @@ import type { StarSystem } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import type { Body } from "./bodies";
 import { SHIP } from "./ship";
-import { along, LOCAL_KM, pathState, positionOf, type Location, type Path } from "./travel";
+import { LOCAL_KM, pathState, positionOf, type Location, type Path } from "./travel";
 import { trackEnd, trackState, type Leg, type Track, type Vec } from "./track";
 import type { Contact } from "./traffic";
 
@@ -245,9 +245,6 @@ export function nervousHail(t: Target, dark: boolean, r: () => number): string |
   return dark ? `"Unidentified ship, you've been on our tail with your transponder off. Stand off, or we call the patrol."`
     : `"This is the ${t.name}. You're very close. Is there something you want with us?"`;
 }
-
-/** Hours along a closing-in, for the share of the way done: as flown (from rest to rest). */
-export const closingShare = (f: number) => along(Math.max(0, Math.min(1, f)));
 
 /**
  * A target docked when we targeted her (pick 13c) has undocked: her course is taken up from now (`track`, from the

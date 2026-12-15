@@ -32,14 +32,14 @@ import { portOf } from "./bodies";
 import type { Location } from "./travel";
 import type { GameState } from "./game";
 import { spanD } from "./rules";
+import { ehexDigit } from "./skills";
 import { LAYER, skimHoursTypical, type SkimLayer } from "./skimming";
 import { planetDetail } from "@planethex/gen/detail";
 import type { World } from "./universe";
 import { portFeature, type Lacks } from "./ports";
 import { worldSettings, type StarSystem } from "@planethex/gen/system";
 
-const EHEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-const digit = (uwp: string, i: number) => Math.max(0, EHEX.indexOf((uwp[i] ?? "0").toUpperCase()));
+const digit = (uwp: string, i: number) => ehexDigit(uwp[i]);
 
 /** Fuel Transfer Units (Drinax p75): one for each full 25 tons of fuel tankage, at least one. */
 export const ftu = () => Math.max(1, Math.floor(SHIP.fuelCapacity / 25));

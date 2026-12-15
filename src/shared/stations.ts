@@ -26,13 +26,18 @@ export interface TravellerBridge {
   hasSecondScreen(): Promise<boolean>;
   /** The PlanetHex .sector or .subsector document the game is played in, or null where the default file isn't there. */
   readUniverse(): Promise<{ path: string; text: string } | null>;
-  /** Open a station in the terminal window; `anyScreen` opens the window on the main monitor if there is no second. */
-  openTerminal(station: StationId | null, anyScreen?: boolean): void;
+  /**
+   * Open a station in the terminal window; `anyScreen` opens the window on the main monitor if there is no second;
+   * `hidden` opens it out of sight (its rules running), or leaves it as it is if it is open already.
+   */
+  openTerminal(station: StationId | null, anyScreen?: boolean, hidden?: boolean): void;
   /** Close the terminal window, if it is open. */
   closeTerminal(): void;
   onStation(callback: (station: StationId) => void): void;
   /** Tell the bridge the terminal switched to this station by itself. */
   stationShown(station: StationId): void;
+  /** The terminal window shown or hidden (closing it only hides it): told to the terminal itself. */
+  onShown(callback: (shown: boolean) => void): void;
   /** On the bridge: the terminal switched station; turn to face it. */
   onLookAt(callback: (station: StationId) => void): void;
   /** Save a game's text to a file the player picks (Documents\TravellerOne by default); the path, or null if cancelled. */

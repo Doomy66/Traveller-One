@@ -12,8 +12,7 @@
  * die as it fails (their berths go cold); the others die once the days add up to an ordinary person's STR, DEX and END
  * (21). The crew die as their own wounds take them, and stay aboard, dead, until they are replaced (crew.ts dead).
  */
-import { LOG_CAP } from "./logarchive";
-import { addDays, berthed, startLoc, type GameState } from "./game";
+import { addDays, berthed, startLoc, logDate, loggedInOrder, loggedOn, type GameState } from "./game";
 import { dayOf, parsecs, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
 import { starportOf } from "./starport";
@@ -121,7 +120,6 @@ export function sosTerms(u: Universe, here: World): SosTerms {
 }
 
 const crText = (n: number) => `${n < 0 ? "-" : ""}Cr${Math.abs(n).toLocaleString()}`;
-const logged = (g: GameState, lines: readonly string[], date = g.date) => [...lines.map((l) => `${date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 
 /** Send the SOS: registered with the company in 1D+3 days (`d6`), charged now (into debt if need be). */
 export function sendSos(g: GameState, u: Universe, here: World, d6: () => number): { g: GameState; lines: string[] } {
@@ -136,7 +134,7 @@ export function sendSos(g: GameState, u: Universe, here: World, d6: () => number
   const lines = [
     `SOS sent: registering with the ${t.port.name} transport company takes ${reg} days (until ${ready}). Then the ${rescuer} (${t.tons.toLocaleString()} t) comes for us${t.jumps ? ` in ${t.jumps} jump${t.jumps === 1 ? "" : "s"}` : ""}, alongside on ${alongside}, and carries us to ${t.port.name}, due ${due}. ${crText(t.cost)}${credits < 0 ? `: the account is ${crText(-credits)} in debt` : ""}.`,
   ];
-  return { g: { ...g, ship: { ...g.ship, credits, sos, log: logged(g, lines) } }, lines };
+  return { g: { ...g, ship: { ...g.ship, credits, sos, log: loggedInOrder(g, ...lines) } }, lines };
 }
 
 /**
@@ -144,27 +142,27 @@ export function sendSos(g: GameState, u: Universe, here: World, d6: () => number
  * alongside (not in a fight); at the port on the day due. `date` is the clock as it runs (game.ts now: a fast-forward
  * moves it before the state's own date settles). Returns the state and lines for the HUD, or null.
  */
-export function sosTick(g: GameState, u: Universe, date = g.date): { g: GameState; lines: string[]; arrived?: boolean } | null {
+export function sosTick(g: GameState, u: Universe, date = logDate(g)): { g: GameState; lines: string[]; arrived?: boolean } | null {
   const s = g.ship.sos;
   if (!s || g.ship.jump) return null;
   const today = dayOf(date);
   if (!s.aboard && g.at !== s.from) {
     const { sos: _s, ...ship } = g.ship;
     const line = `The ${s.rescuer} came for us at ${u.byHex.get(s.from)?.name ?? s.from} and found us gone: the SOS is closed, its ${crText(s.cost)} not refunded.`;
-    return { g: { ...g, ship: { ...ship, log: logged(g, [line], date) } }, lines: [line] };
+    return { g: { ...g, ship: { ...ship, log: loggedOn(g, date, line) } }, lines: [line] };
   }
   if (!s.aboard && today >= dayOf(s.alongside)) {
     if (g.ship.combat && !g.ship.combat.outcome) return null;
     const { trip: _t, target: _tg, chase: _c, ...ship } = g.ship;
     const line = `The ${s.rescuer} (${s.tons.toLocaleString()} t) has come alongside and taken us aboard: her power and life support keep us now, until ${s.port} on ${s.due}.`;
-    return { g: { ...g, ship: { ...ship, sos: { ...s, aboard: true }, log: logged(g, [line], s.alongside) } }, lines: [line] };
+    return { g: { ...g, ship: { ...ship, sos: { ...s, aboard: true }, log: loggedOn(g, s.alongside, line) } }, lines: [line] };
   }
   if (s.aboard && today >= dayOf(s.due)) {
     // The power out ends at the port (main.ts rescueTick: its line, and healing from that day).
     const { sos: _s, trip: _t, target: _tg, chase: _c, ...ship } = g.ship;
     const line = `The ${s.rescuer} has brought us to ${s.port}, and set us down in its care.`;
     const arrivals = [{ at: s.at, date: g.date }, ...(ship.arrivals ?? [])].slice(0, 40);
-    return { g: { ...g, at: s.at, ship: { ...ship, loc: s.loc, arrivals, log: logged(g, [line], s.due) } }, lines: [line], arrived: true };
+    return { g: { ...g, at: s.at, ship: { ...ship, loc: s.loc, arrivals, log: loggedOn(g, s.due, line) } }, lines: [line], arrived: true };
   }
   return null;
 }

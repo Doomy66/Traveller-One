@@ -5,6 +5,7 @@
  * digit by digit, and its physical details. The main world adds its starport, trade codes, bases and allegiance.
  */
 import { SHIP } from "../shared/ship";
+import { ehexDigit } from "../shared/skills";
 import { planetDetail } from "@planethex/gen/detail";
 import { describeUwp, uwpBreakdown } from "@planethex/gen/describe";
 import { worldSettings, type StarSystem } from "@planethex/gen/system";
@@ -640,7 +641,7 @@ export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, 
   if (b.kind === "giant") return `<h2>Sensors</h2>${seated}<h3>${esc(b.name)}</h3>${aboutHtml(u, here, system, bodies, b)}<p>${fuelScoops ? "The ship's fuel scoops can skim unrefined fuel from it, in orbit (Piloting)" : "The ship has no fuel scoops to skim it"}.</p>`;
   const main = !!b.main, cls = main ? here.uwp[0]! : portOf(b);
   const sp = main ? starportOf(here.uwp, here.seed) : null;
-  const law = main ? here.profile.law : Math.max(0, "0123456789ABCDEFGHJ".indexOf((b.uwp ?? "")[6] ?? "0"));
+  const law = main ? here.profile.law : ehexDigit((b.uwp ?? "")[6]);
   const banned = GOODS.filter((x) => !x.illegal && banOf(x, law) !== null).map((x) => x.name);
   const auth = authorityOf(here, u), watch = watchText(g, here);
   return `<h2>Sensors</h2>${seated}${belt}

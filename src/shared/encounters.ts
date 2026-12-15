@@ -21,7 +21,7 @@
  * (24, 51) still only shadow the ship and break off.
  * Rolls are seeded by the system and the day.
  */
-import { booked } from "./game";
+import { booked, logDate, logged, loggedOn } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { addTask, withHud, storyOver, HULL_LOSS, type GameState, type Lot } from "./game";
 import { dayOf, parsecs, type Universe, type World } from "./universe";
@@ -76,9 +76,6 @@ function spend(g: GameState, label: string, hours: number): GameState {
   return { ...g, ship: { ...g.ship, trip: { ...t, hours: t.hours + hours, realMs: t.realMs + hours * 3_600_000 } } };
 }
 
-function logged(g: GameState, line: string): string[] {
-  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
-}
 
 /**
  * How damaged a find is, rolled when it's found and told before the captain decides (Core p156: DM 0 to -6 on the
@@ -192,11 +189,11 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
     return stored.ship.encounterHour === thisHour ? null : { state: { ...stored, ship: { ...stored.ship, encounterHour: thisHour } }, happened: false };
   }
   let s: GameState = stored;
-  const logAt = (g: GameState, line: string) => [`${current.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
+  const logAt = (g: GameState, line: string) => loggedOn(g, current.date, line);
   // Hunters sent after us (law.ts), searching within 3 parsecs of where they were sent: their tons.
   const hunting = pirates ? huntersNear(s, w, (hex) => { const h = u.byHex.get(hex); return h ? parsecs(w, h) : 99; }) : 0;
   for (let hour = Math.max(last + 1, thisHour - 72); hour <= thisHour; hour++) {
-    // House rule: an hour's chance of their finding us, 1% for each 100 tons of them (a corvette: about one day in four).
+    // House rule: an hour's chance of their finding us, 1% for each 100 tons of them (a 400-ton corvette: 4% an hour, about 62% a day).
     const hr = rng(stored.at, hour, "hunters");
     const found = hunting && hr() < hunting / 100 * 0.01 ? hour + hr() : Infinity;
     if (found <= nowH) {
@@ -509,7 +506,7 @@ export function salvageFind(g: GameState, f: { id: string; name: string; dm: num
     }
   }
   const lines = [`Salvaged the ${f.name.replace(/^the /i, "")}: ${found.join("; ")}.`];
-  return { g: hullHud({ ...g, ship: { ...ship, log: [...lines.map((l) => `${g.date} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }, lines[0]!), lines, hazard, repairable };
+  return { g: hullHud({ ...g, ship: { ...ship, log: [...lines.map((l) => `${logDate(g)} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }, lines[0]!), lines, hazard, repairable };
 }
 
 /** Salvage a find on the sensors, alongside her (the caller checks): the work as a task, and she's gone, or (a 12) repairable. */

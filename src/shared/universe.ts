@@ -187,12 +187,6 @@ export async function storeUniverse(path: string, text: string): Promise<Univers
   return u;
 }
 
-/** Go back to the default universe file. */
-export async function clearStoredUniverse(): Promise<void> {
-  await tx("readwrite", (s) => s.delete(FILE));
-  localStorage.setItem(UNIVERSE_REV_KEY, String(Date.now()));
-}
-
 /**
  * A universe from its text: a PlanetHex sector or subsector, or the whole galaxy's list of sectors (each read from
  * where it is kept: universeFromGalaxy).

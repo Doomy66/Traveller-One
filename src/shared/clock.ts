@@ -20,7 +20,3 @@ export function gameNow(): number {
 export function syncPause(at: number | null | undefined): void {
   pausedAt = at ?? null;
 }
-
-export function isPaused(): boolean {
-  return pausedAt !== null;
-}

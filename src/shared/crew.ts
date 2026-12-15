@@ -23,7 +23,7 @@ import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
 import { rolesOf } from "./looks";
-import { bestHand, bookStats, handText, outCold, skillOf, type Hand, type Stat } from "./skills";
+import { bestHand, bookStats, canAct, handText, skillOf, type Hand, type Stat } from "./skills";
 export { rolesOf, skillOf };
 
 /** Ship-Design's crew roles as Char-Gen's posts (Char-Gen's ui/ship-import.ts has the same table). */
@@ -699,6 +699,6 @@ export function bestFor(crew: readonly CrewMember[], posts: readonly string[], s
 export function handAt(crew: readonly CrewMember[], posts: readonly string[], skill: string, spec: string | undefined, stat: Stat): Hand {
   const way = { skill, stats: [stat], ...(spec !== undefined ? { spec } : {}) };
   // Only those at the posts who can act: with them all dead, out cold or refusing duty, anyone else aboard does it.
-  const at = crew.filter((m) => rolesOf(m).some((p) => posts.includes(p)) && !m.dead && !m.refusing && !outCold(m));
+  const at = crew.filter((m) => rolesOf(m).some((p) => posts.includes(p)) && canAct(m));
   return bestHand(at.length ? at : crew, way);
 }

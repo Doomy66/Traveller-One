@@ -45,12 +45,3 @@ export function trackState(t: Track, h: number): { p: Vec; v: Vec } | null {
   // Past a leg's end with nothing after it, she has come to the end of the run: there, at that speed's end (rest).
   return h > leg.t1 && leg === legs[legs.length - 1] ? { p, v: [0, 0] } : { p, v };
 }
-
-/** How hard she is thrusting at a game hour (km/h²): for checks that she never moves faster than her drive allows. */
-export function trackThrust(t: Track, h: number): number {
-  let leg = t.legs[0];
-  for (const l of t.legs) { if (h >= l.t0) leg = l; else break; }
-  if (!leg) return 0;
-  if ("circle" in leg) return leg.circle.r * leg.circle.w * leg.circle.w;
-  return Math.hypot(leg.a[0], leg.a[1]);
-}

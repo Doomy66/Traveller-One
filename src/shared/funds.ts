@@ -22,7 +22,7 @@
  * Turning a setting off cashes everyone out; turning it on buys them in, the
  * same as leaving and joining.
  */
-import { booked } from "./game";
+import { booked, logDate } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { laidUp, loanParked, type GameState } from "./game";
 import { shareCount, type CrewMember } from "./crew";
@@ -174,9 +174,9 @@ export function estateOfTheDead(g: GameState, dead: readonly CrewMember[], paidO
   const p = loanParked(g.ship), onParked = !!p;
   const names = dead.map((m) => m.name).join(" and ");
   const lines = [
-    ...(moved ? [`${g.date} ${names}'s ${moved} pooled ship share${moved === 1 ? "" : "s"} went to ${onParked ? `the ${p!.type} laid up` : "the ship"}'s additional shares.`] : []),
-    ...(lapsed ? [`${g.date} ${names}'s stake of ${lapsed} ship share${lapsed === 1 ? "" : "s"} in the paid-off ship lapses: no one is paid out for it.`] : []),
-    ...(units ? [`${g.date} ${names}'s part of the pooled account, Cr${cr.toLocaleString()}, stays in it as the ship's own.`] : []),
+    ...(moved ? [`${logDate(g)} ${names}'s ${moved} pooled ship share${moved === 1 ? "" : "s"} went to ${onParked ? `the ${p!.type} laid up` : "the ship"}'s additional shares.`] : []),
+    ...(lapsed ? [`${logDate(g)} ${names}'s stake of ${lapsed} ship share${lapsed === 1 ? "" : "s"} in the paid-off ship lapses: no one is paid out for it.`] : []),
+    ...(units ? [`${logDate(g)} ${names}'s part of the pooled account, Cr${cr.toLocaleString()}, stays in it as the ship's own.`] : []),
   ];
   return {
     ...g, ship: {
@@ -248,7 +248,7 @@ export function syncPooled(g: GameState, everyone: readonly CrewMember[], cashed
       changed = true;
       // Their own cash besides what they paid in (put by from their pay since, payroll.ts) stays theirs.
       if (m) cashedOut?.set(key, took + Math.max(0, (m.benefits?.cash ?? 0) - h.paidIn));
-      cashLines.push(`${g.date} ${key.split("|")[0]} took Cr${took.toLocaleString()}, their part of the ship's account${m ? " (pooled credits turned off)" : ", on leaving"}.`);
+      cashLines.push(`${logDate(g)} ${key.split("|")[0]} took Cr${took.toLocaleString()}, their part of the ship's account${m ? " (pooled credits turned off)" : ", on leaving"}.`);
     }
     if (!keepShares && h.shares > 0) changed = true;
     const kept: Holding = { units: keepCash ? h.units : 0, paidIn: keepCash ? h.paidIn : 0, shares: keepShares ? h.shares : 0 };
@@ -275,7 +275,7 @@ export function syncPooled(g: GameState, everyone: readonly CrewMember[], cashed
       const due = n * SHARE_CR, paid = Math.min(due, Math.max(0, credits));
       credits -= paid;
       const name = key.split("|")[0];
-      lines.push(`${g.date} ${name} took Cr${paid.toLocaleString()} from the account for ${n} ship share${n === 1 ? "" : "s"} in ${which}${paid < due ? ` (Cr${due.toLocaleString()} due; the account held no more)` : ""}.`);
+      lines.push(`${logDate(g)} ${name} took Cr${paid.toLocaleString()} from the account for ${n} ship share${n === 1 ? "" : "s"} in ${which}${paid < due ? ` (Cr${due.toLocaleString()} due; the account held no more)` : ""}.`);
     }
   }
   if (!changed) return null;
@@ -294,5 +294,5 @@ export function moveFunds(g: GameState, amount: number): GameState | null {
   const cr = Math.round(amount);
   if (!cr || (cr < 0 && -cr > Math.max(0, g.ship.credits))) return null;
   const line = cr > 0 ? `Paid Cr${cr.toLocaleString()} into the ship's account.` : `Took Cr${(-cr).toLocaleString()} out of the ship's account.`;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits + cr, books: booked(g.ship, "bank", cr), log: [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits + cr, books: booked(g.ship, "bank", cr), log: [`${logDate(g)} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
 }

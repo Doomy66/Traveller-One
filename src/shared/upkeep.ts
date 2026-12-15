@@ -16,7 +16,7 @@
  *
  * Rolls are seeded by the game and the period, so reloading changes nothing.
  */
-import { booked } from "./game";
+import { booked, logDate, logged } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { runningSoftware } from "./software";
 import { seededRandom } from "@chargen/engine/dice";
@@ -138,10 +138,10 @@ export function payMaintenance(g: GameState, auto = false): GameState | null {
   const m = maintState(g);
   if (!m.canPay) return null;
   const rooms = SHIP.staterooms, people = livingCrew(g.ship.crewSeed).length;
-  const line = `${g.date} Paid maintenance and life support${auto ? " automatically" : ""}: Cr${m.owed.toLocaleString()}${m.months > 1 ? ` for ${m.months} periods` : ""}`
+  const line = `${logDate(g)} Paid maintenance and life support${auto ? " automatically" : ""}: Cr${m.owed.toLocaleString()}${m.months > 1 ? ` for ${m.months} periods` : ""}`
     + ` (maintenance Cr${(maintenanceCost(g) * m.months).toLocaleString()}; life support Cr${(lifeSupportCost(g) * m.months).toLocaleString()}, for ${rooms} stateroom${rooms === 1 ? "" : "s"} and ${people} crew).`;
   const paid = { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, books: booked(g.ship, "maintenance", -m.owed), maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), maintRolled: m.overhaulLate,
-    log: [...(overhaulWarning(m) ? [`${g.date} ${overhaulWarning(m)}`] : []), line, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+    log: [...(overhaulWarning(m) ? [`${logDate(g)} ${overhaulWarning(m)}`] : []), line, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
   const warn = overhaulWarning(m);
   return warn ? withHud(paid, [warn]) : paid;
 }
@@ -172,7 +172,7 @@ export function overhaul(g: GameState, surcharge = 1): GameState | null {
   // Two weeks in the yard: a task like any other, so the ship stays put and the HUD can fast-forward it.
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost), lastOverhaul: g.date,
     maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), maintRolled: 0 } },
-    { label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${g.date} The annual overhaul at the shipyard is done.` });
+    { label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${logDate(g)} The annual overhaul at the shipyard is done.` });
 }
 
 /** How far ahead of the annual overhaul the captain is told, stopping the clock (overhaulNotice). */
@@ -234,7 +234,7 @@ export function rollPoorMaintenance(g: GameState): GameState | null {
     if (r <= 4) {
       const lost = Math.min(s.fuel, d(1) * 0.1 * SHIP.fuelCapacity);
       s.fuel -= lost;
-      log = [`${g.date} Poor maintenance: a fuel leak lost ${Math.round(lost)} t of fuel.`, ...log];
+      log = [`${logDate(g)} Poor maintenance: a fuel leak lost ${Math.round(lost)} t of fuel.`, ...log];
       continue;
     }
     const kind: FaultKind = r <= 7 ? (d(1) <= 3 ? "mdrive" : "jdrive") : r <= 9 ? "weapon" : "power";
@@ -244,7 +244,7 @@ export function rollPoorMaintenance(g: GameState): GameState | null {
     if (kind === "weapon" && (!SHIP.armed || gone >= SHIP.mounts)) continue;
     s.faults.push({ id: `${g.date}-${k}`, kind, text: FAULT_TEXT[kind], since: g.date });
     if (kind === "power") s.condition = Math.max(0, s.condition - d(1) / SHIP.hullPoints);
-    log = [`${g.date} Poor maintenance broke the ${FAULT_NAME[kind]}.`, ...log];
+    log = [`${logDate(g)} Poor maintenance broke the ${FAULT_NAME[kind]}.`, ...log];
   }
   s = { ...s, maintRolled: toRoll, log: log.slice(0, LOG_CAP) };
   return { ...g, ship: s };
@@ -419,16 +419,16 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   const span = hoursText(hours);
   const text = `${name} is on it: ${span}. The bridge HUD can fast-forward; the outcome goes in the log.`;
   if (effect < 0) {
-    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${c.text}: ${name} spent ${span} on it and could not fix it.` }), text };
+    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${logDate(g)} ${c.text}: ${name} spent ${span} on it and could not fix it.` }), text };
   }
   // The worse the damage, the more parts it takes: Severity past the first counts against the Effect (Core p159).
   const need = sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1));
   const have = sparesFree(g);
   if (need > have + 1e-9) {
-    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${g.date} ${c.text}: ${name} found the fault, but mending it needs ${need} t of spare parts and the ship had only ${Math.floor(have * 10 + 1e-6) / 10} t of spares to use.` }), text };
+    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${logDate(g)} ${c.text}: ${name} found the fault, but mending it needs ${need} t of spare parts and the ship had only ${Math.floor(have * 10 + 1e-6) / 10} t of spares to use.` }), text };
   }
   return { g: addTask(g, { label, hours, hud: true, repairing: faultId, fixFault: faultId, spares: -need,
-    log: `${g.date} ${c.text}: ${name} repaired it in ${span}${need ? `, using ${need} t of spares` : ", a clean job that needed no spares"}.` }), text };
+    log: `${logDate(g)} ${c.text}: ${name} repaired it in ${span}${need ? `, using ${need} t of spares` : ", a clean job that needed no spares"}.` }), text };
 }
 
 /** Hull points lost. */
@@ -483,7 +483,7 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
   // Every roll in the log, with who made them and their DMs; the HUD drops the bracket when it hides the dice.
   const working = team.filter((w) => w.rolls.length).map((w) => `${team.length > 1 ? `${w.r.who?.name}: ` : ""}${dmsText(w.dms)}: ${w.rolls.join(", ")}`).join("; ");
   return { g: addTask(g, { label: "Patching the hull", hours, hud: true, condition: fixed / SHIP.hullPoints, spares: -used,
-    log: `${g.date} ${who} patched ${fixed} of ${lost} hull points in ${hours} h, using ${used ? `${used} t of spares` : "no spares"}${short ? "; the spares ran short" : ""} (a Routine (6+) check an hour a point${team.length > 1 ? `, ${team.length} working side by side` : ""}, ${working}).` }),
+    log: `${logDate(g)} ${who} patched ${fixed} of ${lost} hull points in ${hours} h, using ${used ? `${used} t of spares` : "no spares"}${short ? "; the spares ran short" : ""} (a Routine (6+) check an hour a point${team.length > 1 ? `, ${team.length} working side by side` : ""}, ${working}).` }),
     text: `${who} ${team.length > 1 ? "are" : "is"} patching the hull: ${hours} hour${hours === 1 ? "" : "s"}.` };
 }
 
@@ -501,10 +501,11 @@ export function buySpares(g: GameState, tons: number, free: number, surcharge = 
  */
 function sparesLog(g: GameState, verb: "Bought" | "Sold", tons: number, cr: number): string[] {
   const log = g.ship.log ?? [];
-  const m = log[0]?.match(new RegExp(`^${g.date} ${verb} ([\\d.]+) t of spare parts for Cr([\\d,]+)\\.$`));
+  const date = logDate(g);
+  const m = log[0]?.match(new RegExp(`^${date} ${verb} ([\\d.]+) t of spare parts for Cr([\\d,]+)\\.$`));
   if (!m) return logged(g, `${verb} ${tons} t of spare parts for Cr${cr.toLocaleString()}.`);
   const t = round1(Number(m[1]) + tons), c = Number(m[2]!.replace(/,/g, "")) + cr;
-  return [`${g.date} ${verb} ${t} t of spare parts for Cr${c.toLocaleString()}.`, ...log.slice(1)];
+  return [`${date} ${verb} ${t} t of spare parts for Cr${c.toLocaleString()}.`, ...log.slice(1)];
 }
 
 /** What a starport pays for spare parts sold back: half their price (a house rule, the user's, 29 November 2026). */
@@ -525,9 +526,6 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
-function logged(g: GameState, line: string): string[] {
-  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
-}
 
 /** The chance of making a roll: 2D + dm on target or more (skills.ts), Average (8+) unless said. */
 export const chance = (dm: number, target = 8): number => odds(dm, target);
@@ -563,7 +561,7 @@ export function replaceAtYard(g: GameState, faultId: string, tl: number): GameSt
   if (g.ship.credits < cost) return null;
   return addYardTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost) } },
     { label: `Replacing the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}`, hours: days * 24, fixFault: faultId, repairing: faultId,
-      log: `${g.date} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: Cr${cost.toLocaleString()}, ${days} day${days === 1 ? "" : "s"}.` });
+      log: `${logDate(g)} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: Cr${cost.toLocaleString()}, ${days} day${days === 1 ? "" : "s"}.` });
 }
 
 /** The shipyard's charge for labour, on top of the parts (house rule). */
@@ -591,6 +589,6 @@ export function yardRepair(g: GameState, surcharge = 1, hullOnly = false, yard =
   const what = [q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
   return addYardTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - q.cost, books: booked(g.ship, "yard", -q.cost) } }, {
     label: "Shipyard repairs", hours: q.hours, condition: q.hull / SHIP.hullPoints, fixFaults: q.faults.map((f) => f.id),
-    log: `${g.date} ${yard[0]!.toUpperCase()}${yard.slice(1)} repaired ${what}: Cr${q.cost.toLocaleString()}, ${hoursText(q.hours)}.`,
+    log: `${logDate(g)} ${yard[0]!.toUpperCase()}${yard.slice(1)} repaired ${what}: Cr${q.cost.toLocaleString()}, ${hoursText(q.hours)}.`,
   });
 }

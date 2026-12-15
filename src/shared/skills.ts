@@ -163,7 +163,11 @@ export const nobody = (skill: string): Hand => ({ name: "nobody", skill, level: 
  */
 export const byHand = (a: { dm: number; level: number }, b: { dm: number; level: number }): number => b.dm - a.dm || b.level - a.level;
 
-const EHEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+/** The eHex digits (0-9, then A on for 10 and up, skipping I and O): characteristics, UWPs and tech levels. */
+export const EHEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/** An eHex digit's value; a missing or unknown one counts as 0. */
+export const ehexDigit = (c: string | undefined): number => Math.max(0, EHEX.indexOf((c ?? "0").toUpperCase()));
 /**
  * Out cold: STR or DEX down to 0 from their wounds (Core p78; injury.ts unconscious, kept here so the checks can use it
  * without importing the wounds). They make no checks and sit at no console until brought round (the user's, 14
@@ -171,17 +175,21 @@ const EHEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
  */
 export function outCold(m: { upp: string; wounds?: { STR: number; DEX: number } }): boolean {
   if (!m.wounds) return false;
-  const at = (i: number) => Math.max(0, EHEX.indexOf((m.upp[i] ?? "0").toUpperCase()));
+  const at = (i: number) => ehexDigit(m.upp[i]);
   return at(0) - m.wounds.STR <= 0 || at(1) - m.wounds.DEX <= 0;
 }
+
+/**
+ * Whether a crew member can make checks for the ship: aboard (not away on a prize, marque.ts), alive, conscious and
+ * not refusing duty (crew.ts refusing: a shareholder who can't be paid out).
+ */
+export const canAct = (m: CrewMember): boolean => !m.away && !m.refusing && !m.dead && !outCold(m);
 
 /** The crew member best at a check, each with their best way of making it: on a tie the higher skill, then the first. */
 export function bestHand(crew: readonly CrewMember[], ways: Way | readonly Way[]): Hand {
   const list: readonly Way[] = Array.isArray(ways) ? ways : [ways as Way];
   let best: Hand | null = null;
-  // Anyone refusing duty (crew.ts refusing: a shareholder who can't be paid out) makes no checks for the ship; nor
-  // does anyone dead (crew.ts dead) or out cold.
-  for (const m of crew) if (!m.refusing && !m.dead && !outCold(m)) for (const w of list) { const h = handOf(m, w); if (!best || byHand(best, h) > 0) best = h; }
+  for (const m of crew) if (canAct(m)) for (const w of list) { const h = handOf(m, w); if (!best || byHand(best, h) > 0) best = h; }
   return best ?? nobody(list[0]!.skill);
 }
 

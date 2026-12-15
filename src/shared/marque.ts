@@ -27,7 +27,8 @@
  * - At a class A or B starport of the issuing power, the prize court condemns her (1D days): a tenth of her value new
  *   for the damage she took, and her cargo at what it fetches there. The prize crew come back aboard.
  */
-import { booked } from "./game";
+import { moraleDM } from "./payroll";
+import { booked, logged } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { atStarport } from "./bases";
 import { addDays, addTask, cancelTasks, now, tasksLeft, withHud, type GameState } from "./game";
@@ -85,7 +86,6 @@ const powerName = (id: string) => POWERS.find(([p]) => p === id)?.[1] ?? id;
 /** "the Imperium's", "the Sword Worlds'". */
 export const powers = (id: string) => { const n = powerName(id); return n.endsWith("s") ? `${n}'` : `${n}'s`; };
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const logged = (g: GameState, line: string) => [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
 
 /** Numbers from 0 to 1 for one purpose: the same parts give the same run. */
 function unit(...parts: (string | number)[]) {
@@ -134,17 +134,17 @@ export function marqueHere(g: GameState, w: World): { issuer: string; name: stri
   return { issuer: auth.id, name: auth.name, against: [...against], why };
 }
 
-/** Who asks: the best at Diplomat (SOC or EDU) or Admin (EDU). */
-export function marqueHand(crew: readonly CrewMember[]): { who?: CrewMember; skill: string; dm: number } {
+/** Who asks: the best at Diplomat (SOC or EDU) or Admin (EDU); their DM with the unpaid crew's (payroll.ts moraleDM). */
+export function marqueHand(g: GameState, crew: readonly CrewMember[]): { who?: CrewMember; skill: string; dm: number } {
   const h = bestHand(crew, [{ skill: "Diplomat", stats: ["SOC", "EDU"] }, { skill: "Admin", stats: ["EDU"] }]);
-  return { ...(h.m ? { who: h.m } : {}), skill: h.skill, dm: h.dm };
+  return { ...(h.m ? { who: h.m } : {}), skill: h.skill, dm: h.dm + moraleDM(g) };
 }
 
 /** Ask for a letter of marque here: the fee paid and the check made now, the answer kept for 1D days (marqueAnswer). */
 export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember[]): GameState {
   const h = marqueHere(g, w);
   if (!h || h.why) throw new Error(h?.why ?? `${w.name}'s government grants no letters of marque.`);
-  const d = dice(w.at, g.date, g.hour.toFixed(3), "marque"), hand = marqueHand(crew);
+  const d = dice(w.at, g.date, g.hour.toFixed(3), "marque"), hand = marqueHand(g, crew);
   const a = d(), b = d(), total = a + b + hand.dm, days = spanD(1, unit(w.at, g.date, g.hour.toFixed(3), "marque days"));
   const against = h.against.map(powerName).join(" and ");
   const ok = total >= 8;

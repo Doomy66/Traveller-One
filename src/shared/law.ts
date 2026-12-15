@@ -358,6 +358,8 @@ export interface Attack {
   named: boolean;
   /** The Circumstance DM (p70): -4 nobody harmed, only cargo taken, up to +4 significant casualties. */
   circumstance: number;
+  /** On the law's own ship (a patrol): +2 on the response roll only (house rule; the record and the court weigh what was done). */
+  onLaw?: boolean;
   /** A letter of marque covered it (marque.ts): the Warning says so, for the court; and whose letter it was. */
   marque?: boolean;
   marqueBy?: string;
@@ -416,11 +418,11 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   // The response (pp69-70), with the name as this attack leaves it (the user's pick 24.1b, 15 December 2026: the roll
   // used the name from before, so it didn't match the DM the log had just given).
   const name = nameDM(g);
-  const dice = d6(r) + d6(r), total = dice + portDM(a.port) + a.circumstance + name + law.pri;
+  const onLaw = a.onLaw ? 2 : 0, dice = d6(r) + d6(r), total = dice + portDM(a.port) + a.circumstance + onLaw + name + law.pri;
   law.lastAttack = { at: a.at, date: g.date };
   law.since = g.date;
   if (total < 12) {
-    lines.push(`No response: ${their} authorities let it pass (2D ${dice} + port ${portDM(a.port)} + circumstances ${a.circumstance}${name ? ` + our name ${name}` : ""} + PRI ${law.pri} = ${total}; 12+ provokes one).`);
+    lines.push(`No response: ${their} authorities let it pass (2D ${dice} + port ${portDM(a.port)} + circumstances ${a.circumstance}${onLaw ? ` + the law's own ship ${onLaw}` : ""}${name ? ` + our name ${name}` : ""} + PRI ${law.pri} = ${total}; 12+ provokes one).`);
     return { g: withLaw(g, a.auth, law), lines };
   }
   const act = d6(r) + d6(r) + law.pri;

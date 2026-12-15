@@ -55,6 +55,13 @@ const preload = path.join(__dirname, "preload.cjs");
 
 /** @type {BrowserWindow | null} */ let bridge = null;
 /** @type {BrowserWindow | null} */ let terminal = null;
+/**
+ * The terminal runs the game's rules (encounters, upkeep, arrivals: terminal/main.ts), so closing its window only hides
+ * it: the rules go on while the bridge is watched (the review, 15 December 2026). It closes for good when the game
+ * quits, or when the settings put the terminal over the bridge instead (close-terminal).
+ */
+let quitting = false;
+app.on("before-quit", () => { quitting = true; });
 
 function load(win, page, query = {}) {
   if (DEV_URL) {
@@ -71,18 +78,25 @@ function secondDisplay() {
 }
 
 /** Open the terminal window on a monitor, optionally at a station; on the bridge's own monitor, a window beside it rather than over it all. */
-function openTerminalWindow(display, station) {
+function openTerminalWindow(display, station, hidden = false) {
   const own = display.id === screen.getPrimaryDisplay().id;
-  terminal = makeWindow(display, "terminal.html", "TravellerOne - Terminal", station ? { station } : {}, !own);
-  if (DEV_URL) terminal.webContents.on("console-message", (e) => { const m = String(e.message); if (m.startsWith("[dbg]") || e.level === "error") console.log(`terminal: ${m}`); });
-  terminal.on("closed", () => { terminal = null; });
+  const win = makeWindow(display, "terminal.html", "TravellerOne - Terminal", station ? { station } : {}, !own, !hidden);
+  terminal = win;
+  if (DEV_URL) win.webContents.on("console-message", (e) => { const m = String(e.message); if (m.startsWith("[dbg]") || e.level === "error") console.log(`terminal: ${m}`); });
+  win.on("close", (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
+  // Out of sight, it draws nothing (terminal/main.ts asleep); told again after a reload of its own.
+  const tell = () => { if (!win.isDestroyed()) win.webContents.send("terminal-shown", win.isVisible()); };
+  win.on("show", tell);
+  win.on("hide", tell);
+  win.webContents.on("did-finish-load", tell);
+  win.on("closed", () => { if (terminal === win) terminal = null; });
 }
 
-function makeWindow(display, page, title, query, maximize = true) {
+function makeWindow(display, page, title, query, maximize = true, show = true) {
   const a = display.workArea;
   const width = maximize ? a.width : Math.min(1280, a.width), height = maximize ? a.height : Math.min(820, a.height);
   const win = new BrowserWindow({
-    x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height, title,
+    x: a.x + Math.round((a.width - width) / 2), y: a.y + Math.round((a.height - height) / 2), width, height, title, show,
     backgroundColor: "#000000",
     // The game's icon (public/icon.svg, made into a .ico): the title bar and the taskbar.
     icon: path.join(__dirname, "icon.ico"),
@@ -96,7 +110,8 @@ function makeWindow(display, page, title, query, maximize = true) {
     if (/^https?:\/\//.test(to)) void shell.openExternal(to);
     return { action: "deny" };
   });
-  if (maximize) win.maximize();
+  // Opened hidden (the terminal, its rules running behind the bridge): maximised when first shown.
+  if (maximize) { if (show) win.maximize(); else win.once("show", () => win.maximize()); }
   win.webContents.on("before-input-event", (_e, input) => {
     if (input.type === "keyDown" && input.key === "F11") win.setFullScreen(!win.isFullScreen());
     if (input.type === "keyDown" && input.key === "F12") win.webContents.toggleDevTools();
@@ -114,7 +129,7 @@ app.whenReady().then(() => {
   bridge = makeWindow(screen.getPrimaryDisplay(), "index.html", "TravellerOne - Bridge");
   // The bridge opens the terminal window on a second monitor itself, if the settings want one there.
 
-  bridge.on("closed", () => { bridge = null; terminal?.close(); app.quit(); });
+  bridge.on("closed", () => { bridge = null; quitting = true; terminal?.close(); app.quit(); });
   // TRAVELLER_ONTOP=1 keeps the bridge in front while measuring: a covered window reports a false frame rate.
   if (process.env.TRAVELLER_ONTOP) bridge.setAlwaysOnTop(true);
   // Developing: the bridge's frame-rate reports ("[perf] ...") printed where the dev server runs.
@@ -311,21 +326,22 @@ ipcMain.handle("save-chargen", async (_e, gamePath, files) => {
 
 // Open a station on the second monitor. If the player closed the terminal
 // window, open it again there; with one monitor the bridge shows it instead.
-ipcMain.on("open-terminal", (_e, station, anyScreen) => {
+// `hidden`: opened out of sight, for its rules to run (the bridge at start, the terminal set to its own window on one
+// monitor); shown when a station is chosen.
+ipcMain.on("open-terminal", (_e, station, anyScreen, hidden) => {
   if (terminal) {
     if (station) terminal.webContents.send("station", station);
-    terminal.show();
-    terminal.focus();
+    if (!hidden) { terminal.show(); terminal.focus(); }
     return;
   }
   const second = secondDisplay();
-  if (second) openTerminalWindow(second, station);
-  else if (anyScreen) openTerminalWindow(screen.getPrimaryDisplay(), station);
+  if (second) openTerminalWindow(second, station, !!hidden);
+  else if (anyScreen) openTerminalWindow(screen.getPrimaryDisplay(), station, !!hidden);
   else if (station) bridge?.webContents.send("station", station);
 });
 
-// The settings want the terminal as a pop-up over the bridge: no window.
-ipcMain.on("close-terminal", () => { terminal?.close(); });
+// The settings want the terminal as a pop-up over the bridge: no window (the bridge's pop-up runs the rules now).
+ipcMain.on("close-terminal", () => { terminal?.destroy(); terminal = null; });
 
 // The terminal changed station from its own tabs or keys: turn the bridge view to that console.
 ipcMain.on("station-shown", (_e, station) => {

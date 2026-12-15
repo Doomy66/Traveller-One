@@ -248,12 +248,14 @@ export interface CombatState {
   focus?: string;
   wing?: Pair[];
   target?: string;
-  fallen?: { key: string; ship: CombatShip; outcome: Outcome }[];
+  fallen?: { key: string; ship: CombatShip; outcome: Outcome; kind?: ShipKind }[];
   /**
    * The contact fought (`contact`) is a hijack mission's target (missionplay.ts): boarded there, not here, so what's
    * left aboard goes with her. (Saves from before kept her name: a string, true all the same.)
    */
   hijack?: boolean;
+  /** We fired or launched at them (combat/game.ts firedOn: shots fired, for the law). */
+  fired?: boolean;
   acting: number;
   initiative: Record<Side, number>;
   /** Leadership's Effect, for next round's Initiative. */
@@ -290,6 +292,11 @@ export interface CombatState {
   canJump: boolean;
   /** Game minutes the fight has taken (six a round). */
   minutes: number;
+  /**
+   * The round in hand has had its time counted (endRound), and the next not begun: a fight that ends there (pirates
+   * gone off the scopes, a boarding settled) took no part of another round (game.ts closeCombat; review, 15 December 2026).
+   */
+  roundTimed?: boolean;
   /** A tractor beam (a repulsor bay, High Guard p34): the side holding the other, and with which mount. */
   tractor?: { by: Side; mount: string };
   /** The round a side last used electronic warfare (antiradiation torpedoes home on it). */
@@ -316,9 +323,39 @@ export interface CombatState {
 }
 
 /** A ship of theirs not in focus: everything that is hers alone in the fight (CombatState.focus). */
+/**
+ * A ship of theirs' own kind (foes.ts), temper and standing (lawful: a crime to attack): each ship's, swapped in with
+ * the focus as her other fields are, so a mission target's escort fights as the law and the target as a merchant
+ * (review, 15 December 2026). Absent (a save from before): the fight's, as it was.
+ */
+export interface ShipKind { foe?: FoeId; temper?: import("./foes").Temper; lawful?: boolean }
+
+const kindNow = (s: CombatState): ShipKind => ({ foe: s.foe, temper: s.temper, lawful: s.lawful });
+
+/** Each of their ships, out of the fight, in focus or waiting, with her own kind and, if out of it, how. */
+export function theirShips(s: CombatState): { key: string; ship: CombatShip; kind: ShipKind; outcome?: Outcome }[] {
+  const now = kindNow(s);
+  return [
+    ...(s.fallen ?? []).map((f) => ({ key: f.key, ship: f.ship, kind: f.kind ?? now, outcome: f.outcome })),
+    { key: s.focus ?? "e0", ship: s.ships.pirate, kind: now, ...(s.outcome ? { outcome: s.outcome } : {}) },
+    ...(s.wing ?? []).map((p) => ({ key: p.key, ship: p.ship, kind: p.kind ?? now })),
+  ];
+}
+
+/** Whether every ship of theirs still in the fight is of a kind (a merchant: there is no letting her "go", only calling it off). */
+const allStill = (s: CombatState, foe: FoeId) => [s.foe, ...(s.wing ?? []).map((p) => (p.kind ? p.kind.foe : s.foe))].every((f) => f === foe);
+
+/** Whose terms we give ourselves up on: a ship of the law still in the fight (it arrests the crew), else the one in focus. */
+function captorKey(s: CombatState): string {
+  if (foeOf(s.foe).take.arrest) return s.focus ?? "e0";
+  return (s.wing ?? []).find((p) => foeOf(p.kind ? p.kind.foe : s.foe).take.arrest)?.key ?? s.focus ?? "e0";
+}
+
 export interface Pair {
   key: string;
   ship: CombatShip;
+  /** Her own kind (ShipKind). */
+  kind?: ShipKind;
   range: Band;
   bank: number;
   moved: number;
@@ -399,7 +436,7 @@ function pairOf(s: CombatState): Pair {
     key: s.focus ?? "e0", ship: s.ships.pirate, range: s.range, bank: s.bank, moved: s.moved, initiative: s.initiative.pirate, rally: s.rally.pirate,
     turn: s.turns.pirate, locks: { ...s.locks }, overload: s.overload.pirate, fleeing: s.fleeing, unchased: s.unchased, docked: s.docked, boarding: s.boarding, repairs,
     ...(s.dogfight ? { dogfight: s.dogfight } : {}), ...(s.tractor ? { tractor: s.tractor } : {}), ...(s.bearing !== undefined ? { bearing: s.bearing } : {}),
-    ...(s.stale ? { stale: s.stale } : {}),
+    ...(s.stale ? { stale: s.stale } : {}), kind: kindNow(s),
   };
 }
 
@@ -417,6 +454,11 @@ function applyPair(s: CombatState, p: Pair): void {
   if (p.tractor) s.tractor = p.tractor; else delete s.tractor;
   if (p.bearing !== undefined) s.bearing = p.bearing; else delete s.bearing;
   if (p.stale) s.stale = p.stale; else delete s.stale;
+  if (p.kind) {
+    if (p.kind.foe) s.foe = p.kind.foe; else delete s.foe;
+    if (p.kind.temper) s.temper = p.kind.temper; else delete s.temper;
+    if (p.kind.lawful !== undefined) s.lawful = p.kind.lawful; else delete s.lawful;
+  }
 }
 
 /** Whether a ship of theirs (by key) is still in the fight. */
@@ -439,7 +481,7 @@ export function focusOn(s: CombatState, key: string): void {
 function dropFocused(s: CombatState): boolean {
   if (!s.wing?.length || !s.outcome) return false;
   const gone = s.focus ?? "e0";
-  (s.fallen ??= []).push({ key: gone, ship: s.ships.pirate, outcome: s.outcome });
+  (s.fallen ??= []).push({ key: gone, ship: s.ships.pirate, outcome: s.outcome, kind: kindNow(s) });
   // Missiles to and from her are lost with her (house rule: nobody is guiding them).
   s.salvos = s.salvos.filter((v) => (v.foe ?? gone) !== gone);
   const next = s.wing.shift()!;
@@ -843,10 +885,10 @@ export function actions(s: CombatState): Action[] {
   // They're running: we can stop chasing (a chase at equal Thrust goes on for ever otherwise).
   // Worded for who came after whom: pirates who came for us and now break off aren't being chased (playtest: "Stop the
   // chase: they get away" read as if we'd been the chasers).
-  if (anyFleeing(s) && !(s.by === "player" && s.foe === "merchant")) out.push({ id: "letgo", label: s.wing?.length ? "Let those running go" : "Let them go",
+  if (anyFleeing(s) && !(s.by === "player" && allStill(s, "merchant"))) out.push({ id: "letgo", label: s.wing?.length ? "Let those running go" : "Let them go",
     detail: s.by === "player" ? "Stop the chase: they get away" : "They're breaking off: no pursuit, and the fight ends here", group: "always" });
-  if (s.by === "player" && s.foe === "merchant") out.push({ id: "calloff", label: "Break off the attack", detail: `Let the ${s.ships.pirate.name} go`, group: "always" });
-  else if (!s.surrendered) out.push({ id: "surrender", label: "Surrender", detail: foeOf(s.foe).take.arrest ? "Cut the drive: they board and arrest the crew" : "Heave to: they board and take what they want", group: "always" });
+  if (s.by === "player" && allStill(s, "merchant")) out.push({ id: "calloff", label: "Break off the attack", detail: `Let the ${s.ships.pirate.name} go`, group: "always" });
+  else if (!s.surrendered) out.push({ id: "surrender", label: "Surrender", detail: theirShips(s).some((x) => x.key === captorKey(s) && foeOf(x.kind.foe).take.arrest) ? "Cut the drive: they board and arrest the crew" : "Heave to: they board and take what they want", group: "always" });
   return out;
 }
 
@@ -893,6 +935,8 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
       beginRound(s);
       return run(s, pirates);
     case "surrender":
+      // To the law, if a ship of the law is in the fight: it boards and arrests the crew (applyOutcome, on its terms).
+      focusOn(s, captorKey(s));
       s.surrendered = true;
       say(s, "player", "We signal our surrender and cut the drive.", undefined, "end");
       s.outcome = "surrendered";
@@ -1043,6 +1087,7 @@ function finishPart(s: CombatState): void {
 }
 
 function beginRound(s: CombatState): void {
+  delete s.roundTimed;
   s.round++;
   if (s.round === 1) rollInitiative(s);
   else orderBy(s);
@@ -1173,6 +1218,7 @@ function endRound(s: CombatState): void {
   // Six minutes a round, or six seconds in a dogfight (Core p174).
   const length = s.dogfight?.on ? 0.1 : 6;
   s.minutes = Math.round((s.minutes + length) * 10) / 10;
+  s.roundTimed = true;
   sideTick(s, "player", length);
   // Missiles in flight are minutes away: a six-second round doesn't bring them nearer. Every five rounds of flight
   // a missile salvo thins to half (High Guard p37); torpedoes and long range missiles don't.
@@ -1332,6 +1378,7 @@ export interface Reaction { how: "none" | "evade" | "sand" | "pd" | "repulse" | 
 /** Declare an attack by a mount: the target reacts (the player is asked; the pirates decide), then it is rolled. */
 function attack(s: CombatState, side: Side, m: Mount, group: number, called: Location | null, pirates: PirateMind): void {
   s.turns[side].used.push(m.id);
+  if (side === "player") s.fired = true;
   if (m.shots !== undefined) m.shots = Math.max(0, m.shots - 1);
   const p: Pending = { from: side, mount: m.id, group, called };
   // The player reacts first (actions() offers the choices); caught unawares, nobody reacts in the first round.
@@ -1491,6 +1538,7 @@ export const warheadIn = (m: Mount): Warhead => warheadOf(m.warhead ?? (m.groups
  */
 function launch(s: CombatState, side: Side, m: Mount, pirates: PirateMind, at?: string): void {
   s.turns[side].used.push(m.id);
+  if (side === "player") s.fired = true;
   const sh = s.ships[side], n = Math.min(m.missiles, m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0));
   const w = warheadIn(m), what = w.torpedo ? "torpedo" : "missile", plural = (k: number) => `${k} ${w.key === "standard" || w.key === "t:standard" ? "" : `${w.label.replace(/ (Missile|Torpedo)$/, "").toLowerCase()} `}${what}${k === 1 ? "" : w.torpedo ? "es" : "s"}`;
   m.missiles -= n;

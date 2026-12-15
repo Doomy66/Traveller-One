@@ -18,7 +18,7 @@
  *   Trader's route numbers as the referee's DM; they are delivered and paid
  *   for automatically on arrival at the destination's starport.
  */
-import { booked } from "../game";
+import { booked, logDate, logged } from "../game";
 import { LOG_CAP } from "../logarchive";
 import { atStarport } from "../bases";
 import { bodiesFor } from "../bases";
@@ -79,13 +79,6 @@ export const THREE_D: number[] = (() => {
   for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) for (let c = 1; c <= 6; c++) f[a + b + c]!++;
   return f;
 })();
-
-/** The average % of base price a 3D roll plus a DM gives on a price table. */
-export function expectedPct(table: readonly number[], dm: number): number {
-  let sum = 0;
-  for (let t = 3; t <= 18; t++) sum += THREE_D[t]! * pctFor(table, t + dm);
-  return sum / 216;
-}
 
 /** The 3D total at a percentile (0 to 1): the lowest total that many of the rolls come to or under. 25%: 8, 75%: 13. */
 export function threeDAt(q: number): number {
@@ -722,9 +715,6 @@ export function setLocalBroker(g: GameState, w: World, on: boolean, port = w.at)
   return { ...g, ship: { ...g.ship, market } };
 }
 
-function logged(g: GameState, line: string): string[] {
-  return [`${g.date} ${line}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP);
-}
 
 // ---- Freight and mail ------------------------------------------------------------
 
@@ -1012,7 +1002,7 @@ export function trafficControl(g: GameState, u: Universe): { log: string; hold: 
   if (!here || !"ABCD".includes(here.uwp.charAt(0).toUpperCase())) return null;
   const t = trafficOf(u, here);
   const d = dice(g.at, g.date, g.hour.toFixed(3), "traffic control");
-  // A naval base's DM+1 is rolled at the base's own station, not here (bases.ts, contraband.ts navalInspection).
+  // A naval base's DM+1 is rolled at the base's own station, not here (bases.ts, contraband.ts navalTrafficControl).
   const tc = d.roll(2) + (t.arrivals >= 50 ? 2 : t.arrivals >= 20 ? 1 : 0) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0);
   if (tc <= 8) return { log: `${here.name} traffic control cleared us straight in.`, hold: 0, customs: false };
   if (tc <= 10) {
@@ -1080,7 +1070,7 @@ export function berth(g: GameState, u: Universe): GameState | null {
   if (b0?.left) {
     if (b0.at === g.at && (b0.port ?? name) === name && dayOf(g.date) < dayOf(b0.until)) {
       const { left: _l, ...stay } = b0;
-      return { ...g, ship: { ...g.ship, berth: { ...stay, port: name }, log: [`${g.date} Berthing at ${name}: paid until ${b0.until}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+      return { ...g, ship: { ...g.ship, berth: { ...stay, port: name }, log: [`${logDate(g)} Berthing at ${name}: paid until ${b0.until}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
     }
   }
   const b = b0?.left ? undefined : b0;
@@ -1089,7 +1079,7 @@ export function berth(g: GameState, u: Universe): GameState | null {
   const weeks = again ? Math.floor((dayOf(g.date) - dayOf(b.until)) / 7) + 1 : 1;
   const cost = berthRate(g.at, name, cls) * weeks;
   const span = weeks === 1 ? "week" : `${weeks} weeks`;
-  let log = cost ? [`${g.date} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) : g.ship.log;
+  let log = cost ? [`${logDate(g)} Berthing at ${name} (class ${cls}), ${again ? "another" : "a"} ${span}: Cr${cost.toLocaleString()}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) : g.ship.log;
   let next: GameState = { ...g, ship: { ...g.ship, berth: { at: g.at, port: name, until: again ? addDays(b.until, weeks * 7) : addDays(g.date, 7) }, credits: g.ship.credits - cost, books: booked(g.ship, "berthing", -cost), log } };
   // A Black-listed ship arriving at a strict port (a Red Zone, or Law Level 9+): on 8+ the
   // authorities hold it for 1D days, unless the fine is paid (house rule).
@@ -1097,7 +1087,7 @@ export function berth(g: GameState, u: Universe): GameState | null {
     const d = dice(g.at, g.date, "inspect");
     if (d.roll(2) >= 8) {
       const days = spanD(1, d.random), fine = d.roll(1) * 5_000;
-      log = [`${g.date} The port authority at ${name} has the ship on its black list: held for ${hoursText(days * 24)}, or a fine of Cr${fine.toLocaleString()}.`, ...(log ?? [])].slice(0, LOG_CAP);
+      log = [`${logDate(g)} The port authority at ${name} has the ship on its black list: held for ${hoursText(days * 24)}, or a fine of Cr${fine.toLocaleString()}.`, ...(log ?? [])].slice(0, LOG_CAP);
       next = addTask({ ...next, ship: { ...next.ship, held: { at: g.at, fine }, log } }, { label: HELD, hours: days * 24 });
     }
   }
@@ -1121,11 +1111,11 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
       if (p.passage === "low") {
         const d = dice(p.id, "revive");
         // Each passenger's END (2D, as anyone's: Core p13) gives its DM; then the Medic's check.
-        const died = Array.from({ length: p.count }, () => { const end = characteristicDM(d.roll(2)); return !revive(crew, d.roll(2), end, SHIP.tl); }).filter(Boolean).length;
+        const died = Array.from({ length: p.count }, () => { const end = characteristicDM(d.roll(2)); return !revive(crew, d.roll(2), end, SHIP.tl, moraleDM(g0)); }).filter(Boolean).length;
         lost.set(p.id, died);
-        log = [`${g0.date} ${p.count} low passenger${p.count === 1 ? "" : "s"} revived at ${here.name}${died ? `: ${died} did not survive` : ", all alive"}.`, ...log];
+        log = [`${logDate(g0)} ${p.count} low passenger${p.count === 1 ? "" : "s"} revived at ${here.name}${died ? `: ${died} did not survive` : ", all alive"}.`, ...log];
       } else {
-        log = [`${g0.date} ${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} disembarked at ${here.name}.`, ...log];
+        log = [`${logDate(g0)} ${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"} disembarked at ${here.name}.`, ...log];
       }
     }
     // The revivals rest on the Medic aboard: on the bridge HUD with the rest of the arrival.
@@ -1146,7 +1136,7 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
     credits += fee;
     if (l.kind === "mail") mailIn += fee;
     const what = l.kind === "mail" ? `${l.containers} mail container${l.containers === 1 ? "" : "s"}` : `${l.tons} t of freight`;
-    log = [`${g.date} Delivered ${what} at ${here.name}: Cr${fee.toLocaleString()}${late ? " (late)" : ""}.`, ...log].slice(0, LOG_CAP);
+    log = [`${logDate(g)} Delivered ${what} at ${here.name}: Cr${fee.toLocaleString()}${late ? " (late)" : ""}.`, ...log].slice(0, LOG_CAP);
   }
   return { ...g, ship: { ...g.ship, credits, books: booked({ ...g.ship, books: booked(g.ship, "mail", mailIn) }, "freight", credits - g.ship.credits - mailIn), log, hold: g.ship.hold.filter((l) => !due.includes(l)) } };
 }

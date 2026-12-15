@@ -24,7 +24,7 @@
  * still owed of its loan (not the interest to come; the pooled ship shares
  * move to the new ship, so they no longer count against the old loan); anything over goes to the account, anything
  * short has to come from it. The new ship comes with a fresh mortgage on its
- * price (mortgage.ts), and its quirks go with it (quirkEffects).
+ * price (mortgage.ts), and its quirks go with it (upkeep.ts maintenance, market.ts quirkDM).
  */
 import { booked } from "./game";
 import { LOG_CAP } from "./logarchive";
@@ -36,7 +36,7 @@ import { addDays, loanParked, type GameState } from "./game";
 import type { World } from "./universe";
 import { mortgageState, MORTGAGE_DAYS, PAYMENT_SHARE, SHARE_CR } from "./mortgage";
 import { crewPooledShares } from "./funds";
-import { FAULT_TEXT, overhauling, type Fault, type FaultKind } from "./upkeep";
+import { FAULT_TEXT, PERIOD_DAYS, overhauling, type Fault, type FaultKind } from "./upkeep";
 import { periodOf, cargoTons } from "./trade/market";
 import { shipName } from "./traffic";
 import { shipyardLacking } from "./ports";
@@ -259,16 +259,6 @@ export function tradeIn(g: GameState): { value: number; owed: number; net: numbe
   return { value, owed, net: value - owed, shares: carried ? crew : 0, sharesCr: carried };
 }
 
-/** The quirks' effects the game applies: maintenance cost and repair DM, Broker DM. */
-export function quirkEffects(g: GameState): { maintenance: number; repairDM: number; brokerDM: number } {
-  const q = g.ship.quirks ?? [];
-  return {
-    maintenance: (q.includes("wellMaintained") ? 0.5 : 1) * (q.includes("doubleMaint") ? 2 : 1),
-    repairDM: q.includes("repairs") ? -1 : 0,
-    brokerDM: q.includes("blacklisted") ? -1 : 0,
-  };
-}
-
 /**
  * Buy a ship: the old one traded in, the new one's mortgage begun, its hull,
  * faults and quirks as listed. Throws, saying why, if the account can't
@@ -289,7 +279,8 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   // The additional shares (Settings) were the old ship's: the new one starts without any.
   // Ships laid up (fleet.ts) stay: paid off (secondLoan), so the new ship's mortgage is the only one.
   const next: GameState = { ...g, ship: { ...ship, ...(ship.laidUp ? { laidUp: ship.laidUp.map(({ loan: _l, ...p }) => p) } : {}), extraShares: undefined, refitValue: undefined, credits, books: booked(g.ship, "ships", t.net), price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),
-    condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date,
+    // Her upkeep starts from today, as a second ship's does (fleet.ts buySecondShip): the old ship's periods owed went with her.
+    condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date, maintDue: addDays(g.date, PERIOD_DAYS), maintRolled: 0,
     hold: ship.hold.map((x) => (x.kind === "goods" && x.hidden ? (({ hidden: _h, ...rest }) => rest)(x) : x)),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
     log: [`${g.date} Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };

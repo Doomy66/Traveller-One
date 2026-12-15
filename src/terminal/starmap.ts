@@ -15,7 +15,6 @@ import { allLanes } from "../shared/lanes";
 import { politiesOf } from "./polities";
 import { basesAt, BASE_MARK } from "../shared/bases";
 export { plotCourse, plotFuelledCourse, type FuelPlan };
-import { subsectorLetter } from "@planethex/location";
 
 export interface StarMapOptions {
   jump: number;
@@ -698,9 +697,4 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
       dirty = true;
     },
   };
-}
-
-/** The subsector a world is in, by letter. */
-export function letterOf(w: World): string {
-  return subsectorLetter(w.hex);
 }

@@ -7,6 +7,8 @@
  * at Population 9+, DM-1 at Population 6 or less. The same world always gets the same answer.
  */
 
+import { EHEX } from "./skills";
+
 export interface Starport {
   cls: string;
   quality: string;
@@ -28,7 +30,7 @@ const TABLE: Record<string, Omit<Starport, "cls" | "highport">> = {
 const HIGHPORT_ON: Record<string, number> = { A: 6, B: 8, C: 10, D: 12 };
 
 /** A UWP's digit (0-9, then A on for 10 and up: eHex), or -1 if it isn't one. */
-const ehex = (c: string | undefined) => (c === undefined ? -1 : "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ".indexOf(c.toUpperCase()));
+const ehex = (c: string | undefined) => (c === undefined ? -1 : EHEX.indexOf(c.toUpperCase()));
 
 /** The highport roll's DMs (Core p257): the world's tech level and population, from its UWP ("A788899-C"). */
 function highportDM(uwp: string): number {

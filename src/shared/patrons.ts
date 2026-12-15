@@ -28,8 +28,7 @@
  *   a world (a Detailed Scan), or finding a corsair base they suspect. Its jobs are taken and reported at the base,
  *   never a trap; one let down (late, or the cargo lost) closes that power's naval bases to the ship for 84 days.
  */
-import { booked } from "./game";
-import { LOG_CAP } from "./logarchive";
+import { booked, loggedInOrder } from "./game";
 import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "./universe";
 import { addDays, type GameState, type Lot } from "./game";
 import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
@@ -41,7 +40,7 @@ import { authorityOf, lawNow, POWERS } from "./law";
 import { hasNavalBase, bodiesFor, stationHere, type Station } from "./bases";
 import { SHIP } from "./ship";
 import { fuelPlanFor, jobDays, jumpsFrom } from "./route";
-import { bestHand, chance, type Hand } from "./skills";
+import { bestHand, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
 import type { Regular } from "./missionplay";
 import { newMission, corsairMission, officialOf, targetAt, hourNow, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
@@ -200,8 +199,6 @@ export function workTries(g: GameState, w: World): number {
 export function workDM(g: GameState, w: World, crew: readonly CrewMember[]): number {
   return workHand(crew).dm - workTries(g, w);
 }
-
-export const workChance = (g: GameState, w: World, crew: readonly CrewMember[]) => chance(workDM(g, w, crew), WORK_TARGET);
 
 /** "the Imperium", or the authority id for another power. */
 const authorityName = (id: string) => POWERS.find(([q]) => q === id)?.[1] ?? id;
@@ -538,9 +535,6 @@ function withPatrons(g: GameState, list: Patron[]): GameState {
   return { ...g, ship: { ...g.ship, patrons: list } };
 }
 
-function logged(g: GameState, ...lines: string[]): string[] {
-  return [...lines.map((l) => `${g.date} ${l}`).reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP);
-}
 
 /** The patron a job is for. */
 export function patronOf(g: GameState, id: string): Patron | undefined {
@@ -559,7 +553,7 @@ export function lostJobs(g: GameState): GameState | null {
   let navyBar = g.ship.navyBar;
   for (const p of lost) navyBar = barred({ ...g, ship: { ...g.ship, navyBar } }, p);
   return { ...g, ship: { ...g.ship, ...(navyBar ? { navyBar } : {}), patrons: (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: "lost" as const, until: addDays(g.date, CONTACT_DAYS) } : p)),
-    log: logged(g, ...lost.map((p) => `The job for ${p.who} is lost: ${p.mission.kind === "person" ? "the passenger is no longer aboard" : "the cargo is no longer aboard"}.`)) } };
+    log: loggedInOrder(g, ...lost.map((p) => `The job for ${p.who} is lost: ${p.mission.kind === "person" ? "the passenger is no longer aboard" : "the cargo is no longer aboard"}.`)) } };
 }
 
 /** Why a job can't be taken now, or null. */
@@ -588,7 +582,7 @@ export function takeJob(g: GameState, id: string): GameState {
     ship = { ...ship, passengers: [...(ship.passengers ?? []), { id: `${p.id}|pax`, passage: "high", count: 1, from: g.at, to: m.to, fare: 0, boarded: g.date, mission: p.id }] };
   }
   const list = (ship.patrons ?? []).map((x) => (x.id === id ? { ...x, taken: g.date, due } : x));
-  return { ...g, ship: { ...ship, patrons: list, log: logged(g, `Took a job from ${p.who} (${p.title}): ${missionText(p)}.`) } };
+  return { ...g, ship: { ...ship, patrons: list, log: loggedInOrder(g, `Took a job from ${p.who} (${p.title}): ${missionText(p)}.`) } };
 }
 
 /** Turn the job down: the patron goes. */
@@ -657,7 +651,7 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
     navyBar = barred({ ...g, ship: { ...g.ship, navyBar } }, p);
     lines.push(`Naval Intelligence won't forget it: the naval bases of ${authorityName(p.navy)} are closed to us until ${addDays(g.date, NAVY_BAR_DAYS)}.`);
   }
-  return { g: { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "missions", credits - g.ship.credits), hold, passengers, patrons, ...(navyBar ? { navyBar } : {}), ...(regulars ? { regulars } : {}), log: logged(g, ...lines) } }, lines };
+  return { g: { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "missions", credits - g.ship.credits), hold, passengers, patrons, ...(navyBar ? { navyBar } : {}), ...(regulars ? { regulars } : {}), log: loggedInOrder(g, ...lines) } }, lines };
 }
 
 /**
@@ -696,5 +690,5 @@ export function springTrap(g: GameState): { g: GameState; cause: string; seed: n
   for (const c of p.id) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
   // Whoever set us up is no regular of ours (playtest: a setup patron stayed one).
   const regulars = dropRegular(g.ship.regulars, p);
-  return { g: { ...g, ship: { ...g.ship, hold, passengers, patrons, regulars, log: logged(g, line) } }, cause: `An ambush: ${p.who}'s job was a trap`, seed: seed % 100_000 };
+  return { g: { ...g, ship: { ...g.ship, hold, passengers, patrons, regulars, log: loggedInOrder(g, line) } }, cause: `An ambush: ${p.who}'s job was a trap`, seed: seed % 100_000 };
 }

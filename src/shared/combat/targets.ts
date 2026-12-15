@@ -220,5 +220,24 @@ export const MERCHANT: PirateMind = {
   },
 };
 
-/** The mind for a fight: a merchant's, or the pirates' (pirates, hostiles and patrols, each with their temper). */
-export const mindOf = (s: CombatState): PirateMind => (s.foe === "merchant" ? MERCHANT : PIRATES);
+/** The mind of the ship of theirs in focus: a merchant's, or the pirates' (pirates, hostiles and patrols, each with their temper). */
+const mindNow = (s: CombatState): PirateMind => (s.foe === "merchant" ? MERCHANT : PIRATES);
+
+/**
+ * The mind for a fight: each of their ships by her own kind (engine.ts ShipKind), as she comes into focus, so a
+ * mission target runs as a merchant while her escort fights as the law. A ship with no answer to a demand refuses it.
+ */
+const ENEMY: PirateMind = {
+  manoeuvre: (s) => mindNow(s).manoeuvre(s),
+  attack: (s) => mindNow(s).attack(s),
+  actions: (s) => mindNow(s).actions(s),
+  react: (s, p) => mindNow(s).react(s, p),
+  review: (s) => mindNow(s).review(s),
+  answer: (s) => {
+    const m = mindNow(s);
+    if (m.answer) return m.answer(s);
+    helpers.say(s, "pirate", FOES[s.foe ?? "pirates"].refuse ?? "They refuse.", undefined, "move");
+    return false;
+  },
+};
+export const mindOf = (_s?: CombatState): PirateMind => ENEMY;

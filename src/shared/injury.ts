@@ -13,11 +13,10 @@
  * of them clinging on instead (the user's wish: deaths, but not the whole crew).
  */
 import type { CrewMember } from "./crew";
-import { bestHand, handDMs, handOf, skillCheck, checkText } from "./skills";
+import { bestHand, ehexDigit, handDMs, handOf, skillCheck, checkText } from "./skills";
 
 export type Phys = "STR" | "DEX" | "END";
 const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
-const EHEX = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
 /** A characteristic's DM (Core p8). */
 export function charDM(v: number): number {
@@ -26,7 +25,7 @@ export function charDM(v: number): number {
 
 /** STR, DEX and END as the UPP has them, unhurt. */
 export function physOf(m: CrewMember): Record<Phys, number> {
-  const at = (i: number) => Math.max(0, EHEX.indexOf((m.upp[i] ?? "0").toUpperCase()));
+  const at = (i: number) => ehexDigit(m.upp[i]);
   return { STR: at(0), DEX: at(1), END: at(2) };
 }
 
@@ -131,9 +130,10 @@ const FIRST_AID_ROUNDS = 10;
  * down. It treats this injury only: no more points back than the patient took in it (older wounds are for healing,
  * below). The book gives the minute after the injury; a fight's six-minute rounds leave no such moment, so the minute
  * is the one after it ends (house rule).
- * `hits` are the injuries (several to one person are added up); `roll(n)` gives nD.
+ * `hits` are the injuries (several to one person are added up); `roll(n)` gives nD; `morale` the crew's DM for pay owed
+ * (payroll.ts moraleDM).
  */
-export function firstAid(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, roll: (n: number) => number): { crew: CrewMember[]; lines: string[] } {
+export function firstAid(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, roll: (n: number) => number, morale = 0): { crew: CrewMember[]; lines: string[] } {
   let out = [...crew];
   const lines: string[] = [];
   const taken = new Map<string, number>();
@@ -163,7 +163,7 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly { name: str
     medic.free = start + took;
     const i = out.findIndex((m) => m.name === p.name), m = out[i]!;
     const h = handOf(out.find((x) => x.name === medic.name)!, way);
-    const c = skillCheck(`First aid for ${p.name} by ${medic.name === p.name ? "themself" : medic.name}`, roll(2), 8, handDMs(h));
+    const c = skillCheck(`First aid for ${p.name} by ${medic.name === p.name ? "themself" : medic.name}`, roll(2), 8, [...handDMs(h), ...(morale ? [{ label: "crew unpaid", dm: morale }] : [])]);
     if (!c.success) {
       lines.push(`${checkText(c)}: no good.`);
       p.from = medic.free;
@@ -281,9 +281,10 @@ export function careFor(port: string | null, medicalBays: number, crew: readonly
  * (Core p82). A starport's (as careFor: Medic 3 at A and B, 1 at C and D, EDU taken as +0), or aboard, the medical
  * bay and the best Medic conscious and on duty, with the bay's DM+1 (High Guard p62).
  */
-export function surgeonFor(port: string | null, medicalBays: number, crew: readonly CrewMember[]): number | null {
+export function surgeonFor(port: string | null, medicalBays: number, crew: readonly CrewMember[], morale = 0): number | null {
   if (port === "A" || port === "B") return 3;
   if (port === "C" || port === "D") return 1;
+  // Aboard, the ship's own medic: unpaid, the crew's morale DM (payroll.ts moraleDM) too.
   const h = bestHand(crew.filter((m) => !unconscious(m)), { skill: "Medic", stats: ["EDU"] });
-  return medicalBays > 0 && h.m && h.level >= 0 ? h.dm + BAY_DM : null;
+  return medicalBays > 0 && h.m && h.level >= 0 ? h.dm + BAY_DM + morale : null;
 }

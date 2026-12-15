@@ -186,18 +186,13 @@ export function berthsOf(g: GameState, crew: readonly CrewMember[]): Berths {
  * own low berths.)
  */
 export const REVIVE_TARGET = 6;
-export function reviveDMs(crew: readonly CrewMember[], endDM: number, shipTL: number): DM[] {
-  return [...handDMs(bestHand(crew, { skill: "Medic", stats: ["INT"] })), { label: "the passenger's END", dm: endDM }, ...(shipTL >= 12 ? [{ label: "TL12+ ship", dm: 1 }] : [])];
+export function reviveDMs(crew: readonly CrewMember[], endDM: number, shipTL: number, morale = 0): DM[] {
+  return [...handDMs(bestHand(crew, { skill: "Medic", stats: ["INT"] })), { label: "the passenger's END", dm: endDM }, ...(shipTL >= 12 ? [{ label: "TL12+ ship", dm: 1 }] : []), ...(morale ? [{ label: "crew unpaid", dm: morale }] : [])];
 }
-export function revive(crew: readonly CrewMember[], roll2d: number, endDM: number, shipTL: number): boolean {
-  return skillCheck("Medic: revive", roll2d, REVIVE_TARGET, reviveDMs(crew, endDM, shipTL)).success;
+export function revive(crew: readonly CrewMember[], roll2d: number, endDM: number, shipTL: number, morale = 0): boolean {
+  return skillCheck("Medic: revive", roll2d, REVIVE_TARGET, reviveDMs(crew, endDM, shipTL, morale)).success;
 }
 /** The chance a low passenger of average END (DM+0) survives revival. */
-export const reviveChance = (crew: readonly CrewMember[], shipTL: number) => chance(reviveDMs(crew, 0, shipTL).reduce((t, d) => t + d.dm, 0), REVIVE_TARGET);
-
-/** Short words for a group: "3 high", "1 low". */
-export function groupText(p: Passenger): string {
-  return `${p.count} ${p.passage}`;
-}
+export const reviveChance = (crew: readonly CrewMember[], shipTL: number, morale = 0) => chance(reviveDMs(crew, 0, shipTL, morale).reduce((t, d) => t + d.dm, 0), REVIVE_TARGET);
 
 export type { World };

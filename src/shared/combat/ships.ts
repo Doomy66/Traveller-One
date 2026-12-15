@@ -570,7 +570,7 @@ function rosterOf(all: readonly CrewMember[], standing: readonly CrewMember[]): 
 
 /** The player's ship for a fight: its design, with the damage it already carries (hull lost, faults). */
 export function playerShip(designText: string, name: string, crew: readonly CrewMember[],
-  wear: { hullLost: number; faults: readonly (string | { kind: string; mount?: string; destroyed?: boolean })[]; software?: Partial<Record<string, number>> }): CombatShip {
+  wear: { hullLost: number; faults: readonly (string | { kind: string; mount?: string; destroyed?: boolean; severity?: number })[]; software?: Partial<Record<string, number>> }): CombatShip {
   const design = parse(designText)!;
   const base = shipOfDesign(design, name, false);
   // Anyone already out cold from old wounds takes no duty; they are still aboard, and can be hurt again.
@@ -611,10 +611,12 @@ export function playerShip(designText: string, name: string, crew: readonly Crew
   if (drive) ship.crits.mdrive = drive >= ship.thrust ? 5 : drive + 1;
   const jd = faults.find((f) => f.kind === "jdrive");
   if (jd) ship.crits.jdrive = jd.destroyed ? 3 : 2;
-  if (faults.some((f) => f.kind === "power")) ship.crits.power = 1;
+  // The plant and turrets at the Severity their faults keep (docs/design.md: "faults keep their Severity").
+  const plant = Math.max(0, ...faults.filter((f) => f.kind === "power").map((f) => ("severity" in f ? f.severity : undefined) ?? 1));
+  if (plant) ship.crits.power = plant;
   for (const f of faults.filter((x) => x.kind === "weapon")) {
     const m = ship.mounts.find((x) => x.label === f.mount) ?? ship.mounts.find((x) => x.state === "ok");
-    if (m) m.state = f.destroyed ? "destroyed" : "damaged";
+    if (m) m.state = f.destroyed ? "destroyed" : (("severity" in f ? f.severity : undefined) ?? 1) >= 2 ? "disabled" : "damaged";
   }
   ship.atStart = { crits: { ...ship.crits }, mounts: Object.fromEntries(ship.mounts.map((m) => [m.label, m.state])) };
   const lines = sheet(design).lines;

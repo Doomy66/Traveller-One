@@ -237,9 +237,12 @@ export function portPriceDM(w: World, period: number, d66: number, common: boole
   return dm;
 }
 
+/** The tons a buy must be over for a trade nexus's bulk DM. */
+export const NEXUS_BULK_TONS = 100;
+
 /** A trade nexus: DM+2 on the Purchase roll for a buy of over 100 tons. */
 export function nexusBulkDM(w: World, tons: number, port = w.at): number {
-  return port === w.at && tons > 100 && portFeature(w)?.nexus ? 2 : 0;
+  return port === w.at && tons > NEXUS_BULK_TONS && portFeature(w)?.nexus ? 2 : 0;
 }
 
 /** An independent freeport's DM-1D3 to finding freight to a world, rolled for the route and the period. */

@@ -347,14 +347,16 @@ export interface Trip {
   berthHold?: number;
   customs?: boolean;
   /**
-   * The law on arrival at a starport (trade/contraband.ts arrivalLaw), rolled on setting off: lines for
-   * the log, hours of a police search (a task on arrival), and a court case if contraband was found.
-   */
-  /**
-   * The law on arrival (contraband.ts): `log` at once; `after`, `court` and `seize` (what a search found) when the
+   * The law on arrival, from a save made on a trip set off before it was rolled on arrival (lawDue): `log` at once; `after`, `court` and `seize` (what a search found) when the
    * search or customs inspection that follows is over (game.ts settled), not before.
    */
   law?: { log: string[]; after?: string[]; searchHours?: number; court?: import("./game").Court; seize?: (string | number)[] };
+  /**
+   * Bound for a starport (true) or a naval base's station (its name): the law there is rolled once she is in
+   * (contraband.ts lawArrives), not as she sets off, so a change of course or cargo jettisoned on the way counts (the
+   * user's, 15 December 2026). Traffic control still answers on setting off (berthHold, customs).
+   */
+  lawDue?: true | string;
   /**
    * A rendezvous (chase.ts): a planned path in the frame of the body she moves with, which brings the ship to
    * where another is going to be, at her speed.

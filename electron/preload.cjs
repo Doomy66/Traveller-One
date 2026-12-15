@@ -5,10 +5,11 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("traveller", {
   hasSecondScreen: () => ipcRenderer.invoke("has-second-screen"),
   readUniverse: () => ipcRenderer.invoke("read-universe"),
-  openTerminal: (station, anyScreen) => ipcRenderer.send("open-terminal", station, !!anyScreen),
+  openTerminal: (station, anyScreen, hidden) => ipcRenderer.send("open-terminal", station, !!anyScreen, !!hidden),
   closeTerminal: () => ipcRenderer.send("close-terminal"),
   onStation: (callback) => ipcRenderer.on("station", (_e, station) => callback(station)),
   stationShown: (station) => ipcRenderer.send("station-shown", station),
+  onShown: (callback) => ipcRenderer.on("terminal-shown", (_e, shown) => callback(!!shown)),
   onLookAt: (callback) => ipcRenderer.on("look-at", (_e, station) => callback(station)),
   // Save and load games as files, through the system's own dialogs: resolves to the file's path (and text), or null if cancelled.
   saveGame: (text, name) => ipcRenderer.invoke("save-game", text, name),

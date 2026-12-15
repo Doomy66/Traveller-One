@@ -15,8 +15,9 @@ import type { World } from "./universe";
 import { addDays, addTask, type GameState } from "./game";
 import { dice } from "./trade/market";
 import { spanD, hoursText } from "./rules";
-import { bestHand, chance, handDMs, outCold, type Hand, type Way } from "./skills";
+import { bestHand, chance, handDMs, canAct, type Hand, type Way } from "./skills";
 import type { CrewMember } from "./crew";
+import { moraleDM } from "./payroll";
 
 export const LOOKING_HAND = "Asking round for a hand";
 const WAYS: readonly Way[] = [{ skill: "Admin", stats: ["EDU"] }, { skill: "Streetwise", stats: ["INT", "SOC"] }];
@@ -35,22 +36,22 @@ export const populationDM = (w: World): number => {
 export const askingRound = (g: GameState): boolean => (g.ship.busy?.tasks ?? []).some((t) => t.label === LOOKING_HAND);
 
 /** Who can go asking: those aboard and not refusing duty. */
-const able = (crew: readonly CrewMember[]) => crew.filter((m) => !m.away && !m.refusing && !m.dead && !outCold(m));
+const able = (crew: readonly CrewMember[]) => crew.filter(canAct);
 
-/** One crew member's search: their hand at it, their DM in all (with what makes it up) and their chance of finding anyone. */
-export function handSearchBy(w: World, m: CrewMember | undefined, crew: readonly CrewMember[] = m ? [m] : []): { hand: Hand; dm: number; dms: { label: string; dm: number }[]; chance: number } {
+/**
+ * One crew member's search: their hand at it, their DM in all (with what makes it up) and their chance of finding
+ * anyone. `morale`: the crew's DM for pay owed (payroll.ts moraleDM).
+ */
+export function handSearchBy(w: World, m: CrewMember | undefined, crew: readonly CrewMember[] = m ? [m] : [], morale = 0): { hand: Hand; dm: number; dms: { label: string; dm: number }[]; chance: number } {
   const hand = bestHand(m ? [m] : able(crew), WAYS), pop = populationDM(w);
-  const dms = [...handDMs(hand), ...(pop ? [{ label: `population ${w.profile.population}`, dm: pop }] : [])];
-  const dm = hand.dm + pop;
+  const dms = [...handDMs(hand), ...(pop ? [{ label: `population ${w.profile.population}`, dm: pop }] : []), ...(morale ? [{ label: "crew unpaid", dm: morale }] : [])];
+  const dm = hand.dm + pop + morale;
   return { hand, dm, dms, chance: chance(dm, TARGET) };
 }
 
-/** The crew's best at it: who goes when nobody is picked. */
-export function handSearch(w: World, crew: readonly CrewMember[]) { return handSearchBy(w, undefined, crew); }
-
 /** Everyone who could go, best first, each with their search. */
-export function handSearchers(w: World, crew: readonly CrewMember[]) {
-  return able(crew).map((m) => ({ m, ...handSearchBy(w, m) })).sort((a, b) => b.dm - a.dm || b.hand.level - a.hand.level);
+export function handSearchers(w: World, crew: readonly CrewMember[], morale = 0) {
+  return able(crew).map((m) => ({ m, ...handSearchBy(w, m, [m], morale) })).sort((a, b) => b.dm - a.dm || b.hand.level - a.hand.level);
 }
 
 /** "123-1107" as a day count, for comparing dates. */
@@ -87,7 +88,7 @@ export function lookForHand(g: GameState, w: World, crew: readonly CrewMember[],
   const going = asks.map((a) => ({ a, m: able(crew).find((m) => m.name === a.who) })).filter((x) => x.m);
   if (!going.length) throw new Error("Nobody to send.");
   const tries = going.map(({ a, m }) => {
-    const s = handSearchBy(w, m!);
+    const s = handSearchBy(w, m!, [m!], moraleDM(g));
     const d = dice(w.at, g.date, g.hour.toFixed(3), "hand", a.skill, m!.name);
     const roll = d.roll(2), total = roll + s.dm, effect = total - TARGET, days = spanD(1, d.random);
     const people = effect < 0 ? [] : a.pool.slice(0, effect >= TWO_AT ? 2 : 1);

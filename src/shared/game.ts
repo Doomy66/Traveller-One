@@ -80,13 +80,6 @@ export function startJump(to: string, arrival: Jump["arrival"], hours = 148 + di
 }
 
 /**
- * What the ship is busy with where it is: refuelling, refining, a broker's
- * deal. Several can run at once. They run in real time like travel, on one
- * clock (hours since the ship got busy), and the bridge HUD lists them,
- * shortest first, each with a fast-forward to its end. When the last ends,
- * the game clock moves on by the time they took.
- */
-/**
  * Work done in the background (the user's, 10 December 2026: prospecting for a belt field, prospect.ts, is office work):
  * it holds nothing and fast-forwards nothing, and goes on while the ship travels and jumps. It ends when the game clock
  * reaches `until` (game hours: dayOf x 24 + hour), whatever else is under way (backgroundDone).
@@ -103,7 +96,6 @@ export interface Background {
 /** The game clock in hours, as Background counts it. */
 export const clockHours = (g: { date: string; hour: number }): number => dayOf(g.date) * 24 + g.hour;
 
-/** Background work as the HUD lists it: soonest done first, with the game hours left on each. */
 /**
  * Whether the busy clock's fast-forward under way runs to game hour `until` or past it (the HUD's stop button in place
  * of a background job's fast-forward, as a task's: the review, 10 December 2026, found a stopped wait left the stop
@@ -116,6 +108,7 @@ export function ffReaches(g: GameState, until: number): boolean {
   return end >= until - 1e-6;
 }
 
+/** Background work as the HUD lists it: soonest done first, with the game hours left on each. */
 export function backgroundLeft(g: GameState): (Background & { left: number })[] {
   const t = clockHours(now(g));
   return (g.ship.background ?? []).map((j) => ({ ...j, left: Math.max(0, j.until - t) })).sort((a, b) => a.left - b.left);
@@ -221,6 +214,13 @@ function seized(hold: Lot[], seize: readonly (string | number)[] | undefined): L
   return s.size ? hold.filter((l) => !(l.kind === "goods" && (s.has(`${l.d66}|${l.hidden ?? "hold"}`) || s.has(l.d66)))) : hold;
 }
 
+/**
+ * What the ship is busy with where it is: refuelling, refining, a broker's
+ * deal. Several can run at once. They run in real time like travel, on one
+ * clock (hours since the ship got busy), and the bridge HUD lists them,
+ * shortest first, each with a fast-forward to its end. When the last ends,
+ * the game clock moves on by the time they took.
+ */
 export interface Busy {
   /** The busy clock: originH hours at originReal (ms), running at `rate` game hours per real hour... */
   originReal: number;
@@ -266,11 +266,6 @@ export function tasksLeft(b: Busy, at = gameNow()): (Task & { left: number; end:
   return b.tasks.map((t) => ({ ...t, end: t.startH + t.hours, left: Math.max(0, t.startH + t.hours - h) })).sort((x, y) => x.end - y.end);
 }
 
-/**
- * Stop any fast-forward where it has got to (an encounter has come up): a trip
- * or the ship's tasks go back to real time from this moment, nothing lost and
- * nothing skipped.
- */
 /** What is being fast-forwarded now: the trip, the jump, the tasks (and so which HUD buttons stop it). */
 export function fastForwarding(g: GameState): { trip: boolean; jump: boolean; busy: boolean } {
   const t = g.ship.trip, j = g.ship.jump, b = g.ship.busy;
@@ -285,6 +280,10 @@ export function fastForwarding(g: GameState): { trip: boolean; jump: boolean; bu
 }
 
 /**
+ * Stop any fast-forward where it has got to (an encounter has come up): a trip
+ * or the ship's tasks go back to real time from this moment, nothing lost and
+ * nothing skipped.
+ *
  * `local`: the player stopping it, which also puts a fast-forwarded docking, landing or lift-off into real time.
  * Stopped for them (a fight, an encounter), those play on as they were.
  * `atH`: the game hour (day x 24 + hour) of the encounter that stopped it. A fast-forward runs about twenty game hours a
@@ -345,7 +344,6 @@ export function jumpProgress(j: Jump, at = gameNow()): number {
   return Math.max(0, Math.min(1, (at - j.realStart) / j.realMs));
 }
 
-/** A lot in the hold. */
 /** A group of passengers who boarded together: the same passage, from and to the same worlds. */
 export interface Passenger {
   id: string;
@@ -365,6 +363,7 @@ export interface Passenger {
   rescued?: boolean;
 }
 
+/** A lot in the hold. */
 export type Lot =
   | { kind: "goods"; d66: number; name: string; tons: number; /** Cr per ton, broker's cut included. */ paid: number; from: string; bought: string;
       /** The starport it was bought at (trade/market.ts portAt): its system's hex, or that and the body. */
@@ -421,7 +420,6 @@ export function endText(e: Ending, nameOf: (hex: string) => string | undefined):
   return e.by === "court" ? `${why}: ${e.court}'s court, ${e.date}` : `${why} at ${nameOf(e.at) ?? e.at}, ${e.date}`;
 }
 
-/** The ship's running figures. */
 /** A market glutted by our sales of a good (trade/market.ts buyerAt): DM-1 to its offers for each buyer filled, halving every four weeks. */
 export interface Glut {
   /** The glut on `day`: buyers' worth, not yet recovered. */
@@ -434,6 +432,7 @@ export interface Glut {
   taken: number;
 }
 
+/** The ship's running figures. */
 export interface ShipState {
   /** Where it is in the system: docked, landed, in orbit or clear of the shadows, at which body. */
   loc: Location;
@@ -441,11 +440,9 @@ export interface ShipState {
   trip?: Trip;
   /** In jump space, if it is; `at` is still the system it left until it emerges. */
   jump?: Jump;
-  /** The jump the astrogator has plotted, and whether the plot is good. */
-  /** to: the next jump's hex; dest: the system the course was plotted for (further, on a course of several jumps). */
+  /** The jump the astrogator has plotted, and whether the plot is good. to: the next jump's hex; dest: the system the course was plotted for (further, on a course of several jumps). */
   plot?: { to: string; dest?: string; target: string; ok: boolean; check: string; /** The Astrogation check's Effect: the jump's task chain DM (Core p157). */ effect?: number };
-  /** The last detailed sensor scan of each world scanned (scan.ts), by its seed: when, and whether it succeeded. */
-  /** `deep`: good enough to find a hidden base (Effect 4+, corsair.ts); absent on scans from before it was kept. */
+  /** The last detailed sensor scan of each world scanned (scan.ts), by its seed: when, and whether it succeeded. `deep`: good enough to find a hidden base (Effect 4+, corsair.ts); absent on scans from before it was kept. */
   scans?: { seed: string; date: string; ok: boolean; deep?: boolean }[];
   /** A landing site marked on a world's Planet map (landing.ts): Piloting can land there. */
   mark?: LandingMark;
@@ -554,8 +551,15 @@ export interface ShipState {
   leaveUncommon?: true;
   /** Expert software bought (expert.ts), by skill: "Engineer (j-drive)" → 2. The crew's, as the other software bought is. */
   experts?: Record<string, number>;
-  /** The system where the ship last made its first approach to a starport: the law checks once a visit. */
+  /** The system where the ship last arrived at a starport: the law checks once a visit (cleared on emerging from a jump). */
   lawSeen?: string;
+  /**
+   * The date the last trip or jump ended: the wounded heal the days up to it at the ship's own care, and only after it
+   * at a port's (main.ts healTick; the review, 15 December 2026: a trip's days were healed at the arrival port's).
+   */
+  cameIn?: string;
+  /** Arrived at a starport (true) or a naval base's station (its name), the law there not yet rolled (contraband.ts lawArrives). */
+  lawDue?: true | string;
   /** The end of the ship's story: destroyed in a fight (in the system at hex `at`), or the crew sentenced by a world's court. */
   ended?: Ending;
   /** An SOS sent, stranded (sos.ts): the rescue on its way, or carrying her. */
@@ -686,7 +690,6 @@ export interface ShipState {
   shunned?: { at: string; until: string }[];
   /** Mail dumped: the post office trusts the ship with none until this date. */
   noMailUntil?: string;
-  /** The account over time: a point each time the balance changes (h: hours since the epoch). */
   /** The account over time: the cash, and the goods in the hold at what was paid for them (absent on older points: none counted). */
   ledger?: { h: number; date: string; hour: number; credits: number; goods?: number }[];
   /** 0 to 1: how much of the hull is undamaged. */
@@ -962,7 +965,6 @@ function withLedger(g: GameState): GameState {
 
 const listeners = new Set<(s: GameState) => void>();
 
-/** Called when either window changes the state. */
 /**
  * Pause or resume the game. Pausing stops the clock where it is; resuming moves
  * the start of everything under way (trip, jump, tasks, the idle clock) on by
@@ -1006,6 +1008,7 @@ export function passTime(g: GameState, hours: number): GameState {
   return { ...g, ship };
 }
 
+/** Called when either window changes the state. */
 export function onGame(f: (s: GameState) => void): void {
   listeners.add(f);
   if (listeners.size === 1) {
@@ -1119,9 +1122,24 @@ export function now(g: GameState): GameState {
 }
 
 /**
- * Drop the tasks a test picks out (a plot being replaced, say), unfinished and with nothing to show
- * for them. If none are left, the clock moves on by the time they ran.
+ * The date a log line carries: the clock as it is now (now()), not the stored date, which stands at a trip's, jump's
+ * or task's start until it ends (the user's pick 6a, 15 December 2026: a ship hailed on day 3 of a mining job was
+ * logged on the day the job began). `g` is a stored state; one already moved on (a trip's end, now()'s) has the time
+ * in its own date, and its lines are dated with that (loggedOn).
  */
+export const logDate = (g: GameState): string => now(g).date;
+
+/** The log with `lines` added, dated `date`, the first given on top. */
+export function loggedOn(g: GameState, date: string, ...lines: string[]): string[] {
+  return [...lines.map((l) => `${date} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP);
+}
+
+/** The log with `lines` added, dated now (logDate), the first given on top. */
+export const logged = (g: GameState, ...lines: string[]): string[] => loggedOn(g, logDate(g), ...lines);
+
+/** The log with `lines` added in the order they happened, dated now (logDate): the last of them on top. */
+export const loggedInOrder = (g: GameState, ...lines: string[]): string[] => loggedOn(g, logDate(g), ...[...lines].reverse());
+
 /**
  * End a task here and now (lying in wait, lurk.ts): any fast-forward stopped, the task cut to the hours it has run, its
  * log replaced by `log(ran)`, so it finishes at once with nothing more coming of it. Unchanged if it isn't running.
@@ -1157,6 +1175,10 @@ export function miningStopped(before: GameState, g: GameState): GameState {
   return { ...done, ship: { ...done.ship, log: [...met, ...inDateOrder(rest, mined)].slice(0, LOG_CAP) } };
 }
 
+/**
+ * Drop the tasks a test picks out (a plot being replaced, say), unfinished and with nothing to show
+ * for them. If none are left, the clock moves on by the time they ran.
+ */
 export function cancelTasks(g: GameState, drop: (t: Task) => boolean): GameState {
   const b = g.ship.busy;
   if (!b) return g;
@@ -1319,7 +1341,8 @@ function settle(g: GameState): GameState | null {
     // fuel burn and refining are kept (taking the ship from before it would undo them).
     const moved = later(g, j.hours);
     // A ship we had targeted (chase.ts) was in the system we left: she goes from our list with it.
-    const { jump: _done, target: _t, chase: _c, ...ship } = moved.ship;
+    // A new visit: the port police check her again (lawSeen).
+    const { jump: _done, target: _t, chase: _c, lawSeen: _seen, ...ship } = moved.ship;
     const a = j.arrival;
     // Arrivals kept (the last 40), for skipping on debts (mortgage.ts); found by the bank's tracers, they know where she is.
     const arrivals = [{ at: a.at, date: moved.date }, ...(ship.arrivals ?? [])].slice(0, 40);
@@ -1330,7 +1353,7 @@ function settle(g: GameState): GameState | null {
     const log0 = a.hunted ? [`${moved.date} The bank's tracers have found the ship at this system: berthing at any starport here, she will be repossessed.`, ...(ship.log ?? [])] : (ship.log ?? []);
     return withHud({
       ...moved, at: a.at,
-      ship: { ...ship, ...found, arrivals, loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks },
+      ship: { ...ship, ...found, arrivals, cameIn: moved.date, loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks },
         ...(hazard ? { condition: Math.max(0, ship.condition - hazard / SHIP.hullPoints) } : {}),
         // The jump in the log too, not only on the HUD (the user's playtest, 14 December 2026: plotted, then nothing
         // until the landing at the far end).
@@ -1413,7 +1436,8 @@ function settle(g: GameState): GameState | null {
   const { tilt: _tilt, stuck: _stuck, ...rest } = ship;
   const ground = t.to.mode === "landed" ? { ...(w?.tilt ? { tilt: w.tilt } : {}), ...(w?.stuck ? { stuck: true } : {}),
     ...(w?.hurtDice ? { hurt: { dice: w.hurtDice, how: `in the landing (${w.text})` } } : {}) } : {};
-  let arrived: GameState = { ...moved, ship: { ...rest, ...ground, loc: t.to, condition, log, hold, ...(now?.court ? { court: now.court } : {}) } };
+  let arrived: GameState = { ...moved, ship: { ...rest, ...ground, loc: t.to, cameIn: moved.date, condition, log, hold, ...(now?.court ? { court: now.court } : {}),
+    ...(t.lawDue ? { lawDue: t.lawDue } : {}) } };
   // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.
   arrived = withHud(arrived, [
     ...(t.check ? [checkLine] : []),
@@ -1426,6 +1450,26 @@ function settle(g: GameState): GameState | null {
   // Their 1 + 1D hours seeded by the trip: both windows settle it (watchTrips), and an unseeded roll had them write
   // different times, the HUD and the hold on the ship flipping between them.
   return t.customs ? addTask(arrived, { label: CUSTOMS, hours: 1 + spanD(1, seededUnit(t.realStart / 1000)), ...(t.law?.searchHours ? {} : pending) }) : arrived;
+}
+
+/**
+ * The law on arriving at a starport (contraband.ts lawArrives), rolled once she is in: its lines in the log and on the
+ * HUD; what a search finds is known when it is over (the police search's task, or customs' already aboard), else at once.
+ */
+export function withArrivalLaw(g: GameState, law: NonNullable<Trip["law"]>): GameState {
+  const customs = (g.ship.busy?.tasks ?? []).find((k) => k.label === CUSTOMS);
+  const searching = !!law.searchHours || !!customs;
+  const found = law.after?.length || law.court ? { log: law.after ?? [], ...(law.court ? { court: law.court } : {}), ...(law.seize?.length ? { seize: law.seize } : {}) } : undefined;
+  const now = found && !searching ? found : undefined;
+  const lines = [...law.log, ...(now?.log ?? [])];
+  let out: GameState = { ...g, ship: { ...g.ship, hold: seized(g.ship.hold, now?.seize), ...(now?.court ? { court: now.court } : {}),
+    log: loggedInOrder(g, ...lines) } };
+  if (lines.length) out = withHud(out, lines);
+  if (!found || !searching) return out;
+  if (law.searchHours) return addTask(out, { label: POLICE_SEARCH, hours: law.searchHours, found });
+  // Customs already aboard: what they find is known when they are done.
+  const b = out.ship.busy!;
+  return { ...out, ship: { ...out.ship, busy: { ...b, tasks: b.tasks.map((k) => (k === customs ? { ...k, found } : k)) } } };
 }
 
 /** A dangerous cargo in jump (patrons.ts): 1D hull points on 2D of 2, else 0; seeded by the jump's own seed. */
@@ -1730,7 +1774,7 @@ function rechart(u: Universe, g: GameState): GameState | null {
     ship = rest;
   }
   if (at === g.at && ship === g.ship) return null;
-  const log = [...lines.map((l) => `${g.date} ${l}`), ...(ship.log ?? [])].slice(0, LOG_CAP);
+  const log = loggedOn({ ...g, ship }, logDate(g), ...lines);
   return withHud({ ...g, at, ship: { ...ship, log } }, lines);
 }
 

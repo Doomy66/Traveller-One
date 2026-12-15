@@ -147,7 +147,7 @@ export function baseSecurityDM(w: World): number {
 
 /**
  * Inspection DM+1 with a naval base present (High Guard p127). Rolled on docking at the naval base itself
- * (contraband.ts navalInspection), not at the starport: the user's ruling, 2026-11-27, the navy inspecting
+ * (contraband.ts navalTrafficControl and arrivalLaw), not at the starport: the user's ruling, 2026-11-27, the navy inspecting
  * the ships at its own station, not the world's port.
  */
 export const baseInspectionDM = (w: World): number => (hasNavalBase(w) ? 1 : 0);

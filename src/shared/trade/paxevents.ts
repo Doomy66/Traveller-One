@@ -22,7 +22,7 @@
  * - The low passengers' lottery (the book's custom): each bets on how many won't
  *   wake; the pot goes to whoever guesses right, else to the ship's steward.
  */
-import { booked } from "../game";
+import { booked, logDate } from "../game";
 import { LOG_CAP } from "../logarchive";
 import { seededRandom } from "@chargen/engine/dice";
 import type { CrewMember } from "../crew";
@@ -118,7 +118,7 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
   const worlds = (hex: string) => u.byHex.get(hex);
   let g = g0;
   const lines: string[] = [];
-  const say = (t: string) => lines.push(`${g0.date} ${t}`);
+  const date = logDate(g0), say = (t: string) => lines.push(`${date} ${t}`);
   const stewards = stewardsOf(crew);
   const chief = bestHand(stewards.length ? stewards : crew, SERVICE);
   const n = aboard(g0);
