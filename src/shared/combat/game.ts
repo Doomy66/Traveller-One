@@ -542,7 +542,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     // her crew are handed over for the bounty and the ship condemned (the user's, 15 December 2026).
     if (prize) leave({ id: `${g.at}|${c.seed}|pirate`, kind: "salvage", title: `Prize: the ${w.type} ${w.name}`,
       prizeOffer: { ...offerOf(w, "", ""), pirates: Math.max(1, w.crew.aboard) },
-      text: `The ${w.name} ${best.struck ? "has struck: her crew have" : "is crippled and her crew have"} surrendered. Take her as a prize (the bounty on each of her crew paid now, and two of ours sail her to any starport for ${Math.round(PRIZE_SHARE * 100)}% of her value), or board her and take what she carries.` }, w, best.struck);
+      text: `The ${w.name} ${best.struck ? "has struck: her crew have" : "is crippled and her crew have"} surrendered. Take her as a prize (the bounty on each of her crew paid now, and two of ours sail her to any starport, naval base or scout base for ${Math.round(PRIZE_SHARE * 100)}% of her value), or board her and take what she carries.` }, w, best.struck);
     else leave({ id: `${g.at}|${c.seed}|pirate`, kind: "salvage", title: `Salvage: the ${w.type} ${w.name}`,
       pirate: { prize, ship: `${w.type} ${w.name}`, turrets, ...(victim ? { victim } : {}) },
       text: victim ? `The ${w.name}'s wreck is drifting nearby: her turrets, fuel and whatever else survived. There's no claim to register for a ship we destroyed ourselves.`

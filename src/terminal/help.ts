@@ -98,7 +98,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         her once: 2D on the Salvage table, with a DM for her damage, D3 rolls on 8+, taking 1D hours for each 200 tons
         of her, plus an hour. Her fuel comes from her own tanks and her cargo from her own hold, no more than they
         held. A Hazard ends the work and damages us. A 12 on a ship means she can be repaired: crew her home with a
-        prize crew of two and sell her at any starport, or claim her, paid once you dock or land at that system's
+        prize crew of two and sell her at any starport, naval base or scout base, or claim her, paid once you dock or land at that system's
         starport. A 12 on anything else is a claim paid the same way. Leave her, and she's gone from the sensors. A
         mission's lost ship found a wreck is salvaged the same way, besides taking her cargo off.</li>
         <li><b>Asteroid belts</b> show as dotted rings; click one to go there. A belt's sites, once scanned, are
@@ -474,8 +474,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         a merchant decides whether to yield (8+, DM+2) and anyone else whether to surrender (10+), once for each ion hit;
         alongside her, boarding takes only Pilot 6+. When it ends, stand down to see what
         came of it. A pirate destroyed leaves a wreck to strip; one that strikes, or is crippled and her crew surrender, is a prize: the bounty
-        on each of her crew and the cash in her safe at once, and two of our crew sail her to any starport (not a corsair
-        base), where she is condemned for 5% of her value new and of her cargo's, so taking her pays better. She stays on
+        on each of her crew and the cash in her safe at once, and two of our crew sail her to any starport, naval base or scout base (not a
+        corsair base), where she is condemned for 5% of her value new and of her cargo's, so taking her pays better. She stays on
         the sensors where the fight ended: pick her at Sensors and, alongside her, salvage her, take her or let her go. A ship
         that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they
         fail to find, and the cash aboard: Cr10,000 of petty cash and Cr1,000 for each of those aboard. The ship's

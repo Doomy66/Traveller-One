@@ -24,7 +24,7 @@
  *   first): they are off the bridge and out of fights until she is delivered. As many prizes as the crew can spare
  *   (the user's, 15 December 2026, adventure run 2 Q9: two at most until then, even for an 800 t warship), at least two
  *   crew left aboard. She keeps company with the ship wherever it goes.
- * - At a class A or B starport of the issuing power, the prize court condemns her (1D days): PRIZE_SHARE of her value
+ * - At a class A or B starport of the issuing power, the prize court condemns her (1D days; at a naval or scout base, the lower of two 1D rolls): PRIZE_SHARE of her value
  *   new for the damage she took, and of what her cargo fetches there. The prize crew come back aboard.
  * - A pirate that surrenders is taken the same way, with no letter (the user's, 15 December 2026: she was paid for on
  *   the spot, with nobody sailing her): handed in at any starport (not a corsair base), the ship condemned there for
@@ -341,11 +341,14 @@ export function crewFind(g: GameState, crew: readonly CrewMember[], id: string):
 /** Whether a prize court sits here for a prize: a class A or B starport of the power whose letter she was taken under. */
 export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null {
   if (p.mission) return "Handed in where the patron said, not before a prize court";
-  if (p.salvage || p.pirates) return atStarport(g.ship.loc) ? null : "Dock or land at a starport first (not a corsair base)";
+  // At the starport, or docked at the system's naval or scout base: the authorities are there too (the user's, 15
+  // December 2026). A corsair base is no court.
+  const port = atStarport(g.ship.loc) || dockedBase(g) !== null;
+  if (p.salvage || p.pirates) return port ? null : "Dock or land at a starport, or dock at a naval or scout base, first (not a corsair base)";
   if (authorityOf(w).id !== p.issuer) return `Only ${powers(p.issuer)} prize courts condemn her`;
   const cls = starportOf(w.uwp, w.seed).cls;
   if (cls !== "A" && cls !== "B") return "Prize courts sit at class A and B starports";
-  if (!atStarport(g.ship.loc)) return "Dock or land at the starport first";
+  if (!port) return "Dock or land at the starport, or dock at a naval or scout base, first";
   return null;
 }
 
@@ -372,7 +375,9 @@ export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[]
   const line = p.salvage ? `Sold the salvaged ${p.type} at ${w.name}: Cr${a.ship.toLocaleString()} for her (${Math.round(p.condition * 100)}% sound)${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}.`
     : `${w.name}'s ${p.pirates ? "authorities" : "prize court"} condemned the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
   const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, books: booked(g.ship, "prizes", a.total), prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
-  return { g: addTask(next, { label: PRIZE_COURT, hours: spanD(1, unit(p.id, "court")) * 24 }), crew: back };
+  // 1D days; at a naval or scout base, the lower of two 1D rolls (the user's, 15 December 2026).
+  const days = Math.min(spanD(1, unit(p.id, "court")), dockedBase(g) ? spanD(1, unit(p.id, "court", 2)) : Infinity);
+  return { g: addTask(next, { label: PRIZE_COURT, hours: days * 24 }), crew: back };
 }
 
 /** A cargo's worth at base price, for a prize's list (the court pays what it fetches at the port). */
