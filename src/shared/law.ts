@@ -263,6 +263,23 @@ export function wantedLookup(g: GameState, u: Universe): (w: World) => string | 
   };
 }
 
+/**
+ * The crew's PRI carried to the ship they fly next (the user's, 15 December 2026, adventure run 2 Q8; the Drinaxian
+ * Companion p70: PRI "concerns the activities of the Travellers"): each authority's PRI, the date it counts down
+ * from, and the last attack (for "moving on"). The watch lists, warrants, bounties, hunters and ships beaten stay
+ * with the ship (house rule, 2026-12-02). `to` is the next ship's own record: none for a new one.
+ */
+export function carryPri(from: Record<string, Law> | undefined, to: Record<string, Law> | undefined): Record<string, Law> | undefined {
+  const out: Record<string, Law> = {};
+  for (const [id, l] of Object.entries(to ?? {})) { const { pri: _p, since: _s, lastAttack: _a, ...rest } = l; void _p; void _s; void _a; out[id] = { ...rest, pri: 0 }; }
+  for (const [id, l] of Object.entries(from ?? {})) {
+    out[id] = { ...(out[id] ?? { pri: 0, ...(l.name ? { name: l.name } : {}) }), pri: l.pri, ...(l.since ? { since: l.since } : {}), ...(l.lastAttack ? { lastAttack: l.lastAttack } : {}) };
+  }
+  // Nothing left on an authority's record but its name and a PRI of 0: no record.
+  for (const [id, l] of Object.entries(out)) if (!l.pri && Object.keys(l).every((k) => k === "name" || k === "pri" || k === "since")) delete out[id];
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** A starport's DM on the Response table (p70). */
 export function portDM(cls: string): number {
   return ({ A: 6, B: 4, C: 2, D: 0, E: -2, X: -4 } as Record<string, number>)[cls] ?? 0;

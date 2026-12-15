@@ -33,6 +33,7 @@ import { DESIGNS, SHIP, shipOf, type Ship } from "./ship";
 import { parse, serialise } from "@shipdesign/io/save";
 import { COMPUTERS } from "@shipdesign/rules/index";
 import { addDays, loanParked, type GameState } from "./game";
+import { carryPri } from "./law";
 import type { World } from "./universe";
 import { mortgageState, MORTGAGE_DAYS, PAYMENT_SHARE, SHARE_CR } from "./mortgage";
 import { crewPooledShares } from "./funds";
@@ -283,8 +284,10 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
   // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
   // Stakes in a paid-off ship (funds.ts paidShares) carry over: what it fetched went into the account, which pays them out.
-  // Her record with the law and her name as pirates go with her (fleet.ts VESSEL_KEYS): the new ship flies clean.
-  const { mortgageRefi: _r, repossessed: _p, laws: _l, pirateName: _n, ...ship } = g.ship;
+  // Her record with the law and her name as pirates go with her (fleet.ts VESSEL_KEYS): the new ship flies clean,
+  // but for the PRI, which follows the crew (law.ts carryPri).
+  const { mortgageRefi: _r, repossessed: _p, laws: _l, pirateName: _n, ...rest } = g.ship;
+  const carried = carryPri(g.ship.laws, undefined), ship = { ...rest, ...(carried ? { laws: carried } : {}) };
   // The additional shares (Settings) were the old ship's: the new one starts without any.
   // Ships laid up (fleet.ts) stay: paid off (secondLoan), so the new ship's mortgage is the only one.
   const next: GameState = { ...g, ship: { ...ship, ...(ship.laidUp ? { laidUp: ship.laidUp.map(({ loan: _l, ...p }) => p) } : {}), extraShares: undefined, refitValue: undefined, credits, books: booked(g.ship, "ships", t.net), price: l.price, mortgageRepaid: 0, mortgageCleared: undefined, mortgageDue: addDays(g.date, MORTGAGE_DAYS),

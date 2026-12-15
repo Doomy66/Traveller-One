@@ -9,7 +9,9 @@
  * - Her ship is the design for her kind of craft (Ship-Design's catalogue); one merchant in three that has an
  *   empty turret carries a laser and sand in it. Her crew are skill 0 or 1 (merchants) or 2 or 3 (patrols).
  * - Called on to heave to, a merchant yields on 2D 8+: DM+2 if she is unarmed and we are armed, +2 within Short
- *   range, -2 at Long or beyond, +1 if we outgun her two to one, -2 if her drive is the better, -4 if we are unarmed.
+ *   range, -2 at Long or beyond, +1 if we outgun her two to one, -2 if she outguns us two to one, -1 if she is twice
+ *   our tonnage or -2 at four times (the user's, 15 December 2026, design question A-Q7d: an 800 t Swan with four mounts
+ *   yielded as readily as an unarmed Free Trader), -2 if her drive is the better, -4 if we are unarmed.
  * - A merchant that runs gets away once she has kept the range at Medium or beyond for half an hour (five rounds)
  *   with a drive as good as ours, making for the jump limit or the starport's protection.
  */
@@ -130,6 +132,8 @@ function yieldDMs(s: CombatState): { label: string; dm: number }[] {
     { label: "she's unarmed, we're not", dm: ourGuns > 0 && theirs === 0 ? 2 : 0 },
     { label: band <= bandIndex("short") ? "within Short range" : band >= bandIndex("long") ? "Long range or more" : "range", dm: band <= bandIndex("short") ? 2 : band >= bandIndex("long") ? -2 : 0 },
     { label: "we outgun her two to one", dm: theirs > 0 && ourGuns >= 2 * theirs ? 1 : 0 },
+    { label: "she outguns us two to one", dm: ourGuns > 0 && theirs >= 2 * ourGuns ? -2 : 0 },
+    { label: sh.tons >= 4 * me.tons ? "she's four times our size" : "she's twice our size", dm: sh.tons >= 4 * me.tons ? -2 : sh.tons >= 2 * me.tons ? -1 : 0 },
     { label: "her drive is the better", dm: thrustNow(s, "pirate") > thrustNow(s, "player") ? -2 : 0 },
     { label: "we're unarmed", dm: ourGuns === 0 ? -4 : 0 },
     // Our name as pirates (law.ts nameYieldDM), carried into the fight from the game.

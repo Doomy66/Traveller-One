@@ -102,7 +102,9 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
   const canJump = how.canJump ?? (clear && !!g.ship.plot && !(g.ship.faults ?? []).some((f) => f.kind === "jdrive"));
   const heldClock = g.ship.pausedAt === undefined;
-  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), ...(how.foe ? { foe: how.foe } : {}), ...(wing.length ? { wing } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
+  // Always named, pirates when none is given (foeOf): an anti-piracy job counts only fights marked as pirates (the
+  // user's, 15 December 2026, adventure run 2 Q10: hails, distress-call traps and ambushes went uncounted).
+  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), foe: foe.id, ...(wing.length ? { wing } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
     ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}), ...(how.law ? { law: how.law } : {}),
     ...(how.temper ? { temper: how.temper } : {}) };
   const held = setPaused(stopFastForward(g), true);

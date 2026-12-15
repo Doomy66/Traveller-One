@@ -21,7 +21,8 @@
  * Prizes:
  * - A merchant that yields to a covered attack, or is crippled by one, can be taken whole instead of looted. Two of
  *   the crew go aboard her as the prize crew (those not at a bridge console, the least skilled at the posts we need
- *   first): they are off the bridge and out of fights until she is delivered. Two prizes at most, and at least two
+ *   first): they are off the bridge and out of fights until she is delivered. As many prizes as the crew can spare
+ *   (the user's, 15 December 2026, adventure run 2 Q9: two at most until then, even for an 800 t warship), at least two
  *   crew left aboard. She keeps company with the ship wherever it goes.
  * - At a class A or B starport of the issuing power, the prize court condemns her (1D days): a tenth of her value new
  *   for the damage she took, and her cargo at what it fetches there. The prize crew come back aboard.
@@ -43,7 +44,7 @@ import { GOODS } from "./trade/tables";
 export const ENEMIES: Readonly<Record<string, readonly string[]>> = { Im: ["Zh", "Sw"], Sw: ["Im", "Da"], Da: ["Sw"], Zh: ["Im"] };
 export const MARQUE_FEE = 50_000;
 const MARQUE_DAYS = 365, RETRY_DAYS = 28;
-export const PRIZE_CREW = 2, MAX_PRIZES = 2;
+export const PRIZE_CREW = 2;
 /** The prize court's award for the ship herself: this share of her value new, for her damage (her cargo is paid as well). */
 export const PRIZE_SHARE = 0.1;
 export const SEEKING = "Seeking a letter of marque";
@@ -103,6 +104,18 @@ function dice(...parts: (string | number)[]) {
 export function marqueNow(g: GameState): Marque | null {
   const m = g.ship.marque;
   return m && dayOf(g.date) < dayOf(m.until) ? m : null;
+}
+
+/**
+ * Whether the letter held covers a job's target at a stop on her route (the user's, 15 December 2026, design question
+ * A-Q4c: the job card says so). She has no home world, so she is the power's whose system she is met in (ownerOf).
+ * "lapsed" if she is in the enemy's space but the letter runs out before she arrives; null with no letter. Running
+ * dark voids it on the day, as ever.
+ */
+export function letterCoversStop(g: GameState, w: World, date: string): "covers" | "lapsed" | "no" | null {
+  const m = marqueNow(g);
+  if (!m) return null;
+  return !m.against.includes(authorityOf(w).id) ? "no" : dayOf(date) < dayOf(m.until) ? "covers" : "lapsed";
 }
 
 /** The letters a world's power grants, and why the ship can't have one here now (null: it can ask). */
@@ -246,9 +259,8 @@ export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null 
 }
 
 /** Why a prize can't be taken now, or null. */
-export function prizeBar(g: GameState, crew: readonly CrewMember[], offer?: PrizeOffer): string | null {
+export function prizeBar(_g: GameState, crew: readonly CrewMember[], offer?: PrizeOffer): string | null {
   if (offer?.noJump) return "She has no jump drive, so she can't be sailed to a prize court";
-  if ((g.ship.prizes ?? []).length >= MAX_PRIZES) return `Two prizes in company already: deliver one first`;
   if (!prizeCrewFrom(crew)) return "Too few crew aboard to spare a prize crew of two";
   return null;
 }

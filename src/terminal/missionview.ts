@@ -19,7 +19,7 @@ import { dayOf } from "../shared/universe";
 import { missionText, crimeOf, lateDelivery, type Patron } from "../shared/patrons";
 import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, missionComplete, reportHere, reportLate, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
-import { powerName, prizeCrewFrom } from "../shared/marque";
+import { letterCoversStop, powerName, prizeCrewFrom } from "../shared/marque";
 import type { CrewMember } from "../shared/crew";
 import { basesAt, BASE_MARK, type Station } from "../shared/bases";
 import type { World } from "../shared/universe";
@@ -111,8 +111,13 @@ export function missionViews(c: MissionContext) {
     if (!k) return "";
     const what = k === "smuggling" ? "A crime: smuggling. The goods would not pass a search: found, they are seized and the captain goes before the court."
       : `A crime: ${k}. An attack on a lawful ship is reported if she gets word out, survives to tell it or other ships see it.`;
-    return `${what}${m.pardon && m.official ? ` ${cap(powerName(m.official))} offers a pardon for it on success.` : ""}`;
+    const covered = k === "piracy" ? coveredStops(p) : [];
+    const letter = covered.length ? ` Our letter covers her at ${covered.join(" and ")}: no crime there, with the transponder on, and she can be taken as a prize.` : "";
+    return `${what}${letter}${m.pardon && m.official ? ` ${cap(powerName(m.official))} offers a pardon for it on success.` : ""}`;
   };
+  /** Whether our letter of marque covers the target at a stop (marque.ts letterCoversStop): null with no letter. */
+  const covers = (s: { at: string; arrive: number }) => { const w = c.world?.(s.at); return w ? letterCoversStop(g, w, missionWhen(g, s.arrive).date) : null; };
+  const coveredStops = (p: Patron) => (p.mission.target?.route ?? []).filter((s) => covers(s) === "covers").map((s) => s.name);
   /** A job that is a crime: a skull and crossbones before its name, red (the user's, 6 December 2026). */
   const crimeMark = (p: Patron) => (crimeOf(p.mission) ? `<span class="crime-mark" title="${esc(crimeText(p))}" aria-label="${esc(crimeText(p))}">\u2620\ufe0e</span> ` : "");
   /** The days left (the user's, 9 December 2026): a mission's to its due date, an offer's to take it. */
@@ -243,9 +248,11 @@ export function missionViews(c: MissionContext) {
   const targetSection = (p: Patron): string => {
     const t = p.mission.target;
     if (!t) return "";
+    // Our letter's column, for a lawful target (not a pirate), while we hold one.
+    const lettered = t.goal !== "pirate" && t.route.some((s) => covers(s) !== null);
     return `<h3>The ${esc(t.name)}</h3><p>${esc(t.kind)}, ${t.tons} t${t.claimed ? `, with ${t.claimed} escort${t.claimed === 1 ? "" : "s"}, the patron says` : ""}.${t.person ? ` Aboard her: ${esc(t.person)}.` : ""}${t.cargo ? ` Her cargo: ${esc(t.cargo.name)}${t.cargo.tons ? `, ${t.cargo.tons} t` : ""}.` : ""}</p>
       ${p.taken ? `<p>${esc(targetWhere(g, p))}</p>` : ""}
-      <table class="trade"><tr><th>Her route</th><th>Arrives</th><th>Leaves</th></tr>${t.route.map((s) => `<tr><td>${place(s.at, s.name)}</td><td>${t.exact ? hourText(g, s.arrive) : missionWhen(g, s.arrive).date}</td><td>${t.exact ? hourText(g, s.leave) : "?"}</td></tr>`).join("")}</table>
+      <table class="trade"><tr><th>Her route</th><th>Arrives</th><th>Leaves</th>${lettered ? "<th>Our letter</th>" : ""}</tr>${t.route.map((s) => `<tr><td>${place(s.at, s.name)}</td><td>${t.exact ? hourText(g, s.arrive) : missionWhen(g, s.arrive).date}</td><td>${t.exact ? hourText(g, s.leave) : "?"}</td>${lettered ? `<td>${covers(s) === "covers" ? `<span class="gain">covers her</span>` : covers(s) === "lapsed" ? `<span class="m">lapsed by then</span>` : `<span class="m">not here</span>`}</td>` : ""}</tr>`).join("")}</table>
       <p class="m">${t.exact ? "The patron gave her times to the hour." : "The patron knows only the days she arrives."} She shows in the mission colour on Piloting and Sensors once she is in the system.</p>
       ${t.deliver ? `<p>Deliver to ${place(t.deliver.at, t.deliver.name)}'s starport.</p>` : ""}`;
   };
