@@ -13,11 +13,11 @@
  */
 import { booked, logDate, loggedInOrder } from "./game";
 import { addDays, addTask, withHud, tenths, type GameState, type Passenger } from "./game";
-import { dayOf, type World } from "./universe";
+import { dayOf, type Universe, type World } from "./universe";
 import { pardon, POWERS, type Authority } from "./law";
 import { SHIP } from "./ship";
 import { dice, fillHold, holdRoom } from "./trade/market";
-import { berthsOf, BASIC_HOLD_TONS } from "./trade/passengers";
+import { berthsOf, freeBrig, BASIC_HOLD_TONS } from "./trade/passengers";
 import { sensorOperator } from "./traffic";
 import { handOf, nobody, handDMs, bestHand } from "./skills";
 import { check, describeCheck, spanD, hoursText } from "./rules";
@@ -30,7 +30,7 @@ import { asDisabled, boardAndLoot } from "./combat/game";
 import { kindStats } from "./combat/targets";
 import { AU_KM } from "@planethex/gen/jump";
 import { herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
-import { befriend, dropRegular, lotMission, regularOf, NOTHING_ABOARD, NAVY_BAR_DAYS, surveyName, type Patron } from "./patrons";
+import { befriend, dropRegular, lotMission, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, NAVY_BAR_DAYS, surveyName, type Patron } from "./patrons";
 import type { CrewMember } from "./crew";
 import type { CombatState } from "./combat/engine";
 
@@ -363,23 +363,28 @@ export function takeHerCrew(g: GameState, crew: readonly CrewMember[], id: strin
   return captivesAboard(g, crew, p, r.ship.crew - off, r.find === "frozen", "rescued", (n) => withPatron(g, id, (x) => ({ ...x, mission: { ...x.mission, rescue: { ...r, crewOff: off + n } } })), `the ${r.ship.name}'s crew`);
 }
 
-/** People taken aboard for a mission (rescued crew, captives): staterooms or low berths first, then the hold. */
+/**
+ * People taken aboard for a mission (rescued crew, captives): captives in the brigs first (the user's pick 3b,
+ * 15 December 2026), then staterooms or low berths, then the hold.
+ */
 function captivesAboard(g0: GameState, crew: readonly CrewMember[], p: Patron, n: number, frozen: boolean, what: "rescued" | "captive", after: (n: number) => GameState, who: string): GameState {
   const b = berthsOf(g0, crew);
   const room = holdRoom(g0);
-  const low = Math.min(n, b.freeLow), rooms = frozen && low ? 0 : Math.min(n - low, b.freeRooms), hold = Math.min(n - low - rooms, Math.floor(room / BASIC_HOLD_TONS));
-  const taken = low + rooms + hold;
-  if (!taken) return { ...g0, ship: { ...g0.ship, log: loggedInOrder(g0, `No room for ${who}: no free stateroom, low berth or hold space.`) } };
+  const brig = what === "captive" ? Math.min(n, freeBrig(g0)) : 0;
+  const low = Math.min(n - brig, b.freeLow), rooms = frozen && low ? 0 : Math.min(n - brig - low, b.freeRooms), hold = Math.min(n - brig - low - rooms, Math.floor(room / BASIC_HOLD_TONS));
+  const taken = brig + low + rooms + hold;
+  if (!taken) return { ...g0, ship: { ...g0.ship, log: loggedInOrder(g0, `No room for ${who}: no free ${SHIP.brigs ? "brig, " : ""}stateroom, low berth or hold space.`) } };
   const g = after(taken);
   const groups: Passenger[] = [];
   const base = { from: g.at, to: p.at, fare: 0, boarded: g.date, mission: p.id, [what]: true } as const;
   // A second lot taken the same day (the rest of a crew) gets ids of its own.
   const ids = new Set((g.ship.passengers ?? []).map((x) => x.id));
   const idOf = (k: string) => { let id = `${p.id}|${what}|${k}|${g.date}`; for (let i = 2; ids.has(id); i++) id = `${p.id}|${what}|${k}|${g.date}|${i}`; return id; };
+  if (brig) groups.push({ ...base, id: idOf("brig"), passage: "basic", count: brig, inBrig: brig });
   if (low) groups.push({ ...base, id: idOf("low"), passage: "low", count: low });
   if (rooms) groups.push({ ...base, id: idOf("room"), passage: "middle", count: rooms });
   if (hold) groups.push({ ...base, id: idOf("hold"), passage: "basic", count: hold, inHold: hold });
-  const where = [low ? `${low} in low berths` : "", rooms ? `${rooms} in staterooms` : "", hold ? `${hold} in the hold` : ""].filter(Boolean).join(", ");
+  const where = [brig ? `${brig} in the brig${SHIP.brigs > 1 ? "s" : ""}` : "", low ? `${low} in low berths` : "", rooms ? `${rooms} in staterooms` : "", hold ? `${hold} in the hold` : ""].filter(Boolean).join(", ");
   const line = `Took ${taken} of ${who} aboard (${where})${taken < n ? `; no room for ${n - taken} more` : ""}.`;
   return withHud({ ...g, ship: { ...g.ship, passengers: [...(g.ship.passengers ?? []), ...groups], log: loggedInOrder(g, line) } }, [line]);
 }
@@ -604,10 +609,16 @@ export const rescuedOf = (g: GameState, id: string) => (g.ship.passengers ?? [])
 
 // ---- Reporting ---------------------------------------------------------------------------
 
-/** Where a mission is reported: where the patron was met (their base, or the starport). */
-export function reportHere(g: GameState, p: Patron): boolean {
+/**
+ * Where a mission is reported: where the patron was met (their base, or the starport), or a naval or scout base's at any
+ * base of its kind and power (patrons.ts reportsAt; `worldOf` to know the world here).
+ */
+export function reportHere(g: GameState, p: Patron, worldOf?: (at: string) => World | undefined): boolean {
   const place = stationHere(g) ?? (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site) ? "port" : null);
-  return !g.ship.trip && !g.ship.jump && g.at === p.at && place === (p.station ?? "port");
+  if (g.ship.trip || g.ship.jump || !place) return false;
+  if (g.at === p.at) return place === (p.station ?? "port");
+  const here = worldOf?.(g.at);
+  return !!here && reportsAt(p, here, place, worldOf);
 }
 
 /** A lost ship found past saving: her logs and position pay this share of the award for bringing her in. */
@@ -706,9 +717,12 @@ export function missionComplete(g: GameState, p: Patron): boolean {
  * Where a mission is handed in: to the patron where they were met (the fuller missions by a Report button there,
  * a survey or base hunt on arrival), or a delivery at its destination on arrival.
  */
-export function handInOf(p: Patron): { at: string; name: string; station?: Station; who?: string; onArrival: boolean } {
+export function handInOf(p: Patron, worldOf?: (at: string) => World | undefined): { at: string; name: string; station?: Station; who?: string; onArrival: boolean; polity?: string } {
   const m = p.mission;
-  if (m.goals || m.kind === "survey" || m.kind === "hunt") return { at: p.at, name: p.where, ...(p.station ? { station: p.station } : {}), who: p.who, onArrival: !m.goals };
+  if (m.goals || m.kind === "survey" || m.kind === "hunt") {
+    const polity = reportPolity(p, worldOf);
+    return { at: p.at, name: p.where, ...(p.station ? { station: p.station } : {}), who: p.who, onArrival: !m.goals, ...(polity ? { polity } : {}) };
+  }
   return { at: m.to, name: m.toName, ...(m.kind === "courier" ? { station: "naval" as BaseKind } : {}), onArrival: true };
 }
 
@@ -805,9 +819,9 @@ export function reportOutlook(g: GameState, id: string): { how: "full" | "partia
  * pardon for any success where one was offered, the patron a regular; complete failure ends it, and a naval patron's power
  * bars the ship from its naval bases once she has left. Returns the crew back from a ship brought in.
  */
-export function reportMission(g: GameState, id: string): { g: GameState; lines: string[]; back: string[] } {
+export function reportMission(g: GameState, id: string, worldOf?: (at: string) => World | undefined): { g: GameState; lines: string[]; back: string[] } {
   const p0 = (g.ship.patrons ?? []).find((x) => x.id === id);
-  if (!p0 || !p0.taken || p0.done || !p0.mission.goals || !reportHere(g, p0)) return { g, lines: [], back: [] };
+  if (!p0 || !p0.taken || p0.done || !p0.mission.goals || !reportHere(g, p0, worldOf)) return { g, lines: [], back: [] };
   const p = deliveredNow(g, p0, true), m = inTime(g, p);
   // Late: something done, but nothing of it by the due date (what was done in time is paid, however late the report).
   const late = successOf(m) === "none" && successOf(p.mission) !== "none";
@@ -1011,13 +1025,19 @@ export function targetWhere(g: GameState, p: Patron): string {
 }
 
 /** The worlds a running mission is about (to mark on the star map): the area, the lost ship's system, the deliveries. */
-export function missionWorlds(g: GameState): { at: string; why: string }[] {
+export function missionWorlds(g: GameState, u?: Universe): { at: string; why: string }[] {
   const out: { at: string; why: string }[] = [];
+  const from = u?.byHex.get(g.ship.jump?.to ?? g.at);
   for (const p of (g.ship.patrons ?? []).filter((x) => x.taken && !x.done)) {
     const m = p.mission;
-    // Done, or a delivery with it aboard: where it's handed in.
-    const h = handInOf(p);
-    if (missionComplete(g, p) || (!m.goals && !h.who)) { out.push({ at: h.at, why: h.who ? `Report to ${h.who} at ${h.name}` : `Deliver to ${h.name} for ${p.who}` }); continue; }
+    // Done, or a delivery with it aboard: where it's handed in. A base's job at the nearest base of its kind and power.
+    const h = handInOf(p, u ? (at) => u.byHex.get(at) : undefined);
+    const near = h.polity && u && from ? nearestReportBase(u, from, p) : null;
+    if (missionComplete(g, p) || (!m.goals && !h.who)) {
+      out.push(near ? { at: near.at, why: `Report for ${p.who} at the ${h.station} base at ${near.name} (the nearest)` }
+        : { at: h.at, why: h.who ? `Report to ${h.who} at ${h.name}` : `Deliver to ${h.name} for ${p.who}` });
+      continue;
+    }
     if (m.kind === "survey") out.push({ at: m.to, why: `A Detailed Scan of ${surveyName(m)} for ${p.who}` });
     if (m.kind === "hunt") out.push({ at: m.to, why: `Find the base in the ${m.toName} system for ${p.who}` });
     if (m.anti) for (const [i, a] of m.anti.area.entries()) out.push({ at: a, why: `Anti-piracy area: ${m.anti.areaNames[i]}` });

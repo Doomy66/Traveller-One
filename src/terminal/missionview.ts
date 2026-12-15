@@ -16,7 +16,7 @@
 import type { GameState } from "../shared/game";
 import { inspectionBlock } from "../shared/game";
 import { dayOf } from "../shared/universe";
-import { missionText, crimeOf, lateDelivery, type Patron } from "../shared/patrons";
+import { missionText, crimeOf, lateDelivery, reportsAt, type Patron } from "../shared/patrons";
 import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, missionComplete, reportHere, reportLate, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
 import { letterCoversStop, powerName, prizeCrewFrom } from "../shared/marque";
@@ -165,15 +165,19 @@ export function missionViews(c: MissionContext) {
   };
   /** Where it's handed in: a Report button there and then, or where to go. */
   const handIn = (p: Patron, big = false) => {
-    const h = handInOf(p), at = `${h.station ? `the ${h.station} base at ` : "the starport at "}${place(h.at, h.name)}`;
-    if (!h.onArrival && reportHere(g, p)) return `<button type="button" class="${big ? "act" : "small"}" data-report="${esc(p.id)}">Report to ${esc(p.who)}</button>`;
+    const h = handInOf(p, c.world), at = `${h.station ? `the ${h.station} base at ` : "the starport at "}${place(h.at, h.name)}`;
+    if (!h.onArrival && reportHere(g, p, c.world)) return `<button type="button" class="${big ? "act" : "small"}" data-report="${esc(p.id)}">Report to ${g.at === p.at ? esc(p.who) : `the ${h.station} base`}</button>`;
     // In the right system but berthed at the wrong place (a base, not the starport, or the other way round): said so.
-    const berth = !g.ship.trip && !g.ship.jump && g.at === h.at && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
+    // A base's job counts any base of its kind and power as the right system.
+    const hereW = c.world?.(g.at), rightSystem = g.at === h.at || (!!h.station && !!hereW && reportsAt(p, hereW, h.station, c.world));
+    const berth = !g.ship.trip && !g.ship.jump && rightSystem && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed");
     const wrong = berth && !h.onArrival ? ` <span class="loss">Not from this berth: ${h.station === "corsair" ? "land at the corsair base" : h.station ? `dock at the ${h.station} base` : "dock or land at the starport"}.</span>` : "";
     // Handed in somewhere else first (a hijacked ship, a cargo, a packet or a person): said, so the two places read in order.
     const t = p.mission.target, first = t?.deliver && (p.mission.goals ?? []).some((x) => ["ship", "cargo", "data", "person"].includes(x.id) && !x.done)
       ? `Deliver to ${place(t.deliver.at, t.deliver.name)} first, then r` : "R";
-    return `<span class="m">${h.who ? `${first}eport to ${esc(h.who)} at ${at}` : `Deliver to ${at}`}${h.onArrival ? ": paid on arrival" : ""}.</span>${wrong}`;
+    const reportAt = h.polity ? `${first}eport at any ${h.station} base of ${esc(powerName(h.polity))}, for ${esc(h.who ?? p.who)} (given at ${at})`
+      : h.who ? `${first}eport to ${esc(h.who)} at ${at}` : `Deliver to ${at}`;
+    return `<span class="m">${reportAt}${h.onArrival ? ": paid on arrival" : ""}.</span>${wrong}`;
   };
   const status = (p: Patron, big = false) => `${due(p)} ${notes(p)} ${handIn(p, big)}`;
   const ended = (p: Patron) => ({ paid: `<span class="gain">Done and paid${p.paid ? `: ${cr(p.paid)}` : ""}.</span>`, late: `<span class="loss">Done late: unpaid.</span>`,

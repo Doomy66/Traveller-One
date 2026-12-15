@@ -356,6 +356,8 @@ export interface Passenger {
   boarded: string;
   /** Basic passengers bedded down in the hold (2 t each) when the staterooms were full. */
   inHold?: number;
+  /** Captives held in the brigs (High Guard p52, six to a brig): taking no stateroom. */
+  inBrig?: number;
   /** A patron's passenger (patrons.ts): paid by the job. */
   mission?: string;
   /** Held for a mission (missionplay.ts): captives taken off a ship, or a lost ship's crew rescued. */

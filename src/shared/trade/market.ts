@@ -36,7 +36,7 @@ import { moraleDM } from "../payroll";
 import { settleVoyages, paxRepDM } from "./paxevents";
 import {
   PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, PASSENGER_LIFE_SUPPORT, aboard, berthsOf, fareFor, findingEffect, passengerWorldDM,
-  revive, stewardSkill, stewardsCover, trafficFor, basicInHold, BASIC_HOLD_TONS, type Passage,
+  revive, stewardSkill, stewardsCover, trafficFor, basicInHold, inBrigs, BASIC_HOLD_TONS, type Passage,
 } from "./passengers";
 import {
   GOODS, PURCHASE_PCT, SALE_PCT, pctFor, FREIGHT_RATE, freightLotDice, LOTS, freightWorldDM, mailTrafficDM, MAIL,
@@ -869,7 +869,7 @@ export function boardingBlock(g: GameState, crew: readonly CrewMember[], n: Reco
   // beside a basic passenger already aboard too), and the rest bed down in the hold, two tons each.
   const rooms = n.high + n.middle;
   if (rooms > b.freeRooms) return { why: `High and middle passengers need a stateroom each: ${rooms} wanted, ${b.freeRooms === 0 ? "none" : b.freeRooms} free.`, basicHold: 0 };
-  const inRoomsNow = aboard(g).basic - basicInHold(g);
+  const inRoomsNow = aboard(g).basic - basicInHold(g) - inBrigs(g);
   const beds = (b.freeRooms - rooms) * 2 + (inRoomsNow % 2);
   const basicHold = Math.max(0, n.basic - beds);
   if (n.low > b.freeLow) return { why: `They need ${n.low} low berth${n.low === 1 ? "" : "s"}; ${b.freeLow === 0 ? "none are" : b.freeLow === 1 ? "1 is" : `${b.freeLow} are`} free.`, basicHold };

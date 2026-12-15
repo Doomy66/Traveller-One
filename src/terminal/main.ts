@@ -61,7 +61,7 @@ import {
   isContraband, contrabandAboard, FIXER, portSupplierDM, supplierTries, supplierDM,
 } from "../shared/trade/contraband";
 import { trafficHour, isGone, contactsIn, contactPosition, identified, trafficOf, rangeBand, kmBetween, sensorOperator, shipName, type Contact } from "../shared/traffic";
-import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, aboard, reviveChance, type Passage } from "../shared/trade/passengers";
+import { PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, berthsOf, stewardsOf, aboard, inBrigs, reviveChance, type Passage } from "../shared/trade/passengers";
 import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents";
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
 import { dayOf, savedWorldOf } from "../shared/universe";
@@ -1505,7 +1505,7 @@ function astrogation(): () => void {
       <p class="note">Buy fuel at Engineering, docked or landed at a starport; skim a gas giant or take on water in the wilds at Piloting.</p>${card ? "</details>" : ""}`;
     const courseHtml = `<h3>Course</h3>
       <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
-      ${target ? missionWorlds(game!).filter((m) => m.at === target.at).map((m) => `<p class="mission-note">Mission: ${esc(m.why)}</p>`).join("") : ""}${target ? (() => { const why = wantedLookup(game!, u)(target); return why ? `<p class="wanted-note">⚠ Wanted here: ${esc(why)}. Its ports will try to arrest us.</p>` : ""; })() : ""}${plot}${stops}`;
+      ${target ? missionWorlds(game!, u).filter((m) => m.at === target.at).map((m) => `<p class="mission-note">Mission: ${esc(m.why)}</p>`).join("") : ""}${target ? (() => { const why = wantedLookup(game!, u)(target); return why ? `<p class="wanted-note">⚠ Wanted here: ${esc(why)}. Its ports will try to arrest us.</p>` : ""; })() : ""}${plot}${stops}`;
     side.innerHTML = `
       <h2>Astrogation</h2>
       ${atStation("astrogation")}
@@ -1565,7 +1565,7 @@ The Engineer (j-drive) check is at DM-${depth === 2 ? 8 : 4}: ${Math.round(jumpC
     });
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
-  const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(game!), marks: () => missionWorlds(game!), corsairs: () => game!.ship.corsairs ?? [], wanted: () => wantedLookup(game!, u) });
+  const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(game!), marks: () => missionWorlds(game!, u), corsairs: () => game!.ship.corsairs ?? [], wanted: () => wantedLookup(game!, u) });
   // Opened afresh with a plot made or under way, the system it was plotted for; redrawn in place,
   // the destination chosen before the redraw (if the ship has not moved off since).
   const plotNow = (game!.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot ?? game!.ship.plot;
@@ -3288,7 +3288,7 @@ function comms(): () => void {
         ${df.high || df.middle || df.low ? `<dt>Designed for</dt><dd>${PASSAGES.filter((p) => p !== "basic" && df[p as "high" | "middle" | "low"]).map((p) => `${df[p as "high" | "middle" | "low"]} ${p}`).join(", ")} <span class="m">the ${esc(SHIP.type)}'s plan, which sized its stewards: a guide, not a limit</span></dd>` : ""}
       </dl>
       ${pax.length ? `<table class="trade"><tr><th>Passage</th><th class="num">Aboard</th><th class="num">Fare paid</th><th>For</th></tr>
-        ${pax.map((p) => `<tr><td>${PASSAGE_NAME[p.passage]}<span class="m">from ${esc(u.byHex.get(p.from)?.name ?? p.from)}, ${p.boarded}</span></td><td class="num">${p.count}${p.inHold ? `<span class="m">${p.inHold} in the hold</span>` : ""}</td>
+        ${pax.map((p) => `<tr><td>${PASSAGE_NAME[p.passage]}<span class="m">from ${esc(u.byHex.get(p.from)?.name ?? p.from)}, ${p.boarded}</span></td><td class="num">${p.count}${p.inHold ? `<span class="m">${p.inHold} in the hold</span>` : ""}${p.inBrig ? `<span class="m">${p.inBrig} in the brig</span>` : ""}</td>
           <td class="num">${cr(p.fare)}</td><td>${esc(u.byHex.get(p.to)?.name ?? p.to)}<span class="m">${p.passage === "low" ? `revived on arrival: Routine (6+) Medic, INT, with their END; about ${Math.round(reviveChance(crew, SHIP.tl, moraleDM(g)) * 100)}% each` : "leave on docking or landing there"}</span></td></tr>`).join("")}</table>` : ""}`;
     if (!trading) return `${top}<h3>Wanting passage</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to take on passengers." : `${esc(here.name)} has no starport.`}</p>`;
     const paxRoute = routeMode, bar = modeBar;
@@ -3737,7 +3737,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
 Not done: ${o.missing.join("; ")}.` : ""}
 
 Report it anyway?`)) return;
-      const r = reportMission(g0, d.report); writeGame(r.g); crewBack(r.back); show("comms");
+      const r = reportMission(g0, d.report, (at) => universe!.byHex.get(at)); writeGame(r.g); crewBack(r.back); show("comms");
     }
     else if (d.callon) {
       // A regular called on (missionplay.ts): their own kind of work, or news.
@@ -5447,7 +5447,7 @@ function refitContext(g: GameState, here: World): RefitContext {
   return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here) * yardK, cargo: cargoTons(g), fuel: g.ship.fuel,
     ...(dockedBase(g) === "naval" ? { surplus: SURPLUS_PRICE } : {}),
     inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
-    crewInRooms: be.crewInRooms, passengerRooms: be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length };
+    crewInRooms: be.crewInRooms, passengerRooms: be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length, inBrig: inBrigs(g) };
 }
 
 /** Why no refit can be ordered here and now, if it can't. */
@@ -5491,7 +5491,7 @@ function refitHtml(g: GameState, here: World): string {
   const crewOf = (s: typeof q.before, l: string) => s.crew.filter((c) => c.label === l).reduce((t, c) => t + c.count, 0);
   const dm = (n: number) => `DM${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
   return `
-    <details class="why how"><summary>How this works</summary><p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. Each job takes a day for each MCr1 it costs (the book's build rate), less at a yard of TL12 and up (90% of the time at TL12, down to 50% at TL16), at least a day, one after another; the yard works on one ship's order at a time, so a refit waits its turn behind repairs and parts being replaced, and runs alongside the annual overhaul (house rule: the book's tenth of the ship's build time, however little is done, ran to weeks). Hull, armour, drives and power plant can't be changed.</p></details>
+    <details class="why how"><summary>How this works</summary><p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, prospecting and boarding gear, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. Each job takes a day for each MCr1 it costs (the book's build rate), less at a yard of TL12 and up (90% of the time at TL12, down to 50% at TL16), at least a day, one after another; the yard works on one ship's order at a time, so a refit waits its turn behind repairs and parts being replaced, and runs alongside the annual overhaul (house rule: the book's tenth of the ship's build time, however little is done, ran to weeks). Hull, armour, drives and power plant can't be changed.</p></details>
     <fieldset class="group"><legend>Hardpoints <span class="m">${hp.used} of ${hp.available} ${hp.firmpoints ? "firmpoints" : "hardpoints"} in use after</span></legend>
     ${f.mounts.length ? `<table class="trade refit"><tr><th>#</th><th>Mount</th><th>Weapons</th><th></th><th></th></tr>${rows}</table>
       <p class="m">The gunners take the guns in this order, the best gunner the first. Moving one up or down costs nothing and takes no time.</p>` : `<p class="note">No turrets or barbettes.</p>`}
@@ -5502,6 +5502,12 @@ function refitHtml(g: GameState, here: World): string {
     ${design.computer ? `<p>Computer <select data-rf="proc">${computersFor(design).map((c) => opt(String(c.processing), `${c.label} · ${mcr(c.cost)}`, f.processing === c.processing, c.tl)).join("")}</select>
       <label class="m"><input type="checkbox" data-rf="fib"${f.fib ? " checked" : ""}> hardened (fib) against ion weapons, +50%</label></p>` : ""}
     <p><label><input type="checkbox" data-rf="drones"${f.repairDrones ? " checked" : ""}> Repair drones</label> <span class="m">1% of the hull, MCr0.2 a ton, TL10 · Auto-Repair software needs them</span></p>
+    </fieldset><fieldset class="group"><legend>Prospecting and boarding</legend>
+    <p><label><input type="checkbox" data-rf="suite"${f.mineralSuite ? " checked" : ""}> Mineral detection suite</label> <span class="m">1 t, MCr5, TL12 · a Prospect scan shows tonnage and traces, DM+2 with a densitometer (Improved or Advanced sensors)</span></p>
+    <p>Mining drones ${num("mdrones", f.miningDrones)} sets <span class="m">10 t, MCr1, TL12 a set of five · they mine what prospecting finds</span></p>
+    <p>Armoury ${num("armoury", f.armoury)} t <span class="m">MCr0.25 a ton · boarding or repelling boarders, DM+1 for armour and DM+1 for weapons against a ship without one</span></p>
+    <p><label><input type="checkbox" data-rf="tube"${f.breachingTube ? " checked" : ""}> Breaching tube</label> <span class="m">3 t, MCr3 · DM+1 boarding a ship that can't manoeuvre</span></p>
+    <p class="note">High Guard pp55-59.</p>
     </fieldset><fieldset class="group"><legend>Fuel kit</legend>
     <p><label><input type="checkbox" data-rf="scoops"${f.scoops ? " checked" : ""}> Fuel scoops</label> <span class="m">${design.hull.configuration === "streamlined" ? "free on a streamlined hull" : "MCr1, no tons"}</span></p>
     <p>Fuel processor ${num("processor", f.processorTons)} t <span class="m">each ton refines 20 t a day · MCr0.05 and 1 power a ton</span></p>
@@ -5511,6 +5517,7 @@ function refitHtml(g: GameState, here: World): string {
     <p><label><input type="checkbox" data-rf="double"${f.doubleOccupancy ? " checked" : ""}> Double occupancy</label> <span class="m">bunks in the staterooms, two crew to a room · free, and no time in the yard on its own (High Guard p24)</span></p>
     <p>Low berths ${num("low", f.lowBerths)} <span class="m">0.5 t, MCr0.05 each</span></p>
     <p>Medical bays ${num("med", f.medicalBays, 3)} <span class="m">4 t, MCr2, 1 power each: the wounded get care in flight</span></p>
+    <p>Brigs ${num("brigs", f.brigs)} <span class="m">4 t, MCr0.25 each, six prisoners · captives taken for a mission go there first (High Guard p52)</span></p>
     </fieldset><fieldset class="group"><legend>Hidden compartments</legend>
     <p>Concealed ${num("concealed", f.concealedTons, Math.floor(SHIP.tons * 0.05))} t <span class="m">up to 5% of the hull (${Math.floor(SHIP.tons * 0.05)} t) · Cr20,000 a ton · DM−4 to a search for what is stowed there</span></p>
     <p>In the fuel tanks ${num("fuelcomp", f.fuelCompartmentTons)} t <span class="m">their tons come out of the fuel tanks · Cr4,000 a ton · DM−6 to a search · reached only with the tanks a quarter full or less</span></p>
@@ -5586,6 +5593,11 @@ function wireRefit(b: HTMLElement, here: World): void {
     else if (k === "double") f.doubleOccupancy = (el as HTMLInputElement).checked;
     else if (k === "low") f.lowBerths = n;
     else if (k === "med") f.medicalBays = Math.min(3, n);
+    else if (k === "brigs") f.brigs = n;
+    else if (k === "suite") f.mineralSuite = (el as HTMLInputElement).checked;
+    else if (k === "mdrones") f.miningDrones = n;
+    else if (k === "armoury") f.armoury = n;
+    else if (k === "tube") f.breachingTube = (el as HTMLInputElement).checked;
     else if (k === "concealed") f.concealedTons = Math.min(Math.floor(SHIP.tons * 0.05), n);
     else if (k === "fuelcomp") f.fuelCompartmentTons = n;
     else if (k === "reset") refitDraft = null;
@@ -6692,7 +6704,7 @@ const deliverHere = () => {
   // A job's cargo or passenger comes off the ship like any other: not while customs or the police are aboard. A
   // dispatch, data or a report has nothing to bring off, and is handed over at once.
   if (atMarket(game) || stationHere(game)) {
-    const jobs = jobsHere(game, hereOf(universe, game), stationHere(game) ?? "port", !!inspectionBlock(game));
+    const jobs = jobsHere(game, hereOf(universe, game), stationHere(game) ?? "port", !!inspectionBlock(game), (at) => universe!.byHex.get(at));
     if (jobs) { game = withHud(jobs.g, jobs.lines); writeGame(game); }
   }
   const next = deliver(game, universe);

@@ -85,6 +85,8 @@ export interface Ship {
   repairDrones: boolean;
   /** Medical bays aboard (Ship-Design's flat system): with a medic, three of the wounded a bay get medical care in flight. */
   medicalBays: number;
+  /** Brigs (High Guard p52): six prisoners each; captives go there first (missionplay.ts captivesAboard). */
+  brigs: number;
   /** The sensor suite, and the DM it gives every sensor check (Core p181). */
   sensors: string;
   sensorDM: number;
@@ -204,6 +206,7 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     lowBerths: design.lowBerths ?? 0,
     designedFor: { high: s.passengers.high, middle: s.passengers.middle, low: s.passengers.low },
     medicalBays: (design.systems ?? []).reduce((t, x) => t + ("flat" in x && x.flat === "medicalBay" ? x.quantity ?? 1 : 0), 0),
+    brigs: (design.systems ?? []).reduce((t, x) => t + ("flat" in x && x.flat === "brig" ? x.quantity ?? 1 : 0), 0),
     repairDrones: (design.systems ?? []).some((x) => "perTon" in x && x.perTon === "repairDrones"),
     sensors: design.sensors ?? "basic",
     sensorDM: SENSOR_DM[design.sensors ?? "basic"] ?? -4,

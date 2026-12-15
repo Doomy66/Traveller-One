@@ -158,7 +158,16 @@ export function basicInHold(g: GameState): number {
   return (g.ship.passengers ?? []).reduce((s, p) => s + (p.inHold ?? 0), 0);
 }
 
-/** The staterooms a set of passengers takes (basic passengers in the hold take none). */
+/** Prisoners a brig holds (High Guard p52). */
+export const BRIG_PRISONERS = 6;
+/** Captives held in the brigs. */
+export function inBrigs(g: GameState): number {
+  return (g.ship.passengers ?? []).reduce((s, p) => s + (p.inBrig ?? 0), 0);
+}
+/** Room left in the brigs. */
+export const freeBrig = (g: GameState): number => Math.max(0, SHIP.brigs * BRIG_PRISONERS - inBrigs(g));
+
+/** The staterooms a set of passengers takes (basic passengers in the hold or a brig take none). */
 export function roomsFor(n: Record<Passage, number>, inHold = 0): number {
   return n.high + n.middle + Math.ceil(Math.max(0, n.basic - inHold) / 2);
 }
@@ -170,7 +179,7 @@ export function berthsOf(g: GameState, crew: readonly CrewMember[]): Berths {
   const inBarracks = Math.min(barracks, crew.filter((m) => m.post === "marine").length);
   const crewInRooms = crew.length - inBarracks;
   const crewRooms = Math.ceil(crewInRooms / (SHIP.doubleOccupancy ? 2 : 1));
-  const passengerRooms = roomsFor(n, basicInHold(g));
+  const passengerRooms = roomsFor(n, basicInHold(g) + inBrigs(g));
   return {
     staterooms: SHIP.staterooms, crewInRooms, crewRooms, passengerRooms,
     freeRooms: Math.max(0, SHIP.staterooms - crewRooms - passengerRooms),

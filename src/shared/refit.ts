@@ -9,8 +9,9 @@
  * several jobs run at once, so a refit takes as long as its longest. A component may grow only into free tonnage.
  *
  * What the game offers, because it is what the game models: turrets (their weapons, single to double to triple,
- * pop-up, or a barbette in their place) on the hardpoints, the sensors, the computer, the fuel kit (scoops, processor,
- * extra tankage), the accommodation (staterooms, double occupancy, low berths, a medical bay), and hidden compartments (concealed
+ * pop-up, or a barbette in their place) on the hardpoints, the sensors, the computer, prospecting gear (a mineral detection
+ * suite, mining drones), boarding gear (an armoury, a breaching tube), the fuel kit (scoops, processor, extra tankage),
+ * the accommodation (staterooms, double occupancy, low berths, a medical bay, brigs), and hidden compartments (concealed
  * ones, up to 5% of the hull, and fuel tank compartments, which take their tons from the tanks: ship.ts holdAndTanks). House rules on what the book leaves
  * open: the yard's tech level caps anything newly fitted; each kind of work is charged as one job (1.1 times what is
  * fitted, or a tenth of what comes out if nothing goes in); nothing is paid back for parts taken out. A refit's time
@@ -40,8 +41,8 @@ import {
   type BarbetteWeapon, type MountKind, type SensorGrade, type TurretWeapon,
 } from "@shipdesign/rules/index";
 
-export type Cat = "weapons" | "sensors" | "computer" | "drones" | "fuel" | "berths" | "hidden";
-export const CAT_LABEL: Record<Cat, string> = { weapons: "Weapons", sensors: "Sensors", computer: "Computer", drones: "Repair drones", fuel: "Fuel kit", berths: "Accommodation", hidden: "Hidden compartments" };
+export type Cat = "weapons" | "sensors" | "computer" | "drones" | "mining" | "boarding" | "fuel" | "berths" | "hidden";
+export const CAT_LABEL: Record<Cat, string> = { weapons: "Weapons", sensors: "Sensors", computer: "Computer", drones: "Repair drones", mining: "Prospecting", boarding: "Boarding", fuel: "Fuel kit", berths: "Accommodation", hidden: "Hidden compartments" };
 
 /** A kind of component aboard: how many (or tons), what one costs (MCr), its tech level. */
 interface Part { cat: Cat; id: string; label: string; n: number; cost: number; tl: number; unit?: string }
@@ -71,6 +72,14 @@ export interface Fit {
   fuelCompartmentTons: number;
   /** Repair drones (High Guard p55): 1% of the hull; Auto-Repair software needs them. */
   repairDrones: boolean;
+  /** For prospecting (prospect.ts): a mineral detection suite (High Guard p57) and mining drones in sets of five (p55). */
+  mineralSuite: boolean;
+  miningDrones: number;
+  /** For boarding (combat/engine.ts): an armoury, in tons (High Guard p59: a design may carry several), and a breaching tube (p58). */
+  armoury: number;
+  breachingTube: boolean;
+  /** Brigs (High Guard p52): six prisoners each; captives taken for a mission go there first (missionplay.ts). */
+  brigs: number;
 }
 
 const turretOrBarbette = (w: WeaponChoice) => w.kind === "turret" || w.kind === "barbette";
@@ -101,8 +110,18 @@ export function fitOf(d: Design): Fit {
     concealedTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "concealedCompartment" ? x.tons ?? 0 : 0), 0),
     fuelCompartmentTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "fuelTankCompartment" ? x.tons ?? 0 : 0), 0),
     repairDrones: sys.some((x) => "perTon" in x && x.perTon === "repairDrones"),
+    mineralSuite: sys.some((x) => "flat" in x && x.flat === "mineralDetectionSuite"),
+    miningDrones: flatCount(sys, "miningDrones"),
+    armoury: flatCount(sys, "armoury"),
+    breachingTube: sys.some((x) => "flat" in x && x.flat === "breachingTube"),
+    brigs: flatCount(sys, "brig"),
   };
 }
+
+/** How many of a flat system the design carries. */
+const flatCount = (sys: readonly SystemChoice[], id: string) => sys.reduce((t, x) => t + ("flat" in x && x.flat === id ? x.quantity ?? 1 : 0), 0);
+/** The flat systems a refit writes itself (the rest of the design's systems stay as they are). */
+const REFIT_FLATS = new Set(["medicalBay", "mineralDetectionSuite", "miningDrones", "armoury", "breachingTube", "brig"]);
 
 /** A fitting as the design writes it. */
 const choiceOf = (m: Fitting): WeaponChoice => m.kind === "turret"
@@ -152,10 +171,17 @@ export function withFit(d: Design, f: Fit): Design {
     else weapons.push(w);
   }
   if (!placed) weapons.unshift(...fitted);
-  const systems: SystemChoice[] = (d.systems ?? []).filter((x) => !("fuelScoops" in x) && !("perTon" in x && (x.perTon === "fuelProcessor" || x.perTon === "concealedCompartment" || x.perTon === "fuelTankCompartment" || x.perTon === "repairDrones")) && !("flat" in x && x.flat === "medicalBay"));
+  const systems: SystemChoice[] = (d.systems ?? []).filter((x) => !("fuelScoops" in x) && !("perTon" in x && (x.perTon === "fuelProcessor" || x.perTon === "concealedCompartment" || x.perTon === "fuelTankCompartment" || x.perTon === "repairDrones")) && !("flat" in x && REFIT_FLATS.has(x.flat)));
   if (f.scoops) systems.push({ fuelScoops: true });
   if (f.processorTons > 0) systems.push({ perTon: "fuelProcessor", tons: f.processorTons });
   if (f.medicalBays > 0) systems.push({ flat: "medicalBay", ...(f.medicalBays > 1 ? { quantity: f.medicalBays } : {}) });
+  // Kept as the design has them, should it carry more than one.
+  const kept = (id: string): SystemChoice => (d.systems ?? []).find((x) => "flat" in x && x.flat === id) ?? { flat: id } as SystemChoice;
+  if (f.mineralSuite) systems.push(kept("mineralDetectionSuite"));
+  if (f.miningDrones > 0) systems.push({ flat: "miningDrones", ...(f.miningDrones > 1 ? { quantity: f.miningDrones } : {}) });
+  if (f.armoury > 0) systems.push({ flat: "armoury", ...(f.armoury > 1 ? { quantity: f.armoury } : {}) });
+  if (f.breachingTube) systems.push(kept("breachingTube"));
+  if (f.brigs > 0) systems.push({ flat: "brig", ...(f.brigs > 1 ? { quantity: f.brigs } : {}) });
   if (f.concealedTons > 0) systems.push({ perTon: "concealedCompartment", tons: f.concealedTons });
   if (f.fuelCompartmentTons > 0) systems.push({ perTon: "fuelTankCompartment", tons: f.fuelCompartmentTons });
   // Sized by the rules (1% of the hull, a ton at least), as the designer leaves them.
@@ -211,6 +237,14 @@ function partsOf(d: Design): Part[] {
     const tons = (d.systems ?? []).reduce((t, x) => t + ("perTon" in x && x.perTon === "repairDrones" ? x.tons ?? 0 : 0), 0) || repairDroneTons(d.hull.tons);
     add({ cat: "drones", id: `drones:${tons}`, label: `${tons} t of repair drones`, cost: tons * PER_TON_SYSTEMS.repairDrones.costPerTon, tl: PER_TON_SYSTEMS.repairDrones.tl ?? 0 });
   }
+  const flat = (cat: Cat, id: keyof typeof FLAT_SYSTEMS, n: number, label?: string, unit?: string) => {
+    if (n > 0) add({ cat, id, label: label ?? FLAT_SYSTEMS[id].label.toLowerCase(), cost: FLAT_SYSTEMS[id].cost, tl: FLAT_SYSTEMS[id].tl ?? 0, ...(unit ? { unit } : {}) }, n);
+  };
+  flat("mining", "mineralDetectionSuite", f.mineralSuite ? 1 : 0);
+  flat("mining", "miningDrones", f.miningDrones, "set of five mining drones");
+  flat("boarding", "armoury", f.armoury, "armoury", "t");
+  flat("boarding", "breachingTube", f.breachingTube ? 1 : 0);
+  flat("berths", "brig", f.brigs);
   if (f.concealedTons > 0) add({ cat: "hidden", id: "concealed", label: "concealed compartment", cost: PER_TON_SYSTEMS.concealedCompartment.costPerTon, tl: 0, unit: "t" }, f.concealedTons);
   if (f.fuelCompartmentTons > 0) add({ cat: "hidden", id: "fuelCompartment", label: "fuel tank compartment", cost: PER_TON_SYSTEMS.fuelTankCompartment.costPerTon, tl: 0, unit: "t" }, f.fuelCompartmentTons);
   return [...out.values()];
@@ -238,6 +272,8 @@ export interface RefitContext {
   low: number;
   /** Weapon faults outstanding (a damaged or destroyed mount). */
   weaponFaults: number;
+  /** Captives held in the brigs. */
+  inBrig?: number;
   /** Tons stowed in the concealed and the fuel tank compartments, and the concealed tons the ship has off its plan (a quirk). */
   inConcealed: number;
   inFuel: number;
@@ -292,7 +328,7 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   const before = sheet(d), after = sheet(design);
   // Each job's days: a day a MCr of what it is charged, cut for a high-tech yard, at least a day; the jobs one after another.
   let days = 0;
-  const list: Job[] = (["weapons", "sensors", "computer", "drones", "fuel", "berths", "hidden"] as Cat[]).filter((c) => jobs.has(c)).map((c) => {
+  const list: Job[] = (["weapons", "sensors", "computer", "drones", "mining", "boarding", "fuel", "berths", "hidden"] as Cat[]).filter((c) => jobs.has(c)).map((c) => {
     const j = jobs.get(c)!;
     // Removing and installing: 1.1 times the new; only removing: a tenth of the old.
     const mcr = j.fit.length ? j.fitCr * 1.1 : j.outCr * 0.1;
@@ -316,6 +352,8 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   if (capNow.fuelCompartmentTons > capWas.fuelCompartmentTons && capNow.fuelCapacity < 1) why.push("The fuel tank compartments would leave no room for fuel.");
   const rooms = Math.ceil(ctx.crewInRooms / (design.doubleOccupancy ? 2 : 1)) + ctx.passengerRooms;
   if (rooms > (design.staterooms ?? 0)) why.push(`The crew and passengers aboard need ${rooms} staterooms${design.doubleOccupancy ? " with double occupancy" : ""}; the refit leaves ${design.staterooms ?? 0}.`);
+  const brigRoom = fitOf(design).brigs * 6;
+  if ((ctx.inBrig ?? 0) > brigRoom) why.push(`${ctx.inBrig} captives are held in the brigs; the refit leaves room for ${brigRoom}.`);
   if (ctx.low > (design.lowBerths ?? 0)) why.push(`${ctx.low} low passengers are aboard; the refit leaves ${design.lowBerths ?? 0} low berths.`);
   if (ctx.weaponFaults && jobs.has("weapons")) why.push("A weapon is damaged or destroyed: repair or replace it before refitting the weapons.");
   if (list.length && cost > ctx.credits) why.push(`The account is Cr${(cost - ctx.credits).toLocaleString()} short.`);

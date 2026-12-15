@@ -37,7 +37,7 @@ import { portEvent, type PortEvent } from "./ports";
 export { TIP_DM, tipDM };
 import { hasHiddenBase } from "./corsair";
 import { authorityOf, lawNow, POWERS } from "./law";
-import { hasNavalBase, bodiesFor, stationHere, type Station } from "./bases";
+import { basesAt, hasNavalBase, bodiesFor, stationHere, type BaseKind, type Station } from "./bases";
 import { SHIP } from "./ship";
 import { fuelPlanFor, jobDays, jumpsFrom } from "./route";
 import { bestHand, type Hand } from "./skills";
@@ -129,6 +129,9 @@ export interface Patron {
   station?: Station;
   /** Naval Intelligence's: the power (authority id) whose naval bases close to us if the job is let down. */
   navy?: string;
+  /** A naval or scout base's job: the power (authority id) any of whose bases of that kind takes its report, not only
+   * the one it was given at (the user's pick 1a, 15 December 2026). Deliveries still go where they are for. */
+  polity?: string;
   /** The navy's bar for it already laid, on the day it fell due (missionplay.ts lateNavyTick): not again on hand-in. */
   lateBarred?: true;
   /** Their Random Patron roll (CRB p93), kept for a regular's next job; 0 at a base. */
@@ -359,7 +362,7 @@ export function patronAt(u: Universe, g: GameState, here: World, seed: string, s
   const mission = transportMission(u, g, here, d, m, route, trap);
   if (!mission) return null;
   return { id: `${seed}|p`, at: here.at, where: here.name, who, title, met: g.date, until: addDays(g.date, CONTACT_DAYS), mission, roll,
-    ...(scoutBase ? { station: "scout" as const } : {}), ...(regular ? { regular: true } : {}) };
+    ...(scoutBase ? { station: "scout" as const, polity: authorityOf(here).id } : {}), ...(regular ? { regular: true } : {}) };
 }
 
 /** A transport job or a survey from the book's table (CRB p93): where to, the pay and the days. Null if nowhere fits. */
@@ -395,7 +398,8 @@ function patronFor(nm: NewMission, o: { seed: string; here: World; g: GameState;
   const mission: Mission = { kind, text, to, toName, days, pay, goals, brief, ...(rescue ? { rescue } : {}), ...(target ? { target } : {}), ...(anti ? { anti } : {}),
     ...(official ? { official } : {}), ...(pardon ? { pardon } : {}), ...(spy ? { spy } : {}), ...(trap ? { trap } : {}) };
   return { id: `${o.seed}|${o.station === "naval" ? "n" : o.station === "corsair" ? "c" : "p"}`, at: o.here.at, where: o.here.name, who: o.who, title: o.title, met: o.g.date, until: addDays(o.g.date, CONTACT_DAYS),
-    mission, roll: o.roll, ...(o.station ? { station: o.station } : {}), ...(o.station === "naval" ? { navy: authorityOf(o.here).id } : {}), ...(o.regular ? { regular: true } : {}) };
+    mission, roll: o.roll, ...(o.station ? { station: o.station } : {}), ...(o.station === "naval" ? { navy: authorityOf(o.here).id } : {}),
+    ...(o.station === "naval" || o.station === "scout" ? { polity: authorityOf(o.here).id } : {}), ...(o.regular ? { regular: true } : {}) };
 }
 
 /**
@@ -444,7 +448,7 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
   // A regular called on (missionplay.ts callOn) is the officer we know, not a stranger (the user's, 6 December 2026).
   const named = `${pick(d, FIRST)} ${pick(d, LAST)}`;
   return { id: `${seed}|n`, at: here.at, where: here.name, who: regular?.who ?? named, title: "Naval Intelligence officer", met: g.date,
-    until: addDays(g.date, CONTACT_DAYS), mission, station: "naval", navy, ...(regular ? { regular: true } : {}) };
+    until: addDays(g.date, CONTACT_DAYS), mission, station: "naval", navy, polity: navy, ...(regular ? { regular: true } : {}) };
 }
 
 const CORSAIR_TITLES = ["Corsair captain", "Smuggler", "Fence", "Crime boss's agent", "Corsair quartermaster", "Information broker",
@@ -594,6 +598,43 @@ export function declineJob(g: GameState, id: string): GameState {
 
 /** Jobs that put nothing in the hold or a stateroom: a dispatch, data, a report. They can be handed over during an inspection. */
 export const NOTHING_ABOARD: ReadonlySet<MissionKind> = new Set<MissionKind>(["survey", "data", "courier", "hunt", "rescue", "target", "anti"]);
+/**
+ * The power whose bases take a base job's report (the user's pick 1a, 15 December 2026): a naval base's job at any naval
+ * base of it, a scout base's at any scout base of it, not only where it was given. Null for a job from the starport or a
+ * corsair base, or from a world that answers for itself (law.ts authorityOf "@hex"): those are reported where given.
+ * A job taken before this was kept falls back to the world it was given at (`worldOf`).
+ */
+export function reportPolity(p: Patron, worldOf?: (at: string) => World | undefined): string | null {
+  if (p.station !== "naval" && p.station !== "scout") return null;
+  const met = p.polity || p.navy ? undefined : worldOf?.(p.at);
+  const pol = p.polity ?? p.navy ?? (met ? authorityOf(met).id : undefined);
+  return pol && !pol.startsWith("@") ? pol : null;
+}
+
+/** Whether a job reported back (not a delivery) can be reported at `here`, berthed at `where`. */
+export function reportsAt(p: Patron, here: World, where: Where, worldOf?: (at: string) => World | undefined): boolean {
+  if (where !== (p.station ?? "port")) return false;
+  if (p.at === here.at) return true;
+  const pol = reportPolity(p, worldOf);
+  return !!pol && basesAt(here).some((b) => b.kind === p.station) && authorityOf(here).id === pol;
+}
+
+/** Each power's bases of a kind (cached by universe), for the nearest to report at. */
+const basesOfPower = new WeakMap<Universe, Map<string, World[]>>();
+/** The nearest base of the job's kind and power to `from`, for the star map; null for a job reported where given. */
+export function nearestReportBase(u: Universe, from: World, p: Patron): World | null {
+  const pol = reportPolity(p, (at) => u.byHex.get(at));
+  if (!pol) return null;
+  const kind = p.station as BaseKind, key = `${kind}|${pol}`;
+  let byKey = basesOfPower.get(u);
+  if (!byKey) basesOfPower.set(u, (byKey = new Map()));
+  let list = byKey.get(key);
+  if (!list) byKey.set(key, (list = u.worlds.filter((w) => basesAt(w).some((b) => b.kind === kind) && authorityOf(w).id === pol)));
+  let best: World | null = null, bestPc = Infinity;
+  for (const w of list) { const pc = parsecs(from, w); if (pc < bestPc) { best = w; bestPc = pc; } }
+  return best;
+}
+
 /** The fuller missions' kinds (missions.ts): played out and reported by missionplay.ts, not delivered here. */
 export const NEW_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(["rescue", "target", "anti"]);
 
@@ -603,11 +644,11 @@ export const NEW_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(["rescue
  * in (springTrap), not here. Returns null if nothing is due. With customs or the police aboard (`inspected`), only
  * jobs with nothing to bring off the ship: a sealed dispatch is handed over, cargo and passengers wait.
  */
-export function jobsHere(g: GameState, here: World, where: Where = "port", inspected = false): { g: GameState; lines: string[] } | null {
+export function jobsHere(g: GameState, here: World, where: Where = "port", inspected = false, worldOf?: (at: string) => World | undefined): { g: GameState; lines: string[] } | null {
   const today = dayOf(g.date);
   const scanned = (seed: string, since: string) => (g.ship.scans ?? []).some((s) => s.seed === seed && s.ok && dayOf(s.date) >= dayOf(since));
-  // Reported back where the patron was met: the starport, or the base (bases.ts).
-  const back = (p: Patron) => p.at === here.at && where === (p.station ?? "port");
+  // Reported back where the patron was met: the starport, or the base (bases.ts), or any base of its kind and power.
+  const back = (p: Patron) => reportsAt(p, here, where, worldOf);
   const done = (p: Patron) => {
     const m = p.mission;
     if (NEW_KINDS.has(m.kind)) return false;

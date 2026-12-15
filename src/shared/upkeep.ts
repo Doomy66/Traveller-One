@@ -44,12 +44,12 @@ export function maintenanceOf(ship: Pick<Ship, "maintenance">, quirks: readonly 
 export const LIFE_SUPPORT = 1_000;
 
 /**
- * A period's life support for the ship and crew: Cr1,000 for each stateroom,
- * whether used or not, and Cr1,000 for each of the crew. Passengers' life
+ * A period's life support for the ship and crew: Cr1,000 for each stateroom and
+ * each brig (High Guard p52), whether used or not, and Cr1,000 for each of the crew. Passengers' life
  * support is taken when they board (trade/passengers.ts).
  */
 export function lifeSupportCost(g: GameState): number {
-  return (SHIP.staterooms + livingCrew(g.ship.crewSeed).length) * LIFE_SUPPORT;
+  return (SHIP.staterooms + SHIP.brigs + livingCrew(g.ship.crewSeed).length) * LIFE_SUPPORT;
 }
 
 /** What falls due each period with the maintenance: the maintenance itself and the life support. */
