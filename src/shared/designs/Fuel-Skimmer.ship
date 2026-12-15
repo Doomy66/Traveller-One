@@ -1,0 +1,44 @@
+{
+  "name": "Fuel Skimmer",
+  "notes": "A three-hundred-ton in-system tanker: fuel tanks, scoops, a purification plant and a manoeuvre drive, with no jump drive. She skims a gas giant, refines what she takes and carries it in to the main world's port. TravellerOne's own design (December 2026) for gas-giant traffic.",
+  "tl": 10,
+  "standardDesign": true,
+  "hull": {
+    "tons": 300,
+    "configuration": "streamlined"
+  },
+  "manoeuvre": 1,
+  "powerPlant": {
+    "type": "fusion8",
+    "tons": 11,
+    "weeks": 8
+  },
+  "bridge": {
+    "kind": "standard"
+  },
+  "computer": {
+    "processing": 5
+  },
+  "sensors": "civilian",
+  "systems": [
+    {
+      "fuelScoops": true
+    },
+    {
+      "perTon": "fuelProcessor",
+      "tons": 10
+    }
+  ],
+  "extraFuelTons": 228,
+  "staterooms": 4,
+  "commonAreaTons": 4,
+  "software": [
+    {
+      "software": "manoeuvre"
+    },
+    {
+      "software": "library"
+    }
+  ],
+  "version": 1
+}

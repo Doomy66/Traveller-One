@@ -26,7 +26,7 @@
  * - Beyond it, the Traveller Companion 2024 (pp143-144): a named attack is also a crime on the Crimes table
  *   (piracySeverity), and the government of the world whose system it was in answers it on the Government Response
  *   table: an extradition request to worlds within 2D parsecs, bounties and agents. A world of another authority
- *   within that reach with an extradition treaty (2D + the two worlds' average Law Level - parsecs apart, 8+) arrests
+ *   within that reach with an extradition treaty (2D + the two worlds' average Law Level - parsecs apart, +4 within one polity, 8+) arrests
  *   the ship on arrival as if the Warning were its own, for the requesting world's court (extraditionAt).
  * - A starport's own Law Level and security (Companion pp140-141, portLawOf, portSecurityOf): the port police check
  *   ships on the port's Law Level, not the world's, and a port without a security force arrests and searches nobody.
@@ -69,7 +69,8 @@ export function nameDM(g: GameState): number {
 /** Words for it. */
 export function nameText(g: GameState): string {
   const dm = nameDM(g);
-  return dm <= -4 ? "hero-outlaws" : dm <= -2 ? "gentlemen of fortune" : dm === -1 ? "decent robbers" : dm >= 4 ? "butchers" : dm >= 2 ? "violent" : "no name to speak of";
+  // One name to a DM (the user's pick 24.2b, 15 December 2026: "gentlemen of fortune" was DM-2 and DM-3).
+  return dm <= -4 ? "hero-outlaws" : dm === -3 ? "honest freebooters" : dm === -2 ? "gentlemen of fortune" : dm === -1 ? "decent robbers" : dm >= 4 ? "butchers" : dm >= 2 ? "violent" : "no name to speak of";
 }
 
 /** The DM a merchant called on to heave to takes from it (house rule): a lenient name +1 or +2, a violent one −2. */
@@ -127,7 +128,9 @@ export interface Law {
    * The attacks on record (named or described), each until its notice lapses, and the mission it was part of if any
    * (missionplay.ts): a pardon wipes the record only when every attack on it was the mission's (docs/missions.md).
    */
-  offences?: { why: string; until: string; mission?: string }[];
+  offences?: { why: string; until: string; mission?: string; /** Named by our transponder: on the Warning, not an Advisory. */ named?: boolean;
+    /** Its Circumstance DM (p70), for the court (worstOnRecord). */ circumstance?: number;
+    /** Nobody aboard her to testify: lost with all hands, or her crew paid off or threatened into silence (unproven). */ noTestimony?: boolean }[];
   /** Pardons given (missionplay.ts): when, by whose mission. */
   pardons?: { date: string; who: string; wiped: string[] }[];
 }
@@ -304,7 +307,8 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   }
   const how = [a.survived ? `the ${a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${a.witnesses} other ship${a.witnesses === 1 ? "" : "s"} saw it` : ""].filter(Boolean).join(", ");
   // On the record until its notice lapses, with the mission it was part of (a pardon covers only those).
-  const record = (until: string) => { law.offences = [...(law.offences ?? []), { why: `the attack on the ${a.victim} at ${a.where}`, until, ...(a.mission ? { mission: a.mission } : {}) }]; };
+  const record = (until: string) => { law.offences = [...(law.offences ?? []), { why: `the attack on the ${a.victim} at ${a.where}`, until, ...(a.mission ? { mission: a.mission } : {}), ...(a.named ? { named: true } : {}),
+    circumstance: a.circumstance, ...(a.survived ? {} : { noTestimony: true }) }]; };
   // The watch lists (pp76-77).
   if (a.named) {
     const months = d3(r) + 3, until = addDays(g.date, months * MONTH);
@@ -312,7 +316,10 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     law.warning = { until: law.warning && dayOf(law.warning.until) > dayOf(until) ? law.warning.until : until, why: `the attack on the ${a.victim} at ${a.where}`, violence,
       ...((a.marque && (law.warning?.marque ?? true)) ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) };
     record(law.warning.until);
-    lines.push(`The attack is known (${how}), and our transponder named us: a Warning on ${their} watch lists, for ${months} months. Its ports will try to arrest us; its patrols will try to stop us.`);
+    // The date it runs to, not this attack's own months: an earlier Warning may run longer (playtest: "5 months", then
+    // "3 months", then "1 month" while the watch lists kept one date).
+    const till = law.warning.until === until ? `for ${months} months, until ${until}` : `still until ${law.warning.until}`;
+    lines.push(`The attack is known (${how}), and our transponder named us: a Warning on ${their} watch lists, ${till}. Its ports will try to arrest us; its patrols will try to stop us.`);
     // The world's own government answers it too (Companion p144): its reach past this authority's space.
     const wr = worldResponse(g, a, law);
     if (wr.wanted) law.wanted = wr.wanted;
@@ -321,7 +328,8 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     const dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), months = d6(r), until = addDays(g.date, months * MONTH);
     law.advisory = { dm, until: law.advisory && dayOf(law.advisory.until) > dayOf(until) ? law.advisory.until : until };
     record(law.advisory.until);
-    lines.push(`The attack is known (${how}). Running dark, we weren't named, but a ship of our description is on ${their} watch lists: Advisory DM+${dm}, for ${months} month${months === 1 ? "" : "s"}.`);
+    const till = law.advisory.until === until ? `for ${months} month${months === 1 ? "" : "s"}, until ${until}` : `still until ${law.advisory.until}`;
+    lines.push(`The attack is known (${how}). Running dark, we weren't named, but a ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
   }
   // Moving on: an attack far from the last may convince them the trouble has gone elsewhere (p71).
   if (a.parsecs !== undefined && a.parsecs >= 6 && law.pri > 0 && d6(r) + d6(r) + a.parsecs >= 12) {
@@ -329,13 +337,14 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     law.pri -= drop;
     lines.push(`Far from our last attack: ${their} authorities think the trouble has moved on (PRI −${drop}).`);
   }
-  // The response (pp69-70), with the name the ship had made before this attack (the Circumstance table's last rows).
-  const name = nameDM(g);
-  const dice = d6(r) + d6(r), total = dice + portDM(a.port) + a.circumstance + name + law.pri;
   // The attack, known, moves the ship's name.
   const before = nameText(g), value = Math.max(-4, Math.min(8, nameNow(g) * 0.6 + a.circumstance * 0.4));
   g = { ...g, ship: { ...g.ship, pirateName: { value, date: g.date, count: (g.ship.pirateName?.count ?? 0) + 1 } } };
   if (nameText(g) !== before) lines.push(`Word of the ship gets about: ${nameText(g) === "no name to speak of" ? "she has no name to speak of now" : `her name now is as ${nameText(g)}`} (DM${nameDM(g) >= 0 ? "+" : "−"}${Math.abs(nameDM(g))} on the authorities' response to an attack).`);
+  // The response (pp69-70), with the name as this attack leaves it (the user's pick 24.1b, 15 December 2026: the roll
+  // used the name from before, so it didn't match the DM the log had just given).
+  const name = nameDM(g);
+  const dice = d6(r) + d6(r), total = dice + portDM(a.port) + a.circumstance + name + law.pri;
   law.lastAttack = { at: a.at, date: g.date };
   law.since = g.date;
   if (total < 12) {
@@ -371,6 +380,25 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
  * (the courts, contraband.ts piracyCourt, and the Crimes table, piracySeverity).
  */
 export const violenceOf = (circumstance: number) => (circumstance >= 4 ? 4 : circumstance >= 0 ? 3 : circumstance >= -2 ? 1 : 0);
+
+/**
+ * The worst attack on an authority's record, as violenceOf: the court hears the whole record, named or described,
+ * not only the attack it tries (the user's, 15 December 2026, bug 3.4a). Records from before then carry no
+ * Circumstance DM: a named one takes the Warning's.
+ */
+export function worstOnRecord(g: GameState, auth: Authority | string): number {
+  const law = lawNow(g, auth);
+  const dms = (law.offences ?? []).map((o) => o.circumstance ?? (o.named ? law.warning?.violence : undefined)).filter((n): n is number => n !== undefined);
+  return dms.length ? violenceOf(Math.max(...dms)) : 0;
+}
+
+/**
+ * Whether the attack a court tries is "not proven", DM-4 at trial (contraband.ts piracyCourt): only when nobody aboard
+ * the victim testifies, lost with all hands or her crew paid off or threatened into silence (combat/game.ts hushCrew)
+ * (the user's, 15 December 2026, bug 3.2c). A house rule: the
+ * books leave the evidence to the Referee (Drinaxian Companion p76), and a named attack has our transponder's record.
+ */
+export const unproven = (g: GameState, auth: Authority | string, why?: string) => !!why && !!lawNow(g, auth).offences?.find((o) => o.why === why)?.noTestimony;
 
 /**
  * Piracy on the Crimes table (Traveller Companion 2024 p143): armed robbery is Moderate (Law Level -2). A crime can be
@@ -417,11 +445,13 @@ export function worldResponse(g: GameState, a: Attack, law: Law): { wanted?: Non
   return resp.wanted ? { line, wanted: { at: a.at, where: a.where, level: a.lawLevel, until: law.warning.until, ...resp.wanted } } : { line };
 }
 
-/** An extradition treaty between two worlds (Companion p144): 2D + their average Law Level - parsecs apart, 8+. Seeded by the pair: it stays put. */
+/** An extradition treaty between two worlds (Companion p144): 2D + their average Law Level - parsecs apart, +4 within one polity, 8+. Seeded by the pair: it stays put. */
 export function treatyBetween(a: World, b: World): boolean {
   const [x, y] = [a.at, b.at].sort();
   const r = rng(x!, y!, "extradition treaty");
-  return d6(r) + d6(r) + Math.floor((a.profile.law + b.profile.law) / 2) - parsecsApart(a, b) >= 8;
+  // Within a multiworld polity such as the Imperium, DM+4 (Companion p144; the user's pick 25.3b, 15 December 2026).
+  const polity = authorityOf(a).id === authorityOf(b).id && !authorityOf(a).id.startsWith("@") ? 4 : 0;
+  return d6(r) + d6(r) + Math.floor((a.profile.law + b.profile.law) / 2) - parsecsApart(a, b) + polity >= 8;
 }
 
 /**

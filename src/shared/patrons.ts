@@ -37,7 +37,7 @@ import { dice, dmFor, codesOf, canTrade, cargoTons, periodOf, TIP_DM, tipDM } fr
 import { portEvent, type PortEvent } from "./ports";
 export { TIP_DM, tipDM };
 import { hasHiddenBase } from "./corsair";
-import { authorityOf, POWERS } from "./law";
+import { authorityOf, lawNow, POWERS } from "./law";
 import { hasNavalBase, bodiesFor, stationHere, type Station } from "./bases";
 import { SHIP } from "./ship";
 import { fuelPlanFor, jobDays, jumpsFrom } from "./route";
@@ -312,12 +312,19 @@ function onRoute(d: Dice, here: World, route: readonly World[], fits: (w: World)
 const jobFor = (days: number, jumps: number, work: number, back = false) => Math.max(days, jobDays(jumps, work, back));
 
 /** A patron met here, with a job, rolled from `seed`; null if no job here fits (nowhere to send it). */
+/** Whether this government holds a Warning on us now (law.ts): its officials offer us no work. */
+export const underWarning = (g: GameState, auth: string): boolean => { const w = lawNow(g, auth).warning; return !!w && dayOf(w.until) >= dayOf(g.date); };
+
 export function patronAt(u: Universe, g: GameState, here: World, seed: string, scoutBase = false, route: readonly World[] = [],
   regular?: { roll: number; who: string; title: string }): Patron | null {
   const d = dice(seed, "patron");
   const roll = regular ? regular.roll : scoutBase ? 0 : d66(d);
   const title = regular?.title ?? (scoutBase ? "Scout Service surveyor" : PATRONS[roll]!);
   const who = regular?.who ?? `${pick(d, FIRST)} ${pick(d, LAST)}`;
+  // An official has no work for a ship their government holds a Warning on (the user's pick 21.3a, 15 December 2026:
+  // a Naval Officer offered work at Zamine the day we were convicted of piracy there).
+  const off0 = officialOf(roll, here, scoutBase ? "scout" : undefined);
+  if (off0 && underWarning(g, off0)) return null;
   let trap = false, m: { kind: MissionKind; text: string } | undefined;
   // The Scout Service at a scout base (the user's, 4 December 2026): 1D, 1-3 a survey, 4-6 search and rescue (a lost
   // scout ship, her crew rescued).
@@ -394,6 +401,7 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
   regular?: { who: string }): Patron | null {
   const d = dice(seed, "naval patron");
   const navy = authorityOf(here).id, reach = Math.max(1, SHIP.jump);
+  if (underWarning(g, navy)) return null;
   const roll = d.d6();
   let mission: Mission | null = null;
   const twoJumps = jumpsFrom(u, here, reach, 2, fuelPlanFor(g));
@@ -592,6 +600,15 @@ export const NEW_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(["rescue
  * in (springTrap), not here. Returns null if nothing is due. With customs or the police aboard (`inspected`), only
  * jobs with nothing to bring off the ship: a sealed dispatch is handed over, cargo and passengers wait.
  */
+/** A job whose goods ride in our hold to be handed over (a transport, a smuggling run): paid, though less, when late. */
+export const lateDelivery = (p: Patron) => !!p.mission.tons && !p.mission.goals;
+
+/** A late delivery's pay: the fee less 1D+4 tenths, as late freight's (Core p241), rolled once for the job. */
+export function lateCut(p: Patron): { pay: number; tenths: number } {
+  const tenths = Math.min(10, dice(p.id, "late").roll(1) + 4);
+  return { tenths, pay: Math.round((p.mission.pay * (10 - tenths)) / 10) };
+}
+
 export function jobsHere(g: GameState, here: World, where: Where = "port", inspected = false): { g: GameState; lines: string[] } | null {
   const today = dayOf(g.date);
   const scanned = (seed: string, since: string) => (g.ship.scans ?? []).some((s) => s.seed === seed && s.ok && dayOf(s.date) >= dayOf(since));
@@ -615,8 +632,13 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
   let regulars = g.ship.regulars;
   for (const p of due) {
     const late = dayOf(p.due!) < today;
+    // A delivery come in late is taken all the same, its fee cut by 1D+4 tenths, as late freight's is (Core p241; the
+    // user's pick 19c, 15 December 2026: it was taken for nothing). Other jobs late pay nothing.
+    const cut = late && lateDelivery(p) ? lateCut(p) : null;
     if (!late) credits += p.mission.pay;
-    lines.push(late ? `${p.who} won't pay for the ${p.mission.text.toLowerCase()} job: it came in after ${p.due}.`
+    else if (cut) credits += cut.pay;
+    lines.push(cut ? `${p.who} takes the ${p.mission.text.toLowerCase()} delivery, late (due ${p.due}): ${cut.pay ? `Cr${cut.pay.toLocaleString()} paid, the fee cut by ${cut.tenths} tenths` : "the fee cut to nothing (1D+4 tenths off, and the die came up 6)"}.`
+      : late ? `${p.who} won't pay for the ${p.mission.text.toLowerCase()} job: it came in after ${p.due}.`
       : `${p.mission.text} for ${p.who} done at ${here.name}: Cr${p.mission.pay.toLocaleString()} paid.`);
     // Done on time, a regular, as after a mission (missionplay.ts reportMission): these jobs never made one, so six
     // Naval Intelligence officers at one base, all paid, were forgotten a month later (the user's, 6 December 2026).
@@ -666,5 +688,7 @@ export function springTrap(g: GameState): { g: GameState; cause: string; seed: n
   const line = `The job for ${p.who} was a trap: an armed ship was waiting for us at ${p.mission.toName}${p.mission.tons ? ", and the cargo is worthless ballast" : ""}.`;
   let seed = 0;
   for (const c of p.id) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
-  return { g: { ...g, ship: { ...g.ship, hold, passengers, patrons, log: logged(g, line) } }, cause: `An ambush: ${p.who}'s job was a trap`, seed: seed % 100_000 };
+  // Whoever set us up is no regular of ours (playtest: a setup patron stayed one).
+  const regulars = (g.ship.regulars ?? []).filter((x) => !(x.who === p.who && x.at === p.at));
+  return { g: { ...g, ship: { ...g.ship, hold, passengers, patrons, regulars, log: logged(g, line) } }, cause: `An ambush: ${p.who}'s job was a trap`, seed: seed % 100_000 };
 }

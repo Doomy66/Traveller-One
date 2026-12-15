@@ -186,6 +186,8 @@ export interface CombatShip {
   armourMax?: number;
   /** Thrust as built; what works now is thrustNow (combat/engine.ts). */
   thrust: number;
+  /** Her jump drive's rating: 0 for none (a system defence boat, a fuel skimmer), and no prize court can be reached in her. */
+  jump?: number;
   /** DM the sensor suite gives its checks (Core p181: Basic −4, Civilian −2, Military 0, Improved +1, Advanced +2). */
   sensorDM: number;
   mounts: Mount[];
@@ -403,6 +405,7 @@ export function shipOfDesign(design: Design, name: string, armEmpty: boolean): O
   const thrust = (m === undefined ? 0 : typeof m === "number" ? m : m.thrust) + (design.highBurnThruster?.thrust ?? 0);
   return {
     name, type: s.name, tons: s.hullTons, tl: s.tl, hullMax: s.hullPoints, hull: s.hullPoints,
+    jump: design.jump === undefined ? 0 : typeof design.jump === "number" ? design.jump : design.jump.rating,
     power: (() => {
       const basic = s.hullTons * 0.2, perThrust = s.hullTons * 0.1;
       const all = s.powerRequirements.filter((e) => !e.whenJumping).reduce((t, e) => t + e.power, 0);

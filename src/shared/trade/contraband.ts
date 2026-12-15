@@ -54,7 +54,7 @@
  */
 import { booked } from "../game";
 import { LOG_CAP } from "../logarchive";
-import { parsecs, type Universe, type World } from "../universe";
+import { dayOf, parsecs, type Universe, type World } from "../universe";
 import { baseInspectionDM } from "../bases";
 import { addDays, addTask, fastForwardTo, inspectionBlock, type Court, type GameState, type Lot, type Sentence } from "../game";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
@@ -64,7 +64,7 @@ import { spanD, hoursText } from "../rules";
 import { readCrew, handFor, type CrewMember } from "../crew";
 import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
-import { advisoryDM, authorityOf, extraditionAt, lawNow, piracySeverity, portLawOf, portSecurityOf, violenceOf, warningOf, withLaw, type Authority } from "../law";
+import { advisoryDM, authorityOf, extraditionAt, lawNow, piracySeverity, portLawOf, portSecurityOf, unproven, warningOf, withLaw, worstOnRecord, type Authority } from "../law";
 export { violenceOf } from "../law";
 import { atCorsairBase } from "../corsair";
 import { safeConductAt } from "../missions";
@@ -449,7 +449,7 @@ export function piracyCourt(g: GameState, law: { at: string; where: string; leve
   const crew = readCrew(g.ship.crewSeed) ?? [];
   const adv = bestAt(crew, "Advocate", ["EDU"]);
   const effect = adv.m && adv.level >= 0 ? Math.max(0, d.roll(2) + adv.dm - 8) : 0;
-  // Arrested on a Warning, not caught in the act: "known but not yet proven" (Drinaxian Companion p77), DM-4.
+  // Not proven (law.ts unproven): nobody aboard the victim to testify (lost with all hands, paid off or threatened). DM-4, a house rule.
   // Raiders under a letter of marque, tried as combatants rather than pirates (marque.ts): DM-2 (not in the Imperium's courts).
   const raider = marque ? 2 : 0;
   const sev = piracySeverity(violence), crime = { dm: sev.dm, name: `${sev.name}: ${sev.what}` };
@@ -537,8 +537,9 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
     if (roll >= 8) log.push(`${w.name} has us on its watch list (${list}, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`);
     else {
       const bench = ext ? { at: ext.from.at, where: ext.from.name, level: ext.level, auth: authorityOf(ext.from) } : { at: w.at, where: w.name, level: w.profile.law, auth: authorityOf(w) };
-      const court = piracyCourt(g, bench, `piracy: ${warned.why}`, violenceOf(warned.violence), ext ? `Arrested by ${w.name}'s port police on arrival, at ${ext.from.name}'s request` : "Arrested by the port police on arrival", false,
-        !!warned.marque && authorityOf(ext?.from ?? w).id !== "Im");
+      const auth = authorityOf(ext?.from ?? w);
+      const court = { ...piracyCourt(g, bench, `piracy: ${warned.why}`, worstOnRecord(g, auth), ext ? `Arrested by ${w.name}'s port police on arrival, at ${ext.from.name}'s request` : "Arrested by the port police on arrival", !unproven(g, auth, warned.why),
+        !!warned.marque && authorityOf(ext?.from ?? w).id !== "Im"), tried: warned.why };
       log.push(`${w.name} has us on its watch list (${list}, for ${warned.why}): the port police arrested the crew on arrival (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${bench.where}'s court.`);
       return { log, court };
     }
@@ -588,8 +589,8 @@ export function navalInspection(g: GameState, u: Universe, station: string, crew
     if (roll >= 8) talked = ` The Navy has us on ${authorityOf(w).name}'s watch list (a Warning, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`;
     else {
       const bench = { at: w.at, where: w.name, level: w.profile.law, auth: authorityOf(w) };
-      const court = piracyCourt(g, bench, `piracy: ${warned.why}`, violenceOf(warned.violence), `Arrested by the Navy on docking at ${station}`, false,
-        !!warned.marque && authorityOf(w).id !== "Im");
+      const court = { ...piracyCourt(g, bench, `piracy: ${warned.why}`, worstOnRecord(g, authorityOf(w)), `Arrested by the Navy on docking at ${station}`, !unproven(g, authorityOf(w), warned.why),
+        !!warned.marque && authorityOf(w).id !== "Im"), tried: warned.why };
       return { log: `${station} cleared us in to dock.`, customs: false,
         law: { log: [`The Navy has us on ${authorityOf(w).name}'s watch list (a Warning, for ${warned.why}): marines arrested the crew as we docked at ${station} (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${w.name}'s court.`], court } };
     }
@@ -643,31 +644,67 @@ export function sentenceText(s: Sentence, where: string): string {
   }
 }
 
-/** Serve the sentence chosen (or the only one). */
 /**
- * A Warning (and the warrant on it) taken off an authority's watch lists once its case is heard, and its hunters
- * called off: the crew have been caught and tried, so the hunt is over (house rule, 2026-12-02: they went on
- * arresting the ship again for a year after the fine was paid).
+ * A piracy case heard settles the attack it tried, and only that one (the user's, 15 December 2026, bug 3.1b; it used
+ * to clear the whole Warning, attacks never charged among them). The attack comes off the record; while any other
+ * attack our transponder named is still on it, the Warning stands (for the latest of them, until the last lapses), and
+ * so do the extradition request and the hunters. Once none is left, all three go: the crew have been tried, so the
+ * hunt is over (house rule, 2026-12-02: they went on arresting the ship for a year after the fine was paid). The PRI
+ * and any Advisory stay. A case from before the court named what it tried clears the Warning, as it used to.
  */
-function settleWarning(g: GameState, auth: string): GameState {
+function settleWarning(g: GameState, auth: string, tried?: string): { g: GameState; left?: string } {
   const law = g.ship.laws?.[auth];
-  if (!law?.warning && !law?.wanted && !law?.hunters?.length) return g;
-  const { warning: _w, wanted: _x, hunters: _h, ...kept } = law;
-  return { ...g, ship: { ...g.ship, laws: { ...g.ship.laws, [auth]: kept } } };
+  if (!law) return { g };
+  const today = dayOf(g.date), offences = [...(law.offences ?? [])];
+  const i = tried ? offences.findIndex((o) => o.why === tried) : -1;
+  if (i >= 0) offences.splice(i, 1);
+  const named = tried ? offences.filter((o) => o.named && dayOf(o.until) >= today) : [];
+  const withOffences = offences.length ? { offences } : {};
+  if (named.length && law.warning) {
+    const last = named.at(-1)!, until = named.reduce((u, o) => (dayOf(o.until) > dayOf(u) ? o.until : u), last.until);
+    const kept = { ...law, ...withOffences, warning: { ...law.warning, why: last.why, until } };
+    const others = named.length === 1 ? last.why : `${named.length} attacks, the latest ${last.why}`;
+    return { g: { ...g, ship: { ...g.ship, laws: { ...g.ship.laws, [auth]: kept } } }, left: `The Warning stands for ${others}, until ${until}.` };
+  }
+  const { warning: _w, wanted: _x, hunters: _h, offences: _o, ...kept } = law;
+  void _w; void _x; void _h; void _o;
+  return { g: { ...g, ship: { ...g.ship, laws: { ...g.ship.laws, [auth]: { ...kept, ...withOffences } } } } };
 }
 
-export function serve(g: GameState, choice: number): GameState {
+/**
+ * Arrested for piracy, the power takes back what is its own, whatever the verdict (the user's, 15 December 2026, bug
+ * 3.3a; the books are silent): prizes in company that were its ships (their prize crews come back aboard: the caller
+ * saves the crew), and goods stolen in its space. Salvaged derelicts were nobody's.
+ */
+function reclaim(g: GameState, c: Court, u?: Universe): { g: GameState; text: string } {
+  const auth = c.auth;
+  if (!auth) return { g, text: "" };
+  const prizes = (g.ship.prizes ?? []).filter((p) => !p.salvage && p.enemy === auth);
+  const authAt = (hex: string) => { const w = u?.byHex.get(hex); return w ? authorityOf(w, u).id : undefined; };
+  const goods = g.ship.hold.filter((l) => l.kind === "goods" && l.stolen && authAt(l.from) === auth);
+  if (!prizes.length && !goods.length) return { g, text: "" };
+  const tons = goods.reduce((t, l) => t + l.tons, 0);
+  const what = [...prizes.map((p) => `the ${p.type} ${p.name} (her prize crew back aboard)`), ...(tons ? [`${tons} t of goods stolen in its space`] : [])];
+  const list = what.length < 2 ? what.join("") : `${what.slice(0, -1).join(", ")} and ${what.at(-1)}`;
+  return {
+    g: { ...g, ship: { ...g.ship, prizes: (g.ship.prizes ?? []).filter((p) => !prizes.includes(p)), hold: g.ship.hold.filter((l) => !goods.includes(l)) } },
+    text: ` ${c.where} took back its own: ${list}.`,
+  };
+}
+
+/** Serve the sentence chosen (or the only one). With the universe, goods stolen in the power's space are known (reclaim). */
+export function serve(g: GameState, choice: number, u?: Universe): GameState {
   const c = g.ship.court, s = c?.options[choice];
   if (!c || !s) return g;
-  // A piracy case heard settles the Warning it was about, any warrant from it, and the hunters sent (law.ts): tried
-  // once, not again at every port while the Warning lasts. The rest of that law (its Piracy Response Indicator, any
-  // Advisory) stays.
   const piracy = c.id.endsWith("|piracy");
-  const g0 = piracy && c.auth ? settleWarning(g, c.auth) : g;
+  const settled = piracy && c.auth ? settleWarning(g, c.auth, c.tried) : { g };
+  const taken = piracy ? reclaim(settled.g, c, u) : { g: settled.g, text: "" };
+  const g0 = taken.g;
   const ship = { ...g0.ship, court: undefined };
   const base: GameState = { ...g0, ship };
   const crime = piracy ? "piracy" : "smuggling";
-  const line = (text: string) => logged(g, text);
+  const after = `${taken.text}${settled.left ? ` ${settled.left}` : ""}`;
+  const line = (text: string) => logged(g, `${text}${after}`);
   switch (s.k) {
     case "dismissed":
       // A piracy case seizes nothing (piracyCourt), so only a smuggling case has anything to keep.
@@ -687,7 +724,7 @@ export function serve(g: GameState, choice: number): GameState {
       return fastForwardTo(jailed, t.startH + t.hours);
     }
     default:
-      return { ...base, ship: { ...ship, ended: { date: g.date, where: c.where, why: sentenceText(s, c.where).replace(/: the end.*$/, "") },
+      return { ...base, ship: { ...ship, ended: { date: g.date, where: c.where, court: true, why: sentenceText(s, c.where).replace(/: the end.*$/, "") },
         log: line(`${c.where}'s court: ${sentenceText(s, c.where).replace(/: the end.*$/, "").toLowerCase()} for ${crime}. The ship's story ends here.`) } };
   }
 }

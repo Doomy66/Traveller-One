@@ -170,6 +170,23 @@ export function shadowDepth(loc: Location, system: StarSystem, bodies: readonly 
   return inDeepShadow(p.x, p.y, system, bodies) ? 2 : 1;
 }
 
+/**
+ * A point in space held to the nearest body whose jump shadow it lies in, so it keeps its place by that body as the
+ * body moves on its orbit; fixed in the system if it is in no body's shadow (the user's, 14 December 2026, for lying
+ * in wait: a fixed point by a close-in world drifted 100 million km from all its traffic in a fortnight). Any other
+ * place (in orbit, docked, already held to a body) is returned as it is.
+ */
+export function heldInShadow(loc: Location, bodies: readonly Body[]): Location {
+  if (loc.mode !== "space" || loc.rel || loc.x === undefined || loc.y === undefined) return loc;
+  const px = loc.x * AU_KM, py = loc.y * AU_KM;
+  const near = bodies.filter((b) => b.shadowKm > 0)
+    .map((b) => ({ b, km: Math.hypot(px - b.x * AU_KM, py - b.y * AU_KM) }))
+    .filter((x) => x.km < x.b.shadowKm).sort((a, b) => a.km - b.km)[0];
+  if (!near) return loc;
+  const at = centreOf(near.b);
+  return { ...loc, body: at.key, rel: { x: loc.x - at.x, y: loc.y - at.y } };
+}
+
 /** Whether the ship is clear of the jump shadows where it is: out at a body's jump limit, or a point in space clear of them all. */
 export function clearHere(loc: Location, system: StarSystem, bodies: readonly Body[]): boolean {
   if (loc.mode === "clear") return true;

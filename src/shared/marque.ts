@@ -76,7 +76,9 @@ export interface Prize {
 }
 /** What a fight leaves to take as a prize (combat/game.ts closeCombat). */
 export interface PrizeOffer { name: string; type: string; tons: number; value: number; condition: number;
-  cargo: { d66: number; name: string; tons: number }[]; purse: number; issuer: string; enemy: string; mission?: string }
+  cargo: { d66: number; name: string; tons: number }[]; purse: number; issuer: string; enemy: string; mission?: string;
+  /** She has no jump drive: no prize court can be reached in her, so she can only be looted (the user's, 14 December 2026). */
+  noJump?: boolean }
 
 const powerName = (id: string) => POWERS.find(([p]) => p === id)?.[1] ?? id;
 /** "the Imperium's", "the Sword Worlds'". */
@@ -244,7 +246,8 @@ export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null 
 }
 
 /** Why a prize can't be taken now, or null. */
-export function prizeBar(g: GameState, crew: readonly CrewMember[]): string | null {
+export function prizeBar(g: GameState, crew: readonly CrewMember[], offer?: PrizeOffer): string | null {
+  if (offer?.noJump) return "She has no jump drive, so she can't be sailed to a prize court";
   if ((g.ship.prizes ?? []).length >= MAX_PRIZES) return `Two prizes in company already: deliver one first`;
   if (!prizeCrewFrom(crew)) return "Too few crew aboard to spare a prize crew of two";
   return null;
@@ -254,7 +257,7 @@ export function prizeBar(g: GameState, crew: readonly CrewMember[]): string | nu
 export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameState; crew: CrewMember[] } {
   const ev = g.ship.event, o = ev?.prizeOffer;
   if (!ev || !o) return { g, crew: [...crew] };
-  const why = prizeBar(g, crew);
+  const why = prizeBar(g, crew, o);
   if (why) throw new Error(why);
   const party = prizeCrewFrom(crew)!;
   const prize: Prize = { id: `${ev.id}|prize`, name: o.name, type: o.type, tons: o.tons, value: o.value, condition: o.condition, cargo: o.cargo,

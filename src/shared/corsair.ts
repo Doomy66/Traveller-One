@@ -57,6 +57,13 @@ export const hasGround = (b: Body): boolean =>
   !!b.seed && !!b.uwp && (b.kind === "world" || b.kind === "moon") && parseInt(b.uwp[1] ?? "0", 16) > 0;
 
 /**
+ * A body scanned closely enough to count as scanned (the user's pick 27.2a, 15 December 2026): a world or moon a base
+ * could be on, by a scan good enough to find one (Effect BASE_EFFECT+; an older scan of unknown Effect if it worked);
+ * a gas giant, belt or station by any scan that worked.
+ */
+export const scannedClosely = (b: Body, s: { ok: boolean; deep?: boolean }): boolean => (hasGround(b) ? (s.deep ?? s.ok) : s.ok);
+
+/**
  * Whether a system has been searched for a hidden base and none found there: every body a base could be on (hasGround)
  * scanned well enough to find one (Effect BASE_EFFECT+; a scan from before that was kept counts if it succeeded). For a
  * rumour of a base that proves false (the user's, 6 December 2026). Never while the system's base (hiddenBaseBody) is

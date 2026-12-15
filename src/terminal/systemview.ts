@@ -20,6 +20,8 @@ import { centreOf, isStation, portOf, type Body, type BodyKind } from "../shared
 
 /** A starport's class letter colour, as on the star map: A and B (shipyards, refined fuel) stand out. */
 const PORT_INK: Record<string, string> = { A: "#7dffb0", B: "#5fd4ff", C: "#cfe8ff", D: "#9fb3c8", E: "#7f8fa3", F: "#9fb3c8", G: "#7f8fa3", H: "#7f8fa3" };
+/** A body scanned closely enough to count: its dashed ring on the map (not the cyan of a class B port). */
+const SCANNED_INK = "#c9a6ff";
 
 export type { Body };
 
@@ -49,6 +51,8 @@ export interface SystemViewOptions {
   sites?: () => { x: number; y: number; label: string; here: boolean }[];
   /** Each belt's field (prospect.ts), a hollow square named beside it; `belt`, its belt's key. */
   fields?: () => { x: number; y: number; label: string; here: boolean; belt: string }[];
+  /** The bodies scanned closely enough to count (corsair.ts scannedClosely), by key, asked every frame: a small mark on each. */
+  scanned?: () => ReadonlySet<string>;
 }
 
 /** The view kept between drawings of a map (SystemViewOptions.keep). */
@@ -351,6 +355,7 @@ export function mountSystemView(
     // Bodies. Their names are gathered and placed afterwards, clear of one another.
     const dots: { b: Body; x: number; y: number; r: number }[] = [];
     const labels: { b: Body; x: number; y: number; size: number; port: string | null }[] = [];
+    const scannedSet = opts.scanned?.();
     for (const b of bodies) {
       if (b.kind === "belt" && !b.main) continue; // the dotted ring is the belt
       if (!visible(b)) continue;
@@ -381,6 +386,13 @@ export function mountSystemView(
         ctx.lineWidth = b.main ? 2 : 1.2;
         ctx.beginPath(); ctx.arc(x, y, size + 3.5, 0, Math.PI * 2); ctx.stroke();
         ctx.lineWidth = 1;
+      }
+      // Scanned: a dashed violet ring round the body, outside a starport's ring and the selection's (the user's,
+      // 15 December 2026; a small square beside it couldn't be seen).
+      if (scannedSet?.has(b.key)) {
+        ctx.strokeStyle = SCANNED_INK; ctx.lineWidth = 1.6; ctx.setLineDash([3, 2.5]);
+        ctx.beginPath(); ctx.arc(x, y, size + (port ? 8.5 : 4), 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]); ctx.lineWidth = 1;
       }
       dots.push({ b, x, y, r: size + (port ? 4 : 1) });
       const labelled = b === selected || b === hover || b.main || !!port || b.kind === "giant" || isStation(b)
@@ -599,6 +611,32 @@ export function mountSystemView(
       }
     }
 
+    // The key, at the bottom left above the scale bar (the user's, 15 December 2026): each mark drawn as on the map.
+    {
+      const rows: { text: string; draw: (x: number, y: number) => void }[] = [
+        { text: "Starport (A green, B blue)", draw: (x, y) => {
+          ctx.fillStyle = COLOUR.main; ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = PORT_INK.A!; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, 6.5, 0, Math.PI * 2); ctx.stroke(); } },
+        ...(opts.scanned ? [{ text: "Scanned", draw: (x: number, y: number) => {
+          ctx.fillStyle = COLOUR.world; ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = SCANNED_INK; ctx.lineWidth = 1.6; ctx.setLineDash([3, 2.5]); ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); } }] : []),
+        { text: "Jump shadow", draw: (x, y) => {
+          ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fillStyle = SHADOW_FILL; ctx.fill();
+          ctx.strokeStyle = SHADOW_EDGE; ctx.lineWidth = 1.2; ctx.setLineDash([2, 3]); ctx.stroke(); ctx.setLineDash([]); } },
+      ];
+      ctx.font = "11px Segoe UI, sans-serif";
+      const rowH = 20, boxW = 18 + 16 + Math.max(...rows.map((r) => ctx.measureText(r.text).width)) + 10, boxH = rows.length * rowH + 8;
+      const x0 = 10, y0 = h - 60 - boxH;
+      ctx.fillStyle = "rgba(6,12,20,0.75)"; ctx.fillRect(x0, y0, boxW, boxH);
+      ctx.strokeStyle = "rgba(111,138,163,0.35)"; ctx.lineWidth = 1; ctx.strokeRect(x0 + 0.5, y0 + 0.5, boxW - 1, boxH - 1);
+      rows.forEach((r, i) => {
+        const cy = y0 + 4 + rowH * i + rowH / 2;
+        r.draw(x0 + 16, cy);
+        ctx.lineWidth = 1;
+        ctx.fillStyle = "rgba(207,232,255,0.85)"; ctx.fillText(r.text, x0 + 34, cy + 4);
+      });
+    }
+
     // Scale bar and help.
     const bar = scaleBar();
     ctx.strokeStyle = "rgba(207,232,255,0.7)";
@@ -611,7 +649,7 @@ export function mountSystemView(
     ctx.fillStyle = "rgba(207,232,255,0.8)";
     ctx.fillText(bar.text, 20 + bar.px, h - 40);
     ctx.fillStyle = "rgba(111,138,163,0.85)";
-    ctx.fillText("To scale. Red rings are jump shadows; a coloured ring and letter mark a starport (A green, B blue). Wheel: zoom · drag: pan · right-drag: rotate and tilt · double-click a body: centre on it · S: ship · A: whole system", 14, h - 16);
+    ctx.fillText("To scale. Wheel: zoom · drag: pan · right-drag: rotate and tilt · double-click a body: centre on it · S: ship · A: whole system", 14, h - 16);
     raf = requestAnimationFrame(draw);
   };
   raf = requestAnimationFrame(draw);

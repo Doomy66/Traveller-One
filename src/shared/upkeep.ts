@@ -238,7 +238,10 @@ export function rollPoorMaintenance(g: GameState): GameState | null {
       continue;
     }
     const kind: FaultKind = r <= 7 ? (d(1) <= 3 ? "mdrive" : "jdrive") : r <= 9 ? "weapon" : "power";
-    if (kind === "weapon" && !SHIP.armed) continue;
+    // Not a weapon when none is left to break: every mount destroyed (playtest, 14 December 2026: the fault then landed
+    // on the first new turret bought).
+    const gone = new Set(s.faults.filter((f) => f.kind === "weapon" && f.destroyed).map((f) => f.mount)).size;
+    if (kind === "weapon" && (!SHIP.armed || gone >= SHIP.mounts)) continue;
     s.faults.push({ id: `${g.date}-${k}`, kind, text: FAULT_TEXT[kind], since: g.date });
     if (kind === "power") s.condition = Math.max(0, s.condition - d(1) / SHIP.hullPoints);
     log = [`${g.date} Poor maintenance broke the ${FAULT_NAME[kind]}.`, ...log];

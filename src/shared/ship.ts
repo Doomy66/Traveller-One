@@ -8,6 +8,7 @@
  */
 import farTrader from "@shipdesign/catalogue/Far-Trader.ship?raw";
 import swan from "./designs/Swan.ship?raw";
+import fuelSkimmer from "./designs/Fuel-Skimmer.ship?raw";
 import { parse, serialise } from "@shipdesign/io/save";
 import { CATALOGUE } from "@shipdesign/catalogue/index";
 import { FREE_TRADER } from "@shipdesign/fixtures/freeTrader";
@@ -54,6 +55,8 @@ export interface Ship {
   processorTons: number;
   /** Carries weapons (a DM on being trusted with mail). */
   armed: boolean;
+  /** How many weapon mounts (turrets with weapons, barbettes, bays): poor maintenance breaks only one still there. */
+  mounts: number;
   /** A streamlined hull (a needle, wedge, lifting body…): flies in any atmosphere as an aircraft does. */
   streamlined: boolean;
   /**
@@ -188,6 +191,7 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
     streamlined: design.hull.configuration === "streamlined",
     streamline: HULL_CONFIGURATIONS[design.hull.configuration]?.streamlined ?? "partial",
     armed: (design.weapons ?? []).length > 0,
+    mounts: (design.weapons ?? []).reduce((t, w) => t + ((w.kind === "turret" && !("weapons" in w && w.weapons?.length)) || w.kind === "pointDefence" ? 0 : "quantity" in w && w.quantity ? w.quantity : 1), 0),
     military: design.military === true,
     militaryCrew,
     // The marines or ship's troops the design carries (in barracks), as crew posts to hire at the Core Rulebook's Cr1,000
@@ -233,7 +237,7 @@ function normal(text: string): string {
 }
 
 /** The game's own designs, saved from the designer (src/shared/designs): the Swan, an 800-ton jump-3 merchant. */
-const OWN_DESIGNS: readonly string[] = [swan];
+const OWN_DESIGNS: readonly string[] = [swan, fuelSkimmer];
 
 /**
  * Every design: the designer's four High Guard fixtures and its catalogue, and the game's own, smallest first. One of a

@@ -684,3 +684,13 @@ div.shipview .note { margin-top: 6px; }
 .dead-card, .dead-card ~ * { opacity: 0.5; }
 .dead-card img.portrait { filter: grayscale(1); }
 .skull { color: #ff8a7a; }
+
+/* The books' Sales and Purchases: click to show their goods (main.ts booksHtml). */
+table.books tr.fold, table.books tr.sect { cursor: pointer; }
+table.books tbody.shut tr:not(.sect) { display: none; }
+table.books tr.sect:hover th { background: rgba(125, 255, 176, 0.05); }
+table.books tr.sect th { white-space: nowrap; }
+table.books tr.fold:hover td { background: rgba(125, 255, 176, 0.05); }
+table.books .caret::before { content: "\25B8"; display: inline-block; width: 1.1em; color: var(--dim); }
+table.books tr.fold.open .caret::before, table.books tr.sect .caret::before { content: "\25BE"; }
+table.books tbody.shut tr.sect .caret::before { content: "\25B8"; }

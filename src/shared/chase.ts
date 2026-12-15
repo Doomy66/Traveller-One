@@ -45,6 +45,8 @@ export interface Target {
   mission: string;
   fleet?: Contact["fleet"];
   track: Track;
+  /** Docked when targeted: her fixed course is to stay there, so the traffic is watched for her leaving, and her new course taken up then (the user's pick 13c, 14 December 2026). */
+  docked?: boolean;
 }
 
 /**

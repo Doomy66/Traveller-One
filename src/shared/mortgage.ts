@@ -152,7 +152,8 @@ export function payMortgage(g: GameState, onTime = false): GameState | null {
   const fees = onTime ? 0 : m.fees, owed = m.owed - m.fees + fees;
   if (owed <= 0 || g.ship.credits < owed) return null;
   const repaid = m.repaid + (owed - fees);
-  const paid: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits - owed, books: booked(g.ship, "mortgage", -owed), mortgageRepaid: repaid,
+  const { mortgageMissed: _missed, ...ship } = g.ship;
+  const paid: GameState = { ...g, ship: { ...ship, credits: g.ship.credits - owed, books: booked(g.ship, "mortgage", -owed), mortgageRepaid: repaid,
     mortgageDue: addDays(g.ship.mortgageDue, m.months * MORTGAGE_DAYS),
     log: logged(g, `Paid the mortgage${onTime ? " automatically" : ""}: Cr${owed.toLocaleString()}${fees ? `, Cr${fees.toLocaleString()} of it late fees` : ""}.`) } };
   return repaid >= m.total ? cleared(paid, "The last mortgage payment is made") : paid;
@@ -192,9 +193,25 @@ export function payOffMortgage(g: GameState): GameState | null {
     log: logged(g, `Paid off the mortgage early: Cr${amount.toLocaleString()}${m.fees ? `, Cr${m.fees.toLocaleString()} of it late fees` : ""}.`) } }, "Mortgage paid off");
 }
 
-/** With the setting on, pay it as it falls due (if the account can), with no late fees. */
+/**
+ * With the setting on, pay it as it falls due, with no late fees, if the account can. If it can't, the bank couldn't
+ * take it on the day: that's marked, and when it is paid at last its late fees are charged (the user's pick 16a,
+ * 14 December 2026: they were always waived, while Accounts warned of them).
+ */
 export function autoPayMortgage(g: GameState): GameState | null {
-  return readSettings().autoPayMortgage ? payMortgage(g, true) : null;
+  if (!readSettings().autoPayMortgage) return null;
+  const m = mortgageState(g);
+  if (!m.months) return null;
+  const missed = autoMissed(g);
+  const paid = payMortgage(g, !missed);
+  if (paid) return paid;
+  return missed ? null : { ...g, ship: { ...g.ship, mortgageMissed: m.due } };
+}
+
+/** Whether automatic payment has missed a payment now owed (so its late fees stand). */
+export function autoMissed(g: GameState): boolean {
+  const m = g.ship.mortgageMissed;
+  return !!m && mortgageState(g).months > 0 && dayOf(m) <= dayOf(mortgageState(g).due);
 }
 
 /** A class A or B starport: where the bank can refinance, and where a flag or repossession bites. */

@@ -38,7 +38,7 @@ export function bookStats(skill: string, spec?: string): Stat[] {
 export function checkStatsFor(way: Pick<Way, "skill" | "spec" | "stats">): readonly Stat[] {
   return way.stats.length ? [...new Set([...way.stats, ...bookStats(way.skill, way.spec)])] : way.stats;
 }
-export interface DM { label: string; dm: number }
+export interface DM { label: string; dm: number; /** Written out in a check even at 0 (the skill itself). */ show?: boolean }
 
 /** Untrained, or nobody to do it (Core p59). */
 export const UNTRAINED = -3;
@@ -206,7 +206,9 @@ export function handText(h: Hand): string {
 export function handDMs(h: Hand): DM[] {
   if (!h.m) return [{ label: "nobody to do it", dm: h.dm }];
   const label = h.untrained ? `${skillName(h)} untrained${h.jack ? `, Jack-of-all-Trades ${h.jack}` : ""}` : h.byExpert ? `${skillName(h)} by Expert/${h.expert}` : skillName(h);
-  return [{ label, dm: h.level }, ...(h.expert && !h.byExpert ? [{ label: `Expert/${h.expert}`, dm: 1 }] : []), ...(h.implant ? [{ label: "Skill Augmentation", dm: 1 }] : []), ...(h.stat ? [{ label: h.stat, dm: h.statDM }] : [])];
+  // The skill always shown, at 0 too: "+0 Medic" says why there's no DM−3 for having none (playtest: a first aid
+  // by someone with Medic 0 read "2D 4 +1 EDU", as if the untrained DM had been forgotten).
+  return [{ label, dm: h.level, show: true }, ...(h.expert && !h.byExpert ? [{ label: `Expert/${h.expert}`, dm: 1 }] : []), ...(h.implant ? [{ label: "Skill Augmentation", dm: 1 }] : []), ...(h.stat ? [{ label: h.stat, dm: h.statDM }] : [])];
 }
 
 export interface Check {
@@ -228,7 +230,7 @@ export function skillCheck(name: string, roll: number, target: number, dms: DM[]
 
 /** "Astrogation (Niael Forrwick): 2D 7 +2 Astrogation +1 EDU −2 parsecs = 8 vs 4+, success (Effect +4)" */
 export function checkText(c: Check): string {
-  const dms = c.dms.filter((d) => d.dm !== 0).map((d) => `${d.dm >= 0 ? "+" : ""}${d.dm} ${d.label}`).join(" ");
+  const dms = c.dms.filter((d) => d.dm !== 0 || d.show).map((d) => `${d.dm >= 0 ? "+" : ""}${d.dm} ${d.label}`).join(" ");
   return `${c.name}: 2D ${c.roll}${dms ? " " + dms : ""} = ${c.total} vs ${c.target}+, ${c.success ? "success" : "failure"} (Effect ${c.effect >= 0 ? "+" : ""}${c.effect})`;
 }
 

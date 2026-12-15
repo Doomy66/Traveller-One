@@ -29,7 +29,7 @@ export type Model = (typeof MODELS)[number];
 /** Which hulls stand in for each kind of ship (one picked by the ship's own seed). */
 const BY_KIND: Record<ContactKind, readonly Model[]> = {
   "Free Trader": ["FreeTrader"], "Far Trader": ["FarTrader"],
-  "Subsidised Merchant": ["SubsidisedMerchant"], "Cargo Hauler": ["CargoHauler"], "Passenger Liner": ["PassengerLiner"], "Fuel Tanker": ["FuelTanker"],
+  "Subsidised Merchant": ["SubsidisedMerchant"], "Cargo Hauler": ["CargoHauler"], "Passenger Liner": ["PassengerLiner"], "Fuel Tanker": ["FuelTanker"], "Fleet Tanker": ["FuelTanker"],
   "Scout": ["Scout"], "X-boat": ["XBoat"],
   "Lab Ship": ["LabShip"], "Mining Ship": ["MiningShip"],
   "Yacht": ["Yacht"], "Safari Ship": ["SafariShip"],
@@ -83,8 +83,8 @@ export function modelOfDesign(type: string): Model | null {
   if (t.includes("shuttle")) return "Shuttle";
   if (t.includes("subsidised merchant")) return "SubsidisedMerchant";
   if (t.includes("liner")) return "PassengerLiner";
-  if (t.includes("hauler") || t.includes("freighter")) return "CargoHauler";
-  if (t.includes("tanker")) return "FuelTanker";
+  if (t.includes("hauler") || t.includes("freighter") || t.includes("cargo carrier")) return "CargoHauler";
+  if (t.includes("tanker") || t.includes("skimmer")) return "FuelTanker";
   if (/subsidised|merchant/.test(t)) return "SubsidisedMerchant";
   if (t.includes("far trader")) return "FarTrader";
   if (t.includes("trader")) return "FreeTrader";

@@ -434,7 +434,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         radar only listens and sees less. Who she is takes her transponder, a hail, or a sensor check.</li>
         <li><b>Transponder:</b> switch it off to run dark. Nobody can name the ship, but no starport will clear her
         to dock or land.</li>
-        <li><b>Lie in wait</b> holds the ship where she is until a ship comes in range. <b>Stop waiting</b> (here, or Stop on the bridge HUD) ends it where the clock has got to.</li>
+        <li><b>Lie in wait</b> holds the ship where she is until a ship comes in range, or for up to six hours, a day or a week. In a body's jump shadow she keeps her place by the nearest such body as it moves on its orbit; clear of every shadow, she holds a fixed point. <b>Stop waiting</b> (here, or Stop on the bridge HUD) ends it where the clock has got to.</li>
         <li><b>Planet:</b> the world the ship is at (or the moon, or the gas giant): its map as PlanetHex draws it,
         what it is like, its profile digit by digit, and for a main world its starport, law and trade.</li>
         <li><b>Belt:</b> there only while the ship is at an asteroid belt: its sites, the scan and the mining (see
@@ -444,7 +444,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         and in the list on the right; click one to zoom to it, and <b>Land near it</b> marks a landing site there. It
         also shows notes written on the world in PlanetHex. A scan holds for 28 days; if it fails, try again. While
         one holds, <b>Scan again</b> repeats it, and one that fails leaves the scan before standing. Each scan counts
-        the system's bodies scanned and those left.</li>
+        the system's bodies scanned and those left: a world or moon only once scanned closely enough to show a corsair
+        base (Effect 4+), a gas giant, belt or station by any scan that works. Piloting's map marks each body scanned
+        with a dashed violet ring.</li>
         <li><b>Corsair bases:</b> a scan with Effect 4+ finds a corsair base hidden on that body, if there is one (the
         book has them at class D, E and X ports). One that works with less says it was too rough to show a base,
         whether there is one or not. A base rumour reads "searched: none found" once every world and moon in its

@@ -88,8 +88,20 @@ function logged(g: GameState, line: string): string[] {
 export function damaged(id: string, worse = 0): { dm: number; text: string } {
   const dm = -Math.min(6, d6(rng(id, "damage")) - 1 + worse);
   const word = ["intact, only cold and dark", "barely damaged", "lightly damaged", "damaged", "badly damaged", "wrecked", "barely holding together"][-dm]!;
-  return { dm, text: `${word} (DM${dm === 0 ? "+0" : dm} on the Salvage table: a Hazard on 2D ${3 - dm} or less)` };
+  if (dm === 0) return { dm, text: `${word} (DM+${INTACT_DM} on the Salvage table, and at least ${INTACT_LEAST}: nothing to come apart, and always something worth taking)` };
+  return { dm, text: `${word} (DM${dm} on the Salvage table: a Hazard on 2D ${3 - dm} or less)` };
 }
+
+/**
+ * An intact wreck, only cold and dark (house rule, the user's pick 32c, 15 December 2026: an intact scout gave "nothing
+ * worth taking"): DM+2 on the Salvage table, and no roll under 5, so no Hazard and never nothing. Her value as a prize
+ * (claimWorth) is as before, the DM for damage staying 0.
+ */
+export const INTACT_DM = 2, INTACT_LEAST = 5;
+const intactOf = (d: { dm?: number; hurt?: string; pod?: boolean }) => !d.pod && (d.dm ?? 0) === 0 && !!d.hurt?.startsWith("intact");
+/** The DM a find rolls at on the Salvage table, and the least it can roll. */
+export const salvageDM = (d: { dm?: number; hurt?: string; pod?: boolean }) => (intactOf(d) ? INTACT_DM : d.dm ?? 0);
+const salvageRoll = (d: { dm?: number; hurt?: string; pod?: boolean }, r: () => number) => Math.max(intactOf(d) ? INTACT_LEAST : 0, d6(r) + d6(r) + salvageDM(d));
 
 /** The Space Encounters table's D66 (Core p155), by its two dice (first 0-9 after the DM), as what the game does with each. */
 type Outcome =
@@ -123,6 +135,26 @@ function outcome(first: number, second: number): Outcome {
 }
 
 /**
+ * A Hostile Vessel's type (Core p155: "roll again for type"), by the second roll's D66, as the user picked on
+ * 15 December 2026 (25.4: 1a, 2a, 3c; it was a house rule by region before, Zhodani and Sword Worlds patrols and
+ * Vargr among them). A pirate comes up: pirates. A merchant or private ship: raiders flying that design, where the
+ * game has its stats ("" for one from the raiders' own list: an X-boat has no manoeuvre drive to fight with, and a
+ * hospital ship or an unusual ship no design here). Anything else (police, warships, an alien vessel, an automated
+ * one, rocks, storms) and nothing comes of it.
+ */
+const HOSTILE_PIRATES = new Set([11, 21, 61]);
+const HOSTILE_SHIPS: Record<number, string> = {
+  22: "Free Trader", 73: "Free Trader", 33: "Far Trader", 25: "Seeker Mining Ship", 26: "Scout/Courier", 44: "Scout/Courier",
+  35: "Safari Ship", 41: "Subsidised Liner", 43: "Subsidised Liner", 81: "Subsidised Liner", 46: "", 53: "", 54: "Laboratory Ship",
+  62: "Yacht", 91: "Yacht", 64: "Subsidised Merchant", 76: "Type CT Cargo Carrier", 94: "Type CT Cargo Carrier", 66: "",
+};
+export function hostileType(d66: number): { kind: "pirates" } | { kind: "hostile"; ship?: string } | null {
+  if (HOSTILE_PIRATES.has(d66)) return { kind: "pirates" };
+  const ship = HOSTILE_SHIPS[d66];
+  return ship === undefined ? null : { kind: "hostile", ...(ship ? { ship } : {}) };
+}
+
+/**
  * Near the port, km: the highport's DM+3 counts within this of the main world (the user's, 10 December 2026), so a
  * ship out at a belt's sites or crossing the system meets what the system's own kind of space brings.
  */
@@ -153,10 +185,11 @@ function spaceDM(g: GameState, w: World, atH: number, portKm?: (g: GameState, at
  * needs the captain (`happened`), or null if nothing changed.
  */
 export function resolveEncounters(stored: GameState, current: GameState, u: Universe,
-  pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile" | "arrest" | "hunters") => GameState,
+  pirates?: (g: GameState, hour: number, kind: "pirates" | "hostile" | "arrest" | "hunters", ship?: string) => GameState,
   portKm?: (g: GameState, atH: number) => number): { state: GameState; happened: boolean; at?: number; notice?: { title: string; lines: string[]; find?: string } } | null {
   const w = u.byHex.get(stored.at);
-  if (!w) return null;
+  // Nothing finds a ship whose story has ended (playtest: destroyed, and a second hunter still hailed).
+  if (!w || stored.ship.ended || stored.ship.repossessed) return null;
   const today = dayOf(current.date), nowH = today * 24 + current.hour, thisHour = Math.floor(nowH);
   const last = stored.ship.encounterHour ?? thisHour - 1;
   const inPort = !stored.ship.trip && (stored.ship.loc.mode === "docked" || stored.ship.loc.mode === "landed");
@@ -195,10 +228,14 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       case "sight": s = { ...s, ship: { ...s.ship, log: logAt(s, `Sighted ${o.what}.`) } }; break;
       case "dark": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } }; break;
       case "hostile":
-        // A Hostile Vessel (roll again for type, Core p155): who, by where the ship is (combat/foes.ts).
-        if (pirates) return { state: pirates(s, hour, "hostile"), happened: true, at };
+      {
+        // A Hostile Vessel: roll again for type, with the same DM (Core p155; hostileType above).
+        const t = hostileType(Math.max(0, Math.min(9, d6(r) + spaceDM(s, w, at, portKm))) * 10 + d6(r));
+        if (!t) break;
+        if (pirates) return { state: t.kind === "pirates" ? pirates(s, hour, "pirates") : pirates(s, hour, "hostile", t.ship), happened: true, at };
         s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } };
         break;
+      }
       case "pirates":
         // A fight, if the caller can start one; otherwise they shadow the ship and break off as before.
         if (pirates) return { state: pirates(s, hour, "pirates"), happened: true, at };
@@ -290,8 +327,8 @@ export function salvage(g: GameState, u: Universe): GameState {
   if (e.pirate) return pirateSalvage(g, u, e, e.pirate);
   const r = rng(e.id, "salvage");
   const here = u.byHex.get(g.at)?.name ?? g.at;
-  const first = e.pod ? 8 : d6(r) + d6(r) + (e.dm ?? 0);
-  const rolls = first >= 8 && !e.pod ? [first, ...Array.from({ length: Math.floor(r() * 3) }, () => d6(r) + d6(r) + (e.dm ?? 0))] : [first];
+  const first = e.pod ? 8 : salvageRoll(e, r);
+  const rolls = first >= 8 && !e.pod ? [first, ...Array.from({ length: Math.floor(r() * 3) }, () => salvageRoll(e, r))] : [first];
   let ship = { ...g.ship, event: undefined };
   const found: string[] = [];
   const cargo = (tons: number) => {
@@ -392,7 +429,7 @@ export function beatenFind(g: GameState, ev: PendingEvent, w: { name: string; ty
 
 /** The kinds a ship on the sensors can be (traffic.ts ContactKind): a beaten ship of another (a corsair) shows as Unknown. */
 const KIND_NAMES = new Set<string>(["Free Trader", "Far Trader", "Subsidised Merchant", "Cargo Hauler", "Passenger Liner", "Scout", "X-boat", "Mining Ship",
-  "Lab Ship", "Safari Ship", "Yacht", "Police Cutter", "System Defence Boat", "Patrol Corvette", "Shuttle", "Fuel Tanker", "Swan"]);
+  "Lab Ship", "Safari Ship", "Yacht", "Police Cutter", "System Defence Boat", "Patrol Corvette", "Shuttle", "Fuel Tanker", "Fleet Tanker", "Swan"]);
 
 /**
  * A beaten ship on the sensors put back as the encounter she was (her wreck salvaged, her prize taken or looted, or
@@ -433,10 +470,10 @@ export interface SalvageResult { g: GameState; lines: string[]; hazard: boolean;
  * the starport once registered there. Junk, equipment, artefacts and fittings are sold as before. The hours are the
  * caller's (salvageHours).
  */
-export function salvageFind(g: GameState, f: { id: string; name: string; dm: number; pod?: boolean; fuel: number; hold: number; value: number }, held = 0): SalvageResult {
+export function salvageFind(g: GameState, f: { id: string; name: string; dm: number; hurt?: string; pod?: boolean; fuel: number; hold: number; value: number }, held = 0): SalvageResult {
   const r = rng(f.id, "salvage");
-  const first = f.pod ? 8 : d6(r) + d6(r) + f.dm;
-  const rolls = first >= 8 && !f.pod ? [first, ...Array.from({ length: Math.floor(r() * 3) }, () => d6(r) + d6(r) + f.dm)] : [first];
+  const first = f.pod ? 8 : salvageRoll(f, r);
+  const rolls = first >= 8 && !f.pod ? [first, ...Array.from({ length: Math.floor(r() * 3) }, () => salvageRoll(f, r))] : [first];
   let ship = { ...g.ship };
   const found: string[] = [];
   let tanks = f.fuel, hold = Math.max(0, f.hold - held), hazard = false, repairable = false;

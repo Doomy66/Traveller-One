@@ -405,6 +405,8 @@ export interface Court {
   options: Sentence[];
   /** A piracy case: whose law (an authority's key, law.ts) has the Warning it settles, cleared once it is heard. */
   auth?: string;
+  /** The attack it tries (an offence's `why`, law.ts): only that one is settled once it is heard. */
+  tried?: string;
 }
 
 /** The ship's running figures. */
@@ -538,7 +540,8 @@ export interface ShipState {
   /** The system where the ship last made its first approach to a starport: the law checks once a visit. */
   lawSeen?: string;
   /** The end of the ship's story: the crew jailed for years, for life, or executed. */
-  ended?: { date: string; where: string; why: string };
+  /** `court`: ended by a court's sentence, `where` the world's name; otherwise `where` is the hex (a fight). */
+  ended?: { date: string; where: string; why: string; court?: boolean };
   /** An SOS sent, stranded (sos.ts): the rescue on its way, or carrying her. */
   sos?: import("./sos").Sos;
   /** The power out, the plant's fuel gone (sos.ts): everyone aboard takes 1D a day until it is back. */
@@ -615,6 +618,8 @@ export interface ShipState {
   /** The next mortgage payment (every four weeks), and what has been repaid so far, Cr (mortgage.ts). */
   mortgageDue: string;
   mortgageRepaid?: number;
+  /** The due date of a payment automatic payment couldn't cover when it fell due: its late fee is charged (the user's pick 16a, 14 December 2026). */
+  mortgageMissed?: string;
   /**
    * Ship shares the ship counts besides the crew's pooled ones (Settings, Funds): only ever
    * changed by hand. They count as ship shares everywhere (funds.ts pooledShares) and nothing
@@ -849,7 +854,7 @@ export function writeGame(state00: GameState): void {
  */
 export const BOOK_KINDS = {
   sales: "Goods sold", purchases: "Goods bought", freight: "Freight", mail: "Mail", passengers: "Passengers",
-  missions: "Patrons and missions", bounties: "Bounties", prizes: "Prizes", salvage: "Salvage and rewards",
+  missions: "Patrons and missions", bounties: "Bounties", prizes: "Prizes", plunder: "Plunder (safes)", salvage: "Salvage and rewards",
   wages: "Salaries", crew: "Crew funds (pooled, paid out, taken)", maintenance: "Maintenance and life support",
   mortgage: "Mortgage", berthing: "Berthing", fuel: "Fuel", yard: "Shipyard (repairs, parts, overhaul)",
   refits: "Refits", spares: "Spare parts", equipment: "Equipment (drones)", software: "Software",

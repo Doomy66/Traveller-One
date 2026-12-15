@@ -29,17 +29,20 @@ const { lockOn, fixIt, jamIt } = pirateActions;
 
 export type Role = "merchant" | "patrol" | "pirate";
 
-/** How a kind of craft answers an attack. */
+/**
+ * How a kind of craft answers an attack. A fleet tanker is a naval auxiliary (the user's pick 4b, 14 December 2026):
+ * she answers as the Navy's, never heaving to when called on, and an attack on her is one on the Navy.
+ */
 export function roleOf(kind: ContactKind): Role {
-  return kind === "Police Cutter" || kind === "System Defence Boat" || kind === "Patrol Corvette" ? "patrol" : kind === "Unknown" ? "pirate" : "merchant";
+  return kind === "Fleet Tanker" || kind === "Police Cutter" || kind === "System Defence Boat" || kind === "Patrol Corvette" ? "patrol" : kind === "Unknown" ? "pirate" : "merchant";
 }
 
 /** The design each kind of craft flies (a word or two of its name in the catalogue). */
 const DESIGN_OF: Readonly<Record<ContactKind, string>> = {
-  "Free Trader": "Free Trader", "Far Trader": "Far Trader", "Subsidised Merchant": "Subsidised Merchant", "Cargo Hauler": "Subsidised Merchant",
+  "Free Trader": "Free Trader", "Far Trader": "Far Trader", "Subsidised Merchant": "Subsidised Merchant", "Cargo Hauler": "Type CT Cargo Carrier",
   "Passenger Liner": "Subsidised Liner", Scout: "Scout", "X-boat": "Express Boat", "Mining Ship": "Mining Ship", "Lab Ship": "Laboratory",
   "Safari Ship": "Safari", Yacht: "Yacht", "Police Cutter": "Modular Cutter", "System Defence Boat": "System Defence Boat",
-  "Patrol Corvette": "Patrol Corvette", Shuttle: "Pinnace", "Fuel Tanker": "Fleet Tanker", Swan: "Swan", Unknown: "Free Trader",
+  "Patrol Corvette": "Patrol Corvette", Shuttle: "Pinnace", "Fuel Tanker": "Fuel Skimmer", "Fleet Tanker": "Fleet Tanker", Swan: "Swan", Unknown: "Free Trader",
 };
 
 /** What a kind of craft is worth new (Cr), by its design: for a mission's salvage award or a ship delivered (missions.ts). */
@@ -65,6 +68,9 @@ export function kindStats(kind: ContactKind): { tons: number; hold: number; fuel
     return { tons: s.tons, hold: Math.floor(s.cargoCapacity), fuel: Math.floor(s.fuelCapacity), value: Math.round(s.cost * 1_000_000) };
   } catch { return { tons: 200, hold: 60, fuel: 40, value: 40_000_000 }; }
 }
+
+/** Working ships: their safes hold petty cash, not a merchant's takings (the user's pick 2c, 14 December 2026). */
+const WORKING = new Set<ContactKind>(["Fuel Tanker", "Fleet Tanker", "Mining Ship", "Shuttle"]);
 
 /** Kinds that sometimes carry a gun in an empty turret. */
 const MAY_BE_ARMED = new Set<ContactKind>(["Free Trader", "Far Trader", "Subsidised Merchant", "Cargo Hauler", "Safari Ship", "Mining Ship"]);
@@ -107,7 +113,8 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
       left -= tons;
     }
     ship.cargo = cargo;
-    ship.purse = (Math.floor(r() * 6) + Math.floor(r() * 6) + 2) * 5_000 * Math.max(1, Math.round(base.tons / 200));
+    ship.purse = WORKING.has(c.kind) ? (Math.floor(r() * 6) + 1) * 1_000
+      : (Math.floor(r() * 6) + Math.floor(r() * 6) + 2) * 5_000 * Math.max(1, Math.round(base.tons / 200));
   }
   return { ship, foe: foe.id, lawful: true };
 }
@@ -140,7 +147,9 @@ function run(s: CombatState, text: string): void {
 /** How a merchant fights: she runs, shoots back if she can, and yields when hurt, crippled or caught. */
 export const MERCHANT: PirateMind = {
   manoeuvre(s) {
-    run(s, "She lights her drive and runs, calling for help on every channel.");
+    // Trying: whether her call gets out is her Comms against our jamming, told when the fight ends (playtest: "calling
+    // for help", then "no distress call got out").
+    run(s, "She lights her drive and runs, trying to call for help on every channel.");
     const thrust = thrustNow(s, "pirate");
     if (s.dogfight?.on) { s.turns.pirate.intent = { move: "open", keep: 0, aid: false }; return; }
     s.turns.pirate.intent = { move: "open", keep: bandIndex(s.range) <= bandIndex("long") && thrust >= 2 ? 1 : 0, aid: false };
@@ -215,7 +224,7 @@ export const MERCHANT: PirateMind = {
     const sh = s.ships.pirate;
     const r = check(s, "her captain", "Heave to? (8+ yields)", yieldDMs(s), 8);
     if (r.effect! >= 0) { say(s, "pirate", `"Don't shoot. We're cutting our drive." The ${sh.name} heaves to.`, r, "end"); return true; }
-    say(s, "pirate", "No answer, then her drive lights: she runs, calling for help on every channel.", r, "move");
+    say(s, "pirate", "No answer, then her drive lights: she runs, trying to call for help on every channel.", r, "move");
     s.fleeing = true;
     return false;
   },

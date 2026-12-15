@@ -140,6 +140,8 @@ export interface TargetShip {
   exact: boolean;
   /** Ships with her, and how many the patron said (a trap has more). */
   escort: number;
+  /** The escort the patron named: a Patrol Corvette for an official's or the Navy's job, a Police Cutter otherwise. */
+  guard?: ContactKind;
   claimed: number;
   /** Where the cargo or the ship is to be delivered, if not back to the patron. */
   deliver?: { at: string; name: string };
@@ -426,16 +428,18 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   // Protection: the Navy's high-risk jobs on 4+, espionage on 5+, the rest on 6. A renowned pirate keeps company anyway.
   const guarded = goal !== "pirate" && d.d6() >= (who.roll === 53 || who.station === "naval" ? 4 : SPY.has(who.roll) || COUNTER.has(who.roll) ? 5 : 6);
   const claimed = guarded ? 1 : 0, escort = who.trap ? claimed + 1 : claimed;
+  const guardKind: ContactKind | undefined = escort ? (who.station === "naval" || who.official ? "Patrol Corvette" : "Police Cutter") : undefined;
   // Delivered elsewhere: a hijacked ship always (the patron's contacts there); a cargo now and then.
   const away = within(u, g, here, 2, (w) => w !== here && canTrade(w));
   const deliver = (goal === "ship" || ((goal === "cargo" || goal === "cargo+destroy") && d.d6() >= 5)) && away.length ? (() => { const w = pick(d, away); return { at: w.at, name: w.name }; })() : undefined;
   const person = goal === "person" || hit ? `${pick(d, ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Ivo", "Jarl", "Kesi", "Lio"])} ${pick(d, ["Ashdown", "Brannoc", "Corvane", "Falke", "Harrow", "Kessler", "Marrok", "Orsini", "Strand", "Varga"])}` : undefined;
   // An assassination's mark goes down with the ship: not one to take off her.
   const target: TargetShip = { goal, name, kind, tons: kindTons(kind), value, ...(cargo ? { cargo } : {}), ...(goal === "data" ? { packet: true } : {}), ...(person && !hit ? { person } : {}),
-    route, exact: d.d6() >= 4, escort, claimed, ...(deliver ? { deliver } : {}) };
+    route, exact: d.d6() >= 4, escort, claimed, ...(guardKind ? { guard: guardKind } : {}), ...(deliver ? { deliver } : {}) };
   const back = backText(here, who), dest = deliver ? deliver.name : back;
   const goals: Goal[] = [];
-  if (cargo) goals.push({ id: "cargo", text: `the ${cargo.tons} t of ${cargo.name} taken off her and delivered to ${dest}`, pay: round100(cargoWorth([cargo])) });
+  // A flat fee, as a hijack's, whatever the goods (the user's pick 1b, 14 December 2026: their value paid Cr32M for 16 t of Radioactives).
+  if (cargo) goals.push({ id: "cargo", text: `the ${cargo.tons} t of ${cargo.name} taken off her and delivered to ${dest}`, pay: round100(d.roll(2) * 100_000) });
   if (goal === "cargo+destroy") goals.push({ id: "destroy", text: `the ${name} destroyed`, pay: round100(d.roll(2) * 10_000) });
   if (goal === "ship") goals.push({ id: "ship", text: `the ${name} taken with a prize crew and handed in at ${dest}`, pay: round100(d.roll(2) * 100_000) });
   if (goal === "destroy") goals.push({ id: "destroy", text: `the ${name} destroyed${hit ? `, and ${person} with her` : ""}`, pay: round100(d.roll(4) * 25_000) });
@@ -453,7 +457,8 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
     : goal === "person" ? `${person} travels aboard the ${kind} ${name}: take them off her${spyWord === "counter" ? " (a foreign agent)" : ""}.`
     : goal === "ship" ? `The ${kind} ${name} is wanted whole: take her, put a prize crew aboard and bring her to ${dest}.`
     : `The ${kind} ${name} carries ${cargo!.tons} t of ${cargo!.name} that is wanted at ${dest}.`;
-  const guard = claimed ? ` She has an armed escort.` : "";
+  // The escort named (the user's pick 2c, 14 December 2026: a Navy job's Patrol Corvette came as a surprise).
+  const guard = claimed && guardKind ? ` She has an escort: a ${guardKind}${guardKind === "Patrol Corvette" ? " of the Navy" : ""}.` : "";
   const brief = `${why} She is ${whenText}.${guard} Miss her there and she is hard to find again: ask round for word of her.`;
   const text = goal === "pirate" ? "Hunt a renowned pirate" : hit ? "Assassinate someone" : goal === "destroy" ? "Destroy a ship" : goal === "ship" ? "Hijack a ship" : goal === "data" ? "Take a data packet" : goal === "person" ? "Take someone off a ship" : "Steal a cargo";
   // Until she leaves her last stop, then the fuelled course from there to where it is delivered, and a little.

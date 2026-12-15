@@ -1,9 +1,9 @@
 /**
  * Who starts a fight (docs/design.md, Ship combat: beyond pirates). Pirates come from the Space Encounters
- * table's pirate results; its Hostile Vessel results (24, 51: "roll again for type", Core p155) are picked by
- * where the ship is in the Spinward Marches of 1105 (house rule): Zhodani and Sword Worlds patrols near their
- * borders, Vargr corsairs along the coreward edge (the Vargr Extents lie beyond it), and raiders, rebels and
- * terrorists anywhere.
+ * table's pirate results; its Hostile Vessel results (24, 51) roll again for type (Core p155, encounters.ts
+ * hostileType): pirates, or raiders flying the merchant or private ship that comes up. The region rule that picked
+ * Zhodani and Sword Worlds patrols, Vargr corsairs, rebels and terrorists was dropped (the user's, 15 December
+ * 2026); those foes stay defined here, for combat training and anything that names them.
  *
  * Each has its ships and crew, a temper (when it holds its fire, when it gives up) and what it wants:
  * - pirates: cargo and the cash aboard;
@@ -19,7 +19,6 @@
  * ship: the group's strength (firepower times toughness, ships.ts strengthOf) is held to a share of ours (`budget`).
  * The first ship always comes, as she always has; only those with her are held back.
  */
-import { parsecs, type Universe, type World } from "../universe";
 
 export type FoeId = "pirates" | "vargr" | "raiders" | "zhodani" | "swordWorlds" | "rebels" | "terrorists" | "merchant" | "patrol" | "hunters";
 
@@ -202,30 +201,6 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
 };
 
 export const foeOf = (id: string | undefined): Foe => FOES[(id ?? "pirates") as FoeId] ?? FOES.pirates;
-
-/**
- * A Hostile Vessel for where the ship is (house rule): weights by region, then one picked. `r` gives 0-1.
- * Near (within 3 parsecs) Zhodani or Zhodani-client worlds: Zhodani patrols; near the Sword Worlds: theirs; in the
- * coreward subsectors (rows 01-10): Vargr corsairs; anywhere: raiders, rebels (more among non-aligned and
- * client worlds) and terrorists.
- */
-export function hostileFor(u: Universe, w: World, r: () => number): FoeId {
-  const near = (prefixes: string[]) => u.worlds.some((x) => prefixes.some((p) => x.allegiance.startsWith(p)) && parsecs(w, x) <= 3);
-  // Its row: the home sector's own, and in the whole galaxy, counted on from it (a sector coreward is 40 rows less).
-  const row = w.hex.row;
-  const weights: [FoeId, number][] = [
-    ["zhodani", near(["Zh", "CsZh"]) ? 4 : 0],
-    ["swordWorlds", near(["Sw"]) ? 4 : 0],
-    ["vargr", row <= 10 ? 3 : 0],
-    ["raiders", 2],
-    ["rebels", /^(Na|Cs)/.test(w.allegiance) ? 2 : 1],
-    ["terrorists", 1],
-  ];
-  const total = weights.reduce((t, [, n]) => t + n, 0);
-  let x = r() * total;
-  for (const [id, n] of weights) if ((x -= n) < 0) return id;
-  return "raiders";
-}
 
 /** An outcome's text (combat/engine.ts OUTCOME_TEXT), worded for who it was. */
 export function outcomeWords(text: string, foe: Foe): string {

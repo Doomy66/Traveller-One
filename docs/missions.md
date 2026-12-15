@@ -465,8 +465,9 @@ Agreed (Naval Intelligence and the Scout Service pay half as much again, as now;
 | Anti-piracy: each pirate ship destroyed or taken | 2D x Cr10,000, on top of bounties and finder's shares | Cr70,000 |
 | Anti-piracy: each captive handed in | Cr5,000, on top of the bounty | |
 | Anti-piracy: every goal met | half as much again on the whole bonus | |
-| Targeted piracy: the cargo delivered | its value | |
+| Targeted piracy: the cargo delivered | 2D x Cr100,000 (was its value, which paid Cr32M for 16 t of Radioactives; the user, 14 December 2026) | Cr700,000 |
 | Targeted piracy: the ship delivered | 2D x Cr100,000 | Cr700,000 |
+| Targeted piracy: her cargo still aboard her when delivered | a quarter of its value (what our hold had room for is ours when she is boarded; the user, 14 December 2026) | |
 | Targeted piracy: and the ship destroyed | 2D x Cr10,000 more | Cr70,000 |
 | Assassination: a renowned pirate | 3D x Cr20,000, plus her crew's bounty if taken | Cr210,000 |
 | Assassination: revenge or a rival | 4D x Cr25,000 | Cr350,000 |

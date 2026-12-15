@@ -116,7 +116,7 @@ export function trafficOf(u: Universe, w: World): Traffic {
 export type ContactKind =
   | "Free Trader" | "Far Trader" | "Subsidised Merchant" | "Cargo Hauler" | "Passenger Liner" | "Scout"
   | "X-boat" | "Mining Ship" | "Lab Ship" | "Safari Ship" | "Yacht" | "Police Cutter" | "System Defence Boat"
-  | "Patrol Corvette" | "Shuttle" | "Fuel Tanker" | "Swan" | "Unknown";
+  | "Patrol Corvette" | "Shuttle" | "Fuel Tanker" | "Fleet Tanker" | "Swan" | "Unknown";
 
 /** Tons, typical Thrust and how often each runs with its transponder off. */
 const KINDS: Record<ContactKind, { tons: number; thrust: number; dark: number }> = {
@@ -128,6 +128,7 @@ const KINDS: Record<ContactKind, { tons: number; thrust: number; dark: number }>
   Yacht: { tons: 200, thrust: 1, dark: 0 }, "Police Cutter": { tons: 50, thrust: 4, dark: 0 },
   "System Defence Boat": { tons: 200, thrust: 6, dark: 0.3 }, "Patrol Corvette": { tons: 400, thrust: 4, dark: 0 },
   Shuttle: { tons: 95, thrust: 3, dark: 0 }, "Fuel Tanker": { tons: 300, thrust: 1, dark: 0 },
+  "Fleet Tanker": { tons: 4000, thrust: 1, dark: 0 },
   Swan: { tons: 800, thrust: 3, dark: 0 }, Unknown: { tons: 100, thrust: 1, dark: 1 },
 };
 
@@ -265,6 +266,9 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     // A merchant is now and then the Swan, the user's 800-ton jump-3 merchant (12 December 2026): her own dice, so
     // the rest of the rolls stay as they were.
     if (kind === "Subsidised Merchant" && rng(w.at, i, stay, "swan")() < 0.2) kind = "Swan";
+    // A tanker skimming the gas giant is a 300-ton Fuel Skimmer; now and then, where the Navy has a base, a fleet
+    // tanker fills her tanks there (the user's pick 1c, 14 December 2026). Her own dice, so the rest stay as they were.
+    if (kind === "Fuel Tanker" && naval && rng(w.at, i, stay, "fleet")() < 0.15) kind = "Fleet Tanker";
     const spec = KINDS[kind];
     let tons = spec.tons;
     // A yacht is now and then the smaller Roam Pod, 50 tons (the user's, 12 December 2026): its own dice, so the
@@ -289,7 +293,7 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
       } else {
         place = { body: belt.key, mode: "orbit", km: 500 + r() * 20_000, bearing: bearing() }; mission = tons >= 1_000 ? "mining" : "prospecting";
       }
-    } else if (kind === "Fuel Tanker" && giants.length) {
+    } else if ((kind === "Fuel Tanker" || kind === "Fleet Tanker") && giants.length) {
       place = { body: pick(giants).key, mode: "skim", km: 1_000 + r() * 5_000, bearing: bearing() }; mission = "skimming fuel";
     } else if (kind === "System Defence Boat" || kind === "Police Cutter" || kind === "Patrol Corvette") {
       // Patrols watch the main world and the jump limit beyond it.

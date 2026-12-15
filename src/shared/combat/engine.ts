@@ -249,6 +249,8 @@ export interface CombatState {
   wing?: Pair[];
   target?: string;
   fallen?: { key: string; ship: CombatShip; outcome: Outcome }[];
+  /** A hijack mission's target, by name (missionplay.ts): boarded there, not here, so what's left aboard goes with her. */
+  hijack?: string;
   acting: number;
   initiative: Record<Side, number>;
   /** Leadership's Effect, for next round's Initiative. */
@@ -274,7 +276,7 @@ export interface CombatState {
    * The boarding fight as it last stood (the user's, 13 December 2026: say who led it and how many fought on each side):
    * whose boarding it was, who led ours (across, or holding our ship), and how many each side had.
    */
-  boardFight?: { by: Side; lead: string; ours: number; theirs: number };
+  boardFight?: { by: Side; lead: string; ours: number; theirs: number; /** Her crew in all, those who can't fight too. */ aboard?: number };
   /** Repairs under way: a side's location, and its cumulative DM (Core p172). */
   repairs: Record<string, number>;
   /** Thrust from overloading the drive: this round's, the next round's (gained in this round's Actions step), and the repeat penalty. */
@@ -836,7 +838,10 @@ export function actions(s: CombatState): Action[] {
   }
   // A fight we started on a ship that only wants to get away: we can let her go. Anyone else we can only surrender to.
   // They're running: we can stop chasing (a chase at equal Thrust goes on for ever otherwise).
-  if (anyFleeing(s) && !(s.by === "player" && s.foe === "merchant")) out.push({ id: "letgo", label: s.wing?.length ? "Let those running go" : "Let them go", detail: "Stop the chase: they get away", group: "always" });
+  // Worded for who came after whom: pirates who came for us and now break off aren't being chased (playtest: "Stop the
+  // chase: they get away" read as if we'd been the chasers).
+  if (anyFleeing(s) && !(s.by === "player" && s.foe === "merchant")) out.push({ id: "letgo", label: s.wing?.length ? "Let those running go" : "Let them go",
+    detail: s.by === "player" ? "Stop the chase: they get away" : "They're breaking off: no pursuit, and the fight ends here", group: "always" });
   if (s.by === "player" && s.foe === "merchant") out.push({ id: "calloff", label: "Break off the attack", detail: `Let the ${s.ships.pirate.name} go`, group: "always" });
   else if (!s.surrendered) out.push({ id: "surrender", label: "Surrender", detail: foeOf(s.foe).take.arrest ? "Cut the drive: they board and arrest the crew" : "Heave to: they board and take what they want", group: "always" });
   return out;
@@ -1190,14 +1195,17 @@ function endRound(s: CombatState): void {
       boardingBeat(s);
     }
     if (s.outcome) return;
+    // A ship with no thrust can't run: she drifts where she is until she's dealt with (playtest, 14 December 2026: a
+    // corsair at Thrust 0, her jump drive out, "ran" and got away, twice).
+    const adrift = thrustNow(s, "pirate") <= 0;
     // Pirates on the run with nobody after them are soon gone (the fight needn't wait for Distant).
-    if (s.fleeing && !s.docked && !s.dogfight?.on) {
+    if (s.fleeing && !s.docked && !s.dogfight?.on && !adrift) {
       s.unchased = s.turns.player.intent.move === "close" ? 0 : s.unchased + 1;
       if (s.unchased >= 2) { say(s, "pirate", "They run, and nobody follows: they're soon off the scopes.", undefined, "end"); s.outcome = "pirates fled"; return; }
     }
     // Running, chased by a ship as fast as she is, with nobody landing a hit: the chase can't end, so after ten rounds she
     // slips away (house rule: a stalemate would otherwise last for ever).
-    if (s.fleeing && !s.docked) {
+    if (s.fleeing && !s.docked && !adrift) {
       const gained = s.moved >= s.minutes - length - 1e-9;
       const hit = s.log.some((l) => l.round === s.round && (l.fx === "hit" || l.fx === "crit") && (l.foe ?? s.focus) === s.focus);
       s.stale = gained || hit ? 0 : (s.stale ?? 0) + 1;
@@ -1755,14 +1763,18 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
   const sh = s.ships[side];
   if (sh.hull <= 0) return;
   let loc: Location = called ?? LOCATIONS[sum(roll(s, 2)) - 2]!;
-  // No weapon left to hit: roll the location again (Core p169).
-  for (let k = 0; k < 20 && loc === "weapon" && !sh.mounts.some((m) => m.state !== "destroyed"); k++) loc = LOCATIONS[sum(roll(s, 2)) - 2]!;
-  if (loc === "weapon" && !sh.mounts.some((m) => m.state !== "destroyed")) loc = "hull";
+  // A location this ship doesn't have: roll again (Core p169, "If a particular location does not apply to this
+  // spacecraft, roll again"): no weapon left to hit, no armour as built, no jump drive, no hold (playtest, 14 December
+  // 2026: "armour down 6 (now 0)" on a ship with none).
+  const absent = (l: Location) => (l === "weapon" && !sh.mounts.some((m) => m.state !== "destroyed")) || (l === "armour" && (sh.armourMax ?? sh.armour) <= 0)
+    || (l === "jdrive" && sh.jump === 0) || (l === "cargo" && sh.hold <= 0);
+  if (!called) for (let k = 0; k < 20 && absent(loc); k++) loc = LOCATIONS[sum(roll(s, 2)) - 2]!;
+  if (absent(loc)) loc = "hull";
   // A location patched up and holding is still as damaged underneath: a new hit carries on from there, and blows the patch.
   const held = sh.patchUntil?.[loc] !== undefined ? sh.patched?.[loc] ?? 0 : 0;
   if (sh.patchUntil?.[loc] !== undefined) delete sh.patchUntil[loc];
   const before = Math.max(sh.crits[loc] ?? 0, held);
-  if (before >= 6) { const extra = sum(roll(s, 6)); say(s, side, `${LOCATION_NAME[loc]} is already wrecked: ${extra} more damage.`, undefined, "crit"); damage(s, side, extra, 0, null); return; }
+  if (before >= 6) { const extra = sum(roll(s, 6)); say(s, side, `${side === "player" ? "Our" : "Their"} ${LOCATION_NAME[loc].toLowerCase()} is already at Severity 6: ${extra} more damage.`, undefined, "crit"); damage(s, side, extra, 0, null); return; }
   const sev = Math.min(6, Math.max(severity, before + 1));
   sh.crits[loc] = sev;
   delete s.repairs[`${side}|${loc}`];
@@ -2345,16 +2357,19 @@ const d3 = (s: CombatState) => Math.ceil(d6(s) / 2);
 /** The boarding fight as it stands now (boardFight), noted on the fight: who leads ours, and how many on each side. */
 function noteBoardFight(s: CombatState): NonNullable<CombatState["boardFight"]> {
   const { by, party, held } = boardingDMs(s);
-  const f = by === "player" ? { by, lead: party.hand.name, ours: party.n, theirs: held.n } : { by, lead: held.hand.name, ours: held.n, theirs: party.n };
+  const f = by === "player" ? { by, lead: party.hand.name, ours: party.n, theirs: held.n, aboard: s.ships.pirate.crew.aboard } : { by, lead: held.hand.name, ours: held.n, theirs: party.n };
   s.boardFight = f;
   return f;
 }
+
+/** Those who fought of all her crew, where some couldn't (playtest: "3 of ours against 7 of hers", then a bounty on "her 11 crew"). */
+const hersOf = (f: NonNullable<CombatState["boardFight"]>) => (f.aboard && f.aboard > f.theirs ? `, the fighters among her ${f.aboard} crew` : "");
 
 /** The boarding fight in a few words for the ship's log (boardFight), or "" if there was none. */
 export function boardFightText(s: CombatState): string {
   const f = s.boardFight;
   if (!f) return "";
-  return f.by === "player" ? `Led by ${f.lead}, ${f.ours} of ours against ${f.theirs} of hers.` : `Their boarders ${f.theirs} against our ${f.ours}, ${f.lead} leading our defence.`;
+  return f.by === "player" ? `Led by ${f.lead}, ${f.ours} of ours against ${f.theirs} of hers${hersOf(f)}.` : `Their boarders ${f.theirs} against our ${f.ours}, ${f.lead} leading our defence.`;
 }
 
 /** Ours who would be in a boarding fight, still standing: the marines going across (or the fighters), or the defenders. */
@@ -2497,7 +2512,7 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
   const b = s.boarding!, them = s.ships.pirate;
   const a = b.roll?.a ?? check(s, party.hand.name, "Boarding action", atk, 0), d = b.roll?.d ?? check(s, "her crew", "Repel boarders", defence, 0);
   const diff = a.total - d.total, left = (n: number) => (b.roll ? b.wounds ?? 0 : n), f = noteBoardFight(s);
-  say(s, "both", `The fight aboard the ${them.name}, ${f.ours} of ours against ${f.theirs} of hers: our boarders ${a.total} against her crew's ${d.total}.`, a);
+  say(s, "both", `The fight aboard the ${them.name}, ${f.ours} of ours against ${f.theirs} of hers${hersOf(f)}: our boarders ${a.total} against her crew's ${d.total}.`, a);
   const castOff = () => { boardersBack(s); s.docked = false; s.boarding = null; s.moved = s.minutes; };
   const party0 = acrossNow(s);
   if (diff >= 7) { say(s, "player", `Our boarders storm the ${them.name} and take her at once: her crew surrender.`, undefined, "end"); woundOurs(s, party0, left(1), "Storming her"); boardersBack(s); s.outcome = "taken"; return; }
