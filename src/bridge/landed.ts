@@ -929,7 +929,9 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
     // The parked ships' hulls, on their legs (loaded once, then copied).
     const forLook = look;
     for (const [k, p] of parkedShips.entries()) {
-      void shipModels.make(modelFor(null, p.seed), p.len, `parkedShip${k}`).then((b) => {
+      // At a corsair base, corsairs: Corsairs, and now and then a Scout/Courier.
+      const model = look.corsair ? (p.seed % 3 === 0 ? "Scout" : "Corsair") : modelFor(null, p.seed);
+      void shipModels.make(model, p.len, `parkedShip${k}`).then((b) => {
         if (builtFor !== forLook) { b.dispose(); return; }
         // On four landing legs, reaching up into the hull from the pad.
         const lift = p.len * 0.06, legH = lift + b.size.y * 0.35, c = Math.cos(p.ry), sn = Math.sin(p.ry);

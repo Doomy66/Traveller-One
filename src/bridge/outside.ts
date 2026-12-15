@@ -257,11 +257,13 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const key = `${base}|${place}`;
     if (looks.has(key)) return key;
     buildLook(base, system, body);
-    const [x, y, people, km] = place.startsWith("spot:") ? place.slice(5).split(",").map(Number) : [NaN, NaN, NaN, NaN];
+    // ";base": a corsair base's landing field there (world.ts WorldLook.corsair).
+    const [where, flag] = place.split(";"), corsair = flag === "base";
+    const [x, y, people, km] = where!.startsWith("spot:") ? where!.slice(5).split(",").map(Number) : [NaN, NaN, NaN, NaN];
     const dir = Number.isFinite(x) ? netDirection(x!, y!) ?? undefined : undefined;
     const site = place.startsWith("spot:") ? "spot" as const : place as "shore" | "ice";
     const town = Number.isFinite(people) && Number.isFinite(km) ? { people: people!, km: km! } : undefined;
-    const p = looks.get(base)!.then((look) => wildLookOf(system, body, look, site, dir, town));
+    const p = looks.get(base)!.then((look) => wildLookOf(system, body, look, site, dir, town, corsair));
     looks.set(key, p);
     void p.then((l) => { lookBuilt.add(key); if (looks.get(key) === p) lookReady.set(key, l); }, () => lookBuilt.add(key));
     return key;
@@ -269,7 +271,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   const wildKey = (k: string) => /\|(shore|ice|spot:[^|]*)$/.test(k);
   /** Where in the wilds a place is, as buildWildLook keys it: "shore", "ice", "spot:<x>,<y>" (",<people>,<km>" by a town); or undefined at a port. */
   const wildPlace = (l: Location | undefined): string | undefined =>
-    !l?.site ? undefined : l.site === "spot" ? (l.spot ? `spot:${l.spot.x.toFixed(5)},${l.spot.y.toFixed(5)}${l.spot.town ? `,${l.spot.town.people},${l.spot.town.km}` : ""}` : undefined) : l.site;
+    !l?.site ? undefined : l.site === "spot" ? (l.spot ? `spot:${l.spot.x.toFixed(5)},${l.spot.y.toFixed(5)}${l.spot.town ? `,${l.spot.town.people},${l.spot.town.km}` : ""}${l.spot.base ? ";base" : ""}` : undefined) : l.site;
   /** The ground a landing under way is headed for (its port's, or the wild place's), once its look is built; built
    * now if it is not, so it is ready before she closes on it. */
   const landingLook = (g: GameState, system: System, body: Body) => {

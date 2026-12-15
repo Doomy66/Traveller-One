@@ -63,6 +63,11 @@ export interface WorldLook {
   tl: number;
   /** Down in the wilds beside a settlement (Land near it): its people, and how far off it stands, km. */
   town?: { people: number; km: number };
+  /**
+   * A corsair base's landing field (shared/corsair.ts): a class C port at the spot, its pads with corsairs on them (the
+   * user's picks 1b 2a 3a, 15 December 2026). Nothing of it shows from orbit: it is hidden.
+   */
+  corsair?: boolean;
 }
 
 /** A number from a world's seed, the same every time: what its starports look like. */
@@ -295,8 +300,8 @@ export async function lookOf(scene: B.Scene, system: StarSystem, w0: Body): Prom
  * with the ground at the water's edge or out on a frozen sea (portground.ts) in place of the port's,
  * and no port or town on it. The ground is worked out in the surface worker, or here if there is none.
  */
-export async function wildLookOf(system: StarSystem, w: Body, base: WorldLook, site: "shore" | "ice" | "spot", spot?: [number, number, number], town?: { people: number; km: number }): Promise<WorldLook> {
-  const wild = { ...base, port: null, portClass: "X", population: 0, ...(town ? { town } : {}) };
+export async function wildLookOf(system: StarSystem, w: Body, base: WorldLook, site: "shore" | "ice" | "spot", spot?: [number, number, number], town?: { people: number; km: number }, corsair = false): Promise<WorldLook> {
+  const wild = { ...base, port: null, portClass: corsair ? "C" : "X", population: 0, ...(town ? { town } : {}), ...(corsair ? { corsair: true } : {}) };
   if (!w.seed || !w.uwp || base.belt) return wild;
   const settings = worldSettings(system, w.orbit.index);
   const here = () => portGround(w.seed!, w.uwp!, w.name, settings, undefined, site, spot);

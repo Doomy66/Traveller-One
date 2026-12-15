@@ -573,7 +573,7 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
     const claim = p.value ? Math.round(p.value * PRIZE_SHARE * sound / 1000) * 1000 : d6(r) * 100_000;
     ship = { ...ship, credits: ship.credits + bounty + claim, books: booked({ ...ship, books: booked(ship, "bounties", bounty) }, "prizes", claim) };
     found.push(crew > 1 ? `her ${crew} crew handed over for the bounty, ${cr(each)} a head, ${cr(bounty)}` : `her crew handed over for the bounty, ${cr(bounty)}`,
-      p.value ? `the ${p.ship} herself condemned, our share a tenth of her value${sound < 1 ? ` (${Math.round(sound * 100)}% sound)` : ""}, ${cr(claim)}` : `the ${p.ship} herself impounded, our finder's share ${cr(claim)}`);
+      p.value ? `the ${p.ship} herself condemned, our share ${Math.round(PRIZE_SHARE * 100)}% of her value${sound < 1 ? ` (${Math.round(sound * 100)}% sound)` : ""}, ${cr(claim)}` : `the ${p.ship} herself impounded, our finder's share ${cr(claim)}`);
     const line = `Took the ${p.ship} as a prize: ${found.join("; ")}. Claim registered with ${here} starport.`;
     return spend({ ...g, ship: { ...ship, log: logged(g, line) } }, "Securing the prize", spanD(1, r) + 2);
   }

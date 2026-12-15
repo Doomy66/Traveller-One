@@ -738,10 +738,16 @@ function eventWork(before: GameState, after: GameState): { g: GameState; text: s
   return { g: after, text: added.map((l) => l.replace(/^\d{3}-\d{4} /, "")).reverse().join(" "), hours: started.length ? Math.max(...started.map((x) => x.hours)) : 0 };
 }
 
+/** What a prize on offer carries (the user's, 15 December 2026): her hold, lot by lot, and her safe. */
+function holdNote(o: PrizeOffer): string {
+  const lots = o.cargo.map((x) => `${x.tons} t of ${x.name}`), all = lots.length > 1 ? `${lots.slice(0, -1).join(", ")} and ${lots.at(-1)}` : lots[0];
+  return `<p class="m">Her hold: ${esc(all ?? (o.looted ? "emptied" : "empty"))}. Her safe: ${o.purse ? `Cr${o.purse.toLocaleString()}` : o.looted ? "emptied" : "empty"}.</p>`;
+}
+
 /** A prize on offer, for its panel: the prize crew who would sail her, and what she and her cargo are worth. */
 function prizeNote(o: PrizeOffer, party: readonly CrewMember[]): string {
   const tons = o.cargo.reduce((t, x) => t + x.tons, 0), base = Math.round(o.cargo.reduce((t, x) => t + cargoBase(x), 0));
-  return `<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about Cr${prizeWorth(o.value, o.condition).toLocaleString()} to a prize court, and her cargo (${tons} t) about Cr${Math.round(base * PRIZE_SHARE).toLocaleString()} (a tenth of its Cr${base.toLocaleString()} at base prices).</p>`;
+  return `<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about Cr${prizeWorth(o.value, o.condition).toLocaleString()} to a prize court, and her cargo (${tons} t) about Cr${Math.round(base * PRIZE_SHARE).toLocaleString()} (${Math.round(PRIZE_SHARE * 100)}% of its Cr${base.toLocaleString()} at base prices)${o.purse ? `; her safe's Cr${o.purse.toLocaleString()} is ours now` : ""}${o.pirates ? `; her ${o.pirates} crew go for the bounty now, and she to any starport` : ""}.</p>`;
 }
 
 /** A find picked at Sensors (encounters.ts Derelict; the user's, 12 December 2026): salvage her, or leave her be. */
@@ -757,9 +763,9 @@ function derelictHtml(g: GameState, c: Contact, km: number): string {
     if (o) {
       const pw = why ?? prizeBar(g, crew, o), party = prizeCrewFrom(crew);
       return `${head}<div class="acts"><button type="button" class="act" data-beatprize="${esc(d.id)}" ${dis(pw)}>Take her as a prize</button>
-        <button type="button" class="act" data-beatloot="${esc(d.id)}" ${dis(why)}>Loot her</button>
+        <button type="button" class="act" data-beatloot="${esc(d.id)}" ${dis(why ?? (o.looted ? "Looted already" : null))}>Loot her</button>
         <button type="button" class="small" data-beatleave="${esc(d.id)}">Let her go</button></div>
-        ${pw ? `<p class="note">${esc(pw)}.</p>` : prizeNote(o, party!)}`;
+        ${holdNote(o)}${pw ? `<p class="note">${esc(pw)}.</p>` : prizeNote(o, party!)}`;
     }
     const prize = !!ev.pirate?.prize;
     return `${head}<div class="acts"><button type="button" class="act" data-beatwork="${esc(d.id)}" ${dis(why)}>${prize ? "Take her as a prize" : "Salvage her"}</button>
@@ -2103,7 +2109,7 @@ function piloting(): () => void {
       : `<button type="button" class="small" id="ev-ok">OK</button>`}${eventResult.until !== undefined ? ` <span class="m">The clock moves on to the end of the ${esc(eventResult.work ?? "work")}${eventResult.hours ? `, ${hoursText(eventResult.hours)}` : ""}.</span>` : ""}</div>` : "";
   const eventHtml = resultHtml + (ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
     ${ev.prizeOffer ? (() => { const why = prizeBar(g, crew, ev.prizeOffer); return `<button type="button" class="act" id="ev-takeprize" ${why ? `disabled title="${esc(why)}"` : ""}>Take her as a prize</button>
-      <button type="button" class="act" id="ev-loot">Loot her</button>${why ? `<p class="note">${esc(why)}.</p>` : prizeNote(ev.prizeOffer, prizeCrewFrom(crew)!)}`; })()
+      <button type="button" class="act" id="ev-loot" ${ev.prizeOffer.looted ? `disabled title="Looted already"` : ""}>Loot her</button>${holdNote(ev.prizeOffer)}${why ? `<p class="note">${esc(why)}.</p>` : prizeNote(ev.prizeOffer, prizeCrewFrom(crew)!)}`; })()
     : ev.kind === "distress" ? `<button type="button" class="act" id="ev-answer">Answer it</button>` : `<button type="button" class="act" id="ev-salvage">${ev.pirate?.prize ? "Take her as a prize" : "Salvage it"}</button>`}
     <button type="button" class="small" id="ev-ignore">${ev.kind === "distress" ? "Ignore it" : ev.prizeOffer ? "Let her go" : "Leave it"}</button></div>` : "");
   // Caught with contraband (contraband.ts): the court's sentence, a choice where it gives one.
@@ -2885,9 +2891,9 @@ function marqueSection(g: GameState, u: Universe, here: World): string {
   const ask = `<p class="note">Letters of marque are granted by the Navy: ask at a naval base by a class A or B starport, on Comms there. The Imperium grants them against the Zhodani and the Sword Worlds; the Sword Worlds against the Imperium and the Darrians; the Darrians against the Sword Worlds; the Zhodani against the Imperium.</p>`;
   const prizeRows = prizes.map((p) => {
     const why = prizeCourtHere(g, here, p), a = prizeAward(p, why ? cargoBase : cargoHere);
-    return `<tr><td>${esc(p.type)} ${esc(p.name)}<span class="m">${p.salvage ? `found adrift ${p.taken}, for salvage` : `taken ${p.taken} under ${esc(powers(p.issuer))} letter`} · ${Math.round(p.condition * 100)}% sound · prize crew ${esc(p.crew.join(" and "))}</span></td>
+    return `<tr><td>${esc(p.type)} ${esc(p.name)}<span class="m">${p.salvage ? `found adrift ${p.taken}, for salvage` : p.pirates ? `taken from pirates ${p.taken}, for any starport` : `taken ${p.taken} under ${esc(powers(p.issuer))} letter`} · ${Math.round(p.condition * 100)}% sound · prize crew ${esc(p.crew.join(" and "))}</span></td>
       <td>${p.cargo.length ? esc(p.cargo.map((c) => `${c.tons} t ${c.name}`).join(", ")) : "no cargo"}</td><td class="num">Cr${a.total.toLocaleString()}<span class="m">${why ? "about, at base prices" : "here"}</span></td>
-      <td class="num"><button type="button" class="small" data-prizecourt="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>${p.salvage ? "Sell her" : "Prize court"}</button></td></tr>`;
+      <td class="num"><button type="button" class="small" data-prizecourt="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>${p.salvage ? "Sell her" : p.pirates ? "Hand her in" : "Prize court"}</button></td></tr>`;
   }).join("");
   return `<h3 class="top">Letters of marque</h3>${letter}${waiting}${ask}
     <h3>Prizes in company</h3>

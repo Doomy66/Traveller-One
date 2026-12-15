@@ -24,8 +24,12 @@
  *   first): they are off the bridge and out of fights until she is delivered. As many prizes as the crew can spare
  *   (the user's, 15 December 2026, adventure run 2 Q9: two at most until then, even for an 800 t warship), at least two
  *   crew left aboard. She keeps company with the ship wherever it goes.
- * - At a class A or B starport of the issuing power, the prize court condemns her (1D days): a tenth of her value new
- *   for the damage she took, and her cargo at what it fetches there. The prize crew come back aboard.
+ * - At a class A or B starport of the issuing power, the prize court condemns her (1D days): PRIZE_SHARE of her value
+ *   new for the damage she took, and of what her cargo fetches there. The prize crew come back aboard.
+ * - A pirate that surrenders is taken the same way, with no letter (the user's, 15 December 2026: she was paid for on
+ *   the spot, with nobody sailing her): handed in at any starport (not a corsair base), the ship condemned there for
+ *   the same share. Her crew's bounty (Cr2D x 5,000 a head, on any proven pirate) is paid when she is taken.
+ * - The cash in her safe is ours when she is taken, as when she is looted; not part of the award (the user's).
  */
 import { moraleDM } from "./payroll";
 import { booked, logged } from "./game";
@@ -53,8 +57,13 @@ export const MARQUE_FEE = 500_000;
 export const STANDING_DM = -5, STANDING_MAX = 5;
 const MARQUE_DAYS = 365, RETRY_DAYS = 28;
 export const PRIZE_CREW = 2;
-/** The prize court's award: this share of her value new, for her damage, and the same share of what her cargo fetches. */
-export const PRIZE_SHARE = 0.1;
+/**
+ * The prize court's award: this share of her value new, for her damage, and the same share of what her cargo fetches
+ * (the user's, 15 December 2026: 5% for every prize; a tenth before, half at first).
+ */
+export const PRIZE_SHARE = 0.05;
+/** The bounty on a proven pirate, a head (the Drinaxian Companion's run Cr2D x 2,000 to x 5,000): Cr2D x 5,000. */
+export const pirateBounty = (seed: string) => { const d = dice(seed, "bounty"); return (d() + d()) * 5_000; };
 export const SEEKING = "Seeking a letter of marque";
 export const PRIZE_COURT = "Before the prize court";
 
@@ -82,10 +91,16 @@ export interface Prize {
   mission?: string;
   /** A derelict found repairable (encounters.ts, a 12 on the Salvage table): sold for salvage at any starport. */
   salvage?: boolean;
+  /** A pirate taken (no letter): her crew, handed over for the bounty when she was taken; she goes to any starport. */
+  pirates?: number;
 }
 /** What a fight leaves to take as a prize (combat/game.ts closeCombat). */
 export interface PrizeOffer { name: string; type: string; tons: number; value: number; condition: number;
   cargo: { d66: number; name: string; tons: number }[]; purse: number; issuer: string; enemy: string; mission?: string;
+  /** Looted already (combat/game.ts lootPrize): what's left aboard her is all a prize court gets. */
+  looted?: boolean;
+  /** A pirate that surrendered (combat/game.ts): her crew, for the bounty; `issuer` and `enemy` are empty. */
+  pirates?: number;
   /** She has no jump drive: no prize court can be reached in her, so she can only be looted (the user's, 14 December 2026). */
   noJump?: boolean }
 
@@ -293,11 +308,17 @@ export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameS
   if (why) throw new Error(why);
   const party = prizeCrewFrom(crew)!;
   const prize: Prize = { id: `${ev.id}|prize`, name: o.name, type: o.type, tons: o.tons, value: o.value, condition: o.condition, cargo: o.cargo,
-    issuer: o.issuer, enemy: o.enemy, taken: g.date, crew: party.map((m) => m.name), ...(o.mission ? { mission: o.mission } : {}) };
+    issuer: o.issuer, enemy: o.enemy, taken: g.date, crew: party.map((m) => m.name), ...(o.mission ? { mission: o.mission } : {}), ...(o.pirates ? { pirates: o.pirates } : {}) };
   const nextCrew = crew.map((m) => (party.includes(m) ? { ...m, away: o.name } : m));
+  // Paid now, not by the court (the user's): her safe, as plunder, and a pirate crew's bounty.
+  const bounty = (o.pirates ?? 0) * (o.pirates ? pirateBounty(ev.id) : 0);
+  const paid = [o.purse ? `Cr${o.purse.toLocaleString()} from her safe` : "", bounty ? `her ${o.pirates} crew handed over for the bounty, Cr${bounty.toLocaleString()}` : ""].filter(Boolean).join("; ");
+  const books = booked({ ...g.ship, books: booked(g.ship, "plunder", o.purse) }, "bounties", bounty);
   const line = o.mission ? `Took the ${o.type} ${o.name}: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until she is handed in where the patron said.`
+    : o.pirates ? `Took the ${o.type} ${o.name} as a prize: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until she is handed in at a starport for her share.`
     : `Took the ${o.type} ${o.name} as a prize under ${powers(o.issuer)} letter: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until one of ${powers(o.issuer)} prize courts condemns her.`;
-  return { g: withHud({ ...g, ship: { ...g.ship, event: undefined, prizes: [...(g.ship.prizes ?? []), prize], log: logged(g, line) } }, [line]), crew: nextCrew };
+  const said = paid ? `${line} ${paid.charAt(0).toUpperCase()}${paid.slice(1)}.` : line;
+  return { g: withHud({ ...g, ship: { ...g.ship, event: undefined, credits: g.ship.credits + o.purse + bounty, books, prizes: [...(g.ship.prizes ?? []), prize], log: logged(g, said) } }, [said]), crew: nextCrew };
 }
 
 /**
@@ -320,7 +341,7 @@ export function crewFind(g: GameState, crew: readonly CrewMember[], id: string):
 /** Whether a prize court sits here for a prize: a class A or B starport of the power whose letter she was taken under. */
 export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null {
   if (p.mission) return "Handed in where the patron said, not before a prize court";
-  if (p.salvage) return atStarport(g.ship.loc) ? null : "Dock or land at a starport first";
+  if (p.salvage || p.pirates) return atStarport(g.ship.loc) ? null : "Dock or land at a starport first (not a corsair base)";
   if (authorityOf(w).id !== p.issuer) return `Only ${powers(p.issuer)} prize courts condemn her`;
   const cls = starportOf(w.uwp, w.seed).cls;
   if (cls !== "A" && cls !== "B") return "Prize courts sit at class A and B starports";
@@ -349,7 +370,7 @@ export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[]
   const a = prizeAward(p, cargoValue);
   const back = crew.map((m) => (p.crew.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
   const line = p.salvage ? `Sold the salvaged ${p.type} at ${w.name}: Cr${a.ship.toLocaleString()} for her (${Math.round(p.condition * 100)}% sound)${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}.`
-    : `${w.name}'s prize court condemned the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
+    : `${w.name}'s ${p.pirates ? "authorities" : "prize court"} condemned the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
   const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, books: booked(g.ship, "prizes", a.total), prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
   return { g: addTask(next, { label: PRIZE_COURT, hours: spanD(1, unit(p.id, "court")) * 24 }), crew: back };
 }

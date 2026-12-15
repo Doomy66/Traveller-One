@@ -473,8 +473,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         drive. Hits that land together add up, so more ion cannons stop bigger ships. Dead in space from the drain alone,
         a merchant decides whether to yield (8+, DM+2) and anyone else whether to surrender (10+), once for each ion hit;
         alongside her, boarding takes only Pilot 6+. When it ends, stand down to see what
-        came of it. A pirate destroyed leaves a wreck to strip; one that strikes, or is crippled and her crew surrender, is a prize, paying
-        the bounty on each of her crew and a tenth of her value new for the ship, so taking her pays better. She stays on
+        came of it. A pirate destroyed leaves a wreck to strip; one that strikes, or is crippled and her crew surrender, is a prize: the bounty
+        on each of her crew and the cash in her safe at once, and two of our crew sail her to any starport (not a corsair
+        base), where she is condemned for 5% of her value new and of her cargo's, so taking her pays better. She stays on
         the sensors where the fight ended: pick her at Sensors and, alongside her, salvage her, take her or let her go. A ship
         that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they
         fail to find, and the cash aboard: Cr10,000 of petty cash and Cr1,000 for each of those aboard. The ship's
@@ -528,8 +529,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       starport of the power (Admin, Law): Cr50,000, paid whether or not it is granted, and the answer in 1D days. A
       letter covers attacks on the enemy's ships in the enemy's space, with the transponder on. The enemy still calls
       it piracy, but a merchant that strikes, or an enemy patrol ship crippled or boarded, can be taken as a prize with
-      two of our crew aboard her, or looted, from her Sensors panel alongside her. The power's prize court, at its class A or B starports, pays a tenth of her value new,
-      and for her cargo.</p>
+      two of our crew aboard her, or looted, from her Sensors panel alongside her. The power's prize court, at its class A or B starports, pays 5% of her value new
+      and of her cargo's; the cash in her safe is ours when she is taken.</p>
       <p><b>The courts.</b> An Advocate aboard helps. Sentences are kept to fines and exile; turn off Lenient courts in
       Settings for the book's own, prison and death among them.</p>
       <p><b>Admin's Law tab</b> shows all of this: our name, each power's record, cases and arrangements at ports,
