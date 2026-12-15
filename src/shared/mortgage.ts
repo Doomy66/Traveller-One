@@ -208,6 +208,15 @@ export function autoPayMortgage(g: GameState): GameState | null {
   return missed ? null : { ...g, ship: { ...g.ship, mortgageMissed: m.due } };
 }
 
+/**
+ * What the mortgage shows as due now: with automatic payment on, it goes out without late fees (the bank takes it on
+ * the day), unless it missed one (autoMissed), when they stand.
+ */
+export function mortgageDueNow(g: GameState): { owed: number; auto: boolean; fees: number } {
+  const m = mortgageState(g), auto = readSettings().autoPayMortgage && !autoMissed(g);
+  return { owed: auto ? m.owed - m.fees : m.owed, auto, fees: auto ? 0 : m.fees };
+}
+
 /** Whether automatic payment has missed a payment now owed (so its late fees stand). */
 export function autoMissed(g: GameState): boolean {
   const m = g.ship.mortgageMissed;

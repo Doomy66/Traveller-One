@@ -51,8 +51,9 @@ import { targetContact } from "./chase";
 import { hasHiddenBase, hiddenBaseBody } from "./corsair";
 import { contactShip } from "./combat/targets";
 import { randomFrom, seedOfId } from "./combat/random";
+import { KIND, type ContactKind } from "./kinds";
 import { parsecs } from "./universe";
-import { targetAt, areaRel } from "./missions";
+import { targetAt, areaRel, onSensors, herWreck } from "./missions";
 
 // ---- Dice -------------------------------------------------------------------
 
@@ -113,24 +114,10 @@ export function trafficOf(u: Universe, w: World): Traffic {
 
 // ---- The ships themselves -------------------------------------------------------
 
-export type ContactKind =
-  | "Free Trader" | "Far Trader" | "Subsidised Merchant" | "Cargo Hauler" | "Passenger Liner" | "Scout"
-  | "X-boat" | "Mining Ship" | "Lab Ship" | "Safari Ship" | "Yacht" | "Police Cutter" | "System Defence Boat"
-  | "Patrol Corvette" | "Shuttle" | "Fuel Tanker" | "Fleet Tanker" | "Swan" | "Unknown";
-
-/** Tons, typical Thrust and how often each runs with its transponder off. */
-const KINDS: Record<ContactKind, { tons: number; thrust: number; dark: number }> = {
-  "Free Trader": { tons: 200, thrust: 1, dark: 0.03 }, "Far Trader": { tons: 200, thrust: 1, dark: 0.03 },
-  "Subsidised Merchant": { tons: 400, thrust: 1, dark: 0.02 }, "Cargo Hauler": { tons: 1000, thrust: 1, dark: 0 },
-  "Passenger Liner": { tons: 600, thrust: 2, dark: 0 }, Scout: { tons: 100, thrust: 2, dark: 0.1 },
-  "X-boat": { tons: 100, thrust: 0, dark: 0 }, "Mining Ship": { tons: 100, thrust: 1, dark: 0.15 },
-  "Lab Ship": { tons: 400, thrust: 2, dark: 0 }, "Safari Ship": { tons: 200, thrust: 1, dark: 0 },
-  Yacht: { tons: 200, thrust: 1, dark: 0 }, "Police Cutter": { tons: 50, thrust: 4, dark: 0 },
-  "System Defence Boat": { tons: 200, thrust: 6, dark: 0.3 }, "Patrol Corvette": { tons: 400, thrust: 4, dark: 0 },
-  Shuttle: { tons: 95, thrust: 3, dark: 0 }, "Fuel Tanker": { tons: 300, thrust: 1, dark: 0 },
-  "Fleet Tanker": { tons: 4000, thrust: 1, dark: 0 },
-  Swan: { tons: 800, thrust: 3, dark: 0 }, Unknown: { tons: 100, thrust: 1, dark: 1 },
-};
+export type { ContactKind } from "./kinds";
+export { KNOWN_KINDS } from "./kinds";
+/** Tons, typical Thrust and how often each runs with its transponder off (kinds.ts). */
+const KINDS = KIND;
 
 /** A ship's name (shipnames.ts): traffic's, and ships at the yard. */
 export { shipName } from "./shipnames";
@@ -567,8 +554,8 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
       const centre: [number, number] = [o.x * AU_KM, o.y * AU_KM];
       const R = 25_000 * Math.sqrt(sr.patches / 4) * 0.6;
       const at = (k: number): [number, number] => { const ang = ((k + 0.5) / sr.patches) * Math.PI * 2; return [centre[0] + Math.cos(ang) * R, centre[1] + Math.sin(ang) * R]; };
-      if (sr.found && !sr.crewed && !(sr.stripped && sr.rival?.kind !== "pirate")) {
-        out.push({ id: `m|${p.id}|w`, name: sr.ship.name, kind: sr.ship.kind, tons: sr.ship.tons, mission: sr.found.dead || sr.stripped ? "a wreck, adrift" : "crippled, adrift", thrust: 0, transponder: true,
+      if (onSensors(sr)) {
+        out.push({ id: `m|${p.id}|w`, name: sr.ship.name, kind: sr.ship.kind, tons: sr.ship.tons, mission: herWreck(sr) ? "a wreck, adrift" : "crippled, adrift", thrust: 0, transponder: true,
           place: { body: frame, mode: "space", km: 0, bearing: 0 }, track: still(frame, at(sr.her)), tl: w.profile.tech, job: p.id });
       }
       const rv = sr.rival;

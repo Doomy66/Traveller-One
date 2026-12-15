@@ -16,7 +16,7 @@ import { makePeople } from "./people";
 import { ping, pingFor, stoppedHere } from "./ping";
 import { deathsIn, showDeaths, type Known } from "./obituary";
 import { merging } from "./merge";
-import { autoMissed, mortgageState, payMortgage } from "../shared/mortgage";
+import { mortgageDueNow, mortgageState, payMortgage } from "../shared/mortgage";
 import { storedCrew, seatsFor, roleStation, isSpare, type Person } from "../shared/looks";
 import { CREW_KEY } from "../shared/payroll";
 import { fetchGameSectors, loadUniverse, subsectorOfWorld, systemOfWorld, growGalaxy, joinKeptSectors, GALAXY_REV_KEY, UNIVERSE_REV_KEY } from "../shared/universe";
@@ -923,12 +923,11 @@ async function main(): Promise<void> {
       if (g.ship.repossessed) {
         body += `<div class="pay">Repossessed by the bank at ${g.ship.repossessed.where}</div>`;
       } else if (mg.months) {
-        // With automatic payment on it goes out without late fees (the bank took it on the day), so none are shown.
-        // Unless it couldn't cover a payment on the day: then its late fee stands (mortgage.ts autoMissed).
-        const auto = readSettings().autoPayMortgage && !autoMissed(g);
+        // With automatic payment on, without late fees unless it missed one (mortgage.ts mortgageDueNow).
+        const due = mortgageDueNow(g);
         // On a ship laid up (fleet.ts), named: its payments fall due all the same.
         const lp = loanParked(g.ship), on = lp ? ` on the ${lp.name}` : "";
-        body += `<div class="pay">Mortgage due${on} <b>Cr${(auto ? mg.owed - mg.fees : mg.owed).toLocaleString()}</b>${auto ? " · paid automatically" : mg.fees ? " with late fees" : ""}
+        body += `<div class="pay">Mortgage due${on} <b>Cr${due.owed.toLocaleString()}</b>${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""}
           <button type="button" id="paymortgage" ${mg.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay mortgage</button></div>`;
         if (mg.demandBy) body += `<div class="pay">Final demand: pay by ${mg.demandBy} or lose the ship</div>`;
         else if (mg.flagged) body += `<div class="pay">The bank has flagged the ship</div>`;

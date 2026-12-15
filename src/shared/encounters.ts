@@ -23,9 +23,9 @@
  */
 import { booked } from "./game";
 import { LOG_CAP } from "./logarchive";
-import { addTask, withHud, HULL_LOSS, type GameState, type Lot } from "./game";
+import { addTask, withHud, storyOver, HULL_LOSS, type GameState, type Lot } from "./game";
 import { dayOf, parsecs, type Universe, type World } from "./universe";
-import { spaceOf } from "./traffic";
+import { spaceOf, KNOWN_KINDS } from "./traffic";
 import { starportOf } from "./starport";
 import { SHIP } from "./ship";
 import { spanD } from "./rules";
@@ -105,7 +105,7 @@ const salvageRoll = (d: { dm?: number; hurt?: string; pod?: boolean }, r: () => 
 
 /** The Space Encounters table's D66 (Core p155), by its two dice (first 0-9 after the DM), as what the game does with each. */
 type Outcome =
-  | { k: "sight"; what: string } | { k: "dark" } | { k: "collision"; what: string } | { k: "flare" }
+  | { k: "sight"; what: string; /** Met as a Hostile Vessel (hostileType): the design raiders fly, "" for one from their own list. */ hostile?: string } | { k: "dark" } | { k: "collision"; what: string } | { k: "flare" }
   | { k: "salvage"; what: string; worse?: number } | { k: "pod" } | { k: "distress"; what: string } | { k: "police" } | { k: "patron" } | { k: "pirates" } | { k: "hostile" };
 
 function outcome(first: number, second: number): Outcome {
@@ -114,44 +114,38 @@ function outcome(first: number, second: number): Outcome {
     4: { k: "sight", what: "an ore-bearing asteroid" }, 5: { k: "sight", what: "an alien vessel on some errand" }, 6: { k: "sight", what: "a rock hermit's home" },
     11: { k: "pirates" }, 12: { k: "salvage", what: "a derelict ship" }, 13: { k: "salvage", what: "an abandoned space station" },
     14: { k: "sight", what: "a comet" }, 15: { k: "sight", what: "an ore-bearing asteroid" }, 16: { k: "distress", what: "a ship in distress" },
-    21: { k: "pirates" }, 22: { k: "sight", what: "a free trader" }, 23: { k: "collision", what: "a micrometeorite storm" }, 24: { k: "hostile" },
-    25: { k: "sight", what: "a mining ship" }, 26: { k: "sight", what: "a scout ship" },
-    31: { k: "sight", what: "an alien vessel" }, 32: { k: "salvage", what: "drifting space junk", worse: 1 }, 33: { k: "sight", what: "a far trader" },
-    34: { k: "salvage", what: "a derelict" }, 35: { k: "sight", what: "a safari ship" }, 36: { k: "distress", what: "an escape pod" },
-    41: { k: "sight", what: "a passenger liner" }, 42: { k: "distress", what: "a ship in distress" }, 43: { k: "sight", what: "a colony ship" },
-    44: { k: "sight", what: "a scout ship" }, 45: { k: "sight", what: "a space station" }, 46: { k: "sight", what: "an X-boat courier" },
-    51: { k: "hostile" }, 52: { k: "sight", what: "garbage ejected from a ship" }, 53: { k: "sight", what: "a hospital ship" },
-    54: { k: "sight", what: "a lab ship" }, 55: { k: "patron" }, 56: { k: "police" },
-    61: { k: "pirates" }, 62: { k: "sight", what: "a noble's yacht" }, 63: { k: "sight", what: "a warship" }, 64: { k: "sight", what: "a cargo vessel" },
-    65: { k: "sight", what: "a navigation buoy" }, 66: { k: "sight", what: "an unusual ship" },
-    71: { k: "collision", what: "space junk" }, 72: { k: "sight", what: "an automated vessel" }, 73: { k: "sight", what: "a free trader" },
-    74: { k: "pod" }, 75: { k: "police" }, 76: { k: "sight", what: "a cargo hauler" },
-    81: { k: "sight", what: "a passenger liner" }, 82: { k: "sight", what: "an orbital factory" }, 83: { k: "sight", what: "an orbital habitat" },
+    21: { k: "pirates" }, 22: { k: "sight", what: "a free trader", hostile: "Free Trader" }, 23: { k: "collision", what: "a micrometeorite storm" }, 24: { k: "hostile" },
+    25: { k: "sight", what: "a mining ship", hostile: "Seeker Mining Ship" }, 26: { k: "sight", what: "a scout ship", hostile: "Scout/Courier" },
+    31: { k: "sight", what: "an alien vessel" }, 32: { k: "salvage", what: "drifting space junk", worse: 1 }, 33: { k: "sight", what: "a far trader", hostile: "Far Trader" },
+    34: { k: "salvage", what: "a derelict" }, 35: { k: "sight", what: "a safari ship", hostile: "Safari Ship" }, 36: { k: "distress", what: "an escape pod" },
+    41: { k: "sight", what: "a passenger liner", hostile: "Subsidised Liner" }, 42: { k: "distress", what: "a ship in distress" }, 43: { k: "sight", what: "a colony ship", hostile: "Subsidised Liner" },
+    44: { k: "sight", what: "a scout ship", hostile: "Scout/Courier" }, 45: { k: "sight", what: "a space station" }, 46: { k: "sight", what: "an X-boat courier", hostile: "" },
+    51: { k: "hostile" }, 52: { k: "sight", what: "garbage ejected from a ship" }, 53: { k: "sight", what: "a hospital ship", hostile: "" },
+    54: { k: "sight", what: "a lab ship", hostile: "Laboratory Ship" }, 55: { k: "patron" }, 56: { k: "police" },
+    61: { k: "pirates" }, 62: { k: "sight", what: "a noble's yacht", hostile: "Yacht" }, 63: { k: "sight", what: "a warship" }, 64: { k: "sight", what: "a cargo vessel", hostile: "Subsidised Merchant" },
+    65: { k: "sight", what: "a navigation buoy" }, 66: { k: "sight", what: "an unusual ship", hostile: "" },
+    71: { k: "collision", what: "space junk" }, 72: { k: "sight", what: "an automated vessel" }, 73: { k: "sight", what: "a free trader", hostile: "Free Trader" },
+    74: { k: "pod" }, 75: { k: "police" }, 76: { k: "sight", what: "a cargo hauler", hostile: "Type CT Cargo Carrier" },
+    81: { k: "sight", what: "a passenger liner", hostile: "Subsidised Liner" }, 82: { k: "sight", what: "an orbital factory" }, 83: { k: "sight", what: "an orbital habitat" },
     84: { k: "sight", what: "an orbital habitat" }, 85: { k: "sight", what: "a communications satellite" }, 86: { k: "sight", what: "a defence satellite" },
-    91: { k: "sight", what: "a pleasure craft" }, 92: { k: "sight", what: "a space station" }, 93: { k: "police" },
-    94: { k: "sight", what: "a cargo hauler" }, 95: { k: "sight", what: "a system defence boat" }, 96: { k: "sight", what: "a Grand Fleet warship" },
+    91: { k: "sight", what: "a pleasure craft", hostile: "Yacht" }, 92: { k: "sight", what: "a space station" }, 93: { k: "police" },
+    94: { k: "sight", what: "a cargo hauler", hostile: "Type CT Cargo Carrier" }, 95: { k: "sight", what: "a system defence boat" }, 96: { k: "sight", what: "a Grand Fleet warship" },
   };
   return T[first * 10 + second] ?? { k: "sight", what: "a passing ship" };
 }
 
 /**
- * A Hostile Vessel's type (Core p155: "roll again for type"), by the second roll's D66, as the user picked on
- * 15 December 2026 (25.4: 1a, 2a, 3c; it was a house rule by region before, Zhodani and Sword Worlds patrols and
- * Vargr among them). A pirate comes up: pirates. A merchant or private ship: raiders flying that design, where the
- * game has its stats ("" for one from the raiders' own list: an X-boat has no manoeuvre drive to fight with, and a
+ * A Hostile Vessel's type (Core p155: "roll again for type"), by the second roll's D66 on the same table, as the user
+ * picked on 15 December 2026 (25.4: 1a, 2a, 3c; it was a house rule by region before, Zhodani and Sword Worlds patrols
+ * and Vargr among them). A pirate comes up: pirates. A merchant or private ship: raiders flying the design its row
+ * names (`hostile`; "" for one from the raiders' own list: an X-boat has no manoeuvre drive to fight with, and a
  * hospital ship or an unusual ship no design here). Anything else (police, warships, an alien vessel, an automated
  * one, rocks, storms) and nothing comes of it.
  */
-const HOSTILE_PIRATES = new Set([11, 21, 61]);
-const HOSTILE_SHIPS: Record<number, string> = {
-  22: "Free Trader", 73: "Free Trader", 33: "Far Trader", 25: "Seeker Mining Ship", 26: "Scout/Courier", 44: "Scout/Courier",
-  35: "Safari Ship", 41: "Subsidised Liner", 43: "Subsidised Liner", 81: "Subsidised Liner", 46: "", 53: "", 54: "Laboratory Ship",
-  62: "Yacht", 91: "Yacht", 64: "Subsidised Merchant", 76: "Type CT Cargo Carrier", 94: "Type CT Cargo Carrier", 66: "",
-};
 export function hostileType(d66: number): { kind: "pirates" } | { kind: "hostile"; ship?: string } | null {
-  if (HOSTILE_PIRATES.has(d66)) return { kind: "pirates" };
-  const ship = HOSTILE_SHIPS[d66];
-  return ship === undefined ? null : { kind: "hostile", ...(ship ? { ship } : {}) };
+  const o = outcome(Math.floor(d66 / 10), d66 % 10);
+  if (o.k === "pirates") return { kind: "pirates" };
+  return o.k === "sight" && o.hostile !== undefined ? { kind: "hostile", ...(o.hostile ? { ship: o.hostile } : {}) } : null;
 }
 
 /**
@@ -189,7 +183,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
   portKm?: (g: GameState, atH: number) => number): { state: GameState; happened: boolean; at?: number; notice?: { title: string; lines: string[]; find?: string } } | null {
   const w = u.byHex.get(stored.at);
   // Nothing finds a ship whose story has ended (playtest: destroyed, and a second hunter still hailed).
-  if (!w || stored.ship.ended || stored.ship.repossessed) return null;
+  if (!w || storyOver(stored)) return null;
   const today = dayOf(current.date), nowH = today * 24 + current.hour, thisHour = Math.floor(nowH);
   const last = stored.ship.encounterHour ?? thisHour - 1;
   const inPort = !stored.ship.trip && (stored.ship.loc.mode === "docked" || stored.ship.loc.mode === "landed");
@@ -421,15 +415,12 @@ export function derelictOf(id: string, date: string, at: string, o: { what: stri
 
 /** A ship beaten in a fight, left on the sensors `km` off, where the fight ended: her wreck or prize to deal with. */
 export function beatenFind(g: GameState, ev: PendingEvent, w: { name: string; type: string; tons: number }, km: number): Derelict {
-  const kind: ContactKind = KIND_NAMES.has(w.type) ? (w.type as ContactKind) : "Unknown";
+  // A beaten ship of a kind the sensors don't know (a corsair) shows as Unknown (kinds.ts KNOWN_KINDS).
+  const kind: ContactKind = KNOWN_KINDS.has(w.type) ? (w.type as ContactKind) : "Unknown";
   const prize = !!ev.prizeOffer || !!ev.pirate?.prize;
   return { id: ev.id, at: g.at, found: g.date, name: `${w.type} ${w.name}`, kind, tons: w.tons, what: prize ? "struck to us" : "a wreck",
     dm: 0, hurt: "", fuel: 0, hold: 0, value: 0, near: Math.max(0.1, km), beaten: ev };
 }
-
-/** The kinds a ship on the sensors can be (traffic.ts ContactKind): a beaten ship of another (a corsair) shows as Unknown. */
-const KIND_NAMES = new Set<string>(["Free Trader", "Far Trader", "Subsidised Merchant", "Cargo Hauler", "Passenger Liner", "Scout", "X-boat", "Mining Ship",
-  "Lab Ship", "Safari Ship", "Yacht", "Police Cutter", "System Defence Boat", "Patrol Corvette", "Shuttle", "Fuel Tanker", "Fleet Tanker", "Swan"]);
 
 /**
  * A beaten ship on the sensors put back as the encounter she was (her wreck salvaged, her prize taken or looted, or

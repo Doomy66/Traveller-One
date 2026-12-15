@@ -30,7 +30,6 @@
 import { booked } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { addDays, addTask, laidUp, loanParked, replaceLaidUp, type GameState, type ShipState } from "./game";
-import { carryPri } from "./law";
 import type { Location } from "./travel";
 import { dayOf, parsecs, type Universe, type World } from "./universe";
 import { SHIP, readShipChoice, shipOf } from "./ship";
@@ -52,8 +51,8 @@ export const LAY_UP_DAYS = 28;
 /**
  * What belongs to each ship, and stays with her when she is laid up: the rest of ShipState goes with the crew. Her
  * record with the law (law.ts laws: watch lists, warrants and extradition requests, bounties, hunters, ships beaten)
- * and her name as pirates are hers, not the crew's (house rule, 2026-12-02): another ship flies clean. Except each
- * authority's PRI, which follows the crew (law.ts carryPri, the user's, 15 December 2026).
+ * and her name as pirates are hers, not the crew's (house rule, 2026-12-02): another ship flies clean. Each
+ * authority's PRI is the crew's (ShipState.pri, not here), so it goes with them (the user's, 15 December 2026).
  */
 const VESSEL_KEYS = [
   "fuel", "unrefined", "hold", "spares", "condition", "faults", "quirks", "maintDue", "maintRolled", "lastOverhaul",
@@ -176,7 +175,7 @@ export function buySecondShip(g: GameState, w: World, yard: Shipyard, l: Listing
   let ship: ShipState = {
     ...withoutVessel(g.ship),
     // A new ship's tanks and hold are empty; her upkeep starts from today.
-    fuel: 0, hold: [], spares: 0, condition: l.condition, faults, quirks: l.quirks, laws: carryPri(g.ship.laws, undefined),
+    fuel: 0, hold: [], spares: 0, condition: l.condition, faults, quirks: l.quirks,
     maintDue: addDays(g.date, PERIOD_DAYS), lastOverhaul: g.date, price: l.price,
     credits: g.ship.credits - t.pay, books: booked(g.ship, "crew", -t.pay),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
@@ -246,7 +245,7 @@ export function reclaimShip(g: GameState, w: World, id: string): GameState {
   const { software: _s, softwareOff: _o, softwareKept: _k, softwarePick: _p, ...kept } = p.vessel as Vessel & Pick<ShipState, "software" | "softwareOff" | "softwareKept" | "softwarePick">;
   const vessel = { ...kept, maintDue: addDays(p.vessel.maintDue ?? g.date, days) };
   // The ship flown takes her place in the list.
-  let ship: ShipState = { ...withoutVessel(g.ship), ...vessel, laws: carryPri(g.ship.laws, vessel.laws), loc: p.loc, laidUp: replaceLaidUp(g.ship, id, parked) } as ShipState;
+  let ship: ShipState = { ...withoutVessel(g.ship), ...vessel, loc: p.loc, laidUp: replaceLaidUp(g.ship, id, parked) } as ShipState;
   if (flownLoan) { const { skip: _s, hunted: _h, ...rest } = ship; ship = rest; }
   const lines = [`Took the ${p.name} back at ${p.port} after ${days} day${days === 1 ? "" : "s"} laid up; the ${SHIP.name} is laid up in her place.`];
   let next: GameState = { ...g, ship };

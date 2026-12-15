@@ -33,7 +33,7 @@ import { LOG_CAP } from "./logarchive";
 import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "./universe";
 import { addDays, type GameState, type Lot } from "./game";
 import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
-import { dice, dmFor, codesOf, canTrade, cargoTons, periodOf, TIP_DM, tipDM } from "./trade/market";
+import { dice, dmFor, codesOf, canTrade, cargoTons, periodOf, lateTenths, TIP_DM, tipDM } from "./trade/market";
 import { portEvent, type PortEvent } from "./ports";
 export { TIP_DM, tipDM };
 import { hasHiddenBase } from "./corsair";
@@ -311,10 +311,19 @@ function onRoute(d: Dice, here: World, route: readonly World[], fits: (w: World)
 /** Days for a job: no fewer than its own, and nine a jump by the fuelled course, and the work there (route.ts jobDays). */
 const jobFor = (days: number, jumps: number, work: number, back = false) => Math.max(days, jobDays(jumps, work, back));
 
-/** A patron met here, with a job, rolled from `seed`; null if no job here fits (nowhere to send it). */
-/** Whether this government holds a Warning on us now (law.ts): its officials offer us no work. */
-export const underWarning = (g: GameState, auth: string): boolean => { const w = lawNow(g, auth).warning; return !!w && dayOf(w.until) >= dayOf(g.date); };
+/** Whether this government holds a Warning on us now (law.ts lawNow keeps only live ones): its officials offer us no work. */
+export const underWarning = (g: GameState, auth: string): boolean => !!lawNow(g, auth).warning;
 
+/** A job whose goods ride in our hold to be handed over (a transport, a smuggling run): paid, though less, when late. */
+export const lateDelivery = (p: Patron) => !!p.mission.tons && !p.mission.goals;
+
+/** A late delivery's pay: the fee less 1D+4 tenths, as late freight's (market.ts lateTenths). */
+export function lateCut(p: Patron): { pay: number; tenths: number } {
+  const tenths = lateTenths(p.id);
+  return { tenths, pay: Math.round((p.mission.pay * (10 - tenths)) / 10) };
+}
+
+/** A patron met here, with a job, rolled from `seed`; null if no job here fits (nowhere to send it). */
 export function patronAt(u: Universe, g: GameState, here: World, seed: string, scoutBase = false, route: readonly World[] = [],
   regular?: { roll: number; who: string; title: string }): Patron | null {
   const d = dice(seed, "patron");
@@ -600,15 +609,6 @@ export const NEW_KINDS: ReadonlySet<MissionKind> = new Set<MissionKind>(["rescue
  * in (springTrap), not here. Returns null if nothing is due. With customs or the police aboard (`inspected`), only
  * jobs with nothing to bring off the ship: a sealed dispatch is handed over, cargo and passengers wait.
  */
-/** A job whose goods ride in our hold to be handed over (a transport, a smuggling run): paid, though less, when late. */
-export const lateDelivery = (p: Patron) => !!p.mission.tons && !p.mission.goals;
-
-/** A late delivery's pay: the fee less 1D+4 tenths, as late freight's (Core p241), rolled once for the job. */
-export function lateCut(p: Patron): { pay: number; tenths: number } {
-  const tenths = Math.min(10, dice(p.id, "late").roll(1) + 4);
-  return { tenths, pay: Math.round((p.mission.pay * (10 - tenths)) / 10) };
-}
-
 export function jobsHere(g: GameState, here: World, where: Where = "port", inspected = false): { g: GameState; lines: string[] } | null {
   const today = dayOf(g.date);
   const scanned = (seed: string, since: string) => (g.ship.scans ?? []).some((s) => s.seed === seed && s.ok && dayOf(s.date) >= dayOf(since));
@@ -664,8 +664,14 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
  * A patron pleased: a regular from now on (house rule, the user's), or one more job done for one already. The line
  * to say so the first time; null after.
  */
+/** The regular a patron is, if any: the same person at the same place. */
+export const regularOf = (regs: readonly Regular[] | undefined, p: { who: string; at: string }) => (regs ?? []).find((x) => x.who === p.who && x.at === p.at);
+/** The regulars without this patron: their standing ended. */
+export const dropRegular = (regs: readonly Regular[] | undefined, p: { who: string; at: string }) => (regs ?? []).filter((x) => !(x.who === p.who && x.at === p.at));
+
+/** A success: a patron becomes a regular, or a regular's count goes up. The log line for a new one. */
 export function befriend(regs: readonly Regular[], p: Patron, date: string): { regulars: Regular[]; line: string | null } {
-  const mine = regs.find((x) => x.who === p.who && x.at === p.at);
+  const mine = regularOf(regs, p);
   const reg: Regular = mine ? { ...mine, done: mine.done + 1 }
     : { id: `reg|${p.id}`, who: p.who, title: p.title, roll: p.roll ?? 0, at: p.at, where: p.where, ...(p.station ? { station: p.station } : {}), done: 1, since: date };
   return { regulars: [...regs.filter((x) => x !== mine), reg],
@@ -689,6 +695,6 @@ export function springTrap(g: GameState): { g: GameState; cause: string; seed: n
   let seed = 0;
   for (const c of p.id) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
   // Whoever set us up is no regular of ours (playtest: a setup patron stayed one).
-  const regulars = (g.ship.regulars ?? []).filter((x) => !(x.who === p.who && x.at === p.at));
+  const regulars = dropRegular(g.ship.regulars, p);
   return { g: { ...g, ship: { ...g.ship, hold, passengers, patrons, regulars, log: logged(g, line) } }, cause: `An ambush: ${p.who}'s job was a trap`, seed: seed % 100_000 };
 }

@@ -405,8 +405,20 @@ export interface Court {
   options: Sentence[];
   /** A piracy case: whose law (an authority's key, law.ts) has the Warning it settles, cleared once it is heard. */
   auth?: string;
-  /** The attack it tries (an offence's `why`, law.ts): only that one is settled once it is heard. */
+  /** The attack it tries (an offence's id, law.ts attackId; its words in old saves): only that one is settled once it is heard. */
   tried?: string;
+}
+
+/** How the ship's story ended (ShipState.ended). */
+export type Ending = { by: "fight"; date: string; at: string; why: string } | { by: "court"; date: string; court: string; why: string };
+
+/** Whether the ship's story is over: ended, or the ship repossessed. Nothing more happens to her. */
+export const storyOver = (g: GameState): boolean => !!g.ship.ended || !!g.ship.repossessed;
+
+/** How it ended, for the screen: "Destroyed by pirates at Tenalphi, 281-1107" or "Executed: Regina's court, 281-1107". */
+export function endText(e: Ending, nameOf: (hex: string) => string | undefined): string {
+  const why = e.why[0]!.toUpperCase() + e.why.slice(1);
+  return e.by === "court" ? `${why}: ${e.court}'s court, ${e.date}` : `${why} at ${nameOf(e.at) ?? e.at}, ${e.date}`;
 }
 
 /** The ship's running figures. */
@@ -501,8 +513,13 @@ export interface ShipState {
   /** Pirate ships fought (combat/raiders.ts): newest first, with what became of each. */
   raiders?: import("./combat/raiders").Raider[];
   hailed?: string[];
-  /** What each authority's law makes of our piracy (law.ts), by its key: PRI, the watch lists, bounties and hunters. */
-  laws?: Record<string, import("./law").Law>;
+  /** What each authority's law has on this ship (law.ts), by its key: the watch lists, warrants, bounties and hunters. */
+  laws?: Record<string, import("./law").ShipLaw>;
+  /**
+   * Each authority's Piracy Response Indicator, which follows the crew, not the ship (the user's, 15 December 2026;
+   * the Drinaxian Companion p70): with the date it counts down from and the last attack. law.ts lawNow joins the two.
+   */
+  pri?: Record<string, import("./law").CrewPri>;
   /** An old save's single record of the law, before each authority kept its own (law.ts migrateLaw). */
   law?: import("./law").Law;
   /** The transponder switched off: running dark (yellow alert on the bridge). */
@@ -539,9 +556,8 @@ export interface ShipState {
   experts?: Record<string, number>;
   /** The system where the ship last made its first approach to a starport: the law checks once a visit. */
   lawSeen?: string;
-  /** The end of the ship's story: the crew jailed for years, for life, or executed. */
-  /** `court`: ended by a court's sentence, `where` the world's name; otherwise `where` is the hex (a fight). */
-  ended?: { date: string; where: string; why: string; court?: boolean };
+  /** The end of the ship's story: destroyed in a fight (in the system at hex `at`), or the crew sentenced by a world's court. */
+  ended?: Ending;
   /** An SOS sent, stranded (sos.ts): the rescue on its way, or carrying her. */
   sos?: import("./sos").Sos;
   /** The power out, the plant's fuel gone (sos.ts): everyone aboard takes 1D a day until it is back. */
@@ -726,6 +742,23 @@ function freshShip(loc: Location = { mode: "orbit", body: "main" }): ShipState {
  */
 export const tenths = (t: number): number => Math.round(t * 10) / 10;
 
+/**
+ * A save from before the PRI followed the crew (law.ts CrewPri, 15 December 2026): each authority's PRI, its date and
+ * last attack move off the ship's record to the crew's, and off any laid-up ship's, where they no longer count.
+ */
+export function priToCrew(ship: ShipState): Pick<ShipState, "pri" | "laws" | "laidUp"> {
+  const split = (l: Record<string, unknown>) => { const { pri, since, lastAttack, ...rest } = l; return { pri, since, lastAttack, rest }; };
+  const crew: NonNullable<ShipState["pri"]> = {}, laws: NonNullable<ShipState["laws"]> = {};
+  for (const [id, l] of Object.entries((ship.laws ?? {}) as Record<string, Record<string, unknown>>)) {
+    const x = split(l);
+    if (typeof x.pri === "number" && (x.pri > 0 || x.lastAttack)) crew[id] = { pri: x.pri, ...(x.since ? { since: x.since as string } : {}), ...(x.lastAttack ? { lastAttack: x.lastAttack as { at: string; date: string } } : {}), ...(l.name ? { name: l.name as string } : {}) };
+    if (Object.keys(x.rest).some((k) => k !== "name")) laws[id] = x.rest as NonNullable<ShipState["laws"]>[string];
+  }
+  const laidUp = ship.laidUp?.map((p) => (p.vessel.laws ? { ...p, vessel: { ...p.vessel, laws: Object.fromEntries(Object.entries(p.vessel.laws as Record<string, Record<string, unknown>>)
+    .map(([id, l]) => [id, split(l).rest]).filter(([, r]) => Object.keys(r as object).some((k) => k !== "name"))) as NonNullable<ShipState["laws"]> } } : p));
+  return { pri: crew, laws: Object.keys(laws).length ? laws : undefined, laidUp };
+}
+
 export function readGame(): GameState | null {
   try {
     const raw = localStorage.getItem(KEY);
@@ -735,6 +768,15 @@ export function readGame(): GameState | null {
     const fresh = freshShip();
     const held = (s.ship ?? {}) as Partial<ShipState> & { place?: string };
     const ship: ShipState = { ...fresh, ...held };
+    // Saves from before the PRI followed the crew (law.ts CrewPri, 15 December 2026): each authority's PRI, its date
+    // and last attack move off the ship's record, and off any laid-up ship's, where they no longer count. Once.
+    if (!held.pri) Object.assign(ship, priToCrew(ship));
+    // Saves from before the ending said how it came (game.ts Ending): `court` set, `where` a world's name; else a hex.
+    const oldEnd = held.ended as unknown as { date: string; where?: string; why: string; court?: boolean } | undefined;
+    if (oldEnd && oldEnd.where !== undefined) ship.ended = oldEnd.court ? { by: "court", date: oldEnd.date, court: oldEnd.where, why: oldEnd.why } : { by: "fight", date: oldEnd.date, at: oldEnd.where, why: oldEnd.why };
+    // Saves from before a regular's call was kept by its day: the 28-day period becomes the day it began.
+    if (ship.regulars?.some((r) => (r as { called?: number }).called !== undefined && !r.calledOn))
+      ship.regulars = ship.regulars.map((r) => { const { called, ...rest } = r as typeof r & { called?: number }; return called !== undefined && !rest.calledOn ? { ...rest, calledOn: addDays(s.date!, called * 28 - dayOf(s.date!)) } : rest; });
     // Saves from before Engineering was the status desk: no power sliders; maintenance from now.
     delete (ship as { power?: unknown }).power;
     if (!ship.maintDue) ship.maintDue = addDays(s.date, 28);

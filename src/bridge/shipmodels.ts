@@ -1,6 +1,6 @@
 import * as B from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
-import type { ContactKind } from "../shared/traffic";
+import { KIND, kindAt, type ContactKind } from "../shared/kinds";
 
 /**
  * Other ships' hulls (public/assets/ships). The Traveller classes are our own, built in Blender from each class's
@@ -26,24 +26,14 @@ export const MODELS = [
 ] as const;
 export type Model = (typeof MODELS)[number];
 
-/** Which hulls stand in for each kind of ship (one picked by the ship's own seed). */
-const BY_KIND: Record<ContactKind, readonly Model[]> = {
-  "Free Trader": ["FreeTrader"], "Far Trader": ["FarTrader"],
-  "Subsidised Merchant": ["SubsidisedMerchant"], "Cargo Hauler": ["CargoHauler"], "Passenger Liner": ["PassengerLiner"], "Fuel Tanker": ["FuelTanker"], "Fleet Tanker": ["FuelTanker"],
-  "Scout": ["Scout"], "X-boat": ["XBoat"],
-  "Lab Ship": ["LabShip"], "Mining Ship": ["MiningShip"],
-  "Yacht": ["Yacht"], "Safari Ship": ["SafariShip"],
-  "Police Cutter": ["PoliceCutter"], "System Defence Boat": ["SystemDefenceBoat"], "Patrol Corvette": ["PatrolCorvette"],
-  "Shuttle": ["Shuttle", "Pinnace"], "Swan": ["Swan"], "Unknown": ["Striker", "Spitfire"],
-};
+const isModel = (m: string): m is Model => (MODELS as readonly string[]).includes(m);
 
-/** The hull for a ship of this kind (any, for a parked ship whose kind isn't known). Miners by their size: the
- * Seeker, the Rockhound Prospector at 200 tons, the Lodestar at 1,000. */
+/** The hull for a ship of this kind (any, for a parked ship whose kind isn't known): the kind's, by her size (kinds.ts). */
 export function modelFor(kind: ContactKind | null, seed: number, tons = 0): Model {
-  if (kind === "Mining Ship") return tons >= 1_000 ? "Lodestar" : tons >= 200 ? "Rockhound" : "MiningShip";
-  if (kind === "Yacht" && tons > 0 && tons < 100) return "RoamPod";
   if (kind === "Unknown" && tons === 300) return "FOO3";  // the only 300-ton ship running dark (combat/targets.ts)
-  const list = kind ? BY_KIND[kind] : (["FreeTrader", "FarTrader", "SubsidisedMerchant", "Scout", "Shuttle", "Pinnace", "Yacht", "SafariShip", "MiningShip"] as const);
+  const sized = kind ? kindAt(kind, tons).model : undefined;
+  if (sized && isModel(sized)) return sized;
+  const list = kind ? KIND[kind].models.filter(isModel) : (["FreeTrader", "FarTrader", "SubsidisedMerchant", "Scout", "Shuttle", "Pinnace", "Yacht", "SafariShip", "MiningShip"] as const);
   return list[Math.abs(Math.floor(seed)) % list.length]!;
 }
 

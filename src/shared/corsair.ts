@@ -9,7 +9,8 @@
  * rule), and once found it is known for good (ship.corsairs).
  */
 import { publishedCorsairBase } from "./bases";
-import type { World } from "./universe";
+import { systemOfWorld, type Universe, type World } from "./universe";
+import { bodiesFor } from "./bases";
 import type { Body } from "./bodies";
 import type { GameState } from "./game";
 
@@ -73,7 +74,36 @@ export const scannedClosely = (b: Body, s: { ok: boolean; deep?: boolean }): boo
 export function searchedAll(bodies: readonly Body[], scans: readonly { seed: string; ok: boolean; deep?: boolean }[], base: Body | null): boolean {
   if (base) return false;
   const ground = bodies.filter(hasGround);
-  return ground.length > 0 && ground.every((b) => scans.some((s) => s.seed === b.seed && (s.deep ?? s.ok)));
+  return ground.length > 0 && ground.every((b) => scans.some((s) => s.seed === b.seed && scannedClosely(b, s)));
+}
+
+type Scan = { seed: string; ok: boolean; deep?: boolean };
+
+/**
+ * What a scan adds to the search of a system (the user's, 6 December 2026): of the bodies the Sensors can scan, how
+ * many are done counting it (a world or moon only once scanned closely enough: scannedClosely, the user's pick 27.2a),
+ * whether it was the one that finished them, and whether it ruled out a rumoured base. Ruled out by this scan whether
+ * or not it was the last body scanned at all: a close rescan of a world first scanned roughly can settle it (playtest:
+ * Zamine never got the line, Nosea did). `had`: the scans before it, those under way included.
+ */
+export function scanAdds(bodies: readonly Body[], had: readonly Scan[], mine: Scan, base: Body | null, rumoured: boolean): { done: number; total: number; finished: boolean; ruledOut: boolean } {
+  const scannable = bodies.filter((b) => b.uwp && b.seed);
+  const got = (list: readonly Scan[]) => (b: Body) => list.some((x) => x.seed === b.seed && scannedClosely(b, x));
+  const covered = (list: readonly Scan[]) => scannable.every(got(list)), after = [...had, mine];
+  return {
+    done: scannable.filter(got(after)).length, total: scannable.length,
+    finished: mine.ok && scannable.length > 0 && !covered(had) && covered(after),
+    ruledOut: rumoured && !base && !searchedAll(bodies, had, base) && searchedAll(bodies, after, base),
+  };
+}
+
+/** Whether a rumour of a base in this world's system has been disproved: every world and moon scanned closely, none found (the user's, 6 December 2026). */
+export function baseRumourDisproved(g: GameState, u: Universe, at: string): boolean {
+  const w = u.byHex.get(at);
+  if (!w) return false;
+  const { system, names } = systemOfWorld(u, w, g.date, g.hour);
+  const bodies = bodiesFor(system, names, w);
+  return searchedAll(bodies, g.ship.scans ?? [], hiddenBaseBody(w, bodies));
 }
 
 /** The body the system's hidden corsair base is on, or null if it has none. */

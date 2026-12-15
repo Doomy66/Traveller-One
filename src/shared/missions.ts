@@ -116,6 +116,17 @@ export interface Rescue {
   salvaged?: boolean;
 }
 
+/**
+ * Where a lost ship stands, read from the rescue's record in one place. `gone`: a rival other than a pirate stripped
+ * her and took her (nothing left to find); `wreck`: her crew died before she was found, or a pirate rival stripped her;
+ * `onSensors`: found and still out there, ours to go to (not crewed home, not gone); `cargoInHer`: her cargo still in
+ * her holds; `crewInHer`: her crew alive aboard her.
+ */
+export const herGone = (r: Rescue): boolean => !!r.stripped && r.rival?.kind !== "pirate";
+export const herWreck = (r: Rescue): boolean => !!r.found?.dead || !!r.stripped;
+export const onSensors = (r: Rescue): boolean => !!r.found && !r.crewed && !herGone(r);
+export const cargoInHer = (r: Rescue): boolean => !r.cargoOff && !r.stripped && r.ship.cargo.length > 0;
+
 /** A fault on a crippled ship (house rule): 1D of them, Severity 1D-2 (at least 1), destroyed on a 6 (a yard's work). */
 export interface HerFault { id: string; kind: "mdrive" | "power" | "jdrive" | "sensors" | "hull"; severity: number; destroyed?: boolean }
 

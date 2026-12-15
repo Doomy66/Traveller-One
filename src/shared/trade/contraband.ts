@@ -64,7 +64,7 @@ import { spanD, hoursText } from "../rules";
 import { readCrew, handFor, type CrewMember } from "../crew";
 import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
-import { advisoryDM, authorityOf, extraditionAt, lawNow, piracySeverity, portLawOf, portSecurityOf, unproven, warningOf, withLaw, worstOnRecord, type Authority } from "../law";
+import { stored as storedLaw, isOffence, warningFrom, advisoryDM, authorityOf, extraditionAt, honoursLetters, lawNow, piracySeverity, portLawOf, portSecurityOf, raisedAdvisory, unproven, warningOf, withLaw, worstOnRecord, type Authority } from "../law";
 export { violenceOf } from "../law";
 import { atCorsairBase } from "../corsair";
 import { safeConductAt } from "../missions";
@@ -462,6 +462,15 @@ export function piracyCourt(g: GameState, law: { at: string; where: string; leve
   };
 }
 
+/**
+ * Arrested on a Warning (or an extradition request carrying one): the case for the attack it names, before `bench`'s
+ * court. The record of `auth`, whose Warning it is, sets the crime (law.ts worstOnRecord) and whether it is proven
+ * (unproven); its letter of marque, if it covered the attack, counts where the courts honour letters.
+ */
+function warningCourt(g: GameState, bench: Parameters<typeof piracyCourt>[1], auth: Authority, warned: NonNullable<ReturnType<typeof warningOf>>, how: string): Court {
+  return { ...piracyCourt(g, bench, `piracy: ${warned.why}`, worstOnRecord(g, auth), how, !unproven(g, auth, warned.id ?? warned.why), !!warned.marque && honoursLetters(auth.id)), tried: warned.id ?? warned.why };
+}
+
 /** Caught: the contraband seized, and the case waiting on the captain. */
 function arrest(g: GameState, c: { court: Court; seize: string[] }, line: string, date = g.date): GameState {
   const seize = new Set(c.seize);
@@ -537,9 +546,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
     if (roll >= 8) log.push(`${w.name} has us on its watch list (${list}, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`);
     else {
       const bench = ext ? { at: ext.from.at, where: ext.from.name, level: ext.level, auth: authorityOf(ext.from) } : { at: w.at, where: w.name, level: w.profile.law, auth: authorityOf(w) };
-      const auth = authorityOf(ext?.from ?? w);
-      const court = { ...piracyCourt(g, bench, `piracy: ${warned.why}`, worstOnRecord(g, auth), ext ? `Arrested by ${w.name}'s port police on arrival, at ${ext.from.name}'s request` : "Arrested by the port police on arrival", !unproven(g, auth, warned.why),
-        !!warned.marque && authorityOf(ext?.from ?? w).id !== "Im"), tried: warned.why };
+      const court = warningCourt(g, bench, authorityOf(ext?.from ?? w), warned, ext ? `Arrested by ${w.name}'s port police on arrival, at ${ext.from.name}'s request` : "Arrested by the port police on arrival");
       log.push(`${w.name} has us on its watch list (${list}, for ${warned.why}): the port police arrested the crew on arrival (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${bench.where}'s court.`);
       return { log, court };
     }
@@ -589,8 +596,7 @@ export function navalInspection(g: GameState, u: Universe, station: string, crew
     if (roll >= 8) talked = ` The Navy has us on ${authorityOf(w).name}'s watch list (a Warning, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`;
     else {
       const bench = { at: w.at, where: w.name, level: w.profile.law, auth: authorityOf(w) };
-      const court = { ...piracyCourt(g, bench, `piracy: ${warned.why}`, worstOnRecord(g, authorityOf(w)), `Arrested by the Navy on docking at ${station}`, !unproven(g, authorityOf(w), warned.why),
-        !!warned.marque && authorityOf(w).id !== "Im"), tried: warned.why };
+      const court = warningCourt(g, bench, authorityOf(w), warned, `Arrested by the Navy on docking at ${station}`);
       return { log: `${station} cleared us in to dock.`, customs: false,
         law: { log: [`The Navy has us on ${authorityOf(w).name}'s watch list (a Warning, for ${warned.why}): marines arrested the crew as we docked at ${station} (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${w.name}'s court.`], court } };
     }
@@ -653,22 +659,22 @@ export function sentenceText(s: Sentence, where: string): string {
  * and any Advisory stay. A case from before the court named what it tried clears the Warning, as it used to.
  */
 function settleWarning(g: GameState, auth: string, tried?: string): { g: GameState; left?: string } {
-  const law = g.ship.laws?.[auth];
+  const law = g.ship.laws?.[auth] && storedLaw(g, auth);
   if (!law) return { g };
   const today = dayOf(g.date), offences = [...(law.offences ?? [])];
-  const i = tried ? offences.findIndex((o) => o.why === tried) : -1;
+  const i = tried ? offences.findIndex((o) => isOffence(o, tried)) : -1;
   if (i >= 0) offences.splice(i, 1);
   const named = tried ? offences.filter((o) => o.named && dayOf(o.until) >= today) : [];
   const withOffences = offences.length ? { offences } : {};
-  if (named.length && law.warning) {
-    const last = named.at(-1)!, until = named.reduce((u, o) => (dayOf(o.until) > dayOf(u) ? o.until : u), last.until);
-    const kept = { ...law, ...withOffences, warning: { ...law.warning, why: last.why, until } };
-    const others = named.length === 1 ? last.why : `${named.length} attacks, the latest ${last.why}`;
-    return { g: { ...g, ship: { ...g.ship, laws: { ...g.ship.laws, [auth]: kept } } }, left: `The Warning stands for ${others}, until ${until}.` };
+  // What's left of the Warning: the named attacks still on the record (law.ts warningFrom).
+  const warning = named.length && law.warning ? warningFrom(offences, g.date) : undefined;
+  if (warning) {
+    const others = named.length === 1 ? warning.why : `${named.length} attacks, the latest ${warning.why}`;
+    return { g: withLaw(g, auth, { ...law, ...withOffences, warning }), left: `The Warning stands for ${others}, until ${warning.until}.` };
   }
   const { warning: _w, wanted: _x, hunters: _h, offences: _o, ...kept } = law;
   void _w; void _x; void _h; void _o;
-  return { g: { ...g, ship: { ...g.ship, laws: { ...g.ship.laws, [auth]: { ...kept, ...withOffences } } } } };
+  return { g: withLaw(g, auth, { ...kept, ...withOffences }) };
 }
 
 /**
@@ -724,7 +730,7 @@ export function serve(g: GameState, choice: number, u?: Universe): GameState {
       return fastForwardTo(jailed, t.startH + t.hours);
     }
     default:
-      return { ...base, ship: { ...ship, ended: { date: g.date, where: c.where, court: true, why: sentenceText(s, c.where).replace(/: the end.*$/, "") },
+      return { ...base, ship: { ...ship, ended: { by: "court", date: g.date, court: c.where, why: sentenceText(s, c.where).replace(/: the end.*$/, "") },
         log: line(`${c.where}'s court: ${sentenceText(s, c.where).replace(/: the end.*$/, "").toLowerCase()} for ${crime}. The ship's story ends here.`) } };
   }
 }
@@ -771,8 +777,8 @@ export function doctorable(g: GameState, w: World): { what: "warning" | "advisor
 
 /** Reported for trying to bribe an official: a ship of our description on the lists, one point more for 1D months. */
 function reported(g: GameState, w: World, months: number): GameState {
-  const auth = authorityOf(w), law = lawNow(g, auth), dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), until = addDays(g.date, months * 28);
-  return withLaw(g, auth, { ...law, advisory: { dm, until: law.advisory && dayNo(law.advisory.until) > dayNo(until) ? law.advisory.until : until } });
+  const auth = authorityOf(w), law = lawNow(g, auth);
+  return withLaw(g, auth, { ...law, advisory: raisedAdvisory(law, g.date, months) });
 }
 
 /**
@@ -795,7 +801,11 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
     void _gone;
     const { wanted: _w, ...lapsed } = rest;
     void _w;
-    const kept = what === "warning" ? lapsed : rest;
+    // The attacks it was for go from the record too (law.ts offences): named ones with a Warning, described ones with an
+    // Advisory. Left there, a court still weighed them (worstOnRecord) and a Warning stood on them again (settleWarning).
+    const { offences: had, ...bare } = what === "warning" ? lapsed : rest;
+    const left = (had ?? []).filter((o) => (what === "warning") !== !!o.named);
+    const kept = left.length ? { ...bare, offences: left } : bare;
     next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost, books: booked(g.ship, "law", -entry.cost) } }, auth, kept);
     line = `${end} For Cr${entry.cost.toLocaleString()}, an official at ${w.name} saw to it that ${entry.label} went missing from ${auth.name}'s watch lists (${b.name}'s ${b.skill}, ${total}).`;
   } else if (effect <= -6) {
@@ -835,8 +845,9 @@ export function doctorAtBase(g: GameState, w: World): GameState {
   if (!d) throw new Error("There is nothing on our record here to doctor.");
   if (d.cost > g.ship.credits) throw new Error(`That costs Cr${d.cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
   const days = spanD(1, dice(w.at, g.date, g.hour.toFixed(3), "basedoctor").random), end = addDays(g.date, Math.floor(g.hour / 24 + days));
-  const { warning: _w, advisory: _a, wanted: _x, hunters: _h, ...kept } = lawNow(g, d.auth);
-  void _w; void _a; void _x; void _h;
+  // The attacks behind them too (law.ts offences), or a court would still weigh them.
+  const { warning: _w, advisory: _a, wanted: _x, hunters: _h, offences: _o, ...kept } = lawNow(g, d.auth);
+  void _w; void _a; void _x; void _h; void _o;
   const next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost, books: booked(g.ship, "law", -d.cost) } }, d.auth, kept);
   const list = d.clears.length < 2 ? d.clears.join("") : `${d.clears.slice(0, -1).join(", ")} and ${d.clears.at(-1)}`;
   const line = `${end} For Cr${d.cost.toLocaleString()}, the corsair base's forger saw to it that ${list} went missing from ${d.auth.name.endsWith("s") ? `${d.auth.name}'` : `${d.auth.name}'s`} records.`;

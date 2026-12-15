@@ -1,7 +1,7 @@
 import { booked, BOOK_KINDS, type BookKind } from "../shared/game";
 import { LOG_CAP, LOG_KEEP, archivedLog, searchArchive } from "../shared/logarchive";
 import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED, untrainedDM, untrainedText, jackOf, bookStats, augmentedSkill } from "../shared/skills";
-import { marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, oldMarqueAsk, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, crewFind, prizeCourtHere, prizeAward, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE } from "../shared/marque";
+import { marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, oldMarqueAsk, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, crewFind, prizeCourtHere, prizeAward, prizeWorth, condemnPrize, cargoBase, powerName, powers, MARQUE_FEE, PRIZE_SHARE, type PrizeOffer } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
@@ -12,7 +12,7 @@ import { termsDue, termsOf, ageNow, ageingRolls, termPension, ownAnagathics, def
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhaulNotice, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, replacePrice, replaceDays, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
 import { roundRing, clearOf, clearFrom, clearSpot, nearestBody, clearHere, shadowDepth, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, heldInShadow, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
-import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, type Target, type Chase } from "../shared/chase";
+import { CHASE_RANGE_KM, CLOSE_KM, intercept, trackOf, closeHours, nervousHail, undockedTarget, type Target, type Chase } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { lurk, LURKING } from "../shared/lurk";
 import { gameNow } from "../shared/clock";
@@ -22,11 +22,11 @@ import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shar
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit, secondLoan } from "../shared/shipyard";
 import { laidUpShip, type ParkedShip, secondShipTerms, buySecondShip, reclaimTerms, reclaimShip, parkedSale, noSale, sellParked, parkedUpkeep, daysLaidUp, BERTH_DAYS, LAY_UP_DAYS, deliveryTerms, orderDelivery } from "../shared/fleet";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
-import { autoMissed, mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
+import { mortgageDueNow, mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { shipView } from "./shipview";
 import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { clockHours, addDays, addTask, endTaskNow, miningStopped, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
+import { clockHours, storyOver, endText, addDays, addTask, endTaskNow, miningStopped, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
 import { openWaitPicker } from "../shared/waituntil";
 import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, hireDM, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
@@ -45,7 +45,7 @@ import { foeOf, type FoeId } from "../shared/combat/foes";
 import { startPirates, startAttack, startTraining, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart, type Training } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { attackCircumstance, lootPrize, outgunning } from "../shared/combat/game";
-import { reportAttack, piracySeverity, lawNow, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf, wantedLookup } from "../shared/law";
+import { reportAttack, piracySeverity, lawNow, lawIds, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf, wantedLookup } from "../shared/law";
 import { playerShip, marinesOnDuty, BAND_NAME, type Band } from "../shared/combat/ships";
 import { siteHere, planMining, miningTask, mineBlock, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET,
   prospectRoll, newFieldArc, fieldFromArc, fieldOf, fieldLoc, fieldPlace, beltNameOf, PACES, type Site, type BeltScan, type Pace } from "../shared/prospect";
@@ -90,7 +90,7 @@ import { scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
 import { helpHtml, helpContents } from "./help";
 import { aboutHtml, aboutWire } from "./about";
 import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, probeSpot, baseOf, showFoundBases, placesOf, type ScanView, type LandingView } from "./planetview";
-import { hiddenBaseBody, BASE_EFFECT, atCorsairBase, searchedAll, scannedClosely } from "../shared/corsair";
+import { hiddenBaseBody, BASE_EFFECT, atCorsairBase, scanAdds, scannedClosely, baseRumourDisproved } from "../shared/corsair";
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, type PortEffects } from "../shared/ports";
@@ -221,8 +221,7 @@ function showStation(id: Tab | null): void {
   if (ended) {
     content.className = "standby";
     // A court's sentence names the court; a fight, the system it was fought in (playtest: "1626's court" for a ship destroyed).
-    const place = ended.court ? `${ended.where}'s court` : `at ${universe?.byHex.get(ended.where)?.name ?? ended.where}`;
-    content.innerHTML = `<div>${esc(ended.why[0]!.toUpperCase() + ended.why.slice(1))}${ended.court ? ":" : ""} ${esc(place)}, ${ended.date}. The ship's story ends here.<br>
+    content.innerHTML = `<div>${esc(endText(ended, (hex) => universe?.byHex.get(hex)?.name))}. The ship's story ends here.<br>
       <span class="m">Start a new game, or load a saved one, under Settings (0).</span></div>`;
     return;
   }
@@ -703,6 +702,12 @@ function eventWork(before: GameState, after: GameState): { g: GameState; text: s
   return { g: after, text: added.map((l) => l.replace(/^\d{3}-\d{4} /, "")).reverse().join(" "), hours: started.length ? Math.max(...started.map((x) => x.hours)) : 0 };
 }
 
+/** A prize on offer, for its panel: the prize crew who would sail her, and what she and her cargo are worth. */
+function prizeNote(o: PrizeOffer, party: readonly CrewMember[]): string {
+  const tons = o.cargo.reduce((t, x) => t + x.tons, 0), base = Math.round(o.cargo.reduce((t, x) => t + cargoBase(x), 0));
+  return `<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about Cr${prizeWorth(o.value, o.condition).toLocaleString()} to a prize court, and her cargo (${tons} t) about Cr${base.toLocaleString()} at base prices.</p>`;
+}
+
 /** A find picked at Sensors (encounters.ts Derelict; the user's, 12 December 2026): salvage her, or leave her be. */
 function derelictHtml(g: GameState, c: Contact, km: number): string {
   const d = c.derelict ? (g.ship.derelicts ?? []).find((x) => x.id === c.derelict) : undefined;
@@ -718,7 +723,7 @@ function derelictHtml(g: GameState, c: Contact, km: number): string {
       return `${head}<div class="acts"><button type="button" class="act" data-beatprize="${esc(d.id)}" ${dis(pw)}>Take her as a prize</button>
         <button type="button" class="act" data-beatloot="${esc(d.id)}" ${dis(why)}>Loot her</button>
         <button type="button" class="small" data-beatleave="${esc(d.id)}">Let her go</button></div>
-        ${pw ? `<p class="note">${esc(pw)}.</p>` : `<p class="m">Prize crew: ${esc(party!.map((m) => m.name).join(" and "))}. She's worth about Cr${(Math.round(o.value * PRIZE_SHARE * Math.max(0.2, o.condition) / 1000) * 1000).toLocaleString()} to a prize court, and her cargo (${o.cargo.reduce((t, x) => t + x.tons, 0)} t) about Cr${Math.round(o.cargo.reduce((t, x) => t + cargoBase(x), 0)).toLocaleString()} at base prices.</p>`}`;
+        ${pw ? `<p class="note">${esc(pw)}.</p>` : prizeNote(o, party!)}`;
     }
     const prize = !!ev.pirate?.prize;
     return `${head}<div class="acts"><button type="button" class="act" data-beatwork="${esc(d.id)}" ${dis(why)}>${prize ? "Take her as a prize" : "Salvage her"}</button>
@@ -727,7 +732,7 @@ function derelictHtml(g: GameState, c: Contact, km: number): string {
   if (d.repairable) {
     const crewWhy = why ?? prizeBar(g, crew), party = prizeCrewFrom(crew);
     return `<h3>Salvage: the ${esc(d.name.toLowerCase())}</h3>
-      <p class="m">She can be repaired: crew her home and sell her at a starport (about Cr${(Math.round(d.value * PRIZE_SHARE * Math.max(0.2, 1 + d.dm / 10) / 1000) * 1000).toLocaleString()}), or claim her, Cr${claimWorth(d).toLocaleString()} paid once the claim is registered at the starport here.</p>
+      <p class="m">She can be repaired: crew her home and sell her at a starport (about Cr${prizeWorth(d.value, 1 + d.dm / 10).toLocaleString()}), or claim her, Cr${claimWorth(d).toLocaleString()} paid once the claim is registered at the starport here.</p>
       <div class="acts"><button type="button" class="act" data-findcrew="${esc(d.id)}" ${dis(crewWhy)}>Crew her home</button>
       <button type="button" class="act" data-findclaim="${esc(d.id)}">Claim her</button>
       <button type="button" class="small" data-findleave="${esc(d.id)}">Leave her</button></div>
@@ -919,9 +924,7 @@ function undockedFrom(g: GameState, tg: Target, hr: number): GameState | null {
   const { target: _t, ...free } = g.ship;
   const c = contactsIn(u, hereOf(u, g), bodies, { ...now(g), ship: free }, dayOf).find((x) => x.id === tg.id);
   if (!c || (!("from" in c.place) && c.place.mode === "docked")) return null;
-  const track = trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h));
-  const { docked: _d, ...rest } = tg;
-  const moved: GameState = { ...g, ship: { ...g.ship, target: { ...rest, track, mission: c.mission } } };
+  const moved = undockedTarget(g, tg, c, trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h)));
   const known = identified({ id: tg.id, transponder: tg.transponder } as Contact, g, crew);
   const who = known ? `The ${tg.name}` : "The ship we're watching";
   if (!g.ship.chase) return { ...moved, ship: { ...moved.ship, log: chaseLog(moved, `${who} undocks from the highport, ${c.mission}.`) } };
@@ -1221,18 +1224,6 @@ function startTrainingNow(): void {
     ...(p.chosen ? { ships: p.rows.map((r) => ({ ...r })) } : { ...(p.group ? { group: p.group } : {}), ...(p.tier ? { tier: p.tier } : {}) }),
     ...(p.skill !== "" ? { skill: Number(p.skill) } : {}) }, Date.now() % 1_000_000));
   switchTo("gunnery");
-}
-
-/**
- * A rumoured system searched through, every world and moon scanned closely and no base found (the user's, 6 December
- * 2026). The scans prove nothing either way of a body not yet scanned.
- */
-function rumourSearched(g: GameState, u: Universe, at: string): boolean {
-  const w = u.byHex.get(at);
-  if (!w) return false;
-  const { system, names } = systemOfWorld(u, w, g.date, g.hour);
-  const bodies = bodiesFor(system, names, w);
-  return searchedAll(bodies, g.ship.scans ?? [], hiddenBaseBody(w, bodies));
 }
 
 /** Developing (window.__pirates() in the console): a real fight now, as an encounter would start one. */
@@ -2067,7 +2058,7 @@ function piloting(): () => void {
       : `<button type="button" class="small" id="ev-ok">OK</button>`}${eventResult.until !== undefined ? ` <span class="m">The clock moves on to the end of the ${esc(eventResult.work ?? "work")}${eventResult.hours ? `, ${hoursText(eventResult.hours)}` : ""}.</span>` : ""}</div>` : "";
   const eventHtml = resultHtml + (ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
     ${ev.prizeOffer ? (() => { const why = prizeBar(g, crew, ev.prizeOffer); return `<button type="button" class="act" id="ev-takeprize" ${why ? `disabled title="${esc(why)}"` : ""}>Take her as a prize</button>
-      <button type="button" class="act" id="ev-loot">Loot her</button>${why ? `<p class="note">${esc(why)}.</p>` : `<p class="m">Prize crew: ${esc(prizeCrewFrom(crew)!.map((m) => m.name).join(" and "))}. She's worth about Cr${(Math.round(ev.prizeOffer.value * PRIZE_SHARE * Math.max(0.2, ev.prizeOffer.condition) / 1000) * 1000).toLocaleString()} to a prize court, and her cargo (${ev.prizeOffer.cargo.reduce((t, x) => t + x.tons, 0)} t) about Cr${Math.round(ev.prizeOffer.cargo.reduce((t, x) => t + cargoBase(x), 0)).toLocaleString()} at base prices.</p>`}`; })()
+      <button type="button" class="act" id="ev-loot">Loot her</button>${why ? `<p class="note">${esc(why)}.</p>` : prizeNote(ev.prizeOffer, prizeCrewFrom(crew)!)}`; })()
     : ev.kind === "distress" ? `<button type="button" class="act" id="ev-answer">Answer it</button>` : `<button type="button" class="act" id="ev-salvage">${ev.pirate?.prize ? "Take her as a prize" : "Salvage it"}</button>`}
     <button type="button" class="small" id="ev-ignore">${ev.kind === "distress" ? "Ignore it" : ev.prizeOffer ? "Let her go" : "Leave it"}</button></div>` : "");
   // Caught with contraband (contraband.ts): the court's sentence, a choice where it gives one.
@@ -2642,11 +2633,6 @@ function mortgageHtml(g: GameState): string {
 /** The chart's size, in its own units (it scales to the panel's width). */
 const LEDGER_W = 720, LEDGER_H = 180, LEDGER_PAD = { l: 64, r: 12, t: 10, b: 22 };
 
-/** The ship's balance over time: a step line, with what it has gained or lost. */
-/**
- * Where the money came from and went (game.ts booked, the user's ruling of 14 December 2026): by kind, this year,
- * last year and since the books began, income first; goods by name under Goods sold and Goods bought.
- */
 /**
  * The books' headings opened to show their goods (Sales, Purchases): shut by default, and kept as they were left when
  * Admin is drawn again (the user's, 15 December 2026). A click on the heading's row opens or shuts it.
@@ -2672,6 +2658,10 @@ document.addEventListener("click", (e) => {
   for (const r of tr.closest("table")!.querySelectorAll<HTMLElement>(`tr[data-of="${k}"]`)) r.hidden = !open;
 });
 
+/**
+ * Where the money came from and went (game.ts booked, the user's ruling of 14 December 2026): by kind, this year,
+ * last year and since the books began, income first; goods by name under Goods sold and Goods bought.
+ */
 function booksHtml(g: GameState): string {
   const b = g.ship.books;
   if (!b?.since) return "";
@@ -2708,6 +2698,7 @@ function booksHtml(g: GameState): string {
     <p class="note">Every change to the account, booked by kind as it is made; anything else shows as Other. Click Income or Spending to shut or open it, and Goods sold or Goods bought to list them by good.</p>`;
 }
 
+/** The ship's balance over time: a step line, with what it has gained or lost. */
 function ledgerHtml(g: GameState): string {
   // The balance is the cash plus the goods in the hold at what was paid for them.
   const pts = (g.ship.ledger ?? []).map((p) => ({ ...p, credits: p.credits + (p.goods ?? 0) }));
@@ -3193,7 +3184,7 @@ function comms(): () => void {
     return mv.offer(p, missionPick === p.id, act); }).join("");
   // A base rumour disproved (every world and moon scanned closely, no base) drops out of the list; Admin > Law still
   // shows it as "searched: none found" (the user's pick 27.1a, 15 December 2026).
-  const rumours = (g.ship.rumours ?? []).filter((r) => (!r.until || dayOf(r.until) >= today) && !(r.kind === "base" && rumourSearched(g, u, r.about)))
+  const rumours = (g.ship.rumours ?? []).filter((r) => (!r.until || dayOf(r.until) >= today) && !(r.kind === "base" && baseRumourDisproved(g, u, r.about)))
     .sort((a, b) => dayOf(b.heard) - dayOf(a.heard));
   const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b${routeSet.has(r.about) ? ` class="on-route" title="On your route"` : ""}>${esc(u.byHex.get(r.about)?.name ?? r.about)}${routeSet.has(r.about) ? ` <span class="m">on your route</span>` : ""}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
   const contactsHtml = box("Asking round", askHtml, askWhere)
@@ -4314,23 +4305,12 @@ function gunnery(): () => void {
           // with the bridge's ping (the user's, 6 December 2026). Every body the Sensors can scan, by the scans that
           // succeeded, those still under way too; and a rumoured base ruled out, if every world and moon was scanned
           // closely enough.
-          const scannable = bodies.filter((b) => b.uwp && b.seed);
           const queued = (g2.ship.busy?.tasks ?? []).filter((k) => k.scan?.ok).map((k) => ({ seed: k.scan!.seed, ok: true, deep: !!k.scan!.deep }));
-          // A world or moon counts only once scanned closely enough to find a base (corsair.ts scannedClosely; the user's
-          // pick 27.2a, 15 December 2026: a rough scan counted).
-          const had = [...(g2.ship.scans ?? []), ...queued], mine = { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT };
-          const got = (list: readonly { seed: string; ok: boolean; deep?: boolean }[]) => (b: Body) => list.some((x) => x.seed === b.seed && scannedClosely(b, x));
-          const covered = (list: readonly { seed: string; ok: boolean; deep?: boolean }[]) => scannable.every(got(list));
-          const allNow = s.ok && scannable.length > 0 && !covered(had) && covered([...had, mine]);
-          const rumoured = (g2.ship.rumours ?? []).some((r) => r.kind === "base" && r.about === here.at);
-          // Ruled out by this scan, whether or not it was the last body to be scanned at all: a close rescan of a world
-          // first scanned roughly can be the one that settles it (playtest: Zamine never got the line, Nosea did).
-          const scansBefore = [...(g2.ship.scans ?? []), ...queued];
-          const ruledOut = rumoured && !known && !found && !searchedAll(bodies, scansBefore, hb) && searchedAll(bodies, [...scansBefore, mine], hb);
-          const done = scannable.filter(got([...had, mine])).length, left = scannable.length - done;
-          const all = (allNow ? ` ${allScannedLine(here.name)}`
-            : !scannable.length ? "" : left ? ` ${done} of ${scannable.length} bodies in the ${here.name} system scanned, ${left} left.` : ` All ${scannable.length} bodies in the ${here.name} system scanned.`)
-            + (ruledOut ? " No sign of the rumoured corsair base: the rumour was false." : "");
+          const rumoured = !known && !found && (g2.ship.rumours ?? []).some((r) => r.kind === "base" && r.about === here.at);
+          const sc = scanAdds(bodies, [...(g2.ship.scans ?? []), ...queued], { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT }, hb, rumoured), left = sc.total - sc.done;
+          const all = (sc.finished ? ` ${allScannedLine(here.name)}`
+            : !sc.total ? "" : left ? ` ${sc.done} of ${sc.total} bodies in the ${here.name} system scanned, ${left} left.` : ` All ${sc.total} bodies in the ${here.name} system scanned.`)
+            + (sc.ruledOut ? " No sign of the rumoured corsair base: the rumour was false." : "");
           // Too rough to show a hidden base (under Effect 4), said so whether there is one or not (the user's, 6 December
           // 2026), unless an earlier scan was close enough. A failed scan again leaves the one before it standing.
           const before = (g2.ship.scans ?? []).find((x) => x.seed === seed), stands = !s.ok && !!before && lastScan(g2.ship.scans, seed, g2.date)?.holds;
@@ -4537,7 +4517,7 @@ function lawSection(g: GameState, u: Universe, here: World): string {
     ? `<p>Our name: <b class="${dm < 0 ? "gain" : dm > 0 ? "loss" : ""}">${esc(nameText(g))}</b> <span class="m">DM${dm < 0 ? "−" : "+"}${Math.abs(dm)} on a power's response to an attack of ours; it fades a point every 90 days</span></p>`
     : `<p>We have made no name as pirates.</p>`;
   // Each power's record, as it stands today (law.ts lawNow): only those with something on it.
-  const powersHtml = Object.keys(g.ship.laws ?? {}).map((id) => {
+  const powersHtml = lawIds(g).map((id) => {
     const l = lawNow(g, id), rows: string[] = [];
     const row = (k: string, v: string) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
     if (l.warning) row("Warning", `<span class="loss">until ${l.warning.until}, for ${esc(l.warning.why)}</span> <span class="m">${esc(piracySeverity(l.warning.violence).name)}${l.warning.marque ? "; under a letter of marque" : ""}. Its ports, naval bases and patrols arrest us</span>`);
@@ -4570,7 +4550,7 @@ function lawSection(g: GameState, u: Universe, here: World): string {
   // Corsair bases known: found by a scan, or a rumour of one (which may be false), nearest first.
   const found = g.ship.corsairs ?? [];
   const rumoured = (g.ship.rumours ?? []).filter((r) => r.kind === "base" && !found.some((f) => f.at === r.about));
-  const searched = (at: string) => rumourSearched(g, u, at);
+  const searched = (at: string) => baseRumourDisproved(g, u, at);
   const bases = [
     ...found.map((f) => ({ at: f.at, text: `on ${esc(f.name)}`, note: `found ${f.date}` })),
     ...rumoured.map((r) => searched(r.about)
@@ -6747,7 +6727,7 @@ const rescueTick = () => {
  */
 const encounterTick = () => {
   // Nothing more happens to a ship whose story has ended (playtest: destroyed, and a second hunter still hailed).
-  if (!game || !universe || game.ship.pausedAt !== undefined || game.ship.ended || game.ship.repossessed) return;
+  if (!game || !universe || game.ship.pausedAt !== undefined || storyOver(game)) return;
   // A find just met (encounters.ts Derelict): on the sensors where we were.
   const placed = placeFinds(game);
   if (placed) { game = placed; writeGame(placed); }
@@ -7040,12 +7020,12 @@ const showPay = () => {
   if (payBadge.dataset.text === key) return;
   payBadge.dataset.text = key;
   const no = "disabled title=\"Not enough credits\"";
-  // Worded and figured as the bridge HUD has them: with automatic payment on, the mortgage goes out without late fees.
-  const autoMg = readSettings().autoPayMortgage && !autoMissed(game!);
+  // Worded and figured as the bridge HUD has them (mortgage.ts mortgageDueNow).
+  const due = mortgageDueNow(game!);
   payBadge.innerHTML = [
     p.months ? `Pay due ${owedText(p)} <button type="button" id="hdr-pay" ${p.canPay ? "" : no}>Pay crew</button>` : "",
     m.months ? `Maintenance due Cr${m.owed.toLocaleString()} <button type="button" id="hdr-maint" ${m.canPay ? "" : no}>Pay maintenance</button>` : "",
-    mg.months ? `Mortgage due Cr${(autoMg ? mg.owed - mg.fees : mg.owed).toLocaleString()}${autoMg ? " · paid automatically" : mg.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
+    mg.months ? `Mortgage due Cr${due.owed.toLocaleString()}${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
   ].filter(Boolean).join(" · ");
   payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => { const next = payMortgage(game!); if (next) writeGame(next); });
   payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => { if (payCrew(game!, pay)) crewPaid(); });

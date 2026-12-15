@@ -79,12 +79,31 @@ export function nameYieldDM(g: GameState): number {
   return dm < 0 ? Math.min(2, -dm) : dm > 0 ? -2 : 0;
 }
 
-/** The ship's record with one authority, as stored (old saves kept a single record: see migrateLaw). */
-const stored = (g: GameState, id: string): Law | undefined => g.ship.laws?.[id];
+/** What of an authority's law follows the crew (the user's, 15 December 2026): its PRI, the date it counts down from, and the last attack. */
+export interface CrewPri { name?: string; pri: number; since?: string; lastAttack?: { at: string; date: string } }
+/** What of it stays with the ship (fleet.ts VESSEL_KEYS): everything else. */
+export type ShipLaw = Omit<Law, "pri" | "since" | "lastAttack">;
 
-/** The ship's record with one authority replaced. */
-export function withLaw(g: GameState, auth: Authority, law: Law): GameState {
-  return { ...g, ship: { ...g.ship, laws: { ...(g.ship.laws ?? {}), [auth.id]: { ...law, name: auth.name } } } };
+/** One authority's law as stored, the ship's record and the crew's PRI joined (old saves kept a single record: see migrateLaw). */
+export const stored = (g: GameState, id: string): Law | undefined => {
+  const l = g.ship.laws?.[id], c = g.ship.pri?.[id];
+  if (!l && !c) return undefined;
+  const name = l?.name ?? c?.name;
+  return { ...(l ?? {}), pri: c?.pri ?? 0, ...(c?.since ? { since: c.since } : {}), ...(c?.lastAttack ? { lastAttack: c.lastAttack } : {}), ...(name ? { name } : {}) };
+};
+
+/** Every authority with anything on us: on the ship's record or in the crew's PRI. */
+export const lawIds = (g: GameState): string[] => [...new Set([...Object.keys(g.ship.laws ?? {}), ...Object.keys(g.ship.pri ?? {})])];
+
+/** One authority's law replaced: the PRI and its dates to the crew's record, the rest to the ship's. */
+export function withLaw(g: GameState, auth: Authority | string, law: Law): GameState {
+  const id = typeof auth === "string" ? auth : auth.id, name = typeof auth === "string" ? law.name : auth.name;
+  const { pri, since, lastAttack, name: _n, ...rest } = law;
+  void _n;
+  const laws = { ...(g.ship.laws ?? {}) }, crew = { ...(g.ship.pri ?? {}) };
+  if (Object.keys(rest).length) laws[id] = { ...rest, ...(name ? { name } : {}) }; else delete laws[id];
+  if (pri > 0 || lastAttack) crew[id] = { pri, ...(since ? { since } : {}), ...(lastAttack ? { lastAttack } : {}), ...(name ? { name } : {}) }; else delete crew[id];
+  return { ...g, ship: { ...g.ship, laws, pri: crew } };
 }
 
 /**
@@ -108,7 +127,11 @@ export interface Law {
   pri: number;
   since?: string;
   advisory?: { dm: number; until: string };
-  warning?: { until: string; why: string; violence: number; /** For an attack a letter of marque covered (marque.ts), and whose letter. */ marque?: boolean; marqueBy?: string };
+  /**
+   * The Warning: worked out from the named attacks on the record (warningFrom), the latest of them named, running to
+   * the last one's end. `id` is that attack's (Offence id); records from before attacks had ids have none.
+   */
+  warning?: { until: string; why: string; violence: number; /** For an attack a letter of marque covered (marque.ts), and whose letter. */ marque?: boolean; marqueBy?: string; id?: string };
   /** The latest bounty on "any proven pirate", Cr. */
   bounty?: number;
   /** Ships sent to hunt the pirates: how many tons, until when, and from where they search (hex, and its name). */
@@ -128,14 +151,64 @@ export interface Law {
    * The attacks on record (named or described), each until its notice lapses, and the mission it was part of if any
    * (missionplay.ts): a pardon wipes the record only when every attack on it was the mission's (docs/missions.md).
    */
-  offences?: { why: string; until: string; mission?: string; /** Named by our transponder: on the Warning, not an Advisory. */ named?: boolean;
-    /** Its Circumstance DM (p70), for the court (worstOnRecord). */ circumstance?: number;
-    /** Nobody aboard her to testify: lost with all hands, or her crew paid off or threatened into silence (unproven). */ noTestimony?: boolean }[];
+  offences?: Offence[];
   /** Pardons given (missionplay.ts): when, by whose mission. */
   pardons?: { date: string; who: string; wiped: string[] }[];
 }
 
+/** An attack on the record with one authority. */
+export interface Offence {
+  /** Which attack it is (attackId): what a court tries and settles, so the words can change. Old records have none. */
+  id?: string;
+  why: string;
+  until: string;
+  mission?: string;
+  /** Named by our transponder: on the Warning, not an Advisory. */
+  named?: boolean;
+  /** Its Circumstance DM (p70), for the court (worstOnRecord). */
+  circumstance?: number;
+  /** Nobody aboard her to testify: lost with all hands, or her crew paid off or threatened into silence (unproven). */
+  noTestimony?: boolean;
+  /** A letter of marque covered it (marque.ts), and whose. */
+  marque?: boolean;
+  marqueBy?: string;
+}
+
+/** An attack's id: the day, the victim and where (one fight's, so a court can name it before it is reported). */
+export const attackId = (date: string, victim: string, where: string) => `${date} ${victim} at ${where}`;
+
+/** Whether an offence is the one a court names (by id, or by its words for a case or record from before ids). */
+export const isOffence = (o: Offence, key: string) => o.id === key || o.why === key;
+
+/**
+ * The Warning the named attacks still on the record add up to (pp76-77): the latest named, until the last of them
+ * lapses, as violent as the worst, under a letter only if every one was. A Warning from before the attacks were kept
+ * (`old`, without an id) stands beside them. Undefined if nothing named is left.
+ */
+export function warningFrom(offences: readonly Offence[], today: string, old?: Law["warning"]): Law["warning"] {
+  const named = offences.filter((o) => o.named && dayOf(o.until) >= dayOf(today)), legacy = old && !old.id && dayOf(old.until) >= dayOf(today) ? old : undefined;
+  if (!named.length) return legacy;
+  const last = named.at(-1)!, until = named.reduce((u, o) => later(u, o.until), legacy?.until ?? last.until);
+  const violence = Math.max(legacy?.violence ?? -4, ...named.map((o) => o.circumstance ?? legacy?.violence ?? 0));
+  const marque = named.every((o) => o.marque) && (!legacy || !!legacy.marque);
+  return { until, why: last.why, violence, ...(last.id ? { id: last.id } : {}), ...(marque ? { marque: true, ...(last.marqueBy ? { marqueBy: last.marqueBy } : {}) } : {}) };
+}
+
 const MONTH = 28;
+
+/** The later of two dates: a notice renewed runs to whichever end is later. */
+const later = (kept: string | undefined, until: string) => (kept && dayOf(kept) > dayOf(until) ? kept : until);
+
+/** How long a notice now runs, for the log: this time's months, or the earlier end it keeps (playtest: "5 months", "3 months", "1 month" while the lists kept one date). */
+const runsText = (end: string, until: string, months: number) => (end === until ? `for ${months} month${months === 1 ? "" : "s"}, until ${until}` : `still until ${end}`);
+
+/** The Advisory raised a point (at most +4) for `months` more, keeping its end if that is later. */
+export function raisedAdvisory(law: Law, date: string, months: number): NonNullable<Law["advisory"]> {
+  return { dm: Math.min(4, (law.advisory?.dm ?? 0) + 1), until: later(law.advisory?.until, addDays(date, months * MONTH)) };
+}
+
+/** Whether an authority's courts try a letter of marque's raiders as raiders, DM-2: the Imperium is unimpressed (Drinaxian Companion p73). */
+export const honoursLetters = (auth: string) => auth !== "Im";
 
 function rng(...parts: (string | number)[]): () => number {
   let h = 2166136261;
@@ -252,7 +325,7 @@ export const warningOf = (g: GameState, w: World) => lawNow(g, authorityOf(w)).w
  * The live Warnings are found once, so the map can ask of every world it draws.
  */
 export function wantedLookup(g: GameState, u: Universe): (w: World) => string | null {
-  const ids = Object.keys(g.ship.laws ?? {}).filter((id) => lawNow(g, id).warning);
+  const ids = lawIds(g).filter((id) => lawNow(g, id).warning);
   if (!ids.length) return () => null;
   const extradite = ids.some((id) => lawNow(g, id).wanted);
   return (w) => {
@@ -261,23 +334,6 @@ export function wantedLookup(g: GameState, u: Universe): (w: World) => string | 
     const x = extradite ? extraditionAt(g, w, u) : null;
     return x ? `wanted by ${x.from.name} (extradition), until ${x.warning.until}` : null;
   };
-}
-
-/**
- * The crew's PRI carried to the ship they fly next (the user's, 15 December 2026, adventure run 2 Q8; the Drinaxian
- * Companion p70: PRI "concerns the activities of the Travellers"): each authority's PRI, the date it counts down
- * from, and the last attack (for "moving on"). The watch lists, warrants, bounties, hunters and ships beaten stay
- * with the ship (house rule, 2026-12-02). `to` is the next ship's own record: none for a new one.
- */
-export function carryPri(from: Record<string, Law> | undefined, to: Record<string, Law> | undefined): Record<string, Law> | undefined {
-  const out: Record<string, Law> = {};
-  for (const [id, l] of Object.entries(to ?? {})) { const { pri: _p, since: _s, lastAttack: _a, ...rest } = l; void _p; void _s; void _a; out[id] = { ...rest, pri: 0 }; }
-  for (const [id, l] of Object.entries(from ?? {})) {
-    out[id] = { ...(out[id] ?? { pri: 0, ...(l.name ? { name: l.name } : {}) }), pri: l.pri, ...(l.since ? { since: l.since } : {}), ...(l.lastAttack ? { lastAttack: l.lastAttack } : {}) };
-  }
-  // Nothing left on an authority's record but its name and a PRI of 0: no record.
-  for (const [id, l] of Object.entries(out)) if (!l.pri && Object.keys(l).every((k) => k === "name" || k === "pri" || k === "since")) delete out[id];
-  return Object.keys(out).length ? out : undefined;
 }
 
 /** A starport's DM on the Response table (p70). */
@@ -324,28 +380,27 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   }
   const how = [a.survived ? `the ${a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${a.witnesses} other ship${a.witnesses === 1 ? "" : "s"} saw it` : ""].filter(Boolean).join(", ");
   // On the record until its notice lapses, with the mission it was part of (a pardon covers only those).
-  const record = (until: string) => { law.offences = [...(law.offences ?? []), { why: `the attack on the ${a.victim} at ${a.where}`, until, ...(a.mission ? { mission: a.mission } : {}), ...(a.named ? { named: true } : {}),
-    circumstance: a.circumstance, ...(a.survived ? {} : { noTestimony: true }) }]; };
+  const record = (until: string) => { law.offences = [...(law.offences ?? []), { id: attackId(g.date, a.victim, a.where), why: `the attack on the ${a.victim} at ${a.where}`, until,
+    ...(a.mission ? { mission: a.mission } : {}), ...(a.named ? { named: true } : {}), circumstance: a.circumstance, ...(a.survived ? {} : { noTestimony: true }),
+    ...(a.marque ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) }]; };
   // The watch lists (pp76-77).
   if (a.named) {
     const months = d3(r) + 3, until = addDays(g.date, months * MONTH);
-    const violence = Math.max(law.warning?.violence ?? -4, a.circumstance);
-    law.warning = { until: law.warning && dayOf(law.warning.until) > dayOf(until) ? law.warning.until : until, why: `the attack on the ${a.victim} at ${a.where}`, violence,
-      ...((a.marque && (law.warning?.marque ?? true)) ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) };
-    record(law.warning.until);
-    // The date it runs to, not this attack's own months: an earlier Warning may run longer (playtest: "5 months", then
-    // "3 months", then "1 month" while the watch lists kept one date).
-    const till = law.warning.until === until ? `for ${months} months, until ${until}` : `still until ${law.warning.until}`;
+    // Each named attack runs as long as the Warning it joins (the lists keep one date for it).
+    record(later(law.warning?.until, until));
+    law.warning = warningFrom(law.offences!, g.date, law.warning)!;
+    const till = runsText(law.warning.until, until, months);
     lines.push(`The attack is known (${how}), and our transponder named us: a Warning on ${their} watch lists, ${till}. Its ports will try to arrest us; its patrols will try to stop us.`);
     // The world's own government answers it too (Companion p144): its reach past this authority's space.
     const wr = worldResponse(g, a, law);
     if (wr.wanted) law.wanted = wr.wanted;
     if (wr.line) lines.push(wr.line);
   } else {
-    const dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), months = d6(r), until = addDays(g.date, months * MONTH);
-    law.advisory = { dm, until: law.advisory && dayOf(law.advisory.until) > dayOf(until) ? law.advisory.until : until };
+    const months = d6(r), until = addDays(g.date, months * MONTH);
+    law.advisory = raisedAdvisory(law, g.date, months);
+    const dm = law.advisory.dm;
     record(law.advisory.until);
-    const till = law.advisory.until === until ? `for ${months} month${months === 1 ? "" : "s"}, until ${until}` : `still until ${law.advisory.until}`;
+    const till = runsText(law.advisory.until, until, months);
     lines.push(`The attack is known (${how}). Running dark, we weren't named, but a ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
   }
   // Moving on: an attack far from the last may convince them the trouble has gone elsewhere (p71).
@@ -378,7 +433,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   else if (act <= 7) { law.pri += 1; law.bounty = (d6(r) + d6(r)) * 5_000; what = `a bounty of Cr${law.bounty.toLocaleString()} on any proven pirate`; }
   else if (act <= 9) {
     law.pri += d3(r);
-    law.advisory = { dm: Math.min(4, (law.advisory?.dm ?? 0) + 1), until: addDays(g.date, d6(r) * MONTH) };
+    law.advisory = raisedAdvisory(law, g.date, d6(r));
     what = "loud condemnation, and agents sent to the nearby worlds asking questions (the Advisory goes up by one)";
   }
   else if (act <= 11) { law.pri += d3(r); const m = d6(r) + d6(r); hunt(400, m); what = `a patrol corvette sent to hunt the pirates for ${m} months`; }
@@ -415,7 +470,7 @@ export function worstOnRecord(g: GameState, auth: Authority | string): number {
  * (the user's, 15 December 2026, bug 3.2c). A house rule: the
  * books leave the evidence to the Referee (Drinaxian Companion p76), and a named attack has our transponder's record.
  */
-export const unproven = (g: GameState, auth: Authority | string, why?: string) => !!why && !!lawNow(g, auth).offences?.find((o) => o.why === why)?.noTestimony;
+export const unproven = (g: GameState, auth: Authority | string, key?: string) => !!key && !!lawNow(g, auth).offences?.find((o) => isOffence(o, key))?.noTestimony;
 
 /**
  * Piracy on the Crimes table (Traveller Companion 2024 p143): armed robbery is Moderate (Law Level -2). A crime can be
@@ -478,7 +533,7 @@ export function treatyBetween(a: World, b: World): boolean {
  */
 export function extraditionAt(g: GameState, w: World, u: Universe): { from: World; level: number; warning: NonNullable<Law["warning"]> } | null {
   const here = authorityOf(w, u).id;
-  for (const id of Object.keys(g.ship.laws ?? {})) {
+  for (const id of lawIds(g)) {
     if (id === here) continue;
     const l = lawNow(g, id), want = l.wanted, from = want ? u.byHex.get(want.at) : undefined;
     if (!l.warning || !want || !from || from.at === w.at) continue;
@@ -558,7 +613,7 @@ export function watchText(g: GameState, w: World): string | null {
 /** Every other authority whose lists we're on: its name and what it has against us. */
 export function watchElsewhere(g: GameState, w: World): { name: string; text: string }[] {
   const here = authorityOf(w).id;
-  return Object.keys(g.ship.laws ?? {}).filter((id) => id !== here).map((id) => {
+  return lawIds(g).filter((id) => id !== here).map((id) => {
     const l = lawNow(g, id), parts = watchOf(l);
     return parts.length ? { name: l.name ?? id, text: parts.join(" · ") } : null;
   }).filter((x): x is { name: string; text: string } => !!x);

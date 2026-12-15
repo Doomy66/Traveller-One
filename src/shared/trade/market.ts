@@ -26,7 +26,7 @@ import { seededRandom } from "@chargen/engine/dice";
 import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "../universe";
 import { portOf } from "../bodies";
 import { bodyAt } from "../travel";
-import { addDays, addTask, cancelTasks, inspectionBlock, withHud, type GameState, type Glut, type Lot } from "../game";
+import { addDays, addTask, cancelTasks, inspectionBlock, withHud, tenths, type GameState, type Glut, type Lot } from "../game";
 import { spanD, hoursText } from "../rules";
 import { SHIP } from "../ship";
 import { readCrew, serviceRank, type CrewMember } from "../crew";
@@ -46,7 +46,7 @@ import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
 import { fuelPlanFor, plotFuelledCourse } from "../route";
 import { trafficOf } from "../traffic";
 import { arrivalsAt } from "../lanes";
-import { advisoryDM, authorityOf, lawNow, portSecurityOf, withLaw } from "../law";
+import { advisoryDM, authorityOf, lawNow, portSecurityOf, raisedAdvisory, withLaw } from "../law";
 import { atCorsairBase } from "../corsair";
 import { goodsFactor, portPriceDM, nexusBulkDM, portEffects, freeportFindDM, newMarketTo, nexusLotTimes } from "../ports";
 
@@ -64,6 +64,9 @@ function hash(text: string): number {
 }
 
 /** Dice for one purpose: the same parts give the same rolls. */
+/** Tenths off a late delivery's fee, as late freight's (Core p241): 1D+4, rolled once for the job or lot `id`. */
+export const lateTenths = (id: string) => Math.min(10, dice(id, "late").roll(1) + 4);
+
 export function dice(...parts: (string | number)[]) {
   const r = seededRandom(hash(parts.join("|")));
   const d6 = () => Math.floor(r() * 6) + 1;
@@ -527,6 +530,27 @@ export function prospects(u: Universe, here: World, good: Good, paid: number, de
 
 // ---- Buying and selling ---------------------------------------------------------
 
+/** Whole tons free in the hold. */
+export const holdRoom = (g: GameState): number => Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons(g)));
+
+/**
+ * Cargo taken aboard from another ship, in the order given, as much as the hold will carry: each lot made by `lot`
+ * (with its tons), the rest of each left where it was. With the words for what was taken ("12 t of Wood").
+ */
+export function fillHold<C extends { d66: number; name: string; tons: number }>(g: GameState, cargo: readonly C[], lot: (c: C, tons: number) => Lot): { hold: Lot[]; took: string[]; rest: C[]; room: number } {
+  const room = holdRoom(g), hold = [...g.ship.hold], took: string[] = [], rest: C[] = [];
+  let left = room;
+  for (const c of cargo) {
+    const tons = tenths(Math.min(c.tons, left));
+    if (c.tons - tons > 0) rest.push({ ...c, tons: tenths(c.tons - tons) });
+    if (tons <= 0) continue;
+    left = tenths(left - tons);
+    hold.push(lot(c, tons));
+    took.push(`${tons} t of ${c.name}`);
+  }
+  return { hold, took, rest, room };
+}
+
 /** Tons in the hold. */
 export function cargoTons(g: GameState): number {
   // Passengers' luggage travels in the hold: a ton each for high passage, 100 kg for middle.
@@ -684,9 +708,8 @@ function stolenSale(g: GameState, w: World, what: string): GameState {
   const d = dice(w.at, g.date, g.hour.toFixed(3), what, "stolen");
   const roll = d.roll(2) + advisoryDM(g, w);
   if (roll < 10) return g;
-  const auth = authorityOf(w), law = lawNow(g, auth), dm = Math.min(4, (law.advisory?.dm ?? 0) + 1), months = d.roll(1);
-  const until = addDays(g.date, months * 28);
-  const listed = withLaw(g, auth, { ...law, advisory: { dm, until: law.advisory && dayOf(law.advisory.until) > dayOf(until) ? law.advisory.until : until } });
+  const auth = authorityOf(w), law = lawNow(g, auth), advisory = raisedAdvisory(law, g.date, d.roll(1)), dm = advisory.dm;
+  const listed = withLaw(g, auth, { ...law, advisory });
   return { ...listed, ship: { ...listed.ship,
     log: logged(g, `The buyer asked where the ${what} came from, with no papers for it: a ship of our description is on the watch lists (Advisory DM+${dm}).`) } };
 }
@@ -1119,7 +1142,7 @@ export function deliver(g0: GameState, u: Universe): GameState | null {
     if (l.kind === "goods") continue;
     let fee = l.fee;
     const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
-    if (late) fee = Math.round(fee * Math.max(0, 1 - (dice(l.id, "late").roll(1) + 4) / 10));
+    if (late) fee = Math.round(fee * (1 - lateTenths(l.id) / 10));
     credits += fee;
     if (l.kind === "mail") mailIn += fee;
     const what = l.kind === "mail" ? `${l.containers} mail container${l.containers === 1 ? "" : "s"}` : `${l.tons} t of freight`;

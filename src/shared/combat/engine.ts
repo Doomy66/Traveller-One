@@ -249,8 +249,11 @@ export interface CombatState {
   wing?: Pair[];
   target?: string;
   fallen?: { key: string; ship: CombatShip; outcome: Outcome }[];
-  /** A hijack mission's target, by name (missionplay.ts): boarded there, not here, so what's left aboard goes with her. */
-  hijack?: string;
+  /**
+   * The contact fought (`contact`) is a hijack mission's target (missionplay.ts): boarded there, not here, so what's
+   * left aboard goes with her. (Saves from before kept her name: a string, true all the same.)
+   */
+  hijack?: boolean;
   acting: number;
   initiative: Record<Side, number>;
   /** Leadership's Effect, for next round's Initiative. */

@@ -18,7 +18,7 @@
 import { parse } from "@shipdesign/io/save";
 import { DESIGNS, shipOf } from "../ship";
 import { GOODS } from "../trade/tables";
-import type { ContactKind } from "../traffic";
+import { KIND, kindAt, type ContactKind, type Role } from "../kinds";
 import { FOES, type FoeId } from "./foes";
 import { crewedShip, foeShipName, pirateShip, shipOfDesign, type CombatShip, type Hand } from "./ships";
 import { randomFrom, seedOfId } from "./random";
@@ -29,53 +29,41 @@ import { LOCATIONS, type Location } from "./ships";
 const { thrustNow, canFire, inRange, bandIndex, sensorReach, check, say } = helpers;
 const { lockOn, fixIt, jamIt } = pirateActions;
 
-export type Role = "merchant" | "patrol" | "pirate";
+export type { Role } from "../kinds";
 
 /**
- * How a kind of craft answers an attack. A fleet tanker is a naval auxiliary (the user's pick 4b, 14 December 2026):
- * she answers as the Navy's, never heaving to when called on, and an attack on her is one on the Navy.
+ * How a kind of craft answers an attack (kinds.ts). A fleet tanker is a naval auxiliary (the user's pick 4b, 14
+ * December 2026): she answers as the Navy's, never heaving to when called on, and an attack on her is one on the Navy.
  */
-export function roleOf(kind: ContactKind): Role {
-  return kind === "Fleet Tanker" || kind === "Police Cutter" || kind === "System Defence Boat" || kind === "Patrol Corvette" ? "patrol" : kind === "Unknown" ? "pirate" : "merchant";
-}
+export const roleOf = (kind: ContactKind): Role => KIND[kind].role;
 
-/** The design each kind of craft flies (a word or two of its name in the catalogue). */
-const DESIGN_OF: Readonly<Record<ContactKind, string>> = {
-  "Free Trader": "Free Trader", "Far Trader": "Far Trader", "Subsidised Merchant": "Subsidised Merchant", "Cargo Hauler": "Type CT Cargo Carrier",
-  "Passenger Liner": "Subsidised Liner", Scout: "Scout", "X-boat": "Express Boat", "Mining Ship": "Mining Ship", "Lab Ship": "Laboratory",
-  "Safari Ship": "Safari", Yacht: "Yacht", "Police Cutter": "Modular Cutter", "System Defence Boat": "System Defence Boat",
-  "Patrol Corvette": "Patrol Corvette", Shuttle: "Pinnace", "Fuel Tanker": "Fuel Skimmer", "Fleet Tanker": "Fleet Tanker", Swan: "Swan", Unknown: "Free Trader",
-};
+/** The catalogue entry a kind of craft flies at her size (kinds.ts kindAt), else the Free Trader's. */
+function designFor(kind: ContactKind, tons = 0): (typeof DESIGNS)[number] | undefined {
+  const want = kindAt(kind, tons).design.toLowerCase();
+  return DESIGNS.find((d) => d.name.toLowerCase().includes(want)) ?? DESIGNS.find((d) => /free trader/i.test(d.name));
+}
 
 /** What a kind of craft is worth new (Cr), by its design: for a mission's salvage award or a ship delivered (missions.ts). */
 export function kindValue(kind: ContactKind): number {
-  const want = DESIGN_OF[kind].toLowerCase();
-  const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(want)) ?? DESIGNS.find((d) => /free trader/i.test(d.name));
+  const entry = designFor(kind);
   try { return entry ? Math.round(shipOf(entry.text, entry.name).cost * 1_000_000) : 40_000_000; } catch { return 40_000_000; }
 }
 
 /** A kind of craft's hull tonnage, by its design (missions.ts: a lost or target ship's size). */
 export function kindTons(kind: ContactKind): number {
-  const want = DESIGN_OF[kind].toLowerCase();
-  const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(want)) ?? DESIGNS.find((d) => /free trader/i.test(d.name));
+  const entry = designFor(kind);
   try { return entry ? shipOf(entry.text, entry.name).tons : 200; } catch { return 200; }
 }
 
 /** A kind of craft's tons, hold and tanks (t), and Cr new, by its design (encounters.ts: a derelict's). */
 export function kindStats(kind: ContactKind): { tons: number; hold: number; fuel: number; value: number } {
-  const want = DESIGN_OF[kind].toLowerCase();
-  const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(want)) ?? DESIGNS.find((d) => /free trader/i.test(d.name));
+  const entry = designFor(kind);
   try {
     const s = shipOf(entry!.text, entry!.name);
     return { tons: s.tons, hold: Math.floor(s.cargoCapacity), fuel: Math.floor(s.fuelCapacity), value: Math.round(s.cost * 1_000_000) };
   } catch { return { tons: 200, hold: 60, fuel: 40, value: 40_000_000 }; }
 }
 
-/** Working ships: their safes hold petty cash, not a merchant's takings (the user's pick 2c, 14 December 2026). */
-const WORKING = new Set<ContactKind>(["Fuel Tanker", "Fleet Tanker", "Mining Ship", "Shuttle"]);
-
-/** Kinds that sometimes carry a gun in an empty turret. */
-const MAY_BE_ARMED = new Set<ContactKind>(["Free Trader", "Far Trader", "Subsidised Merchant", "Cargo Hauler", "Safari Ship", "Mining Ship"]);
 
 /** The ship behind a contact, her crew, and what she carries; who she fights as, and whether attacking her is a crime. */
 export function contactShip(c: { name: string; kind: ContactKind; tons?: number; id?: string }, r: () => number): { ship: CombatShip; foe: FoeId; lawful: boolean } {
@@ -87,11 +75,9 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
     if (foo) return { ship: crewedShip(foo.text, foeShipName(FOES.pirates, r), FOES.pirates, r, false), foe: "pirates", lawful: false };
     return { ship: pirateShip(r, FOES.pirates), foe: "pirates", lawful: false };
   }
-  // Miners come in three sizes (traffic.ts), each its own design.
-  const want = c.kind === "Mining Ship" && (c.tons ?? 0) >= 1_000 ? "lodestar" : c.kind === "Mining Ship" && (c.tons ?? 0) >= 200 ? "rockhound"
-    : c.kind === "Yacht" && (c.tons ?? 200) < 100 ? "roam pod" : DESIGN_OF[c.kind].toLowerCase();
-  const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(want)) ?? DESIGNS.find((d) => /free trader/i.test(d.name))!;
-  const base = shipOfDesign(parse(entry.text)!, c.name, MAY_BE_ARMED.has(c.kind) && r() < 1 / 3);
+  // Miners come in three sizes, yachts in two, each its own design (kinds.ts).
+  const entry = designFor(c.kind, c.tons ?? 0)!;
+  const base = shipOfDesign(parse(entry.text)!, c.name, !!KIND[c.kind].mayBeArmed && r() < 1 / 3);
   const foe = FOES[role === "patrol" ? "patrol" : "merchant"];
   const hand = (name: string): Hand => { const skill = foe.skill + (r() < foe.better ? 1 : 0), dm = skill + (r() < 0.4 ? 1 : 0); return { name, dm, skill }; };
   const marines = role === "patrol" ? 4 + Math.floor(r() * 6) : 0;
@@ -115,7 +101,7 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
       left -= tons;
     }
     ship.cargo = cargo;
-    ship.purse = WORKING.has(c.kind) ? (Math.floor(r() * 6) + 1) * 1_000
+    ship.purse = KIND[c.kind].working ? (Math.floor(r() * 6) + 1) * 1_000
       : (Math.floor(r() * 6) + Math.floor(r() * 6) + 2) * 5_000 * Math.max(1, Math.round(base.tons / 200));
   }
   return { ship, foe: foe.id, lawful: true };

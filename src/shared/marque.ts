@@ -309,8 +309,11 @@ export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null 
 }
 
 /** What the prize court pays for her: a share of her value new (PRIZE_SHARE), for her damage; her cargo at what it fetches here. */
+/** What a prize court (or a yard, for a derelict crewed home) pays for a ship: PRIZE_SHARE of her value by her condition, at least a fifth. */
+export const prizeWorth = (value: number, condition: number) => Math.round(value * PRIZE_SHARE * Math.max(0.2, condition) / 1000) * 1000;
+
 export function prizeAward(p: Prize, cargoValue: (c: Prize["cargo"][number]) => number): { ship: number; cargo: number; total: number } {
-  const ship = Math.round(p.value * PRIZE_SHARE * Math.max(0.2, p.condition) / 1000) * 1000;
+  const ship = prizeWorth(p.value, p.condition);
   const cargo = Math.round(p.cargo.reduce((t, c) => t + cargoValue(c), 0) / 1000) * 1000;
   return { ship, cargo, total: ship + cargo };
 }

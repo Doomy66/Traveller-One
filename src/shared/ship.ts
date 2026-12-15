@@ -190,8 +190,9 @@ function shipFrom(text: string, name: string, military?: boolean): Ship {
       (t, x) => t + ("perTon" in x && x.perTon === "fuelProcessor" ? x.tons ?? 0 : 0), 0),
     streamlined: design.hull.configuration === "streamlined",
     streamline: HULL_CONFIGURATIONS[design.hull.configuration]?.streamlined ?? "partial",
-    armed: (design.weapons ?? []).length > 0,
-    mounts: (design.weapons ?? []).reduce((t, w) => t + ((w.kind === "turret" && !("weapons" in w && w.weapons?.length)) || w.kind === "pointDefence" ? 0 : "quantity" in w && w.quantity ? w.quantity : 1), 0),
+    // Screens (meson, nuclear damper) are no weapon: combat/ships.ts mountsOf leaves them out too.
+    armed: (design.weapons ?? []).some((w) => w.kind !== "screen"),
+    mounts: (design.weapons ?? []).reduce((t, w) => t + ((w.kind === "turret" && !("weapons" in w && w.weapons?.length)) || w.kind === "pointDefence" || w.kind === "screen" ? 0 : "quantity" in w && w.quantity ? w.quantity : 1), 0),
     military: design.military === true,
     militaryCrew,
     // The marines or ship's troops the design carries (in barracks), as crew posts to hire at the Core Rulebook's Cr1,000
