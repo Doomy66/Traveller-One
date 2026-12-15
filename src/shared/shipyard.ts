@@ -36,7 +36,7 @@ import { addDays, loanParked, type GameState } from "./game";
 import type { World } from "./universe";
 import { mortgageState, MORTGAGE_DAYS, PAYMENT_SHARE, SHARE_CR } from "./mortgage";
 import { crewPooledShares } from "./funds";
-import { FAULT_TEXT, PERIOD_DAYS, overhauling, type Fault, type FaultKind } from "./upkeep";
+import { FAULT_TEXT, PERIOD_DAYS, overhauling, replacePrice, yardRepairQuote, type Fault, type FaultKind } from "./upkeep";
 import { periodOf, cargoTons } from "./trade/market";
 import { shipName } from "./traffic";
 import { shipyardLacking } from "./ports";
@@ -243,20 +243,31 @@ export function designText(l: Listing): string {
  * in it (what is left of it, plus their worth), and the new ship's mortgage
  * is lent on its price less the shares. Counted once, never twice.
  */
-export function tradeIn(g: GameState): { value: number; owed: number; net: number; shares: number; sharesCr: number } {
+/**
+ * What a yard takes off a damaged ship's trade-in: its own charge to put her right (yardRepairQuote) and to replace
+ * whatever is destroyed (replacePrice). The year-long naval run (15 December 2026): a ship with her jump drive
+ * destroyed and 29 hull points lost fetched the full 75% of her worth.
+ */
+export function damageOff(g: GameState): number {
+  const destroyed = (g.ship.faults ?? []).filter((f) => f.destroyed).reduce((t, f) => t + replacePrice(f), 0);
+  return yardRepairQuote(g).cost + destroyed;
+}
+
+export function tradeIn(g: GameState): { value: number; owed: number; net: number; shares: number; sharesCr: number; repairs: number } {
+  const repairs = damageOff(g);
   // The mortgage on a laid-up ship (fleet.ts): the one flown owes nothing, and the shares stay with the loan.
   if (loanParked(g.ship)) {
-    const value = Math.round(((g.ship.price ?? Math.round(SHIP.cost * 1_000_000)) + (g.ship.refitValue ?? 0)) * 0.75);
-    return { value, owed: 0, net: value, shares: 0, sharesCr: 0 };
+    const value = Math.max(0, Math.round(((g.ship.price ?? Math.round(SHIP.cost * 1_000_000)) + (g.ship.refitValue ?? 0)) * 0.75) - repairs);
+    return { value, owed: 0, net: value, shares: 0, sharesCr: 0, repairs };
   }
   const m = mortgageState(g);
-  const value = Math.round((m.price + (g.ship.refitValue ?? 0)) * 0.75);
+  const value = Math.max(0, Math.round((m.price + (g.ship.refitValue ?? 0)) * 0.75) - repairs);
   // Only the crew's pooled shares go on to the new ship (out of this one, so the bank is owed them back);
   // the additional shares set in Settings stay with this ship and go with it.
   const crew = crewPooledShares(g);
   const carried = m.paidOff ? 0 : Math.min(m.sharesCr, crew * SHARE_CR);
   const owed = m.principalLeft + m.fees + carried;
-  return { value, owed, net: value - owed, shares: carried ? crew : 0, sharesCr: carried };
+  return { value, owed, net: value - owed, shares: carried ? crew : 0, sharesCr: carried, repairs };
 }
 
 /**

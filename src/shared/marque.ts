@@ -260,7 +260,7 @@ export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null 
 
 /** Why a prize can't be taken now, or null. */
 export function prizeBar(_g: GameState, crew: readonly CrewMember[], offer?: PrizeOffer): string | null {
-  if (offer?.noJump) return "She has no jump drive, so she can't be sailed to a prize court";
+  if (offer?.noJump) return "She can't jump (no jump drive, or hers destroyed), so she can't be sailed to a prize court";
   if (!prizeCrewFrom(crew)) return "Too few crew aboard to spare a prize crew of two";
   return null;
 }

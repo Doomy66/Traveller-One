@@ -17,7 +17,7 @@ import { dayOf, parsecs, type Universe, type World } from "./universe";
 import { SHIP } from "./ship";
 import { starportOf } from "./starport";
 import { DAYS_A_JUMP } from "./fleet";
-import { LIFE_SUPPORT, PERIOD_DAYS, repairsAt, sparesFree } from "./upkeep";
+import { hasShipyard, LIFE_SUPPORT, PERIOD_DAYS, repairsAt, sparesFree } from "./upkeep";
 import { fuelPlanFor } from "./route";
 import type { Location } from "./travel";
 
@@ -65,7 +65,12 @@ export function strandedWhy(g: GameState, here: World): string | null {
   if (l.mode === "docked" || (l.mode === "landed" && !l.site)) return null;
   if (SHIP.thrust === 0) return "The manoeuvre drive is out (Thrust 0)";
   const port = starportOf(here.uwp, here.seed).cls;
-  if ((g.ship.faults ?? []).some((f) => f.kind === "jdrive") && sparesFree(g) <= 0 && repairsAt(port) !== "full")
+  // Spares mend a damaged drive, never a destroyed one: only a shipyard replaces that (year-long naval run, 15 December
+  // 2026: 0.2 t of spares aboard hid the SOS from a ship with her jump drive destroyed).
+  const jd = (g.ship.faults ?? []).filter((f) => f.kind === "jdrive");
+  if (jd.some((f) => f.destroyed) && !hasShipyard(port))
+    return "The jump drive is destroyed, and no shipyard in this system can replace it";
+  if (jd.length && sparesFree(g) <= 0 && repairsAt(port) !== "full")
     return "The jump drive is damaged, with no spare parts aboard and no starport in this system able to repair it";
   if (g.ship.fuel < 0.1 * SHIP.tons && !fuelPlanFor(g).canRefuel(here)) return "Too little fuel to jump, and nowhere in this system to get more";
   return null;

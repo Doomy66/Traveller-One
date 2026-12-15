@@ -142,6 +142,9 @@ counter-espionage.
 - **Agreed**: rolled when the mission is offered (1D): 1-2 **a wreck**, her crew lost; 3-5 **a crippled ship**
   with her crew alive; 6 a crippled ship, her crew **in the low berths**. On a patron's 66 (a trap), the find is
   pirate bait instead (CRB p156), as distress calls can be now.
+- **A wreck is a wreck** (the user's, 15 December 2026): she never flies again; salvage only. A crippled ship whose
+  crew died before we got there is still a crippled ship: repaired where she lies and crewed home for the owners'
+  award, or salvaged instead, one or the other.
 - **Wreckage**: salvageable or not, by the Salvage table (CRB p156: 2D, DM-0 to -6 for the damage; 8+ rolls D3
   times), as the game already does.
 - **A crippled ship**:

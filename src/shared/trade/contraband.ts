@@ -64,7 +64,7 @@ import { spanD, hoursText } from "../rules";
 import { readCrew, handFor, type CrewMember } from "../crew";
 import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
-import { stored as storedLaw, isOffence, warningFrom, advisoryDM, authorityOf, extraditionAt, honoursLetters, lawNow, piracySeverity, portLawOf, portSecurityOf, raisedAdvisory, unproven, warningOf, withLaw, worstOnRecord, type Authority } from "../law";
+import { stored as storedLaw, isOffence, warningFrom, advisoryDM, authorityOf, extraditionAt, honoursLetters, lawNow, piracySeverity, portLawOf, portSecurityOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority } from "../law";
 export { violenceOf } from "../law";
 import { atCorsairBase } from "../corsair";
 import { safeConductAt } from "../missions";
@@ -461,11 +461,11 @@ export function piracyCourt(g: GameState, law: { at: string; where: string; leve
 
 /**
  * Arrested on a Warning (or an extradition request carrying one): the case for the attack it names, before `bench`'s
- * court. The record of `auth`, whose Warning it is, sets the crime (law.ts worstOnRecord) and whether it is proven
+ * court. The attack it names, on the record of `auth`, sets the crime (law.ts attackViolence) and whether it is proven
  * (unproven); its letter of marque, if it covered the attack, counts where the courts honour letters.
  */
 function warningCourt(g: GameState, bench: Parameters<typeof piracyCourt>[1], auth: Authority, warned: NonNullable<ReturnType<typeof warningOf>>, how: string): Court {
-  return { ...piracyCourt(g, bench, `piracy: ${warned.why}`, worstOnRecord(g, auth), how, !unproven(g, auth, warned.id ?? warned.why), !!warned.marque && honoursLetters(auth.id)), tried: warned.id ?? warned.why };
+  return { ...piracyCourt(g, bench, `piracy: ${warned.why}`, attackViolence(g, auth, warned.id ?? warned.why), how, !unproven(g, auth, warned.id ?? warned.why), !!warned.marque && honoursLetters(auth.id)), tried: warned.id ?? warned.why };
 }
 
 /** Caught: the contraband seized, and the case waiting on the captain. */

@@ -20,6 +20,9 @@ import { missionText, crimeOf, lateDelivery, reportsAt, type Patron } from "../s
 import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, missionComplete, reportHere, reportLate, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
 import { letterCoversStop, powerName, prizeCrewFrom } from "../shared/marque";
+
+/** The government an official speaks for: a power by name, a non-aligned world's own ("@hex") by the world's (playtest: "an official of @1511"). */
+const officialName = (id: string, world: string) => (id.startsWith("@") ? `the government of ${world}` : powerName(id));
 import type { CrewMember } from "../shared/crew";
 import { basesAt, BASE_MARK, type Station } from "../shared/bases";
 import type { World } from "../shared/universe";
@@ -104,7 +107,7 @@ export function missionViews(c: MissionContext) {
     const w = c.world?.(p.at), base = w ? basesAt(w).find((b) => b.kind === p.station) : undefined;
     return `the ${p.where} ${base?.title ?? (p.station === "naval" ? "Naval Base" : "Scout Base")}`;
   };
-  const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p.station)}</b><span class="m">${esc(p.title)}${p.mission.official ? `, an official of ${esc(powerName(p.mission.official))}` : ""}${p.regular ? ", a regular" : ""}; met at ${esc(metAt(p))} on ${p.met}</span>`;
+  const head = (p: Patron) => `<b>${esc(p.who)}${baseMark(p.station)}</b><span class="m">${esc(p.title)}${p.mission.official ? `, an official of ${esc(officialName(p.mission.official, p.where))}` : ""}${p.regular ? ", a regular" : ""}; met at ${esc(metAt(p))} on ${p.met}</span>`;
   /** What its crime means, for the mark's hover and the right panel. */
   const crimeText = (p: Patron) => {
     const m = p.mission, k = crimeOf(m);
@@ -113,7 +116,7 @@ export function missionViews(c: MissionContext) {
       : `A crime: ${k}. An attack on a lawful ship is reported if she gets word out, survives to tell it or other ships see it.`;
     const covered = k === "piracy" ? coveredStops(p) : [];
     const letter = covered.length ? ` Our letter covers her at ${covered.join(" and ")}: no crime there, with the transponder on, and she can be taken as a prize.` : "";
-    return `${what}${letter}${m.pardon && m.official ? ` ${cap(powerName(m.official))} offers a pardon for it on success.` : ""}`;
+    return `${what}${letter}${m.pardon && m.official ? ` ${cap(officialName(m.official, p.where))} offers a pardon for it on success.` : ""}`;
   };
   /** Whether our letter of marque covers the target at a stop (marque.ts letterCoversStop): null with no letter. */
   const covers = (s: { at: string; arrive: number }) => { const w = c.world?.(s.at); return w ? letterCoversStop(g, w, missionWhen(g, s.arrive).date) : null; };
@@ -146,7 +149,7 @@ export function missionViews(c: MissionContext) {
   /** Her owners' salvage award for what the patron didn't ask for (missionplay.ts salvageAward). */
   const salvageNote = (p: Patron) => {
     const r = p.mission.rescue;
-    if (!r || p.done || r.find === "bait" || r.stripped || r.found?.dead) return "";
+    if (!r || p.done || r.find === "bait" || r.stripped || r.salvaged || (r.found && r.find === "wreck")) return "";
     const pc = `${Math.round(SALVAGE_SHARE * 100)}%`, worth = cargoWorth(r.ship.cargo);
     const parts = [r.want !== "vessel" ? `${pc} of her value if she's brought in (${cr(r.ship.value * SALVAGE_SHARE)})` : "",
       r.want !== "cargo" && worth && !r.stripped ? `${pc} of her cargo's worth if it comes back (${cr(worth * SALVAGE_SHARE)})` : ""].filter(Boolean);
@@ -214,7 +217,7 @@ export function missionViews(c: MissionContext) {
     // A wreck: salvaged once, alongside her (missionplay.ts salvageHer; the user's, 12 December 2026).
     const wreck = wreckOf(p.id, r, p.at);
     if (wreck && !r.salvaged) btns.push(`<button type="button" class="small" data-salvageher="${esc(p.id)}" ${off ? "disabled " : ""}title="${esc(off ?? `She is ${wreck.hurt}`)}">Salvage her</button>`);
-    if (!r.crewed && !f.dead && !r.stripped && r.find !== "bait") {
+    if (!r.crewed && !r.salvaged && !r.stripped && r.find !== "bait" && r.find !== "wreck") {
       const why = off ?? fitToMove(r, p.at) ?? (prizeCrewFrom(c.crew) ? null : "Too few crew aboard to spare a prize crew of two");
       btns.push(`<button type="button" class="small" data-crewher="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Put a prize crew aboard</button>`);
     }
@@ -223,10 +226,11 @@ export function missionViews(c: MissionContext) {
     if (off && btns.length) out.push(`<p class="m">${esc(off)}.${off.startsWith(TOO_FAR) ? ` <button type="button" class="small" data-herintercept="${esc(p.id)}">Intercept her</button>` : ""}</p>`);
     if (r.crewOff !== undefined) out.push(`<p class="m">${r.crewOff} of her crew taken aboard.</p>`);
     // Crippled past moving (missionplay.ts neverMoved): once her crew are all off she is abandoned, a derelict to salvage.
-    const stuck = !f.dead && !r.stripped && r.find !== "bait" ? neverMoved(r, p.at) : null;
-    if (stuck && !wreck) out.push(`<p class="m">She can never be moved (${esc(stuck)}): take all her crew off and she is abandoned, a derelict to salvage.</p>`);
+    const stuck = !r.stripped && !r.salvaged && r.find !== "bait" && r.find !== "wreck" ? neverMoved(r, p.at) : null;
+    if (stuck && f.dead) out.push(`<p class="m">She can never be moved (${esc(stuck)}): a derelict to salvage.</p>`);
+    else if (stuck && !wreck) out.push(`<p class="m">She can never be moved (${esc(stuck)}): take all her crew off and she is abandoned, a derelict to salvage.</p>`);
     // A dead wreck: nobody to take off. Say so, and what's still to be had (the user's, 4 December 2026).
-    if (f.dead && !r.crewed) out.push(`<p class="m">Nobody to take off: her crew are lost. ${p.mission.goals?.some((x) => x.id === "found") ? `Report her position to ${esc(p.who)} at ${esc(p.where)} for the finding.` : ""}</p>`);
+    if (f.dead && !r.crewed) out.push(`<p class="m">Nobody to take off: her crew are lost.${stuck || r.salvaged || r.find === "wreck" ? "" : " A prize crew can bring her in once she can move; or salvage her."} ${p.mission.goals?.some((x) => x.id === "found") ? `Report her position to ${esc(p.who)} at ${esc(p.where)} for the finding.` : ""}</p>`);
     if (r.crewed) out.push(`<p class="m">${esc(r.crewed.join(" and "))} aboard her, bringing her in to ${esc(p.where)}.</p>`);
     return out.join("");
   };

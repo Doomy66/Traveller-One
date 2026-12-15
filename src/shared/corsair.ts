@@ -86,12 +86,14 @@ type Scan = { seed: string; ok: boolean; deep?: boolean };
  * or not it was the last body scanned at all: a close rescan of a world first scanned roughly can settle it (playtest:
  * Zamine never got the line, Nosea did). `had`: the scans before it, those under way included.
  */
-export function scanAdds(bodies: readonly Body[], had: readonly Scan[], mine: Scan, base: Body | null, rumoured: boolean): { done: number; total: number; finished: boolean; ruledOut: boolean } {
+export function scanAdds(bodies: readonly Body[], had: readonly Scan[], mine: Scan, base: Body | null, rumoured: boolean): { done: number; scanned: number; total: number; finished: boolean; ruledOut: boolean } {
   const scannable = bodies.filter((b) => b.uwp && b.seed);
   const got = (list: readonly Scan[]) => (b: Body) => list.some((x) => x.seed === b.seed && scannedClosely(b, x));
   const covered = (list: readonly Scan[]) => scannable.every(got(list)), after = [...had, mine];
   return {
-    done: scannable.filter(got(after)).length, total: scannable.length,
+    // Scanned at all (any scan that worked), beside those done closely enough (the user's pick 4b, 15 December 2026:
+    // "0 of 6 bodies scanned" after a scan that worked read as a failure).
+    done: scannable.filter(got(after)).length, scanned: scannable.filter((b) => after.some((x) => x.seed === b.seed && x.ok)).length, total: scannable.length,
     finished: mine.ok && scannable.length > 0 && !covered(had) && covered(after),
     ruledOut: rumoured && !base && !searchedAll(bodies, had, base) && searchedAll(bodies, after, base),
   };

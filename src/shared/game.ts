@@ -1131,6 +1131,12 @@ export function now(g: GameState): GameState {
  */
 export const logDate = (g: GameState): string => now(g).date;
 
+/**
+ * A finished task's log line, dated the day it finished: the line is written when the task is ordered, so a two-week
+ * overhaul or refit read as done the day it began (year-long runs, 15 December 2026).
+ */
+const doneOn = (line: string, date: string) => line.replace(/^\d{3}-\d{4} /, `${date} `);
+
 /** The log with `lines` added, dated `date`, the first given on top. */
 export function loggedOn(g: GameState, date: string, ...lines: string[]): string[] {
   return [...lines.map((l) => `${date} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP);
@@ -1279,7 +1285,7 @@ export function setOff(g: GameState, trip0: Trip): GameState {
   // December 2026: they were logged and lost).
   const pa = prospectAfter(ship, b.tasks.filter((k) => k.prospect?.kind === "scan"), moved.date, g.at, SHIP.hullPoints);
   return { ...moved, ship: { ...ship, ...(pa?.ship ?? {}), ...(plot ? { plot } : {}), ...scansAfter(ship, b.tasks, moved.date), trip,
-    log: inDateOrder([...(pa?.log ?? []), ...(g.ship.log ?? [])], b.tasks.filter((k) => k.log).map((k) => k.log!)) } };
+    log: inDateOrder([...(pa?.log ?? []), ...(g.ship.log ?? [])], b.tasks.filter((k) => k.log).map((k) => doneOn(k.log!, moved.date))) } };
 }
 
 /**
@@ -1387,7 +1393,7 @@ function settle(g: GameState): GameState | null {
       spares: Math.max(0, Math.round((g.ship.spares + sum((k) => k.spares)) * 10) / 10),
       condition: Math.min(1, g.ship.condition + sum((k) => k.condition)),
       faults: (g.ship.faults ?? []).filter((f) => !fixed.has(f.id)),
-      log: inDateOrder([...found.map((l) => `${at.date} ${l}`).reverse(), ...(g.ship.log ?? [])], done.filter((k) => k.log).map((k) => k.log!)),
+      log: inDateOrder([...found.map((l) => `${at.date} ${l}`).reverse(), ...(g.ship.log ?? [])], done.filter((k) => k.log).map((k) => doneOn(k.log!, at.date))),
       ...(court ? { court } : {}),
       ...(seize.length ? { hold: seized(g.ship.hold, seize) } : {}),
       ...(plot ? { plot } : {}),

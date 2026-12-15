@@ -1712,7 +1712,9 @@ function damage(s: CombatState, side: Side, dmg: number, severity: number, calle
   if (severity) critical(s, side, severity, called);
   for (let t = tenthsBefore; t < tenthsAfter && sh.hull > 0; t++) critical(s, side, 1, null);
   if (sh.hull <= 0) {
-    say(s, side, `${side === "player" ? "Our" : "Their"} hull is gone: the ship is a wreck.`, undefined, "end");
+    // Once: a critical's own damage, nested here, can reach this again (year-long runs, 15 December 2026: logged twice).
+    const gone = `${side === "player" ? "Our" : "Their"} hull is gone: the ship is a wreck.`;
+    if (!s.log.some((l) => l.round === s.round && l.side === side && l.foe === s.focus && l.text === gone)) say(s, side, gone, undefined, "end");
     s.outcome = side === "player" ? "destroyed" : "pirates destroyed";
     if (side === "pirate" && s.boarding?.by === "player") fightInTheDark(s);
   }
@@ -1876,7 +1878,11 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
   }
   say(s, side, `Critical hit! ${who} ${LOCATION_NAME[loc].toLowerCase()}, Severity ${sev}: ${text}.`, undefined, "crit");
   if (loc === "crew" || loc === "bridge") knockOut(s, side);
-  if (s.outcome === (side === "player" ? "destroyed" : "pirates destroyed")) say(s, side, `${who} ship breaks up.`, undefined, "end");
+  // Once: a critical hit's own hull damage can set off more critical hits, each ending here (the year-long legal run,
+  // 15 December 2026: "breaks up" logged twice for one ship).
+  const broke = `${who} ship breaks up.`;
+  if (s.outcome === (side === "player" ? "destroyed" : "pirates destroyed")
+    && !s.log.some((l) => l.round === s.round && l.side === side && l.foe === s.focus && l.text === broke)) say(s, side, broke, undefined, "end");
 }
 
 // ---- Actions ----------------------------------------------------------------------
@@ -2655,7 +2661,9 @@ function checkEnd(s: CombatState): void {
 
 /** The pirates break off: they run from here on (combat/pirates.ts decides). */
 export function breakOff(s: CombatState, why: string): void {
-  if (s.fleeing) return;
+  // Not at Thrust 0: she can't run, so she fights on, or drifts once her guns are gone too (checkEnd). The year-long
+  // legal run: "They break off with their drive damaged" for a ship that couldn't move.
+  if (s.fleeing || thrustNow(s, "pirate") === 0) return;
   s.fleeing = true;
   if (s.docked) { strandBoarders(s, "carried off aboard her: killed or captured"); s.docked = false; s.boarding = null; }
   say(s, "pirate", `They break off ${why}.`);

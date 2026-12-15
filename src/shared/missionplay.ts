@@ -78,8 +78,14 @@ const withPatron = (g: GameState, id: string, f: (p: Patron) => Patron): GameSta
   ({ ...g, ship: { ...g.ship, patrons: (g.ship.patrons ?? []).map((p) => (p.id === id ? f(p) : p)) } });
 const tick = (p: Patron, goal: string, date: string): Patron =>
   ({ ...p, mission: { ...p.mission, goals: (p.mission.goals ?? []).map((x) => (x.id === goal && !x.done ? { ...x, done: date } : x)) } });
-const count = (p: Patron, goal: string, n: number): Patron =>
-  ({ ...p, mission: { ...p.mission, goals: (p.mission.goals ?? []).map((x) => (x.id === goal ? { ...x, have: Math.min(x.need ?? Infinity, (x.have ?? 0) + n) } : x)) } });
+// Dated the day the count is reached, as tick dates a goal: inTime judges a goal by that, and an undated one by the day
+// it is reported (the naval rerun, 15 December 2026: two pirate ships sunk in time went unpaid, reported late).
+const count = (p: Patron, goal: string, n: number, date: string): Patron =>
+  ({ ...p, mission: { ...p.mission, goals: (p.mission.goals ?? []).map((x) => {
+    if (x.id !== goal) return x;
+    const have = Math.min(x.need ?? Infinity, (x.have ?? 0) + n);
+    return { ...x, have, ...(!x.done && x.need && have >= x.need ? { done: date } : {}) };
+  }) } });
 
 /** Missions running: taken, not yet reported. */
 export const running = (g: GameState): Patron[] => (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && !!p.mission.goals);
@@ -125,7 +131,8 @@ export function rescuePlea(g: GameState, id: string): string | null {
 }
 
 /** The power whose name a patron's pardon is in. */
-const authOf = (id: string): Authority => ({ id, name: POWERS.find(([p]) => p === id)?.[1] ?? id });
+// A non-aligned world answers for itself (law.ts authorityOf, "@hex"): named by the world, never the raw id.
+const authOf = (id: string, world?: string): Authority => ({ id, name: POWERS.find(([p]) => p === id)?.[1] ?? (id.startsWith("@") && world ? world : id) });
 
 // ---- Search and rescue: the area --------------------------------------------------------
 
@@ -208,7 +215,9 @@ export function startSweep(g: GameState, crew: readonly CrewMember[], id: string
     const fromH = dayOf(p.taken ?? r.lost) * 24, dead = r.find === "wreck" || (r.find === "crippled" && h > fromH + r.life * 24);
     found.dead = dead;
     r.found = found;
-    if (!dead && r.find !== "bait") r.faults = faultsOf(id);
+    // Her damage: a crippled ship's, her crew alive or not (a crippled ship whose crew died waiting can still be repaired
+    // and crewed home). A wreck is a wreck: she never flies again (the user's, 15 December 2026).
+    if (r.find !== "bait" && r.find !== "wreck") r.faults = faultsOf(id);
     const s = r.ship;
     if (found.by === "rival") {
       // The rival found her first: she starts stripping her, and we have 1D hours to get there.
@@ -407,7 +416,8 @@ export function neverMoved(r: Rescue, homeAt: string): string | null {
 export function wreckOf(id: string, r: Rescue, homeAt: string): { dm: number; hurt: string } | null {
   if (!r.found || r.find === "bait") return null;
   if (herWreck(r)) {
-    if (herGone(r)) return null;
+    // Crewed and on her way in, she is no wreck to strip.
+    if (herGone(r) || r.crewed) return null;
     const h = damaged(`${id}|wreck`, r.stripped ? 1 : 0);
     return { dm: h.dm, hurt: h.text };
   }
@@ -450,7 +460,7 @@ export function takeHerCargo(g: GameState, id: string): GameState {
 /** Put a prize crew of two aboard her and bring her home (as a prize is sailed: marque.ts). Returns the crew. */
 export function crewHer(g: GameState, crew: readonly CrewMember[], id: string, party: readonly CrewMember[]): { g: GameState; crew: CrewMember[] } {
   const p = (g.ship.patrons ?? []).find((x) => x.id === id), r = p?.mission.rescue;
-  if (!p || !r || !r.found || r.crewed || fitToMove(r, p.at)) return { g, crew: [...crew] };
+  if (!p || !r || !r.found || r.crewed || r.find === "wreck" || r.salvaged || r.stripped || fitToMove(r, p.at)) return { g, crew: [...crew] };
   const names = party.map((m) => m.name);
   const g2 = withPatron(g, id, (x) => ({ ...x, mission: { ...x.mission, rescue: { ...r, crewed: names } } }));
   const line = `${names.join(" and ")} went aboard the ${r.ship.name} to bring her in to ${p.station ? `the ${p.station} base at ` : ""}${p.where}. She keeps company with us.`;
@@ -560,7 +570,7 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
   if (anti && (c.foe === "pirates" || (job === anti && beaten))) {
     const down = [...(c.fallen ?? []).map((f) => asDisabled(f.outcome)), o].filter((x) => x === "pirates destroyed" || x === "pirates disabled").length;
     if (down) {
-      g = withPatron(g, anti.id, (p) => count(p, "ships", down));
+      g = withPatron(g, anti.id, (p) => count(p, "ships", down, g.date));
       lines.push(`${down} pirate ship${down === 1 ? "" : "s"} dealt with for ${anti.who}.`);
     }
     const want = anti.mission.anti!.captives - captivesOf(g, anti.id);
@@ -639,7 +649,9 @@ function deliveredNow(g: GameState, p: Patron, here: boolean): Patron {
     if (here && r.crewed) q = tick(q, "vessel", g.date);
     // Past saving, on a job for the ship herself (a wreck can't be crewed): her logs and position are worth a tenth of
     // the award, paid as her finding is (the user's pick 20.2c, 15 December 2026: the award could never be earned).
-    if (!r.crewed && r.want === "vessel" && r.found?.dead && r.find !== "bait") q = { ...q, mission: { ...q.mission, goals: (q.mission.goals ?? []).map((x) =>
+    // Only once she can't be brought in: a wreck, stripped, salvaged, or never to move (a crippled ship whose crew died
+    // can still be crewed home).
+    if (!r.crewed && r.want === "vessel" && r.found?.dead && r.find !== "bait" && (r.find === "wreck" || r.stripped || r.salvaged || !!neverMoved(r, p.at))) q = { ...q, mission: { ...q.mission, goals: (q.mission.goals ?? []).map((x) =>
       x.id === "vessel" && !x.done ? { ...x, pay: Math.round(x.pay * PAST_SAVING_SHARE / 100) * 100, text: `her logs and position: the ${r.ship.name} was past saving`, done: r.found!.date } : x) } };
   }
   if (m.target) {
@@ -653,7 +665,7 @@ function deliveredNow(g: GameState, p: Patron, here: boolean): Patron {
     const found = (g.ship.corsairs ?? []).find((c) => c.at === m.anti!.base);
     if (found) q = tick(q, "base", found.date);
     const held = here ? captivesOf(g, p.id) : 0;
-    if (held) q = count(q, "captives", held);
+    if (held) q = count(q, "captives", held, g.date);
   }
   return q;
 }
@@ -840,13 +852,19 @@ export function reportMission(g: GameState, id: string, worldOf?: (at: string) =
     const r = m.rescue!;
     lines.push(`Her owners pay a salvage award: ${[award.ship ? `Cr${award.ship.toLocaleString()} for the ${r.ship.name} brought in` : "", award.cargo ? `Cr${award.cargo.toLocaleString()} for her cargo` : ""].filter(Boolean).join(", and ")}.`);
   }
+  // Those aboard for it leave with the report, said so (the year-long legal run, 15 December 2026: two rescued crews
+  // left the ship without a word): a lost ship's crew go ashore, captives are handed over.
+  const ashore = rescuedOf(g, id), held = captivesOf(g, id);
+  const at = worldOf?.(g.at)?.name;
+  if (ashore) lines.push(`${m.rescue ? `The ${m.rescue.ship.name}'s` : "The"} ${ashore === 1 ? "survivor goes" : `${ashore} survivors go`} ashore${at ? ` at ${at}` : ""}.`);
+  if (held) lines.push(`${held === 1 ? "The captive is" : `The ${held} captives are`} handed over to ${p.who}'s people.`);
   let next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + earned + award.ship + award.cargo, books: booked(g.ship, "missions", earned + award.ship + award.cargo),
     hold: g.ship.hold.filter((l) => !(l.kind === "goods" && l.mission === id)),
     passengers: (g.ship.passengers ?? []).filter((x) => x.mission !== id),
     patrons: (g.ship.patrons ?? []).map((x) => (x.id === id ? { ...p, done, paid: earned, until: addDays(g.date, 28) } : x)) } };
   // A pardon for any success (the user's), from the power whose official made the offer.
   if (m.pardon && m.official && how !== "none" && !m.trap && !late) {
-    const r = pardon(next, authOf(m.official), id, p.who);
+    const r = pardon(next, authOf(m.official, p.where), id, p.who);
     next = withPatron(r.g, id, (x) => ({ ...x, pardoned: true }));
     lines.push(...r.lines);
   }
@@ -866,7 +884,7 @@ export function reportMission(g: GameState, id: string, worldOf?: (at: string) =
   // Laid already if it fell due with nothing done (lateNavyTick).
   if (how === "none" && !late && (p.station === "naval" || p.roll === 53) && m.official && !p.lateBarred) {
     next = { ...next, ship: { ...next.ship, barPending: [...(next.ship.barPending ?? []), { auth: m.official, at: g.at }] } };
-    lines.push(`The Navy won't forget it: the naval bases of ${authOf(m.official).name} will be closed to us for ${BAR_DAYS} days once we leave.`);
+    lines.push(`The Navy won't forget it: the naval bases of ${authOf(m.official, p.where).name} will be closed to us for ${BAR_DAYS} days once we leave.`);
   }
   return { g: withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, ...lines) } }, lines.map((l) => `Mission: ${l}`)), lines, back };
 }
@@ -894,7 +912,7 @@ export function lateNavyTick(g: GameState): { g: GameState; lines: string[] } | 
     if (p.lateBarred) { lines.push(`${p.who}'s job (${m.text}) is over: it fell due on ${p.due}.`); continue; }
     const until = addDays(g.date, m.goals ? BAR_DAYS : NAVY_BAR_DAYS);
     navyBar = { ...(navyBar ?? {}), [auth]: until };
-    lines.push(`${p.who}'s job (${m.text}) fell due on ${p.due}${m.goals ? " with nothing done" : ""}, and is over: the Navy won't forget it. The naval bases of ${authOf(auth).name} are closed to us until ${until}.`);
+    lines.push(`${p.who}'s job (${m.text}) fell due on ${p.due}${m.goals ? " with nothing done" : ""}, and is over: the Navy won't forget it. The naval bases of ${authOf(auth, p.where).name} are closed to us until ${until}.`);
     if (m.goals && regularOf(regulars, p)) { regulars = dropRegular(regulars, p); lines.push(`${p.who} won't be calling on us again.`); }
   }
   if (!closed.size) return null;

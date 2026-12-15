@@ -395,7 +395,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     lines.push(`The attack is known (${how}), and our transponder named us: a Warning on ${their} watch lists, ${till}. Its ports will try to arrest us; its patrols will try to stop us.`);
     // The world's own government answers it too (Companion p144): its reach past this authority's space.
     const wr = worldResponse(g, a, law);
-    if (wr.wanted) law.wanted = wr.wanted;
+    if (wr.wanted) law.wanted = mergedWanted(law.wanted, wr.wanted, g.date);
     if (wr.line) lines.push(wr.line);
   } else {
     const months = d6(r), until = addDays(g.date, months * MONTH);
@@ -456,14 +456,22 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
 export const violenceOf = (circumstance: number) => (circumstance >= 4 ? 4 : circumstance >= 0 ? 3 : circumstance >= -2 ? 1 : 0);
 
 /**
- * The worst attack on an authority's record, as violenceOf: the court hears the whole record, named or described,
- * not only the attack it tries (the user's, 15 December 2026, bug 3.4a). Records from before then carry no
- * Circumstance DM: a named one takes the Warning's.
+ * The Circumstance DM of one attack on an authority's record (`key`: its id, or its words for one from before ids):
+ * its own, or the Warning's for a record that carries none. Undefined if it isn't there.
  */
-export function worstOnRecord(g: GameState, auth: Authority | string): number {
-  const law = lawNow(g, auth);
-  const dms = (law.offences ?? []).map((o) => o.circumstance ?? (o.named ? law.warning?.violence : undefined)).filter((n): n is number => n !== undefined);
-  return dms.length ? violenceOf(Math.max(...dms)) : 0;
+export function circumstanceOf(g: GameState, auth: Authority | string, key: string | undefined): number | undefined {
+  const law = lawNow(g, auth), o = key ? (law.offences ?? []).find((x) => isOffence(x, key)) : undefined;
+  return o?.circumstance ?? (o || (key && (law.warning?.id === key || law.warning?.why === key)) ? law.warning?.violence : undefined);
+}
+
+/**
+ * How violent the attack a court tries was, as violenceOf: only that one, since the sentence settles only that one
+ * (the user's, 15 December 2026, year-long pirate run; it was the worst on the record, bug 3.4a, so one mass murder
+ * made every later case "Appalling").
+ */
+export function attackViolence(g: GameState, auth: Authority | string, key: string | undefined): number {
+  const dm = circumstanceOf(g, auth, key);
+  return dm === undefined ? 0 : violenceOf(dm);
 }
 
 /**
@@ -505,6 +513,20 @@ function governmentResponse(r: () => number, level: number, violence: number): {
   const more = total <= 12 ? "" : total >= 19 ? `, a special task force of ${agents} agents` : `, ${agents} agent${agents === 1 ? "" : "s"} sent after us`;
   return { text: `a bounty of Cr${bounty.toLocaleString()} on the crew${more}, and an extradition request to the worlds within ${parsecs} parsecs (${sum})`,
     wanted: { parsecs, bounty, ...(agents ? { agents } : {}), ...(total >= 19 ? { taskForce: true } : {}) } };
+}
+
+/**
+ * A new extradition request beside one still standing (the year-long pirate run, 15 December 2026: a later, smaller
+ * request wiped a Cr45,000 bounty and its agents). Neither is withdrawn: the further-reaching request's world, the
+ * bigger bounty, the more agents, a task force if either sent one, and the later date.
+ */
+export function mergedWanted(old: Law["wanted"], next: NonNullable<Law["wanted"]>, today: string): NonNullable<Law["wanted"]> {
+  if (!old || dayOf(old.until) < dayOf(today)) return next;
+  const base = old.parsecs > next.parsecs ? old : next;
+  const bounty = Math.max(old.bounty ?? 0, next.bounty ?? 0), agents = Math.max(old.agents ?? 0, next.agents ?? 0);
+  const { bounty: _b, agents: _a, taskForce: _t, ...rest } = base;
+  return { ...rest, until: later(old.until, next.until), ...(bounty ? { bounty } : {}), ...(agents ? { agents } : {}),
+    ...(old.taskForce || next.taskForce ? { taskForce: true } : {}) };
 }
 
 /**

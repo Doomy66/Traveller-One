@@ -80,6 +80,8 @@ export interface Mission {
   /** Where to: the world to deliver to, or to survey. */
   to: string;
   toName: string;
+  /** A dispatch's: the power whose naval base it goes to (its bar on us stops the job: cannotTake). */
+  toPower?: string;
   days: number;
   pay: number;
   tons?: number;
@@ -422,7 +424,7 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
   if (roll <= 2 && bases.length) {
     const routed = onRoute(d, here, route, (w) => w !== here && hasNavalBase(w));
     const to = routed?.w ?? pick(d, ours.length ? ours : bases), pc = Math.max(1, parsecs(here, to));
-    mission = { kind: "courier", text: "Carry a sealed dispatch", to: to.at, toName: to.name, days: jobFor(7 + pc * 7, routed?.jumps ?? twoJumps.get(to) ?? 1, 1), pay: Math.round((d.roll(2) * 5_000 + pc * 5_000) * 1.5 / 100) * 100 };
+    mission = { kind: "courier", text: "Carry a sealed dispatch", to: to.at, toName: to.name, toPower: authorityOf(to).id, days: jobFor(7 + pc * 7, routed?.jumps ?? twoJumps.get(to) ?? 1, 1), pay: Math.round((d.roll(2) * 5_000 + pc * 5_000) * 1.5 / 100) * 100 };
   } else if (roll === 3) {
     const dests = u.worlds.filter((w) => w !== here && parsecs(here, w) <= reach && canTrade(w));
     if (dests.length) {
@@ -506,10 +508,13 @@ export const surveyName = (m: Mission) => (m.body ? `${m.body}, in the ${m.toNam
 export function missionText(p: Patron): string {
   const m = p.mission;
   if (m.goals) return `${m.text}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.goals.map((x) => x.text).join("; ")}, within ${m.days} days, for up to Cr${m.pay.toLocaleString()}${m.pardon ? ", and a pardon" : ""}`;
-  const back = p.station ? `the ${p.station} base at ${p.where}` : p.where;
-  const what = m.kind === "survey" ? `a Detailed Scan of ${surveyName(m)}, reported back here at ${back}`
+  // A base's job reports at any base of its kind and power (reportPolity, 45be61f): the year-long naval run found the
+  // briefing still said "reported back here".
+  const pol = reportPolity(p);
+  const back = pol ? `at any ${p.station} base of ${authorityName(pol)}` : `here at ${p.station ? `the ${p.station} base at ${p.where}` : p.where}`;
+  const what = m.kind === "survey" ? `a Detailed Scan of ${surveyName(m)}, reported back ${back}`
     : m.kind === "courier" ? `to the naval base at ${m.toName}, unopened`
-    : m.kind === "hunt" ? `the one Naval Intelligence suspects in the ${m.toName} system: find it (a Detailed Scan finds a hidden base) and report it here at ${back}`
+    : m.kind === "hunt" ? `the one Naval Intelligence suspects in the ${m.toName} system: find it (a Detailed Scan finds a hidden base) and report it ${back}`
     : m.kind === "person" ? `a passenger to ${m.toName} (a stateroom)` : m.kind === "data" ? `a data package to ${m.toName}`
     : `${m.tons} t to ${m.toName}${m.kind === "secret" ? " (don't ask what: it would not pass a search)" : m.kind === "dangerous" ? " (hazardous: it may damage the ship)" : ""}`;
   return `${m.text}: ${what}, within ${m.days} days, for Cr${m.pay.toLocaleString()}`;
@@ -568,6 +573,12 @@ export function cannotTake(g: GameState, p: Patron, freeRooms: number): string |
   const m = p.mission;
   if (m.tons && cargoTons(g) + m.tons > SHIP.cargoCapacity) return `It needs ${m.tons} t of the hold`;
   if (m.kind === "person" && freeRooms < 1) return "It needs a free stateroom";
+  // A dispatch to a naval base that is closed to us could never be delivered (the naval rerun, 15 December 2026: two
+  // taken while barred failed and lengthened the bar).
+  const bar = m.kind === "courier" && m.toPower ? g.ship.navyBar?.[m.toPower] : undefined;
+  // Only while the bar outlasts the job: one lifting before the due date leaves time to deliver it.
+  if (bar && dayOf(bar) >= dayOf(g.date) + m.days) return `The naval base at ${m.toName} is closed to us until ${bar}, past the job's ${m.days} days`;
+  if (m.kind === "courier" && m.toPower && (g.ship.barPending ?? []).some((b) => b.auth === m.toPower)) return `The naval base at ${m.toName} will be closed to us`;
   return null;
 }
 
@@ -590,6 +601,16 @@ export function takeJob(g: GameState, id: string): GameState {
 }
 
 /** Turn the job down: the patron goes. */
+/**
+ * Offers left open lapse on a jump out (the user's pick 1a, 15 December 2026): once the ship has jumped they can't be
+ * done in time, so each goes as Decline would (declineJob). Taken jobs and finished ones stay; a trip within the
+ * system leaves them open.
+ */
+export function lapseOffers(g: GameState): GameState {
+  const list = g.ship.patrons ?? [], kept = list.filter((p) => p.taken || p.done);
+  return kept.length === list.length ? g : withPatrons(g, kept);
+}
+
 export function declineJob(g: GameState, id: string): GameState {
   const p = (g.ship.patrons ?? []).find((x) => x.id === id);
   if (!p || p.taken) return g;
