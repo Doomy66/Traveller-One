@@ -8,7 +8,7 @@ import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, unive
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY, hullAir, hullAirDMs } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
 import { charGenFiles } from "../shared/chargen-export";
-import { termsDue, termsOf, ageNow, ageingRolls, termPension, ownAnagathics, defaultPlan, tablesFor, serveTerm, termEnds, CAREER_CHOICES, LOSE_ORDERS, ANAGATHICS_CR, DOSES_A_TERM, DOSE_CR, AGEING_FROM, TERM_DAYS, type TermPlan, type AnagathicsPay } from "../shared/ageing";
+import { termsDue, termsOf, ageNow, ageingRolls, termPension, ownAnagathics, defaultPlan, tablesFor, serveTerm, termEnds, aimOptions, aimedPlan, skillLevel, CAREER_CHOICES, SKILL_CHOICES, LOSE_ORDERS, ANAGATHICS_CR, DOSES_A_TERM, DOSE_CR, AGEING_FROM, TERM_DAYS, type TermPlan, type AnagathicsPay } from "../shared/ageing";
 import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhaulNotice, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, replacePrice, replaceDays, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
 import { roundRing, clearOf, clearFrom, clearSpot, nearestBody, clearHere, shadowDepth, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, tripVelocity, pathTrip, pathState, escortState, shipPlace, heldInShadow, LOCAL_KM, ORBIT_KM, type Location, type Path, type Trip } from "../shared/travel";
@@ -94,9 +94,9 @@ import { hiddenBaseBody, BASE_EFFECT, atCorsairBase, scanAdds, scannedClosely, b
 import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, nexusBulkDM, NEXUS_BULK_TONS, type PortEffects } from "../shared/ports";
-import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, lapseOffers, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, corsairPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
+import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, lapseOffers, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, navalStanding, corsairPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
 import { missionViews, baseMark } from "./missionview";
-import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, missionsTick, lateNavyTick, springBait, springRival, running,
+import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, lateNavyTick, springBait, springRival, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn, regularDM, regularPay,
   missionWorlds, goalsOf, nobodyAboard, targetsArrived, salvageHer, BESIDE_KM, TOO_FAR, lostShipJob, rescuePlea, scuttleWanted, scuttleHer, reportOutlook, rivalOf, rivalWords, warnOffRival, RIVAL_COLOUR, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
 import { targetAt, hourNow, areaRel } from "../shared/missions";
@@ -3166,7 +3166,11 @@ function comms(): () => void {
       return `<p${spentThisMonth(g, r) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
         <span class="m">${esc(r.title)}: ${r.done} mission${r.done === 1 ? "" : "s"} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${r.done >= 3 ? `, the better paid of two jobs, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month.</span></p>`; }).join("")}` : "";
     return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
-      ${station === "naval" ? `<p class="m">Naval Intelligence finds work here for ships it trusts: couriers, quiet cargoes, reconnaissance.</p>` : station === "scout" ? `<p class="m">The news comes in through a scout base, and the Scout Service has survey contracts.</p>` : ""}
+      ${station === "naval" ? (() => {
+        // Our standing with this Navy (patrons.ts navalStanding): the DMs on its table, Effect and an officer aside.
+        const st = navalStanding(u, g, here, crew), total = st.reduce((t, x) => t + x.dm, 0);
+        return `<p class="m">Naval Intelligence gives bigger jobs to ships it trusts. Our standing with them: ${st.length ? `${st.map((x) => `${esc(x.label)} ${x.dm > 0 ? "+" : "−"}${Math.abs(x.dm)}`).join(", ")}; DM${total < 0 ? "−" : "+"}${Math.abs(total)}` : "nothing yet, DM+0"} on 2D, more for a good Effect asking round or an officer we know (Help).</p>`;
+      })() : station === "scout" ? `<p class="m">The news comes in through a scout base, and the Scout Service has survey contracts.</p>` : ""}
       <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
         <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}${unpaid ? `, −${-unpaid} for the crew unpaid` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; a good result (Effect 2+) turns up a patron with a job too.</span></p>
       ${regsHtml}`;
@@ -3704,10 +3708,12 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
       // outside the law; else the startown's patrons.
       // Half their jobs go somewhere on the route plotted, if there is one (patrons.ts onRoute).
       const route = c.success && c.effect >= 2 ? routeStopsOf(u, g0, astroTarget) : [];
-      const p = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, route)
+      const p0 = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, undefined, c.effect)
         : station === "corsair" ? corsairPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, station === "scout", route);
+      // Naval Intelligence's officer may have a job we're not up to (patrons.ts navalPatronAt): said, but no job.
+      const p = typeof p0 === "string" ? null : p0;
       const key = workKey(g0, here);
-      const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : ""].filter(Boolean).join(" ")}.`;
+      const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : typeof p0 === "string" ? `and ${p0}` : ""].filter(Boolean).join(" ")}.`;
       act(() => addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
         { label: ASKING, hours: spanD(1), hud: true, log: `${logDate(g0)} ${line}`, heard: { ...(r ? { rumour: r, hud: rumourHud(r) } : {}), ...(p ? { patron: p } : {}) } }));
     } else if (el.id === "bm-look") {
@@ -3788,7 +3794,7 @@ Report it anyway?`)) return;
       const reg = (g0.ship.regulars ?? []).find((x) => x.id === d.callon);
       if (!reg) return;
       const route = routeStopsOf(u, g0, astroTarget);
-      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, route, { who: reg.who })
+      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, { who: reg.who, done: reg.done })
         : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
         (seed) => rumourAt(u, g0, here, seed)));
     } else if (d.herintercept) { const r = interceptHer(g0, d.herintercept); if (typeof r === "string") showMessage(r); else redo(r); }
@@ -4993,6 +4999,8 @@ function office(): () => void {
     const next = crew.map((m) => ({ m, at: termEnds(m) })).filter((x): x is { m: CrewMember; at: string } => !!x.at).sort((a, b) => dayOf(a.at) - dayOf(b.at))[0];
     const card = (m: CrewMember, k: number) => {
       const n = termsDue(m, today), r = rolls(m), p = planOf(m), terms = termsOf(m);
+      // Aimed at a skill: only the services and tables that give it, the best first (the user's, 16 December 2026).
+      const aims = p.aim ? aimOptions(m, p.aim) : [];
       const ended = addDays(m.joined!, ((m.termsAboard ?? 0) + n) * TERM_DAYS);
       const ana = !r || pay === "none" ? ""
         : pay === "ship" ? `Anagathics: ${cr(r * ANAGATHICS_CR)} from the ship's account, no ageing roll.`
@@ -5003,8 +5011,12 @@ function office(): () => void {
       return `<div class="age-card">
         <p><b>${esc(m.name)}</b> <span class="m">${esc(m.postName || "no post")} · age ${ageNow(m, today)} · ${terms} term${terms === 1 ? "" : "s"}</span></p>
         <p class="m">${n === 1 ? "A term" : `${n} terms`} aboard ended${n > 1 ? `, the last` : ""} on ${ended}. ${r ? `${r === n ? (n === 1 ? "It ends" : "Each ends") : `${r} of them end`} with an ageing roll, 2D DM−${terms + 1 + n - r}${r > 1 ? " and worse" : ""}.` : "No ageing roll yet: under four terms."}</p>
-        <label class="row">Served as <select data-agecareer="${k}">${CAREER_CHOICES.map((c) => opt(c.value, c.label, c.value === p.career)).join("")}</select></label>
-        <label class="row">Skill table <select data-agetable="${k}">${opt("auto", "Auto: the best for their post", p.table === "auto")}${tablesFor(m, p.career).map((t) => opt(t, t, t === p.table)).join("")}</select></label>
+        <label class="row">Aim for <select data-ageaim="${k}">${opt("", "Nothing: I'll choose the service and table", !p.aim)}${SKILL_CHOICES.map((s) => { const l = skillLevel(m, s); return opt(s, `${s}${l >= 0 ? ` (now ${l})` : ""}`, s === p.aim); }).join("")}</select></label>
+        ${p.aim ? (() => { const a = aims.find((x) => x.career === p.career && x.table === p.table) ?? aims[0]; return a ? `<p class="m">${a.rows === 1 ? "One" : a.rows} of the six rows of ${esc(a.label)}'s ${esc(a.table)} give${a.rows === 1 ? "s" : ""} ${esc(p.aim)}; advancement (${a.advancement}, ${Math.round(a.pass * 100)}%) gives another roll.${skillLevel(m, p.aim) >= 4 ? ` <span class="bad">${esc(p.aim)} is at 4 already: no more.</span>` : ""}</p>` : ""; })() : ""}
+        <label class="row">Served as <select data-agecareer="${k}">${(p.aim ? [...new Map(aims.map((x) => [x.career, x.label]))].map(([value, label]) => ({ value, label })) : CAREER_CHOICES).map((c) => opt(c.value, c.label, c.value === p.career)).join("")}</select></label>
+        <label class="row">Skill table <select data-agetable="${k}">${p.aim
+          ? aims.filter((x) => x.career === p.career).map((x) => opt(x.table, `${x.table} (${x.rows} of 6)`, x.table === p.table)).join("")
+          : `${opt("auto", "Auto: the best for their post", p.table === "auto")}${tablesFor(m, p.career).map((t) => opt(t, t, t === p.table)).join("")}`}</select></label>
         ${r ? `<label class="row">Ageing takes <select data-agelose="${k}">${LOSE_ORDERS.map((o) => opt(o.join(","), o.join(", "), o.join(",") === p.lose.join(","))).join("")}</select>
           and at −6 <select data-agemental="${k}">${opt("EDU", "EDU", p.mental === "EDU")}${opt("INT", "INT", p.mental === "INT")}</select></label>` : ""}
         ${pension ? `<p class="m">${pension}</p>` : ""}
@@ -5013,7 +5025,7 @@ function office(): () => void {
       </div>`;
     };
     side.innerHTML = `<h2>Admin</h2><h3 class="top">Ageing</h3>
-      <p class="note">Every four years aboard, from the day each came aboard, is a term: a roll on a skill table of the career their work stands for, then an advancement roll (on a pass, a rank, any skill it brings and another skill roll), and four years of any pension into their own cash. From the fourth term in all, the Ageing table (Core p49): 2D minus their terms, the physical characteristics down in the order chosen. A characteristic at 0 is an ageing crisis: the ship pays the 1D × Cr10,000 of care if the account can, else they die. Skills stop at 4, and at 3 × (INT + EDU) levels in all.</p>
+      <p class="note">Every four years aboard, from the day each came aboard, is a term: a roll on a skill table (the service and table chosen for the skill aimed for, their post's to start with), then an advancement roll (on a pass, a rank, any skill it brings and another skill roll), and four years of any pension into their own cash. From the fourth term in all, the Ageing table (Core p49): 2D minus their terms, the physical characteristics down in the order chosen. A characteristic at 0 is an ageing crisis: the ship pays the 1D × Cr10,000 of care if the account can, else they die. Skills stop at 4, and at 3 × (INT + EDU) levels in all.</p>
       <label class="row">Anagathics <select id="age-pay">
         <option value="none"${pay === "none" ? " selected" : ""}>None</option>
         <option value="own"${pay === "own" ? " selected" : ""}>Each pays from their own cash</option>
@@ -5028,7 +5040,13 @@ function office(): () => void {
       try { localStorage.setItem(ANAGATHICS_PREF, (e.target as HTMLSelectElement).value); } catch { /* no storage */ }
       showAgeing();
     });
-    for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agecareer]")) s.addEventListener("change", () => set(Number(s.dataset.agecareer), { career: s.value, table: "auto" }));
+    // A skill aimed for picks the service and table (ageing.ts aimOptions); either can then be changed among those
+    // that give it, the aim kept. With no aim, any.
+    for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-ageaim]")) s.addEventListener("change", () => { const m = due[Number(s.dataset.ageaim)]!; ageingPlans.set(m.name, aimedPlan(m, planOf(m), s.value)); showAgeing(); });
+    for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agecareer]")) s.addEventListener("change", () => {
+      const k = Number(s.dataset.agecareer), m = due[k]!, p = planOf(m);
+      set(k, { career: s.value, table: p.aim ? aimOptions(m, p.aim).find((x) => x.career === s.value)?.table ?? "auto" : "auto" });
+    });
     for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agetable]")) s.addEventListener("change", () => set(Number(s.dataset.agetable), { table: s.value }));
     for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agelose]")) s.addEventListener("change", () => set(Number(s.dataset.agelose), { lose: s.value.split(",") as TermPlan["lose"] }));
     for (const s of side.querySelectorAll<HTMLSelectElement>("select[data-agemental]")) s.addEventListener("change", () => set(Number(s.dataset.agemental), { mental: s.value as TermPlan["mental"] }));
@@ -5499,7 +5517,7 @@ function refitContext(g: GameState, here: World): RefitContext {
   return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here) * yardK, cargo: cargoTons(g), fuel: g.ship.fuel,
     ...(dockedBase(g) === "naval" ? { surplus: SURPLUS_PRICE } : {}),
     inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
-    crewInRooms: be.crewInRooms, passengerRooms: be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length, inBrig: inBrigs(g) };
+    crewInRooms: be.crewInRooms, marines: crew.filter((m) => m.post === "marine").length, passengerRooms: be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length, inBrig: inBrigs(g) };
 }
 
 /** Why no refit can be ordered here and now, if it can't. */
@@ -5568,6 +5586,7 @@ function refitHtml(g: GameState, here: World): string {
     <p>Staterooms ${num("staterooms", f.staterooms)} <span class="m">4 t, MCr0.5 each</span></p>
     <p><label><input type="checkbox" data-rf="double"${f.doubleOccupancy ? " checked" : ""}> Double occupancy</label> <span class="m">bunks in the staterooms, two crew to a room · free, and no time in the yard on its own (High Guard p24)</span></p>
     <p>Low berths ${num("low", f.lowBerths)} <span class="m">0.5 t, MCr0.05 each</span></p>
+    <p>Barracks ${num("barracks", f.barracksTons)} t <span class="m">a ton sleeps a marine, MCr0.05 a ton · a marine post for each berth added or taken out (High Guard p51)</span></p>
     <p>Medical bays ${num("med", f.medicalBays, 3)} <span class="m">4 t, MCr2, 1 power each: the wounded get care in flight</span></p>
     <p>Brigs ${num("brigs", f.brigs)} <span class="m">4 t, MCr0.25 each, six prisoners · captives taken for a mission go there first (High Guard p52)</span></p>
     </fieldset><fieldset class="group"><legend>Hidden compartments</legend>
@@ -5584,6 +5603,7 @@ function refitHtml(g: GameState, here: World): string {
         ${row("Power, running (the plant makes)", `${q.power[0]} (${q.before.powerAvailable})`, `${q.power[1]} (${q.after.powerAvailable})`)}
         ${row("Staterooms · low berths", `${design.staterooms ?? 0} · ${design.lowBerths ?? 0}`, `${q.design.staterooms ?? 0} · ${q.design.lowBerths ?? 0}`)}
         ${row("Double occupancy", design.doubleOccupancy ? "yes" : "no", q.design.doubleOccupancy ? "yes" : "no")}
+        ${(design.marines ?? 0) !== (q.design.marines ?? 0) ? row("Marine posts", design.marines ?? 0, q.design.marines ?? 0) : ""}
         ${roles.filter((l) => crewOf(q.before, l) !== crewOf(q.after, l)).map((l) => row(`Crew: ${esc(l)}`, crewOf(q.before, l), crewOf(q.after, l))).join("")}
         ${row("Worth", mcr(q.before.purchaseCost), mcr(q.after.purchaseCost))}
         ${row("Maintenance, four weeks", cr(q.before.maintenanceCost), cr(q.after.maintenanceCost))}
@@ -5646,6 +5666,7 @@ function wireRefit(b: HTMLElement, here: World): void {
     else if (k === "low") f.lowBerths = n;
     else if (k === "med") f.medicalBays = Math.min(3, n);
     else if (k === "brigs") f.brigs = n;
+    else if (k === "barracks") f.barracksTons = n;
     else if (k === "suite") f.mineralSuite = (el as HTMLInputElement).checked;
     else if (k === "mdrones") f.miningDrones = n;
     else if (k === "armoury") f.armoury = n;
@@ -6888,10 +6909,7 @@ const encounterTick = () => {
     const rv = springRival(game);
     if (rv) { game = miningStopped(game, startFight(stopFastForward(rv.g), rv.seed, { cause: rv.cause, range: "medium" })); writeGame(game); switchTo("gunnery"); return; }
   }
-  // A navy bar pending from a failed mission starts once the ship has left (missionplay.ts).
-  const mt = missionsTick(game);
-  if (mt) { game = mt; writeGame(mt); }
-  // A Navy job let down is barred on the day it falls due, handed in or not (missionplay.ts).
+  // A Navy job let down is remembered on the day it falls due, handed in or not (missionplay.ts).
   const lb = lateNavyTick(game);
   if (lb) { game = lb.g; writeGame(lb.g); }
   const met = resolveEncounters(game, now(game), universe, (g, hour, kind, ship) => startFight(g, hour,

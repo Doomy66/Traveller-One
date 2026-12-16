@@ -286,6 +286,22 @@ export function newMission(u: Universe, g: GameState, here: World, d: Dice, roll
     case 61: m = targetMission(u, g, here, d, "ship", who); break;
     case 63: m = anti && baseNear ? antiMission(u, g, here, d, who) : null; break;
   }
+  return finished(m, who);
+}
+
+/** Naval Intelligence's own table's fuller jobs (patrons.ts navalPatronAt): each by name, not by the book's d66. */
+export type NavalJob = "data" | "agent" | "destroy" | "ship" | "pirate" | "crew" | "cargo" | "vessel" | "anti";
+
+/** One of Naval Intelligence's fuller jobs for this officer, or null if it can't be played from here. */
+export function navalMission(u: Universe, g: GameState, here: World, d: Dice, job: NavalJob, who: Offerer): NewMission | null {
+  const m = job === "anti" ? (u.worlds.some((w) => parsecs(here, w) <= 4 && hasHiddenBase(w)) ? antiMission(u, g, here, d, who) : null)
+    : job === "crew" || job === "cargo" || job === "vessel" ? rescueMission(u, g, here, d, job, who)
+    : targetMission(u, g, here, d, job === "agent" ? "person" : job, who);
+  return finished(m, who);
+}
+
+/** A mission rolled, finished for its patron: espionage's and the services' pay, an official's pardon, a trap. */
+function finished(m: NewMission | null, who: Offerer): NewMission | null {
   if (!m) return null;
   // Espionage pays half as much again; so do Naval Intelligence and the Scout Service (as their jobs do now).
   const mult = (m.spy ? 1.5 : 1) * (who.station === "naval" || who.station === "scout" ? 1.5 : 1);

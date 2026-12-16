@@ -411,6 +411,9 @@ export interface Court {
 }
 
 /** How the ship's story ended (ShipState.ended). */
+/** A Navy job let down (patrons.ts navyLetDown): the base's world (hex), the day, the power (old saves may lack it). */
+export interface NavyFail { base: string; date: string; auth?: string }
+
 export type Ending = { by: "fight"; date: string; at: string; why: string } | { by: "court"; date: string; court: string; why: string };
 
 /** Whether the ship's story is over: ended, or the ship repossessed. Nothing more happens to her. */
@@ -456,11 +459,13 @@ export interface ShipState {
   /** Rumours heard (patrons.ts), newest first; patrons met in port, and the jobs taken from them; tries asking round. */
   rumours?: import("./patrons").Rumour[];
   patrons?: import("./patrons").Patron[];
-  /** Naval Intelligence let down (patrons.ts): each power's naval bases closed to the ship until then (authority id: date). */
-  /** Naval bases closed to us after a Navy job let down, by the base's world (hex): until when. */
+  /**
+   * Navy jobs let down (patrons.ts navyLetDown): the base's world (hex) the job came from, the day, and the power. A DM
+   * on Naval Intelligence's table for 84 days (patrons.ts navalStanding); it replaced closing the base (16 December 2026).
+   */
+  navyFails?: NavyFail[];
+  /** Old saves only (read into navyFails): a naval base closed to us until a date, by its world's hex; one to come. */
   navyBar?: Record<string, string>;
-  /** A mission failed outright and reported (missionplay.ts): the navy bar, to start once the ship has left that system. */
-  /** A bar to come once the ship has left `at`: the naval base at `base` (hex; old saves: the power `auth`'s). */
   barPending?: { auth: string; at: string; base?: string }[];
   /** Patrons whose missions were completed (missionplay.ts): called on directly at their world or base. */
   regulars?: import("./missionplay").Regular[];
@@ -834,6 +839,15 @@ export function readGame(): GameState | null {
         if (p) bar[p.at] = until;
       }
       ship.navyBar = bar;
+    }
+    // A closed base is a failure on Naval Intelligence's table now (the user's, 16 December 2026): one closed until a
+    // date failed 84 days before it; one still to close failed today.
+    if (ship.navyBar || ship.barPending) {
+      ship.navyFails = [...(ship.navyFails ?? []),
+        ...Object.entries(ship.navyBar ?? {}).map(([base, until]) => ({ base, date: addDays(until, -84) })),
+        ...(ship.barPending ?? []).map((b) => ({ base: b.base ?? b.at, date: s.date as string, auth: b.auth }))];
+      delete ship.navyBar;
+      delete ship.barPending;
     }
     // Saves from before locations had only "orbit" or "jumpPoint".
     if (!held.loc) ship.loc = held.place === "jumpPoint" ? { mode: "clear", body: "main" } : { mode: "orbit", body: "main" };

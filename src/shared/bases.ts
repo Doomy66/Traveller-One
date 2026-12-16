@@ -18,7 +18,6 @@ import type { GameState } from "./game";
 import type { Location } from "./travel";
 import { authorityOf, lawNow } from "./law";
 import { contractWith } from "./missions";
-import { dayOf as dayOfDate } from "./universe";
 import { marqueNow } from "./marque";
 import { bodiesOf, type Body } from "./bodies";
 import { starportOf } from "./starport";
@@ -87,14 +86,9 @@ const SERVICE: Record<BaseKind, string[]> = { naval: ["navy", "marine"], scout: 
  * in that service (any navy's: the crew's records don't say whose), or a letter of marque from the world's power.
  */
 export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonly CrewMember[]): { ok: true; by: string } | { ok: false; why: string } {
-  // A Naval Intelligence job let down (patrons.ts): that power's naval bases closed to the ship for a while.
+  // A Navy job let down no longer closes a base to us: it counts against us on Naval Intelligence's table instead
+  // (patrons.ts navalStanding; the user's, 16 December 2026).
   const auth = authorityOf(w), contract = contractWith(g, auth.id);
-  // Safe conduct (an official's contract running) opens a base barred to us too (the user's, 15 December 2026).
-  // Only this base, the one whose job it was (the user's, 16 December 2026): not every base of the power.
-  const barred = kind === "naval" && !contract ? g.ship.navyBar?.[w.at] : undefined;
-  if (barred && dayOfDate(g.date) < dayOfDate(barred)) return { ok: false, why: `Barred until ${barred}: this base remembers the job we let down` };
-  // A mission failed outright and reported (missionplay.ts): the bar starts once the ship has left (the user's).
-  if (kind === "naval" && !contract && (g.ship.barPending ?? []).some((b) => b.base === w.at)) return { ok: false, why: "Barred: this base remembers the mission we failed" };
   // Clean to start with (house rule, the user's, 4 December 2026): a Warning or an extradition request with this
   // power keeps the ship out of its bases, unless she holds its contract.
   const law = lawNow(g, auth);

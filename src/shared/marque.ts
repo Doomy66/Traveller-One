@@ -145,11 +145,10 @@ export function marqueHere(g: GameState, w: World, u?: Universe): { issuer: stri
   const auth = authorityOf(w, u), against = ENEMIES[auth.id];
   if (!against) return null;
   const cls = starportOf(w.uwp, w.seed).cls;
-  const tried = g.ship.marqueTried?.[auth.id], barred = g.ship.navyBar?.[w.at];
+  const tried = g.ship.marqueTried?.[auth.id];
   // The Navy grants them, at a naval base by a class A or B starport (the user's picks, 15 December 2026).
   const why = dockedBase(g) !== "naval" ? "Letters are granted by the Navy: ask at one of its naval bases"
     : cls !== "A" && cls !== "B" ? "Letters are granted at naval bases by class A and B starports"
-    : barred && dayOf(g.date) < dayOf(barred) ? `This naval base is closed to us until ${barred}: no letter while it is`
     : marqueNow(g) ? `We hold a letter already, from ${marqueNow(g)!.name}`
     : g.ship.marqueAsked ? `We have asked ${g.ship.marqueAsked.name} for one already: the answer comes by ${g.ship.marqueAsked.due}`
     : warningOf(g, w) ? `${cap(auth.name)} has a Warning out on us: no letter while it stands`

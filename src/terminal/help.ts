@@ -84,9 +84,17 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         at three quarters of the yard's price (Engineering, Refits), and its hospital treats the crew as a class A
         port's does if someone aboard served in the Navy or the Marines. Asking round there (Comms, Contacts) has
         DM+2 at a scout base, and at a naval base with ex-Navy aboard. Scout patrons offer survey contracts. Naval
-        Intelligence pays half as much again for a sealed dispatch, a quiet cargo (contraband if found, and they will
-        deny it), a detailed scan of a world, or finding a suspected corsair base. One not done by its due date is over
-        that day: the naval base it came from closes to the ship for 84 days, and none of your contacts there offers work again. The Navy may search a ship that docks, and arrests one its power has a
+        Intelligence rolls 2D on its own table, plus your standing with it, and pays half as much again. The more it
+        trusts you, the bigger the job: a sealed dispatch, munitions, an agent or a defector, a quiet cargo (contraband
+        if found, and they will deny it), reconnaissance, a data packet, a lost crew, a foreign agent to seize, a courier
+        to destroy, a ship to hijack, a lost cargo or ship to salvage, pirates to stop or a renowned pirate to hunt. Your
+        standing: +1 for 3 missions done for that Navy, +2 for 8; with an officer you know, +1 for 2 done for them, +2
+        for 4, and +1 for calling on them (asking round instead, +1 at Effect 4+, +2 at 6+); +1 for an armed ship, +1
+        more for a warship; +1 for anyone aboard who served in the Navy, the Marines or the Scouts, +2 for an officer;
+        +2 for its own letter of marque, −2 for one against it. A total of 2 or less: the officer has a job, but says
+        you're not up to it. An officer won't offer pirates their Navy has already offered or given you. A job not done
+        by its due date is over that day, and its officer never offers you work again; the Navy remembers it as −4 at
+        that base for 42 days, then −2 for 42 more, and −2 at its other naval bases for the first 42. The Navy may search a ship that docks, and arrests one its power has a
         Warning out on. A naval base also tightens security at its system's starport.</li>
         <li><b>Other ships</b> show on the map. Click one to chase it. A ship that hails you is answered here; a
         fight is played at Sensors.</li>
@@ -146,7 +154,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         it up or down the list, at once and free, anywhere: the gunners take the guns in that order, the best gunner
         the first. <b>Double occupancy</b>, under
         Accommodation, puts bunks in the staterooms, two crew to a room (High Guard p24): it is free, and on its own
-        takes no time in the yard. Software for the ship's computer is
+        takes no time in the yard. <b>Barracks</b> sleep a marine a ton (High Guard p51): each berth added or taken out
+        adds or takes away a marine post, and marines left without a berth there move into the staterooms. Software for the ship's computer is
         sold at class A and B ports; the list shows each package's bandwidth. Software bought goes with the crew to a
         new ship, and every level bought is kept: where the highest won't fit the computer, a lower one runs.
         <b>Expert software</b> (Core p110) is sold there too, one package to a skill: Expert/1, /2 and /3 at Cr1,000,
@@ -318,9 +327,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Officials</b> (a police officer, a naval officer, an Imperial agent, Naval Intelligence) can offer a
         pardon for any success: it wipes the Warning, the Advisory and an extradition request, if every offence on
         record with that power is the mission's (Admin, Law). While their contract runs you have safe conduct where you
-        met them, and their naval bases stay open to you. Fail a naval patron outright and their naval base closes to
-        you for 84 days once you leave, and none of your contacts there offers work again; a naval mission with nothing
-        done by its due date is over then, and the base closes that day.</li>
+        met them, and their naval bases stay open to you. Fail a naval patron outright, or leave a naval mission with
+        nothing done by its due date, and that officer never offers you work again, and the Navy's other officers think
+        less of you (see Naval and scout bases).</li>
         <li><b>Regulars:</b> a patron whose job was done on time becomes a regular: a mission that succeeded, or a
         dispatch, quiet cargo, reconnaissance, freight, passengers or data delivered in time. At their world, call on
         them from Contacts (no check, 1D hours, once a month) for more of their kind of work or some news. Each
@@ -348,10 +357,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         as often as you like; close the window when done.</li>
         <li><b>Ageing:</b> every four years aboard, counted from the day each came aboard, is a term, and the Ageing
         button by the Crew heading lists everyone with a term ended (it says how many are due). Each term is served as
-        in character creation: a skill roll on a table of the career their post stands for (a pilot or engineer the
-        Merchant Marine, a gunner the Navy's line crew, a marine the Star Marines, a medic a physician, a scientist a
-        scientist, a belter a scavenger; change it if you like), then an advancement roll, a pass giving a rank, any
-        skill it brings and another skill roll. Anyone with a pension has four years of it paid into their own cash
+        in character creation: a skill roll on a table, then an advancement roll, a pass giving a rank, any skill it
+        brings and another skill roll. Each aims for a skill, their post's to start with (the first not yet at 4): the
+        service (never the Navy; the Army and the Marines count as mercenary work) and table with the most rows giving it are chosen; on a tie, the service
+        whose tables give most of their post's skills, then a likelier pass on advancement. While a skill is aimed for, the
+        service and table lists hold only those that give it. Aim for another skill, or for nothing and choose any service
+        and table yourself. Anyone with a pension has four years of it paid into their own cash
         each term. Gunner is always taken as turret, and any other skill raises the best speciality they have before
         starting another. From the fourth term of their life, counting their careers before
         they came aboard, each term ends with a roll on the Ageing table (Core p49): 2D minus their terms in all, the

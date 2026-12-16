@@ -11,7 +11,7 @@
  * What the game offers, because it is what the game models: turrets (their weapons, single to double to triple,
  * pop-up, or a barbette in their place) on the hardpoints, the sensors, the computer, prospecting gear (a mineral detection
  * suite, mining drones), boarding gear (an armoury, a breaching tube), the fuel kit (scoops, processor, extra tankage),
- * the accommodation (staterooms, double occupancy, low berths, a medical bay, brigs), and hidden compartments (concealed
+ * the accommodation (staterooms, double occupancy, low berths, barracks, a medical bay, brigs), and hidden compartments (concealed
  * ones, up to 5% of the hull, and fuel tank compartments, which take their tons from the tanks: ship.ts holdAndTanks). House rules on what the book leaves
  * open: the yard's tech level caps anything newly fitted; each kind of work is charged as one job (1.1 times what is
  * fitted, or a tenth of what comes out if nothing goes in); nothing is paid back for parts taken out. A refit's time
@@ -36,7 +36,7 @@ import { holdAndTanks } from "./ship";
 import { shipOfDesign } from "./combat/ships";
 import type { Design, WeaponChoice, SystemChoice } from "@shipdesign/engine/design";
 import {
-  BARBETTES, COMPUTERS, computerRule, FLAT_SYSTEMS, FUEL_SCOOPS, HARDENED_SYSTEMS, JUMP_CONTROL_SPECIALISATION,
+  BARBETTES, BARRACKS_TONS_PER_PASSENGER, COMPUTERS, computerRule, FLAT_SYSTEMS, FUEL_SCOOPS, HARDENED_SYSTEMS, JUMP_CONTROL_SPECIALISATION,
   LOW_BERTH, MOUNTS, PER_TON_SYSTEMS, repairDroneTons, POP_UP_MOUNTING, SENSORS, STATEROOM, TURRET_WEAPONS,
   type BarbetteWeapon, type MountKind, type SensorGrade, type TurretWeapon,
 } from "@shipdesign/rules/index";
@@ -66,6 +66,11 @@ export interface Fit {
   /** Two to a stateroom, bunks in place of beds (High Guard p24): free. */
   doubleOccupancy: boolean;
   lowBerths: number;
+  /**
+   * Barracks (High Guard p51), in tons: a ton sleeps a marine. The design's marine posts follow them (the user's pick
+   * 1a, 16 December 2026): a post for each berth added or taken out, any marines it sleeps in staterooms kept.
+   */
+  barracksTons: number;
   medicalBays: number;
   /** Hidden compartments: concealed (tons, up to 5% of the hull) and in the fuel tanks (tons). */
   concealedTons: number;
@@ -106,6 +111,7 @@ export function fitOf(d: Design): Fit {
     staterooms: d.staterooms ?? 0,
     doubleOccupancy: d.doubleOccupancy === true,
     lowBerths: d.lowBerths ?? 0,
+    barracksTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "barracks" ? x.tons ?? 0 : 0), 0),
     medicalBays: sys.reduce((t, x) => t + ("flat" in x && x.flat === "medicalBay" ? x.quantity ?? 1 : 0), 0),
     concealedTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "concealedCompartment" ? x.tons ?? 0 : 0), 0),
     fuelCompartmentTons: sys.reduce((t, x) => t + ("perTon" in x && x.perTon === "fuelTankCompartment" ? x.tons ?? 0 : 0), 0),
@@ -171,7 +177,7 @@ export function withFit(d: Design, f: Fit): Design {
     else weapons.push(w);
   }
   if (!placed) weapons.unshift(...fitted);
-  const systems: SystemChoice[] = (d.systems ?? []).filter((x) => !("fuelScoops" in x) && !("perTon" in x && (x.perTon === "fuelProcessor" || x.perTon === "concealedCompartment" || x.perTon === "fuelTankCompartment" || x.perTon === "repairDrones")) && !("flat" in x && REFIT_FLATS.has(x.flat)));
+  const systems: SystemChoice[] = (d.systems ?? []).filter((x) => !("fuelScoops" in x) && !("perTon" in x && (x.perTon === "fuelProcessor" || x.perTon === "concealedCompartment" || x.perTon === "fuelTankCompartment" || x.perTon === "repairDrones" || x.perTon === "barracks")) && !("flat" in x && REFIT_FLATS.has(x.flat)));
   if (f.scoops) systems.push({ fuelScoops: true });
   if (f.processorTons > 0) systems.push({ perTon: "fuelProcessor", tons: f.processorTons });
   if (f.medicalBays > 0) systems.push({ flat: "medicalBay", ...(f.medicalBays > 1 ? { quantity: f.medicalBays } : {}) });
@@ -182,11 +188,13 @@ export function withFit(d: Design, f: Fit): Design {
   if (f.armoury > 0) systems.push({ flat: "armoury", ...(f.armoury > 1 ? { quantity: f.armoury } : {}) });
   if (f.breachingTube) systems.push(kept("breachingTube"));
   if (f.brigs > 0) systems.push({ flat: "brig", ...(f.brigs > 1 ? { quantity: f.brigs } : {}) });
+  if (f.barracksTons > 0) systems.push({ perTon: "barracks", tons: f.barracksTons });
   if (f.concealedTons > 0) systems.push({ perTon: "concealedCompartment", tons: f.concealedTons });
   if (f.fuelCompartmentTons > 0) systems.push({ perTon: "fuelTankCompartment", tons: f.fuelCompartmentTons });
   // Sized by the rules (1% of the hull, a ton at least), as the designer leaves them.
   if (f.repairDrones) systems.push((d.systems ?? []).find((x) => "perTon" in x && x.perTon === "repairDrones") ?? { perTon: "repairDrones" });
-  const { weapons: _w, systems: _s, extraFuelTons: _e, staterooms: _r, doubleOccupancy: _d, lowBerths: _l, sensors: _n, ...rest } = d;
+  const { weapons: _w, systems: _s, extraFuelTons: _e, staterooms: _r, doubleOccupancy: _d, lowBerths: _l, sensors: _n, marines: _m, ...rest } = d;
+  const marines = marinesWith(d, f.barracksTons);
   return {
     ...rest,
     ...(weapons.length ? { weapons } : {}),
@@ -197,7 +205,16 @@ export function withFit(d: Design, f: Fit): Design {
     ...(f.staterooms > 0 ? { staterooms: f.staterooms } : {}),
     ...(f.doubleOccupancy ? { doubleOccupancy: true } : {}),
     ...(f.lowBerths > 0 ? { lowBerths: f.lowBerths } : {}),
+    ...(marines > 0 ? { marines } : {}),
   };
+}
+
+/** A barracks' berths (High Guard p51: a ton each). */
+const barracksBerths = (tons: number) => Math.floor(tons / BARRACKS_TONS_PER_PASSENGER);
+
+/** The marine posts with the barracks at `tons` (Fit.barracksTons): one for each berth added or taken out. */
+function marinesWith(d: Design, tons: number): number {
+  return Math.max(0, (d.marines ?? 0) + barracksBerths(tons) - barracksBerths(fitOf(d).barracksTons));
 }
 
 /** Everything a refit can touch, as parts. */
@@ -232,6 +249,7 @@ function partsOf(d: Design): Part[] {
   if (f.staterooms > 0) add({ cat: "berths", id: "stateroom", label: STATEROOM.label, cost: STATEROOM.cost, tl: 0 }, f.staterooms);
   if (f.doubleOccupancy) add({ cat: "berths", id: "double", label: DOUBLE_OCCUPANCY, cost: 0, tl: 0 });
   if (f.lowBerths > 0) add({ cat: "berths", id: "lowBerth", label: LOW_BERTH.label, cost: LOW_BERTH.cost, tl: 0 }, f.lowBerths);
+  if (f.barracksTons > 0) add({ cat: "berths", id: "barracks", label: "barracks", cost: PER_TON_SYSTEMS.barracks.costPerTon, tl: PER_TON_SYSTEMS.barracks.tl ?? 0, unit: "t" }, f.barracksTons);
   if (f.medicalBays > 0) add({ cat: "berths", id: "medicalBay", label: FLAT_SYSTEMS.medicalBay.label, cost: FLAT_SYSTEMS.medicalBay.cost, tl: FLAT_SYSTEMS.medicalBay.tl ?? 0 }, f.medicalBays);
   if (f.repairDrones) {
     const tons = (d.systems ?? []).reduce((t, x) => t + ("perTon" in x && x.perTon === "repairDrones" ? x.tons ?? 0 : 0), 0) || repairDroneTons(d.hull.tons);
@@ -268,6 +286,8 @@ export interface RefitContext {
   fuel: number;
   /** The crew who sleep in the staterooms (not the marines in barracks), the staterooms the passengers aboard take, and low passengers aboard. */
   crewInRooms: number;
+  /** The marines aboard (those beyond the marine posts sleep in the staterooms, as trade/passengers.ts berthsOf has it). */
+  marines: number;
   passengerRooms: number;
   low: number;
   /** Weapon faults outstanding (a damaged or destroyed mount). */
@@ -350,7 +370,9 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   if (ctx.inConcealed > capNow.concealedTons + ctx.quirkConcealed + 1e-9) why.push(`${ctx.inConcealed} t is stowed in the concealed compartments; the refit leaves ${capNow.concealedTons + ctx.quirkConcealed} t of them. Bring some out first.`);
   if (ctx.inFuel > capNow.fuelCompartmentTons + 1e-9) why.push(`${ctx.inFuel} t is stowed in the fuel tank compartments; the refit leaves ${capNow.fuelCompartmentTons} t of them. Bring some out first.`);
   if (capNow.fuelCompartmentTons > capWas.fuelCompartmentTons && capNow.fuelCapacity < 1) why.push("The fuel tank compartments would leave no room for fuel.");
-  const rooms = Math.ceil(ctx.crewInRooms / (design.doubleOccupancy ? 2 : 1)) + ctx.passengerRooms;
+  // Marines put out of the barracks move into the staterooms (berthsOf: the posts are the barracks' places).
+  const moved = Math.min(d.marines ?? 0, ctx.marines) - Math.min(design.marines ?? 0, ctx.marines);
+  const rooms = Math.ceil((ctx.crewInRooms + moved) / (design.doubleOccupancy ? 2 : 1)) + ctx.passengerRooms;
   if (rooms > (design.staterooms ?? 0)) why.push(`The crew and passengers aboard need ${rooms} staterooms${design.doubleOccupancy ? " with double occupancy" : ""}; the refit leaves ${design.staterooms ?? 0}.`);
   const brigRoom = fitOf(design).brigs * 6;
   if ((ctx.inBrig ?? 0) > brigRoom) why.push(`${ctx.inBrig} captives are held in the brigs; the refit leaves room for ${brigRoom}.`);

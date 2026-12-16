@@ -857,6 +857,12 @@ async function main(): Promise<void> {
       if (mw !== null) body += `<div class="trip">Letter of marque from ${g.ship.marqueAsked!.name} · ${mw > 0 ? `answer by ${g.ship.marqueAsked!.due}, in <b>${hoursText(mw)}</b>` : "answer on leaving Jump Space"}</div>`;
       // Prizes in company (marque.ts); who is aboard her shows on the crew page.
       for (const p of g.ship.prizes ?? []) body += `<div class="trip">&#x26F5; Prize in company · ${p.name} (${p.type})</div>`;
+      // A lost ship crewed home on a rescue job (missionplay.ts): she keeps company too, till the job is handed in
+      // (the user's, 16 December 2026: she never showed here).
+      for (const p of g.ship.patrons ?? []) {
+        const r = p.mission.rescue;
+        if (p.taken && !p.done && r?.crewed) body += `<div class="trip">&#x26F5; In company · ${r.ship.name} (${r.ship.kind}), for ${p.station ? `the ${p.station} base at ` : ""}${p.where}</div>`;
+      }
       // Traffic in sensor range (shared/traffic.ts).
       if (sensorCount && !j) body += `<div class="trip">Sensors · ${sensorCount} contact${sensorCount === 1 ? "" : "s"} within 50,000 km</div>`;
       // A fight: red alert, who and how far, until it is stood down at Sensors.

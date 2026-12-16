@@ -26,7 +26,7 @@ import { availableTables, newTermState, skillRoll, type Env } from "@chargen/eng
 import { fromTravellerOne } from "@chargen/engine/travellerone";
 import { CAREERS, findCareer } from "@chargen/rules/careers/index";
 import { CREW_POSITIONS } from "@chargen/rules/crew";
-import { ageingEffect, AGEING_CRISIS_COST } from "@chargen/rules/tables";
+import { ageingEffect, characteristicDM, AGEING_CRISIS_COST } from "@chargen/rules/tables";
 import { BELTER, rolesOf, withTraveller, type CrewMember } from "./crew";
 import { addDays } from "./game";
 
@@ -47,6 +47,11 @@ type Mental = "INT" | "EDU";
 
 /** What the player chose for one crew member's terms. */
 export interface TermPlan {
+  /**
+   * The skill aimed for (the user's, 16 December 2026), its service and table chosen for it (aimFor); "" to choose
+   * those by hand. By default the skill of their post.
+   */
+  aim: string;
   /** "merchant/merchant-marine": the career and assignment the term counts as. */
   career: string;
   /** The skill table's name, or "auto". */
@@ -112,10 +117,86 @@ export function ownAnagathics(m: CrewMember, n: number): number {
   return paid;
 }
 
-/** The careers a term can count as: every Core career's assignments but prison and psionics. */
-export const CAREER_CHOICES: readonly { value: string; label: string }[] = CAREERS
-  .filter((c) => c.setting === "core" && c.id !== "prisoner" && c.id !== "psion")
-  .flatMap((c) => c.assignments.map((a) => ({ value: `${c.id}/${a.id}`, label: `${c.name} (${a.name})` })));
+/** The Core careers a term can count as: all but prison and psionics. */
+const TERM_CAREERS = CAREERS.filter((c) => c.setting === "core" && c.id !== "prisoner" && c.id !== "psion");
+
+/**
+ * A career and assignment by name. The Army and the Marines aboard a private ship are mercenaries (the user's pick
+ * 1b, 16 December 2026; the Core Rulebook's Army: "Such individuals may also be mercenaries for hire").
+ */
+const careerLabel = (c: { id: string; name: string }, a: { name: string }): string =>
+  c.id === "army" || c.id === "marine" ? `Mercenary (${c.name}: ${a.name})` : `${c.name} (${a.name})`;
+
+/** The careers a term can count as: each of their assignments. */
+export const CAREER_CHOICES: readonly { value: string; label: string }[] = TERM_CAREERS
+  .flatMap((c) => c.assignments.map((a) => ({ value: `${c.id}/${a.id}`, label: careerLabel(c, a) })));
+
+/**
+ * The skills a skill table row gives, without their specialities ("Pilot (small craft)": Pilot; "Drive or Flyer":
+ * both, the choice made for the aim); none for a characteristic's row.
+ */
+const rowSkills = (row: string): string[] =>
+  /^(STR|DEX|END|INT|EDU|SOC)\b/.test(row) ? [] : row.replace(/\s*\([^)]*\)/g, "").split(/ or /).map((s) => s.trim()).filter(Boolean);
+
+/** Every skill a term's tables can give, to aim for. */
+export const SKILL_CHOICES: readonly string[] = [...new Set(TERM_CAREERS
+  .flatMap((c) => [...c.tables.flatMap((t) => t.rows), ...c.assignments.flatMap((a) => a.skills)])
+  .flatMap(rowSkills))].sort();
+
+/** Their level in a skill, its best speciality's if it has them; -1 if untrained. */
+export function skillLevel(m: CrewMember, skill: string): number {
+  const s = m.skills[skill];
+  return s ? Math.max(s.level, ...Object.values(s.specs)) : -1;
+}
+
+/** The chance of passing an advancement ("EDU 7+") on 2D plus the characteristic's DM. */
+function passChance(t: Traveller, check: string): number {
+  const r = /^(STR|DEX|END|INT|EDU|SOC) (\d+)\+$/.exec(check);
+  if (!r) return 0;
+  const need = Number(r[2]) - characteristicDM(t.stats[r[1] as keyof Traveller["stats"]] ?? 0);
+  let n = 0;
+  for (let a = 1; a <= 6; a++) for (let b = 1; b <= 6; b++) if (a + b >= need) n++;
+  return n / 36;
+}
+
+/**
+ * A service and table that give a skill aimed for: how many of its six rows give it, how many rows of that service's
+ * tables give their posts' skills, the advancement's check and chance.
+ */
+export interface Aim { career: string; label: string; table: string; rows: number; suit: number; advancement: string; pass: number }
+
+/**
+ * Every service and skill table that gives a skill aimed for (the user's, 16 December 2026), the best first: the most
+ * rows giving it; on a tie, the service whose tables give most of their posts' skills (the user's: engineers were sent
+ * to the Marines for the Marines' easy advancement); then the likelier pass on advancement (another roll on the same
+ * table); then a career on their record, then the one their post stands for (their rank carries over). Never the
+ * Navy: no one aboard a private ship serves in it; the Army and the Marines stand for mercenary work (careerLabel).
+ * Rogue competes like the rest (the user's pick 2c).
+ */
+export function aimOptions(m: CrewMember, skill: string): Aim[] {
+  const t = travellerOf(m), own = new Set(t.careers.map((c) => c.careerId)), usual = careerFor(m), words = postSkills(m);
+  const out: (Aim & { tie: number })[] = [];
+  for (const c of TERM_CAREERS.filter((x) => x.id !== "navy")) for (const a of c.assignments) {
+    const value = `${c.id}/${a.id}`, pass = passChance(t, a.advancement), tables = availableTables(t, c, recLike(t, c.id, a.id));
+    const suit = tables.reduce((n, tb) => n + tb.rows.filter((r) => rowSkills(r).some((x) => words.includes(x))).length, 0);
+    for (const tb of tables) {
+      const rows = tb.rows.filter((r) => rowSkills(r).includes(skill)).length;
+      if (rows) out.push({ career: value, label: careerLabel(c, a), table: tb.name, rows, suit, advancement: a.advancement, pass, tie: (own.has(c.id) ? 2 : 0) + (value === usual ? 1 : 0) });
+    }
+  }
+  return out.sort((x, y) => y.rows - x.rows || y.suit - x.suit || y.pass - x.pass || y.tie - x.tie).map(({ tie: _t, ...a }) => a);
+}
+
+/** The best service and table for a skill aimed for (aimOptions), or null if none open to them gives it. */
+export function aimFor(m: CrewMember, skill: string): Aim | null {
+  return aimOptions(m, skill)[0] ?? null;
+}
+
+/** A plan aimed at a skill: its service and table, or the plan as it was if nothing gives it. */
+export function aimedPlan(m: CrewMember, plan: TermPlan, skill: string): TermPlan {
+  const a = skill ? aimFor(m, skill) : null;
+  return a ? { ...plan, aim: skill, career: a.career, table: a.table } : { ...plan, aim: "" };
+}
 
 /** The career for their work aboard (pick 10c). */
 const BY_POST: Readonly<Record<string, string>> = {
@@ -145,7 +226,10 @@ export function defaultPlan(m: CrewMember): TermPlan {
   const score = (s: string) => parseInt(m.upp[["STR", "DEX", "END", "INT", "EDU"].indexOf(s)] ?? "0", 36);
   const lose = (["STR", "DEX", "END"] as Phys[]).sort((a, b) => Number(used.has(a)) - Number(used.has(b)) || score(b) - score(a));
   const mental: Mental = used.has("EDU") && !used.has("INT") ? "INT" : "EDU";
-  return { career: careerFor(m), table: "auto", lose, mental };
+  // Aimed at their post's skill (the user's, 16 December 2026): the first not yet at 4, Char-Gen's limit.
+  const skills = postSkills(m).filter((s) => SKILL_CHOICES.includes(s));
+  const aim = skills.find((s) => skillLevel(m, s) < 4) ?? skills[0] ?? "";
+  return aimedPlan(m, { aim: "", career: careerFor(m), table: "auto", lose, mental }, aim);
 }
 
 /** The six orders of the physical characteristics, for the screen. */
@@ -166,17 +250,22 @@ function travellerOf(m: CrewMember): Traveller {
   return t;
 }
 
-/** The career record the term goes on: the last one if it is the same, else a new one with the rank they had in the career. */
-function recFor(t: Traveller, careerId: string, assignmentId: string): CareerRecord {
+/** The career record a term would go on: the last one if it is the same, else a new one with the rank they had in the career. */
+function recLike(t: Traveller, careerId: string, assignmentId: string): CareerRecord {
   const last = t.careers[t.careers.length - 1];
   if (last && last.careerId === careerId && last.assignmentId === assignmentId) return last;
   const prev = [...t.careers].reverse().find((c) => c.careerId === careerId);
-  const rec: CareerRecord = {
+  return {
     careerId, assignmentId, assignments: [assignmentId], terms: 0,
     rank: prev?.rank ?? 0, officer: prev?.officer ?? false, highestRank: prev?.highestRank ?? 0,
     benefitRolls: 0, benefitDMs: [], benefitDMAll: 0, survivalDM: 0, ended: true, mustered: true,
   };
-  t.careers.push(rec);
+}
+
+/** The career record the term goes on (recLike), put on their record if it is new. */
+function recFor(t: Traveller, careerId: string, assignmentId: string): CareerRecord {
+  const rec = recLike(t, careerId, assignmentId);
+  if (!t.careers.includes(rec)) t.careers.push(rec);
   return rec;
 }
 
@@ -191,7 +280,7 @@ function careerOf(plan: TermPlan) {
 /** The skill tables open to them in a career, by name. */
 export function tablesFor(m: CrewMember, careerId: string): string[] {
   const t = travellerOf(m);
-  const { career, asg } = careerOf({ career: careerId, table: "auto", lose: [], mental: "EDU" });
+  const { career, asg } = careerOf({ aim: "", career: careerId, table: "auto", lose: [], mental: "EDU" });
   return availableTables(t, career, recFor(t, career.id, asg.id)).map((x) => x.name);
 }
 
@@ -210,8 +299,9 @@ function autoTable(options: Ask["options"], words: string[]): number {
  * Char-Gen's questions answered: the table as the player chose (or the best for their posts), Char-Gen's own
  * suggestion where it has one, else whatever names a skill of their posts, else any that gives something.
  */
-function answererFor(m: CrewMember, table: string, random: () => number): Answerer {
-  const words = postSkills(m);
+function answererFor(m: CrewMember, table: string, aim: string, random: () => number): Answerer {
+  // The skill aimed for first, then their posts' (a choice of skills on a row, a rank's bonus).
+  const words = [...new Set([...(aim ? [aim] : []), ...postSkills(m)])];
   return {
     async ask(a: Ask): Promise<number[]> {
       if (a.kind === "number") return [a.hint?.[0] ?? a.min ?? 0];
@@ -231,7 +321,8 @@ function answererFor(m: CrewMember, table: string, random: () => number): Answer
         const best = fresh.filter((i) => level(i) >= 0).sort((x, y) => level(y) - level(x))[0];
         if (best !== undefined) return [best];
       }
-      const useful = fresh.filter((i) => words.some((w) => a.options[i]!.label.includes(w)));
+      const rank = (i: number) => words.findIndex((w) => a.options[i]!.label.includes(w));
+      const useful = fresh.filter((i) => rank(i) >= 0).sort((x, y) => rank(x) - rank(y));
       if (a.kind === "many") return [...new Set([...(a.hint ?? []), ...useful, ...fresh, ...enabled])].slice(0, a.count ?? 1);
       if (a.hint?.length && fresh.includes(a.hint[0]!)) return [a.hint[0]!];
       if (useful.length) return [useful[0]!];
@@ -282,10 +373,10 @@ export async function serveTerm(m: CrewMember, plan: TermPlan, o: { ship: string
   const from = t.history.length;
   const { career, asg } = careerOf(plan);
   const rec = recFor(t, career.id, asg.id);
-  const ctx = new Ctx(t, { ...DEFAULT_SETTINGS }, answererFor(m, plan.table, random), random);
+  const ctx = new Ctx(t, { ...DEFAULT_SETTINGS }, answererFor(m, plan.table, plan.aim, random), random);
   t.terms++;
   rec.terms++;
-  ctx.log(`Term ${t.terms} (age ${t.age}): four years aboard the ${o.ship}${m.postName ? ` as ${m.postName.toLowerCase()}` : ""}, served as ${career.name} (${asg.name}).`, "career");
+  ctx.log(`Term ${t.terms} (age ${t.age}): four years aboard the ${o.ship}${m.postName ? ` as ${m.postName.toLowerCase()}` : ""}, served as ${careerLabel(career, asg)}.`, "career");
   const env: Env = { career, rec, term: newTermState(), where: career.name };
   await skillRoll(ctx, env, "Term aboard");
   await advancement(ctx, env, asg);

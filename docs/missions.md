@@ -72,8 +72,7 @@ counter-espionage.
   - the Piracy Response Indicator: nothing; it falls by 1 every 2D weeks
   - the ship's name as a pirate: nothing; it drifts back a point every 90 days
   - cases, arrangements and exiles at ports
-  - a navy bar for a Naval Intelligence job let down (84 days): only the naval base it came from, and every
-    contact of ours at that base dropped (the user's, 16 December 2026)
+  - a Naval Intelligence job let down: a DM on its table, not a base closed (see Naval Intelligence's table)
 - **Offered up front**, in addition to the pay (the user's).
 - **Only for the mission** (the user's): the pardon covers crimes committed as part of the mission, nothing else.
   No sprees on the side because the job gives cover. A crime is part of the mission (**house rule**, agreed
@@ -95,11 +94,10 @@ counter-espionage.
   - Success: the pardon is given there and then.
   - Failure: the ship keeps her illegal status but is free to leave, and can clear it some other way. So a
     mission botched completely can still be reported without being arrested.
-- **The navy bar** (the user's): the 84-day bar from that power's naval bases comes only with complete failure. A
-  partial success is enough to avoid it. Every mission therefore needs its levels of success set out (as search
-  and rescue has: vessel recovered, or only her location).
-- Under complete failure, the bar starts once the failure is reported and the ship has left (the user's,
-  4 December 2026).
+- **A Navy job let down** (the user's): only complete failure counts against us. A partial success is enough to
+  avoid it. Every mission therefore needs its levels of success set out (as search and rescue has: vessel
+  recovered, or only her location). It once closed the naval base for 84 days; since 16 December 2026 it is a DM
+  on Naval Intelligence's table instead (see below), and only the officer who gave the job drops us.
 
 ## Search and rescue (the user's description, 4 December 2026)
 
@@ -383,8 +381,7 @@ killed**. The patron and the briefing make it espionage.
   Service at a scout base, and in port 36 Police Officer, 53 Naval Officer and 66 Imperial Agent (the world's own
   authority for a police officer; the power's for the others; outside the Imperium, an Imperial Agent is the
   local power's agent). Their safe conduct holds at the base, or the starport, where they were met.
-- **Naval Intelligence** (now: dispatch, quiet cargo, reconnaissance, corsair-base hunt) adds anti-piracy in place
-  of the corsair-base hunt, and target-ship missions against pirates.
+- **Naval Intelligence**: its own 2D table (see Naval Intelligence's table).
 - **The Scout Service** at a scout base (now: survey only) offers search and rescue as well (the user's,
   4 December 2026): a lost scout ship, the crew rescued. 1D: 1-3 a survey, 4-6 search and rescue (agreed).
   Taken and reported at the scout base, paid half as much again, an official patron (pardon and safe conduct), as
@@ -416,9 +413,46 @@ killed**. The patron and the briefing make it espionage.
   | Anti-piracy (13, 63) | | | 11.8% |
   | A trap (66) | 12.5% | 5.9% | 5.6% |
 
-- **At the bases**: Naval Intelligence 1D, 1-2 a sealed dispatch, 3 a quiet cargo, 4-5 reconnaissance, 6
-  anti-piracy (reconnaissance if no base is suspected nearby). The Scout Service 1D, 1-3 a survey, 4-6 search and
-  rescue.
+- **At the bases**: Naval Intelligence's own 2D table (below). The Scout Service 1D, 1-3 a survey, 4-6 search
+  and rescue.
+
+### Naval Intelligence's table (the user's design, 16 December 2026; patrons.ts navalPatronAt)
+
+2D plus our standing with that power's Navy (patrons.ts navalStanding). Each DM is small and has its own limit; the
+total has none.
+
+| DM | How | Limit |
+| --- | --- | --- |
+| Missions done for this Navy (marque.ts navalMissions) | +1 at 3, +2 at 8 | +2 |
+| Missions done for this officer (a regular called on) | +1 at 2, +2 at 4 | +2 |
+| Asking round's Effect, or calling on a regular | +1 at Effect 4+, +2 at 6+; a regular +1 | +2 |
+| The ship | armed +1, a military hull +1 more | +2 |
+| The crew's service (Char-Gen careers) | Navy, Marines or Scouts +1; an officer (rank O1 up) +2 | +2 |
+| Letter of marque | from this power +2; against it −2 | |
+| Jobs let down (ShipState.navyFails) | −4 at its own base for 42 days, then −2 for 42; −2 at the power's other bases for 42 | none |
+
+A total of 2 or less: the officer has a job but says we're not up to it (a regular's call is used up all the
+same). The rows run in order of pay, the hostile jobs repeated at the top. A row that can't be played from here
+gives the row below; so does anti-piracy against a pirate base this Navy has already offered or given us, open
+offers and running missions only (the user's pick 1a).
+
+| Total | Job | Total | Job |
+| --- | --- | --- | --- |
+| 3 or less | Sealed dispatch | 14 | Stop the pirates |
+| 4 | Munitions | 15 | Hunt a renowned pirate |
+| 5 | Agent or defector | 16 | Salvage a lost ship |
+| 6 | Quiet cargo | 17 | Hijack a ship |
+| 7 | Reconnaissance | 18 | Stop the pirates |
+| 8 | Data packet | 19 | Hunt a renowned pirate |
+| 9 | Find a lost crew | 20 | Hijack a ship |
+| 10 | Seize a foreign agent | 21 | Stop the pirates |
+| 11 | Destroy a courier | 22 | Hunt a renowned pirate |
+| 12 | Hijack a ship | 23 | Hijack a ship |
+| 13 | Salvage a lost cargo | 24 up | Hunt a renowned pirate |
+
+Rows 17, 20 and 23 are meant for a commerce raid (a short letter against one enemy, prizes and a Navy fee); until
+that is built they are hijacks. Old saves' closed bases become failures (a base closed until a date failed 84 days
+before it).
 
 
 ### Regular patrons (the user's, 4 December 2026)

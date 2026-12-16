@@ -31,7 +31,7 @@ import { asDisabled, boardAndLoot } from "./combat/game";
 import { kindStats } from "./combat/targets";
 import { AU_KM } from "@planethex/gen/jump";
 import { herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
-import { befriend, dropRegular, lotMission, navyLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, NAVY_BAR_DAYS, surveyName, type Patron } from "./patrons";
+import { befriend, dropRegular, lotMission, navyLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, type Patron } from "./patrons";
 import type { CrewMember } from "./crew";
 import type { CombatState } from "./combat/engine";
 
@@ -42,7 +42,6 @@ export const RIVAL_COLOUR = "#d79cff";
 /** The search task's label. */
 export const SEARCHING = "Searching the area";
 /** The patrons' naval bar, as Naval Intelligence's (patrons.ts). */
-const BAR_DAYS = 84;
 
 /** A patron whose mission was done (in full or in part): called on directly at their world or base. */
 export interface Regular { id: string; who: string; title: string; roll: number; at: string; where: string; station?: Station; done: number;
@@ -908,30 +907,28 @@ export function reportMission(g: GameState, id: string, worldOf?: (at: string) =
     next = { ...next, ship: { ...next.ship, regulars: dropRegular(regs, p) } };
     lines.push(`${p.who} won't be calling on us again.`);
   }
-  // Complete failure, for the Navy: its naval bases barred for 84 days, from when the ship has left (the user's).
-  // Laid already if it fell due with nothing done (lateNavyTick).
+  // Complete failure, for the Navy: remembered on Naval Intelligence's table (patrons.ts navyLetDown). Already, if it
+  // fell due with nothing done (lateNavyTick).
   if (how === "none" && !late && (p.station === "naval" || p.roll === 53) && m.official && !p.lateBarred) {
     const d = navyLetDown(next, p);
-    next = { ...d.g, ship: { ...d.g.ship, barPending: [...(d.g.ship.barPending ?? []), { auth: m.official, at: g.at, base: p.at }] } };
-    lines.push(`The Navy won't forget it: the naval base at ${p.where} will be closed to us for ${BAR_DAYS} days once we leave.`);
-    if (d.line) lines.push(d.line);
+    next = d.g;
+    lines.push(d.line);
   }
   return { g: withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, ...lines) } }, lines.map((l) => `Mission: ${l}`)), lines, back };
 }
 
 /**
- * The Navy's jobs let down, barred on the day they fall due, not when they're handed in (the user's, 6 December 2026:
- * a job never handed in was never barred). Naval Intelligence's dispatches, cargoes and reconnaissance, late: its
- * power's naval bases closed for NAVY_BAR_DAYS. A naval patron's mission with nothing done by then: a complete
- * failure, closed for BAR_DAYS. A job late but partly done is still only late, as reporting it would find. The job
+ * The Navy's jobs let down, remembered on the day they fall due, not when they're handed in (the user's, 6 December
+ * 2026: a job never handed in was never counted). Naval Intelligence's dispatches, cargoes and reconnaissance, late,
+ * and a naval patron's mission with nothing done by then: a failure on its table (patrons.ts navyLetDown). A job late but partly done is still only late, as reporting it would find. The job
  * is over then and there, with nothing to hand in (the user's: it still asked to be reported): any of its cargo aboard
  * is ours to sell or dump, and a mission failed ends the patron's standing as a regular, as reporting it would. A job
- * barred by the first version of this, left open, is closed without barring again. Null if nothing falls due.
+ * counted by the first version of this, left open, is closed without counting again. Null if nothing falls due.
  */
 export function lateNavyTick(g: GameState): { g: GameState; lines: string[] } | null {
   const today = dayOf(g.date);
   const lines: string[] = [];
-  let navyBar = g.ship.navyBar, regulars = g.ship.regulars;
+  let navyFails = g.ship.navyFails, regulars = g.ship.regulars;
   const closed = new Map<string, "late" | "failed">();
   for (const p of g.ship.patrons ?? []) {
     if (!p.taken || p.done || !p.due || dayOf(p.due) >= today) continue;
@@ -942,28 +939,16 @@ export function lateNavyTick(g: GameState): { g: GameState; lines: string[] } | 
     // regular's standing; the naval rerun kept a patron whose dispatch never arrived).
     closed.set(p.id, "failed");
     if (p.lateBarred) { lines.push(`${p.who}'s job (${m.text}) is over: it fell due on ${p.due}.`); continue; }
-    const until = addDays(g.date, m.goals ? BAR_DAYS : NAVY_BAR_DAYS);
-    const d = navyLetDown({ ...g, ship: { ...g.ship, navyBar, regulars } }, p, until);
-    navyBar = d.g.ship.navyBar; regulars = d.g.ship.regulars;
-    lines.push(`${p.who}'s job (${m.text}) fell due on ${p.due}${m.goals ? " with nothing done" : ""}, and is over: the Navy won't forget it. The naval base at ${p.where} is closed to us until ${until}.`);
-    if (d.line) lines.push(d.line);
+    const d = navyLetDown({ ...g, ship: { ...g.ship, navyFails, regulars } }, p);
+    navyFails = d.g.ship.navyFails; regulars = d.g.ship.regulars;
+    lines.push(`${p.who}'s job (${m.text}) fell due on ${p.due}${m.goals ? " with nothing done" : ""}, and is over.`, d.line);
   }
   if (!closed.size) return null;
   const patrons = (g.ship.patrons ?? []).map((p) => (closed.has(p.id) ? { ...p, done: closed.get(p.id)!, lateBarred: true as const, until: addDays(g.date, 28) } : p));
   // Its cargo, no longer the job's: ours now.
   const hold = g.ship.hold.map((l) => { const id = lotMission(l); if (!id || !closed.has(id)) return l; const { mission: _m, ...rest } = l as typeof l & { mission?: string }; return rest as typeof l; });
-  const next = { ...g, ship: { ...g.ship, navyBar, patrons, hold, ...(regulars ? { regulars } : {}), log: loggedInOrder(g, ...lines) } };
+  const next = { ...g, ship: { ...g.ship, navyFails, patrons, hold, ...(regulars ? { regulars } : {}), log: loggedInOrder(g, ...lines) } };
   return { g: withHud(next, lines.map((l) => `Mission: ${l}`)), lines };
-}
-
-/** The mission's world clock: a navy bar pending starts once the ship has left that system. Null if nothing changes. */
-export function missionsTick(g: GameState): GameState | null {
-  const pend = g.ship.barPending ?? [];
-  const going = pend.filter((b) => b.at !== g.at || !!g.ship.jump);
-  if (!going.length) return null;
-  const navyBar = { ...(g.ship.navyBar ?? {}) };
-  for (const b of going) if (b.base) navyBar[b.base] = addDays(g.date, BAR_DAYS);
-  return { ...g, ship: { ...g.ship, navyBar, barPending: pend.filter((b) => !going.includes(b)) } };
 }
 
 // ---- Regulars ------------------------------------------------------------------------------
@@ -1009,11 +994,13 @@ function atRate(p: Patron, mult: number): Patron {
 }
 
 /** A regular's work: rolled twice from 3 missions done, the better paid kept, then paid at their rate. */
-function regularWork(r: Regular, seed: string, work: (seed: string) => Patron | null): Patron | null {
-  const a = work(seed);
-  const b = r.done >= 3 ? work(`${seed}|2`) : null;
+function regularWork(r: Regular, seed: string, work: (seed: string) => Patron | string | null): Patron | string | null {
+  const a0 = work(seed);
+  const b0 = r.done >= 3 ? work(`${seed}|2`) : null;
+  // A job we're not up to (Naval Intelligence, patrons.ts navalPatronAt) is no job: the other roll's, if it has one.
+  const a = typeof a0 === "string" ? null : a0, b = typeof b0 === "string" ? null : b0;
   const best = a && b ? (b.mission.pay > a.mission.pay ? b : a) : a ?? b;
-  return best ? atRate(b ? { ...best, betterOf: true } : best, regularPay(r.done)) : null;
+  return best ? atRate(b ? { ...best, betterOf: true } : best, regularPay(r.done)) : typeof a0 === "string" ? a0 : typeof b0 === "string" ? b0 : null;
 }
 
 /**
@@ -1051,11 +1038,14 @@ export function callBlock(g: GameState, r: Regular): string | null {
  * Call on a regular (house rule, the user's): no check, 1D hours. New work on 1D 4+, DM+1 for each further mission
  * done for them (at most +4), rolled by their own title, the better of two and paid more the more done (regularPay); else a rumour on 1D 4+, as a Contact passes one on (CRB p91).
  */
-export function callOn(g: GameState, r: Regular, work: (seed: string) => Patron | null, rumour: (seed: string) => import("./patrons").Rumour | null): GameState {
+export function callOn(g: GameState, r: Regular, work: (seed: string) => Patron | string | null, rumour: (seed: string) => import("./patrons").Rumour | null): GameState {
   const { seed, hours, work: hasWork, news } = callRolls(g, r);
-  const patron = hasWork ? regularWork(r, seed, work) : null;
+  const got = hasWork ? regularWork(r, seed, work) : null;
+  const patron = typeof got === "string" ? null : got;
   const heard = patron ? null : news ? rumour(seed) : null;
-  const text = patron ? `${r.who} has work for us: ${patron.mission.text.toLowerCase()} (Comms, Contacts).`
+  // Not up to it (Naval Intelligence): the month's call used all the same (the user's pick 4a, 16 December 2026).
+  const text = typeof got === "string" ? `${got}.${heard ? ` They passed on some news: ${heard.text}` : ""}`
+    : patron ? `${r.who} has work for us: ${patron.mission.text.toLowerCase()} (Comms, Contacts).`
     : heard ? `${r.who} had no work, but passed on some news: ${heard.text}` : `${r.who} had no work for us this time, and no news.`;
   const g2 = { ...g, ship: { ...g.ship, regulars: (g.ship.regulars ?? []).map((x) => (x.id === r.id ? { ...x, calledOn: g.date } : x)) } };
   return addTask(g2, { label: `Calling on ${r.who}`, hours, log: `${logDate(g)} Called on ${r.who} (${r.title}), ${hoursText(hours)}: ${text}`,
