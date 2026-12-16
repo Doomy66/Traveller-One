@@ -27,6 +27,7 @@
  *
  * The 2022 books say nothing of laying a ship up, so all of this is house rule beside the book's berthing (p154).
  */
+import type { Vessel } from "./shipstate";
 import { booked, logged, loggedInOrder } from "./game";
 import { addTask, laidUp, loanParked, replaceLaidUp, type GameState, type ShipState } from "./game";
 import type { Location } from "./travel";
@@ -49,17 +50,11 @@ export const BERTH_DAYS = 28;
 /** Laid up this long or longer, she needs the annual overhaul before she flies again. */
 export const LAY_UP_DAYS = 28;
 
-/**
- * What belongs to each ship, and stays with her when she is laid up: the rest of ShipState goes with the crew. Her
- * record with the law (law.ts laws: watch lists, warrants and extradition requests, bounties, hunters, ships beaten)
- * and her name as pirates are hers, not the crew's (house rule, 2026-12-02): another ship flies clean. Each
- * authority's PRI is the crew's (ShipState.pri, not here), so it goes with them (the user's, 15 December 2026).
- */
-const VESSEL_KEYS = [
-  "fuel", "unrefined", "hold", "spares", "condition", "faults", "quirks", "maintDue", "maintRolled", "lastOverhaul",
-  "price", "refitValue", "extraShares", "paidShares", "pirateName", "laws", "tradedAt", "paxRep",
-] as const satisfies readonly (keyof ShipState)[];
-export type Vessel = Pick<ShipState, (typeof VESSEL_KEYS)[number]>;
+/** A ship's own part of the record (shipstate.ts Vessel), every field of it: it stays with her when she is laid up. */
+const VESSEL_KEYS = Object.keys({
+  fuel: 1, unrefined: 1, hold: 1, spares: 1, condition: 1, faults: 1, quirks: 1, maintDue: 1, maintRolled: 1, lastOverhaul: 1,
+  price: 1, refitValue: 1, extraShares: 1, paidShares: 1, pirateName: 1, laws: 1, tradedAt: 1, paxRep: 1,
+} satisfies Record<keyof Vessel, 1>) as (keyof Vessel)[];
 
 /** A ship laid up at a starport while the crew fly another. */
 export interface ParkedShip {
