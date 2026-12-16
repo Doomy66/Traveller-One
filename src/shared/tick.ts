@@ -27,6 +27,7 @@ import { deliveriesHere, targetsArrived, springBait, springRival, lateNavyTick }
 import { sosTick } from "./sos";
 import { placeFinds, chaseStep } from "./pursuit";
 import { SHIP } from "./ship";
+import { thrustChanged } from "./course";
 import { startFight, lawFleet } from "./fights";
 import { progress, tripPosition, shipPlace, positionOf } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
@@ -198,6 +199,11 @@ export function encounterTick(P: Play, on: Screens): void {
     const s = stopHere(P.game, P.universe!);
     P.game = { ...s, ship: { ...s.ship, log: logged(s, "The manoeuvre drive is out (Thrust 0): she can't hold her course, and drifts where she is until it's repaired (Engineering).") } };
     writeGame(P.game);
+  }
+  // Damaged but still driving: the trip worked out again at the Thrust she has left (course.ts thrustChanged).
+  else if (P.game.ship.trip && !P.game.ship.combat && !P.game.ship.event) {
+    const slower = thrustChanged(P.game, P.universe!);
+    if (slower) { P.game = slower; writeGame(slower); }
   }
   // Stranded (sos.ts): the rescue as the days pass, and the power failing with the plant's fuel. Carried aboard the
   // rescue ship, nothing out here meets her.

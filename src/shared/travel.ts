@@ -318,6 +318,8 @@ export interface Trip {
   to: Location;
   /** Game hours the trip takes. */
   hours: number;
+  /** The ship's Thrust it was worked out at; changed on the way, it is worked out again (course.ts thrustChanged). Missing in an older save. */
+  thrust?: number;
   /** Wall-clock start (ms since 1970) and how long it plays for. */
   realStart: number;
   realMs: number;
@@ -345,6 +347,11 @@ export interface Trip {
    */
   tcLog?: string;
   berthHold?: number;
+  /**
+   * Hours of it (in `hours`) that aren't flying: the wait for a berth, a failed check's second try, an encounter's work.
+   * Kept through a restart of the trip (course.ts restartTrip), as far as they are still to come.
+   */
+  pad?: number;
   customs?: boolean;
   /**
    * The law on arrival, from a save made on a trip set off before it was rolled on arrival (lawDue): `log` at once; `after`, `court` and `seize` (what a search found) when the
@@ -455,7 +462,7 @@ export function startTrip(from: Location, to: Location, system: StarSystem, bodi
   // fast-forward, and the Fast-forward manoeuvres setting does it as the ship sets off: game.ts setOff).
   const ground = to.mode === "landed" ? to : from.mode === "landed" ? from : null;
   const beltPort = !!ground && bodyByKey(bodies, ground.body)?.kind === "belt";
-  return { from, to, hours, realStart: gameNow(), realMs: Math.round(hours * 3_600_000), km, ...(beltPort ? { beltPort } : {}) };
+  return { from, to, hours, thrust: SHIP.thrust, realStart: gameNow(), realMs: Math.round(hours * 3_600_000), km, ...(beltPort ? { beltPort } : {}) };
 }
 
 /**
@@ -553,9 +560,9 @@ export function speedShare(p: number): number {
   return p < 0.5 ? p * 2 : (1 - p) * 2;
 }
 
-/** Top speed at turnover, km/s, for a trip burning at the ship's Thrust and braking. */
+/** Top speed at turnover, km/s, for a trip burning at the Thrust it was worked out at, and braking. */
 export function topSpeedKms(trip: Trip): number {
-  const a = SHIP.thrust * 9.81; // m/s²
+  const a = (trip.thrust ?? SHIP.thrust) * 9.81; // m/s²
   return (a * Math.sqrt((trip.km * 1000) / a)) / 1000;
 }
 
@@ -608,7 +615,7 @@ export function speedKms(trip: Trip, p: number): number {
     const dsdf = out ? 2 * f : f < 0.5 ? 4 * f : 4 * (1 - f);
     return (trip.km * dsdf) / runHours / 3600;
   }
-  const a = SHIP.thrust * 9.81;
+  const a = (trip.thrust ?? SHIP.thrust) * 9.81;
   if (burnsAll(trip)) return (a * p * Math.sqrt((2 * trip.km * 1000) / a)) / 1000;
   return speedShare(p) * topSpeedKms(trip);
 }

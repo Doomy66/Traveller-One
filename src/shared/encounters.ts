@@ -66,7 +66,7 @@ export interface PendingEvent {
 function spend(g: GameState, kind: TaskKind, label: string, hours: number): GameState {
   const t = g.ship.trip;
   if (!t) return addTask(g, { kind, label, hours });
-  return { ...g, ship: { ...g.ship, trip: { ...t, hours: t.hours + hours, realMs: t.realMs + hours * 3_600_000 } } };
+  return { ...g, ship: { ...g.ship, trip: { ...t, hours: t.hours + hours, realMs: t.realMs + hours * 3_600_000, pad: (t.pad ?? 0) + hours } } };
 }
 
 

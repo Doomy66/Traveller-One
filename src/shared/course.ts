@@ -2,10 +2,10 @@
  * Setting a course (travel.ts has the flying): the rules on whether the ship may go, and the law, traffic control and
  * the Pilot checks as she sets out. For Piloting's buttons and Sensors' alike.
  */
-import { holdsShip, busyText, newCourse, setOff, logged, type GameState } from "./game";
+import { holdsShip, busyText, fastForwarding, newCourse, setOff, logged, type GameState } from "./game";
 import { atStarport, atBaseStation, baseAccess, bodiesFor } from "./bases";
 import type { CrewMember } from "./crew";
-import { LOCAL_KM, bodyAt, changeCourse, startTrip, positionOf, type Location, progress } from "./travel";
+import { LOCAL_KM, LANDING_HOURS, DOCKING_HOURS, bodyAt, changeCourse, startTrip, positionOf, destination, fastForwardTrip, type Location, type Trip, progress } from "./travel";
 import { systemOfWorld, type World, type Universe } from "./universe";
 import { portOf, type Body } from "./bodies";
 import { SHIP, hullAirDMs, hullAir } from "./ship";
@@ -16,6 +16,7 @@ import { pilotCheck, WILD_LANDING, LANDING, UNHURRIED, DOCKING } from "./pilotin
 import { wildLanding } from "./landing";
 import { d6 } from "./rules";
 import { parseUwp } from "@planethex/planet";
+import { travelLabel } from "@planethex/gen/travel";
 
 /** A passenger's complaint holds the ship in port until the captain answers it at Comms (the user's, 14 December 2026). */
 const COMPLAINT_HOLDS = "A passenger's complaint waits at Comms: refund or refuse it before leaving port";
@@ -92,7 +93,7 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
     if (tc) {
       const extra = tc.hold * 3_600_000;
       trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.realMs + extra,
-        ...(tc.hold ? { berthHold: tc.hold } : {}), ...(tc.customs ? { customs: true } : {}) };
+        ...(tc.hold ? { berthHold: tc.hold, pad: tc.hold } : {}), ...(tc.customs ? { customs: true } : {}) };
     }
     // The law: rolled once she is in (contraband.ts lawArrives, in deliverHere), checked on the first arrival in a
     // visit, searched if that goes badly or customs come aboard.
@@ -100,7 +101,7 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   }
   // A failed check's extra time, in game hours and in real time alike (as the berth hold above): game hours alone ran
   // the clock fast through the trip, and the HUD took it for a fast-forward.
-  const longer = (t: typeof trip, h: number) => ({ hours: t.hours + h, realMs: t.realMs + h * 3_600_000 });
+  const longer = (t: typeof trip, h: number) => ({ hours: t.hours + h, realMs: t.realMs + h * 3_600_000, pad: (t.pad ?? 0) + h });
   // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
   // On unprepared ground (a Wild Refuel) it is Average (8+); at a site marked on the Planet map, as the ground there
   // makes it (landing.ts: Average, Difficult or Very Difficult, CRB p152), and its Effect goes on the Companion's
@@ -159,12 +160,34 @@ export function cannotLandOn(b: Body): string | null {
  * Under way, a fresh trip to the same place from where the ship is now, the clock settled to now (as a change of course
  * does). An encounter's work (encounters.ts spend) lengthens the trip by its hours: done to a trip part-flown, that
  * stretched it under the ship, which slid back along her course, and back in time too if it was being fast-forwarded.
- * A rendezvous or station-keeping (chase.ts) keeps its own course.
+ * A rendezvous or station-keeping (chase.ts) keeps its own course. What is left of the hours that aren't flying (Trip.pad)
+ * is still to come.
  */
 export function restartTrip(g: GameState, u: Universe): GameState {
   const t = g.ship.trip;
   if (!t || t.path || t.escort || t.follow || progress(t) >= 1) return g;
   const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
   const fresh = changeCourse(t, t.to, system, bodiesFor(system, names, here));
-  return newCourse(g, { ...t, ...fresh }, false);
+  const pad = (t.pad ?? 0) * (1 - progress(t));
+  return newCourse(g, { ...t, ...fresh, hours: fresh.hours + pad, realMs: fresh.realMs + pad * 3_600_000, pad }, false);
+}
+
+/**
+ * The manoeuvre drive damaged on the way (a fight, a breakdown): the rest of the trip worked out again at the Thrust she
+ * has now, so she arrives later, as the same course set afresh would have her (the user's, 16 December 2026: the speed
+ * shown changed, not the arrival). Null if nothing changes: not the final landing or docking hour, where the drive
+ * isn't what takes the time, nor a short hop on the thrusters. Being fast-forwarded, she still is. At Thrust 0 she
+ * stops instead (tick.ts encounterTick).
+ */
+export function thrustChanged(g: GameState, u: Universe): GameState | null {
+  const t = g.ship.trip;
+  if (!t || t.thrust === undefined || t.thrust === SHIP.thrust || SHIP.thrust === 0) return null;
+  if (t.path || t.escort || t.follow || t.km < LOCAL_KM) return null;
+  const left = t.hours * (1 - progress(t));
+  if (left <= (t.to.mode === "landed" ? LANDING_HOURS : t.to.mode === "docked" ? DOCKING_HOURS : 0) + (t.pad ?? 0) * (1 - progress(t))) return null;
+  const r = restartTrip(g, u), n = r.ship.trip!;
+  if (n === t) return null;
+  const trip: Trip = fastForwarding(g).trip ? fastForwardTrip(n) ?? n : n;
+  const { system, names } = systemOfWorld(u, hereOf(u, g), g.date, g.hour), bodies = bodiesFor(system, names, hereOf(u, g));
+  return { ...r, ship: { ...r.ship, trip, log: logged(r, `Thrust ${SHIP.thrust} now, not ${t.thrust}: ${destination(t.to, bodies)} in ${travelLabel(trip.hours)}, not ${travelLabel(left)}.`) } };
 }

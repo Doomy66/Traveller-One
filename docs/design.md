@@ -643,6 +643,7 @@ Eighth pass: Engineering, the status and maintenance desk.
 Ninth pass: the crew, the books and getting about.
 
 - Piloting can change course or turn back part-way through a trip; the time allows for the speed the ship already has. A running jump plot can be cancelled or replaced, and a jump aimed at a gas giant or moon names it in the task, the Jump button and the HUD.
+- A manoeuvre drive damaged on the way (a fight, a breakdown) puts the arrival back: the rest of the trip is worked out again at the Thrust she has left, and the log says so (course.ts thrustChanged, the user's, 16 December 2026). Not in the last landing or docking hour, nor on the way to meet another ship or keeping station on one. A trip already under way in a save from before is left as it was.
 - The bridge builds each body's look ahead of need: where a trip or jump is going first, then the rest of the system.
 - The checks and the bridge chairs go to whoever rolls best for them, skill plus characteristic DM; the crew list and records show each post's characteristic DM, and records show the post's skills first, highlighted.
 - "Show crew avatars" (Settings, on by default) switches both the figures in the bridge chairs and the pictures in the ship's office.
