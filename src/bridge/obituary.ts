@@ -1,6 +1,6 @@
 /**
- * A crew member killed (injury.ts applyWounds) gets a notice on the bridge, not just the ping (the user's, 28 November
- * 2026): who, at what post, how, when and where, what they were, and what followed (first aid for the others, their
+ * A crew member killed (injury.ts Death), lost in a boarding fight or dead of ageing gets a notice on the bridge, not
+ * just the ping (the user's, 28 November and 16 December 2026): who, at what post, how, when and where, what they were, and what followed (first aid for the others, their
  * shares and pooled credits, funds.ts estateOfTheDead). What followed is the rest of the log written with it.
  */
 import type { GameState } from "../shared/game";
@@ -22,14 +22,18 @@ export function deathsIn(prev: GameState, next: GameState): { deaths: Death[]; a
   const key = (d: Death) => `${d.date}|${d.name}`, was = new Set((prev.ship.deaths ?? []).map(key));
   const deaths = (next.ship.deaths ?? []).filter((d) => !was.has(key(d)));
   if (!deaths.length) return { deaths, after: [] };
-  const own = new Set(deaths.map(deathLine));
-  return { deaths, after: newLines(prev, next).map((l) => l.replace(/^\S+ /, "")).filter((l) => !own.has(l)) };
+  // Ageing comes to everyone due at once, each with a line for their term: only what is said of the dead.
+  const own = new Set(deaths.map(deathLine)), aged = deaths.some((d) => d.fate === "died");
+  return { deaths, after: newLines(prev, next).map((l) => l.replace(/^\S+ /, "")).filter((l) => !own.has(l) && (!aged || deaths.some((d) => l.includes(d.name)))) };
 }
+
+const FATE = { killed: "Killed", died: "Died", lost: "Lost" } as const;
 
 /** The notice: one dialog for everyone killed at once, dismissed with OK or Esc. */
 export function showDeaths(deaths: readonly Death[], after: readonly string[], known: ReadonlyMap<string, Known>, where: string): void {
   const dialog = document.createElement("dialog");
   dialog.className = "obituary";
+  const fates = new Set(deaths.map((d) => d.fate ?? "killed"));
   const who = deaths.map((d) => {
     const k = known.get(d.name);
     // Char-Gen keeps careers by id ("navy (line) 3 terms"): capitalised to read.
@@ -37,7 +41,7 @@ export function showDeaths(deaths: readonly Death[], after: readonly string[], k
     const species = k?.species && k.species.toLowerCase() !== "human" ? k.species[0]!.toUpperCase() + k.species.slice(1) : "";
     const what = [k?.age ? `Age ${k.age}` : "", species, careers].filter(Boolean).join(" · ");
     return `<div class="dead"><h3>${esc(d.name)}</h3><p class="post">${esc(d.post)}</p>
-      <p>Killed ${esc(d.how)}, ${esc(d.date)}.${where ? ` ${esc(where)}.` : ""}</p>${what ? `<p class="m">${esc(what)}</p>` : ""}</div>`;
+      <p>${FATE[d.fate ?? "killed"]} ${esc(d.how)}, ${esc(d.date)}.${where ? ` ${esc(where)}.` : ""}</p>${what ? `<p class="m">${esc(what)}</p>` : ""}</div>`;
   }).join("");
   dialog.innerHTML = `<style>
       dialog.obituary { max-width: 460px; padding: 20px 24px; color: #cfe6f5; background: #07111c; border: 1px solid rgba(255, 138, 122, 0.55);
@@ -52,7 +56,7 @@ export function showDeaths(deaths: readonly Death[], after: readonly string[], k
       dialog.obituary ul { margin: 0 0 12px; padding-left: 18px; color: #8aa4b8; font-size: 12px; }
       dialog.obituary button { padding: 6px 22px; font: inherit; color: #02060c; background: #5fd4ff; border: 0; cursor: pointer; }
     </style>
-    <h2>${deaths.length === 1 ? "Crew member killed" : `${deaths.length} crew killed`}</h2>
+    <h2>${deaths.length === 1 ? "Crew member" : `${deaths.length} crew`} ${fates.size === 1 ? [...fates][0] : "dead or lost"}</h2>
     ${who}
     ${after.length ? `<ul>${after.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : ""}
     <p><button type="button">OK</button></p>`;

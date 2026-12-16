@@ -86,10 +86,14 @@ export function wound(m: CrewMember, dmg: number, date: string): { m: CrewMember
   return { m: withWounds(m, w, m.wounds?.since ?? date), dead: cur.STR <= 0 && cur.DEX <= 0 && cur.END <= 0 };
 }
 
-/** A crew member killed: who, at what post, how ("in the fight") and when. Its line in the log is deathLine. */
-export interface Death { date: string; name: string; post: string; how: string }
-export const deathOf = (m: CrewMember, how: string, date: string): Death => ({ date, name: m.name, post: m.postName || "crew", how });
-export const deathLine = (d: Death): string => `${d.name} (${d.post}) was killed ${d.how}.`;
+/**
+ * A crew member killed: who, at what post, how ("in the fight") and when. Its line in the log is deathLine. `fate` where
+ * it wasn't that: `died` of ageing (the log has it in the line for their term), or `lost` in a boarding fight, killed or
+ * captured and gone with the other ship.
+ */
+export interface Death { date: string; name: string; post: string; how: string; fate?: "died" | "lost" }
+export const deathOf = (m: CrewMember, how: string, date: string, fate?: Death["fate"]): Death => ({ date, name: m.name, post: m.postName || "crew", how, ...(fate ? { fate } : {}) });
+export const deathLine = (d: Death): string => `${d.name} (${d.post}) ${d.fate === "died" ? "died" : `was ${d.fate ?? "killed"}`} ${d.how}.`;
 /** The state with them among the last deaths kept, for the bridge's notice. */
 export const withDeaths = (g: GameState, deaths: readonly Death[]): GameState => (deaths.length ? { ...g, ship: { ...g.ship, deaths: [...(g.ship.deaths ?? []), ...deaths].slice(-Math.max(20, deaths.length)) } } : g);
 

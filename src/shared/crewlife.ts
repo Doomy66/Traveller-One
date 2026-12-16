@@ -242,7 +242,7 @@ export async function termsServed(g0: GameState, due: { m: CrewMember; plan: Ter
   const crewAfter = (crew: CrewMember[]) => crew.map((x) => (dead.includes(x) ? markDead(x, g0.date) : changed.get(x) ?? x));
   g = { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "medical", credits - g.ship.credits) } };
   for (const [from, to] of moved) g = rekeyMember(g, from, to);
-  if (dead.length) g = estateOfTheDead(g, dead, mortgageState(g).paidOff);
+  if (dead.length) g = withDeaths(estateOfTheDead(g, dead, mortgageState(g).paidOff), dead.map((m) => deathOf(m, "of ageing, their care more than the account could pay", logDate(g), "died")));
   const log = results.map((x) => `${logDate(g)} ${x.name}'s term${x.lines.filter((l) => /^Term \d+/.test(l)).length > 1 ? "s" : ""} aboard: ${x.lines.join(" ")}`);
   g = { ...g, ship: { ...g.ship, log: [...log.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
   return { results, after: (crew) => ({ g, crew: crewAfter(crew) }) };

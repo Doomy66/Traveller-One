@@ -23,7 +23,7 @@ import { outcomeText, enemiesOf, theirShips } from "./combat/engine";
 import { estateOfTheDead } from "./funds";
 import { mortgageState } from "./mortgage";
 import { LOG_CAP } from "./logarchive";
-import { applyWounds, firstAid, withDeaths } from "./injury";
+import { applyWounds, firstAid, withDeaths, deathOf, deathLine } from "./injury";
 import { moraleDM } from "./payroll";
 import { starportOf } from "./starport";
 import { bodiesFor } from "./bases";
@@ -161,7 +161,8 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     crew = crew.filter((m) => !lostNames.has(m.name));
     after = estateOfTheDead(after, lost, mortgageState(after).paidOff);
     writeCrew(after.ship.crewSeed, crew);
-    const lines = lost.map((m) => `${m.name} (${m.postName || "crew"}) was lost in the boarding fight.`);
+    const deaths = lost.map((m) => deathOf(m, "in the boarding fight", after.date, "lost")), lines = deaths.map(deathLine);
+    after = withDeaths(after, deaths);
     after = { ...after, ship: { ...after.ship, log: [...lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, LOG_CAP) } };
   }
   // The fight's wounds on the crew (injury.ts): the dead leave it, never all of them.
