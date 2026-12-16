@@ -485,7 +485,7 @@ export function office(): () => void {
     const here = hereOf(S.universe!, g), searchers = handSearchers(here, S.crew, moraleDM(g)), found = handsHere(g, here);
     // Who goes asking, and for what (the user's picks, 10 December 2026): any of the crew, each for a skill of their own;
     // the crew's best, for the skill last asked for, unless chosen.
-    const lastSkill = g.ship.handsAsking?.party[0]?.skill ?? g.ship.foundHands?.skill ?? HAND_SKILLS[0]!;
+    const lastSkill = g.ship.handsAsking?.party[0]?.skill ?? g.ship.handsFound?.find((f) => !f.batch)?.skill ?? HAND_SKILLS[0]!;
     const picks = handPicked.size ? handPicked : new Map(searchers.slice(0, 1).map((s) => [s.m.name, lastSkill] as const));
     const pop = searchers[0]?.dms.find((d) => d.label.startsWith("population"));
     const skillOptions = (sel: string) => HAND_SKILLS.map((s) => `<option value="${esc(s)}"${s === sel ? " selected" : ""}>${esc(s)}</option>`).join("");
@@ -515,7 +515,7 @@ export function office(): () => void {
         <p class="where">was ${esc(f.m.postName || "crew")} · left ${f.date} · ${esc(postName.toLowerCase())} skill ${Math.max(0, levelFor(f.m, post))} · Cr${f.m.salary.toLocaleString()} every four weeks</p>
         ${skillsHtml(f.m, post)}</div>`).join("")}` : ""}
       <details class="ask-fold" id="askfold"${askRoundOpen ? " open" : ""}><summary><h3>Ask round for someone${askingRound(g) ? ` <span class="m">· asking now</span>` : ""}</h3></summary>
-      ${askingRound(g) ? `<p class="note">Asking round ${esc(here.name)}: ${esc((g.ship.handsAsking?.party ?? []).map((p) => `${p.who} for someone with ${p.skill}`).join("; ") || `the crew, for someone with ${g.ship.foundHands?.skill ?? "a skill"}`)}. Anyone found earlier is still listed below.</p>`
+      ${askingRound(g) ? `<p class="note">Asking round ${esc(here.name)}: ${esc((g.ship.handsAsking?.party ?? []).map((p) => `${p.who} for someone with ${p.skill}`).join("; ") || `the crew, for someone with ${g.ship.handsFound?.find((f) => !f.batch)?.skill ?? "a skill"}`)}. Anyone found earlier is still listed below.</p>`
         : `<p class="note">Tick who goes and pick the skill each asks for. Each asks round ${esc(here.name)} on their own, all at once: Admin (EDU) or Streetwise (INT or SOC), 8+, 1D days${pop ? `, ${esc(pop.label)} ${pop.dm >= 0 ? "+" : "−"}${Math.abs(pop.dm)}` : ""}. Each success finds one, Effect 4+ two. The search ends when the last of them is back; whoever is found can take any post here for four weeks.</p>
       <table class="ask-table"><thead><tr><th></th><th>Who</th><th>Asks with</th><th class="num">DM</th><th class="num">Chance</th><th>Asks for</th></tr></thead><tbody>
       ${searchers.map((s, k) => `<tr><td><input type="checkbox" id="askwho${k}" data-handwho="${esc(s.m.name)}" ${picks.has(s.m.name) ? "checked" : ""}></td>

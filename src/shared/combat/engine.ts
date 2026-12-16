@@ -425,14 +425,6 @@ export function say(s: CombatState, side: Side | "both", text: string, roll?: Ro
 /** Outcomes that are one of their ships out of the fight (the rest fight on), not the fight's end for us. */
 const ENEMY_OUT: ReadonlySet<Outcome> = new Set<Outcome>(["pirates fled", "pirates disabled", "pirates destroyed", "boarders repelled", "yielded", "escaped", "taken"]);
 
-/** A fight saved before there were groups: its one ship is "e0". */
-function migrate(s: CombatState): void {
-  if (s.focus) return;
-  s.focus = "e0";
-  s.order = s.order.map((k) => (k === "pirate" ? "e0" : k));
-  for (const v of s.salvos) v.foe ??= "e0";
-}
-
 /** The ship in focus, and what is hers alone, as a Pair. */
 function pairOf(s: CombatState): Pair {
   const repairs: Record<string, number> = {};
@@ -925,7 +917,6 @@ export function act(s0: CombatState, id: string, pirates: PirateMind): CombatSta
   if (!offered || offered.disabled) return s0;
   const s = structuredClone(s0) as CombatState;
   if (s.outcome) return s;
-  migrate(s);
   const turn = s.turns.player, me = s.ships.player;
   const [kind, a, b, c] = id.split(":");
   if (s.pending) {
@@ -1035,7 +1026,6 @@ export function playerOpens(s0: CombatState, how: "demand" | "fire", mind: Pirat
 
 /** Run the fight on: the pirates' turns, salvos striking, steps ending, until the player has a choice to make. */
 export function run(s: CombatState, pirates: PirateMind): CombatState {
-  migrate(s);
   for (let guard = 0; guard < 1000; guard++) {
     // One of theirs out of it, with others left: she leaves the fight, and it goes on.
     if (s.outcome) { if (ENEMY_OUT.has(s.outcome) && dropFocused(s)) continue; break; }

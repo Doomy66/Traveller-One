@@ -5,7 +5,7 @@
  */
 
 import { withHud, logDate, now, stopFastForward, booked, type GameState } from "./game";
-import { rolesText, type CrewMember } from "./crew";
+import { rolesText, type CrewMember, payUnsalaried } from "./crew";
 import { d6 } from "./rules";
 import { applyWounds, firstAid, healCrew, careFor, surgeonFor, placesFor, wound, markDead } from "./injury";
 import { estateOfTheDead, stakeOf, SHARE_CR, canLeave, memberKey, rekeyMember, syncPooled } from "./funds";
@@ -245,6 +245,17 @@ export async function termsServed(g0: GameState, due: { m: CrewMember; plan: Ter
   const log = results.map((x) => `${logDate(g)} ${x.name}'s term${x.lines.filter((l) => /^Term \d+/.test(l)).length > 1 ? "s" : ""} aboard: ${x.lines.join(" ")}`);
   g = { ...g, ship: { ...g.ship, log: [...log.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
   return { results, after: (crew) => ({ g, crew: crewAfter(crew) }) };
+}
+
+/**
+ * Crew on Cr0 in a post the crew table now pays (crew.ts payUnsalaried: a scientist, before the house rule of
+ * 2026-11-27 gave them Cr4,000) are put on their post's salary, and the log says so.
+ */
+export function postsPaid(g: GameState, crew: CrewMember[]): { g: GameState; crew: CrewMember[] } | null {
+  const r = payUnsalaried(crew);
+  if (!r) return null;
+  const lines = r.who.map((w) => `${logDate(g)} ${w.name} now draws Cr${w.salary.toLocaleString()} every four weeks as ${w.post}: the post had no salary before.`);
+  return { crew: r.crew, g: { ...g, ship: { ...g.ship, log: [...lines, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } } };
 }
 
 /** The crew's pooled benefits brought into line with who is aboard and the settings. */

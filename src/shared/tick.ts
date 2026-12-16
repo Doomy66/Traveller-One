@@ -10,8 +10,7 @@ import { clockHours } from "./calendar";
 import { writeGame, readGame, withHud, inspectionBlock, now, stopFastForward, storyOver, logged, miningStopped, type GameState } from "./game";
 import { writeCrew, readCrew, type CrewMember } from "./crew";
 import { applyFaults, autoPayMaintenance, rollPoorMaintenance, overhaulNotice } from "./upkeep";
-import { hurtInLanding, backAboard, pooledInLine, termsServed, healed, refusersLeave, walkOff, powerTick, type TermServed } from "./crewlife";
-import { repairCashOut, paySalaried } from "./repairs";
+import { hurtInLanding, backAboard, postsPaid, pooledInLine, termsServed, healed, refusersLeave, walkOff, powerTick, type TermServed } from "./crewlife";
 import type { TermPlan, AnagathicsPay } from "./ageing";
 import { autoPay } from "./payroll";
 import { autoPayMortgage, repossessIfDue } from "./mortgage";
@@ -66,11 +65,10 @@ export function crewBack(P: Play, names: readonly string[]): void {
   writeCrew(P.game.ship.crewSeed, P.crew);
 }
 
-/** Bring the crew's pooled benefits into line with who is aboard and the settings, after any repair an old save needs (repairs.ts). */
+/** Bring the crew's pooled benefits into line with who is aboard and the settings, anyone in a post newly paid first. */
 export function poolFunds(P: Play): void {
   if (!P.game || !P.crew.length) return;
-  put(P, repairCashOut(P.game, P.crew));
-  put(P, paySalaried(P.game, P.crew));
+  put(P, postsPaid(P.game, P.crew));
   put(P, pooledInLine(P.game, P.crew));
 }
 

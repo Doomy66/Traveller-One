@@ -1,4 +1,3 @@
-import { LOG_CAP } from "../shared/logarchive";
 import { STATIONS, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, joinKeptSectors, GALAXY_REV_KEY } from "../shared/universe";
 import { loadUniverse, UNIVERSE_REV_KEY } from "../shared/universe";
@@ -6,14 +5,12 @@ import { SHIP_KEY } from "../shared/ship";
 import { writeGame, onGame, watchTrips, startState, readGame, GAME_KEY, sectorMissing, SHIP, type GameState } from "../shared/game";
 import { applyFaults } from "../shared/upkeep";
 import { portraitOf, portraitStage } from "./portrait";
-import { fastForwardNext, berthed, fastForwarding } from "../shared/game";
-import { readCrew, rollCrew, withoutCopies, writeCrew, datedCrew } from "../shared/crew";
-import { putByPay, paidPayDays, CREW_KEY } from "../shared/payroll";
+import { fastForwardNext, fastForwarding } from "../shared/game";
+import { readCrew, rollCrew, writeCrew } from "../shared/crew";
+import { CREW_KEY } from "../shared/payroll";
 import { watchActIcons } from "./acticons";
 import { resumeCombat } from "../shared/combat/game";
-import { migrateLaw } from "../shared/law";
 import { derelictOf, withFind } from "../shared/encounters";
-import { dayOf } from "../shared/calendar";
 import { SETTINGS_KEY } from "../shared/settings";
 import { frameShip, frameArea } from "./systemview";
 import { S } from "./session";
@@ -35,6 +32,7 @@ import { engineering } from "./engineering";
 import { newGameSetup, WELCOME_KEY } from "./newgame";
 import { MOVED_NOTE_KEY } from "./gamesettings";
 import { settingsPanel } from "./settingspanel";
+import { gameFixes, crewFixes } from "../shared/oldsaves";
 
 const closeBtn = document.getElementById("close") as HTMLButtonElement;
 document.getElementById("shipname")!.innerHTML = `${esc(SHIP.type.toUpperCase())} <b>${esc(SHIP.name.toUpperCase())}</b>`;
@@ -129,9 +127,6 @@ Object.assign(PANELS, { astrogation, piloting, comms, gunnery, engineering, offi
 const initial = params.get("station") as Tab | null;
 show(initial === "settings" || (initial && STATIONS.some((s) => s.id === initial)) ? initial : null);
 
-/** In ship.repaired once a game from before pay was put by (payroll.ts PUT_BY) has had it for the pay days already paid. */
-const PUT_BY_BACKDATED = "pay put by";
-
 /** What the tick shows here (tick.ts): a fight at Sensors, a find picked there, an encounter's report at Piloting. */
 const screens: Screens = {
   fight: () => switchTo("gunnery"),
@@ -163,12 +158,7 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
     console.warn("[terminal] game's sectors", err);
   }
   S.game = startState(u);
-  // An old save's single record of the law goes to the authority where it began (law.ts).
-  if (S.game.ship.law) { S.game = migrateLaw(S.game, u); writeGame(S.game); }
-  // A chase from before targets were kept (chase.ts): dropped; any course it set is flown to its end.
-  // A save from before docking or landing dropped the target: berthed, with no chase under way, she goes.
-  if (S.game.ship.target && !S.game.ship.chase && berthed(S.game)) { const { target: _t, ...ship } = S.game.ship; S.game = { ...S.game, ship }; writeGame(S.game); }
-  if (S.game.ship.chase && !("stage" in S.game.ship.chase)) { const { chase: _old, ...ship } = S.game.ship; S.game = { ...S.game, ship }; writeGame(S.game); }
+  gameFixes(S, u);
   showWhere();
   // The crew: rolled once by Char-Gen from the game's seed, then kept.
   // Only a new game, with no crew stored at all, is crewed by Char-Gen: a crew that has been let go stays gone.
@@ -179,28 +169,10 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
     content.textContent = "Hiring the crew…";
     S.crew = (await rollCrew(S.game.ship.crewSeed)).map((m) => ({ ...m, joined: S.game!.date }));
     writeCrew(S.game.ship.crewSeed, S.crew);
-  } else {
-    // Another ship design leaves posts vacant or crew without one: Admin
-    // deals with that, one person at a time. Nobody is rolled for it here.
-    const once = withoutCopies(S.crew);
-    if (once.length !== S.crew.length) { S.crew = once; writeCrew(S.game.ship.crewSeed, S.crew); }
-    // When each came aboard: crew from before it was kept date from the oldest record in the save (the account's
-    // first entry, or the log's oldest line).
-    const firsts = [S.game.ship.ledger?.[0]?.date, S.game.ship.log?.at(-1)?.slice(0, 8)].filter((d): d is string => !!d && /^\d{3}-\d{4}$/.test(d));
-    const oldest = firsts.sort((x, y) => dayOf(x) - dayOf(y))[0] ?? S.game.date;
-    const dated = datedCrew(S.crew, S.game.date, oldest);
-    if (dated) { S.crew = dated; writeCrew(S.game.ship.crewSeed, S.crew); }
   }
-  // A fifth of each salary put by in the crew's own mustering-out cash (payroll.ts PUT_BY, the user's, 12 December
-  // 2026), for the pay days paid before that came in, each since they came aboard: once, in a game from before then.
-  if (!S.game.ship.repaired?.includes(PUT_BY_BACKDATED)) {
-    const since = S.crew.map((m) => m.joined).filter((d): d is string => !!d).sort((x, y) => dayOf(x) - dayOf(y))[0] ?? S.game.date;
-    const kept = putByPay(paidPayDays(S.game.ship.payDue, since));
-    if (kept) S.crew = readCrew(S.game.ship.crewSeed) ?? S.crew;
-    const line = `${S.game.date} A fifth of the crew's pay is now put by in their mustering-out cash each pay day; for the pay days since they came aboard, Cr${kept.toLocaleString()} in all.`;
-    S.game = { ...S.game, ship: { ...S.game.ship, repaired: [...(S.game.ship.repaired ?? []), PUT_BY_BACKDATED], ...(kept ? { log: [line, ...(S.game.ship.log ?? [])].slice(0, LOG_CAP) } : {}) } };
-    writeGame(S.game);
-  }
+  // Another ship design leaves posts vacant or crew without one: Admin deals with that, one person at a time. Nobody is
+  // rolled for it here.
+  crewFixes(S, !!stored);
   // Characters saved in the Char-Gen window come back here.
   window.traveller?.onCharGenReturned?.(charGenReturned);
   // Paid from the bridge, some of the crew's pay is put by on their record there: read again here.

@@ -55,11 +55,8 @@ export function handSearchers(w: World, crew: readonly CrewMember[], morale = 0)
   return able(crew).map((m) => ({ m, ...handSearchBy(w, m, [m], morale) })).sort((a, b) => b.dm - a.dm || b.hand.level - a.hand.level);
 }
 
-/** Everyone found (a save from before the finds were kept apart has them in foundHands, all for one skill). */
-function allFound(g: GameState): FoundHand[] {
-  const old = g.ship.foundHands, kept = g.ship.handsFound ?? [];
-  return old ? [...old.people.map((m) => ({ at: old.at, skill: old.skill, until: old.until, batch: 0, m })), ...kept] : kept;
-}
+/** Everyone found. */
+const allFound = (g: GameState): FoundHand[] => g.ship.handsFound ?? [];
 
 /** The ones found here and still looking for a berth: earlier finds while the crew are out asking again, the new ones once they are back. */
 export function handsHere(g: GameState, w: World): FoundHand[] {
@@ -69,8 +66,7 @@ export function handsHere(g: GameState, w: World): FoundHand[] {
 
 /** The state with one found hand taken off the list (hired). */
 export function withoutFound(g: GameState, f: FoundHand): GameState {
-  const { foundHands: _old, ...ship } = g.ship;
-  return { ...g, ship: { ...ship, handsFound: allFound(g).filter((x) => x !== f && x.m !== f.m) } };
+  return { ...g, ship: { ...g.ship, handsFound: allFound(g).filter((x) => x !== f && x.m !== f.m) } };
 }
 
 /** One crew member sent asking: who, the skill they ask for, and two people rolled leaning to it (crew.ts rollLeaning). */
@@ -101,7 +97,6 @@ export function lookForHand(g: GameState, w: World, crew: readonly CrewMember[],
     return `${t.m.name}, for someone with ${t.a.skill}, ${t.people.length ? `found ${t.people.map((p) => p.name).join(" and ")}` : "found nobody"} after ${hoursText(t.days * 24)} (${check})`;
   });
   const log = `${end} Asking round ${w.name}: ${each.join("; ")}.`;
-  const { foundHands: _old, ...ship } = g.ship;
-  return addTask({ ...g, ship: { ...ship, handsFound: [...allFound(g).filter((f) => dayOf(f.until) >= dayOf(g.date)), ...found], handsAsking: { batch, party: tries.map((t) => ({ who: t.m.name, skill: t.a.skill })) } } },
+  return addTask({ ...g, ship: { ...g.ship, handsFound: [...allFound(g).filter((f) => dayOf(f.until) >= dayOf(g.date)), ...found], handsAsking: { batch, party: tries.map((t) => ({ who: t.m.name, skill: t.a.skill })) } } },
     { label: LOOKING_HAND, hours: days * 24, log });
 }

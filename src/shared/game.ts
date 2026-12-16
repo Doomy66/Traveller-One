@@ -6,7 +6,7 @@
  * The date is PlanetHex's imperial date, the one its systems are laid out
  * for; the hour is the game's own, so bodies move as the hours pass.
  */
-import { repairJobs } from "./repairs";
+import { broughtUpToDate, textUpToDate } from "./oldsaves";
 import { basesAt, bodiesFor } from "./bases";
 import { bodyByKey } from "./bodies";
 import { hexDistance, parseSectorHex } from "@planethex/location";
@@ -463,9 +463,6 @@ export interface ShipState {
    * on Naval Intelligence's table for 84 days (patrons.ts navalStanding); it replaced closing the base (16 December 2026).
    */
   navyFails?: NavyFail[];
-  /** Old saves only (read into navyFails): a naval base closed to us until a date, by its world's hex; one to come. */
-  navyBar?: Record<string, string>;
-  barPending?: { auth: string; at: string; base?: string }[];
   /** Patrons whose missions were completed (missionplay.ts): called on directly at their world or base. */
   regulars?: import("./missionplay").Regular[];
   /** The Naval Intelligence officers paid before their jobs made regulars brought back as regulars (readGame), once. */
@@ -548,8 +545,7 @@ export interface ShipState {
    * Someone with a named skill, asked round for at a port (hands.ts lookForHand): who was found (none if the search
    * failed), shown once the asking is done, and hireable into any post there until `until`.
    */
-  foundHands?: { at: string; until: string; skill: string; people: import("./crew").CrewMember[] };
-  /** Everyone found asking round (hands.ts), each with the skill asked for, the port and until when; replaces foundHands. */
+  /** Everyone found asking round (hands.ts), each with the skill asked for, the port and until when. */
   handsFound?: import("./hands").FoundHand[];
   /** The search under way or last made (hands.ts): its number, and who went asking for what. */
   handsAsking?: { batch: number; party: { who: string; skill: string }[] };
@@ -753,112 +749,35 @@ function freshShip(loc: Location = { mode: "orbit", body: "main" }): ShipState {
  */
 export const tenths = (t: number): number => Math.round(t * 10) / 10;
 
-/**
- * A save from before the PRI followed the crew (law.ts CrewPri, 15 December 2026): each authority's PRI, its date and
- * last attack move off the ship's record to the crew's, and off any laid-up ship's, where they no longer count.
- */
-export function priToCrew(ship: ShipState): Pick<ShipState, "pri" | "laws" | "laidUp"> {
-  const split = (l: Record<string, unknown>) => { const { pri, since, lastAttack, ...rest } = l; return { pri, since, lastAttack, rest }; };
-  const crew: NonNullable<ShipState["pri"]> = {}, laws: NonNullable<ShipState["laws"]> = {};
-  for (const [id, l] of Object.entries((ship.laws ?? {}) as Record<string, Record<string, unknown>>)) {
-    const x = split(l);
-    if (typeof x.pri === "number" && (x.pri > 0 || x.lastAttack)) crew[id] = { pri: x.pri, ...(x.since ? { since: x.since as string } : {}), ...(x.lastAttack ? { lastAttack: x.lastAttack as { at: string; date: string } } : {}), ...(l.name ? { name: l.name as string } : {}) };
-    if (Object.keys(x.rest).some((k) => k !== "name")) laws[id] = x.rest as NonNullable<ShipState["laws"]>[string];
-  }
-  const laidUp = ship.laidUp?.map((p) => (p.vessel.laws ? { ...p, vessel: { ...p.vessel, laws: Object.fromEntries(Object.entries(p.vessel.laws as Record<string, Record<string, unknown>>)
-    .map(([id, l]) => [id, split(l).rest]).filter(([, r]) => Object.keys(r as object).some((k) => k !== "name"))) as NonNullable<ShipState["laws"]> } } : p));
-  return { pri: crew, laws: Object.keys(laws).length ? laws : undefined, laidUp };
+/** Whether the save in storage has been brought up to date (oldsaves.ts) since this window started. */
+let upToDate = false;
+
+/** An old save's conversions put back in storage, so they are made once; not over a new game just started (writeGame). */
+function keepConverted(g: GameState): boolean {
+  try {
+    if (Number(localStorage.getItem(NEW_GAME_KEY) ?? 0) > LOADED_AT) return false;
+    localStorage.setItem(KEY, JSON.stringify(g));
+    return true;
+  } catch { return false; }
 }
 
 export function readGame(): GameState | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
-    const s = JSON.parse(raw) as Partial<GameState>;
+    let s = JSON.parse(raw) as GameState;
     if (typeof s.at !== "string" || typeof s.date !== "string") return null;
-    const fresh = freshShip();
-    const held = (s.ship ?? {}) as Partial<ShipState> & { place?: string };
-    const ship: ShipState = { ...fresh, ...held };
-    // Saves from before the PRI followed the crew (law.ts CrewPri, 15 December 2026): each authority's PRI, its date
-    // and last attack move off the ship's record, and off any laid-up ship's, where they no longer count. Once.
-    if (!held.pri) Object.assign(ship, priToCrew(ship));
-    // Saves from before the ending said how it came (game.ts Ending): `court` set, `where` a world's name; else a hex.
-    const oldEnd = held.ended as unknown as { date: string; where?: string; why: string; court?: boolean } | undefined;
-    if (oldEnd && oldEnd.where !== undefined) ship.ended = oldEnd.court ? { by: "court", date: oldEnd.date, court: oldEnd.where, why: oldEnd.why } : { by: "fight", date: oldEnd.date, at: oldEnd.where, why: oldEnd.why };
-    // Saves from before a regular's call was kept by its day: the 28-day period becomes the day it began.
-    if (ship.regulars?.some((r) => (r as { called?: number }).called !== undefined && !r.calledOn))
-      ship.regulars = ship.regulars.map((r) => { const { called, ...rest } = r as typeof r & { called?: number }; return called !== undefined && !rest.calledOn ? { ...rest, calledOn: addDays(s.date!, called * 28 - dayOf(s.date!)) } : rest; });
-    // Saves from before Engineering was the status desk: no power sliders; maintenance from now.
-    delete (ship as { power?: unknown }).power;
-    if (!ship.maintDue) ship.maintDue = addDays(s.date, PERIOD_DAYS);
-    if (!ship.lastOverhaul) ship.lastOverhaul = s.date;
-    if (typeof ship.spares !== "number") ship.spares = 0;
-    // Saves from before there was a hold (a number of tons, never anything in particular).
-    if (!Array.isArray(held.hold)) ship.hold = [];
-    // Saves with a lot's tons a float's crumb off a tenth (the pirates' take before tenths), and the spares.
+    if (!upToDate) {
+      const now = broughtUpToDate(s);
+      upToDate = now ? keepConverted(now) : true;
+      s = now ?? s;
+    }
+    const ship: ShipState = { ...freshShip(), ...s.ship };
+    // A lot's tons a float's crumb off a tenth (the pirates' take before tenths), and the spares.
     ship.hold = ship.hold.map((l) => (l.tons === tenths(l.tons) ? l : { ...l, tons: tenths(l.tons) }));
     ship.spares = tenths(ship.spares);
-    delete (ship as { cargo?: number }).cargo;
-    // Saves from before the crew were paid: the first pay day four weeks on.
-    if (typeof held.payDue !== "string" || !held.payDue) ship.payDue = addDays(s.date, PERIOD_DAYS);
-    // Saves from before the mortgage: the first payment four weeks on, nothing repaid yet.
-    if (typeof held.mortgageDue !== "string" || !held.mortgageDue) ship.mortgageDue = addDays(s.date, PERIOD_DAYS);
-    // Saves from before the crew came from Char-Gen.
-    if (typeof held.crewSeed !== "number") ship.crewSeed = 1105;
-    // Naval Intelligence officers paid on time for a dispatch, a quiet cargo or a reconnaissance before such jobs made
-    // regulars (patrons.ts befriend; the user's, 6 December 2026): regulars now, as if they had been all along. Once.
-    if (!held.navalRegulars) {
-      const regs = [...(ship.regulars ?? [])];
-      for (const p of ship.patrons ?? []) {
-        if (p.station !== "naval" || p.done !== "paid" || p.mission.trap || ["rescue", "target", "anti"].includes(p.mission.kind)) continue;
-        const i = regs.findIndex((x) => x.who === p.who && x.at === p.at), paid = addDays(p.until, -28);
-        if (i >= 0) continue;
-        regs.push({ id: `reg|${p.id}`, who: p.who, title: p.title, roll: p.roll ?? 0, at: p.at, where: p.where, station: "naval", done: 1, since: paid });
-      }
-      ship.regulars = regs;
-      ship.navalRegulars = true;
-    }
-    // A lost ship's hull rolled destroyed (missionplay.ts faultsOf, before the user's pick 2a of 13 December 2026): a
-    // ship whose hull is destroyed is gone, so it is Severity 4 now, mended as any other.
-    if (ship.patrons?.some((p) => p.mission.rescue?.faults?.some((f) => f.kind === "hull" && f.destroyed))) {
-      ship.patrons = ship.patrons.map((p) => {
-        const r = p.mission.rescue;
-        if (!r?.faults?.some((f) => f.kind === "hull" && f.destroyed)) return p;
-        const faults = r.faults.map((f) => { if (f.kind !== "hull" || !f.destroyed) return f; const { destroyed: _d, ...rest } = f; return { ...rest, severity: 4 }; });
-        return { ...p, mission: { ...p.mission, rescue: { ...r, faults } } };
-      });
-    }
-    // A Navy job let down barred every naval base of its power; now only the one it came from (the user's, 16 December
-    // 2026). An old bar, by the power, goes to the base of the last job of theirs that failed.
-    if (ship.navyBar && Object.keys(ship.navyBar).some((k) => !/^\d{4}$/.test(k))) {
-      const bar: Record<string, string> = {};
-      for (const [k, until] of Object.entries(ship.navyBar)) {
-        if (/^\d{4}$/.test(k)) { bar[k] = until; continue; }
-        const p = [...(ship.patrons ?? [])].reverse().find((x) => (x.navy === k || x.mission.official === k) && (x.done === "failed" || x.done === "late" || x.done === "lost"));
-        if (p) bar[p.at] = until;
-      }
-      ship.navyBar = bar;
-    }
-    // A closed base is a failure on Naval Intelligence's table now (the user's, 16 December 2026): one closed until a
-    // date failed 84 days before it; one still to close failed today.
-    if (ship.navyBar || ship.barPending) {
-      ship.navyFails = [...(ship.navyFails ?? []),
-        ...Object.entries(ship.navyBar ?? {}).map(([base, until]) => ({ base, date: addDays(until, -84) })),
-        ...(ship.barPending ?? []).map((b) => ({ base: b.base ?? b.at, date: s.date as string, auth: b.auth }))];
-      delete ship.navyBar;
-      delete ship.barPending;
-    }
-    // Saves from before locations had only "orbit" or "jumpPoint".
-    if (!held.loc) ship.loc = held.place === "jumpPoint" ? { mode: "clear", body: "main" } : { mode: "orbit", body: "main" };
-    delete (ship as { place?: string }).place;
-    // Saves from when one ship at most was laid up: a list of her, with an id.
-    const one = (held as { parked?: Omit<ParkedShip, "id"> & { id?: string } }).parked;
-    if (one) ship.laidUp = [...(ship.laidUp ?? []), { ...one, id: one.id ?? `${one.name}|${one.since}` }];
-    delete (ship as { parked?: unknown }).parked;
     syncPause(ship.pausedAt);
-    // Patrons that shared an id, and the job that took at Nyma (repairs.ts).
-    const fixed = repairJobs(ship, s.date, addDays);
-    const read: GameState = { at: s.at, date: s.date, hour: typeof s.hour === "number" ? s.hour : 0, ship: fixed };
+    const read: GameState = { at: s.at, date: s.date, hour: typeof s.hour === "number" ? s.hour : 0, ship };
     // The Expert software running, for every check (skills.ts handOf).
     setExperts(expertsRunning(read));
     return read;
@@ -1617,6 +1536,8 @@ export function newGame(): void {
 /** What a saved-game file holds: the game itself, and the crew, applicants and ship design that go with it. */
 const SAVED_KEYS = [KEY, "traveller1.crew.v3", "traveller1.applicants", "traveller1.ship"];
 const SAVE_FORMAT = "travellerone-save";
+/** Raised when a saved game changes so that an earlier TravellerOne would misread it: one from a later version isn't loaded. */
+const SAVE_VERSION = 1;
 
 /**
  * The game as a file's text, to save. Autosaving carries on as before. `home`: the whole galaxy's home sector
@@ -1628,7 +1549,7 @@ export function saveGameText(home?: string): string {
     const v = localStorage.getItem(k);
     if (v !== null) data[k] = v;
   }
-  return JSON.stringify({ format: SAVE_FORMAT, version: 1, savedAt: new Date().toISOString(), ...(home ? { home } : {}), data }, null, 1);
+  return JSON.stringify({ format: SAVE_FORMAT, version: SAVE_VERSION, savedAt: new Date().toISOString(), ...(home ? { home } : {}), data }, null, 1);
 }
 
 /** The whole galaxy's home sector a saved game's text was saved in (saveGameText), where it says. */
@@ -1642,12 +1563,13 @@ export function savedHome(text: string): string | undefined {
  * autosaves as usual. Throws, saying why, if the text is not a saved game.
  */
 export function loadGameText(text: string): void {
-  let s: { format?: string; data?: Record<string, string> };
+  let s: { format?: string; version?: number; data?: Record<string, string> };
   try { s = JSON.parse(text); } catch { throw new Error("That file is not a saved game."); }
   if (s.format !== SAVE_FORMAT || !s.data || typeof s.data[KEY] !== "string") throw new Error("That file is not a TravellerOne saved game.");
+  if ((s.version ?? 1) > SAVE_VERSION) throw new Error("That game was saved by a newer TravellerOne than this one.");
   for (const k of SAVED_KEYS) {
     try {
-      const v = s.data[k];
+      const v = k === KEY ? textUpToDate(s.data[k]!) : s.data[k];
       if (typeof v === "string") localStorage.setItem(k, v);
       else localStorage.removeItem(k);
     } catch { /* no storage */ }
@@ -1731,8 +1653,9 @@ export function beginGame(o: { at: string; date: string; loc: Location; credits:
   // The account's record starts with the game, so Admin's graph covers all of it.
   const state = { at: o.at, date: o.date, hour: 0, ship: { ...fresh, payDue: addDays(o.date, PERIOD_DAYS), mortgageDue: addDays(o.date, PERIOD_DAYS), maintDue: addDays(o.date, PERIOD_DAYS), lastOverhaul: o.date,
     ledger: [{ h: dayOf(o.date) * 24, date: o.date, hour: 0, credits: fresh.credits }] } };
-  writeGame(state);
-  return state;
+  const begun = broughtUpToDate(state) ?? state;
+  writeGame(begun);
+  return begun;
 }
 
 /** Where the game is saved: a new one has none yet (the bridge waits for the terminal's setup). */

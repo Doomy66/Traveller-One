@@ -47,7 +47,7 @@ export const SEARCHING = "Searching the area";
 
 /** A patron whose mission was done (in full or in part): called on directly at their world or base. */
 export interface Regular { id: string; who: string; title: string; roll: number; at: string; where: string; station?: Station; done: number;
-  /** The day last called on (saves from before kept the 28-day period: game.ts readGame converts it). */
+  /** The day last called on (saves from before kept the 28-day period: oldsaves.ts converts it). */
   calledOn?: string; since: string }
 
 /**

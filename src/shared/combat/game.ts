@@ -264,7 +264,6 @@ export function combatActions(c: CombatState) { return actions(c); }
 /** Bring a saved fight up to the player's next choice (after a reload, or a fight saved by an older version). */
 export function resumeCombat(c: CombatState): CombatState {
   const s = structuredClone(c);
-  for (const t of Object.values(s.turns)) { t.used ??= []; t.sanded ??= []; }
   return s.step === "hail" ? s : run(s, mindOf(s));
 }
 
