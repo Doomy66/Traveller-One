@@ -16,7 +16,7 @@ import { dayOf } from "../calendar";
 
 export interface Raider {
   name: string;
-  /** Her design (ships.ts DESIGNS), to come back in. */
+  /** Her design (ship.ts DESIGNS), to come back in. */
   type: string;
   /** Where (a world's key) and when she was last met. */
   at: string;

@@ -44,7 +44,7 @@ function universe(): Plugin {
 // Two pages: the bridge (main monitor) and the terminal (second monitor).
 // base is relative so Electron can load the built files from disk.
 /**
- * Developing: the bridge's "[perf]" and "[bridge]" reports (src/bridge/main.ts sends them), kept in
+ * Developing: the bridge's "[perf]" and "[bridge]" reports (src/bridge/dev.ts sends them), kept in
  * node_modules/.perf.log, started afresh with the server.
  */
 function perfLog(): Plugin {

@@ -258,8 +258,8 @@ export function autoPayMaintenance(g: GameState): boolean {
 
 // ---- Faults and repairs ------------------------------------------------------
 
-/** Thrust now: the design's, less 1 for each fault in the manoeuvre drive. */
-export function thrustNow(g: GameState): number {
+/** Thrust with the faults she has: the design's, less 1 for each in the manoeuvre drive (in a fight: combat/engine.ts thrustNow). */
+function faultyThrust(g: GameState): number {
   return Math.max(0, SHIP.baseThrust - (g.ship.faults ?? []).filter((f) => f.kind === "mdrive").length);
 }
 
@@ -292,7 +292,7 @@ export function jumpPowerShort(g: GameState): string | null {
 
 /** Keep the ship's working figures in line with its faults (both windows call this on every change). */
 export function applyFaults(g: GameState): void {
-  SHIP.thrust = thrustNow(g);
+  SHIP.thrust = faultyThrust(g);
 }
 
 /** The Engineer speciality a fault's repair falls under, if any (Core p68: m-drive, j-drive, power). */

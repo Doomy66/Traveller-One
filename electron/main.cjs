@@ -84,7 +84,7 @@ function openTerminalWindow(display, station, hidden = false) {
   terminal = win;
   if (DEV_URL) win.webContents.on("console-message", (e) => { const m = String(e.message); if (m.startsWith("[dbg]") || e.level === "error") console.log(`terminal: ${m}`); });
   win.on("close", (e) => { if (!quitting) { e.preventDefault(); win.hide(); } });
-  // Out of sight, it draws nothing (terminal/main.ts asleep); told again after a reload of its own.
+  // Out of sight, it draws nothing (terminal/shell.ts setAsleep); told again after a reload of its own.
   const tell = () => { if (!win.isDestroyed()) win.webContents.send("terminal-shown", win.isVisible()); };
   win.on("show", tell);
   win.on("hide", tell);

@@ -642,7 +642,7 @@ export interface Start {
   by?: "player";
   /** Their own words as it begins, in place of their kind's usual hail (a rival searcher threatened, missionplay.ts). */
   hail?: string;
-  /** More ships on their side (foes.ts groupOf): another of the band, or fighters launched. At the same range. */
+  /** More ships on their side (ships.ts wingOf): another of the band, or fighters launched. At the same range. */
   wing?: CombatShip[];
   /** Where the first lies from us (radians), for the plot; the others spread round it. */
   bearing?: number;
