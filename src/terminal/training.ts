@@ -3,13 +3,13 @@
  */
 import { foeOf, type FoeId } from "../shared/combat/foes";
 import { startTraining, type Training } from "../shared/combat/game";
-import { esc } from "./html";
+import { esc } from "../shared/text";
 import { DESIGNS, SHIP } from "../shared/ship";
-import { BAND_NAME, type Band } from "../shared/combat/ships";
+import { BAND_NAME, type Band, BANDS } from "../shared/distance";
 import { S } from "./session";
-import { writeGame } from "../shared/game";
 import { switchTo } from "./shell";
 import { startFight } from "../shared/fights";
+import { writeGame } from "../shared/store";
 
 /** Combat training's choices (Sensors): who they are, how it starts, the range, their crews and their ships. Kept while the game runs. */
 const TRAIN_FOES: [FoeId, string][] = [["pirates", "Pirates"], ["vargr", "Vargr corsairs"], ["raiders", "Raiders"], ["zhodani", "A Zhodani patrol"],
@@ -34,7 +34,7 @@ export function trainingHtml(): string {
     <fieldset><legend>Them</legend>
       <label class="row">Who they are <select id="tr-foe">${TRAIN_FOES.map(([v, l]) => opt(v, l, p.foe)).join("")}</select></label>
       <label class="row">How it starts <select id="tr-start">${starts.map(([v, l]) => opt(v, l, p.start)).join("")}</select></label>
-      <label class="row">Range <select id="tr-range">${opt("", p.start === "trap" ? "Close" : "Medium", p.range)}${(["adjacent", "close", "short", "medium", "long", "veryLong", "distant"] as Band[]).map((b) => opt(b, BAND_NAME[b], p.range)).join("")}</select></label>
+      <label class="row">Range <select id="tr-range">${opt("", p.start === "trap" ? "Close" : "Medium", p.range)}${BANDS.map((b) => opt(b, BAND_NAME[b], p.range)).join("")}</select></label>
       <label class="row">Their crews <select id="tr-skill">${skills.map(([v, l]) => opt(v, l, p.skill)).join("")}</select></label>
     </fieldset>
     <fieldset><legend>Their ships</legend>
@@ -88,7 +88,7 @@ function startTrainingNow(): void {
   writeGame(startTraining(S.game, S.crew, { foe: p.foe, start: p.start, ...(p.range ? { range: p.range as Band } : {}),
     ...(p.chosen ? { ships: p.rows.map((r) => ({ ...r })) } : { ...(p.group ? { group: p.group } : {}), ...(p.tier ? { tier: p.tier } : {}) }),
     ...(p.skill !== "" ? { skill: Number(p.skill) } : {}) }, Date.now() % 1_000_000));
-  switchTo("gunnery");
+  switchTo("sensors");
 }
 
 /** Developing (window.__pirates() in the console): a real fight now, as an encounter would start one. */
@@ -100,5 +100,5 @@ export function devFight(): void {
   writeGame(trap ? startFight(S.game, S.crew, S.universe!, seed, { range: "close", cause: "A pirate's trap (test)", surprise: true })
     : hostile ? startFight(S.game, S.crew, S.universe!, seed, { foe: hostile, cause: `${foeOf(hostile).label} (test)` })
     : startFight(S.game, S.crew, S.universe!, seed, { cause: "Pirates (test)" }));
-  switchTo("gunnery");
+  switchTo("sensors");
 }

@@ -5,16 +5,14 @@
  * PlanetHex, to make or work on one. On a first run it is shown on the terminal only (the bridge waits for it:
  * universe.ts fetchDefaultSector); both reload when the universe changes.
  */
+import { esc, errText } from "../shared/text";
 import type { CataloguedSector } from "@planethex/io/travellermap";
-import { SISTER_APPS } from "./stations";
+import { SISTER_APPS } from "../shared/stations";
+import { GALAXY_KEY } from "../shared/keys";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** What was chosen: a published sector to fetch, or a file's text (checked already). */
 export type Chosen = { kind: "sector"; sector: CataloguedSector; galaxy: boolean } | { kind: "file"; name: string; text: string };
-
-/** The whole-galaxy setting, kept for the next time the dialog is shown. */
-const GALAXY_KEY = "traveller1.wholeGalaxy";
 
 /**
  * Ask which universe to play in; resolves with the choice. On a first run it can't be dismissed (there is nothing to
@@ -89,7 +87,7 @@ export function chooseSector(sectors: readonly CataloguedSector[], start: string
         check(text, f.name);
         done({ kind: "file", name: f.name, text });
       } catch (e) {
-        err.textContent = `Can't play in that: ${e instanceof Error ? e.message : String(e)}`;
+        err.textContent = `Can't play in that: ${errText(e)}`;
         err.hidden = false;
       }
     });

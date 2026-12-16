@@ -194,8 +194,8 @@ export function intercept(track: Track, now: number, p0: Vec, v0: Vec, thrust = 
   }
   if (!found) {
     const end = track.end;
-    return { why: end.kind === "jump" ? "She'll jump out before we can reach her" : end.kind === "dock" ? `She'll dock at ${end.where ?? "the highport"} before we can reach her`
-      : end.kind === "land" ? "She'll land before we can reach her" : "She can't be caught: she's going too fast" };
+    return { why: end.kind === "jump" ? "She'll jump out before we can match her course" : end.kind === "dock" ? `She'll dock at ${end.where ?? "the highport"} before we can match her course`
+      : end.kind === "land" ? "She'll land before we can match her course" : "She can't be caught: she's going too fast" };
   }
   for (let i = 0; i < 30; i++) {
     const mid = (lo + hi) / 2, r = tryT(mid);

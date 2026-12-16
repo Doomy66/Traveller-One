@@ -1,6 +1,7 @@
+import { ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
-import type { Look, Shape } from "./looks";
+import type { Look, Shape } from "../shared/looks";
 
 /**
  * Crew figures from Quaternius's Universal Base Characters and Universal
@@ -74,7 +75,7 @@ const BUILD_AXES: Readonly<Record<string, readonly [string, "torso" | "shoulders
 
 /**
  * A body made broader or slighter (looks.ts shapeOf): every vertex the torso, arms or legs move pushed out from (or
- * drawn in to) the line of its bone, by that part's width, blended by the bones' weights so the joints stay smooth.
+ * drawn in to) the line of its bone, by that part's width, blended by the bones' weights so the joints stay ease.
  * Worked on the body as it was bound to its bones, on a copy of the shared geometry, before any pose.
  */
 function reshape(mesh: B.Mesh, skeleton: B.Skeleton, shape: Shape): void {
@@ -121,7 +122,6 @@ function reshape(mesh: B.Mesh, skeleton: B.Skeleton, shape: Shape): void {
  */
 function slimNeck(c: B.AssetContainer): void {
   const base = 0.0, mid = 0.1, jaw = 0.17, centreZ = 0.05, most = 0.4, foot = 0.2;
-  const smooth = (t: number) => t * t * (3 - 2 * t);
   for (const m of c.meshes) {
     const pos = m.getVerticesData(B.VertexBuffer.PositionKind);
     if (!pos || !(m instanceof B.Mesh)) continue;
@@ -129,8 +129,8 @@ function slimNeck(c: B.AssetContainer): void {
       const y = pos[i + 1]!;
       if (y >= jaw) continue;
       // How much narrower: the foot's amount up to the neck's base, rising to the most under the jaw, then nothing at it.
-      const amount = y >= mid ? most * smooth((jaw - y) / (jaw - mid))
-        : y > base ? foot + (most - foot) * smooth((y - base) / (mid - base)) : foot;
+      const amount = y >= mid ? most * ease((jaw - y) / (jaw - mid))
+        : y > base ? foot + (most - foot) * ease((y - base) / (mid - base)) : foot;
       // The lower jaw reaches down into the neck's height, further forward: left as it is.
       const forward = Math.min(1, Math.max(0, (0.24 - pos[i + 2]!) / 0.08));
       const k = amount * forward;

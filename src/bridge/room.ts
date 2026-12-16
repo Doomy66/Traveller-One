@@ -1,5 +1,5 @@
 import * as B from "@babylonjs/core";
-import { Kit } from "./kit";
+import { Kit, placeCorner } from "./kit";
 
 /**
  * The bridge shell, three tiles wide and two deep, built from the kit.
@@ -22,15 +22,6 @@ export const KIT_PIECES = [
 // Rotation that puts a straight wall (authored on the tile's +x edge) on each edge.
 const EDGE_ROT = { E: 0, S: Math.PI / 2, W: Math.PI, N: -Math.PI / 2 } as const;
 
-// Rotation that puts an inner corner (authored covering the E and S edges) on each pair.
-const CORNER_ROT = { ES: 0, SW: Math.PI / 2, WN: Math.PI, NE: -Math.PI / 2 } as const;
-
-/** Babylon's left-handed Y rotation of an (x, z) offset. */
-function rotate(x: number, z: number, a: number): [number, number] {
-  const c = Math.cos(a), s = Math.sin(a);
-  return [x * c + z * s, -x * s + z * c];
-}
-
 export async function buildRoom(scene: B.Scene): Promise<{ root: B.TransformNode; kit: Kit }> {
   const root = new B.TransformNode("bridge", scene);
   root.scaling.setAll(KIT_SCALE);
@@ -52,19 +43,10 @@ export async function buildRoom(scene: B.Scene): Promise<{ root: B.TransformNode
     const [x, z] = tile(i, j);
     kit.place(name, x, z, EDGE_ROT[edge]);
   };
-  const corner = (name: string, i: number, j: number, pair: keyof typeof CORNER_ROT) => {
-    const [tx, tz] = tile(i, j);
-    const a = CORNER_ROT[pair];
-    // The corner's pivot sits at the tile corner opposite its walls: (-2, +2) from the
-    // tile centre when unrotated (after the glTF loader's handedness flip).
-    const [ox, oz] = rotate(-2, 2, a);
-    kit.place(name, tx + ox, tz + oz, a);
-  };
-
   // Back.
-  corner("WallAstra_Corner_Square_Inner", 0, 0, "SW");
+  placeCorner(kit, "WallAstra_Corner_Square_Inner", 0, 0, "SW");
   wall("WallAstra_Straight_Divided", 1, 0, "S");
-  corner("WallAstra_Corner_Square_Inner", 2, 0, "ES");
+  placeCorner(kit, "WallAstra_Corner_Square_Inner", 2, 0, "ES");
 
   // Ceiling lights in the back half, and two under the canopy roof.
   for (const [x, z] of [[1.2, 1.0], [5.2, 1.0], [9.2, 1.0]] as const) {

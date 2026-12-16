@@ -1,3 +1,4 @@
+import { scattered } from "../shared/seeded";
 import * as B from "@babylonjs/core";
 
 /**
@@ -93,8 +94,7 @@ const CYAN = "120, 200, 255", AMBER = "255, 176, 72", RED = "255, 84, 64", GREEN
 
 /** One readout, in a cell CELL_W x CELL_H: a frame, a heading of blocks, and one of eight kinds of picture. The same every time for the same n. */
 function readout(ctx: CanvasRenderingContext2D, n: number): void {
-  let seed = 101 + n * 7919;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rnd = scattered(101 + n * 7919);
   const W = CELL_W, H = CELL_H;
   const main = n % 5 === 3 ? AMBER : CYAN;
   const ink = (c: string, a: number) => `rgba(${c}, ${a})`;

@@ -25,7 +25,7 @@ export function showWhyNot(root: ParentNode): void {
 
 /** The stations by the names the text uses, for linkStations. */
 const STATION_BY_NAME: Readonly<Record<string, string>> = {
-  Astrogation: "astrogation", Piloting: "piloting", Comms: "comms", Broker: "comms", Sensors: "gunnery", Engineering: "engineering", Admin: "office", Settings: "settings",
+  Astrogation: "astrogation", Piloting: "piloting", Comms: "comms", Broker: "comms", Sensors: "sensors", Engineering: "engineering", Admin: "admin", Settings: "settings",
 };
 
 const GO_TO = /\b(at|from|in|to)\s+(Astrogation|Piloting|Comms|Broker|Sensors|Engineering|Admin|Settings)\b/g;

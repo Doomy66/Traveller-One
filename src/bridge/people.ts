@@ -1,12 +1,13 @@
+import { ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
-import { Figures, HEADS, type Figure } from "../shared/figure";
+import { Figures, HEADS, type Figure } from "../ui/figure";
 import { lookOf, personKey, seatsFor, type Person, type SeatId } from "../shared/looks";
 import { buildRig, PELVIS_AT, type Rig } from "./crewpose";
-import { makeMotion } from "./crewmotion";
+import { makeMotion, wrap } from "./crewmotion";
 import { hashOf } from "../shared/seeded";
 
 /**
- * The crew at their consoles: each crew member as a figure (shared/figure.ts)
+ * The crew at their consoles: each crew member as a figure (ui/figure.ts)
  * with their own look (shared/looks.ts), in the chair of the station their
  * post works. A chair whose post nobody holds stays empty. When the crew
  * change (hired, let go, given another post), only the chairs that changed
@@ -23,7 +24,6 @@ const TALK_LEAD = 550;
 const HEAR_SHARE = 0.55, HEAR_TURN = 0.7, HEAR_LAG = 450;
 
 /** Smooth in and out, 0 to 1. */
-const ease = (x: number) => x * x * (3 - 2 * x);
 
 export interface People {
   /** The meshes now seated, for shadows (changes as the crew do). */
@@ -109,9 +109,8 @@ export function makePeople(scene: B.Scene, chairs: { chair: B.AbstractMesh; id: 
     if (!chair || !to || talk) return false;
     // The sitter faces +z in chair space: a yaw of y faces (sin y, cos y).
     const d = to.getAbsolutePosition().subtract(chair.getAbsolutePosition()), base = chair.rotation.y, ob = to.rotation.y;
-    const short = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-    const turn = Math.max(-TALK_TURN, Math.min(TALK_TURN, short(Math.atan2(d.x, d.z) - base)));
-    const ot = Math.max(-HEAR_TURN, Math.min(HEAR_TURN, short(Math.atan2(-d.x, -d.z) - ob) * HEAR_SHARE));
+    const turn = Math.max(-TALK_TURN, Math.min(TALK_TURN, wrap(Math.atan2(d.x, d.z) - base)));
+    const ot = Math.max(-HEAR_TURN, Math.min(HEAR_TURN, wrap(Math.atan2(-d.x, -d.z) - ob) * HEAR_SHARE));
     talk = { id, with: withId, chair, base, turn, start: performance.now(), hold, other: { chair: to, base: ob, turn: ot } };
     return true;
   };

@@ -13,6 +13,9 @@ export const LOG_KEEP = 500;
 /** How far a log may grow between writes before anything is dropped (a long fast-forward's lines): writeGame archives the rest. */
 export const LOG_CAP = 5000;
 
+/** The log with lines put on top, dated already; the oldest past the cap go (archiveLog has them by then). */
+export const logWith = (log: readonly string[] | undefined, ...dated: string[]): string[] => [...dated, ...(log ?? [])].slice(0, LOG_CAP);
+
 const DB = "traveller1.log", STORE = "entries";
 
 interface Entry { game: number; n: number; line: string }

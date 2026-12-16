@@ -1,3 +1,4 @@
+import { CREW_KEY } from "./keys";
 import { emptyTraveller } from "@chargen/engine/character";
 import { DEFAULT_SETTINGS } from "@chargen/engine/context";
 import { fromTravellerOne } from "@chargen/engine/travellerone";
@@ -17,12 +18,12 @@ export interface CharGenFile {
 interface Who { name: string; upp: string; age: number }
 
 /**
- * Char-Gen files for the crew in a saved game's text (game.ts saveGameText), or for only the one given. Two of the
+ * Char-Gen files for the crew in a saved game's text (store.ts saveGameText), or for only the one given. Two of the
  * same name get " 2", " 3" and so on, so neither overwrites the other in one folder.
  */
 export function charGenFiles(saveText: string, only?: Who): CharGenFile[] {
   const data = JSON.parse(saveText) as { data?: Record<string, string> };
-  const crew = (JSON.parse(data.data?.["traveller1.crew.v3"] ?? "{}") as { crew?: Who[] }).crew ?? [];
+  const crew = (JSON.parse(data.data?.[CREW_KEY] ?? "{}") as { crew?: Who[] }).crew ?? [];
   const used = new Map<string, number>();
   const out: CharGenFile[] = [];
   crew.forEach((m, i) => {

@@ -1,19 +1,18 @@
 /**
  * The crew to and from Traveller-Char-Gen: edited there, and saved as its files.
  */
-import { updatedFrom, type CrewMember } from "../shared/crew";
+import { errText } from "../shared/text";
+import { updatedFrom, type CrewMember, changedText } from "../shared/crew";
 import { charGenFiles } from "../shared/chargen-export";
-import { saveGameText, logDate, writeGame } from "../shared/game";
 import { galaxyHome } from "../shared/universe";
 import { S } from "./session";
 import { memberKey, rekeyMember } from "../shared/funds";
 import { showMessage, current, show } from "./shell";
-import { errText, downloadText } from "./html";
-import { LOG_CAP } from "../shared/logarchive";
+import { downloadText } from "./html";
 import { poolFunds } from "../shared/tick";
-
-/** Whether Save game also saves the crew as Char-Gen characters (the box under it, kept as last left). */
-export const CHARGEN_PREF = "traveller1.saveCrewChargen";
+import { CHARGEN_PREF } from "../shared/keys";
+import { logged } from "../shared/shiplog";
+import { saveGameText, writeGame } from "../shared/store";
 
 export const saveCrewAsCharGen = (): boolean => { try { return localStorage.getItem(CHARGEN_PREF) === "1"; } catch { return false; } };
 
@@ -63,9 +62,9 @@ export function charGenReturned(r: { key: string; text: string }): void {
     const gone = was.benefits.possessions.filter((p) => !now.benefits.possessions.includes(p));
     const spent = was.benefits.cash - now.benefits.cash;
     const kit = [got.length ? `bought ${got.join(", ")}` : "", gone.length ? `gave up ${gone.join(", ")}` : "", spent ? `${spent > 0 ? "spent" : "got back"} Cr${Math.abs(spent).toLocaleString("en-GB")} of their own cash` : ""].filter(Boolean).join("; ");
-    const line = `${now.name}'s record was updated from Char-Gen${now.upp !== was.upp || now.age !== was.age ? ` (${was.upp}, age ${was.age}, now ${now.upp}, age ${now.age})` : ""}${now.name !== was.name ? `, once ${was.name}` : ""}${kit ? `: ${kit}` : ""}. Their roles stay as they were.`;
+    const line = `${now.name}'s record was updated from Char-Gen${changedText(was, now)}${now.name !== was.name ? `, once ${was.name}` : ""}${kit ? `: ${kit}` : ""}. Their roles stay as they were.`;
     const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
-    S.game = { ...moved, ship: { ...moved.ship, log: [`${logDate(moved)} ${line}`, ...(moved.ship.log ?? [])].slice(0, LOG_CAP) } };
+    S.game = { ...moved, ship: { ...moved.ship, log: logged(moved, line) } };
     writeGame(S.game, S.crew);
     poolFunds(S);
     if (current) show(current);

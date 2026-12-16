@@ -1,5 +1,5 @@
 import * as B from "@babylonjs/core";
-import { Kit } from "../kit";
+import { Kit, placeCorner } from "../kit";
 import type { BridgeLayout, Shell } from "../layout";
 
 /**
@@ -24,14 +24,6 @@ const PIECES = [
   "Prop_Light_Small", "Prop_Cable_3", "Prop_Crate3", "Prop_Vent_Small",
 ];
 
-/** Rotation that puts an inner corner (authored covering the E and S edges) on each pair. */
-const CORNER_ROT = { ES: 0, SW: Math.PI / 2, WN: Math.PI, NE: -Math.PI / 2 } as const;
-
-function rotate(x: number, z: number, a: number): [number, number] {
-  const c = Math.cos(a), s = Math.sin(a);
-  return [x * c + z * s, -x * s + z * c];
-}
-
 async function build(scene: B.Scene): Promise<Shell> {
   const root = new B.TransformNode("cockpit", scene);
   root.position.copyFrom(ORIGIN);
@@ -49,16 +41,11 @@ async function build(scene: B.Scene): Promise<Shell> {
       ceiling.push(...kit.place("Platform_Metal2", 4 * i, 4 * j, 0, CEILING, { flip: true, clone: true }).getChildMeshes());
     }
   }
-  const corner = (name: string, i: number, j: number, pair: keyof typeof CORNER_ROT) => {
-    const a = CORNER_ROT[pair];
-    const [ox, oz] = rotate(-2, 2, a);
-    kit.place(name, 4 * i + ox, 4 * j + oz, a);
-  };
   // Plain walls aft, braced windows wrapping round the front.
-  corner("WallAstra_Corner_Square_Inner", 0, 0, "SW");
-  corner("WallAstra_Corner_Square_Inner", 1, 0, "ES");
-  corner("WallWindow_Corner_Square_Inner", 0, 1, "WN");
-  corner("WallWindow_Corner_Square_Inner", 1, 1, "NE");
+  placeCorner(kit, "WallAstra_Corner_Square_Inner", 0, 0, "SW");
+  placeCorner(kit, "WallAstra_Corner_Square_Inner", 1, 0, "ES");
+  placeCorner(kit, "WallWindow_Corner_Square_Inner", 0, 1, "WN");
+  placeCorner(kit, "WallWindow_Corner_Square_Inner", 1, 1, "NE");
 
   // Lights in the ceiling; clutter on the deck.
   kit.place("Prop_Light_Small", 2.4, 0.2, Math.PI / 2, CEILING - 0.02);
@@ -110,8 +97,8 @@ export const COCKPIT: BridgeLayout = {
     // backs' forward ends and the stations' badges beside them.
     { id: "comms", x: 2.12, z: 0.85, faceX: -1, faceZ: 0, width: 0.95, ledSide: -1, led: "back" },
     { id: "engineering", x: 2.12, z: -0.2, faceX: -1, faceZ: 0, width: 0.95, ledSide: -1, led: "back" },
-    { id: "gunnery", x: 4.28, z: 0.85, faceX: 1, faceZ: 0, width: 0.95, ledSide: 1, led: "back" },
-    { id: "office", x: 4.28, z: -0.2, faceX: 1, faceZ: 0, width: 0.95, ledSide: 1, led: "back" },
+    { id: "sensors", x: 4.28, z: 0.85, faceX: 1, faceZ: 0, width: 0.95, ledSide: 1, led: "back" },
+    { id: "admin", x: 4.28, z: -0.2, faceX: 1, faceZ: 0, width: 0.95, ledSide: 1, led: "back" },
   ],
   captain: { x: 3.2, y: 0, z: -1.1 },
   finish: {

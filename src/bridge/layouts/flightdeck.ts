@@ -34,8 +34,8 @@ export const FLIGHT_DECK: BridgeLayout = {
     { id: "comms", x: -0.66, z: 3.0, faceX: R, faceZ: -R, width: 1.12, ledSide: -1 },
     { id: "engineering", x: 0.13, z: 3.79, faceX: R, faceZ: -R, width: 1.12, ledSide: -1 },
     // The starboard desk seats two, like the port one: Weapons forward, Admin aft.
-    { id: "gunnery", x: 6.23, z: 3.83, faceX: -R, faceZ: -R, width: 1.12, ledSide: 1 },
-    { id: "office", x: 7.03, z: 3.03, faceX: -R, faceZ: -R, width: 1.12, ledSide: 1 },
+    { id: "sensors", x: 6.23, z: 3.83, faceX: -R, faceZ: -R, width: 1.12, ledSide: 1 },
+    { id: "admin", x: 7.03, z: 3.03, faceX: -R, faceZ: -R, width: 1.12, ledSide: 1 },
   ],
   captain: { x: 3.2, y: 0, z: -1.0 },
   finish: STANDARD_FINISH,

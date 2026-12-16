@@ -4,10 +4,12 @@
  * ship can (starport fuel, a gas giant to skim with scoops, or water in the wilds of the main world). Used by
  * Astrogation's star map and by Comms' goods guide (markets two jumps out).
  */
+import { plottingNow } from "./tasks";
 import { parsecs, type Universe, type World } from "./universe";
-import { SHIP } from "./ship";
-import { portFuelOf, wildAtUwp } from "./refuel";
+import { SHIP, hullAir } from "./ship";
 import type { GameState } from "./game";
+import { digit, withLack, portFuel } from "./refuel";
+import { portFeature } from "./ports";
 
 /** What a course must allow for fuel: the tanks, what each parsec burns, and where the ship can fill up. */
 export interface FuelPlan {
@@ -181,9 +183,6 @@ export function courseJumps(u: Universe, a: World, b: World, jump: number, fuel:
 export const DAYS_A_JUMP = 9;
 export const jobDays = (jumps: number, work: number, back = false) => DAYS_A_JUMP * Math.max(1, jumps) * (back ? 2 : 1) + work;
 
-/** Where the terminal keeps the system picked in Astrogation (no course plotted yet), for the bridge to read. */
-export const ROUTE_TARGET_KEY = "traveller1.astroTarget";
-
 let stopsMemo: { key: string; stops: World[] } = { key: "", stops: [] };
 /**
  * The systems on the way, after the one the ship is in: to the course plotted (or being plotted) in Astrogation, else
@@ -191,7 +190,7 @@ let stopsMemo: { key: string; stops: World[] } = { key: "", stops: [] };
  * rumours on the route (Contacts and the bridge HUD, in green) use it.
  */
 export function routeStopsOf(u: Universe, g: GameState, picked: string | null): World[] {
-  const plot = (g.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot ?? g.ship.plot;
+  const plot = plottingNow(g)?.plot ?? g.ship.plot;
   const dest = plot ? plot.dest ?? plot.to : picked;
   const here = u.byHex.get(g.at), to = dest ? u.byHex.get(dest) : undefined;
   if (!here || !to || to === here) return [];
@@ -200,3 +199,19 @@ export function routeStopsOf(u: Universe, g: GameState, picked: string | null): 
   return stopsMemo.stops;
 }
 
+/**
+ * Whether a main world can be wild-refuelled, from its UWP alone (for the course planner, which can't generate every
+ * system it looks at): as wildWater, a world with water or ice and no good port, Law Level under 6, a hull that can land
+ * in its air (ship.ts hullAir).
+ */
+export function wildAtUwp(uwp: string, portSells = true): boolean {
+  return digit(uwp, 1) > 0 && digit(uwp, 3) >= 1 && !(portSells && "ABCF".includes(uwp[0]!.toUpperCase())) && digit(uwp, 6) < 6 && hullAir(digit(uwp, 2)).can;
+}
+
+/**
+ * The fuel a world's main starport sells, for its class (portFuel) and its feature (ports.ts): a port short of fuel
+ * sells none, one short of refined fuel only unrefined. A feature is for good, so courses and Astrogation count it.
+ */
+export function portFuelOf(w: World): "refined" | "unrefined" | null {
+  return withLack(portFuel(w.profile.starport), portFeature(w)?.lacks);
+}

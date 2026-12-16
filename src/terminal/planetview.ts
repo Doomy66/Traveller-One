@@ -1,35 +1,34 @@
 /**
  * Sensors' Planet tab: the world (or moon, or gas giant) the ship is at, in detail. A world's surface is drawn as a
- * flat map, by the same PlanetHex worker the bridge uses for the view outside (bridge/world.worker.ts), with its cloud
+ * flat map, by the same PlanetHex worker the bridge uses for the view outside (ui/world.worker.ts), with its cloud
  * cover over it; beside it, what PlanetHex makes of the world from its seed and profile: a description, its profile
  * digit by digit, and its physical details. The main world adds its starport, trade codes, bases and allegiance.
  */
+import { kmText } from "../shared/distance";
+import { esc, signed } from "../shared/text";
 import { SHIP } from "../shared/ship";
 import { ehexDigit } from "../shared/skills";
-import { planetDetail } from "@planethex/gen/detail";
+import { planetDetail, compactNumber } from "@planethex/gen/detail";
 import { describeUwp, uwpBreakdown } from "@planethex/gen/describe";
 import { worldSettings, type StarSystem } from "@planethex/gen/system";
 import { starsLabel } from "@planethex/gen/star";
 import { ICO_EDGE_ANGLE, niceDistance } from "@planethex/ui/scale";
-import { compactNumber } from "@planethex/gen/detail";
 import { latticeRefPosition } from "@planethex/grid/coord";
 import { faceWeights, ICO_FACES } from "@planethex/grid/icosahedron";
 import type { Planet } from "@planethex/planet";
-import type { Place, PlateDone, PlateJob } from "../bridge/world.worker";
-import type { Body } from "../shared/bodies";
+import type { Place, PlateDone, PlateJob } from "../ui/world.worker";
+import { type Body, centreOf, isStation, portOf } from "../shared/bodies";
 import { bodyAt } from "../shared/travel";
 import { starportOf } from "../shared/starport";
 import { portFeature } from "../shared/ports";
-import { portFuelOf } from "../shared/refuel";
 import type { GameState } from "../shared/game";
 import type { Universe, World } from "../shared/universe";
-import { centreOf, isStation, portOf } from "../shared/bodies";
 import { authorityOf, watchText } from "../shared/law";
 import { GOODS, banOf } from "../shared/trade/tables";
 import { SCAN_DAYS, SCAN_RANGE_KM, SCAN_TARGET, type lastScan } from "../shared/scan";
 import { groundText, TARGET_NAME, type LandingMark, type SpotTerrain } from "../shared/landing";
+import { portFuelOf } from "../shared/route";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** The net's corners, as PlanetHex lays them out (grid.ts netTriangle): 5.5 face edges wide, three rows of triangles. */
 const SQ = Math.sqrt(3) / 2;
@@ -73,7 +72,7 @@ export function planetHtml(u: Universe, here: World, g: GameState, system: StarS
 function aboutHtml(u: Universe, here: World, system: StarSystem, bodies: readonly Body[], b: Body): string {
   if (b.kind === "giant") {
     const moons = bodies.filter((m) => m.kind === "moon" && m.parent === b).length;
-    return `<p>A gas giant, ${Math.round(b.diameterKm).toLocaleString()} km across, ${b.orbit.au.toFixed(2)} AU from its star, with ${moons} moon${moons === 1 ? "" : "s"}.</p>`;
+    return `<p>A gas giant, ${kmText(b.diameterKm)} across, ${b.orbit.au.toFixed(2)} AU from its star, with ${moons} moon${moons === 1 ? "" : "s"}.</p>`;
   }
   if (!b.uwp || !b.seed) return "";
   const detail = planetDetail(b.seed, b.uwp, worldSettings(system, b.orbit.index));
@@ -82,9 +81,9 @@ function aboutHtml(u: Universe, here: World, system: StarSystem, bodies: readonl
   return `${said ? `<p class="planet-said">${esc(said)}</p>` : ""}
     <h3>Profile</h3><dl>${rows.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.digit)} <span class="m">${esc(r.meaning)}</span></dd>`).join("")}</dl>
     <h3>Physical</h3><dl>${detail.rows.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.text)}</dd>`).join("")}
-      <dt>Orbit</dt><dd>${b.kind === "moon" && b.parent ? `round ${esc(b.parent.name)}, ${Math.round(b.orbitKm ?? 0).toLocaleString()} km out` : `${b.orbit.au.toFixed(2)} AU from its star`}</dd></dl>
+      <dt>Orbit</dt><dd>${b.kind === "moon" && b.parent ? `round ${esc(b.parent.name)}, ${kmText(b.orbitKm ?? 0)} out` : `${b.orbit.au.toFixed(2)} AU from its star`}</dd></dl>
     ${b.main ? `<h3>In the stars</h3><dl>
-      <dt>Trade</dt><dd>${here.trade.map((t) => esc(t.label)).join(", ") || "—"}</dd>
+      <dt>Trade</dt><dd>${here.trade.map((t) => esc(t.label)).join(", ") || "none"}</dd>
       ${here.bases ? `<dt>Bases</dt><dd>${esc(here.bases)}</dd>` : ""}
       <dt>Allegiance</dt><dd>${esc(u.allegianceNames.get(here.allegiance) ?? here.allegiance)}</dd>
       <dt>Stars</dt><dd>${starsLabel(here.stars)}</dd>
@@ -106,7 +105,7 @@ const workers: { w: Worker; busy: boolean }[] = [];
 let workerFree: (() => void) | null = null;
 function idleWorker(): { w: Worker; busy: boolean } | null {
   while (workers.length < POOL) {
-    const w = new Worker(new URL("../bridge/world.worker.ts", import.meta.url), { type: "module" });
+    const w = new Worker(new URL("../ui/world.worker.ts", import.meta.url), { type: "module" });
     const slot = { w, busy: false };
     w.onmessage = (e: MessageEvent<PlateDone>) => { slot.busy = false; waiting.get(e.data.id)?.(e.data); waiting.delete(e.data.id); workerFree?.(); };
     workers.push(slot);
@@ -181,6 +180,9 @@ export function showFoundBases(seeds: readonly string[]): void {
 /** A world's settlements, once its first tile has been drawn: null until then. */
 export const placesOf = (seed: string): Place[] | null => places.get(seed) ?? null;
 
+/** How long the first drawing of a map takes to resolve once it is ready (terminal.css map-resolve, map-sweep). */
+const REVEAL_MS = 750;
+
 /**
  * The world as PlanetHex maps it (ui/map.ts): the icosahedron's twenty faces unfolded into the zigzag net, every pixel
  * of ground drawn rather than hexes. It fits the panel, at the panel's own pixels. The zoom goes in PlanetHex's round
@@ -188,9 +190,6 @@ export const placesOf = (seed: string): Place[] | null => places.get(seed) ?? nu
  * moves the map and a double-click fits it again. Each level is drawn afresh at the detail its pixels can show, never by
  * stretching a picture, in tiles the surface worker draws one at a time, nearest the middle first, and that are kept.
  */
-/** How long the first drawing of a map takes to resolve once it is ready (terminal.css map-resolve, map-sweep). */
-const REVEAL_MS = 750;
-
 export function drawPlanetMap(root: HTMLElement, g: GameState, system: StarSystem, bodies: readonly Body[], pick: string | null = null, notes: readonly Note[] = [],
   landing: { mark?: { x: number; y: number } | null; onPick?: (x: number, y: number, base?: boolean) => void; base?: boolean;
     /** Landed on this body (the user's, 28 November 2026): where, or "port" for its starport, where the map finds that. */
@@ -552,7 +551,6 @@ export function notesOf(saved: Planet | undefined): Note[] {
   });
 }
 
-const signed = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
 
 /**
  * The detailed scan (scan.ts): the button to make one, one under way, or what a scan that holds has found (the
@@ -570,7 +568,7 @@ function scanHtml(b: Body, s: ScanView, landable = false, near?: string): string
       : `<p>No settlements: nobody lives there.</p>`;
     const notes = s.notes.length ? `<dl class="notes">${s.notes.map((n) => `<dt${atAttr(n.at)}><span class="poi-key" style="background:${POI_COLOUR.comment}"></span>${esc(n.name)}</dt>${n.text ? `<dd>${esc(n.text)}</dd>` : ""}`).join("")}</dl>` : "";
     // Scanning again (the user's, 6 December 2026): a closer look, for a hidden corsair base a rough scan (under
-    // Effect 4) couldn't show. A failed one leaves this scan standing (game.ts scansAfter).
+    // Effect 4) couldn't show. A failed one leaves this scan standing (arrive.ts scansAfter).
     const rough = s.last.deep === false ? `<p class="m">Too rough a scan to show a hidden corsair base: that needs Effect 4+.</p>` : "";
     return `${head}<p class="m">Scanned ${s.last.date}; good until ${s.last.until}.</p>${rough}${found}${notes}${scanButton(s, "Scan again")}`;
   }
@@ -587,11 +585,6 @@ function scanButton(s: ScanView, label: string): string {
       : far ? ` <span class="m">Out of sensor range: get within ${SCAN_RANGE_KM.toLocaleString("en-GB")} km.</span>` : ""}</p>`;
 }
 
-/**
- * The right panel on the Planet tab: what the body shown means to the ship. Its starport and what it offers, its law
- * (its Law Level, what can't be sold openly there, whose authority it is under and whether we're on its watch lists),
- * its travel zone; at a gas giant, skimming.
- */
 /** The landing site on the side panel: the one marked on this body, if any; a reading under way; why the ship can't land on it. */
 export interface LandingView {
   mark: LandingMark | null; reading: boolean; cannot: string | null;
@@ -622,7 +615,7 @@ function landingSite(b: Body, l: LandingView): string {
   const mk = l.mark, safe = !mk.base && !!mk.site;
   const dm = (l.searchDM ?? 0) - 2 * (mk.searches ?? 0);
   const search = mk.base ? "" : `<p><button type="button" id="site-search" class="small"${l.search ? ` disabled title="${esc(l.search)}"` : ""}>Search for a safe site</button>
-    <span class="m">${l.search ? esc(l.search) : `Difficult (10+) Electronics (sensors), DM${dm >= 0 ? "+" : ""}${dm}, 2D × 10 minutes (Companion p91)`}.</span></p>`;
+    <span class="m">${l.search ? esc(l.search) : `Difficult (10+) Electronics (sensors), DM${signed(dm)}, 2D × 10 minutes (Companion p91)`}.</span></p>`;
   return `${head}<dl>${mk.near ? `<dt>Near</dt><dd>${esc(mk.near)}</dd>` : ""}<dt><span class="poi-key" style="background:${MARK_COLOUR}"></span>Ground</dt><dd>${mk.base ? "the corsair base's landing field" : esc(groundText(t))}</dd>
     ${safe ? `<dt>Safe site</dt><dd>found ${esc(mk.site!)} from the mark</dd>` : mk.none ? `<dt>Searched</dt><dd>${esc(mk.none)}</dd>` : ""}
     <dt>Pilot check</dt><dd>${safe ? TARGET_NAME[6] : TARGET_NAME[mk.target]}</dd></dl>
@@ -633,6 +626,11 @@ function landingSite(b: Body, l: LandingView): string {
     <p><button type="button" class="small" data-at="${l.mark.x.toFixed(5)},${l.mark.y.toFixed(5)}">Show it</button> <button type="button" id="mark-clear" class="small">Clear the mark</button></p>`;
 }
 
+/**
+ * The right panel on the Planet tab: what the body shown means to the ship. Its starport and what it offers, its law
+ * (its Law Level, what can't be sold openly there, whose authority it is under and whether we're on its watch lists),
+ * its travel zone; at a gas giant, skimming.
+ */
 export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[], scan: ScanView, landing?: LandingView, seated = "", belt = ""): string {
   // `seated`: who is at the Sensors console (atstation.ts), under the heading. `belt`: a belt's scan for sites and
   // its log (prospectview.ts), first: at a main-world belt it was below the profile, and the Detailed Scan above it

@@ -1,0 +1,76 @@
+/**
+ * Piloting's map: what it shows besides the system's bodies.
+ */
+import type { GameState } from "../shared/game";
+import { targetAt, areaRel } from "../shared/missions";
+import { running, areaCentre, rivalOf, areaKm, MISSION_COLOUR } from "../shared/missionplay";
+import { S } from "./session";
+import { V } from "./view";
+import { clockHours } from "../shared/calendar";
+import { AU_KM } from "@planethex/gen/jump";
+import { shipPlace, positionOf, pathState } from "../shared/travel";
+import { sitesOnMap, fieldsOnMap } from "./prospectview";
+import { DERELICT_COLOUR, contactColour } from "./contacts";
+import { contactsIn, identified, contactPosition, type Contact } from "../shared/traffic";
+import { scannedClosely } from "../shared/corsair";
+import { trackEnd, trackState, type Vec } from "../shared/track";
+import { whenOf, later, now } from "../shared/gameclock";
+import type { SystemViewOptions } from "./systemview";
+import type { Chart } from "./courses";
+
+/** What changes the missions' contacts (missionplay.ts): kept in the traffic cache's key, so a find or a stop shows at once. */
+function missionKey(g: GameState): string {
+  const h = clockHours(g);
+  return running(g).map((p) => { const m = p.mission, at = m.target ? targetAt(m.target, h) : null;
+    return [p.id, m.rescue?.sweeps, m.rescue?.found?.h, m.rescue?.crewed?.length, m.rescue?.rival?.covered.length, m.target?.taken, m.target?.destroyed, at?.stop, at?.inJump].join(","); }).join(";")
+    + `|${(g.ship.derelicts ?? []).map((d) => `${d.id}${d.place ? "p" : ""}${d.repairable ? "r" : ""}`).join(",")}`;
+}
+
+/** What the map shows besides the bodies: the ships about, search areas, sites, what has been scanned, and the courses. */
+export function mapOptions(c: Chart): Omit<SystemViewOptions, "onSelect"> {
+  const { u, g, shipNow, here, system, bodies } = c;
+  // Other ships in the system, this watch (traffic.ts), placed where they are now.
+  let shownWatch = "", contacts: Contact[] = [];
+  const contactsNow = () => {
+    // The clock as it is now (a trip's fast-forward moves it): the watch's ships, each where it has got to.
+    const gNow = now(S.game!), hr = clockHours(gNow);
+    const key = `${gNow.at}|${Math.floor(hr / 6)}|${missionKey(gNow)}`;
+    if (key !== shownWatch) { shownWatch = key; contacts = contactsIn(u, here, bodies, gNow); }
+    return contacts.map((c) => {
+      const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
+      const known = identified(c, gNow, S.crew) || !!c.job;
+      if (c.derelict) return { ...p, id: c.id, label: `${c.name} · ${c.mission === "struck to us" ? "prize" : "salvage"}`, colour: DERELICT_COLOUR };
+      return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}${c.job ? (rivalOf(gNow, c.id) ? " · rival" : " · mission") : ""}` : "unidentified", colour: contactColour(gNow, u, here, c, known) };
+    });
+  };
+  // A search area here (missionplay.ts): its patches still to cover shaded in the mission colour.
+  const areasNow = () => running(S.game!).filter((p) => p.mission.rescue?.at === S.game!.at && !p.mission.rescue.found).map((p) => {
+    const r = p.mission.rescue!, c = areaCentre(r, bodies, areaRel(u, here, r)) ?? { x: 0, y: 0 };
+    return { ...c, km: areaKm(r), patches: r.patches, covered: [...r.covered, ...(r.rival?.covered ?? [])], colour: MISSION_COLOUR, label: `Search: the ${r.ship.name}` };
+  });
+  // The bodies scanned closely enough to count (corsair.ts scannedClosely): marked on the map (the user's, 15 December 2026).
+  const scannedNow = () => { const sc = S.game!.ship.scans ?? []; return new Set(bodies.filter((b) => b.seed && sc.some((x) => x.seed === b.seed && scannedClosely(b, x))).map((b) => b.key)); };
+  return { ship: shipNow, contacts: contactsNow, keep: `pilot|${g.at}`, areas: areasNow, scanned: scannedNow,
+    sites: () => sitesOnMap(S.game!, bodies),
+    fields: () => fieldsOnMap(S.game!, bodies, S.game!.ship.trip ? null : shipPlace(S.game!.ship.loc, system, bodies)),
+    contact: V.pilotContact ?? (g.ship.target?.at === g.at ? g.ship.target.id : null),
+    courses: () => {
+      const gNow = S.game!, tg = gNow.ship.target;
+      if (!tg || tg.at !== gNow.at) return [];
+      const hr = clockHours(now(gNow)), F = positionOf({ mode: "orbit", body: tg.track.frame }, system, bodies);
+      const au = (p: Vec) => ({ x: F.x + p[0] / AU_KM, y: F.y + p[1] / AU_KM });
+      const ch = gNow.ship.chase, meetAt = ch?.path && ch.start !== undefined && ch.hours !== undefined ? ch.start + ch.hours : null;
+      const until = Math.min(trackEnd(tg.track), hr + Math.max(2, meetAt !== null ? (meetAt - hr) * 1.15 : 12));
+      const her = Array.from({ length: 61 }, (_, i) => trackState(tg.track, hr + ((until - hr) * i) / 60)).filter((s) => !!s).map((s) => au(s!.p));
+      const out: ReturnType<NonNullable<SystemViewOptions["courses"]>> = [{ points: her, colour: "#ffc96b", dash: true }];
+      if (ch?.path && meetAt !== null && (ch.stage === "to-range" || ch.stage === "to-meet")) {
+        const from = Math.max(0, hr - ch.start!), path = { ...ch.path, t0: 0 };
+        const ours = Array.from({ length: 61 }, (_, i) => au(pathState(path, ch.hours!, from + ((ch.hours! - from) * i) / 60).p));
+        const meet = trackState(tg.track, meetAt);
+        out.push({ points: ours, colour: "#7dffb0", ...(meet ? { mark: { ...au([meet.p[0] + ch.off[0], meet.p[1] + ch.off[1]]), label: `meet ${whenOf(later(now(gNow), Math.max(0, meetAt - hr)))}` } } : {}) });
+        if (ch.stage === "to-range" && ch.rangeAt !== undefined) out.push({ points: [], colour: "#5fd4ff", mark: { ...au(pathState(path, ch.hours!, ch.rangeAt).p), label: "in range" } });
+      }
+      return out;
+    },
+  };
+}

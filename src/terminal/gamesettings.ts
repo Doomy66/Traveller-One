@@ -1,24 +1,31 @@
 /**
  * The game itself on Settings: the ship, the date, the place and the funds changed, saves, and another universe.
  */
+import { freshShip } from "../shared/fleet";
+import { logWith } from "../shared/logarchive";
 import { systemOfWorld, subsectorChoices, subsectorKey, galaxyHome, rehomeGalaxy, refreshFetchedSectors, replaceableSectors, ownSectors, sourceSectorOf, replaceSector, forgetFetchedSectors, fromText, storeUniverse, pickUniverse, universeFrom, parsecs, type Universe, type World } from "../shared/universe";
 import { describe, bodyAt, type Location } from "../shared/travel";
 import { bodiesFor } from "../shared/bases";
 import { isStation, portOf } from "../shared/bodies";
-import { now, saveGameText, savedHome, loadGameText, newGame, writeGame, withHud, logDate, type GameState } from "../shared/game";
+import { type GameState } from "../shared/game";
 import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
 import { readShipChoice, DESIGNS, SHIP, writeShipChoice, shipOf } from "../shared/ship";
-import { esc, downloadText, errText, moneyInput } from "./html";
+import { downloadText, moneyInput } from "./html";
+import { esc, errText } from "../shared/text";
 import { QUIRKS, stepComputer, type QuirkId } from "../shared/shipyard";
 import { mortgageState, freshMortgage } from "../shared/mortgage";
 import { crewPooledShares } from "../shared/funds";
-import { saveCrewAsCharGen, CHARGEN_PREF } from "./chargen";
+import { saveCrewAsCharGen } from "./chargen";
+import { CHARGEN_PREF, MOVED_NOTE_KEY } from "../shared/keys";
 import { showMessage } from "./shell";
 import { charGenFiles } from "../shared/chargen-export";
 import { parseImperialDate } from "@planethex/traveller";
 import { compartmentsOf } from "../shared/trade/contraband";
-import { LOG_CAP } from "../shared/logarchive";
+import { withHud } from "../shared/hudlines";
+import { now } from "../shared/gameclock";
+import { logDate } from "../shared/shiplog";
+import { saveGameText, savedHome, loadGameText, newGame, writeGame } from "../shared/store";
 
 // ---- Settings ---------------------------------------------------------------
 
@@ -37,6 +44,28 @@ export function placesIn(u: Universe, w: World, date: string): { label: string; 
   }
   add({ mode: "clear", body: "main" });
   return out;
+}
+
+/**
+ * The pickers for where the ship is: the subsector's systems, and the places in the one picked. `first`: the place
+ * picked to begin with in a system, by its key. `systems` fills the list for the subsector, with one picked or none.
+ */
+export function wherePicker(u: Universe, sub: HTMLSelectElement, sys: HTMLSelectElement, place: HTMLSelectElement, date: string, first: (w: World) => string) {
+  let places: ReturnType<typeof placesIn> = [];
+  const fillPlaces = () => {
+    const w = u.byHex.get(sys.value), want = w ? first(w) : "";
+    places = w ? placesIn(u, w, date) : [];
+    place.innerHTML = places.map((p, i) => `<option value="${i}" ${p.key === want ? "selected" : ""}>${esc(p.label)}</option>`).join("");
+  };
+  sys.addEventListener("change", fillPlaces);
+  return {
+    systems(pick?: string) {
+      const ws = u.worlds.filter((w) => subsectorKey(u, w) === sub.value).sort((a, c) => a.at.localeCompare(c.at));
+      sys.innerHTML = ws.map((w) => `<option value="${w.at}" ${w.at === pick ? "selected" : ""}>${w.at} ${esc(w.name)} · ${w.uwp}</option>`).join("");
+      fillPlaces();
+    },
+    place: () => (place.value === "" ? undefined : places[Number(place.value)]),
+  };
 }
 
 /** "landed|o3": a location as placesIn keys it, whatever body key it was saved with. */
@@ -126,7 +155,7 @@ export function gameSettings(): string {
 export function wireGameSettings(b: HTMLElement): void {
   const u = S.universe!;
   const $ = <T extends HTMLElement>(id: string) => b.querySelector<T>(`#${id}`)!;
-  // Saved games: the game's text to a file, or a file's in place of this game (game.ts).
+  // Saved games: the game's text to a file, or a file's in place of this game (store.ts).
   const say = (t: string) => showMessage(t, /^(Could not|Not )/.test(t));
   const withCrew = $<HTMLInputElement>("g-chargen");
   withCrew.addEventListener("change", () => { try { localStorage.setItem(CHARGEN_PREF, withCrew.checked ? "1" : "0"); } catch { /* no storage */ } });
@@ -158,7 +187,7 @@ export function wireGameSettings(b: HTMLElement): void {
       }
     } catch (err) {
       if (/No handler registered/.test(String(err))) download();
-      else say(`Could not save: ${err instanceof Error ? err.message : String(err)}`);
+      else say(`Could not save: ${errText(err)}`);
     }
   });
   const load = async (text: string, from: string) => {
@@ -188,7 +217,7 @@ The game being played now is replaced. Save it first if you want to keep it.`)) 
     } catch (err) {
       // An app started before loading was added: the browser's own file picker instead.
       if (/No handler registered/.test(String(err))) file.click();
-      else say(`Could not load: ${err instanceof Error ? err.message : String(err)}`);
+      else say(`Could not load: ${errText(err)}`);
     }
   });
   // The sectors kept from travellermap.com (universe.ts forgetFetchedSectors): gone, to be fetched afresh.
@@ -238,7 +267,7 @@ The rest of the galaxy stays as it is. If the ship is somewhere ${name} no longe
       location.reload();
     } catch (err) { showMessage(`Could not forget the sectors: ${errText(err)}`); }
   });
-  // A new game: everything about this one goes (game.ts newGame), and both windows start afresh.
+  // A new game: everything about this one goes (store.ts newGame), and both windows start afresh.
   $<HTMLButtonElement>("g-new").addEventListener("click", () => {
     if (!confirm(`Start a new game?
 
@@ -272,7 +301,7 @@ OK starts the new game now. This cannot be undone.`)) return;
       } else {
         // Picked here, not bought: the design's own price, no quirks, and none of the old ship's additional shares.
         const { price: _p, quirks: _q, extraShares: _x, refitValue: _v, ...rest } = (S.game!.ship.repossessed ? freshMortgage(S.game!) : S.game!).ship;
-        writeGame({ ...S.game!, ship: rest });
+        writeGame(freshShip({ ...S.game!, ship: rest }, shipOf(design, SHIP.name).fuelCapacity));
       }
       try { writeShipChoice({ design }); location.reload(); } catch (err) { showMessage(errText(err)); }
     };
@@ -308,23 +337,11 @@ OK starts the new game now. This cannot be undone.`)) return;
   $("g-time").addEventListener("change", setWhen);
   // Where: subsector, system, place.
   const sub = $<HTMLSelectElement>("g-sub"), sys = $<HTMLSelectElement>("g-sys"), place = $<HTMLSelectElement>("g-place");
-  let places: { label: string; loc: Location; key: string }[] = [];
-  const fillPlaces = () => {
-    const w = u.byHex.get(sys.value);
-    places = w ? placesIn(u, w, S.game!.date) : [];
-    const atNow = w && w.at === S.game!.at ? placeKey(u, w, S.game!) : "";
-    place.innerHTML = places.map((p, i) => `<option value="${i}" ${p.key === atNow ? "selected" : ""}>${esc(p.label)}</option>`).join("");
-  };
-  const fillSystems = () => {
-    const ws = u.worlds.filter((w) => subsectorKey(u, w) === sub.value).sort((a, c) => a.at.localeCompare(c.at));
-    sys.innerHTML = ws.map((w) => `<option value="${w.at}" ${w.at === S.game!.at ? "selected" : ""}>${w.at} ${esc(w.name)} · ${w.uwp}</option>`).join("");
-    fillPlaces();
-  };
-  sub.addEventListener("change", fillSystems);
-  sys.addEventListener("change", fillPlaces);
-  fillSystems();
+  const pick = wherePicker(u, sub, sys, place, S.game!.date, (w) => (w.at === S.game!.at ? placeKey(u, w, S.game!) : ""));
+  sub.addEventListener("change", () => pick.systems(S.game!.at));
+  pick.systems(S.game!.at);
   $("g-move").addEventListener("click", () => {
-    const p = places[Number(place.value)], w = u.byHex.get(sys.value);
+    const p = pick.place(), w = u.byHex.get(sys.value);
     if (!p || !w) return;
     const { trip: _t, jump: _j, plot: _p, ...ship } = S.game!.ship;
     writeGame({ ...S.game!, at: w.at, ship: { ...ship, loc: p.loc } });
@@ -380,13 +397,6 @@ OK starts the new game now. This cannot be undone.`)) return;
 }
 
 /**
- * A new universe file without the ship's world at her hex (no world there, or another: a different sector has its own
- * at the same hex numbers): she is put in empty space, clear of the jump shadow of the nearest world it has (the game has no empty hexes to be in), with anything under way dropped, and the player told
- * so (the bridge HUD, the log, and the terminal once it has reloaded): they can move her on Settings, under Where.
- */
-export const MOVED_NOTE_KEY = "traveller1.movedNote";
-
-/**
  * The ship moved into a new universe where her world isn't (or is another), not yet written: put into the game only
  * once the universe is stored (storeUniverse failing left the game pointing into a universe that was never kept).
  * Throws if the file has no worlds.
@@ -402,6 +412,6 @@ function moveInto(nu: Universe): (() => void) | null {
   const note = `The new map doesn't have ${old ? old.name : "her world"} at hex ${g.at}, so the ship is in empty space, clear of ${w.name}'s jump shadow. To put her somewhere else, use Settings, under Where.`;
   return () => {
     sessionStorage.setItem(MOVED_NOTE_KEY, note);
-    writeGame(withHud({ ...g, at: w.at, ship: { ...ship, loc, log: [`${logDate(g)} ${note}`, ...(ship.log ?? [])].slice(0, LOG_CAP) } }, [note], true));
+    writeGame(withHud({ ...g, at: w.at, ship: { ...ship, loc, log: logWith(ship.log, `${logDate(g)} ${note}`) } }, [note], true));
   };
 }

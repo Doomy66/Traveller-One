@@ -96,7 +96,7 @@ const comms: ScreenPainter = (ctx, w, h, t) => {
   ctx.globalAlpha = 1;
 };
 
-const gunnery: ScreenPainter = (ctx, w, h, t) => {
+const sensors: ScreenPainter = (ctx, w, h, t) => {
   const c = "#ff6b6b";
   frame(ctx, w, h, c, "Sensors / Weapons");
   const cx = w / 2, cy = h * 0.58, r = Math.min(w, h) * 0.36;
@@ -143,7 +143,7 @@ const engineering: ScreenPainter = (ctx, w, h, t) => {
 };
 
 // The ship's office has no console on the bridge, so no screen.
-const office: ScreenPainter = (ctx, w, h, t) => {
+const admin: ScreenPainter = (ctx, w, h, t) => {
   const c = "#d6dde6";
   frame(ctx, w, h, c, "Admin");
   ctx.fillStyle = c;
@@ -157,4 +157,4 @@ const office: ScreenPainter = (ctx, w, h, t) => {
   ctx.globalAlpha = 1;
 };
 
-export const SCREENS: Partial<Record<StationId, ScreenPainter>> = { astrogation, piloting, comms, gunnery, engineering, office };
+export const SCREENS: Partial<Record<StationId, ScreenPainter>> = { astrogation, piloting, comms, sensors, engineering, admin };

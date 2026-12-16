@@ -1,5 +1,5 @@
 import * as B from "@babylonjs/core";
-import { Figures, type Figure } from "../shared/figure";
+import { Figures, type Figure } from "../ui/figure";
 import { lookOf, personKey, type Person } from "../shared/looks";
 
 /**

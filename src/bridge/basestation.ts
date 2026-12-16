@@ -1,6 +1,7 @@
 import * as B from "@babylonjs/core";
 import { mergeByMaterial } from "./merge";
-import { FAR_RENDER, platingTexture, windowTexture, type Highport, type StationSpec } from "./highport";
+import type { Highport, StationSpec } from "./highport";
+import { mooring, navLight, platingTexture, runningLights, stationParts, windowGlass, windowTexture } from "./stationparts";
 import { mulberry32 } from "../shared/seeded";
 
 /**
@@ -34,12 +35,9 @@ export function buildBaseStation(scene: B.Scene, model: BaseModel, addOutside: (
   dark.albedoColor = new B.Color3(0.07, 0.075, 0.09);
   const solar = pbr(`${model}Solar`, 0.3, 0.25);
   solar.albedoColor = new B.Color3(0.04, 0.07, 0.16);
-  const glass = new B.StandardMaterial(`${model}Windows`, scene);
-  glass.emissiveColor = B.Color3.Black(); glass.diffuseColor = B.Color3.Black(); glass.specularColor = B.Color3.Black();
-  glass.disableLighting = true; glass.alpha = 0.999; glass.alphaMode = B.Constants.ALPHA_ADD;
-  const navMat = (name: string) => { const m = new B.StandardMaterial(name, scene); m.emissiveColor = B.Color3.Black(); m.disableLighting = true; return m; };
+  const glass = windowGlass(`${model}Windows`, scene);
   // The service's own beacons: the navy's red, the scouts' amber; and a white strobe on the docking mouth.
-  const beacon = navMat(`${model}Beacon`), strobe = navMat(`${model}Strobe`), port = navMat(`${model}NavRed`), starboard = navMat(`${model}NavGreen`);
+  const beacon = navLight(`${model}Beacon`, scene), strobe = navLight(`${model}Strobe`, scene), port = navLight(`${model}NavRed`, scene), starboard = navLight(`${model}NavGreen`, scene);
 
   let meshes: B.Mesh[] = [], textures: B.Texture[] = [], builtKey = "";
 
@@ -55,9 +53,7 @@ export function buildBaseStation(scene: B.Scene, model: BaseModel, addOutside: (
     hull.albedoTexture = plating; ships.albedoTexture = shipPlating; glass.emissiveTexture = windows;
     textures = [plating, shipPlating, windows];
 
-    const parts: B.Mesh[] = [];
-    const part = <T extends B.Mesh>(m: T, mat: B.Material): T => { m.material = mat; m.isPickable = false; parts.push(m); return m; };
-    const lit = (make: (grow: number) => B.Mesh, mat: B.Material = hull) => { part(make(0), mat); part(make(0.6), glass); };
+    const { parts, part, lit } = stationParts(hull, glass);
     const lights: { m: B.StandardMaterial; at: B.Vector3; d: number }[] = [];
     const scale = (0.85 + Math.min(15, spec.tl) * 0.015) * (0.9 + r() * 0.2);
     let span = 300 * scale;
@@ -192,46 +188,28 @@ export function buildBaseStation(scene: B.Scene, model: BaseModel, addOutside: (
     const names = new Map<B.Material, string>([[hull, `${model}HullMesh`], [ships, `${model}ShipsMesh`], [dark, `${model}DarkMesh`], [solar, `${model}SolarMesh`], [glass, `${model}LitMesh`]]);
     meshes = mergeByMaterial(parts, (first) => names.get(first.material!) ?? first.name);
     for (const m of meshes) { m.parent = root; addOutside(m); }
-    homeNow = home.scale(Math.max(1, span / 420));
+    moored.clearOf(span);
   };
 
-  const startedAt = performance.now();
-  scene.onBeforeRenderObservable.add(() => {
-    if (!root.isEnabled()) return;
-    const t = (performance.now() - startedAt) / 1000;
-    const on = (period: number, duty: number, phase = 0) => ((t + phase) % period) / period < duty;
+  // The beacon turns over slowly, in the service's own colour.
+  runningLights(scene, root, { port, starboard, strobe }, (on) => {
     const b = on(1.6, 0.35) ? 0.95 : 0.12;
-    if (model === "naval") beacon.emissiveColor.set(b, 0.08, 0.05);
-    else beacon.emissiveColor.set(b, b * 0.62, 0.05);
-    port.emissiveColor.set(on(2, 0.5) ? 0.8 : 0.15, 0.06, 0.04);
-    starboard.emissiveColor.set(0.06, on(2, 0.5, 1) ? 0.8 : 0.15, 0.16);
-    const s = on(2.4, 0.05) ? 0.9 : 0.05;
-    strobe.emissiveColor.set(s, s, s);
+    beacon.emissiveColor.set(b, model === "naval" ? 0.08 : b * 0.62, 0.05);
   });
 
-  // Docked: off the port bow, as the highport is. Seen from afar: on the bearing given, scaled to its range.
-  const home = new B.Vector3(-950, 160, 1250);
-  let homeNow = home.clone(), angle = 0, far: { dir: B.Vector3; metres: number } | null = null;
   root.rotation.set(model === "naval" ? 0.35 : 0.6, 0.9, model === "naval" ? 0.15 : 0.3);
-  const homeYaw = root.rotation.y;
+  const moored = mooring(root, 20_000);
   root.setEnabled(false);
-  const place = () => {
-    const at = far ? far.dir.normalizeToNew().scale(FAR_RENDER) : homeNow;
-    root.position.copyFrom(B.Vector3.TransformCoordinates(at, B.Matrix.RotationY(angle)));
-    root.scaling.setAll(far ? FAR_RENDER / far.metres : 1);
-    root.rotation.y = homeYaw + angle;
-  };
   return {
     root,
     setVisible(on) { root.setEnabled(on); },
-    setAngle(theta) { angle = theta; place(); },
+    setAngle: moored.setAngle,
     setStation(spec) {
       const key = `${spec.seed}|${spec.tl}`;
       if (key === builtKey) return;
       builtKey = key;
       build(spec);
-      place();
     },
-    setFar(dir, metres = 20_000) { far = dir ? { dir, metres } : null; place(); },
+    setFar: moored.setFar,
   };
 }

@@ -1,8 +1,10 @@
+import { easeBetween } from "../shared/easing";
 import * as B from "@babylonjs/core";
 import { SKY_REACH, type Space } from "./space";
-import { tasksLeft, type GameState } from "../shared/game";
+import { type GameState } from "../shared/game";
 import { giantColumn, GIANT_COLUMN_U } from "./world";
 import { mulberry32 } from "../shared/seeded";
+import { tasksLeft } from "../shared/tasks";
 
 /**
  * The giant's colour `frac` of the way down its face: from the column kept when it was painted (world.ts giantColumn),
@@ -77,11 +79,6 @@ const PUFFS_LOW = -260, PUFFS_HIGH = 160, PUFFS_AHEAD = 4350;
 /** The same for the wisps by the canopy. */
 const WISPS_LOW = -20, WISPS_HIGH = 40, WISPS_AHEAD = 800;
 const DIVE_SHARE = 0.25, CLIMB_SHARE = 0.12;
-
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 /** A soft round puff, for the cloud streamers. */
 function puffTexture(scene: B.Scene): B.DynamicTexture {
@@ -464,11 +461,11 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
       const sinceSeen = (performance.now() - seenAt) / 1000;
       // How long the fast-forward lasts in real seconds (none: as long as the task), for the dive and climb's shares.
       const ffS = b.ffUntil !== undefined ? ((b.ffUntil - b.originH) / Math.max(1e-9, b.rate)) * 3600 : Infinity;
-      const dive = smooth(0, Math.min(DIVE_S, DIVE_SHARE * ffS), sinceSeen);
-      const climb = smooth(0, Math.min(CLIMB_S, CLIMB_SHARE * ffS), realLeft);
+      const dive = easeBetween(0, Math.min(DIVE_S, DIVE_SHARE * ffS), sinceSeen);
+      const climb = easeBetween(0, Math.min(CLIMB_S, CLIMB_SHARE * ffS), realLeft);
       const down = Math.min(dive, climb); // 0 in orbit, 1 in the clouds
       // The deck rises to meet the ship and fades in; the haze with it.
-      const into = smooth(0.55, 0.85, down);
+      const into = easeBetween(0.55, 0.85, down);
       // The giant swells as the ship dives, and stays until the cloud deck has wholly covered it
       // (put away sooner, it left a moment of empty space between the two).
       space.setNear(into > 0.98 ? 0 : near * (1 + 9 * down * down));
@@ -481,17 +478,17 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
         const eye = camera.globalPosition, from = axis.position.subtract(eye), dist = from.length();
         const r0 = space.planet.getBoundingInfo().boundingBox.extendSize.x; // the sphere's own radius (the bounding sphere reaches its box's corners)
         const most = (dist * 0.94) / 1.04 / r0, was = space.planet.scaling.x;
-        const scale = Math.min(most, was + (most - was) * smooth(0.05, 0.7, down));
+        const scale = Math.min(most, was + (most - was) * easeBetween(0.05, 0.7, down));
         space.planet.scaling.setAll(scale);
         // Its limb 20 degrees above the window's middle: the centre that far below it (the angle the giant fills from the eye).
         const a = pitch - 0.35 + Math.asin(Math.min(0.999, (r0 * scale) / dist));
         const under = new B.Vector3(0, -Math.sin(a), Math.cos(a));
-        const swing = smooth(0.02, 0.45, down);
+        const swing = easeBetween(0.02, 0.45, down);
         axis.position = eye.add(B.Vector3.Lerp(from.normalize(), under, swing).normalize().scale(dist));
         // Swung under the bow it turns its night side to us (the sun stays where it was): its face glows as
         // brightly as the cloud deck will, from early in the dive, so it reads as the giant, not as empty space,
         // and the clouds come up out of it.
-        space.setSelfLit(deckMat.emissiveColor.r * 1.4 * smooth(0, 0.3, down));
+        space.setSelfLit(deckMat.emissiveColor.r * 1.4 * easeBetween(0, 0.3, down));
       }
       deck.position.y = -6000 + (6000 + look.deckY) * into;
       ceiling.position.y = 450 + 4000 * (1 - into);

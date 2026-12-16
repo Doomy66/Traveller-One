@@ -9,11 +9,11 @@
  * - At a gas giant, with fuel scoops: skimmed for nothing, unrefined, in a
  *   layer of its atmosphere (skimming.ts: Companion pp163-164).
  * - A fuel processor refines 20 tons a day for each ton of processor. It
- *   runs on its own (game.ts, later()): unrefined fuel aboard is refined as
+ *   runs on its own (gameclock.ts, later()): unrefined fuel aboard is refined as
  *   time passes, wherever the ship is.
  * - Unrefined fuel in the tanks is DM-2 on the jump roll (jumping.ts).
  *
- * Each runs as a task (game.ts): the ship is busy until it is done, and the
+ * Each runs as a task (tasks.ts): the ship is busy until it is done, and the
  * fuel is in the tanks at the end.
  *
  * - Wild Refuel: landed in the wilds on a world or moon with water, pumping it aboard through the ship's scoops
@@ -25,45 +25,30 @@
  *   Law Level 6+, where the authorities keep ships to the port; a hull that can land in its air (ship.ts hullAir); and an Average (8+)
  *   Pilot check to set down on unprepared ground (piloting.ts), a failure costing 1D hull points.
  */
+import { cr } from "./text";
 import { atBaseStation } from "./bases";
 import { SHIP, hullAir } from "./ship";
-import type { Body } from "./bodies";
-import { portOf } from "./bodies";
+import { type Body, portOf } from "./bodies";
 import type { Location } from "./travel";
-import { booked, addTask, logDate, type GameState } from "./game";
+import { type GameState } from "./game";
 import { spanD } from "./rules";
 import { ehexDigit } from "./skills";
 import { LAYER, skimHoursTypical, type SkimLayer, skimRun } from "./skimming";
 import { planetDetail } from "@planethex/gen/detail";
-import type { World } from "./universe";
-import { portFeature, type Lacks } from "./ports";
+import { type Lacks } from "./ports";
 import { worldSettings, type StarSystem } from "@planethex/gen/system";
 import type { CrewMember } from "./crew";
 import { pilotCheck } from "./piloting";
+import { addTask } from "./tasks";
+import { logDate } from "./shiplog";
+import { booked } from "./books";
 
-const digit = (uwp: string, i: number) => ehexDigit(uwp[i]);
+export const digit = (uwp: string, i: number) => ehexDigit(uwp[i]);
 
 /** Fuel Transfer Units (Drinax p75): one for each full 25 tons of fuel tankage, at least one. */
 export const ftu = () => Math.max(1, Math.floor(SHIP.fuelCapacity / 25));
 
-/**
- * Whether a main world can be wild-refuelled, from its UWP alone (for the course planner, which can't generate every
- * system it looks at): as wildWater, a world with water or ice and no good port, Law Level under 6, a hull that can land
- * in its air (ship.ts hullAir).
- */
-export function wildAtUwp(uwp: string, portSells = true): boolean {
-  return digit(uwp, 1) > 0 && digit(uwp, 3) >= 1 && !(portSells && "ABCF".includes(uwp[0]!.toUpperCase())) && digit(uwp, 6) < 6 && hullAir(digit(uwp, 2)).can;
-}
-
-/**
- * The fuel a world's main starport sells, for its class (portFuel) and its feature (ports.ts): a port short of fuel
- * sells none, one short of refined fuel only unrefined. A feature is for good, so courses and Astrogation count it.
- */
-export function portFuelOf(w: World): "refined" | "unrefined" | null {
-  return withLack(portFuel(w.profile.starport), portFeature(w)?.lacks);
-}
-
-function withLack(sells: "refined" | "unrefined" | null, lacks: Lacks | undefined): "refined" | "unrefined" | null {
+export function withLack(sells: "refined" | "unrefined" | null, lacks: Lacks | undefined): "refined" | "unrefined" | null {
   return lacks === "fuel" ? null : lacks === "refined" && sells === "refined" ? "unrefined" : sells;
 }
 
@@ -103,7 +88,7 @@ export interface FuelOption {
 
 const PRICE = { refined: 500, unrefined: 100 } as const;
 
-function portFuel(cls: string): "refined" | "unrefined" | null {
+export function portFuel(cls: string): "refined" | "unrefined" | null {
   if (cls === "A" || cls === "B") return "refined";
   if (cls === "C" || cls === "D" || cls === "F" || cls === "G") return "unrefined";
   return null;
@@ -139,7 +124,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
   if (sold.length && room > 0.5) {
     for (const kind of sold) {
       const cost = Math.round(room * PRICE[kind] * surcharge);
-      const broke = cost > g.ship.credits ? { blocked: `Not enough credits: Cr${g.ship.credits.toLocaleString()}` } : {};
+      const broke = cost > g.ship.credits ? { blocked: `Not enough credits: ${cr(g.ship.credits)}` } : {};
       out.push({
         label: `Buy: ${Math.round(room)} t ${kind} · Cr${cost.toLocaleString()}`, task: "Refuelling", timeText: "up to 6 hours", hours: () => spanD(1),
         cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke, port: { kind, at, main },
@@ -147,8 +132,8 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
     }
   }
   // Landed in the wilds: water pumped aboard, or ice melted, a few tons an hour (Drinax p75).
-  if (loc.mode === "landed" && (loc.site === "shore" || loc.site === "ice") && room > 0.5) {
-    const ice = loc.site === "ice", n = ftu();
+  if (loc.mode === "landed" && (loc.site === "shore" || loc.site === "ice" || loc.spot?.on) && room > 0.5) {
+    const ice = loc.site === "ice" || loc.spot?.on === "ice", n = ftu();
     const d3 = () => Math.floor(Math.random() * 3) + 1, d6 = () => Math.floor(Math.random() * 6) + 1;
     const typical = (ice ? 3.5 : 6) * n;
     out.push({
@@ -160,6 +145,10 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
   if (loc.mode === "orbit" && at.kind === "giant" && room > 0.5) {
     if (!SHIP.fuelScoops) {
       out.push({ label: "Skim fuel", task: "", timeText: "", hours: () => 0, cost: 0, fuel: 0, unrefined: 0, blocked: "No fuel scoops" });
+    } else if (SHIP.thrust === 0) {
+      out.push({ label: "Skim fuel", task: "", timeText: "", hours: () => 0, cost: 0, fuel: 0, unrefined: 0, blocked: "No Thrust: she can't fly down into the giant" });
+    } else if (g.ship.condition * SHIP.hullPoints < 0.5) {
+      out.push({ label: "Skim fuel", task: "", timeText: "", hours: () => 0, cost: 0, fuel: 0, unrefined: 0, blocked: "No hull points left: patch the hull first, or she would break up in the giant" });
     } else {
       // In the layer of the giant's atmosphere picked (skimming.ts): the deeper, the quicker and the rougher.
       for (const layer of [4, 3, 2] as const) {
@@ -173,7 +162,6 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
 }
 
 /** Where the ship can refuel in a system, in a few words (for Astrogation's route). */
-export { portFuel };
 
 /**
  * What fuel this ship can take on at a body, for Astrogation: Refined or Unrefined from its port, Wild Refuelling

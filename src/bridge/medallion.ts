@@ -1,3 +1,4 @@
+import { scattered } from "../shared/seeded";
 import * as B from "@babylonjs/core";
 import { SHIP } from "../shared/ship";
 
@@ -91,8 +92,7 @@ function draw(ctx: CanvasRenderingContext2D, p: Palette): void {
   for (const a of [Math.PI / 2, -Math.PI / 2]) star(c + Math.sin(a) * 0.868 * R, c - Math.cos(a) * 0.868 * R, 20, 6, p.brass);
 
   // A scatter of small stars in the field, the same every time.
-  let seed = 7;
-  const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const rnd = scattered(7);
   for (let k = 0; k < 22; k++) {
     const a = rnd() * Math.PI * 2, d = (0.5 + rnd() * 0.24) * R, r = 4 + rnd() * 7;
     star(c + Math.sin(a) * d, c - Math.cos(a) * d, r, r * 0.3, p.brass);

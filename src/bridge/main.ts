@@ -1,3 +1,5 @@
+import { errText } from "../shared/text";
+import { GAME_KEY, WELCOME_KEY, GALAXY_REV_KEY, SETTINGS_KEY } from "../shared/keys";
 import * as B from "@babylonjs/core";
 import { STATIONS } from "../shared/stations";
 import { LAYOUTS } from "./layouts";
@@ -8,21 +10,23 @@ import { seatCrew } from "./seated";
 import { makePeople } from "./people";
 import { merging } from "./merge";
 import { seatsFor, roleStation, type Person } from "../shared/looks";
-import { fetchGameSectors, loadUniverse, GALAXY_REV_KEY } from "../shared/universe";
+import { fetchGameSectors, loadUniverse } from "../shared/universe";
 import { SHIP } from "../shared/ship";
-import { setPaused, readGame, fastForwardNext } from "../shared/game";
-import { sectorMissing, writeGame, GAME_KEY } from "../shared/game";
 import { surfaceWorker } from "./world";
 import { bakeAo, registerBakedAo } from "./aovolume";
-import { readSettings, writeSettings, SETTINGS_KEY } from "../shared/settings";
-import { canvas, loading } from "./page";
+import { readSettings, writeSettings } from "../shared/settings";
+import { canvas, loading, setView } from "./page";
 import { DEV_OLD, reportToServer } from "./dev";
 import { setupPicture } from "./picture";
 import { frameRate, reportPerf } from "./perf";
-import { setView, setupLook, setupStations } from "./look";
+import { setupLook, setupStations } from "./look";
 import { openStation, popUp, closeOverlay, startTerminal } from "./windows";
 import { setHudRolls } from "./hud";
 import { playOn } from "./loop";
+import { setPaused } from "../shared/gameclock";
+import { fastForwardNext } from "../shared/fastforward";
+import { readGame, writeGame } from "../shared/store";
+import { sectorMissing } from "../shared/newgame";
 
 async function main(): Promise<void> {
   reportToServer();
@@ -40,7 +44,7 @@ async function main(): Promise<void> {
   scene.skipPointerUpPicking = true;
   scene.clearColor = new B.Color4(0, 0, 0, 1);
   scene.ambientColor = new B.Color3(0.02, 0.02, 0.03);
-  (window as unknown as { __scene: B.Scene }).__scene = scene;
+  if (import.meta.env.DEV) (window as unknown as { __scene: B.Scene }).__scene = scene;
 
   // Image-based lighting from a CC0 hangar HDRI (Poly Haven), kept dim: it only
   // gives the metal something to reflect.
@@ -107,7 +111,7 @@ async function main(): Promise<void> {
   // Spare consoles' chairs too: someone put at one sits there, and it works as their role's console.
   const people = makePeople(scene, [...crewChairs, ...spareConsoles.map((sp) => ({ chair: sp.chair, id: sp.seat }))], DEV_OLD.has("crew"));
   /** The crew into their chairs, and each spare console lit for whoever sits at it (or dark). */
-  const seatAll = (crew: Person[]) => {
+  const seatAll = (crew: readonly Person[]) => {
     const seats = seatsFor(crew);
     for (const sp of spareConsoles) {
       const k = seats[sp.seat];
@@ -171,11 +175,12 @@ async function main(): Promise<void> {
     if (bridgeOf(SHIP, now0.bridge) !== layout.id) location.reload();
   });
 
-  setView(setupLook(scene, camera, consoles, layout.view));
+  const look = setupLook(scene, camera, consoles, layout.view);
+  setView(look);
   setupStations(scene, consoles);
 
   const fps = frameRate(scene, engine, picture, () => crewMode);
-  if (import.meta.env.DEV) reportPerf({ scene, engine, camera, layout, space, shell, consoles, lights, people, env, picture, fps, crewMode: () => crewMode });
+  if (import.meta.env.DEV) reportPerf({ scene, engine, camera, layout, space, shell, consoles, lights, people, env, picture, fps, crewMode: () => crewMode, look });
   window.addEventListener("keydown", (e) => {
     // Typing in a box: the keys are the box's, not shortcuts.
     const tgt = e.target as HTMLElement | null;
@@ -186,7 +191,7 @@ async function main(): Promise<void> {
     }
     if (e.key === "h" || e.key === "H") fps.toggle();
     if (e.key === "p" || e.key === "P") { const g = readGame(); if (g) writeGame(setPaused(g, g.ship.pausedAt === undefined)); }
-    // F: fast-forward what comes next, or stop the fast-forward under way (game.ts fastForwardNext).
+    // F: fast-forward what comes next, or stop the fast-forward under way (fastforward.ts fastForwardNext).
     if (e.key === "f" || e.key === "F") { const g = readGame(), next = g && fastForwardNext(g); if (next) writeGame(next); }
     if (e.key === "c" || e.key === "C") setCrew(CREW_MODES[(CREW_MODES.indexOf(crewMode) + 1) % CREW_MODES.length]!);
     if (e.key === "Escape") closeOverlay();
@@ -236,7 +241,7 @@ async function main(): Promise<void> {
   // Settings, where it rolls the crew and opens on About. With the terminal in its own window, that window does it.
   if (!settingUp) {
     try {
-      if (sessionStorage.getItem("traveller1.welcome")) popUp("settings", true);
+      if (sessionStorage.getItem(WELCOME_KEY)) popUp("settings", true);
     } catch { /* no storage */ }
   }
   loadUniverse(say).then(async (u) => {
@@ -245,7 +250,7 @@ async function main(): Promise<void> {
     // that reads the game starts.
     const got = await fetchGameSectors(u, localStorage.getItem(GAME_KEY), say).catch((err) => { console.warn("[bridge] game's sectors", err); return null; });
     if (got === "reload") { location.reload(); return; }
-    // The ship's own sector couldn't be fetched (game.ts sectorMissing): the game waits, never started with her put
+    // The ship's own sector couldn't be fetched (shared/newgame.ts sectorMissing): the game waits, never started with her put
     // round some other world. The terminal's Try again fetches it and marks the galaxy changed: then this starts afresh.
     const missing = got === null ? sectorMissing(u, localStorage.getItem(GAME_KEY)) : null;
     if (missing) {
@@ -258,7 +263,7 @@ async function main(): Promise<void> {
     playOn(u, { scene, camera, layout, space, shell, consoles, lights, people, seatAll, glow: picture.glow, say, unsay: () => { note.hidden = true; }, stage });
   }).catch((err) => {
     console.error("[bridge] universe", err);
-    note.textContent = err instanceof Error ? err.message : String(err);
+    note.textContent = errText(err);
     note.classList.add("failed");
     note.hidden = false;
   });
@@ -269,6 +274,6 @@ async function main(): Promise<void> {
 startTerminal();
 
 main().catch((err) => {
-  loading.textContent = `Failed to start: ${err instanceof Error ? err.message : String(err)}`;
+  loading.textContent = `Failed to start: ${errText(err)}`;
   console.error(err);
 });

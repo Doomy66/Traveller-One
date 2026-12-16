@@ -139,7 +139,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "engineering", title: "The ship: Engineering", html: `
       <ul>
         <li><b>Fuel:</b> buy it docked or landed at a starport. Class A and B ports sell refined fuel; C and D only
-        unrefined. A fuel processor, if the ship has one, refines what is in the tanks.</li>
+        unrefined. A fuel processor, if the ship has one, refines what is in the tanks. With the tanks dry the power plant
+        stops: no drive and no guns until there is fuel aboard, and Piloting can send an SOS.</li>
         <li><b>Maintenance</b> falls due every four weeks; skip it and things start to break. A yearly overhaul at a
         class A or B shipyard keeps the ship in the yard for two weeks.</li>
         <li><b>Faults</b> show here, each with who would repair it and their chances. The engineers use spare parts
@@ -288,7 +289,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         much again when every goal is met. Report before every goal is met and you are asked first: it ends the job.
         Some patrons mean to betray you.</li>
         <li><b>Days remaining:</b> a mission's title shows the days left to its due date, and an offer's the days left
-        to take it.</li>
+        to take it. Four weeks after its due date, a job that would pay nothing, with nobody aboard for it, is over and
+        leaves the list.</li>
         <li><b>Distance and time:</b> a job "two jumps away" is two jumps by the course Astrogation would plot with
         this ship's tanks, refuelling where it can. The time allowed is at least nine days a jump, there and, for a job
         reported back, back again, with a little more for the work itself.</li>
@@ -325,8 +327,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         nearby. Beat the pirate ships the job asks for, take captives if wanted, and find the base: follow a pirate
         home (target her on Piloting and her destination shows) or make a captive talk.</li>
         <li><b>Officials</b> (a police officer, a naval officer, an Imperial agent, Naval Intelligence) can offer a
-        pardon for any success: it wipes the Warning, the Advisory and an extradition request, if every offence on
-        record with that power is the mission's (Admin, Law). While their contract runs you have safe conduct where you
+        pardon for any success: it wipes what that power has on record for the mission's own attacks, and only those.
+        Anything else you did stays, with the Warning or Advisory for it (Admin, Law). While their contract runs you have safe conduct where you
         met them, and their naval bases stay open to you. Fail a naval patron outright, or leave a naval mission with
         nothing done by its due date, and that officer never offers you work again, and the Navy's other officers think
         less of you (see Naval and scout bases).</li>
@@ -395,7 +397,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         at DM−3, less one for each level of Jack-of-all-Trades. Expert software (Engineering) helps with checks made
         with INT or EDU: without the skill someone checks at the package's level less one, with it at DM+1. Who sits at which console is set under "Who sits
         where". Hover a skill in a record to see its characteristic and DM.</li>
-        <li><b>Pay</b> falls due every four weeks. Unpaid crew are unhappy, which makes all their checks harder, and
+        <li><b>Pay</b> falls due every four weeks, and someone new aboard is paid for the days since they joined. Unpaid crew are unhappy, which makes all their checks harder, and
         they may walk off at the next starport.</li>
         <li><b>Ship shares:</b> once the ship is paid off, anyone leaving is paid Cr1,000,000 for each share they hold.
         If the account can't pay it, they can't be let go or replaced; if they want to walk off, they stay aboard
@@ -508,7 +510,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       call gets out, or other ships see. Each power keeps its own record on the ship. The Imperium keeps one for all
       its worlds, and so do the Sword Worlds, the Darrian Confederation and the Zhodani Consulate; any other state
       keeps one, and each independent or client world its own. A crime goes on the record of the power whose space it
-      was done in, and the record stays with the ship, not the crew.</p>
+      was done in, and the record stays with the ship, not the crew. An extradition request, with any bounty and
+      agents, names the crew: it follows them to another ship, and they can be arrested on it there.</p>
       <ul>
         <li><b>A Warning</b> comes of an attack made with the transponder on: they know the ship by name. Its
         starports and naval bases arrest her, unless the crew talk their way past, and its patrols come to arrest her
@@ -521,15 +524,17 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         it sends heavier ones: one beaten, escorts and a mercenary cruiser; three, frigates and battle cruisers; five, a
         light cruiser. The count falls by 1 every 2D months without another of its ships beaten; Admin's Law tab
         says when.</li>
-        <li><b>Extradition:</b> the world where it happened can ask its neighbours to hand the crew over. While the
-        Warning stands, a world of another power with a treaty arrests the ship on arrival.</li>
+        <li><b>Extradition:</b> the world where it happened can ask its neighbours to hand the crew over. A world of
+        another power with a treaty then arrests us on arrival; so do the power's own worlds in reach, if we have moved
+        to a ship with no Warning on her.</li>
         <li><b>Our name as pirates</b> comes of how we treat our victims. A gentlemanly name softens the response and
         makes merchants likelier to heave to; a violent one does the opposite.</li>
       </ul>
       <p><b>Clearing the record.</b></p>
       <ul>
-        <li><b>The court:</b> surrender, or be arrested, and the case is heard. Whatever the sentence, it clears that
-        power's Warning, extradition request and hunters. Its PRI and any Advisory stay.</li>
+        <li><b>The court:</b> surrender, or be arrested, and the case is heard. Whatever the sentence, it
+        settles the attack it tried; once no attack they can name is left, the Warning, the extradition request and the
+        hunters go. The PRI and any Advisory stay.</li>
         <li><b>A bought official</b> at a starport, found through a black-market contact (Comms, Contacts), can take
         the local power's Warning or Advisory off its lists, for a price and a Persuade check. Or the port police can
         be paid to wave the ship through there for three months.</li>
@@ -539,12 +544,14 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li>The crew of a ship that yields can be paid off or threatened into keeping quiet, from the fight's
         outcome.</li>
       </ul>
-      <p><b>Letters of marque.</b> The great powers grant them against their rivals, asked for at a class A or B
-      starport of the power (Admin, Law): Cr50,000, paid whether or not it is granted, and the answer in 1D days. A
+      <p><b>Letters of marque.</b> The great powers grant them against their rivals, asked for at a naval base
+      of the power (Comms, Contacts): Cr500,000, paid whether or not it is granted, and the answer in 1D days. A
       letter covers attacks on the enemy's ships in the enemy's space, with the transponder on. The enemy still calls
       it piracy, but a merchant that strikes, or an enemy patrol ship crippled or boarded, can be taken as a prize with
       two of our crew aboard her, or looted, from her Sensors panel alongside her. The power's prize court, at its class A or B starports, pays 5% of her value new
-      and of her cargo's; the cash in her safe is ours when she is taken.</p>
+      and of her cargo's; the cash in her safe is ours when she is taken. A merchant robbed with no letter can be taken whole
+      too, as long as she can still fly: only a corsair base buys her, for 2% of her value, and if
+      a court has the crew first she goes back to her owners.</p>
       <p><b>The courts.</b> An Advocate aboard helps. Sentences are kept to fines and exile; turn off Lenient courts in
       Settings for the book's own, prison and death among them.</p>
       <p><b>Admin's Law tab</b> shows all of this: our name, each power's record, cases and arrangements at ports,

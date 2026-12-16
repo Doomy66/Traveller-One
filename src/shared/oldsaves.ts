@@ -2,27 +2,26 @@
  * Saves from earlier versions, brought up to date. Everything a save has had to have changed is here, and nowhere else:
  * the rest of the code knows only the game as it is now.
  *
- * `SAVE_FIXES` need only the save: game.ts readGame runs them once, the first time a window reads the game, and
- * loadGameText on a save loaded. The few that need the charts or the crew run as the terminal starts (`gameFixes`,
- * `crewFixes`). Each is told by what the save holds, so it does nothing to one already put right, and they go in order:
+ * `SAVE_FIXES` need only the save: store.ts readGame runs them once, the first time a window reads the game, and
+ * loadGameText on a save loaded. The few that need the charts or the crew run as the terminal starts (startfixes.ts). Each is told by what the save holds, so it does nothing to one already put right, and they go in order:
  * a new one goes at the end.
+ *
+ * Three things are put right on every read instead, in store.ts readGame, as they can go wrong in a save of today: the
+ * pause, a ship field missing, and tons rounded to a tenth.
  *
  * Two put right one player's save after a bug (the Nyma job, the cash-out of 1108): kept, so an old backup of it still
  * loads right.
  */
-import { LOG_CAP } from "./logarchive";
-import { logDate, writeGame, berthed, type GameState, type ShipState } from "./game";
-import type { Task, TaskKind } from "./game";
+import { logWith } from "./logarchive";
+import { type GameState, type ShipState } from "./game";
 import type { CombatState } from "./combat/engine";
 import type { ParkedShip } from "./fleet";
 import type { Patron } from "./patrons";
-import type { Universe } from "./universe";
-import type { Play } from "./tick";
 import { addDays, dayOf, PERIOD_DAYS } from "./calendar";
-import { writeCrew, withoutCopies, datedCrew, type CrewMember } from "./crew";
-import { paidPayDays, putByPay } from "./payroll";
+import { type CrewMember } from "./crew";
 import { memberKey } from "./funds";
-import { migrateLaw } from "./law";
+import type { Task, TaskKind } from "./tasks";
+import { logDate } from "./shiplog";
 
 /** A ship as an older save has her: what is missing is missing, and what has gone is still there. */
 type OldShip = Partial<Omit<ShipState, "hold">> & {
@@ -31,6 +30,7 @@ type OldShip = Partial<Omit<ShipState, "hold">> & {
   parked?: Omit<ParkedShip, "id"> & { id?: string };
   navyBar?: Record<string, string>;
   barPending?: { auth: string; at: string; base?: string }[];
+  encounterDay?: number;
   foundHands?: { at: string; until: string; skill: string; people: CrewMember[] };
 };
 /** The ship put right, on the save's date; null if there is nothing to do. */
@@ -45,7 +45,9 @@ const without = <K extends keyof OldShip>(ship: OldShip, ...keys: K[]): OldShip 
 const SAVE_FIXES: readonly SaveFix[] = [
   // The PRI follows the crew (law.ts CrewPri, 15 December 2026).
   (s) => (s.pri ? null : { ...s, ...priToCrew(s) }),
-  // The ending says how it came (game.ts Ending): before, `court` set, `where` a world's name; else a hex.
+  // So does an extradition request, with its attacks (law.ts CrewPri wanted, 16 December 2026).
+  (s) => wantedToCrew(s),
+  // The ending says how it came (ending.ts Ending): before, `court` set, `where` a world's name; else a hex.
   (s) => {
     const end = s.ended as unknown as { date: string; where?: string; why: string; court?: boolean } | undefined;
     if (!end || end.where === undefined) return null;
@@ -155,6 +157,31 @@ const SAVE_FIXES: readonly SaveFix[] = [
       return { ...rest, kind: waiting ? "background" : unstick ? "dig" : kindOfTask(t) };
     }) } };
   },
+  // Encounters were rolled by the day; a jump had no start of its own for its animation; a berth was only its world's
+  // hex, paid for a week from now; what a search seized was a good's number, wherever it was stowed.
+  (s, date) => {
+    const berth = s.berth as unknown, numbered = (x?: { seize?: unknown[] }) => !!x?.seize?.some((n) => typeof n === "number");
+    const hold = Array.isArray(s.hold) ? s.hold : [];
+    const seize = <T extends { seize?: string[] }>(x: T): T => (numbered(x) ? { ...x, seize: (x.seize as unknown as (string | number)[]).flatMap((n) => (typeof n === "string" ? [n]
+      : hold.flatMap((l) => (l.kind === "goods" && l.d66 === n ? [`${l.d66}|${l.hidden ?? "hold"}`] : [])))) } : x);
+    const tasks = !!s.busy?.tasks.some((t) => numbered(t.found)), law = numbered(s.trip?.law), began = !!s.jump && s.jump.began === undefined;
+    if (!("encounterDay" in s) && !began && typeof berth !== "string" && !tasks && !law) return null;
+    return { ...without(s, "encounterDay"), ...(began ? { jump: { ...s.jump!, began: s.jump!.realStart } } : {}),
+      ...(typeof berth === "string" ? { berth: { at: berth, until: addDays(date, 7) } } : {}),
+      ...(tasks ? { busy: { ...s.busy!, tasks: s.busy!.tasks.map((t) => (t.found ? { ...t, found: seize(t.found) } : t)) } } : {}),
+      ...(law ? { trip: { ...s.trip!, law: seize(s.trip!.law!) } } : {}) };
+  },
+  // A pirate ship that struck was a wreck with a mark on it, not a prize on offer (marque.ts PrizeOffer).
+  (s) => {
+    type Old = NonNullable<ShipState["event"]> & { pirate?: { prize?: boolean; crew?: number; value?: number; condition?: number } };
+    const marked = (e?: ShipState["event"]) => (e as Old | undefined)?.pirate?.prize !== undefined;
+    const put = (e: NonNullable<ShipState["event"]>): NonNullable<ShipState["event"]> => {
+      const { pirate, ...rest } = e as Old, { prize, crew, value, condition, ...wreck } = pirate!;
+      return prize ? { ...rest, prizeOffer: { name: wreck.ship, type: "pirate ship", tons: 400, value: value ?? 0, condition: condition ?? 1, cargo: [], purse: 0, issuer: "", enemy: "", pirates: crew ?? 1 } } : { ...rest, pirate: wreck };
+    };
+    if (!marked(s.event) && !s.derelicts?.some((d) => marked(d.beaten))) return null;
+    return { ...s, ...(marked(s.event) ? { event: put(s.event!) } : {}), ...(s.derelicts ? { derelicts: s.derelicts.map((d) => (marked(d.beaten) ? { ...d, beaten: put(d.beaten!) } : d)) } : {}) };
+  },
 ];
 
 /** What a task from before they had kinds is, by its label. */
@@ -189,53 +216,6 @@ export function textUpToDate(text: string): string {
   } catch { return text; }
 }
 
-// ---- As the terminal starts: what needs the charts or the crew ------------------------
-
-/** The game put right with the charts to hand, before anything reads where she is. */
-export function gameFixes(P: Play, u: Universe): void {
-  const keep = (g: GameState) => { P.game = g; writeGame(g); };
-  // A single record of the law goes to the authority where it began (law.ts).
-  if (P.game!.ship.law) keep(migrateLaw(P.game!, u));
-  // Docking or landing didn't drop the target: berthed, with no chase under way, she goes.
-  if (P.game!.ship.target && !P.game!.ship.chase && berthed(P.game!)) { const { target: _t, ...ship } = P.game!.ship; keep({ ...P.game!, ship }); }
-  // A chase from before targets were kept (chase.ts): dropped; any course it set is flown to its end.
-  if (P.game!.ship.chase && !("stage" in P.game!.ship.chase)) { const { chase: _old, ...ship } = P.game!.ship; keep({ ...P.game!, ship }); }
-}
-
-/** In ship.repaired once a game from before pay was put by (payroll.ts PUT_BY) has had it for the pay days already paid. */
-const PUT_BY_BACKDATED = "pay put by";
-
-/** The crew put right, the stored record having been read (`P.crew`); `stored` is false for one just rolled. */
-export function crewFixes(P: Play, stored: boolean): void {
-  const seed = P.game!.ship.crewSeed;
-  if (stored) {
-    const once = withoutCopies(P.crew);
-    if (once.length !== P.crew.length) { P.crew = once; writeCrew(seed, P.crew); }
-    // When each came aboard: crew from before it was kept date from the oldest record in the save (the account's
-    // first entry, or the log's oldest line).
-    const firsts = [P.game!.ship.ledger?.[0]?.date, P.game!.ship.log?.at(-1)?.slice(0, 8)].filter((d): d is string => !!d && /^\d{3}-\d{4}$/.test(d));
-    const oldest = firsts.sort((x, y) => dayOf(x) - dayOf(y))[0] ?? P.game!.date;
-    const dated = datedCrew(P.crew, P.game!.date, oldest);
-    if (dated) { P.crew = dated; writeCrew(seed, P.crew); }
-  }
-  // A fifth of each salary put by in the crew's own mustering-out cash (payroll.ts PUT_BY, the user's, 12 December
-  // 2026), for the pay days paid before that came in, each since they came aboard: once, in a game from before then.
-  if (!P.game!.ship.repaired?.includes(PUT_BY_BACKDATED)) {
-    const g = P.game!, since = P.crew.map((m) => m.joined).filter((d): d is string => !!d).sort((x, y) => dayOf(x) - dayOf(y))[0] ?? g.date;
-    const by = putByPay(seed, paidPayDays(g.ship.payDue, since)), kept = by?.kept ?? 0;
-    if (by) P.crew = by.crew as CrewMember[];
-    const line = `${g.date} A fifth of the crew's pay is now put by in their mustering-out cash each pay day; for the pay days since they came aboard, Cr${kept.toLocaleString()} in all.`;
-    P.game = { ...g, ship: { ...g.ship, repaired: [...(g.ship.repaired ?? []), PUT_BY_BACKDATED], ...(kept ? { log: [line, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } : {}) } };
-    writeGame(P.game, by?.crew);
-  }
-  const r = P.crew.length ? repairCashOut(P.game!, P.crew) : null;
-  if (r) {
-    const crew = r.crew !== P.crew ? (P.crew = r.crew) : undefined;
-    P.game = r.g;
-    writeGame(P.game, crew);
-  }
-}
-
 // ---- The fixes themselves, where they are long ----------------------------------------
 
 /** Each authority's PRI, its date and last attack off the ship's record to the crew's, and off any laid-up ship's, where they no longer count. */
@@ -253,9 +233,32 @@ function priToCrew(ship: OldShip): Pick<ShipState, "pri" | "laws" | "laidUp"> {
 }
 
 /**
+ * Each extradition request off the ship's record, or a laid-up ship's, to the crew's (the ship flown's first), with the
+ * attacks it was raised for kept whole: they were ids, looked up on the record. Null if there is none to move.
+ */
+function wantedToCrew(ship: OldShip): OldShip | null {
+  type Old = Record<string, unknown> & { wanted?: Record<string, unknown> & { attacks?: unknown[] }; offences?: { id?: string; why: string }[] };
+  const pri = { ...(ship.pri ?? {}) };
+  let moved = false;
+  const off = (laws: ShipState["laws"]): ShipState["laws"] => {
+    if (!laws) return laws;
+    return Object.fromEntries(Object.entries(laws as unknown as Record<string, Old>).map(([id, { wanted, ...l }]) => {
+      if (!wanted) return [id, l];
+      moved = true;
+      const { attacks, ...rest } = wanted;
+      const kept = attacks && (l.offences ?? []).filter((o) => attacks.includes(o.id) || attacks.includes(o.why));
+      if (!pri[id]?.wanted && (!kept || kept.length)) pri[id] = { ...(pri[id] ?? { pri: 0, ...(l.name ? { name: l.name as string } : {}) }), wanted: { ...rest, ...(kept ? { attacks: kept } : {}) } as NonNullable<typeof pri[string]["wanted"]> };
+      return [id, l];
+    })) as unknown as ShipState["laws"];
+  };
+  const laws = off(ship.laws), laidUp = ship.laidUp?.map((p) => (p.vessel.laws ? { ...p, vessel: { ...p.vessel, laws: off(p.vessel.laws) } } : p));
+  return moved ? { ...ship, laws, pri, ...(laidUp ? { laidUp } : {}) } : null;
+}
+
+/**
  * Patrons sharing an id (fixed 28 November 2026): two asks round started in the same game hour had the same seed, so
  * their patrons had the same id, and taking one took the first with that id. Exact copies are dropped and the others
- * renamed `<id>#2` and on, as game.ts heardAfter now does as they are met.
+ * renamed `<id>#2` and on, as arrive.ts heardAfter now does as they are met.
  *
  * At Nyma on 139-1111 that took Corin Dellacroix's job (10 t to Escobarre, 10 days) when the captain took Rhea
  * Strand's (12 t to Terdis, 50 days): the user's word, 28 November 2026. Her job is put in its place, taken on
@@ -287,7 +290,7 @@ function repairJobs(ship: ShipState, today: string): ShipState {
     patrons.splice(patrons.indexOf(rhea), 1, { ...rhea, taken, due });
     hold = [...hold.filter((l) => !(l.kind === "freight" && l.mission === NYMA)),
       { kind: "freight", id: `${rhea.id}|lot`, tons: rhea.mission.tons ?? 0, from: rhea.at, to: rhea.mission.to, fee: 0, due, mission: rhea.id }];
-    log = [`${today} Put right: the job taken at Nyma was Rhea Strand's, ${rhea.mission.tons} t to ${rhea.mission.toName} by ${due}, not Corin Dellacroix's (still on offer until ${corin.until}).`, ...log].slice(0, LOG_CAP);
+    log = logWith(log, `${today} Put right: the job taken at Nyma was Rhea Strand's, ${rhea.mission.tons} t to ${rhea.mission.toName} by ${due}, not Corin Dellacroix's (still on offer until ${corin.until}).`);
   }
   return { ...ship, patrons, hold, log };
 }
@@ -304,7 +307,7 @@ const CASH_OUT_1105: [string, number, number][] = [
   ["Niael Forrwick", 21000, 30_449_259], ["Rzuknaz", 20000, 28_999_294], ["Hwokho'ryu", 41000, 18_909_875], ["Dava Elmford", 12500, 18_124_559],
   ["Maro Hartan", 10000, 203_176], ["Garan Brannton", 10000, 203_176], ["Corel Elmwick", 27500, 98_008], ["Unaon Kellwick", 35000, 63_291], ["Ftahftahiyryu", 30000, 61_146],
 ];
-function repairCashOut(g: GameState, crew: CrewMember[]): { g: GameState; crew: CrewMember[] } | null {
+export function repairCashOut(g: GameState, crew: CrewMember[]): { g: GameState; crew: CrewMember[] } | null {
   if (g.ship.crewSeed !== 1105 || g.ship.repaired?.includes(CASH_OUT_REPAIR)) return null;
   const pooled = g.ship.pooled ?? {}, lines: string[] = [];
   const after = crew.map((m) => {
@@ -314,5 +317,5 @@ function repairCashOut(g: GameState, crew: CrewMember[]): { g: GameState; crew: 
     return { ...m, benefits: { ...m.benefits, cash: row[2] } };
   });
   return { crew: lines.length ? after : crew,
-    g: { ...g, ship: { ...g.ship, repaired: [...(g.ship.repaired ?? []), CASH_OUT_REPAIR], ...(lines.length ? { log: [...lines, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } : {}) } } };
+    g: { ...g, ship: { ...g.ship, repaired: [...(g.ship.repaired ?? []), CASH_OUT_REPAIR], ...(lines.length ? { log: logWith(g.ship.log, ...lines) } : {}) } } };
 }

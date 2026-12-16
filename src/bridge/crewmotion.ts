@@ -30,7 +30,8 @@ class Spring {
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/** An angle the short way round, -π to π. */
+export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** The furthest a seated person turns to look, chest, neck and head together, and nods (radians). */
 const LOOK_YAW = 1.15, LOOK_UP = -0.35, LOOK_DOWN = 0.45;

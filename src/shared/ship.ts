@@ -18,6 +18,7 @@ import { DESTROYER_ESCORT } from "@shipdesign/fixtures/destroyerEscort";
 import { sheet } from "@shipdesign/engine/sheet";
 import type { Design } from "@shipdesign/engine/design";
 import { HULL_CONFIGURATIONS, type Streamlined } from "@shipdesign/rules/hull";
+import { SHIP_KEY } from "./keys";
 
 export interface Ship {
   /** The ship's own name. */
@@ -257,7 +258,6 @@ export const DESIGNS: readonly { name: string; tons: number; text: string }[] = 
   ...DESIGNER,
 ].sort((a, b) => a.tons - b.tons || a.name.localeCompare(b.name));
 
-export const SHIP_KEY = "traveller1.ship";
 const DEFAULT_NAME = "Kestrel's Margin";
 
 /** The ship as chosen: its name, its design (a .ship file's text), and how she is crewed. */

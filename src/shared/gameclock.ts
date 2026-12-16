@@ -1,0 +1,146 @@
+/**
+ * The game's clock: the moment it is now, part-way through a trip, a jump or a task; moving a state on by some hours;
+ * pausing it. (clock.ts is the real time under it.)
+ */
+import type { Jump, GameState } from "./game";
+import { gameNow, syncPause } from "./clock";
+import type { ShipState } from "./shipstate";
+import { SHIP } from "./ship";
+import { addDays } from "./calendar";
+import { progress } from "./travel";
+import { busyHours, tasksEnd } from "./tasks";
+
+/** Real milliseconds left until the ship emerges. */
+export function jumpRemainingMs(j: Jump, at = gameNow()): number {
+  return Math.max(0, j.realStart + j.realMs - at);
+}
+
+export function jumpProgress(j: Jump, at = gameNow()): number {
+  return Math.max(0, Math.min(1, (at - j.realStart) / j.realMs));
+}
+
+/** Nothing under way: no trip, jump or task, so the clock is running idle. */
+export function idle(g: GameState): boolean {
+  return !g.ship.trip && !g.ship.jump && !g.ship.busy;
+}
+
+/**
+ * Bring the idle clock up to date before a state is kept: the real time since
+ * it was last set passes (the plant burns fuel, the processor refines), and
+ * it is set again from now. While a trip, jump or task runs, their own clocks
+ * keep the time instead.
+ */
+export function clockUp(g: GameState): GameState {
+  const since = g.ship.idleSince;
+  const moved = since !== undefined && gameNow() > since ? later(g, (gameNow() - since) / 3_600_000) : g;
+  const { idleSince: _old, ...ship } = moved.ship;
+  return { ...moved, ship: idle(moved) ? { ...ship, idleSince: gameNow() } : ship };
+}
+
+/**
+ * Pause or resume the game. Pausing stops the clock where it is; resuming moves
+ * the start of everything under way (trip, jump, tasks, the idle clock) on by
+ * the time spent paused, so it all carries on from where it stopped.
+ */
+export function setPaused(g: GameState, on: boolean): GameState {
+  // A fight holds the clock (combat/game.ts): it moves on six minutes a round, and runs again when the fight is over.
+  if (!on && g.ship.combat && !g.ship.combat.outcome) return g;
+  // So does an encounter waiting on the captain (holdForEvent): answered or left, it runs again.
+  if (!on && g.ship.event && g.ship.eventHeld) return g;
+  const at = g.ship.pausedAt;
+  if (on) return at !== undefined ? g : { ...g, ship: { ...g.ship, pausedAt: Date.now() } };
+  if (at === undefined) return g;
+  const d = Math.max(0, Date.now() - at);
+  const { pausedAt: _p, ...s } = g.ship;
+  const ship: ShipState = {
+    ...s,
+    ...(s.trip ? { trip: { ...s.trip, realStart: s.trip.realStart + d } } : {}),
+    ...(s.jump ? { jump: { ...s.jump, realStart: s.jump.realStart + d, began: s.jump.began + d } } : {}),
+    ...(s.busy ? { busy: { ...s.busy, originReal: s.busy.originReal + d } } : {}),
+    ...(s.idleSince !== undefined ? { idleSince: s.idleSince + d } : {}),
+  };
+  syncPause(null);
+  return { ...g, ship };
+}
+
+/**
+ * Move the game on by some hours at once, as if they had passed in real time: a trip, the ship's
+ * tasks and the idle clock all carry on that much further (a fight's rounds, with the clock held).
+ */
+export function passTime(g: GameState, hours: number): GameState {
+  if (!(hours > 0)) { if (!Number.isFinite(hours)) console.error("[clock] passTime() by", hours); return g; }
+  const ms = hours * 3_600_000, s = g.ship;
+  const t = s.trip, b = s.busy;
+  const ship: ShipState = {
+    ...s,
+    ...(t ? { trip: { ...t, realStart: t.realStart - ms * (t.realMs / Math.max(1, t.hours * 3_600_000)) } } : {}),
+    ...(b ? { busy: { ...b, originReal: b.originReal - ms / Math.max(1e-6, b.rate) } } : {}),
+    ...(s.idleSince !== undefined ? { idleSince: s.idleSince - ms } : {}),
+  };
+  return { ...g, ship };
+}
+
+/**
+ * Berthed at a starport, nothing under way: docked, or landed at its port (not out in the wilds). The port's
+ * power and services, paid for in the berthing fee, run the ship, so the plant burns no fuel (house rule).
+ */
+export function berthed(g: GameState): boolean {
+  const l = g.ship.loc;
+  // Aboard a rescue ship (sos.ts), her power runs the ship the same way.
+  if (g.ship.sos?.aboard) return true;
+  return !g.ship.trip && !g.ship.jump && (l.mode === "docked" || (l.mode === "landed" && !l.site));
+}
+
+/** The power on: berthed at a starport, aboard the rescue ship, or fuel in the tanks for the plant (if it burns any). */
+export const powerOn = (g: GameState): boolean => berthed(g) || SHIP.plantFuelPerHour <= 0 || g.ship.fuel > 1e-9;
+
+/** The tanks dry: nothing for the plant once she leaves the port's power. */
+export const tanksDry = (g: GameState): boolean => SHIP.plantFuelPerHour > 0 && g.ship.fuel <= 1e-9;
+
+/**
+ * The state some hours later: the clock on, the power plant's fuel burnt
+ * meanwhile (unrefined first; none while berthed at a starport), and the fuel
+ * processor refining whatever unrefined fuel is left, on its own, at 20 tons
+ * a day for each ton of processor (High Guard), wherever the ship is.
+ */
+export function later(g: GameState, hours: number): GameState {
+  // Never by a number that isn't one: a NaN once made the date "NaN-1114", read back as 001-1105.
+  if (!Number.isFinite(hours)) { console.error("[clock] later() by", hours); hours = 0; }
+  const total = g.hour + hours;
+  const days = Math.floor(total / 24);
+  const h = Math.max(0, hours);
+  const burnt = berthed(g) ? 0 : Math.min(g.ship.fuel, h * SHIP.plantFuelPerHour);
+  const raw = Math.max(0, (g.ship.unrefined ?? 0) - burnt);
+  const refined = Math.min(raw, h * refineRate());
+  return { ...g, date: addDays(g.date, days), hour: total - days * 24,
+    ship: { ...g.ship, fuel: g.ship.fuel - burnt, unrefined: raw - refined } };
+}
+
+/** Tons of unrefined fuel the ship's processor refines in an hour (0 without one). */
+export function refineRate(): number {
+  return (SHIP.processorTons * 20) / 24;
+}
+
+/** Hours until the processor has refined all the unrefined fuel aboard (0 if none or no processor). */
+export function refiningHours(g: GameState): number {
+  const raw = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
+  return raw > 0.05 && refineRate() > 0 ? raw / refineRate() : 0;
+}
+
+/** The state as it is now: part-way through a trip, the clock has moved on part-way. */
+export function now(g: GameState): GameState {
+  const t = g.ship.trip, j = g.ship.jump, b = g.ship.busy;
+  if (t) return later(g, t.hours * progress(t));
+  if (j) return later(g, j.hours * jumpProgress(j));
+  if (b) return later(g, Math.min(busyHours(b), tasksEnd(b)));
+  // Nothing under way: the clock still runs, in real time.
+  if (g.ship.idleSince !== undefined) return later(g, Math.max(0, gameNow() - g.ship.idleSince) / 3_600_000);
+  return g;
+}
+
+/** "001-1105 14:30" */
+export function whenOf(g0: GameState): string {
+  const g = now(g0);
+  const h = Math.floor(g.hour), m = Math.floor((g.hour - h) * 60);
+  return `${g.date} ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}

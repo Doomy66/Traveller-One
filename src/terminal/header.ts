@@ -2,15 +2,16 @@
  * The bar across the top of the terminal, over every station: where the ship is and when, the clock's buttons, and the
  * pay, maintenance and mortgage owed.
  */
+import { cr } from "../shared/text";
 import { S } from "./session";
-import { writeGame, setPaused, whenOf } from "../shared/game";
-import { openWaitPicker } from "../shared/waituntil";
 import { hereOf } from "../shared/whereabouts";
-import { payDay, crewPaid } from "../shared/tick";
+import { put } from "../shared/tick";
 import { payState, owedText, payCrew } from "../shared/payroll";
-import type { CrewMember } from "../shared/crew";
 import { maintState, payMaintenance } from "../shared/upkeep";
 import { mortgageState, mortgageDueNow, payMortgage } from "../shared/mortgage";
+import { setPaused, whenOf } from "../shared/gameclock";
+import { writeGame } from "../shared/store";
+import { openWaitPicker } from "../ui/waitpicker";
 
 const where = document.getElementById("where")!;
 
@@ -31,28 +32,26 @@ where.closest("header")!.append(payBadge);
 /** Where the ship is, the date and her account; the Pause and Wait buttons; and what is owed. */
 export const showWhere = () => {
   const w = hereOf(S.universe!, S.game!);
-  where.textContent = `${w.name} ${w.at} · ${whenOf(S.game!)} · Cr${S.game!.ship.credits.toLocaleString()}`;
+  where.textContent = `${w.name} ${w.at} · ${whenOf(S.game!)} · ${cr(S.game!.ship.credits)}`;
   // Pause (P): the button says what it will do; "Paused" shows while it is.
   // In a fight the clock is held, six minutes a round, until the fight is stood down.
   const paused = S.game!.ship.pausedAt !== undefined, fighting = !!S.game!.ship.combat && !S.game!.ship.combat.outcome;
-  // An encounter waiting on the captain holds the clock too (game.ts holdForEvent), until it is answered or left.
+  // An encounter waiting on the captain holds the clock too (store.ts holdForEvent), until it is answered or left.
   const waiting = !fighting && !!S.game!.ship.event && !!S.game!.ship.eventHeld;
   pauseBtn.innerHTML = fighting || waiting ? "Clock held" : paused ? "&#x25B6; Paused" : "&#x23F8; Pause";
   pauseBtn.title = fighting ? "In a fight the clock moves six minutes a round; it runs again once the fight is stood down"
     : waiting ? `${S.game!.ship.event!.title}: the clock waits for the captain's answer, at Piloting` : `${paused ? "Resume" : "Pause"} the game (P)`;
   pauseBtn.disabled = fighting || waiting;
   pauseBtn.classList.toggle("on", paused);
-  waitBtn.disabled = fighting || waiting;
-  waitBtn.title = fighting ? "In a fight the clock is held" : waiting ? "The clock is held until the encounter is dealt with" : "Wait until: fast-forward to a date and time, then pause";
+  waitBtn.disabled = fighting || waiting || !!S.game!.ship.ended;
+  waitBtn.title = fighting ? "In a fight the clock is held" : waiting ? "The clock is held until the encounter is dealt with" : "Wait until: fast-forward to a date and time, then back to real time";
   showPay();
 };
 
-/** Pay owed: paid at once with auto-pay on, else shown in the header with a Pay button. */
+/** What is owed, with a button to pay it: salaries, maintenance, the mortgage. */
 export const showPay = () => {
   if (!S.crew.length) return;
-  const pay = S.crew.reduce((s, m) => s + m.salary, 0);
-  if (payDay(S, pay)) return;
-  const p = payState(S.game!, pay);
+  const p = payState(S.game!, S.crew);
   const m = maintState(S.game!);
   const mg = mortgageState(S.game!);
   payBadge.hidden = !p.months && !m.months && !mg.months;
@@ -69,6 +68,6 @@ export const showPay = () => {
     mg.months ? `Mortgage due Cr${due.owed.toLocaleString()}${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
   ].filter(Boolean).join(" · ");
   payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => { const next = payMortgage(S.game!); if (next) writeGame(next); });
-  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => { if (payCrew(S.game!, pay, false, (crew) => { S.crew = crew as CrewMember[]; })) crewPaid(S); });
+  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => put(S, payCrew(S.game!, S.crew)));
   payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => { const next = payMaintenance(S.game!); if (next) writeGame(next); });
 };

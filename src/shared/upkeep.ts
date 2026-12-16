@@ -16,11 +16,12 @@
  *
  * Rolls are seeded by the game and the period, so reloading changes nothing.
  */
-import { booked, logDate, logged, doing } from "./game";
-import { LOG_CAP } from "./logarchive";
+import { livingCrew } from "./crewstore";
+import { signed, andList, cr } from "./text";
+import { logWith, LOG_CAP } from "./logarchive";
+import { type GameState } from "./game";
 import { runningSoftware } from "./software";
 import { seededRandom } from "@chargen/engine/dice";
-import { addTask, addYardTask, busyHours, now, withHud, writeGame, type GameState } from "./game";
 import { type Universe } from "./universe";
 import { dayOf, addDays, periodsDue, PERIOD_DAYS } from "./calendar";
 import { SHIP, type Ship } from "./ship";
@@ -28,11 +29,16 @@ import type { CrewMember } from "./crew";
 import { bestHand, chance as odds, handDMs, skillCheck, type DM, type Hand, type Way } from "./skills";
 import { readSettings } from "./settings";
 import { spanD, hoursText } from "./rules";
-import { livingCrew } from "./looks";
 import { moraleDM } from "./payroll";
 import { servicesHere } from "./services";
 import { hereOf } from "./whereabouts";
-import { hashOf } from "./seeded";
+import { hashOf, dice } from "./seeded";
+import { tenths } from "./trade/cargo";
+import { withHud } from "./hudlines";
+import { doing, addTask, addYardTask, busyHours } from "./tasks";
+import { now, powerOn } from "./gameclock";
+import { logDate, logged } from "./shiplog";
+import { booked } from "./books";
 
 
 /** A period's maintenance: the design's, halved or doubled by an older ship's quirks. */
@@ -80,7 +86,7 @@ export interface Fault {
 }
 
 export const FAULT_TEXT: Record<FaultKind, string> = {
-  mdrive: "Manoeuvre drive damaged: Thrust -1, Pilot checks DM-1",
+  mdrive: "Manoeuvre drive damaged: Thrust −1, Pilot checks DM−1",
   jdrive: "Jump drive disabled: no jumps until it is repaired",
   weapon: "A weapon is faulty: DM-1 to attacks with it",
   power: "Power plant damaged: power -25%",
@@ -92,11 +98,6 @@ const FAULT_NAME: Record<FaultKind, string> = { mdrive: "manoeuvre drive", jdriv
 /** A seeded random number from 0 to 1, by the same parts as dice(). */
 function rng(...parts: (string | number)[]): () => number {
   return seededRandom(hashOf(parts.join("|")));
-}
-
-function dice(...parts: (string | number)[]) {
-  const r = seededRandom(hashOf(parts.join("|")));
-  return (n: number) => Array.from({ length: n }, () => Math.floor(r() * 6) + 1).reduce((a, b) => a + b, 0);
 }
 
 // ---- Maintenance -------------------------------------------------------------
@@ -122,12 +123,27 @@ export function maintState(g0: GameState): MaintState {
   const g = now(g0);
   const days = dayOf(g.ship.maintDue) - dayOf(g.date);
   const months = periodsDue(g.ship.maintDue, g.date);
-  const owed = months * upkeepCost(g);
+  const a = missed(g), owed = a.cr + (months - a.months) * upkeepCost(g);
   const overhaulDue = addDays(g.ship.lastOverhaul, 365);
   const late = dayOf(g.date) - dayOf(overhaulDue);
   const overhaulLate = late > 0 ? Math.floor(late / PERIOD_DAYS) + 1 : 0;
   return { months, owed, due: g.ship.maintDue, days, canPay: owed > 0 && g.ship.credits >= owed,
     overhaulDue, overhaulDays: -late, overhaulLate, risk: months + overhaulLate };
+}
+
+/** The periods already counted as missed (ship.upkeepArrears) and what they came to, at the crew and the ship of each. */
+function missed(g: GameState): { months: number; cr: number } {
+  const a = g.ship.upkeepArrears;
+  return a && a.due === g.ship.maintDue ? a : { months: 0, cr: 0 };
+}
+
+/** A period's upkeep gone unpaid, counted at what it cost then (as payroll.ts tallyPay does salaries). Null if nothing new. */
+export function tallyUpkeep(g: GameState): GameState | null {
+  const m = maintState(g);
+  if (m.months <= missed(g).months) return null;
+  // A period there was no money for is said in the log (the corners run: four went by without a word).
+  const log = g.ship.credits < m.owed ? logged(g, `Maintenance and life support went unpaid: Cr${m.owed.toLocaleString()} due, and the account has ${cr(g.ship.credits)}.`) : g.ship.log;
+  return { ...g, ship: { ...g.ship, upkeepArrears: { due: g.ship.maintDue, months: m.months, cr: m.owed }, log } };
 }
 
 /** Pay the maintenance owed (life support with it): the next falls due a period on, and the log says what it came to. */
@@ -136,9 +152,9 @@ export function payMaintenance(g: GameState, auto = false): GameState | null {
   if (!m.canPay) return null;
   const rooms = SHIP.staterooms, people = livingCrew(g.ship.crewSeed).length;
   const line = `${logDate(g)} Paid maintenance and life support${auto ? " automatically" : ""}: Cr${m.owed.toLocaleString()}${m.months > 1 ? ` for ${m.months} periods` : ""}`
-    + ` (maintenance Cr${(maintenanceCost(g) * m.months).toLocaleString()}; life support Cr${(lifeSupportCost(g) * m.months).toLocaleString()}, for ${rooms} stateroom${rooms === 1 ? "" : "s"} and ${people} crew).`;
-  const paid = { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, books: booked(g.ship, "maintenance", -m.owed), maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), maintRolled: m.overhaulLate,
-    log: [...(overhaulWarning(m) ? [`${logDate(g)} ${overhaulWarning(m)}`] : []), line, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+    + ` (maintenance Cr${(maintenanceCost(g) * m.months).toLocaleString()}; life support Cr${Math.max(0, m.owed - maintenanceCost(g) * m.months).toLocaleString()}, for ${rooms} stateroom${rooms === 1 ? "" : "s"} and ${people} crew).`;
+  const paid = { ...g, ship: { ...g.ship, credits: g.ship.credits - m.owed, books: booked(g.ship, "maintenance", -m.owed), maintDue: addDays(g.ship.maintDue, m.months * PERIOD_DAYS), upkeepArrears: undefined, maintRolled: m.overhaulLate,
+    log: logWith(g.ship.log, ...(overhaulWarning(m) ? [`${logDate(g)} ${overhaulWarning(m)}`] : []), line) } };
   const warn = overhaulWarning(m);
   return warn ? withHud(paid, [warn]) : paid;
 }
@@ -169,7 +185,7 @@ export function overhaul(g: GameState, u: Universe, surcharge = 1): GameState | 
   if (g.ship.credits < cost) return null;
   // Two weeks in the yard: a task like any other, so the ship stays put and the HUD can fast-forward it.
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost), lastOverhaul: g.date,
-    maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), maintRolled: 0 } },
+    maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), upkeepArrears: undefined, maintRolled: 0 } },
     { kind: "overhaul", label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${logDate(g)} The annual overhaul at the shipyard is done.` });
 }
 
@@ -181,7 +197,7 @@ export const OVERHAUL_NOTICE_DAYS = PERIOD_DAYS;
  * The annual overhaul 28 days off (the user's, 14 December 2026: the playtest's only reminder came with a period's
  * maintenance, which can fall 29 days before it, or on the bridge 14 days before): once a year, on the HUD and in the
  * log; the caller stops any fast-forward and the bridge pings. Null if not due yet, already said, or under way.
- * `n`: the game now (game.ts now), for the date.
+ * `n`: the game now (gameclock.ts now), for the date.
  */
 export function overhaulNotice(g: GameState, n: GameState = g): GameState | null {
   // Not in Jump Space: the clock there is projected to the jump's end, and the line came out dated days ahead of the
@@ -199,20 +215,6 @@ export function overhauling(g: GameState): boolean {
   return doing(g, "overhaul");
 }
 
-/** A class A or B starport has a shipyard. */
-export function hasShipyard(port: string): boolean {
-  return port === "A" || port === "B";
-}
-
-/**
- * The repairs a starport can do (Core p257): class A to C everything ("Repair"), class D the hull only ("Limited
- * repair facilities can only fix Hull damage"), E and X none. Replacing destroyed parts, the annual overhaul and
- * refits are a shipyard's (A and B).
- */
-export function repairsAt(port: string): "full" | "hull" | null {
-  return port === "A" || port === "B" || port === "C" ? "full" : port === "D" ? "hull" : null;
-}
-
 /**
  * The Poor Maintenance rolls for every period that has passed with maintenance
  * skipped (the first skipped period itself is free): 2D + DM on 8+ breaks
@@ -226,7 +228,7 @@ export function rollPoorMaintenance(g: GameState): GameState | null {
   let s = { ...g.ship, faults: [...(g.ship.faults ?? [])] };
   let log = g.ship.log ?? [];
   for (let k = done + 1; k <= toRoll; k++) {
-    const d = dice(g.ship.crewSeed, g.ship.maintDue, g.ship.lastOverhaul, "poor", k);
+    const d = dice(g.ship.crewSeed, g.ship.maintDue, g.ship.lastOverhaul, "poor", k).roll;
     if (d(2) + k < 8) continue;
     const r = d(2);
     if (r <= 4) {
@@ -242,24 +244,20 @@ export function rollPoorMaintenance(g: GameState): GameState | null {
     if (kind === "weapon" && (!SHIP.armed || gone >= SHIP.mounts)) continue;
     s.faults.push({ id: `${g.date}-${k}`, kind, text: FAULT_TEXT[kind], since: g.date });
     if (kind === "power") s.condition = Math.max(0, s.condition - d(1) / SHIP.hullPoints);
-    log = [`${logDate(g)} Poor maintenance broke the ${FAULT_NAME[kind]}.`, ...log];
+    log = [`${logDate(g)} Poor maintenance broke ${kind === "weapon" ? "a weapon" : `the ${FAULT_NAME[kind]}`}.`, ...log];
   }
   s = { ...s, maintRolled: toRoll, log: log.slice(0, LOG_CAP) };
   return { ...g, ship: s };
 }
 
-/** With the auto-pay setting on, pay maintenance as it falls due (if the account can). */
-export function autoPayMaintenance(g: GameState): boolean {
-  if (!readSettings().autoPayMaintenance) return false;
-  const next = payMaintenance(g, true);
-  if (next) writeGame(next);
-  return !!next;
-}
+/** With the auto-pay setting on, maintenance paid as it falls due (if the account can). Null: nothing to pay. */
+export const autoPayMaintenance = (g: GameState): GameState | null => (readSettings().autoPayMaintenance ? payMaintenance(g, true) : null);
 
 // ---- Faults and repairs ------------------------------------------------------
 
 /** Thrust with the faults she has: the design's, less 1 for each in the manoeuvre drive (in a fight: combat/engine.ts thrustNow). */
 function faultyThrust(g: GameState): number {
+  if (unpowered(g)) return 0;
   return Math.max(0, SHIP.baseThrust - (g.ship.faults ?? []).filter((f) => f.kind === "mdrive").length);
 }
 
@@ -279,13 +277,29 @@ export function powerNow(g: GameState): number {
 }
 
 /**
+ * Why nothing aboard has power (the user's, 16 December 2026: a ship with dry tanks flew and fought at full strength): the
+ * plant's fuel gone away from a port, or a plant with no output left. No drive, then, and no guns. Null with power.
+ */
+export function unpowered(g: GameState): "fuel" | "plant" | null {
+  return !powerOn(g) ? "fuel" : (g.ship.faults ?? []).some((f) => f.kind === "power") && powerNow(g) <= 0 ? "plant" : null;
+}
+
+/** Why she has no Thrust at all, or null if she has some: the fuel, the power plant, or the drive itself. */
+export function driveOut(g: GameState): string | null {
+  const why = unpowered(g);
+  if (why) return why === "fuel" ? "The tanks are dry and the power is out (Thrust 0)" : "The power plant is out (Thrust 0)";
+  return faultyThrust(g) === 0 ? "The manoeuvre drive is out (Thrust 0)" : null;
+}
+
+/**
  * Power to fire the jump drive (Core p151: 10% of the hull's tonnage times the drive's jump rating, only as it jumps).
  * Everything else can be shut down for it (the book's "jump dimming"); without enough the drive can't be activated.
  */
 export const jumpPowerNeed = () => 0.1 * SHIP.tons * SHIP.jump;
 
-/** Why the plant can't fire the jump drive now, or null if it can. */
+/** Why she can't jump as she is: no hull left to hold together (house rule), or a plant that can't fire the drive. Null if she can. */
 export function jumpPowerShort(g: GameState): string | null {
+  if (hullLost(g) >= SHIP.hullPoints) return "No hull points left: patch the hull before she jumps, or she would break up";
   const p = powerNow(g), need = jumpPowerNeed();
   return p + 1e-9 < need ? `Not enough power for the jump drive: the plant gives ${Math.round(p)} of the ${Math.round(need)} it needs` : null;
 }
@@ -327,13 +341,13 @@ function sparesFor(effect: number): number {
 }
 
 /**
- * Spare parts aboard and not yet promised: a repair under way takes its parts only when it ends (game.ts), so the
+ * Spare parts aboard and not yet promised: a repair under way takes its parts only when it ends (arrive.ts), so the
  * tons it holds (a task's negative `spares`) are counted off here, or two repairs could share the same ton or a
  * running one's parts be sold.
  */
 export function sparesFree(g: GameState): number {
   const held = (g.ship.busy?.tasks ?? []).reduce((t, k) => t + Math.max(0, -(k.spares ?? 0)), 0);
-  return Math.max(0, round1(g.ship.spares - held));
+  return Math.max(0, tenths(g.ship.spares - held));
 }
 
 export { hoursText } from "./rules";
@@ -360,19 +374,19 @@ export function repairDM(g: GameState, r: ReturnType<typeof repairerFor>, hull =
 
 /** DMs as a check's working: "+4 Engineer (j-drive) +1 EDU −1 crew unpaid". The skill is always given, at 0 too. */
 function dmsText(dms: readonly DM[]): string {
-  return dms.filter((d, i) => i === 0 || d.dm !== 0).map((d) => `${d.dm >= 0 ? "+" : "−"}${Math.abs(d.dm)} ${d.label}`).join(" ");
+  return dms.filter((d, i) => i === 0 || d.dm !== 0).map((d) => `${signed(d.dm)} ${d.label}`).join(" ");
 }
 
 /** For Engineering: who would do a repair, and with what. "Sparky: +4 Engineer (j-drive) +1 EDU = DM +5". */
 export function repairerText(g: GameState, crew: readonly CrewMember[], kind: FaultKind | "hull"): string {
   const r = repairerFor(crew, kind), dms = repairDMs(g, r, kind === "hull"), dm = dms.reduce((t, d) => t + d.dm, 0);
-  return `${r.who?.name ?? "Nobody aboard"}: ${dmsText(dms)} = DM ${dm >= 0 ? "+" : "−"}${Math.abs(dm)}`;
+  return `${r.who?.name ?? "Nobody aboard"}: ${dmsText(dms)} = DM ${signed(dm)}`;
 }
 
 /** A check's full working for the log: "Repairing the jump drive (Sparky): 2D 7 +4 Engineer (j-drive) +1 EDU = 12 vs 8+, success (Effect +4)". */
 function rollText(name: string, roll: number, target: number, dms: readonly DM[]): { text: string; effect: number } {
   const c = skillCheck(name, roll, target, [...dms]);
-  return { text: `${name}: 2D ${roll} ${dmsText(dms)} = ${c.total} vs ${target}+, ${c.success ? "success" : "failure"} (Effect ${c.effect >= 0 ? "+" : ""}${c.effect})`, effect: c.effect };
+  return { text: `${name}: 2D ${roll} ${dmsText(dms)} = ${c.total} vs ${target}+, ${c.success ? "success" : "failure"} (Effect ${signed(c.effect)})`, effect: c.effect };
 }
 
 /**
@@ -405,7 +419,7 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   // failure (9 December 2026). The busy clock's hours and the tries already on it tell them apart.
   const b = g.ship.busy, tries = (b?.tasks ?? []).filter((t) => t.repairing === faultId).length;
   const when = `${g.date}|${g.hour}|${b ? busyHours(b).toFixed(4) : 0}|${tries}`;
-  const d = dice(g.ship.crewSeed, faultId, "repair", attempt, when);
+  const d = dice(g.ship.crewSeed, faultId, "repair", attempt, when).roll;
   // 1D hours, as a span of time (rules.ts spanD), seeded like the roll.
   const hours = spanD(1, rng(g.ship.crewSeed, faultId, "repair-time", attempt, when));
   const name = r.who?.name ?? "Nobody";
@@ -459,8 +473,8 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
   const have = sparesFree(g);
   if (have <= 0) return { g, text: "No spare parts to patch the hull with." };
   const team = hullTeam(crew).map((r) => ({ r, dms: repairDMs(g, r, true), dm: repairDM(g, r, true), rolls: [] as string[] }));
-  const d = dice(g.ship.crewSeed, g.date, "hull", attempt);
-  let fixed = 0, used = 0, hours = 0, short = false, tried = 0;
+  const d = dice(g.ship.crewSeed, g.date, "hull", attempt).roll;
+  let fixed = 0, used = 0, hours = 0, short = false, tried = 0, wanted = 0;
   // Hour by hour, each of the team on a point of their own, the best first.
   while (tried < lost && !short) {
     hours++;
@@ -471,17 +485,17 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
       w.rolls.push(`2D ${roll} = ${roll + w.dm}${effect < 0 ? " failed" : ""}`);
       if (effect < 0) continue;
       const need = sparesFor(effect);
-      if (need > have - used + 1e-9) { short = true; break; }
-      used = round1(used + need);
+      if (need > have - used + 1e-9) { short = true; wanted = need; break; }
+      used = tenths(used + need);
       fixed++;
     }
   }
   const names = team.map((w) => w.r.who?.name ?? "Nobody");
-  const who = names.length > 2 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(" and ");
+  const who = andList(names);
   // Every roll in the log, with who made them and their DMs; the HUD drops the bracket when it hides the dice.
   const working = team.filter((w) => w.rolls.length).map((w) => `${team.length > 1 ? `${w.r.who?.name}: ` : ""}${dmsText(w.dms)}: ${w.rolls.join(", ")}`).join("; ");
   return { g: addTask(g, { kind: "patch", label: "Patching the hull", hours, hud: true, condition: fixed / SHIP.hullPoints, spares: -used,
-    log: `${logDate(g)} ${who} patched ${fixed} of ${lost} hull points in ${hours} h, using ${used ? `${used} t of spares` : "no spares"}${short ? "; the spares ran short" : ""} (a Routine (6+) check an hour a point${team.length > 1 ? `, ${team.length} working side by side` : ""}, ${working}).` }),
+    log: `${logDate(g)} ${who} patched ${fixed} of ${lost} hull points in ${hours} h, using ${used ? `${used} t of spares` : "no spares"}${short ? `; the spares ran short (${tenths(have - used)} t left, and the next point wanted ${wanted} t)` : ""} (a Routine (6+) check an hour a point${team.length > 1 ? `, ${team.length} working side by side` : ""}, ${working}).` }),
     text: `${who} ${team.length > 1 ? "are" : "is"} patching the hull: ${hours} hour${hours === 1 ? "" : "s"}.` };
 }
 
@@ -489,7 +503,7 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
 export function buySpares(g: GameState, tons: number, free: number, surcharge = 1): GameState | null {
   const cost = Math.round(tons * SPARES_PRICE * surcharge);
   if (tons <= 0 || tons > free || cost > g.ship.credits) return null;
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "spares", -cost), spares: round1(g.ship.spares + tons),
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "spares", -cost), spares: tenths(g.ship.spares + tons),
     log: sparesLog(g, "Bought", tons, cost) } };
 }
 
@@ -502,7 +516,7 @@ function sparesLog(g: GameState, verb: "Bought" | "Sold", tons: number, cr: numb
   const date = logDate(g);
   const m = log[0]?.match(new RegExp(`^${date} ${verb} ([\\d.]+) t of spare parts for Cr([\\d,]+)\\.$`));
   if (!m) return logged(g, `${verb} ${tons} t of spare parts for Cr${cr.toLocaleString()}.`);
-  const t = round1(Number(m[1]) + tons), c = Number(m[2]!.replace(/,/g, "")) + cr;
+  const t = tenths(Number(m[1]) + tons), c = Number(m[2]!.replace(/,/g, "")) + cr;
   return [`${date} ${verb} ${t} t of spare parts for Cr${c.toLocaleString()}.`, ...log.slice(1)];
 }
 
@@ -516,13 +530,10 @@ export const SPARES_RESALE = 0.5;
 export function sellSpares(g: GameState, tons: number): GameState | null {
   if (tons <= 0 || tons > sparesFree(g) + 1e-6) return null;
   const paid = Math.round(tons * SPARES_PRICE * SPARES_RESALE);
-  return { ...g, ship: { ...g.ship, credits: g.ship.credits + paid, books: booked(g.ship, "spares", paid), spares: round1(g.ship.spares - tons),
+  return { ...g, ship: { ...g.ship, credits: g.ship.credits + paid, books: booked(g.ship, "spares", paid), spares: tenths(g.ship.spares - tons),
     log: sparesLog(g, "Sold", tons, paid) } };
 }
 
-function round1(n: number): number {
-  return Math.round(n * 10) / 10;
-}
 
 
 /** The chance of making a roll: 2D + dm on target or more (skills.ts), Average (8+) unless said. */

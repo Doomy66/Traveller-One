@@ -30,14 +30,18 @@
  * rolled into the loan (the charge 2% of what is left), and the payments drop by a quarter, so there are more
  * of them and more to pay in all.
  */
-import { booked, logged } from "./game";
+import { signed } from "./text";
+import { type GameState } from "./game";
 import { atStarport } from "./bases";
-import { now, loanParked, replaceLaidUp, type GameState } from "./game";
 import { SHIP } from "./ship";
 import { pooledShares, spendShares, addStakes, stakesAdded, SHARE_CR } from "./funds";
 import { readSettings } from "./settings";
 import { type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS, periodsDue } from "./calendar";
+import { loanParked, replaceLaidUp } from "./laidup";
+import { now } from "./gameclock";
+import { logged } from "./shiplog";
+import { booked } from "./books";
 
 export const MORTGAGE_DAYS = PERIOD_DAYS;
 /** Payments over the term, and what each is of the amount lent. */
@@ -246,14 +250,25 @@ export function refinanceTerms(g: GameState): { charge: number; payment: number;
   return { charge, payment, paymentsLeft: payment > 0 ? Math.ceil(left / payment) : 0, total: m.total + m.fees + charge };
 }
 
-/** Refinance (at a bank port): arrears, fees and the charge rolled in, payments a quarter lower, the next one four weeks on. */
-export function refinance(g: GameState): GameState {
+/** Why the bank won't refinance now, or null: once a year (house rule; without it no payment need ever fall due). */
+export function refinanceBlock(g: GameState): string | null {
+  const last = g.ship.mortgageRefi?.last, again = last && addDays(last, REFI_AGAIN_DAYS);
+  return again && dayOf(now(g).date) < dayOf(again) ? `Refinanced on ${last}: the bank won't do it again before ${again}` : null;
+}
+
+/** Days before the bank refinances a loan again. */
+const REFI_AGAIN_DAYS = 365;
+
+/** Refinance (at a bank port): arrears, fees and the charge rolled in, payments a quarter lower; behind, the next is four weeks on, else it falls due as it was going to. */
+export function refinance(g: GameState): GameState | string {
+  const why = refinanceBlock(g);
+  if (why) return why;
   const m = mortgageState(g);
   const t = refinanceTerms(g);
   const refi = g.ship.mortgageRefi ?? { factor: 1, extra: 0, times: 0 };
   return { ...g, ship: { ...g.ship,
-    mortgageRefi: { factor: refi.factor * REFI_PAYMENT, extra: refi.extra + m.fees + t.charge, times: refi.times + 1 },
-    mortgageDue: addDays(now(g).date, MORTGAGE_DAYS),
+    mortgageRefi: { factor: refi.factor * REFI_PAYMENT, extra: refi.extra + m.fees + t.charge, times: refi.times + 1, last: now(g).date },
+    ...(m.months ? { mortgageDue: addDays(now(g).date, MORTGAGE_DAYS) } : {}),
     log: logged(g, `Refinanced the mortgage: Cr${(m.fees + t.charge).toLocaleString()} added, payments now Cr${t.payment.toLocaleString()}.`) } };
 }
 
@@ -286,7 +301,7 @@ export function huntCheck(g: GameState, from: World, to: World, parsecsTo: numbe
     { label: "Law Level less 5", dm: to.profile.law - 5 },
   ].filter((d) => d.dm !== 0);
   const total = r2D + dms.reduce((t, d) => t + d.dm, 0);
-  return { found: total >= 8, text: `Skipping on debts: 2D ${r2D}${dms.map((d) => ` ${d.dm >= 0 ? "+" : "−"}${Math.abs(d.dm)} ${d.label}`).join("")} = ${total} vs 8+` };
+  return { found: total >= 8, text: `Skipping on debts: 2D ${r2D}${dms.map((d) => ` ${signed(d.dm)} ${d.label}`).join("")} = ${total} vs 8+` };
 }
 
 /**

@@ -26,13 +26,11 @@
  * short has to come from it. The new ship comes with a fresh mortgage on its
  * price (mortgage.ts), and its quirks go with it (upkeep.ts maintenance, market.ts quirkDM).
  */
-import { booked } from "./game";
-import { LOG_CAP } from "./logarchive";
+import { type GameState } from "./game";
 import { seededRandom } from "@chargen/engine/dice";
 import { DESIGNS, SHIP, shipOf, type Ship } from "./ship";
 import { parse, serialise } from "@shipdesign/io/save";
 import { COMPUTERS } from "@shipdesign/rules/index";
-import { loanParked, type GameState } from "./game";
 import { addDays, periodOf, PERIOD_DAYS } from "./calendar";
 import type { World } from "./universe";
 import { mortgageState, MORTGAGE_DAYS, PAYMENT_SHARE, SHARE_CR } from "./mortgage";
@@ -42,6 +40,9 @@ import { cargoTons } from "./trade/market";
 import { shipName } from "./traffic";
 import { shipyardLacking } from "./ports";
 import { hashOf } from "./seeded";
+import { loanParked } from "./laidup";
+import { logged } from "./shiplog";
+import { booked } from "./books";
 
 /** The Outdated Ships table: 2D (modified) to the age band, the discount and how many quirks. */
 const OUTDATED: { min: number; years: [number, number]; discount: number; quirks: number }[] = [
@@ -236,13 +237,6 @@ export function designText(l: Listing): string {
 }
 
 /**
- * What the yard gives for the ship now: 75% of its price (and of what refits added), less what is still
- * owed on it. The ship shares pooled into it go on to the new ship, so they
- * come out of this one: the bank is owed its loan as if they had never been
- * in it (what is left of it, plus their worth), and the new ship's mortgage
- * is lent on its price less the shares. Counted once, never twice.
- */
-/**
  * What a yard takes off a damaged ship's trade-in: its own charge to put her right (yardRepairQuote) and to replace
  * whatever is destroyed (replacePrice). The year-long naval run (15 December 2026): a ship with her jump drive
  * destroyed and 29 hull points lost fetched the full 75% of her worth.
@@ -252,6 +246,13 @@ export function damageOff(g: GameState): number {
   return yardRepairQuote(g).cost + destroyed;
 }
 
+/**
+ * What the yard gives for the ship now: 75% of its price (and of what refits added), less what is still
+ * owed on it. The ship shares pooled into it go on to the new ship, so they
+ * come out of this one: the bank is owed its loan as if they had never been
+ * in it (what is left of it, plus their worth), and the new ship's mortgage
+ * is lent on its price less the shares. Counted once, never twice.
+ */
 export function tradeIn(g: GameState): { value: number; owed: number; net: number; shares: number; sharesCr: number; repairs: number } {
   const repairs = damageOff(g);
   // The mortgage on a laid-up ship (fleet.ts): the one flown owes nothing, and the shares stay with the loan.
@@ -271,20 +272,20 @@ export function tradeIn(g: GameState): { value: number; owed: number; net: numbe
 
 /**
  * Buy a ship: the old one traded in, the new one's mortgage begun, its hull,
- * faults and quirks as listed. Throws, saying why, if the account can't
+ * faults and quirks as listed. Says why instead if the account can't
  * cover a shortfall. The caller writes it, then the ship choice (writeShipChoice), and reloads the pages to build the new ship.
  */
-export function buyShip(g: GameState, w: World, l: Listing): GameState {
+export function buyShip(g: GameState, w: World, l: Listing): GameState | string {
   const why = noTradeIn(g) ?? secondLoan(g) ?? holdWontFit(g, l.ship);
-  if (why) throw new Error(why);
+  if (why) return why;
   const t = tradeIn(g);
   const credits = g.ship.credits + t.net;
-  if (credits < 0) throw new Error(`The old ship still owes Cr${t.owed.toLocaleString()} and fetches Cr${t.value.toLocaleString()}: the account is Cr${(-credits).toLocaleString()} short.`);
+  if (credits < 0) return `The old ship still owes Cr${t.owed.toLocaleString()} and fetches Cr${t.value.toLocaleString()}: the account is Cr${(-credits).toLocaleString()} short.`;
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
   // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
   // Stakes in a paid-off ship (funds.ts paidShares) carry over: what it fetched went into the account, which pays them out.
-  // Her record with the law and her name as pirates go with her (fleet.ts VESSEL_KEYS): the new ship flies clean.
-  // The PRI is the crew's (ShipState.pri), so it stays.
+  // Her record with the law and her name as pirates go with her (fleet.ts VESSEL_KEYS): the new ship has no Warning on her.
+  // The PRI and any extradition request are the crew's (ShipState.pri), so they stay.
   const { mortgageRefi: _r, repossessed: _p, laws: _l, pirateName: _n, ...ship } = g.ship;
   // The additional shares (Settings) were the old ship's: the new one starts without any.
   // Ships laid up (fleet.ts) stay: paid off (secondLoan), so the new ship's mortgage is the only one.
@@ -293,6 +294,6 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState {
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date, maintDue: addDays(g.date, PERIOD_DAYS), maintRolled: 0,
     hold: ship.hold.map((x) => (x.kind === "goods" && x.hidden ? (({ hidden: _h, ...rest }) => rest)(x) : x)),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
-    log: [`${g.date} Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+    log: logged(g, `Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`) } };
   return next;
 }

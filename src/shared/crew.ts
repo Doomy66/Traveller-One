@@ -9,7 +9,8 @@
  * they are rolled once.
  */
 
-import type { SeatId } from "./looks";
+import { signed } from "./text";
+import { type SeatId, rolesOf } from "./looks";
 import { rollCrewMember, crewLevel } from "@chargen/engine/crew";
 import { DEFAULT_SETTINGS } from "@chargen/engine/context";
 import { npcSpecies } from "@chargen/engine/npc";
@@ -20,9 +21,7 @@ import { findPosition, crewSalary, skillGroups, CREW_POSITIONS, type CrewPositio
 import { SHIPS } from "@chargen/rules/equipment";
 import { SKILLS } from "@chargen/rules/skills";
 import { SHIP } from "./ship";
-import { CREW_KEY } from "./payroll";
-import { storeCrew } from "./game";
-import { rolesOf } from "./looks";
+import { POOL_KEY } from "./keys";
 import { bestHand, bookStats, canAct, handText, skillOf, type Hand, type Stat } from "./skills";
 import { dayOf } from "./calendar";
 export { rolesOf, skillOf };
@@ -109,17 +108,6 @@ export interface Benefits {
   ships: string[];
 }
 
-export function readCrew(seed: number): CrewMember[] | null {
-  try {
-    const raw = localStorage.getItem(CREW_KEY);
-    if (!raw) return null;
-    const held = JSON.parse(raw) as { seed: number; crew: CrewMember[] };
-    return held.seed === seed ? held.crew : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The people the ship's design calls for, each as the Char-Gen posts they hold: one post, or several where the design
  * merges jobs (a Pilot/Astrogator is one person holding both).
@@ -150,31 +138,22 @@ function rollingPost(posts: readonly string[]): CrewPosition {
   return { ...first, also: [...(first.also ?? []), ...posts.slice(1).flatMap((p) => skillGroups(findPosition(p)))] };
 }
 
-/** Roll the ship's crew with Char-Gen. Takes a moment: every post is a lifepath or several. */
-export async function rollCrew(seed: number, onProgress?: (done: number, of: number, post: string) => void): Promise<CrewMember[]> {
-  return fitCrew([], seed, onProgress);
-}
+/** Seeds for Char-Gen, one after another. */
+const seedsFrom = (random: () => number) => () => Math.floor(random() * 2 ** 31);
 
-/**
- * The crew for the ship's design as it is now: those already aboard keep any
- * post the design still calls for; posts nobody holds are filled by Char-Gen;
- * anyone whose post the design no longer has leaves.
- */
 /** The skill level a new ship's crew are rolled for in their posts, at least (the user's, 10 December 2026; it had been 1). */
 const CREW_LEVEL = 2;
 
-export async function fitCrew(existing: readonly CrewMember[], seed: number,
-  onProgress?: (done: number, of: number, post: string) => void): Promise<CrewMember[]> {
+/**
+ * A new ship's crew: everyone her design calls for, rolled by Char-Gen from the game's seed. Takes a moment: every post
+ * is a lifepath or several. The caller saves them.
+ */
+export async function rollCrew(seed: number): Promise<CrewMember[]> {
   const random = seededRandom(seed);
-  const nextSeed = () => Math.floor(random() * 2 ** 31);
-  const people = peopleOfShip();
-  const left = [...existing];
+  const nextSeed = seedsFrom(random);
   const crew: CrewMember[] = [];
-  for (const [i, posts] of people.entries()) {
+  for (const posts of peopleOfShip()) {
     const id = posts[0]!;
-    const k = left.findIndex((m) => m.post === id);
-    if (k >= 0) { crew.push(posts.slice(1).reduce((m, p) => giveRole(m, p), left.splice(k, 1)[0]!)); continue; }
-    onProgress?.(i, people.length, id);
     // Engineers as Char-Gen rolls them by default: any of j-drive, m-drive or power. Someone doing several jobs
     // (a merged role in the design) is rolled for all of them, holds the first as their main post and the rest besides,
     // and is paid the best of those posts' salaries, as Ship-Design pays them.
@@ -186,7 +165,6 @@ export async function fitCrew(existing: readonly CrewMember[], seed: number,
       ? { ...one, posts: posts.slice(1), salary: Math.max(...posts.map((p) => crewSalary(findPosition(p), Math.max(1, Math.max(0, levelFor(one, p)))))) }
       : one);
   }
-  writeCrew(seed, crew);
   return crew;
 }
 
@@ -294,13 +272,13 @@ const POST_STAT: Readonly<Record<string, keyof CrewMember["dm"]>> = {
   steward: "EDU", administrator: "EDU", "sensor-operator": "INT", medic: "EDU", marine: "DEX",
 };
 
-/** Of these characteristics, the one with the crew member's best DM (the first of them on a tie), or null if none. */
 /**
  * The characteristics of a skill the book gives none, where the game rolls it in one check only (the user's, 10
  * December 2026: "the check decides", with one check): Profession (belter), prospecting's INT or EDU (prospect.ts).
  */
 const gameStats = (name: string, spec?: string): Stat[] => (name === "Profession" && spec === "belter" ? ["INT", "EDU"] : []);
 
+/** Of these characteristics, the one with the crew member's best DM (the first of them on a tie), or null if none. */
 const bestStat = (m: Pick<CrewMember, "dm">, stats: readonly Stat[]): Stat | null =>
   stats.reduce<Stat | null>((a, s) => (a === null || (m.dm[s] ?? 0) > (m.dm[a] ?? 0) ? s : a), null);
 
@@ -320,7 +298,7 @@ export function postStatOf(m: Pick<CrewMember, "dm" | "skills">, postId: string)
 export function postStat(m: Pick<CrewMember, "dm" | "skills">, postId: string): string {
   const stat = postStatOf(m, postId);
   const v = m.dm[stat] ?? 0;
-  return v ? `${stat} ${v > 0 ? "+" : "−"}${Math.abs(v)}` : "";
+  return v ? `${stat} ${signed(v)}` : "";
 }
 
 /**
@@ -494,10 +472,6 @@ export function aboardText(joined: string, today: string): string {
   return `${y} year${y === 1 ? "" : "s"} ${d} day${d === 1 ? "" : "s"}`;
 }
 
-export function writeCrew(seed: number, crew: CrewMember[]): void {
-  storeCrew(seed, crew);
-}
-
 /**
  * People looking for a berth at this port, for one post: Char-Gen NPCs rolled
  * for it, seeded by the port and the day, so the same port on the same day
@@ -505,7 +479,7 @@ export function writeCrew(seed: number, crew: CrewMember[]): void {
  */
 export async function rollApplicants(post: string, seed: number, count = 4, dm = 0): Promise<CrewMember[]> {
   const random = seededRandom(seed);
-  const nextSeed = () => Math.floor(random() * 2 ** 31);
+  const nextSeed = seedsFrom(random);
   const p = findPosition(post);
   const out: CrewMember[] = [];
   for (let i = 0; i < count; i++) {
@@ -580,7 +554,7 @@ export function leanFor(skill: string, spec?: string): CrewPosition {
  */
 export async function rollLeaning(post: string, lean: CrewPosition, seed: number, count: number, dm = 0): Promise<CrewMember[]> {
   const random = seededRandom(seed);
-  const nextSeed = () => Math.floor(random() * 2 ** 31);
+  const nextSeed = seedsFrom(random);
   const p = findPosition(post);
   const out: CrewMember[] = [];
   for (let i = 0; i < count; i++) {
@@ -598,13 +572,6 @@ export function forPost(m: CrewMember, post: string): CrewMember {
   return { ...m, post: p.id, postName: p.name, level, salary: m.dead ? 0 : crewSalary(p, Math.max(1, level)) };
 }
 
-/**
- * Who is looking for a berth at a port today, for one post, once the list has
- * been changed by hiring: the one hired gone, the one let go added. Kept for
- * the week; a new week at the port brings a fresh list.
- */
-const POOL_KEY = "traveller1.applicants";
-
 /** The week a date falls in, counted from 001-1105: a port's applicants change weekly. */
 export function weekOf(date: string): number {
   return Math.floor(dayOf(date) / 7);
@@ -619,6 +586,10 @@ export function poolKey(at: string, date: string, post: string): string {
   return `${at}|w${weekOf(date)}|${post}|s3`;
 }
 
+/**
+ * Who is looking for a berth at a port today, for one post, once the list has been changed by hiring: the one hired
+ * gone, the one let go added. Kept for the week; a new week at the port brings a fresh list.
+ */
 export function readPool(key: string): CrewMember[] | null {
   try {
     const all = JSON.parse(localStorage.getItem(POOL_KEY) ?? "{}") as Record<string, CrewMember[]>;
@@ -654,7 +625,7 @@ function summarise(t: Traveller, post: string, postName: string, level: number):
       pension: t.pension,
       tas: t.tasMember,
       possessions: t.possessions.map((p) => p.detail ? `${p.name} (${p.detail})` : p.name),
-      ships: t.ships.map((s) => s.paidPercent >= 100 ? `${s.name} (owned outright)` : `${s.name} (${s.paidPercent}% of the mortgage paid)`),
+      ships: t.ships.map((s) => s.note?.startsWith("On detached duty") ? `${s.name} (on loan from the Scout Service)` : s.paidPercent >= 100 ? `${s.name} (owned outright)` : `${s.name} (${s.paidPercent}% of the mortgage paid)`),
     },
     sheet: toText(t),
     history: t.history.filter((h) => h.kind !== "roll").map((h) => ({ age: h.age, text: h.text })),
@@ -698,3 +669,7 @@ export function handAt(crew: readonly CrewMember[], posts: readonly string[], sk
   const at = crew.filter((m) => rolesOf(m).some((p) => posts.includes(p)) && canAct(m));
   return bestHand(at.length ? at : crew, way);
 }
+
+/** " (777777, age 34, now 787777, age 38)": what an updated record changed, for the log; nothing if neither did. */
+export const changedText = (was: CrewMember, now: CrewMember): string =>
+  (now.upp !== was.upp || now.age !== was.age ? ` (${was.upp}, age ${was.age}, now ${now.upp}, age ${now.age})` : "");

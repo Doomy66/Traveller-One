@@ -8,9 +8,8 @@
  * well away from the port: world.worker.ts). A detailed scan of that body (scan.ts) finds it on Effect 4+ (house
  * rule), and once found it is known for good (ship.corsairs).
  */
-import { publishedCorsairBase } from "./bases";
-import { systemOfWorld, type Universe, type World } from "./universe";
-import { bodiesFor } from "./bases";
+import { publishedCorsairBase, bodiesFor } from "./bases";
+import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import type { Body } from "./bodies";
 import type { GameState } from "./game";
 import { mixedUnit } from "./seeded";
@@ -24,6 +23,12 @@ import { mixedUnit } from "./seeded";
 export function atCorsairBase(g: GameState): boolean {
   const l = g.ship.loc;
   return !g.ship.trip && !g.ship.jump && l.mode === "landed" && l.site === "spot" && !!l.spot?.base;
+}
+
+/** The nearest corsair base we have found, and how far it is, or null if we know of none. */
+export function nearestBase(g: GameState, u: Universe): { w: World; pc: number } | null {
+  const here = u.byHex.get(g.at);
+  return (g.ship.corsairs ?? []).flatMap((c) => { const w = u.byHex.get(c.at); return w && here ? [{ w, pc: parsecs(here, w) }] : []; }).sort((a, b) => a.pc - b.pc)[0] ?? null;
 }
 
 /** The corsair base's target on the starport table, by class; none at A to C. */

@@ -37,8 +37,10 @@
  *   (destroyed, disabled, fled, struck, lost) leaves the fight; it ends when the last does. Dogfights only when every
  *   one of them is within Close (house rule: six-second rounds for some and six-minute for others can't be run).
  */
+import { signed, andList } from "../text";
 import { foeOf, outcomeWords, type FoeId } from "./foes";
-import { BANDS, BAND_NAME, LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
+import { LOCATIONS, LOCATION_NAME, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
+import { BAND_NAME, type Band, BANDS } from "../distance";
 import { hurtPhys, physDown } from "../injury";
 import { chainDM } from "../skills";
 import { flightRounds, warheadOf, type Warhead } from "./ordnance";
@@ -324,12 +326,11 @@ export interface CombatState {
   moved: number;
   /** Rounds the pirates have been running with the player not chasing: two, and they're gone. */
   unchased: number;
-  /** Rounds they have been running with neither ship gaining on the other and nobody hit: ten, and they slip away. */
+  /** Rounds with neither ship gaining on the other and nobody hit: ten with them running, and they slip away; thirty without, and the fight is over. */
   stale?: number;
   outcome: Outcome | null;
 }
 
-/** A ship of theirs not in focus: everything that is hers alone in the fight (CombatState.focus). */
 /**
  * A ship of theirs' own kind (foes.ts), temper and standing (lawful: a crime to attack): each ship's, swapped in with
  * the focus as her other fields are, so a mission target's escort fights as the law and the target as a merchant
@@ -521,6 +522,9 @@ const anyFleeing = (s: CombatState) => s.fleeing || (s.wing ?? []).some((p) => p
 
 // ---- The ships' state ---------------------------------------------------------
 
+/** No power for the drive, the guns, the sensors or a jump: the plant wrecked (Severity 4 or more, Core p170), or nothing in the tanks to run it. */
+const powerDead = (sh: CombatShip): boolean => !!sh.dry || (sh.crits.power ?? 0) >= 4;
+
 /**
  * Power left for the drive and the weapons while an ion drain holds (High Guard p30): the plant's output (less for
  * a damaged plant) less the drain and the basic systems. The crew keep the drive going before the weapons (house
@@ -556,8 +560,8 @@ function drainIon(sh: CombatShip, drain: number, until: number): void {
  * false: what she'd have with her power back); more for an overloaded drive.
  */
 export function thrustNow(s: CombatState, side: Side, ion = true): number {
-  const sh = s.ships[side], m = sh.crits.mdrive ?? 0, p = sh.crits.power ?? 0;
-  if (m >= 5 || p >= 4) return 0;
+  const sh = s.ships[side], m = sh.crits.mdrive ?? 0;
+  if (m >= 5 || powerDead(sh)) return 0;
   // Held in a tractor beam: no Thrust of its own to spend (High Guard p34).
   if (s.tractor && s.tractor.by !== side) return 0;
   // A black globe flickering costs Thrust; full on, the ship can't manoeuvre at all (High Guard p43).
@@ -612,7 +616,7 @@ const gunsOf = (m: Mount) => m.groups.filter((g) => !g.sand).map((g) => g.label.
 
 export function canFire(sh: CombatShip, m: Mount): boolean {
   const share = ionPower(sh)?.weapons ?? 1;
-  return m.state !== "disabled" && m.state !== "destroyed" && (sh.crits.power ?? 0) < 4 && sh.mounts.indexOf(m) < Math.round(share * sh.mounts.length);
+  return m.state !== "disabled" && m.state !== "destroyed" && !powerDead(sh) && sh.mounts.indexOf(m) < Math.round(share * sh.mounts.length);
 }
 
 /** A mount's weapon groups that can reach the target at this range (missiles and sand aside). */
@@ -620,7 +624,7 @@ export function inRange(g: WeaponGroup, range: Band): boolean {
   return g.range !== null && bandIndex(range) <= bandIndex(g.range);
 }
 
-/** What a ship's guns are worth at this range: dice a round, as a rough measure of who outguns whom (pirates.ts, warnOffRival). */
+/** What a ship's guns are worth at this range: dice a round, as a rough measure of who outguns whom (missionplay.ts, warnOffRival). */
 export function firepowerAt(sh: CombatShip, range: Band): number {
   return sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.missile ? 4 * g.count : inRange(g, range) || g.range !== null ? g.dice * g.count * g.multiple : 0), 0), 0);
 }
@@ -823,7 +827,7 @@ export function actions(s: CombatState): Action[] {
           continue;
         }
         const reach = inRange(grp, s.range), why = cantFire(s, "player", m, grp);
-        out.push({ id: `fire:${m.id}:${k}`, label: `${m.label}: fire ${grp.count > 1 ? `${grp.count} ` : ""}${grp.label}${grp.count > 1 ? "s" : ""}`, detail: `${g ? `${g.name}, Gunner ${g.dm >= 0 ? "+" : ""}${g.dm}` : `${g0.name}, automated (a point of it)`}; ${grp.dice}D damage${grp.multiple > 1 ? ` ×${grp.multiple}` : ""}${m.shots !== undefined ? `; ${m.shots} rounds left` : ""}`, group: "step", ...(why ? { disabled: why } : reach ? {} : { disabled: `Out of range (${BAND_NAME[grp.range!]} at most)` }) });
+        out.push({ id: `fire:${m.id}:${k}`, label: `${m.label}: fire ${grp.count > 1 ? `${grp.count} ` : ""}${grp.label}${grp.count > 1 ? "s" : ""}`, detail: `${g ? `${g.name}, Gunner ${signed(g.dm)}` : `${g0.name}, automated (a point of it)`}; ${grp.dice}D damage${grp.multiple > 1 ? ` ×${grp.multiple}` : ""}${m.shots !== undefined ? `; ${m.shots} rounds left` : ""}`, group: "step", ...(why ? { disabled: why } : reach ? {} : { disabled: `Out of range (${BAND_NAME[grp.range!]} at most)` }) });
         if (reach && !why && !m.spinal && !m.bay && bandIndex(s.range) <= bandIndex("short")) {
           out.push({ id: `called:${m.id}:${k}:mdrive`, label: `${m.label}: aim at their drive`, detail: "Called shot, DM−2: a critical hit lands on the manoeuvre drive", group: "step" });
           out.push({ id: `called:${m.id}:${k}:weapon`, label: `${m.label}: aim at their weapons`, detail: "Called shot, DM−2: a critical hit lands on a weapon", group: "step" });
@@ -833,12 +837,14 @@ export function actions(s: CombatState): Action[] {
   }
   if (s.step === "actions") {
     const c = me.crew;
-    if (!turn.sensors && (me.crits.power ?? 0) < 4) {
+    // One action each a round (Core p171): whoever is both engineer and sensor operator does one or the other.
+    const both = c.engineer.name === c.sensors.name;
+    if (!turn.sensors && !(both && turn.engineer) && !powerDead(me)) {
       if (!s.locks.player) out.push({ id: "lock", label: "Sensor lock", detail: `${c.sensors.name}: Electronics (sensors) 8+; DM+2 to our attacks while it holds`, group: "step", ...((me.globe?.flicker ?? 0) >= 6 ? { disabled: "Blind inside the black globe" } : bandIndex(s.range) > sensorReach(me) ? { disabled: "The sensors can't see that far" } : {}) });
       if (s.locks.pirate) out.push({ id: "breaklock", label: "Break their lock", detail: `${c.sensors.name}: opposed Electronics (sensors)`, group: "step" });
       for (const v of s.salvos.filter((x) => x.from === "pirate" && x.seen && !x.jammed)) out.push({ id: `ew:${v.id}`, label: `Jam the incoming missiles (${v.missiles})`, detail: `${c.sensors.name}: Electronics (sensors) 10+; Effect missiles lost`, group: "step" });
     }
-    if (!turn.engineer) {
+    if (!turn.engineer && !(both && turn.sensors)) {
       for (const loc of LOCATIONS) {
         const sev = me.crits[loc] ?? 0;
         if (sev > 0 && repairable(loc, sev)) out.push({ id: `repair:${loc}`, label: `Repair: ${LOCATION_NAME[loc]} (Severity ${sev})`, detail: `${c.engineer.name}: Engineer 8+ at DM−${sev}${s.repairs[`player|${loc}`] ? `, +${s.repairs[`player|${loc}`]} for the work so far` : ""}`, group: "step" });
@@ -1257,10 +1263,14 @@ function endRound(s: CombatState): void {
     }
     // Running, chased by a ship as fast as she is, with nobody landing a hit: the chase can't end, so after ten rounds she
     // slips away (house rule: a stalemate would otherwise last for ever).
+    const gained = s.moved >= s.minutes - length - 1e-9;
+    // A hit the armour stops altogether is logged as a miss, and gets nobody anywhere.
+    const struck = s.log.some((l) => l.round === s.round && (l.fx === "hit" || l.fx === "crit") && (l.foe ?? s.focus) === s.focus);
+    s.stale = gained || s.docked || struck || (!s.fleeing && s.foe === "merchant") ? 0 : (s.stale ?? 0) + 1;
+    // Thirty rounds with nobody hurt and nobody moving in: two wrecks neither of which can reach the other, or a gun that
+    // can't get through the armour. They drift apart (house rule, as below; not from a merchant, who is ours to deal with).
+    if (!s.fleeing && s.stale >= 30) { say(s, "pirate", "Nobody can finish it: the ships drift apart, and they're lost to the scopes.", undefined, "end"); s.outcome = "pirates fled"; return; }
     if (s.fleeing && !s.docked && !adrift) {
-      const gained = s.moved >= s.minutes - length - 1e-9;
-      const hit = s.log.some((l) => l.round === s.round && (l.fx === "hit" || l.fx === "crit") && (l.foe ?? s.focus) === s.focus);
-      s.stale = gained || hit ? 0 : (s.stale ?? 0) + 1;
       if (s.stale >= 10) { say(s, "pirate", "Neither ship gains on the other, and nobody lands a hit: in the end they slip away.", undefined, "end"); s.outcome = "pirates fled"; return; }
     }
     checkEnd(s);
@@ -1336,7 +1346,7 @@ function resolveMovement(s: CombatState, first = true): void {
       const c = s.ships[side].crew.pilot;
       const r = check(s, c.name, "Pilot: aid the gunners", [{ label: "Pilot + DEX", dm: c.dm }, ...mdriveDM(s.ships[side])], 8);
       s.turns[side].aidDM = chainDM(r.effect!);
-      say(s, side, `${c.name} steadies the ship for the gunners: DM${sign(s.turns[side].aidDM)} to this round's attacks.`, r);
+      say(s, side, `${c.name} steadies the ship for the gunners: DM${signed(s.turns[side].aidDM)} to this round's attacks.`, r);
     }
   }
   if (s.docked) { s.bank = 0; return; }
@@ -1368,7 +1378,6 @@ function lostContact(s: CombatState): void {
   s.outcome = s.fleeing ? "pirates fled" : "escaped";
 }
 
-const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
 /** A damaged manoeuvre drive's DM−1 to every check to control the ship (Core p170). */
 const mdriveDM = (sh: CombatShip) => ((sh.crits.mdrive ?? 0) >= 1 ? [{ label: "drive damaged", dm: -1 }] : []);
 
@@ -1586,7 +1595,7 @@ function strike(s: CombatState, v: Salvo, pirates: PirateMind): void {
  */
 function batteries(s: CombatState, side: Side, v: Salvo, w: Warhead): void {
   const sh = s.ships[side], list = (sh.batteries ?? []).filter((b) => !b.gauss || (b.rounds ?? 0) > 0);
-  if (!list.length || (sh.crits.power ?? 0) >= 4 || (sh.globe?.flicker ?? 0) >= 6) return;
+  if (!list.length || powerDead(sh) || (sh.globe?.flicker ?? 0) >= 6) return;
   const turn = s.turns[side];
   if (turn.pdPool === undefined) {
     turn.pdPool = 0;
@@ -1741,7 +1750,6 @@ function hurtPeople(s: CombatState, sh: CombatShip, n: number, dice: number | "1
 const NOBODY: Hand = { name: "nobody", dm: -3, skill: -3 };
 
 /** "a", "a and b", "a, b and c". */
-const andList = (xs: readonly string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
 /**
  * Whoever the fight's wounds, with any they came in with, have left unconscious or dead (STR or DEX at 0: Core
@@ -2009,7 +2017,7 @@ function rally(s: CombatState, side: Side): void {
   const c = s.ships[side].crew.leadership;
   const r = check(s, c.name, "Leadership", [{ label: "Leadership + SOC", dm: c.dm }, radDM(s.ships[side])], 8);
   s.rally[side] = r.effect!;
-  say(s, side, `${c.name} rallies the crew: Initiative ${sign(r.effect!)} next round.`, r);
+  say(s, side, `${c.name} rallies the crew: Initiative ${signed(r.effect!)} next round.`, r);
 }
 
 /** What a mount holds full: its missiles or torpedoes (12 a rack, or its own magazine), 20 sand canisters (Core p168; High Guard p28). */
@@ -2097,7 +2105,7 @@ function jumpBlocked(s: CombatState): string | null {
   const me = s.ships.player;
   if ((me.crits.jdrive ?? 0) >= 2) return "The jump drive is out";
   if ((me.globe?.flicker ?? 0) >= 6) return "No jumping inside the black globe";
-  if ((me.crits.power ?? 0) >= 4) return "No power for the jump drive";
+  if (powerDead(me)) return "No power for the jump drive";
   if (s.jumpFuel && s.jumpFuel.aboard * (1 - me.fuelLost) < s.jumpFuel.need) return `Not enough fuel left for the jump (${s.jumpFuel.need} t)`;
   return null;
 }
@@ -2105,7 +2113,7 @@ function jumpBlocked(s: CombatState): string | null {
 /**
  * Jumping out (Core p171): as in normal conditions, but in a hurry, a level harder on the checks (DM-2), within
  * the round. The drive fires and the fight is over; how the jump goes (and any misjump) is rolled as the jump
- * is made (combat/game.ts, the terminal's engageJump), with the hurry and any damage to the drive against it.
+ * is made (combat/game.ts, jumping.ts engageJump), with the hurry and any damage to the drive against it.
  */
 function jump(s: CombatState): void {
   if (jumpBlocked(s)) return;
@@ -2239,13 +2247,14 @@ function boardBlocked(s: CombatState): string | null {
   const ours = thrustNow(s, "player"), theirs = thrustNow(s, "pirate");
   if (s.turns.player.boarded) return "Tried this round";
   if (s.boarding) return "A boarding fight is under way";
-  if (s.range !== "adjacent") return "Alongside only: close to Adjacent first";
+  // Said before we close, not once alongside and in a dogfight (the second outlaw run).
+  const nimble = !s.docked && theirs > 0 && ours <= theirs ? `She can still manoeuvre, with at least as much Thrust as we have (${theirs} against our ${ours}): she can't be clamped on to` : null;
+  if (s.range !== "adjacent") return nimble ?? "Alongside only: close to Adjacent first";
   if ((s.wing ?? []).some((p) => p.docked)) return "Another of theirs is alongside us";
   if (boardingParty(s.ships.player).n <= 0) return "Nobody to send: no marines, and nobody who can fight";
   if (s.docked) return null;
   if (ours < 1) return "No Thrust to come alongside";
-  if (theirs > 0 && ours <= theirs) return `She can still manoeuvre, with at least as much Thrust as we have (${theirs} against our ${ours}): she can't be clamped on to`;
-  return null;
+  return nimble;
 }
 
 /**

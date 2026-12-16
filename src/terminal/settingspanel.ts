@@ -10,8 +10,25 @@ import { S } from "./session";
 import { gameSettings, wireGameSettings } from "./gamesettings";
 import { aboutHtml, aboutWire } from "./about";
 import { show, content } from "./shell";
-import { poolFunds } from "../shared/tick";
+import { poolFunds, payday } from "../shared/tick";
 import { showPay } from "./header";
+import { withSharesPooled, SHARE_CR } from "../shared/funds";
+import { mortgageState } from "../shared/mortgage";
+import { cr } from "../shared/text";
+
+/**
+ * Asked before the crew's ship shares are pooled (the user's, 16 December 2026: ticking it paid off a whole mortgage with
+ * no question asked): how many, what comes off the loan, and that shares which cover it are spent for good.
+ */
+function poolSure(): boolean {
+  const g = S.game;
+  if (!g || mortgageState(g).paidOff) return true;
+  const was = mortgageState(g), then = mortgageState(withSharesPooled(g, S.crew)), n = then.shares - was.shares;
+  if (n <= 0) return true;
+  return confirm(`Pool the crew's ${n} ship share${n === 1 ? "" : "s"} into the ship?\n\n${then.paidOff
+    ? `At ${cr(SHARE_CR)} each they cover all that is left of the mortgage, ${cr(was.principalLeft)} of the loan. It is settled at once and the shares are spent for good: turning this off won't bring them back. Each owner is paid ${cr(SHARE_CR)} a share from the account when they leave.`
+    : `${cr(then.sharesCr - was.sharesCr)} comes off the price the loan is worked out on: the payments go from ${cr(was.payment)} to ${cr(then.payment)} every four weeks, and ${cr(then.left)} is left to pay, not ${cr(was.left)}. They take the shares with them when they leave.`}`);
+}
 
 export function settingsPanel(): () => void {
   const s = readSettings();
@@ -79,17 +96,19 @@ export function settingsPanel(): () => void {
     for (const x of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-stab]")) x.classList.toggle("on", x === t);
     for (const panel of b.querySelectorAll<HTMLElement>("[data-stab-panel]")) panel.hidden = panel.dataset.stabPanel !== V.settingsTab;
   });
-  aboutWire(b, () => { V.officeTab = "help"; show("office"); });
+  aboutWire(b, () => { V.adminTab = "help"; show("admin"); });
   if (S.universe && S.game) wireGameSettings(b);
   b.addEventListener("change", (e) => {
     const input = e.target as HTMLInputElement;
     if (!input.name) return; // the Game section handles its own
     const key = input.name as keyof Settings;
     const now0 = readSettings();
+    if (key === "poolShipShares" && input.checked && !poolSure()) { input.checked = false; return; }
     const value = input.type === "checkbox" ? input.checked : typeof now0[key] === "number" ? Number(input.value) : input.value;
     writeSettings({ ...now0, [key]: value } as Settings);
     // The pooled funds and auto-pay follow at once; the bridge picks up the rest from storage.
     poolFunds(S);
+    payday(S);
     showPay();
   });
   content.append(b, sidePanel("Settings", `

@@ -1,3 +1,4 @@
+import { easeBetween } from "../shared/easing";
 import * as B from "@babylonjs/core";
 import { starColour, type WorldLook } from "./world";
 import type { NearStar } from "../shared/sky";
@@ -6,8 +7,8 @@ import { buildLanded, groundSkyOf, seaAlbedoOf, EYE as LANDED_EYE, GROUND_Y, PAD
 import { spinAxis, subsolar } from "./daylight";
 import { airMaterial, plainMap, ringMaterial, worldMaterial } from "./planetshade";
 import { bakedSky } from "./skybake";
-import type { PortGround } from "./portground";
-import { mulberry32, hashOf } from "../shared/seeded";
+import type { PortGround } from "../ui/portground";
+import { mulberry32, hashOf, scattered } from "../shared/seeded";
 
 /**
  * Everything outside the windows: stars, a nebula haze, the sun and the world
@@ -400,7 +401,6 @@ function aimAt(a: B.Vector3, b: B.Vector3, A: B.Vector3, Bv: B.Vector3): B.Quate
   y.normalize(); Y.normalize();
   return frameTurn([a, y, B.Vector3.Cross(a, y)], [A, Y, B.Vector3.Cross(A, Y)]);
 }
-const smooth01 = (x: number) => { const t = Math.max(0, Math.min(1, x)); return t * t * (3 - 2 * t); };
 /** Along the great circle from unit vector `a` to `b`, `t` of the way. */
 function slerpV(a: B.Vector3, b: B.Vector3, t: number): B.Vector3 {
   const d = Math.max(-1, Math.min(1, B.Vector3.Dot(a, b))), w = Math.acos(d);
@@ -576,7 +576,6 @@ function buildPlanet(scene: B.Scene): {
   /** Where the shown world's starport is, a unit vector in the mesh's own frame; null where it has none on record. */
   portPlace(): B.Vector3 | null;
   setLanding(to: LandingTo | null): void;
-  /** `colours`: the ground's own, as its view varies them (landed.ts groundColours), once it is built. */
   /** `colours`: the built ground's own, asked for only while they're still wanted (a copy of the mesh's, so not each frame). */
   setLandingGround(g: PortGround | null, colours: () => Float32Array | null): void;
   /** Where the world sits in orbit, before any landing moves it (setAngle). */
@@ -776,16 +775,16 @@ function buildPlanet(scene: B.Scene): {
     // sixteenth of its radius), and by the handover all the way out, so the world there is what the ground will show.
     const g = spot.isEnabled() ? closeFor : null;
     if (g) {
-      const farKm = g.radiiKm[g.rings]!, sharpKm = Math.min(farKm, g.radiusKm * 0.06), k = smooth01(approach);
+      const farKm = g.radiiKm[g.rings]!, sharpKm = Math.min(farKm, g.radiusKm * 0.06), k = easeBetween(0, 1, approach);
       // Its slopes raised as the world's are while far off, to as they are by the handover.
-      closeB.set(1, sharpKm + (farKm * 0.97 - sharpKm) * k, g.segments, CLOSE_RAISED + (1 - CLOSE_RAISED) * smooth01((approach - 0.4) / 0.6));
+      closeB.set(1, sharpKm + (farKm * 0.97 - sharpKm) * k, g.segments, CLOSE_RAISED + (1 - CLOSE_RAISED) * easeBetween(0, 1, (approach - 0.4) / 0.6));
       if (shown.atmosphere !== skyFor) {
         skyFor = shown.atmosphere;
         const s = groundSkyOf(skyFor);
         groundSky.set(s.diffuse[0], s.diffuse[1], s.diffuse[2], s.intensity);
       }
       const sea = seaAlbedoOf(g);
-      groundLook.set(sea[0], sea[1], sea[2], smooth01((approach - 0.6) / 0.4));
+      groundLook.set(sea[0], sea[1], sea[2], easeBetween(0, 1, (approach - 0.6) / 0.4));
     } else {
       closeB.set(0, 1, 1, 1);
       groundLook.w = 0;
@@ -901,7 +900,7 @@ function buildPlanet(scene: B.Scene): {
     // Her track over it kept within her horizon as she comes down, so the place does not sink behind it on the way
     // (coming down faster than she closed on it, it did): eased in, so it does not jump at the start.
     const far0 = Math.acos(Math.max(-1, Math.min(1, B.Vector3.Dot(u0, u1))));
-    const planned = far0 * (1 - e), seen = 0.6 * Math.acos(1 / rho), w = smooth01(e / 0.3);
+    const planned = far0 * (1 - e), seen = 0.6 * Math.acos(1 / rho), w = easeBetween(0, 1, e / 0.3);
     const left = planned - w * Math.max(0, planned - seen);
     const u = slerpV(u0, u1, far0 > 1e-6 ? 1 - left / far0 : e);
     // And turned so the place she is landing at moves steadily across the view from where it was to where it ends,
@@ -998,7 +997,7 @@ function buildDownport(scene: B.Scene, world: { mesh: B.Mesh; sunward(): B.Vecto
   glowMat.disableLighting = true;
   const group = new B.TransformNode("downport", scene);
   const dots: B.Mesh[] = [];
-  const rnd = (() => { let s = 5; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+  const rnd = scattered(5);
   for (let i = 0; i < 18; i++) {
     const d = B.MeshBuilder.CreateSphere("downportLight", { diameter: i === 0 ? 7 : 3 + rnd() * 2, segments: 6 }, scene);
     d.material = glowMat;

@@ -178,7 +178,7 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly { name: str
     medic.free = start + took;
     const i = out.findIndex((m) => m.name === p.name), m = out[i]!;
     const h = handOf(out.find((x) => x.name === medic.name)!, way);
-    const c = skillCheck(`First aid for ${p.name} by ${medic.name === p.name ? "themself" : medic.name}`, roll(2), 8, [...handDMs(h), ...(morale ? [{ label: "crew unpaid", dm: morale }] : [])]);
+    const c = skillCheck(medic.name === p.name ? `First aid by ${p.name} on their own wounds` : `First aid for ${p.name} by ${medic.name}`, roll(2), 8, [...handDMs(h), ...(morale ? [{ label: "crew unpaid", dm: morale }] : [])]);
     if (!c.success) {
       lines.push(`${checkText(c)}: no good.`);
       p.from = medic.free;
@@ -197,6 +197,11 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly { name: str
     if (was && !unconscious(out[i]!) && !out[i]!.refusing) medics.push({ name: p.name, free: medic.free, dm: handOf(out[i]!, way).dm });
   }
   for (const p of waiting) lines.push(medics.length ? `Nobody reached ${p.name} within the minute: no first aid.` : `Nobody was fit to give ${p.name} first aid.`);
+  // A whole ship's company hurt (a rough landing with 43 aboard wrote 130 lines): said in one.
+  if (lines.length > 12) {
+    const better = out.filter((m) => taken.has(m.name) && (lost(m) ?? 0) < (lost(crew.find((x) => x.name === m.name)!) ?? 0)).length;
+    return { crew: out, lines: [`First aid for ${taken.size} hurt: ${better} better for it${waiting.length ? `, ${waiting.length} not reached within the minute` : ""}.`] };
+  }
   return { crew: out, lines };
 }
 
@@ -212,7 +217,8 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly { name: str
  *   one is soon whole again; failed, 3 more points lost, and the margin it failed by (the book's "3+ the Effect",
  *   read so: house rule), from END. Until one is whole again, no medical care, and natural healing is only the END
  *   DM a day (worse with a negative DM).
- * - One or two damaged: medical care, 3 + END DM + the doctor's Medic a day, divided evenly; or natural healing,
+ * - One or two damaged: medical care, 3 + END DM + the doctor's Medic a day (or what natural healing would give, where
+ *   that comes to nothing: house rule, or END 0 under a Medic 0 never mended), divided evenly; or natural healing,
  *   1D + END DM a day.
  * With fewer places than wounded, the worst hurt (most points lost) have them each day, as first aid takes them
  * (house rule); the rest heal naturally that day.
@@ -244,15 +250,16 @@ export function healCrew(crew: readonly CrewMember[], date: string, care: number
             for (const k of (["STR", "DEX", "END"] as Phys[]).sort((a, b) => left[a] - left[b])) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; }
             lines.push(`${m.name}'s surgery went well (Medic, Effect +${effect}).`);
           } else {
-            left.END = Math.min(phys.END, left.END + 3 - effect);
-            lines.push(`${m.name}'s surgery went badly (Medic, Effect ${effect}): ${3 - effect} more points lost.`);
+            const worse = Math.min(phys.END, left.END + 3 - effect) - left.END;
+            left.END += worse;
+            lines.push(`${m.name}'s surgery went badly (Medic, Effect ${effect}): ${worse ? `${worse} more point${worse === 1 ? "" : "s"} lost` : "no worse for it, but no better"}.`);
           }
         } else if (endDM < 0) left.END = Math.min(phys.END, left.END - endDM);
         else { let pts = endDM; for (const k of ["STR", "DEX", "END"] as Phys[]) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; } }
         continue;
       }
       const cared = care !== null && inCare;
-      let pts = Math.max(0, cared ? 3 + endDM + medic : roll(m.name, d) + endDM);
+      let pts = Math.max(0, cared ? 3 + endDM + medic : 0, !cared || 3 + endDM + medic < 1 ? roll(m.name, d) + endDM : 0);
       if (cared) {
         // Medical care's points are divided evenly among the damaged characteristics (Core p82): a point to each in
         // turn while any is left.
@@ -273,6 +280,12 @@ export function healCrew(crew: readonly CrewMember[], date: string, care: number
 export const BAY_PLACES = 3;
 /** And gives DM+1 to Medic checks made in it (High Guard p62). */
 export const BAY_DM = 1;
+
+/**
+ * The least DM our own medic operates at (house rule, the corners run: a marine with Medic 0 operated daily at 42%, and
+ * made everyone worse): better than even on the 8+, or the wounded wait for a hospital.
+ */
+const BAY_SURGERY_DM = 1;
 
 /** How many of the wounded can have care or surgery a day where the ship is: everyone at a starport; aboard, three a medical bay. */
 export function placesFor(port: string | null, medicalBays: number): number {
@@ -301,5 +314,6 @@ export function surgeonFor(port: string | null, medicalBays: number, crew: reado
   if (port === "C" || port === "D") return 1;
   // Aboard, the ship's own medic: unpaid, the crew's morale DM (payroll.ts moraleDM) too.
   const h = bestHand(crew.filter((m) => !unconscious(m)), { skill: "Medic", stats: ["EDU"] });
-  return medicalBays > 0 && h.m && h.level >= 0 ? h.dm + BAY_DM + morale : null;
+  const dm = h.dm + BAY_DM + morale;
+  return medicalBays > 0 && h.m && h.level >= 0 && dm >= BAY_SURGERY_DM ? dm : null;
 }

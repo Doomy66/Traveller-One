@@ -159,13 +159,13 @@ const CONSOLES: ConsoleSpec[] = [
   // Two a side, next to each other, in the bays between the wall's ribs.
   ringConsole("comms", -70),
   ringConsole("engineering", -90),
-  ringConsole("gunnery", 70),
-  ringConsole("office", 90),
+  ringConsole("sensors", 70),
+  ringConsole("admin", 90),
 ];
 
 /** The other eight bays of the wall: consoles nobody works, the two by the doorway narrower and turned a little from it. */
 const SPARES: SpareSpec[] = [110, 130, 150, 168].flatMap((d) => [-d, d]).map((d) => {
-  const { x, y, z, faceX, faceZ, ledSide } = ringConsole("office", d);
+  const { x, y, z, faceX, faceZ, ledSide } = ringConsole("admin", d);
   return { x, y, z, faceX, faceZ, ledSide, width: Math.abs(d) === 168 ? 1.0 : 1.15 };
 });
 

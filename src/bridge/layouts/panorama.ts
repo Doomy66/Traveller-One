@@ -110,7 +110,7 @@ async function build(scene: B.Scene): Promise<Shell> {
 }
 
 /** The stations on an arc of radius 4.8 round C, port to starboard, each facing out to the glass. */
-const ORDER = ["comms", "engineering", "piloting", "astrogation", "gunnery", "office"] as const;
+const ORDER = ["comms", "engineering", "piloting", "astrogation", "sensors", "admin"] as const;
 const ANGLES = [-52, -31, -10, 10, 31, 52];
 const CONSOLES: ConsoleSpec[] = ORDER.map((id, i) => {
   const a = deg(ANGLES[i]!);

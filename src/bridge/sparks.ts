@@ -105,7 +105,7 @@ export function buildSparks(scene: B.Scene, consoles: readonly Console[]): Spark
 /** The console nearest the damage: where a critical hit lands, or any for a hit on the hull. */
 export function sparksFor(loc: string | null): StationId | null {
   switch (loc) {
-    case "sensors": case "weapon": return "gunnery";
+    case "sensors": case "weapon": return "sensors";
     case "power": case "fuel": case "mdrive": case "jdrive": return "engineering";
     case "bridge": return "piloting";
     case "crew": return "comms";

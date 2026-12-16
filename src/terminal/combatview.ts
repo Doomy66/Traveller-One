@@ -11,12 +11,12 @@
  * every change to the game, which would restart the animations, so the page
  * puts this view's own elements back each time and calls update().
  */
-import { hushCost } from "../shared/combat/game";
+import { esc, signed } from "../shared/text";
+import { canHush, hushCost } from "../shared/combat/game";
 import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, ammoText, defencesText, enemiesOf, boardingView, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
-import { BANDS, BAND_KM, BAND_NAME, LOCATION_NAME, type Location } from "../shared/combat/ships";
+import { LOCATION_NAME, type Location } from "../shared/combat/ships";
+import { BAND_NAME, BAND_KM, BANDS } from "../shared/distance";
 import { drawRings, plotRadius } from "./rangeplot";
-
-/** Where in each band a ship is drawn (km): inside it, nearer the near edge. */
 
 /** Another ship in the system, from ours (km east and north), drawn faint behind the fight. */
 export interface Bystander { id: string; dx: number; dy: number; label: string }
@@ -28,30 +28,28 @@ export interface CombatView {
   dispose(): void;
 }
 
-const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
 
 /** One animation on the plot: what, from which side, how long, and when it began. */
 interface Fx { kind: NonNullable<LogLine["fx"]>; side: Side | "both"; ms: number; start: number; foe?: string }
 
-/** The fight's time so far: minutes, with seconds once a dogfight has run. */
 /** The step on each log line, short: Attack and Actions both start with A. */
 const STEP_TAG: Readonly<Record<keyof typeof STEP_NAME, string>> = { hail: "Hail", manoeuvre: "Man", dogfight: "Dog", attack: "Att", actions: "Act", over: "End" };
+/** The fight's time so far: minutes, with seconds once a dogfight has run. */
 const clock = (minutes: number) => { const s = Math.round(minutes * 60); return s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${s / 60} minutes`; };
 
 /** A roll on a log line: who, for what, and the dice and DMs, opened on a click. */
 const rollText = (l: LogLine) => {
   const r = l.roll;
   if (!r) return "";
-  const dms = r.dms.map((d) => `${sign(d.dm)} ${esc(d.label)}`).join(" ");
-  return `<details><summary>${esc(r.who)}: ${esc(r.what)}${r.target ? ` · ${r.total} against ${r.target}, Effect ${sign(r.effect!)}` : ` · ${r.total}`}</summary>
+  const dms = r.dms.map((d) => `${signed(d.dm)} ${esc(d.label)}`).join(" ");
+  return `<details><summary>${esc(r.who)}: ${esc(r.what)}${r.target ? ` · ${r.total} against ${r.target}, Effect ${signed(r.effect!)}` : ` · ${r.total}`}</summary>
     <div class="m">2D [${r.dice.join(", ")}]${dms ? ` ${dms}` : ""} = ${r.total}${r.target ? ` · needs ${r.target}+` : ""}</div></details>`;
 };
 
 /** One line of a fight's log; `names` (their ships by key) tags a line with which of theirs it is about, in a group. */
 export function fightLine(l: LogLine, names: ReadonlyMap<string, string>): string {
   const tag = names.size > 1 && l.foe && l.side !== "both" ? `<span class="m">${esc(names.get(l.foe) ?? "")} ·</span> ` : "";
-  return `<div class="cl ${l.side}${l.fx === "crit" ? " crit" : ""}${l.fx === "end" ? " end" : ""}"><span class="t">${l.round ? `R${l.round} ${STEP_TAG[l.step]}` : "—"}</span><span class="x">${tag}${esc(l.text)}${rollText(l)}</span></div>`;
+  return `<div class="cl ${l.side}${l.fx === "crit" ? " crit" : ""}${l.fx === "end" ? " end" : ""}"><span class="t">${l.round ? `R${l.round} ${STEP_TAG[l.step]}` : ""}</span><span class="x">${tag}${esc(l.text)}${rollText(l)}</span></div>`;
 }
 
 /**
@@ -272,7 +270,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
   };
   // A lawful ship that yielded to us: her crew can be paid off or threatened so she doesn't report it (combat/game.ts hushCrew).
   const hushHtml = (s: CombatState) => {
-    if (s.training || (s.outcome !== "yielded" && s.outcome !== "taken") || s.by !== "player" || !s.lawful || s.scuttled) return "";
+    if (!canHush(s) || s.scuttled) return "";
     const nobody = nobodyThere();
     if (nobody) return `<p class="m">Nobody aboard her to report it: ${esc(nobody)}.</p>`;
     if (s.hush) return `<p class="m">${s.hush.ok ? "She won't report the attack, though any distress call that got out and any ship that saw still count." : "Her crew will talk."}</p>`;

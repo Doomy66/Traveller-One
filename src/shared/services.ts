@@ -7,7 +7,6 @@ import type { GameState } from "./game";
 import type { Universe, World } from "./universe";
 import { atMarket, canTrade, portAt } from "./trade/market";
 import { atCorsairBase } from "./corsair";
-import { hasShipyard, repairsAt } from "./upkeep";
 import { periodOf } from "./calendar";
 
 /** The services where the ship is. */
@@ -33,4 +32,18 @@ export function servicesHere(g: GameState, u: Universe, here: World): Services {
   const classFixes = atPort ? repairsAt(here.profile.starport) : null;
   const fixes = atBase ? "full" : fx?.lacks === "repairs" ? (classFixes === "full" ? "hull" : null) : classFixes;
   return { atPort, atBase, fx, yard, fixes };
+}
+
+/** A class A or B starport has a shipyard. */
+export function hasShipyard(port: string): boolean {
+  return port === "A" || port === "B";
+}
+
+/**
+ * The repairs a starport can do (Core p257): class A to C everything ("Repair"), class D the hull only ("Limited
+ * repair facilities can only fix Hull damage"), E and X none. Replacing destroyed parts, the annual overhaul and
+ * refits are a shipyard's (A and B).
+ */
+export function repairsAt(port: string): "full" | "hull" | null {
+  return port === "A" || port === "B" || port === "C" ? "full" : port === "D" ? "hull" : null;
 }

@@ -1,10 +1,10 @@
 import * as B from "@babylonjs/core";
-import { ShipModels, lengthFor, modelOfDesign, type Model, type ShipBody } from "../bridge/shipmodels";
+import { ShipModels, lengthFor, modelOfDesign, type Model, type ShipBody } from "../ui/shipmodels";
 import { SHIP } from "../shared/ship";
 
 /**
  * Our own ship's hull in Admin's Accounts panel (the user's, 13 December 2026), when her design has a model of its own
- * (bridge/shipmodels.ts; not a stand-in from the Quaternius pack): lit as on the bridge (a key light, a fill and the
+ * (ui/shipmodels.ts; not a stand-in from the Quaternius pack): lit as on the bridge (a key light, a fill and the
  * hangar's reflections), first seen three-quarters from ahead and above. Drag to turn her, the wheel to come in or
  * stand off, a double-click to go back to the first view. One canvas and engine for the session, kept between visits
  * to the panel; frames are drawn only while she is being turned or zoomed (and as the turn eases off), so nothing

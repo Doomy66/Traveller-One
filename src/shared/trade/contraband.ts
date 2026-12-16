@@ -52,24 +52,32 @@
  *   life or death end the game. The lenient setting caps sentences at a fine
  *   or exile.
  */
+import { andList } from "../text";
+import { readCrew } from "../crewstore";
+import { type Dice, dice } from "../seeded";
 import { moraleDM } from "../payroll";
-import { booked, logDate, logged, loggedOn, doing } from "../game";
+import { type GameState } from "../game";
 import { parsecs, type Universe, type World } from "../universe";
 import { dayOf, addDays, periodOf } from "../calendar";
-import { atBaseStation, atStarport, baseInspectionDM } from "../bases";
-import { addTask, fastForwardTo, inspectionBlock, withArrivalLaw, type Court, type GameState, type Lot, type Sentence } from "../game";
+import { atBaseStation, atStarport, baseInspectionDM, portSecurityOf } from "../bases";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
-import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect } from "./market";
+import { dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect, cantAfford } from "./market";
 import { SHIP } from "../ship";
 import { spanD, hoursText } from "../rules";
-import { readCrew, handFor, type CrewMember } from "../crew";
+import { handFor, type CrewMember } from "../crew";
 import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
-import { possessive, stored as storedLaw, isOffence, warningFrom, advisoryDM, authorityOf, extraditionAt, honoursLetters, lawNow, piracySeverity, portLawOf, portSecurityOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority } from "../law";
-export { violenceOf } from "../law";
+import { possessive, stored as storedLaw, isOffence, withoutAttacks, laidUpWithout, type Offence, advisoryDM, authorityOf, extraditionAt, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
 import { atCorsairBase } from "../corsair";
+import type { Prize } from "../marque";
 import { safeConductAt } from "../missions";
 import { portEffects } from "../ports";
+import type { Lot } from "./cargo";
+import { doing, addTask, fastForwardTo, inspectionBlock } from "../tasks";
+import { logDate, logged, loggedOn } from "../shiplog";
+import { booked } from "../books";
+import { withArrivalLaw } from "../arrive";
+export { violenceOf } from "../law";
 
 /** A military port, or a security clampdown this period (ports.ts): DM+2 to the police's check on approach and to searches. */
 const tighter = (g: GameState, w: World) => portEffects(w, periodOf(g.date)).security;
@@ -93,20 +101,20 @@ export function compartmentsOf(g: GameState): { concealed: number; fuel: number;
 
 /**
  * Stow goods out of sight, or bring them back into the hold: as much of a lot as there is room for (the rest stays
- * where it was, as a lot of its own). Throws, saying why, if none can be moved.
+ * where it was, as a lot of its own). Says why instead if none can be moved.
  */
-export function stow(g: GameState, index: number, to: Stowed): GameState {
+export function stow(g: GameState, index: number, to: Stowed): GameState | string {
   const lot = g.ship.hold[index];
-  if (!lot || lot.kind !== "goods") throw new Error("Only goods can be stowed.");
+  if (!lot || lot.kind !== "goods") return "Only goods can be stowed.";
   const held = inspectionBlock(g);
-  if (held) throw new Error(`${held}, and they would see it moved.`);
+  if (held) return `${held}, and they would see it moved.`;
   const from = stowedOf(lot);
   if (from === to) return g;
   const c = compartmentsOf(g);
-  if ((from === "fuel" || to === "fuel") && !c.fuelOpen) throw new Error("The fuel tank compartments can only be reached with the tanks a quarter full or less.");
+  if ((from === "fuel" || to === "fuel") && !c.fuelOpen) return "The fuel tank compartments can only be reached with the tanks a quarter full or less.";
   const room = to === "compartment" ? c.concealed - c.inConcealed : to === "fuel" ? c.fuel - c.inFuel : SHIP.cargoCapacity - cargoTons(g);
   const tons = Math.min(lot.tons, Math.floor(room * 10) / 10);
-  if (tons <= 0) throw new Error(to === "hold" ? "The hold is full." : to === "fuel" ? "The fuel tank compartments are full." : "The concealed compartments are full.");
+  if (tons <= 0) return to === "hold" ? "The hold is full." : to === "fuel" ? "The fuel tank compartments are full." : "The concealed compartments are full.";
   const { hidden: _h, ...plain } = lot;
   const moved = { ...plain, tons, ...(to === "hold" ? {} : { hidden: to }) };
   const left = Math.round((lot.tons - tons) * 10) / 10;
@@ -121,8 +129,8 @@ export function stow(g: GameState, index: number, to: Stowed): GameState {
     hold[twin] = { ...t, tons: Math.round((t.tons + tons) * 10) / 10 };
     hold.splice(hold.indexOf(moved), 1);
   }
-  const where = to === "hold" ? "into the hold" : to === "fuel" ? "in a fuel tank compartment" : "in the concealed compartments";
-  return { ...g, ship: { ...g.ship, hold, log: logged(g, `Stowed ${tons} t of ${lot.name} ${where}.`) } };
+  const where = to === "hold" ? "out into the hold" : to === "fuel" ? "in a fuel tank compartment" : "in the concealed compartments";
+  return { ...g, ship: { ...g.ship, hold, log: logged(g, `${to === "hold" ? "Brought" : "Stowed"} ${tons} t of ${lot.name} ${where}.`) } };
 }
 /** A fixer: DM+2 to the deal, 20% of it. */
 export const FIXER = { dm: 2, cut: 0.2 };
@@ -132,9 +140,6 @@ const MEETING = "Meeting a fixer";
 /** The tasks of bribing officials (house rules below). */
 const DOCTORING = "Doctoring the watch lists";
 const ARRANGING = "Arranging the port police";
-
-type Dice = { d6: () => number; roll: (n: number) => number };
-
 
 const goodOf = (d66: number): Good => GOODS.find((x) => x.d66 === d66)!;
 
@@ -218,20 +223,20 @@ export function searchParty(g: GameState, w: World, crew: readonly CrewMember[],
 /**
  * Ask around for a black-market supplier (Core p241): Average (8+) Streetwise, EDU or SOC, 1D days, with the
  * starport's DM and DM-1 for each search already made there this month. Several of the crew may go at once, each
- * searching on their own; the first to find one ends the search, else it ends when the last gives up. `names`: who goes (the crew's best if not said). Throws if there is none to find.
+ * searching on their own; the first to find one ends the search, else it ends when the last gives up. `names`: who goes (the crew's best if not said). Says why instead if there is none to find.
  */
-export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMember[], names?: readonly string[]): GameState {
-  if (!hasBlackMarket(w)) throw new Error(`${w.name} has no black market to find.`);
-  if (finding(g)) throw new Error("Someone is already finding one.");
+export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMember[], names?: readonly string[]): GameState | string {
+  if (!hasBlackMarket(w)) return `${w.name} has no black market to find.`;
+  if (finding(g)) return "Someone is already finding one.";
   const party = searchParty(g, w, crew, names);
-  if (!party.length) throw new Error("Nobody to send.");
+  if (!party.length) return "Nobody to send.";
   const d = dice(w.at, g.date, g.hour.toFixed(3), "streetwise");
   // 1D days each, as a span (rules.ts spanD).
   const tries = party.map((p) => { const roll = d.roll(2), days = spanD(1, d.random); return { ...p, total: roll + p.dm, days, found: roll + p.dm >= 8 }; });
   const finder = tries.filter((t) => t.found).sort((a, b) => a.days - b.days)[0];
   const days = finder ? finder.days : Math.max(...tries.map((t) => t.days));
   const end = addDays(g.date, Math.floor(g.hour / 24 + days)), names2 = tries.map((t) => t.m.name);
-  const who = finder ? finder.m.name : names2.length > 1 ? `${names2.slice(0, -1).join(", ")} and ${names2.at(-1)}` : names2[0]!;
+  const who = finder ? finder.m.name : andList(names2);
   const rolls = tries.map((t) => `${tries.length > 1 ? `${t.m.name} ` : ""}${t.total}`).join(", ");
   const kept = { ...(g.ship.supplierTries ?? {}), [triesKey(g, w)]: supplierTries(g, w) + tries.length };
   return addTask({ ...g, ship: { ...g.ship, supplierTries: kept, blackMarket: { at: w.at, via: "crew", found: !!finder, who, ...(finder ? { until: addDays(g.date, 28) } : {}) } } }, {
@@ -248,9 +253,9 @@ export function fixerAt(w: World, period: number): { skill: number; informer: bo
 }
 
 /** Hire the fixer: an introduction to the black market, 1D hours. */
-export function hireFixer(g: GameState, w: World): GameState {
-  if (!hasBlackMarket(w)) throw new Error(`${w.name} has no black market.`);
-  if (finding(g)) throw new Error("Someone is already finding one.");
+export function hireFixer(g: GameState, w: World): GameState | string {
+  if (!hasBlackMarket(w)) return `${w.name} has no black market.`;
+  if (finding(g)) return "Someone is already finding one.";
   const f = fixerAt(w, periodOf(g.date));
   return addTask({ ...g, ship: { ...g.ship, blackMarket: { at: w.at, via: "fixer", found: true, who: "the fixer", skill: f.skill, until: addDays(g.date, 28), ...(f.informer ? { informer: true } : {}) } } },
     { kind: "fixer", label: MEETING, hours: spanD(1), log: `${logDate(g)} Hired a fixer at ${w.name} (Streetwise ${f.skill}): the black market is open to us, at 20% of every deal.` });
@@ -313,18 +318,19 @@ export function blackSaleValue(g: GameState, w: World, crew: readonly CrewMember
   return { perTon, total: Math.round(perTon * lot.tons * (1 - dealer.cut)), pct };
 }
 
-/** Buy contraband from the black market here. Throws, saying why, if it cannot. */
-export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d66: number, tons: number, port = w.at): GameState {
-  if (!dealing(g, w)) throw new Error("Find the black market first.");
+/** Buy contraband from the black market here. Says why instead if it cannot. */
+export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d66: number, tons: number, port = w.at): GameState | string {
+  if (!dealing(g, w)) return "Find the black market first.";
   const period = periodOf(g.date);
   const offer = blackMarketOf(w, period, g.ship.market).find((o) => o.good.d66 === d66);
-  if (!offer || offer.tons <= 0) throw new Error("The supplier has none left.");
-  if (tons > offer.tons) throw new Error(`The supplier has only ${offer.tons} tons.`);
-  if (cargoTons(g) + tons > SHIP.cargoCapacity) throw new Error(`The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`);
+  if (!offer || offer.tons <= 0) return "The supplier has none left.";
+  if (tons > offer.tons) return `The supplier has only ${offer.tons} tons.`;
+  if (cargoTons(g) + tons > SHIP.cargoCapacity) return `The hold has room for ${SHIP.cargoCapacity - cargoTons(g)} tons.`;
   const dealer = blackDealer(g, w, crew);
   const perTon = Math.round(offer.good.base * blackPurchasePct(w, period, offer.good, dealer, port) / 100);
   const cost = Math.round(perTon * tons * (1 + dealer.cut));
-  if (cost > g.ship.credits) throw new Error(`That costs Cr${cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
+  const short = cantAfford(g, cost);
+  if (short) return short;
   const market = Object.fromEntries(Object.entries(g.ship.market ?? {}).filter(([k]) => k.includes(`|${period}|`)));
   const key = `${w.at}|${period}|black|${d66}`;
   market[key] = (market[key] ?? 0) + tons;
@@ -335,16 +341,16 @@ export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d6
 }
 
 /** Sell a lot of contraband on the black market here. */
-export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], index: number, port = w.at): GameState {
+export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], index: number, port = w.at): GameState | string {
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") return g;
   const held = inspectionBlock(g);
-  if (held) throw new Error(`${held}.`);
-  if (!dealing(g, w)) throw new Error("Find the black market first.");
-  if (!isContraband(lot, w)) throw new Error(`${lot.name} is legal at ${w.name}: sell it on the open market.`);
+  if (held) return `${held}.`;
+  if (!dealing(g, w)) return "Find the black market first.";
+  if (!isContraband(lot, w)) return `${lot.name} is legal at ${w.name}: sell it on the open market.`;
   const again = resaleBlock(g, w, lot, port);
-  if (again) throw new Error(again);
-  if (lot.hidden === "fuel" && !compartmentsOf(g).fuelOpen) throw new Error(`The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.`);
+  if (again) return again;
+  if (lot.hidden === "fuel" && !compartmentsOf(g).fuelOpen) return `The ${lot.name} is in a fuel tank compartment: it can only be reached with the tanks a quarter full or less.`;
   const v = blackSaleValue(g, w, crew, lot, port);
   const gain = v.total - lot.paid * lot.tons;
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold: g.ship.hold.filter((_, i) => i !== index),
@@ -483,7 +489,6 @@ export function checkChance(g: GameState, w: World): number {
   return 1 - chance(-suspicious, portLawOf(w) + tighter(g, w) + 1);
 }
 
-/** The chance (0 to 1) a search finds contraband aboard. */
 /** The chance (0 to 1) a search finds contraband stowed in a place (the hold, a concealed or a fuel tank compartment). */
 export function searchChance(g: GameState, w: World, dm = 0, where: Stowed = "hold"): number {
   return chance(dm + advisoryDM(g, w) + STOWED_DM[where], SEARCH.target);
@@ -500,7 +505,7 @@ export function wantedAt(g: GameState, u: Universe, w: World): string | null {
   const own = warningOf(g, w);
   if (own) return `Wanted here: on ${w.name}'s watch list (a Warning, for ${own.why}); ${past}`;
   const ext = extraditionAt(g, w, u);
-  return ext ? `Wanted here: ${ext.from.name}'s extradition request reaches ${w.name} (for ${ext.warning.why}); ${past}` : null;
+  return ext ? `Wanted here: ${ext.from.at === w.at ? `${w.name}'s own request is out for the crew` : `${ext.from.name}'s extradition request reaches ${w.name}`} (for ${ext.warning.why}); ${past}` : null;
 }
 
 /**
@@ -563,12 +568,12 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   if (warned) {
     const t = better(bestAt(crew, "Deception", ["INT", "SOC"]), bestAt(crew, "Diplomat", ["SOC", "EDU"]));
     const roll = d.roll(2) + t.dm - 6;
-    const list = ext ? `an extradition request from ${ext.from.name}` : "a Warning";
+    const list = ext ? (ext.from.at === w.at ? "its own extradition request" : `an extradition request from ${ext.from.name}`) : "a Warning";
     const lists = naval ? `The Navy has us on ${authorityOf(w).name}'s watch list` : `${w.name} has us on its watch list`;
     if (roll >= 8) log.push(`${lists} (${list}, for ${warned.why}); ${t.m?.name ?? "the captain"}'s ${t.skill} talked our way past it (${roll}).`);
     else {
       const bench = ext ? { at: ext.from.at, where: ext.from.name, level: ext.level, auth: authorityOf(ext.from) } : { at: w.at, where: w.name, level: w.profile.law, auth: authorityOf(w) };
-      const why = naval ? `Arrested by the Navy on docking at ${naval}` : ext ? `Arrested by ${w.name}'s port police on arrival, at ${ext.from.name}'s request` : "Arrested by the port police on arrival";
+      const why = naval ? `Arrested by the Navy on docking at ${naval}` : ext ? `Arrested by ${w.name}'s port police on arrival, ${ext.from.at === w.at ? "on its own extradition request" : `at ${ext.from.name}'s request`}` : "Arrested by the port police on arrival";
       const court = warningCourt(g, bench, authorityOf(ext?.from ?? w), warned, why);
       const who = naval ? `marines arrested the crew as we docked at ${naval}` : "the port police arrested the crew on arrival";
       log.push(`${lists} (${list}, for ${warned.why}): ${who} (${t.m?.name ?? "the captain"}'s ${t.skill}, ${roll} at DM−6). The case goes before ${bench.where}'s court.`);
@@ -587,7 +592,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   const hours = customs ? 0 : spanD(1, d.random) + 1;
   const who = customs ? (naval ? "The Navy" : "Customs") : "The police";
   const r = search(g, w, naval ? 0 : sec.searchDM + tighter(g, w), d);
-  // What the search turns up is known when it is over (game.ts settled), not as it starts.
+  // What the search turns up is known when it is over (arrive.ts settled), not as it starts.
   if (!r.found) {
     const after = contrabandAboard(g, w).length || !customs ? [`${who} searched the ship and ${r.text}.`] : [];
     return { log, ...(after.length ? { after } : {}), ...(hours ? { searchHours: hours } : {}) };
@@ -599,7 +604,7 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
 
 /**
  * A naval base's own traffic control (the user's ruling, 2026-11-27), on setting off to dock at its station, as a
- * starport's is (market.ts trafficControl): 2D, 11+ and the Navy inspects her (the customs task on arrival, its search
+ * starport's is (traffic.ts trafficControl): 2D, 11+ and the Navy inspects her (the customs task on arrival, its search
  * in arrivalLaw), DM+2 for a black-listed ship and High Guard p127's DM+1 for a naval base (bases.ts
  * baseInspectionDM). Under safe conduct (missions.ts), no inspection.
  */
@@ -656,52 +661,45 @@ export function sentenceText(s: Sentence, where: string): string {
  * A piracy case heard settles the attack it tried, and only that one (the user's, 15 December 2026, bug 3.1b; it used
  * to clear the whole Warning, attacks never charged among them). The attack comes off the record; while any other
  * attack our transponder named is still on it, the Warning stands (for the latest of them, until the last lapses), and
- * so do the extradition request and the hunters. Once none is left, all three go: the crew have been tried, so the
- * hunt is over (house rule, 2026-12-02: they went on arresting the ship for a year after the fine was paid). The PRI
- * and any Advisory stay. A case from before the court named what it tried clears the Warning, as it used to.
+ * so do the extradition request and the hunters (law.ts withoutAttacks). Once none is left, all three go: the crew have
+ * been tried, so the hunt is over (house rule, 2026-12-02: they went on arresting the ship for a year after the fine was
+ * paid). The PRI and any Advisory stay. A case from before the court named what it tried clears every named attack.
  */
 function settleWarning(g: GameState, auth: string, tried?: string): { g: GameState; left?: string } {
-  const law = g.ship.laws?.[auth] && storedLaw(g, auth);
+  const law = storedLaw(g, auth);
   if (!law) return { g };
-  const today = dayOf(g.date), offences = [...(law.offences ?? [])];
-  const i = tried ? offences.findIndex((o) => isOffence(o, tried)) : -1;
-  const gone = i >= 0 ? offences[i] : undefined;
-  if (i >= 0) offences.splice(i, 1);
-  // An extradition request raised for named attacks lapses once all of them are tried (law.ts extraditionAt).
-  const asks = law.wanted?.attacks, still = asks && gone ? asks.filter((k) => !isOffence(gone, k)) : asks;
-  const wanted = law.wanted && still && !still.length ? undefined : law.wanted && still !== asks ? { ...law.wanted, attacks: still } : law.wanted;
-  const named = tried ? offences.filter((o) => o.named && dayOf(o.until) >= today) : [];
-  const withOffences = offences.length ? { offences } : {};
-  // What's left of the Warning: the named attacks still on the record (law.ts warningFrom).
-  const warning = named.length && law.warning ? warningFrom(offences, g.date) : undefined;
-  if (warning) {
-    const others = named.length === 1 ? warning.why : `${named.length} attacks, the latest ${warning.why}`;
-    const { wanted: _old, ...rest } = law;
-    return { g: withLaw(g, auth, { ...rest, ...withOffences, warning, ...(wanted ? { wanted } : {}) }), left: `The Warning stands for ${others}, until ${warning.until}.` };
+  const today = dayOf(g.date), gone = (o: Offence) => (tried ? isOffence(o, tried) : !!o.named || o.why === law.warning?.why);
+  const left = withoutAttacks(law, g.date, gone), w = left.warning;
+  const after = laidUpWithout(withLaw(g, auth, left), auth, gone);
+  if (w) {
+    const named = (left.offences ?? []).filter((o) => o.named && dayOf(o.until) >= today);
+    return { g: after, left: `The Warning stands for ${named.length <= 1 ? w.why : `${named.length} attacks, the latest ${w.why}`}, until ${w.until}.` };
   }
-  const { warning: _w, wanted: _x, hunters: _h, offences: _o, ...kept } = law;
-  void _w; void _x; void _h; void _o;
-  return { g: withLaw(g, auth, { ...kept, ...withOffences }) };
+  return { g: after, ...(left.wanted ? { left: `${left.wanted.where}'s extradition request stands, for ${left.wanted.attacks!.at(-1)!.why}, until ${left.wanted.until}.` } : {}) };
 }
 
 /**
  * Arrested for piracy, the power takes back what is its own, whatever the verdict (the user's, 15 December 2026, bug
  * 3.3a; the books are silent): prizes in company that were its ships (their prize crews come back aboard: the caller
- * saves the crew), and goods stolen in its space. Salvaged derelicts were nobody's.
+ * saves the crew), any ship hijacked for a patron (the user's, 16 December 2026: the patron took her over, and paid,
+ * within the hour of the arrest), and goods stolen in its space. Salvaged derelicts were nobody's.
  */
 function reclaim(g: GameState, c: Court, u?: Universe): { g: GameState; text: string } {
   const auth = c.auth;
   if (!auth) return { g, text: "" };
-  const prizes = (g.ship.prizes ?? []).filter((p) => !p.salvage && p.enemy === auth);
+  // Hijacked for a patron, unless for this power's own official.
+  const jobOf = (p: Prize) => (p.mission ? (g.ship.patrons ?? []).find((x) => x.id === p.mission) : undefined);
+  const hijacked = (p: Prize) => !!p.mission && jobOf(p)?.mission.official !== auth;
+  const prizes = (g.ship.prizes ?? []).filter((p) => !p.salvage && (p.enemy === auth || hijacked(p)));
   const authAt = (hex: string) => { const w = u?.byHex.get(hex); return w ? authorityOf(w, u).id : undefined; };
   const goods = g.ship.hold.filter((l) => l.kind === "goods" && l.stolen && authAt(l.from) === auth);
   if (!prizes.length && !goods.length) return { g, text: "" };
   const tons = goods.reduce((t, l) => t + l.tons, 0);
-  const what = [...prizes.map((p) => `the ${p.type} ${p.name} (her prize crew back aboard)`), ...(tons ? [`${tons} t of goods stolen in its space`] : [])];
-  const list = what.length < 2 ? what.join("") : `${what.slice(0, -1).join(", ")} and ${what.at(-1)}`;
+  const what = [...prizes.map((p) => `the ${p.type} ${p.name} (her prize crew back aboard${jobOf(p) ? `; ${jobOf(p)!.who} won't get her now` : ""})`), ...(tons ? [`${tons} t of goods stolen in its power's space`] : [])];
+  const list = andList(what);
   return {
     g: { ...g, ship: { ...g.ship, prizes: (g.ship.prizes ?? []).filter((p) => !prizes.includes(p)), hold: g.ship.hold.filter((l) => !goods.includes(l)) } },
-    text: ` ${c.where} took back its own: ${list}.`,
+    text: ` ${c.where} took back what was stolen: ${list}.`,
   };
 }
 
@@ -774,10 +772,13 @@ function talker(g: GameState, w: World, crew: readonly CrewMember[], viaFixer: b
 /** The Law Level's DM on a bribe: the stricter the world, the warier its officials. */
 export const bribeLawDM = (w: World) => -Math.floor(w.profile.law / 3);
 
-/** What there is to doctor on this world's authority's lists, and what it costs: an Advisory, Cr5,000 a point of its DM; a Warning, Cr50,000 and Cr10,000 for each step of violence in it; more the stricter the world. */
+/** What there is to doctor on this world's authority's lists, and what it costs: an Advisory, Cr5,000 a point of its DM; a Warning (or the extradition request for the crew, in a ship with none), Cr50,000 and Cr10,000 for each step of violence in it; more the stricter the world. */
 export function doctorable(g: GameState, w: World): { what: "warning" | "advisory"; label: string; cost: number; dm: number }[] {
   const law = lawNow(g, authorityOf(w)), scale = 1 + w.profile.law / 5, out: { what: "warning" | "advisory"; label: string; cost: number; dm: number }[] = [];
-  if (law.warning) out.push({ what: "warning", label: `the Warning, for ${law.warning.why}`, cost: Math.round((50_000 + 10_000 * Math.max(0, law.warning.violence)) * scale), dm: bribeLawDM(w) - 2 });
+  if (law.warning) out.push({ what: "warning", label: `the Warning for ${law.warning.why}`, cost: Math.round((50_000 + 10_000 * Math.max(0, law.warning.violence)) * scale), dm: bribeLawDM(w) - 2 });
+  // The crew wanted in another ship, with no Warning on her: the request itself, at a Warning's price.
+  else if (law.wanted) out.push({ what: "warning", label: `${law.wanted.where}'s extradition request`,
+    cost: Math.round((50_000 + 10_000 * Math.max(0, ...(law.wanted.attacks ?? []).map((o) => o.circumstance ?? 0))) * scale), dm: bribeLawDM(w) - 2 });
   if (law.advisory) out.push({ what: "advisory", label: `the Advisory (DM+${law.advisory.dm})`, cost: Math.round(5_000 * law.advisory.dm * scale), dm: bribeLawDM(w) });
   return out;
 }
@@ -792,18 +793,19 @@ function reported(g: GameState, w: World, months: number): GameState {
  * Have an official doctor the watch lists (house rule): the entry is deleted at the source, so every port of this
  * world's authority stops seeing it; its hunters and its Piracy Response Indicator are as they were. 1D days.
  */
-export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[], what: "warning" | "advisory", viaFixer = false): GameState {
-  if (!dealing(g, w)) throw new Error("Find the black market first: it knows who can be bought.");
+export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[], what: "warning" | "advisory", viaFixer = false): GameState | string {
+  if (!dealing(g, w)) return "Find the black market first: it knows who can be bought.";
   const found = doctorable(g, w).find((e) => e.what === what);
-  if (!found) throw new Error("There is nothing of that on the lists here.");
+  if (!found) return "There is nothing of that on the lists here.";
   const b = talker(g, w, crew, viaFixer), entry = { ...found, cost: Math.round(found.cost * (1 + b.cut)) };
-  if (entry.cost > g.ship.credits) throw new Error(`That costs Cr${entry.cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
+  const short = cantAfford(g, entry.cost);
+  if (short) return short;
   const d = dice(w.at, g.date, g.hour.toFixed(3), "doctor", what);
   const roll = d.roll(2), total = roll + b.dm + entry.dm, effect = total - 8, days = spanD(1, d.random), end = addDays(g.date, Math.floor(g.hour / 24 + days));
   const auth = authorityOf(w), law = lawNow(g, auth);
   let next: GameState, line: string;
   if (effect >= 0) {
-    // A Warning goes with the extradition request on it (law.ts extraditionAt: no Warning, no warrant), as a case heard does.
+    // A Warning goes with the extradition request raised with it, as when a case is heard.
     const { [what]: _gone, ...rest } = law;
     void _gone;
     const { wanted: _w, ...lapsed } = rest;
@@ -839,24 +841,25 @@ const HUNT_PRICE = 50_000;
 /** What the corsair base here can doctor on our record with its power, and the price; null if there's nothing. */
 export function baseDoctoring(g: GameState, w: World): { auth: Authority; cost: number; clears: string[] } | null {
   const auth = authorityOf(w), law = lawNow(g, auth), lists = doctorable(g, w), hunts = law.hunters?.length ?? 0;
-  const clears = [...lists.map((e) => e.label), ...(law.wanted ? [`${law.wanted.where}'s extradition request`] : []),
+  const clears = [...lists.map((e) => e.label), ...(law.wanted && law.warning ? [`${law.wanted.where}'s extradition request`] : []),
     ...(hunts ? [hunts === 1 ? "the hunters out after us" : `the ${hunts} hunts out after us`] : [])];
   if (!clears.length) return null;
   return { auth, clears, cost: BASE_DOCTOR_TIMES * (lists.reduce((t, e) => t + e.cost, 0) + HUNT_PRICE * hunts) };
 }
 
 /** Have the corsair base's forger doctor our record with its power: certain, 1D days. */
-export function doctorAtBase(g: GameState, w: World): GameState {
-  if (!atCorsairBase(g) || g.at !== w.at) throw new Error("Only at a corsair base: land at its field first.");
+export function doctorAtBase(g: GameState, w: World): GameState | string {
+  if (!atCorsairBase(g) || g.at !== w.at) return "Only at a corsair base: land at its field first.";
   const d = baseDoctoring(g, w);
-  if (!d) throw new Error("There is nothing on our record here to doctor.");
-  if (d.cost > g.ship.credits) throw new Error(`That costs Cr${d.cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
+  if (!d) return "There is nothing on our record here to doctor.";
+  const short = cantAfford(g, d.cost);
+  if (short) return short;
   const days = spanD(1, dice(w.at, g.date, g.hour.toFixed(3), "basedoctor").random), end = addDays(g.date, Math.floor(g.hour / 24 + days));
   // The attacks behind them too (law.ts offences), or a court would still weigh them.
   const { warning: _w, advisory: _a, wanted: _x, hunters: _h, offences: _o, ...kept } = lawNow(g, d.auth);
   void _w; void _a; void _x; void _h; void _o;
   const next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost, books: booked(g.ship, "law", -d.cost) } }, d.auth, kept);
-  const list = d.clears.length < 2 ? d.clears.join("") : `${d.clears.slice(0, -1).join(", ")} and ${d.clears.at(-1)}`;
+  const list = andList(d.clears);
   const line = `${end} For Cr${d.cost.toLocaleString()}, the corsair base's forger saw to it that ${list} went missing from ${possessive(d.auth.name)} records.`;
   return addTask(next, { kind: "doctor", label: DOCTORING, hours: days * 24, log: line });
 }
@@ -875,10 +878,11 @@ export function arrangedAt(g: GameState, w: World): string | null {
  * An arrangement with the port police (house rule): for three months, arriving at this starport, the ship is waved
  * through: no arrest on the watch lists, no check on approach, no search. 1D hours to set up.
  */
-export function arrangePolice(g: GameState, w: World, crew: readonly CrewMember[], viaFixer = false): GameState {
-  if (!dealing(g, w)) throw new Error("Find the black market first: it knows who can be bought.");
+export function arrangePolice(g: GameState, w: World, crew: readonly CrewMember[], viaFixer = false): GameState | string {
+  if (!dealing(g, w)) return "Find the black market first: it knows who can be bought.";
   const b = talker(g, w, crew, viaFixer), cost = Math.round(policeCost(w) * (1 + b.cut));
-  if (cost > g.ship.credits) throw new Error(`That costs Cr${cost.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
+  const short = cantAfford(g, cost);
+  if (short) return short;
   const d = dice(w.at, g.date, g.hour.toFixed(3), "police");
   const roll = d.roll(2), total = roll + b.dm + bribeLawDM(w), effect = total - 8;
   const auth = authorityOf(w);

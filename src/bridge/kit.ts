@@ -77,3 +77,21 @@ function patchMaterial(m: B.Material, scene: B.Scene): void {
     m.emissiveIntensity = 2.2;
   }
 }
+
+// Rotation that puts an inner corner (authored covering the E and S edges) on each pair.
+const CORNER_ROT = { ES: 0, SW: Math.PI / 2, WN: Math.PI, NE: -Math.PI / 2 } as const;
+
+/** Babylon's left-handed Y rotation of an (x, z) offset. */
+function rotate(x: number, z: number, a: number): [number, number] {
+  const c = Math.cos(a), s = Math.sin(a);
+  return [x * c + z * s, -x * s + z * c];
+}
+
+/** An inner corner of walls on tile (i, j), covering the pair of edges named. */
+export function placeCorner(kit: Kit, name: string, i: number, j: number, pair: keyof typeof CORNER_ROT): void {
+  const a = CORNER_ROT[pair];
+  // The corner's pivot sits at the tile corner opposite its walls: (-2, +2) from the
+  // tile centre when unrotated (after the glTF loader's handedness flip).
+  const [ox, oz] = rotate(-2, 2, a);
+  kit.place(name, 4 * i + ox, 4 * j + oz, a);
+}

@@ -13,20 +13,21 @@
  * The right panel adds the briefing, the goals with their pay, and the kind's own section (the search, the target
  * ship, the area).
  */
-import type { GameState } from "../shared/game";
-import { inspectionBlock } from "../shared/game";
-import { dayOf } from "../shared/calendar";
+import { cap, cr, andList } from "../shared/text";
+import { type GameState } from "../shared/game";
+import { dayOf, clockHours } from "../shared/calendar";
 import { missionText, crimeOf, lateDelivery, reportsAt, type Patron } from "../shared/patrons";
 import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
 import { goalsOf, handInOf, missionComplete, reportHere, reportLate, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
 import { letterCoversStop, powerName, prizeCrewFrom } from "../shared/marque";
-
-/** The government an official speaks for: a power by name, a non-aligned world's own ("@hex") by the world's (playtest: "an official of @1511"). */
-const officialName = (id: string, world: string) => (id.startsWith("@") ? `the government of ${world}` : powerName(id));
 import type { CrewMember } from "../shared/crew";
 import { actButton, type Act } from "./html";
 import { basesAt, BASE_MARK, type Station } from "../shared/bases";
 import type { World } from "../shared/universe";
+import { inspectionBlock } from "../shared/tasks";
+
+/** The government an official speaks for: a power by name, a non-aligned world's own ("@hex") by the world's (playtest: "an official of @1511"). */
+const officialName = (id: string, world: string) => (id.startsWith("@") ? `the government of ${world}` : powerName(id));
 
 /** A contact met at a naval, scout or corsair base: the base's mark from the star map after their name, its kind on hover. */
 export const baseMark = (station: Station | undefined): string => {
@@ -48,8 +49,6 @@ export interface MissionContext {
   herKm?: (p: Patron) => number | undefined;
 }
 
-const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
-const cap = (t: string) => (t ? t[0]!.toUpperCase() + t.slice(1) : t);
 
 /** A goal met: ticked, or its count reached. */
 export const goalMet = (x: Goal) => !!x.done || (!!x.need && (x.have ?? 0) >= x.need);
@@ -63,7 +62,7 @@ export function missionViews(c: MissionContext) {
   /** Where a goal stands, in words: its count, "aboard", or the day it was done. */
   const where = (x: Goal) => [x.need ? `${Math.min(x.need, x.have ?? 0)} of ${x.need}` : "", x.aboard ? (x.id === "found" ? "found, not yet reported" : "aboard, not yet handed in") : goalMet(x) ? x.done ?? "" : ""].filter(Boolean).join(", ");
   /** The systems a mission names, each with its hex: where it's for, where it's handed in, the target's stops, the search, the area (its hidden base only once found). */
-  const placesOf = (p: Patron): [string, string][] => {
+  const systemsNamed = (p: Patron): [string, string][] => {
     const m = p.mission, out: [string, string][] = [[m.toName, m.to], [p.where, p.at]];
     for (const s of m.target?.route ?? []) out.push([s.name, s.at]);
     if (m.target?.deliver) out.push([m.target.deliver.name, m.target.deliver.at]);
@@ -79,7 +78,7 @@ export function missionViews(c: MissionContext) {
     // Each name swapped for a marker first (longest first), so no link is made inside another.
     const mark = String.fromCharCode(1), links: string[] = [];
     let t = esc(text);
-    for (const [name, at] of placesOf(p)) {
+    for (const [name, at] of systemsNamed(p)) {
       const n = esc(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       t = t.replace(new RegExp(`(?<![\\w${mark}-])${n}(?![\\w${mark}-])`, "g"), () => { links.push(place(at, name)); return `${mark}${links.length - 1}${mark}`; });
     }
@@ -146,7 +145,6 @@ export function missionViews(c: MissionContext) {
   /** What's aboard for it (captives, her crew). */
   const aboardFor = (p: Patron) => { const n = captivesOf(g, p.id), r = rescuedOf(g, p.id);
     return [n ? `${n} captive${n === 1 ? "" : "s"} aboard` : "", r ? `${r} of her crew aboard` : ""].filter(Boolean).join(", "); };
-  /** The small print: what's aboard, warnings on the cargo, a pardon, safe conduct, the inspection. */
   /** Her owners' salvage award for what the patron didn't ask for (missionplay.ts salvageAward). */
   const salvageNote = (p: Patron) => {
     const r = p.mission.rescue;
@@ -156,6 +154,7 @@ export function missionViews(c: MissionContext) {
       r.want !== "cargo" && worth && !r.stripped ? `${pc} of her cargo's worth if it comes back (${cr(worth * SALVAGE_SHARE)})` : ""].filter(Boolean);
     return parts.length ? `her owners pay a salvage award: ${parts.join(", and ")}` : "";
   };
+  /** The small print: what's aboard, warnings on the cargo, a pardon, safe conduct, the inspection. */
   const notes = (p: Patron) => {
     const m = p.mission, live = !!p.taken && !p.done;
     return [
@@ -181,19 +180,25 @@ export function missionViews(c: MissionContext) {
       ? `Deliver to ${place(t.deliver.at, t.deliver.name)} first, then r` : "R";
     const reportAt = h.polity ? `${first}eport at any ${h.station} base of ${esc(powerName(h.polity))}, for ${esc(h.who ?? p.who)} (given at ${at})`
       : h.who ? `${first}eport to ${esc(h.who)} at ${at}` : `Deliver to ${at}`;
-    return `<span class="m">${reportAt}${h.onArrival ? ": paid on arrival" : ""}.</span>${wrong}`;
+    return `<span class="m">${reportAt}${!h.onArrival ? "" : p.due && dayOf(p.due) < dayOf(g.date) && !lateDelivery(p) ? ", to close the job" : ": paid on arrival"}.</span>${wrong}`;
   };
   const status = (p: Patron, big = false) => `${due(p)} ${notes(p)} ${handIn(p, big)}`;
-  const ended = (p: Patron) => ({ paid: `<span class="gain">Done and paid${p.paid ? `: ${cr(p.paid)}` : ""}.</span>`, late: `<span class="loss">Done late: unpaid.</span>`,
+  const ended = (p: Patron) => ({ paid: `<span class="gain">Done and paid${p.paid ? `: ${cr(p.paid)}` : ""}.</span>`, late: p.paid ? `<span class="gain">Done late: ${cr(p.paid)} paid.</span>` : `<span class="loss">Done late: unpaid.</span>`,
     betrayed: `<span class="loss">It was a trap.</span>`, lost: `<span class="loss">Lost: unpaid.</span>`, partial: `<span class="gain">Done in part: ${cr(p.paid ?? 0)} paid.</span>`,
     failed: `<span class="loss">Failed: unpaid.</span>` })[p.done!];
 
+  /** The target's next stop: the first she hasn't left yet. */
+  const nextStop = (t: NonNullable<Patron["mission"]["target"]>) => {
+    const h = clockHours(g), i = t.route.findIndex((s) => s.leave > h), s = t.route[i];
+    if (!s) return `The ${t.name} has left the last stop we know of.`;
+    return `The ${t.name} is ${s.arrive <= h ? "in" : `due ${i ? "next" : "first"} in`} the ${s.name} system${s.arrive <= h ? " now" : `, ${t.exact ? hourText(g, s.arrive) : `about ${missionWhen(g, s.arrive).date}`}`}.`;
+  };
   /** Where the work is, for the kinds whose goals don't say: the lost ship's system, the target's first stop, the area. */
   const whereLine = (p: Patron) => {
     const m = p.mission, r = m.rescue, t = m.target, a = m.anti;
     const text = r ? `The ${r.ship.kind} ${r.ship.name}, lost ${r.where} in the ${r.atName} system.`
-      : t && !t.destroyed && !t.taken && t.route[0] ? `The ${t.name} is due first in the ${t.route[0].name} system, ${t.exact ? hourText(g, t.route[0].arrive) : `about ${missionWhen(g, t.route[0].arrive).date}`}.`
-      : a ? `The area: ${a.areaNames.join(", ")}.` : "";
+      : t && !t.destroyed && !t.taken && t.route.length ? nextStop(t)
+      : a ? `The area: ${andList(a.areaNames)}.` : "";
     return text ? `<p class="m">${linked(p, text)}</p>` : "";
   };
 
@@ -286,8 +291,8 @@ export function missionViews(c: MissionContext) {
     return [
       `<div class="contact">${head(p)}</div>${crimeOf(m) ? `<p class="loss">${crimeMark(p)}${esc(crimeText(p))}</p>` : ""}<p>${linked(p, m.brief ?? `${missionText(p)}.`)}</p>`,
       `<h3>Goals and pay</h3>${goalTable(p)}<p class="m">${payNote(p)}</p>`,
-      m.pardon ? `<p>${p.pardoned ? `<span class="gain">Pardoned by ${esc(powerName(m.official!))}.</span>` : `A pardon from ${esc(powerName(m.official!))} for any success`}: the Warning, the Advisory and an extradition request wiped, if every offence on record is this mission's.</p>` : "",
-      m.official && p.taken && !p.done ? `<p class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : "the starport at "}${esc(p.where)} while the contract runs: no arrest, no check, no search.</p>` : "",
+      m.pardon ? `<p>${p.pardoned ? `<span class="gain">Pardoned by ${esc(powerName(m.official!))}.</span>` : `A pardon from ${esc(powerName(m.official!))} for any success`}: the Warning, the Advisory and an extradition request, for this mission's attacks only.</p>` : "",
+      m.official && p.taken && !p.done ? `<p class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : "the starport at "}${esc(p.where)} while the contract runs: no arrest, and no check or search on arriving.</p>` : "",
       rescueSection(p), targetSection(p), areaSection(p),
       p.done ? `<p>${ended(p)}</p>` : p.taken ? `<p>${status(p, true)}</p>` : "",
     ].join("");

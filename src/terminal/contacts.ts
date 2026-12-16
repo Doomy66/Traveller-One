@@ -2,33 +2,39 @@
  * The ships round us and what is done about them, as both Piloting and Sensors have it: the chase, hailing, finds,
  * prizes and a mission's ships.
  */
-import { writeGame, withHud, fastForwarding, fastForwardTo, whenOf, later, now, type GameState } from "../shared/game";
-import { contactsIn, kmBetween, contactPosition, rangeBand, identified, type Contact } from "../shared/traffic";
+import { cameOf } from "../shared/shiplog";
+import { type GameState } from "../shared/game";
+import { contactsIn, kmBetween, contactPosition, identified, type Contact } from "../shared/traffic";
+import { rangeBand, kmText } from "../shared/distance";
 import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeHerCargo, salvageHer, crewHer, lostShipJob, repairHerBlock, type WarnHow } from "../shared/missionplay";
-import { systemOfWorld, type Universe, type World } from "../shared/universe";
+import { type Universe, type World } from "../shared/universe";
 import { clockHours } from "../shared/calendar";
-import { coverOf, cargoBase, prizeWorth, PRIZE_SHARE, prizeBar, prizeCrewFrom, takePrize, crewFind, type PrizeOffer } from "../shared/marque";
+import { nearestBase } from "../shared/corsair";
+import { coverOf, cargoBase, prizeWorth, PRIZE_SHARE, OUTLAW_SHARE, prizeBar, prizeCrewFrom, takePrize, crewFind, type PrizeOffer } from "../shared/marque";
 import { S } from "./session";
 import { attackShip, warnShip, hailShip } from "../shared/fights";
-import { switchTo, showMessage } from "./shell";
+import { switchTo, showMessage, did, written } from "./shell";
 import { V } from "./view";
 import { missionViews } from "./missionview";
-import { esc, errText, actButton, type Act } from "./html";
+import { actButton, type Act } from "./html";
+import { esc, signed, andList } from "../shared/text";
 import { herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseBlocked, targetHer, interceptTarget, closeIn, breakOffChase, dropTarget, answerHer, letHerGo } from "../shared/pursuit";
 import type { CrewMember } from "../shared/crew";
 import { claimWorth, salvageHours, salvageDM, asEvent, salvage, ignoreEvent, salvageDerelict, leaveFind, claimFind } from "../shared/encounters";
 import { hoursText } from "../shared/rules";
 import { lootPrize } from "../shared/combat/game";
 import type { StationId } from "../shared/stations";
-import { nowSystem, ourState } from "../shared/whereabouts";
+import { systemNow, ourState, systemAtStart } from "../shared/whereabouts";
 import { intercept, CHASE_RANGE_KM, closeHours } from "../shared/chase";
 import { travelLabel } from "@planethex/gen/travel";
-import { kmLabel } from "@planethex/gen/jump";
-import { bodiesFor } from "../shared/bases";
-import { tripPosition, progress, shipPlace, positionOf } from "../shared/travel";
-import { kmText } from "../shared/distance";
+import { positionOf, shipAt } from "../shared/travel";
 import { scanOf, sensorKinds } from "../shared/scan";
 import { SHIP } from "../shared/ship";
+import { withHud } from "../shared/hudlines";
+import { fastForwardTo } from "../shared/tasks";
+import { whenOf, later, now } from "../shared/gameclock";
+import { fastForwarding } from "../shared/fastforward";
+import { writeGame } from "../shared/store";
 
 /** A mission's own contact (missionplay.ts). */
 export const missionContact = (g: GameState, c: Contact) => !!c.job && !!jobOfContact(g, c.id);
@@ -78,22 +84,22 @@ export function attackContact(c: Contact, km: number, how: "demand" | "fire", be
   const next = S.game && S.universe ? attackShip(S.game, S.crew, S.universe, c, km, how, bearing) : null;
   if (!next) return;
   writeGame(next);
-  switchTo("gunnery");
+  switchTo("sensors");
 }
 
 /** Warning a rival searcher off, from Sensors: what she says shown there, and any fight fought there. */
 export function warnRival(c: Contact, km: number, how: WarnHow, bearing: number): void {
   const r = S.game && S.universe ? warnShip(S.game, S.crew, S.universe, c, km, how, bearing) : null;
   if (!r) return;
-  V.gunHail = { id: c.id, text: r.text };
+  V.sensorsHail = { id: c.id, text: r.text };
   writeGame(r.g);
-  if (r.fight) switchTo("gunnery");
+  if (r.fight) switchTo("sensors");
 }
 
 /** Hailing a contact from Sensors: her answer shown there. */
 export function hailContact(c: Contact, km: number): void {
   const r = hailShip(S.game!, S.crew, c, km);
-  V.gunHail = { id: c.id, text: r.text };
+  V.sensorsHail = { id: c.id, text: r.text };
   writeGame(r.g);
 }
 
@@ -139,23 +145,22 @@ export const DERELICT_COLOUR = LOOKS.salvage.colour;
  * logged, and the hours of the work it started, for salvageWork.
  */
 function eventWork(before: GameState, after: GameState): { g: GameState; text: string; hours: number } {
-  const old = before.ship.log ?? [], log = after.ship.log ?? [];
-  const added = old.length ? log.slice(0, Math.max(0, log.indexOf(old[0]!))) : log;
-  const had = new Set((before.ship.busy?.tasks ?? []).map((x) => x.startH + "|" + x.label));
-  const started = (after.ship.busy?.tasks ?? []).filter((x) => !had.has(x.startH + "|" + x.label));
-  return { g: after, text: added.map((l) => l.replace(/^\d{3}-\d{4} /, "")).reverse().join(" "), hours: started.length ? Math.max(...started.map((x) => x.hours)) : 0 };
+  const { lines, started } = cameOf(before, after);
+  return { g: after, text: lines.join(" "), hours: Math.max(0, ...started.map((x) => x.hours)) };
 }
 
 /** What a prize on offer carries (the user's, 15 December 2026): her hold, lot by lot, and her safe. */
 export function holdNote(o: PrizeOffer): string {
-  const lots = o.cargo.map((x) => `${x.tons} t of ${x.name}`), all = lots.length > 1 ? `${lots.slice(0, -1).join(", ")} and ${lots.at(-1)}` : lots[0];
+  const lots = o.cargo.map((x) => `${x.tons} t of ${x.name}`), all = andList(lots);
   return `<p class="m">Her hold: ${esc(all ?? (o.looted ? "emptied" : "empty"))}. Her safe: ${o.purse ? `Cr${o.purse.toLocaleString()}` : o.looted ? "emptied" : "empty"}.</p>`;
 }
 
 /** A prize on offer, for its panel: the prize crew who would sail her, and what she and her cargo are worth. */
 export function prizeNote(o: PrizeOffer, party: readonly CrewMember[]): string {
   const tons = o.cargo.reduce((t, x) => t + x.tons, 0), base = Math.round(o.cargo.reduce((t, x) => t + cargoBase(x), 0));
-  return `<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about Cr${prizeWorth(o.value, o.condition).toLocaleString()} to a prize court, and her cargo (${tons} t) about Cr${Math.round(base * PRIZE_SHARE).toLocaleString()} (${Math.round(PRIZE_SHARE * 100)}% of its Cr${base.toLocaleString()} at base prices)${o.purse ? `; her safe's Cr${o.purse.toLocaleString()} is ours now` : ""}${o.pirates ? `; her ${o.pirates} crew go for the bounty now, and she to any starport` : ""}.</p>`;
+  const share = o.outlaw ? OUTLAW_SHARE : PRIZE_SHARE, near = o.outlaw && S.game && S.universe ? nearestBase(S.game, S.universe) : null;
+  const where = !o.outlaw ? "" : near ? `<p class="m">The nearest corsair base we know of is at ${esc(near.w.name)}, ${near.pc} parsec${near.pc === 1 ? "" : "s"} away.</p>` : `<p class="loss">We know of no corsair base to sell her at: a rumour or a Detailed Scan finds one.</p>`;
+  return `${where}<p class="m">Prize crew: ${esc(party.map((m) => m.name).join(" and "))}. She's worth about Cr${prizeWorth(o.value, o.condition, share).toLocaleString()} to a ${o.outlaw ? "corsair base" : "prize court"}, and her cargo (${tons} t) about Cr${Math.round(base * share).toLocaleString()} (${Math.round(share * 100)}% of its Cr${base.toLocaleString()} at base prices)${o.purse ? `; her safe's Cr${o.purse.toLocaleString()} is ours now` : ""}${o.pirates ? `; her ${o.pirates} crew go for the bounty now, and she to any starport` : ""}.</p>`;
 }
 
 /** Things that can be done with a ship, under a heading: the buttons, and what to know before pressing one. */
@@ -176,10 +181,9 @@ export function findOf(g: GameState, c: Contact, km: number): { group: ActGroup;
         { label: "Loot her", data: `data-beatloot="${id}"`, why: why ?? (o.looted ? "Looted already" : null) },
         { label: "Let her go", data: `data-beatleave="${id}"` }] } };
     }
-    const prize = !!ev.pirate?.prize;
-    return { html: head, group: { title: prize ? "Prize" : "Salvage", note: why ?? undefined, acts: [
-      { label: prize ? "Take her as a prize" : "Salvage her", data: `data-beatwork="${id}"`, why },
-      { label: prize ? "Let her go" : "Leave her", data: `data-beatleave="${id}"` }] } };
+    return { html: head, group: { title: "Salvage", note: why ?? undefined, acts: [
+      { label: "Salvage her", data: `data-beatwork="${id}"`, why },
+      { label: "Leave her", data: `data-beatleave="${id}"` }] } };
   }
   const title = `<h3>Salvage: the ${esc(d.name.toLowerCase())}</h3>`, leave = { label: d.pod ? "Leave it" : "Leave her", data: `data-findleave="${id}"` };
   if (d.repairable) {
@@ -193,7 +197,7 @@ export function findOf(g: GameState, c: Contact, km: number): { group: ActGroup;
   const dm = salvageDM(d);
   return { html: `${title}
     <p class="m">${esc(d.what.charAt(0).toUpperCase() + d.what.slice(1))}, ${esc(d.hurt)}.${d.pod ? "" : ` Her tanks hold up to ${d.fuel} t and her hold ${d.hold} t: the most the Salvage table's fuel and cargo can come to.`}</p>
-    <p class="note">The Salvage table (Core p156): once, 2D DM${dm >= 0 ? "+" : ""}${dm}${dm > 0 ? ", at least 5" : ""}, D3 rolls on 8+; a Hazard ends the work and damages us. A 12 on a ship: she can be repaired.</p>`,
+    <p class="note">The Salvage table (Core p156): once, 2D DM${signed(dm)}${dm > 0 ? ", at least 5" : ""}, D3 rolls on 8+; a Hazard ends the work and damages us. A 12 on a ship: she can be repaired.</p>`,
     group: { title: "Salvage", note: why ?? undefined, acts: [
       { label: d.pod ? "Take it aboard · 1 hour" : `Salvage her · ${hoursText(salvageHours(d))}`, data: `data-findwork="${id}"`, why }, leave] } };
 }
@@ -208,11 +212,9 @@ export function wireDerelict(root: HTMLElement): void {
     if (beat) {
       const g1 = asEvent(stopByFind(g0, u), beat);
       if (!g1) return;
-      try {
-        if (d.beatwork) salvageWork(eventWork(g1, salvage(g1, u)));
-        else if (d.beatloot) salvageWork(eventWork(g1, lootPrize(g1)));
-        else { const r = takePrize(g1, S.crew); salvageWork(eventWork(g1, r.g), r.crew); }
-      } catch (err) { showMessage(errText(err)); }
+      if (d.beatwork) salvageWork(eventWork(g1, salvage(g1, u)));
+      else if (d.beatloot) salvageWork(eventWork(g1, lootPrize(g1)));
+      else did(takePrize(g1, S.crew), (r) => salvageWork(eventWork(g1, r.g), r.crew));
       return;
     }
     // Left or claimed, an intercept of her ends where we are.
@@ -220,9 +222,7 @@ export function wireDerelict(root: HTMLElement): void {
     if (d.findwork) salvageWork(salvageDerelict(stopByFind(g0, u), d.findwork));
     else if (d.findleave) writeGame(leaveFind(stopByFind(g0, u), d.findleave));
     else if (d.findclaim) writeGame(claimFind(stopByFind(g0, u), d.findclaim));
-    else if (d.findcrew) {
-      try { const r = crewFind(stopByFind(g0, u), S.crew, d.findcrew); S.crew = r.crew; writeGame(r.g, r.crew); } catch (err) { showMessage(errText(err)); }
-    }
+    else if (d.findcrew) written(crewFind(stopByFind(g0, u), S.crew, d.findcrew));
   });
 }
 
@@ -254,7 +254,7 @@ export function chaseNow(g: GameState, c: Contact) {
   const tg = g.ship.target, isTarget = tg?.id === c.id && tg.at === g.at;
   if (!isTarget) return { target: { label: "Target her", data: `data-target="${esc(c.id)}"` } as Act, next: null, off: null, stage: undefined, before: "",
     after: `<p class="m">Her course from now on is fixed: she stays in our list, where she is, until she docks, lands or jumps out, or we drop her or set another course.</p>` };
-  const { system, bodies, hr } = nowSystem(g, S.universe!);
+  const { system, bodies, hr } = systemNow(g, S.universe!);
   const when = (h: number) => whenOf(later(now(g), Math.max(0, h - hr)));
   const ch = g.ship.chase, end = tg!.track.end, stage = ch?.stage;
   const ends = end.kind === "jump" ? `She jumps out at the limit ${when(end.at)}.` : end.kind === "dock" ? `She docks at ${esc(end.where ?? "the highport")} ${when(end.at)}.`
@@ -269,14 +269,14 @@ export function chaseNow(g: GameState, c: Contact) {
     else {
       const { hours, rangeAt } = ic as { hours: number; rangeAt: number };
       next = { label: `Intercept · ${travelLabel(hours)}`, data: `data-intercept="1"` };
-      after = `<p class="m">${rangeAt > 0 ? `Within range (${CHASE_RANGE_KM.toLocaleString()} km) ${when(hr + rangeAt)}: a time skip stops there. ` : ""}Beside her, matching her course, ${when(hr + hours)}.</p>`;
+      after = `<p class="m">${rangeAt > 0 ? `Within range (${kmText(CHASE_RANGE_KM)}) ${when(hr + rangeAt)}: a time skip stops there. ` : ""}Beside her, matching her course, ${when(hr + hours)}.</p>`;
     }
   } else if (stage === "to-range") before = `<p>Intercepting: within range ${when((ch.start ?? hr) + (ch.rangeAt ?? 0))} (a time skip stops there), beside her ${when((ch.start ?? hr) + (ch.hours ?? 0))}.</p>`;
   else if (stage === "to-meet") before = `<p>Within range, closing to keep station beside her: there ${when((ch.start ?? hr) + (ch.hours ?? 0))}.</p>`;
   else if (stage === "alongside") {
-    before = `<p>Keeping station on her, ${kmLabel(Math.hypot(...ch.off))} off.</p>`;
+    before = `<p>Keeping station on her, ${kmText(Math.hypot(...ch.off))} off.</p>`;
     next = { label: `Close in · ${travelLabel(closeHours(Math.hypot(...ch.off)))}`, data: `data-closein="1"` };
-    after = `<p class="m">To a kilometre off. She may not like it, and hail us.</p>`;
+    after = `<p class="m">To a kilometre off.${c.derelict ? "" : " She may not like it, and hail us."}</p>`;
   } else if (stage === "closing") before = `<p>Closing in on her.</p>`;
   else if (stage === "close") before = `<p>A kilometre off her, keeping station.</p>`;
   else if (stage === "hailed") before = `<p>She has hailed us, and waits for our answer.</p>`;
@@ -342,7 +342,7 @@ export function wireChase(root: HTMLElement, after: () => void, onIntercept?: (g
       const g = S.game!, tg = g.ship.target, ch = g.ship.chase;
       if (!tg || !ch) return;
       writeGame({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "close" } } });
-      V.gunTarget = tg.id;
+      V.sensorsTarget = tg.id;
       if (onEncounter) onEncounter(); else after();
     }
   });
@@ -350,19 +350,18 @@ export function wireChase(root: HTMLElement, after: () => void, onIntercept?: (g
 
 /** Traffic: the system's shipping (traffic.ts), and what the sensors make of each contact from where the ship is. */
 export function trafficHtml(u: Universe, here: World, g: GameState): string {
-  const { system, names } = systemOfWorld(u, here, g.date, g.hour);
-  const bodies = bodiesFor(system, names, here);
-  const shipAt = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : shipPlace(g.ship.loc, system, bodies);
+  const { system, bodies } = systemAtStart(g, u);
+  const usAt = shipAt(g, system, bodies);
   const gNow = now(g), hr = clockHours(gNow);
   const list = contactsIn(u, here, bodies, gNow).map((c) => {
-    const km = kmBetween(shipAt, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
+    const km = kmBetween(usAt, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
     return { c, km, band: rangeBand(km), known: identified(c, g, S.crew) };
   }).sort(byRange(g));
   return `<h3 class="top">Traffic at ${esc(here.name)}</h3>
     <p class="m">Click a ship for what the sensors make of her.</p>
     ${list.length ? looksKey() : ""}
     ${list.length ? `<table class="trade traffic"><tr><th>Contact</th><th>Transponder</th><th class="num">Range</th><th>Sensor detail</th><th>Doing</th></tr>
-      ${list.map(({ c, km, band, known }) => `<tr data-contact="${esc(c.id)}" class="${c.id === V.gunTarget ? "on" : ""}"><td>${contactName(g, u, here, c, known)}${known ? `<span class="m">${esc(c.kind)}, ${c.tons} t</span>` : `<span class="m">${c.thrust ? `drive lit, ${c.thrust} G` : "drives cold"}</span>`}</td>
+      ${list.map(({ c, km, band, known }) => `<tr data-contact="${esc(c.id)}" class="${c.id === V.sensorsTarget ? "on" : ""}"><td>${contactName(g, u, here, c, known)}${known ? `<span class="m">${esc(c.kind)}, ${c.tons} t</span>` : `<span class="m">${c.thrust ? `drive lit, ${c.thrust} G` : "drives cold"}</span>`}</td>
         <td>${c.transponder ? "on" : `<span class="loss">off</span>`}</td>
         <td class="num">${band}<span class="m">${kmText(km)}</span></td><td>${scanOf(c, band, sensorKinds(SHIP.sensors, !!g.ship.dark)).level}</td><td>${known ? esc(c.mission) : "unknown"}</td></tr>`).join("")}</table>`
       : `<p class="note">No ships in the system.</p>`}

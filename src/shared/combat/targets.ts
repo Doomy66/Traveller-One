@@ -17,16 +17,15 @@
  */
 import { parse } from "@shipdesign/io/save";
 import { DESIGNS, shipOf } from "../ship";
-import { GOODS } from "../trade/tables";
+import { GOODS, randomCargo } from "../trade/tables";
 import { KIND, kindAt, type ContactKind, type Role } from "../kinds";
 import { FOES, type FoeId } from "./foes";
-import { crewedShip, foeShipName, pirateShip, shipOfDesign, type CombatShip, type Hand } from "./ships";
+import { crewedShip, foeShipName, pirateShip, shipOfDesign, type CombatShip, handsOf, theirPosts } from "./ships";
 import {
-  pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, check, say, lockOn, fixIt, jamIt, warheadIn, cantFire,
-  type CombatState, type PirateMind,
+    pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, check, say, lockOn, warheadIn, cantFire,
+    type CombatState, type PirateMind
 } from "./engine";
-import { PIRATES } from "./pirates";
-import { LOCATIONS, type Location } from "./ships";
+import { PIRATES, gunsUp, readyToFire, jamIncoming, fixWorst } from "./pirates";
 import { mulberry32, hashByChar } from "../seeded";
 
 export type { Role } from "../kinds";
@@ -64,17 +63,10 @@ export function kindStats(kind: ContactKind): { tons: number; hold: number; fuel
   } catch { return { tons: 200, hold: 60, fuel: 40, value: 40_000_000 }; }
 }
 
-/** A hold two-fifths to full of one to three goods, from `goods`: a merchant's cargo, or a pirate's plunder. */
+/** A hold two-fifths to full of one to three goods from `goods` and common ones to fill it: a merchant's cargo, or a pirate's plunder. */
 function holdOf(hold: number, goods: readonly (typeof GOODS)[number][], r: () => number): NonNullable<CombatShip["cargo"]> {
-  let left = Math.round(hold * (0.4 + 0.6 * r()));
-  const lots = 1 + Math.floor(r() * 3), cargo: NonNullable<CombatShip["cargo"]> = [];
-  for (let i = 0; i < lots && left > 0; i++) {
-    const g = goods[Math.floor(r() * goods.length)]!, tons = i === lots - 1 ? left : Math.max(1, Math.round(left * (0.3 + 0.4 * r())));
-    const had = cargo.find((x) => x.d66 === g.d66);
-    if (had) had.tons += tons; else cargo.push({ d66: g.d66, name: g.name, tons });
-    left -= tons;
-  }
-  return cargo;
+  const tons = Math.round(hold * (0.4 + 0.6 * r()));
+  return randomCargo(tons, goods, 1 + Math.floor(r() * 3), r);
 }
 
 /** A trader's safe: 2D x Cr5,000 for each 200 tons of her. */
@@ -95,6 +87,9 @@ function pirateHold(ship: CombatShip, mission: string | undefined, r: () => numb
   }
 }
 
+/** The dearest goods (Cr a ton) a working craft (a shuttle, a tanker) carries about a port: no merchant's riches (the second outlaw run). */
+const WORKING_GOODS = 20_000;
+
 /** The ship behind a contact, her crew, and what she carries; who she fights as, and whether attacking her is a crime. */
 export function contactShip(c: { name: string; kind: ContactKind; tons?: number; id?: string; mission?: string }, r: () => number): { ship: CombatShip; foe: FoeId; lawful: boolean } {
   const role = roleOf(c.kind);
@@ -108,27 +103,26 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
   }
   // Miners come in three sizes, yachts in two, each its own design (kinds.ts).
   const entry = designFor(c.kind, c.tons ?? 0)!;
-  const base = shipOfDesign(parse(entry.text)!, c.name, !!KIND[c.kind].mayBeArmed && r() < 1 / 3);
+  // Called by her kind, as the traffic lists her, not by her design (the second outlaw run: a Shuttle listed was a Pinnace in the fight).
+  const built = shipOfDesign(parse(entry.text)!, c.name, !!KIND[c.kind].mayBeArmed && r() < 1 / 3), base = { ...built, type: c.kind, design: built.type };
   const foe = FOES[role === "patrol" ? "patrol" : "merchant"];
-  const hand = (name: string): Hand => { const skill = foe.skill + (r() < foe.better ? 1 : 0), dm = skill + (r() < 0.4 ? 1 : 0); return { name, dm, skill }; };
+  const hand = handsOf(foe, r);
   const marines = role === "patrol" ? 4 + Math.floor(r() * 6) : 0;
   const ship: CombatShip = {
     ...base,
     crew: {
-      pilot: hand("their pilot"), gunners: base.mounts.map((_, i) => hand(`their gunner${base.mounts.length > 1 ? ` ${i + 1}` : ""}`)),
-      sensors: hand("their sensor operator"), engineer: hand("their engineer"), tactics: hand("their captain"), leadership: hand("their captain"),
+      ...theirPosts(base, hand),
       aboard: 3 + base.mounts.length + marines + Math.floor(r() * 4), fighters: marines || 1 + Math.floor(r() * 2), marines, boarders: hand(role === "patrol" ? "their marines" : "her crew"),
     },
   };
   if (role === "merchant") {
     // Her cargo: the hold two-fifths to full, of one to three legal goods; and her safe.
-    ship.cargo = holdOf(base.hold, GOODS.filter((g) => !g.illegal), r);
+    ship.cargo = holdOf(base.hold, GOODS.filter((g) => !g.illegal && (!KIND[c.kind].working || g.base <= WORKING_GOODS)), r);
     ship.purse = KIND[c.kind].working ? (Math.floor(r() * 6) + 1) * 1_000 : safeOf(base.tons, r);
   }
   return { ship, foe: foe.id, lawful: true };
 }
 
-const armed = (sh: CombatShip) => sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
 const guns = (sh: CombatShip) => sh.mounts.filter((m) => canFire(sh, m)).reduce((t, m) => t + m.groups.reduce((u, g) => u + (g.sand || g.repulsor ? 0 : g.missile ? 4 * g.count : g.dice * g.count * g.multiple), 0), 0);
 
 /** A merchant captain's DMs to yield: called on to heave to, or her power drained by an ion hit. */
@@ -167,10 +161,7 @@ export const MERCHANT: PirateMind = {
   },
 
   attack(s) {
-    const sh = s.ships.pirate, { used, sanded } = s.turns.pirate;
-    for (const [i, m] of sh.mounts.entries()) {
-      if (used.includes(m.id) || sanded.includes(m.id) || !canFire(sh, m) || !sh.crew.gunners[i]) continue;
-      if (m.fixed && s.dogfight?.on && !s.dogfight.winner) continue;
+    for (const m of readyToFire(s)) {
       for (const [k, g] of m.groups.entries()) {
         if (g.sand) continue;
         if (g.missile) { if (m.missiles > 0 && !warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true }; continue; }
@@ -182,12 +173,8 @@ export const MERCHANT: PirateMind = {
 
   actions(s) {
     const sh = s.ships.pirate;
-    const incoming = s.salvos.find((v) => v.from === "player" && v.seen && !v.jammed && (v.foe ?? s.focus) === s.focus);
-    if (incoming) jamIt(s, incoming.id);
-    else if (!s.locks.pirate && armed(sh) && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
-    const worst = (LOCATIONS.filter((l) => l !== "hull" && l !== "cargo" && l !== "fuel" && l !== "crew" && l !== "weapon" && !(l === "jdrive" && (sh.crits[l] ?? 0) >= 3) && (sh.crits[l] ?? 0) > 0) as Location[])
-      .sort((a, b) => (sh.crits[b] ?? 0) - (sh.crits[a] ?? 0))[0];
-    if (worst) fixIt(s, worst);
+    if (!jamIncoming(s) && !s.locks.pirate && gunsUp(sh) && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
+    fixWorst(s);
   },
 
   react(s, p) {
@@ -204,8 +191,8 @@ export const MERCHANT: PirateMind = {
     if (s.outcome) return;
     const sh = s.ships.pirate, mine = thrustNow(s, "pirate"), ours = thrustNow(s, "player");
     const beaten = () => {
-      const m = thrustNow(s, "pirate"), caught = bandIndex(s.range) <= bandIndex("close") && m < ours && !armed(sh);
-      return m === 0 || sh.hull < sh.hullMax * 0.75 || (sh.hull < sh.hullMax && !armed(sh)) || caught;
+      const m = thrustNow(s, "pirate"), caught = bandIndex(s.range) <= bandIndex("close") && m < ours && !gunsUp(sh);
+      return m === 0 || sh.hull < sh.hullMax * 0.75 || (sh.hull < sh.hullMax && !gunsUp(sh)) || caught;
     };
     // What she'd yield to with her power back. Dead or dark only from an ion drain, she decides each new ion hit whether
     // to yield or ride it out (the user's, 9 December 2026): the drain passes in a round or so.

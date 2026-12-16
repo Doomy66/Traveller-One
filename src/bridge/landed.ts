@@ -1,8 +1,9 @@
+import { easeBetween } from "../shared/easing";
 import * as B from "@babylonjs/core";
 import type { WorldLook } from "./world";
-import type { PortGround } from "./portground";
+import type { PortGround } from "../ui/portground";
 import { mergeFixed } from "./merge";
-import { ShipModels, modelFor, type ShipBody } from "./shipmodels";
+import { ShipModels, modelFor, type ShipBody } from "../ui/shipmodels";
 import { farSqueeze, SQUEEZE_BAND, SQUEEZE_FAR } from "./farsqueeze";
 
 /**
@@ -69,7 +70,6 @@ export const seaAlbedoOf = (g: PortGround): [number, number, number] =>
 
 type Rng = () => number;
 const rngFor = (seed: number): Rng => { let s = seed >>> 0 || 1; return () => ((s = Math.imul(s ^ (s >>> 15), 2246822519) ^ (s + 0x6d2b79f5)) >>> 0) / 4294967296; };
-const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 /** A small rock for a belt's port: rings like PlanetHex's ground, cratered, with a close horizon. */
 function planetoidGround(seed: number, tint: B.Color3): PortGround {
@@ -83,7 +83,7 @@ function planetoidGround(seed: number, tint: B.Color3): PortGround {
   const heightM = new Float32Array(count), colour = new Uint8Array(count * 3);
   const at = (km: number, b: number) => {
     let h = 0;
-    for (const w of waves) h += Math.sin(b * w.k + w.p + km * w.f) * w.a * smooth(0.2, 1.2, km);
+    for (const w of waves) h += Math.sin(b * w.k + w.p + km * w.f) * w.a * easeBetween(0.2, 1.2, km);
     const x = km * Math.sin(b), z = km * Math.cos(b);
     for (const c of craters) {
       const cx = c.d * Math.sin(c.b), cz = c.d * Math.cos(c.b), dd = Math.hypot(x - cx, z - cz) / c.rad;
@@ -94,7 +94,7 @@ function planetoidGround(seed: number, tint: B.Color3): PortGround {
   for (let k = 0; k <= rings; k++) {
     for (let s = 0; s < (k ? segments : 1); s++) {
       const i = k ? 1 + (k - 1) * segments + s : 0, b = (s / segments) * Math.PI * 2;
-      heightM[i] = k ? at(radiiKm[k]!, b) * smooth(0.15, 0.6, radiiKm[k]!) : 0;
+      heightM[i] = k ? at(radiiKm[k]!, b) * easeBetween(0.15, 0.6, radiiKm[k]!) : 0;
       const shade = 0.75 + (heightM[i]! / 300) + (r() - 0.5) * 0.08;
       colour.set([tint.r, tint.g, tint.b].map((c) => Math.max(0, Math.min(255, Math.round(c * 255 * shade)))), i * 3);
     }
@@ -121,7 +121,7 @@ function groundAt(g: PortGround, xM: number, zM: number): number {
 function drawnY(g: PortGround, xM: number, zM: number): number {
   const d = Math.hypot(xM - PAD[0], zM - PAD[1]);
   const curve = (d * d) / (2 * g.radiusKm * 1000);
-  return GROUND_Y + groundAt(g, xM - PAD[0], zM - PAD[1]) * smooth(...levelOf(g), d) - curve;
+  return GROUND_Y + groundAt(g, xM - PAD[0], zM - PAD[1]) * easeBetween(...levelOf(g), d) - curve;
 }
 
 /**
@@ -139,7 +139,7 @@ function clearanceOf(g: PortGround): (z: number) => number {
     let top = -Infinity;
     for (const dx of [-90, -45, 0, 45, 90]) for (const dz of [-120, -60, 0, 60, 120]) top = Math.max(top, drawnY(g, EYE.x + dx, z + dz));
     const rise = top - GROUND_Y;
-    need[i] = Math.max(0, rise + CLEAR_M * smooth(5, 40, rise) - sit);
+    need[i] = Math.max(0, rise + CLEAR_M * easeBetween(5, 40, rise) - sit);
   }
   // The ramps: forwards, then backwards, each point at least what a neighbour needs less the slope between them.
   const drop = CLEAR_STEP * CLEAR_SLOPE;
@@ -166,7 +166,7 @@ function underOf(g: PortGround): (z: number) => number {
     let top = -Infinity;
     for (const dx of [-15, -7.5, 0, 7.5, 15]) for (let dz = -10; dz <= 60; dz += 2.5) top = Math.max(top, drawnY(g, EYE.x + dx, z + dz));
     const rise = top - GROUND_Y;
-    return rise <= 0 ? 0 : rise + HOVER_MARGIN * smooth(0, 3, rise);
+    return rise <= 0 ? 0 : rise + HOVER_MARGIN * easeBetween(0, 3, rise);
   };
 }
 /** How a wild site is come down to and lifted off from (hoverOf). */
@@ -230,10 +230,10 @@ function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.
       const rnd = rngFor(91);
       const rock = [0.42, 0.4, 0.37], paved = [0.36, 0.36, 0.38];
       for (let v = 0; v < col.length / 4; v++) {
-        const up = normals[v * 3 + 1]!, steep = smooth(0.93, 0.75, up);
-        const high = smooth(40, 600, g.heightM[v]!), speck = 0.9 + rnd() * 0.2;
+        const up = normals[v * 3 + 1]!, steep = easeBetween(0.93, 0.75, up);
+        const high = easeBetween(40, 600, g.heightM[v]!), speck = 0.9 + rnd() * 0.2;
         const [vx, vz] = v === 0 ? [PAD[0], PAD[1]] : toXZ(Math.floor((v - 1) / segments) + 1, (v - 1) % segments);
-        const urban = town ? smooth(town.radius * 1.1, town.radius * 0.8, Math.hypot(vx - town.x, vz - town.z)) * 0.85 : 0;
+        const urban = town ? easeBetween(town.radius * 1.1, town.radius * 0.8, Math.hypot(vx - town.x, vz - town.z)) * 0.85 : 0;
         for (let c = 0; c < 3; c++) {
           let x = col[v * 4 + c]!;
           x = x * (1 - steep) + rock[c]! * steep;
@@ -251,7 +251,7 @@ function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.
   };
   const ground = build("landedGroundMesh", (i, x, z) => {
     const d = Math.hypot(x - PAD[0], z - PAD[1]);
-    return GROUND_Y + g.heightM[i]! * smooth(...levelOf(g), d) - (d * d) / (2 * g.radiusKm * 1000);
+    return GROUND_Y + g.heightM[i]! * easeBetween(...levelOf(g), d) - (d * d) / (2 * g.radiusKm * 1000);
   }, true);
   ground.material = mat;
   ground.receiveShadows = true;
@@ -267,7 +267,6 @@ function groundMeshes(scene: B.Scene, g: PortGround, mat: B.Material, seaMat: B.
   return out;
 }
 
-/** The port and the town, by the port's class and the population digit, stood on the ground. */
 /** Where the town stands, if there is one: a couple of km off, on the first of a few bearings tried that is dry there. */
 interface Town { x: number; z: number; radius: number }
 function townSite(g: PortGround, cls: string, pop: number, seed: number, km?: number): Town | null {
@@ -288,6 +287,7 @@ function townSite(g: PortGround, cls: string, pop: number, seed: number, km?: nu
 /** A ship parked on a pad: where it stands (the pad's top), how long, which way, and a seed for which hull. */
 interface Parked { x: number; y: number; z: number; len: number; ry: number; seed: number }
 
+/** The port and the town, by the port's class and the population digit, stood on the ground. */
 function portMeshes(scene: B.Scene, g: PortGround, cls: string, pop: number, tl: number, seed: number, mats: Record<string, B.Material>, town: Town | null, parkedOut: Parked[]): B.Mesh[] {
   const r = rngFor(seed);
   const parts: Record<string, B.Mesh[]> = {};
@@ -738,7 +738,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   };
   const groundMat = pbr("landedGround", [1, 1, 1], 0, 0.95);
   groundMat.environmentIntensity = 0.15;
-  // A fine mottle under the vertex colours, so the ground near the ship isn't a smooth sheet.
+  // A fine mottle under the vertex colours, so the ground near the ship isn't a easeBetween sheet.
   groundMat.albedoTexture = mottleTexture(scene);
   const seaMat = pbr("landedSeaMat", [0.05, 0.12, 0.2], 0, 0.08);
   seaMat.environmentIntensity = 0.6;
@@ -841,7 +841,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   const paint = (look: WorldLook, alt: number) => {
     const a = look.atmosphere;
     const { zen, hor, alphaDay, diffuse, intensity } = groundSkyOf(a);
-    const day = smooth(-0.1, 0.14, alt), twilight = Math.max(0, 1 - Math.abs(alt) / 0.14);
+    const day = easeBetween(-0.1, 0.14, alt), twilight = Math.max(0, 1 - Math.abs(alt) / 0.14);
     const zenNow = mix([4, 6, 14], zen, day), horNow = mix(mix([8, 12, 24], hor, day), [250, 160, 100], twilight * 0.35);
     const alpha = alphaDay > 0 ? alphaDay * (0.06 + 0.94 * day) : 0;
     const ctx = skyTex.getContext() as unknown as CanvasRenderingContext2D;
@@ -962,7 +962,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       // Kept clear of the ground under and about her (clearanceOf), all the way down to the last few hundred metres,
       // where the ground is the pad's own and level. Coming down, the nose stays on the pad as she rides higher.
       if (clearAt && (alt > 0 || ahead !== 0)) {
-        const lift = clearAt(EYE.z - ahead) * smooth(0, 400, Math.abs(ahead));
+        const lift = clearAt(EYE.z - ahead) * easeBetween(0, 400, Math.abs(ahead));
         if (lift > alt) {
           if (ahead > 0) pitch += Math.atan2(lift, ahead + 150) - Math.atan2(alt, ahead + 150);
           alt = lift;
@@ -985,7 +985,7 @@ export function buildLanded(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       // The parked ships, too small to see from far off (and their materials are the hulls' own, not squeezed).
       const far = Math.hypot(alt, ahead) > PARKED_SEEN_M;
       for (const b of parked) if (b.root.isEnabled() === far) b.root.setEnabled(!far);
-      const hi = smooth(SCALE_ALT_M, 30_000, alt);
+      const hi = easeBetween(SCALE_ALT_M, 30_000, alt);
       if (h !== haze || c !== clear || hi !== high) { haze = h; clear = c; high = hi; if (shownLook && shownLook.atmosphere > 1) applyHaze(); }
       // The sky fades out as she climbs, to black and the stars (space.ts shows them).
       dome.visibility = 1 - c;

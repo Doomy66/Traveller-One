@@ -1,3 +1,4 @@
+import { ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
 import { rockMesh } from "./belt";
 import { flareTexture } from "./blasts";
@@ -39,8 +40,6 @@ const OUT = 11, WORK = 5, BACK = 12, IN = 3, ROUND = OUT + WORK + BACK + IN;
 /** The drill's bursts: on, then off, seconds. */
 const BURST = 4.5, PAUSE = 1.6;
 const DRILL_BEAM = new B.Color3(0.55, 0.8, 1);
-
-const smooth = (x: number) => x * x * (3 - 2 * x);
 
 export function buildMining(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): Mining {
   const flare = flareTexture(scene);
@@ -212,7 +211,7 @@ export function buildMining(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       d.node.setEnabled(!inHold);
       if (inHold) continue;
       if (c < OUT) {
-        const u = smooth(c / OUT);
+        const u = ease(c / OUT);
         along(d.target, d.sway, u, at);
         along(d.target, d.sway, Math.min(1, u + 0.02), ahead);
         d.lump.setEnabled(false);
@@ -223,7 +222,7 @@ export function buildMining(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
         ahead.copyFrom(ROCK);
         d.lump.setEnabled(k > WORK * 0.6);
       } else {
-        const u = 1 - smooth((c - OUT - WORK) / BACK);
+        const u = 1 - ease((c - OUT - WORK) / BACK);
         along(d.target, d.sway.scale(-0.6), u, at);
         along(d.target, d.sway.scale(-0.6), Math.max(0, u - 0.02), ahead);
         d.lump.setEnabled(true);

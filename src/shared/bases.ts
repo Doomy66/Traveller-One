@@ -16,12 +16,11 @@ import type { World } from "./universe";
 import type { CrewMember } from "./crew";
 import type { GameState } from "./game";
 import type { Location } from "./travel";
-import { authorityOf, lawNow } from "./law";
-import { contractWith } from "./missions";
-import { marqueNow } from "./marque";
+import { PORT_FORCE_DM, d6 } from "./law";
 import { bodiesOf, type Body } from "./bodies";
 import { starportOf } from "./starport";
 import type { StarSystem, SystemNames } from "@planethex/gen/system";
+import { rng } from "./seeded";
 
 export type BaseKind = "naval" | "scout";
 export const BASE_KINDS: readonly BaseKind[] = ["naval", "scout"];
@@ -75,31 +74,11 @@ export const atStarport = (l: Location): boolean =>
   (l.mode === "docked" && !atBaseStation(l)) || (l.mode === "landed" && !l.site);
 
 /** Which service a crew member's careers put them in, by Char-Gen's career ids ("navy (line) 3 terms; ..."). */
-const served = (c: CrewMember, careers: readonly string[]) =>
+export const served = (c: CrewMember, careers: readonly string[]) =>
   (c.careers ?? "").split(";").some((s) => careers.includes(s.trim().split(/[\s(]/)[0]!.toLowerCase()));
 
 /** Careers that open each kind of base: the navy's own (and its marines), the scouts. */
-const SERVICE: Record<BaseKind, string[]> = { naval: ["navy", "marine"], scout: ["scout"] };
-
-/**
- * Whether the ship may dock at a world's base, and on whose word (house rule, the user's): someone aboard who served
- * in that service (any navy's: the crew's records don't say whose), or a letter of marque from the world's power.
- */
-export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonly CrewMember[]): { ok: true; by: string } | { ok: false; why: string } {
-  // A Navy job let down no longer closes a base to us: it counts against us on Naval Intelligence's table instead
-  // (patrons.ts navalStanding; the user's, 16 December 2026).
-  const auth = authorityOf(w), contract = contractWith(g, auth.id);
-  // Clean to start with (house rule, the user's, 4 December 2026): a Warning or an extradition request with this
-  // power keeps the ship out of its bases, unless she holds its contract.
-  const law = lawNow(g, auth);
-  if ((law.warning || law.wanted) && !contract) return { ok: false, why: `Closed to us: ${auth.name} has ${law.warning ? "a Warning" : "an extradition request"} out on the ship` };
-  if (contract) return { ok: true, by: `our contract with ${contract.who} (${contract.title})` };
-  const vet = crew.find((c) => served(c, SERVICE[kind]));
-  if (vet) return { ok: true, by: `${vet.name}, ex-${kind === "naval" ? (served(vet, ["marine"]) && !served(vet, ["navy"]) ? "Marines" : "Navy") : "Scouts"}` };
-  const m = marqueNow(g);
-  if (m && m.issuer === authorityOf(w).id) return { ok: true, by: `our letter of marque from ${m.name}` };
-  return { ok: false, why: `Restricted: only for those who served in the ${kind === "naval" ? "Navy or the Marines" : "Scouts"}, or a ship holding ${authorityOf(w).name}'s letter of marque` };
-}
+export const SERVICE: Record<BaseKind, string[]> = { naval: ["navy", "marine"], scout: ["scout"] };
 
 /** Everything in a world's system the ship can go to: its bodies, the highport if it has one, and its bases' stations. */
 export function bodiesFor(system: StarSystem, names: SystemNames, w: World): Body[] {
@@ -158,4 +137,22 @@ export function baseWorkDM(g: GameState, crew: readonly CrewMember[]): { dm: num
   if (at === "scout") return { dm: 2, why: "a scout base, where the news comes in" };
   if (at === "naval" && crew.some((c) => served(c, SERVICE.naval))) return { dm: 2, why: "old shipmates at the naval base" };
   return { dm: 0, why: "" };
+}
+
+/**
+ * A starport's law enforcement (p141, the Port Enforcement table): 2D + the class's DM (A +6, B +3, C 0, D -3, E -6),
+ * seeded by the world. `force`: a security force at all (3+). Without one (lawless) nobody checks, searches or
+ * arrests a ship at the port (house rule, from the table's "no formal law enforcement"). `searchDM` on a search for
+ * contraband (house rule, as the search roll is: contraband.ts): minimal -2, small -1, average 0, well-equipped +1,
+ * paramilitary +2, military +3, a private army +4.
+ */
+export function portSecurityOf(w: World): { roll: number; name: string; force: boolean; searchDM: number } {
+  const dm = PORT_FORCE_DM[w.uwp.charAt(0).toUpperCase()];
+  if (dm === undefined) return { roll: 0, name: "no starport", force: false, searchDM: 0 };
+  // A naval or military base in the system +4, a naval depot +8 (p141, bases.ts).
+  const r = rng(w.seed, "port enforcement"), roll = d6(r) + d6(r) + dm + baseSecurityDM(w);
+  const [name, searchDM]: [string, number] = roll <= 0 ? ["lawless and violent", 0] : roll <= 2 ? ["lawless but harmonious", 0] : roll <= 4 ? ["a minimal security force", -2]
+    : roll <= 6 ? ["a small security force", -1] : roll <= 8 ? ["an average security force", 0] : roll <= 10 ? ["a well-equipped security force", 1]
+    : roll <= 12 ? ["a paramilitary security service", 2] : roll <= 14 ? ["a military security service", 3] : ["a private army", 4];
+  return { roll, name, force: roll >= 3, searchDM };
 }

@@ -3,6 +3,7 @@
  * localStorage, so both windows see a change at once (the storage event).
  */
 import type { BridgeChoice } from "./bridges";
+import { SETTINGS_KEY } from "./keys";
 
 /** The jump-space styles, as the bridge draws them (jumpspace.ts). */
 export const JUMP_STYLES = ["Vortex", "Ink", "Membrane"] as const;
@@ -48,7 +49,6 @@ export interface Settings {
   fastMode: boolean;
 }
 
-export const SETTINGS_KEY = "traveller1.settings";
 const KEY = SETTINGS_KEY;
 /**
  * A new player's settings (the user's, 28 November 2026, for the first release): the bills paid as they fall due,
@@ -73,7 +73,7 @@ export function writeSettings(s: Settings): void {
   }
 }
 
-/** How long anything takes in Fast mode, real ms: the trip watcher's tick (game.ts watchTrips), so it is over at the next. */
+/** How long anything takes in Fast mode, real ms: the trip watcher's tick (arrive.ts watchTrips), so it is over at the next. */
 export const FAST_MS = 200;
 /** A fast-forward's real ms: as given, or FAST_MS in Fast mode (the user's, 14 December 2026: "no waiting at all"). */
 export const paceMs = (ms: number): number => (readSettings().fastMode ? Math.min(ms, FAST_MS) : ms);

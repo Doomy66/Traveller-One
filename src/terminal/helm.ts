@@ -3,10 +3,7 @@
  */
 import { samePlace, changeCourse, tripHours, type Location } from "../shared/travel";
 import { S } from "./session";
-import { hereOf } from "../shared/whereabouts";
-import { systemOfWorld } from "../shared/universe";
-import { bodiesFor } from "../shared/bases";
-import { esc } from "./html";
+import { esc } from "../shared/text";
 import { travelLabel } from "@planethex/gen/travel";
 import { courseBlock, courseTo } from "../shared/course";
 import type { Body } from "../shared/bodies";
@@ -14,7 +11,8 @@ import type { Site, BeltScan } from "../shared/prospect";
 import { sitePlace } from "./prospectview";
 import { showMessage } from "./shell";
 import { frameCourse } from "./systemview";
-import { writeGame } from "../shared/game";
+import { writeGame } from "../shared/store";
+import { systemAtStart } from "../shared/whereabouts";
 
 /**
  * A Travel to button on Sensors' Belt tab, as Piloting's would be (out in space there is no port, base or law to mind):
@@ -22,8 +20,7 @@ import { writeGame } from "../shared/game";
  * the button's attribute, read back by its handler.
  */
 export function courseButton(to: Location, label: string, data: string): string {
-  const u = S.universe!, g = S.game!, here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
-  const bodies = bodiesFor(system, names, here), trip = g.ship.trip;
+  const u = S.universe!, g = S.game!, { here, system, bodies } = systemAtStart(g, u), trip = g.ship.trip;
   // Greyed with the reason in its tooltip only (data-quiet): repeated under every row of the site table it was clutter
   // (the user's, 10 December 2026).
   const off = (why: string) => `<button type="button" class="small" disabled data-quiet title="${esc(why)}">${label}</button>`;

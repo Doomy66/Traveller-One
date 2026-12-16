@@ -9,7 +9,6 @@
  * a uniform colour by department. Seeded by the person, so it never changes.
  */
 import type { StationId } from "./stations";
-import { CREW_KEY } from "./payroll";
 import { checkStatsFor, outCold, type Stat } from "./skills";
 import { stepped, hashOf } from "./seeded";
 
@@ -206,9 +205,9 @@ export const STATION_POSTS: Readonly<Record<StationId, readonly string[]>> = {
   piloting: ["pilot", "captain-pilot", "pilot-astrogator", "small-craft-pilot"],
   astrogation: ["astrogator", "pilot-astrogator", "astrogator-engineer"],
   engineering: ["engineer", "astrogator-engineer", "maintenance"],
-  gunnery: ["sensor-operator", "gunner", "marine"],
+  sensors: ["sensor-operator", "gunner", "marine"],
   comms: ["steward", "administrator", "officer", "captain"],
-  office: ["captain", "administrator", "officer", "medic", "steward", "scientist", "maintenance"],
+  admin: ["captain", "administrator", "officer", "medic", "steward", "scientist", "maintenance"],
 };
 
 /** Every role someone holds: their main one first, then the others; none if they hold none. */
@@ -218,16 +217,16 @@ export function rolesOf(p: { post: string; posts?: readonly string[] }): string[
 }
 
 /** The order chairs are filled in, so the flight posts get their own people first. */
-export const FILL_ORDER: StationId[] = ["piloting", "astrogation", "engineering", "gunnery", "comms", "office"];
+export const FILL_ORDER: StationId[] = ["piloting", "astrogation", "engineering", "sensors", "comms", "admin"];
 
 /** The roll each console's work takes: its skill and the characteristic DMs that go with it (the best of them counts). */
 const STATION_ROLL: Readonly<Record<StationId, { skill: string; spec?: string; stats: readonly Stat[] }>> = {
   piloting: { skill: "Pilot", spec: "spacecraft", stats: ["DEX"] },
   astrogation: { skill: "Astrogation", stats: ["EDU"] },
   engineering: { skill: "Engineer", spec: "j-drive", stats: ["EDU"] },
-  gunnery: { skill: "Electronics", spec: "sensors", stats: ["INT"] },
+  sensors: { skill: "Electronics", spec: "sensors", stats: ["INT"] },
   comms: { skill: "Broker", stats: ["EDU", "SOC"] },
-  office: { skill: "Admin", stats: ["EDU"] },
+  admin: { skill: "Admin", stats: ["EDU"] },
 };
 
 /** How well someone does a console's work: skill (-3 untrained) plus the characteristic DM. */
@@ -248,18 +247,18 @@ const BROKER_HAND = "*broker";
  * chair goes to someone who can work the sensors before a gunner or a marine, who have the turrets.
  */
 const seatOrder = (st: StationId): readonly string[] =>
-  st === "gunnery" ? ["sensor-operator", SENSORS_HAND, ...STATION_POSTS.gunnery.filter((x) => x !== "sensor-operator")]
+  st === "sensors" ? ["sensor-operator", SENSORS_HAND, ...STATION_POSTS.sensors.filter((x) => x !== "sensor-operator")]
   : st === "comms" ? [...STATION_POSTS.comms, BROKER_HAND]
   : STATION_POSTS[st];
 
-/** Trained in Electronics (sensors), and holding no role whose own console they would leave empty (a gunner's is this one). */
 /**
  * With nobody aboard in a Broker post (the user's, 1 December 2026): trained in Broker, holding no post of the Admin
  * console's (which comes after it), and no gunner or marine. Anyone free by then has no flight console to leave: those
  * are filled first.
  */
-const brokerHand = (m: Person) => !!m.skills?.Broker && !rolesOf(m).some((r) => r === "gunner" || r === "marine" || STATION_POSTS.office.includes(r));
-const sensorsHand = (m: Person) => !!m.skills?.Electronics && [null, "gunnery"].includes(roleStation(m)) && !rolesOf(m).some((r) => r === "gunner" || r === "marine");
+const brokerHand = (m: Person) => !!m.skills?.Broker && !rolesOf(m).some((r) => r === "gunner" || r === "marine" || STATION_POSTS.admin.includes(r));
+/** Trained in Electronics (sensors), and holding no role whose own console they would leave empty (a gunner's is this one). */
+const sensorsHand = (m: Person) => !!m.skills?.Electronics && [null, "sensors"].includes(roleStation(m)) && !rolesOf(m).some((r) => r === "gunner" || r === "marine");
 
 /**
  * Which crew member (by index) sits at each console, if anyone. Anyone put at a
@@ -302,17 +301,4 @@ export function roleStation(p: Person): StationId | null {
     if (st) return st;
   }
   return null;
-}
-
-/** The crew as stored for this game (crew.ts writes them), or none. */
-/** The crew stored for this game who are alive (crew.ts dead): those who need life support. */
-export const livingCrew = (seed: number): Person[] => storedCrew(seed).filter((m) => !(m as { dead?: string }).dead);
-
-export function storedCrew(seed: number): Person[] {
-  try {
-    const held = JSON.parse(localStorage.getItem(CREW_KEY) ?? "null") as { seed: number; crew: Person[] } | null;
-    return held && held.seed === seed ? held.crew : [];
-  } catch {
-    return [];
-  }
 }

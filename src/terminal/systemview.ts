@@ -12,14 +12,14 @@
  * Wheel: zoom about the pointer. Drag: pan. Right-drag (or Shift-drag):
  * rotate and tilt. Double-click a body: centre on it. Click: select.
  */
-import type { StarSystem } from "@planethex/gen/system";
-import { AU_KM, kmLabel } from "@planethex/gen/jump";
-import { starShadowAu } from "@planethex/gen/system";
+import { kmText } from "../shared/distance";
+import { type StarSystem, starShadowAu } from "@planethex/gen/system";
+import { AU_KM } from "@planethex/gen/jump";
 import { diameterKm } from "@planethex/gen/star";
 import { centreOf, isStation, portOf, type Body, type BodyKind } from "../shared/bodies";
+import { PORT_INK } from "./inks";
+import { zoomSlider } from "./html";
 
-/** A starport's class letter colour, as on the star map: A and B (shipyards, refined fuel) stand out. */
-const PORT_INK: Record<string, string> = { A: "#7dffb0", B: "#5fd4ff", C: "#cfe8ff", D: "#9fb3c8", E: "#7f8fa3", F: "#9fb3c8", G: "#7f8fa3", H: "#7f8fa3" };
 /** A body scanned closely enough to count: its dashed ring on the map (not the cyan of a class B port). */
 const SCANNED_INK = "#c9a6ff";
 
@@ -137,11 +137,7 @@ export function mountSystemView(
   // The zoom slider, over the map's top right corner: from half the whole system to as close as the wheel goes, evenly
   // in log space, about the middle of the view; it follows the wheel, a double-click and the keys. The times shown are
   // against the whole system in view.
-  const zoomBox = document.createElement("label");
-  zoomBox.className = "map-zoom-ctl";
-  zoomBox.innerHTML = `Zoom <input type="range" min="0" max="1000" step="1" aria-label="Zoom"> <output></output>`;
-  host.append(zoomBox);
-  const zoomIn = zoomBox.querySelector("input")!, zoomOut = zoomBox.querySelector("output")!;
+  const { box: zoomBox, slider: zoomIn, times: zoomOut } = zoomSlider(host);
   const zoomRange = () => { const lo = Math.log(fitScale() / 2), hi = Math.log(MAX_SCALE); return { lo, hi: Math.max(hi, lo + 1) }; };
   let sliding = false;
   zoomIn.addEventListener("pointerdown", () => { sliding = true; });
@@ -172,7 +168,6 @@ export function mountSystemView(
     const c = Math.cos(-view.angle), s = Math.sin(-view.angle);
     return [view.cx + rx * c - ry * s, view.cy + rx * s + ry * c];
   };
-  /** A circle on the plane, as the ellipse it is on screen. */
   /**
    * A ring round (x, y), as the path to fill or stroke. One many times the screen's size (zoomed in close: a planet's
    * orbit, a jump shadow) is not drawn whole: the canvas works its whole length out, and at a few million pixels across
@@ -253,7 +248,7 @@ export function mountSystemView(
     const km = (120 / view.scale) * AU_KM;
     const steps = [1e3, 2e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7, 5e7, 1e8, 2e8, 5e8, 1e9, 2e9, 5e9];
     const pick = steps.reduce((a, b) => (Math.abs(b - km) < Math.abs(a - km) ? b : a));
-    return { px: (pick / AU_KM) * view.scale, text: kmLabel(pick) };
+    return { px: (pick / AU_KM) * view.scale, text: kmText(pick) };
   };
 
   let last = performance.now();
@@ -708,9 +703,10 @@ export function mountSystemView(
     if (b.kind === "belt" && !b.main) return 8_000_000;
     return Math.max(b.shadowKm * 2.4, b.kind === "moon" || isStation(b) ? 20000 : 50000);
   };
+  const nearestBody = () => bodies.reduce((a, b) => (Math.hypot(b.x - ship.x, b.y - ship.y) < Math.hypot(a.x - ship.x, a.y - ship.y) ? b : a), main ?? bodies[0]!);
   const focusShip = () => {
     // The body the ship is at (the nearest), framed to show its shadow and the ship.
-    const near = bodies.reduce((a, b) => (Math.hypot(b.x - ship.x, b.y - ship.y) < Math.hypot(a.x - ship.x, a.y - ship.y) ? b : a), main ?? bodies[0]!);
+    const near = nearestBody();
     const at = centreOf(near);
     const off = Math.hypot(ship.x - at.x, ship.y - at.y) * AU_KM;
     focus(at.x, at.y, Math.max(reach(at), off * 2.6));
@@ -718,7 +714,7 @@ export function mountSystemView(
 
   /** Centre on the ship herself; zoomed (`zoom`) to the body she is at when she is near one, else at the zoom it was. */
   const centreShip = (zoom: boolean) => {
-    const near = bodies.reduce((a, b) => (Math.hypot(b.x - ship.x, b.y - ship.y) < Math.hypot(a.x - ship.x, a.y - ship.y) ? b : a), main ?? bodies[0]!);
+    const near = nearestBody();
     const at = centreOf(near), room = reach(at);
     const off = Math.hypot(ship.x - at.x, ship.y - at.y) * AU_KM;
     goal.cx = ship.x; goal.cy = ship.y;

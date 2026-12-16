@@ -51,9 +51,8 @@ export interface Foe {
   skill: number;
   better: number;
   temper: Temper;
-  /** What they take if they win. */
   /**
-   * `credits`: above 0, they take the cash aboard, all of it (combat/game.ts cashAboard: Cr10,000 and Cr1,000 a head; the
+   * What they take if they win. `credits`: above 0, they take the cash aboard, all of it (combat/game.ts cashAboard: Cr10,000 and Cr1,000 a head; the
    * user's, 9 December 2026). The figure itself no longer counts: it was the most of the account they took.
    */
   take: { cargo: boolean; credits: number; spares?: boolean; fuel?: number; search?: boolean; arrest?: boolean };

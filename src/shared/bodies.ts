@@ -11,9 +11,8 @@
  * out, the scout base at 11 radii and the naval base at 18, in restricted
  * space well clear of the port (house rule, Companion p139).
  */
-import type { StarSystem, SystemNames, Orbit, Moon } from "@planethex/gen/system";
+import { type StarSystem, type SystemNames, type Orbit, type Moon, positionAu, ordinalOf, worldName, beltName, worldIn, worldSettings, moonKey } from "@planethex/gen/system";
 import { AU_KM, jumpShadowKm } from "@planethex/gen/jump";
-import { positionAu, ordinalOf, worldName, beltName, worldIn, worldSettings, moonKey } from "@planethex/gen/system";
 import { planetDetail } from "@planethex/gen/detail";
 import { unitOf } from "./seeded";
 

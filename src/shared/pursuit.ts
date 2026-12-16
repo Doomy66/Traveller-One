@@ -2,28 +2,29 @@
  * The chase as it is flown (chase.ts has its sums): a ship or a find targeted, intercepted and closed in on, and what
  * that comes to as time passes (chaseStep). Each takes the game and gives the game back, or says why it can't be done.
  */
-import type { Path, Trip } from "./travel";
-import { pathTrip, pathState, escortState, tripPosition, progress, shipPlace, nearestBody, positionOf, LOCAL_KM } from "./travel";
-import { spot, stopHere, nowSystem, hereOf, ourState, contactNow } from "./whereabouts";
-import type { Target, Chase } from "./chase";
-import type { Vec } from "./track";
-import { closeHours, CLOSE_KM, undockedTarget, trackOf, intercept, nervousHail } from "./chase";
-import { trackEnd, trackState } from "./track";
+import { kmText } from "./distance";
+import { type Path, type Trip, pathTrip, pathState, escortState, nearestBody, positionOf, LOCAL_KM, shipAt } from "./travel";
+import { spot, stopHere, systemNow, hereOf, ourState, contactNow } from "./whereabouts";
+import { type Target, type Chase, closeHours, CLOSE_KM, undockedTarget, trackOf, intercept, nervousHail } from "./chase";
+import { type Vec, trackEnd, trackState } from "./track";
 import { gameNow } from "./clock";
-import type { GameState } from "./game";
+import { type GameState } from "./game";
 import type { Universe } from "./universe";
-import { logged, setOff, now, newCourse, holdsShip, busyText } from "./game";
 import { BESIDE_KM, TOO_FAR, rivalOf, rescuePlea, rivalWords, nobodyAboard } from "./missionplay";
-import type { Contact } from "./traffic";
+import { type Contact, identified, isGone, jumpedOut, contactsIn, contactPosition, kmBetween } from "./traffic";
 import type { PendingEvent } from "./encounters";
 import { AU_KM } from "@planethex/gen/jump";
 import type { CrewMember } from "./crew";
-import { identified, isGone, contactsIn, contactPosition, kmBetween } from "./traffic";
 import type { StarSystem } from "@planethex/gen/system";
 import type { Body } from "./bodies";
 import type { Patron } from "./patrons";
 import { travelLabel } from "@planethex/gen/travel";
 import { times31 } from "./seeded";
+import { dayOf } from "./calendar";
+import { holdsShip, busyText } from "./tasks";
+import { now } from "./gameclock";
+import { logged } from "./shiplog";
+import { setOff, newCourse } from "./arrive";
 
 /** A part of the intercept, as a trip: from `t0` hours into it, `hours` long. */
 function interceptPart(path: Path, t0: number, hours: number): Trip {
@@ -44,7 +45,7 @@ function escortTrip(tg: Target, h0: number, off: Vec, to?: Vec): Trip {
 export function stopBeside(g: GameState, u: Universe): GameState {
   if (!g.ship.trip?.escort || !g.ship.chase || !g.ship.target?.id.endsWith("|w")) return g;
   const km = Math.hypot(...g.ship.chase.off), s = stopHere(g, u), { chase: _c, target: tg, ...ship } = s.ship;
-  return { ...s, ship: { ...ship, log: logged(s, `Stopped beside the ${tg!.name}, ${km <= CLOSE_KM * 1.5 ? "a kilometre" : `${Math.round(km).toLocaleString()} km`} off.`) } };
+  return { ...s, ship: { ...ship, log: logged(s, `Stopped beside the ${tg!.name}, ${km <= CLOSE_KM * 1.5 ? "a kilometre" : `${kmText(km)}`} off.`) } };
 }
 
 /**
@@ -60,7 +61,7 @@ export function besideFind(g: GameState, id: string, km: number): string | null 
     return g.ship.trip.escort && (st === "alongside" || st === "closing" || st === "close" || st === "hailed") ? null : "Not beside her yet: the intercept is under way";
   }
   if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "Out in space, alongside her";
-  return km > BESIDE_KM ? `${TOO_FAR}, ${Math.round(km).toLocaleString()} km: within ${BESIDE_KM.toLocaleString()} km, or intercept her` : null;
+  return km > BESIDE_KM ? `${TOO_FAR}, ${kmText(km)}: within ${kmText(BESIDE_KM)}, or intercept her` : null;
 }
 
 /** Keeping station on a find: stopped where we are, beside her, before the work (as stopBeside for a lost ship). */
@@ -85,8 +86,8 @@ export function placeFinds(g0: GameState, u: Universe): GameState | null {
   // playtest, 14 December 2026: "alongside" her, and 43M km off).
   const aiming = open.some((d) => d.aim) && !!g0.ship.trip;
   const g = aiming ? stopHere(g0, u) : g0;
-  const { system, bodies } = nowSystem(g, u), t = g.ship.trip;
-  const at = t ? tripPosition(t, progress(t), system, bodies) : shipPlace(g.ship.loc, system, bodies);
+  const { system, bodies } = systemNow(g, u), t = g.ship.trip;
+  const at = shipAt(g, system, bodies);
   // Stopped in space: kept from the same body as the ship, so the two stay together as the bodies orbit.
   const own = !t && g.ship.loc.mode === "space" ? bodies.find((b) => b.key === g.ship.loc.body) : undefined;
   const near = own ?? nearestBody(at.x, at.y, bodies).body;
@@ -100,7 +101,7 @@ export function placeFinds(g0: GameState, u: Universe): GameState | null {
   // One the fight left us beside (combat/game.ts): targeted where she lies, adrift (traffic.ts has her so on the sensors).
   const aimed = open.find((d) => d.aim), placed = aimed && derelicts.find((d) => d.id === aimed.id)?.place;
   const target: Target | undefined = aimed && placed ? { id: `d|${aimed.id}`, at: g.at, name: aimed.name, kind: aimed.kind, tons: aimed.tons, transponder: false,
-    mission: aimed.beaten?.prizeOffer || aimed.beaten?.pirate?.prize ? "struck to us" : "a wreck, adrift",
+    mission: aimed.beaten?.prizeOffer ? "struck to us" : "a wreck, adrift",
     track: { frame: placed.frame, legs: [{ t0: 0, t1: Infinity, p0: placed.p, v0: [0, 0], a: [0, 0] }], end: { kind: "stay", at: Infinity } } } : undefined;
   if (!target) return { ...g, ship: { ...g.ship, derelicts } };
   // Any chase of another ship ends here too (one we were after when these pirates came for us): left running, it sent
@@ -108,7 +109,7 @@ export function placeFinds(g0: GameState, u: Universe): GameState | null {
   const { chase: _c, ...ship } = g.ship;
   return { ...g, ship: { ...ship, derelicts, target, log: logged(g, (aimed!.near ?? 0) < 1 ? `Alongside the ${aimed!.name}, a few hundred metres off: targeted, to deal with at Sensors.`
     // Left at the range the fight ended at: not "alongside" (playtest, 14 December 2026: "Alongside ..., 120,000 km off").
-    : `Stopped with the ${aimed!.name} ${Math.round(aimed!.near!).toLocaleString()} km off, where the fight ended: targeted, to close on and deal with at Sensors.`) } };
+    : `Stopped with the ${aimed!.name} ${kmText(aimed!.near!)} off, where the fight ended: targeted, to close on and deal with at Sensors.`) } };
 }
 
 /**
@@ -127,8 +128,8 @@ export function chaseStep(g: GameState, crew: readonly CrewMember[], u: Universe
     const { target: _t, chase: _c, ...ship } = g.ship;
     return { ...g, ship };
   }
-  const { hr } = nowSystem(g, u);
-  const known = identified({ id: tg.id, transponder: tg.transponder } as Contact, g, crew);
+  const { hr } = systemNow(g, u);
+  const known = identified(tg, g, crew);
   const who = known ? `The ${tg.name}` : "The ship we were following", her = known ? `the ${tg.name}` : "the ship";
   // Her course is over: she has docked, landed or jumped out. Gone from the list, and the chase with her.
   if (hr > trackEnd(tg.track) || isGone(g, tg.id)) {
@@ -136,7 +137,9 @@ export function chaseStep(g: GameState, crew: readonly CrewMember[], u: Universe
     const text = isGone(g, tg.id) ? "" : end.kind === "jump" ? `${who} jumped out at the limit.` : end.kind === "dock" ? `${who} docked at ${end.where ?? "the highport"}.` : `${who} landed.`;
     const base = g.ship.trip?.escort ? stopHere(g, u) : g;
     const { target: _t, chase: _c, ...ship } = base.ship;
-    return { ...base, ship: { ...ship, ...(text ? { log: logged(base, text) } : {}) } };
+    // Jumped out, she is gone from the traffic too, though her stay there runs on (the second outlaw run: ships robbed after they had jumped).
+    const left = end.kind === "jump" && !isGone(g, tg.id) ? { gone: [jumpedOut(tg.id, dayOf(g.date)), ...(ship.gone ?? [])].slice(0, 40) } : {};
+    return { ...base, ship: { ...ship, ...left, ...(text ? { log: logged(base, text) } : {}) } };
   }
   // Docked when we targeted her: once she undocks, her new course is hers, and a chase follows her on it (pick 13c).
   if (tg.docked) {
@@ -148,11 +151,13 @@ export function chaseStep(g: GameState, crew: readonly CrewMember[], u: Universe
   // The part under way has ended: on to the next.
   if (ch.stage === "to-range" && ch.path && ch.hours !== undefined && ch.rangeAt !== undefined) {
     const trip = interceptPart(ch.path, ch.rangeAt, ch.hours - ch.rangeAt);
-    const km = Math.hypot(...((): Vec => { const her = trackState(tg.track, hr), us = pathState({ ...ch.path!, t0: 0 }, ch.hours!, ch.rangeAt!).p; return her ? [us[0] - her.p[0], us[1] - her.p[1]] : [0, 0]; })());
-    return setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "to-meet" }, log: logged(g, `${known ? who : "The ship we're chasing"} is within range, ${Math.round(km).toLocaleString()} km: closing to keep station beside her. Hail her at Sensors.`) } }, trip);
+    // Both where they were at the planned hour: a tick late with time running fast is most of a million km of hers (the
+    // second outlaw run: "within range, 857,121 km").
+    const km = Math.hypot(...((): Vec => { const her = trackState(tg.track, ch.start === undefined ? hr : ch.start + ch.rangeAt!), us = pathState({ ...ch.path!, t0: 0 }, ch.hours!, ch.rangeAt!).p; return her ? [us[0] - her.p[0], us[1] - her.p[1]] : [0, 0]; })());
+    return setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "to-meet" }, log: logged(g, `${known ? who : "The ship we're chasing"} is within range, ${kmText(km)}: closing to keep station beside her. Hail her at Sensors.`) } }, trip);
   }
   if (ch.stage === "to-meet") {
-    return setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "alongside" }, log: logged(g, `Alongside ${her}, keeping station ${Math.round(Math.hypot(...ch.off)).toLocaleString()} km off. Close in (Sensors or Piloting), or hail her at Sensors.`) } }, escortTrip(tg, hr, ch.off));
+    return setOff({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "alongside" }, log: logged(g, `Alongside ${her}, keeping station ${kmText(Math.hypot(...ch.off))} off. Close in (Sensors or Piloting), or hail her at Sensors.`) } }, escortTrip(tg, hr, ch.off));
   }
   if (ch.stage === "closing") {
     // Closed in: a kilometre off, or (she got nervous) part of the way, where she hails us.
@@ -174,12 +179,12 @@ function undockedFrom(g: GameState, crew: readonly CrewMember[], u: Universe, tg
   const slot = Math.floor(hr * 6);
   if (slot === dockedLook) return null;
   dockedLook = slot;
-  const { system, bodies } = nowSystem(g, u);
+  const { system, bodies } = systemNow(g, u);
   const { target: _t, ...free } = g.ship;
   const c = contactsIn(u, hereOf(u, g), bodies, { ...now(g), ship: free }).find((x) => x.id === tg.id);
   if (!c || (!("from" in c.place) && c.place.mode === "docked")) return null;
   const moved = undockedTarget(g, tg, c, trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h)));
-  const known = identified({ id: tg.id, transponder: tg.transponder } as Contact, g, crew);
+  const known = identified(tg, g, crew);
   const who = known ? `The ${tg.name}` : "The ship we're watching";
   if (!g.ship.chase) return { ...moved, ship: { ...moved.ship, log: logged(moved, `${who} undocks from the highport, ${c.mission}.`) } };
   const chased = chaseTarget(moved, u);
@@ -202,7 +207,7 @@ function targetShip(g: GameState, c: Contact, system: StarSystem, bodies: Body[]
 /** Set an intercept on the target: the first part to where she comes within range (or all of it, if she's within range already). */
 function chaseTarget(g: GameState, u: Universe): GameState | string {
   const tg = g.ship.target!;
-  const { system, bodies, hr } = nowSystem(g, u);
+  const { system, bodies, hr } = systemNow(g, u);
   const us = ourState(g, system, bodies, tg.track.frame);
   const ic = intercept(tg.track, hr, us.p, us.v);
   if ("why" in ic) return ic.why;
@@ -221,13 +226,14 @@ export function closeIn(g: GameState, u: Universe, answered = false): GameState 
   const tg = g.ship.target!, { hail: _h, ...ch } = g.ship.chase!;
   // A lost ship's crew always call (missionplay.ts rescuePlea); nobody aboard her to get nervous if they're dead,
   // frozen or taken off (nobodyAboard).
+  // Nor aboard a find, a derelict or a beaten ship.
   // A rival searcher always has her say (missionplay.ts rivalWords).
   const rival = rivalOf(g, tg.id);
-  const hail = answered ? null : rescuePlea(g, tg.id) ?? (rival ? rivalWords(rival.r, tg.name, tg.kind) : nobodyAboard(g, tg.id) ? null : nervousHail(tg, !!g.ship.dark, Math.random));
+  const hail = answered ? null : rescuePlea(g, tg.id) ?? (rival ? rivalWords(rival.r, tg.name, tg.kind) : nobodyAboard(g, tg.id) || tg.id.startsWith("d|") ? null : nervousHail(tg, !!g.ship.dark, Math.random));
   const d = Math.hypot(...ch.off), out: Vec = d > 0 ? [ch.off[0] / d, ch.off[1] / d] : [1, 0];
   // She hails before we're in close: at about two thousand km.
   const to: Vec = hail ? [out[0] * Math.min(d, 2_000), out[1] * Math.min(d, 2_000)] : [out[0] * CLOSE_KM, out[1] * CLOSE_KM];
-  const { hr } = nowSystem(g, u);
+  const { hr } = systemNow(g, u);
   const moved = newCourse(g, escortTrip(tg, hr, ch.off, to));
   return { ...moved, ship: { ...moved.ship, chase: { ...ch, stage: "closing", off: to, ...(hail ? { hail } : {}) }, log: logged(moved, `Closing in on the ${tg.name}.`) } };
 }
@@ -235,10 +241,10 @@ export function closeIn(g: GameState, u: Universe, answered = false): GameState 
 /** How far a lost ship found on a search is from ours now, km (missionplay.ts besideBlock); undefined if she isn't here. */
 export function herKm(g: GameState, u: Universe, p: Patron): number | undefined {
   if (g.ship.jump || p.mission.rescue?.at !== g.at) return undefined;
-  const { system, bodies, hr } = nowSystem(g, u);
+  const { system, bodies, hr } = systemNow(g, u);
   const c = contactsIn(u, hereOf(u, g), bodies, now(g)).find((x) => x.id === `m|${p.id}|w`);
   if (!c) return undefined;
-  const t = g.ship.trip, us = t ? tripPosition(t, progress(t), system, bodies) : shipPlace(g.ship.loc, system, bodies);
+  const us = shipAt(g, system, bodies);
   return kmBetween(us, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
 }
 
@@ -249,7 +255,7 @@ export function interceptHer(g: GameState, u: Universe, pid: string): GameState 
   if (!c) return "She is no longer in the traffic";
   const blocked = chaseBlocked(g);
   if (blocked) return blocked;
-  const { system, bodies, hr } = nowSystem(g, u);
+  const { system, bodies, hr } = systemNow(g, u);
   const t = targetShip(g, c, system, bodies, hr), r = chaseTarget(t, u);
   if (typeof r === "string") return r;
   return interceptSet(r, c.name);
@@ -258,7 +264,7 @@ export function interceptHer(g: GameState, u: Universe, pid: string): GameState 
 /** A find on the sensors (a derelict, a pod), targeted and intercepted in one: the Close in on its notice. */
 export function interceptFind(g: GameState, u: Universe, id: string): GameState | string {
   if (g.ship.combat) return "In a fight";
-  const { system, bodies, hr } = nowSystem(g, u);
+  const { system, bodies, hr } = systemNow(g, u);
   const c = contactsIn(u, hereOf(u, g), bodies, now(g)).find((x) => x.derelict === id);
   if (!c) return "She is no longer on the sensors";
   const blocked = chaseBlocked(g);
@@ -281,9 +287,11 @@ export function chaseBlocked(g: GameState): string | null {
 
 /** Target a ship in the traffic by id, and say so in the log. */
 export function targetHer(g: GameState, crew: readonly CrewMember[], u: Universe, id: string): GameState | string {
+  // Another ship targeted: any chase of the last one ends here (the second outlaw run: the new one took over her chase).
+  if (g.ship.chase && g.ship.target?.id !== id) g = dropTarget(g, u);
   const c = contactNow(g, u, id);
   if (!c) return "That ship is no longer in the traffic";
-  const { system, bodies, hr } = nowSystem(g, u);
+  const { system, bodies, hr } = systemNow(g, u);
   const next = targetShip(g, c, system, bodies, hr);
   const who = identified(c, g, crew) ? `the ${c.kind} ${c.name}` : "an unidentified ship";
   return { ...next, ship: { ...next.ship, log: logged(next, `Targeted ${who}: her course is plotted, and she's in our list until she docks, lands or jumps.`) } };

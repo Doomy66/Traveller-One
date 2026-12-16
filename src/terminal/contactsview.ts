@@ -1,0 +1,167 @@
+/**
+ * Comms' Contacts tab: asking round, missions, offers, rumours and the black market, and what is picked in full.
+ */
+import { signed, esc } from "../shared/text";
+import type { GameState } from "../shared/game";
+import { dayOf } from "../shared/calendar";
+import { contactAt, FIXER } from "../shared/trade/contraband";
+import { S } from "./session";
+import { canTrade, TIP_DM } from "../shared/trade/market";
+import { baseRumourDisproved } from "../shared/corsair";
+import { baseWorkDM, stationHere } from "../shared/bases";
+import { astroTarget } from "./astrogation";
+import { routeStopsOf } from "../shared/route";
+import { V } from "./view";
+import { workHand, workTries, workDM, WORK_TARGET, navalStanding, patronsNow, cannotTake, CONTACT_DAYS, takeJob, declineJob, navalPatronAt, corsairPatronAt, patronAt, rumourAt } from "../shared/patrons";
+import { berthsOf } from "../shared/trade/passengers";
+import { askRound } from "../shared/askround";
+import { chance as chance2D } from "../shared/skills";
+import { moraleDM } from "../shared/payroll";
+import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, takeHerCrew, takeHerCargo, crewHer } from "../shared/missionplay";
+import { baseMark, missionViews } from "./missionview";
+import { herKm, interceptHer, stopBeside } from "../shared/pursuit";
+import { show, showMessage, switchTo, written } from "./shell";
+import { applyForMarque, prizeCrewFrom } from "../shared/marque";
+import { marqueAsk } from "./lawview";
+import { atStation } from "./atstation";
+import { crewBack } from "../shared/tick";
+import type { CrewMember } from "../shared/crew";
+import { doing } from "../shared/tasks";
+import { writeGame } from "../shared/store";
+import type { Dealings } from "./dealings";
+import { blackHtml } from "./blackview";
+
+/** The marks by the missions: what is on the route (the course plotted, or the system picked in Astrogation), and each drawn from the same templates (missionview.ts). */
+function missionsOf(d: Dealings) {
+  const { routeStops, g, u } = d;
+  // A system on the route (the course plotted, or the system picked in Astrogation): its name in green.
+  const routeSet = new Set(routeStops.map((w) => w.at));
+  // A place: a link that opens Astrogation on it.
+  const place = (at: string, name: string) => `<button type="button" class="link${routeSet.has(at) ? " on-route" : ""}" data-astro="${esc(at)}" title="Open in Astrogation">${esc(name)}</button>`;
+  // Every mission drawn from the same templates (missionview.ts).
+  const mv = missionViews({ g, crew: S.crew, esc, place, onRoute: (at) => routeSet.has(at), world: (at) => u.byHex.get(at), herKm: (p) => herKm(g, u, p) });
+  return { routeSet, place, mv };
+}
+
+const box = (legend: string, html: string, note = "") => `<fieldset class="group"><legend>${legend}${note ? ` <span class="m">${note}</span>` : ""}</legend>${html}</fieldset>`;
+
+/** Asking round the startown for work and rumours (patrons.ts): Carouse or Streetwise, Average (8+), 1D hours. */
+function askHtml(d: Dealings): string {
+  const { station, trading, g, u, here } = d;
+  if (!trading && !station) return `<p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to ask round for work and rumours." : `${esc(here.name)} has no starport: nobody to ask.`}</p>`;
+  const hand = workHand(S.crew), tries = workTries(g, here), asking = doing(g, "ask");
+  const bdm = baseWorkDM(g, S.crew), unpaid = moraleDM(g), chanceNow = chance2D(workDM(g, here, S.crew) + bdm.dm + unpaid, WORK_TARGET);
+  // What the last ask here found (the log's line for it).
+  const last = (g.ship.log ?? []).find((l) => l.includes(`Asking round at ${here.name}`));
+  // Regulars here (missionplay.ts): called on directly, no check.
+  const regs = regularsHere(g, here.at, stationHere(g) ?? "port");
+  const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r);
+    // Nothing more from them this month (called on already, or nothing to give): the whole entry greys out (the user's).
+    return `<p${spentThisMonth(g, r) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
+      <span class="m">${esc(r.title)}: ${r.done} mission${r.done === 1 ? "" : "s"} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${r.done >= 3 ? `, the better paid of two jobs, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month.</span></p>`; }).join("")}` : "";
+  return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
+    ${station === "naval" ? (() => {
+      // Our standing with this Navy (patrons.ts navalStanding): the DMs on its table, Effect and an officer aside.
+      const st = navalStanding(u, g, here, S.crew), total = st.reduce((t, x) => t + x.dm, 0);
+      return `<p class="m">Naval Intelligence gives bigger jobs to ships it trusts. Our standing with them: ${st.length ? `${st.map((x) => `${esc(x.label)} ${signed(x.dm)}`).join(", ")}; DM${signed(total)}` : "nothing yet, DM+0"} on 2D, more for a good Effect asking round or an officer we know (Help).</p>`;
+    })() : station === "scout" ? `<p class="m">The news comes in through a scout base, and the Scout Service has survey contracts.</p>` : ""}
+    <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
+      <span class="m">${esc(hand.name)}, ${esc(hand.skill)} ${signed(hand.dm)}${tries ? `, −${tries} for the tries here this month` : ""}${bdm.dm ? `, +${bdm.dm} ${esc(bdm.why)}` : ""}${unpaid ? `, −${-unpaid} for the crew unpaid` : ""}: ${Math.round(chanceNow * 100)}% to hear something worth knowing; a good result (Effect 2+) turns up a patron with a job too.</span></p>
+    ${regsHtml}`;
+}
+
+/**
+ * Contacts (the user's layout, 4 December 2026): asking round, the missions taken, the offers, the rumours and the
+ * black market, each in a group box; the right panel the mission or offer picked, in full (contactsSide).
+ */
+export function contactsHtml(d: Dealings): string {
+  const { atBase, station, trading, stationName, g, u, here } = d;
+  const askWhere = atBase ? "at the corsair base" : station ? `at ${esc(here.name)} ${esc(stationName)}` : trading ? `at ${esc(here.name)}` : "";
+  const today = dayOf(g.date), rooms = berthsOf(g, S.crew).freeRooms;
+  const { routeSet, place, mv } = missionsOf(d), black = blackHtml(d);
+  const patronsAll = patronsNow(g);
+  const taken = patronsAll.filter((p) => p.taken).sort((a, b) => Number(!!a.done) - Number(!!b.done) || dayOf(b.taken!) - dayOf(a.taken!));
+  const offers = patronsAll.filter((p) => !p.taken && !p.done).sort((a, b) => dayOf(b.met) - dayOf(a.met));
+  const missionsHtml = taken.map((p) => mv.card(p, V.missionPick === p.id)).join("");
+  const offersHtml = offers.map((p) => { const why = cannotTake(g, p, rooms);
+    const act = g.at === p.at ? `<button type="button" class="small" data-takejob="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Take the job</button> <button type="button" class="small" data-declinejob="${esc(p.id)}">Turn it down</button>${why ? ` <span class="m">${esc(why)}.</span>` : ""}`
+      // Not taken yet (the user's, 4 December 2026): say so plainly, so it isn't mistaken for a job under way.
+      : `<span class="loss">Not taken: nothing for it is aboard.</span> <span class="m">Take it at ${esc(mv.metAt(p)).replace(esc(p.where), place(p.at, p.where))} (Comms, Contacts) by ${p.until}.</span>`;
+    return mv.offer(p, V.missionPick === p.id, act); }).join("");
+  // A base rumour disproved (every world and moon scanned closely, no base) drops out of the list; Admin > Law still
+  // shows it as "searched: none found" (the user's pick 27.1a, 15 December 2026).
+  const rumours = (g.ship.rumours ?? []).filter((r) => (!r.until || dayOf(r.until) >= today) && !(r.kind === "base" && baseRumourDisproved(g, u, r.about)))
+    .sort((a, b) => dayOf(b.heard) - dayOf(a.heard));
+  const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b${routeSet.has(r.about) ? ` class="on-route" title="On your route"` : ""}>${esc(u.byHex.get(r.about)?.name ?? r.about)}${routeSet.has(r.about) ? ` <span class="m">on your route</span>` : ""}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
+  return box("Asking round", askHtml(d), askWhere)
+    + box("Missions", missionsHtml || `<p class="note">None taken. A finished mission stays here a while with how it ended.</p>`)
+    + box("Offers", offersHtml || `<p class="note">None yet: ask round in port, or at a naval or scout base, for work. A patron stays in touch for ${CONTACT_DAYS} days.</p>`, offersHtml ? "pick one for its details" : "")
+    + box("Rumours", rumourHtml || `<p class="note">None heard yet: ask round in port, or keep an ear open.</p>`)
+    + box("Black market", black.top + black.bottom);
+}
+
+/**
+ * Asking for a letter of marque at a naval base: at the top of the side panel on every Comms tab, Contacts too (the
+ * user's, 16 December 2026: on Contacts, where the naval base's work is, it was nowhere to be seen).
+ */
+export const marqueSide = (d: Dealings): string => (d.station === "naval" ? marqueAsk(d.g, d.u, d.here) : "");
+
+/** On Contacts, the right panel: the mission or offer picked, in full; with none picked, the black market contact here. */
+export function contactsSide(d: Dealings): string {
+  const { atBase, station, trading, stationName, g, here } = d;
+  const pick = V.missionPick ? patronsNow(g).find((x) => x.id === V.missionPick) : undefined;
+  if (pick) return `${atStation("comms")}${marqueSide(d)}<p><button type="button" class="small" data-mpick="">Back to the contact here</button></p>${missionsOf(d).mv.side(pick)}`;
+  const c = contactAt(g, here);
+  const met = atBase ? `<p class="contact"><b>The corsair base</b><span class="m">Deals openly in what is illegal everywhere.</span></p>`
+    : c?.found ? `<p class="contact"><b>${c.via === "fixer" ? `A fixer (Streetwise ${c.skill ?? 0})` : "A supplier"}</b><span class="m">Black market goods at ${esc(here.name)}${c.via === "fixer" ? `, for ${FIXER.cut * 100}% of every deal` : `, found by ${esc(c.who)}`}. Knows which officials can be bought. Here until ${c.until ?? "the ship leaves port"}.</span></p>`
+    : "";
+  return `${atStation("comms")}${marqueSide(d)}
+    <h3>Here</h3>${met || `<p class="note">${trading ? "No black market contact made here yet." : station ? `None at a ${esc(stationName.toLowerCase())}.` : "None: only in port."}</p>`}
+    <p class="note">Pick a mission or an offer for it in full: its briefing, goals and pay, and its places.</p>`;
+}
+
+/** Contacts' own buttons, in the panel and the side panel alike: the jobs, the missions, the places, the rumours. */
+export function wireContacts(root: HTMLElement, d: Dealings): void {
+  const { u, here } = d;
+  root.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("button, [data-mpick]");
+    if (!el || (el as HTMLButtonElement).disabled) return;
+    const set = el.dataset, g0 = S.game!;
+    const redo = (next: GameState, crew?: CrewMember[]) => { writeGame(next, crew); show("comms"); };
+    if (el.id === "ask-round") written(askRound(g0, S.crew, u, here, astroTarget));
+    else if (set.takejob) redo(takeJob(g0, set.takejob));
+    else if (set.declinejob && confirm("Turn this job down? The offer goes, and it won't be made again.")) redo(declineJob(g0, set.declinejob));
+    else if (el.id === "mq-apply") written(applyForMarque(g0, here, S.crew, u));
+    // A rumour not wanted: struck off the list (heard again later, it comes back).
+    else if (set.forget) redo({ ...g0, ship: { ...g0.ship, rumours: (g0.ship.rumours ?? []).filter((r) => r.id !== set.forget) } });
+    else if (set.report) {
+      // Not all done: reporting ends the job, paid only for what's done (nothing done: failed), so asked first.
+      const o = reportOutlook(g0, set.report);
+      if (o && o.how !== "full" && !confirm(`${o.how === "late" ? `Done only after the due date (${(g0.ship.patrons ?? []).find((x) => x.id === set.report)?.due}): reporting now ends it as late, unpaid.` : o.how === "none" ? "Nothing of this mission is done yet: reporting now ends it as failed, unpaid." : "This mission is only done in part: reporting now ends it, paid for what's done."}${o.missing.length ? `
+
+Not done: ${o.missing.join("; ")}.` : ""}
+
+Report it anyway?`)) return;
+      const r = reportMission(g0, set.report, (at) => S.universe!.byHex.get(at)); writeGame(r.g, crewBack(S, r.back)); show("comms");
+    }
+    else if (set.callon) {
+      // A regular called on (missionplay.ts): their own kind of work, or news.
+      const reg = (g0.ship.regulars ?? []).find((x) => x.id === set.callon);
+      if (!reg) return;
+      const route = routeStopsOf(u, g0, astroTarget);
+      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
+        : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
+        (seed) => rumourAt(u, g0, here, seed)));
+    } else if (set.herintercept) { const r = interceptHer(g0, u, set.herintercept); if (typeof r === "string") showMessage(r); else redo(r); }
+    else if (set.takecrew) redo(takeHerCrew(stopBeside(g0, u), S.crew, set.takecrew));
+    else if (set.takecargo) redo(takeHerCargo(stopBeside(g0, u), set.takecargo));
+    else if (set.crewher) {
+      const party = prizeCrewFrom(S.crew);
+      if (!party) return;
+      const r = crewHer(stopBeside(g0, u), S.crew, set.crewher, party);
+      S.crew = r.crew; redo(r.g, r.crew);
+    } else if (set.astro) { V.astroFocus = set.astro; switchTo("astrogation"); }
+    else if (set.pilot !== undefined) switchTo("piloting");
+    else if (set.mpick !== undefined && (el.tagName !== "BUTTON" || set.mpick === "")) { V.missionPick = set.mpick || null; show("comms"); }
+  });
+}

@@ -21,12 +21,13 @@
  *   first: Routine (6+) Medic, INT, with each one's END DM, DM+1 on a TL12+
  *   ship (Core p158; revive below). On a failure they die.
  */
-import type { CrewMember } from "../crew";
-import { rolesOf, skillOf } from "../crew";
-import { bestHand, chance, handDMs, outCold, skillCheck, UNTRAINED, type DM, type Way } from "../skills";
-import type { GameState, Passenger } from "../game";
+
+import { type CrewMember, rolesOf, skillOf } from "../crew";
+import { bestHand, canAct, chance, handDMs, skillCheck, UNTRAINED, type DM, type Way } from "../skills";
+import type { GameState } from "../game";
 import { SHIP } from "../ship";
 import type { World } from "../universe";
+import type { Passenger } from "./cargo";
 
 export type Passage = Passenger["passage"];
 export const PASSAGES: readonly Passage[] = ["high", "middle", "basic", "low"];
@@ -72,8 +73,8 @@ export const STEWARD_LOOKS_AFTER = { high: 10, middle: 100, middleAt0: 10 };
 
 /** The crew holding the steward post. */
 export function stewardsOf(crew: readonly CrewMember[]): CrewMember[] {
-  // Not the dead (crew.ts dead), nor anyone out cold (skills.ts outCold): they serve nobody.
-  return crew.filter((m) => rolesOf(m).includes("steward") && !m.dead && !outCold(m));
+  // Only those fit and willing (skills.ts canAct): not the dead, the out cold, the away, nor any refusing duty.
+  return crew.filter((m) => rolesOf(m).includes("steward") && canAct(m));
 }
 
 /** The stewards' service: their Steward levels added up, and how many of them have Steward 0. */

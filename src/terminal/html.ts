@@ -2,12 +2,8 @@
  * Pieces of a page the stations share: text made safe for it, panels, buying by the ton, folds and links kept working
  * as a panel is drawn again.
  */
+import { esc, cr } from "../shared/text";
 import { NEXUS_BULK_TONS } from "../shared/ports";
-
-// A function, not a const, so the header can use it before this line runs.
-export function esc(t: string): string {
-  return t.replace(/[&<>"]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;"));
-}
 
 /**
  * A button for something that can be done: what it says, what it does (the data attribute its station listens for),
@@ -35,9 +31,6 @@ export function body(html: string): HTMLElement {
   return b;
 }
 
-/** An error's words, for showMessage. */
-export const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
 /** A file of text, downloaded: in a plain browser, or an app started before saving there was added. */
 export function downloadText(text: string, name: string): void {
   const a = document.createElement("a");
@@ -49,7 +42,7 @@ export function downloadText(text: string, name: string): void {
 
 /** "Buy 58 t · Cr26,100": a Buy (or Sell) button's words, saying how much and what it costs (or fetches). */
 export function buyLabel(tons: number, perTon: number, verb = "Buy"): string {
-  return tons > 0 ? `${verb} ${Math.round(tons * 10) / 10} t · Cr${Math.round(tons * perTon).toLocaleString()}` : verb;
+  return tons > 0 ? `${verb} ${Math.round(tons * 10) / 10} t · ${cr(tons * perTon)}` : verb;
 }
 
 /** A slider for how many tons of a good to buy (`attr` names its good), up to what the ship can take; starting there. */
@@ -86,20 +79,60 @@ export function keepHowOpen(root: HTMLElement): void {
  * anything but the digits (and a leading minus) is ignored, and the caret stays after the
  * same digit. `commit` gets the whole number when the box is changed.
  */
+/** A sum as typed: thousands separators dropped, a decimal point kept (the corners run: "1.7" was read as 17). NaN if it is none. */
+export function readMoney(t: string): number {
+  const neg = t.trim().startsWith("-"), d = t.replace(/[^0-9.]/g, "");
+  return /[0-9]/.test(d) ? (neg ? -1 : 1) * Number(d) : NaN;
+}
+
 export function moneyInput(box: HTMLInputElement, commit: (v: number) => void): void {
-  const read = (t: string) => { const neg = t.trim().startsWith("-"), d = t.replace(/[^0-9]/g, ""); return d ? (neg ? -1 : 1) * Number(d) : NaN; };
+  const was = box.value;
   box.addEventListener("input", () => {
     const at = box.selectionStart ?? box.value.length;
     const digitsBefore = box.value.slice(0, at).replace(/[^0-9]/g, "").length;
-    const v = read(box.value);
-    if (!Number.isFinite(v)) return;
+    const v = readMoney(box.value);
+    if (!Number.isFinite(v) || box.value.includes(".")) return;
     box.value = v.toLocaleString();
     let i = 0, seen = 0;
     while (i < box.value.length && seen < digitsBefore) { if (/[0-9]/.test(box.value[i]!)) seen++; i++; }
     box.setSelectionRange(i, i);
   });
   box.addEventListener("change", () => {
-    const v = read(box.value);
-    if (Number.isFinite(v)) commit(Math.round(v));
+    const v = readMoney(box.value);
+    // What can't be read goes back to what it was, so it doesn't look taken.
+    if (Number.isFinite(v)) commit(Math.round(v)); else box.value = was;
   });
+}
+
+/** The figures that move on their own (data-live spans). */
+const LIVE = /(<span[^>]*data-live="[^"]*"[^>]*>)[^<]*(<\/span>)/g, LIVE_VALUE = /<span[^>]*data-live="([^"]*)"[^>]*>([^<]*)<\/span>/g;
+
+/** Each panel's last drawing, its moving figures taken out. */
+const drawn = new WeakMap<HTMLElement, string>();
+
+/**
+ * A panel drawn again: in full when what it shows has changed, else only its moving figures (ranges, bearing) written
+ * in place, so buttons, tooltips and focus survive and a click mid-update isn't lost. True if it was drawn in full.
+ */
+export function writeLive(el: HTMLElement, html: string): boolean {
+  const shape = html.replace(LIVE, "$1$2");
+  if (shape === drawn.get(el) && el.firstChild) {
+    for (const m of html.matchAll(LIVE_VALUE)) {
+      const x = el.querySelector(`[data-live="${m[1]}"]`);
+      if (x && x.textContent !== m[2]) x.textContent = m[2]!;
+    }
+    return false;
+  }
+  drawn.set(el, shape);
+  el.innerHTML = html;
+  return true;
+}
+
+/** A map's zoom slider: its box, the slider (0 to 1000), and the figure beside it. */
+export function zoomSlider(host: HTMLElement, cls = ""): { box: HTMLElement; slider: HTMLInputElement; times: HTMLOutputElement } {
+  const box = document.createElement("label");
+  box.className = `map-zoom-ctl${cls}`;
+  box.innerHTML = `Zoom <input type="range" min="0" max="1000" step="1" aria-label="Zoom"> <output></output>`;
+  host.append(box);
+  return { box, slider: box.querySelector("input")!, times: box.querySelector("output")! };
 }

@@ -8,12 +8,13 @@
  * jump. Clearing the shadows uses the same method as PlanetHex's
  * clearOfShadows, keeping the heading as well so the ship can be drawn there.
  */
-import type { StarSystem } from "@planethex/gen/system";
-import { starShadowAu } from "@planethex/gen/system";
+import { type GameState } from "./game";
+import { kmText } from "./distance";
+import { type StarSystem, starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { hoursStraight, hoursToStop } from "@planethex/gen/travel";
 import { SHIP } from "./ship";
-import { bodyByKey, centreOf, isStation, type Body } from "./bodies";
+import { bodyByKey, centreOf, isStation, type Body, portOf } from "./bodies";
 import { gameNow } from "./clock";
 import { paceMs, readSettings } from "./settings";
 import { trackEnd, trackState } from "./track";
@@ -54,6 +55,8 @@ export interface Location {
   field?: { arc: number; name: string };
   /** At a "spot": where, in the Planet map's net units, and the Pilot check to set down there. */
   spot?: { x: number; y: number; target: 6 | 8 | 10 | 12; base?: boolean;
+    /** Down on open sea, or out on a frozen one: water to pump or ice to melt (refuel.ts). */
+    on?: "water" | "ice";
     /** Set down at a settlement the detailed scan found (planetview.ts Land near it): its people, and how far off it stands, km. */
     town?: { name: string; people: number; km: number } };
 }
@@ -268,7 +271,6 @@ export function nearestBody(x: number, y: number, bodies: readonly Body[]): { bo
   return { body: best, km: d * AU_KM };
 }
 
-const kmWords = (km: number) => km >= AU_KM * 0.1 ? `${(km / AU_KM).toFixed(2)} AU` : km >= 1e6 ? `${(km / 1e6).toFixed(1)}M km` : `${Math.round(km).toLocaleString()} km`;
 
 /** "Docked at Regina Highport", "In orbit round Regina-8", and so on. */
 export function describe(loc: Location, bodies: readonly Body[]): string {
@@ -278,13 +280,13 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
     if (b && loc.rock) return `At ${loc.rock.split("|").length > 1 ? `Site ${String.fromCharCode(65 + Number(loc.rock.split("|").pop()))}` : "a site"}, ${loc.field?.name ?? b.name}${loc.closed ? ", closed in on the rock" : ""}`;
     if (b && loc.field) {
       const km = Math.hypot(loc.rel.x, loc.rel.y) * AU_KM;
-      return km < 2 ? `At ${loc.field.name}` : `In open space, ${kmWords(km)} from ${loc.field.name}`;
+      return km < 2 ? `At ${loc.field.name}` : `In open space, ${kmText(km)} from ${loc.field.name}`;
     }
-    if (b) return `In open space, ${kmWords(Math.hypot(loc.rel.x, loc.rel.y) * AU_KM)} from ${b.name}`;
+    if (b) return `In open space, ${kmText(Math.hypot(loc.rel.x, loc.rel.y) * AU_KM)} from ${b.name}`;
   }
   if (loc.mode === "space" && loc.x !== undefined && loc.y !== undefined) {
     const n = nearestBody(loc.x, loc.y, bodies);
-    return `In open space, ${kmWords(n.km)} from ${n.body.name}`;
+    return `In open space, ${kmText(n.km)} from ${n.body.name}`;
   }
   const name = bodyAt(loc, bodies).name;
   switch (loc.mode) {
@@ -295,6 +297,9 @@ export function describe(loc: Location, bodies: readonly Body[]): string {
     default: return name;
   }
 }
+
+/** Whether a place is a port: its highport or downport, not a landing site in the wild. */
+export const isPort = (to: Location, bodies: readonly Body[]): boolean => to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
 
 /** The same place? ("main" and the main world's own key are one body.) */
 export function samePlace(a: Location, b: Location, bodies: readonly Body[]): boolean {
@@ -342,7 +347,7 @@ export interface Trip {
   /** A landing in the wild (landing.ts wildLanding): the table's outcome; its hull damage is in `damage`. */
   wild?: import("./landing").WildLanding;
   /**
-   * Traffic control, hailed on setting off for a starport (market.ts trafficControl): what it said, hours
+   * Traffic control, hailed on setting off for a starport (traffic.ts trafficControl): what it said, hours
    * spent holding off the port for a berth (already in hours), and whether customs inspect the ship on arrival.
    */
   tcLog?: string;
@@ -355,9 +360,9 @@ export interface Trip {
   customs?: boolean;
   /**
    * The law on arrival, from a save made on a trip set off before it was rolled on arrival (lawDue): `log` at once; `after`, `court` and `seize` (what a search found) when the
-   * search or customs inspection that follows is over (game.ts settled), not before.
+   * search or customs inspection that follows is over (arrive.ts settled), not before.
    */
-  law?: { log: string[]; after?: string[]; searchHours?: number; court?: import("./game").Court; seize?: (string | number)[] };
+  law?: { log: string[]; after?: string[]; searchHours?: number; court?: import("./law").Court; seize?: string[] };
   /**
    * Bound for a starport (true) or a naval base's station (its name): the law there is rolled once she is in
    * (contraband.ts lawArrives), not as she sets off, so a change of course or cargo jettisoned on the way counts (the
@@ -369,7 +374,7 @@ export interface Trip {
    * where another is going to be, at her speed.
    */
   path?: Path;
-  /** Alongside another ship (an old save's way of it: chase.ts now keeps station with `escort`). */
+  /** Alongside another ship (an old save's way of it: gameclock.ts now keeps station with `escort`). */
   follow?: { f0: number; out: boolean };
   /**
    * Keeping station on another ship (chase.ts): her course (the Track), the game hour the trip began, and where
@@ -459,7 +464,7 @@ export function startTrip(from: Location, to: Location, system: StarSystem, bodi
   const hours = tripHours(from, to, system, bodies);
   const km = Math.hypot(a.x - b.x, a.y - b.y) * AU_KM;
   // Real time: an hour of travel is an hour at the console, docking and landing included (the bridge HUD can
-  // fast-forward, and the Fast-forward manoeuvres setting does it as the ship sets off: game.ts setOff).
+  // fast-forward, and the Fast-forward manoeuvres setting does it as the ship sets off: arrive.ts setOff).
   const ground = to.mode === "landed" ? to : from.mode === "landed" ? from : null;
   const beltPort = !!ground && bodyByKey(bodies, ground.body)?.kind === "belt";
   return { from, to, hours, thrust: SHIP.thrust, realStart: gameNow(), realMs: Math.round(hours * 3_600_000), km, ...(beltPort ? { beltPort } : {}) };
@@ -471,7 +476,7 @@ export function startTrip(from: Location, to: Location, system: StarSystem, bodi
  * speed toward the place is a head start (more than can be braked away in
  * time means overshooting and coming back), speed away from it must be killed
  * first; speed across the line is killed too. The time already flown is the
- * caller's to settle (game.ts later()).
+ * caller's to settle (gameclock.ts later()).
  */
 export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodies: readonly Body[], now = gameNow()): Trip {
   const p = progress(trip, now);
@@ -579,6 +584,12 @@ export function tripPosition(trip: Trip, p: number, system: StarSystem, bodies: 
   const a = positionOf(trip.from, system, bodies), b = positionOf(trip.to, system, bodies);
   const s = tripAlong(trip, p);
   return { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s };
+}
+
+/** Where our ship is in the system now: under way, or where she lies. */
+export function shipAt(g: GameState, system: StarSystem, bodies: readonly Body[]): { x: number; y: number } {
+  const t = g.ship.trip;
+  return t ? tripPosition(t, progress(t), system, bodies) : shipPlace(g.ship.loc, system, bodies);
 }
 
 /** Where a trip is going, said the way a pilot would: "Regina starport", "orbit round Regina-6", "deep space, clear of Regina's jump shadow". */

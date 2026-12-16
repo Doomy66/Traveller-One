@@ -1,17 +1,19 @@
 /**
  * Admin's accounts: the mortgage, the ledger and the books, and ships laid up.
  */
-import { laidUp, loanParked, BOOK_KINDS, cargoAtCost, type GameState, type BookKind } from "../shared/game";
+import { cr, esc } from "../shared/text";
+import { type GameState } from "../shared/game";
 import { S } from "./session";
-import { esc } from "./html";
 import { subsectorOfWorld } from "../shared/universe";
 import { dayOf, addDays, PERIOD_DAYS, clockHours } from "../shared/calendar";
-import { mortgageState, bankPort, refinanceTerms, DEMAND_DAYS, loanShip, MORTGAGE_PAYMENTS, payoffAmount } from "../shared/mortgage";
+import { mortgageState, bankPort, refinanceTerms, refinanceBlock, DEMAND_DAYS, loanShip, MORTGAGE_PAYMENTS, payoffAmount } from "../shared/mortgage";
 import { daysLaidUp, BERTH_DAYS, LAY_UP_DAYS, type ParkedShip } from "../shared/fleet";
 import { SHIP } from "../shared/ship";
 import { hereOf } from "../shared/whereabouts";
 import { atStarport } from "../shared/bases";
 import { readSettings } from "../shared/settings";
+import { laidUp, loanParked } from "../shared/laidup";
+import { BOOK_KINDS, cargoAtCost, type BookKind } from "../shared/books";
 
 /**
  * The ships in Admin (fleet.ts): the one flown, and any laid up, where she lies, how long, what her berthing is
@@ -46,21 +48,20 @@ export function shipsHtml(g: GameState): string {
 /** The mortgage in Admin: where it stands, and paying what is due. */
 export function mortgageHtml(g: GameState): string {
   const mg = mortgageState(g);
-  const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   if (mg.paidOff) return g.ship.mortgageCleared
     ? `<p>The ${esc(SHIP.type)} is paid for: the mortgage was paid off early on ${g.ship.mortgageCleared}.</p>`
     : `<p>The ${esc(SHIP.type)} is paid for: ${cr(mg.total)} repaid on a price of ${cr(mg.price)}${mg.shares ? `, less ${mg.shares} ship share${mg.shares === 1 ? "" : "s"}` : ""}.</p>`;
   const yearsLeft = mg.paymentsLeft * PERIOD_DAYS / 365;
   const here = S.universe ? hereOf(S.universe, g) : null;
   const atBank = !!here && bankPort(here) && atStarport(g.ship.loc);
-  const t = refinanceTerms(g);
+  const t = refinanceTerms(g), refiWhy = refinanceBlock(g);
   const warn = mg.demandBy
     ? `<p class="loss"><b>Final demand.</b> Pay everything owed, ${cr(mg.owed)}, by ${mg.demandBy} (${(mg.demandDays ?? 0) >= 0 ? `${mg.demandDays} days` : "past due"}), or we are skipping on our debts: in each new system we jump to the bank's tracers may find us (2D 8+, Core p153), and if they do, the ship is repossessed when she berths at a starport there. Refinancing also stops it.${S.game!.ship.hunted && (mg.demandDays ?? 0) < 0 ? ` <b>The tracers found us at ${esc(S.universe?.byHex.get(S.game!.ship.hunted.at)?.name ?? S.game!.ship.hunted.at)}.</b>` : ""}</p>`
     : mg.flagged ? `<p class="loss">The bank has flagged the ship: ${mg.months} payments behind. At Imperial class A and B starports services cost 10% more and there are no freight or mail contracts. A third missed payment brings a final demand (${DEMAND_DAYS} days to pay).</p>`
     : mg.months ? `<p class="loss">A payment is late: a late fee of 10% is added. Two behind, the bank flags the ship.</p>` : "";
   const refi = `<p>${atBank
-    ? `<button type="button" class="small" id="refinance">Refinance here</button> <span class="m">rolls ${mg.fees ? `the late fees (${cr(mg.fees)}) and ` : ""}a charge of ${cr(t.charge)} into the loan; payments become ${cr(t.payment)}, ${t.paymentsLeft} of them${mg.months ? ", and the arrears are spread over them" : ""}.</span>`
-    : `<span class="m">The mortgage can be refinanced at a class A or B starport: a charge of 2% of what is left, for payments a quarter lower.</span>`}</p>`;
+    ? `<button type="button" class="small" id="refinance" ${refiWhy ? `disabled title="${esc(refiWhy)}"` : ""}>Refinance here</button> <span class="m">rolls ${mg.fees ? `the late fees (${cr(mg.fees)}) and ` : ""}a charge of ${cr(t.charge)} into the loan; payments become ${cr(t.payment)}, ${t.paymentsLeft} of them${mg.months ? ", and the arrears are spread over them" : ""}.</span>`
+    : `<span class="m">The mortgage can be refinanced at a class A or B starport: a charge of 2% of what is left, for payments a quarter lower, once a year.</span>`}</p>`;
   return `${warn}
     ${mg.months
       ? `<p class="pay due">Mortgage due${mg.days < 0 ? ` since ${mg.due} (${-mg.days} day${mg.days === -1 ? "" : "s"} overdue)` : " today"}: <b>${cr(mg.owed)}</b>${mg.months > 1 ? ` (${mg.months} payments)` : ""}
@@ -69,8 +70,8 @@ export function mortgageHtml(g: GameState): string {
       : `<p class="pay">Next payment ${mg.due}, in ${mg.days} day${mg.days === 1 ? "" : "s"}: ${cr(mg.payment)}.</p>`}
     <dl>
       <dt>Price</dt><dd>${cr(mg.price)} <span class="m">the ${esc(loanShip(g).type)}${loanParked(g.ship) ? `, laid up at ${esc(loanParked(g.ship)!.port)}` : ", new"}</span></dd>
-      <dt>Ship shares</dt><dd>${mg.shares ? `${mg.shares}, ${cr(mg.sharesCr)} off <span class="m">the crew's, pooled while they are aboard</span>` : `none <span class="m">${readSettings().poolShipShares ? "nobody aboard has any" : "pooling ship shares is off (Settings)"}</span>`}</dd>
-      <dt>Lent</dt><dd>${cr(mg.lent)} <span class="m">to be repaid twice over, ${cr(mg.total)}, in ${MORTGAGE_PAYMENTS} payments</span></dd>
+      <dt>Ship shares</dt><dd>${mg.shares ? `${mg.shares}, ${cr(mg.sharesCr)} off <span class="m">the crew's, pooled while they are aboard</span>` : `none <span class="m">${readSettings().poolShipShares ? "nobody aboard has any to spend" : "pooling ship shares is off (Settings)"}</span>`}</dd>
+      <dt>Lent</dt><dd>${cr(mg.lent)} <span class="m">to be repaid twice over${mg.refinanced ? " with what refinancing added" : ""}, ${cr(mg.total)}${mg.refinanced ? "" : `, in ${MORTGAGE_PAYMENTS} payments`}</span></dd>
       <dt>Repaid</dt><dd>${cr(mg.repaid)}</dd>
       <dt>To pay off now</dt><dd><b>${cr(payoffAmount(g))}</b> <span class="m">what is left of the loan, without the interest to come${mg.fees ? ", and the late fees" : ""}</span></dd>
       <dt>Still to pay</dt><dd>${cr(mg.left)} <span class="m">${mg.paymentsLeft} payments of ${cr(mg.payment)}, about ${yearsLeft >= 1 ? `${Math.round(yearsLeft)} years` : `${Math.round(yearsLeft * 12)} months`}</span></dd>
@@ -112,7 +113,7 @@ document.addEventListener("click", (e) => {
 });
 
 /**
- * Where the money came from and went (game.ts booked, the user's ruling of 14 December 2026): by kind, this year,
+ * Where the money came from and went (books.ts booked, the user's ruling of 14 December 2026): by kind, this year,
  * last year and since the books began, income first; goods by name under Goods sold and Goods bought.
  */
 export function booksHtml(g: GameState): string {
@@ -155,7 +156,6 @@ export function booksHtml(g: GameState): string {
 export function ledgerHtml(g: GameState): string {
   // The balance is the cash plus the goods in the hold at what was paid for them.
   const pts = (g.ship.ledger ?? []).map((p) => ({ ...p, credits: p.credits + (p.goods ?? 0) }));
-  const cr = (n: number) => `${n < 0 ? "−" : ""}Cr${Math.abs(Math.round(n)).toLocaleString()}`;
   const goods = cargoAtCost(g), total = g.ship.credits + goods;
   const split = goods ? ` <span class="m">cash ${cr(g.ship.credits)} + cargo ${cr(goods)} at cost</span>` : "";
   if (pts.length < 2) return `<p>Balance <b>${cr(total)}</b>${split}.</p><p class="note">The graph starts with the next change to the account.</p>`;

@@ -4,7 +4,9 @@
  * in the save), or null when nothing has changed.
  */
 
-import { withHud, logDate, now, stopFastForward, booked, type GameState, alertIf, type HudLine } from "./game";
+import { cr } from "./text";
+import { logWith } from "./logarchive";
+import { type GameState } from "./game";
 import { rolesText, type CrewMember, payUnsalaried } from "./crew";
 import { d6 } from "./rules";
 import { applyWounds, firstAid, healCrew, careFor, surgeonFor, placesFor, wound, markDead, deathOf, deathLine, withDeaths, type Death } from "./injury";
@@ -12,15 +14,19 @@ import { estateOfTheDead, stakeOf, SHARE_CR, canLeave, memberKey, rekeyMember, s
 import { newlyDead } from "./fights";
 import { mortgageState, settleIfPaid } from "./mortgage";
 import { moraleDM, payState, crewLeaves } from "./payroll";
-import { LOG_CAP } from "./logarchive";
 import { type Universe } from "./universe";
 import { dayOf, addDays } from "./calendar";
 import { atStarport, navalHospital } from "./bases";
 import { hereOf } from "./whereabouts";
 import { SHIP } from "./ship";
-import { powerOn, PAX_LIFE, sosTerms, sendSos } from "./sos";
+import { PAX_LIFE, sendSos } from "./sos";
 import { termsDue, termPension, termsOf, AGEING_FROM, ANAGATHICS_CR, serveTerm, type TermPlan, type AnagathicsPay } from "./ageing";
 import { hashByChar, rng } from "./seeded";
+import { withHud, alertIf, type HudLine } from "./hudlines";
+import { now, powerOn } from "./gameclock";
+import { logged, loggedOn, logDate, loggedInOrder } from "./shiplog";
+import { stopFastForward } from "./fastforward";
+import { booked } from "./books";
 
 /** The game and the crew after something has happened to them. */
 export interface Both { g: GameState; crew: CrewMember[] }
@@ -40,7 +46,7 @@ export function hurtInLanding(g: GameState, crew: CrewMember[]): Both | null {
   const fa = firstAid(w.crew, hits, after.date, roll, moraleDM(after));
   const lines = [...w.lines, ...fa.lines];
   const { hurt: _done, ...ship } = after.ship;
-  after = withHud({ ...after, ship: { ...ship, log: [...lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(ship.log ?? [])].slice(0, LOG_CAP) } }, [...w.lines.map((l) => ({ alert: l })), ...fa.lines]);
+  after = withHud({ ...after, ship: { ...ship, log: logWith(ship.log, ...lines.map((l) => `${logDate(after)} ${l}`).reverse()) } }, [...w.lines.map((l) => ({ alert: l })), ...fa.lines]);
   return { g: withDeaths(after, w.deaths), crew: fa.crew };
 }
 
@@ -64,7 +70,7 @@ export function healed(g: GameState, crew: CrewMember[], u: Universe): Both | nu
   const here = heal(under?.crew ?? crew, g.date, port);
   const r = here ? { crew: here.crew, lines: [...(under?.lines ?? []), ...here.lines] } : under;
   if (!r) return null;
-  return { crew: r.crew, g: r.lines.length ? { ...g, ship: { ...g.ship, log: [...r.lines.map((l) => `${logDate(g)} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } } : g };
+  return { crew: r.crew, g: r.lines.length ? { ...g, ship: { ...g.ship, log: logged(g, ...r.lines) } } : g };
 }
 
 /**
@@ -75,7 +81,7 @@ export function healed(g: GameState, crew: CrewMember[], u: Universe): Both | nu
  */
 export function powerTick(g: GameState, crew: CrewMember[], u: Universe): Both | null {
   const po = g.ship.powerOut, live = now(g);
-  const logOf = (x: GameState, lines: readonly string[]) => [...lines.map((l) => `${live.date} ${l}`).reverse(), ...(x.ship.log ?? [])].slice(0, LOG_CAP);
+  const logOf = (x: GameState, lines: readonly string[]) => loggedOn(x, live.date, ...[...lines].reverse());
   if (powerOn(live)) {
     if (!po) return null;
     const { powerOut: _p, ...ship } = g.ship;
@@ -113,15 +119,16 @@ export function powerTick(g: GameState, crew: CrewMember[], u: Universe): Both |
   }
   const killed = newlyDead(crew, c), paxDied = passengers.length < (g.ship.passengers ?? []).length;
   let next: GameState = { ...g, ship: { ...g.ship, passengers, powerOut: { ...po, day: today, pax } } };
-  if (killed.length) next = estateOfTheDead(next, killed, mortgageState(next).paidOff);
   const allDead = killed.length > 0 && !c.some((m) => !m.dead && !m.away);
-  next = { ...next, ship: { ...next.ship, log: [...dated.reverse(), ...(next.ship.log ?? [])].slice(0, LOG_CAP) } };
+  next = { ...next, ship: { ...next.ship, log: logWith(next.ship.log, ...dated.reverse()) } };
+  if (killed.length) next = estateOfTheDead(next, killed, mortgageState(next).paidOff);
   next = withDeaths(next, deaths);
   const hud = [...lines];
   if (allDead && !next.ship.sos) {
     // Nobody left to send it: the ship's computer does, when no one answers it (house rule: never stuck for good).
     const here = hereOf(u, next);
-    if (!sosTerms(u, here).why) { const s = sendSos(next, u, here, d6); next = s.g; hud.push(`With nobody left alive, the ship's computer sent the SOS itself. ${s.lines[0]}`); }
+    const s = sendSos(next, u, here, d6);
+    if (typeof s !== "string") { next = s.g; hud.push(`With nobody left alive, the ship's computer sent the SOS itself. ${s.lines[0]}`); }
   }
   if (allDead) {
     const line = `No one aboard is left alive.${next.ship.sos ? ` The ${next.ship.sos.rescuer} will still carry her to ${next.ship.sos.port}: hire a new crew there (Admin).` : ""}`;
@@ -158,15 +165,15 @@ function leavers(g: GameState, crew: CrewMember[], u: Universe, wanting: readonl
   }
   if (!going.length && !staying.size) return null;
   const lines = [
-    ...going.map((m) => `${logDate(g)} ${m.name} (${rolesText(m)}) ${m.refusing ? `left at ${here}, the account able to pay out their ship shares at last` : `walked off at ${here}: ${why}`}.`),
-    ...[...staying.keys()].map((m) => `${logDate(g)} ${m.name} (${rolesText(m)}) wants to leave (${why}), but the account can't pay out their ${stakeOf(g, m)} ship share${stakeOf(g, m) === 1 ? "" : "s"} (Cr${(stakeOf(g, m) * SHARE_CR).toLocaleString()}): they stay aboard, refusing duty, on full pay, until it can.`),
+    ...going.map((m) => `${m.name} (${rolesText(m)}) ${m.refusing ? `left at ${here}, the account able to pay out their ship shares at last` : `walked off at ${here}: ${why}`}.`),
+    ...[...staying.keys()].map((m) => `${m.name} (${rolesText(m)}) wants to leave (${why}), but the account can't pay out their ${stakeOf(g, m)} ship share${stakeOf(g, m) === 1 ? "" : "s"} (Cr${(stakeOf(g, m) * SHARE_CR).toLocaleString()}): they stay aboard, refusing duty, on full pay, until it can.`),
   ];
   // Walking off unpaid, they go without their pay (crewLeaves): their part of the arrears counted so far goes with them
   // (payroll.ts tallyPay keeps the rest at what was owed when each pay day fell due).
   const a = g.ship.payArrears, forfeit = unpaid && a ? going.reduce((s, m) => s + m.salary, 0) * a.months : 0;
   const payArrears = a && forfeit ? { ...a, cr: Math.max(0, a.cr - forfeit) } : a;
   return { crew: crew.filter((m) => !going.includes(m)).map((m) => staying.get(m) ?? m),
-    g: { ...g, ship: { ...g.ship, payArrears, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } } };
+    g: { ...g, ship: { ...g.ship, payArrears, log: loggedInOrder(g, ...lines) } } };
 }
 
 /**
@@ -176,7 +183,7 @@ function leavers(g: GameState, crew: CrewMember[], u: Universe, wanting: readonl
  */
 export function walkOff(g: GameState, crew: CrewMember[], u: Universe): Both | null {
   if (!crew.length) return null;
-  const months = payState(g, crew.reduce((s, m) => s + m.salary, 0)).months;
+  const months = payState(g, crew).months;
   if (months < 2) return null;
   const roll2d = (who: CrewMember) => {
     const r = rng(who.name, who.upp, g.date, g.at, "walkoff");
@@ -206,7 +213,6 @@ export interface TermServed { name: string; lines: string[]; died: boolean }
 export async function termsServed(g0: GameState, due: { m: CrewMember; plan: TermPlan }[], pay: AnagathicsPay): Promise<{ results: TermServed[]; after: (crew: CrewMember[]) => Both }> {
   let g = g0;
   let credits = g.ship.credits;
-  const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   const results: TermServed[] = [], dead: CrewMember[] = [], moved: [string, string][] = [];
   const changed = new Map<CrewMember, CrewMember>();
   for (const { m: was, plan } of due) {
@@ -243,8 +249,8 @@ export async function termsServed(g0: GameState, due: { m: CrewMember; plan: Ter
   g = { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "medical", credits - g.ship.credits) } };
   for (const [from, to] of moved) g = rekeyMember(g, from, to);
   if (dead.length) g = withDeaths(estateOfTheDead(g, dead, mortgageState(g).paidOff), dead.map((m) => deathOf(m, "of ageing, their care more than the account could pay", logDate(g), "died")));
-  const log = results.map((x) => `${logDate(g)} ${x.name}'s term${x.lines.filter((l) => /^Term \d+/.test(l)).length > 1 ? "s" : ""} aboard: ${x.lines.join(" ")}`);
-  g = { ...g, ship: { ...g.ship, log: [...log.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+  const lines = results.map((x) => `${x.name}'s term${x.lines.filter((l) => /^Term \d+/.test(l)).length > 1 ? "s" : ""} aboard: ${x.lines.join(" ")}`);
+  g = { ...g, ship: { ...g.ship, log: loggedInOrder(g, ...lines) } };
   return { results, after: (crew) => ({ g, crew: crewAfter(crew) }) };
 }
 
@@ -255,8 +261,8 @@ export async function termsServed(g0: GameState, due: { m: CrewMember; plan: Ter
 export function postsPaid(g: GameState, crew: CrewMember[]): { g: GameState; crew: CrewMember[] } | null {
   const r = payUnsalaried(crew);
   if (!r) return null;
-  const lines = r.who.map((w) => `${logDate(g)} ${w.name} now draws Cr${w.salary.toLocaleString()} every four weeks as ${w.post}: the post had no salary before.`);
-  return { crew: r.crew, g: { ...g, ship: { ...g.ship, log: [...lines, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } } };
+  const lines = r.who.map((w) => `${w.name} now draws Cr${w.salary.toLocaleString()} every four weeks as ${w.post}: the post had no salary before.`);
+  return { crew: r.crew, g: { ...g, ship: { ...g.ship, log: logged(g, ...lines) } } };
 }
 
 /** The crew's pooled benefits brought into line with who is aboard and the settings. */

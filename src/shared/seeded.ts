@@ -3,6 +3,7 @@
  * wherever and whenever it is asked for (a port's market, a contact's ship, who is looking for work). Every one of
  * these is in saved games or in what the player has already seen, so none may change: a new use takes one as it is.
  */
+import { seededRandom } from "@chargen/engine/dice";
 
 /** A text as a whole number from 0 to 2^32 (FNV-1a), by its UTF-16 units. `from`: another start, for another number. */
 export function hashOf(text: string, from = 2166136261): number {
@@ -71,3 +72,25 @@ export function stepped(seed: number): () => number {
 
 /** A whole number from 0 to 2^31 from any number, by its sine: the seeds of those looking for work. */
 export const sineSeed = (x: number): number => Math.floor(Math.abs(Math.sin(x)) * 2 ** 31);
+
+/** A run from a whole number, another way (Park and Miller's): where stars, grit and screens fall on the bridge. */
+export function scattered(seed: number): () => number {
+  let s = seed;
+  return () => ((s = (s * 16807) % 2147483647) / 2147483647);
+}
+
+// ---- Dice ------------------------------------------------------------------------
+
+/** A run of numbers thrown as dice. */
+export interface Dice { d6(): number; roll(n: number): number; random(): number }
+
+export const diceFrom = (random: () => number): Dice => {
+  const d6 = () => Math.floor(random() * 6) + 1;
+  return { d6, random, roll: (n) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0) };
+};
+
+/** Dice for one purpose: the same parts give the same rolls. */
+export const dice = (...parts: (string | number)[]): Dice => diceFrom(seededRandom(hashOf(parts.join("|"))));
+
+/** One of a list, by three dice read as a number from 0 to 215 (even enough for short lists). */
+export const pickOf = <T>(d: Dice, list: readonly T[]): T => list[((d.d6() - 1) * 36 + (d.d6() - 1) * 6 + d.d6() - 1) % list.length]!;

@@ -2,16 +2,16 @@
  * Plotting and making a jump, with the rolls (rules.ts has the procedure),
  * and where the ship comes out.
  */
+import { kmText } from "./distance";
 import { bodiesFor } from "./bases";
-import type { Universe, World } from "./universe";
-import { systemOfWorld, parsecs } from "./universe";
+import { type Universe, type World, systemOfWorld, parsecs } from "./universe";
 import { bodiesOf, bodyByKey, type Body } from "./bodies";
 import { starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { bestFor, handAt, type CrewMember } from "./crew";
 import { chainDM, chance, handDMs, handOf, nobody, type DM, type Hand } from "./skills";
 import { check, describeCheck, d6, spanD, hoursText, jumpOutcome } from "./rules";
-import { type Jump, type GameState, clockUp, startJump, cancelTasks, addTask, logDate } from "./game";
+import { type Jump, type GameState } from "./game";
 import { addDays } from "./calendar";
 import type { Location } from "./travel";
 import { SHIP } from "./ship";
@@ -22,6 +22,15 @@ import { readSettings, paceMs } from "./settings";
 import { lapseOffers } from "./patrons";
 import { hereOf } from "./whereabouts";
 import { jumpFuel } from "./route";
+import { addTask } from "./tasks";
+import { clockUp } from "./gameclock";
+import { logDate } from "./shiplog";
+import { startJump, cancelTasks } from "./fastforward";
+
+/** The longest week a jump on time takes (148 + 6D hours). */
+export const LONG_JUMP_HOURS = 184;
+/** Whether the tanks, less a jump's `need`, can run dry before she is out of Jump Space: no power on the way, and adrift where she arrives (upkeep.ts unpowered). */
+export const arrivesDry = (g: GameState, need: number): boolean => g.ship.fuel - need <= LONG_JUMP_HOURS * SHIP.plantFuelPerHour && SHIP.plantFuelPerHour > 0;
 
 /** The bodies of a system a ship can aim a jump at: worlds, gas giants and moons. */
 export function jumpTargets(u: Universe, w: World, date: string): Body[] {
@@ -107,7 +116,7 @@ export function makeJump(u: Universe, from: World, to: World, targetKey: string,
   const lost = pool[Math.floor(Math.random() * pool.length)]!;
   const { loc, summary } = scatter(u, lost, "main", arrive);
   return { hours, arrival: { at: lost.at, loc, outcome, checks,
-    summary: `Misjump, failed by ${-jump.effect}: ${distance} parsecs off course, at ${lost.name}: ${summary}` } };
+    summary: `Misjump, failed by ${-jump.effect}: thrown ${parsecs(from, lost)} parsec${parsecs(from, lost) === 1 ? "" : "s"} from ${from.name}, to ${lost.name}: ${summary}` } };
 }
 
 /**
@@ -127,7 +136,7 @@ function offTarget(u: Universe, w: World, targetKey: string, date: string, k: nu
   const away = Math.hypot(x - target.x, y - target.y) * AU_KM;
   return {
     loc: { mode: "space", body: target.key, x, y },
-    summary: `emerged at ${w.name}, ${k * 100} diameters from ${target.name} (${away >= 1e6 ? `${(away / 1e6).toFixed(1)} million` : Math.round(away).toLocaleString()} km), a long flight in.`,
+    summary: `emerged at ${w.name}, ${k * 100} diameters from ${target.name} (${kmText(away)}), a long flight in.`,
   };
 }
 

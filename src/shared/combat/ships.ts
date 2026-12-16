@@ -27,16 +27,7 @@ import { type CrewMember } from "../crew";
 import { rolesOf } from "../looks";
 import { handOf as handAt, skillOf } from "../skills";
 import { currentPhys, unconscious, type Phys } from "../injury";
-
-/** Range bands, nearest first (Core p165). */
-export const BANDS = ["adjacent", "close", "short", "medium", "long", "veryLong", "distant"] as const;
-export type Band = (typeof BANDS)[number];
-
-/** A typical distance in each band, km (the plots; a beaten ship left on the sensors that far off). */
-export const BAND_KM: Readonly<Record<Band, number>> = { adjacent: 0.4, close: 4, short: 300, medium: 4_500, long: 17_000, veryLong: 36_000, distant: 120_000 };
-export const BAND_NAME: Readonly<Record<Band, string>> = {
-  adjacent: "Adjacent", close: "Close", short: "Short", medium: "Medium", long: "Long", veryLong: "Very Long", distant: "Distant",
-};
+import { Band } from "../distance";
 
 /** One kind of weapon in a mount (same-type weapons fire together: Core p168). */
 export interface WeaponGroup {
@@ -177,6 +168,8 @@ export const LOCATION_NAME: Readonly<Record<Location, string>> = {
 export interface CombatShip {
   name: string;
   type: string;
+  /** Her design, where her type is her kind in the traffic (targets.ts contactShip). */
+  design?: string;
   tons: number;
   tl: number;
   hullMax: number;
@@ -259,6 +252,8 @@ export interface CombatShip {
   away?: string[];
   /** Further results of hits, for after the fight: fuel and cargo lost (fractions), people hurt. */
   fuelLost: number;
+  /** No power at all: the tanks were dry when the fight began (upkeep.ts unpowered), so no drive, guns or sensors (engine.ts powerDead). */
+  dry?: true;
   /** Fuel aboard when the fight began, tons (the player's ship): leaks are counted in tons (Core p170). */
   fuelTons?: number;
   /** The damage it came into the fight with (the player's ship), so only what is new becomes faults afterwards. */
@@ -465,11 +460,9 @@ function bestHand(crew: readonly CrewMember[], skill: string, spec: string | und
   return crew.map((m) => handOf(m, skill, spec, stats)).reduce((a, b) => (b.dm > a.dm || (b.dm === a.dm && b.skill > a.skill) ? b : a), { name: "nobody", dm: -3, skill: -3 });
 }
 
-const postsOf = (m: CrewMember) => rolesOf(m);
-
 /** Those holding these posts, or, with nobody holding any, the whole crew. */
 const posted = (crew: readonly CrewMember[], posts: readonly string[]) => {
-  const at = crew.filter((m) => postsOf(m).some((p) => posts.includes(p)));
+  const at = crew.filter((m) => rolesOf(m).some((p) => posts.includes(p)));
   return at.length ? at : crew;
 };
 const PILOTS = ["pilot", "captain-pilot", "pilot-astrogator", "small-craft-pilot"], ENGINEERS = ["engineer", "astrogator-engineer"];
@@ -486,8 +479,8 @@ const DUTY_POSTS = [...PILOTS, ...ENGINEERS, "captain", "sensor-operator"];
 function gunnerOrder(crew: readonly CrewMember[]): CrewMember[] {
   const gun = (m: CrewMember) => handOf(m, "Gunner", "turret", ["DEX"]);
   const best = (list: readonly CrewMember[]) => [...list].sort((a, b) => gun(b).dm - gun(a).dm || gun(b).skill - gun(a).skill);
-  const gunners = crew.filter((m) => postsOf(m).includes("gunner"));
-  const free = crew.filter((m) => !gunners.includes(m) && !postsOf(m).some((p) => DUTY_POSTS.includes(p)));
+  const gunners = crew.filter((m) => rolesOf(m).includes("gunner"));
+  const free = crew.filter((m) => !gunners.includes(m) && !rolesOf(m).some((p) => DUTY_POSTS.includes(p)));
   return [...best(gunners), ...best(free.filter((m) => gun(m).skill >= 0)), ...best(free.filter((m) => gun(m).skill < 0))];
 }
 
@@ -496,7 +489,7 @@ function gunnerOrder(crew: readonly CrewMember[]): CrewMember[] {
  * With none on duty, a defender takes DM-2 (Core p175).
  */
 export function marinesOnDuty(crew: readonly CrewMember[], atGuns: readonly string[]): CrewMember[] {
-  return crew.filter((m) => postsOf(m).includes("marine") && !atGuns.includes(m.name));
+  return crew.filter((m) => rolesOf(m).includes("marine") && !atGuns.includes(m.name));
 }
 
 /**
@@ -510,7 +503,7 @@ export function mountGunners(crew: readonly CrewMember[]): CrewMember[] {
 /** One captain (Core p164): the crew's captain if there is one, else the best at Tactics and Leadership together; the rest after, best first. */
 function commandOrder(crew: readonly CrewMember[]): CrewMember[] {
   const command = (m: CrewMember) => Math.max(-3, skillOf(m, "Tactics", "naval")) + Math.max(-3, skillOf(m, "Leadership"));
-  const captain = crew.find((m) => postsOf(m).includes("captain"));
+  const captain = crew.find((m) => rolesOf(m).includes("captain"));
   return [...(captain ? [captain] : []), ...[...crew].filter((m) => m !== captain).sort((a, b) => command(b) - command(a))];
 }
 
@@ -538,7 +531,7 @@ export function playerCrew(crew: readonly CrewMember[], mounts: number): Crew {
     engineer: bestHand(posted(crew, ENGINEERS), "Engineer", undefined, ["INT", "EDU"]),
     tactics: handOf(captain, "Tactics", "naval", ["INT"]),
     leadership: handOf(captain, "Leadership", undefined, ["SOC"]),
-    aboard: crew.length, fighters: crew.filter(canFight).length, marines: crew.filter((m) => postsOf(m).includes("marine")).length,
+    aboard: crew.length, fighters: crew.filter(canFight).length, marines: crew.filter((m) => rolesOf(m).includes("marine")).length,
     boarders: crew.map(boarderHand).reduce((a, b) => (b.dm > a.dm ? b : a), { name: "nobody", dm: -3, skill: -3 }),
     screens: bestHand(crew, "Gunner", "screen", ["DEX"]),
   };
@@ -564,7 +557,7 @@ function rosterOf(all: readonly CrewMember[], standing: readonly CrewMember[]): 
       boarders: standing.map(boarderHand).sort((a, b) => b.dm - a.dm),
     },
     fighters: standing.filter(canFight).map((m) => m.name),
-    marines: standing.filter((m) => postsOf(m).includes("marine")).map((m) => m.name),
+    marines: standing.filter((m) => rolesOf(m).includes("marine")).map((m) => m.name),
   };
 }
 
@@ -658,6 +651,18 @@ export function foeShipName(foe: Foe, r: () => number): string {
   return foe.names[Math.floor(r() * foe.names.length)] ?? "";
 }
 
+/** Rolls a hand of theirs: at the foe's skill or one better, with a characteristic DM of 0 or +1. */
+export const handsOf = (foe: Foe, r: () => number) => (name: string): Hand => {
+  const skill = foe.skill + (r() < foe.better ? 1 : 0), dm = skill + (r() < 0.4 ? 1 : 0);
+  return { name, dm, skill };
+};
+
+/** Their people at a fight's posts, all but those aboard to board. */
+export const theirPosts = (base: { mounts: readonly unknown[] }, hand: (name: string) => Hand) => ({
+  pilot: hand("their pilot"), gunners: base.mounts.map((_, i) => hand(`their gunner${base.mounts.length > 1 ? ` ${i + 1}` : ""}`)),
+  sensors: hand("their sensor operator"), engineer: hand("their engineer"), tactics: hand("their captain"), leadership: hand("their captain"),
+});
+
 /**
  * A ship of a design, crewed for their side: a crew at the foe's skill (and one better at its odds), a
  * characteristic DM of 0 or +1, and raiders aboard to board and to crew a prize (a patrol cutter's marines too), no
@@ -670,7 +675,7 @@ export function crewedShip(text: string, name: string, foe: Foe, r: () => number
   // An unarmed design is armed by its pirates: a double turret, a pulse laser and a sandcaster.
   if (armEmpty && !base.mounts.length) base.mounts.push({ id: "m0", label: "Double turret 1", groups: [groupOfWeapon("pulseLaser", 1), groupOfWeapon("sandcaster", 1)], sand: 20, missiles: 0, state: "ok" });
   // A crew at skill 1 or 2, with a characteristic DM of 0 or +1; raiders aboard to board and to crew a prize.
-  const hand = (name: string): Hand => { const skill = foe.skill + (r() < foe.better ? 1 : 0), dm = skill + (r() < 0.4 ? 1 : 0); return { name, dm, skill }; };
+  const hand = handsOf(foe, r);
   // No more aboard than she can house, two to a stateroom (the user's, 14 December 2026, design question 7: a 100 t
   // Scout/Courier, four staterooms, came with 13; double occupancy, High Guard 2022), but two staterooms kept to one,
   // for her captain and an officer, whatever her size. A design with no staterooms (a cutter) keeps the roll.
@@ -680,8 +685,7 @@ export function crewedShip(text: string, name: string, foe: Foe, r: () => number
   return {
     ...base,
     crew: {
-      pilot: hand("their pilot"), gunners: base.mounts.map((_, i) => hand(`their gunner${base.mounts.length > 1 ? ` ${i + 1}` : ""}`)),
-      sensors: hand("their sensor operator"), engineer: hand("their engineer"), tactics: hand("their captain"), leadership: hand("their captain"),
+      ...theirPosts(base, hand),
       aboard: raiders + 3 + base.mounts.length, fighters: raiders, marines: raiders, boarders: hand("their boarders"),
     },
   };
@@ -703,7 +707,7 @@ export function craftShip(text: string, name: string, foe: Foe, r: () => number)
   if (!design) return null;
   const base = shipOfDesign(design, name, false);
   if (!base.mounts.length) return null;
-  const hand = (who: string): Hand => { const skill = foe.skill + (r() < foe.better ? 1 : 0), dm = skill + (r() < 0.4 ? 1 : 0); return { name: who, dm, skill }; };
+  const hand = handsOf(foe, r);
   const pilot = hand("her pilot");
   return {
     ...base,

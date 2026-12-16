@@ -12,13 +12,14 @@
  */
 
 import type { World } from "./universe";
-import { addTask, type GameState, doing } from "./game";
+import { type GameState } from "./game";
 import { addDays, dayOf } from "./calendar";
-import { dice } from "./trade/market";
+import { dice } from "./seeded";
 import { spanD, hoursText } from "./rules";
 import { bestHand, chance, handDMs, canAct, type Hand, type Way } from "./skills";
 import type { CrewMember } from "./crew";
 import { moraleDM } from "./payroll";
+import { addTask, doing } from "./tasks";
 
 const LOOKING_HAND = "Asking round for a hand";
 const WAYS: readonly Way[] = [{ skill: "Admin", stats: ["EDU"] }, { skill: "Streetwise", stats: ["INT", "SOC"] }];
@@ -75,12 +76,12 @@ export interface HandAsk { who: string; skill: string; pool: readonly CrewMember
 /**
  * Send the crew asking round: each in `asks` with their own check for their own skill, at the same time, 1D days
  * each; none, one or both of their pool are found. The search lasts until the last of them is back. Finds are kept
- * for four weeks from then; earlier finds stay. Throws if someone is already asking, or nobody can go.
+ * for four weeks from then; earlier finds stay. Says why instead if someone is already asking, or nobody can go.
  */
-export function lookForHand(g: GameState, w: World, crew: readonly CrewMember[], asks: readonly HandAsk[]): GameState {
-  if (askingRound(g)) throw new Error("Someone is already asking round.");
+export function lookForHand(g: GameState, w: World, crew: readonly CrewMember[], asks: readonly HandAsk[]): GameState | string {
+  if (askingRound(g)) return "Someone is already asking round.";
   const going = asks.map((a) => ({ a, m: able(crew).find((m) => m.name === a.who) })).filter((x) => x.m);
-  if (!going.length) throw new Error("Nobody to send.");
+  if (!going.length) return "Nobody to send.";
   const tries = going.map(({ a, m }) => {
     const s = handSearchBy(w, m!, [m!], moraleDM(g));
     const d = dice(w.at, g.date, g.hour.toFixed(3), "hand", a.skill, m!.name);

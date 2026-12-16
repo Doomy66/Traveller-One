@@ -7,7 +7,7 @@
  * for an orbital strike missile bay's unguided kinetic missiles.
  */
 import { MISSILES, TORPEDOES, type Missile, type Torpedo } from "@shipdesign/rules/ordnance";
-import type { Band } from "./ships";
+import type { Band } from "../distance";
 
 export interface Warhead {
   key: string;

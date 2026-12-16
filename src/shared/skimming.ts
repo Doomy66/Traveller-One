@@ -18,9 +18,11 @@
  * given up, with no fuel, after a quarter of an hour); the climb back to orbit is tried until it is made. A gas giant
  * unusually active (the Companion's extra DM-2 or DM-4) isn't modelled: every giant is ordinary.
  */
+import { dice } from "./rules";
 import { SHIP } from "./ship";
 import type { DM } from "./skills";
 import type { PilotResult } from "./piloting";
+import { hullLoss } from "./hudlines";
 
 export type SkimLayer = 2 | 3 | 4;
 type Layer = 1 | SkimLayer;
@@ -51,8 +53,6 @@ export interface SkimRun {
   text: string;
 }
 
-const d6 = () => 1 + Math.floor(Math.random() * 6);
-const dice = (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0);
 
 /**
  * A skim for `tons` of fuel in a layer, rolled now: the crossings down, the passes, and the climb back to orbit.
@@ -64,17 +64,18 @@ export function skimRun(want: SkimLayer, tons: number, pilot: (target: number, e
   let crossings = 0;
   /** One try at crossing from `at` into `to`: whether it was made, and any bounce in the notes. */
   const cross = (to: Layer): boolean => {
+    const missed = to > at ? `failed to get down into the ${LAYER[to].name}` : `failed to climb out to the ${LAYER[to].name}`;
     crossings++;
     const from = at;
     const c = pilot(8, [{ label: `crossing into the ${LAYER[to].name}`, dm: Math.min(LAYER[from].dm, LAYER[to].dm) }]);
     if (c.ok) return true;
     const save = pilot(10, [{ label: `the ${LAYER[from].name}`, dm: LAYER[from].dm }]);
     if (save.ok) {
-      notes.push(`bounced back out of the ${LAYER[to].name} (${c.text}), held her (${save.text})`);
+      notes.push(`${missed} (${c.text}), held her (${save.text})`);
     } else {
       const dmg = Math.min(dice(to), Math.max(0, hullLeft - hull));
       hull += dmg;
-      notes.push(`bounced back out of the ${LAYER[to].name} (${c.text}) and thrown about: ${dmg} hull point${dmg === 1 ? "" : "s"} lost (${save.text})`);
+      notes.push(`${missed} (${c.text}) and thrown about: ${hullLoss(dmg)} (${save.text})`);
     }
     return false;
   };

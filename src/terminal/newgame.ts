@@ -1,22 +1,21 @@
 /**
  * A new game set up: the ship, the date, the place and the funds.
  */
+import { readMoney } from "./html";
 import { subsectorChoices, subsectorKey, systemOfWorld, type Universe } from "../shared/universe";
-import { defaultStart, startLoc, beginGame } from "../shared/game";
 import { DESIGNS, writeShipChoice } from "../shared/ship";
-import { esc } from "./html";
+import { esc } from "../shared/text";
 import { shipName } from "../shared/shipnames";
-import { bodyAt, type Location } from "../shared/travel";
+import { bodyAt } from "../shared/travel";
 import { bodiesFor } from "../shared/bases";
-import { placesIn } from "./gamesettings";
-
-/** Set by newGameSetup for the terminal's start after it: open on the About tab. */
-export const WELCOME_KEY = "traveller1.welcome";
+import { wherePicker } from "./gamesettings";
+import { WELCOME_KEY } from "../shared/keys";
+import { defaultStart, startLoc, beginGame } from "../shared/newgame";
 
 /**
  * A new game's setup (the user's, 28 November 2026): on a first run, once the sector is chosen, and after New game.
  * The ship's name (a random one to begin with, and another at a click), her design, the date, where she starts (any
- * system, and where in it) and the money in the account; then the game is made, with a crew rolled afresh (game.ts
+ * system, and where in it) and the money in the account; then the game is made, with a crew rolled afresh (newgame.ts
  * beginGame). It covers the terminal until then; the bridge waits for it.
  */
 export function newGameSetup(u: Universe): void {
@@ -48,22 +47,13 @@ export function newGameSetup(u: Universe): void {
   document.body.append(el);
   const $ng = <T extends HTMLElement>(id: string) => el.querySelector<T>(`#${id}`)!;
   const sub = $ng<HTMLSelectElement>("ng-sub"), sys = $ng<HTMLSelectElement>("ng-sys"), place = $ng<HTMLSelectElement>("ng-place");
-  let places: { label: string; loc: Location; key: string }[] = [];
-  const fillPlaces = () => {
-    const w = u.byHex.get(sys.value);
-    places = w ? placesIn(u, w, u.date) : [];
-    // Picked to begin with: the main world's highport, or its orbit (game.ts startLoc), keyed as placesIn keys places.
-    const want = w ? (() => { const { system, names } = systemOfWorld(u, w, u.date), l = startLoc(w); return `${l.mode}|${bodyAt(l, bodiesFor(system, names, w)).key}`; })() : "";
-    place.innerHTML = places.map((p, i) => `<option value="${i}" ${p.key === want ? "selected" : ""}>${esc(p.label)}</option>`).join("");
-  };
-  const fillSystems = (pick?: string) => {
-    const ws = u.worlds.filter((w) => subsectorKey(u, w) === sub.value).sort((a, c) => a.at.localeCompare(c.at));
-    sys.innerHTML = ws.map((w) => `<option value="${w.at}" ${w.at === pick ? "selected" : ""}>${w.at} ${esc(w.name)} · ${w.uwp}</option>`).join("");
-    fillPlaces();
-  };
-  fillSystems(start.at);
-  sub.addEventListener("change", () => fillSystems());
-  sys.addEventListener("change", fillPlaces);
+  // Picked to begin with: the main world's highport, or its orbit (shared/newgame.ts startLoc), keyed as placesIn keys places.
+  const pick = wherePicker(u, sub, sys, place, u.date, (w) => {
+    const { system, names } = systemOfWorld(u, w, u.date), l = startLoc(w);
+    return `${l.mode}|${bodyAt(l, bodiesFor(system, names, w)).key}`;
+  });
+  pick.systems(start.at);
+  sub.addEventListener("change", () => pick.systems());
   $ng<HTMLButtonElement>("ng-reroll").addEventListener("click", () => { $ng<HTMLInputElement>("ng-name").value = shipName(Math.random); });
   $ng<HTMLButtonElement>("ng-start").addEventListener("click", () => {
     const err = $ng<HTMLElement>("ng-err");
@@ -71,8 +61,8 @@ export function newGameSetup(u: Universe): void {
     const name = $ng<HTMLInputElement>("ng-name").value.trim();
     const design = DESIGNS[Number($ng<HTMLSelectElement>("ng-design").value)];
     const date = $ng<HTMLInputElement>("ng-date").value.trim();
-    const credits = Number($ng<HTMLInputElement>("ng-credits").value.replace(/[^0-9]/g, ""));
-    const at = place.value === "" ? undefined : places[Number(place.value)];
+    const credits = Math.round(readMoney($ng<HTMLInputElement>("ng-credits").value)) || 0;
+    const at = pick.place();
     if (!name) return fail("The ship needs a name.");
     if (!design) return fail("Pick a design.");
     const d = /^(\d{1,3})-(\d{4})$/.exec(date);

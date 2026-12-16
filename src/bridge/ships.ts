@@ -1,6 +1,6 @@
 import * as B from "@babylonjs/core";
 import { merging } from "./merge";
-import { ShipModels, lengthFor, modelFor, modelOfDesign, type ShipBody } from "./shipmodels";
+import { ShipModels, lengthFor, modelFor, modelOfDesign, type ShipBody } from "../ui/shipmodels";
 import type { ContactKind } from "../shared/traffic";
 import { stepped, times31 } from "../shared/seeded";
 

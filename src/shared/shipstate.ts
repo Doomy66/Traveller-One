@@ -2,18 +2,26 @@
  * The ship's record: everything the game keeps of the ship, her crew's affairs and what is under way, part by part. It is
  * saved as one flat object (GameState.ship), so a field's name is its place in the save; the parts are for reading it.
  */
-import type { Background, Books, Busy, Court, Ending, Glut, Jump, Lot, NavyFail, Passenger } from "./game";
+import type { Jump } from "./game";
 import type { CombatState } from "./combat/engine";
 import type { FoundBase } from "./corsair";
 import type { LandingMark } from "./landing";
 import type { Location, Trip } from "./travel";
 import type { Fault } from "./upkeep";
+import type { Glut, Lot, Passenger } from "./trade/cargo";
+import type { Court } from "./law";
+import type { NavyFail } from "./patrons";
+import type { Ending } from "./ending";
+import type { Busy } from "./tasks";
+import type { Background } from "./fastforward";
+import type { Books } from "./books";
 
 /**
  * What belongs to each ship, and stays with her when she is laid up (fleet.ts): the rest of the record goes with the
- * crew. Her record with the law (law.ts laws: watch lists, warrants and extradition requests, bounties, hunters, ships
- * beaten) and her name as pirates are hers, not the crew's (house rule, 2026-12-02): another ship flies clean. Each
- * authority's PRI is the crew's (LawRecord.pri), so it goes with them (the user's, 15 December 2026).
+ * crew. Her record with the law (law.ts laws: watch lists, offences, hunters, ships beaten) and her name as pirates are
+ * hers, not the crew's (house rule, 2026-12-02): another ship flies without them. Each authority's PRI is the crew's
+ * (law.ts CrewPri), and so is an extradition request with its bounty and agents, so they go with them (the user's, 15 and
+ * 16 December 2026).
  */
 export interface Vessel {
   /** Tons of fuel in the tanks. */
@@ -53,12 +61,12 @@ export interface Vessel {
   paidShares?: Record<string, number>;
   /** The ship's name as a pirate (law.ts): where her known attacks put it, -4 (hero-outlaws) to +8, as of a date. */
   pirateName?: { value: number; date: string; /** Known attacks that made it: a name takes two at least. */ count?: number };
-  /** What each authority's law has on this ship (law.ts), by its key: the watch lists, warrants, bounties and hunters. */
+  /** What each authority's law has on this ship (law.ts), by its key: the watch lists, offences and hunters. */
   laws?: Record<string, import("./law").ShipLaw>;
   /** Worlds the ship has bought or sold goods at: a Famous trader deals better where it is known. */
   tradedAt?: string[];
   /** Her name with passengers (trade/paxevents.ts). */
-  paxRep?: { value: number; date: string };
+  paxRep?: import("./trade/paxevents").PaxRep;
 }
 
 /** Where she is and where she is going, and what she has seen of space round her. */
@@ -100,7 +108,7 @@ export interface Whereabouts {
    * The starport the ship has paid berthing at (its system's hex, and the port's name), and the date it is paid until
    * (market.ts berth()). `left`: she has left it, the week still paid, so a return before then costs nothing.
    */
-  berth?: { at: string; until: string; port?: string; left?: true } | string;
+  berth?: { at: string; until: string; port?: string; left?: true };
   /** The last detailed sensor scan of each world scanned (scan.ts), by its seed: when, and whether it succeeded. `deep`: good enough to find a hidden base (Effect 4+, corsair.ts); absent on scans from before it was kept. */
   scans?: { seed: string; date: string; ok: boolean; deep?: boolean }[];
   /** Hidden corsair bases the ship's scans have found (corsair.ts): known for good. */
@@ -115,7 +123,7 @@ export interface Clock {
   background?: Background[];
   /**
    * With nothing under way, the clock runs in real time from this moment
-   * (ms): the state's date and hour are as they were then (game.ts now()).
+   * (ms): the state's date and hour are as they were then (gameclock.ts now()).
    */
   idleSince?: number;
   /** While the game is paused: when it was paused (ms). Everything that runs in real time stands still (clock.ts). */
@@ -142,6 +150,8 @@ export interface Money {
   payDue: string;
   /** Unpaid pay days counted so far from payDue, and what they came to at the payroll when each fell due (payroll.ts). */
   payArrears?: { due: string; months: number; cr: number };
+  /** Maintenance and life support missed, the same way (upkeep.ts tallyUpkeep). */
+  upkeepArrears?: { due: string; months: number; cr: number };
   /** The next mortgage payment (every four weeks; mortgage.ts). */
   mortgageDue: string;
   /** What has been repaid of the mortgage so far, Cr. */
@@ -149,7 +159,7 @@ export interface Money {
   /** The due date of a payment automatic payment couldn't cover when it fell due: its late fee is charged (the user's pick 16a, 14 December 2026). */
   mortgageMissed?: string;
   /** Refinancing: payments scaled by `factor`, `extra` Cr added to what is owed in all, how many times. */
-  mortgageRefi?: { factor: number; extra: number; times: number };
+  mortgageRefi?: { factor: number; extra: number; times: number; last?: string };
   /** When the mortgage was paid off early (mortgage.ts payOffMortgage): settled for good. */
   mortgageCleared?: string;
   /** The bank took the ship (mortgage.ts): when, where, what it sold for and what was owed. */
@@ -159,7 +169,7 @@ export interface Money {
   /** Found by the bank's tracers: in which system, and when. */
   hunted?: { at: string; date: string };
   /** Each crew member's holding in the ship from their pooled benefits (funds.ts), by member. */
-  pooled?: Record<string, { units: number; paidIn: number; shares: number }>;
+  pooled?: Record<string, { units: number; paidIn: number; shares: number; /** Joined with no cash to pool (funds.ts). */ noCash?: true }>;
   /** The ship's own units of the pot (funds.ts): what the account held when pooling began. */
   fundUnits?: number;
   /** Ship shares each crew member has spent on a ship (pooled when it was paid off, sold or repossessed), by member (funds.ts). */
@@ -199,7 +209,7 @@ export interface LawRecord {
    * the Drinaxian Companion p70): with the date it counts down from and the last attack. law.ts lawNow joins the two.
    */
   pri?: Record<string, import("./law").CrewPri>;
-  /** An old save's single record of the law, before each authority kept its own (law.ts migrateLaw). */
+  /** An old save's single record of the law, before each authority kept its own (startfixes.ts migrateLaw). */
   law?: import("./law").Law;
   /** The system where the ship last arrived at a starport: the law checks once a visit (cleared on emerging from a jump). */
   lawSeen?: string;
@@ -230,7 +240,7 @@ export interface Trade {
   /** Passengers aboard, in groups as they boarded (trade/passengers.ts). */
   passengers?: Passenger[];
   /** A refund a passenger demands of the captain (trade/paxevents.ts). */
-  paxComplaint?: { id: string; at: string; who: string; refund: number; why: string };
+  paxComplaint?: import("./trade/paxevents").PaxComplaint;
   /** This period's dealings: tons bought from each market, freight taken, brokers hired (trade/market.ts). */
   market?: Record<string, number>;
   /** Markets glutted by our sales, by port and good, `${port}|${d66}` (trade/market.ts buyerAt). */
@@ -264,6 +274,8 @@ export interface Work {
    * on Naval Intelligence's table for 84 days (patrons.ts navalStanding); it replaced closing the base (16 December 2026).
    */
   navyFails?: NavyFail[];
+  /** Missions done for each power's Navy through officers who no longer deal with us (patrons.ts navyLetDown). */
+  navyServed?: Record<string, number>;
   /** Missions' target ships already announced in the system (missionplay.ts targetsArrived): `${patron id}|${stop}`. */
   targetsSeen?: string[];
 }
@@ -272,12 +284,10 @@ export interface Work {
 export interface Meetings {
   /** The last game hour (counted from the epoch) the space-encounter roll was made for (encounters.ts). */
   encounterHour?: number;
-  /** From before encounters were rolled by the hour; no longer used. */
-  encounterDay?: number;
   /** An encounter waiting on the captain: a distress call or a find to salvage. */
-  event?: { id: string; kind: "distress" | "salvage"; title: string; text: string; dm?: number; pod?: boolean;
-    /** A beaten pirate ship (encounters.ts pirateSalvage): a wreck to strip or a prize, with her turrets and their price new. */
-    pirate?: { prize: boolean; ship: string; turrets: { label: string; value: number; state: string }[]; crew?: number; value?: number; condition?: number;
+  event?: { id: string; kind: "distress" | "salvage"; title: string; text: string;
+    /** A beaten pirate ship (encounters.ts pirateSalvage): a wreck to strip, with her turrets and their price new. */
+    pirate?: { ship: string; turrets: { label: string; value: number; state: string }[];
       /** A lawful ship we destroyed ourselves: no claim to register. */
       victim?: boolean };
     /** A ship that yielded to an attack a letter of marque covered (marque.ts): to take as a prize, or loot. */
@@ -286,8 +296,10 @@ export interface Meetings {
   combat?: CombatState;
   /** The last fight's log, kept when it ends (shown on Sensors' Last fight tab): when, how it ended, and their ships by key. */
   lastFight?: { date: string; title: string; training?: boolean; log: import("./combat/engine").LogLine[]; names: Record<string, string> };
-  /** Contacts in the traffic we have fought: gone from it (run off, taken or wrecked). */
+  /** Contacts in the traffic we have fought: gone from it (run off, taken, wrecked, or jumped out: traffic.ts jumpedOut). */
   gone?: string[];
+  /** What is left aboard a mission's target we have boarded, by contact: she stays in the traffic, and can't be robbed afresh. */
+  looted?: Record<string, { d66: number; name: string; tons: number }[]>;
   /** Contacts we have hailed: they named themselves. */
   hailed?: string[];
   /** Pirate ships fought (combat/raiders.ts): newest first, with what became of each. */

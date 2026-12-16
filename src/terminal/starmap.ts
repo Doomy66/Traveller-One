@@ -8,13 +8,16 @@
  *
  * Drag to pan, wheel to zoom, click a system to plot a course to it.
  */
-import type { Universe, World } from "../shared/universe";
-import { parsecs } from "../shared/universe";
+import { esc } from "../shared/text";
+import { STAR_MAP_VIEW_KEY, STAR_MAP_LEGEND_KEY } from "../shared/keys";
+import { type Universe, type World, parsecs } from "../shared/universe";
 import { plotCourse, plotFuelledCourse, type FuelPlan } from "../shared/route";
 import { allLanes } from "../shared/lanes";
 import { politiesOf } from "./polities";
 import { basesAt, BASE_MARK } from "../shared/bases";
 import { hashOf } from "../shared/seeded";
+import { PORT_INK } from "./inks";
+import { zoomSlider } from "./html";
 export { plotCourse, plotFuelledCourse, type FuelPlan };
 
 export interface StarMapOptions {
@@ -51,18 +54,16 @@ function placeOf(w: World): [number, number] {
   return [1.5 * (col - 1) + jx, ROOT3 * (row - 1 + (col % 2 === 0 ? 0.5 : 0)) + jy];
 }
 
-
 /** Dot size by starport class: a clear step between each, A the biggest, X a pinprick. */
 const PORT_SIZE: Record<string, number> = { A: 5.2, B: 4.2, C: 3.3, D: 2.6, E: 2.1, X: 1.5 };
-/** The class letter's colour on the map: A and B (shipyards, refined fuel) stand out. */
-const PORT_INK: Record<string, string> = { A: "#7dffb0", B: "#5fd4ff", C: "#cfe8ff", D: "#9fb3c8", E: "#7f8fa3", X: "#ff8a7a" };
+/** A line of the map's key: its swatch and what it stands for. */
+const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
 
 /**
  * What the dots' colours show: the star, the population, the world's trade, or its Law Level; or Political, the dot
  * coloured by who holds the world (the washes' colours) and sized by its population rather than its starport.
  */
 export type MapView = "star" | "population" | "trade" | "law" | "political";
-const VIEW_KEY = "traveller1.starmapView";
 const VIEW_NAMES: Record<MapView, string> = { star: "Star type", population: "Population", trade: "Trade", law: "Law Level", political: "Political" };
 
 /** Law Level 0 to A+ as one violet, dark (lawless) to pale (strict): apart from the population's orange and the polities' washes. */
@@ -106,7 +107,6 @@ function tradeOf(w: World): { name: string; colour: string } {
   return TRADE.find((t) => codes.has(t.code)) ?? { name: "None of these", colour: TRADE_OTHER };
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 /** A non-aligned world's dot in the Political view: no wash, so a plain grey. */
 const UNALIGNED = "#8a96a6";
 /** "r,g,b" as "#rrggbb", for the dots (which add their own alpha to it). */
@@ -153,7 +153,6 @@ function swatch(kind: "dot" | "ring" | "dash" | "line" | "lane" | "wash" | "cour
 
 /** The key's section for what the dots' colours mean in a view (the Political view names the polities on the map). */
 function colourSection(view: MapView): string {
-  const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
   if (view === "political") {
     return `<h4>Who holds it: dot colour</h4><ul>${row(swatch("dot", "#4682ff"), "The polity's colour")}${row(swatch("dot", UNALIGNED), "Non-aligned or unknown")}</ul>
       <h4>Population: dot size</h4><ul>${[2, 5, 7, 9, 10].map((d) => row(swatch("dot", "#ffffff", Math.min(5.2, 1.3 + d * 0.38)), `${d === 10 ? "A" : d}: ${POP_TEXT[d]}`)).join("")}</ul>`;
@@ -185,7 +184,6 @@ function colourSection(view: MapView): string {
  * states one tan, and so on): one row a group, most worlds on screen first, ten at most.
  */
 function heldBy(u: Universe, onScreen: readonly World[]): string {
-  const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
   const blank = `<svg width="20" height="16" aria-hidden="true"></svg>`;
   const p = politiesOf(u), groups = new Map<string, { name: string; rgb: string; n: number }>();
   for (const w of onScreen) {
@@ -201,7 +199,6 @@ function heldBy(u: Universe, onScreen: readonly World[]): string {
     ${row(blank, "No wash: independent or unknown")}`;
 }
 
-/** The map's key: what the colours, sizes and marks mean. Folds away; remembered per viewer. */
 /** The bases' marks (bases.ts): the navy's red star and the scouts' amber triangle, as on Piloting's map. */
 const BASE_INK = { naval: BASE_MARK.naval.ink, scout: BASE_MARK.scout.ink } as const;
 /** A found corsair base's: the violet diamond the Planet map marks it with (planetview.ts). */
@@ -209,11 +206,10 @@ const CORSAIR_INK = BASE_MARK.corsair.ink;
 /** A Warning out on us there (law.ts): a red warning sign, bottom right. */
 const WANTED_INK = "#ff5a4a";
 
+/** The map's key: what the colours, sizes and marks mean. Folds away; remembered per viewer. */
 function mapKey(): HTMLElement {
-  const KEY = "traveller1.starmapKey";
   const el = document.createElement("div");
   el.className = "map-key";
-  const row = (sw: string, text: string) => `<li>${sw}<span>${text}</span></li>`;
   el.innerHTML = `
     <button type="button" class="map-key-toggle" aria-expanded="true">Key</button>
     <div class="map-key-body">
@@ -244,10 +240,10 @@ function mapKey(): HTMLElement {
   const set = (open: boolean) => {
     el.classList.toggle("closed", !open);
     toggle.setAttribute("aria-expanded", String(open));
-    try { localStorage.setItem(KEY, open ? "open" : "closed"); } catch { /* no storage */ }
+    try { localStorage.setItem(STAR_MAP_LEGEND_KEY, open ? "open" : "closed"); } catch { /* no storage */ }
   };
   let open = true;
-  try { open = localStorage.getItem(KEY) !== "closed"; } catch { /* no storage */ }
+  try { open = localStorage.getItem(STAR_MAP_LEGEND_KEY) !== "closed"; } catch { /* no storage */ }
   set(open);
   toggle.addEventListener("click", () => set(el.classList.contains("closed")));
   // Clicks and wheel turns on the key are the key's, not the map's.
@@ -261,7 +257,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   const key = mapKey();
   host.append(key);
   let view: MapView = "star";
-  try { const v = localStorage.getItem(VIEW_KEY) as MapView | null; if (v && v in VIEW_NAMES) view = v; } catch { /* no storage */ }
+  try { const v = localStorage.getItem(STAR_MAP_VIEW_KEY) as MapView | null; if (v && v in VIEW_NAMES) view = v; } catch { /* no storage */ }
   const views = document.createElement("div");
   views.className = "map-views";
   views.setAttribute("role", "group");
@@ -274,7 +270,7 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
     key.querySelector(".map-key-colours")!.innerHTML = colourSection(v);
     // In the Political view a dot's size is its population: the starport is its letter alone.
     key.querySelector(".map-key-port")!.textContent = v === "political" ? "Starport: letter" : "Starport: dot size and letter";
-    try { localStorage.setItem(VIEW_KEY, v); } catch { /* no storage */ }
+    try { localStorage.setItem(STAR_MAP_VIEW_KEY, v); } catch { /* no storage */ }
     dirty = true;
   };
   views.addEventListener("click", (e) => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-view]"); if (b) setView(b.dataset.view as MapView); });
@@ -320,12 +316,8 @@ export function mountStarMap(host: HTMLElement, u: Universe, start: World, opts:
   // The zoom slider, under the view buttons: as far out and in as the wheel goes, evenly in log space, about the middle
   // of the map. The times shown are against a subsector across the map.
   const MIN_SCALE = 5, MAX_SCALE = 140;
-  const zoomBox = document.createElement("label");
-  zoomBox.className = "map-zoom-ctl star-zoom";
-  zoomBox.innerHTML = `Zoom <input type="range" min="0" max="1000" step="1" aria-label="Zoom"> <output></output>`;
-  host.append(zoomBox);
+  const { box: zoomBox, slider: zoomIn, times: zoomOut } = zoomSlider(host, " star-zoom");
   for (const ev of ["pointerdown", "pointerup", "wheel"]) zoomBox.addEventListener(ev, (e) => e.stopPropagation());
-  const zoomIn = zoomBox.querySelector("input")!, zoomOut = zoomBox.querySelector("output")!;
   const LO = Math.log(MIN_SCALE), HI = Math.log(MAX_SCALE);
   function showZoom(): void {
     if (document.activeElement !== zoomIn) zoomIn.value = String(Math.round(((Math.log(scale) - LO) / (HI - LO)) * 1000));

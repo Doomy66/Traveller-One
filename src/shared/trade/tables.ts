@@ -25,6 +25,8 @@ export interface Good {
   available: Code[] | "all";
   /** Tons available: dice D6 times a multiplier (2D x 10 is { dice: 2, times: 10 }). */
   tons: { dice: number; times: number };
+  /** How many times its tons another ship's hold may have, if not twice (Robots, worth twice any other load at that: the user's, 16 December 2026). */
+  holdTimes?: number;
   /** Cr per ton. */
   base: number;
   /** Purchase DMs and Sale DMs by trade code: only the largest that applies counts. */
@@ -59,7 +61,7 @@ export const GOODS: readonly Good[] = [
   { d66: 43, name: "Polymers", available: ["In"], tons: { dice: 1, times: 10 }, base: 7_000, buy: { In: 1 }, sell: { Ri: 2, NI: 1 } },
   { d66: 44, name: "Precious Metals", available: ["As", "De", "IC", "Fl"], tons: { dice: 1, times: 1 }, base: 50_000, buy: { As: 3, De: 1, IC: 2 }, sell: { Ri: 3, In: 2, Ht: 1 } },
   { d66: 45, name: "Radioactives", available: ["As", "De", "Lo"], tons: { dice: 1, times: 1 }, base: 1_000_000, buy: { As: 2, Lo: 2 }, sell: { In: 3, Ht: 1, NI: -2, Ag: -3 } },
-  { d66: 46, name: "Robots", available: ["In"], tons: { dice: 1, times: 5 }, base: 400_000, buy: { In: 1 }, sell: { Ag: 2, Ht: 1 } },
+  { d66: 46, name: "Robots", available: ["In"], tons: { dice: 1, times: 5 }, holdTimes: 1, base: 400_000, buy: { In: 1 }, sell: { Ag: 2, Ht: 1 } },
   { d66: 51, name: "Spices", available: ["Ga", "De", "Wa"], tons: { dice: 1, times: 10 }, base: 6_000, buy: { De: 2 }, sell: { Hi: 2, Ri: 3, Po: 3 } },
   { d66: 52, name: "Textiles", available: ["Ag", "NI"], tons: { dice: 1, times: 20 }, base: 3_000, buy: { Ag: 7 }, sell: { Hi: 3, Na: 2 } },
   { d66: 53, name: "Uncommon Ore", available: ["As", "IC"], tons: { dice: 1, times: 20 }, base: 5_000, buy: { As: 4 }, sell: { In: 3, NI: 1 } },
@@ -72,6 +74,31 @@ export const GOODS: readonly Good[] = [
   { d66: 64, name: "Illegal Luxuries", available: ["Ag", "Ga", "Wa"], tons: { dice: 1, times: 1 }, base: 50_000, buy: { Ag: 2, Wa: 1 }, sell: { Ri: 6, Hi: 4 }, illegal: true },
   { d66: 65, name: "Illegal Weapons", available: ["In", "Ht"], tons: { dice: 1, times: 5 }, base: 150_000, buy: { Ht: 2 }, sell: { Po: 6, Amber: 8, Red: 10 }, illegal: true },
 ];
+
+/** The most of one good in another ship's hold: this times a roll of its own tons on the Trade Goods table (unless its row says: Good holdTimes). */
+const HOLD_TIMES = 2;
+
+/**
+ * What is in another ship's hold, `tons` of it: `kinds` different goods picked from `goods`, each at most twice a roll of its
+ * tons on the Trade Goods table (Core p244; twice is the user's, 16 December 2026: every good was as likely and as
+ * plentiful as the next, so a hold could be a hundred tons of Radioactives), and the rest made up with the common goods
+ * among them. With none among them (a smuggler's), the rest of the hold is empty.
+ */
+export function randomCargo(tons: number, goods: readonly Good[], kinds: number, r: () => number): { d66: number; name: string; tons: number }[] {
+  const out: { d66: number; name: string; tons: number }[] = [], pick = (from: readonly Good[]) => from[Math.floor(r() * from.length)]!;
+  let left = tons;
+  const load = (g: Good, share = left) => {
+    let most = 0;
+    for (let i = 0; i < g.tons.dice; i++) most += Math.floor(r() * 6) + 1;
+    const t = Math.min(left, Math.max(1, Math.round(share)), most * g.tons.times * (g.holdTimes ?? HOLD_TIMES)), had = out.find((x) => x.d66 === g.d66);
+    if (had) had.tons += t; else out.push({ d66: g.d66, name: g.name, tons: t });
+    left -= t;
+  };
+  for (let i = 0; i < kinds && left > 0; i++) load(pick(goods.filter((g) => !out.some((x) => x.d66 === g.d66))), i === kinds - 1 ? left : left * (0.3 + 0.4 * r()));
+  const common = goods.filter((g) => g.available === "all");
+  while (left > 0 && common.length) load(pick(common));
+  return out;
+}
 
 /**
  * Goods a world's law bans (CRB p244 and the Law Level table, p256), and the

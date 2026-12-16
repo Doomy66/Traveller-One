@@ -5,7 +5,7 @@
 // swung round to run straight back, then curled down, both easing in with distance behind the head joint, so the
 // mane or ruff falls to the shoulders. Placed with the head joint at the origin, the muzzle along +Z (level), up +Y,
 // scaled so the nose is NOSE in front of the head joint. No whiskers; the fur softened to a painted look.
-//   node cut3.mjs <animal.glb> <out.glb> <neckBase> <head> <nose> [curlDeg] [curlOver]
+//   node cut-head.mjs <animal.glb> <out.glb> <neckBase> <head> <nose> [curlDeg] [curlOver]
 import { readGlb, worlds, placed, writeGlb } from "./glb.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";

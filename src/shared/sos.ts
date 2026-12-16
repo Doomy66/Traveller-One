@@ -12,16 +12,22 @@
  * die as it fails (their berths go cold); the others die once the days add up to an ordinary person's STR, DEX and END
  * (21). The crew die as their own wounds take them, and stay aboard, dead, until they are replaced (crew.ts dead).
  */
-import { berthed, startLoc, logDate, loggedInOrder, loggedOn, type GameState } from "./game";
+import { booked } from "./books";
+import { cr } from "./text";
+import { type GameState } from "./game";
 import { parsecs, type Universe, type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
 import { SHIP } from "./ship";
 import { starportOf } from "./starport";
 import { DAYS_A_JUMP } from "./fleet";
-import { hasShipyard, LIFE_SUPPORT, repairsAt, sparesFree } from "./upkeep";
+import { LIFE_SUPPORT, sparesFree, hullLost, driveOut } from "./upkeep";
 import { fuelPlanFor, jumpFuel } from "./route";
 import type { Location } from "./travel";
 import { hashByChar } from "./seeded";
+import { berthed } from "./gameclock";
+import { logDate, loggedInOrder, loggedOn } from "./shiplog";
+import { startLoc } from "./newgame";
+import { hasShipyard, repairsAt } from "./services";
 
 export interface Sos {
   /** The system she was stranded in. */
@@ -62,10 +68,11 @@ const NAMES = ["Long Haul", "Steady Hand", "Second Chance", "Patient Mercy", "He
 
 /** Why she is stranded, or null: never at a starport (its yard and fuel are there), in jump, or already rescued. */
 export function strandedWhy(g: GameState, here: World): string | null {
-  if (g.ship.jump || g.ship.sos || (g.ship.combat && !g.ship.combat.outcome)) return null;
+  if (g.ship.jump || g.ship.sos || g.ship.court || (g.ship.combat && !g.ship.combat.outcome)) return null;
   const l = g.ship.loc;
   if (l.mode === "docked" || (l.mode === "landed" && !l.site)) return null;
-  if (SHIP.thrust === 0) return "The manoeuvre drive is out (Thrust 0)";
+  const still = driveOut(g);
+  if (still) return still;
   const port = starportOf(here.uwp, here.seed).cls;
   // Spares mend a damaged drive, never a destroyed one: only a shipyard replaces that (year-long naval run, 15 December
   // 2026: 0.2 t of spares aboard hid the SOS from a ship with her jump drive destroyed).
@@ -74,6 +81,7 @@ export function strandedWhy(g: GameState, here: World): string | null {
     return "The jump drive is destroyed, and no shipyard in this system can replace it";
   if (jd.length && sparesFree(g) <= 0 && repairsAt(port) !== "full")
     return "The jump drive is damaged, with no spare parts aboard and no starport in this system able to repair it";
+  if (hullLost(g) >= SHIP.hullPoints && sparesFree(g) <= 0 && !repairsAt(port)) return "No hull points left to jump with, no spare parts aboard, and no starport in this system to repair her";
   if (g.ship.fuel < jumpFuel(1) && !fuelPlanFor(g).canRefuel(here)) return "Too little fuel to jump, and nowhere in this system to get more";
   return null;
 }
@@ -126,25 +134,24 @@ export function sosTerms(u: Universe, here: World): SosTerms {
   return { why: null, port: near.w, dist: near.dist, jumps, leg, tons, crew, wages, lifeSupport, fuel, fee, cost: wages + lifeSupport + fuel + fee };
 }
 
-const crText = (n: number) => `${n < 0 ? "-" : ""}Cr${Math.abs(n).toLocaleString()}`;
 
 /** Send the SOS: registered with the company in 1D+3 days (`d6`), charged now (into debt if need be). */
-export function sendSos(g: GameState, u: Universe, here: World, d6: () => number): { g: GameState; lines: string[] } {
+export function sendSos(g: GameState, u: Universe, here: World, d6: () => number): { g: GameState; lines: string[] } | string {
   const t = sosTerms(u, here);
-  if (t.why || !t.port) throw new Error(t.why ?? "No port to send to.");
+  if (t.why || !t.port) return t.why ?? "No port to send to.";
   const reg = d6() + 3, ready = addDays(g.date, reg), alongside = addDays(ready, t.leg), due = addDays(alongside, t.leg);
   const rescuer = NAMES[hashByChar(`${g.ship.crewSeed}|${g.date}|${here.at}|rescue`) % NAMES.length]!;
   const sos: Sos = { from: here.at, at: t.port.at, port: t.port.name, loc: startLoc(t.port), rescuer, tons: t.tons, jumps: t.jumps, cost: t.cost, sent: g.date, ready, alongside, due };
   const credits = g.ship.credits - t.cost;
   const lines = [
-    `SOS sent: registering with the ${t.port.name} transport company takes ${reg} days (until ${ready}). Then the ${rescuer} (${t.tons.toLocaleString()} t) comes for us${t.jumps ? ` in ${t.jumps} jump${t.jumps === 1 ? "" : "s"}` : ""}, alongside on ${alongside}, and carries us to ${t.port.name}, due ${due}. ${crText(t.cost)}${credits < 0 ? `: the account is ${crText(-credits)} in debt` : ""}.`,
+    `SOS sent: registering with the ${t.port.name} transport company takes ${reg} days (until ${ready}). Then the ${rescuer} (${t.tons.toLocaleString()} t) comes for us${t.jumps ? ` in ${t.jumps} jump${t.jumps === 1 ? "" : "s"}` : ""}, alongside on ${alongside}, and carries us to ${t.port.name}, due ${due}. ${cr(t.cost)}${credits < 0 ? `: the account is ${cr(-credits)} in debt` : ""}.`,
   ];
-  return { g: { ...g, ship: { ...g.ship, credits, sos, log: loggedInOrder(g, ...lines) } }, lines };
+  return { g: { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "yard", -t.cost), sos, log: loggedInOrder(g, ...lines) } }, lines };
 }
 
 /**
  * The rescue as the days pass: closed if she has left the system by herself; taken aboard once the rescue ship is
- * alongside (not in a fight); at the port on the day due. `date` is the clock as it runs (game.ts now: a fast-forward
+ * alongside (not in a fight); at the port on the day due. `date` is the clock as it runs (gameclock.ts now: a fast-forward
  * moves it before the state's own date settles). Returns the state and lines for the HUD, or null.
  */
 export function sosTick(g: GameState, u: Universe, date = logDate(g)): { g: GameState; lines: string[]; arrived?: boolean } | null {
@@ -153,7 +160,7 @@ export function sosTick(g: GameState, u: Universe, date = logDate(g)): { g: Game
   const today = dayOf(date);
   if (!s.aboard && g.at !== s.from) {
     const { sos: _s, ...ship } = g.ship;
-    const line = `The ${s.rescuer} came for us at ${u.byHex.get(s.from)?.name ?? s.from} and found us gone: the SOS is closed, its ${crText(s.cost)} not refunded.`;
+    const line = `The ${s.rescuer} came for us at ${u.byHex.get(s.from)?.name ?? s.from} and found us gone: the SOS is closed, its ${cr(s.cost)} not refunded.`;
     return { g: { ...g, ship: { ...ship, log: loggedOn(g, date, line) } }, lines: [line] };
   }
   if (!s.aboard && today >= dayOf(s.alongside)) {
@@ -171,9 +178,6 @@ export function sosTick(g: GameState, u: Universe, date = logDate(g)): { g: Game
   }
   return null;
 }
-
-/** The power on: berthed at a starport, aboard the rescue ship, or fuel in the tanks for the plant. */
-export const powerOn = (g: GameState): boolean => berthed(g) || g.ship.fuel > 1e-9;
 
 /** Hours the plant's fuel lasts where she is (Infinity berthed, or with a plant that burns none). */
 export function plantHoursLeft(g: GameState): number {

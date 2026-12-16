@@ -19,7 +19,7 @@
  * days to swap two turrets' weapons; 14 December 2026, the yard works one job at a time): the book's build rate, a day
  * a MCr, on what each job is charged, cut for a yard of TL12 and up (the book's Construction Time Reduction, upkeep.ts
  * yardDays), whole days, at least one; the jobs one after another, the refit queued behind
- * the yard's other work (game.ts addYardTask), alongside the annual overhaul.
+ * the yard's other work (tasks.ts addYardTask), alongside the annual overhaul.
  *
  * Double occupancy (High Guard p24, and the Core Rulebook in the same words: bunks in place of beds, two to a stateroom) costs nothing,
  * so it is a free job; the user's choice (10 December 2026): ordered on its own it takes no time in the yard.
@@ -27,19 +27,20 @@
  * The refit is a change to the design (Ship-Design), worked out again by its engine: a refit it rejects (too many
  * tons, too many mounts for the hardpoints), or that leaves the power plant short, can't be ordered.
  */
-import { booked, logDate, doing } from "./game";
-import { LOG_CAP } from "./logarchive";
+import { type GameState } from "./game";
 import { sheet, type Sheet } from "@shipdesign/engine/sheet";
-import { addYardTask, type GameState } from "./game";
 import { yardDays } from "./upkeep";
 import { holdAndTanks } from "./ship";
 import { shipOfDesign } from "./combat/ships";
 import type { Design, WeaponChoice, SystemChoice } from "@shipdesign/engine/design";
 import {
-  BARBETTES, BARRACKS_TONS_PER_PASSENGER, COMPUTERS, computerRule, FLAT_SYSTEMS, FUEL_SCOOPS, HARDENED_SYSTEMS, JUMP_CONTROL_SPECIALISATION,
-  LOW_BERTH, MOUNTS, PER_TON_SYSTEMS, repairDroneTons, POP_UP_MOUNTING, SENSORS, STATEROOM, TURRET_WEAPONS,
-  type BarbetteWeapon, type MountKind, type SensorGrade, type TurretWeapon,
+    BARBETTES, BARRACKS_TONS_PER_PASSENGER, COMPUTERS, computerRule, FLAT_SYSTEMS, FUEL_SCOOPS, HARDENED_SYSTEMS, JUMP_CONTROL_SPECIALISATION,
+    LOW_BERTH, MOUNTS, PER_TON_SYSTEMS, repairDroneTons, POP_UP_MOUNTING, SENSORS, STATEROOM, TURRET_WEAPONS,
+    type BarbetteWeapon, type MountKind, type SensorGrade, type TurretWeapon,
 } from "@shipdesign/rules/index";
+import { doing, addYardTask } from "./tasks";
+import { logDate, logged } from "./shiplog";
+import { booked } from "./books";
 
 export type Cat = "weapons" | "sensors" | "computer" | "drones" | "mining" | "boarding" | "fuel" | "berths" | "hidden";
 export const CAT_LABEL: Record<Cat, string> = { weapons: "Weapons", sensors: "Sensors", computer: "Computer", drones: "Repair drones", mining: "Prospecting", boarding: "Boarding", fuel: "Fuel kit", berths: "Accommodation", hidden: "Hidden compartments" };
@@ -410,8 +411,8 @@ export function orderRefit(g: GameState, q: Quote, shipCostMCr: number, where: s
   const refitValue = (g.ship.refitValue ?? 0) + Math.round((q.after.purchaseCost - q.before.purchaseCost) * 1_000_000);
   const fuel = Math.min(g.ship.fuel, q.tanks[1]), unrefined = Math.min(g.ship.unrefined ?? 0, fuel);
   const what = q.jobs.map((j) => `${CAT_LABEL[j.cat].toLowerCase()} (${[j.fit.length ? `fitted ${j.fit.join(", ")}` : "", j.out.length ? `took out ${j.out.join(", ")}` : ""].filter(Boolean).join("; ")})`).join(", ");
-  const log = `${logDate(g)} ${q.days ? "Ordered a refit" : "Refitted"} at ${where}: ${what}. ${q.cost ? `Cr${q.cost.toLocaleString()}` : "No charge"}, ${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard` : "no time in the yard"}.`;
+  const line = `${q.days ? "Ordered a refit" : "Refitted"} at ${where}: ${what}. ${q.cost ? `Cr${q.cost.toLocaleString()}` : "No charge"}, ${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard` : "no time in the yard"}.`;
   const next: GameState = { ...g, ship: { ...g.ship, price, refitValue, fuel, ...(g.ship.unrefined !== undefined ? { unrefined } : {}),
-    credits: g.ship.credits - q.cost, books: booked(g.ship, "refits", -q.cost), log: [log, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+    credits: g.ship.credits - q.cost, books: booked(g.ship, "refits", -q.cost), log: logged(g, line) } };
   return q.days ? addYardTask(next, { kind: "refit", label: REFITTING, hours: q.days * 24, log: `${logDate(g)} The refit at ${where} is done.` }) : next;
 }

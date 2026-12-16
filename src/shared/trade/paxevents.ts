@@ -22,8 +22,9 @@
  * - The low passengers' lottery (the book's custom): each bets on how many won't
  *   wake; the pot goes to whoever guesses right, else to the ship's steward.
  */
-import { booked, logDate } from "../game";
-import { LOG_CAP } from "../logarchive";
+import { signed } from "../text";
+import { logWith } from "../logarchive";
+import { type GameState } from "../game";
 import { seededRandom } from "@chargen/engine/dice";
 import type { CrewMember } from "../crew";
 import { bestHand, type Way } from "../skills";
@@ -33,9 +34,12 @@ import { bodiesFor } from "../bases";
 import { clearOf } from "../travel";
 import { SHIP } from "../ship";
 import { moraleDM } from "../payroll";
-import { withHud, type GameState, type Passenger } from "../game";
 import { aboard, serviceOf, stewardsCover, stewardsOf, PASSAGE_NAME } from "./passengers";
-import { hashByChar } from "../seeded";
+import { hashByChar, diceFrom } from "../seeded";
+import type { Passenger } from "./cargo";
+import { withHud } from "../hudlines";
+import { logDate, logged } from "../shiplog";
+import { booked } from "../books";
 
 /** The ship's standing with passengers. `value` was set on `date`; it drifts back towards 0 from then. */
 export interface PaxRep { value: number; date: string }
@@ -55,11 +59,8 @@ const REP_MAX = 3;
 /** Days for the reputation to drift a point back towards 0. */
 const REP_DRIFT_DAYS = 60;
 
-function dice(...parts: (string | number)[]) {
-  const r = seededRandom(hashByChar(parts.join("|")));
-  const d6 = () => Math.floor(r() * 6) + 1;
-  return { d6, roll: (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0) };
-}
+/** Dice for one purpose, by the characters of its parts (seeded.ts hashByChar). */
+const dice = (...parts: (string | number)[]) => diceFrom(seededRandom(hashByChar(parts.join("|"))));
 
 /** The ship's passenger reputation now, -3 to +3, after drifting back towards 0. */
 export function paxRepNow(g: GameState): number {
@@ -86,7 +87,6 @@ function withRep(g: GameState, change: number): GameState {
   return { ...g, ship: { ...g.ship, paxRep: { value, date: g.date } } };
 }
 
-const sign = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 /** The checks' ways (skills.ts): the book's fine meal (Steward, EDU) and angry duke (Steward, SOC); a sick passenger
  * (Medic, EDU); a fight (Steward or Leadership, SOC: house rule, the book has no fights among passengers). */
 const SERVICE: Way = { skill: "Steward", stats: ["EDU"] }, CALM: Way = { skill: "Steward", stats: ["SOC"] }, MEDIC: Way = { skill: "Medic", stats: ["EDU"] };
@@ -129,7 +129,9 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
   let repAll = 0;
   for (const p of leaving) {
     const d = dice(p.id, "voyage");
-    const people = `${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"}`;
+    const people = `${p.count} ${PASSAGE_NAME[p.passage].toLowerCase()} passenger${p.count === 1 ? "" : "s"}`, alone = p.count === 1;
+    // "The middle passenger" for one, "One of the 3 middle passengers" for more.
+    const oneOf = alone ? `The ${PASSAGE_NAME[p.passage].toLowerCase()} passenger` : `One of the ${people}`;
     if (p.passage === "low") {
       const lost = died.get(p.id) ?? 0;
       if (lost) repAll -= 0.5;
@@ -154,57 +156,60 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
       continue;
     }
     let rep = 0;
+    // High passengers arriving late: the angry duke. The service is judged on it too, DM-1 a week late up to -4 (house rule).
+    const days = dayOf(g0.date) - dayOf(p.boarded), promised = p.passage === "high" ? expectedDays(u, p) : Infinity;
+    const late = days > promised ? Math.min(4, Math.ceil((days - promised) / 7)) : 0;
     // The service: high and middle passengers.
     let serviceEffect = 0;
     if (p.passage === "high" || p.passage === "middle") {
-      const dm = chief.dm + (stretched ? -2 : 0) + morale;
+      const dm = chief.dm + (stretched ? -2 : 0) + morale - late;
       serviceEffect = d.roll(2) + dm - 8;
       rep += serviceEffect >= 4 ? 0.5 : serviceEffect >= 0 ? 0.25 : serviceEffect <= -4 ? -1 : -0.5;
-      say(`${people} from ${worlds(p.from)?.name ?? p.from} rated the service ${serviceEffect >= 4 ? "excellent" : serviceEffect >= 0 ? "good" : serviceEffect <= -4 ? "dreadful" : "poor"} (${chief.m ? chief.m.name : "nobody"}: Steward check, Effect ${sign(serviceEffect)}${stretched ? ", the stewards stretched" : ""}).`);
+      say(`${people} from ${worlds(p.from)?.name ?? p.from} rated the service ${serviceEffect >= 4 ? "excellent" : serviceEffect >= 0 ? "good" : serviceEffect <= -4 ? "dreadful" : "poor"} (${chief.m ? chief.m.name : "nobody"}: Steward check, Effect ${signed(serviceEffect)}${stretched ? ", the stewards stretched" : ""}${late ? `, ${days - promised} day${days - promised === 1 ? "" : "s"} late` : ""}).`);
     }
-    // High passengers arriving late: the angry duke.
-    const days = dayOf(g0.date) - dayOf(p.boarded), promised = p.passage === "high" ? expectedDays(u, p) : Infinity;
     if (days > promised) {
       const sm = bestHand(stewards.length ? stewards : crew, CALM);
       const e = d.roll(2) + sm.dm + morale - 10;
-      if (e >= 0) say(`The ${people} arrived ${days} days after boarding, later than the ${promised} promised: ${sm.m?.name ?? "the crew"} calmed them (Steward, Effect ${sign(e)}).`);
+      if (e >= 0) say(`${alone ? `The ${PASSAGE_NAME[p.passage].toLowerCase()} passenger` : `The ${people}`} arrived ${days} days after boarding, later than the ${promised} promised: ${sm.m?.name ?? "the crew"} calmed them (Steward, Effect ${signed(e)}).`);
       else {
         rep -= 0.5;
-        // One passenger's demand, so a quarter of one fare: p.fare is the whole group's.
-        const refund = Math.round(p.fare / Math.max(1, p.count) * 0.25 / 100) * 100;
+        // One passenger's demand, so a quarter of one fare (p.fare is the whole group's), and another quarter for every
+        // four weeks late (house rule).
+        const refund = Math.round(p.fare / Math.max(1, p.count) * Math.min(1, 0.25 * (1 + Math.floor((days - promised) / 28))) / 100) * 100;
         // One complaint waits at a time: a second doesn't push aside one the captain hasn't answered yet.
-        if (g.ship.paxComplaint) say(`The ${people} arrived ${days} days after boarding, later than the ${promised} promised, and would not be calmed (Steward, Effect ${sign(e)}): they left the ship complaining.`);
+        if (g.ship.paxComplaint) say(`${alone ? `The ${PASSAGE_NAME[p.passage].toLowerCase()} passenger` : `The ${people}`} arrived ${days} days after boarding, later than the ${promised} promised, and would not be calmed (Steward, Effect ${signed(e)}): they left the ship complaining.`);
         else {
           g = { ...g, ship: { ...g.ship, paxComplaint: { id: `${p.id}|late`, at: here.at, who: `a high passenger from ${worlds(p.from)?.name ?? p.from}`, refund, why: `arrived ${days} days after boarding, ${days - promised} day${days - promised === 1 ? "" : "s"} later than promised` } } };
-          say(`The ${people} arrived ${days} days after boarding, later than the ${promised} promised, and would not be calmed (Steward, Effect ${sign(e)}): one demands Cr${refund.toLocaleString()} back. See Comms.`);
+          say(`${alone ? `The ${PASSAGE_NAME[p.passage].toLowerCase()} passenger` : `The ${people}`} arrived ${days} days after boarding, later than the ${promised} promised, and would not be calmed (Steward, Effect ${signed(e)}): one demands Cr${refund.toLocaleString()} back. See Comms.`);
         }
       }
     } else if (d.d6() >= (serviceEffect < 0 ? 5 : 6)) {
       // A random event that suits the passage.
       const kinds = p.passage === "high" ? ["vip", "sick"] : p.passage === "middle" ? ["sick", "fight"] : ["fight", "sick"];
-      const kind = kinds[d.d6() <= 3 ? 0 : 1]!;
+      // Nobody to quarrel with, travelling alone.
+      const rolled = kinds[d.d6() <= 3 ? 0 : 1]!, kind = rolled === "fight" && alone ? "sick" : rolled;
       if (kind === "vip") {
         const e = d.roll(2) + chief.dm + morale - 8;
         if (e >= 0) {
           const tip = d.roll(1) * 1_000;
           rep += 0.5;
           g = { ...g, ship: { ...g.ship, credits: g.ship.credits + tip, books: booked(g.ship, "passengers", tip) } };
-          say(`A high passenger with exacting tastes was delighted with ${chief.m?.name ?? "the crew"}'s table (Steward, Effect ${sign(e)}): a tip of Cr${tip.toLocaleString()}.`);
-        } else { rep -= 0.5; say(`A high passenger with exacting tastes found the table wanting (Steward, Effect ${sign(e)}) and said so at the port.`); }
+          say(`A high passenger with exacting tastes was delighted with ${chief.m?.name ?? "the crew"}'s table (Steward, Effect ${signed(e)}): a tip of Cr${tip.toLocaleString()}.`);
+        } else { rep -= 0.5; say(`A high passenger with exacting tastes found the table wanting (Steward, Effect ${signed(e)}) and said so at the port.`); }
       } else if (kind === "sick") {
         const medic = bestHand(crew, MEDIC);
         const e = d.roll(2) + medic.dm - 8;
-        if (e >= 0) say(`One of the ${people} fell ill on the way; ${medic.m?.name ?? "the crew"} saw them right (Medic, Effect ${sign(e)}).`);
-        else { rep -= 1; say(`One of the ${people} fell ill on the way, and ${medic.m ? `${medic.m.name} could do little` : "nobody aboard could help"} (Medic, Effect ${sign(e)}): they left the ship angry.`); }
+        if (e >= 0) say(`${oneOf} fell ill on the way; ${medic.m?.name ?? "the crew"} saw them right (Medic, Effect ${signed(e)}).`);
+        else { rep -= 1; say(`${oneOf} fell ill on the way, and ${medic.m ? `${medic.m.name} could do little` : "nobody aboard could help"} (Medic, Effect ${signed(e)}): they left the ship angry.`); }
       } else {
         const keeper = bestHand(crew, QUELL);
         const e = d.roll(2) + keeper.dm + morale - 8;
-        if (e >= 0) say(`A drunken quarrel among the ${people} was settled by ${keeper.m?.name ?? "the crew"} before it came to blows (Effect ${sign(e)}).`);
+        if (e >= 0) say(`A drunken quarrel among the ${people} was settled by ${keeper.m?.name ?? "the crew"} before it came to blows (Effect ${signed(e)}).`);
         else {
           const cost = d.roll(1) * 500;
           rep -= 0.5;
           g = { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "passengers", -cost) } };
-          say(`A fight broke out among the ${people} (Effect ${sign(e)}): Cr${cost.toLocaleString()} of damage to put right.`);
+          say(`A fight broke out among the ${people} (Effect ${signed(e)}): Cr${cost.toLocaleString()} of damage to put right.`);
         }
       }
     }
@@ -213,21 +218,20 @@ export function settleVoyages(g0: GameState, here: World, crew: readonly CrewMem
   g = withRep(g, Math.max(-1, Math.min(0.5, repAll)));
   if (!lines.length) return g;
   const was = paxRepNow(g0), now = paxRepNow(g);
-  if (Math.trunc(was) !== Math.trunc(now)) say(`The ship's name with passengers is now ${paxRepText(g)} (DM${sign(Math.trunc(now))} to high and middle passengers).`);
+  if (Math.trunc(was) !== Math.trunc(now)) say(`The ship's name with passengers is now ${paxRepText(g)} (DM${signed(Math.trunc(now))} to high and middle passengers).`);
   // On the bridge HUD with the rest of the arrival: everything here rests on the crew's checks, bar the lottery.
   const hudLines = lines.filter((l) => !l.includes("lottery"));
-  const logged = { ...g, ship: { ...g.ship, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
-  return withHud(logged, hudLines);
+  return withHud({ ...g, ship: { ...g.ship, log: logWith(g.ship.log, ...lines.reverse()) } }, hudLines);
 }
 
 /** Grant or refuse the waiting refund (Comms page). Refusing costs the ship's name a point. */
 export function answerComplaint(g: GameState, grant: boolean): GameState {
   const c = g.ship.paxComplaint;
-  if (!c) return g;
+  if (!c || (grant && g.ship.credits < c.refund)) return g;
   const { paxComplaint: _done, ...ship } = g.ship;
   const line = grant
-    ? `${g.date} Refunded Cr${c.refund.toLocaleString()} to ${c.who}.`
-    : `${g.date} Refused ${c.who} a refund: they will tell everyone at the port.`;
-  const next: GameState = { ...g, ship: { ...ship, credits: ship.credits - (grant ? c.refund : 0), books: booked(ship, "passengers", -(grant ? c.refund : 0)), log: [line, ...(ship.log ?? [])].slice(0, LOG_CAP) } };
+    ? `Refunded Cr${c.refund.toLocaleString()} to ${c.who}.`
+    : `Refused ${c.who} a refund: they will tell everyone at the port.`;
+  const next: GameState = { ...g, ship: { ...ship, credits: ship.credits - (grant ? c.refund : 0), books: booked(ship, "passengers", -(grant ? c.refund : 0)), log: logged(g, line) } };
   return grant ? withRep(next, 0.5) : withRep(next, -1);
 }

@@ -1,0 +1,79 @@
+/**
+ * The fight at Sensors: its screen while it lasts, what came of it, and the last one's log.
+ */
+import { esc } from "../shared/text";
+import type { GameState } from "../shared/game";
+import { S } from "./session";
+import { content } from "./shell";
+import { outcomeText, type CombatState } from "../shared/combat/engine";
+import { fightLine, mountCombat, type CombatView } from "./combatview";
+import { hushCrew, combatAct, hushHand, combatActions } from "../shared/combat/game";
+import { scuttleHer, scuttleWanted, nobodyAboard } from "../shared/missionplay";
+import { standDown, bystanders } from "../shared/fights";
+import { cameOf } from "../shared/shiplog";
+import { writeGame } from "../shared/store";
+
+/** What came of the last fight, for Sensors > Local, and where it was (gone once we leave, as its wrecks are). */
+let fightResult: { title: string; lines: string[]; at?: string } | null = null;
+
+/** What came of the last fight, unless its system has been left (a year-long run: a week-old one still showed at another world). */
+export function lastResult(): typeof fightResult {
+  if (fightResult?.at && (fightResult.at !== S.game!.at || S.game!.ship.jump)) fightResult = null;
+  return fightResult;
+}
+
+/** OK: it has been read. */
+export function dropResult(): void { fightResult = null; }
+
+/** The last fight's log (standDown keeps it), drawn as the fight drew it. */
+export function lastFightHtml(g: GameState): string {
+  const f = g.ship.lastFight;
+  if (!f) return `<p class="note">No fight yet: the next one's log is kept here once it ends.</p>`;
+  const names = new Map(Object.entries(f.names));
+  return `<h3 class="top">${esc(f.title)}${f.training ? " (training)" : ""} <span class="m">${esc(f.date)}</span></h3>
+    <div class="combat-log last-fight">${f.log.map((l) => fightLine(l, names)).join("")}</div>`;
+}
+
+/** The fight's screen, kept while it lasts (combatview.ts): put back on each redraw, never rebuilt. */
+let combatUi: CombatView | null = null;
+
+/** The fight stood down: what came of it (loot, damage, wounds, a wreck or a prize waiting), from the lines it adds to the log, kept for Local until OK. */
+function leaveFight(): void {
+  dropFight();
+  const before = S.game!, c = before.ship.combat, stood = standDown(before, S.crew, S.universe!), after = stood.g;
+  const crew = stood.crew !== S.crew ? (S.crew = stood.crew) : undefined;
+  if (c?.training) {
+    const how: Record<string, string> = { "pirates destroyed": "was destroyed", "pirates disabled": "was disabled", "pirates fled": "broke off", "boarders repelled": "cast off", yielded: "struck", escaped: "lost us", taken: "was taken" };
+    fightResult = { title: `Combat training: ${c.outcome ? outcomeText(c) : "called off"}`, lines: [...(c.fallen ?? []).map((f) => `${f.ship.name} (${f.ship.type}) ${how[f.outcome] ?? "left the fight"}.`),
+      `${c.round} round${c.round === 1 ? "" : "s"}. A simulation: the ship, the crew, the money and the clock are as they were.`] };
+    writeGame(after);
+    return;
+  }
+  const title = c?.outcome ? outcomeText(c) : "The fight is over";
+  // The outcome's own log line is the box's title (with the fight's length): kept once, as the title.
+  const { lines } = cameOf(before, after), own = lines.find((l) => l.startsWith(title));
+  fightResult = lines.length ? { title: own ?? title, lines: lines.filter((l) => l !== own), at: after.at } : null;
+  writeGame(after, crew);
+}
+
+/** The fight's screen, in the station's place while there is one. */
+export function showFight(fight: CombatState): void {
+  combatUi ??= mountCombat(
+    (id) => writeGame(id.startsWith("hush:") ? hushCrew(S.game!, id.slice(5) as "pay" | "threat", S.crew) : id === "scuttle" ? scuttleHer(S.game!) : combatAct(S.game!, id)),
+    leaveFight,
+    () => bystanders(S.game!, S.crew, S.universe!),
+    () => S.game!.ship.credits,
+    () => ({ pay: hushHand(S.crew, "pay")?.text ?? "nobody aboard (−3)", threat: hushHand(S.crew, "threat")?.text ?? "nobody aboard (−3)" }),
+    () => scuttleWanted(S.game!)?.who ?? null,
+    // Fought before this was stopped: a mission's lost ship with nobody aboard, who can't report anything.
+    () => { const c = S.game!.ship.combat; return c?.contact ? nobodyAboard(S.game!, c.contact) : null; },
+  );
+  content.append(combatUi.view, combatUi.side);
+  combatUi.update(fight, combatActions(fight));
+}
+
+/** No fight: its screen goes. */
+export function dropFight(): void {
+  combatUi?.dispose();
+  combatUi = null;
+}

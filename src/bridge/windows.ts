@@ -2,13 +2,10 @@
  * The terminal beside the bridge: over it as a pop-up, or in a window of its own; and what passes between the two.
  */
 import { type StationId } from "../shared/stations";
-import { UNIVERSE_REV_KEY } from "../shared/universe";
-import { SHIP_KEY } from "../shared/ship";
-import { readGame } from "../shared/game";
-import { NEW_GAME_KEY } from "../shared/game";
+import { UNIVERSE_REV_KEY, SHIP_KEY, NEW_GAME_KEY } from "../shared/keys";
 import { readSettings } from "../shared/settings";
-import { canvas, overlay, overlayFrame } from "./page";
-import { view } from "./look";
+import { canvas, overlay, overlayFrame, view } from "./page";
+import { readGame } from "../shared/store";
 
 let secondScreen: Promise<boolean> | null = null;
 
@@ -17,8 +14,8 @@ let secondScreen: Promise<boolean> | null = null;
  * terminal in use. It runs the game's rules (encounters, upkeep, arrivals: terminal/main.ts) whether it is seen or not
  * (the review, 15 December 2026: with it closed, a trip met nothing and the bank, the doctor and the port waited).
  */
-let popUpWant: { station: string | null; open: boolean } = { station: null, open: false };
-export function popUp(station: string | null, open: boolean): void {
+let popUpWant: { station: StationId | "settings" | null; open: boolean } = { station: null, open: false };
+export function popUp(station: StationId | "settings" | null, open: boolean): void {
   popUpWant = { station, open };
   overlay.hidden = !open;
   if (!overlayFrame.getAttribute("src")) overlayFrame.src = `terminal.html?${station ? `station=${station}&` : ""}embedded=1`;
@@ -61,9 +58,16 @@ export function startTerminal(): void {
   // A new ship or universe, chosen on the terminal's Settings tab: start again from it.
   window.addEventListener("storage", (e) => { if (e.key === SHIP_KEY || e.key === UNIVERSE_REV_KEY || e.key === NEW_GAME_KEY) location.reload(); });
 
-  // The pop-up's terminal loaded (or reloaded itself): whether it is in sight. Its station it keeps.
+  // What the pop-up's terminal says, and nobody else.
   window.addEventListener("message", (e) => {
-    if (e.data === "terminal-ready" && e.source === overlayFrame.contentWindow) overlayFrame.contentWindow?.postMessage({ terminal: { station: null, open: popUpWant.open } }, "*");
+    if (e.source !== overlayFrame.contentWindow) return;
+    // Loaded (or reloaded itself): whether it is in sight. Its station it keeps.
+    if (e.data === "terminal-ready") overlayFrame.contentWindow?.postMessage({ terminal: { station: null, open: popUpWant.open } }, "*");
+    if (e.data === "close-terminal") closeOverlay();
+    const { openStation: call, lookAt } = (e.data ?? {}) as { openStation?: StationId; lookAt?: StationId };
+    // Calling the captain (a fight, an event waiting): it opens at that station.
+    if (call) void openStation(call);
+    if (lookAt) view?.at(lookAt);
   });
 
   // At the start, the terminal loaded where the settings want it, so its rules run from the first: its own window on a
@@ -79,21 +83,11 @@ export function startTerminal(): void {
     if (readGame() && !overlayFrame.getAttribute("src")) popUp(null, false);
   })();
 
-  window.addEventListener("message", (e) => {
-    if (e.data === "close-terminal") closeOverlay();
-    // The pop-up's terminal calling the captain (a fight, an event waiting): it opens at that station.
-    const call = (e.data as { openStation?: StationId } | null)?.openStation;
-    if (call && e.source === overlayFrame.contentWindow) void openStation(call);
-  });
   window.traveller?.onStation((id) => {
     // Only reaches the bridge when there is no second window.
     popUp(id, true);
   });
   // The terminal switched station itself (its tabs or keys): face that console.
   window.traveller?.onLookAt((id) => view?.at(id));
-  window.addEventListener("message", (e) => {
-    const id = (e.data as { lookAt?: StationId } | null)?.lookAt;
-    if (id) view?.at(id);
-  });
   overlay.addEventListener("click", (e) => { if (e.target === overlay) closeOverlay(); });
 }

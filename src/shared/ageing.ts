@@ -18,6 +18,7 @@
  * Char-Gen does the term: the crew member made a Char-Gen character (its reader of our saves), its skill roll and
  * advancement run, and the record made again from the character (crew.ts withTraveller).
  */
+import { GAME_KEY, CREW_KEY } from "./keys";
 import type { CareerRecord, Traveller } from "@chargen/engine/character";
 import { Ctx, DEFAULT_SETTINGS, type Answerer, type Ask } from "@chargen/engine/context";
 import { advancement } from "@chargen/engine/creation";
@@ -239,7 +240,7 @@ function travellerOf(m: CrewMember): Traveller {
   const { wounds: _wounds, ...plain } = m;
   const save = {
     format: "travellerone-save",
-    data: { "traveller1.game": JSON.stringify({ date: "", ship: { credits: 0 } }), "traveller1.crew.v3": JSON.stringify({ crew: [plain] }) },
+    data: { [GAME_KEY]: JSON.stringify({ date: "", ship: { credits: 0 } }), [CREW_KEY]: JSON.stringify({ crew: [plain] }) },
   };
   const { t } = fromTravellerOne(save, 0);
   t.history = t.history.filter((h) => !h.text.startsWith("Imported from TravellerOne"));
@@ -383,6 +384,7 @@ export async function serveTerm(m: CrewMember, plan: TermPlan, o: { ship: string
     if (o.anagathics) ctx.log(`On anagathics for the term (${DOSES_A_TERM} doses): no ageing roll.`, "info");
     else crisisCr = await ageingRoll(ctx, t, plan);
   }
-  const lines = t.history.slice(from).map((h) => h.text);
+  // The career rules' own words on leaving or staying mean nothing aboard a ship.
+  const lines = t.history.slice(from).map((h) => h.text).filter((l) => !/you cannot continue in this career|you must continue/i.test(l));
   return { m: withTraveller({ ...m, termsAboard: (m.termsAboard ?? 0) + 1 }, t), lines, crisisCr };
 }

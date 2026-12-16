@@ -6,6 +6,7 @@
  * app does: the subsector worlds from the document, and each system from the
  * world's seed with the published profile, PBG and stars laid on top.
  */
+import { errText } from "./text";
 import { parseSectorDoc, sectorOf, type SectorDoc } from "@planethex/sector";
 import { parseSubsectorDoc, savedSystem, subsectorOf, type SubsectorDoc } from "@planethex/subsector";
 import { newSystemDoc, savedWorld, systemOf } from "@planethex/system";
@@ -18,8 +19,9 @@ import type { BorderPath, ChartedMap } from "@planethex/charted-map";
 import { fetchCatalogue, fetchMetadata, fetchSectorTable, MILIEU, TRAVELLER_MAP, type CataloguedSector } from "@planethex/io/travellermap";
 import { importSector } from "@planethex/io/charted";
 import { flavourFor, worldNameFor, ZHODANI } from "@planethex/gen/settle";
-import { chooseSector } from "./firstrun";
+import { chooseSector } from "../ui/firstrun";
 import { dayOf } from "./calendar";
+import { UNIVERSE_REV_KEY, GALAXY_REV_KEY } from "./keys";
 
 export type World = SubsectorWorld;
 
@@ -114,7 +116,7 @@ async function fetchDefaultSector(say: (text: string) => void): Promise<{ path: 
     await storeUniverse(got.path, got.text);
     return got;
   } catch (err) {
-    throw new Error(`There is no universe file yet, and the sector couldn't be fetched from travellermap.com (${err instanceof Error ? err.message : String(err)}). Check the internet connection and start again.`);
+    throw new Error(`There is no universe file yet, and the sector couldn't be fetched from travellermap.com (${errText(err)}). Check the internet connection and start again.`);
   }
 }
 
@@ -132,7 +134,7 @@ export async function pickUniverse(say: (text: string) => void, start: string, c
   try {
     sectors = await catalogue();
   } catch (err) {
-    offline = `travellermap.com can't be reached (${err instanceof Error ? err.message : String(err)}), so only a file of your own can be picked. Check the internet connection and start again to see the published sectors.`;
+    offline = `travellermap.com can't be reached (${errText(err)}), so only a file of your own can be picked. Check the internet connection and start again to see the published sectors.`;
   }
   say("Choose a sector.");
   const first = sectors.find((s) => s.abbreviation === start || s.name === start) ?? sectors.find((s) => s.abbreviation === DEFAULT_SECTOR) ?? sectors[0];
@@ -148,12 +150,6 @@ export async function pickUniverse(say: (text: string) => void, start: string, c
   return { path: `The whole galaxy, from ${sector.name} (travellermap.com)`, text: JSON.stringify(doc) };
 }
 
-// ---- A universe file loaded on the Settings tab -------------------------------
-// Kept in IndexedDB (a sector file is half a megabyte, too much for
-// localStorage); both windows read it from there. Changing it bumps a key in
-// localStorage so the other window knows to reload.
-
-export const UNIVERSE_REV_KEY = "traveller1.universe.rev";
 const DB = "traveller1", STORE = "files", FILE = "universe";
 
 function db(): Promise<IDBDatabase> {
@@ -506,9 +502,6 @@ async function joinSectors(u: Universe, abbrs: readonly string[], list?: readonl
   return joined;
 }
 
-/** Set by a window that has joined sectors to the whole galaxy, so the others join them too (joinKeptSectors). */
-export const GALAXY_REV_KEY = "traveller1.galaxy.rev";
-
 /**
  * The whole galaxy grows as the ship travels: the sector `at` is in (during a jump, the one it comes out in), if its
  * eight neighbours aren't all loaded, has those travellermap.com lists fetched, kept and joined to this universe in
@@ -675,7 +668,7 @@ export function sourceSectorOf(text: string): string | undefined {
  * altogether). Kept where travellermap.com's copy was, so the rest of the galaxy stays as it is and the sector is in
  * the galaxy now, not only when the ship comes near. Refresh fetched sectors and Forget fetched sectors put
  * travellermap.com's back. A ship left somewhere that isn't there any more is put in orbit round the nearest world
- * as the game loads (game.ts startState). Both windows reload. The sector's name.
+ * as the game loads (shared/newgame.ts startState). Both windows reload. The sector's name.
  */
 export async function replaceSector(abbr: string, path: string, text: string): Promise<string> {
   const level = (JSON.parse(text) as { level?: unknown }).level;
@@ -708,4 +701,11 @@ export async function forgetFetchedSectors(): Promise<number> {
   if (stored && (JSON.parse(stored.text) as { level?: unknown }).level === "galaxy") await tx("readwrite", (s) => s.delete(FILE));
   localStorage.setItem(UNIVERSE_REV_KEY, String(Date.now()));
   return fetched.filter((k) => String(k).startsWith("sector:")).length;
+}
+
+/** A world by what the player typed: its name or hex, else a name starting with that, else one with it anywhere. */
+export function worldNamed(u: Universe, text: string): World | undefined {
+  const q = text.trim().toLowerCase();
+  return u.worlds.find((x) => x.name.toLowerCase() === q || x.at === q)
+    ?? u.worlds.find((x) => x.name.toLowerCase().startsWith(q)) ?? u.worlds.find((x) => x.name.toLowerCase().includes(q));
 }

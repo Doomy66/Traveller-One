@@ -1,3 +1,4 @@
+import { easeBetween, ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
 import { BODY_BEARING, type LandingTo, type Space } from "./space";
 import { buildHighport, type Highport } from "./highport";
@@ -11,8 +12,7 @@ import { buildStreaks, type Streaks } from "./streaks";
 import { buildCargo, type Cargo } from "./cargo";
 import { buildEntry, entryAir, type Entry } from "./entry";
 import { lookOf, wildLookOf, portSeedOf, type WorldLook } from "./world";
-import { bodiesFor } from "../shared/bases";
-import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, tripPosition, shipPlace, roundRing, LOCAL_KM, LANDING_HOURS, type Location } from "../shared/travel";
+import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, roundRing, LOCAL_KM, LANDING_HOURS, type Location, shipAt } from "../shared/travel";
 import { centreOf, portOf, type Body } from "../shared/bodies";
 import { netDirection } from "../shared/landing";
 import { contactsIn, contactPosition, kmBetween, type Contact } from "../shared/traffic";
@@ -20,11 +20,14 @@ import { systemOfWorld, type Universe } from "../shared/universe";
 import { dayOf, clockHours } from "../shared/calendar";
 import { starportOf } from "../shared/starport";
 import { nearStars, skySeed } from "../shared/sky";
-import { now, tasksLeft, busyHours, type GameState } from "../shared/game";
+import { type GameState } from "../shared/game";
 import { parseUwp } from "@planethex/planet";
 import { sunAt } from "./daylight";
-import { handoverKm } from "./portground";
+import { handoverKm } from "../ui/portground";
 import { VERY_LONG_KM } from "../shared/distance";
+import { tasksLeft, busyHours } from "../shared/tasks";
+import { now } from "../shared/gameclock";
+import { systemAtStart } from "../shared/whereabouts";
 
 /**
  * Everything outside the ship as the game has it, frame by frame: which body is out there and how far off, which way
@@ -188,8 +191,6 @@ const LIFT_RISE = 0.3, LIFT_HOVER = 100, LIFT_CLIMB = 3000, LIFT_FORWARD = 6000,
  */
 const TAKEOFF_MS = 14000, TAKEOFF_SHARE = 0.5, TAKEOFF_PITCH = 0.22;
 const TURN_MS = 3000;
-const ease = (x: number) => x * x * (3 - 2 * x);
-const smoothstep = (a: number, b: number, x: number) => ease(Math.max(0, Math.min(1, (x - a) / (b - a))));
 
 export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, log: (text: string) => void = () => {}): Outside {
   const { space, highport, baseStations, streaks, skim, belt, mining, shipsOut, pirateOut, cargo, entry } = parts;
@@ -199,9 +200,8 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
   const systemFor = (g: GameState) => {
     const key = `${g.at}|${g.date}|${g.hour}`;
     if (sys?.key === key) return sys;
-    const w = u.byHex.get(g.at)!;
-    const { system, names } = systemOfWorld(u, w, g.date, g.hour);
-    sys = { key, system, bodies: bodiesFor(system, names, w) };
+    const { system, bodies } = systemAtStart(g, u);
+    sys = { key, system, bodies };
     clearKm.clear();
     return sys;
   };
@@ -491,7 +491,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       if (pg && low > ground) {
         const top = Math.max(DESCENT_ALT, handoverKm(pg.radiusKm) * 1000);
         to = { lat: pg.lat, lon: pg.lon, faceBearing: pg.faceBearing, radiusM: pg.radiusKm * 1000, alt: top, ahead: top / Math.tan(GLIDE) - 150, pitch: GLIDE };
-        catchUp = smoothstep(0, 1, approach);
+        catchUp = easeBetween(0, 1, approach);
       }
       space.setLanding(to);
       space.setLandingGround(to ? pg! : null);
@@ -518,7 +518,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     const kms = t ? speedKms(t, p) : 0;
     // Space's dust, not the air's (the user's, 13 December 2026): gone as she comes into the air closing on a world
     // that has any, and on the ground's own view either way.
-    const airOf = (parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0) > 1 ? 1 - smoothstep(0.35, 0.75, approach) : 1;
+    const airOf = (parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0) > 1 ? 1 - easeBetween(0.35, 0.75, approach) : 1;
     const inSpace = fall === null ? 1 : fall >= ground ? 0 : airOf;
     streaks.setSpeed(kms <= 0 || rising !== null || g.ship.combat ? 0 : Math.min(1, Math.log10(1 + kms * 10) / Math.log10(1 + 2000 * 10)), inSpace);
     // Into the air (the user's design, 13 December 2026): the heat glow and the buffeting, building over the last of the
@@ -526,7 +526,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     {
       let heat = 0;
       if (t && fall !== null && fallsDown(t) && !t.beltPort && !g.ship.combat && v.body.kind !== "giant") {
-        heat = fall < ground ? smoothstep(0.55, 0.95, approach) : fall < low ? 1 - smoothstep(0.04, 0.15, (fall - ground) / (low - ground)) : 0;
+        heat = fall < ground ? easeBetween(0.55, 0.95, approach) : fall < low ? 1 - easeBetween(0.04, 0.15, (fall - ground) / (low - ground)) : 0;
       }
       entry.set(heat, entryAir(parseUwp(v.body.uwp ?? "")?.atmosphere ?? 0));
     }
@@ -583,7 +583,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       // Never below the glide path's start (a tiny world's handover height), or she would climb to it.
       const top = Math.max(DESCENT_ALT, handoverKm(landingGround(g, v.s.system, v.body)?.radiusKm ?? v.body.diameterKm / 2) * 1000), dh = (fall - ground) / (low - ground);
       const alt = top * Math.pow(DESCENT_ALT / top, dh);
-      setDescent(alt, alt / Math.tan(GLIDE) - 150, GLIDE, 0, smoothstep(12_000, 40_000, alt));
+      setDescent(alt, alt / Math.tan(GLIDE) - 150, GLIDE, 0, easeBetween(12_000, 40_000, alt));
     } else if (descending) {
       // Down a glide path to the pad, the nose on it, flaring out at the end.
       const d = (fall - low) / (1 - low);
@@ -651,7 +651,7 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow);
       if (import.meta.env.DEV && performance.now() - tr0 > 50) console.log(`[perf] traffic for ${key}: the system ${(tr1 - tr0).toFixed(0)} ms, its ${contacts.length} ships ${(performance.now() - tr1).toFixed(0)}`);
     }
-    const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : shipPlace(g.ship.loc, s.system, s.bodies);
+    const at = shipAt(g, s.system, s.bodies);
     const km = contacts.map((c) => ({ c, km: kmBetween(at, contactPosition(c, (l) => positionOf(l, s.system, s.bodies), hr)) }));
     // Beside the ship we're chasing (alongside, closing in, hailed, close): she is kept off the bow, where she can be
     // seen (ships.ts `ahead`), nearer than she is, as a fight's ships are (the user's, 6 December 2026). So is a

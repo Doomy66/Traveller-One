@@ -3,10 +3,10 @@
  * just the ping (the user's, 28 November and 16 December 2026): who, at what post, how, when and where, what they were, and what followed (first aid for the others, their
  * shares and pooled credits, funds.ts estateOfTheDead). What followed is the rest of the log written with it.
  */
+import { esc } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { deathLine, type Death } from "../shared/injury";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** What the crew store keeps of someone (the full record, loosely typed: looks.ts reads only part of it). */
 export interface Known { name: string; age?: number; species?: string; gender?: string; careers?: string; postName?: string }

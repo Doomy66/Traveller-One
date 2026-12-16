@@ -3,7 +3,7 @@
  * station is drawn again or left and come back to, and never saved. What only one station minds is in its own file.
  */
 export type CommsPanel = "market" | "black" | "freight" | "passengers" | "yard";
-export type OfficeTab = "accounts" | "crew" | "law" | "log" | "help";
+export type AdminTab = "accounts" | "crew" | "law" | "log" | "help";
 
 export const V: {
   /** What the universe's loading is doing (a first run fetches the sector: universe.ts), shown until it is read. */
@@ -25,12 +25,12 @@ export const V: {
   /** The mission or offer picked on Contacts, shown in full in the right panel (a patron's id). */
   missionPick: string | null;
   /** The contact picked on the Sensors plot; and her answer if we hailed her. */
-  gunTarget: string | null;
-  gunHail: { id: string; text: string } | null;
+  sensorsTarget: string | null;
+  sensorsHail: { id: string; text: string } | null;
   /** Sensors' main view: the range plot, the list of the system's traffic... */
-  gunSheet: "plot" | "traffic" | "training" | "planet" | "belt" | "port" | "lastfight";
+  sensorsSheet: "plot" | "traffic" | "training" | "planet" | "belt" | "port" | "lastfight";
   /** Admin's tab. */
-  officeTab: OfficeTab;
+  adminTab: AdminTab;
   /**
    * Settings' tab (the user's, 28 November 2026): Preferences, the game itself (ship, date, place, funds, saves, a new
    * game), and About, shown once when a new game has been set up.
@@ -38,5 +38,5 @@ export const V: {
   settingsTab: "prefs" | "game" | "about";
 } = {
   universeNote: "Reading the universe…", tickPanel: null, astroFocus: null, longCourseTo: null, pilotContact: null, pilotView: null, eventResult: null,
-  commsPanel: "market", missionPick: null, gunTarget: null, gunHail: null, gunSheet: "plot", officeTab: "accounts", settingsTab: "prefs",
+  commsPanel: "market", missionPick: null, sensorsTarget: null, sensorsHail: null, sensorsSheet: "plot", adminTab: "accounts", settingsTab: "prefs",
 };

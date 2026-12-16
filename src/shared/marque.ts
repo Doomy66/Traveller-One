@@ -14,7 +14,7 @@
  * - It covers an attack on a ship whose home is the enemy's (a lane trader's world she comes from, else the world
  *   whose system she is met in), in the enemy's space, with our transponder on (a raider declares herself: p65).
  *   Any other attack on a lawful ship while holding one voids it.
- * - What it gives: goods taken in a covered attack sell openly in the issuer's space, no questions asked; prizes
+ * - What it gives: prizes
  *   taken in one are bought by the issuer's prize court; and caught by the enemy, its court treats the crew as
  *   raiders rather than pirates, DM-2 on the sentence (the Imperium is unimpressed: p73, none in its courts).
  *
@@ -29,16 +29,19 @@
  * - A pirate that surrenders is taken the same way, with no letter (the user's, 15 December 2026: she was paid for on
  *   the spot, with nobody sailing her): handed in at any starport (not a corsair base), the ship condemned there for
  *   the same share. Her crew's bounty (Cr2D x 5,000 a head, on any proven pirate) is paid when she is taken.
+ * - A merchant robbed with no letter can be taken whole too (the user's, 16 December 2026), crewed the same way, but no court
+ *   would have her: she is sold at a corsair base, for OUTLAW_SHARE of the same values. The attack is on the record as any
+ *   robbery is, and a court that tries us for it takes her back (contraband.ts).
  * - The cash in her safe is ours when she is taken, as when she is looted; not part of the award (the user's).
  */
+import { cap, signed } from "./text";
+import { logWith } from "./logarchive";
 import { moraleDM } from "./payroll";
-import { booked, logged } from "./game";
-import { LOG_CAP } from "./logarchive";
-import { atStarport, dockedBase } from "./bases";
-import { addTask, cancelTasks, now, tasksLeft, withHud, type GameState } from "./game";
-import { type Universe, type World } from "./universe";
+import type { GameState } from "./game";
+import { atStarport, dockedBase, type BaseKind, served, SERVICE } from "./bases";
+import type { Universe, World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
-import { POWERS, authorityOf, possessive, warningOf, type Authority } from "./law";
+import { authorityOf, possessive, warningOf, type Authority, powerName, lawNow } from "./law";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
 import { bestHand, canAct } from "./skills";
@@ -46,6 +49,13 @@ import { spanD, hoursText } from "./rules";
 import { seatsFor } from "./looks";
 import { GOODS } from "./trade/tables";
 import { rng } from "./seeded";
+import { withHud } from "./hudlines";
+import { addTask } from "./tasks";
+import { now } from "./gameclock";
+import { logged } from "./shiplog";
+import { booked } from "./books";
+import { contractWith } from "./missions";
+import { atCorsairBase } from "./corsair";
 
 /** Who grants letters against whom (authority ids: law.ts authorityOf). */
 export const ENEMIES: Readonly<Record<string, readonly string[]>> = { Im: ["Zh", "Sw"], Sw: ["Im", "Da"], Da: ["Sw"], Zh: ["Im"] };
@@ -64,6 +74,12 @@ export const PRIZE_CREW = 2;
  * (the user's, 15 December 2026: 5% for every prize; a tenth before, half at first).
  */
 export const PRIZE_SHARE = 0.05;
+/**
+ * What a corsair base pays for a ship stolen with no letter, and for her cargo: 2%, two fifths of a prize court's share. The
+ * books give no figure (the Drinaxian Companion only says stolen ships need a lot of work before they can land openly); the
+ * buyer has new papers and a new transponder to find, and nobody else is buying. It should never beat holding a letter.
+ */
+export const OUTLAW_SHARE = 0.02;
 /** The bounty on a proven pirate, a head (the Drinaxian Companion's run Cr2D x 2,000 to x 5,000): Cr2D x 5,000. */
 export const pirateBounty = (seed: string) => { const d = dice(seed, "bounty"); return (d() + d()) * 5_000; };
 const PRIZE_COURT = "Before the prize court";
@@ -94,21 +110,27 @@ export interface Prize {
   salvage?: boolean;
   /** A pirate taken (no letter): her crew, handed over for the bounty when she was taken; she goes to any starport. */
   pirates?: number;
+  /** A merchant taken with no letter: stolen, and sold at a corsair base. */
+  outlaw?: boolean;
 }
 /** What a fight leaves to take as a prize (combat/game.ts closeCombat). */
-export interface PrizeOffer { name: string; type: string; tons: number; value: number; condition: number;
+export interface PrizeOffer { name: string; type: string;
+  /** Her design, where her type is her kind in the traffic (combat/targets.ts contactShip). */
+  design?: string; tons: number; value: number; condition: number;
   cargo: { d66: number; name: string; tons: number }[]; purse: number; issuer: string; enemy: string; mission?: string;
   /** Looted already (combat/game.ts lootPrize): what's left aboard her is all a prize court gets. */
   looted?: boolean;
+  /** Her manoeuvre drive gone: she can't be sailed anywhere, but what is left aboard can be fetched. */
+  stranded?: boolean;
+  /** A merchant robbed with no letter: she can be taken whole, and sold at a corsair base. */
+  outlaw?: boolean;
   /** A pirate that surrendered (combat/game.ts): her crew, for the bounty; `issuer` and `enemy` are empty. */
   pirates?: number;
   /** She has no jump drive: no prize court can be reached in her, so she can only be looted (the user's, 14 December 2026). */
   noJump?: boolean }
 
-const powerName = (id: string) => POWERS.find(([p]) => p === id)?.[1] ?? id;
 /** "the Imperium's", "the Sword Worlds'". */
 export const powers = (id: string) => possessive(powerName(id));
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** D6 rolls for one purpose. */
 function dice(...parts: (string | number)[]) {
@@ -152,10 +174,10 @@ export function marqueHere(g: GameState, w: World, u?: Universe): { issuer: stri
   return { issuer: auth.id, name: auth.name, against: [...against], why, missions: navalMissions(g, auth.id, u) };
 }
 
-/** The naval missions done for a power: its naval regulars' (a world's own power needs the universe to tell). */
+/** The naval missions done for a power: those of officers who have dropped us, and its naval regulars' (a world's own power needs the universe to tell). */
 export function navalMissions(g: GameState, auth: string, u?: Universe): number {
   return (g.ship.regulars ?? []).filter((r) => r.station === "naval" && (() => { const w = u?.byHex.get(r.at); return w ? authorityOf(w, u).id === auth : false; })())
-    .reduce((t, r) => t + r.done, 0);
+    .reduce((t, r) => t + r.done, g.ship.navyServed?.[auth] ?? 0);
 }
 
 /** The standing DM for that many naval missions done. */
@@ -168,17 +190,17 @@ export function marqueHand(g: GameState, crew: readonly CrewMember[]): { who?: C
 }
 
 /** Ask for a letter of marque here: the fee paid and the check made now, the answer kept for 1D days (marqueAnswer). */
-export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember[], u?: Universe): GameState {
+export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember[], u?: Universe): GameState | string {
   const h = marqueHere(g, w, u);
-  if (!h || h.why) throw new Error(h?.why ?? `${w.name}'s government grants no letters of marque.`);
+  if (!h || h.why) return h?.why ?? `${w.name}'s government grants no letters of marque.`;
   const d = dice(w.at, g.date, g.hour.toFixed(3), "marque"), hand = marqueHand(g, crew);
   const standing = standingDM(h.missions), dm = hand.dm + standing;
   const a = d(), b = d(), total = a + b + dm, days = spanD(1, rng(w.at, g.date, g.hour.toFixed(3), "marque days"));
   const against = h.against.map(powerName).join(" and ");
   const ok = total >= 8;
   const line = ok
-    ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year (${hand.who?.name ?? "the captain"}'s ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}, standing with the Navy ${standing >= 0 ? "+" : "−"}${Math.abs(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+).`
-    : `${cap(h.name)} refused us a letter of marque (${hand.who?.name ?? "the captain"}'s ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}, standing with the Navy ${standing >= 0 ? "+" : "−"}${Math.abs(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+): we may ask again in four weeks.`;
+    ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year (${hand.who?.name ?? "the captain"}'s ${hand.skill} ${signed(hand.dm)}, standing with the Navy ${signed(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+).`
+    : `${cap(h.name)} refused us a letter of marque (${hand.who?.name ?? "the captain"}'s ${hand.skill} ${signed(hand.dm)}, standing with the Navy ${signed(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+): we may ask again in four weeks.`;
   const dueH = clockHours(g) + days * 24, due = addDays(g.date, Math.floor(g.hour / 24 + days));
   const asked = `${hand.who?.name ?? "The captain"} asked ${h.name} for a letter of marque against ${against}, Cr${MARQUE_FEE.toLocaleString()} paid: the answer comes in ${hoursText(days * 24)}, by ${due}, wherever we are.`;
   const marqueAsked: MarqueAsk = { issuer: h.issuer, name: h.name, against: h.against, at: w.at, asked: g.date, due, dueH, ok, line };
@@ -200,7 +222,7 @@ export function marqueAnswer(g: GameState): GameState | null {
     ? { ...g, ship: { ...ship, marque: { issuer: a.issuer, name: a.name, against: a.against, granted: a.due, until: addDays(a.due, MARQUE_DAYS) } } }
     : { ...g, ship: { ...ship, marqueTried: { ...ship.marqueTried, [a.issuer]: a.due } } };
   const line = a.line;
-  return withHud({ ...next, ship: { ...next.ship, log: [`${a.due} ${line}`, ...(next.ship.log ?? [])].slice(0, LOG_CAP) } }, [line], true);
+  return withHud({ ...next, ship: { ...next.ship, log: logWith(next.ship.log, `${a.due} ${line}`) } }, [line], true);
 }
 
 /** The game hours until a letter asked for is answered (0 if it is due, held back by Jump Space), or null if none is. */
@@ -209,30 +231,6 @@ export function marqueWait(g: GameState): number | null {
   if (!a) return null;
   const n = now(g);
   return Math.max(0, a.dueH - clockHours(n));
-}
-
-/**
- * A letter asked for under 0.1.10, when the answer was a task that held the ship in port: made an answer to come
- * (marqueAnswer) at the same hour, the task dropped so she can leave, and the letter (if granted) held back till then.
- * Null if there is no such task.
- */
-export function oldMarqueAsk(g: GameState): GameState | null {
-  const b = g.ship.busy;
-  const t = b && tasksLeft(b).find((k) => k.kind === "marque" && k.left > 0);
-  if (!t) return null;
-  const sp = (t.log ?? "").indexOf(" "), asked = sp > 0 ? t.log!.slice(0, sp) : g.date, line = sp > 0 ? t.log!.slice(sp + 1) : "";
-  const ok = / granted us a letter of marque/.test(line);
-  const m = g.ship.marque;
-  const issuer = ok && m ? m.issuer : Object.entries(g.ship.marqueTried ?? {}).find(([, d]) => d === asked)?.[0];
-  const dropped = cancelTasks(g, (k) => k === b!.tasks.find((x) => x.kind === "marque" && x.startH === t.startH));
-  if (!issuer || !line) return dropped;
-  const n = now(g), dueH = clockHours(n) + t.left, due = addDays(n.date, Math.floor((n.hour + t.left) / 24));
-  const { marque: _m, marqueTried, ...ship } = dropped.ship;
-  const tried = { ...marqueTried };
-  if (!ok) delete tried[issuer];
-  const marqueAsked: MarqueAsk = { issuer, name: ok && m ? m.name : powerName(issuer), against: ok && m ? m.against : [...(ENEMIES[issuer] ?? [])],
-    at: g.at, asked, due, dueH, ok, line };
-  return { ...dropped, ship: { ...ship, ...(ok || !m ? {} : { marque: m }), ...(Object.keys(tried).length ? { marqueTried: tried } : {}), marqueAsked } };
 }
 
 /** Whose a contact is: a lane trader's home world's power, else the power whose system she is met in. */
@@ -290,20 +288,21 @@ export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null 
 
 /** Why a prize can't be taken now, or null. */
 export function prizeBar(_g: GameState, crew: readonly CrewMember[], offer?: PrizeOffer): string | null {
-  if (offer?.noJump) return "She can't jump (no jump drive, or hers destroyed), so she can't be sailed to a prize court";
+  if (offer?.stranded) return "Her manoeuvre drive is out, so she can't be sailed anywhere";
+  if (offer?.noJump) return `She can't jump (no jump drive, or hers destroyed), so she can't be sailed ${offer.outlaw ? "to a corsair base" : "to a prize court"}`;
   if (!prizeCrewFrom(crew)) return "Too few crew fit and willing to spare a prize crew of two";
   return null;
 }
 
 /** Take the offered ship as a prize: her prize crew sent aboard (the crew returned, to be saved by the caller). */
-export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameState; crew: CrewMember[] } {
+export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameState; crew: CrewMember[] } | string {
   const ev = g.ship.event, o = ev?.prizeOffer;
   if (!ev || !o) return { g, crew: [...crew] };
   const why = prizeBar(g, crew, o);
-  if (why) throw new Error(why);
+  if (why) return why;
   const party = prizeCrewFrom(crew)!;
   const prize: Prize = { id: `${ev.id}|prize`, name: o.name, type: o.type, tons: o.tons, value: o.value, condition: o.condition, cargo: o.cargo,
-    issuer: o.issuer, enemy: o.enemy, taken: g.date, crew: party.map((m) => m.name), ...(o.mission ? { mission: o.mission } : {}), ...(o.pirates ? { pirates: o.pirates } : {}) };
+    issuer: o.issuer, enemy: o.enemy, taken: g.date, crew: party.map((m) => m.name), ...(o.mission ? { mission: o.mission } : {}), ...(o.pirates ? { pirates: o.pirates } : {}), ...(o.outlaw ? { outlaw: true } : {}) };
   const nextCrew = crew.map((m) => (party.includes(m) ? { ...m, away: o.name } : m));
   // Paid now, not by the court (the user's): her safe, as plunder, and a pirate crew's bounty.
   const bounty = (o.pirates ?? 0) * (o.pirates ? pirateBounty(ev.id) : 0);
@@ -311,6 +310,7 @@ export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameS
   const books = booked({ ...g.ship, books: booked(g.ship, "plunder", o.purse) }, "bounties", bounty);
   const line = o.mission ? `Took the ${o.type} ${o.name}: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until she is handed in where the patron said.`
     : o.pirates ? `Took the ${o.type} ${o.name} as a prize: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until she is handed in at a starport for her share.`
+    : o.outlaw ? `Took the ${o.type} ${o.name}, with no letter of marque: her own people put off in her boats, and ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until she is sold at a corsair base.`
     : `Took the ${o.type} ${o.name} as a prize under ${powers(o.issuer)} letter: ${party.map((m) => m.name).join(" and ")} go aboard her as the prize crew. She keeps company with us until one of ${powers(o.issuer)} prize courts condemns her.`;
   const said = paid ? `${line} ${paid.charAt(0).toUpperCase()}${paid.slice(1)}.` : line;
   return { g: withHud({ ...g, ship: { ...g.ship, event: undefined, credits: g.ship.credits + o.purse + bounty, books, prizes: [...(g.ship.prizes ?? []), prize], log: logged(g, said) } }, [said]), crew: nextCrew };
@@ -320,11 +320,11 @@ export function takePrize(g: GameState, crew: readonly CrewMember[]): { g: GameS
  * A repairable derelict (encounters.ts, a 12 on the Salvage table) crewed home: a prize crew of two aboard her, sold
  * for salvage at any starport for a share of her value as a prize is (the user's pick 3a, 12 December 2026).
  */
-export function crewFind(g: GameState, crew: readonly CrewMember[], id: string): { g: GameState; crew: CrewMember[] } {
+export function crewFind(g: GameState, crew: readonly CrewMember[], id: string): { g: GameState; crew: CrewMember[] } | string {
   const d = (g.ship.derelicts ?? []).find((x) => x.id === id);
   if (!d?.repairable) return { g, crew: [...crew] };
   const why = prizeBar(g, crew);
-  if (why) throw new Error(why);
+  if (why) return why;
   const party = prizeCrewFrom(crew)!;
   const prize: Prize = { id: `${d.id}|prize`, name: "derelict", type: d.kind, tons: d.tons, value: d.value, condition: Math.max(0.2, 1 + d.dm / 10), cargo: [],
     issuer: "salvage", enemy: "", taken: g.date, crew: party.map((m) => m.name), salvage: true };
@@ -333,9 +333,23 @@ export function crewFind(g: GameState, crew: readonly CrewMember[], id: string):
   return { g: withHud({ ...g, ship: { ...g.ship, derelicts: (g.ship.derelicts ?? []).filter((x) => x.id !== id), prizes: [...(g.ship.prizes ?? []), prize], log: logged(g, line) } }, [line]), crew: nextCrew };
 }
 
+/** Whether the job a prize was hijacked for is over, so that nobody is waiting for her. */
+export const jobOver = (g: GameState, p: Prize): boolean => !!p.mission && !(g.ship.patrons ?? []).some((x) => x.id === p.mission && x.taken && !x.done);
+
+/** A prize let go: her prize crew back aboard, and she goes her way. */
+export function letPrizeGo(g: GameState, crew: readonly CrewMember[], id: string): { g: GameState; crew: CrewMember[] } {
+  const p = (g.ship.prizes ?? []).find((x) => x.id === id);
+  if (!p) return { g, crew: [...crew] };
+  return { g: { ...g, ship: { ...g.ship, prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, `Let the ${p.type} ${p.name} go: ${p.crew.join(" and ")} are back aboard.`) } }, crew: prizeCrewBack(p, crew) };
+}
+
+/** The crew with a prize's own crew back aboard. */
+const prizeCrewBack = (p: Prize, crew: readonly CrewMember[]): CrewMember[] => crew.map((m) => (p.crew.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
+
 /** Whether a prize court sits here for a prize: a class A or B starport of the power whose letter she was taken under. */
 export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null {
-  if (p.mission) return "Handed in where the patron said, not before a prize court";
+  if (p.mission) return jobOver(g, p) ? "The job she was taken for is over: let her go" : "Handed in where the patron said, not before a prize court";
+  if (p.outlaw) return atCorsairBase(g) ? null : "Stolen: only a corsair base will buy her. Land at one";
   // At the starport, or docked at the system's naval or scout base: the authorities are there too (the user's, 15
   // December 2026). A corsair base is no court.
   const port = atStarport(g.ship.loc) || dockedBase(g) !== null;
@@ -347,35 +361,55 @@ export function prizeCourtHere(g: GameState, w: World, p: Prize): string | null 
   return null;
 }
 
-/** What a prize court (or a yard, for a derelict crewed home) pays for a ship: PRIZE_SHARE of her value by her condition, at least a fifth. */
-export const prizeWorth = (value: number, condition: number) => Math.round(value * PRIZE_SHARE * Math.max(0.2, condition) / 1000) * 1000;
+/** What a prize court (or a yard, for a derelict crewed home; or a corsair base, at its own share) pays for a ship: a share of her value by her condition, at least a fifth. */
+export const prizeWorth = (value: number, condition: number, share = PRIZE_SHARE) => Math.round(value * share * Math.max(0.2, condition) / 1000) * 1000;
 
 export function prizeAward(p: Prize, cargoValue: (c: Prize["cargo"][number]) => number): { ship: number; cargo: number; total: number } {
-  const ship = prizeWorth(p.value, p.condition);
+  const pays = p.outlaw ? OUTLAW_SHARE : PRIZE_SHARE, ship = prizeWorth(p.value, p.condition, pays);
   // A prize's cargo at the court's share too (the user's, 15 December 2026: the pirate run was paid Cr493M in a year,
   // her cargo in full). A derelict's, crewed home, is ours whole, as salvage taken off her is.
-  const share = p.salvage ? 1 : PRIZE_SHARE;
+  const share = p.salvage ? 1 : pays;
   const cargo = Math.round(p.cargo.reduce((t, c) => t + cargoValue(c), 0) * share / 1000) * 1000;
   return { ship, cargo, total: ship + cargo };
 }
 
 /** The prize court condemns her: the award paid, her prize crew back aboard (the crew returned, to be saved by the caller). */
-export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[], id: string, cargoValue: (c: Prize["cargo"][number]) => number): { g: GameState; crew: CrewMember[] } {
+export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[], id: string, cargoValue: (c: Prize["cargo"][number]) => number): { g: GameState; crew: CrewMember[] } | string {
   const p = (g.ship.prizes ?? []).find((x) => x.id === id);
   if (!p) return { g, crew: [...crew] };
   const why = prizeCourtHere(g, w, p);
-  if (why) throw new Error(why);
+  if (why) return why;
   const a = prizeAward(p, cargoValue);
-  const back = crew.map((m) => (p.crew.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
+  const back = prizeCrewBack(p, crew);
   const line = p.salvage ? `Sold the salvaged ${p.type} at ${w.name}: Cr${a.ship.toLocaleString()} for her (${Math.round(p.condition * 100)}% sound)${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}.`
-    : `${w.name}'s ${p.pirates ? "authorities" : "prize court"} condemned the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
+    : `${p.outlaw ? `The corsairs at ${w.name} bought` : `${w.name}'s ${p.pirates ? "authorities" : "prize court"} condemned`} the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
   const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, books: booked(g.ship, "prizes", a.total), prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
   // 1D days; at a naval or scout base, the lower of two 1D rolls (the user's, 15 December 2026).
   const days = Math.min(spanD(1, rng(p.id, "court")), dockedBase(g) ? spanD(1, rng(p.id, "court", 2)) : Infinity);
-  return { g: addTask(next, { kind: "prizeCourt", label: PRIZE_COURT, hours: days * 24 }), crew: back };
+  return { g: addTask(next, { kind: "prizeCourt", label: p.outlaw ? "Selling the stolen ship" : PRIZE_COURT, hours: days * 24 }), crew: back };
 }
 
 /** A cargo's worth at base price, for a prize's list (the court pays what it fetches at the port). */
 export const cargoBase = (c: { d66: number; tons: number }) => (GOODS.find((x) => x.d66 === c.d66)?.base ?? 0) * c.tons;
 
 export { powerName };
+
+/**
+ * Whether the ship may dock at a world's base, and on whose word (house rule, the user's): someone aboard who served
+ * in that service (any navy's: the crew's records don't say whose), or a letter of marque from the world's power.
+ */
+export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonly CrewMember[]): { ok: true; by: string } | { ok: false; why: string } {
+  // A Navy job let down no longer closes a base to us: it counts against us on Naval Intelligence's table instead
+  // (patrons.ts navalStanding; the user's, 16 December 2026).
+  const auth = authorityOf(w), contract = contractWith(g, auth.id);
+  // Clean to start with (house rule, the user's, 4 December 2026): a Warning or an extradition request with this
+  // power keeps the ship out of its bases, unless she holds its contract.
+  const law = lawNow(g, auth);
+  if ((law.warning || law.wanted) && !contract) return { ok: false, why: `Closed to us: ${auth.name} has ${law.warning ? "a Warning" : "an extradition request"} out on us` };
+  if (contract) return { ok: true, by: `our contract with ${contract.who} (${contract.title})` };
+  const vet = crew.find((c) => served(c, SERVICE[kind]));
+  if (vet) return { ok: true, by: `${vet.name}, ex-${kind === "naval" ? (served(vet, ["marine"]) && !served(vet, ["navy"]) ? "Marines" : "Navy") : "Scouts"}` };
+  const m = marqueNow(g);
+  if (m && m.issuer === authorityOf(w).id) return { ok: true, by: `our letter of marque from ${m.name}` };
+  return { ok: false, why: `Restricted: only for those who served in the ${kind === "naval" ? "Navy or the Marines" : "Scouts"}, or a ship holding ${authorityOf(w).name}'s letter of marque` };
+}

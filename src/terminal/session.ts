@@ -1,6 +1,6 @@
 /**
  * What the terminal is playing: the game, its crew and the universe, held in one place so that the stations and the
- * actions can each have a file of their own. The stored game is the truth (game.ts writeGame, crew.ts writeCrew); these
+ * actions can each have a file of their own. The stored game is the truth (store.ts writeGame, crewstore.ts writeCrew); these
  * are this window's copies of it, replaced whole on every change, never altered in place.
  */
 import type { GameState } from "../shared/game";

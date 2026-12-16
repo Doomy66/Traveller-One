@@ -18,13 +18,13 @@
  *
  * Who she is (her name) still takes her transponder, a hail, or the identification check (traffic.ts identified).
  */
-import type { Contact, RangeBand } from "./traffic";
+import { type Contact, sensorOperator } from "./traffic";
+import { type RangeBand, VERY_LONG_KM } from "./distance";
 import { contactShip } from "./combat/targets";
-import { sensorOperator } from "./traffic";
 import type { CrewMember } from "./crew";
 import { handOf, handDMs, nobody } from "./skills";
 import { check, describeCheck, spanD } from "./rules";
-import { fastForwarding, fastForwardTo, allScannedLine, baseSearched, addTask, logDate, type GameState } from "./game";
+import { type GameState } from "./game";
 import { type World } from "./universe";
 import { dayOf, addDays } from "./calendar";
 import { readSettings } from "./settings";
@@ -33,7 +33,9 @@ import { moraleDM } from "./payroll";
 import { hiddenBaseBody, BASE_EFFECT, scanAdds } from "./corsair";
 import type { Body } from "./bodies";
 import { mulberry32, hashByChar } from "./seeded";
-import { VERY_LONG_KM } from "./distance";
+import { fastForwardTo, addTask } from "./tasks";
+import { logDate } from "./shiplog";
+import { fastForwarding } from "./fastforward";
 
 export type Detail = "None" | "Minimal" | "Limited" | "Full";
 export type SensorKind = "visual" | "thermal" | "em" | "active" | "passive" | "nas" | "densitometer";
@@ -189,3 +191,15 @@ export function scanBody(g: GameState, crew: readonly CrewMember[], here: World,
   const base = found ? { base: { at: here.at, body: b.key, seed, name: b.name, date: g.date, ...(pad ? { x: pad[0], y: pad[1] } : {}) } } : {};
   return quickened(addTask(g, { kind: "scan", label: `Scanning ${b.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT, ...base }, onTheWay: true, hud: true, ...(sc.finished || (s.ok && found) ? { alert: true as const } : {}), log: `${logDate(g)} ${line}` }));
 }
+
+/**
+ * Whether a kept scan searched its world well enough for a hidden base (corsair.ts BASE_EFFECT): `deep`, or for a scan
+ * from before that was kept, a success.
+ */
+export const baseSearched = (s?: { ok: boolean; deep?: boolean }): boolean => !!s && (s.deep ?? s.ok);
+
+/**
+ * Said when a scan leaves every body in the system scanned (the user's, 6 December 2026): added to that scan's log and
+ * HUD line, and the bridge pings for it.
+ */
+export const allScannedLine = (system: string) => `Every body in the ${system} system has now been scanned.`;

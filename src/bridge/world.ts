@@ -6,9 +6,9 @@
  * air to match the profile. A gas giant is banded, painted from its name
  * (giantplate.ts), and may have rings.
  */
+import { errText } from "../shared/text";
 import * as B from "@babylonjs/core";
-import type { StarSystem } from "@planethex/gen/system";
-import { worldSettings } from "@planethex/gen/system";
+import { type StarSystem, worldSettings } from "@planethex/gen/system";
 import type { Body } from "../shared/bodies";
 import { planetDetail } from "@planethex/gen/detail";
 import { newPlanet, parseUwp } from "@planethex/planet";
@@ -16,10 +16,10 @@ import { buildSurface, shaderFor } from "@planethex/surface";
 import { renderPlates } from "@planethex/io/export/plate";
 import { cloudAt } from "@planethex/gen/cloud";
 import type { Star } from "@planethex/gen/star";
-import type { PlateDone, PlateJob } from "./world.worker";
-import { portGround, type PortGround } from "./portground";
+import type { PlateDone, PlateJob } from "../ui/world.worker";
+import { portGround, type PortGround } from "../ui/portground";
 import { skyOf, type WorldSky } from "./daylight";
-import { giantPhases, giantPlate, giantRing } from "./giantplate";
+import { giantPhases, giantPlate, giantRing } from "../ui/giantplate";
 import { hashOf, unitOf } from "../shared/seeded";
 
 /**
@@ -117,7 +117,7 @@ function platesOffThread(): Worker | null {
   if (surfaceWorker.off) return null;
   if (plateWorker !== undefined) return plateWorker;
   try {
-    const wk = new Worker(new URL("./world.worker.ts", import.meta.url), { type: "module" });
+    const wk = new Worker(new URL("../ui/world.worker.ts", import.meta.url), { type: "module" });
     wk.onmessage = (e: MessageEvent<PlateDone>) => {
       const job = waiting.get(e.data.id);
       waiting.delete(e.data.id);
@@ -190,7 +190,7 @@ async function plateOf(w: Body, settings: { orbitAu: number; luminosity: number 
       diameterKm: d.diameterKm ?? null, rotationHours: d.rotationHours!, port: d.port ?? null,
     };
   } catch (err) {
-    console.warn(`[bridge] ${w.name}'s surface: ${err instanceof Error ? err.message : String(err)}; drawing it on the main thread`);
+    console.warn(`[bridge] ${w.name}'s surface: ${errText(err)}; drawing it on the main thread`);
     return plateHere(w, settings, port);
   }
 }
@@ -320,7 +320,7 @@ export async function wildLookOf(system: StarSystem, w: Body, base: WorldLook, s
     try {
       ground = (await new Promise<PlateDone>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); })).port ?? null;
     } catch (err) {
-      console.warn(`[bridge] ${w.name}'s ${site} ground: ${err instanceof Error ? err.message : String(err)}; working it out on the main thread`);
+      console.warn(`[bridge] ${w.name}'s ${site} ground: ${errText(err)}; working it out on the main thread`);
       ground = here();
     }
   }
@@ -347,7 +347,7 @@ async function giantLook(scene: B.Scene, system: StarSystem, g: Body): Promise<W
       const d = await new Promise<PlateDone>((done, failed) => { waiting.set(job.id, { done, failed }); wk.postMessage(job); });
       if (d.colour) face = new Uint8ClampedArray(d.colour);
     } catch (err) {
-      console.warn(`[bridge] ${g.name}'s face: ${err instanceof Error ? err.message : String(err)}; painting it on the main thread`);
+      console.warn(`[bridge] ${g.name}'s face: ${errText(err)}; painting it on the main thread`);
     }
   }
   face ??= giantPlate(g.name, large, w, h);

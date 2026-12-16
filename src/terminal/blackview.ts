@@ -1,0 +1,158 @@
+/**
+ * Comms' black market: finding a contact, dealing in what is banned, and the officials who can be bought.
+ */
+import { cr, signed, esc } from "../shared/text";
+import type { GameState } from "../shared/game";
+import type { World } from "../shared/universe";
+import { fixerBriber, briber, isContraband, blackProspects, blackSaleValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, doctorable, arrangedAt, policeCost, bribeLawDM, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
+import { S } from "./session";
+import { canTrade, resaleBlock } from "../shared/trade/market";
+import { portSecurityOf } from "../shared/bases";
+import { tonsSlider, buyLabel } from "./html";
+import { chance as chance2D, untrainedText } from "../shared/skills";
+import { portLawOf, authorityOf, possessive } from "../shared/law";
+import { show, current, written } from "./shell";
+import { doing } from "../shared/tasks";
+import type { Dealings } from "./dealings";
+
+/** Who talks to officials on Comms' Contacts tab: the crew's best, or the hired fixer when the captain picks them. */
+let bribeVia: "crew" | "fixer" = "crew";
+
+/** Whether the fixer does the talking: picked, hired here, and better than the crew's best (only then are they offered). */
+const fixerChosen = (g: GameState, w: World) => { const f = fixerBriber(g, w); return bribeVia === "fixer" && !!f && f.dm > briber(S.crew).dm; };
+
+/** Who the captain sends to look for the black market, by name: empty, the crew's best. */
+const bmPicked = new Set<string>();
+
+const howBlack = `<details class="why how"><summary>How this works</summary><p class="note">Core Rulebook pp242-245 and 256-257. Finding a supplier is an Average (8+) Streetwise check; a fixer is a local broker for illegal goods. The supplier has the illegal goods this world's trade codes make, and one more. A locally banned good sells at the higher of its Sale DM and the Law Level less the ban's level. Caught with contraband, it is seized and the court sentences: 2D + the Law Level (less a local ban's level), less an Advocate check's Effect. Searches finding it on 8+ is a house rule.</p></details>`;
+
+/** The contraband aboard, wherever the ship is: what the black market here offers for it once a contact is found. */
+function contrabandHtml(d: Dealings, offered: boolean): string {
+  const { inspected, port, trading, g, u, here } = d;
+  const mine = g.ship.hold.map((l, i) => ({ l, i })).filter(({ l }) => l.kind === "goods" && isContraband(l, here));
+  return `<h3>Contraband aboard</h3>${mine.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th>Offered here</th><th></th></tr>
+    ${mine.map(({ l, i }) => { if (l.kind !== "goods") return "";
+      const from = `<td>${esc(l.name)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}${l.hidden ? `, stowed ${l.hidden === "fuel" ? "in the fuel tanks" : "in a hidden compartment"}` : ""}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.paid)}</td>`;
+      if (l.mission) return `<tr>${from}<td><span class="m">A patron's cargo: delivered for the job, not sold.</span></td><td></td></tr>`;
+      if (!offered) return `<tr>${from}<td><span class="m">${trading ? "Find a contact to sell it." : "Banned here."}</span></td><td></td></tr>`;
+      const v = blackSaleValue(g, here, S.crew, l, port), gain = v.total - l.paid * l.tons, again = resaleBlock(g, here, l, port);
+      return `<tr>${from}
+        <td>${again ? `<span class="m">${esc(again)}</span>` : `<b>${cr(v.perTon)}</b>/t (${v.pct}%): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / l.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>`}</td>
+        <td class="num">${again ? "" : `<button type="button" class="small" data-bmsell="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ""}>Sell</button>`}</td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
+}
+
+/** Officials to be bought, through the contact (contraband.ts, house rules): the watch lists doctored, the port police arranged. */
+function officialsHtml(d: Dealings): string {
+  const { atBase, g, u, here } = d;
+  if (!dealing(g, here) || atBase) return "";
+  // The crew's best does the talking; a hired fixer who would do better is offered too, never used without asking.
+  const ours = briber(S.crew), fixer = fixerBriber(g, here), better = fixer && fixer.dm > ours.dm ? fixer : null;
+  const viaFixer = !!better && bribeVia === "fixer", b = viaFixer ? better! : ours, cut = viaFixer ? FIXER.cut : 0;
+  const busy = doing(g, "doctor", "bribe");
+  const odds = (dm: number) => `${Math.round(chance2D(b.dm + dm, 8) * 100)}%`;
+  const entries = doctorable(g, here).map((e) => ({ ...e, cost: Math.round(e.cost * (1 + cut)) }));
+  const auth = authorityOf(here, u), until = arrangedAt(g, here), cost = Math.round(policeCost(here) * (1 + cut));
+  const pickWho = (id: "crew" | "fixer", who: { text: string }) => `<label class="opt"><input type="radio" name="bribe-via" value="${id}" ${(id === "fixer") === viaFixer ? "checked" : ""}> ${esc(who.text)}</label>`;
+  const btn = (attrs: string, label: string, price: number, why: string | null) =>
+    `<button type="button" class="act" ${attrs} ${why ? `disabled title="${esc(why)}"` : price > g.ship.credits ? `disabled title="The account has ${cr(g.ship.credits)}"` : ""}>${label} · ${cr(price)}</button>`;
+  return `<h3>Officials</h3>
+    <p class="m">The contact knows who can be bought. Doing the talking, our best at Persuade (INT or SOC)${better ? ", or the fixer, who would do better" : ""}:</p>
+    ${better ? `<div class="bribe-via">${pickWho("crew", ours)}${pickWho("fixer", better)}</div>` : `<p><b>${esc(ours.text)}</b></p>`}
+    <p class="m">Law Level ${here.profile.law}: DM${bribeLawDM(here) < 0 ? `−${-bribeLawDM(here)}` : "+0"}. Average (8+). Refused, nothing is paid; refused badly (Effect −6 or worse), the official keeps the money and reports us.</p>
+    ${entries.length ? entries.map((e) => `<p>${btn(`data-doctor="${e.what}"`, `Have ${esc(e.label)} doctored off ${esc(possessive(auth.name))} lists`, e.cost, busy ? "Already dealing with an official" : null)}
+      <span class="m">1D days; ${odds(e.dm)} chance. Gone from every port of ${esc(auth.name)}; its hunters and PRI stay as they are.</span></p>`).join("")
+      : `<p class="m">${esc(auth.name.replace(/^the /, "The "))} has nothing on us to doctor.</p>`}
+    <p>${until ? `<span class="gain">The port police here wave us through until ${until}.</span>`
+      : `${btn('id="bm-police"', "Arrange things with the port police", cost, busy ? "Already dealing with an official" : portLawOf(here) === 0 || !portSecurityOf(here).force ? "Nothing to arrange" : null)}
+      <span class="m">1D hours; ${odds(bribeLawDM(here))} chance. For three months, arriving here: no arrest on the watch lists, no check, no search.</span>`}</p>`;
+}
+
+/**
+ * The black market (contraband.ts): finding a supplier or hiring a fixer, `top`; then buying and selling what is banned
+ * here, and the contraband aboard, `bottom`.
+ */
+export function blackHtml(d: Dealings): { top: string; bottom: string } {
+  const { atBase, comp, free, hint, infoBtn, ours, period, port, station, trading, stationName, g, u, here } = d;
+  const blackHead = `<h3 class="top">Black market${atBase ? " at the corsair base" : trading ? ` at ${esc(here.name)}` : ""}</h3>`;
+  const head = `<h3 class="top">A black market contact${trading && !atBase ? ` at ${esc(here.name)}` : ""}</h3>`;
+  if (station) return { top: `<p class="note">No black market at a ${esc(stationName.toLowerCase())}.</p>`,
+    bottom: `${blackHead}<p class="note">Nothing illegal is dealt in here.</p>${contrabandHtml(d, false)}${howBlack}` };
+  if (!trading) return { top: `<h3 class="top">Looking for contacts</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to look for contacts." : `${esc(here.name)} has no starport.`}</p>`,
+    bottom: `${blackHead}<p class="note">Only in port.</p>${contrabandHtml(d, false)}${howBlack}` };
+  const law = here.profile.law;
+  if (!atBase && !hasBlackMarket(here)) return { top: `${head}<p class="note">Law Level 0: nothing is enforced at ${esc(here.name)}, so there is no black market to find.</p>`,
+    bottom: `${blackHead}<p class="note">None: nothing is banned here, so anything sells on the open market.</p>${contrabandHtml(d, false)}${howBlack}` };
+  const c = contactAt(g, here), sw = streetwise(S.crew), fixer = fixerAt(here, period);
+  const sec = portSecurityOf(here);
+  const pct = (where: "hold" | "compartment" | "fuel") => `${Math.round(searchChance(g, here, sec.searchDM, where) * 100)}%`;
+  const risk = `<p>Law Level <b>${law}</b>. Banned here: the illegal goods (throughout the Imperium)${law >= 3 ? ", and Advanced Weapons (military weapons, banned from Law Level 3)" : ""}.
+    The starport keeps its own law, Law Level ${portLawOf(here)}, with ${esc(sec.name)}${sec.force ? `: its police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach; a search finds contraband in the hold ${pct("hold")} of the time${comp.concealed ? `, in the concealed compartments ${pct("compartment")}` : ""}${comp.fuel ? `, in the fuel tank compartments ${pct("fuel")}` : ""}` : ": nobody checks or searches ships there"}.</p>`;
+  let contact: string;
+  if (atBase) contact = `<p>The corsair base deals openly in what is illegal everywhere: no supplier to find, no fixer, no police, no search. ${esc(ours.name)} deals for us.</p>`;
+  else if (c && finding(g)) contact = `<p>${c.via === "fixer" ? "Meeting the fixer" : `${esc(c.who)} is asking around for a supplier`}. The bridge HUD can fast-forward.</p>`;
+  else if (c?.found) contact = `<p>${c.via === "fixer" ? `Our fixer (Streetwise ${c.skill}) deals for us: +${(c.skill ?? 0) + FIXER.dm} on the price roll, and takes ${FIXER.cut * 100}% of every deal` : `${esc(c.who)} found a supplier; ${esc(ours.name)} deals for us`}. ${c.until ? `The contact stays until ${c.until}, in port or not.` : "The contact lasts until the ship leaves port."}</p>`;
+  else contact = `${c ? `<p class="loss">${esc(c.who)} found no black market last time.</p>` : ""}
+    ${(() => {
+      // Who to send: anyone aboard, each on their own (the best ticked unless chosen); the order they count as tries in.
+      const all = S.crew.map((m) => ({ m, h: streetwiseOf(m) })).sort((a, b) => b.h.dm - a.h.dm);
+      const picked = bmPicked.size ? [...bmPicked] : all.slice(0, 1).map((x) => x.m.name);
+      const party = searchParty(g, here, S.crew, picked);
+      const rows = all.map(({ m, h }) => { const p = party.find((x) => x.m === m);
+        return `<label class="row"><input type="checkbox" data-bmwho="${esc(m.name)}" ${p ? "checked" : ""}> ${esc(m.name)} <span class="m">Streetwise ${h.untrained ? untrainedText(h) : h.level},${h.stat} ${signed(h.statDM)}${p ? ` · ${Math.round(p.chance * 100)}%` : ""}</span></label>`; }).join("");
+      const any = 1 - party.reduce((q, p) => q * (1 - p.chance), 1);
+      return `<details${bmPicked.size ? " open" : ""}><summary>Who goes: ${esc(party.map((p) => p.m.name).join(", ") || "nobody")} · ${Math.round(any * 100)}% that one of them finds one</summary>
+        ${rows}<p class="note">Each searches on their own, all at once: DM−1 for every search made at ${esc(here.name)} earlier this month (each of them counts for any search after). The first to find a supplier ends the search.</p></details>`;
+    })()}
+    <p><button type="button" class="act" id="bm-look">Look for a supplier · 1D days</button>
+      <span class="m">${esc(sw.m?.name ?? "Nobody")}, Streetwise ${signed(sw.dm)} with EDU or SOC${portSupplierDM(here) ? `, +${portSupplierDM(here)} for the starport` : ""}${supplierTries(g, here) ? `, −${supplierTries(g, here)} for the tries this month` : ""}: ${Math.round(chance2D(supplierDM(g, here, S.crew), 8) * 100)}% to find one</span></p>
+    <p><button type="button" class="act" id="bm-fixer">Hire a fixer · 1D hours</button>
+      <span class="m">Streetwise ${fixer.skill}, +${FIXER.dm} for knowing the trade; takes ${FIXER.cut * 100}% of every deal. Fixers have been known to inform on their clients.</span></p>`;
+  let goods = "";
+  if (dealing(g, here)) {
+    const bd = blackDealer(g, here, S.crew);
+    const offers = blackMarketOf(here, period, g.ship.market).map((o) => {
+      const pct = blackPurchasePct(here, period, o.good, bd, port);
+      const price = Math.round(o.good.base * pct / 100 * (1 + bd.cut));
+      const can = Math.max(0, Math.min(o.tons, free, Math.floor(g.ship.credits / price)));
+      return { ...o, pct, price, can, best: blackProspects(u, here, o.good, price, ours) };
+    });
+    goods = !offers.length ? `${blackHead}<p class="note">Nothing illegal for sale here this month.</p>` : `${blackHead}<table class="trade"><tr><th>Goods</th><th class="num">Tons</th><th class="num">Asking / t</th><th>Expected on black markets nearby</th><th></th></tr>
+      ${offers.map((o) => `<tr class="${o.tons ? "" : "sold"}"><td>${esc(o.good.name)} ${infoBtn(o.good)}<span class="m">base ${cr(o.good.base)}</span></td>
+        <td class="num">${o.tons || "sold out"}</td><td class="num">${cr(o.price)}<span class="m">${o.pct}% of base</span></td><td>${hint(o.best, o.good)}</td>
+        <td class="num">${tonsSlider("bmd66", o.good.d66, o.can, o.price)}
+          <button type="button" class="small" data-bmbuy="${o.good.d66}" ${o.can < 1 ? `disabled title="${!o.tons ? "Sold out" : free < 1 ? "The hold is full" : "Not enough credits for a ton"}"` : ""}>${buyLabel(o.can, o.price)}</button></td></tr>`).join("")}
+    </table>`;
+    goods += contrabandHtml(d, true);
+  } else goods = `${blackHead}<p class="note">${atBase ? "" : "Find a supplier or hire a fixer (above) to deal here."}</p>${contrabandHtml(d, false)}`;
+  return { top: `${head}${atBase ? "" : risk}${contact}${officialsHtml(d)}`, bottom: `${goods}${howBlack}` };
+}
+
+/** The black market's buttons, and who goes looking. */
+export function wireBlack(b: HTMLElement, d: Dealings): void {
+  const { port, here } = d;
+  for (const r of b.querySelectorAll<HTMLInputElement>('input[name="bribe-via"]')) {
+    r.addEventListener("change", () => { bribeVia = r.value as "crew" | "fixer"; show("comms"); });
+  }
+  // Who goes looking for the black market: ticked on or off, and the panel drawn again with their odds.
+  b.addEventListener("change", (e) => {
+    const who = (e.target as HTMLInputElement).dataset?.bmwho;
+    if (who === undefined) return;
+    const box = e.target as HTMLInputElement;
+    if (!bmPicked.size) for (const x of b.querySelectorAll<HTMLInputElement>("input[data-bmwho]")) if (x !== box && x.checked) bmPicked.add(x.dataset.bmwho!);
+    if (box.checked) bmPicked.add(who); else bmPicked.delete(who);
+    show(current);
+  });
+  b.addEventListener("click", (e) => {
+    const el = (e.target as HTMLElement).closest("button") as HTMLButtonElement | null;
+    if (!el || el.disabled) return;
+    const set = el.dataset;
+    if (el.id === "bm-look") written(lookForSupplier(S.game!, here, S.crew, [...bmPicked]));
+    else if (el.id === "bm-police") written(arrangePolice(S.game!, here, S.crew, fixerChosen(S.game!, here)));
+    else if (el.id === "bm-fixer") written(hireFixer(S.game!, here));
+    else if (set.doctor) written(doctorLists(S.game!, here, S.crew, set.doctor as "warning" | "advisory", fixerChosen(S.game!, here)));
+    else if (set.bmbuy) {
+      const n = Number(b.querySelector<HTMLInputElement>(`input[data-bmd66="${set.bmbuy}"]`)?.value ?? 0);
+      if (n > 0) written(buyBlack(S.game!, here, S.crew, Number(set.bmbuy), Math.floor(n), port));
+    } else if (set.bmsell) written(sellBlack(S.game!, here, S.crew, Number(set.bmsell), port));
+  });
+}

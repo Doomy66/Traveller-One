@@ -142,24 +142,24 @@ app.whenReady().then(() => {
   // first if set, then quits.
   const out = process.env.TRAVELLER_CAPTURE;
   if (out) {
-    const fs = require("node:fs");
+    const { mkdirSync, writeFileSync } = require("node:fs");
     const delay = Number(process.env.TRAVELLER_CAPTURE_DELAY ?? 12) * 1000;
     const log = [];
     bridge.webContents.on("console-message", (e) => log.push(`[${e.level}] ${e.message}`));
     bridge.webContents.on("render-process-gone", (_e, d) => log.push(`[gone] ${JSON.stringify(d)}`));
     setTimeout(async () => {
-      fs.mkdirSync(out, { recursive: true });
+      mkdirSync(out, { recursive: true });
       try {
         if (process.env.TRAVELLER_EVAL) await bridge.webContents.executeJavaScript(process.env.TRAVELLER_EVAL);
       } catch (err) {
         log.push(`[eval failed] ${err}`);
       }
       await new Promise((r) => setTimeout(r, 1500));
-      fs.writeFileSync(path.join(out, "bridge.png"), (await bridge.webContents.capturePage()).toPNG());
-      if (terminal) fs.writeFileSync(path.join(out, "terminal.png"), (await terminal.webContents.capturePage()).toPNG());
+      writeFileSync(path.join(out, "bridge.png"), (await bridge.webContents.capturePage()).toPNG());
+      if (terminal) writeFileSync(path.join(out, "terminal.png"), (await terminal.webContents.capturePage()).toPNG());
       const hud = await bridge.webContents.executeJavaScript("document.getElementById('hud')?.textContent ?? ''");
-      fs.writeFileSync(path.join(out, "hud.txt"), hud);
-      fs.writeFileSync(path.join(out, "console.txt"), log.join("\n"));
+      writeFileSync(path.join(out, "hud.txt"), hud);
+      writeFileSync(path.join(out, "console.txt"), log.join("\n"));
       app.quit();
     }, delay);
   }

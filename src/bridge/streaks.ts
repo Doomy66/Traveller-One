@@ -1,3 +1,4 @@
+import { scattered } from "../shared/seeded";
 import * as B from "@babylonjs/core";
 
 /**
@@ -15,7 +16,7 @@ const COUNT = 260;
 const NEAR = 30, FAR = 2600, SPREAD = 1400;
 
 export function buildStreaks(scene: B.Scene): Streaks {
-  const rnd = (() => { let s = 77; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+  const rnd = scattered(77);
   // Each streak: a point that drifts towards the ship, drawn as a short line along its path.
   const pts = Array.from({ length: COUNT }, () => {
     let x = 0, y = 0;

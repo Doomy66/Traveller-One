@@ -1,22 +1,23 @@
 /**
  * Astrogation: the star map, the course, and plotting and making the jump.
  */
-import { systemOfWorld, subsectorOfWorld, unpublishedOf, parsecs, type Universe, type World } from "../shared/universe";
+import { signed, esc, cr } from "../shared/text";
+import { systemOfWorld, subsectorOfWorld, unpublishedOf, parsecs, type Universe, type World, worldNamed } from "../shared/universe";
 import { S } from "./session";
 import { planetDetail } from "@planethex/gen/detail";
 import { worldSettings } from "@planethex/gen/system";
 import { uwpBreakdown } from "@planethex/gen/describe";
-import { esc } from "./html";
 import { starsLabel } from "@planethex/gen/star";
-import { jumpTargets, aimNameOf, jumpChance, jumpDMs, jumpConditions, plotTo, engageJump } from "../shared/jumping";
+import { arrivesDry, LONG_JUMP_HOURS, jumpTargets, aimNameOf, jumpChance, jumpDMs, jumpConditions, plotTo, engageJump } from "../shared/jumping";
 import { bodyByKey } from "../shared/bodies";
 import { portFeature } from "../shared/ports";
-import { fuelAt, portFuelOf } from "../shared/refuel";
+import { fuelAt } from "../shared/refuel";
 import { SHIP } from "../shared/ship";
-import { busyText, writeGame, cancelTasks, type GameState } from "../shared/game";
+import { type GameState } from "../shared/game";
 import { hereOf, shipClear, shipShadow } from "../shared/whereabouts";
 import { content, switchTo, freshShow } from "./shell";
-import { ROUTE_TARGET_KEY, plotCourse, fuelPlanFor, jumpFuel } from "../shared/route";
+import { plotCourse, fuelPlanFor, jumpFuel, portFuelOf } from "../shared/route";
+import { ROUTE_TARGET_KEY } from "../shared/keys";
 import { hoursToStop, travelLabel } from "@planethex/gen/travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { cantFly } from "../shared/course";
@@ -27,6 +28,9 @@ import { wantedLookup } from "../shared/law";
 import { atStation } from "./atstation";
 import { V } from "./view";
 import { mountStarMap } from "./starmap";
+import { busyText, plottingNow } from "../shared/tasks";
+import { writeGame } from "../shared/store";
+import { cancelTasks } from "../shared/fastforward";
 
 /** A world's profile read out position by position, by PlanetHex. */
 function worldInfo(u: Universe, w: World): string {
@@ -46,7 +50,7 @@ function worldInfo(u: Universe, w: World): string {
     })()}
     <dl>
       ${rows.map((r) => `<dt>${r.label}</dt><dd>${r.digit} <span class="m">${esc(r.meaning)}</span></dd>`).join("")}
-      <dt>Trade</dt><dd>${w.trade.map((t) => `<span title="${esc(t.label)}">${t.code}</span>`).join(" ") || "—"}</dd>
+      <dt>Trade</dt><dd>${w.trade.map((t) => `<span title="${esc(t.label)}">${t.code}</span>`).join(" ") || "none"}</dd>
       <dt>Stars</dt><dd>${starsLabel(w.stars)}</dd>
       <dt>Gas giants</dt><dd>${w.pbg.gasGiants}</dd>
       ${w.bases ? `<dt>Bases</dt><dd>${w.bases}</dd>` : ""}
@@ -105,7 +109,7 @@ export function astrogation(): () => void {
   const isClear = shipClear(g0, u) && !g0.ship.trip, depth = isClear ? 0 : shipShadow(g0, u);
   const grounded = g0.ship.loc.mode === "docked" || g0.ship.loc.mode === "landed";
   // Where in the next system the jump is aimed (set for each course drawn, below): the main world unless chosen otherwise.
-  const running = (g0.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot;
+  const running = plottingNow(g0)?.plot;
   let aim = "main";
 
   const aimName = (w: World, key: string, date: string): string => aimNameOf(u, w, key, date);
@@ -150,7 +154,7 @@ export function astrogation(): () => void {
         const need = jumpFuel(next.pc);
         const plotted = g0.ship.plot && g0.ship.plot.to === next.to.at && g0.ship.plot.target === aim ? g0.ship.plot : null;
         const enough = S.game!.ship.fuel >= need;
-        const plotting = (S.game!.ship.busy?.tasks ?? []).find((t) => t.plot);
+        const plotting = plottingNow(S.game!);
         plot = `
           <dl><dt>Distance</dt><dd>${d} pc</dd>
             <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd></dl>`;
@@ -178,7 +182,7 @@ export function astrogation(): () => void {
             return h >= 24 ? `<p class="loss">${esc(b.name)} is ${travelLabel(h)} from ${esc(m.name)} at Thrust ${SHIP.thrust} (as the two lie today).</p>` : "";
           })()}
           ${plotted ? `<p class="roll ${plotted.ok ? "ok" : "bad"}">${esc(plotted.check)}</p>` : ""}
-          ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${Math.round(S.game!.ship.fuel)} t. The course can be plotted; buy fuel at Engineering, or skim or take on water at Piloting, before jumping.</p>` : ""}
+          ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${Math.round(S.game!.ship.fuel)} t. The course can be plotted; buy fuel at Engineering, or skim or take on water at Piloting, before jumping.</p>` : arrivesDry(S.game!, need) ? `<p class="loss">After this jump the tanks hold ${Math.round(S.game!.ship.fuel - need)} t, and the power plant burns ${Math.ceil(LONG_JUMP_HOURS * SHIP.plantFuelPerHour)} t in a long week in Jump Space. The power can fail on the way: everyone aboard takes 1D damage a day, and she arrives adrift, with no drive and no guns. Take on more fuel first.</p>` : ""}
           ${plotting && plotting.plot!.to === next.to.at && plotting.plot!.target === aim
               ? `<button type="button" class="act" disabled>${esc(plotting.label)}…</button>
                  <button type="button" class="small" id="cancelplot">Cancel the plot</button>
@@ -218,7 +222,7 @@ export function astrogation(): () => void {
                   : `<button type="button" class="act" id="jump">Jump to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button>
                    <details class="why"><summary>Why?</summary><p class="note">${(() => {
                      const j = jumpDMs(S.crew, plotted.effect ?? 0, 0, jumpConditions(S.game!, need).dms, moraleDM(S.game!));
-                     const shown = j.dms.filter((x) => x.dm !== 0).map((x) => `${x.dm >= 0 ? "+" : "−"}${Math.abs(x.dm)} ${x.label}`).join(", ");
+                     const shown = j.dms.filter((x) => x.dm !== 0).map((x) => `${signed(x.dm)} ${x.label}`).join(", ");
                      return `The jump: Easy (4+) Engineer (j-drive), ${esc(j.hand.name)}: ${esc(shown)}. ${Math.round(jumpChance(j.dms) * 100)}% to arrive on target. Failed by 1, 1D days late; by 2, 1D × 100 diameters from the target; worse, a misjump of 1D × 1D parsecs.`;
                    })()}</p></details>`}
           </div>`;
@@ -230,7 +234,7 @@ export function astrogation(): () => void {
     const currentHtml = `${card ? `<details class="fold"><summary>Current system: ${esc(here.name)}</summary>` : "<h3>Current system</h3>"}${worldInfo(u, here)}
       <h3>Fuel</h3>
       <dl><dt>In tanks</dt><dd>${Math.round(S.game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>In this system</dt><dd>${refuel(here)}</dd>
-        <dt>Credits</dt><dd>Cr${S.game!.ship.credits.toLocaleString()}</dd></dl>
+        <dt>Credits</dt><dd>${cr(S.game!.ship.credits)}</dd></dl>
       <p class="note">Buy fuel at Engineering, docked or landed at a starport; skim a gas giant or take on water in the wilds at Piloting.</p>${card ? "</details>" : ""}`;
     const courseHtml = `<h3>Course</h3>
       <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
@@ -246,11 +250,8 @@ export function astrogation(): () => void {
       <p class="note">${esc(u.name)}, read from ${esc(file)}. No hex grid is drawn; jumps are still counted in hexes.</p>`;
     const find = side.querySelector<HTMLInputElement>("#find")!;
     const go = () => {
-      const q = find.value.trim().toLowerCase();
-      if (!q) return;
-      const w = u.worlds.find((x) => x.name.toLowerCase() === q || x.at === q)
-        ?? u.worlds.find((x) => x.name.toLowerCase().startsWith(q))
-        ?? u.worlds.find((x) => x.name.toLowerCase().includes(q));
+      if (!find.value.trim()) return;
+      const w = worldNamed(u, find.value);
       if (w) map.select(w, true);
       else { find.setCustomValidity("No system by that name"); find.reportValidity(); }
     };
@@ -292,7 +293,7 @@ The Engineer (j-drive) check is at DM-${depth === 2 ? 8 : 4}: ${Math.round(jumpC
   const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(S.game!), marks: () => missionWorlds(S.game!, u), corsairs: () => S.game!.ship.corsairs ?? [], wanted: () => wantedLookup(S.game!, u) });
   // Opened afresh with a plot made or under way, the system it was plotted for; redrawn in place,
   // the destination chosen before the redraw (if the ship has not moved off since).
-  const plotNow = (S.game!.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot ?? S.game!.ship.plot;
+  const plotNow = plottingNow(S.game!)?.plot ?? S.game!.ship.plot;
   const plotHex = plotNow ? plotNow.dest ?? plotNow.to : null;
   const keptHex = V.astroFocus ?? (freshShow ? plotHex : null) ?? astroTarget ?? plotHex;
   V.astroFocus = null;

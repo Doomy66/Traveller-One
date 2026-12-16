@@ -2,30 +2,38 @@
  * The bridge's HUD: where the ship is and when, what she is busy with, what is owed, and what the crew's checks made of
  * the last action, with its buttons.
  */
-import { routeStopsOf, ROUTE_TARGET_KEY } from "../shared/route";
+import { crewNow } from "../shared/crewstore";
+import { esc } from "../shared/text";
+import { routeStopsOf } from "../shared/route";
+import { ROUTE_TARGET_KEY } from "../shared/keys";
 import { rumourHud } from "../shared/patrons";
-import { gameNow } from "../shared/clock";
 import { type StationId, type UpdateInfo } from "../shared/stations";
 import { type Outside } from "./outside";
 import { stoppedHere } from "./ping";
 import { mortgageDueNow, mortgageState, payMortgage } from "../shared/mortgage";
 import { type Universe, subsectorOfWorld } from "../shared/universe";
-import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
+import { payState, payCrew, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, overhauling, OVERHAUL_NOTICE_DAYS } from "../shared/upkeep";
 import { marqueWait } from "../shared/marque";
 import { hoursText } from "../shared/rules";
-import { backgroundLeft, ffReaches, waitForBackground, tasksLeft, endTaskNow, fastForwardTo, refiningHours, waitForRefining, setPaused, fastForwarding, stopFastForward, withHud, HULL_LOSS, loanParked, doing } from "../shared/game";
-import { writeGame, whenOf, later, now, jumpProgress, jumpRemainingMs, type GameState } from "../shared/game";
-import { describe, destination, manoeuvre, progress, speedKms, phaseOf, fastForwardTrip } from "../shared/travel";
-import { openWaitPicker, carryOnWaiting, dropWait, whenText as waitWhen } from "../shared/waituntil";
-import { BAND_NAME } from "../shared/combat/ships";
+import { type GameState } from "../shared/game";
+import { describe, destination, manoeuvre, progress, speedKms, phaseOf } from "../shared/travel";
+import { carryOnWaiting, dropWait, whenText as waitWhen } from "../shared/waituntil";
+import { BAND_NAME, kmText, VERY_LONG_KM } from "../shared/distance";
 import { sosHud } from "../shared/sos";
 import { dayOf } from "../shared/calendar";
 import { JUMP_STYLES } from "./jumpspace";
-import { readSettings, paceMs } from "../shared/settings";
+import { readSettings } from "../shared/settings";
 import { plainRolls } from "../shared/plainroll";
 import { where } from "./page";
 import { openStation } from "./windows";
+import { loanParked } from "../shared/laidup";
+import { withHud, HULL_LOSS } from "../shared/hudlines";
+import { tasksLeft, fastForwardTo, doing } from "../shared/tasks";
+import { refiningHours, setPaused, whenOf, later, now, jumpProgress } from "../shared/gameclock";
+import { backgroundLeft, ffReaches, waitForBackground, endTaskNow, fastForwarding, stopFastForward, fastForwardNext, fastForwardRefining } from "../shared/fastforward";
+import { writeGame } from "../shared/store";
+import { openWaitPicker } from "../ui/waitpicker";
 
 /** The Settings tab's "Show the rolls on the HUD": off, the HUD gives each check's outcome without its dice. */
 let hudRolls = readSettings().hudRolls;
@@ -109,10 +117,10 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
         ${k.kind === "lurk" ? `<button type="button" id="lurkstop" class="lurkstop" title="Stop lying in wait">Stop</button>` : ""}
         ${ffing.busy && k.end <= (g.ship.busy!.ffUntil ?? Infinity) + 1e-6 ? stopBtn : `<button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
     }
-    // Background work (game.ts Background: prospecting for a belt field): how long to go, and a fast-forward to its
+    // Background work (fastforward.ts Background: prospecting for a belt field): how long to go, and a fast-forward to its
     // end (never done of itself), the stop button while it runs; not under way or in Jump Space, whose own
     // fast-forward does it.
-    // Its time up but held back by work at the field (game.ts heldByWork): it ends when that does.
+    // Its time up but held back by work at the field (arrive.ts heldByWork): it ends when that does.
     body += backgroundLeft(g).map((k) => k.left <= 1e-6 ? `<div class="trip">${k.label} · done when the work at the field ends</div>`
       : `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
         ${t || j ? "" : ffReaches(g, k.until) ? stopBtn : `<button type="button" class="ffk" data-until="${k.until}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
@@ -130,7 +138,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     const wt = g.ship.wait;
     if (wt?.on) body += `<div class="trip">Waiting until <b>${waitWhen(g, wt.until)}</b>, then pausing</div>`;
     else if (wt && !(g.ship.combat && !g.ship.combat.outcome)) body += `<div class="pay">The wait until <b>${waitWhen(g, wt.until)}</b> stopped short
-        <button type="button" id="waiton" title="Fast-forward on to the time, then pause">Carry on waiting</button>
+        <button type="button" id="waiton" title="Fast-forward on to the time, then back to real time">Carry on waiting</button>
         <button type="button" id="waitx" title="Forget it">&#x2715;</button></div>`;
     // The processor refining unrefined fuel, on its own: how long until it is all done, and a button to wait for it.
     // In jump too: the jump's own fuel went at the start, and the processor works on what is left.
@@ -151,24 +159,23 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
       if (p.taken && !p.done && r?.crewed) body += `<div class="trip">&#x26F5; In company · ${r.ship.name} (${r.ship.kind}), for ${p.station ? `the ${p.station} base at ` : ""}${p.where}</div>`;
     }
     // Traffic in sensor range (shared/traffic.ts).
-    if (sensorCount() && !j) body += `<div class="trip">Sensors · ${sensorCount()} contact${sensorCount() === 1 ? "" : "s"} within 50,000 km</div>`;
+    if (sensorCount() && !j) body += `<div class="trip">Sensors · ${sensorCount()} contact${sensorCount() === 1 ? "" : "s"} within ${kmText(VERY_LONG_KM)}</div>`;
     // A fight: red alert, who and how far, until it is stood down at Sensors.
     const fight = g.ship.combat;
     if (fight) body += fight.outcome
-      ? `<div class="pay">Fight over: see <button type="button" class="golink" data-go="gunnery">Sensors</button></div>`
-      : `<div class="alert">${fight.training ? "Combat training" : "Red alert"} · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range${fight.wing?.length ? `, and ${fight.wing.length} more` : ""} · see <button type="button" class="golink" data-go="gunnery">Sensors</button></div>`;
+      ? `<div class="pay">Fight over: see <button type="button" class="golink" data-go="sensors">Sensors</button></div>`
+      : `<div class="alert">${fight.training ? "Combat training" : "Red alert"} · ${fight.ships.pirate.name} (${fight.ships.pirate.type}) at ${BAND_NAME[fight.range]}${fight.docked ? ", docked" : ""} range${fight.wing?.length ? `, and ${fight.wing.length} more` : ""} · see <button type="button" class="golink" data-go="sensors">Sensors</button></div>`;
     // Running dark: yellow alert, until the transponder is back on (Weapons).
-    if (g.ship.dark && !(fight && !fight.outcome)) body += `<div class="alert yellow">Yellow alert · running dark, transponder off · see <button type="button" class="golink" data-go="gunnery">Sensors</button></div>`;
+    if (g.ship.dark && !(fight && !fight.outcome)) body += `<div class="alert yellow">Yellow alert · running dark, transponder off · see <button type="button" class="golink" data-go="sensors">Sensors</button></div>`;
     // An encounter waiting on the captain (Piloting deals with it).
     if (g.ship.event) body += `<div class="pay">&#x26A0; ${g.ship.event.title}: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
     // The ship we're closing on has hailed us (chase.ts): our answer is given at Piloting.
     if (g.ship.chase?.stage === "hailed" && g.ship.target) body += `<div class="pay">&#x26A0; The ${g.ship.target.name} hails us: answer at <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
     if (g.ship.court) body += `<div class="pay">&#x26A0; Before ${g.ship.court.where}'s court: see <button type="button" class="golink" data-go="piloting">Piloting</button></div>`;
     if (g.ship.ended) body += `<div class="pay">The ship's story has ended: ${g.ship.ended.why}</div>`;
-    // What the crew's checks made of the last action (game.ts withHud): kept until the next is done, or dismissed.
+    // What the crew's checks made of the last action (hudlines.ts withHud): kept until the next is done, or dismissed.
     if (g.ship.hud?.length) {
       // A rumour about a system on the route (the course plotted, or the system picked in Astrogation): its name in green.
-      const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
       let picked: string | null = null;
       try { picked = localStorage.getItem(ROUTE_TARGET_KEY); } catch { /* no storage */ }
       const onRoute = new Set(routeStopsOf(u, g, picked).map((w) => w.at));
@@ -192,8 +199,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
       body += `<div class="trip">Passengers · ${["high", "middle", "basic", "low"].filter((k) => n[k]).map((k) => `${n[k]} ${k}`).join(", ")}</div>`;
     }
     // Pay owed to the crew, with a button to pay it.
-    const payroll = readPayroll(g.ship.crewSeed);
-    const ps = payState(g, payroll);
+    const ps = payState(g, crewNow(g.ship.crewSeed) ?? []);
     if (ps.months) {
       body += `<div class="pay">Pay due <b>${owedText(ps)}</b>${ps.months >= 2 ? " · crew may walk off" : " · crew unhappy"}
         <button type="button" id="pay" ${ps.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay crew</button></div>`;
@@ -229,11 +235,11 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     const fighting = !!fight && !fight.outcome;
     if (fighting) body = body.replace(/\s*<button type="button" (?:id="ff"|class="ffk"|class="ffstop"|id="ffrefine")[^>]*>(?:<span class="sq"><\/span>|[^<]*)<\/button>/g, "");
     const pauseBar = fighting ? `<div class="pausebar on"><b>Clock held</b> six minutes a round, round ${fight.round || 1}</div>`
-      // An encounter waiting on the captain holds it too (game.ts holdForEvent): answered at Piloting, it runs again.
+      // An encounter waiting on the captain holds it too (store.ts holdForEvent): answered at Piloting, it runs again.
       : g.ship.event && g.ship.eventHeld ? `<div class="pausebar on"><b>Clock held</b> ${g.ship.event.title.replace(/[&<>"]/g, "")}: answer it at Piloting</div>`
       : paused ? `<div class="pausebar on"><b>Paused</b>
       <button type="button" id="pause" title="Resume the game (P)">&#x25B6; Resume</button>
-      <button type="button" id="waituntil" aria-label="Wait until" title="Wait until: fast-forward to a date and time, then pause">&#x23E9;</button></div>` : "";
+      <button type="button" id="waituntil" aria-label="Wait until" title="Wait until: fast-forward to a date and time, then back to real time">&#x23E9;</button></div>` : "";
     // A later release: its notes and the download for this copy, the installer or the portable .exe.
     const upd = update ? `<div class="update">TravellerOne ${update.version} is out (this is ${update.current})
       <button type="button" id="updnotes" title="The release notes, in your browser">Release notes</button>
@@ -274,7 +280,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     else if (btn.id === "waituntil") openWaitPicker(document, latest, writeGame);
     else if (btn.id === "waiton") { const next = carryOnWaiting(latest()); if (next) writeGame(next); }
     else if (btn.id === "waitx") writeGame(dropWait(latest()));
-    else if (btn.id === "pay") payCrew(latest(), readPayroll(latest().ship.crewSeed));
+    else if (btn.id === "pay") { const paid = payCrew(latest(), crewNow(latest().ship.crewSeed) ?? []); if (paid) writeGame(paid.g, paid.crew); }
     else if (btn.id === "paymaint") { const next = payMaintenance(latest()); if (next) writeGame(next); }
     else if (btn.id === "paymortgage") { const next = payMortgage(latest()); if (next) writeGame(next); }
     else if (btn.classList.contains("ffstop")) { stoppedHere(); writeGame(stopFastForward(latest(), true)); }
@@ -286,28 +292,9 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     // A task's (busy hours), or background work's (game hours: prospecting): the same button, the same fast-forward.
     else if (btn.classList.contains("ffk") && btn.dataset.until) { const next = waitForBackground(latest(), Number(btn.dataset.until)); if (next) writeGame(next); }
     else if (btn.classList.contains("ffk")) writeGame(fastForwardTo(latest(), Number(btn.dataset.end)));
-    else if (btn.id === "ff") fastForward();
-    else if (btn.id === "ffrefine") {
-      const waiting = waitForRefining(latest());
-      const task = waiting.ship.busy?.tasks.find((k) => k.kind === "refine");
-      writeGame(task ? fastForwardTo(waiting, task.startH + task.hours) : waiting);
-    }
+    else if (btn.id === "ff") { const next = fastForwardNext(latest()); if (next) writeGame(next); }
+    else if (btn.id === "ffrefine") writeGame(fastForwardRefining(latest()));
   });
-  const fastForward = () => {
-      // Play the rest over a few seconds: the clock still moves on by all of it.
-      const g2 = latest(), t2 = g2.ship.trip, j2 = g2.ship.jump;
-      if (j2) {
-        // Jump space carries on to the end: the rest of it in about fifteen seconds.
-        const p0 = jumpProgress(j2);
-        if (p0 >= 0.999 || jumpRemainingMs(j2) < paceMs(15000) + 1000) return;
-        const realMs = paceMs(15000) / (1 - p0);
-        writeGame({ ...g2, ship: { ...g2.ship, jump: { ...j2, realMs, realStart: gameNow() - p0 * realMs } } });
-        return;
-      }
-      // A trip: the rest in about four seconds, a docking, landing or lift-off in about twenty (travel.ts ffMs).
-      const ff = t2 && fastForwardTrip(t2);
-      if (ff) writeGame({ ...g2, ship: { ...g2.ship, trip: ff } });
-  };
   const checkForUpdate = () => {
     if (readSettings().checkUpdates) void window.traveller?.checkUpdate?.().then((found) => { if (found) { update = found; showWhere(latest()); } }).catch(() => {});
   };

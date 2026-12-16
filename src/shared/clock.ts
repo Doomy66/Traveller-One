@@ -3,10 +3,10 @@
  * when it stands still at the moment of pausing. Everything that plays out in
  * real time (trips, jumps, tasks, the idle clock) reads it, so pausing stops
  * them all at once; resuming moves their start times on by the pause
- * (game.ts setPaused), so they carry on where they were.
+ * (gameclock.ts setPaused), so they carry on where they were.
  *
  * Which moment it stands at comes from the game state (ShipState.pausedAt),
- * kept in step by game.ts whenever a state is read or written, so both windows
+ * kept in step by store.ts whenever a state is read or written, so both windows
  * agree.
  */
 let pausedAt: number | null = null;

@@ -227,6 +227,8 @@ counter-espionage.
 
 - **A stolen cargo** goes back to the patron, who wants it. Now and then they ask for it to be delivered somewhere
   else.
+- **Arrested for piracy with a hijacked ship**, the court takes her back (the user's, 16 December 2026), unless the
+  job was that power's own official's; nothing is handed over to the patron while the court waits.
 - **A hijacked ship** is taken to a destination the patron gives, with a prize crew aboard as now. Their contacts
   there pick her up once she is handed in as a prize.
 - **Missed**: asking round at a port turns up her new whereabouts as a rumour that is very likely true (**house

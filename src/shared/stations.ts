@@ -1,4 +1,4 @@
-export type StationId = "astrogation" | "piloting" | "comms" | "gunnery" | "engineering" | "office";
+export type StationId = "astrogation" | "piloting" | "comms" | "sensors" | "engineering" | "admin";
 
 export interface Station {
   id: StationId;
@@ -11,10 +11,10 @@ export const STATIONS: Station[] = [
   { id: "astrogation", label: "Astrogation", key: "1", colour: "#5fd4ff" },
   { id: "piloting", label: "Piloting", key: "2", colour: "#7dffb0" },
   { id: "comms", label: "Comms", key: "3", colour: "#ffc96b" },
-  { id: "gunnery", label: "Sensors", key: "4", colour: "#ff6b6b" },
+  { id: "sensors", label: "Sensors", key: "4", colour: "#ff6b6b" },
   { id: "engineering", label: "Engineering", key: "5", colour: "#c99bff" },
   // Not a console on the bridge: the crew roster and the ship's business.
-  { id: "office", label: "Admin", key: "6", colour: "#d6dde6" },
+  { id: "admin", label: "Admin", key: "6", colour: "#d6dde6" },
 ];
 
 export function station(id: StationId): Station {

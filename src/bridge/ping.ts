@@ -1,8 +1,9 @@
-import { fastForwarding, type GameState } from "../shared/game";
+import { type GameState } from "../shared/game";
+import { fastForwarding } from "../shared/fastforward";
 
 /**
  * The game's first sound (the user's, 23 November 2026): a ping when something on the HUD needs the captain. It
- * plays when a new HUD line is an alert (game.ts HudLine: hull damage, crew hurt, the system all scanned or a corsair base
+ * plays when a new HUD line is an alert (hudlines.ts HudLine: hull damage, crew hurt, the system all scanned or a corsair base
  * found, a mission's target ship in the system, the annual overhaul 28 days off), or when a fast-forward stops short of where it was going (an
  * encounter, a fight, an ambush), but not when the captain stops it. Two soft sine tones, made here (no sound file).
  */

@@ -1,7 +1,7 @@
 /**
  * The kinds of ship on the sensors, and what each one is: one table, so a new kind (or a change to one) is made in
  * one place. Traffic (traffic.ts) uses the tons, Thrust and how often she runs dark; a fight (combat/targets.ts) uses
- * her role, design, purse and whether she may carry a gun; the bridge (bridge/shipmodels.ts) uses her models.
+ * her role, design, purse and whether she may carry a gun; the bridge (ui/shipmodels.ts) uses her models.
  */
 
 export type ContactKind =
@@ -24,7 +24,7 @@ export interface KindFacts {
   role: Role;
   /** The design she flies: a word or two of its name in the catalogue. */
   design: string;
-  /** Hulls that stand in for her on the bridge (bridge/shipmodels.ts), one picked by her seed. */
+  /** Hulls that stand in for her on the bridge (ui/shipmodels.ts), one picked by her seed. */
   models: readonly string[];
   /** A working ship: her safe holds petty cash, not a merchant's takings (the user's pick 2c, 14 December 2026). */
   working?: boolean;
@@ -52,7 +52,8 @@ export const KIND: Readonly<Record<ContactKind, KindFacts>> = {
   "Police Cutter": { tons: 50, thrust: 4, dark: 0, role: "patrol", design: "Modular Cutter", models: ["PoliceCutter"] },
   "System Defence Boat": { tons: 200, thrust: 6, dark: 0.3, role: "patrol", design: "System Defence Boat", models: ["SystemDefenceBoat"] },
   "Patrol Corvette": { tons: 400, thrust: 4, dark: 0, role: "patrol", design: "Patrol Corvette", models: ["PatrolCorvette"] },
-  Shuttle: { tons: 95, thrust: 3, dark: 0, role: "merchant", design: "Pinnace", models: ["Shuttle", "Pinnace"], working: true },
+  // Her design is the Pinnace, at 40 tons: the fight is with that.
+  Shuttle: { tons: 40, thrust: 3, dark: 0, role: "merchant", design: "Pinnace", models: ["Shuttle", "Pinnace"], working: true },
   "Fuel Tanker": { tons: 300, thrust: 1, dark: 0, role: "merchant", design: "Fuel Skimmer", models: ["FuelTanker"], working: true },
   // A Navy tanker (the user's): she answers as the Navy's, and an attack on her is one on the Navy.
   "Fleet Tanker": { tons: 4000, thrust: 1, dark: 0, role: "patrol", design: "Fleet Tanker", models: ["FuelTanker"], working: true },

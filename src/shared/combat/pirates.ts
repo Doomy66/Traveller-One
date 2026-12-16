@@ -16,6 +16,9 @@
  * - They lock their sensors on first, and repair what is hit.
  * - They break off, and run for good, when their hull is below two-thirds, their
  *   drive or every weapon is out, or they are clearly outgunned and already hurt.
+ * - The law (a patrol, pirate hunters: foes.ts take.arrest) finishes the job: while we can still run and she can't clamp
+ *   on, she goes on shooting at our drive, one aimed shot a round, and boards once we are dead in space. She doesn't
+ *   leave for being unable to take us, as pirates do (the user's, 16 December 2026).
  * - In a group, each ship fights on her own as above. Fighters and small craft (no boarders aboard) never dock:
  *   they shoot. Once half of a group is destroyed or disabled, the rest break off.
  * - Reactions: point defence against missiles, evasive action with the Thrust
@@ -25,7 +28,7 @@
  *   fire anyway.
  */
 import { foeOf } from "./foes";
-import { LOCATIONS, type Location } from "./ships";
+import { LOCATIONS, type Location, type CombatShip, type Mount } from "./ships";
 import {
   firepowerAt, breakOff, dock, heavyReaction, pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say, lockOn, breakOurs, fixIt, jamIt, board, warheadIn,
   type CombatState, type Pending, type PirateMind, type Reaction,
@@ -57,10 +60,58 @@ function firepower(s: CombatState, side: "player" | "pirate"): number {
   return firepowerAt(s.ships[side], s.range);
 }
 
+/** Come to arrest us, not to rob us: a patrol, or pirate hunters. */
+const lawmen = (s: CombatState): boolean => !!foeOf(s.foe).take.arrest;
+
+/** Whether she can clamp on to us as we are: boarders aboard, and more Thrust than ours (High Guard p125). */
+const canClamp = (s: CombatState): boolean => s.ships.pirate.crew.fighters > 0 && thrustNow(s, "pirate") > thrustNow(s, "player");
+
+/**
+ * Pirates called on three times and refused: a warning shot (the user's, 16 December 2026: ten calls running, and never a
+ * shot). One aimed shot, or across the bow of a ship too far gone to hit and still be worth taking. True to fire it.
+ */
+function warningShot(s: CombatState): boolean {
+  const calls = new Set(s.log.filter((l) => l.side === "pirate" && l.text.startsWith("Holding fire")).map((l) => l.round));
+  if (calls.size !== 2 || calls.has(s.round) || s.log.some((l) => l.side === "pirate" && l.text.startsWith("A warning shot"))) return false;
+  const us = s.ships.player, hit = us.hull > us.hullMax * 0.25;
+  s.log.push({ round: s.round, step: s.step, side: "pirate", text: `A warning shot${hit ? "" : " across our bow"}: "We won't ask many more times. Heave to."`, ...(s.focus ? { foe: s.focus } : {}) });
+  return hit;
+}
+
 /** Holding fire, they call again for the ship to heave to: once a round. */
 function demand(s: CombatState): void {
-  if (s.log.some((l) => l.round === s.round && l.side === "pirate" && l.text.startsWith("Holding fire"))) return;
-  s.log.push({ round: s.round, step: s.step, side: "pirate", text: `Holding fire, they call again: "Heave to. You can't win this, and we don't want you dead."` });
+  const asked = s.log.filter((l) => l.side === "pirate" && l.text.startsWith("Holding fire"));
+  if (asked.some((l) => l.round === s.round)) return;
+  // Not on top of the warning shot.
+  if (s.log.some((l) => l.round === s.round && l.side === "pirate" && l.text.startsWith("A warning shot"))) return;
+  // In full once; after that, shorter (the corners run: the same words ten rounds running).
+  s.log.push({ round: s.round, step: s.step, side: "pirate", text: asked.length ? `Holding fire, they ${asked.length % 3 ? "wait" : "call on us to heave to again"}.` : `Holding fire, they call again: "Heave to. You can't win this, and we don't want you dead."` });
+}
+
+// ---- What any ship of theirs does ---------------------------------------------------
+
+/** Whether she has a gun that can fire. */
+export const gunsUp = (sh: CombatShip): boolean => sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
+
+/** Her mounts with a gunner that have yet to fire this round. */
+export function readyToFire(s: CombatState): Mount[] {
+  const sh = s.ships.pirate, { used, sanded } = s.turns.pirate;
+  return sh.mounts.filter((m, i) => !used.includes(m.id) && !sanded.includes(m.id) && canFire(sh, m) && !!sh.crew.gunners[i] && !(m.fixed && s.dogfight?.on && !s.dogfight.winner));
+}
+
+/** Her sensor operator jams missiles they've seen coming; false if there are none. */
+export function jamIncoming(s: CombatState): boolean {
+  const incoming = s.salvos.find((v) => v.from === "player" && v.seen && !v.jammed && (v.foe ?? s.focus) === s.focus);
+  if (incoming) jamIt(s, incoming.id);
+  return !!incoming;
+}
+
+/** Her engineer works on the worst of what's broken. */
+export function fixWorst(s: CombatState): void {
+  const sh = s.ships.pirate;
+  const worst = (LOCATIONS.filter((l) => l !== "hull" && l !== "cargo" && l !== "fuel" && l !== "crew" && l !== "weapon" && !(l === "jdrive" && (sh.crits[l] ?? 0) >= 3) && (sh.crits[l] ?? 0) > 0) as Location[])
+    .sort((a, b) => (sh.crits[b] ?? 0) - (sh.crits[a] ?? 0))[0];
+  if (worst) fixIt(s, worst);
 }
 
 /**
@@ -75,6 +126,8 @@ function holdFire(s: CombatState): boolean | "away" {
   // another hit), so they stop early: from 70% at range, and from 40% even up close, where they board instead.
   const tp = (s.temper ?? foeOf(s.foe).temper);
   const hurt = tp.holdAt > 0 && them.hull <= them.hullMax * tp.holdAt, driveOut = thrustNow(s, "player") === 0;
+  // The law can't board us while we can still run from her: she shoots at the drive until we can't.
+  if (lawmen(s) && !driveOut && !canClamp(s)) return false;
   const gunsOut = !them.mounts.some((m) => canFire(them, m) && m.groups.some((g) => !g.sand));
   return (hurt && !close) || (close && driveOut && gunsOut) || (tp.stopAt > 0 && them.hull <= them.hullMax * tp.stopAt);
 }
@@ -113,16 +166,17 @@ export const PIRATES: PirateMind = {
     const hold = holdFire(s);
     if (hold === "away") return null;
     // Running, they don't call on us to heave to: they just don't shoot.
-    if (hold) { if (!s.fleeing) demand(s); return null; }
-    const sh = s.ships.pirate, { used, sanded } = s.turns.pirate, close = bandIndex(s.range) <= bandIndex("short");
+    if (hold) {
+      if (s.fleeing) return null;
+      if (lawmen(s) || s.turns.pirate.used.length || !warningShot(s)) { demand(s); return null; }
+    }
+    const sh = s.ships.pirate, { used } = s.turns.pirate, close = bandIndex(s.range) <= bandIndex("short");
     const driveOut = thrustNow(s, "player") === 0;
     // Once the target is hurt, those after a prize fire one aimed shot a round, not every turret: enough to stop it.
     const tp = (s.temper ?? foeOf(s.foe).temper), them = s.ships.player;
     if (tp.holdAt > 0 && them.hull <= them.hullMax * tp.holdAt && used.length > 0) return null;
     if (tp.volley !== undefined && used.length >= tp.volley) return null;
-    for (const [i, m] of sh.mounts.entries()) {
-      if (used.includes(m.id) || sanded.includes(m.id) || !canFire(sh, m) || !sh.crew.gunners[i]) continue;
-      if (m.fixed && s.dogfight?.on && !s.dogfight.winner) continue;
+    for (const m of readyToFire(s)) {
       // A laser kept back for point defence if missiles are on their way in.
       if (s.salvos.some((v) => v.from === "player" && v.seen && (v.foe ?? s.focus) === s.focus) && m.groups.some((g) => g.laser) && sh.mounts.filter((x) => !used.includes(x.id) && x.groups.some((g) => g.laser)).length === 1) continue;
       for (const [k, g] of m.groups.entries()) {
@@ -152,14 +206,12 @@ export const PIRATES: PirateMind = {
     // Docked: the boarders go across (Core p175).
     if (s.docked && !s.boarding) board(s);
     // The sensor operator: jam missiles they've seen coming, else a lock, else break ours.
-    const incoming = s.salvos.find((v) => v.from === "player" && v.seen && !v.jammed && (v.foe ?? s.focus) === s.focus);
-    if (incoming) jamIt(s, incoming.id);
-    else if (!s.locks.pirate && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
-    else if (s.locks.player) breakOurs(s);
+    if (!jamIncoming(s)) {
+      if (!s.locks.pirate && bandIndex(s.range) <= sensorReach(sh)) lockOn(s);
+      else if (s.locks.player) breakOurs(s);
+    }
     // The engineer: the worst of what's broken.
-    const worst = (LOCATIONS.filter((l) => l !== "hull" && l !== "cargo" && l !== "fuel" && l !== "crew" && l !== "weapon" && !(l === "jdrive" && (sh.crits[l] ?? 0) >= 3) && (sh.crits[l] ?? 0) > 0) as Location[])
-      .sort((a, b) => (sh.crits[b] ?? 0) - (sh.crits[a] ?? 0))[0];
-    if (worst) fixIt(s, worst);
+    fixWorst(s);
   },
 
   react(s, p: Pending): Reaction {
@@ -192,14 +244,13 @@ export const PIRATES: PirateMind = {
     if (s.boarding?.by === "player") return;
     const sh = s.ships.pirate;
     const hurt = sh.hull < sh.hullMax;
-    const gunsUp = () => sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
     // With her power back: an ion drain only stops her for a round or so, so it isn't her guns out.
     const drain = sh.ionDrain;
     sh.ionDrain = 0;
-    const armed = gunsUp(), driveBack = thrustNow(s, "pirate") > 0, theirs = firepower(s, "pirate");
+    const armed = gunsUp(sh), driveBack = thrustNow(s, "pirate") > 0, theirs = firepower(s, "pirate");
     sh.ionDrain = drain;
     const outgunned = firepower(s, "player") > 2 * theirs;
-    if (drain && yieldToIon(s, armed || driveBack, gunsUp(), outgunned)) return;
+    if (drain && yieldToIon(s, armed || driveBack, gunsUp(sh), outgunned)) return;
     if (s.fleeing) return;
     // A group that has lost half its number to us has had enough.
     const lost = (s.fallen ?? []).filter((f) => f.outcome === "pirates destroyed" || f.outcome === "pirates disabled" || f.outcome === "taken").length;
@@ -213,6 +264,6 @@ export const PIRATES: PirateMind = {
     else if (s.minutes - s.moved >= 60 && s.turns.player.intent.move === "open" && !s.docked) breakOff(s, "the chase going nowhere");
     // Holding their fire and unable to board (a ship as nimble as theirs can't be clamped on to): nothing more to gain.
     // (Ten rounds without getting anywhere; in a dogfight, five six-second rounds.)
-    else if (s.minutes - s.moved >= (s.dogfight?.on ? 0.5 : 60) && !s.docked && holdFire(s) === true) breakOff(s, "unable to take her");
+    else if (!lawmen(s) && s.minutes - s.moved >= (s.dogfight?.on ? 0.5 : 60) && !s.docked && holdFire(s) === true) breakOff(s, "unable to take her");
   },
 };

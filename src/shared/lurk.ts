@@ -9,18 +9,20 @@
  * skimmers and the odd trader topping up, often many hours; in a quiet system's outer reaches, perhaps never.
  */
 import { bodiesFor } from "./bases";
-import { AU_KM, kmLabel } from "@planethex/gen/jump";
-import type { GameState } from "./game";
+import { AU_KM } from "@planethex/gen/jump";
+import { type GameState } from "./game";
 import { systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
 import { type Body } from "./bodies";
 import { contactPosition, contactsIn, type Contact, identified } from "./traffic";
-import { holdsShip, now, later, addTask, fastForwardTo, endTaskNow } from "./game";
 import { positionOf, heldInShadow, shipPlace } from "./travel";
 import type { CrewMember } from "./crew";
-import { hereOf, nowSystem } from "./whereabouts";
+import { hereOf, systemNow } from "./whereabouts";
 import { travelLabel } from "@planethex/gen/travel";
-import { VERY_LONG_KM } from "./distance";
+import { VERY_LONG_KM, kmText } from "./distance";
+import { holdsShip, addTask, fastForwardTo } from "./tasks";
+import { now, later } from "./gameclock";
+import { endTaskNow } from "./fastforward";
 
 export const LURK_RANGE_KM = VERY_LONG_KM;
 /** The task's label. */
@@ -62,16 +64,16 @@ const LURK_MAX = 14 * 24;
  */
 export function waitForShip(g0: GameState, crew: readonly CrewMember[], u: Universe, max0: number): { g: GameState; met?: string } | null {
   let g = g0;
-  if (g.ship.combat || g.ship.jump || g.ship.trip || holdsShip(g)) return null;
+  if (g.ship.combat || g.ship.jump || g.ship.trip || holdsShip(g) || g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return null;
   const here = hereOf(u, g), max = max0 || LURK_MAX;
   // Held by the nearest body whose jump shadow we're in, so the arrivals still pass; fixed if in none (travel.ts).
-  const loc = heldInShadow(g.ship.loc, nowSystem(g, u).bodies);
+  const loc = heldInShadow(g.ship.loc, systemNow(g, u).bodies);
   if (loc !== g.ship.loc) g = { ...g, ship: { ...g.ship, loc } };
   const gNow = now(g);
   const found = lurk(gNow, u, here, max, (bodies, system) => shipPlace(loc, system, bodies));
   const hours = found ? found.hours : max, end = later(gNow, hours);
   const who = found ? (identified(found.contact, g, crew) ? `the ${found.contact.kind} ${found.contact.name}` : "an unidentified ship") : "";
-  const log = found ? `${end.date} After ${travelLabel(hours)} lying in wait, ${who} came within range, ${kmLabel(found.km)} off.`
+  const log = found ? `${end.date} After ${travelLabel(hours)} lying in wait, ${who} came within range, ${kmText(found.km)} off.`
     : `${end.date} Lay in wait ${travelLabel(hours)}: no ship came within range.`;
   const waiting = addTask(g, { kind: "lurk", label: LURKING, hours, log });
   const task = waiting.ship.busy?.tasks.find((k) => k.kind === "lurk");

@@ -1,38 +1,40 @@
+import { readCrew, writeCrew } from "../shared/crewstore";
+import { GAME_KEY, GALAXY_REV_KEY, UNIVERSE_REV_KEY, SHIP_KEY, CREW_KEY, SETTINGS_KEY, WELCOME_KEY, MOVED_NOTE_KEY } from "../shared/keys";
 import { STATIONS, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
-import { fetchGameSectors, joinKeptSectors, GALAXY_REV_KEY } from "../shared/universe";
-import { loadUniverse, UNIVERSE_REV_KEY } from "../shared/universe";
-import { SHIP_KEY } from "../shared/ship";
-import { writeGame, onGame, watchTrips, startState, readGame, GAME_KEY, sectorMissing, SHIP, type GameState } from "../shared/game";
-import { applyFaults } from "../shared/upkeep";
+import { fetchGameSectors, joinKeptSectors, loadUniverse } from "../shared/universe";
+import { type GameState } from "../shared/game";
+import { SHIP } from "../shared/ship";
 import { portraitOf, portraitStage } from "./portrait";
-import { fastForwardNext, fastForwarding } from "../shared/game";
-import { readCrew, rollCrew, writeCrew } from "../shared/crew";
-import { CREW_KEY } from "../shared/payroll";
+import { rollCrew } from "../shared/crew";
 import { watchActIcons } from "./acticons";
 import { resumeCombat } from "../shared/combat/game";
 import { derelictOf, withFind } from "../shared/encounters";
-import { SETTINGS_KEY } from "../shared/settings";
 import { frameShip, frameArea } from "./systemview";
 import { S } from "./session";
-import { searchAreaHere } from "../shared/whereabouts";
-import { poolFunds, crewPaid, deliverHere, upkeep, landingHurt, encounterTick, chaseTick, settle, type Screens } from "../shared/tick";
+import { poolFunds, crewChanged, outThere, chaseTick, settle, type Screens, payday, waitWatch } from "../shared/tick";
 import { V } from "./view";
 import { showPay, togglePause, showWhere } from "./header";
-import { esc, errText, keepHowOpen } from "./html";
+import { keepHowOpen } from "./html";
+import { esc, errText } from "../shared/text";
 import { current, show, switchTo, tabs, showMessage, content, embedded, setAsleep, PANELS, params, callCaptain, type Tab } from "./shell";
 import { showWhyNot, linkStations } from "./whynot";
 import { astrogation } from "./astrogation";
 import { piloting } from "./piloting";
 import { comms } from "./comms";
 import { devFight } from "./training";
-import { gunnery } from "./sensors";
+import { sensors } from "./sensors";
 import { charGenReturned } from "./chargen";
-import { office } from "./admin";
+import { admin } from "./admin";
 import { engineering } from "./engineering";
-import { newGameSetup, WELCOME_KEY } from "./newgame";
-import { MOVED_NOTE_KEY } from "./gamesettings";
+import { newGameSetup } from "./newgame";
 import { settingsPanel } from "./settingspanel";
-import { gameFixes, crewFixes } from "../shared/oldsaves";
+import { fastForwardNext, fastForwarding } from "../shared/fastforward";
+import { watchTrips } from "../shared/arrive";
+import { writeGame, onGame, readGame } from "../shared/store";
+import { startState, sectorMissing } from "../shared/newgame";
+import { gameFixes, crewFixes } from "../shared/startfixes";
+import { searchAreaHere } from "../shared/missionplay";
+import { SETTINGS_INK } from "./inks";
 
 const closeBtn = document.getElementById("close") as HTMLButtonElement;
 document.getElementById("shipname")!.innerHTML = `${esc(SHIP.type.toUpperCase())} <b>${esc(SHIP.name.toUpperCase())}</b>`;
@@ -60,7 +62,7 @@ for (const s of STATIONS) {
   b.type = "button";
   b.dataset.station = "settings";
   b.className = "settings";
-  b.style.setProperty("--c", "#9fb3c8");
+  b.style.setProperty("--c", SETTINGS_INK);
   b.innerHTML = `Settings<span class="key">0</span>`;
   b.addEventListener("click", () => show("settings"));
   tabs.append(b);
@@ -123,14 +125,14 @@ if (embedded) {
 }
 window.traveller?.onShown((shown) => setAsleep(!shown));
 
-Object.assign(PANELS, { astrogation, piloting, comms, gunnery, engineering, office, settings: settingsPanel });
+Object.assign(PANELS, { astrogation, piloting, comms, sensors, engineering, admin, settings: settingsPanel });
 const initial = params.get("station") as Tab | null;
 show(initial === "settings" || (initial && STATIONS.some((s) => s.id === initial)) ? initial : null);
 
 /** What the tick shows here (tick.ts): a fight at Sensors, a find picked there, an encounter's report at Piloting. */
 const screens: Screens = {
-  fight: () => switchTo("gunnery"),
-  found: (id) => { V.gunTarget = id; },
+  fight: () => switchTo("sensors"),
+  found: (id) => { V.sensorsTarget = id; },
   report: (r) => { V.eventResult = r; },
 };
 
@@ -145,7 +147,7 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
     if (got === "reload") { location.reload(); return; }
   } catch (err) {
     // The ship's own sector (or her jump's or plot's) missing: the game waits, rather than start with her put round
-    // some other world (game.ts sectorMissing). Fetched on a retry, the bridge reloads too (GALAXY_REV_KEY).
+    // some other world (shared/newgame.ts sectorMissing). Fetched on a retry, the bridge reloads too (GALAXY_REV_KEY).
     const missing = sectorMissing(u, localStorage.getItem(GAME_KEY));
     if (missing) {
       content.className = "standby";
@@ -176,7 +178,7 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
   // Characters saved in the Char-Gen window come back here.
   window.traveller?.onCharGenReturned?.(charGenReturned);
   // Paid from the bridge, some of the crew's pay is put by on their record there: read again here.
-  window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) crewPaid(S); });
+  window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) crewChanged(S); });
   // Another ship design may hold less fuel.
   if (S.game.ship.fuel > SHIP.fuelCapacity) {
     S.game = { ...S.game, ship: { ...S.game.ship, fuel: SHIP.fuelCapacity } };
@@ -185,10 +187,9 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
   // A fight saved mid-way: brought up to the player's next choice (the pirates' moves played out).
   if (S.game.ship.combat) { S.game = { ...S.game, ship: { ...S.game.ship, combat: resumeCombat(S.game.ship.combat) } }; writeGame(S.game); }
   poolFunds(S);
-  applyFaults(S.game);
-  deliverHere(S, screens);
-  upkeep(S);
-  landingHurt(S);
+  // What a write of the game runs, in the same order; again where hurt crew were seen to first (nothing hears the writes yet).
+  if (!settle(S, screens)) settle(S, screens);
+  payday(S);
   show(current);
   showPay();
   // Moved into empty space by a new universe file (moveInto): said once, now the terminal has reloaded, on Settings
@@ -227,7 +228,7 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
     frameDue = null;
   };
   // While under way: the clock in the header, and the panel's countdown.
-  watchTrips(() => S.game, () => { encounterTick(S, screens); chaseTick(S); if (S.game) callCaptain(S.game); showWhere(); V.tickPanel?.(); if (frameDue && S.game) frameIfQuiet(S.game); });
+  watchTrips(() => S.game, () => { outThere(S, screens); chaseTick(S); waitWatch(S); if (S.game) callCaptain(S.game); payday(S); showWhere(); V.tickPanel?.(); if (frameDue && S.game) frameIfQuiet(S.game); });
   // A jump, a trade or a repair, from either window: redraw the station.
   onGame((g) => {
     const before = S.game!;
@@ -250,11 +251,12 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
     if (kb && (kb !== ffKey(g) || (g.ship.busy?.tasks.length ?? 0) < before.ship.busy!.tasks.length)) due("follow");
     if (frameDue) frameIfQuiet(g);
     if (!settle(S, screens)) return;
+    payday(S);
     showWhere();
     if (before.at !== g.at || before.date !== g.date || before.hour !== g.hour || JSON.stringify(before.ship) !== JSON.stringify(g.ship)) show(current);
   });
 }).catch((err) => {
   content.className = "standby";
-  content.textContent = `Could not read the universe: ${err instanceof Error ? err.message : String(err)}`;
+  content.textContent = `Could not read the universe: ${errText(err)}`;
   console.error(err);
 });

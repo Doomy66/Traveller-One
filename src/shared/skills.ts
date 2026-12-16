@@ -14,6 +14,7 @@
  *
  * Ship combat keeps its own checks (combat/engine.ts): its dice are the fight's own stream, and it logs every roll.
  */
+import { signed } from "./text";
 import type { CrewMember } from "./crew";
 import { checkStats, findSkill } from "@chargen/rules/skills";
 import { findPosition } from "@chargen/rules/crew";
@@ -43,7 +44,6 @@ export interface DM { label: string; dm: number; /** Written out in a check even
 /** Untrained, or nobody to do it (Core p59). */
 export const UNTRAINED = -3;
 
-const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
 
 /** A crew member's Jack-of-all-Trades level (Char-Gen saves it as "Jack-of-all-Trades"; any spelling of it), or 0. */
 export function jackOf(m: CrewMember | undefined): number {
@@ -111,7 +111,7 @@ export function augmentedSkill(m: CrewMember): string | null {
 
 /**
  * The Expert packages the ship's computer runs now (expert.ts expertsRunning), by skill: "Engineer (j-drive)" → 2.
- * Set by game.ts whenever a game is read or written, as the pause is.
+ * Set by store.ts whenever a game is read or written, as the pause is.
  */
 let experts: Readonly<Record<string, number>> = {};
 export function setExperts(e: Readonly<Record<string, number>>): void { experts = e; }
@@ -152,7 +152,7 @@ export function handOf(m: CrewMember, way: Way): Hand {
 
 /** "untrained (−3)"; "untrained, Jack-of-all-Trades 2 (−1)". */
 export const untrainedText = (h: Pick<Hand, "jack" | "level">) =>
-  h.jack ? `untrained, Jack-of-all-Trades ${h.jack} (${sign(h.level)})` : `untrained (${sign(h.level)})`;
+  h.jack ? `untrained, Jack-of-all-Trades ${h.jack} (${signed(h.level)})` : `untrained (${signed(h.level)})`;
 
 /** Nobody to make it: DM-3. */
 export const nobody = (skill: string): Hand => ({ name: "nobody", skill, level: UNTRAINED, statDM: 0, dm: UNTRAINED, untrained: true });
@@ -204,7 +204,7 @@ export const skillName = (h: Pick<Hand, "skill" | "spec">) => (h.spec ? `${h.ski
 /** For the screens: "Fenus Ashham: Persuade 2, SOC +1 (+3)"; "nobody aboard (−3)". */
 export function handText(h: Hand): string {
   if (!h.m) return "nobody aboard (−3)";
-  return `${h.name}: ${skillName(h)} ${h.untrained ? untrainedText(h) : h.level}${h.byExpert ? ` by Expert/${h.expert}` : h.expert ? `, Expert/${h.expert} +1` : ""}${h.implant ? ", Skill Augmentation +1" : ""}${h.stat ? `, ${h.stat} ${sign(h.statDM)}` : ""} (${sign(h.dm)})`;
+  return `${h.name}: ${skillName(h)} ${h.untrained ? untrainedText(h) : h.level}${h.byExpert ? ` by Expert/${h.expert}` : h.expert ? `, Expert/${h.expert} +1` : ""}${h.implant ? ", Skill Augmentation +1" : ""}${h.stat ? `, ${h.stat} ${signed(h.statDM)}` : ""} (${signed(h.dm)})`;
 }
 
 /**
@@ -238,8 +238,8 @@ export function skillCheck(name: string, roll: number, target: number, dms: DM[]
 
 /** "Astrogation (Niael Forrwick): 2D 7 +2 Astrogation +1 EDU −2 parsecs = 8 vs 4+, success (Effect +4)" */
 export function checkText(c: Check): string {
-  const dms = c.dms.filter((d) => d.dm !== 0 || d.show).map((d) => `${d.dm >= 0 ? "+" : ""}${d.dm} ${d.label}`).join(" ");
-  return `${c.name}: 2D ${c.roll}${dms ? " " + dms : ""} = ${c.total} vs ${c.target}+, ${c.success ? "success" : "failure"} (Effect ${c.effect >= 0 ? "+" : ""}${c.effect})`;
+  const dms = c.dms.filter((d) => d.dm !== 0 || d.show).map((d) => `${signed(d.dm)} ${d.label}`).join(" ");
+  return `${c.name}: 2D ${c.roll}${dms ? " " + dms : ""} = ${c.total} vs ${c.target}+, ${c.success ? "success" : "failure"} (Effect ${signed(c.effect)})`;
 }
 
 /** The DM a check's Effect passes to the next in a task chain (Core p63). */

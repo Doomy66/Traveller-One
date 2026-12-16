@@ -1,11 +1,12 @@
+import { scattered } from "../shared/seeded";
 import * as B from "@babylonjs/core";
 import { station, type StationId } from "../shared/stations";
 import type { SeatId } from "../shared/looks";
 import { SCREENS } from "./screens";
-import type { Indicator } from "../shared/game";
 import type { BridgeLayout, ConsoleSpec, Finish, SpareSpec } from "./layout";
 import { mergeByMaterial, mergeFixed } from "./merge";
 import { roundedBox } from "./rounded";
+import type { Indicator } from "../shared/lights";
 
 /**
  * A console's four blocks, their edges rounded (rounded.ts): the pedestal, the plinth it stands on, the desk top and
@@ -470,7 +471,7 @@ function badge(scene: B.Scene, id: StationId): B.Mesh {
 
 /** The badges' names: short enough to read across the bridge. */
 const SHORT: Record<StationId, string> = {
-  piloting: "PILOT", astrogation: "ASTRO", comms: "COMMS", gunnery: "SENSORS", engineering: "ENG", office: "ADMIN",
+  piloting: "PILOT", astrogation: "ASTRO", comms: "COMMS", sensors: "SENSORS", engineering: "ENG", admin: "ADMIN",
 };
 
 /** Line icons for the badges, drawn round (0, 0) within about 60 px. */
@@ -503,7 +504,7 @@ const ICONS: Record<StationId, (c: CanvasRenderingContext2D) => void> = {
     for (const r of [14, 26, 38]) { c.beginPath(); c.arc(4, -10, r, -Math.PI / 2 + 0.25, -0.25); c.stroke(); }
   },
   // A sensor scope: range rings, the sweep, and two contacts.
-  gunnery: (c) => {
+  sensors: (c) => {
     for (const r of [56, 34]) { c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.stroke(); }
     c.beginPath(); c.moveTo(0, 0); c.lineTo(40, -40); c.stroke();
     c.beginPath(); c.arc(0, 0, 6, 0, Math.PI * 2); c.fill();
@@ -518,7 +519,7 @@ const ICONS: Record<StationId, (c: CanvasRenderingContext2D) => void> = {
     c.beginPath(); c.arc(0, 0, 13, 0, Math.PI * 2); c.stroke();
   },
   // A clipboard with lines.
-  office: (c) => {
+  admin: (c) => {
     c.beginPath(); c.roundRect(-40, -50, 80, 108, 8); c.stroke();
     c.fillRect(-16, -60, 32, 16);
     c.beginPath();
@@ -582,8 +583,7 @@ function grimeTexture(scene: B.Scene): B.DynamicTexture {
   const size = 512;
   const tex = new B.DynamicTexture("grime", { width: size, height: size }, scene, true);
   const ctx = tex.getContext() as unknown as CanvasRenderingContext2D;
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rnd = scattered(7);
   ctx.fillStyle = "#e6e2da";
   ctx.fillRect(0, 0, size, size);
   // Broad stains.

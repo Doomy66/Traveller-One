@@ -11,6 +11,7 @@
  * page), so if its plate changes this must follow; world.ts checks one against the
  * other when developing with VITE_CHECK_PLATE=1.
  */
+import { errText } from "../shared/text";
 import { planetDetail } from "@planethex/gen/detail";
 import { newPlanet, parseUwp } from "@planethex/planet";
 import { buildSurface, shaderFor } from "@planethex/surface";
@@ -24,7 +25,7 @@ import { parseRgb } from "@planethex/ui/colour";
 import { portGround, spotTerrain, type PortGround, type SpotTerrain } from "./portground";
 import { netDirection } from "../shared/landing";
 import { giantPlate } from "./giantplate";
-import { mixedUnit } from "../shared/seeded";
+import { mixedUnit, scattered } from "../shared/seeded";
 
 export interface PlateJob {
   id: number;
@@ -37,11 +38,6 @@ export interface PlateJob {
   clouds: number;
   /** The ground round its starport too, for the landed view (portground.ts): the main world only. */
   port?: boolean;
-  /**
-   * The surface as PlanetHex's segmented map instead (Sensors' Planet tab): the icosahedron's twenty faces unfolded
-   * into its zigzag net, `width` pixels across, every pixel sampled from the height field (no hexes), clouds laid on,
-   * and outside the net transparent.
-   */
   net?: boolean;
   /**
    * Keep what is drawn on disk (IndexedDB, below), and take it from there if it was drawn before: a world is the same
@@ -251,8 +247,7 @@ function cityLights(job: PlateJob, surface: ReturnType<typeof buildSurface>, peo
     if (mag < 4.3) return;
     const c = surface.grid.cells[cell]!.centre, lat0 = Math.asin(Math.max(-1, Math.min(1, c[1]))), lon0 = Math.atan2(c[2], c[0]);
     const dots = Math.round(Math.min(6, mag - 4.3) ** 2 * 6) + 3, spread = ((0.4 + 0.6 * Math.max(0, mag - 4.5)) * Math.PI) / 180;
-    let s = Math.floor(mixedUnit(`${job.seed}|lights|${rank}`) * 0x7fffffff) || 1;
-    const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    const rnd = scattered(Math.floor(mixedUnit(`${job.seed}|lights|${rank}`) * 0x7fffffff) || 1);
     for (let d = 0; d < dots; d++) {
       // The first at the heart of it, the rest thinning outwards.
       const far = d === 0 ? 0 : spread * Math.sqrt(-2 * Math.log(Math.max(1e-6, rnd()))) * 0.7, way = rnd() * Math.PI * 2;
@@ -303,6 +298,11 @@ let deep: { key: string; field: OpenHeightField; cache: Map<number, number> } | 
 let netWorld: { key: string; detail: ReturnType<typeof planetDetail>; surface: ReturnType<typeof buildSurface>; shade: ReturnType<typeof shaderFor>;
   site: ReturnType<typeof starportSite> | undefined; places?: Place[]; base?: [number, number][] } | null = null;
 
+  /**
+   * The surface as PlanetHex's segmented map instead (Sensors' Planet tab): the icosahedron's twenty faces unfolded
+   * into its zigzag net, `width` pixels across, every pixel sampled from the height field (no hexes), clouds laid on,
+   * and outside the net transparent.
+   */
 function drawNet(job: PlateJob): PlateDone {
   const t0 = performance.now();
   const wkey = `${job.seed}|${job.uwp}|${job.settings.orbitAu}|${job.settings.luminosity}`;
@@ -551,6 +551,6 @@ scope.onmessage = async (e) => {
     const p = done.port;
     scope.postMessage(done, [done.colour!, done.detail!, ...(done.cloud ? [done.cloud] : []), ...(done.lights ? [done.lights] : []), ...(p ? [p.radiiKm.buffer, p.heightM.buffer, p.colour.buffer] : [])]);
   } catch (err) {
-    scope.postMessage({ id: e.data.id, error: err instanceof Error ? err.message : String(err) }, []);
+    scope.postMessage({ id: e.data.id, error: errText(err) }, []);
   }
 };

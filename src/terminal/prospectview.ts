@@ -3,9 +3,10 @@
  * field's scan, its sites to travel to, and the site the ship is holding at, with its mining; on Piloting, the fields
  * and sites on the map, to travel to.
  */
+import { esc, signed } from "../shared/text";
 import { portOf, type Body } from "../shared/bodies";
 import type { CrewMember } from "../shared/crew";
-import { now, type GameState } from "../shared/game";
+import { type GameState } from "../shared/game";
 import { clockHours } from "../shared/calendar";
 import { hoursText } from "../shared/rules";
 import { SHIP } from "../shared/ship";
@@ -15,13 +16,12 @@ import { pilotDMs } from "../shared/piloting";
 import { AU_KM } from "@planethex/gen/jump";
 import { chainDM, type DM } from "../shared/skills";
 import {
-  beltScanOf, scanHolds, prospectsWord, siteLeft, siteHere, mineBlock, prospectsText, siteDM, siteEffect, chainText, miningLabel,
-  scanDMs, mineDMs, drillHands, prospectDMs, fieldOf, fieldPlace, fieldScan, BELT_REACH_KM, BELT_SCAN_TARGET, FIELD_TARGET, DRONE_TARGET, DRILL_TARGET, CLOSE_TARGET, DRONE_PRICE, PACES,
-  type Kit, type BeltScan, type Site, type FieldNow, type Pace,
+    beltScanOf, scanHolds, prospectsWord, siteLeft, siteHere, mineBlock, prospectsText, siteDM, siteEffect, chainText, miningLabel,
+    scanDMs, mineDMs, drillHands, prospectDMs, fieldOf, fieldPlace, fieldScan, BELT_REACH_KM, BELT_SCAN_TARGET, FIELD_TARGET, DRONE_TARGET, DRILL_TARGET, CLOSE_TARGET, DRONE_PRICE, PACES,
+    type Kit, type BeltScan, type Site, type FieldNow, type Pace,
 } from "../shared/prospect";
+import { now } from "../shared/gameclock";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const sign = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
 const DIFFICULTY: Record<number, string> = { 4: "Easy (4+)", 6: "Routine (6+)", 8: "Average (8+)", 10: "Difficult (10+)" };
 
 /**
@@ -30,7 +30,7 @@ const DIFFICULTY: Record<number, string> = { 4: "Easy (4+)", 6: "Routine (6+)", 
  */
 export function checkText(target: number, who: string, dms: readonly DM[]): string {
   const shown = dms.filter((d, i) => i === 0 || d.dm !== 0), total = dms.reduce((t, d) => t + d.dm, 0);
-  return `${DIFFICULTY[target] ?? `${target}+`}, ${who}: ${shown.map((d) => `${d.label} ${sign(d.dm)}`).join(", ")} = DM${sign(total)}`;
+  return `${DIFFICULTY[target] ?? `${target}+`}, ${who}: ${shown.map((d) => `${d.label} ${signed(d.dm)}`).join(", ")} = DM${signed(total)}`;
 }
 
 const t1 = (t: number) => (Math.round(t * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
@@ -111,7 +111,7 @@ export function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember
   const c = prospectDMs(crew, moraleDM(g), "normal"), field = fieldOf(g, belt);
   const from = portOf(belt) ? "the starport" : field.name;
   const bands = `The Effect sets how near ${from} it lies: 0 or 1 anywhere more than 0.5 AU away, 2 or 3 within 0.5 AU, 4 or 5 within 0.2 AU, 6+ within 0.05 AU.`;
-  const btn = (p: Pace) => `<button type="button" class="small" data-prospect="${p}" title="${esc(bands)}">${PACES[p].label} · ${PACES[p].time}${PACES[p].dm ? ` · DM${sign(PACES[p].dm)}` : ""}</button>`;
+  const btn = (p: Pace) => `<button type="button" class="small" data-prospect="${p}" title="${esc(bands)}">${PACES[p].label} · ${PACES[p].time}${PACES[p].dm ? ` · DM${signed(PACES[p].dm)}` : ""}</button>`;
   // Every site worked out: this is what comes next, so it stands out.
   const scan = fieldScan(g, belt, field), next = !going && !!scan?.ok && scan.sites.every((s) => s.seenTons && siteLeft(s) <= 0);
   return `<div class="belt-prospect${next ? " next" : ""}"><h3 class="top">Prospect for a new field</h3>

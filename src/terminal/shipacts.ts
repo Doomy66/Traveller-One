@@ -4,6 +4,7 @@
  * places, greyed when they can't be used, with the reasons written once beneath; what only some ships offer (a prize,
  * salvage, a lost ship, a rival, a hail to answer) is in groups of its own after them.
  */
+import { noGunReaches } from "../shared/../shared/fights";
 import type { GameState } from "../shared/game";
 import type { CrewMember } from "../shared/crew";
 import type { Contact } from "../shared/traffic";
@@ -11,16 +12,18 @@ import { attackBlocked, outgunAt } from "../shared/fights";
 import { missionText } from "../shared/patrons";
 import { rivalOf, RIVAL_FIRES, TOO_FAR } from "../shared/missionplay";
 import { chaseNow, findOf, hailNow, missionShip, type ActGroup } from "./contacts";
-import { actButton, esc, type Act } from "./html";
+import { actButton, type Act } from "./html";
+import { esc } from "../shared/text";
 import { V } from "./view";
 
 /** The ship picked at Sensors: how far off, and whether we know who she is. */
 export interface Picked { c: Contact; km: number; known: boolean }
 
 /** The seven usual actions, and why those that matter can't be used. */
-function usual(g: GameState, pick: Picked | undefined): { acts: Act[]; notes: string[] } {
+function usual(g: GameState, crew: readonly CrewMember[], pick: Picked | undefined): { acts: Act[]; notes: string[] } {
   const none = "No ship picked", c = pick?.c;
   const ch = c ? chaseNow(g, c) : null, attack = c ? attackBlocked(g, c, pick!.km) : none;
+  const fire = attack ?? noGunReaches(g, crew, pick!.km);
   const chasing = !!ch?.stage, closing = ch?.next?.data.includes("closein");
   // A lost ship too far off to work on: targeted and intercepted in one (pursuit.ts interceptHer).
   const ms = c ? missionShip(g, c) : null, far = !!ms?.views?.herParts(ms.j).off?.startsWith(TOO_FAR);
@@ -31,12 +34,12 @@ function usual(g: GameState, pick: Picked | undefined): { acts: Act[]; notes: st
   const acts: Act[] = [
     ch?.target ? { ...ch.target, title: "Her course from now on is fixed, and she stays in our list" } : { label: "Target her", data: "", why: ch ? "She's our target already" : none },
     step,
-    closing ? { ...ch!.next!, title: "To a kilometre off. She may not like it, and hail us" } : { label: "Close in", data: "", why: !ch ? none
+    closing ? { ...ch!.next!, title: c?.derelict ? "To a kilometre off" : "To a kilometre off. She may not like it, and hail us" } : { label: "Close in", data: "", why: !ch ? none
       : ch.stage === "closing" ? "Closing in now" : ch.stage === "close" ? "We're a kilometre off her already" : ch.stage === "hailed" ? "Answer her hail first" : "Once we keep station on her" },
     ch?.off ? { ...ch.off, title: "Setting any other course gives her up too" } : { label: "Break off the chase", data: "", why: ch ? "We aren't chasing her" : none },
     { label: "Hail", data: c ? `data-hail="${esc(c.id)}"` : "", why: c ? null : none },
     { label: "Order her to heave to", data: `data-attack="demand"`, why: attack, title: "A merchant may heave to, or run" },
-    { label: "Open fire", data: `data-attack="fire"`, why: attack, danger: true,
+    { label: "Open fire", data: `data-attack="fire"`, why: fire, danger: true,
       title: "Without warning she can take no actions in the first round. A patrol fights, and arrests; attacking a lawful ship is piracy. A ship running dark with no reason to may be a pirate, and fair game" },
   ];
   // Why not, where it isn't plain from the buttons themselves.
@@ -73,12 +76,12 @@ const grid = (acts: readonly Act[]) => `<div class="act-grid">${acts.map((a) => 
 
 /** The actions block for the right-hand panel: the usual seven, the answer to our last hail, then what this ship offers. */
 export function shipActsHtml(g: GameState, crew: readonly CrewMember[], pick: Picked | undefined): string {
-  const { acts, notes } = usual(g, pick), hail = hailNow(g);
+  const { acts, notes } = usual(g, crew, pick), hail = hailNow(g);
   const groups: (ActGroup & { words?: string })[] = [hail, ...(pick ? [findOf(g, pick.c, pick.km)?.group, lostActs(g, pick.c), rivalActs(g, crew, pick)] : [])].filter((x): x is ActGroup => !!x);
   return `<div class="ship-acts"><h3 class="top">Actions${pick ? `: ${pick.known ? esc(pick.c.name) : "unidentified ship"}` : ""}</h3>
     ${grid(acts)}
     ${notes.length ? `<p class="m">${notes.map(esc).join(" ")}</p>` : ""}
-    ${pick && V.gunHail?.id === pick.c.id ? `<p class="hail-answer">${esc(V.gunHail.text)}</p>` : ""}
+    ${pick && V.sensorsHail?.id === pick.c.id ? `<p class="hail-answer">${esc(V.sensorsHail.text)}</p>` : ""}
     ${groups.map((x) => `<div class="special"><h3>${esc(x.title)}</h3>${x.words ? `<p>${esc(x.words)}</p>` : ""}${x.acts.length ? grid(x.acts) : ""}${x.note ? `<p class="m">${esc(x.note)}${/[.!?]$/.test(x.note) ? "" : "."}</p>` : ""}</div>`).join("")}</div>`;
 }
 

@@ -1,8 +1,9 @@
 /**
  * Refitting the ship at a yard, from Engineering.
  */
+import { cr, signed, esc } from "../shared/text";
 import { fitOf, quoteRefit, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, computersFor, CAT_LABEL, moveMount, orderRefit, type Fit, type RefitContext } from "../shared/refit";
-import { writeGame, type GameState } from "../shared/game";
+import { type GameState } from "../shared/game";
 import type { World } from "../shared/universe";
 import { berthsOf, aboard, inBrigs } from "../shared/trade/passengers";
 import { S } from "./session";
@@ -14,11 +15,11 @@ import { worldTL } from "../shared/software";
 import { surchargeAt } from "../shared/mortgage";
 import { dockedBase, SURPLUS_PRICE } from "../shared/bases";
 import { SHIP, readShipChoice, writeShipChoice } from "../shared/ship";
-import { hasShipyard } from "../shared/upkeep";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
-import { esc } from "./html";
 import type { MountKind, TurretWeapon, BarbetteWeapon } from "@shipdesign/rules/index";
 import { periodOf } from "../shared/calendar";
+import { writeGame } from "../shared/store";
+import { hasShipyard } from "../shared/services";
 
 /** The refit being planned, over the design it was planned on (dropped if the design changes). */
 let refitDraft: { base: string; fit: Fit } | null = null;
@@ -49,7 +50,6 @@ export function refitHtml(g: GameState, here: World): string {
   const choice = readShipChoice(), design = parseDesign(choice.design)!;
   if (!refitDraft || refitDraft.base !== choice.design) refitDraft = { base: choice.design, fit: fitOf(design) };
   const f = refitDraft.fit, ctx = refitContext(g, here), q = quoteRefit(design, f, ctx), bar = refitBar(g, here);
-  const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   const mcr = (n: number) => cr(n * 1_000_000);
   const opt = (v: string, label: string, on: boolean, tl?: number) => `<option value="${v}"${on ? " selected" : ""}>${esc(label)}${tl && tl > ctx.tl ? ` (TL${tl}: not here)` : ""}</option>`;
   const others = (design.weapons ?? []).filter((w) => w.kind !== "turret" && w.kind !== "barbette");
@@ -74,7 +74,7 @@ export function refitHtml(g: GameState, here: World): string {
   const row = (label: string, a: string | number, b: string | number) => `<tr><td>${label}</td><td class="num">${a}</td><td class="num">${a === b ? b : `<b>${b}</b>`}</td></tr>`;
   const roles = [...new Set([...q.before.crew, ...q.after.crew].map((c) => c.label))];
   const crewOf = (s: typeof q.before, l: string) => s.crew.filter((c) => c.label === l).reduce((t, c) => t + c.count, 0);
-  const dm = (n: number) => `DM${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
+  const dm = (n: number) => `DM${signed(n)}`;
   return `
     <details class="why how"><summary>How this works</summary><p class="note">Minor refits (High Guard) at a class A or B starport's shipyard: turrets and barbettes, sensors, computer, prospecting and boarding gear, fuel kit and accommodation. Fitting something costs 1.1 times its price; only taking something out, a tenth of what it cost. Each job takes a day for each MCr1 it costs (the book's build rate), less at a yard of TL12 and up (90% of the time at TL12, down to 50% at TL16), at least a day, one after another; the yard works on one ship's order at a time, so a refit waits its turn behind repairs and parts being replaced, and runs alongside the annual overhaul (house rule: the book's tenth of the ship's build time, however little is done, ran to weeks). Hull, armour, drives and power plant can't be changed.</p></details>
     <fieldset class="group"><legend>Hardpoints <span class="m">${hp.used} of ${hp.available} ${hp.firmpoints ? "firmpoints" : "hardpoints"} in use after</span></legend>
@@ -110,8 +110,8 @@ export function refitHtml(g: GameState, here: World): string {
     <p class="note">High Guard pp50 and 62. Stow contraband in them from the hold, at Comms.</p>
     </fieldset><fieldset class="group"><legend>The refit</legend>
     ${q.jobs.length ? `<table class="trade"><tr><th>Work</th><th>In</th><th>Out</th><th class="num">Cost</th></tr>
-      ${q.jobs.map((j) => `<tr><td>${CAT_LABEL[j.cat]}</td><td>${j.fit.map(esc).join(", ") || "—"}</td><td>${j.out.map(esc).join(", ") || "—"}</td><td class="num">${cr(j.cost)}</td></tr>`).join("")}
-      <tr><td colspan="3"><b>${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard${(g.ship.busy?.tasks ?? []).some((k) => k.yard) ? ", after the work already ordered" : ""}` : "No time in the yard"}</b>${ctx.surcharge > 1 ? ` <span class="loss">(+10%: the bank has flagged the ship)</span>` : ""}</td><td class="num"><b>${cr(q.cost)}</b></td></tr></table>
+      ${q.jobs.map((j) => `<tr><td>${CAT_LABEL[j.cat]}</td><td>${j.fit.map(esc).join(", ") || "none"}</td><td>${j.out.map(esc).join(", ") || "none"}</td><td class="num">${cr(j.cost)}</td></tr>`).join("")}
+      <tr><td colspan="3"><b>${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard${(g.ship.busy?.tasks ?? []).some((k) => k.yard) ? ", after the work already ordered" : ""}` : "No time in the yard"}</b>${ctx.surcharge > 1 ? ` <span class="loss">(this yard's prices are up ${Math.round((ctx.surcharge - 1) * 100)}%)</span>` : ""}</td><td class="num"><b>${cr(q.cost)}</b></td></tr></table>
       <table class="trade"><tr><th>The ship</th><th class="num">Now</th><th class="num">After</th></tr>
         ${row("Cargo hold", `${q.hold[0]} t`, `${q.hold[1]} t`)}
         ${row("Fuel tanks", `${q.tanks[0]} t`, `${q.tanks[1]} t`)}

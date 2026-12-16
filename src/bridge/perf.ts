@@ -3,12 +3,11 @@
  * a profiler that switches one thing off at a time.
  */
 import * as B from "@babylonjs/core";
-import { type Space } from "./space";
+import { type Space, nearestFirst } from "./space";
 import { screenRedraw, type Console } from "./consoles";
 import type { BridgeLayout, Shell } from "./layout";
 import { type People } from "./people";
-import { nearestFirst } from "./space";
-import { hud } from "./page";
+import { hud, type Look } from "./page";
 import { startedOld, dev } from "./dev";
 import { type Picture } from "./picture";
 
@@ -39,11 +38,11 @@ export function frameRate(scene: B.Scene, engine: B.Engine, picture: Picture, cr
 /** What the reports and the profiler look into. */
 interface Parts {
   scene: B.Scene; engine: B.Engine; camera: B.UniversalCamera; layout: BridgeLayout; space: Space; shell: Shell; consoles: Console[];
-  lights: B.PointLight[]; people: People; env: B.HDRCubeTexture; picture: Picture; fps: FrameRate; crewMode: () => string;
+  lights: B.PointLight[]; people: People; env: B.HDRCubeTexture; picture: Picture; fps: FrameRate; crewMode: () => string; look: Look;
 }
 
 /** Developing: every 10 s, the frame rate and what the frame is spent on, to the dev server's console (electron/main.cjs). */
-export function reportPerf({ scene, engine, camera, layout, space, shell, consoles, lights, people, env, picture, fps: { gl, gpuName }, crewMode }: Parts): void {
+export function reportPerf({ scene, engine, camera, layout, space, shell, consoles, lights, people, env, picture, fps: { gl, gpuName }, crewMode, look }: Parts): void {
   const { glow, pipeline } = picture;
   const inst = new B.SceneInstrumentation(scene);
   inst.captureFrameTime = true;
@@ -90,7 +89,7 @@ export function reportPerf({ scene, engine, camera, layout, space, shell, consol
   // what each costs. Groups, comma-separated: parts, post, fixes, outside, inside (1 means parts).
   // VITE_PROFILE_QUIT=1 closes the window when it is done.
   if (import.meta.env.VITE_PROFILE) setTimeout(async () => {
-    (window as unknown as { __look: (y: number, p: number) => void }).__look(0, layout.view.pitch);
+    look.point(0, layout.view.pitch);
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     // Frames drawn a second, counted over two and a half seconds once settled (run uncapped), and the slowest frames.
     let frames = 0, lastAt = performance.now();

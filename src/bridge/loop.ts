@@ -2,6 +2,8 @@
  * The bridge at play: the world outside, Jump Space, the alerts, the crew in their chairs and the HUD, kept in step with
  * the game as it is written and the clock as it runs.
  */
+import { errText } from "../shared/text";
+import { crewNow } from "../shared/crewstore";
 import * as B from "@babylonjs/core";
 import { bodiesFor } from "../shared/bases";
 import { gameNow } from "../shared/clock";
@@ -13,11 +15,11 @@ import type { BridgeLayout, Shell } from "./layout";
 import { type People } from "./people";
 import { ping, pingFor } from "./ping";
 import { deathsIn, showDeaths, type Known } from "./obituary";
-import { storedCrew, isSpare, type Person } from "../shared/looks";
-import { CREW_KEY } from "../shared/payroll";
-import { type Universe, systemOfWorld, growGalaxy, joinKeptSectors, GALAXY_REV_KEY } from "../shared/universe";
+import { isSpare, type Person } from "../shared/looks";
+import { CREW_KEY, GALAXY_REV_KEY } from "../shared/keys";
+import { type Universe, systemOfWorld, growGalaxy, joinKeptSectors } from "../shared/universe";
 import { applyFaults } from "../shared/upkeep";
-import { onGame, startState, indicatorFor, writeGame, watchTrips, jumpRemainingMs, busyStations, type GameState } from "../shared/game";
+import { type GameState } from "../shared/game";
 import { bodyByKey, centreOf, isStation, type Body } from "../shared/bodies";
 import { bodyAt, describe, destination, progress, tripAlong, landingPaced } from "../shared/travel";
 import { waitTick } from "../shared/waituntil";
@@ -28,11 +30,16 @@ import { canvas, target } from "./page";
 import { DEV_OLD, dev } from "./dev";
 import { windowMiddle } from "./look";
 import { buildHud } from "./hud";
+import { jumpRemainingMs } from "../shared/gameclock";
+import { indicatorFor, busyStations } from "../shared/lights";
+import { watchTrips } from "../shared/arrive";
+import { onGame, writeGame } from "../shared/store";
+import { startState } from "../shared/newgame";
 
 /** The bridge as built (main.ts), and the line of text over it (`say`), taken off again by `unsay`. */
 export interface Room {
   scene: B.Scene; camera: B.UniversalCamera; layout: BridgeLayout; space: Space; shell: Shell; consoles: Console[]; lights: B.PointLight[];
-  people: People; seatAll: (crew: Person[]) => Promise<void>; glow: B.GlowLayer; say: (text: string) => void; unsay: () => void; stage: (text: string) => void;
+  people: People; seatAll: (crew: readonly Person[]) => Promise<void>; glow: B.GlowLayer; say: (text: string) => void; unsay: () => void; stage: (text: string) => void;
 }
 
 /** The game played on the bridge, once the universe is read: from here on, for as long as the window is open. */
@@ -117,7 +124,7 @@ export function playOn(u: Universe, { scene, camera, layout, space, shell, conso
     if (preview && performance.now() - preview.start > preview.ms) preview = null;
     if (j || preview) {
       const style = j ? j.style : preview!.style, seed = j ? j.seed : preview!.seed;
-      const elapsed = j ? (gameNow() - (j.began ?? j.realStart)) / 1000 : (performance.now() - preview!.start) / 1000;
+      const elapsed = j ? (gameNow() - j.began) / 1000 : (performance.now() - preview!.start) / 1000;
       const remaining = j ? jumpRemainingMs(j) / 1000 : (preview!.start + preview!.ms - performance.now()) / 1000;
       jumpSpace.show(true, style, seed, elapsed, remaining);
       outside.inJump();
@@ -158,7 +165,7 @@ export function playOn(u: Universe, { scene, camera, layout, space, shell, conso
     for (const sp of spareConsoles) if (sp.station) showIndicator(sp, indicatorFor(sp.station, g));
   };
   let latest = startState(u);
-  // The crew turn to talk now and then, when neither's station is busy (game.ts busyStations); a spare console's
+  // The crew turn to talk now and then, when neither's station is busy (lights.ts busyStations); a spare console's
   // sitter is as busy as the station they stand in for.
   people.chatter((id) => {
     const st = isSpare(id) ? spareConsoles.find((sp) => sp.seat === id)?.station : id;
@@ -178,7 +185,7 @@ export function playOn(u: Universe, { scene, camera, layout, space, shell, conso
     }).catch((err) => {
       growing = false; grownAt = at;
       console.warn("[bridge] galaxy", err);
-      say(`The sectors round about couldn't be fetched from travellermap.com (${err instanceof Error ? err.message : String(err)}): the ship can't jump into them yet.`);
+      say(`The sectors round about couldn't be fetched from travellermap.com (${errText(err)}): the ship can't jump into them yet.`);
       setTimeout(unsay, 10_000);
     });
   };
@@ -206,7 +213,7 @@ export function playOn(u: Universe, { scene, camera, layout, space, shell, conso
   let heard = latest;
   // Everyone seen aboard this session, kept past their death: the crew store drops the dead before the log says so.
   const known = new Map<string, Known>();
-  const remember = () => { for (const m of storedCrew(latest.ship.crewSeed) as unknown as Known[]) known.set(m.name, m); };
+  const remember = () => { for (const m of crewNow(latest.ship.crewSeed) ?? []) known.set(m.name, m); };
   remember();
   window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) remember(); });
   onGame((g) => {
@@ -222,12 +229,12 @@ export function playOn(u: Universe, { scene, camera, layout, space, shell, conso
   // The crew take shadows but cast none: the chairs hide most of them, and
   // skinned figures in the shadow map cost frame rate for little to see.
   let crewSeed = latest.ship.crewSeed;
-  void seatAll(storedCrew(crewSeed));
+  void seatAll(crewNow(crewSeed) ?? []);
   showLeds(latest);
-  onGame((g) => { if (g.ship.crewSeed !== crewSeed) { crewSeed = g.ship.crewSeed; void seatAll(storedCrew(crewSeed)); showLeds(g); } });
-  window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) { void seatAll(storedCrew(latest.ship.crewSeed)); showLeds(latest); } });
+  onGame((g) => { if (g.ship.crewSeed !== crewSeed) { crewSeed = g.ship.crewSeed; void seatAll(crewNow(crewSeed) ?? []); showLeds(g); } });
+  window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) { void seatAll(crewNow(latest.ship.crewSeed) ?? []); showLeds(latest); } });
   watchTrips(() => latest, showWhere);
   checkForUpdate();
   // Test hook: change the game state as if a terminal had (capture script).
-  (window as unknown as { __setGame: (g: GameState) => void }).__setGame = writeGame;
+  if (import.meta.env.DEV) (window as unknown as { __setGame: (g: GameState) => void }).__setGame = writeGame;
 }

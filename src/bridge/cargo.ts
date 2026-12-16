@@ -1,3 +1,4 @@
+import { ease } from "../shared/easing";
 import * as B from "@babylonjs/core";
 
 /**
@@ -29,8 +30,6 @@ const DEPOT = new B.Vector3(-230, GROUND_Y + GLIDE, 260);
  * the two lanes are (m), their speed (m/s), and the seconds out of sight at each end.
  */
 const PODS = 2, LANE = 8, SPEED = 10, DWELL = 3;
-
-const smooth = (x: number) => x * x * (3 - 2 * x);
 
 export function buildCargo(scene: B.Scene, addOutside: (m: B.AbstractMesh) => void): Cargo {
   const pbr = (name: string, rgb: [number, number, number], metal = 0.5, rough = 0.5) => {
@@ -96,7 +95,7 @@ export function buildCargo(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
       if (!inbound && !outbound) continue;
       const k = inbound ? c / leg : (c - leg - DWELL) / leg;
       // Easing off at each end: slow away, slow in.
-      const u = inbound ? smooth(k) : 1 - smooth(k), lane = inbound ? 1 : -1;
+      const u = inbound ? ease(k) : 1 - ease(k), lane = inbound ? 1 : -1;
       pointAt(u, lane, at);
       pointAt(inbound ? 1 : 0, lane, ahead);
       p.pod.position.copyFrom(at);

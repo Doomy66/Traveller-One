@@ -2,7 +2,7 @@
  * Landing anywhere (the user's design, 23 November 2026): a spot picked on the Planet map (Sensors) is marked, and
  * Piloting can land there. The check is the book's for touching down in the wild (CRB p152): Average (8+), Difficult
  * (10+) or Very Difficult (12+) by the local terrain, and a ship can come down on water too. The ground's slope (its
- * rise over 100 m, as the shore's search measures it, bridge/portground.ts) sets which: under 20% flat, 20-50% the
+ * rise over 100 m, as the shore's search measures it, ui/portground.ts) sets which: under 20% flat, 20-50% the
  * Core Rulebook's rough terrain (p136), steeper than that the hardest.
  *
  * What comes of it is the Traveller Companion's (2024, pp91-92). The sensor operator can first search round the mark
@@ -16,7 +16,7 @@
  * off a tilted ship is a Routine (6+) Pilot check with the table's DM, a failure costing an hour and a hull point.
  */
 import { ICO_FACES, ICO_VERTICES } from "@planethex/grid/icosahedron";
-import { addTask, logDate, type GameState } from "./game";
+import { type GameState } from "./game";
 import { spanD, hoursText, check, d6, describeCheck } from "./rules";
 import type { CrewMember } from "./crew";
 import { sensorOperator } from "./traffic";
@@ -24,8 +24,10 @@ import { handOf, nobody, handDMs } from "./skills";
 import { SHIP } from "./ship";
 import { moraleDM } from "./payroll";
 import type { Body } from "./bodies";
+import { addTask } from "./tasks";
+import { logDate } from "./shiplog";
 
-/** The ground at a spot, as the surface worker reads it (bridge/portground.ts spotTerrain). */
+/** The ground at a spot, as the surface worker reads it (ui/portground.ts spotTerrain). */
 export interface SpotTerrain { water: boolean; iced: boolean; aboveM: number; riseM: number }
 
 /** A landing site marked on a world's map: where (the map's net units, as the Planet tab draws it), and its ground. */
@@ -98,11 +100,12 @@ export interface WildLanding {
   stuck: boolean;
 }
 
-export function wildLanding(result: number): WildLanding {
+/** What a landing came to (`afloat`: on open sea, told as one). */
+export function wildLanding(result: number, afloat = false): WildLanding {
   const o = (text: string, hullDice: number, hurtDice: number, tilt: 0 | 2 | 4, stuck = false): WildLanding => ({ result, text, hullDice, hurtDice, tilt, stuck });
-  if (result <= 0) return o("basically a crash: she is stuck fast", 8, 3, 0, true);
-  if (result <= 3) return o("an extremely rough landing, the ship badly tilted", 2, 2, 4);
-  if (result <= 7) return o("a very rough landing, the ship tilted", 0, 1, 2);
+  if (result <= 0) return o(afloat ? "a crash on the water: she is holed and lies too low to lift off" : "a crash landing: she is stuck fast", 8, 3, 0, true);
+  if (result <= 3) return o(`an extremely rough landing, the ship ${afloat ? "listing badly" : "badly tilted"}`, 2, 2, 4);
+  if (result <= 7) return o(`a very rough landing, the ship ${afloat ? "listing" : "tilted"}`, 0, 1, 2);
   if (result <= 11) return o("good enough: not quite level, and everyone bounced about", 0, 0, 0);
   if (result <= 14) return o("an entirely acceptable landing", 0, 0, 0);
   return o("a perfect landing", 0, 0, 0);
@@ -140,11 +143,14 @@ export function netDirection(x: number, y: number): [number, number, number] | n
   return null;
 }
 
-/** Dig a stuck ship free (house rule): 2D days of digging and shoring, a task the HUD can fast-forward. */
+/** Down on open sea. */
+export const onWater = (g: GameState): boolean => g.ship.loc.spot?.on === "water";
+
+/** Dig a stuck ship free (house rule; pumped out and patched, on water): 2D days of digging and shoring, a task the HUD can fast-forward. */
 export function digFree(g: GameState): GameState {
   const days = spanD(DIG_DAYS_DICE);
-  return addTask(g, { kind: "dig", label: "Digging the ship free", hours: days * 24, hud: true,
-    log: `${logDate(g)} The crew dug and shored the ship free after ${hoursText(days * 24)} of work: she can lift off.` });
+  return addTask(g, { kind: "dig", label: onWater(g) ? "Pumping the ship out" : "Digging the ship free", hours: days * 24, hud: true,
+    log: `${logDate(g)} The crew ${onWater(g) ? "patched her seams and pumped her dry" : "dug and shored the ship free"} after ${hoursText(days * 24)} of work: she can lift off.` });
 }
 
 /**

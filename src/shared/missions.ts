@@ -9,11 +9,13 @@
  * 55 salvage a ship, 61 hijack a ship, 63 protect a target (anti-piracy, as 13), 64 save a target. Everything about
  * how they run is house rules, the user's, each marked in docs/missions.md.
  */
+import { andList } from "./text";
+import { type Dice, pickOf } from "./seeded";
 import { shipName, pirateName } from "./shipnames";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
 import { type GameState } from "./game";
-import { GOODS } from "./trade/tables";
+import { GOODS, randomCargo } from "./trade/tables";
 import { canTrade } from "./trade/market";
 import { hasHiddenBase } from "./corsair";
 import { authorityOf } from "./law";
@@ -24,8 +26,6 @@ import { courseJumps, fuelPlanFor, jobDays, jumpsFrom } from "./route";
 import type { ContactKind } from "./traffic";
 import { kindValue, kindTons } from "./combat/targets";
 
-type Dice = { d6: () => number; roll: (n: number) => number; random: () => number };
-const pick = <T>(d: Dice, list: readonly T[]): T => list[((d.d6() - 1) * 36 + (d.d6() - 1) * 6 + d.d6() - 1) % list.length]!;
 const round100 = (n: number) => Math.round(n / 100) * 100;
 
 /** A goal of a mission, ticked off when it is met (the date), with what it pays. */
@@ -199,14 +199,16 @@ export function goalsEarned(m: { goals?: Goal[]; rescue?: Rescue; anti?: AntiPir
   return m.anti && all ? Math.round(sum * 1.5) : sum;
 }
 
+/** Whether a goal is met: done, or its count made up. */
+export const goalMet = (x: Goal | undefined): boolean => !!x && (!!x.done || (x.need ? (x.have ?? 0) >= x.need : false));
+
 /** How far a mission has got: everything met, something met, or nothing. */
 export function successOf(m: { goals?: Goal[]; rescue?: Rescue }): "full" | "partial" | "none" {
   const gs = m.goals ?? [];
-  const met = (x: Goal) => !!x.done || (x.need ? (x.have ?? 0) >= x.need : false);
   const some = (x: Goal) => !!x.done || (x.have ?? 0) > 0;
   if (!gs.some(some)) return "none";
-  if (m.rescue) return gs.some((x) => !x.part && met(x)) ? "full" : "partial";
-  return gs.every(met) ? "full" : "partial";
+  if (m.rescue) return gs.some((x) => !x.part && goalMet(x)) ? "full" : "partial";
+  return gs.every(goalMet) ? "full" : "partial";
 }
 
 // ---- Who wants what ------------------------------------------------------------------
@@ -335,15 +337,8 @@ const shipNameOf = (d: Dice) => shipName(d.random);
 /** Her cargo: one to three goods to fill her hold most of the way (illegal ones for a smuggler's). */
 function cargoOf(d: Dice, tons: number, illegal: boolean): Cargo[] {
   const goods = GOODS.filter((x) => !!x.illegal === illegal);
-  let left = Math.max(1, Math.round(tons * (0.5 + d.d6() / 12)));
-  const out: Cargo[] = [];
-  for (let i = 0, n = 1 + Math.floor((d.d6() - 1) / 2); i < n && left > 0; i++) {
-    const good = pick(d, goods), t = i === n - 1 ? left : Math.max(1, Math.round(left / 2));
-    const had = out.find((x) => x.d66 === good.d66);
-    if (had) had.tons += t; else out.push({ d66: good.d66, name: good.name, tons: t });
-    left -= t;
-  }
-  return out;
+  const load = Math.max(1, Math.round(tons * (0.5 + d.d6() / 12)));
+  return randomCargo(load, goods, 1 + Math.floor((d.d6() - 1) / 2), d.random);
 }
 
 /** Cr at base prices. */
@@ -362,7 +357,7 @@ const backText = (here: World, who: Offerer) => (who.station ? `the ${who.statio
 function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Want, who: Offerer): NewMission | null {
   const sys = within(u, g, here, 2);
   if (!sys.length) return null;
-  const w = pick(d, sys);
+  const w = pickOf(d, sys);
   const lostDays = d.d6() * 2, lost = addDays(g.date, -lostDays);
   const { system, names } = systemOfWorld(u, w, g.date, Math.floor(g.hour));
   const bodies = bodiesFor(system, names, w).filter((b) => b.kind === "world" || b.kind === "moon" || b.kind === "giant" || b.kind === "belt");
@@ -370,17 +365,17 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
   if (!main) return null;
   const k = d.d6();
   let body = main.key, mode: Rescue["mode"] = "orbit", to: string | undefined, where: string;
-  if (k <= 3) { const b = pick(d, bodies); body = b.key; where = `near ${b.name}`; }
-  else if (k <= 5 || bodies.length < 2) { mode = "clear"; where = `at ${main.name}'s 100-diameter limit`; }
+  if (k <= 3) { const b = pickOf(d, bodies); body = b.key; where = `near ${b.name}`; }
+  else if (k <= 5 || bodies.length < 2) { mode = "clear"; where = `at the jump limit out from ${main.name}`; }
   else {
-    const a = pick(d, bodies), others = bodies.filter((b) => b !== a), b = pick(d, others);
+    const a = pickOf(d, bodies), others = bodies.filter((b) => b !== a), b = pickOf(d, others);
     body = a.key; to = b.key; mode = "between"; where = `on the way between ${a.name} and ${b.name}`;
   }
   // The trail going cold: 4 patches, and 1 more for each week since she was lost.
   const patches = 4 + Math.floor(lostDays / 7);
   const her = Math.floor(d.random() * patches);
   const find: Rescue["find"] = who.trap ? "bait" : ((r) => (r <= 2 ? "wreck" : r <= 5 ? "crippled" : "frozen"))(d.d6());
-  const kind: ContactKind = who.station === "scout" ? "Scout" : want === "crew" && d.d6() <= 2 ? "Yacht" : pick(d, MERCHANTS);
+  const kind: ContactKind = who.station === "scout" ? "Scout" : want === "crew" && d.d6() <= 2 ? "Yacht" : pickOf(d, MERCHANTS);
   // Her hold's tons for the cargo she carried; her hull's for her size.
   const name = shipNameOf(d), hold = HOLD[kind] ?? 40, tons = kindTons(kind);
   const cargo = kind === "Scout" ? [] : cargoOf(d, hold, who.roll === 12);
@@ -413,7 +408,7 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
 function routeOf(u: Universe, g: GameState, here: World, d: Dice): Stop[] | null {
   const starts = within(u, g, here, 1, canTrade);
   if (!starts.length) return null;
-  const start = d.d6() <= 2 && canTrade(here) ? here : pick(d, starts);
+  const start = d.d6() <= 2 && canTrade(here) ? here : pickOf(d, starts);
   const now = clockHours(g), pc = parsecs(here, start);
   let arrive = start === here ? now + 6 + d.d6() * 6 : now + Math.ceil(pc / Math.max(1, SHIP.jump)) * 8 * 24 + d.d6() * 24;
   const route: Stop[] = [];
@@ -423,7 +418,7 @@ function routeOf(u: Universe, g: GameState, here: World, d: Dice): Stop[] | null
     route.push({ at: at.at, name: at.name, arrive, leave: arrive + stay });
     const next = u.worlds.filter((w) => w !== at && parsecs(at, w) <= 2 && canTrade(w) && !route.some((s) => s.at === w.at));
     if (!next.length) break;
-    at = pick(d, next);
+    at = pickOf(d, next);
     arrive = arrive + stay + 7 * 24 + d.d6();
   }
   return route;
@@ -443,21 +438,22 @@ export function targetAt(t: TargetShip, h: number): { stop: number; inJump: bool
 function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: TargetGoal, who: Offerer, hit = false): NewMission | null {
   const route = routeOf(u, g, here, d);
   if (!route) return null;
-  const kind: ContactKind = goal === "pirate" ? "Unknown" : goal === "data" || goal === "person" ? (d.d6() <= 3 ? "Yacht" : "Scout") : pick(d, MERCHANTS.filter((k) => goal === "destroy" || k !== "Yacht"));
+  const kind: ContactKind = goal === "pirate" ? "Unknown" : goal === "data" || goal === "person" ? (d.d6() <= 3 ? "Yacht" : "Scout") : pickOf(d, MERCHANTS.filter((k) => goal === "destroy" || k !== "Yacht"));
   const name = goal === "pirate" ? pirateName(d.random) : shipNameOf(d);
   const value = kindValue(kind);
   // Illegal goods for a crime boss's job (roll 12), and half the time a corsair base's.
   const illegal = who.roll === 12 || (who.station === "corsair" && d.d6() <= 3);
-  const good = pick(d, GOODS.filter((x) => (illegal ? !!x.illegal : !x.illegal) && x.base >= 20_000));
+  const good = pickOf(d, GOODS.filter((x) => (illegal ? !!x.illegal : !x.illegal) && x.base >= 20_000));
   const cargo: Cargo | undefined = goal === "cargo" || goal === "cargo+destroy" ? { d66: good.d66, name: good.name, tons: Math.max(1, Math.min(d.d6() * 4, Math.floor(SHIP.cargoCapacity))) } : undefined;
   // Protection: the Navy's high-risk jobs on 4+, espionage on 5+, the rest on 6. A renowned pirate keeps company anyway.
   const guarded = goal !== "pirate" && d.d6() >= (who.roll === 53 || who.station === "naval" ? 4 : SPY.has(who.roll) || COUNTER.has(who.roll) ? 5 : 6);
   const claimed = guarded ? 1 : 0, escort = who.trap ? claimed + 1 : claimed;
-  const guardKind: ContactKind | undefined = escort ? (who.station === "naval" || who.official ? "Patrol Corvette" : "Police Cutter") : undefined;
+  // A pirate's company is pirates, a trap's too (the corners run: the Navy's corvette guarded the pirate it sent us after).
+  const guardKind: ContactKind | undefined = escort ? (goal === "pirate" ? "Unknown" : who.station === "naval" || who.official ? "Patrol Corvette" : "Police Cutter") : undefined;
   // Delivered elsewhere: a hijacked ship always (the patron's contacts there); a cargo now and then.
   const away = within(u, g, here, 2, (w) => w !== here && canTrade(w));
-  const deliver = (goal === "ship" || ((goal === "cargo" || goal === "cargo+destroy") && d.d6() >= 5)) && away.length ? (() => { const w = pick(d, away); return { at: w.at, name: w.name }; })() : undefined;
-  const person = goal === "person" || hit ? `${pick(d, ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Ivo", "Jarl", "Kesi", "Lio"])} ${pick(d, ["Ashdown", "Brannoc", "Corvane", "Falke", "Harrow", "Kessler", "Marrok", "Orsini", "Strand", "Varga"])}` : undefined;
+  const deliver = (goal === "ship" || ((goal === "cargo" || goal === "cargo+destroy") && d.d6() >= 5)) && away.length ? (() => { const w = pickOf(d, away); return { at: w.at, name: w.name }; })() : undefined;
+  const person = goal === "person" || hit ? `${pickOf(d, ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Ivo", "Jarl", "Kesi", "Lio"])} ${pickOf(d, ["Ashdown", "Brannoc", "Corvane", "Falke", "Harrow", "Kessler", "Marrok", "Orsini", "Strand", "Varga"])}` : undefined;
   // An assassination's mark goes down with the ship: not one to take off her.
   const target: TargetShip = { goal, name, kind, tons: kindTons(kind), value, ...(cargo ? { cargo } : {}), ...(goal === "data" ? { packet: true } : {}), ...(person && !hit ? { person } : {}),
     route, exact: d.d6() >= 4, escort, claimed, ...(guardKind ? { guard: guardKind } : {}), ...(deliver ? { deliver } : {}) };
@@ -473,7 +469,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   if (goal === "person") goals.push({ id: "person", text: `${person} taken off her and brought to ${dest}`, pay: round100(d.roll(3) * 10_000) });
   if (escort > 0 || claimed > 0) for (const x of goals) x.pay *= 2;
   const first = route[0]!, exact = target.exact;
-  const whenText = exact ? `in the ${first.name} system from ${hourText(g, first.arrive)}, leaving port at ${hourText(g, first.leave - 10)} for the jump limit` : `due in the ${first.name} system about ${whenOf(g, first.arrive).date}, for a day or two`;
+  const whenText = exact ? `in the ${first.name} system from ${hourText(g, first.arrive)}, and jumping out at ${hourText(g, first.leave)}` : `due in the ${first.name} system about ${whenOf(g, first.arrive).date}, for a day or two`;
   const spyWord = SPY.has(who.roll) ? "espionage" as const : (COUNTER.has(who.roll) || who.station === "naval") && (goal === "data" || goal === "person" || goal === "destroy") ? "counter" as const : undefined;
   const why = goal === "pirate" ? `The pirate ${name} has been preying on shipping here; she runs dark, and keeps company.`
     : hit ? `${person} travels aboard the ${kind} ${name}, and is not to arrive: destroy her.`
@@ -483,7 +479,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
     : goal === "ship" ? `The ${kind} ${name} is wanted whole: take her, put a prize crew aboard and bring her to ${dest}.`
     : `The ${kind} ${name} carries ${cargo!.tons} t of ${cargo!.name} that is wanted at ${dest}.`;
   // The escort named (the user's pick 2c, 14 December 2026: a Navy job's Patrol Corvette came as a surprise).
-  const guard = claimed && guardKind ? ` She has an escort: a ${guardKind}${guardKind === "Patrol Corvette" ? " of the Navy" : ""}.` : "";
+  const guard = claimed && guardKind ? ` She has an escort: a ${guardKind}${guardKind === "Patrol Corvette" ? (goal === "data" || spyWord === "counter" ? ", her own power's" : " of the Navy") : ""}.` : "";
   const brief = `${why} She is ${whenText}.${guard} Miss her there and she is hard to find again: ask round for word of her.`;
   const text = goal === "pirate" ? "Hunt a renowned pirate" : hit ? "Assassinate someone" : goal === "destroy" ? "Destroy a ship" : goal === "ship" ? "Hijack a ship" : goal === "data" ? "Take a data packet" : goal === "person" ? "Take someone off a ship" : "Steal a cargo";
   // Until she leaves her last stop, then the fuelled course from there to where it is delivered, and a little.
@@ -504,14 +500,14 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
 function antiMission(u: Universe, g: GameState, here: World, d: Dice, _who: Offerer): NewMission | null {
   const bases = u.worlds.filter((w) => parsecs(here, w) <= 4 && hasHiddenBase(w));
   if (!bases.length) return null;
-  const base = pick(d, bases);
+  const base = pickOf(d, bases);
   // The area: two or three systems near the base, the base's own now and then (so it can't be told by its absence).
   const near = u.worlds.filter((w) => w !== base && parsecs(base, w) <= 2).sort((a, b) => parsecs(base, a) - parsecs(base, b));
   const area: World[] = [];
   for (const w of near) { if (area.length >= 1 + Math.ceil(d.d6() / 3)) break; if (d.d6() >= 3) area.push(w); }
   if (!area.length && near.length) area.push(near[0]!);
   if (d.d6() <= 2 || !area.length) area.push(base);
-  const attacks = Array.from({ length: 2 + Math.floor(d.d6() / 3) }, () => { const w = pick(d, area); return { at: w.at, name: w.name, date: addDays(g.date, -(d.roll(2) * 3)) }; })
+  const attacks = Array.from({ length: 2 + Math.floor(d.d6() / 3) }, () => { const w = pickOf(d, area); return { at: w.at, name: w.name, date: addDays(g.date, -(d.roll(2) * 3)) }; })
     .sort((a, b) => dayOf(b.date) - dayOf(a.date));
   const ships = Math.min(3, Math.ceil(d.d6() / 2)), captives = d.d6() >= 4 ? d.d6() + 1 : 0;
   const anti: AntiPiracy = { area: area.map((w) => w.at), areaNames: area.map((w) => w.name), base: base.at, baseName: base.name, attacks, ships, captives };
@@ -520,7 +516,7 @@ function antiMission(u: Universe, g: GameState, here: World, d: Dice, _who: Offe
     { id: "ships", text: `${ships} pirate ship${ships === 1 ? "" : "s"} destroyed or taken`, pay: round100(d.roll(2) * 10_000), need: ships, have: 0 },
     ...(captives ? [{ id: "captives", text: `${captives} pirates brought back captive`, pay: 5_000, need: captives, have: 0 }] : []),
   ];
-  const brief = `Pirates are troubling the ${area.map((w) => w.name).join(", ")} ${area.length > 1 ? "systems" : "system"}. Recent attacks: ${attacks.map((a) => `${a.name} (${a.date})`).join(", ")}. Find their base, which is somewhere near, and deal with their ships. Paid on top of any bounty; all of it met, half as much again.`;
+  const brief = `Pirates are troubling the ${andList(area.map((w) => w.name))} ${area.length > 1 ? "systems" : "system"}. Recent attacks: ${attacks.map((a) => `${a.name} (${a.date})`).join(", ")}. Find their base, which is somewhere near, and deal with their ships. Paid on top of any bounty; all of it met, half as much again.`;
   return { kind: "anti", text: "Stop the pirates", to: here.at, toName: here.name, days: 56, pay: 0, goals, brief, anti };
 }
 

@@ -2,21 +2,28 @@
  * Setting a course (travel.ts has the flying): the rules on whether the ship may go, and the law, traffic control and
  * the Pilot checks as she sets out. For Piloting's buttons and Sensors' alike.
  */
-import { holdsShip, busyText, fastForwarding, newCourse, setOff, logged, type GameState } from "./game";
-import { atStarport, atBaseStation, baseAccess, bodiesFor } from "./bases";
+import { type GameState } from "./game";
+import { atStarport, atBaseStation } from "./bases";
 import type { CrewMember } from "./crew";
-import { LOCAL_KM, LANDING_HOURS, DOCKING_HOURS, bodyAt, changeCourse, startTrip, positionOf, destination, fastForwardTrip, type Location, type Trip, progress } from "./travel";
-import { systemOfWorld, type World, type Universe } from "./universe";
-import { portOf, type Body } from "./bodies";
+import { LOCAL_KM, LANDING_HOURS, DOCKING_HOURS, bodyAt, changeCourse, startTrip, positionOf, destination, fastForwardTrip, type Location, type Trip, progress, isPort } from "./travel";
+import { type World, type Universe } from "./universe";
+import { type Body } from "./bodies";
 import { SHIP, hullAirDMs, hullAir } from "./ship";
 import { exiledFrom, departureLaw, navalTrafficControl } from "./trade/contraband";
-import { hereOf, nowSystem } from "./whereabouts";
-import { trafficControl } from "./trade/market";
+import { systemNow, systemAtStart } from "./whereabouts";
 import { pilotCheck, WILD_LANDING, LANDING, UNHURRIED, DOCKING } from "./piloting";
-import { wildLanding } from "./landing";
+import { wildLanding, onWater } from "./landing";
 import { d6 } from "./rules";
 import { parseUwp } from "@planethex/planet";
 import { travelLabel } from "@planethex/gen/travel";
+import { holdsShip, busyText } from "./tasks";
+import { logged } from "./shiplog";
+import { driveOut, unpowered } from "./upkeep";
+import { tanksDry } from "./gameclock";
+import { fastForwarding } from "./fastforward";
+import { newCourse, setOff } from "./arrive";
+import { baseAccess } from "./marque";
+import { trafficControl } from "./traffic";
 
 /** A passenger's complaint holds the ship in port until the captain answers it at Comms (the user's, 14 December 2026). */
 const COMPLAINT_HOLDS = "A passenger's complaint waits at Comms: refund or refuse it before leaving port";
@@ -36,6 +43,8 @@ export const cantFly = (g: GameState, crew: readonly CrewMember[]): string | nul
 export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Location, here: World, bodies: readonly Body[]): string | null {
   const trip = g.ship.trip;
   if (g.ship.jump) return "In Jump Space";
+  if (g.ship.combat) return "In a fight: the ship manoeuvres at Sensors";
+  if (g.ship.stuck && !trip && g.ship.loc.mode === "landed") return onWater(g) ? "Holed: pump her out first" : "Stuck fast: dig her free first";
   if (trip) {
     // Mid-docking or landing (a short hop to a berth), not keeping station on a ship or closing on her.
     if (trip.km < LOCAL_KM && !trip.escort && !trip.path) return "Docking or landing: wait until it's done";
@@ -43,13 +52,16 @@ export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Locat
     if (g.ship.court) return "The court must be heard first";
     if (holdsShip(g)) return `Busy: ${busyText(g)}`;
   }
-  if (SHIP.thrust === 0) return "The manoeuvre drive is out (Thrust 0): repair it at Engineering first";
+  const still = driveOut(g);
+  if (still) return `${still}: ${unpowered(g) === "fuel" ? "she needs fuel first" : "repair it at Engineering first"}`;
+  // Berthed, the port's power runs her; away from it there would be nothing for the plant.
+  if (tanksDry(g)) return "The tanks are dry: take on fuel first (Engineering)";
   if (complaintHolds(g)) return COMPLAINT_HOLDS;
   const fly = cantFly(g, crew);
   if (fly) return fly;
   // A base's station (bases.ts): restricted, open to those who served or hold the power's letter of marque.
   if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, crew); if (!a.ok) return a.why; }
-  const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
+  const toPort = isPort(to, bodies);
   if (toPort && exiledFrom(g, here)) return `Exiled from ${here.name}: its traffic control turns the ship away`;
   if (toPort && g.ship.dark) return "Running dark: traffic control won't clear a ship with its transponder off (switch it on at Sensors)";
   return null;
@@ -61,8 +73,7 @@ export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Locat
  * sets out. `aim`: where it goes (AU), or missing if the port's search ended in court and she stays. A string: why not.
  */
 export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe, to: Location): { g: GameState; aim?: { x: number; y: number } } | string {
-  const here = hereOf(u, g0), { system, names } = systemOfWorld(u, here, g0.date, g0.hour);
-  const bodies = bodiesFor(system, names, here), loc = g0.ship.loc;
+  const { here, system, bodies } = systemAtStart(g0, u), loc = g0.ship.loc;
   // Set out: the trip plays in real time, and settles at the destination when it ends.
   // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
   let gNow = g0;
@@ -88,14 +99,14 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
       ...(ntc?.customs ? { customs: true } : {}), ...(ntc ? { lawDue: name } : {}) };
   }
   // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
-  else if (to.mode === "docked" || (to.mode === "landed" && !to.site && portOf(bodyAt(to, bodies)))) {
+  else if (isPort(to, bodies)) {
     const tc = trafficControl(gNow, u);
     if (tc) {
       const extra = tc.hold * 3_600_000;
       trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.realMs + extra,
         ...(tc.hold ? { berthHold: tc.hold, pad: tc.hold } : {}), ...(tc.customs ? { customs: true } : {}) };
     }
-    // The law: rolled once she is in (contraband.ts lawArrives, in deliverHere), checked on the first arrival in a
+    // The law: rolled once she is in (contraband.ts lawArrives, in arrivals), checked on the first arrival in a
     // visit, searched if that goes badly or customs come aboard.
     trip = { ...trip, lawDue: true };
   }
@@ -115,8 +126,10 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
     const air = hullAirDMs(atmOf(gNow, u, to.body));
     const c = wild ? pilotCheck(gNow, crew, to.spot?.target ?? WILD_LANDING, air) : pilotCheck(gNow, crew, LANDING, [UNHURRIED, ...air]);
     if (wild) {
-      const w = wildLanding(d6() + d6() + c.effect), per100 = Math.max(1, Math.round(SHIP.tons / 100));
+      const on = to.spot && m && m.x === to.spot.x && m.y === to.spot.y ? (m.iced ? "ice" as const : m.water ? "water" as const : undefined) : undefined;
+      const w = wildLanding(d6() + d6() + c.effect, on === "water"), per100 = Math.max(1, Math.round(SHIP.tons / 100));
       const damage = w.hullDice ? Array.from({ length: w.hullDice * per100 }, d6).reduce((a, b) => a + b, 0) : 0;
+      if (on) trip = { ...trip, to: { ...trip.to, spot: { ...to.spot!, on } } };
       trip = { ...trip, check: c.text, wild: w, ...(damage ? { damage } : {}) };
     } else trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
   }
@@ -134,13 +147,13 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   const next = tNow ? newCourse(gNow, trip) : setOff(gNow, trip);
   // Another course gives up on any ship we had targeted: the chase and the target both end.
   const { chase: _ended, target: dropped, ...ship } = next.ship;
-  return { aim: positionOf(to, system, bodies), g: { ...next, ship: { ...ship, ...(dropped ? { log: logged(next, `Gave up on the ${dropped.name}.`) } : {}) } } };
+  return { aim: positionOf(to, system, bodies), g: { ...next, ship: { ...ship, ...(dropped && !(ship.prizes ?? []).some((p) => p.name === dropped.name) ? { log: logged(next, `Gave up on the ${dropped.name}.`) } : {}) } } };
 }
 
 /**
 /** The Atmosphere code of a body in the system she is in (0 if it has none, or isn't found). */
 function atmOf(g: GameState, u: Universe, key: string | undefined): number {
-  const b = key ? nowSystem(g, u).bodies.find((x) => x.key === key) : undefined;
+  const b = key ? systemNow(g, u).bodies.find((x) => x.key === key) : undefined;
   return b?.uwp ? parseUwp(b.uwp)?.atmosphere ?? 0 : 0;
 }
 
@@ -166,8 +179,7 @@ export function cannotLandOn(b: Body): string | null {
 export function restartTrip(g: GameState, u: Universe): GameState {
   const t = g.ship.trip;
   if (!t || t.path || t.escort || t.follow || progress(t) >= 1) return g;
-  const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
-  const fresh = changeCourse(t, t.to, system, bodiesFor(system, names, here));
+  const { system, bodies } = systemAtStart(g, u), fresh = changeCourse(t, t.to, system, bodies);
   const pad = (t.pad ?? 0) * (1 - progress(t));
   return newCourse(g, { ...t, ...fresh, hours: fresh.hours + pad, realMs: fresh.realMs + pad * 3_600_000, pad }, false);
 }
@@ -177,7 +189,7 @@ export function restartTrip(g: GameState, u: Universe): GameState {
  * has now, so she arrives later, as the same course set afresh would have her (the user's, 16 December 2026: the speed
  * shown changed, not the arrival). Null if nothing changes: not the final landing or docking hour, where the drive
  * isn't what takes the time, nor a short hop on the thrusters. Being fast-forwarded, she still is. At Thrust 0 she
- * stops instead (tick.ts encounterTick).
+ * stops instead (tick.ts outThere).
  */
 export function thrustChanged(g: GameState, u: Universe): GameState | null {
   const t = g.ship.trip;
@@ -188,6 +200,6 @@ export function thrustChanged(g: GameState, u: Universe): GameState | null {
   const r = restartTrip(g, u), n = r.ship.trip!;
   if (n === t) return null;
   const trip: Trip = fastForwarding(g).trip ? fastForwardTrip(n) ?? n : n;
-  const { system, names } = systemOfWorld(u, hereOf(u, g), g.date, g.hour), bodies = bodiesFor(system, names, hereOf(u, g));
+  const { bodies } = systemAtStart(g, u);
   return { ...r, ship: { ...r.ship, trip, log: logged(r, `Thrust ${SHIP.thrust} now, not ${t.thrust}: ${destination(t.to, bodies)} in ${travelLabel(trip.hours)}, not ${travelLabel(left)}.`) } };
 }

@@ -1,7 +1,7 @@
 /**
  * Asking round for work and rumours (patrons.ts), at a port or a base: one roll for the 1D hours it takes.
  */
-import { addTask, logDate, type GameState } from "./game";
+import { type GameState } from "./game";
 import type { CrewMember } from "./crew";
 import type { Universe, World } from "./universe";
 import { workHand, workTries, WORK_TARGET, rumourAt, navalPatronAt, corsairPatronAt, patronAt, workKey, rumourHud } from "./patrons";
@@ -10,6 +10,8 @@ import { check, describeCheck, spanD } from "./rules";
 import { handDMs } from "./skills";
 import { moraleDM } from "./payroll";
 import { routeStopsOf } from "./route";
+import { addTask } from "./tasks";
+import { logDate } from "./shiplog";
 
 /** The task's label. */
 const ASKING = "Asking round for work and rumours";

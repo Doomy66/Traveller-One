@@ -26,16 +26,9 @@
  * - Feature 5 (no dedicated downport) and 11 (the main port orbits another body) both mean no landing at the main
  *   world's starport: ships dock at the highport.
  */
-import { seededRandom } from "@chargen/engine/dice";
 import type { World } from "./universe";
 import { starportOf } from "./starport";
-import { hashOf } from "./seeded";
-
-function dice(...parts: (string | number)[]) {
-  const r = seededRandom(hashOf(["port", ...parts].join("|")));
-  const d6 = () => Math.floor(r() * 6) + 1;
-  return { d6, roll: (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0) };
-}
+import { hashOf, dice } from "./seeded";
 
 export type Specialist = "industrial" | "passenger" | "makeshift" | "military" | "private" | "launch";
 export type Lacks = "shipyard" | "refined" | "repairs" | "fuel";
@@ -78,7 +71,7 @@ const SPECIALIST: Record<Specialist, { name: string; text: string }> = {
 export function portFeature(w: World): PortFeature | null {
   const cls = w.profile.starport;
   if (!"ABCDE".includes(cls)) return null;
-  const d = dice(w.at, "feature");
+  const d = dice("port", w.at, "feature");
   if (d.roll(2) < 10) return null;
   const roll = d.roll(2);
   const highport = starportOf(w.uwp, w.seed).highport;
@@ -117,7 +110,7 @@ export function portFeature(w: World): PortFeature | null {
 /** The event under way at the main world's starport this four-week period, if any. */
 export function portEvent(w: World, period: number): PortEvent | null {
   if (!"ABCDE".includes(w.profile.starport)) return null;
-  const d = dice(w.at, period, "event");
+  const d = dice("port", w.at, period, "event");
   if (d.roll(2) < 8) return null;
   const roll = d.roll(2);
   switch (roll) {
@@ -227,7 +220,7 @@ export function portPriceDM(w: World, period: number, d66: number, common: boole
   if (port !== w.at) return 0;
   const f = portFeature(w), e = portEvent(w, period);
   let dm = 0;
-  if (side === "buy" && f?.freeport === "independent") dm += Math.ceil(dice(w.at, period, d66, "freeport").d6() / 2);
+  if (side === "buy" && f?.freeport === "independent") dm += Math.ceil(dice("port", w.at, period, d66, "freeport").d6() / 2);
   if (side === "buy" && e?.roll === 3) dm += common ? 3 : -3;
   if (e?.roll === 8) dm -= 2;
   return dm;
@@ -243,7 +236,7 @@ export function nexusBulkDM(w: World, tons: number, port = w.at): number {
 
 /** An independent freeport's DM-1D3 to finding freight to a world, rolled for the route and the period. */
 export function freeportFindDM(w: World, period: number, to: string): number {
-  return portFeature(w)?.freeport === "independent" ? -Math.ceil(dice(w.at, to, period, "freeport find").d6() / 2) : 0;
+  return portFeature(w)?.freeport === "independent" ? -Math.ceil(dice("port", w.at, to, period, "freeport find").d6() / 2) : 0;
 }
 
 /** Whether a world within a jump is one a new market (event 10) has three times the freight for: the first `n` by a seeded order. */
@@ -255,7 +248,7 @@ export function newMarketTo(w: World, period: number, to: readonly string[]): Se
 
 /** A trade nexus: the size multiplier (1D) for one freight lot. */
 export function nexusLotTimes(id: string): number {
-  return dice(id, "nexus").d6();
+  return dice("port", id, "nexus").d6();
 }
 
 /** A shipyard here, for this world's own starport: its class's (A or B), unless it lacks one. */

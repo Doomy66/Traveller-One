@@ -5,12 +5,8 @@ import * as B from "@babylonjs/core";
 import { station, type StationId } from "../shared/stations";
 import { spareConsoles, type Console } from "./consoles";
 import type { BridgeLayout } from "./layout";
-import { canvas, label } from "./page";
+import { canvas, label, type Look } from "./page";
 import { openStation } from "./windows";
-
-/** Turns the view to a station's console. Set once the scene is built. */
-export let view: { at(id: StationId): void } | null = null;
-export const setView = (v: NonNullable<typeof view>): void => { view = v; };
 
 /**
  * How far below level (radians, as a camera's pitch) the middle of the window straight ahead is, seen
@@ -25,8 +21,7 @@ export function windowMiddle(eye: B.Vector3, glass: B.AbstractMesh[], fallback: 
     if (glass.some((m) => ray.intersectsMesh(m).hit)) { lo = Math.min(lo, a); hi = Math.max(hi, a); }
   }
   const pitch = lo <= hi ? -(lo + hi) / 2 : fallback;
-  (window as unknown as { __skimHorizon: number }).__skimHorizon = pitch; // test hook
-  console.log(`[skim] window ahead from ${lo.toFixed(3)} to ${hi.toFixed(3)} rad: horizon at pitch ${pitch.toFixed(3)}`);
+  if (import.meta.env.DEV) console.log(`[skim] window ahead from ${lo.toFixed(3)} to ${hi.toFixed(3)} rad: horizon at pitch ${pitch.toFixed(3)}`);
   return pitch;
 }
 
@@ -34,7 +29,7 @@ export function windowMiddle(eye: B.Vector3, glass: B.AbstractMesh[], fallback: 
  * Drag to look around from the seat, within what a seated person can turn to
  * see; the wheel zooms. Opening a station turns the view to its console.
  */
-export function setupLook(scene: B.Scene, camera: B.UniversalCamera, consoles: Console[], limits: BridgeLayout["view"]): { at(id: StationId): void } {
+export function setupLook(scene: B.Scene, camera: B.UniversalCamera, consoles: Console[], limits: BridgeLayout["view"]): Look {
   const maxYaw = limits.maxYaw;
   let yaw = 0, pitch = limits.pitch, tYaw = yaw, tPitch = pitch;
   let fov = camera.fov, tFov = fov;
@@ -63,12 +58,14 @@ export function setupLook(scene: B.Scene, camera: B.UniversalCamera, consoles: C
     camera.rotation.set(pitch, yaw, 0);
     camera.fov = fov;
   });
-  // Test hook: point the view without a mouse (used by the capture script).
-  (window as unknown as { __look: (y: number, p: number) => void }).__look = (y, p) => {
+  const point = (y: number, p: number) => {
     tYaw = yaw = y;
     tPitch = pitch = p;
   };
+  // Test hook, for the capture script.
+  if (import.meta.env.DEV) (window as unknown as { __look: typeof point }).__look = point;
   return {
+    point,
     at(id) {
       const c = consoles.find((k) => k.id === id);
       if (!c) return;

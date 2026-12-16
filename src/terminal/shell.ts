@@ -1,18 +1,20 @@
 /**
  * The terminal's frame: which station is shown, drawing it again in place, and a message at the top of its panel.
  */
-import { endText, jumpProgress, type GameState } from "../shared/game";
+import { type GameState } from "../shared/game";
 import { station, type StationId } from "../shared/stations";
 import { S } from "./session";
 import { V } from "./view";
-import { esc } from "./html";
+import { esc } from "../shared/text";
+import { endText } from "../shared/ending";
+import { jumpProgress } from "../shared/gameclock";
+import { writeGame } from "../shared/store";
+import type { CrewMember } from "../shared/crew";
+import { SETTINGS_INK } from "./inks";
 
-/**
- * The terminal: one station at a time. On a second monitor it is its own
- * window; with one monitor the bridge shows it in an overlay (embedded=1).
- */
 export const params = new URLSearchParams(location.search);
 
+/** On a second monitor the terminal is its own window; with one monitor the bridge shows it over itself (embedded=1). */
 export const embedded = params.get("embedded") === "1";
 
 export const tabs = document.getElementById("tabs")!;
@@ -45,7 +47,7 @@ export function setAsleep(on: boolean): void {
 let calledFor: Tab | null = null;
 
 export function callCaptain(g: GameState): void {
-  const need: Tab | null = g.ship.combat && !g.ship.combat.outcome ? "gunnery" : g.ship.event ? "piloting" : null;
+  const need: Tab | null = g.ship.combat && !g.ship.combat.outcome ? "sensors" : g.ship.event ? "piloting" : null;
   if (need === calledFor) return;
   calledFor = need;
   if (!need || !asleep) return;
@@ -76,10 +78,10 @@ export function show(id: Tab | null): void {
   freshShow = id !== current;
   // The ship picked at Piloting (on its map, or targeted) is the one picked at Sensors, and back again (the user's,
   // 14 December 2026: a ship targeted at Piloting wasn't targeted at Sensors).
-  if (id === "gunnery" && current === "piloting" && S.game) {
+  if (id === "sensors" && current === "piloting" && S.game) {
     const tg = S.game.ship.target, pick = V.pilotContact ?? (tg?.at === S.game.at ? tg.id : null);
-    if (pick) V.gunTarget = pick;
-  } else if (id === "piloting" && current === "gunnery" && V.gunTarget) V.pilotContact = V.gunTarget;
+    if (pick) V.sensorsTarget = pick;
+  } else if (id === "piloting" && current === "sensors" && V.sensorsTarget) V.pilotContact = V.sensorsTarget;
   if (freshShow) heldMessage = null;
   const scrollers = "section, aside";
   const kept = id === current ? [...content.querySelectorAll<HTMLElement>(scrollers)].map((e) => e.scrollTop) : [];
@@ -105,7 +107,7 @@ function showStation(id: Tab | null): void {
     return;
   }
   if (id === "settings") {
-    content.style.setProperty("--c", "#9fb3c8");
+    content.style.setProperty("--c", SETTINGS_INK);
     unmount = PANELS.settings();
     return;
   }
@@ -153,6 +155,17 @@ export function showMessage(text: string, bad = true, held = false): void {
   heldMessage = held ? { text, bad } : null;
   putMessage(text, bad);
 }
+
+/** What a rule came to, put to use; or, where it gave a sentence instead, why it can't be done shown. True: it was done. */
+export function did<T extends object>(r: T | string, use: (r: T) => void): boolean {
+  if (typeof r === "string") { showMessage(r); return false; }
+  use(r);
+  return true;
+}
+
+/** A rule's outcome written, the crew's record with it where it changed that; or why not shown. True: it was done. */
+export const written = (r: GameState | { g: GameState; crew: CrewMember[] } | string): boolean =>
+  did(r, (x) => { if ("g" in x) { S.crew = x.crew; writeGame(x.g, x.crew); } else writeGame(x); });
 
 /**
  * A message kept through the panel's redrawing (showMessage `held`), until OK or another station: what came of work

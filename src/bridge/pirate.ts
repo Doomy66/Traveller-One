@@ -1,8 +1,9 @@
 import * as B from "@babylonjs/core";
 import type { CombatState, LogLine } from "../shared/combat/engine";
-import { type Band, type CombatShip, type Location } from "../shared/combat/ships";
+import { type CombatShip, type Location } from "../shared/combat/ships";
+import { type Band } from "../shared/distance";
 import { buildBlasts } from "./blasts";
-import { ShipModels, lengthFor, modelFor, modelOfDesign, type Model, type ShipBody } from "./shipmodels";
+import { ShipModels, lengthFor, modelFor, modelOfDesign, type Model, type ShipBody } from "../ui/shipmodels";
 
 /**
  * Their ships in a fight, outside the windows (docs/design.md, Ship combat): every one of theirs still in it, each a
@@ -139,7 +140,7 @@ export function buildPirate(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       f.asked = asked;
       f.len = lengthFor(s.ship.tons);
       const foe = f;
-      void models.make(modelOfType(s.ship.type, fightSeed + k), f.len, `foeBody-${s.key}`).then((b) => {
+      void models.make(modelOfType(s.ship.design ?? s.ship.type, fightSeed + k), f.len, `foeBody-${s.key}`).then((b) => {
         if (foe.asked !== asked || foes.get(foe.key) !== foe) { b.dispose(); return; }
         foe.body?.dispose();
         foe.body = b;
