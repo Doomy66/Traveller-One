@@ -255,7 +255,7 @@ export interface CombatState {
   focus?: string;
   wing?: Pair[];
   target?: string;
-  fallen?: { key: string; ship: CombatShip; outcome: Outcome; kind?: ShipKind }[];
+  fallen?: { key: string; ship: CombatShip; outcome: Outcome; kind?: ShipKind; boardFight?: CombatState["boardFight"] }[];
   /**
    * The contact fought (`contact`) is a hijack mission's target (missionplay.ts): boarded there, not here, so what's
    * left aboard goes with her. (Saves from before kept her name: a string, true all the same.)
@@ -285,7 +285,7 @@ export interface CombatState {
   docked: boolean;
   boarding: Boarding | null;
   /**
-   * The boarding fight as it last stood (the user's, 13 December 2026: say who led it and how many fought on each side):
+   * The boarding fight with her as it last stood (the user's, 13 December 2026: say who led it and how many fought on each side):
    * whose boarding it was, who led ours (across, or holding our ship), and how many each side had.
    */
   boardFight?: { by: Side; lead: string; ours: number; theirs: number; /** Her crew in all, those who can't fight too. */ aboard?: number };
@@ -306,7 +306,7 @@ export interface CombatState {
   roundTimed?: boolean;
   /** A tractor beam (a repulsor bay, High Guard p34): the side holding the other, and with which mount. */
   tractor?: { by: Side; mount: string };
-  /** The round a side last used electronic warfare (antiradiation torpedoes home on it). */
+  /** The round a side last used electronic warfare (antiradiation torpedoes home on it): theirs, the ship that used it. */
   ew?: Partial<Record<Side, number>>;
   /** The round a jumpbreaker missile hit us: DM-8 to a jump this round or next (High Guard p37). */
   jumpbreaker?: number;
@@ -367,13 +367,13 @@ function captorKey(s: CombatState): string {
 const WHOSE = {
   focus: "key",
   ships: { hers: "ship" }, range: "hers", bank: "hers", moved: "hers", initiative: { hers: "initiative" }, rally: { hers: "rally" }, turns: { hers: "turn" },
-  locks: "hers", overload: { hers: "overload" }, fleeing: "hers", unchased: "hers", docked: "hers", boarding: "hers", repairs: "repairs",
-  dogfight: "hers", tractor: "hers", bearing: "hers", stale: "hers",
+  locks: "hers", overload: { hers: "overload" }, ew: { hers: "ew" }, fleeing: "hers", unchased: "hers", docked: "hers", boarding: "hers", repairs: "repairs",
+  dogfight: "hers", tractor: "hers", bearing: "hers", stale: "hers", boardFight: "hers", hush: "hers",
   foe: "kind", temper: "kind", lawful: "kind",
   heldClock: "fight", training: "fight", nameDM: "fight", marque: "fight", surprise: "fight", illegal: "fight", by: "fight", contact: "fight", law: "fight",
   cause: "fight", seed: "fight", rolls: "fight", round: "fight", step: "fight", order: "fight", wing: "fight", target: "fight", fallen: "fight",
   hijack: "fight", fired: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight",
-  boardFight: "fight", jumpFuel: "fight", canJump: "fight", minutes: "fight", roundTimed: "fight", ew: "fight", jumpbreaker: "fight", hush: "fight",
+  jumpFuel: "fight", canJump: "fight", minutes: "fight", roundTimed: "fight", jumpbreaker: "fight",
   scuttled: "fight", reviewDue: "fight", outcome: "fight",
 } as const satisfies { [K in keyof CombatState]-?: "fight" | "key" | "kind" | "repairs" | "hers" | { hers: string } };
 type Whose = typeof WHOSE;
@@ -382,7 +382,7 @@ type HerHalf = { [K in keyof Whose]: Whose[K] extends { hers: string } ? K : nev
 
 /** A ship of theirs not in focus, waiting in the wing: everything of hers (WHOSE), and her own kind. */
 export type Pair = { key: string; kind?: ShipKind; repairs: Record<string, number> } & Pick<CombatState, HerOwn>
-  & { [K in HerHalf as Whose[K]["hers"]]: CombatState[K]["pirate"] };
+  & { [K in Exclude<HerHalf, "ew"> as Whose[K]["hers"]]: CombatState[K]["pirate"] } & { ew?: number };
 
 /** Thrust to change band from each band (Core p165). */
 export const MOVE_COST: Readonly<Record<Band, number>> = { adjacent: 1, close: 1, short: 2, medium: 5, long: 10, veryLong: 25, distant: 50 };
@@ -444,7 +444,7 @@ function pairOf(s: CombatState): Pair {
     if (whose === "key") p.key = s.focus ?? "e0";
     else if (whose === "hers") { if (s[k] !== undefined) p[k] = s[k]; }
     else if (whose === "repairs") p.repairs = Object.fromEntries(Object.entries(s.repairs).filter(([r]) => isHers(r)));
-    else if (typeof whose === "object") p[whose.hers] = (s[k] as Record<Side, unknown>).pirate;
+    else if (typeof whose === "object") { const v = (s[k] as Record<Side, unknown> | undefined)?.pirate; if (v !== undefined) p[whose.hers] = v; }
   }
   p.kind = kindNow(s);
   return p as Pair;
@@ -459,7 +459,10 @@ function applyPair(s: CombatState, p: Pair): void {
     else if (whose === "hers") set(k, hers[k]);
     else if (whose === "kind") { if (kind) set(k, kind[k]); }
     else if (whose === "repairs") s.repairs = { ...Object.fromEntries(Object.entries(s.repairs).filter(([r]) => !isHers(r))), ...p.repairs };
-    else if (typeof whose === "object") (fight[k] as Record<Side, unknown>).pirate = hers[whose.hers];
+    else if (typeof whose === "object") {
+      const v = hers[whose.hers], half = fight[k] as Record<Side, unknown> | undefined;
+      if (v !== undefined) (half ?? (fight[k] = {} as Record<Side, unknown>) as Record<Side, unknown>).pirate = v; else if (half) delete (half as Partial<Record<Side, unknown>>).pirate;
+    }
   }
 }
 
@@ -483,7 +486,7 @@ export function focusOn(s: CombatState, key: string): void {
 function dropFocused(s: CombatState): boolean {
   if (!s.wing?.length || !s.outcome) return false;
   const gone = s.focus ?? "e0";
-  (s.fallen ??= []).push({ key: gone, ship: s.ships.pirate, outcome: s.outcome, kind: kindNow(s) });
+  (s.fallen ??= []).push({ key: gone, ship: s.ships.pirate, outcome: s.outcome, kind: kindNow(s), ...(s.boardFight ? { boardFight: s.boardFight } : {}) });
   // Missiles to and from her are lost with her (house rule: nobody is guiding them).
   s.salvos = s.salvos.filter((v) => (v.foe ?? gone) !== gone);
   const next = s.wing.shift()!;
@@ -2423,8 +2426,7 @@ function noteBoardFight(s: CombatState): NonNullable<CombatState["boardFight"]> 
 const hersOf = (f: NonNullable<CombatState["boardFight"]>) => (f.aboard && f.aboard > f.theirs ? `, the fighters among her ${f.aboard} crew` : "");
 
 /** The boarding fight in a few words for the ship's log (boardFight), or "" if there was none. */
-export function boardFightText(s: CombatState): string {
-  const f = s.boardFight;
+export function boardFightText(f: CombatState["boardFight"]): string {
   if (!f) return "";
   return f.by === "player" ? `Led by ${f.lead}, ${f.ours} of ours against ${f.theirs} of hers${hersOf(f)}.` : `Their boarders ${f.theirs} against our ${f.ours}, ${f.lead} leading our defence.`;
 }

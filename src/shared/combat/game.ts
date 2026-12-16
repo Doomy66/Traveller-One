@@ -514,7 +514,9 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     lines.push(r.line);
   }
   // A group: what became of each of theirs that left the fight before the end, logged before the end itself.
-  const fell = (c.fallen ?? []).map((f) => `The ${f.ship.type} ${f.ship.name} ${FELL[f.outcome] ?? "left the fight"}.`);
+  const fell = (c.fallen ?? []).map((f) => `The ${f.ship.type} ${f.ship.name} ${FELL[f.outcome] ?? "left the fight"}.${f.boardFight ? ` ${boardFightText(f.boardFight)}` : ""}`);
+  // One boarded, or boarding us, as another of them ended it.
+  for (const p of c.wing ?? []) if (p.boardFight) fell.push(`The ${p.ship.type} ${p.ship.name}, still there at the end. ${boardFightText(p.boardFight)}`);
   // Beaten ships: a wreck to strip, or, a pirate disabled and her crew surrendered, a prize (encounters.ts pirateSalvage).
   // A patrol or merchant disabled is no prize of ours; a wreck is ours to strip, with no claim to register for one we attacked.
   // Of a group's, there's time to work only one: a prize first, then the biggest.
@@ -569,7 +571,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     if (ship.target?.id === c.contact) { delete ship.target; delete ship.chase; }
   }
   if (o === "destroyed") ship.ended = { by: "fight", date: g.date, at: g.at, why: foe.id === "pirates" ? `destroyed by pirates (the ${them.type} ${them.name})` : `destroyed in a fight with the ${them.type} ${them.name}` };
-  const boardText = boardFightText(c);
+  const boardText = boardFightText(c.boardFight);
   // In a group fight the end is the last ship's doing: named, so it doesn't read as the one that cast off (playtest,
   // 14 December 2026: "had her boarders thrown back" then "fought their way aboard", two ships, neither named).
   const end = o ? outcomeText(c) : "The fight ended.";
