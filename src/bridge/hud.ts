@@ -21,7 +21,7 @@ import { describe, destination, manoeuvre, progress, speedKms, phaseOf, fastForw
 import { openWaitPicker, carryOnWaiting, dropWait, whenText as waitWhen } from "../shared/waituntil";
 import { BAND_NAME } from "../shared/combat/ships";
 import { sosHud } from "../shared/sos";
-import { dayOf } from "../shared/universe";
+import { dayOf } from "../shared/calendar";
 import { JUMP_STYLES } from "./jumpspace";
 import { readSettings, paceMs } from "../shared/settings";
 import { plainRolls } from "../shared/plainroll";

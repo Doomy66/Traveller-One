@@ -5,16 +5,17 @@
  */
 import { portOf, type Body } from "../shared/bodies";
 import type { CrewMember } from "../shared/crew";
-import { clockHours, now, type GameState } from "../shared/game";
+import { now, type GameState } from "../shared/game";
+import { clockHours } from "../shared/calendar";
 import { hoursText } from "../shared/rules";
 import { SHIP } from "../shared/ship";
 import { cargoTons } from "../shared/trade/market";
 import { moraleDM } from "../shared/payroll";
 import { pilotDMs } from "../shared/piloting";
 import { AU_KM } from "@planethex/gen/jump";
-import type { DM } from "../shared/skills";
+import { chainDM, type DM } from "../shared/skills";
 import {
-  beltScanOf, scanHolds, prospectsWord, siteLeft, siteHere, mineBlock, prospectsText, siteDM, siteEffect, chainText, chainDM, miningLabel,
+  beltScanOf, scanHolds, prospectsWord, siteLeft, siteHere, mineBlock, prospectsText, siteDM, siteEffect, chainText, miningLabel,
   scanDMs, mineDMs, drillHands, prospectDMs, fieldOf, fieldPlace, fieldScan, BELT_REACH_KM, BELT_SCAN_TARGET, FIELD_TARGET, DRONE_TARGET, DRILL_TARGET, CLOSE_TARGET, DRONE_PRICE, PACES,
   type Kit, type BeltScan, type Site, type FieldNow, type Pace,
 } from "../shared/prospect";

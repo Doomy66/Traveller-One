@@ -15,6 +15,7 @@ import type { StarSystem, SystemNames, Orbit, Moon } from "@planethex/gen/system
 import { AU_KM, jumpShadowKm } from "@planethex/gen/jump";
 import { positionAu, ordinalOf, worldName, beltName, worldIn, worldSettings, moonKey } from "@planethex/gen/system";
 import { planetDetail } from "@planethex/gen/detail";
+import { unitOf } from "./seeded";
 
 export type BodyKind = "world" | "giant" | "belt" | "moon" | "highport" | "naval" | "scout";
 
@@ -43,12 +44,6 @@ export interface Body {
   moon?: Moon;
 }
 
-/** A number from 0 to 1 from a string, the same every time. */
-export function unit(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return (h >>> 0) / 4294967296;
-}
 
 /** How far round a main-world belt from its port its first field lies, AU: 0.15 to 0.35, by the world's seed. */
 export const FIELD_AU = { min: 0.15, max: 0.35 };
@@ -60,8 +55,8 @@ export const FIELD_AU = { min: 0.15, max: 0.35 };
 export function startFieldArc(belt: Body): number {
   if (!belt.main) return 0;
   const seed = belt.seed ?? belt.key, r = Math.hypot(belt.x, belt.y) || 1;
-  const arc = FIELD_AU.min + unit(`${seed}:field`) * (FIELD_AU.max - FIELD_AU.min);
-  return (unit(`${seed}:field-side`) < 0.5 ? -1 : 1) * arc / r;
+  const arc = FIELD_AU.min + unitOf(`${seed}:field`) * (FIELD_AU.max - FIELD_AU.min);
+  return (unitOf(`${seed}:field-side`) < 0.5 ? -1 : 1) * arc / r;
 }
 
 /** A station round the main world: the highport, a naval base or a scout base. */
@@ -103,11 +98,11 @@ export function bodiesOf(system: StarSystem, names: SystemNames, highport = fals
     const c = giant.orbit.content;
     if (c.kind !== "giant") continue;
     c.moons.forEach((moon, k) => {
-      const spread = unit(`${moon.seed}:orbit`);
+      const spread = unitOf(`${moon.seed}:orbit`);
       const orbitKm = giant.diameterKm * (2 + 2.2 * k + 1.2 * spread);
       // Io is 421,700 km out from Jupiter, about three Jupiter-diameters, and goes round in 1.77 days.
       const periodDays = 1.77 * Math.pow(orbitKm / (giant.diameterKm * 3), 1.5);
-      const a = unit(`${moon.seed}:where`) * Math.PI * 2 + (system.atDay / periodDays) * Math.PI * 2;
+      const a = unitOf(`${moon.seed}:where`) * Math.PI * 2 + (system.atDay / periodDays) * Math.PI * 2;
       const d = planetDetail(moon.seed, moon.uwp, worldSettings(system, giant.orbit.index)).diameterKm ?? 0;
       const letter = String.fromCharCode(97 + k);
       extras.push({
@@ -125,7 +120,7 @@ export function bodiesOf(system: StarSystem, names: SystemNames, highport = fals
     const m = system.mainWorld;
     const detail = planetDetail(m.seed, m.uwp, worldSettings(system));
     const orbitKm = (main.diameterKm / 2) * 6.6;
-    const a = ((system.atDay * 24) / detail.rotationHours) * Math.PI * 2 + unit(`${m.seed}:highport`) * Math.PI * 2;
+    const a = ((system.atDay * 24) / detail.rotationHours) * Math.PI * 2 + unitOf(`${m.seed}:highport`) * Math.PI * 2;
     extras.push({
       key: "highport", kind: "highport", orbit: main.orbit, parent: main, orbitKm, main: false, name: `${main.name} Highport`,
       x: main.x + (Math.cos(a) * orbitKm) / AU_KM, y: main.y + (Math.sin(a) * orbitKm) / AU_KM,
@@ -139,7 +134,7 @@ export function bodiesOf(system: StarSystem, names: SystemNames, highport = fals
     for (const b of bases) {
       const orbitKm = main.diameterKm > 0 ? (main.diameterKm / 2) * STATION_RADII[b.kind] : STATION_KM[b.kind];
       const periodHours = Math.max(1, Math.abs(rotation)) * Math.pow(STATION_RADII[b.kind] / 6.6, 1.5);
-      const a = ((system.atDay * 24) / periodHours) * Math.PI * 2 + unit(`${m.seed}:${b.kind}`) * Math.PI * 2;
+      const a = ((system.atDay * 24) / periodHours) * Math.PI * 2 + unitOf(`${m.seed}:${b.kind}`) * Math.PI * 2;
       extras.push({
         key: b.kind, kind: b.kind, orbit: main.orbit, parent: main, orbitKm, main: false, name: `${main.name} ${b.title}`,
         x: main.x + (Math.cos(a) * orbitKm) / AU_KM, y: main.y + (Math.sin(a) * orbitKm) / AU_KM,

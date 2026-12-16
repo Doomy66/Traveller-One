@@ -2,6 +2,7 @@ import * as B from "@babylonjs/core";
 import { SKY_REACH, type Space } from "./space";
 import { tasksLeft, type GameState } from "../shared/game";
 import { giantColumn, GIANT_COLUMN_U } from "./world";
+import { mulberry32 } from "../shared/seeded";
 
 /**
  * The giant's colour `frac` of the way down its face: from the column kept when it was painted (world.ts giantColumn),
@@ -123,7 +124,7 @@ function paintDeck(scene: B.Scene, surface: B.DynamicTexture): B.DynamicTexture 
   const samples = 12;
   const cols = Array.from({ length: samples }, (_, i) => vivid(colourDown(surface, (i + 0.5) / samples)));
   const css = (k: B.Color3, a = 1) => `rgba(${Math.round(k.r * 255)},${Math.round(k.g * 255)},${Math.round(k.b * 255)},${a})`;
-  const r = mulberry(17);
+  const r = mulberry32(17);
   // Bands whose edges meander along the path (the texture's x, which runs with the ship): big slow
   // swings and smaller ripples, whole numbers of waves per tile so the deck has no seams. As the ship
   // flies, the edges drift from side to side and the bands widen and narrow.
@@ -184,16 +185,6 @@ function paintDeck(scene: B.Scene, surface: B.DynamicTexture): B.DynamicTexture 
   c.drawImage(tiled, W, H, W, H, 0, 0, W, H);
   t.update();
   return t;
-}
-
-function mulberry(seed: number): () => number {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
-    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 /** `pitch`: how far below level the middle of the bridge's window is, ahead (radians); the skim's horizon is put there. */

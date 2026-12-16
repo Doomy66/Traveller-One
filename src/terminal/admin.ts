@@ -6,7 +6,7 @@ import { shareCount, shipEquity, rosterOf, levelFor, postStatOf, statScore, post
 import { S } from "./session";
 import { memberKey, sharesLeft, SHARE_CR, holdingOf, worth, canLeave, crewPooledShares, stakeOf, pooledShares, crewPart, unitValue, rekeyMember, moveFunds } from "../shared/funds";
 import { esc, body, sidePanel, errText, moneyInput } from "./html";
-import { addDays, writeGame, logDate, type GameState } from "../shared/game";
+import { writeGame, logDate, type GameState } from "../shared/game";
 import { logLine } from "./logicons";
 import { LOG_KEEP, searchArchive, archivedLog, LOG_CAP } from "../shared/logarchive";
 import { hereOf } from "../shared/whereabouts";
@@ -30,11 +30,12 @@ import { helpHtml, helpContents } from "./help";
 import { show, content, showMessage } from "./shell";
 import { portraitOf } from "./portrait";
 import { saveCharacter, editInCharGen } from "./chargen";
-import { dayOf } from "../shared/universe";
+import { dayOf, addDays } from "../shared/calendar";
 import { processAgeing, poolFunds, crewPaid } from "../shared/tick";
 import { handSearchers, handsHere, askingRound, withoutFound, lookForHand, type HandAsk } from "../shared/hands";
 import { hullNodes } from "./shipview";
 import { currentPhys, physOf, unconscious } from "../shared/injury";
+import { sineSeed } from "../shared/seeded";
 
 /** Who goes asking round for someone to hire (Admin), each with the skill they ask for: empty, the crew's best. */
 const handPicked = new Map<string, string>();
@@ -481,7 +482,7 @@ export function office(): () => void {
     const m = i === null ? null : S.crew[i]!;
     side.innerHTML = `<h2>Admin</h2><p class="note">Looking for a ${esc(postName.toLowerCase())} at the port…</p>`;
     const { key, list, beltKey, belters } = await applicantsFor(post);
-    const here = hereOf(S.universe!, g), searchers = handSearchers(here, S.crew, moraleDM(g)), found = handsHere(g, here, dayOf);
+    const here = hereOf(S.universe!, g), searchers = handSearchers(here, S.crew, moraleDM(g)), found = handsHere(g, here);
     // Who goes asking, and for what (the user's picks, 10 December 2026): any of the crew, each for a skill of their own;
     // the crew's best, for the skill last asked for, unless chosen.
     const lastSkill = g.ship.handsAsking?.party[0]?.skill ?? g.ship.foundHands?.skill ?? HAND_SKILLS[0]!;
@@ -609,7 +610,7 @@ export function office(): () => void {
         for (const [who, skill] of handPicked) {
           const [, name, spec] = /^(.+?)(?: \((.+)\))?$/.exec(skill)!;
           const salt = [...who].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 9973;
-          const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + dayOf(g.date) * 17 + g.hour + skill.length * 131 + salt)) * 2 ** 31);
+          const seed = sineSeed(g.ship.crewSeed + dayOf(g.date) * 17 + g.hour + skill.length * 131 + salt);
           asks.push({ who, skill, pool: await rollLeaning(post, leanFor(name!, spec), seed, 2, hireDM(here.profile.population, here.profile.starport)) });
         }
         writeGame(lookForHand(S.game!, here, S.crew, asks));
@@ -644,7 +645,7 @@ export function office(): () => void {
     // The port by its hex as text: Number() of a galaxy hex ("Beyo 0705") was NaN, so every port, week and post
     // rolled the same four applicants (all human, as it happened).
     const portHash = [...g.at].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7);
-    const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + portHash * 31 + weekOf(g.date) * 7 + postHash * 13)) * 2 ** 31);
+    const seed = sineSeed(g.ship.crewSeed + portHash * 31 + weekOf(g.date) * 7 + postHash * 13);
     // More at bigger ports (applicantCount), and belters off the rocks where the system has a belt (beltersAt): their
     // own list, kept as the applicants are.
     const w = hereOf(S.universe!, g);

@@ -28,19 +28,21 @@
  * The 2022 books say nothing of laying a ship up, so all of this is house rule beside the book's berthing (p154).
  */
 import { booked, logged, loggedInOrder } from "./game";
-import { addDays, addTask, laidUp, loanParked, replaceLaidUp, type GameState, type ShipState } from "./game";
+import { addTask, laidUp, loanParked, replaceLaidUp, type GameState, type ShipState } from "./game";
 import type { Location } from "./travel";
-import { dayOf, parsecs, type Universe, type World } from "./universe";
+import { parsecs, type Universe, type World } from "./universe";
+import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
 import { SHIP, readShipChoice, shipOf } from "./ship";
 import { atMarket, berthRate } from "./trade/market";
 import { mortgageState, surchargeAt, MORTGAGE_DAYS, REPO_SALE } from "./mortgage";
 import { spendShares, addStakes, SHARE_CR } from "./funds";
 import { noTradeIn, type Listing, type Shipyard } from "./shipyard";
-import { FAULT_TEXT, LIFE_SUPPORT, OVERHAUL_HOURS, PERIOD_DAYS, maintenanceOf, type Fault } from "./upkeep";
+import { FAULT_TEXT, LIFE_SUPPORT, OVERHAUL_HOURS, maintenanceOf, type Fault } from "./upkeep";
 import { livingCrew } from "./looks";
 import { plotFuelledCourse } from "./route";
 import { portFuelOf } from "./refuel";
 import { starportOf } from "./starport";
+import { hashByChar } from "./seeded";
 
 /** Days a laid-up ship pays berthing for; after that she is in the yard's store. */
 export const BERTH_DAYS = 28;
@@ -326,9 +328,7 @@ export interface DeliveryTerms {
 
 /** A die for the days to hire the crew, the same all day for this ship and this port (the terms shown are those charged). */
 function hireDays(g: GameState, p: ParkedShip): number {
-  let h = 2166136261;
-  for (const ch of `${p.name}|${p.at}|${g.at}|${g.date}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return 1 + ((h >>> 0) % 6);
+  return 1 + (hashByChar(`${p.name}|${p.at}|${g.at}|${g.date}`) % 6);
 }
 
 /** What having a laid-up ship brought here would take: berthed at this class A starport (w). */

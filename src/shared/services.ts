@@ -5,9 +5,10 @@
 import { portEffects, type PortEffects } from "./ports";
 import type { GameState } from "./game";
 import type { Universe, World } from "./universe";
-import { atMarket, canTrade, periodOf, portAt } from "./trade/market";
+import { atMarket, canTrade, portAt } from "./trade/market";
 import { atCorsairBase } from "./corsair";
 import { hasShipyard, repairsAt } from "./upkeep";
+import { periodOf } from "./calendar";
 
 /** The services where the ship is. */
 export interface Services {

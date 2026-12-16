@@ -10,6 +10,7 @@
  * a ruled line. Everything else in the sky is random stars, not on the map.
  */
 import type { Universe, World } from "./universe";
+import { unitOf } from "./seeded";
 
 export interface NearStar {
   name: string;
@@ -28,16 +29,11 @@ const SPECTRAL: Record<string, [number, number, number]> = {
   G: [1, 0.94, 0.78], K: [1, 0.82, 0.6], M: [1, 0.69, 0.47],
 };
 
-function unit(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return (h >>> 0) / 4294967296;
-}
 
 /** A system's place in parsecs: the hex grid flattened to the plane, plus its small height off it. */
 function place(w: World): [number, number, number] {
   const { col, row } = w.hex;
-  return [(col - 1) * 0.866, (row - 1) + (col % 2 === 0 ? 0.5 : 0), (unit(`${w.at}:z`) - 0.5) * 1.2];
+  return [(col - 1) * 0.866, (row - 1) + (col % 2 === 0 ? 0.5 : 0), (unitOf(`${w.at}:z`) - 0.5) * 1.2];
 }
 
 /** The systems within `reach` parsecs, as they look from `here`. */

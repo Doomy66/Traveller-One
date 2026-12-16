@@ -42,6 +42,7 @@ import { parseRgb } from "@planethex/ui/colour";
 import type { Grid } from "@planethex/grid/grid";
 import type { IceCaps } from "@planethex/gen/ice";
 import type { SpotTerrain } from "../shared/landing";
+import { unitOf } from "../shared/seeded";
 export type { SpotTerrain };
 
 type V3 = [number, number, number];
@@ -101,12 +102,6 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 const norm = (a: V3): V3 => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-/** A number from 0 to 1 from a string, the same every time. */
-function unitOf(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return (h >>> 0) / 4294967296;
-}
 
 /** How far from the port a wild landing should be, as the cosine of the arc between them: 20 degrees. */
 const FAR_FROM_PORT = Math.cos((20 * Math.PI) / 180);

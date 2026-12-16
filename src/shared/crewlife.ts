@@ -4,7 +4,7 @@
  * in the save), or null when nothing has changed.
  */
 
-import { withHud, logDate, now, stopFastForward, addDays, booked, type GameState } from "./game";
+import { withHud, logDate, now, stopFastForward, booked, type GameState } from "./game";
 import { rolesText, type CrewMember } from "./crew";
 import { d6 } from "./rules";
 import { applyWounds, firstAid, healCrew, careFor, surgeonFor, placesFor, wound, markDead } from "./injury";
@@ -13,12 +13,14 @@ import { newlyDead } from "./fights";
 import { mortgageState, settleIfPaid } from "./mortgage";
 import { moraleDM, payState, crewLeaves } from "./payroll";
 import { LOG_CAP } from "./logarchive";
-import { dayOf, type Universe } from "./universe";
+import { type Universe } from "./universe";
+import { dayOf, addDays } from "./calendar";
 import { atStarport, navalHospital } from "./bases";
 import { hereOf } from "./whereabouts";
 import { SHIP } from "./ship";
 import { powerOn, PAX_LIFE, sosTerms, sendSos } from "./sos";
 import { termsDue, termPension, termsOf, AGEING_FROM, ANAGATHICS_CR, serveTerm, type TermPlan, type AnagathicsPay } from "./ageing";
+import { hashByChar, rng } from "./seeded";
 
 /** The game and the crew after something has happened to them. */
 export interface Both { g: GameState; crew: CrewMember[] }
@@ -53,10 +55,10 @@ export function healed(g: GameState, crew: CrewMember[], u: Universe): Both | nu
   const inPort = !g.ship.trip && atStarport(g.ship.loc);
   // Docked at a naval base with ex-Navy aboard, its advanced hospital: care as at a class A starport (bases.ts).
   const port = navalHospital(g, crew) ? "A" : inPort ? (hereOf(u, g).uwp[0] ?? "X") : null;
-  const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
+  const roll = (who: string, day: number) => (hashByChar(`${who}|${day}|heal`) % 6) + 1;
   // Aboard, a medical bay takes three patients a bay, the worst hurt first.
   const heal = (list: readonly CrewMember[], to: string, at: string | null) =>
-    healCrew(list, to, dayOf, careFor(at, SHIP.medicalBays, crew), roll, surgeonFor(at, SHIP.medicalBays, crew, moraleDM(g)), placesFor(at, SHIP.medicalBays));
+    healCrew(list, to, careFor(at, SHIP.medicalBays, crew), roll, surgeonFor(at, SHIP.medicalBays, crew, moraleDM(g)), placesFor(at, SHIP.medicalBays));
   // The days under way, up to the trip's or jump's end, at the ship's own care; the rest where she is now.
   const under = g.ship.cameIn && port ? heal(crew, g.ship.cameIn, null) : null;
   const here = heal(under?.crew ?? crew, g.date, port);
@@ -176,9 +178,7 @@ export function walkOff(g: GameState, crew: CrewMember[], u: Universe): Both | n
   const months = payState(g, crew.reduce((s, m) => s + m.salary, 0)).months;
   if (months < 2) return null;
   const roll2d = (who: CrewMember) => {
-    let h = 2166136261;
-    for (const c of `${who.name}|${who.upp}|${g.date}|${g.at}|walkoff`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-    const r = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+    const r = rng(who.name, who.upp, g.date, g.at, "walkoff");
     return Math.floor(r() * 6) + 1 + Math.floor(r() * 6) + 1;
   };
   const wanting = crew.filter((m) => !m.dead && crewLeaves(roll2d(m), months));

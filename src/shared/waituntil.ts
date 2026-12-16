@@ -6,11 +6,8 @@
  * At most 28 days ahead.
  */
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR } from "@planethex/traveller";
-import {
-  addDays, addTask, busyHours, clockUp, settled, fastForwardTo, fastForwarding, jumpProgress, jumpRemainingMs, now, setPaused, stopFastForward,
-  tasksLeft, withHud, logged, WAITING, type GameState,
-} from "./game";
-import { dayOf } from "./universe";
+import { addTask, busyHours, clockUp, settled, fastForwardTo, fastForwarding, jumpProgress, jumpRemainingMs, now, setPaused, stopFastForward, tasksLeft, withHud, logged, WAITING, type GameState } from "./game";
+import { dayOf, addDays, clockHours } from "./calendar";
 import { fastForwardTrip, progress } from "./travel";
 import { gameNow } from "./clock";
 import { paceMs } from "./settings";
@@ -19,9 +16,6 @@ import { paceMs } from "./settings";
 export const WAIT_MAX_DAYS = 28;
 /** How long the fast-forward takes, real milliseconds, as lying in wait's. */
 const waitMs = () => paceMs(4000);
-
-/** A state's own date and hour as game hours from the epoch (day x 24 + hour). */
-export const hourOf = (g: { date: string; hour: number }) => dayOf(g.date) * 24 + g.hour;
 
 /** "322-1118 14:30" for a game hour from the epoch, `g` giving a date to count from. */
 export function whenText(g: GameState, h: number): string {
@@ -48,7 +42,7 @@ export function waitBlock(g: GameState): string | null {
 
 /** What ends soonest of the trip, the jump and the ship's tasks: what it is, and the game hour (from the epoch) it ends. */
 export function firstEnd(g: GameState): { what: string; at: number; kind: "trip" | "jump" | "task"; end?: number } | null {
-  const n = hourOf(now(g)), out: { what: string; at: number; kind: "trip" | "jump" | "task"; end?: number }[] = [];
+  const n = clockHours(now(g)), out: { what: string; at: number; kind: "trip" | "jump" | "task"; end?: number }[] = [];
   const t = g.ship.trip, j = g.ship.jump, b = g.ship.busy;
   if (t) out.push({ what: "the trip ends", at: n + t.hours * (1 - progress(t)), kind: "trip" });
   if (j) out.push({ what: "the ship comes out of Jump Space", at: n + j.hours * (1 - jumpProgress(j)), kind: "jump" });
@@ -63,7 +57,7 @@ export function firstEnd(g: GameState): { what: string; at: number; kind: "trip"
 export function startWait(g0: GameState, until0: number): GameState | null {
   const g = clockUp(setPaused(g0, false));
   if (waitBlock(g)) return null;
-  const n = hourOf(now(g));
+  const n = clockHours(now(g));
   if (until0 <= n + 1 / 120) return null;
   const until = Math.min(until0, n + WAIT_MAX_DAYS * 24), span = until - n;
   const first = firstEnd(g);
@@ -120,7 +114,7 @@ export function waitTick(g: GameState): GameState | null {
   const w = g.ship.wait;
   if (!w || g.ship.pausedAt !== undefined) return null;
   const fight = !!g.ship.combat && !g.ship.combat.outcome;
-  const n = hourOf(now(g));
+  const n = clockHours(now(g));
   if (w.on && !fight && n >= w.until - 1e-6) return arrive(g, w.until);
   const ff = fastForwarding(g);
   if (w.on && (fight || (!ff.trip && !ff.jump && !ff.busy))) return { ...g, ship: { ...g.ship, wait: { ...w, on: false } } };
@@ -136,7 +130,7 @@ function arrive(g: GameState, until: number): GameState {
   let s = stopFastForward(g, true, until);
   const j = s.ship.jump;
   if (j && j.hours > 0) {
-    const natural = j.hours * 3_600_000, p = Math.min(jumpProgress(j), Math.max(0, (until - hourOf(s)) / j.hours));
+    const natural = j.hours * 3_600_000, p = Math.min(jumpProgress(j), Math.max(0, (until - clockHours(s)) / j.hours));
     s = { ...s, ship: { ...s.ship, jump: { ...j, realMs: natural, realStart: gameNow() - p * natural } } };
   }
   // The waiting task done, and anything else ended with it: settled now, not left showing "0:00:00 to go" while paused.
@@ -185,7 +179,7 @@ export function openWaitPicker(doc: Document, get: () => GameState | null, apply
   const g0 = get();
   if (!g0) return;
   // The time picked, in whole minutes from the epoch: an hour from now to start with.
-  const nowMins = () => { const g = get(); return g ? Math.floor(hourOf(now(g)) * 60) : 0; };
+  const nowMins = () => { const g = get(); return g ? Math.floor(clockHours(now(g)) * 60) : 0; };
   let pick = nowMins() + 60;
   const back = doc.createElement("div");
   back.className = "wp-back";

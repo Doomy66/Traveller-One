@@ -15,11 +15,11 @@ import { pbgOf, type Route, type SubsectorWorld } from "@planethex/gen/subsector
 import { starsFor, starsLabel } from "@planethex/gen/star";
 import { hexDistance, parseSectorHex, subsectorLetter } from "@planethex/location";
 import type { BorderPath, ChartedMap } from "@planethex/charted-map";
-import { dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
 import { fetchCatalogue, fetchMetadata, fetchSectorTable, MILIEU, TRAVELLER_MAP, type CataloguedSector } from "@planethex/io/travellermap";
 import { importSector } from "@planethex/io/charted";
 import { flavourFor, worldNameFor, ZHODANI } from "@planethex/gen/settle";
 import { chooseSector } from "./firstrun";
+import { dayOf } from "./calendar";
 
 export type World = SubsectorWorld;
 
@@ -361,11 +361,6 @@ export function remarksOf(u: Universe, w: World): string[] {
 export function unpublishedOf(u: Universe, w: World): { name: boolean; profile: boolean } {
   const note = docFor(u, w)?.overrides.find((o) => o.at === localAt(u, w))?.note ?? "";
   return { name: u.namedHere.has(w.at), profile: /is not a readable UWP/.test(note) };
-}
-
-/** Days since the PlanetHex epoch for an imperial date string. */
-export function dayOf(date: string): number {
-  return dayFromEpoch(dateOrEpoch(date));
 }
 
 // ---- The whole galaxy ------------------------------------------------------------

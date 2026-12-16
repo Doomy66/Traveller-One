@@ -1,6 +1,7 @@
 import * as B from "@babylonjs/core";
-import { rockMesh, mulberry32 } from "./belt";
+import { rockMesh } from "./belt";
 import { flareTexture } from "./blasts";
+import { mulberry32 } from "../shared/seeded";
 
 /**
  * Mining at a belt site, seen from the bridge (the user's request, 7 December 2026): the site's rock ahead and a

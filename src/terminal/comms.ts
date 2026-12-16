@@ -2,12 +2,13 @@
  * Comms: the market, freight and passengers, contacts and missions, and the shipyard's ships.
  */
 import { shipyardAt, tradeIn, noTradeIn, secondLoan, holdWontFit, QUIRKS, newListing, designText, paymentFor, cannotBuild, fileListing, buyShip, type Listing } from "../shared/shipyard";
-import { inspectionBlock, laidUp, addDays, loanParked, writeGame, type GameState } from "../shared/game";
-import { dayOf, type World } from "../shared/universe";
+import { inspectionBlock, laidUp, loanParked, writeGame, type GameState } from "../shared/game";
+import { type World } from "../shared/universe";
+import { dayOf, addDays, periodOf, PERIOD_DAYS } from "../shared/calendar";
 import { fixerBriber, briber, blackProspectAt, compartmentsOf, isContraband, blackProspects, contrabandAboard, blackSaleValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, DOCTORING, ARRANGING, doctorable, arrangedAt, policeCost, bribeLawDM, stow, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
 import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
-import { periodOf, atMarket, canTrade, portAt, dealerAt, crewBroker, localBroker, cargoTons, crewDealerAt, glutDM, laneDM, goodGuide, LANES, prospectAt, marketOf, tipDM, purchasePct, expectedSpoil, prospects, PERISHABLE, resaleBlock, saleValue, sellAllValue, spoiledPct, inSpace, dumpCost, TIP_DM, routesFrom, FREIGHT_DAYS, boardingBlock, dump, buy, sell, sellAll, board, loadFreight, setLocalBroker, type Prospect, type Route } from "../shared/trade/market";
+import { atMarket, canTrade, portAt, dealerAt, crewBroker, localBroker, cargoTons, crewDealerAt, glutDM, laneDM, goodGuide, LANES, prospectAt, marketOf, tipDM, purchasePct, expectedSpoil, prospects, PERISHABLE, resaleBlock, saleValue, sellAllValue, spoiledPct, inSpace, dumpCost, TIP_DM, routesFrom, FREIGHT_DAYS, boardingBlock, dump, buy, sell, sellAll, board, loadFreight, setLocalBroker, type Prospect, type Route } from "../shared/trade/market";
 import { atCorsairBase, baseRumourDisproved } from "../shared/corsair";
 import { dockedBase, basesAt, baseWorkDM, stationHere } from "../shared/bases";
 import { SHIP, shipOf, writeShipChoice } from "../shared/ship";
@@ -961,6 +962,3 @@ Report it anyway?`)) return;
 
 /** Who the captain sends to look for the black market (Comms), by name: empty, the crew's best. */
 const bmPicked = new Set<string>();
-
-/** Days in a trading period: markets and freight change every four weeks. */
-const PERIOD_DAYS = 28;

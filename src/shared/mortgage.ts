@@ -32,13 +32,14 @@
  */
 import { booked, logged } from "./game";
 import { atStarport } from "./bases";
-import { addDays, now, loanParked, replaceLaidUp, type GameState } from "./game";
+import { now, loanParked, replaceLaidUp, type GameState } from "./game";
 import { SHIP } from "./ship";
 import { pooledShares, spendShares, addStakes, stakesAdded, SHARE_CR } from "./funds";
 import { readSettings } from "./settings";
-import { dayOf, type World } from "./universe";
+import { type World } from "./universe";
+import { dayOf, addDays, PERIOD_DAYS, periodsDue } from "./calendar";
 
-export const MORTGAGE_DAYS = 28;
+export const MORTGAGE_DAYS = PERIOD_DAYS;
 /** Payments over the term, and what each is of the amount lent. */
 export const MORTGAGE_PAYMENTS = 480;
 export const PAYMENT_SHARE = 1 / 240;
@@ -116,7 +117,7 @@ export function mortgageState(g0: GameState): MortgageState {
   const payment = left > 0 ? Math.min(left, Math.round(lent * PAYMENT_SHARE * refi.factor)) : 0;
   const due = g.ship.mortgageDue;
   const days = dayOf(due) - dayOf(g.date);
-  const months = left > 0 && days <= 0 ? Math.floor(-days / MORTGAGE_DAYS) + 1 : 0;
+  const months = left > 0 ? periodsDue(due, g.date) : 0;
   const arrears = Math.min(left, months * payment);
   // Late only once its day has passed: a payment due today carries no fee.
   const late = days < 0 ? Math.min(months, Math.ceil(-days / MORTGAGE_DAYS)) : 0;

@@ -21,13 +21,13 @@ import { GOODS } from "../trade/tables";
 import { KIND, kindAt, type ContactKind, type Role } from "../kinds";
 import { FOES, type FoeId } from "./foes";
 import { crewedShip, foeShipName, pirateShip, shipOfDesign, type CombatShip, type Hand } from "./ships";
-import { randomFrom, seedOfId } from "./random";
-import { helpers, pirateActions, pointDefence, type CombatState, type PirateMind } from "./engine";
+import {
+  pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, check, say, lockOn, fixIt, jamIt, warheadIn, cantFire,
+  type CombatState, type PirateMind,
+} from "./engine";
 import { PIRATES } from "./pirates";
 import { LOCATIONS, type Location } from "./ships";
-
-const { thrustNow, canFire, inRange, bandIndex, sensorReach, check, say } = helpers;
-const { lockOn, fixIt, jamIt } = pirateActions;
+import { mulberry32, hashByChar } from "../seeded";
 
 export type { Role } from "../kinds";
 
@@ -63,7 +63,6 @@ export function kindStats(kind: ContactKind): { tons: number; hold: number; fuel
     return { tons: s.tons, hold: Math.floor(s.cargoCapacity), fuel: Math.floor(s.fuelCapacity), value: Math.round(s.cost * 1_000_000) };
   } catch { return { tons: 200, hold: 60, fuel: 40, value: 40_000_000 }; }
 }
-
 
 /** A hold two-fifths to full of one to three goods, from `goods`: a merchant's cargo, or a pirate's plunder. */
 function holdOf(hold: number, goods: readonly (typeof GOODS)[number][], r: () => number): NonNullable<CombatShip["cargo"]> {
@@ -102,7 +101,7 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
   if (role === "pirate") {
     // Now and then a ship running dark is the FOO3, a stealth ship (the user's, 12 December 2026). Her own dice, from
     // her id, so every other dark ship proves to be the pirate she always was.
-    const foo = c.id && randomFrom(seedOfId(`${c.id}|rare`))() < 0.08 ? DESIGNS.find((d) => d.name === "FOO3") : undefined;
+    const foo = c.id && mulberry32(hashByChar(`${c.id}|rare`))() < 0.08 ? DESIGNS.find((d) => d.name === "FOO3") : undefined;
     const ship = foo ? crewedShip(foo.text, foeShipName(FOES.pirates, r), FOES.pirates, r, false) : pirateShip(r, FOES.pirates);
     pirateHold(ship, c.mission, r);
     return { ship, foe: "pirates", lawful: false };
@@ -174,8 +173,8 @@ export const MERCHANT: PirateMind = {
       if (m.fixed && s.dogfight?.on && !s.dogfight.winner) continue;
       for (const [k, g] of m.groups.entries()) {
         if (g.sand) continue;
-        if (g.missile) { if (m.missiles > 0 && !helpers.warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true }; continue; }
-        if (inRange(g, s.range) && !helpers.cantFire(s, "pirate", m, g) && !g.bombard) return { mount: m.id, group: k, called: null };
+        if (g.missile) { if (m.missiles > 0 && !warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true }; continue; }
+        if (inRange(g, s.range) && !cantFire(s, "pirate", m, g) && !g.bombard) return { mount: m.id, group: k, called: null };
       }
     }
     return null;
@@ -258,7 +257,7 @@ const ENEMY: PirateMind = {
   answer: (s) => {
     const m = mindNow(s);
     if (m.answer) return m.answer(s);
-    helpers.say(s, "pirate", FOES[s.foe ?? "pirates"].refuse ?? "They refuse.", undefined, "move");
+    say(s, "pirate", FOES[s.foe ?? "pirates"].refuse ?? "They refuse.", undefined, "move");
     return false;
   },
 };

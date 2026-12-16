@@ -10,12 +10,12 @@
  */
 import { booked } from "./game";
 import { LOG_CAP } from "./logarchive";
-import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
-import { addDays, now, writeGame, type GameState } from "./game";
+import { now, writeGame, type GameState } from "./game";
+import { addDays, PERIOD_DAYS, dayOf, periodsDue } from "./calendar";
 import { readSettings } from "./settings";
 
 /** Days between pay days. */
-export const PAY_DAYS = 28;
+export const PAY_DAYS = PERIOD_DAYS;
 
 /** Where the crew are kept (crew.ts writes it). */
 export const CREW_KEY = "traveller1.crew.v3";
@@ -38,11 +38,6 @@ export function readPayroll(seed: number): number {
 }
 /** The last crew record readPayroll parsed, and its payroll. */
 let payrollKept: { raw: string; seed: number; total: number } | null = null;
-
-function dayNumber(date: string): number {
-  const d = parseImperialDate(date);
-  return d ? dayFromEpoch(d) : 0;
-}
 
 export interface PayState {
   /** How many pay days have passed unpaid. */
@@ -71,8 +66,7 @@ function tallied(g: GameState, months: number): { months: number; cr: number } {
 export function payState(g0: GameState, payroll: number): PayState {
   const g = now(g0);
   const due = g.ship.payDue;
-  const days = dayNumber(due) - dayNumber(g.date);
-  const months = days > 0 ? 0 : Math.floor(-days / PAY_DAYS) + 1;
+  const days = dayOf(due) - dayOf(g.date), months = periodsDue(due, g.date);
   // Pay days not yet counted are billed at today's payroll.
   const t = tallied(g, months);
   const owed = t.cr + (months - t.months) * payroll;
@@ -112,10 +106,10 @@ export function putByPay(payDays: readonly string[]): number {
     const raw = localStorage.getItem(CREW_KEY);
     if (!raw || !payDays.length) return 0;
     const held = JSON.parse(raw) as { seed: number; crew: { salary: number; joined?: string; putBy?: string; benefits?: { cash?: number } }[] };
-    const days = payDays.map((date) => ({ date, day: dayNumber(date) }));
+    const days = payDays.map((date) => ({ date, day: dayOf(date) }));
     let total = 0;
     for (const m of held.crew) {
-      const from = m.joined ? dayNumber(m.joined) : -Infinity, after = m.putBy ? dayNumber(m.putBy) : -Infinity;
+      const from = m.joined ? dayOf(m.joined) : -Infinity, after = m.putBy ? dayOf(m.putBy) : -Infinity;
       const counted = days.filter((d) => d.day >= from && d.day > after);
       const cr = putByOf(m.salary) * counted.length;
       if (cr <= 0) continue;
@@ -133,8 +127,8 @@ export function putByPay(payDays: readonly string[]): number {
 /** The pay days paid before `payDue` (the next unpaid one), each four weeks back from it, the latest first, back to `since`. */
 export function paidPayDays(payDue: string, since: string): string[] {
   const out: string[] = [];
-  const first = dayNumber(since);
-  for (let d = addDays(payDue, -PAY_DAYS); dayNumber(d) >= first && out.length < 10_000; d = addDays(d, -PAY_DAYS)) out.push(d);
+  const first = dayOf(since);
+  for (let d = addDays(payDue, -PAY_DAYS); dayOf(d) >= first && out.length < 10_000; d = addDays(d, -PAY_DAYS)) out.push(d);
   return out;
 }
 

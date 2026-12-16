@@ -36,14 +36,14 @@
  * 28 days before): it holds 1D x 50 tons. The first day's mining shows whether it has radioactive traces; its tonnage,
  * unless seen by the suite, shows when it runs dry.
  */
-import { booked, addTask, logDate, clockHours, now, fastForwarding, fastForwardTo } from "./game";
+import { booked, addTask, logDate, now, fastForwarding, fastForwardTo } from "./game";
 import { LOG_CAP } from "./logarchive";
 import type { CrewMember } from "./crew";
 import { hullLost, type Fault } from "./upkeep";
 import type { GameState, ShipState, Lot, Task } from "./game";
-import { addDays } from "./game";
+import { addDays, clockHours } from "./calendar";
 
-import { bestHand, byHand, handOf, nobody, handDMs, type DM, type Hand, type Way } from "./skills";
+import { bestHand, byHand, handOf, nobody, handDMs, type DM, type Hand, type Way, chainDM } from "./skills";
 import { portOf, startFieldArc, type Body, bodyByKey } from "./bodies";
 import { roundRing, type Location } from "./travel";
 import { unconscious } from "./injury";
@@ -150,13 +150,8 @@ export interface Kit {
   drills: { mount: string; count: number; faulty: boolean; gunner?: string }[];
 }
 
-/** The Task Chain table (Core p63): the DM one check's Effect gives the next. */
 /** The most a task chain gives (Core p63): DM+3, for Effect 6 or more. */
 export const CHAIN_MAX = 3;
-
-export function chainDM(effect: number): number {
-  return effect <= -6 ? -3 : effect <= -2 ? -2 : effect === -1 ? -1 : effect === 0 ? 1 : effect <= 5 ? 2 : 3;
-}
 
 /** The DM as a word for the site's prospects. */
 export function prospectsWord(dm: number): string {

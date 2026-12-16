@@ -6,6 +6,7 @@
  */
 import * as B from "@babylonjs/core";
 import type { NearStar } from "../shared/sky";
+import { mulberry32, hashOf } from "../shared/seeded";
 
 /** The most nearby systems drawn: the brightest, if there are more. */
 const MOST_STARS = 64;
@@ -108,21 +109,6 @@ void main() {
   gl_FragColor = vec4(max(col, 0.0), 1.0);
 }`;
 
-function mulberry32(seed: number): () => number {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-function hashSeed(text: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  return h >>> 0;
-}
-
 /** The colours a nebula glows in: hydrogen's red and rose, oxygen's teal, starlight's blue thrown back, and a dusty gold. */
 const GLOWS: [number, number, number][] = [[1, 0.22, 0.3], [0.95, 0.35, 0.6], [0.18, 0.8, 0.72], [0.3, 0.45, 1], [0.95, 0.7, 0.35], [0.55, 0.3, 0.95]];
 
@@ -135,7 +121,7 @@ export function bakedSky(scene: B.Scene, width: number, height: number): { textu
   texture.setVector2("size", new B.Vector2(width, height));
   const bandY = (x: number) => 0.5 + Math.sin(x * Math.PI * 2) * 0.12;
   const paint = (seed: string, near: NearStar[]) => {
-    const rnd = mulberry32(hashSeed(`${seed}:nebulae`));
+    const rnd = mulberry32(hashOf(`${seed}:nebulae`));
     texture.setFloat("seed", rnd());
     // Two or three nebulae, most of them along the band, where the gas is.
     const nebulae: number[] = [], count = 2 + (rnd() < 0.5 ? 1 : 0);

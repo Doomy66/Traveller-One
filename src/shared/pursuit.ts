@@ -19,11 +19,11 @@ import type { PendingEvent } from "./encounters";
 import { AU_KM } from "@planethex/gen/jump";
 import type { CrewMember } from "./crew";
 import { identified, isGone, contactsIn, contactPosition, kmBetween } from "./traffic";
-import { dayOf } from "./universe";
 import type { StarSystem } from "@planethex/gen/system";
 import type { Body } from "./bodies";
 import type { Patron } from "./patrons";
 import { travelLabel } from "@planethex/gen/travel";
+import { times31 } from "./seeded";
 
 /** A part of the intercept, as a trip: from `t0` hours into it, `hours` long. */
 function interceptPart(path: Path, t0: number, hours: number): Trip {
@@ -93,9 +93,7 @@ export function placeFinds(g0: GameState, u: Universe): GameState | null {
   const derelicts = (g.ship.derelicts ?? []).map((d) => {
     if (d.place || d.at !== g.at) return d;
     // A few thousand km off, at a bearing of her own: Medium range, to be closed on.
-    let h = 0;
-    for (const ch of d.id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
-    const ang = ((h % 360) * Math.PI) / 180, off = d.near ?? 3_000 + (h % 2_000);
+    const h = times31(d.id), ang = ((h % 360) * Math.PI) / 180, off = d.near ?? 3_000 + (h % 2_000);
     const { aim: _a, ...rest } = d;
     return { ...rest, place: { frame: near.key, p: [(at.x - near.x) * AU_KM + Math.cos(ang) * off, (at.y - near.y) * AU_KM + Math.sin(ang) * off] as [number, number] } };
   });
@@ -178,7 +176,7 @@ function undockedFrom(g: GameState, crew: readonly CrewMember[], u: Universe, tg
   dockedLook = slot;
   const { system, bodies } = nowSystem(g, u);
   const { target: _t, ...free } = g.ship;
-  const c = contactsIn(u, hereOf(u, g), bodies, { ...now(g), ship: free }, dayOf).find((x) => x.id === tg.id);
+  const c = contactsIn(u, hereOf(u, g), bodies, { ...now(g), ship: free }).find((x) => x.id === tg.id);
   if (!c || (!("from" in c.place) && c.place.mode === "docked")) return null;
   const moved = undockedTarget(g, tg, c, trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h)));
   const known = identified({ id: tg.id, transponder: tg.transponder } as Contact, g, crew);
@@ -238,7 +236,7 @@ export function closeIn(g: GameState, u: Universe, answered = false): GameState 
 export function herKm(g: GameState, u: Universe, p: Patron): number | undefined {
   if (g.ship.jump || p.mission.rescue?.at !== g.at) return undefined;
   const { system, bodies, hr } = nowSystem(g, u);
-  const c = contactsIn(u, hereOf(u, g), bodies, now(g), dayOf).find((x) => x.id === `m|${p.id}|w`);
+  const c = contactsIn(u, hereOf(u, g), bodies, now(g)).find((x) => x.id === `m|${p.id}|w`);
   if (!c) return undefined;
   const t = g.ship.trip, us = t ? tripPosition(t, progress(t), system, bodies) : shipPlace(g.ship.loc, system, bodies);
   return kmBetween(us, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
@@ -261,7 +259,7 @@ export function interceptHer(g: GameState, u: Universe, pid: string): GameState 
 export function interceptFind(g: GameState, u: Universe, id: string): GameState | string {
   if (g.ship.combat) return "In a fight";
   const { system, bodies, hr } = nowSystem(g, u);
-  const c = contactsIn(u, hereOf(u, g), bodies, now(g), dayOf).find((x) => x.derelict === id);
+  const c = contactsIn(u, hereOf(u, g), bodies, now(g)).find((x) => x.derelict === id);
   if (!c) return "She is no longer on the sensors";
   const blocked = chaseBlocked(g);
   if (blocked) return blocked;

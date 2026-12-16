@@ -29,10 +29,11 @@
  *   never a trap; one let down (late, or the cargo lost) closes that power's naval bases to the ship for 84 days.
  */
 import { booked, loggedInOrder } from "./game";
-import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "./universe";
-import { addDays, type GameState, type Lot } from "./game";
+import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
+import { dayOf, addDays, periodOf, periodEnd, clockHours } from "./calendar";
+import { type GameState, type Lot } from "./game";
 import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
-import { dice, dmFor, codesOf, canTrade, cargoTons, periodOf, lateTenths, TIP_DM, tipDM } from "./trade/market";
+import { dice, dmFor, codesOf, canTrade, cargoTons, lateTenths, TIP_DM, tipDM } from "./trade/market";
 import { portEvent, type PortEvent } from "./ports";
 export { TIP_DM, tipDM };
 import { hasHiddenBase } from "./corsair";
@@ -44,7 +45,8 @@ import { fuelPlanFor, jobDays, jumpsFrom } from "./route";
 import { bestHand, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
 import type { Regular } from "./missionplay";
-import { newMission, navalMission, corsairMission, officialOf, targetAt, hourNow, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
+import { newMission, navalMission, corsairMission, officialOf, targetAt, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
+import { times31 } from "./seeded";
 
 export const CONTACT_DAYS = 28;
 /** The chance of overhearing a rumour unasked, arriving at a starport. */
@@ -254,7 +256,7 @@ function portRumour(u: Universe, here: World, d: Dice, date: string): Rumour | n
     .map((w) => ({ w, e: portEvent(w, period) })).filter((x): x is { w: World; e: PortEvent } => !!x.e);
   if (!near.length) return null;
   const { w, e } = pick(d, near);
-  const until = addDays(date, (period + 1) * 28 - 1 - dayOf(date));
+  const until = periodEnd(date, period);
   return { id: `${here.at}|${date}|p${w.at}|${period}`, heard: date, where: here.name, kind: "port", about: w.at, until,
     text: `${e.name} at ${w.name}'s starport: ${e.text}.` };
 }
@@ -265,7 +267,7 @@ export function rumourAt(u: Universe, g: GameState, here: World, seed: string): 
   // Word of a target ship missed (missions.ts, house rule): where she is now, very likely true (2D 3+), half the time.
   const hunted = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && p.mission.target && !p.mission.target.taken && !p.mission.target.destroyed);
   if (hunted.length && d.d6() <= 3) {
-    const p = pick(d, hunted), t = p.mission.target!, h = hourNow(g), at = targetAt(t, h);
+    const p = pick(d, hunted), t = p.mission.target!, h = clockHours(g), at = targetAt(t, h);
     if (at) {
       const untrue = d.roll(2) < 3, stop = untrue ? t.route[Math.floor(d.random() * t.route.length)]! : t.route[at.stop]!;
       const s = t.route.indexOf(stop), next = t.route[s + 1];
@@ -834,8 +836,7 @@ export function springTrap(g: GameState): { g: GameState; cause: string; seed: n
   const passengers = (g.ship.passengers ?? []).filter((x) => x.mission !== p.id);
   const patrons = (g.ship.patrons ?? []).map((x) => (x.id === p.id ? { ...x, done: "betrayed" as const } : x));
   const line = `The job for ${p.who} was a trap: an armed ship was waiting for us at ${p.mission.toName}${p.mission.tons ? ", and the cargo is worthless ballast" : ""}.`;
-  let seed = 0;
-  for (const c of p.id) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
+  const seed = times31(p.id);
   // Whoever set us up is no regular of ours (playtest: a setup patron stayed one).
   const regulars = dropRegular(g.ship.regulars, p);
   return { g: { ...g, ship: { ...g.ship, hold, passengers, patrons, regulars, log: loggedInOrder(g, line) } }, cause: `An ambush: ${p.who}'s job was a trap`, seed: seed % 100_000 };

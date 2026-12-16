@@ -23,14 +23,15 @@ import { hushCrew, combatAct, hushHand, combatActions } from "../shared/combat/g
 import { scuttleHer, scuttleWanted, nobodyAboard, jobOfContact, rivalOf, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
 import { standDown, bystanders, attackBlocked, outgunAt } from "../shared/fights";
 import { hereOf, ourState } from "../shared/whereabouts";
-import { systemOfWorld, savedWorldOf, dayOf } from "../shared/universe";
+import { systemOfWorld, savedWorldOf } from "../shared/universe";
+import { clockHours } from "../shared/calendar";
 import { bodiesFor } from "../shared/bases";
 import { planetHere, planetHtml, planetShown, probeSpot, drawPlanetMap, notesOf, showScans, showFoundBases, placesOf, baseOf, planetSideHtml, bodiesHtml, type ScanView, type LandingView } from "./planetview";
 import { trafficHtml, wireMissionShip, wireDerelict, wireChase, hailContact, warnRival, attackContact, byRange, missionShipHtml, derelictHtml, chaseHtml, hailHtml, contactColour, missionContact } from "./contacts";
 import { trainingHtml, wireTraining } from "./training";
 import { hiddenBaseBody } from "../shared/corsair";
 import { cannotLandOn } from "../shared/course";
-import { trafficHour, contactsIn, contactPosition, identified, sensorOperator, trafficOf, rangeBand, type Contact } from "../shared/traffic";
+import { contactsIn, contactPosition, identified, sensorOperator, trafficOf, rangeBand, type Contact } from "../shared/traffic";
 import { tripPosition, progress, shipPlace, positionOf, ORBIT_KM } from "../shared/travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { lastScan, scanBody, scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
@@ -386,12 +387,12 @@ export function gunnery(): () => void {
   let key = "", contacts: Contact[] = [], sys: { system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
   const refresh = () => {
     const g = now(S.game!);
-    const k = `${g.at}|${Math.floor(trafficHour(g, dayOf) / 6)}`;
+    const k = `${g.at}|${Math.floor(clockHours(g) / 6)}`;
     if (k === key && sys) return;
     key = k;
     const { system, names } = systemOfWorld(u, here, g.date, g.hour);
     sys = { system, bodies: bodiesFor(system, names, here) };
-    contacts = contactsIn(u, here, sys.bodies, g, dayOf);
+    contacts = contactsIn(u, here, sys.bodies, g);
   };
   /** Each contact from the ship: km east and north, and the rest. */
   const relative = () => {
@@ -399,7 +400,7 @@ export function gunnery(): () => void {
     const g = S.game!, { system, bodies } = sys!;
     const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : shipPlace(g.ship.loc, system, bodies);
     return contacts.map((c) => {
-      const p = contactPosition(c, (l) => positionOf(l, system, bodies), trafficHour(now(g), dayOf));
+      const p = contactPosition(c, (l) => positionOf(l, system, bodies), clockHours(now(g)));
       const dx = (p.x - at.x) * AU_KM, dy = -(p.y - at.y) * AU_KM;
       return { c, dx, dy, km: Math.hypot(dx, dy), known: identified(c, g, S.crew) };
     });

@@ -4,17 +4,17 @@
  * (world.worker.ts) can paint it off the main thread; world.ts paints it here only if there is no worker.
  * House rule on looks: the books give a giant no more than its size.
  */
-import { unit } from "../shared/bodies";
+import { unitOf } from "../shared/seeded";
 
 /** Where the giant's two widest sets of bands start, as the plate and the bridge's shader (planetshade.ts) both need them. */
 export function giantPhases(name: string): [number, number] {
-  return [unit(`${name}:a`) * 6, unit(`${name}:b`) * 6];
+  return [unitOf(`${name}:a`) * 6, unitOf(`${name}:b`) * 6];
 }
 
 /** Whether a giant has rings to be seen, and how far out they reach, in the giant's own radii; null for none (two in five have them). */
 export function giantRing(name: string): { inner: number; outer: number; icy: boolean } | null {
-  if (unit(`${name}:ring`) >= 0.4) return null;
-  return { inner: 1.28 + unit(`${name}:ringIn`) * 0.25, outer: 1.85 + unit(`${name}:ringOut`) * 0.5, icy: unit(`${name}:ringIce`) < 0.5 };
+  if (unitOf(`${name}:ring`) >= 0.4) return null;
+  return { inner: 1.28 + unitOf(`${name}:ringIn`) * 0.25, outer: 1.85 + unitOf(`${name}:ringOut`) * 0.5, icy: unitOf(`${name}:ringIce`) < 0.5 };
 }
 
 const hash = (x: number, y: number, z: number, s: number): number => {
@@ -42,7 +42,7 @@ const fbm = (x: number, y: number, z: number, s: number, octaves: number): numbe
 
 /** The giant's face as RGBA, `w` by `h`, north at the top: Jupiter-like if large, Neptune-like if small. */
 export function giantPlate(name: string, large: boolean, w: number, h: number): Uint8ClampedArray<ArrayBuffer> {
-  const r = (k: string) => unit(`${name}:${k}`);
+  const r = (k: string) => unitOf(`${name}:${k}`);
   const seed = Math.floor(r("noise") * 0x7fffffff);
   // Base palettes: warm creams and browns, or cold blues and teals.
   const warm: [number, number, number][] = [[214, 190, 150], [186, 140, 96], [232, 214, 180], [160, 112, 80], [204, 170, 126]];

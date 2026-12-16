@@ -10,8 +10,9 @@
  * how they run is house rules, the user's, each marked in docs/missions.md.
  */
 import { shipName, pirateName } from "./shipnames";
-import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "./universe";
-import { addDays, type GameState } from "./game";
+import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
+import { dayOf, addDays, clockHours } from "./calendar";
+import { type GameState } from "./game";
 import { GOODS } from "./trade/tables";
 import { canTrade } from "./trade/market";
 import { hasHiddenBase } from "./corsair";
@@ -250,9 +251,6 @@ export interface NewMission {
   trap?: boolean;
 }
 
-/** The hour from the epoch now. */
-export const hourNow = (g: GameState) => dayOf(g.date) * 24 + g.hour;
-
 /** A date and hour from an hour from the epoch, given the game now. */
 export function whenOf(g: GameState, h: number): { date: string; hour: number } {
   const day = Math.floor(h / 24);
@@ -416,7 +414,7 @@ function routeOf(u: Universe, g: GameState, here: World, d: Dice): Stop[] | null
   const starts = within(u, g, here, 1, canTrade);
   if (!starts.length) return null;
   const start = d.d6() <= 2 && canTrade(here) ? here : pick(d, starts);
-  const now = hourNow(g), pc = parsecs(here, start);
+  const now = clockHours(g), pc = parsecs(here, start);
   let arrive = start === here ? now + 6 + d.d6() * 6 : now + Math.ceil(pc / Math.max(1, SHIP.jump)) * 8 * 24 + d.d6() * 24;
   const route: Stop[] = [];
   let at = start;
@@ -492,7 +490,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   const last = route[route.length - 1]!, lastLeave = last.leave;
   const fromW = u.byHex.get(last.at), toW = u.byHex.get(deliver?.at ?? here.at);
   const onward = fromW && toW ? courseJumps(u, fromW, toW, Math.max(1, SHIP.jump), fuelPlanFor(g)) ?? 2 : 2;
-  const days = Math.ceil((lastLeave - hourNow(g)) / 24) + (onward ? Math.max(14, jobDays(onward, 2)) : 14);
+  const days = Math.ceil((lastLeave - clockHours(g)) / 24) + (onward ? Math.max(14, jobDays(onward, 2)) : 14);
   return { kind: "target", text, to: deliver?.at ?? here.at, toName: deliver?.name ?? here.name, days, pay: 0, goals, brief, target, ...(spyWord ? { spy: spyWord } : {}) };
 }
 

@@ -12,6 +12,7 @@ import { hexDistance, parseSectorHex } from "@planethex/location";
 import { pirateName } from "../shipnames";
 import type { Outcome, CombatState } from "./engine";
 import type { CombatShip } from "./ships";
+import { dayOf } from "../calendar";
 
 export interface Raider {
   name: string;
@@ -81,7 +82,7 @@ export function apart(a: string, b: string): number {
 }
 
 /** A raider that got away, come back for this hail (one time in RETURN_ODDS when one is about), or null. */
-export function returning(raiders: readonly Raider[] | undefined, at: string, today: number, dayOf: (d: string) => number, r: () => number): Raider | null {
+export function returning(raiders: readonly Raider[] | undefined, at: string, today: number, r: () => number): Raider | null {
   const about = (raiders ?? []).filter((x) => x.fate === "at large" && apart(x.at, at) <= RETURN_PC && today - dayOf(x.date) >= RETURN_DAYS);
   if (!about.length || r() >= 1 / RETURN_ODDS) return null;
   return about[Math.floor(r() * about.length)]!;

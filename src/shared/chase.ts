@@ -23,9 +23,10 @@ import { SHIP } from "./ship";
 import { LOCAL_KM, pathState, positionOf, type Location, type Path } from "./travel";
 import { trackEnd, trackState, type Leg, type Track, type Vec } from "./track";
 import type { Contact } from "./traffic";
+import { VERY_LONG_KM } from "./distance";
 
 /** Near enough to fight: the most Sensors will start a fight at (Very Long). */
-export const CHASE_RANGE_KM = 50_000;
+export const CHASE_RANGE_KM = VERY_LONG_KM;
 /** Where we keep station on her: a few thousand km off (Medium range), until we close in. */
 export const STANDOFF_KM = 5_000;
 /** Closed in: a kilometre off her (Adjacent). */

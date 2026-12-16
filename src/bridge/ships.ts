@@ -2,6 +2,7 @@ import * as B from "@babylonjs/core";
 import { merging } from "./merge";
 import { ShipModels, lengthFor, modelFor, modelOfDesign, type ShipBody } from "./shipmodels";
 import type { ContactKind } from "../shared/traffic";
+import { stepped, times31 } from "../shared/seeded";
 
 /**
  * Other ships outside the windows: the traffic within short range of the ship
@@ -57,8 +58,7 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
   const strobeLamp = lampOf("trafficStrobeLamp", white), driveLamp = lampOf("trafficDriveLamp", drive);
 
   // A seeded scatter: where each ship sits, which way it heads, how big it is.
-  let seed = 1105;
-  const r = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const r = stepped(1105);
   const ships = Array.from({ length: MAX }, (_, i) => {
     const root = new B.TransformNode(`trafficShip${i}`, scene);
     root.setEnabled(false);
@@ -89,8 +89,7 @@ export function buildShips(scene: B.Scene, addOutside: (m: B.AbstractMesh) => vo
     const s = ships[i]!, key = `${kind ?? "?"}|${Math.round(tons)}|${id}|${design ?? ""}`;
     if (s.asked === key) return;
     s.asked = key;
-    let h = 0;
-    for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const h = times31(id);
     const len = lengthFor(tons), model = (design ? modelOfDesign(design) : null) ?? modelFor(kind ?? null, h, tons);
     void models.make(model, len, `trafficBody${i}`).then((b) => {
       if (s.asked !== key) { b.dispose(); return; }

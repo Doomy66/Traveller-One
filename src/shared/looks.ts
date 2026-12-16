@@ -11,6 +11,7 @@
 import type { StationId } from "./stations";
 import { CREW_KEY } from "./payroll";
 import { checkStatsFor, outCold, type Stat } from "./skills";
+import { stepped, hashOf } from "./seeded";
 
 /** As much of a crew member as their look and seat need (crew.ts's CrewMember has these). */
 export interface Person {
@@ -100,12 +101,9 @@ export function personKey(p: Person): string {
   return p.lookKey ?? `${p.name}|${p.upp}|${p.age}`;
 }
 
-/** FNV-1a, then a small generator: the same picks for the same person. */
+/** The same picks for the same person. */
 function picker(key: string): <T>(list: readonly T[]) => T {
-  let h = 2166136261;
-  for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
-  let s = h >>> 0;
-  const next = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 2 ** 32; };
+  const next = stepped(hashOf(key));
   return (list) => list[Math.floor(next() * list.length)]!;
 }
 

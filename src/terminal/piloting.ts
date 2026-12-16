@@ -2,13 +2,14 @@
  * Piloting: the system map, courses and landing, encounters, and refuelling in the wilds.
  */
 import { whenOf, later, busyText, holdsShip, now, writeGame, fastForwarding, fastForwardTo, withHud, type GameState } from "../shared/game";
-import { hourNow, targetAt, areaRel } from "../shared/missions";
+import { targetAt, areaRel } from "../shared/missions";
 import { running, goalsOf, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, rivalOf, areaKm, MISSION_COLOUR } from "../shared/missionplay";
 import { S } from "./session";
 import { esc, errText } from "./html";
 import { V } from "./view";
 import { show, content, showMessage, switchTo, current } from "./shell";
-import { systemOfWorld, subsectorOfWorld, parsecs, dayOf, type World } from "../shared/universe";
+import { systemOfWorld, subsectorOfWorld, parsecs, type World } from "../shared/universe";
+import { clockHours, periodOf } from "../shared/calendar";
 import { hereOf, spot } from "../shared/whereabouts";
 import { starportOf } from "../shared/starport";
 import { bodiesFor, atBaseStation } from "../shared/bases";
@@ -32,14 +33,14 @@ import { parseUwp } from "@planethex/planet";
 import { beltPilotHtml, sitesOnMap, fieldsOnMap } from "./prospectview";
 import { siteLoc, setCourse } from "./helm";
 import { beltScanOf, fieldLoc, fieldOf, siteHere } from "../shared/prospect";
-import { periodOf, payFine } from "../shared/trade/market";
+import { payFine } from "../shared/trade/market";
 import { authorityOf, watchText, watchElsewhere, nameDM, nameText, portLawOf, portSecurityOf } from "../shared/law";
 import { surchargeAt } from "../shared/mortgage";
 import { hoursText, d6 } from "../shared/rules";
 import { prizeBar, prizeCrewFrom, prizeCourtHere, prizeAward, takePrize } from "../shared/marque";
 import { holdNote, prizeNote, chaseHtml, missionShipHtml, hailHtml, wireMissionShip, wireChase, DERELICT_COLOUR, contactColour } from "./contacts";
 import { prizeVerb, prizeCargoValue, handInPrize } from "./lawview";
-import { contactsIn, trafficHour, identified, kmBetween, contactPosition, rangeBand, type Contact } from "../shared/traffic";
+import { contactsIn, identified, kmBetween, contactPosition, rangeBand, type Contact } from "../shared/traffic";
 import { atStation } from "./atstation";
 import { placesOf } from "./planetview";
 import { answerDistress, salvage, ignoreEvent, leaveFind } from "../shared/encounters";
@@ -53,7 +54,7 @@ import { trackEnd, trackState, type Vec } from "../shared/track";
 
 /** What changes the missions' contacts (missionplay.ts): kept in the traffic cache's key, so a find or a stop shows at once. */
 function missionKey(g: GameState): string {
-  const h = hourNow(g);
+  const h = clockHours(g);
   return running(g).map((p) => { const m = p.mission, at = m.target ? targetAt(m.target, h) : null;
     return [p.id, m.rescue?.sweeps, m.rescue?.found?.h, m.rescue?.crewed?.length, m.rescue?.rival?.covered.length, m.target?.taken, m.target?.destroyed, at?.stop, at?.inJump].join(","); }).join(";")
     + `|${(g.ship.derelicts ?? []).map((d) => `${d.id}${d.place ? "p" : ""}${d.repairable ? "r" : ""}`).join(",")}`;
@@ -417,13 +418,13 @@ export function piloting(): () => void {
   };
 
   /** A ship in the traffic now, by id (the target on her fixed course). */
-  const contactById = (id: string) => contactsIn(u, here, bodies, now(S.game!), dayOf).find((c) => c.id === id);
+  const contactById = (id: string) => contactsIn(u, here, bodies, now(S.game!)).find((c) => c.id === id);
   /** A ship picked on the map: what is known of her; target her, chase her, close in, or let her go. */
   const contactInfo = (id: string): string => {
     const gNow = S.game!, tg = gNow.ship.target, isTarget = tg?.id === id && tg.at === gNow.at;
     const c = contactById(id);
     if (!c) return `<p class="note">That ship is no longer in the traffic.</p>`;
-    const hr = trafficHour(now(gNow), dayOf);
+    const hr = clockHours(now(gNow));
     const known = identified(c, gNow, S.crew);
     const km = kmBetween(shipNow(), contactPosition(c, (l) => positionOf(l, system, bodies), hr));
     const act = chaseHtml(gNow, c);
@@ -581,9 +582,9 @@ export function piloting(): () => void {
   let shownWatch = "", contacts: Contact[] = [];
   const contactsNow = () => {
     // The clock as it is now (a trip's fast-forward moves it): the watch's ships, each where it has got to.
-    const gNow = now(S.game!), hr = trafficHour(gNow, dayOf);
+    const gNow = now(S.game!), hr = clockHours(gNow);
     const key = `${gNow.at}|${Math.floor(hr / 6)}|${missionKey(gNow)}`;
-    if (key !== shownWatch) { shownWatch = key; contacts = contactsIn(u, here, bodies, gNow, dayOf); }
+    if (key !== shownWatch) { shownWatch = key; contacts = contactsIn(u, here, bodies, gNow); }
     return contacts.map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
       const known = identified(c, gNow, S.crew) || !!c.job;
@@ -605,7 +606,7 @@ export function piloting(): () => void {
     courses: () => {
       const gNow = S.game!, tg = gNow.ship.target;
       if (!tg || tg.at !== gNow.at) return [];
-      const hr = trafficHour(now(gNow), dayOf), F = positionOf({ mode: "orbit", body: tg.track.frame }, system, bodies);
+      const hr = clockHours(now(gNow)), F = positionOf({ mode: "orbit", body: tg.track.frame }, system, bodies);
       const au = (p: Vec) => ({ x: F.x + p[0] / AU_KM, y: F.y + p[1] / AU_KM });
       const ch = gNow.ship.chase, meetAt = ch?.path && ch.start !== undefined && ch.hours !== undefined ? ch.start + ch.hours : null;
       const until = Math.min(trackEnd(tg.track), hr + Math.max(2, meetAt !== null ? (meetAt - hr) * 1.15 : 12));

@@ -29,14 +29,10 @@
 import { seededRandom } from "@chargen/engine/dice";
 import type { World } from "./universe";
 import { starportOf } from "./starport";
+import { hashOf } from "./seeded";
 
-function hash(text: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  return h >>> 0;
-}
 function dice(...parts: (string | number)[]) {
-  const r = seededRandom(hash(["port", ...parts].join("|")));
+  const r = seededRandom(hashOf(["port", ...parts].join("|")));
   const d6 = () => Math.floor(r() * 6) + 1;
   return { d6, roll: (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0) };
 }
@@ -254,7 +250,7 @@ export function freeportFindDM(w: World, period: number, to: string): number {
 export function newMarketTo(w: World, period: number, to: readonly string[]): Set<string> {
   const n = portEvent(w, period)?.markets ?? 0;
   if (!n) return new Set();
-  return new Set([...to].sort((a, b) => hash(`${w.at}|${period}|${a}`) - hash(`${w.at}|${period}|${b}`)).slice(0, n));
+  return new Set([...to].sort((a, b) => hashOf(`${w.at}|${period}|${a}`) - hashOf(`${w.at}|${period}|${b}`)).slice(0, n));
 }
 
 /** A trade nexus: the size multiplier (1D) for one freight lot. */

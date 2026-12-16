@@ -7,3 +7,6 @@ export function kmText(km: number): string {
   if (km >= 1e6) return `${(km / 1e6).toFixed(km >= 1e7 ? 0 : 1)}M km`;
   return `${Math.round(km).toLocaleString()} km`;
 }
+
+/** Very Long range's far edge: what the sensors hold, scan and can be fired at; beyond it is Distant. */
+export const VERY_LONG_KM = 50_000;

@@ -10,7 +10,6 @@ import * as B from "@babylonjs/core";
 import type { StarSystem } from "@planethex/gen/system";
 import { worldSettings } from "@planethex/gen/system";
 import type { Body } from "../shared/bodies";
-import { unit } from "../shared/bodies";
 import { planetDetail } from "@planethex/gen/detail";
 import { newPlanet, parseUwp } from "@planethex/planet";
 import { buildSurface, shaderFor } from "@planethex/surface";
@@ -21,6 +20,7 @@ import type { PlateDone, PlateJob } from "./world.worker";
 import { portGround, type PortGround } from "./portground";
 import { skyOf, type WorldSky } from "./daylight";
 import { giantPhases, giantPlate, giantRing } from "./giantplate";
+import { hashOf, unitOf } from "../shared/seeded";
 
 /**
  * A giant's colours down the column skim.ts samples them from (37% of the way round, top to bottom, RGBA), kept from
@@ -81,9 +81,7 @@ export interface WorldLook {
 
 /** A number from a world's seed, the same every time: what its starports look like. */
 export function portSeedOf(seed: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  return (h >>> 0) % 2147483647;
+  return hashOf(seed) % 2147483647;
 }
 
 /**
@@ -367,7 +365,7 @@ async function giantLook(scene: B.Scene, system: StarSystem, g: Body): Promise<W
     strip = new B.DynamicTexture(`ring-${g.key}`, { width: n, height: 2 }, scene, false, B.Texture.BILINEAR_SAMPLINGMODE);
     strip.wrapU = strip.wrapV = B.Texture.CLAMP_ADDRESSMODE;
     const sctx = strip.getContext() as unknown as CanvasRenderingContext2D, img = sctx.createImageData(n, 2);
-    const rr = (k: string) => unit(`${g.name}:ring:${k}`);
+    const rr = (k: string) => unitOf(`${g.name}:ring:${k}`);
     const tint: [number, number, number] = ringed.icy ? [226, 222, 212] : [196, 170, 138];
     // A few gaps, the widest about two thirds of the way out.
     const gaps = [0.62 + rr("g0") * 0.1, 0.2 + rr("g1") * 0.25, 0.85 + rr("g2") * 0.1].map((at, k) => ({ at, wide: k === 0 ? 0.035 : 0.012 + rr(`w${k}`) * 0.012 }));

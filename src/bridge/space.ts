@@ -7,6 +7,7 @@ import { spinAxis, subsolar } from "./daylight";
 import { airMaterial, plainMap, ringMaterial, worldMaterial } from "./planetshade";
 import { bakedSky } from "./skybake";
 import type { PortGround } from "./portground";
+import { mulberry32, hashOf } from "../shared/seeded";
 
 /**
  * Everything outside the windows: stars, a nebula haze, the sun and the world
@@ -94,17 +95,6 @@ export interface LandingTo {
   radiusM: number;
   /** Where the ground's view takes over: her height (m), how far short of the pad (m), the nose down (radians). */
   alt: number; ahead: number; pitch: number;
-}
-
-/** A small seeded random generator so the sky is the same every run. */
-function mulberry32(seed: number): () => number {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 export async function buildSpace(scene: B.Scene): Promise<Space> {
@@ -457,12 +447,6 @@ function closeMaps(g: PortGround, varied: Float32Array | null): { colour: Uint8A
 const landPlace = (to: LandingTo): B.Vector3 =>
   new B.Vector3(-Math.cos(to.lat) * Math.cos(to.lon), -Math.sin(to.lat), -Math.cos(to.lat) * Math.sin(to.lon));
 
-/** A number from a string, for seeding. */
-function hashSeed(text: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  return h >>> 0;
-}
 
 /**
  * Sharp point stars in three magnitudes; the brightest are bright enough to
@@ -502,7 +486,7 @@ async function buildStars(scene: B.Scene): Promise<{ meshes: B.Mesh[]; reseed(se
     meshes,
     reseed(seed) {
       systems.forEach((pcs, k) => {
-        const rnd = mulberry32(hashSeed(`${seed}:${k}`));
+        const rnd = mulberry32(hashOf(`${seed}:${k}`));
         for (const p of pcs.particles) place(rnd, layers[k]!, p);
         pcs.setParticles();
       });

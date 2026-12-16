@@ -21,10 +21,9 @@ import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, firepowerAt, theirShips, thrustNow, type CombatState, type ShipKind } from "./engine";
 import { foeOf, type FoeId } from "./foes";
 import { contactShip, mindOf } from "./targets";
-import { randomFrom, seedOfId } from "./random";
 import { wingOf, mountPrice, pirateShip, playerShip, strengthOf, craftShip, crewedShip, BAND_KM, type Band, type CombatShip } from "./ships";
 import { shipName } from "../traffic";
-import { dayOf } from "../universe";
+import { dayOf } from "../calendar";
 import { freshName, metBefore, raidersOf, remembered, returning } from "./raiders";
 import { beatenFind, withFind, type PendingEvent } from "../encounters";
 import { fillHold } from "../trade/market";
@@ -32,12 +31,11 @@ import { runningSoftware } from "../software";
 import { piracyCourt, SEARCH, STOWED_DM } from "../trade/contraband";
 import type { ContactKind } from "../traffic";
 import { attackId, honoursLetters, lawNow, withLaw, nameYieldDM, unproven, violenceOf, attackViolence, LAW_TIERS } from "../law";
+import { hashByChar, mulberry32, shuffled } from "../seeded";
 
 /** A fight's own dice, from where and when it began. */
 function seedOf(g: GameState, extra = 0): number {
-  let h = 2166136261;
-  for (const ch of `${g.at}|${g.date}|${g.hour.toFixed(3)}|${extra}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return h >>> 0;
+  return hashByChar(`${g.at}|${g.date}|${g.hour.toFixed(3)}|${extra}`);
 }
 
 export interface PirateStart {
@@ -64,22 +62,21 @@ export interface PirateStart {
   group?: "force" | "none";
 }
 
-export { randomFrom } from "./random";
 
 /** Pirates attack: the fight begins with their hail. The game's clock is held while it lasts. */
 export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 0, how: PirateStart = {}): GameState {
   if (g.ship.combat) return g;
   const seed = seedOf(g, extra);
-  const rnd = randomFrom(seed);
+  const rnd = mulberry32(seed);
   const choice = readShipChoice();
   const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   player.fuelTons = g.ship.fuel;
   const foe = how.ships ? { ...foeOf(how.foe), ships: how.ships, ...(how.temper ? { temper: how.temper } : {}) } : foeOf(how.foe);
   // Pirates (raiders.ts): one that got away may be back, under her own name; else no ship is given a name met before.
   // Rolled apart from the fight's own dice, so the fight goes as it would have.
-  const isPirates = foe.id === "pirates", pr = randomFrom(seed ^ 0x6a09e667);
+  const isPirates = foe.id === "pirates", pr = mulberry32(seed ^ 0x6a09e667);
   const taken = new Set((g.ship.raiders ?? []).map((x) => x.name));
-  const back = isPirates ? returning(g.ship.raiders, g.at, dayOf(g.date), dayOf, pr) : null;
+  const back = isPirates ? returning(g.ship.raiders, g.at, dayOf(g.date), pr) : null;
   const backDesign = back ? DESIGNS.find((d) => d.name === back.type) : undefined;
   const rolled = pirateShip(rnd, foe);
   const pirate = back && backDesign ? crewedShip(backDesign.text, back.name, foe, pr, true)
@@ -133,7 +130,7 @@ const MERCHANT_SHIPS = [{ name: "Free Trader", weight: 3 }, { name: "Far Trader"
  */
 export function startTraining(g: GameState, crew: readonly CrewMember[], t: Training, seed: number): GameState {
   if (g.ship.combat) return g;
-  const rnd = randomFrom(seed);
+  const rnd = mulberry32(seed);
   const choice = readShipChoice();
   const player = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   player.fuelTons = g.ship.fuel;
@@ -202,9 +199,9 @@ export interface AttackStart {
  */
 export function startAttack(g: GameState, crew: readonly CrewMember[], contact: { id: string; name: string; kind: ContactKind }, range: Band, how: "demand" | "fire", opts: AttackStart = {}): GameState {
   if (g.ship.combat) return g;
-  const h = seedOfId(contact.id);
+  const h = hashByChar(contact.id);
   const seed = seedOf(g, h);
-  const found = contactShip(contact, randomFrom(h));
+  const found = contactShip(contact, mulberry32(h));
   // She fights under the name she was seen by: a mission's ship, and a pirate, not one off the pirates' own list (the
   // user's, 6 December 2026: Iron Hound on the Sensors became someone else in the fight).
   const target = { ...found, ship: { ...found.ship, name: contact.name } };
@@ -216,7 +213,7 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   // A lawful ship attacked under a letter of marque that doesn't cover her: the letter is void (marque.ts).
   if (target.lawful && marqueNow(g) && !opts.marque) g = voidMarque(g, `we attacked the ${target.ship.type} ${target.ship.name}, which it doesn't cover`);
   // A mission's target with an escort, or a renowned pirate with her group (missions.ts).
-  const wr = randomFrom((h ^ 0x5bd1e995) >>> 0);
+  const wr = mulberry32((h ^ 0x5bd1e995) >>> 0);
   // Each with her own kind (engine.ts ShipKind): an escort is the law (a Police Cutter, the Navy's Patrol Corvette), the
   // pirate's group pirates as she is.
   const escorts = (opts.escort ?? []).map((k, i) => contactShip({ name: `${contact.name}'s escort${(opts.escort?.length ?? 0) > 1 ? ` ${i + 1}` : ""}`, kind: k }, wr));
@@ -245,7 +242,7 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
  * Her ship as the fight would build it (the same seed from her id).
  */
 export function outgunning(g: GameState, crew: readonly CrewMember[], contact: { id: string; name: string; kind: ContactKind }, range: Band): -1 | 0 | 1 {
-  const her = contactShip(contact, randomFrom(seedOfId(contact.id))).ship;
+  const her = contactShip(contact, mulberry32(hashByChar(contact.id))).ship;
   const choice = readShipChoice();
   const us = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   const a = firepowerAt(us, range), b = firepowerAt(her, range);
@@ -417,7 +414,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // Whoever comes aboard searches for goods in hidden compartments as a port's search does (trade/contraband.ts): one
   // 2D roll for the ship, 8+, DM-4 in a concealed compartment, DM-6 in a fuel tank one (the user's, 7 December 2026).
   // What's in the hold they find. Rolled from the fight's seed, so reloading doesn't roll it again.
-  const look = (() => { const fr = randomFrom(c.seed ^ 0x6b1d33c5); return Math.floor(fr() * 6) + Math.floor(fr() * 6) + 2; })();
+  const look = (() => { const fr = mulberry32(c.seed ^ 0x6b1d33c5); return Math.floor(fr() * 6) + Math.floor(fr() * 6) + 2; })();
   const hiddenIn = (l: Lot) => (l.kind === "goods" && l.hidden) || null;
   const seen = (l: Lot) => { const h = hiddenIn(l); return !h || look + STOWED_DM[h] >= SEARCH.target; };
   const searched = (lots: readonly Lot[]) => {
@@ -434,7 +431,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
       const seized = illegal.filter(seen), looked = searched(illegal);
       const tons = tenths(seized.reduce((t, l) => t + l.tons, 0));
       // Rolled from the fight's seed, so reloading a save doesn't roll the fine again.
-      const fr = randomFrom(c.seed ^ 0x2f1e5a3d);
+      const fr = mulberry32(c.seed ^ 0x2f1e5a3d);
       const fine = tons * 1_000 + (o === "complied" ? 0 : (Math.floor(fr() * 6) + Math.floor(fr() * 6) + 2) * 10_000);
       ship = { ...ship, hold: ship.hold.filter((l) => !seized.includes(l)), credits: ship.credits - fine, books: booked(ship, "law", -fine) };
       lines.push(tons || fine ? `${they} searched the ship${tons ? `, seized ${tons} t of contraband` : ""}${fine ? ` and fined us Cr${fine.toLocaleString()}` : ""}.` : `${they} searched the ship, found nothing and let us go.`);
@@ -646,8 +643,7 @@ export function hushCrew(g: GameState, how: "pay" | "threat", crew: readonly Cre
   const cost = how === "pay" ? hushCost(c) : 0;
   if (cost > g.ship.credits) return g;
   const best = hushHand(crew, how) ?? { name: "Nobody", dm: -3 };
-  let x = (c.seed ^ 0x5bd1e995 ^ (how === "pay" ? 1 : 2)) >>> 0;
-  const d6 = () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return Math.floor((x / 4294967296) * 6) + 1; };
+  const r = shuffled(c.seed ^ 0x5bd1e995 ^ (how === "pay" ? 1 : 2)), d6 = () => Math.floor(r() * 6) + 1;
   const ours = [d6(), d6()], theirs = [d6(), d6()];
   const us = ours[0]! + ours[1]! + best.dm + (how === "pay" ? 2 : 0), them = theirs[0]! + theirs[1]! + 1, ok = us > them;
   const name = c.ships.pirate.name;

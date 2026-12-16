@@ -12,8 +12,8 @@ import { bodyByKey } from "./bodies";
 import { hexDistance, parseSectorHex } from "@planethex/location";
 import type { LandingMark } from "./landing";
 import type { FoundBase } from "./corsair";
-import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR, dayFromEpoch, dateOrEpoch } from "@planethex/traveller";
-import { dayOf, inHomeSector, remarksOf, systemOfWorld, type Universe, type World } from "./universe";
+import { inHomeSector, remarksOf, systemOfWorld, type Universe, type World } from "./universe";
+import { dayOf, clockHours, addDays, PERIOD_DAYS, periodsDue } from "./calendar";
 import { SHIP } from "./ship";
 import { progress, fastForwardTrip, type Location, type Trip } from "./travel";
 import { starportOf } from "./starport";
@@ -27,6 +27,7 @@ import type { CombatState } from "./combat/engine";
 import { prospectAfter } from "./prospect";
 import { archiveLog, LOG_CAP, LOG_KEEP } from "./logarchive";
 import { travelLabel } from "@planethex/gen/travel";
+import { shuffled } from "./seeded";
 
 export { SHIP };
 
@@ -93,9 +94,6 @@ export interface Background {
   log?: string;
   hud?: boolean;
 }
-
-/** The game clock in hours, as Background counts it. */
-export const clockHours = (g: { date: string; hour: number }): number => dayOf(g.date) * 24 + g.hour;
 
 /**
  * Whether the busy clock's fast-forward under way runs to game hour `until` or past it (the HUD's stop button in place
@@ -298,7 +296,7 @@ export function stopFastForward(g: GameState, local = false, atH?: number): Game
     const natural = Math.round(t.hours * 3_600_000);
     if ((local || t.km >= 1000) && t.realMs < natural * 0.99) {
       let p = progress(t);
-      if (atH !== undefined && t.hours > 0) p = Math.min(p, Math.max(0, (atH - (dayOf(g.date) * 24 + g.hour)) / t.hours));
+      if (atH !== undefined && t.hours > 0) p = Math.min(p, Math.max(0, (atH - clockHours(g)) / t.hours));
       ship = { ...ship, trip: { ...t, realMs: natural, realStart: gameNow() - p * natural } };
     }
   }
@@ -792,7 +790,7 @@ export function readGame(): GameState | null {
       ship.regulars = ship.regulars.map((r) => { const { called, ...rest } = r as typeof r & { called?: number }; return called !== undefined && !rest.calledOn ? { ...rest, calledOn: addDays(s.date!, called * 28 - dayOf(s.date!)) } : rest; });
     // Saves from before Engineering was the status desk: no power sliders; maintenance from now.
     delete (ship as { power?: unknown }).power;
-    if (!ship.maintDue) ship.maintDue = addDays(s.date, 28);
+    if (!ship.maintDue) ship.maintDue = addDays(s.date, PERIOD_DAYS);
     if (!ship.lastOverhaul) ship.lastOverhaul = s.date;
     if (typeof ship.spares !== "number") ship.spares = 0;
     // Saves from before there was a hold (a number of tons, never anything in particular).
@@ -802,9 +800,9 @@ export function readGame(): GameState | null {
     ship.spares = tenths(ship.spares);
     delete (ship as { cargo?: number }).cargo;
     // Saves from before the crew were paid: the first pay day four weeks on.
-    if (typeof held.payDue !== "string" || !held.payDue) ship.payDue = addDays(s.date, 28);
+    if (typeof held.payDue !== "string" || !held.payDue) ship.payDue = addDays(s.date, PERIOD_DAYS);
     // Saves from before the mortgage: the first payment four weeks on, nothing repaid yet.
-    if (typeof held.mortgageDue !== "string" || !held.mortgageDue) ship.mortgageDue = addDays(s.date, 28);
+    if (typeof held.mortgageDue !== "string" || !held.mortgageDue) ship.mortgageDue = addDays(s.date, PERIOD_DAYS);
     // Saves from before the crew came from Char-Gen.
     if (typeof held.crewSeed !== "number") ship.crewSeed = 1105;
     // Naval Intelligence officers paid on time for a dispatch, a quiet cargo or a reconnaissance before such jobs made
@@ -989,7 +987,7 @@ function withLedger(g: GameState): GameState {
   const last = ledger[ledger.length - 1];
   const goods = cargoAtCost(g);
   if (last && last.credits === g.ship.credits && (last.goods ?? 0) === goods) return g;
-  const h = dayFromEpoch(dateOrEpoch(g.date)) * 24 + g.hour;
+  const h = clockHours(g);
   // Two changes in the same hour: keep the later.
   const kept = last && last.h >= h ? ledger.slice(0, -1) : ledger;
   return { ...g, ship: { ...g.ship, ledger: [...kept, { h, date: g.date, hour: g.hour, credits: g.ship.credits, ...(goods ? { goods } : {}) }].slice(-600) } };
@@ -1050,22 +1048,6 @@ export function onGame(f: (s: GameState) => void): void {
       if (s) for (const g of listeners) g(s);
     });
   }
-}
-
-function dayOfDate(date: string): number {
-  const d = parseImperialDate(date);
-  return d ? d.year * DAYS_IN_YEAR + d.day : 0;
-}
-
-/** The date some days later. */
-export function addDays(date: string, days: number): string {
-  if (!Number.isFinite(days)) { console.error("[clock] addDays() by", days); days = 0; }
-  const d = parseImperialDate(date) ?? { day: 1, year: 1105 };
-  let day = d.day + days, year = d.year;
-  while (day > DAYS_IN_YEAR) { day -= DAYS_IN_YEAR; year++; }
-  // Back before the year began (a mission's past: when a ship was lost, a pirate's attacks): the year before.
-  while (day < 1) { day += DAYS_IN_YEAR; year--; }
-  return formatImperialDate({ day, year });
 }
 
 /**
@@ -1516,11 +1498,8 @@ function jumpHazard(seed: number): number {
   return d6() + d6() === 2 ? d6() : 0;
 }
 
-/** A run of numbers from 0 to 1 from a seed: the same seed, the same run. */
-function seededUnit(seed: number): () => number {
-  let x = Math.floor(seed * 1_000_003) >>> 0;
-  return () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return x / 4294967296; };
-}
+/** A run of numbers from 0 to 1 from a seed that is a number from 0 to 1 itself, or a time: the same seed, the same run. */
+const seededUnit = (seed: number): (() => number) => shuffled(Math.floor(seed * 1_000_003));
 
 /** Asking round done (patrons.ts): the rumour heard (newest first, 12 kept) and the patron met. */
 function heardAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> {
@@ -1750,8 +1729,8 @@ export function beginGame(o: { at: string; date: string; loc: Location; credits:
   // The crew are paid four weeks after the game begins, and every four weeks after.
   const fresh = { ...freshShip(o.loc), credits: o.credits };
   // The account's record starts with the game, so Admin's graph covers all of it.
-  const state = { at: o.at, date: o.date, hour: 0, ship: { ...fresh, payDue: addDays(o.date, 28), mortgageDue: addDays(o.date, 28), maintDue: addDays(o.date, 28), lastOverhaul: o.date,
-    ledger: [{ h: dayFromEpoch(dateOrEpoch(o.date)) * 24, date: o.date, hour: 0, credits: fresh.credits }] } };
+  const state = { at: o.at, date: o.date, hour: 0, ship: { ...fresh, payDue: addDays(o.date, PERIOD_DAYS), mortgageDue: addDays(o.date, PERIOD_DAYS), maintDue: addDays(o.date, PERIOD_DAYS), lastOverhaul: o.date,
+    ledger: [{ h: dayOf(o.date) * 24, date: o.date, hour: 0, credits: fresh.credits }] } };
   writeGame(state);
   return state;
 }
@@ -1899,8 +1878,7 @@ export function indicatorFor(station: string, g: GameState): Indicator {
     }
     case "engineering": {
       // Maintenance: full when paid up and nothing broken; down a quarter for each period skipped or fault.
-      const days = dayOfDate(s.maintDue) - dayOfDate(g.date);
-      const skipped = days > 0 ? 0 : Math.floor(-days / 28) + 1;
+      const skipped = periodsDue(s.maintDue, g.date);
       const faults = s.faults?.length ?? 0;
       return { value: 1 - 0.25 * (skipped + faults), text: faults ? `${faults} fault${faults === 1 ? "" : "s"}` : skipped ? `Maintenance ${skipped} period${skipped === 1 ? "" : "s"} skipped` : "Maintenance up to date" };
     }

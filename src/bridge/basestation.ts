@@ -1,6 +1,7 @@
 import * as B from "@babylonjs/core";
 import { mergeByMaterial } from "./merge";
-import { FAR_RENDER, mulberry32, platingTexture, windowTexture, type Highport, type StationSpec } from "./highport";
+import { FAR_RENDER, platingTexture, windowTexture, type Highport, type StationSpec } from "./highport";
+import { mulberry32 } from "../shared/seeded";
 
 /**
  * A naval base or a scout base (bases.ts), built in code like the highport (highport.ts) and with its interface: seen

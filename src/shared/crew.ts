@@ -19,11 +19,11 @@ import { toText } from "@chargen/engine/export";
 import { findPosition, crewSalary, skillGroups, CREW_POSITIONS, type CrewPosition } from "@chargen/rules/crew";
 import { SHIPS } from "@chargen/rules/equipment";
 import { SKILLS } from "@chargen/rules/skills";
-import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
 import { rolesOf } from "./looks";
 import { bestHand, bookStats, canAct, handText, skillOf, type Hand, type Stat } from "./skills";
+import { dayOf } from "./calendar";
 export { rolesOf, skillOf };
 
 /** Ship-Design's crew roles as Char-Gen's posts (Char-Gen's ui/ship-import.ts has the same table). */
@@ -488,8 +488,7 @@ export function datedCrew(crew: readonly CrewMember[], today: string, oldest: st
 
 /** How long since they came aboard, in Imperial years of 365 days: "2 years 37 days". */
 export function aboardText(joined: string, today: string): string {
-  const day = (x: string) => { const d = parseImperialDate(x); return d ? dayFromEpoch(d) : 0; };
-  const days = Math.max(0, day(today) - day(joined));
+  const days = Math.max(0, dayOf(today) - dayOf(joined));
   const y = Math.floor(days / 365), d = days % 365;
   return `${y} year${y === 1 ? "" : "s"} ${d} day${d === 1 ? "" : "s"}`;
 }
@@ -607,8 +606,7 @@ const POOL_KEY = "traveller1.applicants";
 
 /** The week a date falls in, counted from 001-1105: a port's applicants change weekly. */
 export function weekOf(date: string): number {
-  const d = parseImperialDate(date);
-  return d ? Math.floor(dayFromEpoch(d) / 7) : 0;
+  return Math.floor(dayOf(date) / 7);
 }
 
 /**

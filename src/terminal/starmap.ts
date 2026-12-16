@@ -14,6 +14,7 @@ import { plotCourse, plotFuelledCourse, type FuelPlan } from "../shared/route";
 import { allLanes } from "../shared/lanes";
 import { politiesOf } from "./polities";
 import { basesAt, BASE_MARK } from "../shared/bases";
+import { hashOf } from "../shared/seeded";
 export { plotCourse, plotFuelledCourse, type FuelPlan };
 
 export interface StarMapOptions {
@@ -44,17 +45,12 @@ const ROOT3 = Math.sqrt(3);
 function placeOf(w: World): [number, number] {
   const { col, row } = w.hex;
   // A small, fixed nudge per hex so the systems don't line up like a grid.
-  const h = hash(w.at);
+  const h = hashOf(w.at);
   const jx = ((h & 0xff) / 255 - 0.5) * 0.36;
   const jy = (((h >> 8) & 0xff) / 255 - 0.5) * 0.36;
   return [1.5 * (col - 1) + jx, ROOT3 * (row - 1 + (col % 2 === 0 ? 0.5 : 0)) + jy];
 }
 
-function hash(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return h >>> 0;
-}
 
 /** Dot size by starport class: a clear step between each, A the biggest, X a pinprick. */
 const PORT_SIZE: Record<string, number> = { A: 5.2, B: 4.2, C: 3.3, D: 2.6, E: 2.1, X: 1.5 };

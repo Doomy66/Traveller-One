@@ -40,7 +40,7 @@
 import { foeOf, outcomeWords, type FoeId } from "./foes";
 import { BANDS, BAND_NAME, LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
 import { hurtPhys, physDown } from "../injury";
-import { chainDM as taskChainDM } from "../skills";
+import { chainDM } from "../skills";
 import { flightRounds, warheadOf, type Warhead } from "./ordnance";
 
 export type Side = "player" | "pirate";
@@ -379,9 +379,8 @@ export interface Pair {
 export const MOVE_COST: Readonly<Record<Band, number>> = { adjacent: 1, close: 1, short: 2, medium: 5, long: 10, veryLong: 25, distant: 50 };
 /** Range DMs (Core p167); at Close and Adjacent ships dogfight, and the dogfight's DM stands instead. */
 const RANGE_DM: Readonly<Record<Band, number>> = { adjacent: 0, close: 0, short: 1, medium: 0, long: -2, veryLong: -4, distant: -6 };
-const MISSILE_FLIGHT: Readonly<Record<Band, number>> = { adjacent: 0, close: 0, short: 0, medium: 0, long: 1, veryLong: 4, distant: 10 };
 export const other = (s: Side): Side => (s === "player" ? "pirate" : "player");
-const bandIndex = (b: Band) => BANDS.indexOf(b);
+export const bandIndex = (b: Band) => BANDS.indexOf(b);
 
 // ---- Dice ----------------------------------------------------------------------
 
@@ -405,7 +404,7 @@ const roll = (s: CombatState, n: number) => Array.from({ length: n }, () => d6(s
 const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
 /** A 2D check: who, what, the DMs and the target number; logged by the caller. */
-function check(s: CombatState, who: string, what: string, dms: { label: string; dm: number }[], target: number): Roll {
+export function check(s: CombatState, who: string, what: string, dms: { label: string; dm: number }[], target: number): Roll {
   const dice = roll(s, 2), real = dms.filter((d) => d.dm !== 0);
   const total = sum(dice) + sum(real.map((d) => d.dm));
   return { who, what, dice, dms: real, total, target, effect: total - target };
@@ -417,7 +416,7 @@ function check(s: CombatState, who: string, what: string, dms: { label: string; 
  */
 const vs = (a: Roll, b: Roll): Roll => ({ ...a, target: b.total, effect: a.total - b.total });
 
-function say(s: CombatState, side: Side | "both", text: string, roll?: Roll, fx?: LogLine["fx"]): void {
+export function say(s: CombatState, side: Side | "both", text: string, roll?: Roll, fx?: LogLine["fx"]): void {
   s.log.push({ round: s.round, step: s.step, side, text, ...(roll ? { roll } : {}), ...(fx ? { fx } : {}), ...(s.focus ? { foe: s.focus } : {}) });
 }
 
@@ -599,7 +598,7 @@ export function cantFire(s: CombatState, side: Side, m: Mount, g: WeaponGroup): 
 }
 
 /** The furthest band a ship's sensors can still see (Sensors critical hits, Core p170). */
-function sensorReach(sh: CombatShip): number {
+export function sensorReach(sh: CombatShip): number {
   const v = sh.crits.sensors ?? 0;
   return v >= 6 ? -1 : v >= 2 ? Math.max(0, 5 - v) : 6;
 }
@@ -611,13 +610,13 @@ export const pointDefence = (m: Mount) => !m.fixed && m.groups.some((g) => g.las
 const hasGuns = (m: Mount) => m.groups.some((g) => !g.sand);
 const gunsOf = (m: Mount) => m.groups.filter((g) => !g.sand).map((g) => g.label.toLowerCase()).join(" and ");
 
-function canFire(sh: CombatShip, m: Mount): boolean {
+export function canFire(sh: CombatShip, m: Mount): boolean {
   const share = ionPower(sh)?.weapons ?? 1;
   return m.state !== "disabled" && m.state !== "destroyed" && (sh.crits.power ?? 0) < 4 && sh.mounts.indexOf(m) < Math.round(share * sh.mounts.length);
 }
 
 /** A mount's weapon groups that can reach the target at this range (missiles and sand aside). */
-function inRange(g: WeaponGroup, range: Band): boolean {
+export function inRange(g: WeaponGroup, range: Band): boolean {
   return g.range !== null && bandIndex(range) <= bandIndex(g.range);
 }
 
@@ -1372,8 +1371,6 @@ function lostContact(s: CombatState): void {
 }
 
 const sign = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
-/** The task chain DM a check's Effect passes on (Core p63). */
-const chainDM = taskChainDM;
 /** A damaged manoeuvre drive's DM−1 to every check to control the ship (Core p170). */
 const mdriveDM = (sh: CombatShip) => ((sh.crits.mdrive ?? 0) >= 1 ? [{ label: "drive damaged", dm: -1 }] : []);
 
@@ -2676,16 +2673,10 @@ export function breakOff(s: CombatState, why: string): void {
 }
 
 /** The pirates' crew at their actions: the same checks as the player's. */
-export const pirateActions = {
-  lockOn: (s: CombatState) => sensorLock(s, "pirate"),
-  breakOurs: (s: CombatState) => breakLock(s, "pirate"),
-  fixIt: (s: CombatState, loc: Location) => repair(s, "pirate", loc),
-  jamIt: (s: CombatState, salvoId: string) => jam(s, "pirate", salvoId),
-  board: (s: CombatState) => board(s),
-};
-
-/** Help for combat/pirates.ts. */
-export const helpers = { thrustNow, canFire, inRange, bandIndex, sensorReach, RANGE_DM, MISSILE_FLIGHT, check, say, cantFire, warheadIn };
+export const lockOn = (s: CombatState) => sensorLock(s, "pirate");
+export const breakOurs = (s: CombatState) => breakLock(s, "pirate");
+export const fixIt = (s: CombatState, loc: Location) => repair(s, "pirate", loc);
+export const jamIt = (s: CombatState, salvoId: string) => jam(s, "pirate", salvoId);
 
 /** Their ships in the fight, each with her own range and state (the one in focus from the fight's own fields), for the screen. */
 export function enemiesOf(s: CombatState): Pair[] {

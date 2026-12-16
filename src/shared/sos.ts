@@ -12,14 +12,16 @@
  * die as it fails (their berths go cold); the others die once the days add up to an ordinary person's STR, DEX and END
  * (21). The crew die as their own wounds take them, and stay aboard, dead, until they are replaced (crew.ts dead).
  */
-import { addDays, berthed, startLoc, logDate, loggedInOrder, loggedOn, type GameState } from "./game";
-import { dayOf, parsecs, type Universe, type World } from "./universe";
+import { berthed, startLoc, logDate, loggedInOrder, loggedOn, type GameState } from "./game";
+import { parsecs, type Universe, type World } from "./universe";
+import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
 import { SHIP } from "./ship";
 import { starportOf } from "./starport";
 import { DAYS_A_JUMP } from "./fleet";
-import { hasShipyard, LIFE_SUPPORT, PERIOD_DAYS, repairsAt, sparesFree } from "./upkeep";
+import { hasShipyard, LIFE_SUPPORT, repairsAt, sparesFree } from "./upkeep";
 import { fuelPlanFor } from "./route";
 import type { Location } from "./travel";
+import { hashByChar } from "./seeded";
 
 export interface Sos {
   /** The system she was stranded in. */
@@ -131,9 +133,7 @@ export function sendSos(g: GameState, u: Universe, here: World, d6: () => number
   const t = sosTerms(u, here);
   if (t.why || !t.port) throw new Error(t.why ?? "No port to send to.");
   const reg = d6() + 3, ready = addDays(g.date, reg), alongside = addDays(ready, t.leg), due = addDays(alongside, t.leg);
-  let h = 2166136261;
-  for (const c of `${g.ship.crewSeed}|${g.date}|${here.at}|rescue`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  const rescuer = NAMES[(h >>> 0) % NAMES.length]!;
+  const rescuer = NAMES[hashByChar(`${g.ship.crewSeed}|${g.date}|${here.at}|rescue`) % NAMES.length]!;
   const sos: Sos = { from: here.at, at: t.port.at, port: t.port.name, loc: startLoc(t.port), rescuer, tons: t.tons, jumps: t.jumps, cost: t.cost, sent: g.date, ready, alongside, due };
   const credits = g.ship.credits - t.cost;
   const lines = [

@@ -12,8 +12,9 @@
  *   after it, nothing; a trap, nothing), a pardon given for any success, the patron becoming a regular; complete failure, a Naval patron's bar once the ship has left.
  */
 import { booked, logDate, loggedInOrder } from "./game";
-import { addDays, addTask, withHud, tenths, type GameState, type Passenger } from "./game";
-import { dayOf, type Universe, type World } from "./universe";
+import { addTask, withHud, tenths, type GameState, type Passenger } from "./game";
+import { type Universe, type World } from "./universe";
+import { dayOf, addDays, clockHours, PERIOD_DAYS } from "./calendar";
 import { pardon, POWERS, type Authority } from "./law";
 import { SHIP } from "./ship";
 import { dice, fillHold, holdRoom } from "./trade/market";
@@ -30,10 +31,11 @@ import { BAND_KM } from "./combat/ships";
 import { asDisabled, boardAndLoot } from "./combat/game";
 import { kindStats } from "./combat/targets";
 import { AU_KM } from "@planethex/gen/jump";
-import { herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
+import { herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
 import { befriend, dropRegular, lotMission, navyLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, type Patron } from "./patrons";
 import type { CrewMember } from "./crew";
 import type { CombatState } from "./combat/engine";
+import { times31 } from "./seeded";
 
 /** Mission targets and places, wherever they show (the user's choice, 4 December 2026). */
 export const MISSION_COLOUR = "#ffa040";
@@ -55,7 +57,7 @@ export interface Regular { id: string; who: string; title: string; roll: number;
  */
 export function targetsArrived(g: GameState, n: GameState): GameState | null {
   if (g.ship.jump) return null;
-  const h = hourNow(n), seen = new Set(g.ship.targetsSeen ?? []), keys: string[] = [], lines: string[] = [];
+  const h = clockHours(n), seen = new Set(g.ship.targetsSeen ?? []), keys: string[] = [], lines: string[] = [];
   for (const p of g.ship.patrons ?? []) {
     const t = p.mission.target;
     if (!p.taken || p.done || !p.mission.goals || !t || t.destroyed) continue;
@@ -195,7 +197,7 @@ export function startSweep(g: GameState, crew: readonly CrewMember[], id: string
   r.sweeps += 1;
   r.covered.push(...ours);
   const lines: string[] = [`${describeCheck(c)}: ${ours.length ? `${ours.length} patch${ours.length === 1 ? "" : "es"} of the area covered` : "nothing covered"} in ${hoursText(hours)}.`];
-  const h = hourNow(g) + hours;
+  const h = clockHours(g) + hours;
   let found: Rescue["found"] | undefined;
   if (ours.includes(r.her)) found = { date: g.date, h, by: "us", dead: false };
   // The rival, once she has come: she sweeps too, unless beaten or warned off (−2).
@@ -249,8 +251,7 @@ export function springBait(g: GameState): { g: GameState; cause: string; seed: n
   const g2 = withPatron(g, p.id, (x) => ({ ...x, done: "failed" as const, until: addDays(g.date, 28) }));
   // Whoever set us up is no regular of ours.
   g2.ship = { ...g2.ship, regulars: dropRegular(g2.ship.regulars, p) };
-  let seed = 0;
-  for (const c of p.id) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
+  const seed = times31(p.id);
   return { g: { ...g2, ship: { ...g2.ship, log: loggedInOrder(g, line) } }, cause: "A pirate's trap: the lost ship was bait", seed: seed % 100_000 };
 }
 
@@ -319,8 +320,7 @@ export function springRival(g: GameState): { g: GameState; cause: string; seed: 
   if (!p) return null;
   const r = p.mission.rescue!;
   const g2 = withPatron(g, p.id, (x) => ({ ...x, mission: { ...x.mission, rescue: { ...r, rival: { ...r.rival!, covered: [...r.rival!.covered, -1] } } } }));
-  let seed = 7;
-  for (const c of p.id) seed = (Math.imul(seed, 31) + c.charCodeAt(0)) >>> 0;
+  const seed = times31(p.id, 7);
   return { g: g2, cause: `The pirate ${r.rival!.name}, after the ${r.ship.name}`, seed: seed % 100_000 };
 }
 
@@ -1009,11 +1009,11 @@ function regularWork(r: Regular, seed: string, work: (seed: string) => Patron | 
  * they became a regular.
  */
 const anchorOf = (r: Regular): number => dayOf(r.calledOn ?? r.since);
-const windowOf = (g: GameState, r: Regular): number => Math.floor((dayOf(g.date) - anchorOf(r)) / 28);
+const windowOf = (g: GameState, r: Regular): number => Math.floor((dayOf(g.date) - anchorOf(r)) / PERIOD_DAYS);
 const calledLately = (g: GameState, r: Regular): boolean => r.calledOn !== undefined && windowOf(g, r) === 0;
 
 /** The first day of this regular's next 28-day period. */
-const nextPeriod = (g: GameState, r: Regular): string => addDays(g.date, anchorOf(r) + (windowOf(g, r) + 1) * 28 - dayOf(g.date));
+const nextPeriod = (g: GameState, r: Regular): string => addDays(g.date, anchorOf(r) + (windowOf(g, r) + 1) * PERIOD_DAYS - dayOf(g.date));
 
 /**
  * Whether a regular has nothing more for us this 28-day period (the user's): called on already, or the period's dice
@@ -1060,7 +1060,7 @@ export function targetWhere(g: GameState, p: Patron): string {
   if (!t) return "";
   if (t.destroyed) return `Destroyed ${t.destroyed}.`;
   if (t.taken) return `Taken ${t.taken}.`;
-  const at = targetAt(t, hourNow(g));
+  const at = targetAt(t, clockHours(g));
   if (!at) return "Past the last stop of her route: out of reach.";
   return at.stop === 0 && at.inJump ? "Not yet arrived." : "Somewhere on her route.";
 }

@@ -23,10 +23,11 @@ import { LOG_CAP } from "../logarchive";
 import { atStarport } from "../bases";
 import { bodiesFor } from "../bases";
 import { seededRandom } from "@chargen/engine/dice";
-import { parsecs, dayOf, systemOfWorld, type Universe, type World } from "../universe";
+import { parsecs, systemOfWorld, type Universe, type World } from "../universe";
+import { dayOf, addDays, periodOf } from "../calendar";
 import { portOf } from "../bodies";
 import { bodyAt } from "../travel";
-import { addDays, addTask, cancelTasks, inspectionBlock, withHud, tenths, type GameState, type Glut, type Lot } from "../game";
+import { addTask, cancelTasks, inspectionBlock, withHud, tenths, type GameState, type Glut, type Lot } from "../game";
 import { spanD, hoursText } from "../rules";
 import { SHIP } from "../ship";
 import { readCrew, serviceRank, type CrewMember } from "../crew";
@@ -49,26 +50,17 @@ import { arrivalsAt } from "../lanes";
 import { advisoryDM, authorityOf, possessive, lawNow, portSecurityOf, raisedAdvisory, withLaw } from "../law";
 import { atCorsairBase } from "../corsair";
 import { goodsFactor, portPriceDM, nexusBulkDM, portEffects, freeportFindDM, newMarketTo, nexusLotTimes } from "../ports";
+import { hashOf } from "../seeded";
 
 // ---- Dice, seeded -------------------------------------------------------------
 
-/** The four-week period a date falls in: markets and freight change each period. */
-export function periodOf(date: string): number {
-  return Math.floor(dayOf(date) / 28);
-}
 
-function hash(text: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  return h >>> 0;
-}
-
-/** Dice for one purpose: the same parts give the same rolls. */
 /** Tenths off a late delivery's fee, as late freight's (Core p241): 1D+4, rolled once for the job or lot `id`. */
 export const lateTenths = (id: string) => Math.min(10, dice(id, "late").roll(1) + 4);
 
+/** Dice for one purpose: the same parts give the same rolls. */
 export function dice(...parts: (string | number)[]) {
-  const r = seededRandom(hash(parts.join("|")));
+  const r = seededRandom(hashOf(parts.join("|")));
   const d6 = () => Math.floor(r() * 6) + 1;
   return { d6, roll: (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0), random: r };
 }

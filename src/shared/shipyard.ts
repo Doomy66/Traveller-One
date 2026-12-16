@@ -32,14 +32,16 @@ import { seededRandom } from "@chargen/engine/dice";
 import { DESIGNS, SHIP, shipOf, type Ship } from "./ship";
 import { parse, serialise } from "@shipdesign/io/save";
 import { COMPUTERS } from "@shipdesign/rules/index";
-import { addDays, loanParked, type GameState } from "./game";
+import { loanParked, type GameState } from "./game";
+import { addDays, periodOf, PERIOD_DAYS } from "./calendar";
 import type { World } from "./universe";
 import { mortgageState, MORTGAGE_DAYS, PAYMENT_SHARE, SHARE_CR } from "./mortgage";
 import { crewPooledShares } from "./funds";
-import { FAULT_TEXT, PERIOD_DAYS, overhauling, replacePrice, yardRepairQuote, type Fault, type FaultKind } from "./upkeep";
-import { periodOf, cargoTons } from "./trade/market";
+import { FAULT_TEXT, overhauling, replacePrice, yardRepairQuote, type Fault, type FaultKind } from "./upkeep";
+import { cargoTons } from "./trade/market";
 import { shipName } from "./traffic";
 import { shipyardLacking } from "./ports";
+import { hashOf } from "./seeded";
 
 /** The Outdated Ships table: 2D (modified) to the age band, the discount and how many quirks. */
 const OUTDATED: { min: number; years: [number, number]; discount: number; quirks: number }[] = [
@@ -97,10 +99,7 @@ export interface Shipyard {
 }
 
 function rng(...parts: (string | number)[]): () => number {
-  let h = 2166136261;
-  const t = parts.join("|");
-  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
-  return seededRandom(h >>> 0);
+  return seededRandom(hashOf(parts.join("|")));
 }
 
 /** Every design that is a starship (has a jump drive) of 100 tons or more, with its summary: smaller craft aren't for sale as the crew's ship. */

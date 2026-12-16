@@ -6,7 +6,7 @@
  * on the same plot (combatview.ts), with these rings and this scale.
  */
 
-import { kmText } from "../shared/distance";
+import { kmText, VERY_LONG_KM } from "../shared/distance";
 
 /** A contact as the plot shows it: where it is from the ship (km, east and north), and how to draw it. */
 export interface PlotContact {
@@ -22,7 +22,7 @@ export interface PlotContact {
 /** Each band's outer edge (Core p160): Adjacent to 1 km, Close to 10, and so on out to Distant. */
 export const RINGS: readonly { name: string; km: number }[] = [
   { name: "Adjacent", km: 1 }, { name: "Close", km: 10 }, { name: "Short", km: 1_250 }, { name: "Medium", km: 10_000 },
-  { name: "Long", km: 25_000 }, { name: "Very Long", km: 50_000 }, { name: "Distant", km: 300_000 },
+  { name: "Long", km: 25_000 }, { name: "Very Long", km: VERY_LONG_KM }, { name: "Distant", km: 300_000 },
 ];
 export const MAX_KM = 300_000, MIN_KM = 0.1;
 

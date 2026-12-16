@@ -7,7 +7,7 @@ import type { World } from "../shared/universe";
 import { berthsOf, aboard, inBrigs } from "../shared/trade/passengers";
 import { S } from "./session";
 import { compartmentsOf } from "../shared/trade/contraband";
-import { atMarket, periodOf, portAt, cargoTons, canTrade } from "../shared/trade/market";
+import { atMarket, portAt, cargoTons, canTrade } from "../shared/trade/market";
 import { atCorsairBase } from "../shared/corsair";
 import { portEffects, shipyardLacking, portFeature } from "../shared/ports";
 import { worldTL } from "../shared/software";
@@ -18,6 +18,7 @@ import { hasShipyard } from "../shared/upkeep";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
 import { esc } from "./html";
 import type { MountKind, TurretWeapon, BarbetteWeapon } from "@shipdesign/rules/index";
+import { periodOf } from "../shared/calendar";
 
 /** The refit being planned, over the design it was planned on (dropped if the design changes). */
 let refitDraft: { base: string; fit: Fit } | null = null;

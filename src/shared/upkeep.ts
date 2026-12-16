@@ -20,8 +20,9 @@ import { booked, logDate, logged } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { runningSoftware } from "./software";
 import { seededRandom } from "@chargen/engine/dice";
-import { addDays, addTask, addYardTask, busyHours, now, withHud, writeGame, type GameState } from "./game";
-import { dayOf, type Universe } from "./universe";
+import { addTask, addYardTask, busyHours, now, withHud, writeGame, type GameState } from "./game";
+import { type Universe } from "./universe";
+import { dayOf, addDays, periodsDue, PERIOD_DAYS } from "./calendar";
 import { SHIP, type Ship } from "./ship";
 import type { CrewMember } from "./crew";
 import { bestHand, chance as odds, handDMs, skillCheck, type DM, type Hand, type Way } from "./skills";
@@ -31,8 +32,8 @@ import { livingCrew } from "./looks";
 import { moraleDM } from "./payroll";
 import { servicesHere } from "./services";
 import { hereOf } from "./whereabouts";
+import { hashOf } from "./seeded";
 
-export const PERIOD_DAYS = 28;
 
 /** A period's maintenance: the design's, halved or doubled by an older ship's quirks. */
 export function maintenanceCost(g: GameState): number {
@@ -90,17 +91,11 @@ const FAULT_NAME: Record<FaultKind, string> = { mdrive: "manoeuvre drive", jdriv
 
 /** A seeded random number from 0 to 1, by the same parts as dice(). */
 function rng(...parts: (string | number)[]): () => number {
-  let h = 2166136261;
-  const t = parts.join("|");
-  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
-  return seededRandom(h >>> 0);
+  return seededRandom(hashOf(parts.join("|")));
 }
 
 function dice(...parts: (string | number)[]) {
-  let h = 2166136261;
-  const t = parts.join("|");
-  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619);
-  const r = seededRandom(h >>> 0);
+  const r = seededRandom(hashOf(parts.join("|")));
   return (n: number) => Array.from({ length: n }, () => Math.floor(r() * 6) + 1).reduce((a, b) => a + b, 0);
 }
 
@@ -126,7 +121,7 @@ export interface MaintState {
 export function maintState(g0: GameState): MaintState {
   const g = now(g0);
   const days = dayOf(g.ship.maintDue) - dayOf(g.date);
-  const months = days > 0 ? 0 : Math.floor(-days / PERIOD_DAYS) + 1;
+  const months = periodsDue(g.ship.maintDue, g.date);
   const owed = months * upkeepCost(g);
   const overhaulDue = addDays(g.ship.lastOverhaul, 365);
   const late = dayOf(g.date) - dayOf(overhaulDue);
@@ -179,7 +174,7 @@ export function overhaul(g: GameState, u: Universe, surcharge = 1): GameState | 
 }
 
 /** How far ahead of the annual overhaul the captain is told, stopping the clock (overhaulNotice). */
-export const OVERHAUL_NOTICE_DAYS = 28;
+export const OVERHAUL_NOTICE_DAYS = PERIOD_DAYS;
 
 /** The notice's HUD line, for the bridge's ping (bridge/ping.ts). */
 export const OVERHAUL_SOON = /\bThe annual overhaul falls due in \d+ days?, on\b/;

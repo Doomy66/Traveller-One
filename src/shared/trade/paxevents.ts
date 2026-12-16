@@ -27,13 +27,15 @@ import { LOG_CAP } from "../logarchive";
 import { seededRandom } from "@chargen/engine/dice";
 import type { CrewMember } from "../crew";
 import { bestHand, type Way } from "../skills";
-import { dayOf, parsecs, systemOfWorld, type Universe, type World } from "../universe";
+import { parsecs, systemOfWorld, type Universe, type World } from "../universe";
+import { dayOf } from "../calendar";
 import { bodiesFor } from "../bases";
 import { clearOf } from "../travel";
 import { SHIP } from "../ship";
 import { moraleDM } from "../payroll";
 import { withHud, type GameState, type Passenger } from "../game";
 import { aboard, serviceOf, stewardsCover, stewardsOf, PASSAGE_NAME } from "./passengers";
+import { hashByChar } from "../seeded";
 
 /** The ship's standing with passengers. `value` was set on `date`; it drifts back towards 0 from then. */
 export interface PaxRep { value: number; date: string }
@@ -54,9 +56,7 @@ const REP_MAX = 3;
 const REP_DRIFT_DAYS = 60;
 
 function dice(...parts: (string | number)[]) {
-  let h = 2166136261;
-  for (const ch of parts.join("|")) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  const r = seededRandom(h >>> 0);
+  const r = seededRandom(hashByChar(parts.join("|")));
   const d6 = () => Math.floor(r() * 6) + 1;
   return { d6, roll: (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0) };
 }

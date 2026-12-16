@@ -3,6 +3,7 @@ import { Figures, HEADS, type Figure } from "../shared/figure";
 import { lookOf, personKey, seatsFor, type Person, type SeatId } from "../shared/looks";
 import { buildRig, PELVIS_AT, type Rig } from "./crewpose";
 import { makeMotion } from "./crewmotion";
+import { hashOf } from "../shared/seeded";
 
 /**
  * The crew at their consoles: each crew member as a figure (shared/figure.ts)
@@ -42,9 +43,7 @@ export interface People {
 
 /** A number from 0 to 1 out of a name, the same each time: how one person differs from the next. */
 function chance(key: string, salt: number): number {
-  let h = 2166136261 ^ salt;
-  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
-  return ((h >>> 0) % 10007) / 10007;
+  return (hashOf(key, 2166136261 ^ salt) % 10007) / 10007;
 }
 
 /**

@@ -1,10 +1,11 @@
 /**
  * Admin's accounts: the mortgage, the ledger and the books, and ships laid up.
  */
-import { laidUp, loanParked, addDays, BOOK_KINDS, cargoAtCost, type GameState, type BookKind } from "../shared/game";
+import { laidUp, loanParked, BOOK_KINDS, cargoAtCost, type GameState, type BookKind } from "../shared/game";
 import { S } from "./session";
 import { esc } from "./html";
-import { subsectorOfWorld, dayOf } from "../shared/universe";
+import { subsectorOfWorld } from "../shared/universe";
+import { dayOf, addDays, PERIOD_DAYS, clockHours } from "../shared/calendar";
 import { mortgageState, bankPort, refinanceTerms, DEMAND_DAYS, loanShip, MORTGAGE_PAYMENTS, payoffAmount } from "../shared/mortgage";
 import { daysLaidUp, BERTH_DAYS, LAY_UP_DAYS, type ParkedShip } from "../shared/fleet";
 import { SHIP } from "../shared/ship";
@@ -49,7 +50,7 @@ export function mortgageHtml(g: GameState): string {
   if (mg.paidOff) return g.ship.mortgageCleared
     ? `<p>The ${esc(SHIP.type)} is paid for: the mortgage was paid off early on ${g.ship.mortgageCleared}.</p>`
     : `<p>The ${esc(SHIP.type)} is paid for: ${cr(mg.total)} repaid on a price of ${cr(mg.price)}${mg.shares ? `, less ${mg.shares} ship share${mg.shares === 1 ? "" : "s"}` : ""}.</p>`;
-  const yearsLeft = mg.paymentsLeft * 28 / 365;
+  const yearsLeft = mg.paymentsLeft * PERIOD_DAYS / 365;
   const here = S.universe ? hereOf(S.universe, g) : null;
   const atBank = !!here && bankPort(here) && atStarport(g.ship.loc);
   const t = refinanceTerms(g);
@@ -158,7 +159,7 @@ export function ledgerHtml(g: GameState): string {
   const goods = cargoAtCost(g), total = g.ship.credits + goods;
   const split = goods ? ` <span class="m">cash ${cr(g.ship.credits)} + cargo ${cr(goods)} at cost</span>` : "";
   if (pts.length < 2) return `<p>Balance <b>${cr(total)}</b>${split}.</p><p class="note">The graph starts with the next change to the account.</p>`;
-  const nowH = Math.max(pts[pts.length - 1]!.h, dayOf(g.date) * 24 + g.hour);
+  const nowH = Math.max(pts[pts.length - 1]!.h, clockHours(g));
   const at = (h: number) => { let c = pts[0]!.credits; for (const p of pts) { if (p.h > h) break; c = p.credits; } return c; };
   const change = (days: number) => total - at(nowH - days * 24);
   const diff = (n: number) => `<span class="${n >= 0 ? "gain" : "loss"}">${n >= 0 ? "+" : ""}${cr(n)}</span>`;

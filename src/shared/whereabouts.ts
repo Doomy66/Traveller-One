@@ -4,7 +4,8 @@
  */
 import type { Universe, World } from "./universe";
 import type { GameState } from "./game";
-import { systemOfWorld, dayOf } from "./universe";
+import { systemOfWorld } from "./universe";
+import { clockHours } from "./calendar";
 import { clearHere, shadowDepth, shipPlace, positionOf, tripPosition, progress, tripVelocity, nearestBody } from "./travel";
 import { bodiesFor } from "./bases";
 import { running, areaCentre, inSearchArea, areaKm } from "./missionplay";
@@ -12,7 +13,7 @@ import { areaRel } from "./missions";
 import type { StarSystem } from "@planethex/gen/system";
 import type { Body } from "./bodies";
 import { now, later } from "./game";
-import { trafficHour, contactsIn } from "./traffic";
+import { contactsIn } from "./traffic";
 import type { Vec } from "./track";
 import { AU_KM } from "@planethex/gen/jump";
 import type { Location } from "./travel";
@@ -55,7 +56,7 @@ export function searchAreaHere(g: GameState, u: Universe): { x: number; y: numbe
 /** The system as it is now, for the chase's sums: its bodies, and the game hour. */
 export function nowSystem(g: GameState, u: Universe): { system: StarSystem; bodies: Body[]; hr: number } {
   const here = hereOf(u, g), gNow = now(g), { system, names } = systemOfWorld(u, here, gNow.date, gNow.hour);
-  return { system, bodies: bodiesFor(system, names, here), hr: trafficHour(gNow, dayOf) };
+  return { system, bodies: bodiesFor(system, names, here), hr: clockHours(gNow) };
 }
 
 /** Where our ship is and how fast it's going: km and km/h from a frame body. */
@@ -85,5 +86,5 @@ export function stopHere(g: GameState, u: Universe): GameState {
 export function contactNow(g: GameState, u: Universe, id: string): Contact | undefined {
   if (g.ship.jump) return undefined;
   const { bodies } = nowSystem(g, u);
-  return contactsIn(u, hereOf(u, g), bodies, now(g), dayOf).find((c) => c.id === id);
+  return contactsIn(u, hereOf(u, g), bodies, now(g)).find((c) => c.id === id);
 }

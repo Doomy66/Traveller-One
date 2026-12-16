@@ -4,7 +4,8 @@
  * who saw it, the missions it met, and a jump out of it.
  */
 import { logged, logDate, now, type GameState } from "./game";
-import { parsecs, dayOf, systemOfWorld, type Universe } from "./universe";
+import { parsecs, systemOfWorld, type Universe } from "./universe";
+import { clockHours } from "./calendar";
 import { authorityOf, lawShips, lawNow, reportAttack, type Authority } from "./law";
 import { hereOf, stopHere, shipShadow } from "./whereabouts";
 import { jumpReady, jumpFuel, engageJump } from "./jumping";
@@ -12,7 +13,7 @@ import { nobodyAboard, jobOfContact, warnOffRival, rivalOf, rivalWords, missionO
 import { writeCrew, type CrewMember } from "./crew";
 import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, type PirateStart } from "./combat/game";
 import { contrabandAboard } from "./trade/contraband";
-import { rangeBand, identified, trafficHour, contactsIn, contactPosition, type Contact } from "./traffic";
+import { rangeBand, identified, contactsIn, contactPosition, type Contact } from "./traffic";
 import { beatenOf, dropTarget } from "./pursuit";
 import type { Band } from "./combat/ships";
 import { coverOf } from "./marque";
@@ -28,6 +29,8 @@ import { starportOf } from "./starport";
 import { bodiesFor } from "./bases";
 import { tripPosition, progress, shipPlace, positionOf } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
+import { shuffled } from "./seeded";
+import { VERY_LONG_KM } from "./distance";
 
 /** What every fight starts from, here and now: whether we can jump out and the fuel it takes, and whose law it is. */
 function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?: number; law: { at: string; where: string; level: number; auth: Authority } } {
@@ -63,7 +66,7 @@ export function attackBlocked(g: GameState, c: Contact, km: number): string | nu
   if (beaten) return beaten.prizeOffer || beaten.pirate?.prize ? "She has struck to us: take her, or let her go" : "Nobody aboard her to answer: a wreck";
   const nobody = c.derelict ? "a derelict, adrift" : nobodyAboard(g, c.id);
   if (nobody) return `Nobody aboard her to answer: ${nobody}`;
-  if (km > 50_000) return "Too far: Very Long range (50,000 km) at most";
+  if (km > VERY_LONG_KM) return "Too far: Very Long range (50,000 km) at most";
   return null;
 }
 
@@ -191,12 +194,11 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     // So may one we silenced afterwards, if she ran first (a merchant calls for help as she runs).
     let distress = false;
     if (c.outcome === "pirates destroyed" || c.scuttled || (c.hush?.ok && c.fleeing)) {
-      let x = (c.seed ^ 0x9e3779b9) >>> 0;
-      const d = () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return Math.floor((x / 4294967296) * 6) + 1; };
+      const r = shuffled(c.seed ^ 0x9e3779b9), d = () => Math.floor(r() * 6) + 1;
       const hers = d() + d() + 1, ours = d() + d() + c.ships.player.crew.sensors.dm + c.ships.player.sensorDM;
       distress = hers >= 8 && hers > ours;
     }
-    const witnesses = bystanders(after, crew, u).filter((b) => b.id !== c.contact && Math.hypot(b.dx, b.dy) <= 50_000 && !emptyHulk(after, b.id)).length;
+    const witnesses = bystanders(after, crew, u).filter((b) => b.id !== c.contact && Math.hypot(b.dx, b.dy) <= VERY_LONG_KM && !emptyHulk(after, b.id)).length;
     // Reported to whoever's space it happened in (law.ts): the last attack in their space, for "moving on".
     const auth = authorityOf(here, u), last = lawNow(after, auth).lastAttack, lastAt = last ? u.byHex.get(last.at) : undefined;
     // An attack on a mission's own target is the mission's (missionplay.ts): a pardon covers it.
@@ -234,14 +236,14 @@ let bystanderCache: { key: string; list: { id: string; dx: number; dy: number; l
 
 export function bystanders(g: GameState, crew: readonly CrewMember[], u: Universe): { id: string; dx: number; dy: number; label: string }[] {
   if (g.ship.jump) return [];
-  const gNow = now(g), key = `${g.at}|${trafficHour(gNow, dayOf).toFixed(2)}|${g.ship.combat?.contact ?? ""}`;
+  const gNow = now(g), key = `${g.at}|${clockHours(gNow).toFixed(2)}|${g.ship.combat?.contact ?? ""}`;
   if (bystanderCache?.key === key) return bystanderCache.list;
   const here = hereOf(u, g);
   const { system, names } = systemOfWorld(u, here, gNow.date, gNow.hour);
   const bodies = bodiesFor(system, names, here);
   const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : shipPlace(g.ship.loc, system, bodies);
-  const hr = trafficHour(gNow, dayOf);
-  const list = contactsIn(u, here, bodies, gNow, dayOf).filter((c) => c.id !== g.ship.combat?.contact).map((c) => {
+  const hr = clockHours(gNow);
+  const list = contactsIn(u, here, bodies, gNow).filter((c) => c.id !== g.ship.combat?.contact).map((c) => {
     const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
     return { id: c.id, dx: (p.x - at.x) * AU_KM, dy: -(p.y - at.y) * AU_KM, label: identified(c, g, crew) ? c.name : "?" };
   });

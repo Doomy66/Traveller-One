@@ -14,6 +14,7 @@
  */
 import type { CrewMember } from "./crew";
 import { bestHand, ehexDigit, handDMs, handOf, skillCheck, checkText } from "./skills";
+import { dayOf } from "./calendar";
 
 export type Phys = "STR" | "DEX" | "END";
 const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
@@ -202,7 +203,7 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly { name: str
  * With fewer places than wounded, the worst hurt (most points lost) have them each day, as first aid takes them
  * (house rule); the rest heal naturally that day.
  */
-export function healCrew(crew: readonly CrewMember[], date: string, dayOf: (d: string) => number, care: number | null, roll: (who: string, day: number) => number,
+export function healCrew(crew: readonly CrewMember[], date: string, care: number | null, roll: (who: string, day: number) => number,
   surgeon: number | null = null, places = Infinity): { crew: CrewMember[]; lines: string[] } | null {
   const medic = care ?? 0;
   const lines: string[] = [];

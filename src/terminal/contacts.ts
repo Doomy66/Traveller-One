@@ -3,9 +3,10 @@
  * prizes and a mission's ships.
  */
 import { writeGame, withHud, fastForwarding, fastForwardTo, whenOf, later, now, type GameState } from "../shared/game";
-import { trafficHour, contactsIn, kmBetween, contactPosition, rangeBand, identified, type Contact } from "../shared/traffic";
+import { contactsIn, kmBetween, contactPosition, rangeBand, identified, type Contact } from "../shared/traffic";
 import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeHerCargo, salvageHer, crewHer, lostShipJob, type WarnHow } from "../shared/missionplay";
-import { systemOfWorld, dayOf, type Universe, type World } from "../shared/universe";
+import { systemOfWorld, type Universe, type World } from "../shared/universe";
+import { clockHours } from "../shared/calendar";
 import { coverOf, cargoBase, prizeWorth, PRIZE_SHARE, prizeBar, prizeCrewFrom, takePrize, crewFind, type PrizeOffer } from "../shared/marque";
 import { S } from "./session";
 import { attackShip, warnShip, hailShip } from "../shared/fights";
@@ -298,8 +299,8 @@ export function trafficHtml(u: Universe, here: World, g: GameState): string {
   const { system, names } = systemOfWorld(u, here, g.date, g.hour);
   const bodies = bodiesFor(system, names, here);
   const shipAt = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : shipPlace(g.ship.loc, system, bodies);
-  const gNow = now(g), hr = trafficHour(gNow, dayOf);
-  const list = contactsIn(u, here, bodies, gNow, dayOf).map((c) => {
+  const gNow = now(g), hr = clockHours(gNow);
+  const list = contactsIn(u, here, bodies, gNow).map((c) => {
     const km = kmBetween(shipAt, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
     return { c, km, band: rangeBand(km), known: identified(c, g, S.crew) };
   }).sort(byRange(g));

@@ -26,10 +26,10 @@
  */
 import { foeOf } from "./foes";
 import { LOCATIONS, type Location } from "./ships";
-import { firepowerAt, breakOff, dock, heavyReaction, helpers, pirateActions, pointDefence, type CombatState, type Pending, type PirateMind, type Reaction } from "./engine";
-
-const { thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say } = helpers;
-const { lockOn, breakOurs, fixIt, jamIt, board } = pirateActions;
+import {
+  firepowerAt, breakOff, dock, heavyReaction, pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say, lockOn, breakOurs, fixIt, jamIt, board, warheadIn,
+  type CombatState, type Pending, type PirateMind, type Reaction,
+} from "./engine";
 
 /**
  * Drive dead and guns dark only from ion hits: her captain decides, once for each new ion hit, whether to surrender
@@ -134,7 +134,7 @@ export const PIRATES: PirateMind = {
         }
         if (g.missile) {
           // Anti-torpedo missiles are kept for torpedoes.
-          if (!close && m.missiles > 0 && !helpers.warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true };
+          if (!close && m.missiles > 0 && !warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true };
           continue;
         }
         // Ortillery weapons are no use against a ship under way; nor a weapon out of rounds, or a spinal mount on a small ship.

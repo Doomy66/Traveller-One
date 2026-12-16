@@ -2,7 +2,8 @@
  * The law, a letter of marque and the prizes taken, for Admin and Comms.
  */
 import { writeGame, type GameState } from "../shared/game";
-import { dayOf, parsecs, type Universe, type World } from "../shared/universe";
+import { parsecs, type Universe, type World } from "../shared/universe";
+import { dayOf } from "../shared/calendar";
 import { marqueHere, marqueHand, standingDM, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, condemnPrize, type Prize } from "../shared/marque";
 import { S } from "./session";
 import { esc, errText } from "./html";

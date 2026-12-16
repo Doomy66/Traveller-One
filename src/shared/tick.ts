@@ -5,7 +5,8 @@
  * before it returns.
  */
 
-import { dayOf, type Universe } from "./universe";
+import { type Universe } from "./universe";
+import { clockHours } from "./calendar";
 import { writeGame, readGame, withHud, inspectionBlock, now, stopFastForward, storyOver, logged, miningStopped, type GameState } from "./game";
 import { writeCrew, readCrew, type CrewMember } from "./crew";
 import { applyFaults, autoPayMaintenance, rollPoorMaintenance, overhaulNotice } from "./upkeep";
@@ -30,6 +31,7 @@ import { SHIP } from "./ship";
 import { startFight, lawFleet } from "./fights";
 import { progress, tripPosition, shipPlace, positionOf } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
+import { times31 } from "./seeded";
 
 /** The game being played: whoever runs the tick holds it, and puts each write's outcome back in it (onGame). */
 export interface Play { universe: Universe | null; game: GameState | null; crew: CrewMember[] }
@@ -142,9 +144,7 @@ export function deliverHere(P: Play, on: Screens): void {
       // A rumour overheard on arriving (patrons.ts, the user's rule: one in three), up on the HUD in its own colour.
       const here = hereOf(P.universe, P.game);
       const seed = `${P.game.ship.crewSeed}|${here.at}|${P.game.date}|overheard`;
-      let h = 0;
-      for (const c of seed) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0;
-      const r = (h % 1000) / 1000 < OVERHEARD ? rumourAt(P.universe, P.game, here, seed) : null;
+      const r = (times31(seed) % 1000) / 1000 < OVERHEARD ? rumourAt(P.universe, P.game, here, seed) : null;
       if (r) { P.game = withHud(withRumour(P.game, r), [rumourHud(r)]); P.game = { ...P.game, ship: { ...P.game.ship, log: [`${P.game.date} Overheard at ${here.name}: ${r.text}`, ...(P.game.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(P.game); }
     }
   }
@@ -232,7 +232,7 @@ export function encounterTick(P: Play, on: Screens): void {
     // fast-forward flies on hours past it before the terminal sees it: the review, 10 December 2026).
     (g, atH) => {
       const { system, bodies } = nowSystem(g, P.universe!), t = g.ship.trip;
-      const p = t ? (t.hours > 0 ? Math.min(progress(t), Math.max(0, (atH - (dayOf(g.date) * 24 + g.hour)) / t.hours)) : 1) : 0;
+      const p = t ? (t.hours > 0 ? Math.min(progress(t), Math.max(0, (atH - clockHours(g)) / t.hours)) : 1) : 0;
       const at = t ? tripPosition(t, p, system, bodies) : shipPlace(g.ship.loc, system, bodies);
       const main = positionOf({ mode: "orbit", body: "main" }, system, bodies);
       return Math.hypot(at.x - main.x, at.y - main.y) * AU_KM;

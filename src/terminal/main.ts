@@ -13,7 +13,7 @@ import { watchActIcons } from "./acticons";
 import { resumeCombat } from "../shared/combat/game";
 import { migrateLaw } from "../shared/law";
 import { derelictOf, withFind } from "../shared/encounters";
-import { dayOf } from "../shared/universe";
+import { dayOf } from "../shared/calendar";
 import { SETTINGS_KEY } from "../shared/settings";
 import { frameShip, frameArea } from "./systemview";
 import { S } from "./session";

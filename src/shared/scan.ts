@@ -20,18 +20,20 @@
  */
 import type { Contact, RangeBand } from "./traffic";
 import { contactShip } from "./combat/targets";
-import { randomFrom, seedOfId } from "./combat/random";
 import { sensorOperator } from "./traffic";
 import type { CrewMember } from "./crew";
 import { handOf, handDMs, nobody } from "./skills";
 import { check, describeCheck, spanD } from "./rules";
-import { addDays, fastForwarding, fastForwardTo, allScannedLine, baseSearched, addTask, logDate, type GameState } from "./game";
-import { dayOf, type World } from "./universe";
+import { fastForwarding, fastForwardTo, allScannedLine, baseSearched, addTask, logDate, type GameState } from "./game";
+import { type World } from "./universe";
+import { dayOf, addDays } from "./calendar";
 import { readSettings } from "./settings";
 import { SHIP } from "./ship";
 import { moraleDM } from "./payroll";
 import { hiddenBaseBody, BASE_EFFECT, scanAdds } from "./corsair";
 import type { Body } from "./bodies";
+import { mulberry32, hashByChar } from "./seeded";
+import { VERY_LONG_KM } from "./distance";
 
 export type Detail = "None" | "Minimal" | "Limited" | "Full";
 export type SensorKind = "visual" | "thermal" | "em" | "active" | "passive" | "nas" | "densitometer";
@@ -69,7 +71,7 @@ const sizeOf = (tons: number) => (tons < 100 ? "small craft" : tons < 400 ? "a s
 
 /** The ship behind a contact, as a fight with her would find her (combat/game.ts startAttack rolls her the same way). */
 function shipBehind(c: Contact) {
-  return contactShip(c, randomFrom(seedOfId(c.id))).ship;
+  return contactShip(c, mulberry32(hashByChar(c.id))).ship;
 }
 
 export function scanOf(c: Contact, band: RangeBand, kinds: readonly SensorKind[]): Scan {
@@ -121,7 +123,7 @@ export function scanOf(c: Contact, band: RangeBand, kinds: readonly SensorKind[]
  * picture is old and the scan wants doing again.
  */
 export const SCAN_TARGET = 6;
-export const SCAN_RANGE_KM = 50_000;
+export const SCAN_RANGE_KM = VERY_LONG_KM;
 export const SCAN_DAYS = 28;
 
 export interface WorldScan { ok: boolean; effect: number; check: string; minutes: number; who: string }

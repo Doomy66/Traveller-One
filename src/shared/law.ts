@@ -32,9 +32,11 @@
  *   ships on the port's Law Level, not the world's, and a port without a security force arrests and searches nobody.
  */
 import { baseSecurityDM } from "./bases";
-import { addDays, type GameState } from "./game";
-import { dayOf, parsecs as parsecsApart, type Universe, type World } from "./universe";
+import { type GameState } from "./game";
+import { parsecs as parsecsApart, type Universe, type World } from "./universe";
+import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
 import { SHIP } from "./ship";
+import { rng } from "./seeded";
 
 /** Whose law it is: an authority's key (in ShipState.laws) and what it's called. */
 export interface Authority { id: string; name: string }
@@ -195,7 +197,6 @@ export function warningFrom(offences: readonly Offence[], today: string, old?: L
   return { until, why: last.why, violence, ...(last.id ? { id: last.id } : {}), ...(marque ? { marque: true, ...(last.marqueBy ? { marqueBy: last.marqueBy } : {}) } : {}) };
 }
 
-const MONTH = 28;
 
 /** The later of two dates: a notice renewed runs to whichever end is later. */
 const later = (kept: string | undefined, until: string) => (kept && dayOf(kept) > dayOf(until) ? kept : until);
@@ -205,21 +206,12 @@ const runsText = (end: string, until: string, months: number) => (end === until 
 
 /** The Advisory raised a point (at most +4) for `months` more, keeping its end if that is later. */
 export function raisedAdvisory(law: Law, date: string, months: number): NonNullable<Law["advisory"]> {
-  return { dm: Math.min(4, (law.advisory?.dm ?? 0) + 1), until: later(law.advisory?.until, addDays(date, months * MONTH)) };
+  return { dm: Math.min(4, (law.advisory?.dm ?? 0) + 1), until: later(law.advisory?.until, addDays(date, months * PERIOD_DAYS)) };
 }
 
 /** Whether an authority's courts try a letter of marque's raiders as raiders, DM-2: the Imperium is unimpressed (Drinaxian Companion p73). */
 export const honoursLetters = (auth: string) => auth !== "Im";
 
-function rng(...parts: (string | number)[]): () => number {
-  let h = 2166136261;
-  for (const c of parts.join("|")) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return () => {
-    h = Math.imul(h ^ (h >>> 15), 2246822507);
-    h = Math.imul(h ^ (h >>> 13), 3266489909);
-    return ((h ^= h >>> 16) >>> 0) / 4294967296;
-  };
-}
 const d6 = (r: () => number) => Math.floor(r() * 6) + 1;
 const d3 = (r: () => number) => Math.floor(r() * 3) + 1;
 
@@ -235,7 +227,7 @@ function beatenNow(l: Law, date: string): { beaten: number; on?: string; next?: 
   const from = l.beatenOn ?? l.lastAttack?.date ?? l.since ?? date, today = dayOf(date);
   let on = from;
   for (let k = 0; ; k++) {
-    const r = rng(from, k, "beaten"), next = addDays(on, (d6(r) + d6(r)) * MONTH);
+    const r = rng(from, k, "beaten"), next = addDays(on, (d6(r) + d6(r)) * PERIOD_DAYS);
     if (dayOf(next) > today) return { beaten, on, next };
     on = next;
     if (--beaten === 0) return { beaten: 0 };
@@ -388,7 +380,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     ...(a.marque ? { marque: true, ...(a.marqueBy ? { marqueBy: a.marqueBy } : {}) } : {}) }]; };
   // The watch lists (pp76-77).
   if (a.named) {
-    const months = d3(r) + 3, until = addDays(g.date, months * MONTH);
+    const months = d3(r) + 3, until = addDays(g.date, months * PERIOD_DAYS);
     // Each named attack runs as long as the Warning it joins (the lists keep one date for it).
     record(later(law.warning?.until, until));
     law.warning = warningFrom(law.offences!, g.date, law.warning)!;
@@ -399,7 +391,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     if (wr.wanted) law.wanted = mergedWanted(law.wanted, wr.wanted, g.date);
     if (wr.line) lines.push(wr.line);
   } else {
-    const months = d6(r), until = addDays(g.date, months * MONTH);
+    const months = d6(r), until = addDays(g.date, months * PERIOD_DAYS);
     law.advisory = raisedAdvisory(law, g.date, months);
     const dm = law.advisory.dm;
     record(law.advisory.until);
@@ -428,7 +420,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   }
   const act = d6(r) + d6(r) + law.pri;
   const hunt = (tons: number, months: number) => {
-    law.hunters = [...(law.hunters ?? []), { tons, until: addDays(g.date, months * MONTH), near: a.at, where: a.where }];
+    law.hunters = [...(law.hunters ?? []), { tons, until: addDays(g.date, months * PERIOD_DAYS), near: a.at, where: a.where }];
   };
   let what: string;
   if (act <= 3) { law.pri += 1; what = "a statement of condemnation, nothing more"; }

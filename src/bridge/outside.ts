@@ -15,14 +15,16 @@ import { bodiesFor } from "../shared/bases";
 import { bodyAt, clearOf, progress, tripAlong, speedKms, positionOf, tripPosition, shipPlace, roundRing, LOCAL_KM, LANDING_HOURS, type Location } from "../shared/travel";
 import { centreOf, portOf, type Body } from "../shared/bodies";
 import { netDirection } from "../shared/landing";
-import { contactsIn, contactPosition, kmBetween, trafficHour, type Contact } from "../shared/traffic";
-import { systemOfWorld, dayOf, type Universe } from "../shared/universe";
+import { contactsIn, contactPosition, kmBetween, type Contact } from "../shared/traffic";
+import { systemOfWorld, type Universe } from "../shared/universe";
+import { dayOf, clockHours } from "../shared/calendar";
 import { starportOf } from "../shared/starport";
 import { nearStars, skySeed } from "../shared/sky";
 import { now, tasksLeft, busyHours, type GameState } from "../shared/game";
 import { parseUwp } from "@planethex/planet";
 import { sunAt } from "./daylight";
 import { handoverKm } from "./portground";
+import { VERY_LONG_KM } from "../shared/distance";
 
 /**
  * Everything outside the ship as the game has it, frame by frame: which body is out there and how far off, which way
@@ -637,18 +639,18 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
 
   // The traffic near enough to see (contacts change each six-hour watch).
   let trafficKey = "", contacts: Contact[] = [];
-  const traffic = (g: GameState, sensorKm = 50_000) => {
+  const traffic = (g: GameState, sensorKm = VERY_LONG_KM) => {
     if (g.ship.jump || (!g.ship.trip && g.ship.loc.mode === "landed")) { shipsOut.set([]); return 0; }
     const tr0 = performance.now();
     const s = systemFor(g), w = u.byHex.get(g.at);
     if (!w) return 0;
     const tr1 = performance.now();
     // The clock as it is now (fast-forwards included): the watch's ships, each where it has got to.
-    const gNow = now(g), hr = trafficHour(gNow, dayOf);
+    const gNow = now(g), hr = clockHours(gNow);
     // A new target (chase.ts) is among the contacts at once, not at the next watch.
     const key = `${g.at}|${Math.floor(hr / 6)}|${g.ship.target?.id ?? ""}`;
     if (key !== trafficKey) {
-      trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow, dayOf);
+      trafficKey = key; contacts = contactsIn(u, w, s.bodies, gNow);
       if (import.meta.env.DEV && performance.now() - tr0 > 50) console.log(`[perf] traffic for ${key}: the system ${(tr1 - tr0).toFixed(0)} ms, its ${contacts.length} ships ${(performance.now() - tr1).toFixed(0)}`);
     }
     const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), s.system, s.bodies) : shipPlace(g.ship.loc, s.system, s.bodies);

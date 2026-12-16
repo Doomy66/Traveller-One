@@ -24,7 +24,8 @@
 import { booked, logDate, logged, loggedOn } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { addTask, withHud, storyOver, HULL_LOSS, type GameState, type Lot } from "./game";
-import { dayOf, parsecs, type Universe, type World } from "./universe";
+import { parsecs, type Universe, type World } from "./universe";
+import { dayOf } from "./calendar";
 import { spaceOf, KNOWN_KINDS } from "./traffic";
 import { starportOf } from "./starport";
 import { SHIP } from "./ship";
@@ -37,16 +38,8 @@ import { PRIZE_SHARE } from "./marque";
 import { kindStats } from "./combat/targets";
 import { atStarport } from "./bases";
 import type { ContactKind } from "./traffic";
+import { rng } from "./seeded";
 
-function rng(...parts: (string | number)[]): () => number {
-  let h = 2166136261;
-  for (const c of parts.join("|")) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return () => {
-    h = Math.imul(h ^ (h >>> 15), 2246822507);
-    h = Math.imul(h ^ (h >>> 13), 3266489909);
-    return ((h ^= h >>> 16) >>> 0) / 4294967296;
-  };
-}
 const d6 = (r: () => number) => Math.floor(r() * 6) + 1;
 
 /** The chance of an encounter in an hour, at the book's 1 in 6 a day. */

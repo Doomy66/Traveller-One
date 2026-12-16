@@ -24,6 +24,7 @@ import { parseRgb } from "@planethex/ui/colour";
 import { portGround, spotTerrain, type PortGround, type SpotTerrain } from "./portground";
 import { netDirection } from "../shared/landing";
 import { giantPlate } from "./giantplate";
+import { mixedUnit } from "../shared/seeded";
 
 export interface PlateJob {
   id: number;
@@ -250,7 +251,7 @@ function cityLights(job: PlateJob, surface: ReturnType<typeof buildSurface>, peo
     if (mag < 4.3) return;
     const c = surface.grid.cells[cell]!.centre, lat0 = Math.asin(Math.max(-1, Math.min(1, c[1]))), lon0 = Math.atan2(c[2], c[0]);
     const dots = Math.round(Math.min(6, mag - 4.3) ** 2 * 6) + 3, spread = ((0.4 + 0.6 * Math.max(0, mag - 4.5)) * Math.PI) / 180;
-    let s = Math.floor(unitOf(`${job.seed}|lights|${rank}`) * 0x7fffffff) || 1;
+    let s = Math.floor(mixedUnit(`${job.seed}|lights|${rank}`) * 0x7fffffff) || 1;
     const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
     for (let d = 0; d < dots; d++) {
       // The first at the heart of it, the rest thinning outwards.
@@ -275,14 +276,6 @@ function cityLights(job: PlateJob, surface: ReturnType<typeof buildSurface>, peo
 }
 
 const dotOf = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
-/** A number from 0 to 1 from a string, the same every time. */
-function unitOf(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  h = Math.imul(h ^ (h >>> 15), 2246822507);
-  h = Math.imul(h ^ (h >>> 13), 3266489909);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
 
 /** Each face's corners in the unfolded net (PlanetHex grid.ts netTriangle): 5.5 face edges wide, three rows of triangles. */
 const H = Math.sqrt(3) / 2, NET_W = 5.5, NET_H = 3 * H;
@@ -442,7 +435,7 @@ function drawNet(job: PlateJob): PlateDone {
       if (land.some((c) => far(c.id))) land = land.filter((c) => far(c.id));
       land.sort((a, b) => b.rough - a.rough || a.id - b.id);
       const pool = land.slice(0, Math.max(1, Math.ceil(land.length / 3)));
-      const pick = pool.length ? pool[Math.floor(unitOf(`${job.seed}|corsair|spot`) * pool.length)]! : null;
+      const pick = pool.length ? pool[Math.floor(mixedUnit(`${job.seed}|corsair|spot`) * pool.length)]! : null;
       netWorld.base = [];
       if (pick) {
         const c = cells[pick.id]!.centre;

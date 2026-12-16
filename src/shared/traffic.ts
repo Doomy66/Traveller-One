@@ -50,22 +50,15 @@ import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
 import { hasHiddenBase, hiddenBaseBody } from "./corsair";
 import { contactShip } from "./combat/targets";
-import { randomFrom, seedOfId } from "./combat/random";
 import { KIND, type ContactKind } from "./kinds";
 import { parsecs } from "./universe";
 import { targetAt, areaRel, onSensors, herWreck } from "./missions";
+import { rng, mulberry32, hashByChar } from "./seeded";
+import { clockHours, dayOf } from "./calendar";
+import { VERY_LONG_KM } from "./distance";
 
 // ---- Dice -------------------------------------------------------------------
 
-function rng(...parts: (string | number)[]): () => number {
-  let h = 2166136261;
-  for (const c of parts.join("|")) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-  return () => {
-    h = Math.imul(h ^ (h >>> 15), 2246822507);
-    h = Math.imul(h ^ (h >>> 13), 3266489909);
-    return ((h ^= h >>> 16) >>> 0) / 4294967296;
-  };
-}
 
 // ---- How busy ------------------------------------------------------------------
 
@@ -157,11 +150,6 @@ export interface Contact {
       t0?: number };
 }
 
-/** The game hour, counted from the epoch, for the watch and transit progress. */
-function absHours(g: GameState, dayOf: (d: string) => number): number {
-  return dayOf(g.date) * 24 + g.hour;
-}
-
 /** The system as it was at the start of a six-hour watch (contactsIn): its jump limits, kept by watch. */
 const watchSystems = new Map<string, { ws: import("@planethex/gen/system").StarSystem; wb: Body[] }>();
 
@@ -180,9 +168,9 @@ function dateAt(today: string, todayDay: number, hours: number): { date: string;
  * her own (12 to 48 hours, every place on its own clock), then another ship takes it: arriving ships fly in once,
  * departing ones leave at the end of their stay. Seeded by the system, the place and which stay it is.
  */
-export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: GameState, dayOf: (d: string) => number, max = 36): Contact[] {
+export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: GameState, max = 36): Contact[] {
   const t = trafficOf(u, w);
-  const hours = absHours(g, dayOf);
+  const hours = clockHours(g);
   // At random this watch: the world's own craft, and visitors off the lanes (scouts, yachts, a lab ship, now and
   // then something running dark). The traders are the lanes' own (fleetAt below), the same ships from system to system.
   const visitors = Math.round(t.arrivals * 1.5 * 0.34);
@@ -404,7 +392,7 @@ const darkShips = new Map<string, { tons: number; design: string }>();
 function shipBehind(c: Contact): { tons: number; design: string } {
   let t = darkShips.get(c.id);
   if (t === undefined) {
-    const sh = contactShip(c, randomFrom(seedOfId(c.id))).ship;
+    const sh = contactShip(c, mulberry32(hashByChar(c.id))).ship;
     t = { tons: sh.tons, design: sh.type };
     if (darkShips.size > 500) darkShips.delete(darkShips.keys().next().value!);
     darkShips.set(c.id, t);
@@ -679,11 +667,6 @@ export function contactPosition(c: Contact, positionOf: (l: Location) => { x: nu
   return { x: base.x + Math.cos(bearing) * au, y: base.y + Math.sin(bearing) * au };
 }
 
-/** The game hour from the epoch, for contactPosition: the clock as it is now. */
-export function trafficHour(g: GameState, dayOf: (d: string) => number): number {
-  return absHours(g, dayOf);
-}
-
 // ---- Seeing them --------------------------------------------------------------------
 
 export type RangeBand = "Adjacent" | "Close" | "Short" | "Medium" | "Long" | "Very Long" | "Distant";
@@ -691,7 +674,7 @@ export type RangeBand = "Adjacent" | "Close" | "Short" | "Medium" | "Long" | "Ve
 /** Core Rulebook p160. */
 export function rangeBand(km: number): RangeBand {
   return km <= 1 ? "Adjacent" : km <= 10 ? "Close" : km <= 1_250 ? "Short" : km <= 10_000 ? "Medium"
-    : km <= 25_000 ? "Long" : km <= 50_000 ? "Very Long" : "Distant";
+    : km <= 25_000 ? "Long" : km <= VERY_LONG_KM ? "Very Long" : "Distant";
 }
 
 /**

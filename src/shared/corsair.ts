@@ -13,6 +13,7 @@ import { systemOfWorld, type Universe, type World } from "./universe";
 import { bodiesFor } from "./bases";
 import type { Body } from "./bodies";
 import type { GameState } from "./game";
+import { mixedUnit } from "./seeded";
 
 /**
  * Landed at a corsair base's landing field, stopped there. What it offers (the book: "enough to refuel and maintain
@@ -31,15 +32,7 @@ const TARGET: Readonly<Record<string, number>> = { D: 12, E: 10, X: 10 };
 /** The scan's Effect that finds a hidden base (house rule). */
 export const BASE_EFFECT = 4;
 
-/** A number from 0 to 1 from a string, the same every time. */
-function unitOf(s: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  h = Math.imul(h ^ (h >>> 15), 2246822507);
-  h = Math.imul(h ^ (h >>> 13), 3266489909);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-const d6 = (key: string) => 1 + Math.floor(unitOf(key) * 6);
+const d6 = (key: string) => 1 + Math.floor(mixedUnit(key) * 6);
 
 /**
  * Whether the world's system has a hidden corsair base: one the published data lists (C), else the book's roll, from
@@ -113,7 +106,7 @@ export function hiddenBaseBody(w: World, bodies: readonly Body[]): Body | null {
   if (!hasHiddenBase(w)) return null;
   const ground = bodies.filter(hasGround);
   if (!ground.length) return null;
-  return ground[Math.floor(unitOf(`${w.seed}|corsair|where`) * ground.length)]!;
+  return ground[Math.floor(mixedUnit(`${w.seed}|corsair|where`) * ground.length)]!;
 }
 
 /**

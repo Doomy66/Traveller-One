@@ -1,11 +1,11 @@
 /**
  * Fuel and the starport's services on the page: the buttons that take it on, what a port lacks, and its prices.
  */
-import { addDays, writeGame, type GameState } from "../shared/game";
-import { dayOf, type World } from "../shared/universe";
+import { writeGame, type GameState } from "../shared/game";
+import { type World } from "../shared/universe";
+import { periodOf, periodEnd } from "../shared/calendar";
 import { portFeature, portEvent, type PortEffects } from "../shared/ports";
 import { esc } from "./html";
-import { periodOf } from "../shared/trade/market";
 import { takeFuel, type FuelOption } from "../shared/refuel";
 import { S } from "./session";
 
@@ -40,7 +40,7 @@ export function portPricesNote(fx: PortEffects): string {
  */
 export function portLines(w: World, g: GameState, event: boolean): string {
   const f = portFeature(w), period = periodOf(g.date), e = event ? portEvent(w, period) : null;
-  const until = addDays(g.date, (period + 1) * 28 - 1 - dayOf(g.date));
+  const until = periodEnd(g.date, period);
   return [f ? `<p class="port-feature"><b>${esc(f.name)}</b> <span class="m">${esc(f.text)}.</span></p>` : "",
     e ? `<p class="port-event"><b>${esc(e.name)}</b>, until ${until} <span class="m">${esc(e.text)}.</span></p>` : ""].join("");
 }

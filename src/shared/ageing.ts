@@ -18,7 +18,6 @@
  * Char-Gen does the term: the crew member made a Char-Gen character (its reader of our saves), its skill roll and
  * advancement run, and the record made again from the character (crew.ts withTraveller).
  */
-import { parseImperialDate, dayFromEpoch } from "@planethex/traveller";
 import type { CareerRecord, Traveller } from "@chargen/engine/character";
 import { Ctx, DEFAULT_SETTINGS, type Answerer, type Ask } from "@chargen/engine/context";
 import { advancement } from "@chargen/engine/creation";
@@ -28,7 +27,7 @@ import { CAREERS, findCareer } from "@chargen/rules/careers/index";
 import { CREW_POSITIONS } from "@chargen/rules/crew";
 import { ageingEffect, characteristicDM, AGEING_CRISIS_COST } from "@chargen/rules/tables";
 import { BELTER, rolesOf, withTraveller, type CrewMember } from "./crew";
-import { addDays } from "./game";
+import { addDays, dayOf } from "./calendar";
 
 /** A term: four Imperial years of 365 days. */
 export const TERM_DAYS = 4 * 365;
@@ -61,8 +60,6 @@ export interface TermPlan {
   /** The mental characteristic ageing takes at -6. */
   mental: Mental;
 }
-
-const dayOf = (date: string): number => { const d = parseImperialDate(date); return d ? dayFromEpoch(d) : 0; };
 
 /** Career terms on their record ("merchant (free-trader) 4 terms; scout 1 term"), terms aboard included. */
 export function careerTerms(m: CrewMember): number {

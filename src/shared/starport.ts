@@ -8,6 +8,7 @@
  */
 
 import { EHEX } from "./skills";
+import { hashOf } from "./seeded";
 
 export interface Starport {
   cls: string;
@@ -40,9 +41,7 @@ function highportDM(uwp: string): number {
 
 /** Two dice from a seed, the same every time. */
 function twoDice(seed: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
-  const a = (h >>> 0) % 6, b = ((h >>> 8) >>> 0) % 6;
+  const h = hashOf(seed), a = h % 6, b = (h >>> 8) % 6;
   return a + b + 2;
 }
 

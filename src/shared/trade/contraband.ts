@@ -54,11 +54,12 @@
  */
 import { moraleDM } from "../payroll";
 import { booked, logDate, logged, loggedOn } from "../game";
-import { dayOf, parsecs, type Universe, type World } from "../universe";
+import { parsecs, type Universe, type World } from "../universe";
+import { dayOf, addDays, periodOf } from "../calendar";
 import { atBaseStation, atStarport, baseInspectionDM } from "../bases";
-import { CUSTOMS, addDays, addTask, fastForwardTo, inspectionBlock, withArrivalLaw, type Court, type GameState, type Lot, type Sentence } from "../game";
+import { CUSTOMS, addTask, fastForwardTo, inspectionBlock, withArrivalLaw, type Court, type GameState, type Lot, type Sentence } from "../game";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
-import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, periodOf, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect } from "./market";
+import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
 import { spanD, hoursText } from "../rules";
 import { readCrew, handFor, type CrewMember } from "../crew";
@@ -173,7 +174,7 @@ export function contactAt(g: GameState, w: World): GameState["ship"]["blackMarke
   // At a corsair base the black market is open at once (corsair.ts, the user's rule): our broker deals.
   if (g.at === w.at && atCorsairBase(g)) return { at: w.at, via: "crew", found: true, who: "the corsair base" };
   const c = g.ship.blackMarket;
-  return c && c.at === w.at && (!c.until || dayNo(c.until) >= dayNo(g.date)) ? c : undefined;
+  return c && c.at === w.at && (!c.until || dayOf(c.until) >= dayOf(g.date)) ? c : undefined;
 }
 
 /** Still finding one: asking around, or meeting the fixer. */
@@ -867,9 +868,8 @@ const ARRANGED_DAYS = 3 * 28;
 /** Whether the ship has an arrangement with this world's port police now. */
 export function arrangedAt(g: GameState, w: World): string | null {
   const until = g.ship.arranged?.[w.at];
-  return until && dayNo(until) >= dayNo(g.date) ? until : null;
+  return until && dayOf(until) >= dayOf(g.date) ? until : null;
 }
-const dayNo = (date: string) => { const m = /^(\d+)-(\d+)$/.exec(date); return m ? Number(m[2]) * 365 + Number(m[1]) : 0; };
 
 /**
  * An arrangement with the port police (house rule): for three months, arriving at this starport, the ship is waved

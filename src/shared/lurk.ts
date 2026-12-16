@@ -11,16 +11,18 @@
 import { bodiesFor } from "./bases";
 import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import type { GameState } from "./game";
-import { systemOfWorld, type Universe, type World, dayOf } from "./universe";
+import { systemOfWorld, type Universe, type World } from "./universe";
+import { dayOf, addDays, clockHours } from "./calendar";
 import { type Body } from "./bodies";
 import { contactPosition, contactsIn, type Contact, identified } from "./traffic";
-import { addDays, holdsShip, now, later, addTask, fastForwardTo, endTaskNow } from "./game";
+import { holdsShip, now, later, addTask, fastForwardTo, endTaskNow } from "./game";
 import { positionOf, heldInShadow, shipPlace } from "./travel";
 import type { CrewMember } from "./crew";
 import { hereOf, nowSystem } from "./whereabouts";
 import { travelLabel } from "@planethex/gen/travel";
+import { VERY_LONG_KM } from "./distance";
 
-export const LURK_RANGE_KM = 50_000;
+export const LURK_RANGE_KM = VERY_LONG_KM;
 /** The task's label. */
 export const LURKING = "Lying in wait";
 
@@ -28,15 +30,15 @@ export const LURKING = "Lying in wait";
  * The first ship to come within range of where we hold, within `maxHours` of game hour `hours` now (`g`'s clock):
  * how long it takes, and who. Null if nobody comes. `ours` gives our place (AU) among the bodies of the moment.
  */
-export function lurk(g: GameState, u: Universe, w: World, maxHours: number, dayOf: (d: string) => number,
+export function lurk(g: GameState, u: Universe, w: World, maxHours: number,
   ours: (bodies: readonly Body[], system: ReturnType<typeof systemOfWorld>["system"]) => { x: number; y: number }): { hours: number; contact: Contact; km: number } | null {
-  const h0 = dayOf(g.date) * 24 + g.hour;
+  const h0 = clockHours(g);
   const at = (dt: number) => {
     const abs = h0 + dt, day = Math.floor(abs / 24) - dayOf(g.date), hour = abs - Math.floor(abs / 24) * 24;
     const date = addDays(g.date, day), gAt: GameState = { ...g, date, hour };
     const { system, names } = systemOfWorld(u, w, date, Math.floor(hour));
     const bodies = bodiesFor(system, names, w), me = ours(bodies, system);
-    return contactsIn(u, w, bodies, gAt, dayOf).map((c) => {
+    return contactsIn(u, w, bodies, gAt).map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), abs);
       return { c, km: Math.hypot(p.x - me.x, p.y - me.y) * AU_KM };
     });
@@ -66,7 +68,7 @@ export function waitForShip(g0: GameState, crew: readonly CrewMember[], u: Unive
   const loc = heldInShadow(g.ship.loc, nowSystem(g, u).bodies);
   if (loc !== g.ship.loc) g = { ...g, ship: { ...g.ship, loc } };
   const gNow = now(g);
-  const found = lurk(gNow, u, here, max, dayOf, (bodies, system) => shipPlace(loc, system, bodies));
+  const found = lurk(gNow, u, here, max, (bodies, system) => shipPlace(loc, system, bodies));
   const hours = found ? found.hours : max, end = later(gNow, hours);
   const who = found ? (identified(found.contact, g, crew) ? `the ${found.contact.kind} ${found.contact.name}` : "an unidentified ship") : "";
   const log = found ? `${end.date} After ${travelLabel(hours)} lying in wait, ${who} came within range, ${kmLabel(found.km)} off.`

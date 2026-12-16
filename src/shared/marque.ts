@@ -35,8 +35,9 @@ import { moraleDM } from "./payroll";
 import { booked, logged } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { atStarport, dockedBase } from "./bases";
-import { addDays, addTask, cancelTasks, now, tasksLeft, withHud, type GameState } from "./game";
-import { dayOf, type Universe, type World } from "./universe";
+import { addTask, cancelTasks, now, tasksLeft, withHud, type GameState } from "./game";
+import { type Universe, type World } from "./universe";
+import { dayOf, addDays, clockHours } from "./calendar";
 import { POWERS, authorityOf, possessive, warningOf, type Authority } from "./law";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
@@ -44,6 +45,7 @@ import { bestHand, outCold } from "./skills";
 import { spanD, hoursText } from "./rules";
 import { seatsFor } from "./looks";
 import { GOODS } from "./trade/tables";
+import { rng } from "./seeded";
 
 /** Who grants letters against whom (authority ids: law.ts authorityOf). */
 export const ENEMIES: Readonly<Record<string, readonly string[]>> = { Im: ["Zh", "Sw"], Sw: ["Im", "Da"], Da: ["Sw"], Zh: ["Im"] };
@@ -109,16 +111,9 @@ const powerName = (id: string) => POWERS.find(([p]) => p === id)?.[1] ?? id;
 export const powers = (id: string) => possessive(powerName(id));
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Numbers from 0 to 1 for one purpose: the same parts give the same run. */
-function unit(...parts: (string | number)[]) {
-  let h = 2166136261;
-  for (const ch of parts.join("|")) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
-}
-
 /** D6 rolls for one purpose. */
 function dice(...parts: (string | number)[]) {
-  const r = unit(...parts);
+  const r = rng(...parts);
   return () => Math.floor(r() * 6) + 1;
 }
 
@@ -179,13 +174,13 @@ export function applyForMarque(g: GameState, w: World, crew: readonly CrewMember
   if (!h || h.why) throw new Error(h?.why ?? `${w.name}'s government grants no letters of marque.`);
   const d = dice(w.at, g.date, g.hour.toFixed(3), "marque"), hand = marqueHand(g, crew);
   const standing = standingDM(h.missions), dm = hand.dm + standing;
-  const a = d(), b = d(), total = a + b + dm, days = spanD(1, unit(w.at, g.date, g.hour.toFixed(3), "marque days"));
+  const a = d(), b = d(), total = a + b + dm, days = spanD(1, rng(w.at, g.date, g.hour.toFixed(3), "marque days"));
   const against = h.against.map(powerName).join(" and ");
   const ok = total >= 8;
   const line = ok
     ? `${cap(h.name)} granted us a letter of marque against ${against}, for a year (${hand.who?.name ?? "the captain"}'s ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}, standing with the Navy ${standing >= 0 ? "+" : "−"}${Math.abs(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+).`
     : `${cap(h.name)} refused us a letter of marque (${hand.who?.name ?? "the captain"}'s ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}, standing with the Navy ${standing >= 0 ? "+" : "−"}${Math.abs(standing)} for ${h.missions} naval mission${h.missions === 1 ? "" : "s"}: 2D ${a + b} = ${total} vs 8+): we may ask again in four weeks.`;
-  const dueH = dayOf(g.date) * 24 + g.hour + days * 24, due = addDays(g.date, Math.floor(g.hour / 24 + days));
+  const dueH = clockHours(g) + days * 24, due = addDays(g.date, Math.floor(g.hour / 24 + days));
   const asked = `${hand.who?.name ?? "The captain"} asked ${h.name} for a letter of marque against ${against}, Cr${MARQUE_FEE.toLocaleString()} paid: the answer comes in ${hoursText(days * 24)}, by ${due}, wherever we are.`;
   const marqueAsked: MarqueAsk = { issuer: h.issuer, name: h.name, against: h.against, at: w.at, asked: g.date, due, dueH, ok, line };
   return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits - MARQUE_FEE, books: booked(g.ship, "law", -MARQUE_FEE), marqueAsked, log: logged(g, asked) } }, [asked], true);
@@ -200,7 +195,7 @@ export function marqueAnswer(g: GameState): GameState | null {
   const a = g.ship.marqueAsked;
   if (!a || g.ship.jump) return null;
   const n = now(g);
-  if (dayOf(n.date) * 24 + n.hour < a.dueH) return null;
+  if (clockHours(n) < a.dueH) return null;
   const { marqueAsked: _a, ...ship } = g.ship;
   const next: GameState = a.ok
     ? { ...g, ship: { ...ship, marque: { issuer: a.issuer, name: a.name, against: a.against, granted: a.due, until: addDays(a.due, MARQUE_DAYS) } } }
@@ -214,7 +209,7 @@ export function marqueWait(g: GameState): number | null {
   const a = g.ship.marqueAsked;
   if (!a) return null;
   const n = now(g);
-  return Math.max(0, a.dueH - (dayOf(n.date) * 24 + n.hour));
+  return Math.max(0, a.dueH - clockHours(n));
 }
 
 /**
@@ -232,7 +227,7 @@ export function oldMarqueAsk(g: GameState): GameState | null {
   const issuer = ok && m ? m.issuer : Object.entries(g.ship.marqueTried ?? {}).find(([, d]) => d === asked)?.[0];
   const dropped = cancelTasks(g, (k) => k === b!.tasks.find((x) => x.label === SEEKING && x.startH === t.startH));
   if (!issuer || !line) return dropped;
-  const n = now(g), dueH = dayOf(n.date) * 24 + n.hour + t.left, due = addDays(n.date, Math.floor((n.hour + t.left) / 24));
+  const n = now(g), dueH = clockHours(n) + t.left, due = addDays(n.date, Math.floor((n.hour + t.left) / 24));
   const { marque: _m, marqueTried, ...ship } = dropped.ship;
   const tried = { ...marqueTried };
   if (!ok) delete tried[issuer];
@@ -375,7 +370,7 @@ export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[]
     : `${w.name}'s ${p.pirates ? "authorities" : "prize court"} condemned the ${p.type} ${p.name}: Cr${a.ship.toLocaleString()} for the ship${p.condition < 1 ? ` (${Math.round(p.condition * 100)}% sound)` : ""}${a.cargo ? ` and Cr${a.cargo.toLocaleString()} for her cargo` : ""}, Cr${a.total.toLocaleString()} in all. Her prize crew are back aboard.`;
   const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, books: booked(g.ship, "prizes", a.total), prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
   // 1D days; at a naval or scout base, the lower of two 1D rolls (the user's, 15 December 2026).
-  const days = Math.min(spanD(1, unit(p.id, "court")), dockedBase(g) ? spanD(1, unit(p.id, "court", 2)) : Infinity);
+  const days = Math.min(spanD(1, rng(p.id, "court")), dockedBase(g) ? spanD(1, rng(p.id, "court", 2)) : Infinity);
   return { g: addTask(next, { label: PRIZE_COURT, hours: days * 24 }), crew: back };
 }
 
