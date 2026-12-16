@@ -30,14 +30,16 @@ import { SHIP, hullAir } from "./ship";
 import type { Body } from "./bodies";
 import { portOf } from "./bodies";
 import type { Location } from "./travel";
-import type { GameState } from "./game";
+import { booked, addTask, logDate, type GameState } from "./game";
 import { spanD } from "./rules";
 import { ehexDigit } from "./skills";
-import { LAYER, skimHoursTypical, type SkimLayer } from "./skimming";
+import { LAYER, skimHoursTypical, type SkimLayer, skimRun } from "./skimming";
 import { planetDetail } from "@planethex/gen/detail";
 import type { World } from "./universe";
 import { portFeature, type Lacks } from "./ports";
 import { worldSettings, type StarSystem } from "@planethex/gen/system";
+import type { CrewMember } from "./crew";
+import { pilotCheck } from "./piloting";
 
 const digit = (uwp: string, i: number) => ehexDigit(uwp[i]);
 
@@ -91,6 +93,8 @@ export interface FuelOption {
   /** What it adds to the tanks: fuel, and how much of it unrefined (negative: refined away). */
   fuel: number;
   unrefined: number;
+  /** Bought at a port: the grade, and the bodies it was offered at (takeFuel looks again before it is paid for). */
+  port?: { kind: "refined" | "unrefined"; at: Body; main: Body | undefined };
   /** Why it cannot be done, if it cannot. */
   blocked?: string;
   /** A skim: the layer of the gas giant's atmosphere it is made in (skimming.ts skimRun rolls it). */
@@ -111,6 +115,17 @@ function gradesAt(cls: string): ("refined" | "unrefined")[] {
   return best === "refined" ? ["refined", "unrefined"] : best ? ["unrefined"] : [];
 }
 
+/**
+ * The grades sold where the ship is. A corsair base's landing field (corsair.ts): unrefined fuel, as at a class D port.
+ * Docked at a base's station (bases.ts): refined fuel only (CRB pp259-260), as the base gives its own ships (house rule:
+ * to any ship it lets dock), at the starport's price.
+ */
+function soldAt(loc: Location, at: Body, main: Body | undefined): ("refined" | "unrefined")[] {
+  const port = loc.mode === "docked" ? (atBaseStation(loc) ? "A" : main && portOf(main)) : loc.mode === "landed" && !loc.site ? portOf(at)
+    : loc.mode === "landed" && loc.site === "spot" && loc.spot?.base ? "D" : null;
+  return port ? gradesAt(port).filter((k) => !atBaseStation(loc) || k === "refined") : [];
+}
+
 /** Fuel already on its way into the tanks from tasks under way. */
 function pending(g: GameState): number {
   return (g.ship.busy?.tasks ?? []).reduce((s, t) => s + (t.fuel ?? 0), 0);
@@ -120,19 +135,14 @@ function pending(g: GameState): number {
 export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined, surcharge = 1): FuelOption[] {
   const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - pending(g)) * 10) / 10);
   const out: FuelOption[] = [];
-  // A corsair base's landing field (corsair.ts): unrefined fuel, as at a class D port.
-  // Docked at a base's station (bases.ts): refined fuel, as the base gives its own ships (house rule: to any ship it
-  // lets dock), at the starport's price.
-  const port = loc.mode === "docked" ? (atBaseStation(loc) ? "A" : main && portOf(main)) : loc.mode === "landed" && !loc.site ? portOf(at)
-    : loc.mode === "landed" && loc.site === "spot" && loc.spot?.base ? "D" : null;
-  if (port && room > 0.5) {
-    // A base gives refined fuel only (CRB pp259-260).
-    for (const kind of gradesAt(port).filter((k) => !atBaseStation(loc) || k === "refined")) {
+  const sold = soldAt(loc, at, main);
+  if (sold.length && room > 0.5) {
+    for (const kind of sold) {
       const cost = Math.round(room * PRICE[kind] * surcharge);
       const broke = cost > g.ship.credits ? { blocked: `Not enough credits: Cr${g.ship.credits.toLocaleString()}` } : {};
       out.push({
         label: `Buy: ${Math.round(room)} t ${kind} · Cr${cost.toLocaleString()}`, task: "Refuelling", timeText: "up to 6 hours", hours: () => spanD(1),
-        cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke,
+        cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke, port: { kind, at, main },
       });
     }
   }
@@ -175,4 +185,20 @@ export function fuelAt(b: Body, system: StarSystem, mainLacks?: Lacks): ("Refine
   const port = portOf(b), sells = port ? withLack(portFuel(port), b.main ? mainLacks : undefined) : null;
   const wild = wildWater(b, system, !(b.main && mainLacks === "fuel"));
   return [...(sells ? [sells === "refined" ? "Refined" as const : "Unrefined" as const] : []), ...(wild && "kind" in wild ? ["Wild Refuelling" as const] : [])];
+}
+
+/**
+ * Take up a fuel option: paid for now, the fuel in the tanks when the task ends. Null if it can't be done: blocked, or
+ * bought fuel where the ship is no longer at a port that sells it.
+ */
+export function takeFuel(g: GameState, crew: readonly CrewMember[], o: FuelOption): GameState | null {
+  if (o.blocked || (o.port && (g.ship.trip || g.ship.jump || !soldAt(g.ship.loc, o.port.at, o.port.main).includes(o.port.kind)))) return null;
+  const g1 = { ...g, ship: { ...g.ship, credits: g.ship.credits - o.cost, books: booked(g.ship, "fuel", -o.cost) } };
+  // Skimming a gas giant: down through its layers, the passes, and back up, rolled now (skimming.ts, Companion pp163-164).
+  if (o.layer) {
+    const s = skimRun(o.layer, o.fuel, (target, extra) => pilotCheck(g1, crew, target, extra), Math.round(g1.ship.condition * SHIP.hullPoints));
+    return addTask(g1, { label: o.task, hours: s.hours, fuel: s.fuel, unrefined: s.fuel, hud: true, ...(s.layer > 1 ? { layer: s.layer as 2 | 3 | 4 } : {}), log: `${logDate(g1)} ${s.text}`,
+      ...(s.hull ? { condition: -s.hull / SHIP.hullPoints } : {}) });
+  }
+  return addTask(g1, { label: o.task, hours: o.hours(), fuel: o.fuel, unrefined: o.unrefined });
 }

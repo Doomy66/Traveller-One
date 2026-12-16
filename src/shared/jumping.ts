@@ -11,7 +11,7 @@ import { AU_KM } from "@planethex/gen/jump";
 import { bestFor, handAt, type CrewMember } from "./crew";
 import { chainDM, chance, handDMs, handOf, nobody, type DM, type Hand } from "./skills";
 import { check, describeCheck, d6, spanD, hoursText, jumpOutcome } from "./rules";
-import { addDays, type Jump, type GameState, clockUp, startJump } from "./game";
+import { addDays, type Jump, type GameState, clockUp, startJump, cancelTasks, addTask, logDate } from "./game";
 import type { Location } from "./travel";
 import { SHIP } from "./ship";
 import { maintState, jumpDriveWorks, jumpPowerShort } from "./upkeep";
@@ -221,4 +221,16 @@ export function jumpReady(g: GameState, u: Universe): boolean {
   if (!plot || !plot.ok || !jumpDriveWorks(g) || jumpPowerShort(g)) return false;
   const next = u.byHex.get(plot.to);
   return !!next && g.ship.fuel >= jumpFuel(parsecs(hereOf(u, g), next));
+}
+
+/** Plot the jump to `next`, aimed at a body of it; `dest`: the world the course goes on to. */
+export function plotTo(g0: GameState, crew: readonly CrewMember[], u: Universe, here: World, next: World, aim: string, dest: string | undefined): GameState {
+  // A plot already under way (to somewhere else) is dropped for this one.
+  const g = cancelTasks(g0, (t) => !!t.plot);
+  const p = plotJump(parsecs(here, next), crew, moraleDM(g0));
+  const plot = { to: next.at, dest, target: aim, ok: p.ok, check: p.text, effect: p.effect };
+  const a = aimNameOf(u, next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
+  // On the way somewhere it is done on the way; otherwise it takes up to an hour (1D x 10 minutes), in real time.
+  return g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
+    : addTask(g, { label: `Plotting the jump to ${where}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${logDate(g)} ${p.who} plotted the jump to ${where}: ${p.ok ? "a good plot" : "the plot is bad"}.` });
 }

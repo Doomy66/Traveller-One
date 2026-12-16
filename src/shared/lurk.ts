@@ -9,13 +9,16 @@
  * skimmers and the odd trader topping up, often many hours; in a quiet system's outer reaches, perhaps never.
  */
 import { bodiesFor } from "./bases";
-import { AU_KM } from "@planethex/gen/jump";
+import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import type { GameState } from "./game";
-import { systemOfWorld, type Universe, type World } from "./universe";
+import { systemOfWorld, type Universe, type World, dayOf } from "./universe";
 import { type Body } from "./bodies";
-import { contactPosition, contactsIn, type Contact } from "./traffic";
-import { addDays } from "./game";
-import { positionOf } from "./travel";
+import { contactPosition, contactsIn, type Contact, identified } from "./traffic";
+import { addDays, holdsShip, now, later, addTask, fastForwardTo, endTaskNow } from "./game";
+import { positionOf, heldInShadow, shipPlace } from "./travel";
+import type { CrewMember } from "./crew";
+import { hereOf, nowSystem } from "./whereabouts";
+import { travelLabel } from "@planethex/gen/travel";
 
 export const LURK_RANGE_KM = 50_000;
 /** The task's label. */
@@ -46,4 +49,34 @@ export function lurk(g: GameState, u: Universe, w: World, maxHours: number, dayO
     if (near) return { hours: dt, contact: near.c, km: near.km };
   }
   return null;
+}
+
+/** The longest "until one comes" wait: a fortnight. */
+const LURK_MAX = 14 * 24;
+
+/**
+ * Lie in wait for a ship: worked out now, then passed as a task the bridge fast-forwards. `met`: the ship that comes.
+ * `max0`: the longest to wait, hours; 0, until one comes. Null if the ship can't hold here now.
+ */
+export function waitForShip(g0: GameState, crew: readonly CrewMember[], u: Universe, max0: number): { g: GameState; met?: string } | null {
+  let g = g0;
+  if (g.ship.combat || g.ship.jump || g.ship.trip || holdsShip(g)) return null;
+  const here = hereOf(u, g), max = max0 || LURK_MAX;
+  // Held by the nearest body whose jump shadow we're in, so the arrivals still pass; fixed if in none (travel.ts).
+  const loc = heldInShadow(g.ship.loc, nowSystem(g, u).bodies);
+  if (loc !== g.ship.loc) g = { ...g, ship: { ...g.ship, loc } };
+  const gNow = now(g);
+  const found = lurk(gNow, u, here, max, dayOf, (bodies, system) => shipPlace(loc, system, bodies));
+  const hours = found ? found.hours : max, end = later(gNow, hours);
+  const who = found ? (identified(found.contact, g, crew) ? `the ${found.contact.kind} ${found.contact.name}` : "an unidentified ship") : "";
+  const log = found ? `${end.date} After ${travelLabel(hours)} lying in wait, ${who} came within range, ${kmLabel(found.km)} off.`
+    : `${end.date} Lay in wait ${travelLabel(hours)}: no ship came within range.`;
+  const waiting = addTask(g, { label: LURKING, hours, log });
+  const task = waiting.ship.busy?.tasks.find((k) => k.label === LURKING);
+  return { g: task ? fastForwardTo(waiting, task.startH + task.hours) : waiting, ...(found ? { met: found.contact.id } : {}) };
+}
+
+/** Stop lying in wait (Sensors, or the bridge HUD): the clock stays where it has got to; no ship came. */
+export function stopLurking(g: GameState): GameState {
+  return endTaskNow(g, LURKING, (ran) => `${now(g).date} Stopped lying in wait${ran < 0.05 ? " at once" : ` after ${travelLabel(ran)}`}: no ship had come within range.`);
 }

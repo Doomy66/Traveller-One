@@ -36,19 +36,26 @@
  * 28 days before): it holds 1D x 50 tons. The first day's mining shows whether it has radioactive traces; its tonnage,
  * unless seen by the suite, shows when it runs dry.
  */
-import { booked } from "./game";
+import { booked, addTask, logDate, clockHours, now, fastForwarding, fastForwardTo } from "./game";
 import { LOG_CAP } from "./logarchive";
 import type { CrewMember } from "./crew";
-import type { Fault } from "./upkeep";
+import { hullLost, type Fault } from "./upkeep";
 import type { GameState, ShipState, Lot, Task } from "./game";
 import { addDays } from "./game";
 
 import { bestHand, byHand, handOf, nobody, handDMs, type DM, type Hand, type Way } from "./skills";
-import { portOf, startFieldArc, type Body } from "./bodies";
+import { portOf, startFieldArc, type Body, bodyByKey } from "./bodies";
 import { roundRing, type Location } from "./travel";
 import { unconscious } from "./injury";
 import { check, describeCheck, d6, dice, spanD, hoursText } from "./rules";
 import { AU_KM } from "@planethex/gen/jump";
+import { moraleDM } from "./payroll";
+import { quickened } from "./scan";
+import { SHIP, readShipChoice } from "./ship";
+import { cargoTons } from "./trade/market";
+import { pilotCheck } from "./piloting";
+import { playerShip, mountGunners } from "./combat/ships";
+import { runningSoftware } from "./software";
 
 export const BELT_SCAN_TARGET = 6, FIELD_TARGET = 8, DRONE_TARGET = 6, DRILL_TARGET = 8, CLOSE_TARGET = 6;
 /** A drone lost, replaced at a starport (a set of five is MCr1). */
@@ -648,4 +655,68 @@ export function prospectAfter(ship: ShipState, done: readonly Task[], date: stri
 /** The site's prospects in words, for its panel (no DMs: the user's, 7 December 2026): the scan's, or an old survey's. */
 export function prospectsText(scan: BeltScan, site: Site): string {
   return `Prospects ${prospectsWord(siteDM(scan, site))}, from ${site.survey ? "its survey" : "the scan"}: ${chainText(siteEffect(scan, site))}`;
+}
+
+/** Scan a belt's field for sites: rolled now, the sites marked when it is done. */
+export function scanField(g: GameState, crew: readonly CrewMember[], belt: Body): GameState {
+  const kit = kitOf(g, crew), f = fieldOf(g, belt), s = beltScanRoll(f.name, crew, kit, moraleDM(g), undefined, f.effect);
+  const suite = kit.suite && kit.densitometer;
+  const sites = s.ok ? newSites(`${g.at}|${belt.key}|${g.date}|${Math.floor(Math.random() * 1e6)}`, fieldPlace(belt, f.arc), suite, s.effect) : [];
+  const prev = beltScanOf(g, g.at, belt.key), stands = !s.ok && scanHolds(prev, g.date);
+  const line = `${s.check}: ${s.ok ? `${sites.length} sites round ${f.name}, prospects ${prospectsWord(chainDM(s.effect))} (${chainText(s.effect)})${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
+    : stands ? `nothing more to be made of it: the scan of ${prev!.date} stands` : "nothing to be made of it"}.`;
+  return quickened(addTask(g, { label: `Scanning ${f.name}`, hours: s.minutes / 60, onTheWay: true, hud: true, log: `${logDate(g)} ${line}`,
+    prospect: { kind: "scan", scan: { at: g.at, body: belt.key, belt: f.name, date: g.date, ok: s.ok, effect: s.effect, arc: f.arc, ...(suite ? { suite: true as const } : {}), sites } } }));
+}
+
+/**
+ * Prospecting for a new field on the belt picked (the user's, 10 December 2026): rolled now, where it lies by the Effect
+ * and where the ship is; found when it is done, replacing the belt's field and its sites. Office work, in the background
+ * (game.ts Background): it holds nothing and fast-forwards nothing. `bodies`: the system's, now.
+ */
+export function seekField(g: GameState, crew: readonly CrewMember[], picked: Body, bodies: readonly Body[], pace: Pace): GameState {
+  const f0 = fieldOf(g, picked), name = beltNameOf(picked);
+  const r = prospectRoll(name, crew, moraleDM(g), pace);
+  // Measured from the starport, on a belt with one; else from the field now (the user's, 10 December 2026).
+  const belt = bodyByKey(bodies, picked.key) ?? picked, from = fieldFromArc(belt, f0);
+  const arc = newFieldArc(r.effect, belt, from), at = fieldPlace(belt, arc), o = fieldPlace(belt, from), n = f0.n + 1;
+  const fname = `${name} field ${n}`, au = Math.hypot(at.x - o.x, at.y - o.y);
+  const line = `${r.check}: ${r.ok ? `found ${fname}, ${au.toFixed(2)} AU from ${portOf(belt) ? "the starport" : f0.name}, ${chainText(r.effect)} to its scan; ${f0.name} and its sites given up` : "no field worth working found"}.`;
+  const job = { label: `${PACES[pace].label.replace("Prospect", "Prospecting")} ${name} (${r.who})`, until: clockHours(now(g)) + r.hours, hud: true, log: line,
+    prospect: { kind: "field" as const, at: g.at, body: picked.key, ok: r.ok, arc, n, effect: r.effect, who: r.who } };
+  return { ...g, ship: { ...g.ship, background: [...(g.ship.background ?? []), job] } };
+}
+
+/** Mine the site the ship is at for so many days, or until the hold is full. A string: why not; null: no site here. */
+export function mineHere(g0: GameState, crew: readonly CrewMember[], days: number): GameState | string | null {
+  const h = siteHere(g0);
+  if (!h) return null;
+  const kit = kitOf(g0, crew), room = SHIP.cargoCapacity - cargoTons(g0), why = mineBlock(kit, h.site, room);
+  if (why) return `${why}.`;
+  const r = planMining({ g: now(g0), crew: crew, scan: h.scan, site: h.site, kit, days, room, closed: !!g0.ship.loc.closed, crewDM: moraleDM(g0), leaveCommon: !g0.ship.keepCommon, leaveUncommon: !!g0.ship.leaveUncommon,
+    pilot: (extra) => pilotCheck(g0, crew, CLOSE_TARGET, extra) });
+  // Mining starts fast-forwarded, as lying in wait does (the user's, 9 December 2026): a day or a month of it is only waiting.
+  const g1 = addTask(g0, miningTask(r, h.site.name)), k = g1.ship.busy?.tasks.find((t) => t.prospect?.kind === "mine");
+  return k && !fastForwarding(g1).busy ? fastForwardTo(g1, k.startH + k.hours) : g1;
+}
+
+/** The ship's prospecting kit as she is now: sensors, drones (less those lost), laser drills (and whether each works). */
+export function kitOf(g: GameState, crew: readonly CrewMember[]): Kit {
+  const choice = readShipChoice();
+  const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
+  const faults = (g.ship.faults ?? []).filter((f) => f.kind === "weapon"), gunners = mountGunners(crew);
+  return {
+    sensorDM: SHIP.sensorDM,
+    densitometer: SHIP.sensors === "improved" || SHIP.sensors === "advanced",
+    suite: SHIP.mineralSuite,
+    damagedSensors: (g.ship.quirks ?? []).includes("sensors"),
+    droneSets: SHIP.miningDrones,
+    dronesLost: Math.min(g.ship.dronesLost ?? 0, SHIP.miningDrones * 5),
+    drills: sh.mounts.map((m, i) => ({ m, i })).filter(({ m }) => m.groups.some((x) => x.kind === "laserDrill")).map(({ m, i }) => ({
+      mount: m.label,
+      ...(gunners[i] ? { gunner: gunners[i]!.name } : {}),
+      count: m.groups.filter((x) => x.kind === "laserDrill").reduce((t, x) => t + x.count, 0),
+      faulty: m.state !== "ok" || faults.some((f) => f.mount === m.label),
+    })),
+  };
 }

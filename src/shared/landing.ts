@@ -16,6 +16,14 @@
  * off a tilted ship is a Routine (6+) Pilot check with the table's DM, a failure costing an hour and a hull point.
  */
 import { ICO_FACES, ICO_VERTICES } from "@planethex/grid/icosahedron";
+import { addTask, logDate, type GameState } from "./game";
+import { spanD, hoursText, check, d6, describeCheck } from "./rules";
+import type { CrewMember } from "./crew";
+import { sensorOperator } from "./traffic";
+import { handOf, nobody, handDMs } from "./skills";
+import { SHIP } from "./ship";
+import { moraleDM } from "./payroll";
+import type { Body } from "./bodies";
 
 /** The ground at a spot, as the surface worker reads it (bridge/portground.ts spotTerrain). */
 export interface SpotTerrain { water: boolean; iced: boolean; aboveM: number; riseM: number }
@@ -130,4 +138,30 @@ export function netDirection(x: number, y: number): [number, number, number] | n
     return [p[0] / len, p[1] / len, p[2] / len];
   }
   return null;
+}
+
+/** Dig a stuck ship free (house rule): 2D days of digging and shoring, a task the HUD can fast-forward. */
+export function digFree(g: GameState): GameState {
+  const days = spanD(DIG_DAYS_DICE);
+  return addTask(g, { label: "Digging the ship free", hours: days * 24, hud: true, unstick: true,
+    log: `${logDate(g)} The crew dug and shored the ship free after ${hoursText(days * 24)} of work: she can lift off.` });
+}
+
+/**
+ * Search round the mark for a safe landing site (Companion p91): Difficult (10+) Electronics (sensors), INT, 2D x 10
+ * minutes, DM-2 a try after the first; its Effect on the Starship Landing table, by the world's Size.
+ */
+export function searchSite(g: GameState, crew: readonly CrewMember[], b: Body, mk: LandingMark): GameState {
+  const op2 = sensorOperator(crew), hand = op2 ? handOf(op2, { skill: "Electronics", spec: "sensors", stats: ["INT"] }) : nobody("Electronics");
+  const c = check(`Searching for a landing site (${hand.name})`, SITE_SEARCH, [
+    ...handDMs(hand),
+    { label: "sensors", dm: SHIP.sensorDM },
+    { label: "damaged sensors", dm: (g.ship.quirks ?? []).includes("sensors") ? -1 : 0 },
+    { label: "crew unpaid", dm: moraleDM(g) },
+    { label: "searched before", dm: -2 * (mk.searches ?? 0) },
+  ]);
+  const r = siteFound(d6() + d6() + c.effect, Math.round(b.diameterKm / 1600), d6);
+  const line = `${describeCheck(c)}: ${"far" in r ? `a safe landing site ${r.far} from the mark` : r.none}.`;
+  return addTask(g, { label: `Searching ${b.name} for a landing site`, hours: (spanD(2) * 10) / 60, hud: true,
+    siteSearch: { x: mk.x, y: mk.y, ...("far" in r ? { far: r.far } : { none: r.none }) }, log: `${logDate(g)} ${line}` });
 }

@@ -1,0 +1,41 @@
+/**
+ * Asking round for work and rumours (patrons.ts), at a port or a base: one roll for the 1D hours it takes.
+ */
+import { addTask, logDate, type GameState } from "./game";
+import type { CrewMember } from "./crew";
+import type { Universe, World } from "./universe";
+import { workHand, workTries, WORK_TARGET, rumourAt, navalPatronAt, corsairPatronAt, patronAt, workKey, rumourHud } from "./patrons";
+import { baseWorkDM, stationHere } from "./bases";
+import { check, describeCheck, spanD } from "./rules";
+import { handDMs } from "./skills";
+import { moraleDM } from "./payroll";
+import { routeStopsOf } from "./route";
+
+/** The task's label. */
+export const ASKING = "Asking round for work and rumours";
+
+/**
+ * Asking round here: rolled now, known when the 1D hours are up; a rumour heard goes up on the HUD. `picked`: the
+ * destination chosen at Astrogation, for the jobs on our way.
+ */
+export function askRound(g0: GameState, crew: readonly CrewMember[], u: Universe, here: World, picked: string | null): GameState {
+  const hand = workHand(crew), tries = workTries(g0, here);
+  // The tries this month in the seed: two asks queued at the same hour (the clock not yet moved on) gave the same
+  // seed, and two patrons the same id, so taking one took the other's job (Rhea Strand's for Corin Dellacroix's).
+  const seed = `${g0.ship.crewSeed}|${here.at}|${g0.date}|${g0.hour.toFixed(3)}|ask${tries ? `|${tries}` : ""}`;
+  const bdm = baseWorkDM(g0, crew), station = stationHere(g0);
+  const c = check(`Asking round at ${here.name}${station ? ` ${station} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : [])]);
+  const r = c.success ? rumourAt(u, g0, here, seed) : null;
+  // At a naval base, Naval Intelligence; at a scout base, a Scout Service survey; at a corsair base, work for those
+  // outside the law; else the startown's patrons.
+  // Half their jobs go somewhere on the route plotted, if there is one (patrons.ts onRoute).
+  const route = c.success && c.effect >= 2 ? routeStopsOf(u, g0, picked) : [];
+  const p0 = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, undefined, c.effect)
+    : station === "corsair" ? corsairPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, station === "scout", route);
+  // Naval Intelligence's officer may have a job we're not up to (patrons.ts navalPatronAt): said, but no job.
+  const p = typeof p0 === "string" ? null : p0;
+  const key = workKey(g0, here);
+  const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : typeof p0 === "string" ? `and ${p0}` : ""].filter(Boolean).join(" ")}.`;
+  return addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
+    { label: ASKING, hours: spanD(1), hud: true, log: `${logDate(g0)} ${line}`, heard: { ...(r ? { rumour: r, hud: rumourHud(r) } : {}), ...(p ? { patron: p } : {}) } });
+}

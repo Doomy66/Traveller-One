@@ -1,6 +1,6 @@
-import { booked, BOOK_KINDS, type BookKind, busyText } from "../shared/game";
+import { BOOK_KINDS, type BookKind, busyText } from "../shared/game";
 import { LOG_CAP, LOG_KEEP, archivedLog, searchArchive } from "../shared/logarchive";
-import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED, untrainedDM, untrainedText, jackOf, bookStats, augmentedSkill } from "../shared/skills";
+import { chance as chance2D, handOf, UNTRAINED, untrainedDM, untrainedText, jackOf, bookStats, augmentedSkill } from "../shared/skills";
 import { type Prize, marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, crewFind, prizeCourtHere, prizeAward, prizeWorth, condemnPrize, cargoBase, powerName, powers, standingDM, MARQUE_FEE, PRIZE_SHARE, type PrizeOffer } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
@@ -10,11 +10,11 @@ import { parseImperialDate } from "@planethex/traveller";
 import { charGenFiles } from "../shared/chargen-export";
 import { termsDue, termsOf, ageNow, ageingRolls, termPension, ownAnagathics, defaultPlan, tablesFor, termEnds, aimOptions, aimedPlan, skillLevel, CAREER_CHOICES, SKILL_CHOICES, LOSE_ORDERS, ANAGATHICS_CR, DOSES_A_TERM, DOSE_CR, TERM_DAYS, type TermPlan, type AnagathicsPay } from "../shared/ageing";
 import { writeGame, onGame, later, whenOf, watchTrips, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
-import { maintState, payMaintenance, overhaul, hasShipyard, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, replacePrice, replaceDays, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
-import { roundRing, clearOf, clearFrom, clearSpot, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, changeCourse, progress, tripPosition, pathState, shipPlace, heldInShadow, LOCAL_KM, ORBIT_KM, type Location } from "../shared/travel";
+import { maintState, payMaintenance, overhaul, hasShipyard, jumpDriveWorks, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, replacePrice, replaceDays, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
+import { roundRing, clearOf, clearFrom, clearSpot, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, changeCourse, progress, tripPosition, pathState, shipPlace, LOCAL_KM, ORBIT_KM, type Location } from "../shared/travel";
 import { CHASE_RANGE_KM, intercept, closeHours } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
-import { lurk, LURKING } from "../shared/lurk";
+import { LURKING, waitForShip, stopLurking } from "../shared/lurk";
 import { bodyByKey, isStation, portOf } from "../shared/bodies";
 import { atBaseStation, atStarport, baseWorkDM, basesAt, bodiesFor, dockedBase, stationHere, SURPLUS_PRICE } from "../shared/bases";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
@@ -24,17 +24,15 @@ import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
 import { mortgageDueNow, mortgageState, loanShip, payMortgage, payoffAmount, payOffMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { shipView } from "./shipview";
-import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { logDate, clockHours, endText, addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, cancelTasks, cargoAtCost, setPaused, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
+import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption, takeFuel } from "../shared/refuel";
+import { logDate, endText, addDays, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, cancelTasks, cargoAtCost, setPaused, now, berthed, withHud, inspectionBlock, laidUp, loanParked, fastForwarding } from "../shared/game";
 import { openWaitPicker } from "../shared/waituntil";
-import { jumpTargets, plotJump, jumpEngineer, jumpDMs, jumpChance, jumpFuel, engageJump, aimNameOf, jumpConditions } from "../shared/jumping";
+import { jumpTargets, jumpEngineer, jumpDMs, jumpChance, jumpFuel, engageJump, aimNameOf, jumpConditions, plotTo } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, hireDM, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
 import { askingRound, handSearchers, handsHere, lookForHand, withoutFound, type HandAsk } from "../shared/hands";
 import { EXPERT_SKILLS, EXPERT_LEVELS, canRunExperts, expertsOwned, expertsRunning, expertOffers, buyExpert, expertDoes } from "../shared/expert";
 import { payState, payCrew, owedText, moraleDM, putByPay, paidPayDays, CREW_KEY } from "../shared/payroll";
 import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, sellAll, sellAllValue, glutDM, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, tipDM, type Prospect, type Route } from "../shared/trade/market";
-import { pilotCheck } from "../shared/piloting";
-import { skimRun } from "../shared/skimming";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
 import { logLine } from "./logicons";
@@ -45,9 +43,8 @@ import { startTraining, combatAct, combatActions, hushCrew, hushHand, resumeComb
 import { lootPrize } from "../shared/combat/game";
 import { possessive, piracySeverity, violenceOf, circumstanceOf, lawNow, lawIds, beatenFalls, watchText, watchElsewhere, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf, wantedLookup } from "../shared/law";
 import { playerShip, marinesOnDuty, BAND_NAME, type Band } from "../shared/combat/ships";
-import { siteHere, planMining, miningTask, mineBlock, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET,
-  prospectRoll, newFieldArc, fieldFromArc, fieldOf, fieldLoc, fieldPlace, beltNameOf, PACES, type Site, type BeltScan, type Pace } from "../shared/prospect";
-import { kitOf, sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltScanCheck, beltMainHtml, prospectHtml, dronesHtml, sitePlace } from "./prospectview";
+import { siteHere, beltScanOf, replaceDrones, fieldOf, fieldLoc, fieldPlace, type Site, type BeltScan, type Pace, mineHere, seekField, scanField, kitOf } from "../shared/prospect";
+import { sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltScanCheck, beltMainHtml, prospectHtml, dronesHtml, sitePlace } from "./prospectview";
 import { critEffect, thrustNow, repairable, outcomeText, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
@@ -84,21 +81,21 @@ import { worldSettings, periodDaysOf } from "@planethex/gen/system";
 import { starsLabel } from "@planethex/gen/star";
 import { AU_KM, kmLabel } from "@planethex/gen/jump";
 import { kmText } from "../shared/distance";
-import { scanOf, sensorKinds, SENSOR_NAME } from "../shared/scan";
+import { scanOf, sensorKinds, SENSOR_NAME, scanBody } from "../shared/scan";
 import { helpHtml, helpContents } from "./help";
 import { aboutHtml, aboutWire } from "./about";
 import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, probeSpot, baseOf, showFoundBases, placesOf, type ScanView, type LandingView } from "./planetview";
-import { hiddenBaseBody, BASE_EFFECT, atCorsairBase, scanAdds, scannedClosely, baseRumourDisproved } from "../shared/corsair";
-import { landingTarget, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
-import { d6, check, describeCheck, spanD } from "../shared/rules";
+import { hiddenBaseBody, atCorsairBase, scannedClosely, baseRumourDisproved } from "../shared/corsair";
+import { landingTarget, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget, digFree, searchSite } from "../shared/landing";
+import { d6 } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, nexusBulkDM, NEXUS_BULK_TONS, type PortEffects } from "../shared/ports";
-import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, rumourAt, rumourHud, patronAt, navalPatronAt, navalStanding, corsairPatronAt, workHand, workTries, workKey, workDM, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
+import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, rumourAt, patronAt, navalPatronAt, navalStanding, corsairPatronAt, workHand, workTries, workDM, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
 import { missionViews, baseMark } from "./missionview";
 import { MISSION_COLOUR, jobOfContact, reportMission, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn, regularDM, regularPay,
   missionWorlds, goalsOf, nobodyAboard, salvageHer, lostShipJob, scuttleWanted, scuttleHer, reportOutlook, rivalOf, RIVAL_COLOUR, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
 import { targetAt, hourNow, areaRel } from "../shared/missions";
-import { worldScan, lastScan } from "../shared/scan";
+import { lastScan } from "../shared/scan";
 import { travelLabel, hoursToStop } from "@planethex/gen/travel";
 import { S } from "./session";
 import { hereOf, spot, nowSystem, ourState, shipShadow, shipClear, searchAreaHere } from "../shared/whereabouts";
@@ -107,6 +104,8 @@ import { cantFly, courseBlock, courseTo, cannotLandOn, complaintHolds, restartTr
 import { attackShip, warnShip, hailShip, startFight, standDown, bystanders, attackBlocked, outgunAt } from "../shared/fights";
 import { crewBack, poolFunds, processAgeing, crewPaid, payDay, deliverHere, upkeep, landingHurt, encounterTick, chaseTick, settle, type Screens } from "../shared/tick";
 import { cantGo } from "../shared/crewlife";
+import { ASKING, askRound } from "../shared/askround";
+import { servicesHere } from "../shared/services";
 
 /**
  * The terminal: one station at a time. On a second monitor it is its own
@@ -933,15 +932,10 @@ function astrogation(): () => void {
       writeGame(cancelTasks(S.game!, (t) => !!t.plot));
     });
     side.querySelector<HTMLButtonElement>("#plot")?.addEventListener("click", () => {
-      // A plot already under way (to somewhere else) is dropped for this one.
-      const next = course![1]!, g = cancelTasks(S.game!, (t) => !!t.plot);
-      const p = plotJump(parsecs(here, next), S.crew, moraleDM(S.game!));
-      const plot = { to: next.at, dest: target?.at, target: aim, ok: p.ok, check: p.text, effect: p.effect };
+      const next = course![1]!;
+      const planned = plotTo(S.game!, S.crew, u, here, next, aim, target?.at);
       longCourseTo = course!.length > 2 ? target?.at ?? null : longCourseTo === target?.at ? longCourseTo : null;
-      const a = aimName(next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
-      // On the way somewhere it is done on the way; otherwise it takes up to an hour (1D x 10 minutes), in real time.
-      writeGame(g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
-        : addTask(g, { label: `Plotting the jump to ${where}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${logDate(g)} ${p.who} plotted the jump to ${where}: ${p.ok ? "a good plot" : "the plot is bad"}.` }));
+      writeGame(planned);
     });
     side.querySelector<HTMLButtonElement>("#jump")?.addEventListener("click", (e) => {
       // Inside a jump shadow (Companion p149): DM-4, or DM-8 within 10 diameters, asked first with the odds.
@@ -1074,15 +1068,8 @@ function siteHtmlNow(g: GameState): string {
 /** Its buttons: a day's mining, or until the hold is full; stopping it. */
 function wireSite(side: HTMLElement): void {
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-mine]")) b.addEventListener("click", () => {
-    const g0 = S.game!, h = siteHere(g0);
-    if (!h) return;
-    const kit = kitOf(g0, S.crew), room = SHIP.cargoCapacity - cargoTons(g0), why = mineBlock(kit, h.site, room);
-    if (why) { showMessage(`${why}.`); return; }
-    const r = planMining({ g: now(g0), crew: S.crew, scan: h.scan, site: h.site, kit, days: Number(b.dataset.mine), room, closed: !!g0.ship.loc.closed, crewDM: moraleDM(g0), leaveCommon: !g0.ship.keepCommon, leaveUncommon: !!g0.ship.leaveUncommon,
-      pilot: (extra) => pilotCheck(g0, S.crew, CLOSE_TARGET, extra) });
-    // Mining starts fast-forwarded, as lying in wait does (the user's, 9 December 2026): a day or a month of it is only waiting.
-    const g1 = addTask(g0, miningTask(r, h.site.name)), k = g1.ship.busy?.tasks.find((t) => t.prospect?.kind === "mine");
-    writeGame(k && !fastForwarding(g1).busy ? fastForwardTo(g1, k.startH + k.hours) : g1);
+    const r = mineHere(S.game!, S.crew, Number(b.dataset.mine));
+    if (typeof r === "string") showMessage(r); else if (r) writeGame(r);
   });
   side.querySelector<HTMLInputElement>("#leave-common")?.addEventListener("change", (e) => {
     const { keepCommon: _k, ...ship } = S.game!.ship;
@@ -1596,9 +1583,7 @@ function piloting(): () => void {
     });
     // Dig a stuck ship free (landing.ts, house rule): 2D days of digging and shoring, a task the HUD can fast-forward.
     side.querySelector<HTMLButtonElement>("#digfree")?.addEventListener("click", () => {
-      const days = spanD(DIG_DAYS_DICE);
-      writeGame(addTask(S.game!, { label: "Digging the ship free", hours: days * 24, hud: true, unstick: true,
-        log: `${logDate(S.game!)} The crew dug and shored the ship free after ${hoursText(days * 24)} of work: she can lift off.` }));
+      writeGame(digFree(S.game!));
     });
   };
 
@@ -2127,7 +2112,6 @@ let longCourseTo: string | null = null;
 /** The route Comms shows now (where the ship is, and where the course goes), for the choice made on it. */
 let routeShown = "";
 /** Asking round for work and rumours (patrons.ts): the task's label. */
-const ASKING = "Asking round for work and rumours";
 
 /** Who talks to officials on Comms' Contacts tab: the crew's best, or the hired fixer when the captain picks them. */
 let bribeVia: "crew" | "fixer" = "crew";
@@ -2964,26 +2948,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
     } else if (el.id === "mq-apply") {
       act(() => applyForMarque(S.game!, here, S.crew, u));
     } else if (el.id === "ask-round") {
-      // Asking round (patrons.ts): rolled now, known when the 1D hours are up; a rumour heard goes up on the HUD.
-      const g0 = S.game!, hand = workHand(S.crew), tries = workTries(g0, here);
-      // The tries this month in the seed: two asks queued at the same hour (the clock not yet moved on) gave the same
-      // seed, and two patrons the same id, so taking one took the other's job (Rhea Strand's for Corin Dellacroix's).
-      const seed = `${g0.ship.crewSeed}|${here.at}|${g0.date}|${g0.hour.toFixed(3)}|ask${tries ? `|${tries}` : ""}`;
-      const bdm = baseWorkDM(g0, S.crew), station = stationHere(g0);
-      const c = check(`Asking round at ${here.name}${station ? ` ${station} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : [])]);
-      const r = c.success ? rumourAt(u, g0, here, seed) : null;
-      // At a naval base, Naval Intelligence; at a scout base, a Scout Service survey; at a corsair base, work for those
-      // outside the law; else the startown's patrons.
-      // Half their jobs go somewhere on the route plotted, if there is one (patrons.ts onRoute).
-      const route = c.success && c.effect >= 2 ? routeStopsOf(u, g0, astroTarget) : [];
-      const p0 = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, undefined, c.effect)
-        : station === "corsair" ? corsairPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, station === "scout", route);
-      // Naval Intelligence's officer may have a job we're not up to (patrons.ts navalPatronAt): said, but no job.
-      const p = typeof p0 === "string" ? null : p0;
-      const key = workKey(g0, here);
-      const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : typeof p0 === "string" ? `and ${p0}` : ""].filter(Boolean).join(" ")}.`;
-      act(() => addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
-        { label: ASKING, hours: spanD(1), hud: true, log: `${logDate(g0)} ${line}`, heard: { ...(r ? { rumour: r, hud: rumourHud(r) } : {}), ...(p ? { patron: p } : {}) } }));
+      act(() => askRound(S.game!, S.crew, u, here, astroTarget));
     } else if (el.id === "bm-look") {
       act(() => lookForSupplier(S.game!, here, S.crew, [...bmPicked]));
     } else if (el.dataset.doctor) {
@@ -3177,9 +3142,6 @@ let ageingDone: { name: string; lines: string[]; died: boolean }[] | null = null
 const ANAGATHICS_PREF = "traveller1.anagathics";
 const readAnagathics = (): AnagathicsPay => { try { const v = localStorage.getItem(ANAGATHICS_PREF); return v === "own" || v === "ship" ? v : "none"; } catch { return "none"; } };
 
-/** The longest "until one comes" wait: a fortnight. */
-const LURK_MAX = 14 * 24;
-
 /** Lying in wait, at Sensors (lurk.ts): until a ship comes within range, or a day, or six hours. */
 function lurkHtml(): string {
   const g = S.game!;
@@ -3195,31 +3157,13 @@ function lurkHtml(): string {
     <p class="note">${why ? `${esc(why)}.` : "Hold here, and let the clock run until a ship comes within Very Long range (50,000 km), where she can be hailed or fought."} At a busy highport that's minutes; by a gas giant, its skimmers and the odd trader topping up, often many hours; out in the empty reaches, perhaps never (the open wait gives up after a fortnight).</p>`;
 }
 
-/** Wait for a ship (lurk.ts): worked out now, then passed as a task the bridge fast-forwards. */
+/** Wait for a ship (lurk.ts waitForShip), and have her picked when she comes. */
 function lieInWait(max0: number): void {
-  let g = S.game!;
-  const u = S.universe!;
-  if (g.ship.combat || g.ship.jump || g.ship.trip || holdsShip(g)) return;
-  const here = hereOf(u, g), max = max0 || LURK_MAX;
-  // Held by the nearest body whose jump shadow we're in, so the arrivals still pass; fixed if in none (travel.ts).
-  const loc = heldInShadow(g.ship.loc, nowSystem(g, u).bodies);
-  if (loc !== g.ship.loc) g = { ...g, ship: { ...g.ship, loc } };
-  const gNow = now(g);
-  const found = lurk(gNow, u, here, max, dayOf, (bodies, system) => shipPlace(loc, system, bodies));
-  const hours = found ? found.hours : max, end = later(gNow, hours);
-  const who = found ? (identified(found.contact, g, S.crew) ? `the ${found.contact.kind} ${found.contact.name}` : "an unidentified ship") : "";
-  const log = found ? `${end.date} After ${travelLabel(hours)} lying in wait, ${who} came within range, ${kmLabel(found.km)} off.`
-    : `${end.date} Lay in wait ${travelLabel(hours)}: no ship came within range.`;
-  const waiting = addTask(g, { label: LURKING, hours, log });
-  const task = waiting.ship.busy?.tasks.find((k) => k.label === LURKING);
-  if (found) gunTarget = found.contact.id;
-  writeGame(task ? fastForwardTo(waiting, task.startH + task.hours) : waiting);
+  const r = waitForShip(S.game!, S.crew, S.universe!, max0);
+  if (!r) return;
+  if (r.met) gunTarget = r.met;
+  writeGame(r.g);
   show(current);
-}
-
-/** Stop lying in wait (Sensors, or the bridge HUD): the clock stays where it has got to; no ship came. */
-function stopLurking(g: GameState): GameState {
-  return endTaskNow(g, LURKING, (ran) => `${now(g).date} Stopped lying in wait${ran < 0.05 ? " at once" : ` after ${travelLabel(ran)}`}: no ship had come within range.`);
 }
 
 /** The last fight's log (standDown keeps it), drawn as the fight drew it. */
@@ -3540,37 +3484,16 @@ function gunnery(): () => void {
       const fieldKm = fp ? Math.hypot(shown.x + centre[0] / AU_KM - fp.x, shown.y + centre[1] / AU_KM - fp.y) * AU_KM : 0;
       // The best aboard by INT or EDU, whichever serves them better (prospect.ts scanDMs).
       const scanCheck = field ? beltScanCheck(g, shown, kitOf(g, S.crew), S.crew) : "";
-      // Prospecting for a new field (the user's, 10 December 2026), in the lower strip: rolled now, where it lies by the
-      // Effect and where the ship is; found when it is done, replacing the belt's field and its sites. Office work, in
-      // the background (game.ts Background): it holds nothing and fast-forwards nothing.
+      // Prospecting for a new field, in the lower strip (prospect.ts seekField).
       const wireProspect = (root: HTMLElement) => {
         for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-prospect]")) b.addEventListener("click", () => {
-          const g2 = S.game!, pace = b.dataset.prospect as Pace, f0 = fieldOf(g2, shown), name = beltNameOf(shown);
-          const r = prospectRoll(name, S.crew, moraleDM(g2), pace), sys = systemNow();
-          // Measured from the starport, on a belt with one; else from the field now (the user's, 10 December 2026).
-          const belt = bodyByKey(sys.bodies, shown.key) ?? shown, from = fieldFromArc(belt, f0);
-          const arc = newFieldArc(r.effect, belt, from), at = fieldPlace(belt, arc), o = fieldPlace(belt, from), n = f0.n + 1;
-          const fname = `${name} field ${n}`, au = Math.hypot(at.x - o.x, at.y - o.y);
-          const line = `${r.check}: ${r.ok ? `found ${fname}, ${au.toFixed(2)} AU from ${portOf(belt) ? "the starport" : f0.name}, ${chainText(r.effect)} to its scan; ${f0.name} and its sites given up` : "no field worth working found"}.`;
-          const job = { label: `${PACES[pace].label.replace("Prospect", "Prospecting")} ${name} (${r.who})`, until: clockHours(now(g2)) + r.hours, hud: true, log: line,
-            prospect: { kind: "field" as const, at: g2.at, body: shown.key, ok: r.ok, arc, n, effect: r.effect, who: r.who } };
-          writeGame({ ...g2, ship: { ...g2.ship, background: [...(g2.ship.background ?? []), job] } });
+          writeGame(seekField(S.game!, S.crew, shown, systemNow().bodies, b.dataset.prospect as Pace));
         });
       };
       // Scanning the field for sites: the page's button, until the field has its sites.
       const wireScan = (root: HTMLElement) => {
         for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-beltscan]")) b.addEventListener("click", () => {
-            const g2 = S.game!, kit = kitOf(g2, S.crew), f = fieldOf(g2, shown), s = beltScanRoll(f.name, S.crew, kit, moraleDM(g2), undefined, f.effect);
-            const suite = kit.suite && kit.densitometer;
-            const sites = s.ok ? newSites(`${g2.at}|${shown.key}|${g2.date}|${Math.floor(Math.random() * 1e6)}`, fieldPlace(shown, f.arc), suite, s.effect) : [];
-            const prev = beltScanOf(g2, g2.at, shown.key), stands = !s.ok && scanHolds(prev, g2.date);
-            const line = `${s.check}: ${s.ok ? `${sites.length} sites round ${f.name}, prospects ${prospectsWord(chainDM(s.effect))} (${chainText(s.effect)})${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
-              : stands ? `nothing more to be made of it: the scan of ${prev!.date} stands` : "nothing to be made of it"}.`;
-            const g3 = addTask(g2, { label: `Scanning ${f.name}`, hours: s.minutes / 60, onTheWay: true, hud: true, log: `${logDate(g2)} ${line}`,
-              prospect: { kind: "scan", scan: { at: g2.at, body: shown.key, belt: f.name, date: g2.date, ok: s.ok, effect: s.effect, arc: f.arc, ...(suite ? { suite: true as const } : {}), sites } } });
-            const mineT = g3.ship.busy?.tasks[g3.ship.busy.tasks.length - 1], ff = fastForwarding(g3);
-            const quick = readSettings().fastManoeuvres && mineT && !g3.ship.trip && !g3.ship.jump && !ff.busy;
-            writeGame(quick ? fastForwardTo(g3, mineT.startH + mineT.hours) : g3);
+            writeGame(scanField(S.game!, S.crew, shown));
         });
       };
       const work = field ? sheet.querySelector<HTMLElement>(".belt-work") : null;
@@ -3603,23 +3526,11 @@ function gunnery(): () => void {
           markBase(here.at, shown, at[0], at[1]);
           showSheet(); showSide(gunTarget);
         });
-        // Search round the mark for a safe landing site (Companion p91): Difficult (10+) Electronics (sensors), INT,
-        // 2D x 10 minutes, DM-2 a try after the first; its Effect on the Starship Landing table, by the world's Size.
+        // Search round the mark for a safe landing site (landing.ts searchSite).
         side.querySelector<HTMLButtonElement>("#site-search")?.addEventListener("click", () => {
           const g2 = S.game!, mk = g2.ship.mark;
           if (!mk) return;
-          const op2 = sensorOperator(S.crew), hand = op2 ? handOf(op2, { skill: "Electronics", spec: "sensors", stats: ["INT"] }) : nobody("Electronics");
-          const c = check(`Searching for a landing site (${hand.name})`, SITE_SEARCH, [
-            ...handDMs(hand),
-            { label: "sensors", dm: SHIP.sensorDM },
-            { label: "damaged sensors", dm: (g2.ship.quirks ?? []).includes("sensors") ? -1 : 0 },
-            { label: "crew unpaid", dm: moraleDM(g2) },
-            { label: "searched before", dm: -2 * (mk.searches ?? 0) },
-          ]);
-          const r = siteFound(d6() + d6() + c.effect, Math.round(shown.diameterKm / 1600), d6);
-          const line = `${describeCheck(c)}: ${"far" in r ? `a safe landing site ${r.far} from the mark` : r.none}.`;
-          writeGame(addTask(g2, { label: `Searching ${shown.name} for a landing site`, hours: (spanD(2) * 10) / 60, hud: true,
-            siteSearch: { x: mk.x, y: mk.y, ...("far" in r ? { far: r.far } : { none: r.none }) }, log: `${logDate(g2)} ${line}` }));
+          writeGame(searchSite(g2, S.crew, shown, mk));
         });
         side.querySelector<HTMLButtonElement>("#mark-clear")?.addEventListener("click", () => {
           const { mark: _gone, ...ship } = S.game!.ship;
@@ -3627,34 +3538,7 @@ function gunnery(): () => void {
           showSheet(); showSide(gunTarget);
         });
         side.querySelector<HTMLButtonElement>("#scan")?.addEventListener("click", () => {
-          const g2 = S.game!, s = worldScan(shown.name, S.crew, SHIP.sensorDM, (g2.ship.quirks ?? []).includes("sensors"), moraleDM(g2));
-          // A hidden corsair base on it (corsair.ts): found on Effect 4+, and known for good.
-          const hb = hiddenBaseBody(here, bodies), known = (g2.ship.corsairs ?? []).some((c) => c.at === here.at);
-          const found = s.ok && s.effect >= BASE_EFFECT && hb?.key === shown.key && !known;
-          // How many of the system's bodies are scanned and how many are left, after every scan; the last one said so,
-          // with the bridge's ping (the user's, 6 December 2026). Every body the Sensors can scan, by the scans that
-          // succeeded, those still under way too; and a rumoured base ruled out, if every world and moon was scanned
-          // closely enough.
-          const queued = (g2.ship.busy?.tasks ?? []).filter((k) => k.scan?.ok).map((k) => ({ seed: k.scan!.seed, ok: true, deep: !!k.scan!.deep }));
-          const rumoured = !known && !found && (g2.ship.rumours ?? []).some((r) => r.kind === "base" && r.about === here.at);
-          const sc = scanAdds(bodies, [...(g2.ship.scans ?? []), ...queued], { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT }, hb, rumoured), left = sc.total - sc.done;
-          const all = (sc.finished ? ` ${allScannedLine(here.name)}`
-            : !sc.total ? "" : sc.scanned > sc.done ? ` ${sc.scanned} of ${sc.total} bodies in the ${here.name} system scanned, ${sc.done} closely enough to rule out a hidden base.`
-            : left ? ` ${sc.done} of ${sc.total} bodies in the ${here.name} system scanned, ${left} left.` : ` All ${sc.total} bodies in the ${here.name} system scanned.`)
-            + (sc.ruledOut ? " No sign of the rumoured corsair base: the rumour was false." : "");
-          // Too rough to show a hidden base (under Effect 4), said so whether there is one or not (the user's, 6 December
-          // 2026), unless an earlier scan was close enough. A failed scan again leaves the one before it standing.
-          const before = (g2.ship.scans ?? []).find((x) => x.seed === seed), stands = !s.ok && !!before && lastScan(g2.ship.scans, seed, g2.date)?.holds;
-          const rough = s.ok && s.effect < BASE_EFFECT && !found && !baseSearched(before) ? ", but too rough a scan to show a hidden corsair base (that needs Effect 4+)" : "";
-          const line = `${s.check}: ${s.ok ? `its settlements are on the Planet map${found ? ", and a hidden corsair base" : rough}` : stands ? `nothing more to be made of it: the scan of ${before!.date} stands` : "nothing to be made of it"}.${all}`;
-          const pad = baseOf(seed)?.[0];
-          const base = found ? { base: { at: here.at, body: shown.key, seed, name: shown.name, date: g2.date, ...(pad ? { x: pad[0], y: pad[1] } : {}) } } : {};
-          const g3 = addTask(g2, { label: `Scanning ${shown.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT, ...base }, onTheWay: true, hud: true, log: `${logDate(g2)} ${line}` });
-          // The Fast-forward manoeuvres setting covers a Detailed Scan too (the user's, 6 December 2026): on to the
-          // end of the scan at once, unless the ship is under way or in jump, or something is fast-forwarding already.
-          const mineT = g3.ship.busy?.tasks[g3.ship.busy.tasks.length - 1], ff = fastForwarding(g3);
-          const quick = readSettings().fastManoeuvres && mineT && !g3.ship.trip && !g3.ship.jump && !ff.busy;
-          writeGame(quick ? fastForwardTo(g3, mineT.startH + mineT.hours) : g3);
+          writeGame(scanBody(S.game!, S.crew, here, shown, bodies, baseOf(seed)?.[0]));
         });
       }
       // The system's bodies to pick from, on the Planet tab (on the Belt tab a pick would change the other tab); on the
@@ -4707,16 +4591,9 @@ function wireFuel(root: HTMLElement, opts: readonly FuelOption[]): void {
   for (const btn of root.querySelectorAll<HTMLButtonElement>("button[data-fuel]")) {
     btn.addEventListener("click", () => {
       const o = opts[Number(btn.dataset.fuel)];
-      if (!o || o.blocked) return;
-      const g1 = { ...S.game!, ship: { ...S.game!.ship, credits: S.game!.ship.credits - o.cost, books: booked(S.game!.ship, "fuel", -o.cost) } };
-      // Skimming a gas giant: down through its layers, the passes, and back up, rolled now (skimming.ts, Companion pp163-164).
-      if (o.layer) {
-        const s = skimRun(o.layer, o.fuel, (target, extra) => pilotCheck(g1, S.crew, target, extra), Math.round(g1.ship.condition * SHIP.hullPoints));
-        writeGame(addTask(g1, { label: o.task, hours: s.hours, fuel: s.fuel, unrefined: s.fuel, hud: true, ...(s.layer > 1 ? { layer: s.layer as 2 | 3 | 4 } : {}), log: `${logDate(g1)} ${s.text}`,
-          ...(s.hull ? { condition: -s.hull / SHIP.hullPoints } : {}) }));
-        return;
-      }
-      writeGame(addTask(g1, { label: o.task, hours: o.hours(), fuel: o.fuel, unrefined: o.unrefined }));
+      if (!o) return;
+      const next = takeFuel(S.game!, S.crew, o);
+      if (next) writeGame(next);
     });
   }
 }
@@ -4965,15 +4842,7 @@ function engineering(): () => void {
   const g = S.game!, u = S.universe!, here = hereOf(u, g);
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   const ms = maintState(g);
-  const atPort = atMarket(g) && canTrade(here);
-  const atBase = atCorsairBase(g);
-  // The port's feature and this period's event (ports.ts): dearer or cheaper stores and yard work, a missing service.
-  const fx = atPort && !atBase ? portEffects(here, periodOf(g.date), portAt(u, g, here)) : null;
-  const yard = atPort && hasShipyard(here.profile.starport) && fx?.lacks !== "shipyard";
-  // Repairs (Core p257): A to C everything, D the hull only; a corsair base maintains its ships (corsair.ts): everything.
-  // A port short of repairs (ports.ts): the hull only, or at class D none.
-  const classFixes = atPort ? repairsAt(here.profile.starport) : null;
-  const fixes = atBase ? "full" : fx?.lacks === "repairs" ? (classFixes === "full" ? "hull" : null) : classFixes;
+  const { atPort, atBase, fx, yard, fixes } = servicesHere(g, u, here);
   const yardName = atBase ? "the corsair base's yard" : "the starport's yard";
   const faults = g.ship.faults ?? [];
   const lost = hullLost(g);
@@ -5176,7 +5045,7 @@ function engineering(): () => void {
       if (!confirm(`Overhaul the ship here?
 
 Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthing is charged weekly meanwhile).`)) return;
-      const next = overhaul(S.game!, surYard); if (next) writeGame(next);
+      const next = overhaul(S.game!, u, surYard); if (next) writeGame(next);
     } else if (el.id === "sellspares") {
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#selltons")!.value) * 10) / 10;
       const next = sellSpares(S.game!, t); if (next) writeGame(next);

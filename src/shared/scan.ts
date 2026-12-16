@@ -25,8 +25,13 @@ import { sensorOperator } from "./traffic";
 import type { CrewMember } from "./crew";
 import { handOf, handDMs, nobody } from "./skills";
 import { check, describeCheck, spanD } from "./rules";
-import { addDays } from "./game";
-import { dayOf } from "./universe";
+import { addDays, fastForwarding, fastForwardTo, allScannedLine, baseSearched, addTask, logDate, type GameState } from "./game";
+import { dayOf, type World } from "./universe";
+import { readSettings } from "./settings";
+import { SHIP } from "./ship";
+import { moraleDM } from "./payroll";
+import { hiddenBaseBody, BASE_EFFECT, scanAdds } from "./corsair";
+import type { Body } from "./bodies";
 
 export type Detail = "None" | "Minimal" | "Limited" | "Full";
 export type SensorKind = "visual" | "thermal" | "em" | "active" | "passive" | "nas" | "densitometer";
@@ -143,4 +148,42 @@ export function lastScan(scans: readonly { seed: string; date: string; ok: boole
   if (!s) return null;
   const until = addDays(s.date, SCAN_DAYS);
   return { date: s.date, ok: s.ok, until, holds: s.ok && dayOf(today) <= dayOf(until), ...(s.deep !== undefined ? { deep: s.deep } : {}) };
+}
+
+/**
+ * A scan just begun: the Fast-forward manoeuvres setting covers it too (the user's, 6 December 2026), on to its end at
+ * once, unless the ship is under way or in jump, or something is fast-forwarding already.
+ */
+export function quickened(g: GameState): GameState {
+  const k = g.ship.busy?.tasks[g.ship.busy.tasks.length - 1], ff = fastForwarding(g);
+  return readSettings().fastManoeuvres && k && !g.ship.trip && !g.ship.jump && !ff.busy ? fastForwardTo(g, k.startH + k.hours) : g;
+}
+
+/**
+ * A Detailed Scan of a body of this system: rolled now, known when it is done. `pad`: where a hidden base's landing
+ * field is on its map, if the map has placed it.
+ */
+export function scanBody(g: GameState, crew: readonly CrewMember[], here: World, b: Body, bodies: readonly Body[], pad?: readonly [number, number]): GameState {
+  const seed = b.seed ?? "", s = worldScan(b.name, crew, SHIP.sensorDM, (g.ship.quirks ?? []).includes("sensors"), moraleDM(g));
+  // A hidden corsair base on it (corsair.ts): found on Effect 4+, and known for good.
+  const hb = hiddenBaseBody(here, bodies), known = (g.ship.corsairs ?? []).some((c) => c.at === here.at);
+  const found = s.ok && s.effect >= BASE_EFFECT && hb?.key === b.key && !known;
+  // How many of the system's bodies are scanned and how many are left, after every scan; the last one said so,
+  // with the bridge's ping (the user's, 6 December 2026). Every body the Sensors can scan, by the scans that
+  // succeeded, those still under way too; and a rumoured base ruled out, if every world and moon was scanned
+  // closely enough.
+  const queued = (g.ship.busy?.tasks ?? []).filter((k) => k.scan?.ok).map((k) => ({ seed: k.scan!.seed, ok: true, deep: !!k.scan!.deep }));
+  const rumoured = !known && !found && (g.ship.rumours ?? []).some((r) => r.kind === "base" && r.about === here.at);
+  const sc = scanAdds(bodies, [...(g.ship.scans ?? []), ...queued], { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT }, hb, rumoured), left = sc.total - sc.done;
+  const all = (sc.finished ? ` ${allScannedLine(here.name)}`
+    : !sc.total ? "" : sc.scanned > sc.done ? ` ${sc.scanned} of ${sc.total} bodies in the ${here.name} system scanned, ${sc.done} closely enough to rule out a hidden base.`
+    : left ? ` ${sc.done} of ${sc.total} bodies in the ${here.name} system scanned, ${left} left.` : ` All ${sc.total} bodies in the ${here.name} system scanned.`)
+    + (sc.ruledOut ? " No sign of the rumoured corsair base: the rumour was false." : "");
+  // Too rough to show a hidden base (under Effect 4), said so whether there is one or not (the user's, 6 December
+  // 2026), unless an earlier scan was close enough. A failed scan again leaves the one before it standing.
+  const before = (g.ship.scans ?? []).find((x) => x.seed === seed), stands = !s.ok && !!before && lastScan(g.ship.scans, seed, g.date)?.holds;
+  const rough = s.ok && s.effect < BASE_EFFECT && !found && !baseSearched(before) ? ", but too rough a scan to show a hidden corsair base (that needs Effect 4+)" : "";
+  const line = `${s.check}: ${s.ok ? `its settlements are on the Planet map${found ? ", and a hidden corsair base" : rough}` : stands ? `nothing more to be made of it: the scan of ${before!.date} stands` : "nothing to be made of it"}.${all}`;
+  const base = found ? { base: { at: here.at, body: b.key, seed, name: b.name, date: g.date, ...(pad ? { x: pad[0], y: pad[1] } : {}) } } : {};
+  return quickened(addTask(g, { label: `Scanning ${b.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT, ...base }, onTheWay: true, hud: true, log: `${logDate(g)} ${line}` }));
 }

@@ -9,10 +9,6 @@ import { clockHours, now, type GameState } from "../shared/game";
 import { hoursText } from "../shared/rules";
 import { SHIP } from "../shared/ship";
 import { cargoTons } from "../shared/trade/market";
-import { readShipChoice } from "../shared/ship";
-import { mountGunners, playerShip } from "../shared/combat/ships";
-import { hullLost } from "../shared/upkeep";
-import { runningSoftware } from "../shared/software";
 import { moraleDM } from "../shared/payroll";
 import { pilotDMs } from "../shared/piloting";
 import { AU_KM } from "@planethex/gen/jump";
@@ -37,27 +33,6 @@ export function checkText(target: number, who: string, dms: readonly DM[]): stri
 }
 
 const t1 = (t: number) => (Math.round(t * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
-
-/** The ship's prospecting kit as she is now: sensors, drones (less those lost), laser drills (and whether each works). */
-export function kitOf(g: GameState, crew: readonly CrewMember[]): Kit {
-  const choice = readShipChoice();
-  const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
-  const faults = (g.ship.faults ?? []).filter((f) => f.kind === "weapon"), gunners = mountGunners(crew);
-  return {
-    sensorDM: SHIP.sensorDM,
-    densitometer: SHIP.sensors === "improved" || SHIP.sensors === "advanced",
-    suite: SHIP.mineralSuite,
-    damagedSensors: (g.ship.quirks ?? []).includes("sensors"),
-    droneSets: SHIP.miningDrones,
-    dronesLost: Math.min(g.ship.dronesLost ?? 0, SHIP.miningDrones * 5),
-    drills: sh.mounts.map((m, i) => ({ m, i })).filter(({ m }) => m.groups.some((x) => x.kind === "laserDrill")).map(({ m, i }) => ({
-      mount: m.label,
-      ...(gunners[i] ? { gunner: gunners[i]!.name } : {}),
-      count: m.groups.filter((x) => x.kind === "laserDrill").reduce((t, x) => t + x.count, 0),
-      faulty: m.state !== "ok" || faults.some((f) => f.mount === m.label),
-    })),
-  };
-}
 
 /** What the kit amounts to, in a line. */
 export function kitText(k: Kit): string {

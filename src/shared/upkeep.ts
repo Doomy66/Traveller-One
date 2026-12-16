@@ -21,7 +21,7 @@ import { LOG_CAP } from "./logarchive";
 import { runningSoftware } from "./software";
 import { seededRandom } from "@chargen/engine/dice";
 import { addDays, addTask, addYardTask, busyHours, now, withHud, writeGame, type GameState } from "./game";
-import { dayOf } from "./universe";
+import { dayOf, type Universe } from "./universe";
 import { SHIP, type Ship } from "./ship";
 import type { CrewMember } from "./crew";
 import { bestHand, chance as odds, handDMs, skillCheck, type DM, type Hand, type Way } from "./skills";
@@ -29,6 +29,8 @@ import { readSettings } from "./settings";
 import { spanD, hoursText } from "./rules";
 import { livingCrew } from "./looks";
 import { moraleDM } from "./payroll";
+import { servicesHere } from "./services";
+import { hereOf } from "./whereabouts";
 
 export const PERIOD_DAYS = 28;
 
@@ -157,7 +159,6 @@ export function overhaulWarning(m: MaintState): string | null {
   return null;
 }
 
-/** At a shipyard: this period's maintenance done there, which counts as the annual overhaul. */
 /**
  * How long the annual overhaul keeps the ship in the yard, hours. The 2022
  * books say only that it is done at a shipyard once a year (CRB p154); two
@@ -165,7 +166,9 @@ export function overhaulWarning(m: MaintState): string | null {
  */
 export const OVERHAUL_HOURS = 14 * 24;
 
-export function overhaul(g: GameState, surcharge = 1): GameState | null {
+/** At a shipyard (null away from one): this period's maintenance done there, which counts as the annual overhaul. */
+export function overhaul(g: GameState, u: Universe, surcharge = 1): GameState | null {
+  if (!servicesHere(g, u, hereOf(u, g)).yard) return null;
   const m = maintState(g);
   const cost = Math.round((m.owed || upkeepCost(g)) * surcharge);
   if (g.ship.credits < cost) return null;
