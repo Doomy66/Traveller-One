@@ -8,6 +8,7 @@ import { openWaitPicker } from "../shared/waituntil";
 import { hereOf } from "../shared/whereabouts";
 import { payDay, crewPaid } from "../shared/tick";
 import { payState, owedText, payCrew } from "../shared/payroll";
+import type { CrewMember } from "../shared/crew";
 import { maintState, payMaintenance } from "../shared/upkeep";
 import { mortgageState, mortgageDueNow, payMortgage } from "../shared/mortgage";
 
@@ -68,6 +69,6 @@ export const showPay = () => {
     mg.months ? `Mortgage due Cr${due.owed.toLocaleString()}${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
   ].filter(Boolean).join(" · ");
   payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => { const next = payMortgage(S.game!); if (next) writeGame(next); });
-  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => { if (payCrew(S.game!, pay)) crewPaid(S); });
+  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => { if (payCrew(S.game!, pay, false, (crew) => { S.crew = crew as CrewMember[]; })) crewPaid(S); });
   payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => { const next = payMaintenance(S.game!); if (next) writeGame(next); });
 };

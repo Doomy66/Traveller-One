@@ -46,7 +46,7 @@ import { placesOf } from "./planetview";
 import { answerDistress, salvage, ignoreEvent, leaveFind } from "../shared/encounters";
 import { startFight } from "../shared/fights";
 import { lootPrize } from "../shared/combat/game";
-import { writeCrew } from "../shared/crew";
+import type { CrewMember } from "../shared/crew";
 import { interceptFind, stopByFind } from "../shared/pursuit";
 import { crewBack } from "../shared/tick";
 import { scannedClosely } from "../shared/corsair";
@@ -525,8 +525,7 @@ export function piloting(): () => void {
       try {
         const r = takePrize(S.game!, S.crew);
         S.crew = r.crew;
-        writeCrew(S.game!.ship.crewSeed, S.crew);
-        settleEvent(() => r.g);
+        settleEvent(() => r.g, r.crew);
       } catch (err) { showMessage(errText(err)); }
     });
     side.querySelector<HTMLButtonElement>("#ev-ignore")?.addEventListener("click", () => settleEvent(ignoreEvent));
@@ -559,8 +558,7 @@ export function piloting(): () => void {
         if (!confirm(`${sentenceText(s, c.where)}?${final ? "\n\nThis ends the game: the ship's story is over." : s.k === "exile" ? `\n\nThe ship can never dock or land at ${c.where} again.` : s.k === "prison" ? "\n\nThe months pass at once, the ship impounded; wages, the mortgage and berthing keep running." : ""}`)) return;
         // A power taking back its own ships (trade/contraband.ts reclaim): their prize crews come back aboard.
         const before = S.game!.ship.prizes ?? [], next = serve(S.game!, Number(btn.dataset.serve), S.universe ?? undefined);
-        writeGame(next);
-        crewBack(S, before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew));
+        writeGame(next, crewBack(S, before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew)));
       });
     }
     side.querySelector<HTMLButtonElement>("#payfine")?.addEventListener("click", () => {
@@ -625,7 +623,7 @@ export function piloting(): () => void {
 }
 
 /** Deal with the encounter. */
-const settleEvent = (f: (g: GameState) => GameState) => {
+const settleEvent = (f: (g: GameState) => GameState, crew?: CrewMember[]) => {
   const before = restartTrip(S.game!, S.universe!), ev = before.ship.event;
   const next = f(before);
   // What came of it, from the lines it added to the log: shown at Piloting until it is dismissed.
@@ -636,6 +634,6 @@ const settleEvent = (f: (g: GameState) => GameState) => {
   const started = (next.ship.busy?.tasks ?? []).filter((x) => !had.has(x.startH + "|" + x.label));
   const until = started.length ? Math.max(...started.map((x) => x.startH + x.hours)) : undefined;
   if (ev && added.length) V.eventResult = { title: ev.title, lines: added.map((l) => l.replace(/^\d{3}-\d{4} /, "")).reverse(), ...(until !== undefined ? { until, work: started.map((x) => x.label.toLowerCase()).join(" and "), hours: Math.max(...started.map((x) => x.hours)) } : {}) };
-  writeGame(next);
+  writeGame(next, crew);
   if (S.game!.ship.combat && current !== "gunnery") switchTo("gunnery");
 };

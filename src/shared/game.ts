@@ -26,6 +26,7 @@ import { dice, spanD } from "./rules";
 import { prospectAfter } from "./prospect";
 import { archiveLog, LOG_CAP, LOG_KEEP } from "./logarchive";
 import { travelLabel } from "@planethex/gen/travel";
+import { CREW_KEY } from "./payroll";
 import { shuffled } from "./seeded";
 export type { ShipState } from "./shipstate";
 
@@ -567,17 +568,42 @@ function holdForEvent(g: GameState): GameState {
   return g;
 }
 
-export function writeGame(state00: GameState): void {
+/** The crew as last changed, where they couldn't be saved (no room): this window's, not storage's, are the ones to go by. */
+let unsaved: readonly unknown[] | undefined;
+export const crewUnsaved = (): boolean => unsaved !== undefined;
+
+/** Save the crew's record alone, where nothing in the game changed with it. */
+export function storeCrew(seed: number, crew: readonly unknown[]): void {
+  try { localStorage.setItem(CREW_KEY, JSON.stringify({ seed, crew })); unsaved = undefined; } catch { unsaved = crew; }
+}
+
+/**
+ * Save the game, and the crew's record with it where that changed too (`crew`): both before anyone is told, and the crew
+ * put back as it was if the game can't be saved (and saved with the next write that can be), so the two are never out of
+ * step (the user's, 16 December 2026). The
+ * crew keep their own key: a big ship's are megabytes, and the game is saved far oftener than they change.
+ */
+export function writeGame(state00: GameState, changed?: readonly unknown[]): void {
   // A new game was started after this window loaded: it is about to reload, and must not write the old game back.
   try { if (Number(localStorage.getItem(NEW_GAME_KEY) ?? 0) > LOADED_AT) return; } catch { /* no storage */ }
   const state0 = holdForEvent(state00);
   syncPause(state0.ship.pausedAt);
   setExperts(expertsRunning(state0));
   const state = archived(withBooks(withLedger(clockUp(state0))));
+  const crew = changed ?? unsaved;
+  let was: string | null | undefined;
   try {
+    if (crew) {
+      const before = localStorage.getItem(CREW_KEY);
+      localStorage.setItem(CREW_KEY, JSON.stringify({ seed: state.ship.crewSeed, crew }));
+      was = before;
+    }
     localStorage.setItem(KEY, JSON.stringify(state));
+    unsaved = undefined;
   } catch {
-    // No storage: the state lives only in this window.
+    unsaved = crew;
+    // No storage, or no room in it: the state lives only in this window.
+    try { if (was) localStorage.setItem(CREW_KEY, was); else if (was === null) localStorage.removeItem(CREW_KEY); } catch { /* no storage */ }
   }
   for (const f of listeners) f(state);
 }

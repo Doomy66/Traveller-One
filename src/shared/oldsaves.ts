@@ -19,7 +19,7 @@ import type { Patron } from "./patrons";
 import type { Universe } from "./universe";
 import type { Play } from "./tick";
 import { addDays, dayOf, PERIOD_DAYS } from "./calendar";
-import { readCrew, writeCrew, withoutCopies, datedCrew, type CrewMember } from "./crew";
+import { writeCrew, withoutCopies, datedCrew, type CrewMember } from "./crew";
 import { paidPayDays, putByPay } from "./payroll";
 import { memberKey } from "./funds";
 import { migrateLaw } from "./law";
@@ -222,17 +222,17 @@ export function crewFixes(P: Play, stored: boolean): void {
   // 2026), for the pay days paid before that came in, each since they came aboard: once, in a game from before then.
   if (!P.game!.ship.repaired?.includes(PUT_BY_BACKDATED)) {
     const g = P.game!, since = P.crew.map((m) => m.joined).filter((d): d is string => !!d).sort((x, y) => dayOf(x) - dayOf(y))[0] ?? g.date;
-    const kept = putByPay(paidPayDays(g.ship.payDue, since));
-    if (kept) P.crew = readCrew(seed) ?? P.crew;
+    const by = putByPay(seed, paidPayDays(g.ship.payDue, since)), kept = by?.kept ?? 0;
+    if (by) P.crew = by.crew as CrewMember[];
     const line = `${g.date} A fifth of the crew's pay is now put by in their mustering-out cash each pay day; for the pay days since they came aboard, Cr${kept.toLocaleString()} in all.`;
     P.game = { ...g, ship: { ...g.ship, repaired: [...(g.ship.repaired ?? []), PUT_BY_BACKDATED], ...(kept ? { log: [line, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } : {}) } };
-    writeGame(P.game);
+    writeGame(P.game, by?.crew);
   }
   const r = P.crew.length ? repairCashOut(P.game!, P.crew) : null;
   if (r) {
-    if (r.crew !== P.crew) { P.crew = r.crew; writeCrew(seed, P.crew); }
+    const crew = r.crew !== P.crew ? (P.crew = r.crew) : undefined;
     P.game = r.g;
-    writeGame(P.game);
+    writeGame(P.game, crew);
   }
 }
 

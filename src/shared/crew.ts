@@ -21,6 +21,7 @@ import { SHIPS } from "@chargen/rules/equipment";
 import { SKILLS } from "@chargen/rules/skills";
 import { SHIP } from "./ship";
 import { CREW_KEY } from "./payroll";
+import { storeCrew } from "./game";
 import { rolesOf } from "./looks";
 import { bestHand, bookStats, canAct, handText, skillOf, type Hand, type Stat } from "./skills";
 import { dayOf } from "./calendar";
@@ -494,7 +495,7 @@ export function aboardText(joined: string, today: string): string {
 }
 
 export function writeCrew(seed: number, crew: CrewMember[]): void {
-  try { localStorage.setItem(CREW_KEY, JSON.stringify({ seed, crew })); } catch { /* no storage */ }
+  storeCrew(seed, crew);
 }
 
 /**

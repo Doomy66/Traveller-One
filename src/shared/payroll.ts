@@ -99,13 +99,15 @@ const putByOf = (salary: number): number => Math.round((salary || 0) * PUT_BY);
  * came aboard (CrewMember joined; undated, all of them) and after the last already counted for them (putBy: a payment
  * made twice from the same state, as the clock's ticks can, counts once). Straight on the stored record, as
  * readPayroll reads it, so the bridge can pay without loading Char-Gen; a window holding the crew reads them again
- * (the terminal's crewPaid). Returns the credits put by in all.
+ * (the terminal's crewPaid). Returns the credits put by in all, and the crew with them in, for the game's own write
+ * (writeGame); null if nothing was put by.
  */
-export function putByPay(payDays: readonly string[]): number {
+export function putByPay(seed: number, payDays: readonly string[]): { kept: number; crew: readonly unknown[] } | null {
   try {
     const raw = localStorage.getItem(CREW_KEY);
-    if (!raw || !payDays.length) return 0;
+    if (!raw || !payDays.length) return null;
     const held = JSON.parse(raw) as { seed: number; crew: { salary: number; joined?: string; putBy?: string; benefits?: { cash?: number } }[] };
+    if (held.seed !== seed) return null;
     const days = payDays.map((date) => ({ date, day: dayOf(date) }));
     let total = 0;
     for (const m of held.crew) {
@@ -117,10 +119,9 @@ export function putByPay(payDays: readonly string[]): number {
       m.putBy = counted.reduce((a, b) => (b.day > a.day ? b : a)).date;
       total += cr;
     }
-    if (total) localStorage.setItem(CREW_KEY, JSON.stringify(held));
-    return total;
+    return total ? { kept: total, crew: held.crew } : null;
   } catch {
-    return 0;
+    return null;
   }
 }
 
@@ -132,15 +133,19 @@ export function paidPayDays(payDue: string, since: string): string[] {
   return out;
 }
 
-/** Pay everything owed: the credits go out, the next pay day moves on, and the log says so. Returns false if it could not. */
-export function payCrew(g: GameState, payroll: number, auto = false): boolean {
+/**
+ * Pay everything owed: the credits go out, the next pay day moves on, and the log says so. Returns false if it could not.
+ * `took` is given the crew with what they put by, before anything hears of the write: a window holding the crew takes them.
+ */
+export function payCrew(g: GameState, payroll: number, auto = false, took?: (crew: readonly unknown[]) => void): boolean {
   const p = payState(g, payroll);
   if (!p.canPay) return false;
   const days = Array.from({ length: p.months }, (_, i) => addDays(g.ship.payDue, i * PAY_DAYS));
-  const kept = putByPay(days);
+  const by = putByPay(g.ship.crewSeed, days), kept = by?.kept ?? 0;
   const line = `${g.date} Paid the crew${auto ? " automatically" : ""}: Cr${p.owed.toLocaleString()} in salaries${p.months > 1 ? ` for ${p.months} months` : ""}${kept ? `, Cr${kept.toLocaleString()} of it put by in their mustering-out cash` : ""}.`;
+  if (by) took?.(by.crew);
   writeGame({ ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, books: booked(g.ship, "wages", -p.owed), payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined,
-    log: [line, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } });
+    log: [line, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }, by?.crew);
   return true;
 }
 
@@ -148,8 +153,8 @@ export function payCrew(g: GameState, payroll: number, auto = false): boolean {
  * With the auto-pay setting on, pay what is owed (if the account can). Called as the clock runs (the terminal's
  * header), so a pay day left unpaid is counted here as it passes, at the payroll then (tallyPay).
  */
-export function autoPay(g: GameState, payroll: number): boolean {
-  if (readSettings().autoPaySalaries && payCrew(g, payroll, true)) return true;
+export function autoPay(g: GameState, payroll: number, took?: (crew: readonly unknown[]) => void): boolean {
+  if (readSettings().autoPaySalaries && payCrew(g, payroll, true, took)) return true;
   const t = tallyPay(g, payroll);
   if (t) writeGame(t);
   return false;

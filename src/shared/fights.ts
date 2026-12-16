@@ -11,7 +11,7 @@ import { hereOf, stopHere, shipShadow } from "./whereabouts";
 import { jumpReady, engageJump } from "./jumping";
 import { jumpFuel } from "./route";
 import { nobodyAboard, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, type WarnHow } from "./missionplay";
-import { writeCrew, type CrewMember } from "./crew";
+import type { CrewMember } from "./crew";
 import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, type PirateStart } from "./combat/game";
 import { contrabandAboard } from "./trade/contraband";
 import { rangeBand, identified, contactsIn, contactPosition, type Contact } from "./traffic";
@@ -144,7 +144,7 @@ export const newlyDead = (before: readonly CrewMember[], after: readonly CrewMem
   return after.filter((m) => m.dead && !was.has(m.name));
 };
 
-/** The fight stood down at Sensors: its outcome applied; jumped out, the jump made. The crew's record is written as it changes. */
+/** The fight stood down at Sensors: its outcome applied; jumped out, the jump made. Both are the caller's to save. */
 export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g: GameState; crew: CrewMember[] } {
   let crew = crew0;
   const c = g0.ship.combat;
@@ -161,7 +161,6 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   if (lost.length) {
     crew = crew.filter((m) => !lostNames.has(m.name));
     after = estateOfTheDead(after, lost, mortgageState(after).paidOff);
-    writeCrew(after.ship.crewSeed, crew);
     const deaths = lost.map((m) => deathOf(m, "in the boarding fight", after.date, "lost")), lines = deaths.map(deathLine);
     after = withDeaths(after, deaths);
     after = { ...after, ship: { ...after.ship, log: [...lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, LOG_CAP) } };
@@ -176,7 +175,6 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     // First aid as the fight ends (injury.ts): within the minute, worst hurt first, best Medic first.
     const fa = firstAid(w.crew, hits, after.date, (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 6) + 1).reduce((a, b) => a + b, 0), moraleDM(after));
     crew = fa.crew;
-    writeCrew(after.ship.crewSeed, crew);
     after = withDeaths(after, w.deaths);
     after = { ...after, ship: { ...after.ship, log: [...[...w.lines, ...fa.lines].map((l) => `${logDate(after)} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, LOG_CAP) } };
   }

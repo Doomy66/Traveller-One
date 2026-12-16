@@ -410,6 +410,7 @@ Unreal is ruled out for now: the development laptop has a 4 GB NVIDIA T600, whic
 - What the bridge is to notice is marked where it is written, not found in the wording: a HUD line that is an alert (`HudLine`), the crew killed (`injury.ts Death`), what is seen of a line of a fight's log (`combat/engine.ts Show`).
 - In a fight, one of their ships is in focus and the rest wait in the wing. `WHOSE` (combat/engine.ts) lists every field of a fight and says which are hers alone; a new field doesn't compile until it is in the list.
 - Saves from earlier versions are put right in one place, `oldsaves.ts`: a list, in order, run once. A change to what is saved adds an entry at the end.
+- The game and the crew are saved together (`writeGame`, given the crew where they changed): both are stored before anything hears of it, and if there's no room for the game the crew go back as they were. They keep separate places in storage, as a big ship's crew is megabytes and the game is saved far more often (16 December 2026).
 - `src/terminal` has a file for each station (`piloting.ts`, `comms.ts` and so on), `shell.ts` for the frame round them, `session.ts` for the game, crew and charts they share, and `main.ts`, which starts it.
 - `src/bridge` has `main.ts`, which builds the bridge, `loop.ts`, which runs it frame by frame, and `windows.ts` for the terminal's window or pop-up.
 

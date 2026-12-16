@@ -7,7 +7,7 @@
 
 import { type Universe } from "./universe";
 import { clockHours } from "./calendar";
-import { writeGame, readGame, withHud, inspectionBlock, now, stopFastForward, storyOver, logged, miningStopped, type GameState } from "./game";
+import { writeGame, readGame, crewUnsaved, withHud, inspectionBlock, now, stopFastForward, storyOver, logged, miningStopped, type GameState } from "./game";
 import { writeCrew, readCrew, type CrewMember } from "./crew";
 import { applyFaults, autoPayMaintenance, rollPoorMaintenance, overhaulNotice } from "./upkeep";
 import { hurtInLanding, backAboard, postsPaid, pooledInLine, termsServed, healed, refusersLeave, walkOff, powerTick, type TermServed } from "./crewlife";
@@ -39,11 +39,12 @@ export interface Play { universe: Universe | null; game: GameState | null; crew:
 /** What the tick shows on the way: a fight begun, a find put on the sensors and targeted, an encounter's report. */
 export interface Screens { fight: () => void; found: (id: string) => void; report: (r: { title: string; lines: string[] }) => void }
 
-/** What a rule came to, put in the save: the crew's record first, then the game, each only if it changed. False: nothing did. */
+/** What a rule came to, put in the save: the crew's record and the game, each only if it changed, in one write. False: nothing did. */
 export function put(P: Play, r: { g: GameState; crew: CrewMember[] } | null): boolean {
   if (!r) return false;
-  if (r.crew !== P.crew) { P.crew = r.crew; writeCrew(r.g.ship.crewSeed, r.crew); }
-  if (r.g !== P.game) { P.game = r.g; writeGame(r.g); }
+  const crew = r.crew !== P.crew ? (P.crew = r.crew) : undefined;
+  if (r.g !== P.game) { P.game = r.g; writeGame(r.g, crew); }
+  else if (crew) writeCrew(r.g.ship.crewSeed, crew);
   return true;
 }
 
@@ -59,11 +60,9 @@ export function settle(P: Play, on: Screens): boolean {
 /** Crew hurt in a rough landing seen to (crewlife.ts hurtInLanding). */
 export const landingHurt = (P: Play): void => { if (P.game) put(P, hurtInLanding(P.game, P.crew)); };
 
-/** Crew back aboard from a prize or a ship brought in: the crew's record alone, the game's own write following. */
-export function crewBack(P: Play, names: readonly string[]): void {
-  if (!names.length || !P.game) return;
-  P.crew = backAboard(P.crew, names);
-  writeCrew(P.game.ship.crewSeed, P.crew);
+/** Crew back aboard from a prize or a ship brought in: the crew as they then are, for the game's own write; undefined if nobody is. */
+export function crewBack(P: Play, names: readonly string[]): CrewMember[] | undefined {
+  return names.length ? (P.crew = backAboard(P.crew, names)) : undefined;
 }
 
 /** Bring the crew's pooled benefits into line with who is aboard and the settings, anyone in a post newly paid first. */
@@ -83,7 +82,7 @@ export async function processAgeing(P: Play, due: { m: CrewMember; plan: TermPla
 
 /** A pay day come with auto-pay on (payroll.ts autoPay): paid, and the crew read again. */
 export function payDay(P: Play, pay: number): boolean {
-  if (!autoPay(P.game!, pay)) return false;
+  if (!autoPay(P.game!, pay, (crew) => { P.crew = crew as CrewMember[]; })) return false;
   crewPaid(P); // the game's write comes back through onGame
   return true;
 }
@@ -94,7 +93,7 @@ export function payDay(P: Play, pay: number): boolean {
  * and paid it again from the same state.
  */
 export function crewPaid(P: Play): void {
-  if (!P.game) return;
+  if (!P.game || crewUnsaved()) return;
   P.game = readGame() ?? P.game; P.crew = readCrew(P.game.ship.crewSeed) ?? P.crew;
 }
 
@@ -161,7 +160,7 @@ export function deliverHere(P: Play, on: Screens): void {
   // A mission's delivery away from the patron (missionplay.ts): a cargo, data or a person handed over, a hijacked ship
   // handed in, her prize crew back aboard.
   const dl = deliveriesHere(P.game, hereOf(P.universe, P.game));
-  if (dl) { P.game = withHud(dl.g, dl.lines.map((l) => `Mission: ${l}`)); crewBack(P, dl.back); writeGame(P.game); }
+  if (dl) { P.game = withHud(dl.g, dl.lines.map((l) => `Mission: ${l}`)); writeGame(P.game, crewBack(P, dl.back)); }
   encounterTick(P, on);
 }
 

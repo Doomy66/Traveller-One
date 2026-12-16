@@ -226,7 +226,7 @@ export function gunnery(): () => void {
         combatUi?.dispose(); combatUi = null;
         // What came of it (loot, damage, wounds, a wreck or a prize waiting), from the lines standing down adds to the log: shown here until OK.
         const before = S.game!, c = before.ship.combat, stood = standDown(before, S.crew, S.universe!), after = stood.g;
-        S.crew = stood.crew;
+        const crew = stood.crew !== S.crew ? (S.crew = stood.crew) : undefined;
         if (c?.training) {
           const how: Record<string, string> = { "pirates destroyed": "was destroyed", "pirates disabled": "was disabled", "pirates fled": "broke off", "boarders repelled": "cast off", yielded: "struck", escaped: "lost us", taken: "was taken" };
           fightResult = { title: `Combat training: ${c.outcome ? outcomeText(c) : "called off"}`, lines: [...(c.fallen ?? []).map((f) => `${f.ship.name} (${f.ship.type}) ${how[f.outcome] ?? "left the fight"}.`),
@@ -240,7 +240,7 @@ export function gunnery(): () => void {
         // The outcome's own log line is the box's title (with the fight's length): kept once, as the title.
         const lines = added.map((l) => l.replace(/^\d{3}-\d{4} /, "")).reverse(), own = lines.find((l) => l.startsWith(title));
         fightResult = lines.length ? { title: own ?? title, lines: lines.filter((l) => l !== own), at: after.at } : null;
-        writeGame(after);
+        writeGame(after, crew);
       },
       () => bystanders(S.game!, S.crew, S.universe!),
       () => S.game!.ship.credits,

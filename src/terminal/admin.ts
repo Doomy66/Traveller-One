@@ -550,9 +550,11 @@ export function office(): () => void {
       // Aboard from today; one of the former crew back starts again.
       who = { ...who, joined: g.date };
       S.crew = i === null ? [...S.crew, who] : keeps ? [...S.crew.map((x, j) => (j === i ? takeRole(x, post) : x)), who] : S.crew.map((x, j) => (j === i ? who : x));
-      writeCrew(g.ship.crewSeed, S.crew);
-      if (back) dropFormer(back);
-      if (m && !keeps && !m.dead) addFormer(m);
+      // Hired, and whoever they replace let go, in one write.
+      let next = S.game!;
+      if (back) next = withoutFormer(next, back);
+      if (m && !keeps && !m.dead) next = withFormer(next, m);
+      if (next !== S.game) writeGame(next, S.crew); else writeCrew(g.ship.crewSeed, S.crew);
       poolFunds(S);
       show("office");
     };
@@ -568,12 +570,11 @@ export function office(): () => void {
         if (j < 0) { hire(loaded); return; }
         const was = S.crew[j]!, now = updatedFrom(was, text, post);
         S.crew = S.crew.map((x, k) => (k === j ? now : x));
-        writeCrew(g.ship.crewSeed, S.crew);
         if (S.game) {
           const line = `${now.name}'s record was updated from a saved character${now.upp !== was.upp || now.age !== was.age ? ` (${was.upp}, age ${was.age}, now ${now.upp}, age ${now.age})` : ""}. Their roles stay as they were.`;
           const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
           S.game = { ...moved, ship: { ...moved.ship, log: [`${logDate(moved)} ${line}`, ...(moved.ship.log ?? [])].slice(0, LOG_CAP) } };
-          writeGame(S.game);
+          writeGame(S.game, S.crew);
         }
         poolFunds(S);
         show("office");
@@ -630,14 +631,12 @@ export function office(): () => void {
   /** Crew let go at this port in the last FORMER_DAYS, still looking for a berth here (ShipState.formerCrew). */
   const formerHere = () => (S.game!.ship.formerCrew ?? []).filter((f) => f.at === S.game!.at && dayOf(S.game!.date) - dayOf(f.date) <= FORMER_DAYS);
   /** Someone let go, or replaced: they stay at the port, and the stale entries go. */
-  const addFormer = (m: CrewMember) => {
-    const g1 = S.game!, kept = (g1.ship.formerCrew ?? []).filter((f) => dayOf(g1.date) - dayOf(f.date) <= FORMER_DAYS);
-    writeGame({ ...g1, ship: { ...g1.ship, formerCrew: [...kept, { at: g1.at, date: g1.date, m }] } });
+  const withFormer = (g1: GameState, m: CrewMember): GameState => {
+    const kept = (g1.ship.formerCrew ?? []).filter((f) => dayOf(g1.date) - dayOf(f.date) <= FORMER_DAYS);
+    return { ...g1, ship: { ...g1.ship, formerCrew: [...kept, { at: g1.at, date: g1.date, m }] } };
   };
-  const dropFormer = (f: NonNullable<GameState["ship"]["formerCrew"]>[number]) => {
-    const g1 = S.game!;
-    writeGame({ ...g1, ship: { ...g1.ship, formerCrew: (g1.ship.formerCrew ?? []).filter((x) => x.m.name !== f.m.name || x.date !== f.date || x.at !== f.at) } });
-  };
+  const withoutFormer = (g1: GameState, f: NonNullable<GameState["ship"]["formerCrew"]>[number]): GameState =>
+    ({ ...g1, ship: { ...g1.ship, formerCrew: (g1.ship.formerCrew ?? []).filter((x) => x.m.name !== f.m.name || x.date !== f.date || x.at !== f.at) } });
   /** This week's applicants at this port for a post: as rolled (seeded by port, week and post), or as hiring has left them. */
   const applicantsFor = async (post: string) => {
     const key = poolKey(g.at, g.date, post);
@@ -656,7 +655,7 @@ export function office(): () => void {
     const belters = beltN ? readPool(beltKey) ?? await rollLeaning(post, BELTER, seed ^ 0x5bd1e995, beltN, hdm) : [];
     return { key, list, beltKey, belters };
   };
-  b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => { if (payCrew(S.game!, pay)) crewPaid(S); });
+  b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => { if (payCrew(S.game!, pay, false, (crew) => { S.crew = crew as CrewMember[]; })) crewPaid(S); });
   // Paying money into the account, or taking it out: a sum typed with thousands separators.
   const fundsBox = b.querySelector<HTMLInputElement>("#fundsamt");
   if (fundsBox) {
@@ -713,8 +712,8 @@ export function office(): () => void {
     if (btn?.dataset.removerole !== undefined) {
       // An added role goes; whoever filled it loses it.
       const x = Number(btn.dataset.removerole), s = roster.slots.find((y) => y.extra === x)!;
-      if (s.member !== null) { S.crew = S.crew.map((m, j) => (j === s.member ? takeRole(m, s.post) : m)); writeCrew(g.ship.crewSeed, S.crew); }
-      writeGame({ ...S.game!, ship: { ...S.game!.ship, extraRoles: extraRoles.filter((_, j) => j !== x) } });
+      const crew = s.member !== null ? (S.crew = S.crew.map((m, j) => (j === s.member ? takeRole(m, s.post) : m))) : undefined;
+      writeGame({ ...S.game!, ship: { ...S.game!.ship, extraRoles: extraRoles.filter((_, j) => j !== x) } }, crew);
       show("office");
       return;
     }
@@ -737,9 +736,8 @@ export function office(): () => void {
       // They stay at the port looking for a berth, and can be hired back here for a while (formerHere); the dead are
       // given into the port's care.
       S.crew = S.crew.filter((_, j) => j !== i);
-      writeCrew(g.ship.crewSeed, S.crew);
-      if (m.dead) { S.game = { ...g, ship: { ...g.ship, log: [`${logDate(g)} ${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${hereOf(S.universe!, g).name}'s port.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(S.game); }
-      else addFormer(m);
+      if (m.dead) { S.game = { ...g, ship: { ...g.ship, log: [`${logDate(g)} ${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${hereOf(S.universe!, g).name}'s port.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(S.game, S.crew); }
+      else writeGame(withFormer(S.game!, m), S.crew);
       poolFunds(S);
       show("office");
       return;

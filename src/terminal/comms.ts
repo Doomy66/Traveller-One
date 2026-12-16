@@ -40,7 +40,7 @@ import { atStation } from "./atstation";
 import { portLines } from "./fuelview";
 import { logLine } from "./logicons";
 import { crewBack } from "../shared/tick";
-import { writeCrew } from "../shared/crew";
+import type { CrewMember } from "../shared/crew";
 
 /** Faults as a yard lists them. */
 const FAULT_LABEL: Record<string, string> = { mdrive: "manoeuvre drive", jdrive: "jump drive", power: "power plant", weapon: "a weapon" };
@@ -918,7 +918,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
     const el = (e.target as HTMLElement).closest<HTMLElement>("button, [data-mpick]");
     if (!el || (el as HTMLButtonElement).disabled) return;
     const d = el.dataset, g0 = S.game!;
-    const redo = (next: GameState) => { writeGame(next); show("comms"); };
+    const redo = (next: GameState, crew?: CrewMember[]) => { writeGame(next, crew); show("comms"); };
     if (d.takejob) redo(takeJob(g0, d.takejob));
     else if (d.declinejob) redo(declineJob(g0, d.declinejob));
     // A rumour not wanted: struck off the list (heard again later, it comes back).
@@ -931,7 +931,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
 Not done: ${o.missing.join("; ")}.` : ""}
 
 Report it anyway?`)) return;
-      const r = reportMission(g0, d.report, (at) => S.universe!.byHex.get(at)); writeGame(r.g); crewBack(S, r.back); show("comms");
+      const r = reportMission(g0, d.report, (at) => S.universe!.byHex.get(at)); writeGame(r.g, crewBack(S, r.back)); show("comms");
     }
     else if (d.callon) {
       // A regular called on (missionplay.ts): their own kind of work, or news.
@@ -948,7 +948,7 @@ Report it anyway?`)) return;
       const party = prizeCrewFrom(S.crew);
       if (!party) return;
       const r = crewHer(stopBeside(g0, u), S.crew, d.crewher, party);
-      S.crew = r.crew; writeCrew(r.g.ship.crewSeed, S.crew); redo(r.g);
+      S.crew = r.crew; redo(r.g, r.crew);
     } else if (d.astro) { V.astroFocus = d.astro; switchTo("astrogation"); }
     else if (d.pilot !== undefined) switchTo("piloting");
     else if (d.mpick !== undefined && (el.tagName !== "BUTTON" || d.mpick === "")) { V.missionPick = d.mpick || null; show("comms"); }

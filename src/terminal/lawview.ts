@@ -13,7 +13,6 @@ import { atMarket, canTrade, saleValue } from "../shared/trade/market";
 import { atCorsairBase, baseRumourDisproved } from "../shared/corsair";
 import { baseDoctoring, doctorAtBase } from "../shared/trade/contraband";
 import { showMessage } from "./shell";
-import { writeCrew } from "../shared/crew";
 
 /** Asking the Navy for a letter of marque (marque.ts), on Comms at a naval base. */
 export function marqueAsk(g: GameState, u: Universe, here: World): string {
@@ -153,6 +152,5 @@ export function wireLaw(b: HTMLElement, u: Universe, here: World): void {
 export function handInPrize(u: Universe, here: World, id: string): void {
   const r = condemnPrize(S.game!, here, S.crew, id, prizeCargoValue(S.game!, u, here));
   S.crew = r.crew;
-  writeCrew(S.game!.ship.crewSeed, S.crew);
-  writeGame(r.g);
+  writeGame(r.g, r.crew);
 }

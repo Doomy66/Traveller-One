@@ -1,7 +1,7 @@
 /**
  * The crew to and from Traveller-Char-Gen: edited there, and saved as its files.
  */
-import { updatedFrom, writeCrew, type CrewMember } from "../shared/crew";
+import { updatedFrom, type CrewMember } from "../shared/crew";
 import { charGenFiles } from "../shared/chargen-export";
 import { saveGameText, logDate, writeGame } from "../shared/game";
 import { galaxyHome } from "../shared/universe";
@@ -57,7 +57,6 @@ export function charGenReturned(r: { key: string; text: string }): void {
     const cash = fileCash(r.text), sent = charGenCash.get(key) ?? cash;
     const was = S.crew[j]!, now = updatedFrom(was, r.text, was.post, { cashChange: cash - sent });
     S.crew = S.crew.map((x, k) => (k === j ? now : x));
-    writeCrew(S.game.ship.crewSeed, S.crew);
     if (memberKey(now) !== key) { charGenKeys.set(key, memberKey(now)); charGenCash.delete(key); }
     charGenCash.set(memberKey(now), cash);
     const got = now.benefits.possessions.filter((p) => !was.benefits.possessions.includes(p));
@@ -67,7 +66,7 @@ export function charGenReturned(r: { key: string; text: string }): void {
     const line = `${now.name}'s record was updated from Char-Gen${now.upp !== was.upp || now.age !== was.age ? ` (${was.upp}, age ${was.age}, now ${now.upp}, age ${now.age})` : ""}${now.name !== was.name ? `, once ${was.name}` : ""}${kit ? `: ${kit}` : ""}. Their roles stay as they were.`;
     const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
     S.game = { ...moved, ship: { ...moved.ship, log: [`${logDate(moved)} ${line}`, ...(moved.ship.log ?? [])].slice(0, LOG_CAP) } };
-    writeGame(S.game);
+    writeGame(S.game, S.crew);
     poolFunds(S);
     if (current) show(current);
     showMessage(line);

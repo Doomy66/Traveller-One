@@ -15,7 +15,7 @@ import { V } from "./view";
 import { missionViews } from "./missionview";
 import { esc, errText } from "./html";
 import { herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseBlocked, targetHer, interceptTarget, closeIn, breakOffChase, dropTarget, answerHer, letHerGo } from "../shared/pursuit";
-import { writeCrew, type CrewMember } from "../shared/crew";
+import type { CrewMember } from "../shared/crew";
 import { claimWorth, salvageHours, salvageDM, asEvent, salvage, ignoreEvent, salvageDerelict, leaveFind, claimFind } from "../shared/encounters";
 import { hoursText } from "../shared/rules";
 import { lootPrize } from "../shared/combat/game";
@@ -91,12 +91,13 @@ export function missionShipHtml(g: GameState, c: Contact): string {
  * Salvage work begun alongside a find (encounters.ts salvageDerelict, missionplay.ts salvageHer): what came of it on the
  * HUD, and the hours it takes fast-forwarded, as a search is.
  */
-function salvageWork(r: { g: GameState; text: string; hours: number }): void {
+function salvageWork(r: { g: GameState; text: string; hours: number }, crew?: CrewMember[]): void {
   if (!r.text) return;
+  if (crew) S.crew = crew;
   const k = r.hours > 0 ? r.g.ship.busy?.tasks[r.g.ship.busy.tasks.length - 1] : undefined;
   // On the HUD too, as the bridge shows what came of things (a salvage only put a Hazard there).
   const g = (r.g.ship.hud ?? []).includes(r.text) ? r.g : withHud(r.g, [r.text]);
-  writeGame(k && !fastForwarding(g).busy && !g.ship.combat ? fastForwardTo(g, k.startH + k.hours) : g);
+  writeGame(k && !fastForwarding(g).busy && !g.ship.combat ? fastForwardTo(g, k.startH + k.hours) : g, crew);
   showMessage(r.text, false, true);
 }
 
@@ -177,7 +178,7 @@ export function wireDerelict(root: HTMLElement): void {
       try {
         if (d.beatwork) salvageWork(eventWork(g1, salvage(g1, u)));
         else if (d.beatloot) salvageWork(eventWork(g1, lootPrize(g1)));
-        else { const r = takePrize(g1, S.crew); S.crew = r.crew; writeCrew(r.g.ship.crewSeed, S.crew); salvageWork(eventWork(g1, r.g)); }
+        else { const r = takePrize(g1, S.crew); salvageWork(eventWork(g1, r.g), r.crew); }
       } catch (err) { showMessage(errText(err)); }
       return;
     }
@@ -187,7 +188,7 @@ export function wireDerelict(root: HTMLElement): void {
     else if (d.findleave) writeGame(leaveFind(stopByFind(g0, u), d.findleave));
     else if (d.findclaim) writeGame(claimFind(stopByFind(g0, u), d.findclaim));
     else if (d.findcrew) {
-      try { const r = crewFind(stopByFind(g0, u), S.crew, d.findcrew); S.crew = r.crew; writeCrew(r.g.ship.crewSeed, S.crew); writeGame(r.g); } catch (err) { showMessage(errText(err)); }
+      try { const r = crewFind(stopByFind(g0, u), S.crew, d.findcrew); S.crew = r.crew; writeGame(r.g, r.crew); } catch (err) { showMessage(errText(err)); }
     }
   });
 }
@@ -205,7 +206,7 @@ export function wireMissionShip(root: HTMLElement): void {
       const party = prizeCrewFrom(S.crew);
       if (!party) return;
       const r = crewHer(stopBeside(g0, u), S.crew, d.crewher, party);
-      S.crew = r.crew; writeCrew(r.g.ship.crewSeed, S.crew); writeGame(r.g);
+      S.crew = r.crew; writeGame(r.g, r.crew);
     } else if (d.mopen) { V.commsPanel = "black"; V.missionPick = d.mopen; switchTo("comms"); }
     else if (d.goto) switchTo(d.goto as StationId);
   });
