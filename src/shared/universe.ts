@@ -103,7 +103,7 @@ const DEFAULT_SECTOR = "Spin";
  */
 async function fetchDefaultSector(say: (text: string) => void): Promise<{ path: string; text: string }> {
   // Chosen on the terminal only (the user's, 28 November 2026): the bridge waits, and starts again when it is kept
-  // (bridge/main.ts reloads on UNIVERSE_REV_KEY).
+  // (bridge/windows.ts reloads on UNIVERSE_REV_KEY).
   if (!/terminal\.html$/.test(location.pathname)) {
     say("Choose a sector on the terminal.");
     return new Promise(() => {});

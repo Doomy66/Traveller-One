@@ -565,7 +565,7 @@ export interface ShipState {
   lawSeen?: string;
   /**
    * The date the last trip or jump ended: the wounded heal the days up to it at the ship's own care, and only after it
-   * at a port's (main.ts healTick; the review, 15 December 2026: a trip's days were healed at the arrival port's).
+   * at a port's (crewlife.ts healed; the review, 15 December 2026: a trip's days were healed at the arrival port's).
    */
   cameIn?: string;
   /** Arrived at a starport (true) or a naval base's station (its name), the law there not yet rolled (contraband.ts lawArrives). */
@@ -1240,7 +1240,7 @@ export const baseSearched = (s?: { ok: boolean; deep?: boolean }): boolean => !!
  */
 export const allScannedLine = (system: string) => `Every body in the ${system} system has now been scanned.`;
 export const ALL_SCANNED = /\bEvery body in the .+? system has now been scanned\b/;
-/** A scan's HUD line that found a hidden corsair base (terminal/main.ts): the bridge pings for it too (the user's, 6 December 2026). */
+/** A scan's HUD line that found a hidden corsair base (scan.ts): the bridge pings for it too (the user's, 6 December 2026). */
 export const BASE_FOUND = /\band a hidden corsair base\b/;
 /** A mission's target ship come into our system (missionplay.ts targetsArrived): the bridge pings for it (the user's, 12 December 2026). */
 export const TARGET_IN = /\bthe target of .+? mission, is in the system\b/;
@@ -1593,7 +1593,7 @@ export function watchTrips(get: () => GameState | null, tick: (g: GameState) => 
  * waiting on the captain (a fight, an encounter). Keeping station beside a ship is a day of holding: left as it is. */
 function fastAgain(g: GameState): GameState | null {
   if (!readSettings().fastMode || g.ship.combat || g.ship.event) return null;
-  // A wreck or prize the fight just left, not yet put on the sensors (main.ts placeFinds stops us beside her).
+  // A wreck or prize the fight just left, not yet put on the sensors (pursuit.ts placeFinds stops us beside her).
   if ((g.ship.derelicts ?? []).some((d) => !d.place && d.at === g.at)) return null;
   const ff = fastForwarding(g), t = g.ship.trip, j = g.ship.jump, b = g.ship.busy;
   if (t && !ff.trip && progress(t) < 0.999 && !(t.escort && !t.escort.off1)) {
@@ -1742,7 +1742,7 @@ export const startLoc = (w: World): Location =>
   starportOf(w.uwp, w.seed).highport ? { mode: "docked", body: "highport" } : { mode: "orbit", body: "main" };
 
 /**
- * A new game, as the new-game setup chose it (main.ts newGameSetup; the user's, 28 November 2026): where and when,
+ * A new game, as the new-game setup chose it (terminal/newgame.ts newGameSetup; the user's, 28 November 2026): where and when,
  * where in the system, and the money in the account. The crew are rolled afresh (a new crew seed), and the ship is
  * whatever ship.ts has been told. Written, and returned.
  */

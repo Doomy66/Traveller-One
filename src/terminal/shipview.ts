@@ -1,5 +1,6 @@
 import * as B from "@babylonjs/core";
 import { ShipModels, lengthFor, modelOfDesign, type Model, type ShipBody } from "../bridge/shipmodels";
+import { SHIP } from "../shared/ship";
 
 /**
  * Our own ship's hull in Admin's Accounts panel (the user's, 13 December 2026), when her design has a model of its own
@@ -137,4 +138,15 @@ export function shipView(type: string, tons: number): HTMLElement | null {
   // Drawn again once it is in the page: put back after the panel was redrawn, or laid out at another size.
   requestAnimationFrame(draw);
   return v.box;
+}
+
+// ---- The other stations: enough to show the layout ------------------------
+
+/** Our ship herself, where her design has a model of its own (shipview.ts): a heading and the view, for a side panel. */
+export function hullNodes(): HTMLElement[] {
+  const hull = shipView(SHIP.type, SHIP.tons);
+  if (!hull) return [];
+  const h = document.createElement("h3");
+  h.textContent = `${SHIP.name}: ${SHIP.type}, ${SHIP.tons.toLocaleString()} tons`;
+  return [h, hull];
 }

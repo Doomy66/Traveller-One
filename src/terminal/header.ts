@@ -1,0 +1,73 @@
+/**
+ * The bar across the top of the terminal, over every station: where the ship is and when, the clock's buttons, and the
+ * pay, maintenance and mortgage owed.
+ */
+import { S } from "./session";
+import { writeGame, setPaused, whenOf } from "../shared/game";
+import { openWaitPicker } from "../shared/waituntil";
+import { hereOf } from "../shared/whereabouts";
+import { payDay, crewPaid } from "../shared/tick";
+import { payState, owedText, payCrew } from "../shared/payroll";
+import { maintState, payMaintenance } from "../shared/upkeep";
+import { mortgageState, mortgageDueNow, payMortgage } from "../shared/mortgage";
+
+const where = document.getElementById("where")!;
+
+const pauseBtn = document.getElementById("pause") as HTMLButtonElement;
+export const togglePause = () => { if (S.game) writeGame(setPaused(S.game, S.game.ship.pausedAt === undefined)); };
+pauseBtn.addEventListener("click", togglePause);
+
+// Wait until a date and time (waituntil.ts): the picker over the terminal.
+const waitBtn = document.getElementById("waituntil") as HTMLButtonElement;
+waitBtn.addEventListener("click", () => openWaitPicker(document, () => S.game, (g) => { S.game = g; writeGame(g); }));
+
+/** In the header, from every station: pay owed, with a button to pay it; on a line of its own under the bar (the user's). */
+const payBadge = document.createElement("div");
+payBadge.id = "paydue";
+payBadge.hidden = true;
+where.closest("header")!.append(payBadge);
+
+/** Where the ship is, the date and her account; the Pause and Wait buttons; and what is owed. */
+export const showWhere = () => {
+  const w = hereOf(S.universe!, S.game!);
+  where.textContent = `${w.name} ${w.at} · ${whenOf(S.game!)} · Cr${S.game!.ship.credits.toLocaleString()}`;
+  // Pause (P): the button says what it will do; "Paused" shows while it is.
+  // In a fight the clock is held, six minutes a round, until the fight is stood down.
+  const paused = S.game!.ship.pausedAt !== undefined, fighting = !!S.game!.ship.combat && !S.game!.ship.combat.outcome;
+  // An encounter waiting on the captain holds the clock too (game.ts holdForEvent), until it is answered or left.
+  const waiting = !fighting && !!S.game!.ship.event && !!S.game!.ship.eventHeld;
+  pauseBtn.innerHTML = fighting || waiting ? "Clock held" : paused ? "&#x25B6; Paused" : "&#x23F8; Pause";
+  pauseBtn.title = fighting ? "In a fight the clock moves six minutes a round; it runs again once the fight is stood down"
+    : waiting ? `${S.game!.ship.event!.title}: the clock waits for the captain's answer, at Piloting` : `${paused ? "Resume" : "Pause"} the game (P)`;
+  pauseBtn.disabled = fighting || waiting;
+  pauseBtn.classList.toggle("on", paused);
+  waitBtn.disabled = fighting || waiting;
+  waitBtn.title = fighting ? "In a fight the clock is held" : waiting ? "The clock is held until the encounter is dealt with" : "Wait until: fast-forward to a date and time, then pause";
+  showPay();
+};
+
+/** Pay owed: paid at once with auto-pay on, else shown in the header with a Pay button. */
+export const showPay = () => {
+  if (!S.crew.length) return;
+  const pay = S.crew.reduce((s, m) => s + m.salary, 0);
+  if (payDay(S, pay)) return;
+  const p = payState(S.game!, pay);
+  const m = maintState(S.game!);
+  const mg = mortgageState(S.game!);
+  payBadge.hidden = !p.months && !m.months && !mg.months;
+  if (payBadge.hidden) return;
+  const key = `${p.owed}${p.canPay}${m.owed}${m.canPay}${mg.owed}${mg.canPay}`;
+  if (payBadge.dataset.text === key) return;
+  payBadge.dataset.text = key;
+  const no = "disabled title=\"Not enough credits\"";
+  // Worded and figured as the bridge HUD has them (mortgage.ts mortgageDueNow).
+  const due = mortgageDueNow(S.game!);
+  payBadge.innerHTML = [
+    p.months ? `Pay due ${owedText(p)} <button type="button" id="hdr-pay" ${p.canPay ? "" : no}>Pay crew</button>` : "",
+    m.months ? `Maintenance due Cr${m.owed.toLocaleString()} <button type="button" id="hdr-maint" ${m.canPay ? "" : no}>Pay maintenance</button>` : "",
+    mg.months ? `Mortgage due Cr${due.owed.toLocaleString()}${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
+  ].filter(Boolean).join(" · ");
+  payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => { const next = payMortgage(S.game!); if (next) writeGame(next); });
+  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => { if (payCrew(S.game!, pay)) crewPaid(S); });
+  payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => { const next = payMaintenance(S.game!); if (next) writeGame(next); });
+};

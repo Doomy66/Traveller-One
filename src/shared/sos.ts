@@ -163,7 +163,7 @@ export function sosTick(g: GameState, u: Universe, date = logDate(g)): { g: Game
     return { g: { ...g, ship: { ...ship, sos: { ...s, aboard: true }, log: loggedOn(g, s.alongside, line) } }, lines: [line] };
   }
   if (s.aboard && today >= dayOf(s.due)) {
-    // The power out ends at the port (main.ts rescueTick: its line, and healing from that day).
+    // The power out ends at the port (tick.ts rescueTick: its line, and healing from that day).
     const { sos: _s, trip: _t, target: _tg, chase: _c, ...ship } = g.ship;
     const line = `The ${s.rescuer} has brought us to ${s.port}, and set us down in its care.`;
     const arrivals = [{ at: s.at, date: g.date }, ...(ship.arrivals ?? [])].slice(0, 40);

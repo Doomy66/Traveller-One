@@ -1,7 +1,7 @@
 /**
  * Admin's Help tab: how to play. What the game has and how to use it, station by station, in plain words; no tables
  * of figures (the screens and their "How this works" folds give those). A station named in the text ("at Piloting")
- * becomes a link to it (main.ts linkStations).
+ * becomes a link to it (whynot.ts linkStations).
  */
 
 /** The guide's sections: an id for the contents list, a title, and what it says. */

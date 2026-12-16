@@ -634,7 +634,7 @@ function landingSite(b: Body, l: LandingView): string {
 }
 
 export function planetSideHtml(u: Universe, here: World, g: GameState, b: Body, fuelScoops: boolean, system: StarSystem, bodies: readonly Body[], scan: ScanView, landing?: LandingView, seated = "", belt = ""): string {
-  // `seated`: who is at the Sensors console (main.ts atStation), under the heading. `belt`: a belt's scan for sites and
+  // `seated`: who is at the Sensors console (atstation.ts), under the heading. `belt`: a belt's scan for sites and
   // its log (prospectview.ts), first: at a main-world belt it was below the profile, and the Detailed Scan above it
   // was taken for it (the user's, 8 December 2026).
   if (g.ship.jump) return `<h2>Sensors</h2>${seated}<p class="note">In Jump Space.</p>`;

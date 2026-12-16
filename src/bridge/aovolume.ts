@@ -4,8 +4,8 @@
  * cells, each marked if any surface passes through it, and from every cell short rays are sent out all round to see
  * how many are stopped nearby. That goes to the graphics card as a small 3D picture, and every surface in the room
  * (and the crew, who are shaded by where they stand) darkens by what it reads there: one look-up a pixel, where the
- * screen-space pass (SSAO, main.ts) costs several full-screen passes. Used when that pass is off: at Medium and Low
- * quality, and at High once it is given up to keep the frame rate (main.ts, easeSteps).
+ * screen-space pass (SSAO, picture.ts) costs several full-screen passes. Used when that pass is off: at Medium and Low
+ * quality, and at High once it is given up to keep the frame rate (picture.ts, easeSteps).
  *
  * What it cannot do: the crew cast none of it (they move), and it is coarser than the screen-space pass.
  */

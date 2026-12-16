@@ -3,7 +3,7 @@
  * seed and profile and its colours are worked out pixel by pixel: about three
  * seconds a world at 1024 px, which on the bridge's own thread froze the picture
  * for up to a second at a time, world after world, for the first minutes in every
- * system (the worlds are drawn ahead, main.ts). Here it holds nothing up.
+ * system (the worlds are drawn ahead, loop.ts). Here it holds nothing up.
  *
  * The pixels are those of PlanetHex's own plate (io/export/plate.ts, renderPlates):
  * the loop below is that one, less the height plate and the PNGs the bridge never

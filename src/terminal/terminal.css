@@ -192,7 +192,7 @@ button.link:hover { text-decoration: underline; }
 .contact.rumour { position: relative; }
 .contact .forget { position: absolute; top: -2px; right: 0; background: none; border: 0; padding: 0 4px; color: var(--dim); font-size: 16px; line-height: 1; cursor: pointer; }
 .contact .forget:hover { color: #ff6b6b; }
-/* What came of something done on a panel: a result, or (.bad) why it couldn't be done (showMessage in main.ts). */
+/* What came of something done on a panel: a result, or (.bad) why it couldn't be done (showMessage in shell.ts). */
 .msg { border: 1px solid var(--line); color: var(--text); border-radius: 3px; padding: 6px 10px; margin: 0 0 12px; display: flex; gap: 10px; align-items: baseline; }
 .msg.bad { border-color: #ff8a7a; color: #ff8a7a; }
 .msg button { margin-left: auto; }
@@ -241,8 +241,8 @@ details.fold > summary { color: var(--accent); letter-spacing: 0.06em; }
 /* Its icon, by what it does (acticons.ts); grey on a button that can't be pressed. */
 .act[data-icon]::before { content: attr(data-icon); margin-right: 8px; font: normal 14px/1 "Segoe UI Emoji", "Segoe UI Symbol", sans-serif; }
 .act[data-icon][disabled]::before { filter: grayscale(1); }
-/* Why a button can't be pressed, under it (disabledButton in main.ts). */
-/* A station named in the text: a link that opens it (linkStations in main.ts). */
+/* Why a button can't be pressed, under it (showWhyNot in whynot.ts). */
+/* A station named in the text: a link that opens it (linkStations in whynot.ts). */
 a.go { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
 a.go:hover { text-decoration-style: solid; }
 /* A regular with nothing more for us this month (Comms, Contacts): called on already, or no work and no news. */
@@ -654,7 +654,7 @@ table.crew select.assign { max-width: 170px; }
 .keepmode label { margin-right: 16px; }
 .keepmode .m { display: block; margin-top: 4px; }
 
-/* A new game's setup (main.ts newGameSetup): over the whole terminal until the game is made. */
+/* A new game's setup (newgame.ts newGameSetup): over the whole terminal until the game is made. */
 .newgame { position: fixed; inset: 0; z-index: 900; overflow-y: auto; background: var(--bg); padding: 36px 20px; }
 .newgame-card { max-width: 680px; margin: 0 auto; }
 .newgame-card h2 { margin: 0 0 6px; color: var(--accent); letter-spacing: 0.12em; text-transform: uppercase; font-size: 18px; }
@@ -685,7 +685,7 @@ div.shipview .note { margin-top: 6px; }
 .dead-card img.portrait { filter: grayscale(1); }
 .skull { color: #ff8a7a; }
 
-/* The books' Sales and Purchases: click to show their goods (main.ts booksHtml). */
+/* The books' Sales and Purchases: click to show their goods (accounts.ts booksHtml). */
 table.books tr.fold, table.books tr.sect { cursor: pointer; }
 table.books tbody.shut tr:not(.sect) { display: none; }
 table.books tr.sect:hover th { background: rgba(125, 255, 176, 0.05); }

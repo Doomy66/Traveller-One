@@ -372,7 +372,7 @@ export const CASH_FLOAT = 10_000, CASH_A_HEAD = 1_000;
 export const cashAboard = (aboard: number) => CASH_FLOAT + CASH_A_HEAD * Math.max(0, aboard);
 
 /**
- * Who a fight we started attacked, for the law (main.ts reportAttack) and the court (attackId): the lawful ships among
+ * Who a fight we started attacked, for the law (law.ts reportAttack) and the court (attackId): the lawful ships among
  * theirs, "Free Trader Kestrel and the Police Cutter Kestrel's escort"; the one in focus if none was lawful.
  */
 export function victimOf(c: CombatState): string {
@@ -468,7 +468,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
     // Caught in the act (a fight we started) is proven; on a Warning, unless nobody aboard the victim testifies (law.ts unproven).
     // A letter of marque covering it (or the Warning's attack), and not the Imperium's court: tried as raiders.
     const raider = (!!c.marque || (c.by !== "player" && !!warned?.marque)) && honoursLetters(c.law.auth?.id ?? "Im");
-    // The attack it tries (law.ts offences): this one, reported once the fight is over (main.ts), or the Warning's.
+    // The attack it tries (law.ts offences): this one, reported once the fight is over (fights.ts), or the Warning's.
     const tried = ours ? attackId(g.date, victimOf(c), c.law.where) : warned?.id ?? warned?.why;
     const violence = ours ? violenceOf(fightCircumstance(c)) : attackViolence(g, c.law.auth ?? "Im", tried);
     ship.court = { ...piracyCourt(g, c.law, what, violence, foe.id === "hunters" ? "Arrested by pirate hunters" : "Arrested by the system patrol", ours || (!!warned && !unproven(g, c.law.auth ?? "Im", warned.id ?? warned.why)), raider), ...(tried ? { tried } : {}) };
@@ -486,7 +486,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // Still clamped to her (our boarders took her, or hers were thrown back): a kilometre off, not at the range the fight
   // was at before we docked; and targeted, as she is if she was our target (the user's, 13 December 2026: after taking
   // her she was left untargeted at the edge of Short range).
-  // The ship we fought is beside us however the fight began: targeted, and we stop there (main.ts placeFinds), not
+  // The ship we fought is beside us however the fight began: targeted, and we stop there (pursuit.ts placeFinds), not
   // carried on along a course and away from her (the user's playtest, 14 December 2026).
   // The one left to work, whichever of a group she is (playtest, 14 December 2026: a wingman that struck was the prize,
   // and the ship flew on along her course without her): `them` was the only one stopped beside before.

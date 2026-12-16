@@ -248,7 +248,7 @@ export function nervousHail(t: Target, dark: boolean, r: () => number): string |
 
 /**
  * A target docked when we targeted her (pick 13c) has undocked: her course is taken up from now (`track`, from the
- * traffic's contact `c`), with what she is about. A chase on her then sets a fresh intercept (main.ts).
+ * traffic's contact `c`), with what she is about. A chase on her then sets a fresh intercept (pursuit.ts).
  */
 export function undockedTarget(g: import("./game").GameState, tg: Target, c: Contact, track: Track): import("./game").GameState {
   const { docked: _d, ...rest } = tg;

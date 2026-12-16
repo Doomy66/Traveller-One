@@ -108,12 +108,9 @@ export interface Benefits {
   ships: string[];
 }
 
-// v3: crew records carry their benefits, full sheet and history.
-const KEY = CREW_KEY;
-
 export function readCrew(seed: number): CrewMember[] | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = localStorage.getItem(CREW_KEY);
     if (!raw) return null;
     const held = JSON.parse(raw) as { seed: number; crew: CrewMember[] };
     return held.seed === seed ? held.crew : null;
@@ -498,7 +495,7 @@ export function aboardText(joined: string, today: string): string {
 }
 
 export function writeCrew(seed: number, crew: CrewMember[]): void {
-  try { localStorage.setItem(KEY, JSON.stringify({ seed, crew })); } catch { /* no storage */ }
+  try { localStorage.setItem(CREW_KEY, JSON.stringify({ seed, crew })); } catch { /* no storage */ }
 }
 
 /**

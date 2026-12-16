@@ -518,7 +518,7 @@ export function antiAreasOf(g: GameState, at: string): Patron[] {
 }
 
 /**
- * A fight over (main.ts standDown, after closeCombat): its mission goals ticked off. A target destroyed, or yielded
+ * A fight over (fights.ts standDown, after closeCombat): its mission goals ticked off. A target destroyed, or yielded
  * and boarded (her cargo, data packet or passenger taken; a hijack offered as a prize); pirates beaten in an
  * anti-piracy area counted, captives taken from one crippled; a rival searcher beaten. Lines for the log.
  */

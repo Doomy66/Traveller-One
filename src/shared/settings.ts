@@ -39,7 +39,7 @@ export interface Settings {
   lenientSentences: boolean;
   /** The bridge HUD shows each check's dice and DMs; off, just what came of it (plainroll.ts). The log keeps them. */
   hudRolls: boolean;
-  /** The bridge gives up some of its graphics while the frame rate is low, and takes them back when it can (bridge/main.ts). */
+  /** The bridge gives up some of its graphics while the frame rate is low, and takes them back when it can (bridge/picture.ts). */
   adaptiveQuality: boolean;
   /** Ask GitHub at start-up whether there is a later release, and say so on the HUD (electron/main.cjs). */
   checkUpdates: boolean;
