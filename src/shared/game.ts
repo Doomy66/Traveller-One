@@ -218,6 +218,8 @@ export interface Task {
   log?: string;
   /** Its outcome rests on a crew member's check (a repair, a skim): its log line goes up on the bridge HUD when it ends (withHud). */
   hud?: boolean;
+  /** Its line on the HUD is an alert (HudLine): a scan that finished the system or found a base. Lost hull points are one anyway. */
+  alert?: true;
   /** A search or customs inspection on arrival (contraband.ts): what it found, logged and on the HUD when it ends, and any seizure and court case. */
   found?: { log: string[]; court?: Court; seize?: (string | number)[] };
 }
@@ -689,6 +691,10 @@ export interface ShipState {
    * roll, shown on the bridge HUD until the next is done (withHud) or dismissed.
    */
   hud?: string[];
+  /** Those of them the bridge pings for (withHud, HudLine). */
+  hudAlerts?: string[];
+  /** Crew killed, the last few (injury.ts Death): the bridge gives each a notice (bridge/obituary.ts). */
+  deaths?: import("./injury").Death[];
   /** Busy where it is: refuelling, refining, dealing. */
   busy?: Busy;
   /**
@@ -1017,6 +1023,16 @@ export function later(g: GameState, hours: number): GameState {
     ship: { ...g.ship, fuel: g.ship.fuel - burnt, unrefined: raw - refined } };
 }
 
+/**
+ * A line for the HUD, or one the captain should hear of: the bridge pings for it (bridge/ping.ts). Hull points lost,
+ * crew hurt or killed, every body in the system scanned or a corsair base found, a mission's target in the system, the
+ * annual overhaul soon due.
+ */
+export type HudLine = string | { alert: string };
+/** A line that is an alert where `when` holds. */
+export const alertIf = (when: unknown, line: string): HudLine => (when ? { alert: line } : line);
+const textOf = (l: HudLine): string => (typeof l === "string" ? l : l.alert);
+
 /** Lines as the HUD shows them: without the date the log puts first. */
 const hudLine = (l: string) => l.replace(/^\d{3}-\d{4} /, "");
 
@@ -1028,11 +1044,13 @@ export const HULL_LOSS = /\d+ hull points? (?:lost|of damage)|(?<=cost )\d+ hull
  * in place of it (a new action is done: the last one's outcomes go). They stay until the next action is done or the
  * HUD's notice is dismissed.
  */
-export function withHud(g: GameState, lines: readonly string[], fresh = false): GameState {
+export function withHud(g: GameState, lines: readonly HudLine[], fresh = false): GameState {
   const was = fresh ? [] : g.ship.hud ?? [];
-  const next = [...was, ...lines.map(hudLine).filter((l) => l && !was.includes(hudLine(l)))].slice(-12);
-  if (!next.length) { if (!g.ship.hud) return g; const { hud: _h, ...ship } = g.ship; return { ...g, ship }; }
-  return { ...g, ship: { ...g.ship, hud: next } };
+  const next = [...was, ...lines.map((l) => hudLine(textOf(l))).filter((l) => l && !was.includes(hudLine(l)))].slice(-12);
+  const { hudAlerts = [], ...ship } = g.ship;
+  if (!next.length) { if (!g.ship.hud) return g; const { hud: _h, ...bare } = ship; return { ...g, ship: bare }; }
+  const alerts = [...hudAlerts, ...lines.filter((l) => typeof l !== "string").map((l) => hudLine(textOf(l)))].filter((l) => next.includes(l));
+  return { ...g, ship: { ...ship, hud: next, ...(alerts.length ? { hudAlerts: [...new Set(alerts)] } : {}) } };
 }
 
 /** Waiting until a date and time with nothing else under way (waituntil.ts): a task the clock is fast-forwarded through. */
@@ -1154,14 +1172,9 @@ export const baseSearched = (s?: { ok: boolean; deep?: boolean }): boolean => !!
 
 /**
  * Said when a scan leaves every body in the system scanned (the user's, 6 December 2026): added to that scan's log and
- * HUD line, and the bridge pings for it (bridge/ping.ts ALL_SCANNED).
+ * HUD line, and the bridge pings for it.
  */
 export const allScannedLine = (system: string) => `Every body in the ${system} system has now been scanned.`;
-export const ALL_SCANNED = /\bEvery body in the .+? system has now been scanned\b/;
-/** A scan's HUD line that found a hidden corsair base (scan.ts): the bridge pings for it too (the user's, 6 December 2026). */
-export const BASE_FOUND = /\band a hidden corsair base\b/;
-/** A mission's target ship come into our system (missionplay.ts targetsArrived): the bridge pings for it (the user's, 12 December 2026). */
-export const TARGET_IN = /\bthe target of .+? mission, is in the system\b/;
 
 /**
  * The ship's scans with those of finished tasks recorded (dated `date`), the latest of each world kept, and any hidden
@@ -1312,7 +1325,7 @@ function settle(g: GameState): GameState | null {
         // The jump in the log too, not only on the HUD (the user's playtest, 14 December 2026: plotted, then nothing
         // until the landing at the far end).
         log: [...(hazard ? [`${moved.date} ${hazardLine}`] : []), `${moved.date} ${a.summary}`, ...log0].slice(0, LOG_CAP) },
-    }, [a.summary, ...a.checks, ...(hazardLine ? [hazardLine] : []), ...(a.hunted ? ["The bank's tracers have found us here: berth at a starport in this system and the ship is repossessed."] : [])], true);
+    }, [a.summary, ...a.checks, ...(hazardLine ? [{ alert: hazardLine }] : []), ...(a.hunted ? ["The bank's tracers have found us here: berth at a starport in this system and the ship is repossessed."] : [])], true);
   }
   const b = g.ship.busy;
   // A trip with tasks begun on the way (a detailed scan): the trip settles when it ends, whatever the tasks are doing
@@ -1353,7 +1366,7 @@ function settle(g: GameState): GameState | null {
     // Prospecting done (prospect.ts): a belt's sites, a survey, the ore mined and what went wrong.
     const pa = prospectAfter({ ...g.ship, ...results } as ShipState, done, at.date, g.at, SHIP.hullPoints);
     if (pa) Object.assign(results, pa.ship, { log: [...pa.log, ...(results.log ?? [])].slice(0, LOG_CAP) });
-    const hudDone = [...done.filter((k) => k.hud && k.log).map((k) => k.log!), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found, ...(pa?.hud ?? [])];
+    const hudDone: HudLine[] = [...done.filter((k) => k.hud && k.log).map((k) => alertIf(k.alert || (k.condition ?? 0) < 0, k.log!)), ...done.flatMap((k) => (k.heard?.hud ? [k.heard.hud] : [])), ...found, ...(pa?.hud ?? [])];
     const shown = (s: GameState) => (hudDone.length ? withHud(s, hudDone, true) : s);
     if (rest.length) return shown({ ...g, ship: { ...g.ship, ...results, busy: { ...b, tasks: rest } } });
     const { busy: _done, ...ship } = at.ship;
@@ -1394,7 +1407,7 @@ function settle(g: GameState): GameState | null {
     ...(t.lawDue ? { lawDue: t.lawDue } : {}) } };
   // On the HUD, in place of the last action's: the landing's Pilot check, and the law's checks on arrival.
   arrived = withHud(arrived, [
-    ...(t.check ? [checkLine] : []),
+    ...(t.check ? [alertIf(t.damage, checkLine)] : []),
     ...(t.law?.log ?? []),
     ...(now?.log ?? []),
   ], true);

@@ -176,8 +176,6 @@ export function overhaul(g: GameState, u: Universe, surcharge = 1): GameState | 
 /** How far ahead of the annual overhaul the captain is told, stopping the clock (overhaulNotice). */
 export const OVERHAUL_NOTICE_DAYS = PERIOD_DAYS;
 
-/** The notice's HUD line, for the bridge's ping (bridge/ping.ts). */
-export const OVERHAUL_SOON = /\bThe annual overhaul falls due in \d+ days?, on\b/;
 
 /**
  * The annual overhaul 28 days off (the user's, 14 December 2026: the playtest's only reminder came with a period's
@@ -193,7 +191,7 @@ export function overhaulNotice(g: GameState, n: GameState = g): GameState | null
   if (m.overhaulDays > OVERHAUL_NOTICE_DAYS || m.overhaulDays < 0 || g.ship.overhaulNoticed === m.overhaulDue) return null;
   const d = m.overhaulDays;
   const line = `The annual overhaul falls due in ${d} day${d === 1 ? "" : "s"}, on ${m.overhaulDue}: at a shipyard (class A or B). Each period late adds 1 to the Poor Maintenance roll.`;
-  return withHud({ ...g, ship: { ...g.ship, overhaulNoticed: m.overhaulDue, log: logged(n, line) } }, [line]);
+  return withHud({ ...g, ship: { ...g.ship, overhaulNoticed: m.overhaulDue, log: logged(n, line) } }, [{ alert: line }]);
 }
 
 /** Whether the ship is in the middle of its annual overhaul. */

@@ -57,6 +57,12 @@ export interface Roll {
   effect?: number;
 }
 
+/**
+ * What is seen of a line of the log: fire (a beam unless it was missiles, and a burst where it struck, bigger for the
+ * damage), a critical hit and where, missiles shot down short of the ship, a ship breaking up.
+ */
+export type Show = { what: "fire"; beam?: true; struck?: true; dmg?: number } | { what: "crit"; at: Location } | { what: "down" } | { what: "wreck" };
+
 export interface LogLine {
   round: number;
   step: Step;
@@ -67,6 +73,8 @@ export interface LogLine {
   roll?: Roll;
   /** For the range plot's animations. */
   fx?: "shot" | "hit" | "miss" | "missile" | "crit" | "move" | "sand" | "pd" | "dock" | "end";
+  /** What of it is seen outside the bridge (bridge/pirate.ts). */
+  show?: Show;
 }
 
 export interface Salvo {
@@ -416,8 +424,8 @@ export function check(s: CombatState, who: string, what: string, dms: { label: s
  */
 const vs = (a: Roll, b: Roll): Roll => ({ ...a, target: b.total, effect: a.total - b.total });
 
-export function say(s: CombatState, side: Side | "both", text: string, roll?: Roll, fx?: LogLine["fx"]): void {
-  s.log.push({ round: s.round, step: s.step, side, text, ...(roll ? { roll } : {}), ...(fx ? { fx } : {}), ...(s.focus ? { foe: s.focus } : {}) });
+export function say(s: CombatState, side: Side | "both", text: string, roll?: Roll, fx?: LogLine["fx"], show?: Show): void {
+  s.log.push({ round: s.round, step: s.step, side, text, ...(roll ? { roll } : {}), ...(fx ? { fx } : {}), ...(show ? { show } : {}), ...(s.focus ? { foe: s.focus } : {}) });
 }
 
 // ---- Their ships: the one in focus and the rest ---------------------------------------
@@ -1417,7 +1425,7 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
   }
   if (re.how === "sand" && g.laser && !s.turns[tgt].used.includes(re.mount!) && (target.noSandUntil ?? 0) < s.round) sandArmour = sand(s, tgt, re.mount!);
   const r = check(s, gunner.name, `${g.label} at ${tgt === "player" ? "us" : "them"}`, dms, 8);
-  if (r.effect! < 0) { say(s, side, `${sh.name === s.ships.player.name ? "Our" : "Their"} ${g.label.toLowerCase()} misses.`, r, "miss"); return; }
+  if (r.effect! < 0) { say(s, side, `${sh.name === s.ships.player.name ? "Our" : "Their"} ${g.label.toLowerCase()} misses.`, r, "miss", { what: "fire", beam: true }); return; }
   const dice = roll(s, g.dice), extra = (g.count - 1) * g.dice;
   // A black globe takes the whole blow into its capacitors (High Guard p42).
   if (absorbed(s, tgt, (sum(dice) + extra + r.effect!) * g.multiple, `${side === "player" ? "our" : "their"} ${g.label.toLowerCase()}`)) return;
@@ -1429,7 +1437,7 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
     drainIon(target, drain, s.round + rounds);
     const left = ionPower(target);
     const dark = left ? target.mounts.length - Math.round(left.weapons * target.mounts.length) : 0;
-    say(s, side, `${side === "player" ? "Our" : "Their"} ion cannon hits: ${drain} Power drained${target.power ? ` of ${Math.round(target.power.available)}` : ""}${rounds > 1 ? `, for ${rounds} rounds` : ""}.${left ? ` ${tgt === "player" ? "Our" : "Their"} ${left.drive <= 0 ? "drive goes dead" : left.drive < target.thrust ? `drive drops to Thrust ${left.drive}` : "drive holds"}${dark >= target.mounts.length ? " and the guns go dark" : dark ? `, and ${dark} of ${target.mounts.length} mounts lose power` : ""}.` : ""}`, r, "hit");
+    say(s, side, `${side === "player" ? "Our" : "Their"} ion cannon hits: ${drain} Power drained${target.power ? ` of ${Math.round(target.power.available)}` : ""}${rounds > 1 ? `, for ${rounds} rounds` : ""}.${left ? ` ${tgt === "player" ? "Our" : "Their"} ${left.drive <= 0 ? "drive goes dead" : left.drive < target.thrust ? `drive drops to Thrust ${left.drive}` : "drive holds"}${dark >= target.mounts.length ? " and the guns go dark" : dark ? `, and ${dark} of ${target.mounts.length} mounts lose power` : ""}.` : ""}`, r, "hit", { what: "fire", beam: true, struck: true });
     return;
   }
   // Armour: a meson gun ignores it; a spinal particle or railgun loses a share of its damage a point instead (High Guard p36).
@@ -1441,7 +1449,7 @@ function resolvePending(s: CombatState, re: Reaction, p0?: Pending): void {
   const screen = re.how === "screen" ? screenOff(s, tgt, g.meson ? "meson" : g.fusion ? "damper" : null) : null;
   if (screen) before = Math.max(0, before - screen.cut);
   const dmg = before * g.multiple;
-  say(s, side, `${side === "player" ? "Our" : "Their"} ${g.label.toLowerCase()} hits: ${sum(dice)}${extra ? ` + ${extra}` : ""} + ${r.effect} Effect${g.meson ? " (armour no use against it)" : pct ? ` − ${pct}% for armour` : ` − ${armour} armour${sandArmour ? ` (${target.armour} + ${sandArmour} sand${g.ap ? `, less ${g.ap} AP` : ""})` : ""}`}${screen ? ` − ${screen.cut} screened` : ""} = ${dmg} damage${g.multiple > 1 ? ` (×${g.multiple})` : ""}.`, r, dmg ? "hit" : "miss");
+  say(s, side, `${side === "player" ? "Our" : "Their"} ${g.label.toLowerCase()} hits: ${sum(dice)}${extra ? ` + ${extra}` : ""} + ${r.effect} Effect${g.meson ? " (armour no use against it)" : pct ? ` − ${pct}% for armour` : ` − ${armour} armour${sandArmour ? ` (${target.armour} + ${sandArmour} sand${g.ap ? `, less ${g.ap} AP` : ""})` : ""}`}${screen ? ` − ${screen.cut} screened` : ""} = ${dmg} damage${g.multiple > 1 ? ` (×${g.multiple})` : ""}.`, r, dmg ? "hit" : "miss", { what: "fire", beam: true, ...(dmg ? { struck: true, dmg } : {}) });
   damage(s, tgt, dmg, r.effect! >= 6 && dmg > 0 ? r.effect! - 5 : 0, p.called ?? null, g.radiation && !screen?.clean ? (g.meson ? "meson" : "radiation") : undefined);
 }
 
@@ -1474,7 +1482,7 @@ function absorbed(s: CombatState, side: Side, dmg: number, what: string): boolea
   if (g.flicker < 6 && d6(s) < 7 - g.flicker) return false;
   g.stored += dmg;
   if (g.stored > g.capacity) {
-    say(s, side, `The black globe takes ${what} (${dmg}), past what the capacitors hold: ${side === "player" ? "our" : "their"} ship blows apart.`, undefined, "end");
+    say(s, side, `The black globe takes ${what} (${dmg}), past what the capacitors hold: ${side === "player" ? "our" : "their"} ship blows apart.`, undefined, "end", { what: "wreck" });
     s.ships[side].hull = 0;
     s.outcome = side === "player" ? "destroyed" : "pirates destroyed";
     if (side === "pirate") strandBoarders(s, "lost with her");
@@ -1557,7 +1565,7 @@ function interceptSalvo(s: CombatState, side: Side, w: Warhead, n: number, salvo
   if (r.effect! < 0) { say(s, side, `The ${w.label.toLowerCase()}s miss the incoming salvo.`, r, "pd"); return; }
   const down = Math.min(v.missiles, w.antiTorpedo ? d6(s) + r.effect! : n);
   v.missiles -= down;
-  say(s, side, `The ${w.label.toLowerCase()}s break up the incoming salvo: ${down} gone, ${v.missiles} left.`, r, "pd");
+  say(s, side, `The ${w.label.toLowerCase()}s break up the incoming salvo: ${down} gone, ${v.missiles} left.`, r, "pd", { what: "down" });
   if (v.missiles <= 0) s.salvos = s.salvos.filter((x) => x !== v);
 }
 
@@ -1593,7 +1601,7 @@ function batteries(s: CombatState, side: Side, v: Salvo, w: Warhead): void {
   if (down <= 0) return;
   v.missiles -= down;
   turn.pdPool = Math.max(0, turn.pdPool - down * (w.torpedo ? 2 : 1));
-  say(s, side, `${side === "player" ? "Our" : "Their"} point defence batteries shoot down ${down} ${down === 1 ? (w.torpedo ? "torpedo" : "missile") : w.torpedo ? "torpedoes" : "missiles"}.`, undefined, "pd");
+  say(s, side, `${side === "player" ? "Our" : "Their"} point defence batteries shoot down ${down} ${down === 1 ? (w.torpedo ? "torpedo" : "missile") : w.torpedo ? "torpedoes" : "missiles"}.`, undefined, "pd", { what: "down" });
 }
 
 function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
@@ -1627,7 +1635,7 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
     const r = check(s, g.name, "Gunner (capital): repulsor", [{ label: "Gunner + DEX", dm: g.dm }, ...acrossDM(s, tgt, g), radDM(target)], 8);
     const down = r.effect! >= 0 ? Math.min(v.missiles, halve(d6(s) * r.effect! * rep.mult)) : 0;
     v.missiles -= down;
-    say(s, tgt, down ? `${g.name}'s repulsor flings away ${down} of the salvo.` : `${g.name}'s repulsor can't get a grip on the salvo.`, r, "pd");
+    say(s, tgt, down ? `${g.name}'s repulsor flings away ${down} of the salvo.` : `${g.name}'s repulsor can't get a grip on the salvo.`, r, "pd", down ? { what: "down" } : undefined);
   }
   if (re.how === "antitorp" && re.mount && w.torpedo && !s.turns[tgt].used.includes(re.mount)) {
     const m = target.mounts.find((x) => x.id === re.mount)!, n = Math.min(m.missiles, m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0));
@@ -1667,12 +1675,12 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
     const drain = sum(roll(s, w.ion.dice)) * w.ion.times * r.effect!, rounds = r.effect! >= 6 ? Math.ceil(d6(s) / 2) : 1;
     if (absorbed(s, tgt, drain, "the ion warheads")) return;
     drainIon(target, drain, s.round + rounds);
-    say(s, v.from, `The ion warheads burst: ${drain} Power drained, for ${rounds} round${rounds === 1 ? "" : "s"}.`, r, "hit");
+    say(s, v.from, `The ion warheads burst: ${drain} Power drained, for ${rounds} round${rounds === 1 ? "" : "s"}.`, r, "hit", { what: "fire", struck: true });
     return;
   }
   // Jumpbreakers and shockwaves do no damage: DM-8 to a jump this round or next; no sand this round or next.
-  if (w.jumpbreaker) { if (tgt === "player") s.jumpbreaker = s.round; say(s, v.from, "The jumpbreakers burst: space twists round the ship, DM−8 to any jump this round or next.", r, "hit"); return; }
-  if (w.shockwave) { target.noSandUntil = s.round + 1; say(s, v.from, "The shockwave warheads burst: the sand clouds are scattered, no use this round or next.", r, "hit"); return; }
+  if (w.jumpbreaker) { if (tgt === "player") s.jumpbreaker = s.round; say(s, v.from, "The jumpbreakers burst: space twists round the ship, DM−8 to any jump this round or next.", r, "hit", { what: "fire", struck: true }); return; }
+  if (w.shockwave) { target.noSandUntil = s.round + 1; say(s, v.from, "The shockwave warheads burst: the sand clouds are scattered, no use this round or next.", r, "hit", { what: "fire", struck: true }); return; }
   const one = sum(roll(s, w.dice)) * (w.dd ? 10 : 1);
   if (absorbed(s, tgt, one * hits, `the ${w.torpedo ? "torpedoes" : "missiles"}`)) return;
   // A nuclear damper angled at nuclear warheads: 2D × the Effect a damper (every five, 1DD against Destructive ones).
@@ -1680,7 +1688,7 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
   const armour = Math.max(0, target.armour + sandArmour - (w.ap ?? 0));
   const each = Math.max(0, one - armour - (screen ? Math.ceil(screen.cut / hits) : 0));
   const dmg = each * hits;
-  say(s, v.from, `The ${w.torpedo ? "torpedoes" : "missiles"} strike: ${dmg} damage.`, r, dmg ? "hit" : "miss");
+  say(s, v.from, `The ${w.torpedo ? "torpedoes" : "missiles"} strike: ${dmg} damage.`, r, dmg ? "hit" : "miss", dmg ? { what: "fire", struck: true, dmg } : undefined);
   // Effect 6+ with damage done is a critical hit, as for any attack (Core p168).
   damage(s, tgt, dmg, r.effect! >= 6 && dmg > 0 ? r.effect! - 5 : 0, null, w.radiation && !screen ? "radiation" : undefined);
 }
@@ -1707,7 +1715,7 @@ function damage(s: CombatState, side: Side, dmg: number, severity: number, calle
   if (sh.hull <= 0) {
     // Once: a critical's own damage, nested here, can reach this again (year-long runs, 15 December 2026: logged twice).
     const gone = `${side === "player" ? "Our" : "Their"} hull is gone: the ship is a wreck.`;
-    if (!s.log.some((l) => l.round === s.round && l.side === side && l.foe === s.focus && l.text === gone)) say(s, side, gone, undefined, "end");
+    if (!s.log.some((l) => l.round === s.round && l.side === side && l.foe === s.focus && l.text === gone)) say(s, side, gone, undefined, "end", { what: "wreck" });
     s.outcome = side === "player" ? "destroyed" : "pirates destroyed";
     if (side === "pirate" && s.boarding?.by === "player") fightInTheDark(s);
   }
@@ -1869,13 +1877,15 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
     }
     case "bridge": text = ["a bridge station knocked out", "the computer reboots", "computer bandwidth halved", "a station destroyed, its operator hurt", "the computer destroyed", "a station destroyed, hull damage"][sev - 1]!; if (sev === 4 || sev === 6) { sh.hurt++; const w = hurtPeople(s, sh, 1, "1Dx1D"); if (w) text += ` (${w})`; } if (sev === 6) hullSev(1); break;
   }
-  say(s, side, `Critical hit! ${who} ${LOCATION_NAME[loc].toLowerCase()}, Severity ${sev}: ${text}.`, undefined, "crit");
+  // Seen on the hull where a hit this bad goes on to it.
+  const hullToo = (loc === "mdrive" && sev === 6) || (loc === "jdrive" && sev >= 4) || (loc === "bridge" && sev === 6);
+  say(s, side, `Critical hit! ${who} ${LOCATION_NAME[loc].toLowerCase()}, Severity ${sev}: ${text}.`, undefined, "crit", { what: "crit", at: hullToo ? "hull" : loc });
   if (loc === "crew" || loc === "bridge") knockOut(s, side);
   // Once: a critical hit's own hull damage can set off more critical hits, each ending here (the year-long legal run,
   // 15 December 2026: "breaks up" logged twice for one ship).
   const broke = `${who} ship breaks up.`;
   if (s.outcome === (side === "player" ? "destroyed" : "pirates destroyed")
-    && !s.log.some((l) => l.round === s.round && l.side === side && l.foe === s.focus && l.text === broke)) say(s, side, broke, undefined, "end");
+    && !s.log.some((l) => l.round === s.round && l.side === side && l.foe === s.focus && l.text === broke)) say(s, side, broke, undefined, "end", { what: "wreck" });
 }
 
 // ---- Actions ----------------------------------------------------------------------

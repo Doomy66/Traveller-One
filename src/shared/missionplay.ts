@@ -52,7 +52,7 @@ export interface Regular { id: string; who: string; title: string; roll: number;
 
 /**
  * A mission's target ship come into our system (the user's, 12 December 2026): in from jump, or there when we arrive.
- * Logged and on the HUD (the bridge pings: game.ts TARGET_IN), once for each stop of her route; the caller stops any
+ * Logged and on the HUD (the bridge pings), once for each stop of her route; the caller stops any
  * fast-forward. `n`: the game now (game.ts now). Null if none new.
  */
 export function targetsArrived(g: GameState, n: GameState): GameState | null {
@@ -73,7 +73,7 @@ export function targetsArrived(g: GameState, n: GameState): GameState | null {
   // Only the running missions' keys kept.
   const live = (k: string) => (g.ship.patrons ?? []).some((p) => k.startsWith(`${p.id}|`) && p.taken && !p.done);
   const ship = { ...g.ship, targetsSeen: [...(g.ship.targetsSeen ?? []).filter(live), ...keys], log: loggedInOrder(g, ...lines) };
-  return withHud({ ...g, ship }, lines);
+  return withHud({ ...g, ship }, lines.map((l) => ({ alert: l })));
 }
 
 const withPatron = (g: GameState, id: string, f: (p: Patron) => Patron): GameState =>

@@ -1,6 +1,6 @@
 import * as B from "@babylonjs/core";
 import type { CombatState, LogLine } from "../shared/combat/engine";
-import { LOCATIONS, LOCATION_NAME, type Band, type CombatShip, type Location } from "../shared/combat/ships";
+import { type Band, type CombatShip, type Location } from "../shared/combat/ships";
 import { buildBlasts } from "./blasts";
 import { ShipModels, lengthFor, modelFor, modelOfDesign, type Model, type ShipBody } from "./shipmodels";
 
@@ -184,20 +184,18 @@ export function buildPirate(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   /** What a line of the log shows outside, if anything; played `delay` ms from now. Whether it showed anything. */
   const play = (l: LogLine, delay: number): boolean => {
     const f = foes.get(l.foe ?? "e0") ?? [...foes.values()][0];
-    if (!f || !l.fx) return false;
+    const v = l.show;
+    if (!f || !v) return false;
     const at = performance.now() + delay, later = (ms: number, run: () => void) => queue.push({ at: at + ms, run });
-    const text = l.text;
-    const gun = /\b(hits|misses)\b/.test(text) && !/missile|torpedo|warhead|tractor/i.test(text);
-    const struck = (l.fx === "hit") && !/tractor/i.test(text);
-    const dmg = Number(/(\d+) damage/.exec(text)?.[1] ?? 0), size = 0.25 + Math.min(1, dmg / 20) * 0.35;
-    if (l.side === "player" && (l.fx === "hit" || l.fx === "miss") && (gun || struck)) {
+    const { beam: gun, struck, dmg = 0 } = v.what === "fire" ? v : {}, size = 0.25 + Math.min(1, dmg / 20) * 0.35;
+    if (v.what === "fire" && l.side === "player") {
       // Our fire at her: a beam out (wide of her for a miss), and a burst on her hull for a hit.
       const to = struck ? onHull(f) : placeOf(f).add(new B.Vector3(f.len * (Math.random() < 0.5 ? -1.5 : 1.5), f.len * 0.4, 0)).scale(1.3);
       if (gun) later(0, () => blasts.beam(ourGun(), to, OUR_BEAM, beamWidth(to.length())));
       if (struck) later(gun ? 120 : 0, () => blasts.blast(onHull(f), f.len * size));
       return true;
     }
-    if (l.side === "pirate" && (l.fx === "hit" || l.fx === "miss") && (gun || struck)) {
+    if (v.what === "fire" && l.side === "pirate") {
       // Her fire at us: her turret flashes, a beam comes in (past us for a miss), and a hit bursts on our hull.
       later(0, () => { f.flashUntil = performance.now() + 500; });
       const to = struck ? onUs() : new B.Vector3((Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 60), 10 + Math.random() * 30, -40);
@@ -205,21 +203,20 @@ export function buildPirate(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
       if (struck) later(gun ? 120 : 0, () => { blasts.blast(to, 6 + 10 * size); hitUs(null, 1); });
       return true;
     }
-    if (l.fx === "crit" && /^Critical hit!|already wrecked/.test(text)) {
+    if (v.what === "crit") {
       // A critical hit: on us, a burst nearer the bridge and the console for it showers sparks; on her, a second burst.
       if (l.side === "player") {
-        const loc = LOCATIONS.find((k) => text.toLowerCase().includes(LOCATION_NAME[k].toLowerCase())) ?? null;
-        later(0, () => { blasts.blast(onUs(), 10); hitUs(loc, 2); });
+        later(0, () => { blasts.blast(onUs(), 10); hitUs(v.at, 2); });
       } else later(0, () => blasts.blast(onHull(f), f.len * 0.5));
       return true;
     }
-    if (l.fx === "pd" && /break up|shoot down|flings/.test(text)) {
+    if (v.what === "down") {
       // Point defence: missiles bursting between the ships, nearer whoever they were coming at.
       const target = l.side === "player" ? 0.25 : 0.75;
       for (let k = 0; k < 3; k++) later(k * 90, () => blasts.blast(placeOf(f).scale(target + (Math.random() - 0.5) * 0.1).add(new B.Vector3((Math.random() - 0.5) * 60, (Math.random() - 0.5) * 30, 0)), 8));
       return true;
     }
-    if (l.fx === "end" && l.side === "player" && /hull is gone|blows apart|breaks up/.test(text)) {
+    if (v.what === "wreck" && l.side === "player") {
       // Our own ship a wreck: the worst of it inside.
       later(0, () => { blasts.blast(onUs(), 25, true); hitUs(null, 3); });
       return true;

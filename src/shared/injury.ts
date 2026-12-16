@@ -15,6 +15,7 @@
 import type { CrewMember } from "./crew";
 import { bestHand, ehexDigit, handDMs, handOf, skillCheck, checkText } from "./skills";
 import { dayOf } from "./calendar";
+import type { GameState } from "./game";
 
 export type Phys = "STR" | "DEX" | "END";
 const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
@@ -85,20 +86,29 @@ export function wound(m: CrewMember, dmg: number, date: string): { m: CrewMember
   return { m: withWounds(m, w, m.wounds?.since ?? date), dead: cur.STR <= 0 && cur.DEX <= 0 && cur.END <= 0 };
 }
 
+/** A crew member killed: who, at what post, how ("in the fight") and when. Its line in the log is deathLine. */
+export interface Death { date: string; name: string; post: string; how: string }
+export const deathOf = (m: CrewMember, how: string, date: string): Death => ({ date, name: m.name, post: m.postName || "crew", how });
+export const deathLine = (d: Death): string => `${d.name} (${d.post}) was killed ${d.how}.`;
+/** The state with them among the last deaths kept, for the bridge's notice. */
+export const withDeaths = (g: GameState, deaths: readonly Death[]): GameState => (deaths.length ? { ...g, ship: { ...g.ship, deaths: [...(g.ship.deaths ?? []), ...deaths].slice(-Math.max(20, deaths.length)) } } : g);
+
 /**
  * A fight's wounds landed on the crew: each hit on a named person. The dead stay aboard, marked dead (markDead), until
- * replaced. If that would be all of them, the last to fall survives on a point of END, unconscious. Returns the crew
- * and lines for the log.
+ * replaced. If that would be all of them, the last to fall survives on a point of END, unconscious. Returns the crew,
+ * lines for the log and the dead.
  */
-export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, how = "in the fight"): { crew: CrewMember[]; lines: string[] } {
+export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: string; dmg: number }[], date: string, how = "in the fight"): { crew: CrewMember[]; lines: string[]; deaths: Death[] } {
   let out = [...crew];
-  const lines: string[] = [];
+  const lines: string[] = [], deaths: Death[] = [];
   for (const h of hits) {
     const i = out.findIndex((m) => m.name === h.name);
     if (i < 0 || h.dmg <= 0 || out[i]!.dead) continue;
     const r = wound(out[i]!, h.dmg, date);
     if (r.dead && out.filter((m) => !m.dead).length > 1) {
-      lines.push(`${h.name} (${out[i]!.postName || "crew"}) was killed ${how}.`);
+      const d = deathOf(out[i]!, how, date);
+      deaths.push(d);
+      lines.push(deathLine(d));
       out[i] = markDead(out[i]!, date);
       continue;
     }
@@ -112,7 +122,7 @@ export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: 
     out[i] = r.m;
     lines.push(`${h.name} took ${h.dmg} damage${unconscious(r.m) ? " and is unconscious" : ""}.`);
   }
-  return { crew: out, lines };
+  return { crew: out, lines, deaths };
 }
 
 /** First aid must be begun within a minute of the injury (Core p82): ten six-second rounds. */

@@ -4,10 +4,10 @@
  * in the save), or null when nothing has changed.
  */
 
-import { withHud, logDate, now, stopFastForward, booked, type GameState } from "./game";
+import { withHud, logDate, now, stopFastForward, booked, type GameState, alertIf, type HudLine } from "./game";
 import { rolesText, type CrewMember, payUnsalaried } from "./crew";
 import { d6 } from "./rules";
-import { applyWounds, firstAid, healCrew, careFor, surgeonFor, placesFor, wound, markDead } from "./injury";
+import { applyWounds, firstAid, healCrew, careFor, surgeonFor, placesFor, wound, markDead, deathOf, deathLine, withDeaths, type Death } from "./injury";
 import { estateOfTheDead, stakeOf, SHARE_CR, canLeave, memberKey, rekeyMember, syncPooled } from "./funds";
 import { newlyDead } from "./fights";
 import { mortgageState, settleIfPaid } from "./mortgage";
@@ -40,8 +40,8 @@ export function hurtInLanding(g: GameState, crew: CrewMember[]): Both | null {
   const fa = firstAid(w.crew, hits, after.date, roll, moraleDM(after));
   const lines = [...w.lines, ...fa.lines];
   const { hurt: _done, ...ship } = after.ship;
-  after = withHud({ ...after, ship: { ...ship, log: [...lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(ship.log ?? [])].slice(0, LOG_CAP) } }, lines);
-  return { g: after, crew: fa.crew };
+  after = withHud({ ...after, ship: { ...ship, log: [...lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(ship.log ?? [])].slice(0, LOG_CAP) } }, [...w.lines.map((l) => ({ alert: l })), ...fa.lines]);
+  return { g: withDeaths(after, w.deaths), crew: fa.crew };
 }
 
 /**
@@ -94,21 +94,21 @@ export function powerTick(g: GameState, crew: CrewMember[], u: Universe): Both |
   }
   if (today <= po.day) return null;
   // Each day's lines dated that day: a fast-forward can pass several between ticks.
-  const lines: string[] = [], dated: string[] = [];
+  const lines: HudLine[] = [], dated: string[] = [], deaths: Death[] = [];
   let c = [...crew], pax = po.pax, passengers = g.ship.passengers ?? [];
   for (let d = po.day + 1; d <= today; d++) {
     const date = addDays(po.since, d - dayOf(po.since)), took: string[] = [], day: string[] = [];
     c = c.map((m) => {
       if (m.dead || m.away) return m;
       const dmg = d6(), w = wound(m, dmg, date);
-      if (w.dead) { day.push(`${m.name} (${m.postName || "crew"}) was killed by the cold and the foul air, the power gone.`); return markDead(m, date); }
+      if (w.dead) { const x = deathOf(m, "by the cold and the foul air, the power gone", date); deaths.push(x); day.push(deathLine(x)); return markDead(m, date); }
       took.push(`${m.name} ${dmg}`);
       return w.m;
     });
     if (took.length) day.unshift(`Day ${d - dayOf(po.since)} without power: ${took.join(", ")} damage.`);
     const n = passengers.reduce((t, p) => t + p.count, 0);
     if (n) { pax += d6(); if (pax >= PAX_LIFE) { day.push(`The ${n} passenger${n === 1 ? "" : "s"} aboard died of the cold and the foul air.`); passengers = []; } }
-    lines.push(...day);
+    lines.push(...day.map((l) => alertIf(deaths.some((x) => deathLine(x) === l), l)));
     dated.push(...day.map((l) => `${date} ${l}`));
   }
   const killed = newlyDead(crew, c), paxDied = passengers.length < (g.ship.passengers ?? []).length;
@@ -116,6 +116,7 @@ export function powerTick(g: GameState, crew: CrewMember[], u: Universe): Both |
   if (killed.length) next = estateOfTheDead(next, killed, mortgageState(next).paidOff);
   const allDead = killed.length > 0 && !c.some((m) => !m.dead && !m.away);
   next = { ...next, ship: { ...next.ship, log: [...dated.reverse(), ...(next.ship.log ?? [])].slice(0, LOG_CAP) } };
+  next = withDeaths(next, deaths);
   const hud = [...lines];
   if (allDead && !next.ship.sos) {
     // Nobody left to send it: the ship's computer does, when no one answers it (house rule: never stuck for good).

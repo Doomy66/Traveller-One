@@ -23,7 +23,7 @@
  */
 import { booked, logDate, logged, loggedOn, type TaskKind } from "./game";
 import { LOG_CAP } from "./logarchive";
-import { addTask, withHud, storyOver, HULL_LOSS, type GameState, type Lot } from "./game";
+import { addTask, withHud, storyOver, type GameState, type Lot } from "./game";
 import { parsecs, type Universe, type World } from "./universe";
 import { dayOf } from "./calendar";
 import { spaceOf, KNOWN_KINDS } from "./traffic";
@@ -229,7 +229,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       case "collision": {
         // Damage done: the fast-forward stops, and Piloting says what happened.
         const dmg = d6(r), text = `Collision with ${o.what}: ${dmg} hull point${dmg === 1 ? "" : "s"} of damage.`;
-        s = withHud({ ...s, ship: { ...s.ship, condition: Math.max(0, s.ship.condition - dmg / SHIP.hullPoints), log: logAt(s, text) } }, [text]);
+        s = withHud({ ...s, ship: { ...s.ship, condition: Math.max(0, s.ship.condition - dmg / SHIP.hullPoints), log: logAt(s, text) } }, [{ alert: text }]);
         return { state: s, happened: true, at, notice: { title: "Collision", lines: [text, "The hull can be patched at Engineering, or repaired at a starport's yard."] } };
       }
       case "patron": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship hailed us with a business proposition; nothing came of it.") } }; break;
@@ -347,7 +347,7 @@ export function salvage(g: GameState, u: Universe): GameState {
     else { shipSold = true; const cr = (d6(r) + d6(r)) * 1_000_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`a repairable ship: the salvage claim sold for Cr${cr.toLocaleString()}`); }
   }
   const line = `Salvaged ${e.title.replace(/^Salvage: /, "").replace(/^A /, "the ").toLowerCase()}: ${found.join("; ")}. Claim registered with ${here} starport.`;
-  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "salvage", "Salvaging", spanD(1, r) + 1);
+  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line, g), "salvage", "Salvaging", spanD(1, r) + 1);
 }
 
 /**
@@ -506,7 +506,7 @@ export function salvageFind(g: GameState, f: { id: string; name: string; dm: num
     }
   }
   const lines = [`Salvaged the ${f.name.replace(/^the /i, "")}: ${found.join("; ")}.`];
-  return { g: hullHud({ ...g, ship: { ...ship, log: [...lines.map((l) => `${logDate(g)} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }, lines[0]!), lines, hazard, repairable };
+  return { g: hullHud({ ...g, ship: { ...ship, log: [...lines.map((l) => `${logDate(g)} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }, lines[0]!, g), lines, hazard, repairable };
 }
 
 /** Salvage a find on the sensors, alongside her (the caller checks): the work as a task, and she's gone, or (a 12) repairable. */
@@ -589,10 +589,10 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
   else if (n <= 9) { const sp = Math.min(d6(r), Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons({ ...g, ship })))); if (sp > 0) { ship = { ...ship, spares: (ship.spares ?? 0) + sp }; found.push(`${sp} t of spare parts`); } }
   else { const c = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + c, books: booked(ship, "salvage", c) }; found.push(`fittings (computers, an air/raft) worth ${cr(c)}`); }
   const line = `Salvaged the wreck of the ${p.ship}: ${found.join("; ") || "nothing worth taking"}.${p.victim ? "" : ` Claim registered with ${here} starport.`}`;
-  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "salvage", "Salvaging", spanD(1, r) + 1);
+  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line, g), "salvage", "Salvaging", spanD(1, r) + 1);
 }
 
-/** A line that reports hull points lost goes on the HUD too, where they show in red. */
-function hullHud(g: GameState, line: string): GameState {
-  return line.match(HULL_LOSS) ? withHud(g, [line]) : g;
+/** Work that cost hull points (the ship as she was `before`) goes on the HUD too, where they show in red. */
+function hullHud(g: GameState, line: string, before: GameState): GameState {
+  return g.ship.condition < before.ship.condition ? withHud(g, [{ alert: line }]) : g;
 }

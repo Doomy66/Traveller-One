@@ -1,16 +1,12 @@
 /**
  * A crew member killed (injury.ts applyWounds) gets a notice on the bridge, not just the ping (the user's, 28 November
  * 2026): who, at what post, how, when and where, what they were, and what followed (first aid for the others, their
- * shares and pooled credits, funds.ts estateOfTheDead). It is read off the ship's log, where every death is written.
+ * shares and pooled credits, funds.ts estateOfTheDead). What followed is the rest of the log written with it.
  */
 import type { GameState } from "../shared/game";
+import { deathLine, type Death } from "../shared/injury";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-
-/** A death as the log has it: "<date> <name> (<post>) was killed <how>." */
-const KILLED = /^(\S+) (.+) \(([^()]*)\) was killed (.+)\.$/;
-
-export interface Death { date: string; name: string; post: string; how: string }
 
 /** What the crew store keeps of someone (the full record, loosely typed: looks.ts reads only part of it). */
 export interface Known { name: string; age?: number; species?: string; gender?: string; careers?: string; postName?: string }
@@ -21,15 +17,13 @@ function newLines(prev: GameState, next: GameState): string[] {
   return (next.ship.log ?? []).filter((l) => !was.has(l)).reverse();
 }
 
-/** The deaths new between two states, and every other line written with them. */
+/** The deaths new between two states, and every other line of the log written with them. */
 export function deathsIn(prev: GameState, next: GameState): { deaths: Death[]; after: string[] } {
-  const lines = newLines(prev, next), deaths: Death[] = [], after: string[] = [];
-  for (const l of lines) {
-    const m = KILLED.exec(l);
-    if (m) deaths.push({ date: m[1]!, name: m[2]!, post: m[3]!, how: m[4]! });
-    else after.push(l.replace(/^\S+ /, ""));
-  }
-  return { deaths, after: deaths.length ? after : [] };
+  const key = (d: Death) => `${d.date}|${d.name}`, was = new Set((prev.ship.deaths ?? []).map(key));
+  const deaths = (next.ship.deaths ?? []).filter((d) => !was.has(key(d)));
+  if (!deaths.length) return { deaths, after: [] };
+  const own = new Set(deaths.map(deathLine));
+  return { deaths, after: newLines(prev, next).map((l) => l.replace(/^\S+ /, "")).filter((l) => !own.has(l)) };
 }
 
 /** The notice: one dialog for everyone killed at once, dismissed with OK or Esc. */

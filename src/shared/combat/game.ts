@@ -15,7 +15,7 @@ import { marqueNow, voidMarque, powers, PRIZE_SHARE, type PrizeOffer } from "../
 import { DESIGNS, shipOf } from "../ship";
 import { readShipChoice, SHIP } from "../ship";
 import { handFor, type CrewMember } from "../crew";
-import { setPaused, passTime, stopFastForward, withHud, tenths, HULL_LOSS, type GameState, type Lot, type ShipState } from "../game";
+import { setPaused, passTime, stopFastForward, withHud, tenths, type GameState, type Lot, type ShipState } from "../game";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, firepowerAt, theirShips, thrustNow, type CombatState, type ShipKind } from "./engine";
@@ -380,12 +380,14 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // A ship our boarders took counts as one disabled whose crew surrendered: looted or a prize, as the foe has it.
   const me = c.ships.player, them = c.ships.pirate, o = asDisabled(c.outcome);
   const lines: string[] = [];
+  let hullCost = "";
   let ship: ShipState = { ...g.ship };
   // The hull as it was left, and the critical hits as faults.
   const lostNow = me.hullMax - me.hull, lostBefore = hullLost(g);
   if (lostNow > lostBefore) {
     ship.condition = Math.max(0, me.hull / me.hullMax);
-    lines.push(`The fight cost ${lostNow - lostBefore} hull points (${me.hull} of ${me.hullMax} left).`);
+    hullCost = `The fight cost ${lostNow - lostBefore} hull points (${me.hull} of ${me.hullMax} left).`;
+    lines.push(hullCost);
   }
   const faults = faultsFrom(c, g.date);
   if (faults.length) {
@@ -575,8 +577,7 @@ export function applyOutcome(g: GameState, c: CombatState): GameState {
   // In the order they happened: the log is newest first, so the last of them goes on top (as patrons.ts and paxevents.ts do).
   ship.log = logged(g, ...[...fell, ended, ...lines].reverse());
   // The hull points lost go on the HUD, in red.
-  const hull = lines.filter((l) => l.match(HULL_LOSS));
-  return hull.length ? withHud({ ...g, ship }, hull) : { ...g, ship };
+  return hullCost ? withHud({ ...g, ship }, [{ alert: hullCost }]) : { ...g, ship };
 }
 
 /**

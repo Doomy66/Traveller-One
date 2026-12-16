@@ -23,7 +23,7 @@ import { outcomeText, enemiesOf, theirShips } from "./combat/engine";
 import { estateOfTheDead } from "./funds";
 import { mortgageState } from "./mortgage";
 import { LOG_CAP } from "./logarchive";
-import { applyWounds, firstAid } from "./injury";
+import { applyWounds, firstAid, withDeaths } from "./injury";
 import { moraleDM } from "./payroll";
 import { starportOf } from "./starport";
 import { bodiesFor } from "./bases";
@@ -175,6 +175,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     const fa = firstAid(w.crew, hits, after.date, (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 6) + 1).reduce((a, b) => a + b, 0), moraleDM(after));
     crew = fa.crew;
     writeCrew(after.ship.crewSeed, crew);
+    after = withDeaths(after, w.deaths);
     after = { ...after, ship: { ...after.ship, log: [...[...w.lines, ...fa.lines].map((l) => `${logDate(after)} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, LOG_CAP) } };
   }
   // An attack of ours on a lawful ship (law.ts): who saw, and what the authorities do about it.
