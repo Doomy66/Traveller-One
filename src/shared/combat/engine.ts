@@ -248,10 +248,9 @@ export interface CombatState {
   /** Who is acting in this step (index into order): "player", or one of their ships by its key. */
   order: string[];
   /**
-   * Their ships (docs/design.md, fleets). The one in focus (in ships.pirate and the per-ship fields below: range,
-   * bank, moved, initiative and rally of theirs, their turn, the locks, their overload, dogfight, tractor, fleeing,
-   * unchased, docked, boarding, their repairs, bearing) and its key ("e0" the first); the others with their own
-   * fields, waiting; the player's target; and those out of the fight, and how.
+   * Their ships (docs/design.md, fleets). The one in focus (in ships.pirate and the fields that are hers alone: WHOSE,
+   * below) and its key ("e0" the first); the others with their own fields, waiting; the player's target; and those out
+   * of the fight, and how.
    */
   focus?: string;
   wing?: Pair[];
@@ -359,29 +358,31 @@ function captorKey(s: CombatState): string {
   return (s.wing ?? []).find((p) => foeOf(p.kind ? p.kind.foe : s.foe).take.arrest)?.key ?? s.focus ?? "e0";
 }
 
-export interface Pair {
-  key: string;
-  ship: CombatShip;
-  /** Her own kind (ShipKind). */
-  kind?: ShipKind;
-  range: Band;
-  bank: number;
-  moved: number;
-  initiative: number;
-  rally: number;
-  turn: Turn;
-  locks: Record<Side, boolean>;
-  overload: { thrust: number; next?: number; tries: number };
-  dogfight?: { on: boolean; winner: Side | null; margin: number };
-  tractor?: { by: Side; mount: string };
-  fleeing: boolean;
-  unchased: number;
-  stale?: number;
-  docked: boolean;
-  boarding: Boarding | null;
-  repairs: Record<string, number>;
-  bearing?: number;
-}
+/**
+ * Every field of a fight, and whose it is. Hers alone (`hers`: swapped in and out with the focus, under the name given
+ * where it is a value a side and hers is the pirate's half); part of her kind (ShipKind); the repairs, hers by their
+ * key; or the whole fight's. A field added to CombatState doesn't compile until it is in here, so one that is hers
+ * can't be left behind with the ship before.
+ */
+const WHOSE = {
+  focus: "key",
+  ships: { hers: "ship" }, range: "hers", bank: "hers", moved: "hers", initiative: { hers: "initiative" }, rally: { hers: "rally" }, turns: { hers: "turn" },
+  locks: "hers", overload: { hers: "overload" }, fleeing: "hers", unchased: "hers", docked: "hers", boarding: "hers", repairs: "repairs",
+  dogfight: "hers", tractor: "hers", bearing: "hers", stale: "hers",
+  foe: "kind", temper: "kind", lawful: "kind",
+  heldClock: "fight", training: "fight", nameDM: "fight", marque: "fight", surprise: "fight", illegal: "fight", by: "fight", contact: "fight", law: "fight",
+  cause: "fight", seed: "fight", rolls: "fight", round: "fight", step: "fight", order: "fight", wing: "fight", target: "fight", fallen: "fight",
+  hijack: "fight", fired: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight",
+  boardFight: "fight", jumpFuel: "fight", canJump: "fight", minutes: "fight", roundTimed: "fight", ew: "fight", jumpbreaker: "fight", hush: "fight",
+  scuttled: "fight", reviewDue: "fight", outcome: "fight",
+} as const satisfies { [K in keyof CombatState]-?: "fight" | "key" | "kind" | "repairs" | "hers" | { hers: string } };
+type Whose = typeof WHOSE;
+type HerOwn = { [K in keyof Whose]: Whose[K] extends "hers" ? K : never }[keyof Whose];
+type HerHalf = { [K in keyof Whose]: Whose[K] extends { hers: string } ? K : never }[keyof Whose];
+
+/** A ship of theirs not in focus, waiting in the wing: everything of hers (WHOSE), and her own kind. */
+export type Pair = { key: string; kind?: ShipKind; repairs: Record<string, number> } & Pick<CombatState, HerOwn>
+  & { [K in HerHalf as Whose[K]["hers"]]: CombatState[K]["pirate"] };
 
 /** Thrust to change band from each band (Core p165). */
 export const MOVE_COST: Readonly<Record<Band, number>> = { adjacent: 1, close: 1, short: 2, medium: 5, long: 10, veryLong: 25, distant: 50 };
@@ -433,36 +434,32 @@ export function say(s: CombatState, side: Side | "both", text: string, roll?: Ro
 /** Outcomes that are one of their ships out of the fight (the rest fight on), not the fight's end for us. */
 const ENEMY_OUT: ReadonlySet<Outcome> = new Set<Outcome>(["pirates fled", "pirates disabled", "pirates destroyed", "boarders repelled", "yielded", "escaped", "taken"]);
 
-/** The ship in focus, and what is hers alone, as a Pair. */
+const FIELDS = Object.entries(WHOSE) as [keyof CombatState, Whose[keyof CombatState]][];
+const isHers = (repair: string) => repair.startsWith("pirate|");
+
+/** The ship in focus, and what is hers alone (WHOSE), as a Pair. */
 function pairOf(s: CombatState): Pair {
-  const repairs: Record<string, number> = {};
-  for (const [k, v] of Object.entries(s.repairs)) if (k.startsWith("pirate|")) repairs[k] = v;
-  return {
-    key: s.focus ?? "e0", ship: s.ships.pirate, range: s.range, bank: s.bank, moved: s.moved, initiative: s.initiative.pirate, rally: s.rally.pirate,
-    turn: s.turns.pirate, locks: { ...s.locks }, overload: s.overload.pirate, fleeing: s.fleeing, unchased: s.unchased, docked: s.docked, boarding: s.boarding, repairs,
-    ...(s.dogfight ? { dogfight: s.dogfight } : {}), ...(s.tractor ? { tractor: s.tractor } : {}), ...(s.bearing !== undefined ? { bearing: s.bearing } : {}),
-    ...(s.stale ? { stale: s.stale } : {}), kind: kindNow(s),
-  };
+  const p: Record<string, unknown> = {};
+  for (const [k, whose] of FIELDS) {
+    if (whose === "key") p.key = s.focus ?? "e0";
+    else if (whose === "hers") { if (s[k] !== undefined) p[k] = s[k]; }
+    else if (whose === "repairs") p.repairs = Object.fromEntries(Object.entries(s.repairs).filter(([r]) => isHers(r)));
+    else if (typeof whose === "object") p[whose.hers] = (s[k] as Record<Side, unknown>).pirate;
+  }
+  p.kind = kindNow(s);
+  return p as Pair;
 }
 
 /** A ship of theirs put in focus. */
 function applyPair(s: CombatState, p: Pair): void {
-  s.focus = p.key;
-  s.ships.pirate = p.ship;
-  s.range = p.range; s.bank = p.bank; s.moved = p.moved;
-  s.initiative.pirate = p.initiative; s.rally.pirate = p.rally;
-  s.turns.pirate = p.turn; s.locks = { ...p.locks }; s.overload.pirate = p.overload;
-  s.fleeing = p.fleeing; s.unchased = p.unchased; s.docked = p.docked; s.boarding = p.boarding;
-  for (const k of Object.keys(s.repairs)) if (k.startsWith("pirate|")) delete s.repairs[k];
-  Object.assign(s.repairs, p.repairs);
-  if (p.dogfight) s.dogfight = p.dogfight; else delete s.dogfight;
-  if (p.tractor) s.tractor = p.tractor; else delete s.tractor;
-  if (p.bearing !== undefined) s.bearing = p.bearing; else delete s.bearing;
-  if (p.stale) s.stale = p.stale; else delete s.stale;
-  if (p.kind) {
-    if (p.kind.foe) s.foe = p.kind.foe; else delete s.foe;
-    if (p.kind.temper) s.temper = p.kind.temper; else delete s.temper;
-    if (p.kind.lawful !== undefined) s.lawful = p.kind.lawful; else delete s.lawful;
+  const fight = s as unknown as Record<string, unknown>, hers = p as unknown as Record<string, unknown>, kind = p.kind as Record<string, unknown> | undefined;
+  const set = (k: string, v: unknown) => { if (v !== undefined) fight[k] = v; else delete fight[k]; };
+  for (const [k, whose] of FIELDS) {
+    if (whose === "key") s.focus = p.key;
+    else if (whose === "hers") set(k, hers[k]);
+    else if (whose === "kind") { if (kind) set(k, kind[k]); }
+    else if (whose === "repairs") s.repairs = { ...Object.fromEntries(Object.entries(s.repairs).filter(([r]) => !isHers(r))), ...p.repairs };
+    else if (typeof whose === "object") (fight[k] as Record<Side, unknown>).pirate = hers[whose.hers];
   }
 }
 
