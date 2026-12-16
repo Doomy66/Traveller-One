@@ -503,7 +503,7 @@ Every skill check outside ship combat goes through one module. It picks who make
 
 Ship shares when crew leave or die (the user's rules, 22 November 2026; funds.ts canLeave, estateOfTheDead):
 - Once the ship is paid off, a crew member leaving is paid out Cr1,000,000 for each of their shares in it (their stake). If the account can't pay it, they can't be let go or replaced (the buttons are greyed with why).
-- If they want to leave themselves (walking off unpaid), and the account can't pay them out, they can't: they stay aboard refusing duty, making no checks, sitting at no console and taking no part in a fight, but still drawing their pay. Arriving at a starport where the account can pay them, they go (crew.ts refusing).
+- If they want to leave themselves (walking off unpaid), and the account can't pay them out, they can't: they stay aboard refusing duty, making no checks, sitting at no console and taking no part in a fight, but still drawing their pay. Arriving at a starport where the account can pay them, they go (crew.ts refusing). Nor can they be sent off with a prize (marque.ts prizeCrewFrom, the user's, 16 December 2026).
 - Someone killed: before the ship is paid off, their ship shares go to its additional shares, so the loan stays where it was; once it is paid off, their stake simply lapses, and the shares counted drop by theirs. Either way their pooled credits stay in the account as the ship's own, so no one takes them out.
 - Everyone who dies gets a notice on the bridge (bridge/obituary.ts): killed, dead of ageing, or lost in a boarding fight (the last two since 16 December 2026, the user's).
 - Before the ship is paid off, a shareholder leaving takes their pooled shares, and the loan goes back up (as before).

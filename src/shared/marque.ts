@@ -41,7 +41,7 @@ import { dayOf, addDays, clockHours } from "./calendar";
 import { POWERS, authorityOf, possessive, warningOf, type Authority } from "./law";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
-import { bestHand, outCold } from "./skills";
+import { bestHand, canAct } from "./skills";
 import { spanD, hoursText } from "./rules";
 import { seatsFor } from "./looks";
 import { GOODS } from "./trade/tables";
@@ -272,10 +272,12 @@ export function voidMarque(g: GameState, why: string): GameState {
   return { ...g, ship: { ...ship, log: logged(g, `${cap(powers(m.issuer))} letter of marque is void: ${why}.`) } };
 }
 
-/** Two crew for a prize: not at a bridge console, the least skilled at the posts first; null if too few would be left. */
+/**
+ * Two crew for a prize: not at a bridge console, the least skilled at the posts first; null if too few would be left to
+ * fly ours. Only those who can work count: not the dead, anyone out cold, or anyone refusing duty (the user's, 16 December 2026).
+ */
 export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null {
-  // Not the dead (crew.ts dead), nor anyone out cold (skills.ts outCold): they can't sail her.
-  const aboard = crew.filter((m) => !m.away && !m.dead && !outCold(m));
+  const aboard = crew.filter(canAct);
   if (aboard.length - PRIZE_CREW < 2) return null;
   const seated = new Set(Object.values(seatsFor(aboard)).map((k) => aboard[k!]));
   // Those the ship can best spare: not at a console, holding no post it can't do without, the least skilled.
@@ -289,7 +291,7 @@ export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null 
 /** Why a prize can't be taken now, or null. */
 export function prizeBar(_g: GameState, crew: readonly CrewMember[], offer?: PrizeOffer): string | null {
   if (offer?.noJump) return "She can't jump (no jump drive, or hers destroyed), so she can't be sailed to a prize court";
-  if (!prizeCrewFrom(crew)) return "Too few crew aboard to spare a prize crew of two";
+  if (!prizeCrewFrom(crew)) return "Too few crew fit and willing to spare a prize crew of two";
   return null;
 }
 
