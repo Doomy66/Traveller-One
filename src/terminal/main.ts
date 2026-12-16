@@ -5,35 +5,35 @@ import { type Prize, marqueNow, marqueHere, marqueHand, applyForMarque, marqueAn
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
-import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY, hullAir, hullAirDMs } from "../shared/ship";
+import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY, hullAir } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
 import { charGenFiles } from "../shared/chargen-export";
 import { termsDue, termsOf, ageNow, ageingRolls, termPension, ownAnagathics, defaultPlan, tablesFor, serveTerm, termEnds, aimOptions, aimedPlan, skillLevel, CAREER_CHOICES, SKILL_CHOICES, LOSE_ORDERS, ANAGATHICS_CR, DOSES_A_TERM, DOSE_CR, AGEING_FROM, TERM_DAYS, type TermPlan, type AnagathicsPay } from "../shared/ageing";
-import { writeGame, onGame, later, whenOf, watchTrips, startJump, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
+import { writeGame, onGame, later, whenOf, watchTrips, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
 import { maintState, payMaintenance, overhaul, overhaulNotice, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, replacePrice, replaceDays, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
-import { roundRing, clearOf, clearFrom, clearSpot, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, startTrip, changeCourse, progress, tripPosition, pathState, shipPlace, heldInShadow, LOCAL_KM, ORBIT_KM, type Location } from "../shared/travel";
+import { roundRing, clearOf, clearFrom, clearSpot, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, changeCourse, progress, tripPosition, pathState, shipPlace, heldInShadow, LOCAL_KM, ORBIT_KM, type Location } from "../shared/travel";
 import { CHASE_RANGE_KM, intercept, closeHours } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { lurk, LURKING } from "../shared/lurk";
 import { bodyByKey, isStation, portOf } from "../shared/bodies";
-import { atBaseStation, atStarport, baseAccess, baseWorkDM, basesAt, bodiesFor, dockedBase, navalHospital, stationHere, SURPLUS_PRICE } from "../shared/bases";
+import { atBaseStation, atStarport, baseWorkDM, basesAt, bodiesFor, dockedBase, navalHospital, stationHere, SURPLUS_PRICE } from "../shared/bases";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit, secondLoan } from "../shared/shipyard";
 import { laidUpShip, type ParkedShip, secondShipTerms, buySecondShip, reclaimTerms, reclaimShip, parkedSale, noSale, sellParked, parkedUpkeep, daysLaidUp, BERTH_DAYS, LAY_UP_DAYS, deliveryTerms, orderDelivery } from "../shared/fleet";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
-import { mortgageDueNow, mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, skipping, huntCheck, DEMAND_DAYS } from "../shared/mortgage";
+import { mortgageDueNow, mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { shipView } from "./shipview";
 import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { logDate, logged, clockHours, storyOver, endText, addDays, addTask, endTaskNow, miningStopped, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, setOff, newCourse, clockUp, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
+import { logDate, logged, clockHours, storyOver, endText, addDays, addTask, endTaskNow, miningStopped, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, newCourse, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
 import { openWaitPicker } from "../shared/waituntil";
-import { jumpTargets, plotJump, makeJump, jumpEngineer, jumpDMs, jumpChance } from "../shared/jumping";
+import { jumpTargets, plotJump, jumpEngineer, jumpDMs, jumpChance, jumpFuel, engageJump, aimNameOf, jumpConditions } from "../shared/jumping";
 import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, hireDM, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
 import { askingRound, handSearchers, handsHere, lookForHand, withoutFound, type HandAsk } from "../shared/hands";
 import { EXPERT_SKILLS, EXPERT_LEVELS, canRunExperts, expertsOwned, expertsRunning, expertOffers, buyExpert, expertDoes } from "../shared/expert";
 import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves, putByPay, paidPayDays, CREW_KEY } from "../shared/payroll";
-import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, sellAll, sellAllValue, glutDM, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, trafficControl, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, tipDM, type Prospect, type Route } from "../shared/trade/market";
-import { pilotCheck, LANDING, DOCKING, WILD_LANDING, UNHURRIED } from "../shared/piloting";
+import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, sellAll, sellAllValue, glutDM, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, tipDM, type Prospect, type Route } from "../shared/trade/market";
+import { pilotCheck } from "../shared/piloting";
 import { skimRun } from "../shared/skimming";
 import { routeLabel } from "../shared/trade/fartrader";
 import { mountRangePlot } from "./rangeplot";
@@ -41,20 +41,19 @@ import { logLine } from "./logicons";
 import { watchActIcons } from "./acticons";
 import { mountCombat, fightLine, type CombatView } from "./combatview";
 import { foeOf, type FoeId } from "../shared/combat/foes";
-import { startPirates, startAttack, startTraining, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart, type Training } from "../shared/combat/game";
-import { roleOf } from "../shared/combat/targets";
-import { fightCircumstance, firedOn, lootPrize, outgunning, victimOf } from "../shared/combat/game";
-import { possessive, reportAttack, piracySeverity, violenceOf, circumstanceOf, lawNow, lawIds, type Authority, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf, wantedLookup } from "../shared/law";
+import { startTraining, combatAct, combatActions, hushCrew, hushHand, resumeCombat, type Training } from "../shared/combat/game";
+import { lootPrize } from "../shared/combat/game";
+import { possessive, piracySeverity, violenceOf, circumstanceOf, lawNow, lawIds, beatenFalls, watchText, watchElsewhere, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf, wantedLookup } from "../shared/law";
 import { playerShip, marinesOnDuty, BAND_NAME, type Band } from "../shared/combat/ships";
 import { siteHere, planMining, miningTask, mineBlock, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET,
   prospectRoll, newFieldArc, fieldFromArc, fieldOf, fieldLoc, fieldPlace, beltNameOf, PACES, type Site, type BeltScan, type Pace } from "../shared/prospect";
 import { kitOf, sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltScanCheck, beltMainHtml, prospectHtml, dronesHtml, sitePlace } from "./prospectview";
-import { critEffect, thrustNow, repairable, outcomeText, enemiesOf, theirShips, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
+import { critEffect, thrustNow, repairable, outcomeText, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { resolveEncounters, answerDistress, salvage, salvageDM, ignoreEvent, salvageDerelict, leaveFind, derelictOf, withFind, claimFind, claimWorth, payClaims, salvageHours, asEvent } from "../shared/encounters";
 import {
-  lawArrives, wantedAt, navyWantedAt, navalTrafficControl, departureLaw, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
+  lawArrives, wantedAt, navyWantedAt, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
   briber, fixerBriber, doctorable, doctorLists, baseDoctoring, doctorAtBase, arrangePolice, arrangedAt, policeCost, bribeLawDM, DOCTORING, ARRANGING,
   fixerAt, lookForSupplier, searchParty, streetwiseOf, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, FIXER, portSupplierDM, supplierTries, supplierDM,
@@ -65,7 +64,7 @@ import { paxRepText, paxRepDM, answerComplaint } from "../shared/trade/paxevents
 import { GOODS, CODE_NAMES, banOf, type Good } from "../shared/trade/tables";
 import { dayOf, savedWorldOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
-import { JUMP_STYLES, paceMs } from "../shared/settings";
+import { JUMP_STYLES } from "../shared/settings";
 import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, SPARE_SEATS, bridgeForShip, bridgeOf } from "../shared/bridges";
 import { SHARE_CR, syncPooled, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey, moveFunds, stakeOf, canLeave, estateOfTheDead, rekeyMember } from "../shared/funds";
 import { parseUwp } from "@planethex/planet";
@@ -90,20 +89,22 @@ import { helpHtml, helpContents } from "./help";
 import { aboutHtml, aboutWire } from "./about";
 import { planetHtml, drawPlanetMap, planetShown, planetHere, planetSideHtml, bodiesHtml, showScans, notesOf, probeSpot, baseOf, showFoundBases, placesOf, type ScanView, type LandingView } from "./planetview";
 import { hiddenBaseBody, BASE_EFFECT, atCorsairBase, scanAdds, scannedClosely, baseRumourDisproved } from "../shared/corsair";
-import { landingTarget, wildLanding, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
+import { landingTarget, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, nexusBulkDM, NEXUS_BULK_TONS, type PortEffects } from "../shared/ports";
-import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, lapseOffers, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, navalStanding, corsairPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
+import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, navalStanding, corsairPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
 import { missionViews, baseMark } from "./missionview";
-import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliveriesHere, reportMission, lateNavyTick, springBait, springRival, running,
+import { MISSION_COLOUR, jobOfContact, deliveriesHere, reportMission, lateNavyTick, springBait, springRival, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn, regularDM, regularPay,
-  missionWorlds, goalsOf, nobodyAboard, targetsArrived, salvageHer, lostShipJob, scuttleWanted, scuttleHer, reportOutlook, rivalOf, rivalWords, warnOffRival, RIVAL_COLOUR, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
+  missionWorlds, goalsOf, nobodyAboard, targetsArrived, salvageHer, lostShipJob, scuttleWanted, scuttleHer, reportOutlook, rivalOf, RIVAL_COLOUR, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
 import { targetAt, hourNow, areaRel } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel, hoursToStop } from "@planethex/gen/travel";
 import { S } from "./session";
 import { hereOf, spot, stopHere, nowSystem, ourState, shipShadow, shipClear, searchAreaHere } from "../shared/whereabouts";
-import { beatenOf, dropTarget, herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseStep, chaseBlocked, targetHer, interceptTarget, closeIn, breakOffChase, answerHer, letHerGo, interceptFind, placeFinds } from "../shared/pursuit";
+import { dropTarget, herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseStep, chaseBlocked, targetHer, interceptTarget, closeIn, breakOffChase, answerHer, letHerGo, interceptFind, placeFinds } from "../shared/pursuit";
+import { cantFly, courseBlock, courseTo, cannotLandOn, complaintHolds } from "../shared/course";
+import { attackShip, warnShip, hailShip, startFight, standDown, bystanders, attackBlocked, outgunAt, newlyDead, lawFleet } from "../shared/fights";
 
 /**
  * The terminal: one station at a time. On a second monitor it is its own
@@ -388,95 +389,6 @@ let astroAim: { at: string; key: string; since: string } | null = null;
 /** The last arrival, as a mark: an aim picked before it is stale (playtest: a gas giant picked on day 203 was still the aim on 336). */
 const lastArrival = (g: GameState) => { const a = g.ship.arrivals?.[0]; return a ? `${a.at}|${a.date}` : ""; };
 
-/** The body a jump is aimed at, named when it isn't the main world ("" when it is). */
-function aimNameOf(u: Universe, w: World, key: string, date: string): string {
-  if (key === "main") return "";
-  const b = bodyByKey(jumpTargets(u, w, date), key);
-  return b ? `${b.name}${b.kind === "giant" ? " (gas giant)" : b.kind === "moon" ? " (moon)" : ""}` : "";
-}
-
-/** Fuel for a jump of so many parsecs: a tenth of the hull a parsec. */
-const jumpFuel = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
-
-/**
- * The conditions on a jump of so many tons of fuel (CRB p157): refined fuel if there's enough of it; if not, the
- * unrefined goes first, and any of it in the jump (unrefined alone, or a mix) is DM-2; DM-1 a month behind on
- * maintenance. Whether the jump uses refined fuel alone, for the tanks after.
- */
-function jumpConditions(g: GameState, used: number): { dms: { label: string; dm: number }[]; pure: boolean; unrefined: number } {
-  const unrefined = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
-  const pure = g.ship.fuel - unrefined >= used - 1e-6;
-  const behind = maintState(g).months;
-  return { pure, unrefined, dms: [
-    ...(pure ? [] : [{ label: unrefined >= used ? "unrefined fuel" : "unrefined fuel in the mix", dm: -2 }]),
-    ...(behind ? [{ label: "maintenance behind", dm: -behind }] : []),
-  ] };
-}
-
-/**
- * Jump now, from here to the next system, aimed at a body there. The rolls are made now; where the
- * ship comes out is decided, and seen a week later.
- */
-function engageJump(g: GameState, u: Universe, here: World, next: World, aim: string,
-  hurry: { extra?: { label: string; dm: number }[]; shadow?: 0 | 1 | 2 } = {}): GameState {
-  // The tanks as they are this moment (the idle clock has been refining).
-  const gNow = clockUp(g);
-  const used = jumpFuel(parsecs(here, next));
-  const { dms, pure, unrefined } = jumpConditions(gNow, used);
-  // The plot's Effect goes on to the jump as a task chain DM (CRB p157).
-  const j = makeJump(u, here, next, aim, gNow.date, hurry.shadow ?? 0, S.crew, [...(hurry.extra ?? []), ...dms], moraleDM(gNow), gNow.ship.plot?.effect ?? 0, gNow.hour);
-  // Skipping on debts (Core p153): whether the bank's tracers find the ship where she comes out, rolled now with the rest.
-  let skip = gNow.ship.skip;
-  if (skipping(gNow)) {
-    skip ??= { from: here.at, name: SHIP.name, refit: gNow.ship.refitValue ?? 0 };
-    const at = u.byHex.get(j.arrival.at) ?? next, from = u.byHex.get(skip.found ?? skip.from) ?? here;
-    const h = huntCheck({ ...gNow, ship: { ...gNow.ship, skip } }, from, at, parsecs(from, at), Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2);
-    j.arrival = { ...j.arrival, checks: [...j.arrival.checks, h.text], ...(h.found ? { hunted: true } : {}) };
-  } else skip = undefined;
-  const { plot: _used, skip: _s, ...rest0 } = gNow.ship;
-  const rest = { ...rest0, ...(skip ? { skip } : {}) };
-  // Skip through jump space (Settings, on by default): the week plays in about fifteen seconds, as the HUD's fast-forward
-  // would; the clock still moves on by all of it, and the way in and out are seen as ever.
-  const jump0 = startJump(next.at, j.arrival, j.hours);
-  const st = readSettings(), jump = st.skipJump || st.fastMode ? { ...jump0, realMs: paceMs(15_000) } : jump0;
-  const ship = { ...rest, fuel: gNow.ship.fuel - used, unrefined: pure ? unrefined : Math.max(0, unrefined - used), jump: { ...jump, aim: aimNameOf(u, next, aim, gNow.date) || undefined } };
-  // Offers neither taken nor declined lapse as she jumps (patrons.ts lapseOffers).
-  return lapseOffers({ ...gNow, ship });
-}
-
-/**
- * Whether the ship could jump out of a fight now: a plot ready, the jump drive working and the fuel for it. Under
- * way too, in a fight only (the user's, 9 December 2026: most fights find her flying somewhere): the trip stops where
- * she is as the drive fires (afterFight). Inside a world's jump shadow it may still try, at DM-4, or DM-8 within 10 diameters (Companion p149).
- */
-function jumpReady(g: GameState): boolean {
-  const u = S.universe, plot = g.ship.plot;
-  if (!u || !plot || !plot.ok || !jumpDriveWorks(g) || jumpPowerShort(g)) return false;
-  const next = u.byHex.get(plot.to);
-  return !!next && g.ship.fuel >= jumpFuel(parsecs(hereOf(u, g), next));
-}
-
-/** What every fight starts from, here and now: whether we can jump out and the fuel it takes, and whose law it is. */
-function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?: number; law: { at: string; where: string; level: number; auth: Authority } } {
-  const here = hereOf(u, g), next = g.ship.plot ? u.byHex.get(g.ship.plot.to) : undefined;
-  return { canJump: jumpReady(g), ...(next ? { jumpFuel: jumpFuel(parsecs(here, next)) } : {}), law: { at: here.at, where: here.name, level: here.profile.law, auth: authorityOf(here, u) } };
-}
-
-/** A contact with nobody aboard to see anything: a find adrift (not a prize whose crew struck to us), or a mission's empty ship. */
-function emptyHulk(g: GameState, id: string): boolean {
-  if (nobodyAboard(g, id)) return true;
-  const d = id.startsWith("d|") ? (g.ship.derelicts ?? []).find((x) => `d|${x.id}` === id) : undefined;
-  return !!d && !(d.beaten?.prizeOffer || d.beaten?.pirate?.prize);
-}
-
-/** Pirates attack: the fight starts (the clock held); it is fought at Sensors. */
-function startFight(g: GameState, extra: number, how: PirateStart = {}): GameState {
-  const u = S.universe;
-  // What a patrol's search would find: the goods aboard that are contraband here.
-  const illegal = u ? contrabandAboard(g, hereOf(u, g)).map((l) => l.d66) : [];
-  return startPirates(g, S.crew, extra, { ...(u ? fightContext(g, u) : { canJump: jumpReady(g) }), illegal, ...how });
-}
-
 /** A mission's own contact (missionplay.ts). */
 const missionContact = (g: GameState, c: Contact) => !!c.job && !!jobOfContact(g, c.id);
 
@@ -507,90 +419,28 @@ function missionKey(g: GameState): string {
     + `|${(g.ship.derelicts ?? []).map((d) => `${d.id}${d.place ? "p" : ""}${d.repairable ? "r" : ""}`).join(",")}`;
 }
 
-/** Why we can't pick a fight with a contact now, if we can't. */
-function attackBlocked(g: GameState, c: Contact, km: number): string | null {
-  if (g.ship.jump) return "In Jump Space";
-  if (g.ship.combat) return "Already in a fight";
-  if (g.ship.court) return "The court must be heard first";
-  if (g.ship.event) return "Deal with the encounter first";
-  if (!g.ship.trip && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed")) return "Not from a berth: lift off or undock first";
-  if (!("from" in c.place) && c.place.mode === "docked") return "She's docked at the highport, under the starport's guns";
-  // A mission's lost ship with nobody aboard to answer (a wreck, her crew frozen or taken off), or a find to salvage:
-  // nobody to heave to or to fight (the user's, 12 December 2026: a dead wreck "heaved to" and could report us).
-  const beaten = beatenOf(g, c);
-  if (beaten) return beaten.prizeOffer || beaten.pirate?.prize ? "She has struck to us: take her, or let her go" : "Nobody aboard her to answer: a wreck";
-  const nobody = c.derelict ? "a derelict, adrift" : nobodyAboard(g, c.id);
-  if (nobody) return `Nobody aboard her to answer: ${nobody}`;
-  if (km > 50_000) return "Too far: Very Long range (50,000 km) at most";
-  return null;
-}
-
-/** We pick a fight with a contact (combat/targets.ts): the fight starts at her range, the clock held; it is fought at Sensors. */
+/** We pick a fight with a contact: it is fought at Sensors. */
 function attackContact(c: Contact, km: number, how: "demand" | "fire", bearing: number): void {
-  const g = S.game, u = S.universe;
-  if (!g || !u || attackBlocked(g, c, km)) return;
-  const band = rangeBand(km), here = hereOf(u, g);
-  const range = (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band;
-  // A mission's target (missions.ts): her escort, as many as there are (a trap has more than the patron said); a
-  // renowned pirate keeps company.
-  const job = jobOfContact(g, c.id), t = job?.mission.target, isTarget = !!t && c.id === `m|${job!.id}|t`;
-  writeGame(startAttack(g, S.crew, c, range, how, { ...fightContext(g, u), bearing,
-    ...((() => { const m = coverOf(g, u, here, c); return m ? { marque: m } : {}; })()),
-    ...(isTarget && t!.escort ? { escort: Array.from({ length: t!.escort }, (_, i) => (i ? "Police Cutter" : t!.guard ?? (job!.station === "naval" || job!.mission.official ? "Patrol Corvette" : "Police Cutter")) as Contact["kind"]) } : {}),
-    ...(isTarget && t!.goal === "pirate" ? { group: true } : {}), ...(isTarget && t!.goal === "ship" ? { hijack: true } : {}) }));
+  const next = S.game && S.universe ? attackShip(S.game, S.crew, S.universe, c, km, how, bearing) : null;
+  if (!next) return;
+  writeGame(next);
   switchTo("gunnery");
 }
 
-/** Who outguns whom two to one at this distance (combat/game.ts outgunning), for a rival threatened. */
-function outgunAt(g: GameState, c: Contact, km: number): -1 | 0 | 1 {
-  const band = rangeBand(km), key = `${c.id}|${band}|${(g.ship.faults ?? []).length}|${hullLost(g)}`;
-  // The Sensors panel redraws often: the ships are only built again when the range band or our damage changes.
-  if (outgunMemo?.key !== key) outgunMemo = { key, o: outgunning(g, S.crew, c, (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band) };
-  return outgunMemo.o;
-}
-let outgunMemo: { key: string; o: -1 | 0 | 1 } | null = null;
-
-/**
- * Warning a rival searcher off (missionplay.ts warnOffRival): the check, and if she answers with her guns, the fight
- * begun by her at the range she is.
- */
+/** Warning a rival searcher off, from Sensors: what she says shown there, and any fight fought there. */
 function warnRival(c: Contact, km: number, how: WarnHow, bearing: number): void {
-  const g = S.game, u = S.universe;
-  if (!g || !u || g.ship.combat) return;
-  const r = warnOffRival(g, S.crew, c.id, how, how === "threaten" ? outgunAt(g, c, km) : 0);
-  if (!r.text) return;
+  const r = S.game && S.universe ? warnShip(S.game, S.crew, S.universe, c, km, how, bearing) : null;
+  if (!r) return;
   gunHail = { id: c.id, text: r.text };
-  if (!r.fight) {
-    // Gone from the search, she's gone from the traffic: any chase of her ends where we are.
-    const gone = rivalOf(r.g, c.id)?.r.rival?.covered.includes(-2);
-    if (gone && r.g.ship.target?.id === c.id) {
-      writeGame(dropTarget(r.g, S.universe!));
-    } else writeGame(r.g);
-    return;
-  }
-  const band = rangeBand(km);
-  const range = (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band;
-  writeGame(startAttack(r.g, S.crew, c, range, "fire", { ...fightContext(r.g, u), bearing, theyOpen: true, ...(r.hail ? { hail: r.hail } : {}) }));
-  switchTo("gunnery");
+  writeGame(r.g);
+  if (r.fight) switchTo("gunnery");
 }
 
-/** Hailing a contact: her answer, and (if she gives her name) she is identified from then on. */
+/** Hailing a contact from Sensors: her answer shown there. */
 function hailContact(c: Contact, km: number): void {
-  const g = S.game!;
-  const role = roleOf(c.kind);
-  const beaten = beatenOf(g, c);
-  const silent = beaten ? (beaten.prizeOffer || beaten.pirate?.prize ? "she has struck to us, and waits on our word" : "she's a wreck, nobody aboard")
-    : c.derelict ? "she's a derelict, nobody aboard" : nobodyAboard(g, c.id);
-  // A rival searcher answers as who she is (missionplay.ts rivalWords), a pirate with a threat.
-  const rival = rivalOf(g, c.id);
-  const answer = rival ? rivalWords(rival.r, c.name, c.kind) : role === "pirate" || silent ? null
-    : role === "patrol" ? `"This is the ${c.kind} ${c.name}, ${c.kind === "Fleet Tanker" ? c.mission : "on patrol"}. State your business."`
-    : `"This is the ${c.kind} ${c.name}, ${c.mission}. Go ahead."`;
-  const who = identified(c, g, S.crew) ? `the ${c.name}` : "an unidentified contact";
-  const line = answer ? `Hailed ${who} at ${Math.round(km).toLocaleString()} km: ${answer}` : `Hailed ${who} at ${Math.round(km).toLocaleString()} km: no answer${silent ? `; ${silent}` : ""}.`;
-  gunHail = { id: c.id, text: answer ?? (silent ? `No answer: her transponder squawks, but ${silent}.` : "No answer on any channel.") };
-  writeGame({ ...g, ship: { ...g.ship, log: logged(g, line),
-    ...(answer ? { hailed: [c.id, ...(g.ship.hailed ?? []).filter((x) => x !== c.id)].slice(0, 40) } : {}) } });
+  const r = hailShip(S.game!, S.crew, c, km);
+  gunHail = { id: c.id, text: r.text };
+  writeGame(r.g);
 }
 
 /** A mission's own ship picked on Piloting or Sensors (missionplay.ts): what can be done with her there, and her mission on Contacts. */
@@ -817,14 +667,6 @@ function wireChase(root: HTMLElement, after: () => void, onIntercept?: (g: GameS
   });
 }
 
-/** The heavier ships the law sends once its usual ones have been beaten (law.ts lawShips), for a fight's start. */
-function lawFleet(g: GameState, tier?: number): { ships?: { name: string; weight: number }[]; temper?: { holdAt: number; stopAt: number; breakOff: number } } {
-  // Warships sent after a ship that has beaten the law's own: they fire everything, and stop only when she surrenders.
-  // A tier (Test combat): 0 the usual ships, 1 to 3 the heavier ones.
-  const ships = tier !== undefined ? (tier > 0 ? LAW_TIERS[tier - 1]! : null) : S.universe ? lawShips(g, hereOf(S.universe, g)) : null;
-  return ships ? { ships, temper: { holdAt: 0, stopAt: 0, breakOff: 0.2 } } : {};
-}
-
 /** Combat training's choices (Sensors): who they are, how it starts, the range, their crews and their ships. Kept while the game runs. */
 const TRAIN_FOES: [FoeId, string][] = [["pirates", "Pirates"], ["vargr", "Vargr corsairs"], ["raiders", "Raiders"], ["zhodani", "A Zhodani patrol"],
   ["swordWorlds", "A Sword Worlds patrol"], ["rebels", "Rebels"], ["terrorists", "Terrorists"], ["patrol", "The system patrol"], ["hunters", "Pirate hunters"],
@@ -910,105 +752,10 @@ function devFight(): void {
   const seed = Date.now() % 100_000;
   const trap = Math.random() < 1 / 3;
   const hostile: FoeId | null = !trap && Math.random() < 0.5 ? "raiders" : null;
-  writeGame(trap ? startFight(S.game, seed, { range: "close", cause: "A pirate's trap (test)", surprise: true })
-    : hostile ? startFight(S.game, seed, { foe: hostile, cause: `${foeOf(hostile).label} (test)` })
-    : startFight(S.game, seed, { cause: "Pirates (test)" }));
+  writeGame(trap ? startFight(S.game, S.crew, S.universe!, seed, { range: "close", cause: "A pirate's trap (test)", surprise: true })
+    : hostile ? startFight(S.game, S.crew, S.universe!, seed, { foe: hostile, cause: `${foeOf(hostile).label} (test)` })
+    : startFight(S.game, S.crew, S.universe!, seed, { cause: "Pirates (test)" }));
   switchTo("gunnery");
-}
-
-/** Those dead in `after` who weren't in `before` (crew.ts dead). */
-const newlyDead = (before: readonly CrewMember[], after: readonly CrewMember[]): CrewMember[] => {
-  const was = new Set(before.filter((m) => m.dead).map((m) => m.name));
-  return after.filter((m) => m.dead && !was.has(m.name));
-};
-
-/** The fight stood down at Sensors: its outcome applied; jumped out, the jump made. */
-function standDown(g0: GameState): GameState {
-  const c = g0.ship.combat;
-  // Its log kept, to read over afterwards (Sensors' Last fight tab).
-  const g: GameState = c ? { ...g0, ship: { ...g0.ship, lastFight: { date: g0.date, title: c.outcome ? outcomeText(c) : "Called off",
-    ...(c.training ? { training: true } : {}), log: c.log,
-    names: Object.fromEntries([...enemiesOf(c).map((p) => [p.key, p.ship.name] as const), ...(c.fallen ?? []).map((f) => [f.key, f.ship.name] as const)]) } } } : g0;
-  // Training touches nothing: put away, and that's all (the log kept).
-  if (c?.training) { const shut = closeCombat(g); return { ...shut, ship: { ...shut.ship, lastFight: g.ship.lastFight } }; }
-  let after = closeCombat(g);
-  // Those lost in a boarding fight (killed, or captured and gone with her: engine.ts loseOurs) leave the crew first.
-  const lostNames = new Set(c?.ships.player.lost ?? []);
-  const lost = S.crew.filter((m) => lostNames.has(m.name));
-  if (lost.length) {
-    S.crew = S.crew.filter((m) => !lostNames.has(m.name));
-    after = estateOfTheDead(after, lost, mortgageState(after).paidOff);
-    writeCrew(after.ship.crewSeed, S.crew);
-    const lines = lost.map((m) => `${m.name} (${m.postName || "crew"}) was lost in the boarding fight.`);
-    after = { ...after, ship: { ...after.ship, log: [...lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, LOG_CAP) } };
-  }
-  // The fight's wounds on the crew (injury.ts): the dead leave it, never all of them.
-  const hits = (c?.ships.player.injuries ?? []).filter((h) => !lostNames.has(h.name));
-  if (hits.length) {
-    const w = applyWounds(S.crew, hits, after.date);
-    // The dead's ship shares go to the ship's additional shares (once it is paid off, they just go), and their pooled
-    // credits stay as the ship's (funds.ts). They stay aboard, dead, until replaced (crew.ts dead).
-    after = estateOfTheDead(after, newlyDead(S.crew, w.crew), mortgageState(after).paidOff);
-    // First aid as the fight ends (injury.ts): within the minute, worst hurt first, best Medic first.
-    const fa = firstAid(w.crew, hits, after.date, (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 6) + 1).reduce((a, b) => a + b, 0), moraleDM(after));
-    const r = { crew: fa.crew, lines: [...w.lines, ...fa.lines] };
-    S.crew = r.crew;
-    writeCrew(after.ship.crewSeed, S.crew);
-    after = { ...after, ship: { ...after.ship, log: [...r.lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, LOG_CAP) } };
-  }
-  // An attack of ours on a lawful ship (law.ts): who saw, and what the authorities do about it.
-  // Not a ship with nobody aboard (a mission's wreck, called on before that was stopped): no crime, nobody to tell.
-  // Each of theirs by her own kind (combat/engine.ts ShipKind): the lawful ones we attacked, a target and her escort.
-  // The patrol come for us and fired on is an attack of ours too (the user's, 15 December 2026: shooting at the police
-  // is an offence, whoever started it; review 4.3a had it add nothing).
-  const shotLaw = !!c && c.by !== "player" && firedOn(c);
-  const lawfulHit = c ? theirShips(c).filter((x) => (c.by === "player" ? x.kind.lawful : shotLaw && x.kind.foe === "patrol")) : [];
-  if ((c?.by === "player" || shotLaw) && lawfulHit.length && c.outcome && c.outcome !== "jumped" && S.universe && !nobodyAboard(after, c.contact ?? "")) {
-    const u = S.universe, here = hereOf(u, after);
-    // One of them left to report it: not destroyed, nor (the last of them) scuttled, paid off or threatened into
-    // silence (combat/game.ts hushCrew).
-    const final = c.focus ?? "e0";
-    const survived = lawfulHit.some((x) => x.outcome !== "pirates destroyed" && !(x.key === final && (c.scuttled || c.hush?.ok)));
-    // A ship destroyed may still have got a distress call off: her Comms (2D+1, 8+) against our sensor operator's jamming.
-    // So may one we silenced afterwards, if she ran first (a merchant calls for help as she runs).
-    let distress = false;
-    if (c.outcome === "pirates destroyed" || c.scuttled || (c.hush?.ok && c.fleeing)) {
-      let x = (c.seed ^ 0x9e3779b9) >>> 0;
-      const d = () => { x = (Math.imul(x ^ (x >>> 15), 2246822507) + 0x6d2b79f5) >>> 0; return Math.floor((x / 4294967296) * 6) + 1; };
-      const hers = d() + d() + 1, ours = d() + d() + c.ships.player.crew.sensors.dm + c.ships.player.sensorDM;
-      distress = hers >= 8 && hers > ours;
-    }
-    const witnesses = bystanders(after).filter((b) => b.id !== c.contact && Math.hypot(b.dx, b.dy) <= 50_000 && !emptyHulk(after, b.id)).length;
-    // Reported to whoever's space it happened in (law.ts): the last attack in their space, for "moving on".
-    const auth = authorityOf(here, u), last = lawNow(after, auth).lastAttack, lastAt = last ? u.byHex.get(last.at) : undefined;
-    // An attack on a mission's own target is the mission's (missionplay.ts): a pardon covers it.
-    const mission = missionOfAttack(g0, c.contact);
-    // Firing back at the patrol of a power our letter of marque is against: the letter covers it, as it would an attack.
-    const cover = shotLaw ? coverOf(after, u, here, {}) : null;
-    const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: victimOf(c),
-      survived, distress, witnesses, named: !after.ship.dark, circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => x.kind.foe === "patrol") ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
-      lawLevel: here.profile.law, ...(mission ? { mission } : {}) });
-    after = { ...r.g, ship: { ...r.g.ship, log: [...r.lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(r.g.ship.log ?? [])].slice(0, LOG_CAP) } };
-  }
-  // The missions' goals the fight met (missionplay.ts): a target dealt with, pirates beaten in an area, captives taken.
-  if (c && !c.training) after = missionAfterFight(after, c, S.crew);
-  const plot = g.ship.plot, u = S.universe;
-  if (c?.outcome !== "jumped" || !plot || !u) return after;
-  const next = u.byHex.get(plot.to);
-  if (!next) return after;
-  // Jumped out under way: the trip stops where she is, and the jump is made from there.
-  if (after.ship.trip) after = stopHere(after, S.universe!);
-  // The fight checked the fuel as it went; this is the last word before the drive fires.
-  const here = hereOf(u, after);
-  if (after.ship.fuel < jumpFuel(parsecs(here, next))) return { ...after, ship: { ...after.ship, log: [`${logDate(after)} Not enough fuel left to jump.`, ...(after.ship.log ?? [])] } };
-  // A jump in a hurry is a level harder (Core p171), and a damaged jump drive DM-2 more (p170); inside a jump shadow
-  // DM-4, or DM-8 within 10 diameters (Companion p149).
-  return engageJump(after, u, here, next, plot.target, { shadow: shipShadow(after, S.universe!), extra: [
-    { label: "in a hurry, in a fight", dm: -2 },
-    ...((c.ships.player.crits.jdrive ?? 0) === 1 ? [{ label: "jump drive damaged", dm: -2 }] : []),
-    // A jumpbreaker missile's hit, this round or last (High Guard p37).
-    ...(c.jumpbreaker !== undefined && c.jumpbreaker >= c.round - 1 ? [{ label: "jumpbreaker", dm: -8 }] : []),
-  ] });
 }
 
 function astrogation(): () => void {
@@ -1108,8 +855,8 @@ function astrogation(): () => void {
             : !plotted || !plotted.ok
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
                  <details class="why"><summary>Why?</summary><p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes up to an hour (1D × 10 minutes). Its Effect carries into the jump's check (a task chain).</p></details>`
-              : cantFly(S.game!)
-                ? `<button type="button" class="act" data-icon="✨" disabled>Can't jump</button><p class="note">${esc(cantFly(S.game!)!)}.</p>`
+              : cantFly(S.game!, S.crew)
+                ? `<button type="button" class="act" data-icon="✨" disabled>Can't jump</button><p class="note">${esc(cantFly(S.game!, S.crew)!)}.</p>`
               : S.game!.ship.combat
                 ? `<button type="button" class="act" data-icon="✨" disabled>Red alert: jump from Sensors</button>
                    <p class="note">In a fight, <b>Jump out</b> is on the fight's panel at Sensors, with Surrender: the engineer's action in the Actions step, under way or not.</p>`
@@ -1209,7 +956,7 @@ function astrogation(): () => void {
 
 The Engineer (j-drive) check is at DM-${depth === 2 ? 8 : 4}: ${Math.round(jumpChance(j.dms) * 100)}% to arrive on target. Failed by 1, 1D days late; by 2, 1D x 100 diameters from the target; worse, a misjump of 1D x 1D parsecs.`)) return;
       }
-      writeGame(engageJump(S.game!, u, here, course![1]!, aim, { shadow: depth }));
+      writeGame(engageJump(S.game!, S.crew, u, here, course![1]!, aim, { shadow: depth }));
     });
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
@@ -1369,7 +1116,7 @@ function courseButton(to: Location, label: string, data: string): string {
   const on = (hours: number) => `<button type="button" class="small" ${data}>${label} · ${travelLabel(hours)}</button>`;
   if (trip && samePlace(trip.to, to, bodies)) return `<span class="m">Under way to it</span>`;
   if (!trip && samePlace(g.ship.loc, to, bodies)) return `<span class="m">Here</span>`;
-  const why = courseBlock(g, to, here, bodies);
+  const why = courseBlock(g, S.crew, to, here, bodies);
   if (why) return off(why);
   return on(trip ? changeCourse(trip, to, system, bodies).hours : tripHours(g.ship.loc, to, system, bodies));
 }
@@ -1424,42 +1171,6 @@ const siteLoc = (belt: Body, s: Site, scan?: BeltScan): Location => {
   return { mode: "space", body: belt.key, x: p.x, y: p.y, rel: s.rel, rock: s.id, ...(scan?.arc !== undefined ? { field: { arc: scan.arc, name: scan.belt } } : {}) };
 };
 
-/** A passenger's complaint holds the ship in port until the captain answers it at Comms (the user's, 14 December 2026). */
-const COMPLAINT_HOLDS = "A passenger's complaint waits at Comms: refund or refuse it before leaving port";
-const complaintHolds = (g: GameState): boolean => !!g.ship.paxComplaint && !g.ship.trip && atStarport(g.ship.loc);
-
-/** Why she can't fly at all: carried aboard a rescue ship, or nobody aboard alive (sos.ts; crew.ts dead). */
-const cantFly = (g: GameState): string | null =>
-  g.ship.sos?.aboard ? `Aboard the ${g.ship.sos.rescuer}, being carried to ${g.ship.sos.port} (due ${g.ship.sos.due})`
-  : S.crew.length && !S.crew.some((m) => !m.dead && !m.away) ? "Nobody aboard is alive to fly her: hire a crew at a starport (Admin)" : null;
-
-/**
- * Why the ship can't set a course to `to` now, or null if she can: the one list of the rules, for Piloting's and
- * Sensors' buttons (greyed, the reason in the tooltip) and for setCourse itself (the user's pick 5a, 15 December 2026:
- * setCourse held only some of them, the rest only greyed buttons, and the buttons' two copies had drifted apart).
- */
-function courseBlock(g: GameState, to: Location, here: World, bodies: readonly Body[]): string | null {
-  const trip = g.ship.trip;
-  if (g.ship.jump) return "In Jump Space";
-  if (trip) {
-    // Mid-docking or landing (a short hop to a berth), not keeping station on a ship or closing on her.
-    if (trip.km < LOCAL_KM && !trip.escort && !trip.path) return "Docking or landing: wait until it's done";
-  } else {
-    if (g.ship.court) return "The court must be heard first";
-    if (holdsShip(g)) return `Busy: ${busyText(g)}`;
-  }
-  if (SHIP.thrust === 0) return "The manoeuvre drive is out (Thrust 0): repair it at Engineering first";
-  if (complaintHolds(g)) return COMPLAINT_HOLDS;
-  const fly = cantFly(g);
-  if (fly) return fly;
-  // A base's station (bases.ts): restricted, open to those who served or hold the power's letter of marque.
-  if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, S.crew); if (!a.ok) return a.why; }
-  const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
-  if (toPort && exiledFrom(g, here)) return `Exiled from ${here.name}: its traffic control turns the ship away`;
-  if (toPort && g.ship.dark) return "Running dark: traffic control won't clear a ship with its transponder off (switch it on at Sensors)";
-  return null;
-}
-
 /** Stranded (sos.ts): Piloting's SOS, with what a rescue would take; once sent, how it stands. */
 const sosHtml = (g: GameState): string => {
   if (!S.universe) return "";
@@ -1483,88 +1194,13 @@ const sosHtml = (g: GameState): string => {
     <p class="m">While we wait, the mortgage, salaries and maintenance still fall due, cargo and passengers' deadlines still run, and pirates may still find us.</p>`;
 };
 
-/**
- * Set a course from where the ship is to `to`: Piloting's buttons, and a belt's sites on Sensors' Belt tab. Under way
- * already, a change of course from where she is now; the law on leaving port, traffic control, and the Pilot checks
- * for landing, lifting off a tilted ship and docking, as the trip sets out.
- */
+/** Set a course (courseTo): Piloting's buttons, and a belt's sites on Sensors' Belt tab. */
 function setCourse(to: Location): void {
-  const u = S.universe!, here = hereOf(u, S.game!), { system, names } = systemOfWorld(u, here, S.game!.date, S.game!.hour);
-  const bodies = bodiesFor(system, names, here), loc = S.game!.ship.loc;
-  // Set out: the trip plays in real time, and settles at the destination when it ends.
-  // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
-  let gNow = S.game!;
-  const tNow = gNow.ship.trip;
-  // The buttons' own rules (courseBlock), checked again here: a button drawn before a court case or a task began is
-  // still on the screen until it redraws.
-  { const why = courseBlock(gNow, to, here, bodies); if (why) { showMessage(`${why}.`); return; } }
-  // Leaving port with an informer behind: the port police search the ship first (contraband.ts).
-  if (!tNow && atStarport(loc)) {
-    const searched = departureLaw(gNow, u);
-    if (searched?.ship.court) { writeGame(searched); return; }
-    if (searched) gNow = searched;
-  }
-  let trip = tNow ? changeCourse(tNow, to, system, bodies) : startTrip(loc, to, system, bodies);
-  // Docking at a base's station: cleared in on the word of whoever gives the ship access (bases.ts).
-  if (atBaseStation(to)) {
-    const a = baseAccess(gNow, here, to.body, S.crew);
-    if (!a.ok) { showMessage(`${bodyAt(to, bodies).name}: ${a.why}.`); return; }
-    // A naval base's own traffic control may have the Navy inspect her (contraband.ts navalTrafficControl); the Navy's
-    // law is rolled once she is in (lawArrives), as a starport's is.
-    const name = bodyAt(to, bodies).name, ntc = to.body === "naval" ? navalTrafficControl(gNow, u, name) : null;
-    trip = { ...trip, tcLog: (ntc?.log ?? `${name} cleared us in to dock.`).replace(/ to dock/, ` to dock, on the word of ${a.by}`),
-      ...(ntc?.customs ? { customs: true } : {}), ...(ntc ? { lawDue: name } : {}) };
-  }
-  // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
-  else if (to.mode === "docked" || (to.mode === "landed" && !to.site && portOf(bodyAt(to, bodies)))) {
-    const tc = trafficControl(gNow, u);
-    if (tc) {
-      const extra = tc.hold * 3_600_000;
-      trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.realMs + extra,
-        ...(tc.hold ? { berthHold: tc.hold } : {}), ...(tc.customs ? { customs: true } : {}) };
-    }
-    // The law: rolled once she is in (contraband.ts lawArrives, in deliverHere), checked on the first arrival in a
-    // visit, searched if that goes badly or customs come aboard.
-    trip = { ...trip, lawDue: true };
-  }
-  // A failed check's extra time, in game hours and in real time alike (as the berth hold above): game hours alone ran
-  // the clock fast through the trip, and the HUD took it for a fast-forward.
-  const longer = (t: typeof trip, h: number) => ({ hours: t.hours + h, realMs: t.realMs + h * 3_600_000 });
-  // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
-  // On unprepared ground (a Wild Refuel) it is Average (8+); at a site marked on the Planet map, as the ground there
-  // makes it (landing.ts: Average, Difficult or Very Difficult, CRB p152), and its Effect goes on the Companion's
-  // Wilderness Landing table (p92). A corsair base's pad, or a safe site the sensors found round the mark, is an
-  // ordinary landing, as at a starport.
-  if (to.mode === "landed") {
-    const m = gNow.ship.mark;
-    const found = !!to.spot && !!m?.site && m.x === to.spot.x && m.y === to.spot.y;
-    const wild = !!to.site && !to.spot?.base && !found;
-    // A partially streamlined hull in thick air: DM-2 (Core p152, ship.ts hullAir).
-    const air = hullAirDMs(atmOf(gNow, to.body));
-    const c = wild ? pilotCheck(gNow, S.crew, to.spot?.target ?? WILD_LANDING, air) : pilotCheck(gNow, S.crew, LANDING, [UNHURRIED, ...air]);
-    if (wild) {
-      const w = wildLanding(d6() + d6() + c.effect), per100 = Math.max(1, Math.round(SHIP.tons / 100));
-      const damage = w.hullDice ? Array.from({ length: w.hullDice * per100 }, d6).reduce((a, b) => a + b, 0) : 0;
-      trip = { ...trip, check: c.text, wild: w, ...(damage ? { damage } : {}) };
-    } else trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
-  }
-  // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
-  if (loc.mode === "landed" && to.mode !== "landed" && gNow.ship.tilt && !tNow) {
-    const c = pilotCheck(gNow, S.crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }, ...hullAirDMs(atmOf(gNow, loc.body))]);
-    trip = { ...trip, check: c.text, liftoff: true, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
-  }
-  // Docking at the highport: Routine (6+) Pilot (Core p152); a failure, a second approach (house rule).
-  if (to.mode === "docked") {
-    const c = pilotCheck(gNow, S.crew, DOCKING);
-    // After a tilted lift-off, its roll is kept beside the docking's: the hull point and the hour it cost explained.
-    trip = { ...trip, check: [trip.liftoff ? trip.check : "", c.text].filter(Boolean).join(" "), docking: true, ...(c.ok ? {} : longer(trip, 0.5)) };
-  }
+  const r = courseTo(S.game!, S.crew, S.universe!, to);
+  if (typeof r === "string") { showMessage(r); return; }
   // Show the ship and where it's going, both in view, as the course is set.
-  frameCourse(positionOf(to, system, bodies));
-  const next = tNow ? newCourse(gNow, trip) : setOff(gNow, trip);
-  // Another course gives up on any ship we had targeted: the chase and the target both end.
-  const { chase: _ended, target: dropped, ...ship } = next.ship;
-  writeGame({ ...next, ship: { ...ship, ...(dropped ? { log: logged(next, `Gave up on the ${dropped.name}.`) } : {}) } });
+  if (r.aim) frameCourse(r.aim);
+  writeGame(r.g);
 }
 
 function piloting(): () => void {
@@ -1603,7 +1239,7 @@ function piloting(): () => void {
     const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
     // Where she is, or already bound: nothing to set.
     if (trip ? samePlace(trip.to, to, bodies) : samePlace(loc, to, bodies)) return "";
-    const why = courseBlock(g, to, here, bodies);
+    const why = courseBlock(g, S.crew, to, here, bodies);
     if (why) return `<button type="button" class="act" disabled title="${esc(why)}">${label}</button>`;
     // Wanted at this starport or naval base (contraband.ts wantedAt, navyWantedAt): a warning icon, and why in the tooltip.
     const wanted = atBaseStation(to) ? (to.body === "naval" ? navyWantedAt(g, here) : null) : toPort ? wantedAt(g, u, here) : null;
@@ -1902,7 +1538,7 @@ function piloting(): () => void {
     });
     wireFuel(side, fuel);
     wireSystemFinder(side);
-    side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent((g) => answerDistress(g, (x) => startFight(x, 7, { range: "close", cause: "A pirate's trap", surprise: true }))));
+    side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent((g) => answerDistress(g, (x) => startFight(x, S.crew, u, 7, { range: "close", cause: "A pirate's trap", surprise: true }))));
     side.querySelector<HTMLButtonElement>("#ev-salvage")?.addEventListener("click", () => settleEvent((g) => salvage(g, u)));
     // Stranded: the SOS sent (sos.ts), charged now.
     side.querySelector<HTMLButtonElement>("#sos-send")?.addEventListener("click", () => {
@@ -3452,26 +3088,6 @@ Report it anyway?`)) return;
   return () => {};
 }
 
-/** The system's traffic from our ship (km east and north), for the fight's plot: the ship we're fighting left out. Kept for the watch. */
-let bystanderCache: { key: string; list: { id: string; dx: number; dy: number; label: string }[] } | null = null;
-function bystanders(g: GameState): { id: string; dx: number; dy: number; label: string }[] {
-  const u = S.universe;
-  if (!u || g.ship.jump) return [];
-  const gNow = now(g), key = `${g.at}|${trafficHour(gNow, dayOf).toFixed(2)}|${g.ship.combat?.contact ?? ""}`;
-  if (bystanderCache?.key === key) return bystanderCache.list;
-  const here = hereOf(u, g);
-  const { system, names } = systemOfWorld(u, here, gNow.date, gNow.hour);
-  const bodies = bodiesFor(system, names, here);
-  const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : shipPlace(g.ship.loc, system, bodies);
-  const hr = trafficHour(gNow, dayOf);
-  const list = contactsIn(u, here, bodies, gNow, dayOf).filter((c) => c.id !== g.ship.combat?.contact).map((c) => {
-    const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
-    return { id: c.id, dx: (p.x - at.x) * AU_KM, dy: -(p.y - at.y) * AU_KM, label: identified(c, g, S.crew) ? c.name : "?" };
-  });
-  bystanderCache = { key, list };
-  return list;
-}
-
 /** Our ship's weapons, under the range plot when there's no fight: each mount, its gunner, ammunition and state, and the software. */
 function weaponsStatusHtml(g: GameState): string {
   const choice = readShipChoice();
@@ -3546,13 +3162,6 @@ let planetPick: string | null = null, planetPickAt = "";
 let markReading = false;
 /** Marks a landing site at a point of the Planet map (set while the Planet tab is drawn), `near` a settlement if it is one. */
 let markSpot: (x: number, y: number, near?: string) => void = () => {};
-/**
-/** The Atmosphere code of a body in the system she is in (0 if it has none, or isn't found). */
-function atmOf(g: GameState, key: string | undefined): number {
-  const b = key ? nowSystem(g, S.universe!).bodies.find((x) => x.key === key) : undefined;
-  return b?.uwp ? parseUwp(b.uwp)?.atmosphere ?? 0 : 0;
-}
-
 /** Mark a found corsair base's landing field for the pilot: a prepared pad, Routine (6+). */
 function markBase(at: string, b: Body, x: number, y: number): void {
   if (!S.game) return;
@@ -3560,17 +3169,6 @@ function markBase(at: string, b: Body, x: number, y: number): void {
   writeGame({ ...S.game, ship: { ...S.game.ship, mark } });
 }
 
-/**
- * Why the ship can't land on a body anywhere it likes, or null if it can: no ground (a belt, a gas giant), or air
- * an unstreamlined hull can't land in (as at a starport: canLand; a partially streamlined one can, ship.ts hullAir).
- */
-function cannotLandOn(b: Body): string | null {
-  if (!b.seed || !b.uwp || b.kind === "giant" || b.kind === "belt" || b.kind === "highport" || parseInt(b.uwp[1] ?? "0", 16) === 0) return `${b.name} has no ground to land on`;
-  const atm = parseUwp(b.uwp)?.atmosphere ?? 0;
-  const air = hullAir(atm);
-  if (!air.can) return air.why!;
-  return null;
-}
 /** Who the captain sends to look for the black market (Comms), by name: empty, the crew's best. */
 const bmPicked = new Set<string>();
 /** Who goes asking round for someone to hire (Admin), each with the skill they ask for: empty, the crew's best. */
@@ -3654,7 +3252,8 @@ function gunnery(): () => void {
       () => {
         combatUi?.dispose(); combatUi = null;
         // What came of it (loot, damage, wounds, a wreck or a prize waiting), from the lines standing down adds to the log: shown here until OK.
-        const before = S.game!, c = before.ship.combat, after = standDown(before);
+        const before = S.game!, c = before.ship.combat, stood = standDown(before, S.crew, S.universe!), after = stood.g;
+        S.crew = stood.crew;
         if (c?.training) {
           const how: Record<string, string> = { "pirates destroyed": "was destroyed", "pirates disabled": "was disabled", "pirates fled": "broke off", "boarders repelled": "cast off", yielded: "struck", escaped: "lost us", taken: "was taken" };
           fightResult = { title: `Combat training: ${c.outcome ? outcomeText(c) : "called off"}`, lines: [...(c.fallen ?? []).map((f) => `${f.ship.name} (${f.ship.type}) ${how[f.outcome] ?? "left the fight"}.`),
@@ -3670,7 +3269,7 @@ function gunnery(): () => void {
         fightResult = lines.length ? { title: own ?? title, lines: lines.filter((l) => l !== own), at: after.at } : null;
         writeGame(after);
       },
-      () => bystanders(S.game!),
+      () => bystanders(S.game!, S.crew, S.universe!),
       () => S.game!.ship.credits,
       () => ({ pay: hushHand(S.crew, "pay")?.text ?? "nobody aboard (−3)", threat: hushHand(S.crew, "threat")?.text ?? "nobody aboard (−3)" }),
       () => scuttleWanted(S.game!)?.who ?? null,
@@ -4145,7 +3744,7 @@ function gunnery(): () => void {
           const rv = rivalOf(S.game!, c.id)?.r.rival, warnable = !!rv && !rv.covered.some((k) => k <= -2);
           const warn = warnable ? `<div class="acts"><button type="button" class="act" data-warn="warn">Warn her off the search</button>
             <button type="button" class="act" data-warn="threaten">Threaten her</button></div>
-            <p class="note">Warning her off: Persuade (INT or SOC), ${rv!.kind === "jumper" ? "Average (8+)" : "Difficult (10+)"}; if it works she leaves the search. Threatening her: Persuade (STR or SOC), Very Difficult (12+), so it seldom works${RIVAL_FIRES[rv!.kind] === null ? ", and a company ship won't fight over it" : `; if not, she opens fire on 2D ${RIVAL_FIRES[rv!.kind]}+, or ignores us`}${(() => { const o = outgunAt(S.game!, c, km); return o > 0 ? `. We outgun her two to one here: DM+1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM−1 on her roll to fire"}` : o < 0 ? `. She outguns us two to one here: DM−1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM+1 on her roll to fire"}` : ""; })()}. Either way, once: after that she won't hear another word.</p>`
+            <p class="note">Warning her off: Persuade (INT or SOC), ${rv!.kind === "jumper" ? "Average (8+)" : "Difficult (10+)"}; if it works she leaves the search. Threatening her: Persuade (STR or SOC), Very Difficult (12+), so it seldom works${RIVAL_FIRES[rv!.kind] === null ? ", and a company ship won't fight over it" : `; if not, she opens fire on 2D ${RIVAL_FIRES[rv!.kind]}+, or ignores us`}${(() => { const o = outgunAt(S.game!, S.crew, c, km); return o > 0 ? `. We outgun her two to one here: DM+1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM−1 on her roll to fire"}` : o < 0 ? `. She outguns us two to one here: DM−1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM+1 on her roll to fire"}` : ""; })()}. Either way, once: after that she won't hear another word.</p>`
             : rv?.covered.includes(-3) ? `<p class="note">She won't be warned off the search.</p>` : "";
           return `${warn}<div class="acts"><button type="button" class="act" data-hail="${esc(c.id)}">Hail</button>
             <button type="button" class="act" data-attack="demand"${dis}>Order her to heave to</button>
@@ -6537,18 +6136,18 @@ const encounterTick = () => {
   // A patron's betrayal (patrons.ts, roll 66): arrived in the system the job was for, out in space, the ambush is sprung.
   if (!S.game.ship.combat && S.game.ship.loc.mode !== "docked" && S.game.ship.loc.mode !== "landed") {
     const t = springTrap(S.game) ?? springBait(S.game);
-    if (t) { S.game = miningStopped(S.game, startFight(stopFastForward(t.g), t.seed, { cause: t.cause, surprise: true })); writeGame(S.game); switchTo("gunnery"); return; }
+    if (t) { S.game = miningStopped(S.game, startFight(stopFastForward(t.g), S.crew, S.universe!, t.seed, { cause: t.cause, surprise: true })); writeGame(S.game); switchTo("gunnery"); return; }
     // A pirate who found the lost ship with us turns on us (missionplay.ts): pirates, so the fight is lawful.
     const rv = springRival(S.game);
-    if (rv) { S.game = miningStopped(S.game, startFight(stopFastForward(rv.g), rv.seed, { cause: rv.cause, range: "medium" })); writeGame(S.game); switchTo("gunnery"); return; }
+    if (rv) { S.game = miningStopped(S.game, startFight(stopFastForward(rv.g), S.crew, S.universe!, rv.seed, { cause: rv.cause, range: "medium" })); writeGame(S.game); switchTo("gunnery"); return; }
   }
   // A Navy job let down is remembered on the day it falls due, handed in or not (missionplay.ts).
   const lb = lateNavyTick(S.game);
   if (lb) { S.game = lb.g; writeGame(lb.g); }
-  const met = resolveEncounters(S.game, now(S.game), S.universe, (g, hour, kind, ship) => startFight(g, hour,
+  const met = resolveEncounters(S.game, now(S.game), S.universe, (g, hour, kind, ship) => startFight(g, S.crew, S.universe!, hour,
     kind === "hostile" ? { foe: "raiders", ...(ship ? { ships: [{ name: ship, weight: 1 }] } : {}) }
-    : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g) }
-    : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g) } : {}),
+    : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g, S.universe!) }
+    : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g, S.universe!) } : {}),
     // How far from the main world she was at the encounter's hour: the highport's DM counts only near it
     // (encounters.ts NEAR_PORT_KM). A trip's state keeps its start's clock, so her progress then is from that (a
     // fast-forward flies on hours past it before the terminal sees it: the review, 10 December 2026).

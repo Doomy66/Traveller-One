@@ -11,8 +11,15 @@ import { AU_KM } from "@planethex/gen/jump";
 import { bestFor, handAt, type CrewMember } from "./crew";
 import { chainDM, chance, handDMs, handOf, nobody, type DM, type Hand } from "./skills";
 import { check, describeCheck, d6, spanD, hoursText, jumpOutcome } from "./rules";
-import { addDays, type Jump } from "./game";
+import { addDays, type Jump, type GameState, clockUp, startJump } from "./game";
 import type { Location } from "./travel";
+import { SHIP } from "./ship";
+import { maintState, jumpDriveWorks, jumpPowerShort } from "./upkeep";
+import { moraleDM } from "./payroll";
+import { skipping, huntCheck } from "./mortgage";
+import { readSettings, paceMs } from "./settings";
+import { lapseOffers } from "./patrons";
+import { hereOf } from "./whereabouts";
 
 /** The bodies of a system a ship can aim a jump at: worlds, gas giants and moons. */
 export function jumpTargets(u: Universe, w: World, date: string): Body[] {
@@ -146,4 +153,72 @@ function scatter(u: Universe, w: World, targetKey: string, date: string): { loc:
     loc: { mode: "space", body: target.key, x, y },
     summary: `emerged in the inner system of ${w.name}, ${r.toFixed(2)} AU from ${target.name}.`,
   };
+}
+
+/** The body a jump is aimed at, named when it isn't the main world ("" when it is). */
+export function aimNameOf(u: Universe, w: World, key: string, date: string): string {
+  if (key === "main") return "";
+  const b = bodyByKey(jumpTargets(u, w, date), key);
+  return b ? `${b.name}${b.kind === "giant" ? " (gas giant)" : b.kind === "moon" ? " (moon)" : ""}` : "";
+}
+
+/** Fuel for a jump of so many parsecs: a tenth of the hull a parsec. */
+export const jumpFuel = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
+
+/**
+ * The conditions on a jump of so many tons of fuel (CRB p157): refined fuel if there's enough of it; if not, the
+ * unrefined goes first, and any of it in the jump (unrefined alone, or a mix) is DM-2; DM-1 a month behind on
+ * maintenance. Whether the jump uses refined fuel alone, for the tanks after.
+ */
+export function jumpConditions(g: GameState, used: number): { dms: { label: string; dm: number }[]; pure: boolean; unrefined: number } {
+  const unrefined = Math.min(g.ship.fuel, g.ship.unrefined ?? 0);
+  const pure = g.ship.fuel - unrefined >= used - 1e-6;
+  const behind = maintState(g).months;
+  return { pure, unrefined, dms: [
+    ...(pure ? [] : [{ label: unrefined >= used ? "unrefined fuel" : "unrefined fuel in the mix", dm: -2 }]),
+    ...(behind ? [{ label: "maintenance behind", dm: -behind }] : []),
+  ] };
+}
+
+/**
+ * Jump now, from here to the next system, aimed at a body there. The rolls are made now; where the
+ * ship comes out is decided, and seen a week later.
+ */
+export function engageJump(g: GameState, crew: readonly CrewMember[], u: Universe, here: World, next: World, aim: string,
+  hurry: { extra?: { label: string; dm: number }[]; shadow?: 0 | 1 | 2 } = {}): GameState {
+  // The tanks as they are this moment (the idle clock has been refining).
+  const gNow = clockUp(g);
+  const used = jumpFuel(parsecs(here, next));
+  const { dms, pure, unrefined } = jumpConditions(gNow, used);
+  // The plot's Effect goes on to the jump as a task chain DM (CRB p157).
+  const j = makeJump(u, here, next, aim, gNow.date, hurry.shadow ?? 0, crew, [...(hurry.extra ?? []), ...dms], moraleDM(gNow), gNow.ship.plot?.effect ?? 0, gNow.hour);
+  // Skipping on debts (Core p153): whether the bank's tracers find the ship where she comes out, rolled now with the rest.
+  let skip = gNow.ship.skip;
+  if (skipping(gNow)) {
+    skip ??= { from: here.at, name: SHIP.name, refit: gNow.ship.refitValue ?? 0 };
+    const at = u.byHex.get(j.arrival.at) ?? next, from = u.byHex.get(skip.found ?? skip.from) ?? here;
+    const h = huntCheck({ ...gNow, ship: { ...gNow.ship, skip } }, from, at, parsecs(from, at), Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2);
+    j.arrival = { ...j.arrival, checks: [...j.arrival.checks, h.text], ...(h.found ? { hunted: true } : {}) };
+  } else skip = undefined;
+  const { plot: _used, skip: _s, ...rest0 } = gNow.ship;
+  const rest = { ...rest0, ...(skip ? { skip } : {}) };
+  // Skip through jump space (Settings, on by default): the week plays in about fifteen seconds, as the HUD's fast-forward
+  // would; the clock still moves on by all of it, and the way in and out are seen as ever.
+  const jump0 = startJump(next.at, j.arrival, j.hours);
+  const st = readSettings(), jump = st.skipJump || st.fastMode ? { ...jump0, realMs: paceMs(15_000) } : jump0;
+  const ship = { ...rest, fuel: gNow.ship.fuel - used, unrefined: pure ? unrefined : Math.max(0, unrefined - used), jump: { ...jump, aim: aimNameOf(u, next, aim, gNow.date) || undefined } };
+  // Offers neither taken nor declined lapse as she jumps (patrons.ts lapseOffers).
+  return lapseOffers({ ...gNow, ship });
+}
+
+/**
+ * Whether the ship could jump out of a fight now: a plot ready, the jump drive working and the fuel for it. Under
+ * way too, in a fight only (the user's, 9 December 2026: most fights find her flying somewhere): the trip stops where
+ * she is as the drive fires (afterFight). Inside a world's jump shadow it may still try, at DM-4, or DM-8 within 10 diameters (Companion p149).
+ */
+export function jumpReady(g: GameState, u: Universe): boolean {
+  const plot = g.ship.plot;
+  if (!plot || !plot.ok || !jumpDriveWorks(g) || jumpPowerShort(g)) return false;
+  const next = u.byHex.get(plot.to);
+  return !!next && g.ship.fuel >= jumpFuel(parsecs(hereOf(u, g), next));
 }

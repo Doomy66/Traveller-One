@@ -1,0 +1,156 @@
+/**
+ * Setting a course (travel.ts has the flying): the rules on whether the ship may go, and the law, traffic control and
+ * the Pilot checks as she sets out. For Piloting's buttons and Sensors' alike.
+ */
+import { holdsShip, busyText, newCourse, setOff, logged, type GameState } from "./game";
+import { atStarport, atBaseStation, baseAccess, bodiesFor } from "./bases";
+import type { CrewMember } from "./crew";
+import { LOCAL_KM, bodyAt, changeCourse, startTrip, positionOf, type Location } from "./travel";
+import { systemOfWorld, type World, type Universe } from "./universe";
+import { portOf, type Body } from "./bodies";
+import { SHIP, hullAirDMs, hullAir } from "./ship";
+import { exiledFrom, departureLaw, navalTrafficControl } from "./trade/contraband";
+import { hereOf, nowSystem } from "./whereabouts";
+import { trafficControl } from "./trade/market";
+import { pilotCheck, WILD_LANDING, LANDING, UNHURRIED, DOCKING } from "./piloting";
+import { wildLanding } from "./landing";
+import { d6 } from "./rules";
+import { parseUwp } from "@planethex/planet";
+
+/** A passenger's complaint holds the ship in port until the captain answers it at Comms (the user's, 14 December 2026). */
+const COMPLAINT_HOLDS = "A passenger's complaint waits at Comms: refund or refuse it before leaving port";
+
+export const complaintHolds = (g: GameState): boolean => !!g.ship.paxComplaint && !g.ship.trip && atStarport(g.ship.loc);
+
+/** Why she can't fly at all: carried aboard a rescue ship, or nobody aboard alive (sos.ts; crew.ts dead). */
+export const cantFly = (g: GameState, crew: readonly CrewMember[]): string | null =>
+  g.ship.sos?.aboard ? `Aboard the ${g.ship.sos.rescuer}, being carried to ${g.ship.sos.port} (due ${g.ship.sos.due})`
+  : crew.length && !crew.some((m) => !m.dead && !m.away) ? "Nobody aboard is alive to fly her: hire a crew at a starport (Admin)" : null;
+
+/**
+ * Why the ship can't set a course to `to` now, or null if she can: the one list of the rules, for Piloting's and
+ * Sensors' buttons (greyed, the reason in the tooltip) and for courseTo itself (the user's pick 5a, 15 December 2026:
+ * setCourse held only some of them, the rest only greyed buttons, and the buttons' two copies had drifted apart).
+ */
+export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Location, here: World, bodies: readonly Body[]): string | null {
+  const trip = g.ship.trip;
+  if (g.ship.jump) return "In Jump Space";
+  if (trip) {
+    // Mid-docking or landing (a short hop to a berth), not keeping station on a ship or closing on her.
+    if (trip.km < LOCAL_KM && !trip.escort && !trip.path) return "Docking or landing: wait until it's done";
+  } else {
+    if (g.ship.court) return "The court must be heard first";
+    if (holdsShip(g)) return `Busy: ${busyText(g)}`;
+  }
+  if (SHIP.thrust === 0) return "The manoeuvre drive is out (Thrust 0): repair it at Engineering first";
+  if (complaintHolds(g)) return COMPLAINT_HOLDS;
+  const fly = cantFly(g, crew);
+  if (fly) return fly;
+  // A base's station (bases.ts): restricted, open to those who served or hold the power's letter of marque.
+  if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, crew); if (!a.ok) return a.why; }
+  const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
+  if (toPort && exiledFrom(g, here)) return `Exiled from ${here.name}: its traffic control turns the ship away`;
+  if (toPort && g.ship.dark) return "Running dark: traffic control won't clear a ship with its transponder off (switch it on at Sensors)";
+  return null;
+}
+
+/**
+ * Set a course from where the ship is to `to`. Under way already, a change of course from where she is now; the law on
+ * leaving port, traffic control, and the Pilot checks for landing, lifting off a tilted ship and docking, as the trip
+ * sets out. `aim`: where it goes (AU), or missing if the port's search ended in court and she stays. A string: why not.
+ */
+export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe, to: Location): { g: GameState; aim?: { x: number; y: number } } | string {
+  const here = hereOf(u, g0), { system, names } = systemOfWorld(u, here, g0.date, g0.hour);
+  const bodies = bodiesFor(system, names, here), loc = g0.ship.loc;
+  // Set out: the trip plays in real time, and settles at the destination when it ends.
+  // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
+  let gNow = g0;
+  const tNow = gNow.ship.trip;
+  // The buttons' own rules (courseBlock), checked again here: a button drawn before a court case or a task began is
+  // still on the screen until it redraws.
+  { const why = courseBlock(gNow, crew, to, here, bodies); if (why) return `${why}.`; }
+  // Leaving port with an informer behind: the port police search the ship first (contraband.ts).
+  if (!tNow && atStarport(loc)) {
+    const searched = departureLaw(gNow, u);
+    if (searched?.ship.court) return { g: searched };
+    if (searched) gNow = searched;
+  }
+  let trip = tNow ? changeCourse(tNow, to, system, bodies) : startTrip(loc, to, system, bodies);
+  // Docking at a base's station: cleared in on the word of whoever gives the ship access (bases.ts).
+  if (atBaseStation(to)) {
+    const a = baseAccess(gNow, here, to.body, crew);
+    if (!a.ok) return `${bodyAt(to, bodies).name}: ${a.why}.`;
+    // A naval base's own traffic control may have the Navy inspect her (contraband.ts navalTrafficControl); the Navy's
+    // law is rolled once she is in (lawArrives), as a starport's is.
+    const name = bodyAt(to, bodies).name, ntc = to.body === "naval" ? navalTrafficControl(gNow, u, name) : null;
+    trip = { ...trip, tcLog: (ntc?.log ?? `${name} cleared us in to dock.`).replace(/ to dock/, ` to dock, on the word of ${a.by}`),
+      ...(ntc?.customs ? { customs: true } : {}), ...(ntc ? { lawDue: name } : {}) };
+  }
+  // Docking or landing at a starport: traffic control answers now, and a hold for a berth lengthens the trip.
+  else if (to.mode === "docked" || (to.mode === "landed" && !to.site && portOf(bodyAt(to, bodies)))) {
+    const tc = trafficControl(gNow, u);
+    if (tc) {
+      const extra = tc.hold * 3_600_000;
+      trip = { ...trip, tcLog: tc.log, hours: trip.hours + tc.hold, realMs: trip.realMs + extra,
+        ...(tc.hold ? { berthHold: tc.hold } : {}), ...(tc.customs ? { customs: true } : {}) };
+    }
+    // The law: rolled once she is in (contraband.ts lawArrives, in deliverHere), checked on the first arrival in a
+    // visit, searched if that goes badly or customs come aboard.
+    trip = { ...trip, lawDue: true };
+  }
+  // A failed check's extra time, in game hours and in real time alike (as the berth hold above): game hours alone ran
+  // the clock fast through the trip, and the HUD took it for a fast-forward.
+  const longer = (t: typeof trip, h: number) => ({ hours: t.hours + h, realMs: t.realMs + h * 3_600_000 });
+  // Landing at a starport is a Pilot check, rolled now: a failure costs an hour and a hull point (piloting.ts).
+  // On unprepared ground (a Wild Refuel) it is Average (8+); at a site marked on the Planet map, as the ground there
+  // makes it (landing.ts: Average, Difficult or Very Difficult, CRB p152), and its Effect goes on the Companion's
+  // Wilderness Landing table (p92). A corsair base's pad, or a safe site the sensors found round the mark, is an
+  // ordinary landing, as at a starport.
+  if (to.mode === "landed") {
+    const m = gNow.ship.mark;
+    const found = !!to.spot && !!m?.site && m.x === to.spot.x && m.y === to.spot.y;
+    const wild = !!to.site && !to.spot?.base && !found;
+    // A partially streamlined hull in thick air: DM-2 (Core p152, ship.ts hullAir).
+    const air = hullAirDMs(atmOf(gNow, u, to.body));
+    const c = wild ? pilotCheck(gNow, crew, to.spot?.target ?? WILD_LANDING, air) : pilotCheck(gNow, crew, LANDING, [UNHURRIED, ...air]);
+    if (wild) {
+      const w = wildLanding(d6() + d6() + c.effect), per100 = Math.max(1, Math.round(SHIP.tons / 100));
+      const damage = w.hullDice ? Array.from({ length: w.hullDice * per100 }, d6).reduce((a, b) => a + b, 0) : 0;
+      trip = { ...trip, check: c.text, wild: w, ...(damage ? { damage } : {}) };
+    } else trip = { ...trip, check: c.text, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
+  }
+  // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
+  if (loc.mode === "landed" && to.mode !== "landed" && gNow.ship.tilt && !tNow) {
+    const c = pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }, ...hullAirDMs(atmOf(gNow, u, loc.body))]);
+    trip = { ...trip, check: c.text, liftoff: true, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
+  }
+  // Docking at the highport: Routine (6+) Pilot (Core p152); a failure, a second approach (house rule).
+  if (to.mode === "docked") {
+    const c = pilotCheck(gNow, crew, DOCKING);
+    // After a tilted lift-off, its roll is kept beside the docking's: the hull point and the hour it cost explained.
+    trip = { ...trip, check: [trip.liftoff ? trip.check : "", c.text].filter(Boolean).join(" "), docking: true, ...(c.ok ? {} : longer(trip, 0.5)) };
+  }
+  const next = tNow ? newCourse(gNow, trip) : setOff(gNow, trip);
+  // Another course gives up on any ship we had targeted: the chase and the target both end.
+  const { chase: _ended, target: dropped, ...ship } = next.ship;
+  return { aim: positionOf(to, system, bodies), g: { ...next, ship: { ...ship, ...(dropped ? { log: logged(next, `Gave up on the ${dropped.name}.`) } : {}) } } };
+}
+
+/**
+/** The Atmosphere code of a body in the system she is in (0 if it has none, or isn't found). */
+function atmOf(g: GameState, u: Universe, key: string | undefined): number {
+  const b = key ? nowSystem(g, u).bodies.find((x) => x.key === key) : undefined;
+  return b?.uwp ? parseUwp(b.uwp)?.atmosphere ?? 0 : 0;
+}
+
+/**
+ * Why the ship can't land on a body anywhere it likes, or null if it can: no ground (a belt, a gas giant), or air
+ * an unstreamlined hull can't land in (as at a starport: canLand; a partially streamlined one can, ship.ts hullAir).
+ */
+export function cannotLandOn(b: Body): string | null {
+  if (!b.seed || !b.uwp || b.kind === "giant" || b.kind === "belt" || b.kind === "highport" || parseInt(b.uwp[1] ?? "0", 16) === 0) return `${b.name} has no ground to land on`;
+  const atm = parseUwp(b.uwp)?.atmosphere ?? 0;
+  const air = hullAir(atm);
+  if (!air.can) return air.why!;
+  return null;
+}
