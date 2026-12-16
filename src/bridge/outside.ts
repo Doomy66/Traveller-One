@@ -498,8 +498,6 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
       if (lk) space.prepareLanded(lk);
     }
     space.setApproach(approach);
-    // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts).
-    skim.frame(g, nearNow);
     // At a belt: the rocks all round, and the port's rock if it has a starport (belt.ts). Only while the ship
     // is there, in orbit, docked or landed: not under way (the field is fixed round the ship, so it neither
     // turned nor moved as the ship manoeuvred), and not out at the jump limit or anywhere else in open space.
@@ -629,6 +627,11 @@ export function driveOutside(scene: B.Scene, u: Universe, parts: OutsideParts, l
     space.setTime(t && fall !== null ? (fallDown ? hoursNow - (1 - catchUp) * fall * fallHours(t) : hoursNow + fall * fallHours(t)) : hoursNow);
     // Landed: the sun where the world's own day puts it over the ground.
     if (isLanded && landedLook) space.setLandedSun(sunOver(landedLook, hoursNow));
+    // Skimming a gas giant: the dive, the clouds and the climb out (skim.ts). Last, after the world is placed for the
+    // frame: before setTime, which puts the world back where it sits in orbit each frame, the giant never swung under
+    // the bow but swelled where it was until the eye was inside it, and the dive stood still in a pale murk with a
+    // black disc rimmed in orange (the user's, 16 December 2026: "stalled then had wierd star like artifact").
+    skim.frame(g, nearNow);
     return { v, fall };
   };
 

@@ -22,6 +22,15 @@ import { portGround, type PortGround } from "./portground";
 import { skyOf, type WorldSky } from "./daylight";
 import { giantPhases, giantPlate, giantRing } from "./giantplate";
 
+/**
+ * A giant's colours down the column skim.ts samples them from (37% of the way round, top to bottom, RGBA), kept from
+ * when its face was painted. Read back off the texture's canvas instead, the GPU-drawn canvas froze the page for
+ * about 2.5 s on the user's T600 as the skim began (the user's, 16 December 2026: the animation stalled).
+ */
+export const giantColumn = new WeakMap<B.BaseTexture, Uint8ClampedArray>();
+/** Where round the face the column is. */
+export const GIANT_COLUMN_U = 0.37;
+
 export interface WorldLook {
   /** The surface's colours, bare of cloud. Disposing it disposes the look's other maps with it. */
   surface: B.DynamicTexture;
@@ -347,6 +356,9 @@ async function giantLook(scene: B.Scene, system: StarSystem, g: Body): Promise<W
   if (import.meta.env.DEV) console.log(`[bridge] ${g.name}'s face painted in ${(performance.now() - t0).toFixed(0)} ms`);
   ctx.putImageData(new ImageData(face, w, h), 0, 0);
   tex.update();
+  const x = Math.floor(w * GIANT_COLUMN_U), column = new Uint8ClampedArray(h * 4);
+  for (let y = 0; y < h; y++) column.set(face.subarray((y * w + x) * 4, (y * w + x) * 4 + 4), y * 4);
+  giantColumn.set(tex, column);
   const ringed = giantRing(g.name);
   let strip: B.DynamicTexture | null = null;
   if (ringed) {

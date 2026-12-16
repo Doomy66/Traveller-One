@@ -46,7 +46,7 @@ import { btnOf, routeTrafficDM, routeLabel } from "./fartrader";
 import { fuelPlanFor, plotFuelledCourse } from "../route";
 import { trafficOf } from "../traffic";
 import { arrivalsAt } from "../lanes";
-import { advisoryDM, authorityOf, lawNow, portSecurityOf, raisedAdvisory, withLaw } from "../law";
+import { advisoryDM, authorityOf, possessive, lawNow, portSecurityOf, raisedAdvisory, withLaw } from "../law";
 import { atCorsairBase } from "../corsair";
 import { goodsFactor, portPriceDM, nexusBulkDM, portEffects, freeportFindDM, newMarketTo, nexusLotTimes } from "../ports";
 
@@ -704,7 +704,7 @@ function stolenSale(g: GameState, w: World, what: string): GameState {
   const auth = authorityOf(w), law = lawNow(g, auth), advisory = raisedAdvisory(law, g.date, d.roll(1)), dm = advisory.dm;
   const listed = withLaw(g, auth, { ...law, advisory });
   return { ...listed, ship: { ...listed.ship,
-    log: logged(g, `The buyer asked where the ${what} came from, with no papers for it: a ship of our description is on ${auth.name}'s watch lists (Advisory DM+${dm}, until ${advisory.until}).`) } };
+    log: logged(g, `The buyer asked where the ${what} came from, with no papers for it: a ship of our description is on ${possessive(auth.name)} watch lists (Advisory DM+${dm}, until ${advisory.until}).`) } };
 }
 
 /** Hire (or let go) the local broker at this world for the period. */

@@ -37,7 +37,7 @@ import { LOG_CAP } from "./logarchive";
 import { atStarport, dockedBase } from "./bases";
 import { addDays, addTask, cancelTasks, now, tasksLeft, withHud, type GameState } from "./game";
 import { dayOf, type Universe, type World } from "./universe";
-import { POWERS, authorityOf, warningOf, type Authority } from "./law";
+import { POWERS, authorityOf, possessive, warningOf, type Authority } from "./law";
 import { starportOf } from "./starport";
 import { skillOf, type CrewMember } from "./crew";
 import { bestHand, outCold } from "./skills";
@@ -106,7 +106,7 @@ export interface PrizeOffer { name: string; type: string; tons: number; value: n
 
 const powerName = (id: string) => POWERS.find(([p]) => p === id)?.[1] ?? id;
 /** "the Imperium's", "the Sword Worlds'". */
-export const powers = (id: string) => { const n = powerName(id); return n.endsWith("s") ? `${n}'` : `${n}'s`; };
+export const powers = (id: string) => possessive(powerName(id));
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Numbers from 0 to 1 for one purpose: the same parts give the same run. */
@@ -145,11 +145,11 @@ export function marqueHere(g: GameState, w: World, u?: Universe): { issuer: stri
   const auth = authorityOf(w, u), against = ENEMIES[auth.id];
   if (!against) return null;
   const cls = starportOf(w.uwp, w.seed).cls;
-  const tried = g.ship.marqueTried?.[auth.id], barred = g.ship.navyBar?.[auth.id];
+  const tried = g.ship.marqueTried?.[auth.id], barred = g.ship.navyBar?.[w.at];
   // The Navy grants them, at a naval base by a class A or B starport (the user's picks, 15 December 2026).
   const why = dockedBase(g) !== "naval" ? "Letters are granted by the Navy: ask at one of its naval bases"
     : cls !== "A" && cls !== "B" ? "Letters are granted at naval bases by class A and B starports"
-    : barred && dayOf(g.date) < dayOf(barred) ? `${cap(auth.name)}'s naval bases are closed to us until ${barred}: no letter while they are`
+    : barred && dayOf(g.date) < dayOf(barred) ? `This naval base is closed to us until ${barred}: no letter while it is`
     : marqueNow(g) ? `We hold a letter already, from ${marqueNow(g)!.name}`
     : g.ship.marqueAsked ? `We have asked ${g.ship.marqueAsked.name} for one already: the answer comes by ${g.ship.marqueAsked.due}`
     : warningOf(g, w) ? `${cap(auth.name)} has a Warning out on us: no letter while it stands`
@@ -264,10 +264,10 @@ export function coverText(g: GameState, u: Universe, here: World, c: { fleet?: {
   const m = marqueNow(g);
   if (!m) return null;
   const space = authorityOf(here, u), owner = ownerOf(c, here, u);
-  if (coverOf(g, u, here, c)) return { covered: true, text: `${cap(powers(m.issuer))} letter covers her: she is ${owner.name}'s, in their space.` };
+  if (coverOf(g, u, here, c)) return { covered: true, text: `${cap(powers(m.issuer))} letter covers her: she is ${possessive(owner.name)}, in their space.` };
   const why = g.ship.dark ? "not while we run dark: a raider declares herself"
-    : !m.against.includes(owner.id) ? `she is ${owner.name}'s, and the letter is against ${m.against.map(powerName).join(" and ")}`
-    : `she is ${owner.name}'s, but this is ${space.name}'s space, not theirs`;
+    : !m.against.includes(owner.id) ? `she is ${possessive(owner.name)}, and the letter is against ${m.against.map(powerName).join(" and ")}`
+    : `she is ${possessive(owner.name)}, but this is ${possessive(space.name)} space, not theirs`;
   return { covered: false, text: `Not covered: ${why}. Attacking a lawful ship the letter doesn't cover voids it.` };
 }
 

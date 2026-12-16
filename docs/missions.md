@@ -72,7 +72,8 @@ counter-espionage.
   - the Piracy Response Indicator: nothing; it falls by 1 every 2D weeks
   - the ship's name as a pirate: nothing; it drifts back a point every 90 days
   - cases, arrangements and exiles at ports
-  - a navy bar for a Naval Intelligence job let down (84 days)
+  - a navy bar for a Naval Intelligence job let down (84 days): only the naval base it came from, and every
+    contact of ours at that base dropped (the user's, 16 December 2026)
 - **Offered up front**, in addition to the pay (the user's).
 - **Only for the mission** (the user's): the pardon covers crimes committed as part of the mission, nothing else.
   No sprees on the side because the job gives cover. A crime is part of the mission (**house rule**, agreed

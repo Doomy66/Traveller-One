@@ -31,7 +31,7 @@ import { asDisabled, boardAndLoot } from "./combat/game";
 import { kindStats } from "./combat/targets";
 import { AU_KM } from "@planethex/gen/jump";
 import { herGone, herWreck, cargoInHer, goalsEarned, goalsPay, successOf, hourNow, targetAt, cargoWorth, type HerFault, type Rescue, type Goal } from "./missions";
-import { befriend, dropRegular, lotMission, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, NAVY_BAR_DAYS, surveyName, type Patron } from "./patrons";
+import { befriend, dropRegular, lotMission, navyLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, NAVY_BAR_DAYS, surveyName, type Patron } from "./patrons";
 import type { CrewMember } from "./crew";
 import type { CombatState } from "./combat/engine";
 
@@ -911,8 +911,10 @@ export function reportMission(g: GameState, id: string, worldOf?: (at: string) =
   // Complete failure, for the Navy: its naval bases barred for 84 days, from when the ship has left (the user's).
   // Laid already if it fell due with nothing done (lateNavyTick).
   if (how === "none" && !late && (p.station === "naval" || p.roll === 53) && m.official && !p.lateBarred) {
-    next = { ...next, ship: { ...next.ship, barPending: [...(next.ship.barPending ?? []), { auth: m.official, at: g.at }] } };
-    lines.push(`The Navy won't forget it: the naval bases of ${authOf(m.official, p.where).name} will be closed to us for ${BAR_DAYS} days once we leave.`);
+    const d = navyLetDown(next, p);
+    next = { ...d.g, ship: { ...d.g.ship, barPending: [...(d.g.ship.barPending ?? []), { auth: m.official, at: g.at, base: p.at }] } };
+    lines.push(`The Navy won't forget it: the naval base at ${p.where} will be closed to us for ${BAR_DAYS} days once we leave.`);
+    if (d.line) lines.push(d.line);
   }
   return { g: withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, ...lines) } }, lines.map((l) => `Mission: ${l}`)), lines, back };
 }
@@ -941,9 +943,10 @@ export function lateNavyTick(g: GameState): { g: GameState; lines: string[] } | 
     closed.set(p.id, "failed");
     if (p.lateBarred) { lines.push(`${p.who}'s job (${m.text}) is over: it fell due on ${p.due}.`); continue; }
     const until = addDays(g.date, m.goals ? BAR_DAYS : NAVY_BAR_DAYS);
-    navyBar = { ...(navyBar ?? {}), [auth]: until };
-    lines.push(`${p.who}'s job (${m.text}) fell due on ${p.due}${m.goals ? " with nothing done" : ""}, and is over: the Navy won't forget it. The naval bases of ${authOf(auth, p.where).name} are closed to us until ${until}.`);
-    if (regularOf(regulars, p)) { regulars = dropRegular(regulars, p); lines.push(`${p.who} won't be calling on us again.`); }
+    const d = navyLetDown({ ...g, ship: { ...g.ship, navyBar, regulars } }, p, until);
+    navyBar = d.g.ship.navyBar; regulars = d.g.ship.regulars;
+    lines.push(`${p.who}'s job (${m.text}) fell due on ${p.due}${m.goals ? " with nothing done" : ""}, and is over: the Navy won't forget it. The naval base at ${p.where} is closed to us until ${until}.`);
+    if (d.line) lines.push(d.line);
   }
   if (!closed.size) return null;
   const patrons = (g.ship.patrons ?? []).map((p) => (closed.has(p.id) ? { ...p, done: closed.get(p.id)!, lateBarred: true as const, until: addDays(g.date, 28) } : p));
@@ -959,7 +962,7 @@ export function missionsTick(g: GameState): GameState | null {
   const going = pend.filter((b) => b.at !== g.at || !!g.ship.jump);
   if (!going.length) return null;
   const navyBar = { ...(g.ship.navyBar ?? {}) };
-  for (const b of going) navyBar[b.auth] = addDays(g.date, BAR_DAYS);
+  for (const b of going) if (b.base) navyBar[b.base] = addDays(g.date, BAR_DAYS);
   return { ...g, ship: { ...g.ship, navyBar, barPending: pend.filter((b) => !going.includes(b)) } };
 }
 

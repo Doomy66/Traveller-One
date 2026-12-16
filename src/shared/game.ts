@@ -457,9 +457,11 @@ export interface ShipState {
   rumours?: import("./patrons").Rumour[];
   patrons?: import("./patrons").Patron[];
   /** Naval Intelligence let down (patrons.ts): each power's naval bases closed to the ship until then (authority id: date). */
+  /** Naval bases closed to us after a Navy job let down, by the base's world (hex): until when. */
   navyBar?: Record<string, string>;
   /** A mission failed outright and reported (missionplay.ts): the navy bar, to start once the ship has left that system. */
-  barPending?: { auth: string; at: string }[];
+  /** A bar to come once the ship has left `at`: the naval base at `base` (hex; old saves: the power `auth`'s). */
+  barPending?: { auth: string; at: string; base?: string }[];
   /** Patrons whose missions were completed (missionplay.ts): called on directly at their world or base. */
   regulars?: import("./missionplay").Regular[];
   /** The Naval Intelligence officers paid before their jobs made regulars brought back as regulars (readGame), once. */
@@ -821,6 +823,17 @@ export function readGame(): GameState | null {
         const faults = r.faults.map((f) => { if (f.kind !== "hull" || !f.destroyed) return f; const { destroyed: _d, ...rest } = f; return { ...rest, severity: 4 }; });
         return { ...p, mission: { ...p.mission, rescue: { ...r, faults } } };
       });
+    }
+    // A Navy job let down barred every naval base of its power; now only the one it came from (the user's, 16 December
+    // 2026). An old bar, by the power, goes to the base of the last job of theirs that failed.
+    if (ship.navyBar && Object.keys(ship.navyBar).some((k) => !/^\d{4}$/.test(k))) {
+      const bar: Record<string, string> = {};
+      for (const [k, until] of Object.entries(ship.navyBar)) {
+        if (/^\d{4}$/.test(k)) { bar[k] = until; continue; }
+        const p = [...(ship.patrons ?? [])].reverse().find((x) => (x.navy === k || x.mission.official === k) && (x.done === "failed" || x.done === "late" || x.done === "lost"));
+        if (p) bar[p.at] = until;
+      }
+      ship.navyBar = bar;
     }
     // Saves from before locations had only "orbit" or "jumpPoint".
     if (!held.loc) ship.loc = held.place === "jumpPoint" ? { mode: "clear", body: "main" } : { mode: "orbit", body: "main" };

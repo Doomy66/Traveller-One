@@ -86,7 +86,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         DM+2 at a scout base, and at a naval base with ex-Navy aboard. Scout patrons offer survey contracts. Naval
         Intelligence pays half as much again for a sealed dispatch, a quiet cargo (contraband if found, and they will
         deny it), a detailed scan of a world, or finding a suspected corsair base. One not done by its due date is over
-        that day, and that power's naval bases close to the ship for 84 days. The Navy may search a ship that docks, and arrests one its power has a
+        that day: the naval base it came from closes to the ship for 84 days, and none of your contacts there offers work again. The Navy may search a ship that docks, and arrests one its power has a
         Warning out on. A naval base also tightens security at its system's starport.</li>
         <li><b>Other ships</b> show on the map. Click one to chase it. A ship that hails you is answered here; a
         fight is played at Sensors.</li>
@@ -318,9 +318,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         <li><b>Officials</b> (a police officer, a naval officer, an Imperial agent, Naval Intelligence) can offer a
         pardon for any success: it wipes the Warning, the Advisory and an extradition request, if every offence on
         record with that power is the mission's (Admin, Law). While their contract runs you have safe conduct where you
-        met them, and their naval bases stay open to you. Fail a naval patron outright and their naval bases close to
-        you for 84 days once you leave; a naval mission with nothing done by its due date is over then, and they close
-        that day.</li>
+        met them, and their naval bases stay open to you. Fail a naval patron outright and their naval base closes to
+        you for 84 days once you leave, and none of your contacts there offers work again; a naval mission with nothing
+        done by its due date is over then, and the base closes that day.</li>
         <li><b>Regulars:</b> a patron whose job was done on time becomes a regular: a mission that succeeded, or a
         dispatch, quiet cargo, reconnaissance, freight, passengers or data delivered in time. At their world, call on
         them from Contacts (no check, 1D hours, once a month) for more of their kind of work or some news. Each

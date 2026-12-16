@@ -64,7 +64,7 @@ import { spanD, hoursText } from "../rules";
 import { readCrew, handFor, type CrewMember } from "../crew";
 import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
-import { stored as storedLaw, isOffence, warningFrom, advisoryDM, authorityOf, extraditionAt, honoursLetters, lawNow, piracySeverity, portLawOf, portSecurityOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority } from "../law";
+import { possessive, stored as storedLaw, isOffence, warningFrom, advisoryDM, authorityOf, extraditionAt, honoursLetters, lawNow, piracySeverity, portLawOf, portSecurityOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority } from "../law";
 export { violenceOf } from "../law";
 import { atCorsairBase } from "../corsair";
 import { safeConductAt } from "../missions";
@@ -813,11 +813,11 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
     const left = (had ?? []).filter((o) => (what === "warning") !== !!o.named);
     const kept = left.length ? { ...bare, offences: left } : bare;
     next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost, books: booked(g.ship, "law", -entry.cost) } }, auth, kept);
-    line = `${end} For Cr${entry.cost.toLocaleString()}, an official at ${w.name} saw to it that ${entry.label} went missing from ${auth.name}'s watch lists (${b.name}'s ${b.skill}, ${total}).`;
+    line = `${end} For Cr${entry.cost.toLocaleString()}, an official at ${w.name} saw to it that ${entry.label} went missing from ${possessive(auth.name)} watch lists (${b.name}'s ${b.skill}, ${total}).`;
   } else if (effect <= -6) {
     const months = d.roll(1);
     next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost, books: booked(g.ship, "law", -entry.cost) } }, w, months);
-    line = `${end} The official at ${w.name} took Cr${entry.cost.toLocaleString()} and reported us: a ship of our description is on ${auth.name}'s watch lists for trying to bribe an officer (${b.name}'s ${b.skill}, ${total}).`;
+    line = `${end} The official at ${w.name} took Cr${entry.cost.toLocaleString()} and reported us: a ship of our description is on ${possessive(auth.name)} watch lists for trying to bribe an officer (${b.name}'s ${b.skill}, ${total}).`;
   } else {
     next = g;
     line = `${end} The official at ${w.name} wouldn't touch the watch lists, and kept clear of us (${b.name}'s ${b.skill}, ${total}, needed 8).`;
@@ -856,7 +856,7 @@ export function doctorAtBase(g: GameState, w: World): GameState {
   void _w; void _a; void _x; void _h; void _o;
   const next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost, books: booked(g.ship, "law", -d.cost) } }, d.auth, kept);
   const list = d.clears.length < 2 ? d.clears.join("") : `${d.clears.slice(0, -1).join(", ")} and ${d.clears.at(-1)}`;
-  const line = `${end} For Cr${d.cost.toLocaleString()}, the corsair base's forger saw to it that ${list} went missing from ${d.auth.name.endsWith("s") ? `${d.auth.name}'` : `${d.auth.name}'s`} records.`;
+  const line = `${end} For Cr${d.cost.toLocaleString()}, the corsair base's forger saw to it that ${list} went missing from ${possessive(d.auth.name)} records.`;
   return addTask(next, { label: DOCTORING, hours: days * 24, log: line });
 }
 
@@ -889,7 +889,7 @@ export function arrangePolice(g: GameState, w: World, crew: readonly CrewMember[
     line = `${logDate(g)} For Cr${cost.toLocaleString()}, ${w.name}'s port police will wave us through until ${until}: no checks, no searches, whatever the lists say (${b.name}'s ${b.skill}, ${total}).`;
   } else if (effect <= -6) {
     next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost) } }, w, d.roll(1));
-    line = `${logDate(g)} The police officer at ${w.name} took Cr${cost.toLocaleString()} and reported us: a ship of our description is on ${auth.name}'s watch lists for trying to bribe the police (${b.name}'s ${b.skill}, ${total}).`;
+    line = `${logDate(g)} The police officer at ${w.name} took Cr${cost.toLocaleString()} and reported us: a ship of our description is on ${possessive(auth.name)} watch lists for trying to bribe the police (${b.name}'s ${b.skill}, ${total}).`;
   } else {
     next = g;
     line = `${logDate(g)} ${w.name}'s port police wouldn't be bought (${b.name}'s ${b.skill}, ${total}, needed 8).`;

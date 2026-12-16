@@ -618,7 +618,7 @@ export function portSecurityOf(w: World): { roll: number; name: string; force: b
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** "the Imperium's", "the Sword Worlds'". */
-const possessive = (s: string) => (s.endsWith("s") ? `${s}'` : `${s}'s`);
+export const possessive = (s: string) => (s.endsWith("s") ? `${s}'` : `${s}'s`);
 
 /** Hunters searching near a world (within 3 parsecs of where they were sent), sent by its own authority: their tons, or 0. */
 export function huntersNear(g: GameState, w: World, parsecsTo: (hex: string) => number): number {

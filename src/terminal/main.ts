@@ -45,7 +45,7 @@ import { foeOf, type FoeId } from "../shared/combat/foes";
 import { startPirates, startAttack, startTraining, combatAct, combatActions, hushCrew, hushHand, closeCombat, resumeCombat, type PirateStart, type Training } from "../shared/combat/game";
 import { roleOf } from "../shared/combat/targets";
 import { fightCircumstance, firedOn, lootPrize, outgunning, victimOf } from "../shared/combat/game";
-import { reportAttack, piracySeverity, violenceOf, circumstanceOf, lawNow, lawIds, type Authority, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf, wantedLookup } from "../shared/law";
+import { possessive, reportAttack, piracySeverity, violenceOf, circumstanceOf, lawNow, lawIds, type Authority, beatenFalls, watchText, watchElsewhere, lawShips, LAW_TIERS, authorityOf, migrateLaw, nameDM, nameText, portLawOf, portSecurityOf, wantedLookup } from "../shared/law";
 import { playerShip, marinesOnDuty, BAND_NAME, type Band } from "../shared/combat/ships";
 import { siteHere, planMining, miningTask, mineBlock, beltScanRoll, beltScanOf, scanHolds, newSites, chainDM, chainText, prospectsWord, replaceDrones, CLOSE_TARGET,
   prospectRoll, newFieldArc, fieldFromArc, fieldOf, fieldLoc, fieldPlace, beltNameOf, PACES, type Site, type BeltScan, type Pace } from "../shared/prospect";
@@ -2878,7 +2878,7 @@ function marqueAsk(g: GameState, u: Universe, here: World): string {
   if (!h) return `<h3>Letters of marque</h3><p class="note">${esc(authorityOf(here, u).name)} grants no letters of marque.</p>`;
   const standing = standingDM(h.missions), dm = hand.dm + standing;
   return `<h3>Letters of marque</h3>
-    <p><button type="button" class="act" id="mq-apply" ${h.why ? `disabled title="${esc(h.why)}"` : ""}>Ask ${esc(h.name)}'s Navy for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
+    <p><button type="button" class="act" id="mq-apply" ${h.why ? `disabled title="${esc(h.why)}"` : ""}>Ask ${esc(possessive(h.name))} Navy for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
       <span class="m">Cr${MARQUE_FEE.toLocaleString()} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it. ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${hand.dm >= 0 ? "+" : "−"}${Math.abs(hand.dm)}; standing with the Navy ${standing >= 0 ? "+" : "−"}${Math.abs(standing)} (${h.missions} naval mission${h.missions === 1 ? "" : "s"} done for it, +1 each up to five): ${Math.round(chance2D(dm, 8) * 100)}% to be granted</span></p>
     ${h.why ? `<p class="note">${esc(h.why)}.</p>` : ""}`;
 }
@@ -3239,7 +3239,7 @@ function comms(): () => void {
         <p class="m">The contact knows who can be bought. Doing the talking, our best at Persuade (INT or SOC)${better ? ", or the fixer, who would do better" : ""}:</p>
         ${better ? `<div class="bribe-via">${pickWho("crew", ours)}${pickWho("fixer", better)}</div>` : `<p><b>${esc(ours.text)}</b></p>`}
         <p class="m">Law Level ${here.profile.law}: DM${bribeLawDM(here) < 0 ? `−${-bribeLawDM(here)}` : "+0"}. Average (8+). Refused, nothing is paid; refused badly (Effect −6 or worse), the official keeps the money and reports us.</p>
-        ${entries.length ? entries.map((e) => `<p>${btn(`data-doctor="${e.what}"`, `Have ${esc(e.label)} doctored off ${esc(auth.name)}'s lists`, e.cost, busy ? "Already dealing with an official" : null)}
+        ${entries.length ? entries.map((e) => `<p>${btn(`data-doctor="${e.what}"`, `Have ${esc(e.label)} doctored off ${esc(possessive(auth.name))} lists`, e.cost, busy ? "Already dealing with an official" : null)}
           <span class="m">1D days; ${odds(e.dm)} chance. Gone from every port of ${esc(auth.name)}; its hunters and PRI stay as they are.</span></p>`).join("")
           : `<p class="m">${esc(auth.name.replace(/^the /, "The "))} has nothing on us to doctor.</p>`}
         <p>${until ? `<span class="gain">The port police here wave us through until ${until}.</span>`
@@ -3738,20 +3738,23 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
 
   // On Contacts, the right panel is the mission or offer picked, in full; with none picked, the black market contact here.
   const missionSide = (p: Patron) => mv.side(p);
+  // Asking for a letter of marque at a naval base: at the top of the side panel on every Comms tab, Contacts too (the
+  // user's, 16 December 2026: on Contacts, where the naval base's work is, it was nowhere to be seen).
+  const marqueSide = station === "naval" ? marqueAsk(g, u, here) : "";
   const contactsSide = () => {
     const pick = missionPick ? patronsAll.find((x) => x.id === missionPick) : undefined;
-    if (pick) return `${atStation("comms")}<p><button type="button" class="small" data-mpick="">Back to the contact here</button></p>${missionSide(pick)}`;
+    if (pick) return `${atStation("comms")}${marqueSide}<p><button type="button" class="small" data-mpick="">Back to the contact here</button></p>${missionSide(pick)}`;
     const c = contactAt(g, here);
     const met = atBase ? `<p class="contact"><b>The corsair base</b><span class="m">Deals openly in what is illegal everywhere.</span></p>`
       : c?.found ? `<p class="contact"><b>${c.via === "fixer" ? `A fixer (Streetwise ${c.skill ?? 0})` : "A supplier"}</b><span class="m">Black market goods at ${esc(here.name)}${c.via === "fixer" ? `, for ${FIXER.cut * 100}% of every deal` : `, found by ${esc(c.who)}`}. Knows which officials can be bought. Here until ${c.until ?? "the ship leaves port"}.</span></p>`
       : "";
-    return `${atStation("comms")}
+    return `${atStation("comms")}${marqueSide}
       <h3>Here</h3>${met || `<p class="note">${trading ? "No black market contact made here yet." : station ? `None at a ${esc(stationName.toLowerCase())}.` : "None: only in port."}</p>`}
       <p class="note">Pick a mission or an offer for it in full: its briefing, goals and pay, and its places.</p>`;
   };
   const side = commsPanel === "black" ? sidePanel("Contacts", contactsSide()) : sidePanel("Comms", `
     ${atStation("comms")}
-    ${station === "naval" ? marqueAsk(g, u, here) : ""}
+    ${marqueSide}
     <h3>Dealing</h3>
     <p>${esc(dealer.name)} deals for the ship (${dealer.dm >= 0 ? "+" : ""}${dealer.dm} on the price roll${dealer.cut ? `, takes ${dealer.cut * 100}%` : ""}).</p>
     ${canTrade(here) ? `<p>Trade lanes: ${esc(laneHere.label)} <span class="m">${laneNote(laneHere)}</span></p>` : ""}
@@ -4658,9 +4661,9 @@ function lawSection(g: GameState, u: Universe, here: World): string {
   if (atCorsairBase(g)) {
     const d = baseDoctoring(g, here), busy = (g.ship.busy?.tasks ?? []).some((x) => x.label === DOCTORING);
     const why = !d ? null : busy ? "Already dealing with an official" : d.cost > g.ship.credits ? `The account has Cr${g.ship.credits.toLocaleString()}` : null;
-    forger = `<h3>The base's forger</h3>${d ? `<p>For Cr${d.cost.toLocaleString()}, ${esc(d.clears.join("; "))} can go missing from ${esc(d.auth.name.endsWith("s") ? `${d.auth.name}'` : `${d.auth.name}'s`)} records.</p>
+    forger = `<h3>The base's forger</h3>${d ? `<p>For Cr${d.cost.toLocaleString()}, ${esc(d.clears.join("; "))} can go missing from ${esc(possessive(d.auth.name))} records.</p>
       <p><button type="button" class="act" id="law-basedoctor" ${why ? `disabled title="${esc(why)}"` : ""}>Have our record with ${esc(d.auth.name)} doctored · Cr${d.cost.toLocaleString()}</button>
-      <span class="m">certain, 1D days; only ${esc(d.auth.name.endsWith("s") ? `${d.auth.name}'` : `${d.auth.name}'s`)}, whose space this is; the PRI stays</span></p>`
+      <span class="m">certain, 1D days; only ${esc(possessive(d.auth.name))}, whose space this is; the PRI stays</span></p>`
       : `<p class="note">${esc(authorityOf(here, u).name.replace(/^the /, "The "))}, whose space this is, has nothing on us to doctor.</p>`}`;
   }
   // Prizes waiting to be handed in come first: at the foot of the column the button was missed (the user's, 15 December 2026).

@@ -1,6 +1,19 @@
 import * as B from "@babylonjs/core";
 import { SKY_REACH, type Space } from "./space";
 import { tasksLeft, type GameState } from "../shared/game";
+import { giantColumn, GIANT_COLUMN_U } from "./world";
+
+/**
+ * The giant's colour `frac` of the way down its face: from the column kept when it was painted (world.ts giantColumn),
+ * else read off the texture's canvas (slow on a GPU-drawn one: the stall the column is there to spare).
+ */
+function colourDown(surface: B.DynamicTexture, frac: number): B.Color3 {
+  const col = giantColumn.get(surface), { width, height } = surface.getSize();
+  const y = Math.min(height - 1, Math.floor(height * frac));
+  const d = col ? col.subarray(y * 4, y * 4 + 4)
+    : (surface.getContext() as unknown as CanvasRenderingContext2D).getImageData(Math.floor(width * GIANT_COLUMN_U), y, 1, 1).data;
+  return new B.Color3(d[0]! / 255, d[1]! / 255, d[2]! / 255);
+}
 
 /**
  * Skimming a gas giant, outside the windows, while the ship's "Skimming fuel"
@@ -87,14 +100,7 @@ function puffTexture(scene: B.Scene): B.DynamicTexture {
 
 /** The giant's band colours, sampled down the middle of its surface texture. */
 function bandColours(surface: B.DynamicTexture): B.Color3[] {
-  const c = surface.getContext() as unknown as CanvasRenderingContext2D;
-  const { width, height } = surface.getSize();
-  const out: B.Color3[] = [];
-  for (let i = 1; i <= 8; i++) {
-    const d = c.getImageData(Math.floor(width * 0.37), Math.floor((height * i) / 9), 1, 1).data;
-    out.push(new B.Color3(d[0]! / 255, d[1]! / 255, d[2]! / 255));
-  }
-  return out;
+  return Array.from({ length: 8 }, (_, i) => colourDown(surface, (i + 1) / 9));
 }
 
 /** A colour made a little more vivid, so it survives the bridge's tone mapping looking like itself. */
@@ -110,17 +116,12 @@ function vivid(c: B.Color3, k = 1.3): B.Color3 {
  * wavy edges, eddies and streaks so it reads as cloud racing past.
  */
 function paintDeck(scene: B.Scene, surface: B.DynamicTexture): B.DynamicTexture {
-  const src = surface.getContext() as unknown as CanvasRenderingContext2D;
-  const { width, height } = surface.getSize();
   const W = 512, H = 512;
   const t = new B.DynamicTexture("skimDeckTex", { width: W, height: H }, scene, true);
   const c = t.getContext() as unknown as CanvasRenderingContext2D;
   // The giant's colours down its middle, latitude by latitude.
   const samples = 12;
-  const cols = Array.from({ length: samples }, (_, i) => {
-    const d = src.getImageData(Math.floor(width * 0.37), Math.floor((height * (i + 0.5)) / samples), 1, 1).data;
-    return vivid(new B.Color3(d[0]! / 255, d[1]! / 255, d[2]! / 255));
-  });
+  const cols = Array.from({ length: samples }, (_, i) => vivid(colourDown(surface, (i + 0.5) / samples)));
   const css = (k: B.Color3, a = 1) => `rgba(${Math.round(k.r * 255)},${Math.round(k.g * 255)},${Math.round(k.b * 255)},${a})`;
   const r = mulberry(17);
   // Bands whose edges meander along the path (the texture's x, which runs with the ship): big slow
@@ -293,7 +294,10 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
   veil.setEnabled(false);
   // The deck too: fading in during the dive it is see-through, and left last it was drawn over the veil, then dropped
   // under it at once when it came solid.
-  deck.alphaIndex = 0; haze.alphaIndex = 0; ceiling.alphaIndex = 0; veil.alphaIndex = 1;
+  // After the giant's air and rings too (space.ts: 2 and 1): drawn before it, the air's glare at the limb shone through
+  // the murk at full strength as the ship dived and climbed (the user's, 16 December 2026: "star like artifact on entry
+  // and exit").
+  deck.alphaIndex = 0; haze.alphaIndex = 0; ceiling.alphaIndex = 0; veil.alphaIndex = 3;
   // Babylon draws particles before anything see-through, so the haze, the overcast and the veil were painted over
   // the streamers and hid them (the Deep showed none at all). They go in a later group, drawn after all of those,
   // the depth buffer kept so the bridge still stands in front of them.
@@ -437,6 +441,10 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
     skyHidden(false);
     puffs.stop();
     wisps.stop();
+    // Those still in flight cleared: left, they froze with the emitter and came back at once at the next skim's start,
+    // hanging in open space before the clouds were up.
+    puffs.reset();
+    wisps.reset();
     camera.position.subtractInPlace(shake);
     shake = new B.Vector3();
     active = false;

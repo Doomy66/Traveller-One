@@ -486,10 +486,21 @@ export function corsairPatronAt(u: Universe, g: GameState, here: World, seed: st
   return null;
 }
 
-/** Naval Intelligence's job let down: that power's naval bases closed to the ship for NAVY_BAR_DAYS. */
-function barred(g: GameState, p: Patron): Record<string, string> | undefined {
-  if (!p.navy) return g.ship.navyBar;
-  return { ...(g.ship.navyBar ?? {}), [p.navy]: addDays(g.date, NAVY_BAR_DAYS) };
+/**
+ * A Navy job let down (the user's, 16 December 2026): only the naval base it came from remembers, not every base of
+ * the power, and none of our contacts there offers work again, the patron's own included. `until`: the base closed to
+ * the ship till then; without it, the contacts go now and the bar comes later (missionplay.ts barPending).
+ */
+export function navyLetDown(g: GameState, p: Patron, until?: string): { g: GameState; line: string } {
+  const regulars = (g.ship.regulars ?? []).filter((x) => !(x.at === p.at && (x.station === "naval" || x.who === p.who)));
+  const gone = (g.ship.regulars ?? []).length - regulars.length;
+  const ship = { ...g.ship, regulars, ...(until ? { navyBar: { ...(g.ship.navyBar ?? {}), [p.at]: until } } : {}) };
+  return { g: { ...g, ship }, line: gone ? `None of our contacts at the naval base at ${p.where} will offer us work again.` : "" };
+}
+
+/** Naval Intelligence's job let down: its base closed to the ship for NAVY_BAR_DAYS, its contacts gone (navyLetDown). */
+function barred(g: GameState, p: Patron): { g: GameState; line: string } {
+  return p.navy ? navyLetDown(g, p, addDays(g.date, NAVY_BAR_DAYS)) : { g, line: "" };
 }
 
 /**
@@ -562,10 +573,10 @@ export function lostJobs(g: GameState): GameState | null {
   const lost = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && !NOTHING_ABOARD.has(p.mission.kind) && !aboard.has(p.id));
   if (!lost.length) return null;
   const ids = new Set(lost.map((p) => p.id));
-  let navyBar = g.ship.navyBar;
-  for (const p of lost) navyBar = barred({ ...g, ship: { ...g.ship, navyBar } }, p);
-  return { ...g, ship: { ...g.ship, ...(navyBar ? { navyBar } : {}), patrons: (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: "lost" as const, until: addDays(g.date, CONTACT_DAYS) } : p)),
-    log: loggedInOrder(g, ...lost.map((p) => `The job for ${p.who} is lost: ${p.mission.kind === "person" ? "the passenger is no longer aboard" : "the cargo is no longer aboard"}.`)) } };
+  const gone: string[] = [];
+  for (const p of lost) { const b = barred(g, p); g = b.g; if (b.line) gone.push(b.line); }
+  return { ...g, ship: { ...g.ship, patrons: (g.ship.patrons ?? []).map((p) => (ids.has(p.id) ? { ...p, done: "lost" as const, until: addDays(g.date, CONTACT_DAYS) } : p)),
+    log: loggedInOrder(g, ...lost.map((p) => `The job for ${p.who} is lost: ${p.mission.kind === "person" ? "the passenger is no longer aboard" : "the cargo is no longer aboard"}.`), ...gone) } };
 }
 
 /** Why a job can't be taken now, or null. */
@@ -578,10 +589,10 @@ export function cannotTake(g: GameState, p: Patron, freeRooms: number): string |
   if (m.kind === "person" && freeRooms < 1) return "It needs a free stateroom";
   // A dispatch to a naval base that is closed to us could never be delivered (the naval rerun, 15 December 2026: two
   // taken while barred failed and lengthened the bar).
-  const bar = m.kind === "courier" && m.toPower ? g.ship.navyBar?.[m.toPower] : undefined;
+  const bar = m.kind === "courier" && m.toPower ? g.ship.navyBar?.[m.to] : undefined;
   // Only while the bar outlasts the job: one lifting before the due date leaves time to deliver it.
   if (bar && dayOf(bar) >= dayOf(g.date) + m.days) return `The naval base at ${m.toName} is closed to us until ${bar}, past the job's ${m.days} days`;
-  if (m.kind === "courier" && m.toPower && (g.ship.barPending ?? []).some((b) => b.auth === m.toPower)) return `The naval base at ${m.toName} will be closed to us`;
+  if (m.kind === "courier" && m.toPower && (g.ship.barPending ?? []).some((b) => b.base === m.to)) return `The naval base at ${m.toName} will be closed to us`;
   return null;
 }
 
@@ -713,8 +724,10 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
   // Naval Intelligence let down by a late job: its naval bases close to the ship.
   let navyBar = g.ship.navyBar;
   for (const p of due) if (p.navy && !p.lateBarred && dayOf(p.due!) < today) {
-    navyBar = barred({ ...g, ship: { ...g.ship, navyBar } }, p);
-    lines.push(`Naval Intelligence won't forget it: the naval bases of ${authorityName(p.navy)} are closed to us until ${addDays(g.date, NAVY_BAR_DAYS)}.`);
+    const b = barred({ ...g, ship: { ...g.ship, navyBar, regulars: regulars ?? g.ship.regulars } }, p);
+    navyBar = b.g.ship.navyBar; regulars = b.g.ship.regulars;
+    lines.push(`Naval Intelligence won't forget it: the naval base at ${p.where} is closed to us until ${addDays(g.date, NAVY_BAR_DAYS)}.`);
+    if (b.line) lines.push(b.line);
   }
   return { g: { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "missions", credits - g.ship.credits), hold, passengers, patrons, ...(navyBar ? { navyBar } : {}), ...(regulars ? { regulars } : {}), log: loggedInOrder(g, ...lines) } }, lines };
 }

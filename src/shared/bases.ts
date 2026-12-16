@@ -90,10 +90,11 @@ export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonl
   // A Naval Intelligence job let down (patrons.ts): that power's naval bases closed to the ship for a while.
   const auth = authorityOf(w), contract = contractWith(g, auth.id);
   // Safe conduct (an official's contract running) opens a base barred to us too (the user's, 15 December 2026).
-  const barred = kind === "naval" && !contract ? g.ship.navyBar?.[auth.id] : undefined;
-  if (barred && dayOfDate(g.date) < dayOfDate(barred)) return { ok: false, why: `Barred until ${barred}: the Navy remembers the job we let down` };
+  // Only this base, the one whose job it was (the user's, 16 December 2026): not every base of the power.
+  const barred = kind === "naval" && !contract ? g.ship.navyBar?.[w.at] : undefined;
+  if (barred && dayOfDate(g.date) < dayOfDate(barred)) return { ok: false, why: `Barred until ${barred}: this base remembers the job we let down` };
   // A mission failed outright and reported (missionplay.ts): the bar starts once the ship has left (the user's).
-  if (kind === "naval" && !contract && (g.ship.barPending ?? []).some((b) => b.auth === auth.id)) return { ok: false, why: "Barred: the Navy remembers the mission we failed" };
+  if (kind === "naval" && !contract && (g.ship.barPending ?? []).some((b) => b.base === w.at)) return { ok: false, why: "Barred: this base remembers the mission we failed" };
   // Clean to start with (house rule, the user's, 4 December 2026): a Warning or an extradition request with this
   // power keeps the ship out of its bases, unless she holds its contract.
   const law = lawNow(g, auth);

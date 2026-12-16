@@ -569,6 +569,9 @@ function buildSunDisc(scene: B.Scene, sunDir: B.Vector3): B.Mesh {
   disc.position = sunDir.scale(-7000);
   disc.billboardMode = B.Mesh.BILLBOARDMODE_ALL;
   disc.isPickable = false;
+  // The furthest thing there is, so the first of the see-through things drawn: last (the default), it was added over
+  // everything in front of it, the skim's murk included, and shone through it (skim.ts).
+  disc.alphaIndex = -1;
   return disc;
 }
 
