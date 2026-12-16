@@ -102,6 +102,7 @@ import { MISSION_COLOUR, jobOfContact, missionOfAttack, missionAfterFight, deliv
 import { targetAt, hourNow, areaRel } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel, hoursToStop } from "@planethex/gen/travel";
+import { S } from "./session";
 
 /**
  * The terminal: one station at a time. On a second monitor it is its own
@@ -116,19 +117,19 @@ let universeNote = "Reading the universe…";
 const closeBtn = document.getElementById("close") as HTMLButtonElement;
 const where = document.getElementById("where")!;
 const pauseBtn = document.getElementById("pause") as HTMLButtonElement;
-const togglePause = () => { if (game) writeGame(setPaused(game, game.ship.pausedAt === undefined)); };
+const togglePause = () => { if (S.game) writeGame(setPaused(S.game, S.game.ship.pausedAt === undefined)); };
 pauseBtn.addEventListener("click", togglePause);
 // Wait until a date and time (waituntil.ts): the picker over the terminal.
 const waitBtn = document.getElementById("waituntil") as HTMLButtonElement;
-waitBtn.addEventListener("click", () => openWaitPicker(document, () => game, (g) => { game = g; writeGame(g); }));
+waitBtn.addEventListener("click", () => openWaitPicker(document, () => S.game, (g) => { S.game = g; writeGame(g); }));
 document.getElementById("shipname")!.innerHTML = `${esc(SHIP.type.toUpperCase())} <b>${esc(SHIP.name.toUpperCase())}</b>`;
 // A new ship or universe, chosen in either window: start again from it.
 window.addEventListener("storage", (e) => { if (e.key === SHIP_KEY || e.key === UNIVERSE_REV_KEY) location.reload(); });
 // The whole galaxy grown by the bridge (universe.ts growGalaxy): the new sectors joined here in place, and the station
 // drawn again if it shows the map (Astrogation) or picks places from it (Settings).
 window.addEventListener("storage", (e) => {
-  if (e.key !== GALAXY_REV_KEY || !universe) return;
-  void joinKeptSectors(universe).then((joined) => { if (joined.length && (current === "astrogation" || current === "settings")) show(current); });
+  if (e.key !== GALAXY_REV_KEY || !S.universe) return;
+  void joinKeptSectors(S.universe).then((joined) => { if (joined.length && (current === "astrogation" || current === "settings")) show(current); });
 });
 /** In the header, from every station: pay owed, with a button to pay it; on a line of its own under the bar (the user's). */
 const payBadge = document.createElement("div");
@@ -210,8 +211,8 @@ function show(id: Tab | null): void {
   freshShow = id !== current;
   // The ship picked at Piloting (on its map, or targeted) is the one picked at Sensors, and back again (the user's,
   // 14 December 2026: a ship targeted at Piloting wasn't targeted at Sensors).
-  if (id === "gunnery" && current === "piloting" && game) {
-    const tg = game.ship.target, pick = pilotContact ?? (tg?.at === game.at ? tg.id : null);
+  if (id === "gunnery" && current === "piloting" && S.game) {
+    const tg = S.game.ship.target, pick = pilotContact ?? (tg?.at === S.game.at ? tg.id : null);
     if (pick) gunTarget = pick;
   } else if (id === "piloting" && current === "gunnery" && gunTarget) pilotContact = gunTarget;
   if (freshShow) heldMessage = null;
@@ -244,34 +245,34 @@ function showStation(id: Tab | null): void {
     return;
   }
   content.style.setProperty("--c", station(id).colour);
-  const ended = game?.ship.ended;
+  const ended = S.game?.ship.ended;
   if (ended) {
     content.className = "standby";
     // A court's sentence names the court; a fight, the system it was fought in (playtest: "1626's court" for a ship destroyed).
-    content.innerHTML = `<div>${esc(endText(ended, (hex) => universe?.byHex.get(hex)?.name))}. The ship's story ends here.<br>
+    content.innerHTML = `<div>${esc(endText(ended, (hex) => S.universe?.byHex.get(hex)?.name))}. The ship's story ends here.<br>
       <span class="m">Start a new game, or load a saved one, under Settings (0).</span></div>`;
     return;
   }
-  const repo = game?.ship.repossessed;
+  const repo = S.game?.ship.repossessed;
   if (repo) {
     content.className = "standby";
     content.innerHTML = `<div>The bank repossessed the ship at ${esc(repo.where)} on ${repo.date}.<br>
       <span class="m">It sold for Cr${repo.sale.toLocaleString()} against Cr${repo.debt.toLocaleString()} owed. Choose another ship under Settings (0) to go on.</span></div>`;
     return;
   }
-  if (game?.ship.jump && universe) {
+  if (S.game?.ship.jump && S.universe) {
     // Nothing to do at any station in jump space but wait.
     content.className = "standby";
-    const to = universe.byHex.get(game.ship.jump.to);
-    content.innerHTML = `<div>In Jump Space · emerging at ${esc(to?.name ?? game.ship.jump.to)}<br><span id="jumpleft"></span></div>`;
+    const to = S.universe.byHex.get(S.game.ship.jump.to);
+    content.innerHTML = `<div>In Jump Space · emerging at ${esc(to?.name ?? S.game.ship.jump.to)}<br><span id="jumpleft"></span></div>`;
     tickPanel = () => {
-      const el = content.querySelector("#jumpleft"), j = game?.ship.jump;
+      const el = content.querySelector("#jumpleft"), j = S.game?.ship.jump;
       if (el && j) el.textContent = `${Math.round(j.hours * (1 - jumpProgress(j)))} hours to go`;
     };
     tickPanel();
     return;
   }
-  if (!universe || !game) {
+  if (!S.universe || !S.game) {
     content.className = "standby";
     content.textContent = universeNote;
     return;
@@ -281,12 +282,8 @@ function showStation(id: Tab | null): void {
 
 // ---- The universe and where the ship is ----------------------------------
 
-let universe: Universe | null = null;
-let game: GameState | null = null;
-/** The crew, from Traveller-Char-Gen. */
-let crew: CrewMember[] = [];
 // For checking portraits while developing.
-if (import.meta.env.DEV) (window as unknown as { __portrait: unknown }).__portrait = (i: number) => portraitOf(crew[i]!);
+if (import.meta.env.DEV) (window as unknown as { __portrait: unknown }).__portrait = (i: number) => portraitOf(S.crew[i]!);
 if (import.meta.env.DEV) (window as unknown as { __portraitStage: unknown }).__portraitStage = portraitStage;
 
 /** Who works a station, and their skill for it, for the station's panel. */
@@ -307,11 +304,11 @@ function atStation(id: StationId): string {
   const p = STATION_POST[id];
   if (!p) return "";
   // Whoever sits in this console's chair on the bridge (looks.ts decides, for both windows).
-  const i = seatsFor(crew)[id];
-  const m = i === undefined ? undefined : crew[i];
+  const i = seatsFor(S.crew)[id];
+  const m = i === undefined ? undefined : S.crew[i];
   // Anyone at a spare console working as this station.
-  const seats = seatsFor(crew), spareCount = SPARE_SEATS[bridgeOf(SHIP, readSettings().bridge)].length;
-  const helpers = Array.from({ length: spareCount }, (_, n) => seats[`spare${n}`]).filter((k): k is number => k !== undefined && roleStation(crew[k]!) === id).map((k) => crew[k]!);
+  const seats = seatsFor(S.crew), spareCount = SPARE_SEATS[bridgeOf(SHIP, readSettings().bridge)].length;
+  const helpers = Array.from({ length: spareCount }, (_, n) => seats[`spare${n}`]).filter((k): k is number => k !== undefined && roleStation(S.crew[k]!) === id).map((k) => S.crew[k]!);
   const also = helpers.length ? `<p class="note">Also at a spare console: ${helpers.map((h) => esc(h.name)).join(", ")}.</p>` : "";
   if (!m) return `<h3>At the console</h3><p class="note">Nobody sits at this station's own console.</p>${also}`;
   const lv = skillOf(m, p.skill, p.spec), lv2 = p.also ? skillOf(m, p.also.skill, p.also.spec) : 0;
@@ -330,7 +327,7 @@ function esc(t: string): string {
 
 /** A world's profile read out position by position, by PlanetHex. */
 function worldInfo(u: Universe, w: World): string {
-  const { system } = systemOfWorld(u, w, game!.date, game!.hour);
+  const { system } = systemOfWorld(u, w, S.game!.date, S.game!.hour);
   const detail = planetDetail(w.seed, w.uwp, worldSettings(system));
   const rows = uwpBreakdown(w.uwp, detail) ?? [];
   const allegiance = u.allegianceNames.get(w.allegiance) ?? w.allegiance;
@@ -360,7 +357,7 @@ function worldInfo(u: Universe, w: World): string {
  * Law Level under 6, a hull that can land in its air) and Gas Giant (one to skim, with fuel scoops); or No Fuel.
  */
 function refuel(w: World, key?: string): string {
-  const u = universe!, date = game!.date, { system } = systemOfWorld(u, w, date), bodies = jumpTargets(u, w, date);
+  const u = S.universe!, date = S.game!.date, { system } = systemOfWorld(u, w, date), bodies = jumpTargets(u, w, date);
   const at = key === undefined ? bodies : [bodyByKey(bodies, key)].filter((b): b is NonNullable<typeof b> => !!b);
   const lacks = portFeature(w)?.lacks;
   const has = new Set(at.flatMap((b) => fuelAt(b, system, lacks)));
@@ -430,7 +427,7 @@ function engageJump(g: GameState, u: Universe, here: World, next: World, aim: st
   const used = jumpFuel(parsecs(here, next));
   const { dms, pure, unrefined } = jumpConditions(gNow, used);
   // The plot's Effect goes on to the jump as a task chain DM (CRB p157).
-  const j = makeJump(u, here, next, aim, gNow.date, hurry.shadow ?? 0, crew, [...(hurry.extra ?? []), ...dms], moraleDM(gNow), gNow.ship.plot?.effect ?? 0, gNow.hour);
+  const j = makeJump(u, here, next, aim, gNow.date, hurry.shadow ?? 0, S.crew, [...(hurry.extra ?? []), ...dms], moraleDM(gNow), gNow.ship.plot?.effect ?? 0, gNow.hour);
   // Skipping on debts (Core p153): whether the bank's tracers find the ship where she comes out, rolled now with the rest.
   let skip = gNow.ship.skip;
   if (skipping(gNow)) {
@@ -456,7 +453,7 @@ function engageJump(g: GameState, u: Universe, here: World, next: World, aim: st
  * she is as the drive fires (afterFight). Inside a world's jump shadow it may still try, at DM-4, or DM-8 within 10 diameters (Companion p149).
  */
 function jumpReady(g: GameState): boolean {
-  const u = universe, plot = g.ship.plot;
+  const u = S.universe, plot = g.ship.plot;
   if (!u || !plot || !plot.ok || !jumpDriveWorks(g) || jumpPowerShort(g)) return false;
   const next = u.byHex.get(plot.to);
   return !!next && g.ship.fuel >= jumpFuel(parsecs(hereOf(u, g), next));
@@ -477,10 +474,10 @@ function emptyHulk(g: GameState, id: string): boolean {
 
 /** Pirates attack: the fight starts (the clock held); it is fought at Sensors. */
 function startFight(g: GameState, extra: number, how: PirateStart = {}): GameState {
-  const u = universe;
+  const u = S.universe;
   // What a patrol's search would find: the goods aboard that are contraband here.
   const illegal = u ? contrabandAboard(g, hereOf(u, g)).map((l) => l.d66) : [];
-  return startPirates(g, crew, extra, { ...(u ? fightContext(g, u) : { canJump: jumpReady(g) }), illegal, ...how });
+  return startPirates(g, S.crew, extra, { ...(u ? fightContext(g, u) : { canJump: jumpReady(g) }), illegal, ...how });
 }
 
 /** A mission's own contact (missionplay.ts). */
@@ -533,14 +530,14 @@ function attackBlocked(g: GameState, c: Contact, km: number): string | null {
 
 /** We pick a fight with a contact (combat/targets.ts): the fight starts at her range, the clock held; it is fought at Sensors. */
 function attackContact(c: Contact, km: number, how: "demand" | "fire", bearing: number): void {
-  const g = game, u = universe;
+  const g = S.game, u = S.universe;
   if (!g || !u || attackBlocked(g, c, km)) return;
   const band = rangeBand(km), here = hereOf(u, g);
   const range = (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band;
   // A mission's target (missions.ts): her escort, as many as there are (a trap has more than the patron said); a
   // renowned pirate keeps company.
   const job = jobOfContact(g, c.id), t = job?.mission.target, isTarget = !!t && c.id === `m|${job!.id}|t`;
-  writeGame(startAttack(g, crew, c, range, how, { ...fightContext(g, u), bearing,
+  writeGame(startAttack(g, S.crew, c, range, how, { ...fightContext(g, u), bearing,
     ...((() => { const m = coverOf(g, u, here, c); return m ? { marque: m } : {}; })()),
     ...(isTarget && t!.escort ? { escort: Array.from({ length: t!.escort }, (_, i) => (i ? "Police Cutter" : t!.guard ?? (job!.station === "naval" || job!.mission.official ? "Patrol Corvette" : "Police Cutter")) as Contact["kind"]) } : {}),
     ...(isTarget && t!.goal === "pirate" ? { group: true } : {}), ...(isTarget && t!.goal === "ship" ? { hijack: true } : {}) }));
@@ -551,7 +548,7 @@ function attackContact(c: Contact, km: number, how: "demand" | "fire", bearing: 
 function outgunAt(g: GameState, c: Contact, km: number): -1 | 0 | 1 {
   const band = rangeBand(km), key = `${c.id}|${band}|${(g.ship.faults ?? []).length}|${hullLost(g)}`;
   // The Sensors panel redraws often: the ships are only built again when the range band or our damage changes.
-  if (outgunMemo?.key !== key) outgunMemo = { key, o: outgunning(g, crew, c, (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band) };
+  if (outgunMemo?.key !== key) outgunMemo = { key, o: outgunning(g, S.crew, c, (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band) };
   return outgunMemo.o;
 }
 let outgunMemo: { key: string; o: -1 | 0 | 1 } | null = null;
@@ -561,9 +558,9 @@ let outgunMemo: { key: string; o: -1 | 0 | 1 } | null = null;
  * begun by her at the range she is.
  */
 function warnRival(c: Contact, km: number, how: WarnHow, bearing: number): void {
-  const g = game, u = universe;
+  const g = S.game, u = S.universe;
   if (!g || !u || g.ship.combat) return;
-  const r = warnOffRival(g, crew, c.id, how, how === "threaten" ? outgunAt(g, c, km) : 0);
+  const r = warnOffRival(g, S.crew, c.id, how, how === "threaten" ? outgunAt(g, c, km) : 0);
   if (!r.text) return;
   gunHail = { id: c.id, text: r.text };
   if (!r.fight) {
@@ -578,13 +575,13 @@ function warnRival(c: Contact, km: number, how: WarnHow, bearing: number): void 
   }
   const band = rangeBand(km);
   const range = (band === "Very Long" ? "veryLong" : band.toLowerCase()) as Band;
-  writeGame(startAttack(r.g, crew, c, range, "fire", { ...fightContext(r.g, u), bearing, theyOpen: true, ...(r.hail ? { hail: r.hail } : {}) }));
+  writeGame(startAttack(r.g, S.crew, c, range, "fire", { ...fightContext(r.g, u), bearing, theyOpen: true, ...(r.hail ? { hail: r.hail } : {}) }));
   switchTo("gunnery");
 }
 
 /** Hailing a contact: her answer, and (if she gives her name) she is identified from then on. */
 function hailContact(c: Contact, km: number): void {
-  const g = game!;
+  const g = S.game!;
   const role = roleOf(c.kind);
   const beaten = beatenOf(g, c);
   const silent = beaten ? (beaten.prizeOffer || beaten.pirate?.prize ? "she has struck to us, and waits on our word" : "she's a wreck, nobody aboard")
@@ -594,7 +591,7 @@ function hailContact(c: Contact, km: number): void {
   const answer = rival ? rivalWords(rival.r, c.name, c.kind) : role === "pirate" || silent ? null
     : role === "patrol" ? `"This is the ${c.kind} ${c.name}, ${c.kind === "Fleet Tanker" ? c.mission : "on patrol"}. State your business."`
     : `"This is the ${c.kind} ${c.name}, ${c.mission}. Go ahead."`;
-  const who = identified(c, g, crew) ? `the ${c.name}` : "an unidentified contact";
+  const who = identified(c, g, S.crew) ? `the ${c.name}` : "an unidentified contact";
   const line = answer ? `Hailed ${who} at ${Math.round(km).toLocaleString()} km: ${answer}` : `Hailed ${who} at ${Math.round(km).toLocaleString()} km: no answer${silent ? `; ${silent}` : ""}.`;
   gunHail = { id: c.id, text: answer ?? (silent ? `No answer: her transponder squawks, but ${silent}.` : "No answer on any channel.") };
   writeGame({ ...g, ship: { ...g.ship, log: logged(g, line),
@@ -603,7 +600,7 @@ function hailContact(c: Contact, km: number): void {
 
 /** Whether the ship is clear of the jump shadows: at a body's jump limit, or at a point in space (after an intercept, or a misjump) outside them all. */
 function shipClear(g: GameState): boolean {
-  const loc = g.ship.loc, u = universe;
+  const loc = g.ship.loc, u = S.universe;
   if (loc.mode !== "space") return loc.mode === "clear";
   if (!u) return true;
   const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
@@ -612,7 +609,7 @@ function shipClear(g: GameState): boolean {
 
 /** How deep in the jump shadows the ship is: 0 clear, 1 inside 100 diameters (DM-4), 2 inside 10 (DM-8; docked, landed or in orbit). */
 function shipShadow(g: GameState): 0 | 1 | 2 {
-  const loc = g.ship.loc, u = universe;
+  const loc = g.ship.loc, u = S.universe;
   if (shipClear(g)) return 0;
   if (loc.mode !== "space" || !u) return 2;
   const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
@@ -621,7 +618,7 @@ function shipShadow(g: GameState): 0 | 1 | 2 {
 
 /** The search area the ship is stopped in, still to be searched (centre AU, radius km), for Piloting's map to frame. */
 function searchAreaHere(g: GameState): { x: number; y: number; km: number } | null {
-  const u = universe;
+  const u = S.universe;
   if (!u || g.ship.trip || g.ship.jump) return null;
   const here = hereOf(u, g), { system, bodies } = nowSystem(g), at = shipPlace(g.ship.loc, system, bodies);
   for (const p of running(g)) {
@@ -635,7 +632,7 @@ function searchAreaHere(g: GameState): { x: number; y: number; km: number } | nu
 
 /** The system as it is now, for the chase's sums: its bodies, and the game hour. */
 function nowSystem(g: GameState): { system: import("@planethex/gen/system").StarSystem; bodies: Body[]; hr: number } {
-  const u = universe!, here = hereOf(u, g), gNow = now(g), { system, names } = systemOfWorld(u, here, gNow.date, gNow.hour);
+  const u = S.universe!, here = hereOf(u, g), gNow = now(g), { system, names } = systemOfWorld(u, here, gNow.date, gNow.hour);
   return { system, bodies: bodiesFor(system, names, here), hr: trafficHour(gNow, dayOf) };
 }
 
@@ -676,7 +673,7 @@ function missionShipHtml(g: GameState, c: Contact): string {
   const j = c.job ? jobOfContact(g, c.id) : undefined;
   if (!j) return "";
   const lost = c.id.slice(`m|${j.id}|`.length).split("|")[0] === "w", r = j.mission.rescue;
-  const acts = lost ? missionViews({ g, crew, esc, place: (_at, name) => esc(name), onRoute: () => false, herKm: (p) => herKm(g, p) }).herActs(j) : "";
+  const acts = lost ? missionViews({ g, crew: S.crew, esc, place: (_at, name) => esc(name), onRoute: () => false, herKm: (p) => herKm(g, p) }).herActs(j) : "";
   const fix = lost && r?.found && !r.crewed && (r.faults ?? []).some((f) => !f.destroyed)
     ? ` Her damage is repaired from <button type="button" class="link" data-goto="engineering">Engineering</button>.` : "";
   return `<h3>${esc(j.who)}'s mission</h3>${acts}<p class="m">The mission in full: <button type="button" class="link" data-mopen="${esc(j.id)}">Comms, Contacts</button>.${fix}</p>`;
@@ -761,7 +758,7 @@ function derelictHtml(g: GameState, c: Contact, km: number): string {
     const ev = d.beaten, o = ev.prizeOffer, note = why ? `<p class="note">${esc(why)}.</p>` : "";
     const head = `<h3>${esc(ev.title)}</h3><p class="m">${esc(ev.text)}</p>`;
     if (o) {
-      const pw = why ?? prizeBar(g, crew, o), party = prizeCrewFrom(crew);
+      const pw = why ?? prizeBar(g, S.crew, o), party = prizeCrewFrom(S.crew);
       return `${head}<div class="acts"><button type="button" class="act" data-beatprize="${esc(d.id)}" ${dis(pw)}>Take her as a prize</button>
         <button type="button" class="act" data-beatloot="${esc(d.id)}" ${dis(why ?? (o.looted ? "Looted already" : null))}>Loot her</button>
         <button type="button" class="small" data-beatleave="${esc(d.id)}">Let her go</button></div>
@@ -772,7 +769,7 @@ function derelictHtml(g: GameState, c: Contact, km: number): string {
       <button type="button" class="small" data-beatleave="${esc(d.id)}">${prize ? "Let her go" : "Leave her"}</button></div>${note}`;
   }
   if (d.repairable) {
-    const crewWhy = why ?? prizeBar(g, crew), party = prizeCrewFrom(crew);
+    const crewWhy = why ?? prizeBar(g, S.crew), party = prizeCrewFrom(S.crew);
     return `<h3>Salvage: the ${esc(d.name.toLowerCase())}</h3>
       <p class="m">She can be repaired: crew her home and sell her at a starport (about Cr${prizeWorth(d.value, 1 + d.dm / 10).toLocaleString()}), or claim her, Cr${claimWorth(d).toLocaleString()} paid once the claim is registered at the starport here.</p>
       <div class="acts"><button type="button" class="act" data-findcrew="${esc(d.id)}" ${dis(crewWhy)}>Crew her home</button>
@@ -790,8 +787,8 @@ function derelictHtml(g: GameState, c: Contact, km: number): string {
 /** The buttons derelictHtml draws. */
 function wireDerelict(root: HTMLElement): void {
   for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-findwork], button[data-findleave], button[data-findclaim], button[data-findcrew], button[data-beatwork], button[data-beatloot], button[data-beatprize], button[data-beatleave]")) b.addEventListener("click", () => {
-    if (b.disabled || !game || !universe) return;
-    const d = b.dataset, g0 = game, u = universe;
+    if (b.disabled || !S.game || !S.universe) return;
+    const d = b.dataset, g0 = S.game, u = S.universe;
     // A beaten ship: put back as the encounter she was, and worked as one (encounters.ts asEvent).
     const beat = d.beatwork ?? d.beatloot ?? d.beatprize;
     if (beat) {
@@ -800,7 +797,7 @@ function wireDerelict(root: HTMLElement): void {
       try {
         if (d.beatwork) salvageWork(eventWork(g1, salvage(g1, u)));
         else if (d.beatloot) salvageWork(eventWork(g1, lootPrize(g1)));
-        else { const r = takePrize(g1, crew); crew = r.crew; writeCrew(r.g.ship.crewSeed, crew); salvageWork(eventWork(g1, r.g)); }
+        else { const r = takePrize(g1, S.crew); S.crew = r.crew; writeCrew(r.g.ship.crewSeed, S.crew); salvageWork(eventWork(g1, r.g)); }
       } catch (err) { showMessage(errText(err)); }
       return;
     }
@@ -810,7 +807,7 @@ function wireDerelict(root: HTMLElement): void {
     else if (d.findleave) writeGame(leaveFind(stopByFind(g0), d.findleave));
     else if (d.findclaim) writeGame(claimFind(stopByFind(g0), d.findclaim));
     else if (d.findcrew) {
-      try { const r = crewFind(stopByFind(g0), crew, d.findcrew); crew = r.crew; writeCrew(r.g.ship.crewSeed, crew); writeGame(r.g); } catch (err) { showMessage(errText(err)); }
+      try { const r = crewFind(stopByFind(g0), S.crew, d.findcrew); S.crew = r.crew; writeCrew(r.g.ship.crewSeed, S.crew); writeGame(r.g); } catch (err) { showMessage(errText(err)); }
     }
   });
 }
@@ -818,7 +815,7 @@ function wireDerelict(root: HTMLElement): void {
 /** Finds met while under way, or a wreck left after a rescue (encounters.ts): put on the sensors near where we are now. */
 function placeFinds(g0: GameState): GameState | null {
   const open = (g0.ship.derelicts ?? []).filter((d) => !d.place && d.at === g0.at);
-  if (!open.length || !universe || g0.ship.jump) return null;
+  if (!open.length || !S.universe || g0.ship.jump) return null;
   // One the fight left us beside: we stop where we are, beside her. Still keeping station on her as she was, we flew
   // on along the course she had been on and left her behind (the user's, 13 December 2026: 1.3 days back to her).
   // Any course: one under way when the pirates came for us flew on without her and left her behind (the user's
@@ -859,16 +856,16 @@ function placeFinds(g0: GameState): GameState | null {
 function wireMissionShip(root: HTMLElement): void {
   for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-takecrew], button[data-takecargo], button[data-crewher], button[data-mopen], button[data-goto], button[data-herintercept], button[data-salvageher]")) b.addEventListener("click", () => {
     if (b.disabled) return;
-    const d = b.dataset, g0 = game!;
+    const d = b.dataset, g0 = S.game!;
     if (d.herintercept) { const r = interceptHer(g0, d.herintercept); if (typeof r === "string") showMessage(r); else writeGame(r); }
-    else if (d.takecrew) writeGame(takeHerCrew(stopBeside(g0), crew, d.takecrew));
+    else if (d.takecrew) writeGame(takeHerCrew(stopBeside(g0), S.crew, d.takecrew));
     else if (d.takecargo) writeGame(takeHerCargo(stopBeside(g0), d.takecargo));
     else if (d.salvageher) salvageWork(salvageHer(stopBeside(g0), d.salvageher));
     else if (d.crewher) {
-      const party = prizeCrewFrom(crew);
+      const party = prizeCrewFrom(S.crew);
       if (!party) return;
-      const r = crewHer(stopBeside(g0), crew, d.crewher, party);
-      crew = r.crew; writeCrew(r.g.ship.crewSeed, crew); writeGame(r.g);
+      const r = crewHer(stopBeside(g0), S.crew, d.crewher, party);
+      S.crew = r.crew; writeCrew(r.g.ship.crewSeed, S.crew); writeGame(r.g);
     } else if (d.mopen) { commsPanel = "black"; missionPick = d.mopen; switchTo("comms"); }
     else if (d.goto) switchTo(d.goto as StationId);
   });
@@ -877,7 +874,7 @@ function wireMissionShip(root: HTMLElement): void {
 /** Stop where we are, in open space, the clock moved on by what was flown. */
 function stopHere(g: GameState): GameState {
   const t = g.ship.trip;
-  if (!t || !universe) return g;
+  if (!t || !S.universe) return g;
   const { system, bodies } = nowSystem(g), at = tripPosition(t, progress(t), system, bodies), moved = later(g, t.hours * progress(t));
   // Stopped by a ship we were chasing or keeping station on: placed from the body her position is kept from, so the
   // two don't drift apart as the bodies orbit (the user's wreck, 12 December 2026: 1.4 million km off in 5 hours).
@@ -895,24 +892,24 @@ const chaseLog = logged;
  * of the intercept ends exactly then), beside her (keeping station), closed in, or hailed.
  */
 const chaseTick = () => {
-  const g = game, u = universe, tg = g?.ship.target;
+  const g = S.game, u = S.universe, tg = g?.ship.target;
   // Keeping station on a ship no longer ours to follow (taken as a prize, run off or a wreck: the fight's end drops
   // her, combat/game.ts): we stop where we are.
   if (g && u && !tg && g.ship.trip?.escort && !g.ship.combat && !g.ship.jump) {
-    game = stopHere(g);
-    writeGame(game);
+    S.game = stopHere(g);
+    writeGame(S.game);
     return;
   }
   if (!g || !u || !tg || g.ship.combat || g.ship.jump) return;
   // In another system: she's no longer ours to follow (a save from before jumping dropped her).
   if (g.at !== tg.at) {
     const { target: _t, chase: _c, ...ship } = g.ship;
-    game = { ...g, ship };
-    writeGame(game);
+    S.game = { ...g, ship };
+    writeGame(S.game);
     return;
   }
   const { hr } = nowSystem(g);
-  const known = identified({ id: tg.id, transponder: tg.transponder } as Contact, g, crew);
+  const known = identified({ id: tg.id, transponder: tg.transponder } as Contact, g, S.crew);
   const who = known ? `The ${tg.name}` : "The ship we were following", her = known ? `the ${tg.name}` : "the ship";
   // Her course is over: she has docked, landed or jumped out. Gone from the list, and the chase with her.
   if (hr > trackEnd(tg.track) || isGone(g, tg.id)) {
@@ -920,14 +917,14 @@ const chaseTick = () => {
     const text = isGone(g, tg.id) ? "" : end.kind === "jump" ? `${who} jumped out at the limit.` : end.kind === "dock" ? `${who} docked at ${end.where ?? "the highport"}.` : `${who} landed.`;
     const base = g.ship.trip?.escort ? stopHere(g) : g;
     const { target: _t, chase: _c, ...ship } = base.ship;
-    game = { ...base, ship: { ...ship, ...(text ? { log: chaseLog(base, text) } : {}) } };
-    writeGame(game);
+    S.game = { ...base, ship: { ...ship, ...(text ? { log: chaseLog(base, text) } : {}) } };
+    writeGame(S.game);
     return;
   }
   // Docked when we targeted her: once she undocks, her new course is hers, and a chase follows her on it (pick 13c).
   if (tg.docked) {
     const left = undockedFrom(g, tg, hr);
-    if (left) { game = left; writeGame(game); return; }
+    if (left) { S.game = left; writeGame(S.game); return; }
   }
   const ch = g.ship.chase;
   if (!ch || g.ship.trip) return;
@@ -946,8 +943,8 @@ const chaseTick = () => {
     // Keeping station (alongside, close, or waiting on our answer to her hail): another day of it.
     next = setOff(g, escortTrip(tg, hr, ch.off));
   }
-  game = next;
-  writeGame(game);
+  S.game = next;
+  writeGame(S.game);
 };
 
 /** The game hour a docked target was last looked for in the traffic: once a game ten minutes is enough. */
@@ -962,12 +959,12 @@ function undockedFrom(g: GameState, tg: Target, hr: number): GameState | null {
   const slot = Math.floor(hr * 6);
   if (slot === dockedLook) return null;
   dockedLook = slot;
-  const u = universe!, { system, bodies } = nowSystem(g);
+  const u = S.universe!, { system, bodies } = nowSystem(g);
   const { target: _t, ...free } = g.ship;
   const c = contactsIn(u, hereOf(u, g), bodies, { ...now(g), ship: free }, dayOf).find((x) => x.id === tg.id);
   if (!c || (!("from" in c.place) && c.place.mode === "docked")) return null;
   const moved = undockedTarget(g, tg, c, trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h)));
-  const known = identified({ id: tg.id, transponder: tg.transponder } as Contact, g, crew);
+  const known = identified({ id: tg.id, transponder: tg.transponder } as Contact, g, S.crew);
   const who = known ? `The ${tg.name}` : "The ship we're watching";
   if (!g.ship.chase) return { ...moved, ship: { ...moved.ship, log: chaseLog(moved, `${who} undocks from the highport, ${c.mission}.`) } };
   const chased = chaseTarget(moved);
@@ -1022,7 +1019,7 @@ function closeIn(g: GameState, answered = false): GameState {
 
 /** A ship in the traffic here now, by id. */
 function contactNow(g: GameState, id: string): Contact | undefined {
-  const u = universe;
+  const u = S.universe;
   if (!u || g.ship.jump) return undefined;
   const { bodies } = nowSystem(g);
   return contactsIn(u, hereOf(u, g), bodies, now(g), dayOf).find((c) => c.id === id);
@@ -1030,7 +1027,7 @@ function contactNow(g: GameState, id: string): Contact | undefined {
 
 /** How far a lost ship found on a search is from ours now, km (missionplay.ts besideBlock); undefined if she isn't here. */
 function herKm(g: GameState, p: Patron): number | undefined {
-  const u = universe;
+  const u = S.universe;
   if (!u || g.ship.jump || p.mission.rescue?.at !== g.at) return undefined;
   const { system, bodies, hr } = nowSystem(g);
   const c = contactsIn(u, hereOf(u, g), bodies, now(g), dayOf).find((x) => x.id === `m|${p.id}|w`);
@@ -1055,7 +1052,7 @@ function interceptHer(g: GameState, pid: string): GameState | string {
 /** A find on the sensors (a derelict, a pod), targeted and intercepted in one: the Close in on its notice. */
 function interceptFind(g: GameState, id: string): GameState | string {
   if (g.ship.combat) return "In a fight";
-  const u = universe;
+  const u = S.universe;
   if (!u) return "The map isn't loaded";
   const { system, bodies, hr } = nowSystem(g);
   const c = contactsIn(u, hereOf(u, g), bodies, now(g), dayOf).find((x) => x.derelict === id);
@@ -1131,8 +1128,8 @@ function hailHtml(g: GameState): string {
  */
 function wireChase(root: HTMLElement, after: () => void, onIntercept?: (g: GameState) => void, onEncounter?: () => void): void {
   const act = (f: (g: GameState) => GameState | string) => {
-    if (game!.ship.combat) return;
-    const r = f(game!);
+    if (S.game!.ship.combat) return;
+    const r = f(S.game!);
     if (typeof r === "string") { showMessage(r); return; }
     writeGame(r);
     after();
@@ -1140,10 +1137,10 @@ function wireChase(root: HTMLElement, after: () => void, onIntercept?: (g: GameS
   const on = (sel: string, f: (b: HTMLButtonElement) => void) => { for (const b of root.querySelectorAll<HTMLButtonElement>(sel)) b.addEventListener("click", () => { if (!b.disabled) f(b); }); };
   on("button[data-target]", (b) => act((g) => {
     const c = contactNow(g, b.dataset.target!);
-    if (!c || !universe) return "That ship is no longer in the traffic";
+    if (!c || !S.universe) return "That ship is no longer in the traffic";
     const { system, bodies, hr } = nowSystem(g);
     const next = targetShip(g, c, system, bodies, hr);
-    const who = identified(c, g, crew) ? `the ${c.kind} ${c.name}` : "an unidentified ship";
+    const who = identified(c, g, S.crew) ? `the ${c.kind} ${c.name}` : "an unidentified ship";
     return { ...next, ship: { ...next.ship, log: chaseLog(next, `Targeted ${who}: her course is plotted, and she's in our list until she docks, lands or jumps.`) } };
   }));
   on("button[data-intercept]", () => act((g) => {
@@ -1172,7 +1169,7 @@ function wireChase(root: HTMLElement, after: () => void, onIntercept?: (g: GameS
       return { ...s, ship: { ...ship, log: chaseLog(s, `We let the ${name} go.`) } };
     });
     else if (how === "encounter") {
-      const g = game!, tg = g.ship.target, ch = g.ship.chase;
+      const g = S.game!, tg = g.ship.target, ch = g.ship.chase;
       if (!tg || !ch) return;
       writeGame({ ...g, ship: { ...g.ship, chase: { ...ch, stage: "close" } } });
       gunTarget = tg.id;
@@ -1185,7 +1182,7 @@ function wireChase(root: HTMLElement, after: () => void, onIntercept?: (g: GameS
 function lawFleet(g: GameState, tier?: number): { ships?: { name: string; weight: number }[]; temper?: { holdAt: number; stopAt: number; breakOff: number } } {
   // Warships sent after a ship that has beaten the law's own: they fire everything, and stop only when she surrenders.
   // A tier (Test combat): 0 the usual ships, 1 to 3 the heavier ones.
-  const ships = tier !== undefined ? (tier > 0 ? LAW_TIERS[tier - 1]! : null) : universe ? lawShips(g, hereOf(universe, g)) : null;
+  const ships = tier !== undefined ? (tier > 0 ? LAW_TIERS[tier - 1]! : null) : S.universe ? lawShips(g, hereOf(S.universe, g)) : null;
   return ships ? { ships, temper: { holdAt: 0, stopAt: 0, breakOff: 0.2 } } : {};
 }
 
@@ -1260,9 +1257,9 @@ function wireTraining(sheet: HTMLElement, redraw: () => void): void {
 
 /** Combat training begins (combat/game.ts startTraining): fought at Sensors like any fight. */
 function startTrainingNow(): void {
-  if (!game || game.ship.combat) return;
+  if (!S.game || S.game.ship.combat) return;
   const p = trainPick;
-  writeGame(startTraining(game, crew, { foe: p.foe, start: p.start, ...(p.range ? { range: p.range as Band } : {}),
+  writeGame(startTraining(S.game, S.crew, { foe: p.foe, start: p.start, ...(p.range ? { range: p.range as Band } : {}),
     ...(p.chosen ? { ships: p.rows.map((r) => ({ ...r })) } : { ...(p.group ? { group: p.group } : {}), ...(p.tier ? { tier: p.tier } : {}) }),
     ...(p.skill !== "" ? { skill: Number(p.skill) } : {}) }, Date.now() % 1_000_000));
   switchTo("gunnery");
@@ -1270,13 +1267,13 @@ function startTrainingNow(): void {
 
 /** Developing (window.__pirates() in the console): a real fight now, as an encounter would start one. */
 function devFight(): void {
-  if (!game || game.ship.combat || game.ship.jump) return;
+  if (!S.game || S.game.ship.combat || S.game.ship.jump) return;
   const seed = Date.now() % 100_000;
   const trap = Math.random() < 1 / 3;
   const hostile: FoeId | null = !trap && Math.random() < 0.5 ? "raiders" : null;
-  writeGame(trap ? startFight(game, seed, { range: "close", cause: "A pirate's trap (test)", surprise: true })
-    : hostile ? startFight(game, seed, { foe: hostile, cause: `${foeOf(hostile).label} (test)` })
-    : startFight(game, seed, { cause: "Pirates (test)" }));
+  writeGame(trap ? startFight(S.game, seed, { range: "close", cause: "A pirate's trap (test)", surprise: true })
+    : hostile ? startFight(S.game, seed, { foe: hostile, cause: `${foeOf(hostile).label} (test)` })
+    : startFight(S.game, seed, { cause: "Pirates (test)" }));
   switchTo("gunnery");
 }
 
@@ -1298,26 +1295,26 @@ function standDown(g0: GameState): GameState {
   let after = closeCombat(g);
   // Those lost in a boarding fight (killed, or captured and gone with her: engine.ts loseOurs) leave the crew first.
   const lostNames = new Set(c?.ships.player.lost ?? []);
-  const lost = crew.filter((m) => lostNames.has(m.name));
+  const lost = S.crew.filter((m) => lostNames.has(m.name));
   if (lost.length) {
-    crew = crew.filter((m) => !lostNames.has(m.name));
+    S.crew = S.crew.filter((m) => !lostNames.has(m.name));
     after = estateOfTheDead(after, lost, mortgageState(after).paidOff);
-    writeCrew(after.ship.crewSeed, crew);
+    writeCrew(after.ship.crewSeed, S.crew);
     const lines = lost.map((m) => `${m.name} (${m.postName || "crew"}) was lost in the boarding fight.`);
     after = { ...after, ship: { ...after.ship, log: [...lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, LOG_CAP) } };
   }
   // The fight's wounds on the crew (injury.ts): the dead leave it, never all of them.
   const hits = (c?.ships.player.injuries ?? []).filter((h) => !lostNames.has(h.name));
   if (hits.length) {
-    const w = applyWounds(crew, hits, after.date);
+    const w = applyWounds(S.crew, hits, after.date);
     // The dead's ship shares go to the ship's additional shares (once it is paid off, they just go), and their pooled
     // credits stay as the ship's (funds.ts). They stay aboard, dead, until replaced (crew.ts dead).
-    after = estateOfTheDead(after, newlyDead(crew, w.crew), mortgageState(after).paidOff);
+    after = estateOfTheDead(after, newlyDead(S.crew, w.crew), mortgageState(after).paidOff);
     // First aid as the fight ends (injury.ts): within the minute, worst hurt first, best Medic first.
     const fa = firstAid(w.crew, hits, after.date, (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 6) + 1).reduce((a, b) => a + b, 0), moraleDM(after));
     const r = { crew: fa.crew, lines: [...w.lines, ...fa.lines] };
-    crew = r.crew;
-    writeCrew(after.ship.crewSeed, crew);
+    S.crew = r.crew;
+    writeCrew(after.ship.crewSeed, S.crew);
     after = { ...after, ship: { ...after.ship, log: [...r.lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(after.ship.log ?? [])].slice(0, LOG_CAP) } };
   }
   // An attack of ours on a lawful ship (law.ts): who saw, and what the authorities do about it.
@@ -1327,8 +1324,8 @@ function standDown(g0: GameState): GameState {
   // is an offence, whoever started it; review 4.3a had it add nothing).
   const shotLaw = !!c && c.by !== "player" && firedOn(c);
   const lawfulHit = c ? theirShips(c).filter((x) => (c.by === "player" ? x.kind.lawful : shotLaw && x.kind.foe === "patrol")) : [];
-  if ((c?.by === "player" || shotLaw) && lawfulHit.length && c.outcome && c.outcome !== "jumped" && universe && !nobodyAboard(after, c.contact ?? "")) {
-    const u = universe, here = hereOf(u, after);
+  if ((c?.by === "player" || shotLaw) && lawfulHit.length && c.outcome && c.outcome !== "jumped" && S.universe && !nobodyAboard(after, c.contact ?? "")) {
+    const u = S.universe, here = hereOf(u, after);
     // One of them left to report it: not destroyed, nor (the last of them) scuttled, paid off or threatened into
     // silence (combat/game.ts hushCrew).
     const final = c.focus ?? "e0";
@@ -1355,8 +1352,8 @@ function standDown(g0: GameState): GameState {
     after = { ...r.g, ship: { ...r.g.ship, log: [...r.lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(r.g.ship.log ?? [])].slice(0, LOG_CAP) } };
   }
   // The missions' goals the fight met (missionplay.ts): a target dealt with, pirates beaten in an area, captives taken.
-  if (c && !c.training) after = missionAfterFight(after, c, crew);
-  const plot = g.ship.plot, u = universe;
+  if (c && !c.training) after = missionAfterFight(after, c, S.crew);
+  const plot = g.ship.plot, u = S.universe;
   if (c?.outcome !== "jumped" || !plot || !u) return after;
   const next = u.byHex.get(plot.to);
   if (!next) return after;
@@ -1376,7 +1373,7 @@ function standDown(g0: GameState): GameState {
 }
 
 function astrogation(): () => void {
-  const u = universe!, here = hereOf(u, game!);
+  const u = S.universe!, here = hereOf(u, S.game!);
   const view = document.createElement("section");
   view.className = "view";
   const side = document.createElement("aside");
@@ -1384,7 +1381,7 @@ function astrogation(): () => void {
   content.append(view, side);
 
   const fuelPerJump = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
-  const g0 = game!;
+  const g0 = S.game!;
   const isClear = shipClear(g0) && !g0.ship.trip, depth = isClear ? 0 : shipShadow(g0);
   const grounded = g0.ship.loc.mode === "docked" || g0.ship.loc.mode === "landed";
   // Where in the next system the jump is aimed (set for each course drawn, below): the main world unless chosen otherwise.
@@ -1432,8 +1429,8 @@ function astrogation(): () => void {
         if (!jumpTargets(u, next.to, g0.date).some((b) => (b.main ? "main" : b.key) === aim)) aim = "main";
         const need = fuelPerJump(next.pc);
         const plotted = g0.ship.plot && g0.ship.plot.to === next.to.at && g0.ship.plot.target === aim ? g0.ship.plot : null;
-        const enough = game!.ship.fuel >= need;
-        const plotting = (game!.ship.busy?.tasks ?? []).find((t) => t.plot);
+        const enough = S.game!.ship.fuel >= need;
+        const plotting = (S.game!.ship.busy?.tasks ?? []).find((t) => t.plot);
         plot = `
           <dl><dt>Distance</dt><dd>${d} pc</dd>
             <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd></dl>`;
@@ -1461,46 +1458,46 @@ function astrogation(): () => void {
             return h >= 24 ? `<p class="loss">${esc(b.name)} is ${travelLabel(h)} from ${esc(m.name)} at Thrust ${SHIP.thrust} (as the two lie today).</p>` : "";
           })()}
           ${plotted ? `<p class="roll ${plotted.ok ? "ok" : "bad"}">${esc(plotted.check)}</p>` : ""}
-          ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${Math.round(game!.ship.fuel)} t. The course can be plotted; buy fuel at Engineering, or skim or take on water at Piloting, before jumping.</p>` : ""}
+          ${!enough ? `<p class="loss">Not enough fuel for this jump: it needs ${need} t and the tanks hold ${Math.round(S.game!.ship.fuel)} t. The course can be plotted; buy fuel at Engineering, or skim or take on water at Piloting, before jumping.</p>` : ""}
           ${plotting && plotting.plot!.to === next.to.at && plotting.plot!.target === aim
               ? `<button type="button" class="act" disabled>${esc(plotting.label)}…</button>
                  <button type="button" class="small" id="cancelplot">Cancel the plot</button>
-                 <p class="note">Under way: ${esc(busyText(game!))}. The bridge HUD can fast-forward it.</p>`
+                 <p class="note">Under way: ${esc(busyText(S.game!))}. The bridge HUD can fast-forward it.</p>`
             : plotting
               ? `<button type="button" class="act" id="plot">Plot this instead</button>
                  <p class="note">${esc(plotting.label)} is under way; this stops it and plots the jump here instead.</p>`
             : !plotted || !plotted.ok
               ? `<button type="button" class="act" id="plot">${plotted ? "Plot again" : "Plot the jump"}</button>
                  <details class="why"><summary>Why?</summary><p class="note">Easy (4+) Astrogation, EDU, ${next.pc} parsec${next.pc > 1 ? "s" : ""}: DM −${Math.max(1, next.pc)}. Takes up to an hour (1D × 10 minutes). Its Effect carries into the jump's check (a task chain).</p></details>`
-              : cantFly(game!)
-                ? `<button type="button" class="act" data-icon="✨" disabled>Can't jump</button><p class="note">${esc(cantFly(game!)!)}.</p>`
-              : game!.ship.combat
+              : cantFly(S.game!)
+                ? `<button type="button" class="act" data-icon="✨" disabled>Can't jump</button><p class="note">${esc(cantFly(S.game!)!)}.</p>`
+              : S.game!.ship.combat
                 ? `<button type="button" class="act" data-icon="✨" disabled>Red alert: jump from Sensors</button>
                    <p class="note">In a fight, <b>Jump out</b> is on the fight's panel at Sensors, with Surrender: the engineer's action in the Actions step, under way or not.</p>`
               : g0.ship.trip
                 ? `<button type="button" class="act" data-icon="✨" disabled>Under way</button>
                    <p class="note">Plotted. Jump once the ship has arrived or stopped (Piloting).</p>`
-                : game!.ship.busy
-                  ? `<button type="button" class="act" data-icon="✨" disabled>Busy: ${esc(busyText(game!))}</button>`
+                : S.game!.ship.busy
+                  ? `<button type="button" class="act" data-icon="✨" disabled>Busy: ${esc(busyText(S.game!))}</button>`
                 : !enough
                   ? `<button type="button" class="act" data-icon="✨" disabled>Not enough fuel: need ${need} t</button>`
-                : !jumpDriveWorks(game!)
+                : !jumpDriveWorks(S.game!)
                   ? `<button type="button" class="act" data-icon="✨" disabled>Jump drive disabled</button>
                      <p class="note">Poor maintenance broke it. Repair it at Engineering.</p>`
-                : jumpPowerShort(game!)
+                : jumpPowerShort(S.game!)
                   ? `<button type="button" class="act" data-icon="✨" disabled>Not enough power</button>
-                     <p class="note">${esc(jumpPowerShort(game!)!)}. Repair the power plant at Engineering.</p>`
+                     <p class="note">${esc(jumpPowerShort(S.game!)!)}. Repair the power plant at Engineering.</p>`
                   // Docked or landed: no jump from a berth or the ground (the books are silent; a house rule). Inside a
                   // jump shadow in space: a last resort (Companion p149, DM-4 within 100 diameters, DM-8 within 10), kept
                   // out of the way behind a closed line, the way out being to travel clear first.
                   : !isClear
                     ? `<button type="button" class="act" data-icon="✨" disabled>Clear the jump shadow first</button>
                        <p class="note">${grounded ? `${g0.ship.loc.mode === "docked" ? "Docked" : "Landed"}: a ship jumps only out in space. ` : ""}Travel clear of the jump shadows at Piloting, 100 diameters out, then jump from there.</p>
-                       ${grounded ? "" : `<details class="desperate"><summary>Jump from here anyway</summary><div class="shadow-warn"><span class="icon" aria-hidden="true">⚠️</span><p><b>Inside ${depth === 2 ? "10" : "100"} diameters.</b> The jump drive's check is at DM−${depth === 2 ? 8 : 4} (${Math.round(jumpChance(jumpDMs(crew, plotted.effect ?? 0, depth, jumpConditions(game!, need).dms, moraleDM(game!)).dms) * 100)}% on target), and a failure is a misjump: days late, far from the target, or parsecs off course. Spacers try it only in the most desperate circumstances.</p></div>
+                       ${grounded ? "" : `<details class="desperate"><summary>Jump from here anyway</summary><div class="shadow-warn"><span class="icon" aria-hidden="true">⚠️</span><p><b>Inside ${depth === 2 ? "10" : "100"} diameters.</b> The jump drive's check is at DM−${depth === 2 ? 8 : 4} (${Math.round(jumpChance(jumpDMs(S.crew, plotted.effect ?? 0, depth, jumpConditions(S.game!, need).dms, moraleDM(S.game!)).dms) * 100)}% on target), and a failure is a misjump: days late, far from the target, or parsecs off course. Spacers try it only in the most desperate circumstances.</p></div>
                          <button type="button" class="small danger" id="jump" data-shadow="${depth}">Jump inside ${depth === 2 ? "10" : "100"} diameters (DM−${depth === 2 ? 8 : 4}) to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button></details>`}`
                   : `<button type="button" class="act" id="jump">Jump to ${esc([next.to.name, aimName(next.to, aim, g0.date)].filter(Boolean).join(", "))}</button>
                    <details class="why"><summary>Why?</summary><p class="note">${(() => {
-                     const j = jumpDMs(crew, plotted.effect ?? 0, 0, jumpConditions(game!, need).dms, moraleDM(game!));
+                     const j = jumpDMs(S.crew, plotted.effect ?? 0, 0, jumpConditions(S.game!, need).dms, moraleDM(S.game!));
                      const shown = j.dms.filter((x) => x.dm !== 0).map((x) => `${x.dm >= 0 ? "+" : "−"}${Math.abs(x.dm)} ${x.label}`).join(", ");
                      return `The jump: Easy (4+) Engineer (j-drive), ${esc(j.hand.name)}: ${esc(shown)}. ${Math.round(jumpChance(j.dms) * 100)}% to arrive on target. Failed by 1, 1D days late; by 2, 1D × 100 diameters from the target; worse, a misjump of 1D × 1D parsecs.`;
                    })()}</p></details>`}
@@ -1512,12 +1509,12 @@ function astrogation(): () => void {
     // With a course plotted, the current system folds away below it.
     const currentHtml = `${card ? `<details class="fold"><summary>Current system: ${esc(here.name)}</summary>` : "<h3>Current system</h3>"}${worldInfo(u, here)}
       <h3>Fuel</h3>
-      <dl><dt>In tanks</dt><dd>${Math.round(game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>In this system</dt><dd>${refuel(here)}</dd>
-        <dt>Credits</dt><dd>Cr${game!.ship.credits.toLocaleString()}</dd></dl>
+      <dl><dt>In tanks</dt><dd>${Math.round(S.game!.ship.fuel)} of ${SHIP.fuelCapacity} t</dd><dt>In this system</dt><dd>${refuel(here)}</dd>
+        <dt>Credits</dt><dd>Cr${S.game!.ship.credits.toLocaleString()}</dd></dl>
       <p class="note">Buy fuel at Engineering, docked or landed at a starport; skim a gas giant or take on water in the wilds at Piloting.</p>${card ? "</details>" : ""}`;
     const courseHtml = `<h3>Course</h3>
       <input type="search" id="find" class="find" list="worlds" placeholder="Find a system by name or hex" autocomplete="off">
-      ${target ? missionWorlds(game!, u).filter((m) => m.at === target.at).map((m) => `<p class="mission-note">Mission: ${esc(m.why)}</p>`).join("") : ""}${target ? (() => { const why = wantedLookup(game!, u)(target); return why ? `<p class="wanted-note">⚠ Wanted here: ${esc(why)}. Its ports will try to arrest us.</p>` : ""; })() : ""}${plot}${stops}`;
+      ${target ? missionWorlds(S.game!, u).filter((m) => m.at === target.at).map((m) => `<p class="mission-note">Mission: ${esc(m.why)}</p>`).join("") : ""}${target ? (() => { const why = wantedLookup(S.game!, u)(target); return why ? `<p class="wanted-note">⚠ Wanted here: ${esc(why)}. Its ports will try to arrest us.</p>` : ""; })() : ""}${plot}${stops}`;
     side.innerHTML = `
       <h2>Astrogation</h2>
       ${atStation("astrogation")}
@@ -1539,24 +1536,24 @@ function astrogation(): () => void {
     };
     find.addEventListener("change", go);
     find.addEventListener("keydown", (e) => { find.setCustomValidity(""); if (e.key === "Enter") go(); });
-    side.querySelector<HTMLButtonElement>("#viewsys")?.addEventListener("click", () => { if (target) { pilotView = target.at === game!.at ? null : target.at; switchTo("piloting"); } });
+    side.querySelector<HTMLButtonElement>("#viewsys")?.addEventListener("click", () => { if (target) { pilotView = target.at === S.game!.at ? null : target.at; switchTo("piloting"); } });
     // A stop on the course: its system map, at Piloting.
     for (const b of side.querySelectorAll<HTMLButtonElement>(".viewstop")) b.addEventListener("click", () => {
       const at = b.dataset.at!;
-      pilotView = at === game!.at ? null : at; switchTo("piloting");
+      pilotView = at === S.game!.at ? null : at; switchTo("piloting");
     });
     side.querySelector<HTMLSelectElement>("#aim")?.addEventListener("change", (e) => {
       aim = (e.target as HTMLSelectElement).value;
-      astroAim = course?.[1] ? { at: course[1].at, key: aim, since: lastArrival(game!) } : null;
+      astroAim = course?.[1] ? { at: course[1].at, key: aim, since: lastArrival(S.game!) } : null;
       render(target, course);
     });
     side.querySelector<HTMLButtonElement>("#cancelplot")?.addEventListener("click", () => {
-      writeGame(cancelTasks(game!, (t) => !!t.plot));
+      writeGame(cancelTasks(S.game!, (t) => !!t.plot));
     });
     side.querySelector<HTMLButtonElement>("#plot")?.addEventListener("click", () => {
       // A plot already under way (to somewhere else) is dropped for this one.
-      const next = course![1]!, g = cancelTasks(game!, (t) => !!t.plot);
-      const p = plotJump(parsecs(here, next), crew, moraleDM(game!));
+      const next = course![1]!, g = cancelTasks(S.game!, (t) => !!t.plot);
+      const p = plotJump(parsecs(here, next), S.crew, moraleDM(S.game!));
       const plot = { to: next.at, dest: target?.at, target: aim, ok: p.ok, check: p.text, effect: p.effect };
       longCourseTo = course!.length > 2 ? target?.at ?? null : longCourseTo === target?.at ? longCourseTo : null;
       const a = aimName(next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
@@ -1568,19 +1565,19 @@ function astrogation(): () => void {
       // Inside a jump shadow (Companion p149): DM-4, or DM-8 within 10 diameters, asked first with the odds.
       const depth = Number((e.currentTarget as HTMLElement).dataset.shadow ?? 0) as 0 | 1 | 2;
       if (depth) {
-        const g1 = game!, next = course![1]!, j = jumpDMs(crew, g1.ship.plot?.effect ?? 0, depth, jumpConditions(g1, jumpFuel(parsecs(here, next))).dms, moraleDM(g1));
+        const g1 = S.game!, next = course![1]!, j = jumpDMs(S.crew, g1.ship.plot?.effect ?? 0, depth, jumpConditions(g1, jumpFuel(parsecs(here, next))).dms, moraleDM(g1));
         if (!confirm(`Jump from inside ${depth === 2 ? 10 : 100} diameters?
 
 The Engineer (j-drive) check is at DM-${depth === 2 ? 8 : 4}: ${Math.round(jumpChance(j.dms) * 100)}% to arrive on target. Failed by 1, 1D days late; by 2, 1D x 100 diameters from the target; worse, a misjump of 1D x 1D parsecs.`)) return;
       }
-      writeGame(engageJump(game!, u, here, course![1]!, aim, { shadow: depth }));
+      writeGame(engageJump(S.game!, u, here, course![1]!, aim, { shadow: depth }));
     });
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
-  const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(game!), marks: () => missionWorlds(game!, u), corsairs: () => game!.ship.corsairs ?? [], wanted: () => wantedLookup(game!, u) });
+  const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(S.game!), marks: () => missionWorlds(S.game!, u), corsairs: () => S.game!.ship.corsairs ?? [], wanted: () => wantedLookup(S.game!, u) });
   // Opened afresh with a plot made or under way, the system it was plotted for; redrawn in place,
   // the destination chosen before the redraw (if the ship has not moved off since).
-  const plotNow = (game!.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot ?? game!.ship.plot;
+  const plotNow = (S.game!.ship.busy?.tasks ?? []).find((t) => t.plot)?.plot ?? S.game!.ship.plot;
   const plotHex = plotNow ? plotNow.dest ?? plotNow.to : null;
   const keptHex = astroFocus ?? (freshShow ? plotHex : null) ?? astroTarget ?? plotHex;
   astroFocus = null;
@@ -1600,7 +1597,7 @@ let pilotView: string | null = null;
 /** The find-a-system box on Piloting: view another system's map, or come back. */
 function systemFinder(): string {
   return `<p class="finder"><input type="search" id="sysfind" class="find" list="sysworlds" placeholder="View another system's map" autocomplete="off">
-    <datalist id="sysworlds">${[...universe!.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("")}</datalist></p>`;
+    <datalist id="sysworlds">${[...S.universe!.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("")}</datalist></p>`;
 }
 function wireSystemFinder(root: HTMLElement): void {
   const find = root.querySelector<HTMLInputElement>("#sysfind");
@@ -1608,11 +1605,11 @@ function wireSystemFinder(root: HTMLElement): void {
   const go = () => {
     const q = find.value.trim().toLowerCase();
     if (!q) return;
-    const u = universe!;
+    const u = S.universe!;
     const w = u.worlds.find((x) => x.name.toLowerCase() === q || x.at === q)
       ?? u.worlds.find((x) => x.name.toLowerCase().startsWith(q)) ?? u.worlds.find((x) => x.name.toLowerCase().includes(q));
     if (!w) { find.setCustomValidity("No system by that name"); find.reportValidity(); return; }
-    pilotView = w.at === game!.at ? null : w.at;
+    pilotView = w.at === S.game!.at ? null : w.at;
     show("piloting");
   };
   find.addEventListener("change", go);
@@ -1625,7 +1622,7 @@ function wireSystemFinder(root: HTMLElement): void {
  * will be today; nothing here can be flown to.
  */
 function systemBrowser(w: World): () => void {
-  const u = universe!, g = game!, here = hereOf(u, g);
+  const u = S.universe!, g = S.game!, here = hereOf(u, g);
   const { system, names } = systemOfWorld(u, w, g.date, g.hour);
   const view = document.createElement("section");
   view.className = "view";
@@ -1677,7 +1674,7 @@ function systemBrowser(w: World): () => void {
  * when, if it has been scanned; nothing if not.
  */
 function scannedRow(b: Body, named = false): string {
-  const g = game!, s = b.seed ? lastScan(g.ship.scans, b.seed, g.date) : null;
+  const g = S.game!, s = b.seed ? lastScan(g.ship.scans, b.seed, g.date) : null;
   // A survey of this body (patrons.ts): who wants it, until it's done.
   const job = b.seed ? (g.ship.patrons ?? []).find((p) => p.taken && !p.done && p.mission.kind === "survey" && p.mission.seed === b.seed) : undefined;
   const wanted = job && !goalsOf(g, job).every((x) => x.done) ? `<dt>Mission</dt><dd class="mission-note">${named ? `${esc(b.name)}: ` : ""}a Detailed Scan for ${esc(job.who)} (Sensors)</dd>` : "";
@@ -1688,34 +1685,34 @@ function scannedRow(b: Body, named = false): string {
 /** The site the ship is holding at (prospect.ts), on Sensors' Belt tab: survey, mining and the hold. */
 function siteHtmlNow(g: GameState): string {
   if (g.ship.trip) return "";
-  return sitePilotHtml(g, crew, kitOf(g, crew), SHIP.cargoCapacity - cargoTons(g),
+  return sitePilotHtml(g, S.crew, kitOf(g, S.crew), SHIP.cargoCapacity - cargoTons(g),
     holdsShip(g) && !(g.ship.busy?.tasks ?? []).some((t) => t.prospect) ? busyText(g) : null);
 }
 
 /** Its buttons: a day's mining, or until the hold is full; stopping it. */
 function wireSite(side: HTMLElement): void {
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-mine]")) b.addEventListener("click", () => {
-    const g0 = game!, h = siteHere(g0);
+    const g0 = S.game!, h = siteHere(g0);
     if (!h) return;
-    const kit = kitOf(g0, crew), room = SHIP.cargoCapacity - cargoTons(g0), why = mineBlock(kit, h.site, room);
+    const kit = kitOf(g0, S.crew), room = SHIP.cargoCapacity - cargoTons(g0), why = mineBlock(kit, h.site, room);
     if (why) { showMessage(`${why}.`); return; }
-    const r = planMining({ g: now(g0), crew, scan: h.scan, site: h.site, kit, days: Number(b.dataset.mine), room, closed: !!g0.ship.loc.closed, crewDM: moraleDM(g0), leaveCommon: !g0.ship.keepCommon, leaveUncommon: !!g0.ship.leaveUncommon,
-      pilot: (extra) => pilotCheck(g0, crew, CLOSE_TARGET, extra) });
+    const r = planMining({ g: now(g0), crew: S.crew, scan: h.scan, site: h.site, kit, days: Number(b.dataset.mine), room, closed: !!g0.ship.loc.closed, crewDM: moraleDM(g0), leaveCommon: !g0.ship.keepCommon, leaveUncommon: !!g0.ship.leaveUncommon,
+      pilot: (extra) => pilotCheck(g0, S.crew, CLOSE_TARGET, extra) });
     // Mining starts fast-forwarded, as lying in wait does (the user's, 9 December 2026): a day or a month of it is only waiting.
     const g1 = addTask(g0, miningTask(r, h.site.name)), k = g1.ship.busy?.tasks.find((t) => t.prospect?.kind === "mine");
     writeGame(k && !fastForwarding(g1).busy ? fastForwardTo(g1, k.startH + k.hours) : g1);
   });
   side.querySelector<HTMLInputElement>("#leave-common")?.addEventListener("change", (e) => {
-    const { keepCommon: _k, ...ship } = game!.ship;
-    writeGame({ ...game!, ship: (e.target as HTMLInputElement).checked ? ship : { ...ship, keepCommon: true } });
+    const { keepCommon: _k, ...ship } = S.game!.ship;
+    writeGame({ ...S.game!, ship: (e.target as HTMLInputElement).checked ? ship : { ...ship, keepCommon: true } });
   });
   side.querySelector<HTMLInputElement>("#leave-uncommon")?.addEventListener("change", (e) => {
-    const { leaveUncommon: _u, ...ship } = game!.ship;
-    writeGame({ ...game!, ship: (e.target as HTMLInputElement).checked ? { ...ship, leaveUncommon: true } : ship });
+    const { leaveUncommon: _u, ...ship } = S.game!.ship;
+    writeGame({ ...S.game!, ship: (e.target as HTMLInputElement).checked ? { ...ship, leaveUncommon: true } : ship });
   });
   side.querySelector<HTMLButtonElement>("#mine-stop")?.addEventListener("click", () => {
-    const k = (game!.ship.busy?.tasks ?? []).find((t) => t.prospect?.kind === "mine");
-    if (k) writeGame(endTaskNow(game!, k.label, () => ""));
+    const k = (S.game!.ship.busy?.tasks ?? []).find((t) => t.prospect?.kind === "mine");
+    if (k) writeGame(endTaskNow(S.game!, k.label, () => ""));
   });
 }
 
@@ -1725,7 +1722,7 @@ function wireSite(side: HTMLElement): void {
  * the button's attribute, read back by its handler.
  */
 function courseButton(to: Location, label: string, data: string): string {
-  const u = universe!, g = game!, here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
+  const u = S.universe!, g = S.game!, here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
   const bodies = bodiesFor(system, names, here), trip = g.ship.trip;
   // Greyed with the reason in its tooltip only (data-quiet): repeated under every row of the site table it was clutter
   // (the user's, 10 December 2026).
@@ -1795,7 +1792,7 @@ const complaintHolds = (g: GameState): boolean => !!g.ship.paxComplaint && !g.sh
 /** Why she can't fly at all: carried aboard a rescue ship, or nobody aboard alive (sos.ts; crew.ts dead). */
 const cantFly = (g: GameState): string | null =>
   g.ship.sos?.aboard ? `Aboard the ${g.ship.sos.rescuer}, being carried to ${g.ship.sos.port} (due ${g.ship.sos.due})`
-  : crew.length && !crew.some((m) => !m.dead && !m.away) ? "Nobody aboard is alive to fly her: hire a crew at a starport (Admin)" : null;
+  : S.crew.length && !S.crew.some((m) => !m.dead && !m.away) ? "Nobody aboard is alive to fly her: hire a crew at a starport (Admin)" : null;
 
 /**
  * Why the ship can't set a course to `to` now, or null if she can: the one list of the rules, for Piloting's and
@@ -1817,7 +1814,7 @@ function courseBlock(g: GameState, to: Location, here: World, bodies: readonly B
   const fly = cantFly(g);
   if (fly) return fly;
   // A base's station (bases.ts): restricted, open to those who served or hold the power's letter of marque.
-  if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, crew); if (!a.ok) return a.why; }
+  if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, S.crew); if (!a.ok) return a.why; }
   const toPort = to.mode === "docked" || (to.mode === "landed" && !to.site && !!portOf(bodyAt(to, bodies)));
   if (toPort && exiledFrom(g, here)) return `Exiled from ${here.name}: its traffic control turns the ship away`;
   if (toPort && g.ship.dark) return "Running dark: traffic control won't clear a ship with its transponder off (switch it on at Sensors)";
@@ -1826,14 +1823,14 @@ function courseBlock(g: GameState, to: Location, here: World, bodies: readonly B
 
 /** Stranded (sos.ts): Piloting's SOS, with what a rescue would take; once sent, how it stands. */
 const sosHtml = (g: GameState): string => {
-  if (!universe) return "";
+  if (!S.universe) return "";
   const s = g.ship.sos;
   if (s) { const h = sosHud(g)!; return `<h3>SOS</h3><p>${esc(h.line)}.</p>${h.warn ? `<p class="loss">${esc(h.warn)}</p>` : ""}`; }
-  const here = hereOf(universe, g), why = strandedWhy(g, here);
+  const here = hereOf(S.universe, g), why = strandedWhy(g, here);
   if (!why) return "";
-  const t = sosTerms(universe, here);
+  const t = sosTerms(S.universe, here);
   if (t.why || !t.port) return `<h3>Stranded</h3><p>${esc(why)}.</p><p class="m">${esc(t.why ?? "")}</p>`;
-  const alive = crew.some((m) => !m.dead && !m.away), soonest = 4 + t.leg, latest = 9 + t.leg, left = plantHoursLeft(g);
+  const alive = S.crew.some((m) => !m.dead && !m.away), soonest = 4 + t.leg, latest = 9 + t.leg, left = plantHoursLeft(g);
   const crs = (n: number) => `Cr${n.toLocaleString()}`;
   const lasts = left === Infinity ? "" : left < 48 ? `${Math.floor(left)} hours` : `${Math.floor(left / 24)} days`;
   return `<h3>Stranded</h3><p>${esc(why)}.</p>
@@ -1853,11 +1850,11 @@ const sosHtml = (g: GameState): string => {
  * for landing, lifting off a tilted ship and docking, as the trip sets out.
  */
 function setCourse(to: Location): void {
-  const u = universe!, here = hereOf(u, game!), { system, names } = systemOfWorld(u, here, game!.date, game!.hour);
-  const bodies = bodiesFor(system, names, here), loc = game!.ship.loc;
+  const u = S.universe!, here = hereOf(u, S.game!), { system, names } = systemOfWorld(u, here, S.game!.date, S.game!.hour);
+  const bodies = bodiesFor(system, names, here), loc = S.game!.ship.loc;
   // Set out: the trip plays in real time, and settles at the destination when it ends.
   // A jump being plotted is finished on the way. Under way already: a change of course, from where the ship is now.
-  let gNow = game!;
+  let gNow = S.game!;
   const tNow = gNow.ship.trip;
   // The buttons' own rules (courseBlock), checked again here: a button drawn before a court case or a task began is
   // still on the screen until it redraws.
@@ -1871,7 +1868,7 @@ function setCourse(to: Location): void {
   let trip = tNow ? changeCourse(tNow, to, system, bodies) : startTrip(loc, to, system, bodies);
   // Docking at a base's station: cleared in on the word of whoever gives the ship access (bases.ts).
   if (atBaseStation(to)) {
-    const a = baseAccess(gNow, here, to.body, crew);
+    const a = baseAccess(gNow, here, to.body, S.crew);
     if (!a.ok) { showMessage(`${bodyAt(to, bodies).name}: ${a.why}.`); return; }
     // A naval base's own traffic control may have the Navy inspect her (contraband.ts navalTrafficControl); the Navy's
     // law is rolled once she is in (lawArrives), as a starport's is.
@@ -1905,7 +1902,7 @@ function setCourse(to: Location): void {
     const wild = !!to.site && !to.spot?.base && !found;
     // A partially streamlined hull in thick air: DM-2 (Core p152, ship.ts hullAir).
     const air = hullAirDMs(atmOf(gNow, to.body));
-    const c = wild ? pilotCheck(gNow, crew, to.spot?.target ?? WILD_LANDING, air) : pilotCheck(gNow, crew, LANDING, [UNHURRIED, ...air]);
+    const c = wild ? pilotCheck(gNow, S.crew, to.spot?.target ?? WILD_LANDING, air) : pilotCheck(gNow, S.crew, LANDING, [UNHURRIED, ...air]);
     if (wild) {
       const w = wildLanding(d6() + d6() + c.effect), per100 = Math.max(1, Math.round(SHIP.tons / 100));
       const damage = w.hullDice ? Array.from({ length: w.hullDice * per100 }, d6).reduce((a, b) => a + b, 0) : 0;
@@ -1914,12 +1911,12 @@ function setCourse(to: Location): void {
   }
   // Lifting off a tilted ship (landing.ts): Routine (6+) with the tilt's DM; a failure costs an hour and a hull point.
   if (loc.mode === "landed" && to.mode !== "landed" && gNow.ship.tilt && !tNow) {
-    const c = pilotCheck(gNow, crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }, ...hullAirDMs(atmOf(gNow, loc.body))]);
+    const c = pilotCheck(gNow, S.crew, LANDING, [{ label: "ship tilted", dm: -gNow.ship.tilt }, ...hullAirDMs(atmOf(gNow, loc.body))]);
     trip = { ...trip, check: c.text, liftoff: true, ...(c.ok ? {} : { damage: 1, ...longer(trip, 1) }) };
   }
   // Docking at the highport: Routine (6+) Pilot (Core p152); a failure, a second approach (house rule).
   if (to.mode === "docked") {
-    const c = pilotCheck(gNow, crew, DOCKING);
+    const c = pilotCheck(gNow, S.crew, DOCKING);
     // After a tilted lift-off, its roll is kept beside the docking's: the hull point and the hour it cost explained.
     trip = { ...trip, check: [trip.liftoff ? trip.check : "", c.text].filter(Boolean).join(" "), docking: true, ...(c.ok ? {} : longer(trip, 0.5)) };
   }
@@ -1933,13 +1930,13 @@ function setCourse(to: Location): void {
 
 function piloting(): () => void {
   // Looking at another system's map: the browser, not the ship's own.
-  if (pilotView && pilotView !== game!.at) {
-    const other = universe!.byHex.get(pilotView);
+  if (pilotView && pilotView !== S.game!.at) {
+    const other = S.universe!.byHex.get(pilotView);
     if (other) return systemBrowser(other);
   }
   pilotView = null;
-  const u = universe!, here = hereOf(u, game!);
-  const { system, names } = systemOfWorld(u, here, game!.date, game!.hour);
+  const u = S.universe!, here = hereOf(u, S.game!);
+  const { system, names } = systemOfWorld(u, here, S.game!.date, S.game!.hour);
   const view = document.createElement("section");
   view.className = "view";
   const side = document.createElement("aside");
@@ -1950,7 +1947,7 @@ function piloting(): () => void {
   const bodies = bodiesFor(system, names, here);
   const main = bodies.find((b) => b.main);
   const highport = bodies.find((b) => b.kind === "highport");
-  const g = game!;
+  const g = S.game!;
   const loc = g.ship.loc;
   const at = bodyAt(loc, bodies);
   // The body the ship is round: the main world when docked at its highport.
@@ -2108,8 +2105,8 @@ function piloting(): () => void {
     ${find ? `<button type="button" class="act" id="ev-closein">Close in on ${find.pod ? "it" : "her"}</button> <button type="button" class="small" id="ev-leavefind">Leave ${find.pod ? "it" : "her"}</button>`
       : `<button type="button" class="small" id="ev-ok">OK</button>`}${eventResult.until !== undefined ? ` <span class="m">The clock moves on to the end of the ${esc(eventResult.work ?? "work")}${eventResult.hours ? `, ${hoursText(eventResult.hours)}` : ""}.</span>` : ""}</div>` : "";
   const eventHtml = resultHtml + (ev ? `<div class="event"><p class="world"><b>${esc(ev.title)}</b></p><p>${esc(ev.text)}</p>
-    ${ev.prizeOffer ? (() => { const why = prizeBar(g, crew, ev.prizeOffer); return `<button type="button" class="act" id="ev-takeprize" ${why ? `disabled title="${esc(why)}"` : ""}>Take her as a prize</button>
-      <button type="button" class="act" id="ev-loot" ${ev.prizeOffer.looted ? `disabled title="Looted already"` : ""}>Loot her</button>${holdNote(ev.prizeOffer)}${why ? `<p class="note">${esc(why)}.</p>` : prizeNote(ev.prizeOffer, prizeCrewFrom(crew)!)}`; })()
+    ${ev.prizeOffer ? (() => { const why = prizeBar(g, S.crew, ev.prizeOffer); return `<button type="button" class="act" id="ev-takeprize" ${why ? `disabled title="${esc(why)}"` : ""}>Take her as a prize</button>
+      <button type="button" class="act" id="ev-loot" ${ev.prizeOffer.looted ? `disabled title="Looted already"` : ""}>Loot her</button>${holdNote(ev.prizeOffer)}${why ? `<p class="note">${esc(why)}.</p>` : prizeNote(ev.prizeOffer, prizeCrewFrom(S.crew)!)}`; })()
     : ev.kind === "distress" ? `<button type="button" class="act" id="ev-answer">Answer it</button>` : `<button type="button" class="act" id="ev-salvage">${ev.pirate?.prize ? "Take her as a prize" : "Salvage it"}</button>`}
     <button type="button" class="small" id="ev-ignore">${ev.kind === "distress" ? "Ignore it" : ev.prizeOffer ? "Let her go" : "Leave it"}</button></div>` : "");
   // Caught with contraband (contraband.ts): the court's sentence, a choice where it gives one.
@@ -2175,14 +2172,14 @@ function piloting(): () => void {
   };
 
   /** A ship in the traffic now, by id (the target on her fixed course). */
-  const contactById = (id: string) => contactsIn(u, here, bodies, now(game!), dayOf).find((c) => c.id === id);
+  const contactById = (id: string) => contactsIn(u, here, bodies, now(S.game!), dayOf).find((c) => c.id === id);
   /** A ship picked on the map: what is known of her; target her, chase her, close in, or let her go. */
   const contactInfo = (id: string): string => {
-    const gNow = game!, tg = gNow.ship.target, isTarget = tg?.id === id && tg.at === gNow.at;
+    const gNow = S.game!, tg = gNow.ship.target, isTarget = tg?.id === id && tg.at === gNow.at;
     const c = contactById(id);
     if (!c) return `<p class="note">That ship is no longer in the traffic.</p>`;
     const hr = trafficHour(now(gNow), dayOf);
-    const known = identified(c, gNow, crew);
+    const known = identified(c, gNow, S.crew);
     const km = kmBetween(shipNow(), contactPosition(c, (l) => positionOf(l, system, bodies), hr));
     const act = chaseHtml(gNow, c);
     return `<p class="world"><b>${known ? esc(c.name) : "Unidentified ship"}</b>${known ? ` <span class="m">${esc(c.kind)}, ${c.tons} t</span>` : ""}${isTarget ? ` <span class="m">targeted</span>` : ""}</p>
@@ -2198,11 +2195,11 @@ function piloting(): () => void {
     side.innerHTML = `
       <h2>Piloting</h2>
       ${atStation("piloting")}
-      ${sosHtml(game!)}
-      ${hailHtml(game!)}
-      ${game!.ship.chase && game!.ship.target ? `<p>Chasing the ${esc(game!.ship.target.name)}. <button type="button" class="small" data-chaseoff="1">Break off the chase</button></p>
+      ${sosHtml(S.game!)}
+      ${hailHtml(S.game!)}
+      ${S.game!.ship.chase && S.game!.ship.target ? `<p>Chasing the ${esc(S.game!.ship.target.name)}. <button type="button" class="small" data-chaseoff="1">Break off the chase</button></p>
         <p class="m">Or set another course: that gives her up too.</p>
-        ${(() => { const c = sel || pilotContact === game!.ship.target.id ? undefined : contactById(game!.ship.target.id); return c ? missionShipHtml(game!, c) : ""; })()}` : ""}
+        ${(() => { const c = sel || pilotContact === S.game!.ship.target.id ? undefined : contactById(S.game!.ship.target.id); return c ? missionShipHtml(S.game!, c) : ""; })()}` : ""}
       ${hereActions}
       ${picked ? `<h3>Selected</h3>${picked}` : ""}
       <h3>Ship</h3>
@@ -2228,9 +2225,9 @@ function piloting(): () => void {
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-mode]")) {
       btn.addEventListener("click", () => {
         // In a fight the ship manoeuvres at Sensors, round by round.
-        if (game!.ship.combat) return;
+        if (S.game!.ship.combat) return;
         // Stuck fast after a crash landing (landing.ts): nowhere until dug free.
-        if (game!.ship.stuck && game!.ship.loc.mode === "landed") { showMessage("Stuck fast: dig her free first."); return; }
+        if (S.game!.ship.stuck && S.game!.ship.loc.mode === "landed") { showMessage("Stuck fast: dig her free first."); return; }
         const rel = btn.dataset.rx !== undefined ? { x: Number(btn.dataset.rx), y: Number(btn.dataset.ry) } : null;
         const kept = rel ? bodies.find((b) => b.key === btn.dataset.body) : undefined;
         const fixed = btn.dataset.x !== undefined && btn.dataset.mode === "space" ? { x: Number(btn.dataset.x), y: Number(btn.dataset.y) } : null;
@@ -2242,7 +2239,7 @@ function piloting(): () => void {
             ...(btn.dataset.sx ? { spot: { x: Number(btn.dataset.sx), y: Number(btn.dataset.sy), target: Number(btn.dataset.st) as LandingTarget, ...(btn.dataset.sb ? { base: true } : {}) } } : {}) };
         // Landing at a mark made at a settlement (Land near it): the town goes with her, its people from the scan, a
         // couple of km off, or as far as the safe site the sensors found (the bridge builds it beside her).
-        const mk = game!.ship.mark;
+        const mk = S.game!.ship.mark;
         if (to.spot && mk?.near && !to.spot.base && Math.abs(mk.x - to.spot.x) < 1e-6 && Math.abs(mk.y - to.spot.y) < 1e-6) {
           const b = bodies.find((x) => x.key === to.body), people = b?.seed ? placesOf(b.seed)?.find((p) => p.name === mk.near)?.people ?? 0 : 0;
           to.spot = { ...to.spot, town: { name: mk.near, people, km: mk.site ? Math.max(1.5, parseFloat(mk.site) || 1.5) : 1.5 } };
@@ -2257,7 +2254,7 @@ function piloting(): () => void {
       frameCourse(positionOf(spot(tg.track.frame, pathState({ ...ch.path!, t0: 0 }, ch.hours!, ch.hours!).p), system, bodies));
     }, () => switchTo("gunnery"));
     for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-sweep]")) b.addEventListener("click", () => {
-      const r = startSweep(game!, crew, b.dataset.sweep!);
+      const r = startSweep(S.game!, S.crew, b.dataset.sweep!);
       if (!r.text) return;
       // A sweep starts fast-forwarded, as mining does (the user's, 12 December 2026): its hours are only waiting.
       const k = r.g.ship.busy?.tasks[r.g.ship.busy.tasks.length - 1];
@@ -2270,26 +2267,26 @@ function piloting(): () => void {
     side.querySelector<HTMLButtonElement>("#ev-salvage")?.addEventListener("click", () => settleEvent((g) => salvage(g, u)));
     // Stranded: the SOS sent (sos.ts), charged now.
     side.querySelector<HTMLButtonElement>("#sos-send")?.addEventListener("click", () => {
-      const g = game!, here = hereOf(u, g);
+      const g = S.game!, here = hereOf(u, g);
       if (!strandedWhy(g, here)) return;
       const r = sendSos(g, u, here, d6);
-      game = withHud(r.g, r.lines);
-      writeGame(game);
+      S.game = withHud(r.g, r.lines);
+      writeGame(S.game);
       show("piloting");
     });
     side.querySelector<HTMLButtonElement>("#ev-loot")?.addEventListener("click", () => settleEvent(lootPrize));
     side.querySelector<HTMLButtonElement>("#ev-takeprize")?.addEventListener("click", () => {
       try {
-        const r = takePrize(game!, crew);
-        crew = r.crew;
-        writeCrew(game!.ship.crewSeed, crew);
+        const r = takePrize(S.game!, S.crew);
+        S.crew = r.crew;
+        writeCrew(S.game!.ship.crewSeed, S.crew);
         settleEvent(() => r.g);
       } catch (err) { showMessage(errText(err)); }
     });
     side.querySelector<HTMLButtonElement>("#ev-ignore")?.addEventListener("click", () => settleEvent(ignoreEvent));
     // A find's notice: intercept her (targeted, as Sensors would), or leave her adrift.
     side.querySelector<HTMLButtonElement>("#ev-closein")?.addEventListener("click", () => {
-      const r = interceptFind(game!, eventResult?.find ?? "");
+      const r = interceptFind(S.game!, eventResult?.find ?? "");
       if (typeof r === "string") { showMessage(r); return; }
       eventResult = null;
       writeGame(r);
@@ -2298,30 +2295,30 @@ function piloting(): () => void {
     side.querySelector<HTMLButtonElement>("#ev-leavefind")?.addEventListener("click", () => {
       const id = eventResult?.find ?? "";
       eventResult = null;
-      writeGame(leaveFind(stopByFind(game!), id));
+      writeGame(leaveFind(stopByFind(S.game!), id));
       show(current);
     });
     side.querySelector<HTMLButtonElement>("#ev-ok")?.addEventListener("click", () => {
       // The time the work takes passes now: the clock fast-forwards to its end (if it is still going).
       const until = eventResult?.until;
       eventResult = null;
-      if (until !== undefined && game?.ship.busy && !game.ship.combat) writeGame(fastForwardTo(game, until));
+      if (until !== undefined && S.game?.ship.busy && !S.game.ship.combat) writeGame(fastForwardTo(S.game, until));
       show(current);
     });
     for (const btn of side.querySelectorAll<HTMLButtonElement>("button[data-serve]")) {
       btn.addEventListener("click", () => {
-        const c = game!.ship.court, s = c?.options[Number(btn.dataset.serve)];
+        const c = S.game!.ship.court, s = c?.options[Number(btn.dataset.serve)];
         if (!c || !s) return;
         const final = s.k === "years" || s.k === "life" || s.k === "death";
         if (!confirm(`${sentenceText(s, c.where)}?${final ? "\n\nThis ends the game: the ship's story is over." : s.k === "exile" ? `\n\nThe ship can never dock or land at ${c.where} again.` : s.k === "prison" ? "\n\nThe months pass at once, the ship impounded; wages, the mortgage and berthing keep running." : ""}`)) return;
         // A power taking back its own ships (trade/contraband.ts reclaim): their prize crews come back aboard.
-        const before = game!.ship.prizes ?? [], next = serve(game!, Number(btn.dataset.serve), universe ?? undefined);
+        const before = S.game!.ship.prizes ?? [], next = serve(S.game!, Number(btn.dataset.serve), S.universe ?? undefined);
         writeGame(next);
         crewBack(before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew));
       });
     }
     side.querySelector<HTMLButtonElement>("#payfine")?.addEventListener("click", () => {
-      try { writeGame(payFine(game!)); } catch (err) { showMessage(errText(err)); }
+      try { writeGame(payFine(S.game!)); } catch (err) { showMessage(errText(err)); }
     });
     for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-prizecourt]")) b.addEventListener("click", () => {
       try { handInPrize(u, here, b.dataset.prizecourt!); } catch (err) { showMessage(errText(err)); }
@@ -2329,8 +2326,8 @@ function piloting(): () => void {
     // Dig a stuck ship free (landing.ts, house rule): 2D days of digging and shoring, a task the HUD can fast-forward.
     side.querySelector<HTMLButtonElement>("#digfree")?.addEventListener("click", () => {
       const days = spanD(DIG_DAYS_DICE);
-      writeGame(addTask(game!, { label: "Digging the ship free", hours: days * 24, hud: true, unstick: true,
-        log: `${logDate(game!)} The crew dug and shored the ship free after ${hoursText(days * 24)} of work: she can lift off.` }));
+      writeGame(addTask(S.game!, { label: "Digging the ship free", hours: days * 24, hud: true, unstick: true,
+        log: `${logDate(S.game!)} The crew dug and shored the ship free after ${hoursText(days * 24)} of work: she can lift off.` }));
     });
   };
 
@@ -2341,29 +2338,29 @@ function piloting(): () => void {
   let shownWatch = "", contacts: Contact[] = [];
   const contactsNow = () => {
     // The clock as it is now (a trip's fast-forward moves it): the watch's ships, each where it has got to.
-    const gNow = now(game!), hr = trafficHour(gNow, dayOf);
+    const gNow = now(S.game!), hr = trafficHour(gNow, dayOf);
     const key = `${gNow.at}|${Math.floor(hr / 6)}|${missionKey(gNow)}`;
     if (key !== shownWatch) { shownWatch = key; contacts = contactsIn(u, here, bodies, gNow, dayOf); }
     return contacts.map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
-      const known = identified(c, gNow, crew) || !!c.job;
+      const known = identified(c, gNow, S.crew) || !!c.job;
       if (c.derelict) return { ...p, id: c.id, label: `${c.name} · ${c.mission === "struck to us" ? "prize" : "salvage"}`, colour: DERELICT_COLOUR };
       return { ...p, id: c.id, label: known ? `${c.name} · ${c.kind}${c.job ? (rivalOf(gNow, c.id) ? " · rival" : " · mission") : ""}` : "unidentified", colour: contactColour(gNow, u, here, c, known) };
     });
   };
   // A search area here (missionplay.ts): its patches still to cover shaded in the mission colour.
-  const areasNow = () => running(game!).filter((p) => p.mission.rescue?.at === game!.at && !p.mission.rescue.found).map((p) => {
+  const areasNow = () => running(S.game!).filter((p) => p.mission.rescue?.at === S.game!.at && !p.mission.rescue.found).map((p) => {
     const r = p.mission.rescue!, c = areaCentre(r, bodies, areaRel(u, here, r)) ?? { x: 0, y: 0 };
     return { ...c, km: areaKm(r), patches: r.patches, covered: [...r.covered, ...(r.rival?.covered ?? [])], colour: MISSION_COLOUR, label: `Search: the ${r.ship.name}` };
   });
   // The bodies scanned closely enough to count (corsair.ts scannedClosely): marked on the map (the user's, 15 December 2026).
-  const scannedNow = () => { const sc = game!.ship.scans ?? []; return new Set(bodies.filter((b) => b.seed && sc.some((x) => x.seed === b.seed && scannedClosely(b, x))).map((b) => b.key)); };
+  const scannedNow = () => { const sc = S.game!.ship.scans ?? []; return new Set(bodies.filter((b) => b.seed && sc.some((x) => x.seed === b.seed && scannedClosely(b, x))).map((b) => b.key)); };
   return mountSystemView(view, system, bodies, { ship: shipNow, onSelect: render, contacts: contactsNow, keep: `pilot|${g.at}`, areas: areasNow, scanned: scannedNow,
-    sites: () => sitesOnMap(game!, bodies),
-    fields: () => fieldsOnMap(game!, bodies, game!.ship.trip ? null : shipPlace(game!.ship.loc, system, bodies)),
+    sites: () => sitesOnMap(S.game!, bodies),
+    fields: () => fieldsOnMap(S.game!, bodies, S.game!.ship.trip ? null : shipPlace(S.game!.ship.loc, system, bodies)),
     contact: pilotContact ?? (g.ship.target?.at === g.at ? g.ship.target.id : null),
     courses: () => {
-      const gNow = game!, tg = gNow.ship.target;
+      const gNow = S.game!, tg = gNow.ship.target;
       if (!tg || tg.at !== gNow.at) return [];
       const hr = trafficHour(now(gNow), dayOf), F = positionOf({ mode: "orbit", body: tg.track.frame }, system, bodies);
       const au = (p: Vec) => ({ x: F.x + p[0] / AU_KM, y: F.y + p[1] / AU_KM });
@@ -2455,7 +2452,7 @@ const saveCrewAsCharGen = (): boolean => { try { return localStorage.getItem(CHA
  */
 async function editInCharGen(m: CrewMember): Promise<void> {
   try {
-    const f = charGenFiles(saveGameText(galaxyHome(universe!)), m)[0];
+    const f = charGenFiles(saveGameText(galaxyHome(S.universe!)), m)[0];
     if (!f || !window.traveller?.editInCharGen) return;
     await window.traveller.editInCharGen(f.text, memberKey(m));
     charGenCash.set(memberKey(m), fileCash(f.text));
@@ -2478,16 +2475,16 @@ const fileCash = (text: string): number => { try { return Number(JSON.parse(text
  * saved character over them does (crew.ts updatedFrom), their money and stake kept with them (funds.ts rekeyMember).
  */
 function charGenReturned(r: { key: string; text: string }): void {
-  if (!game) return;
+  if (!S.game) return;
   let key = r.key;
   for (let n = 0; charGenKeys.has(key) && n < 100; n++) key = charGenKeys.get(key)!;
-  const j = crew.findIndex((x) => memberKey(x) === key);
+  const j = S.crew.findIndex((x) => memberKey(x) === key);
   if (j < 0) { showMessage("A character saved in Char-Gen came back, but whoever it was sent for is no longer aboard.", true); return; }
   try {
     const cash = fileCash(r.text), sent = charGenCash.get(key) ?? cash;
-    const was = crew[j]!, now = updatedFrom(was, r.text, was.post, { cashChange: cash - sent });
-    crew = crew.map((x, k) => (k === j ? now : x));
-    writeCrew(game.ship.crewSeed, crew);
+    const was = S.crew[j]!, now = updatedFrom(was, r.text, was.post, { cashChange: cash - sent });
+    S.crew = S.crew.map((x, k) => (k === j ? now : x));
+    writeCrew(S.game.ship.crewSeed, S.crew);
     if (memberKey(now) !== key) { charGenKeys.set(key, memberKey(now)); charGenCash.delete(key); }
     charGenCash.set(memberKey(now), cash);
     const got = now.benefits.possessions.filter((p) => !was.benefits.possessions.includes(p));
@@ -2495,9 +2492,9 @@ function charGenReturned(r: { key: string; text: string }): void {
     const spent = was.benefits.cash - now.benefits.cash;
     const kit = [got.length ? `bought ${got.join(", ")}` : "", gone.length ? `gave up ${gone.join(", ")}` : "", spent ? `${spent > 0 ? "spent" : "got back"} Cr${Math.abs(spent).toLocaleString("en-GB")} of their own cash` : ""].filter(Boolean).join("; ");
     const line = `${now.name}'s record was updated from Char-Gen${now.upp !== was.upp || now.age !== was.age ? ` (${was.upp}, age ${was.age}, now ${now.upp}, age ${now.age})` : ""}${now.name !== was.name ? `, once ${was.name}` : ""}${kit ? `: ${kit}` : ""}. Their roles stay as they were.`;
-    const moved = rekeyMember(game, memberKey(was), memberKey(now));
-    game = { ...moved, ship: { ...moved.ship, log: [`${logDate(moved)} ${line}`, ...(moved.ship.log ?? [])].slice(0, LOG_CAP) } };
-    writeGame(game);
+    const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
+    S.game = { ...moved, ship: { ...moved.ship, log: [`${logDate(moved)} ${line}`, ...(moved.ship.log ?? [])].slice(0, LOG_CAP) } };
+    writeGame(S.game);
     poolFunds();
     if (current) show(current);
     showMessage(line);
@@ -2509,7 +2506,7 @@ function charGenReturned(r: { key: string; text: string }): void {
 /** A crew member as a Char-Gen character file (chargen-export.ts), where the player picks. */
 async function saveCharacter(m: CrewMember): Promise<void> {
   try {
-    const f = charGenFiles(saveGameText(galaxyHome(universe!)), m)[0];
+    const f = charGenFiles(saveGameText(galaxyHome(S.universe!)), m)[0];
     if (!f) { showMessage(`Could not save ${m.name}: not found among the crew.`, true); return; }
     if (!window.traveller?.saveCharacter) { downloadText(f.text, f.name); showMessage(`Saved ${m.name} as ${f.name} (downloaded).`); return; }
     const at = await window.traveller.saveCharacter(f.text, f.name);
@@ -2628,7 +2625,7 @@ const FAULT_LABEL: Record<string, string> = { mdrive: "manoeuvre drive", jdrive:
 function shipsHtml(g: GameState): string {
   const list = laidUp(g.ship);
   if (!list.length) return "";
-  const u = universe;
+  const u = S.universe;
   const where = (at: string, port: string, loc: { mode: string }) => {
     const w = u?.byHex.get(at);
     const sub = u && w ? `, ${esc(subsectorOfWorld(u, w))}` : "";
@@ -2659,11 +2656,11 @@ function mortgageHtml(g: GameState): string {
     ? `<p>The ${esc(SHIP.type)} is paid for: the mortgage was paid off early on ${g.ship.mortgageCleared}.</p>`
     : `<p>The ${esc(SHIP.type)} is paid for: ${cr(mg.total)} repaid on a price of ${cr(mg.price)}${mg.shares ? `, less ${mg.shares} ship share${mg.shares === 1 ? "" : "s"}` : ""}.</p>`;
   const yearsLeft = mg.paymentsLeft * 28 / 365;
-  const here = universe ? hereOf(universe, g) : null;
+  const here = S.universe ? hereOf(S.universe, g) : null;
   const atBank = !!here && bankPort(here) && atStarport(g.ship.loc);
   const t = refinanceTerms(g);
   const warn = mg.demandBy
-    ? `<p class="loss"><b>Final demand.</b> Pay everything owed, ${cr(mg.owed)}, by ${mg.demandBy} (${(mg.demandDays ?? 0) >= 0 ? `${mg.demandDays} days` : "past due"}), or we are skipping on our debts: in each new system we jump to the bank's tracers may find us (2D 8+, Core p153), and if they do, the ship is repossessed when she berths at a starport there. Refinancing also stops it.${game!.ship.hunted && (mg.demandDays ?? 0) < 0 ? ` <b>The tracers found us at ${esc(universe?.byHex.get(game!.ship.hunted.at)?.name ?? game!.ship.hunted.at)}.</b>` : ""}</p>`
+    ? `<p class="loss"><b>Final demand.</b> Pay everything owed, ${cr(mg.owed)}, by ${mg.demandBy} (${(mg.demandDays ?? 0) >= 0 ? `${mg.demandDays} days` : "past due"}), or we are skipping on our debts: in each new system we jump to the bank's tracers may find us (2D 8+, Core p153), and if they do, the ship is repossessed when she berths at a starport there. Refinancing also stops it.${S.game!.ship.hunted && (mg.demandDays ?? 0) < 0 ? ` <b>The tracers found us at ${esc(S.universe?.byHex.get(S.game!.ship.hunted.at)?.name ?? S.game!.ship.hunted.at)}.</b>` : ""}</p>`
     : mg.flagged ? `<p class="loss">The bank has flagged the ship: ${mg.months} payments behind. At Imperial class A and B starports services cost 10% more and there are no freight or mail contracts. A third missed payment brings a final demand (${DEMAND_DAYS} days to pay).</p>`
     : mg.months ? `<p class="loss">A payment is late: a late fee of 10% is added. Two behind, the bank flags the ship.</p>` : "";
   const refi = `<p>${atBank
@@ -2864,7 +2861,7 @@ const ASKING = "Asking round for work and rumours";
 /** Who talks to officials on Comms' Contacts tab: the crew's best, or the hired fixer when the captain picks them. */
 let bribeVia: "crew" | "fixer" = "crew";
 /** Whether the fixer does the talking: picked, hired here, and better than the crew's best (only then are they offered). */
-const fixerChosen = (g: GameState, w: World) => { const f = fixerBriber(g, w); return bribeVia === "fixer" && !!f && f.dm > briber(crew).dm; };
+const fixerChosen = (g: GameState, w: World) => { const f = fixerBriber(g, w); return bribeVia === "fixer" && !!f && f.dm > briber(S.crew).dm; };
 
 /** The goods guides left open on the trade page ("table heading|d66"). */
 const openGuides = new Set<string>();
@@ -2874,7 +2871,7 @@ let marketOrder: { key: string; d66s: number[] } = { key: "", d66s: [] };
 
 /** Asking the Navy for a letter of marque (marque.ts), on Comms at a naval base. */
 function marqueAsk(g: GameState, u: Universe, here: World): string {
-  const h = marqueHere(g, here, u), hand = marqueHand(g, crew);
+  const h = marqueHere(g, here, u), hand = marqueHand(g, S.crew);
   if (!h) return `<h3>Letters of marque</h3><p class="note">${esc(authorityOf(here, u).name)} grants no letters of marque.</p>`;
   const standing = standingDM(h.missions), dm = hand.dm + standing;
   return `<h3>Letters of marque</h3>
@@ -2898,7 +2895,7 @@ function marqueSection(g: GameState): string {
 /** A prize's cargo priced where we are: what it fetches here at a market, else at base prices. */
 function prizeCargoValue(g: GameState, u: Universe, here: World): (c: Prize["cargo"][number]) => number {
   const trading = (atMarket(g) && canTrade(here)) || atCorsairBase(g);
-  return (c) => (trading ? saleValue(g, u, here, crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: g.date }, true).total : cargoBase(c));
+  return (c) => (trading ? saleValue(g, u, here, S.crew, { kind: "goods", d66: c.d66, name: c.name, tons: c.tons, paid: 0, from: here.at, bought: g.date }, true).total : cargoBase(c));
 }
 
 /** What handing in a prize is called: a pirate's to the authorities, a letter's to the prize court, salvage sold. */
@@ -2920,7 +2917,7 @@ function prizesSection(g: GameState, u: Universe, here: World): string {
 }
 
 function comms(): () => void {
-  const g = game!, u = universe!, here = hereOf(u, g);
+  const g = S.game!, u = S.universe!, here = hereOf(u, g);
   const period = periodOf(g.date);
   // Landed at a corsair base (corsair.ts): a little trade, its black market at once, a few passengers; no freight.
   const atBase = atCorsairBase(g);
@@ -2929,8 +2926,8 @@ function comms(): () => void {
   const station = dockedBase(g), stationName = station ? basesAt(here).find((x) => x.kind === station)?.title ?? "base" : "";
   // This starport (the highport is its planet's): its own brokers, prices and local broker (market.ts portAt).
   const port = portAt(u, g, here);
-  const dealer = dealerAt(g, here, crew, port);
-  const ours = crewBroker(crew);
+  const dealer = dealerAt(g, here, S.crew, port);
+  const ours = crewBroker(S.crew);
   const local = localBroker(here, period, port);
   const hired = !!g.ship.market?.[`${port}|${period}|broker`];
   const used = cargoTons(g);
@@ -2940,7 +2937,7 @@ function comms(): () => void {
   /** "+Cr9,000", "−Cr2,000" */
   const money = (n: number) => `${n < 0 ? "−" : "+"}${cr(Math.abs(n))}`;
   // The broker at each destination: the crew's, with the ship's quirks there and the crew's morale (a local broker there is a gamble).
-  const dealerFor = (w: World) => crewDealerAt(g, w, crew);
+  const dealerFor = (w: World) => crewDealerAt(g, w, S.crew);
   // Where a good should sell, a market our sales have glutted counted against it (market.ts glutDM).
   const sellerFor = (d66: number) => (w: World) => { const d = dealerFor(w), dm = glutDM(g, w.at, d66); return dm ? { ...d, dm: d.dm - dm } : d; };
   // Trade lanes here (house rule, market.ts laneDM): a DM to both price rolls.
@@ -3093,10 +3090,10 @@ function comms(): () => void {
       // Bought here: not for sale back here for a month (market.ts resaleBlock).
       const again = resaleBlock(g, here, l, port);
       // A patron's secret cargo (patrons.ts) is theirs: carried, hidden if need be, never sold.
-      const v = trading && !banned && !again && !l.mission ? saleValue(g, u, here, crew, l) : null;
+      const v = trading && !banned && !again && !l.mission ? saleValue(g, u, here, S.crew, l) : null;
       const gain = v ? v.total - l.paid * v.tons : 0;
       // A buyer takes only so much (market.ts buyerAt): Sell for them, Sell all for buyer after buyer, each the more glutted.
-      const all = v && v.left > 0 ? sellAllValue(g, u, here, crew, i) : null;
+      const all = v && v.left > 0 ? sellAllValue(g, u, here, S.crew, i) : null;
       // Where it should sell: Local, the best within two jumps; Route, the stops on the way (black markets for illegal goods).
       // Against what was paid for it, with what has spoiled in a tainted bay (already rolled for a lot aboard).
       const spoil = spoiledPct(g, l) / 100;
@@ -3119,7 +3116,7 @@ function comms(): () => void {
       <td class="num"><button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button></td></tr>`;
   }).join("");
   // Passengers aboard, and the berths: staterooms (less the crew's) and low berths.
-  const berths = berthsOf(g, crew);
+  const berths = berthsOf(g, S.crew);
   const pax = g.ship.passengers ?? [];
   const highLuggage = Math.round(pax.reduce((s, p) => s + p.count * LUGGAGE_TONS[p.passage], 0) * 10) / 10;
   const basicHeld = pax.reduce((s, p) => s + (p.inHold ?? 0), 0);
@@ -3144,7 +3141,7 @@ function comms(): () => void {
         const from = `<td>${esc(l.name)}<span class="m">from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}${l.hidden ? `, stowed ${l.hidden === "fuel" ? "in the fuel tanks" : "in a hidden compartment"}` : ""}</span></td><td class="num">${l.tons}</td><td class="num">${cr(l.paid)}</td>`;
         if (l.mission) return `<tr>${from}<td><span class="m">A patron's cargo: delivered for the job, not sold.</span></td><td></td></tr>`;
         if (!offered) return `<tr>${from}<td><span class="m">${trading ? "Find a contact to sell it." : "Banned here."}</span></td><td></td></tr>`;
-        const v = blackSaleValue(g, here, crew, l, port), gain = v.total - l.paid * l.tons, again = resaleBlock(g, here, l, port);
+        const v = blackSaleValue(g, here, S.crew, l, port), gain = v.total - l.paid * l.tons, again = resaleBlock(g, here, l, port);
         return `<tr>${from}
           <td>${again ? `<span class="m">${esc(again)}</span>` : `<b>${cr(v.perTon)}</b>/t (${v.pct}%): profit <span class="${gain >= 0 ? "gain" : "loss"}">${gain >= 0 ? "+" : "−"}${cr(Math.abs(Math.round(gain / l.tons)))}/t</span> <span class="mi">(${cr(v.total)} for the ${l.tons} t, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>`}</td>
           <td class="num">${again ? "" : `<button type="button" class="small" data-bmsell="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ""}>Sell</button>`}</td></tr>`; }).join("")}</table>` : `<p class="note">None that is banned here.</p>`}`;
@@ -3155,8 +3152,8 @@ function comms(): () => void {
   const askWhere = atBase ? "at the corsair base" : station ? `at ${esc(here.name)} ${esc(stationName)}` : trading ? `at ${esc(here.name)}` : "";
   const askHtml = (() => {
     if (!trading && !station) return `<p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to ask round for work and rumours." : `${esc(here.name)} has no starport: nobody to ask.`}</p>`;
-    const hand = workHand(crew), tries = workTries(g, here), asking = (g.ship.busy?.tasks ?? []).some((t) => t.label === ASKING);
-    const bdm = baseWorkDM(g, crew), unpaid = moraleDM(g), chanceNow = chance2D(workDM(g, here, crew) + bdm.dm + unpaid, WORK_TARGET);
+    const hand = workHand(S.crew), tries = workTries(g, here), asking = (g.ship.busy?.tasks ?? []).some((t) => t.label === ASKING);
+    const bdm = baseWorkDM(g, S.crew), unpaid = moraleDM(g), chanceNow = chance2D(workDM(g, here, S.crew) + bdm.dm + unpaid, WORK_TARGET);
     // What the last ask here found (the log's line for it).
     const last = (g.ship.log ?? []).find((l) => l.includes(`Asking round at ${here.name}`));
     // Regulars here (missionplay.ts): called on directly, no check.
@@ -3168,7 +3165,7 @@ function comms(): () => void {
     return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
       ${station === "naval" ? (() => {
         // Our standing with this Navy (patrons.ts navalStanding): the DMs on its table, Effect and an officer aside.
-        const st = navalStanding(u, g, here, crew), total = st.reduce((t, x) => t + x.dm, 0);
+        const st = navalStanding(u, g, here, S.crew), total = st.reduce((t, x) => t + x.dm, 0);
         return `<p class="m">Naval Intelligence gives bigger jobs to ships it trusts. Our standing with them: ${st.length ? `${st.map((x) => `${esc(x.label)} ${x.dm > 0 ? "+" : "−"}${Math.abs(x.dm)}`).join(", ")}; DM${total < 0 ? "−" : "+"}${Math.abs(total)}` : "nothing yet, DM+0"} on 2D, more for a good Effect asking round or an officer we know (Help).</p>`;
       })() : station === "scout" ? `<p class="m">The news comes in through a scout base, and the Scout Service has survey contracts.</p>` : ""}
       <p><button type="button" class="act" id="ask-round" ${asking ? `disabled title="Already asking round"` : ""}>Ask round for work and rumours · 1D hours</button>
@@ -3184,7 +3181,7 @@ function comms(): () => void {
     const law = here.profile.law;
     if (!atBase && !hasBlackMarket(here)) return { top: `${head}<p class="note">Law Level 0: nothing is enforced at ${esc(here.name)}, so there is no black market to find.</p>`,
       bottom: `${blackHead}<p class="note">None: nothing is banned here, so anything sells on the open market.</p>${contrabandHtml(false)}${howBlack}` };
-    const c = contactAt(g, here), sw = streetwise(crew), fixer = fixerAt(here, period);
+    const c = contactAt(g, here), sw = streetwise(S.crew), fixer = fixerAt(here, period);
     const sec = portSecurityOf(here);
     const pct = (where: "hold" | "compartment" | "fuel") => `${Math.round(searchChance(g, here, sec.searchDM, where) * 100)}%`;
     const risk = `<p>Law Level <b>${law}</b>. Banned here: the illegal goods (throughout the Imperium)${law >= 3 ? ", and Advanced Weapons (military weapons, banned from Law Level 3)" : ""}.
@@ -3196,9 +3193,9 @@ function comms(): () => void {
     else contact = `${c ? `<p class="loss">${esc(c.who)} found no black market last time.</p>` : ""}
       ${(() => {
         // Who to send: anyone aboard, each on their own (the best ticked unless chosen); the order they count as tries in.
-        const all = crew.map((m) => ({ m, h: streetwiseOf(m) })).sort((a, b) => b.h.dm - a.h.dm);
+        const all = S.crew.map((m) => ({ m, h: streetwiseOf(m) })).sort((a, b) => b.h.dm - a.h.dm);
         const picked = bmPicked.size ? [...bmPicked] : all.slice(0, 1).map((x) => x.m.name);
-        const party = searchParty(g, here, crew, picked);
+        const party = searchParty(g, here, S.crew, picked);
         const rows = all.map(({ m, h }) => { const p = party.find((x) => x.m === m);
           return `<label class="row"><input type="checkbox" data-bmwho="${esc(m.name)}" ${p ? "checked" : ""}> ${esc(m.name)} <span class="m">Streetwise ${h.untrained ? untrainedText(h) : h.level},${h.stat} ${h.statDM >= 0 ? "+" : "−"}${Math.abs(h.statDM)}${p ? ` · ${Math.round(p.chance * 100)}%` : ""}</span></label>`; }).join("");
         const any = 1 - party.reduce((q, p) => q * (1 - p.chance), 1);
@@ -3206,12 +3203,12 @@ function comms(): () => void {
           ${rows}<p class="note">Each searches on their own, all at once: DM−1 for every search made at ${esc(here.name)} earlier this month (each of them counts for any search after). The first to find a supplier ends the search.</p></details>`;
       })()}
       <p><button type="button" class="act" id="bm-look">Look for a supplier · 1D days</button>
-        <span class="m">${esc(sw.m?.name ?? "Nobody")}, Streetwise ${sw.dm >= 0 ? "+" : ""}${sw.dm} with EDU or SOC${portSupplierDM(here) ? `, +${portSupplierDM(here)} for the starport` : ""}${supplierTries(g, here) ? `, −${supplierTries(g, here)} for the tries this month` : ""}: ${Math.round(chance2D(supplierDM(g, here, crew), 8) * 100)}% to find one</span></p>
+        <span class="m">${esc(sw.m?.name ?? "Nobody")}, Streetwise ${sw.dm >= 0 ? "+" : ""}${sw.dm} with EDU or SOC${portSupplierDM(here) ? `, +${portSupplierDM(here)} for the starport` : ""}${supplierTries(g, here) ? `, −${supplierTries(g, here)} for the tries this month` : ""}: ${Math.round(chance2D(supplierDM(g, here, S.crew), 8) * 100)}% to find one</span></p>
       <p><button type="button" class="act" id="bm-fixer">Hire a fixer · 1D hours</button>
         <span class="m">Streetwise ${fixer.skill}, +${FIXER.dm} for knowing the trade; takes ${FIXER.cut * 100}% of every deal. Fixers have been known to inform on their clients.</span></p>`;
     let goods = "";
     if (dealing(g, here)) {
-      const bd = blackDealer(g, here, crew);
+      const bd = blackDealer(g, here, S.crew);
       const offers = blackMarketOf(here, period, g.ship.market).map((o) => {
         const pct = blackPurchasePct(here, period, o.good, bd, port);
         const price = Math.round(o.good.base * pct / 100 * (1 + bd.cut));
@@ -3230,7 +3227,7 @@ function comms(): () => void {
     let bribes = "";
     if (dealing(g, here) && !atBase) {
       // The crew's best does the talking; a hired fixer who would do better is offered too, never used without asking.
-      const ours = briber(crew), fixer = fixerBriber(g, here), better = fixer && fixer.dm > ours.dm ? fixer : null;
+      const ours = briber(S.crew), fixer = fixerBriber(g, here), better = fixer && fixer.dm > ours.dm ? fixer : null;
       const viaFixer = !!better && bribeVia === "fixer", b = viaFixer ? better! : ours, cut = viaFixer ? FIXER.cut : 0;
       const busy = (g.ship.busy?.tasks ?? []).some((t) => t.label === DOCTORING || t.label === ARRANGING);
       const odds = (dm: number) => `${Math.round(chance2D(b.dm + dm, 8) * 100)}%`;
@@ -3255,14 +3252,14 @@ function comms(): () => void {
 
   // Contacts (the user's layout, 4 December 2026): asking round, the missions taken, the offers, the rumours and the
   // black market, each in a group box; the right panel the mission or offer picked, in full.
-  const today = dayOf(g.date), rooms = berthsOf(g, crew).freeRooms;
+  const today = dayOf(g.date), rooms = berthsOf(g, S.crew).freeRooms;
   // A system on the route (the course plotted, or the system picked in Astrogation): its name in green.
   const routeSet = new Set(routeStops.map((w) => w.at));
   const box = (legend: string, html: string, note = "") => `<fieldset class="group"><legend>${legend}${note ? ` <span class="m">${note}</span>` : ""}</legend>${html}</fieldset>`;
   // A place: a link that opens Astrogation on it.
   const place = (at: string, name: string) => `<button type="button" class="link${routeSet.has(at) ? " on-route" : ""}" data-astro="${esc(at)}" title="Open in Astrogation">${esc(name)}</button>`;
   // Every mission drawn from the same templates (missionview.ts).
-  const mv = missionViews({ g, crew, esc, place, onRoute: (at) => routeSet.has(at), world: (at) => u.byHex.get(at), herKm: (p) => herKm(g, p) });
+  const mv = missionViews({ g, crew: S.crew, esc, place, onRoute: (at) => routeSet.has(at), world: (at) => u.byHex.get(at), herKm: (p) => herKm(g, p) });
   const patronsAll = patronsNow(g);
   const taken = patronsAll.filter((p) => p.taken).sort((a, b) => Number(!!a.done) - Number(!!b.done) || dayOf(b.taken!) - dayOf(a.taken!));
   const offers = patronsAll.filter((p) => !p.taken && !p.done).sort((a, b) => dayOf(b.met) - dayOf(a.met));
@@ -3288,12 +3285,12 @@ function comms(): () => void {
   let routes: Route[] = [];
   if (atBase) {
     // Passengers only (market.ts routesFrom): freight and mail go through the starport.
-    routes = routesFrom(u, here, g, crew);
+    routes = routesFrom(u, here, g, S.crew);
     freightHtml = `<h3 class="top">Freight and mail</h3><p class="note">None at a corsair base: shippers and the post office deal through the starport.</p>`;
   } else if (trading) {
     // Flagged by the bank: Imperial A and B starports' shippers and post office won't deal with the ship. Passengers
     // still come (the routes are theirs too): only the freight and mail are left off.
-    routes = routesFrom(u, here, g, crew);
+    routes = routesFrom(u, here, g, S.crew);
     const refused = contractsRefused(g, here), shown = refused ? [] : onView(routes);
     freightHtml = `
       <h3 class="top">Freight and mail</h3>
@@ -3313,7 +3310,7 @@ function comms(): () => void {
 
   // Passengers: the berths and stewards at the top, then where people want to go, Local or Route like the market.
   const passengersHtml = (() => {
-    const stewards = stewardsOf(crew);
+    const stewards = stewardsOf(S.crew);
     const df = SHIP.designedFor;
     const n = { high: 0, middle: 0, basic: 0, low: 0 } as Record<Passage, number>;
     for (const p of pax) n[p.passage] += p.count;
@@ -3331,7 +3328,7 @@ function comms(): () => void {
       </dl>
       ${pax.length ? `<table class="trade"><tr><th>Passage</th><th class="num">Aboard</th><th class="num">Fare paid</th><th>For</th></tr>
         ${pax.map((p) => `<tr><td>${PASSAGE_NAME[p.passage]}<span class="m">from ${esc(u.byHex.get(p.from)?.name ?? p.from)}, ${p.boarded}</span></td><td class="num">${p.count}${p.inHold ? `<span class="m">${p.inHold} in the hold</span>` : ""}${p.inBrig ? `<span class="m">${p.inBrig} in the brig</span>` : ""}</td>
-          <td class="num">${cr(p.fare)}</td><td>${esc(u.byHex.get(p.to)?.name ?? p.to)}<span class="m">${p.passage === "low" ? `revived on arrival: Routine (6+) Medic, INT, with their END; about ${Math.round(reviveChance(crew, SHIP.tl, moraleDM(g)) * 100)}% each` : "leave on docking or landing there"}</span></td></tr>`).join("")}</table>` : ""}`;
+          <td class="num">${cr(p.fare)}</td><td>${esc(u.byHex.get(p.to)?.name ?? p.to)}<span class="m">${p.passage === "low" ? `revived on arrival: Routine (6+) Medic, INT, with their END; about ${Math.round(reviveChance(S.crew, SHIP.tl, moraleDM(g)) * 100)}% each` : "leave on docking or landing there"}</span></td></tr>`).join("")}</table>` : ""}`;
     if (!trading) return `${top}<h3>Wanting passage</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to take on passengers." : `${esc(here.name)} has no starport.`}</p>`;
     const paxRoute = routeMode, bar = modeBar;
     const listed = onView(routes);
@@ -3547,7 +3544,7 @@ function comms(): () => void {
     t.addEventListener("click", () => { commsPanel = t.dataset.panel as CommsPanel; show("comms"); });
   }
   for (const btn of b.querySelectorAll<HTMLButtonElement>("button[data-complaint]")) {
-    btn.addEventListener("click", () => { writeGame(answerComplaint(game!, btn.dataset.complaint === "grant")); show("comms"); });
+    btn.addEventListener("click", () => { writeGame(answerComplaint(S.game!, btn.dataset.complaint === "grant")); show("comms"); });
   }
   // A good's guide opens in a row under it (and stays open through a redraw).
   const toggleGuide = (btn: HTMLButtonElement, open: boolean) => {
@@ -3581,7 +3578,7 @@ function comms(): () => void {
   // together; passengers, every class and destination together, as boarding would check them (market.ts
   // boardingBlock): the staterooms the high, middle and basic share, the stewards, the low berths, the hold.
   const clampSlider = (el: HTMLInputElement) => {
-    const g = game!, free = SHIP.cargoCapacity - cargoTons(g);
+    const g = S.game!, free = SHIP.cargoCapacity - cargoTons(g);
     const value = (x: HTMLInputElement) => (x === el ? 0 : x.type === "checkbox" ? (x.checked ? Number(x.dataset.tons) : 0) : Math.floor(Number(x.value) || 0) * Number(x.dataset.tons ?? 1));
     let v = Math.floor(Number(el.value) || 0);
     if (el.dataset.route !== undefined) {
@@ -3592,7 +3589,7 @@ function comms(): () => void {
       const want = () => { const n = { high: 0, middle: 0, basic: 0, low: 0 } as Record<Passage, number>;
         for (const x of b.querySelectorAll<HTMLInputElement>("input[data-pax]")) n[x.dataset.pax as Passage] += x === el ? v : Math.floor(Number(x.value) || 0);
         return n; };
-      while (v > 0 && boardingBlock(g, crew, want()).why) v--;
+      while (v > 0 && boardingBlock(g, S.crew, want()).why) v--;
     }
     el.value = String(v);
     if (el.nextElementSibling?.tagName === "OUTPUT") el.nextElementSibling.textContent = String(v);
@@ -3621,35 +3618,35 @@ function comms(): () => void {
     if (el.id === "yard-load") {
       b.querySelector<HTMLInputElement>("#yard-file")?.click();
     } else if (el.dataset.sendfor !== undefined) {
-      const id = el.dataset.sendfor, p = laidUpShip(game!, id), dt = deliveryTerms(game!, u, here, id);
+      const id = el.dataset.sendfor, p = laidUpShip(S.game!, id), dt = deliveryTerms(S.game!, u, here, id);
       if (!p || dt.why) return;
       if (!confirm(`Have the ${p.name} brought here from ${p.port}?
 
 A delivery crew of ${dt.crew} flies her here in ${dt.jumps} jump${dt.jumps === 1 ? "" : "s"}, arriving ${dt.due}. ${cr(dt.cost)} now: wages ${cr(dt.wages)}, life support ${cr(dt.lifeSupport)}, fuel ${cr(dt.fuel)}, the yard's fee ${cr(dt.fee)}.
 
 She stays laid up as she is: her dates and berthing carry over.`)) return;
-      act(() => orderDelivery(game!, u, here, id));
+      act(() => orderDelivery(S.game!, u, here, id));
     } else if (el.dataset.reclaim !== undefined || el.dataset.sellparked !== undefined) {
-      const id = el.dataset.reclaim ?? el.dataset.sellparked!, p = laidUpShip(game!, id);
+      const id = el.dataset.reclaim ?? el.dataset.sellparked!, p = laidUpShip(S.game!, id);
       if (!p) return;
       if (el.dataset.reclaim !== undefined) {
-        const t = reclaimTerms(game!, here, id);
-        if (!confirm(`Take the ${p.name} back and lay the ${SHIP.name} up here in her place?${t.overhaul ? `\n\nAfter ${daysLaidUp(game!, p)} days laid up she goes through the annual overhaul first: two weeks in the yard, Cr${t.cost.toLocaleString()}.` : ""}`)) return;
+        const t = reclaimTerms(S.game!, here, id);
+        if (!confirm(`Take the ${p.name} back and lay the ${SHIP.name} up here in her place?${t.overhaul ? `\n\nAfter ${daysLaidUp(S.game!, p)} days laid up she goes through the annual overhaul first: two weeks in the yard, Cr${t.cost.toLocaleString()}.` : ""}`)) return;
         try {
-          writeGame(reclaimShip(game!, here, id));
+          writeGame(reclaimShip(S.game!, here, id));
           writeShipChoice({ design: p.design, name: p.name, military: p.military });
           location.reload();
         } catch (err) { showMessage(errText(err)); }
       } else {
-        const s = parkedSale(game!, id);
+        const s = parkedSale(S.game!, id);
         if (!confirm(`Sell the ${p.name} to the yard for Cr${s.value.toLocaleString()}?${s.owed ? `\n\nCr${s.owed.toLocaleString()} of it goes to the bank to settle her mortgage.` : ""}`)) return;
-        act(() => sellParked(game!, id));
+        act(() => sellParked(S.game!, id));
       }
     } else if (el.dataset.buyship !== undefined || el.id === "buynew" || el.id === "buyfile") {
       const l = el.id === "buyfile" ? yardFile! : el.id === "buynew" ? newListing(Number(b.querySelector<HTMLSelectElement>("#newship")!.value), yardSeed) : yard!.used[Number(el.dataset.buyship)]!;
       if (yardKeep && yard!.cls === "A") {
         // Keeping the ship flown, laid up here (fleet.ts).
-        const t = secondShipTerms(game!, yard!, l);
+        const t = secondShipTerms(S.game!, yard!, l);
         const sure = confirm(`Buy the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, for Cr${l.price.toLocaleString()}, and keep the ${SHIP.name}?\n\n`
           + `The ${SHIP.name} is laid up here with her fuel, hold and spares aboard: berthing for ${BERTH_DAYS} days, then stored free. `
           + (t.mortgage ? `The new ship comes with the mortgage.${t.stake ? ` The crew's stake of ${t.stake} ship share${t.stake === 1 ? "" : "s"} in the ${SHIP.name} is bought back for Cr${t.pay.toLocaleString()} and goes into it.` : ""}`
@@ -3657,7 +3654,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
           + ` The new ship's tanks and hold are empty.${l.faults.length ? ` It needs repairs: ${l.faults.map((f) => FAULT_LABEL[f]).join(", ")}.` : ""}`);
         if (!sure) return;
         try {
-          writeGame(buySecondShip(game!, here, yard!, l));
+          writeGame(buySecondShip(S.game!, here, yard!, l));
           writeShipChoice({ design: designText(l), name: l.name, military: yardCrew ?? undefined });
           yardCrew = null;
           if (l === yardFile) { yardFile = null; yardPick = null; }
@@ -3666,13 +3663,13 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
         } catch (err) { showMessage(errText(err)); }
         return;
       }
-      const ti = tradeIn(game!);
+      const ti = tradeIn(S.game!);
       const sure = confirm(`Buy the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, for Cr${l.price.toLocaleString()}?\n\n`
         + `The ${SHIP.type} goes to the yard for Cr${ti.value.toLocaleString()}${ti.owed ? `, Cr${ti.owed.toLocaleString()} of it to the bank` : ""}. ${ti.shares ? `The ${ti.shares} pooled ship share${ti.shares === 1 ? "" : "s"} (Cr${ti.sharesCr.toLocaleString()}) move to the new ship and come off its mortgage. ` : ""}`
         + `The new ship's mortgage starts on its price, the first payment in four weeks.${l.faults.length ? ` It needs repairs: ${l.faults.map((f) => FAULT_LABEL[f]).join(", ")}.` : ""}`);
       if (!sure) return;
       try {
-        const next = buyShip(game!, here, l);
+        const next = buyShip(S.game!, here, l);
         writeGame(next);
         // The new ship comes with its own name.
         writeShipChoice({ design: designText(l), name: l.name, military: yardCrew ?? undefined });
@@ -3681,34 +3678,34 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
         location.reload();
       } catch (err) { showMessage(errText(err)); }
     } else if (el.dataset.dump) {
-      const l = game!.ship.hold[Number(el.dataset.dump)];
-      if (l && confirm(`Dump ${l.kind === "mail" ? "the mail" : l.kind === "goods" ? `${l.tons} t of ${l.name}` : `${l.tons} t of freight`}?\n\n${dumpCost(l).text}`)) act(() => dump(game!, u, Number(el.dataset.dump)));
+      const l = S.game!.ship.hold[Number(el.dataset.dump)];
+      if (l && confirm(`Dump ${l.kind === "mail" ? "the mail" : l.kind === "goods" ? `${l.tons} t of ${l.name}` : `${l.tons} t of freight`}?\n\n${dumpCost(l).text}`)) act(() => dump(S.game!, u, Number(el.dataset.dump)));
     } else if (el.dataset.buy) {
       const n = Number(b.querySelector<HTMLInputElement>(`input[data-d66="${el.dataset.buy}"]`)?.value ?? 0);
-      if (n > 0) act(() => buy(game!, u, here, crew, Number(el.dataset.buy), Math.floor(n)));
+      if (n > 0) act(() => buy(S.game!, u, here, S.crew, Number(el.dataset.buy), Math.floor(n)));
     } else if (el.dataset.sell) {
-      act(() => sell(game!, u, here, crew, Number(el.dataset.sell)));
+      act(() => sell(S.game!, u, here, S.crew, Number(el.dataset.sell)));
     } else if (el.dataset.sellall) {
-      act(() => sellAll(game!, u, here, crew, Number(el.dataset.sellall)));
+      act(() => sellAll(S.game!, u, here, S.crew, Number(el.dataset.sellall)));
     } else if (el.dataset.stow) {
       const [i, to] = el.dataset.stow.split(":");
-      act(() => stow(game!, Number(i), to as "hold" | "compartment" | "fuel"));
+      act(() => stow(S.game!, Number(i), to as "hold" | "compartment" | "fuel"));
     } else if (el.id === "mq-apply") {
-      act(() => applyForMarque(game!, here, crew, u));
+      act(() => applyForMarque(S.game!, here, S.crew, u));
     } else if (el.id === "ask-round") {
       // Asking round (patrons.ts): rolled now, known when the 1D hours are up; a rumour heard goes up on the HUD.
-      const g0 = game!, hand = workHand(crew), tries = workTries(g0, here);
+      const g0 = S.game!, hand = workHand(S.crew), tries = workTries(g0, here);
       // The tries this month in the seed: two asks queued at the same hour (the clock not yet moved on) gave the same
       // seed, and two patrons the same id, so taking one took the other's job (Rhea Strand's for Corin Dellacroix's).
       const seed = `${g0.ship.crewSeed}|${here.at}|${g0.date}|${g0.hour.toFixed(3)}|ask${tries ? `|${tries}` : ""}`;
-      const bdm = baseWorkDM(g0, crew), station = stationHere(g0);
+      const bdm = baseWorkDM(g0, S.crew), station = stationHere(g0);
       const c = check(`Asking round at ${here.name}${station ? ` ${station} base` : ""} (${hand.name})`, WORK_TARGET, [...handDMs(hand), { label: "tries here this month", dm: -tries }, { label: "crew unpaid", dm: moraleDM(g0) }, ...(bdm.dm ? [{ label: bdm.why, dm: bdm.dm }] : [])]);
       const r = c.success ? rumourAt(u, g0, here, seed) : null;
       // At a naval base, Naval Intelligence; at a scout base, a Scout Service survey; at a corsair base, work for those
       // outside the law; else the startown's patrons.
       // Half their jobs go somewhere on the route plotted, if there is one (patrons.ts onRoute).
       const route = c.success && c.effect >= 2 ? routeStopsOf(u, g0, astroTarget) : [];
-      const p0 = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, undefined, c.effect)
+      const p0 = !(c.success && c.effect >= 2) ? null : station === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, undefined, c.effect)
         : station === "corsair" ? corsairPatronAt(u, g0, here, seed, route) : patronAt(u, g0, here, seed, station === "scout", route);
       // Naval Intelligence's officer may have a job we're not up to (patrons.ts navalPatronAt): said, but no job.
       const p = typeof p0 === "string" ? null : p0;
@@ -3717,28 +3714,28 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
       act(() => addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
         { label: ASKING, hours: spanD(1), hud: true, log: `${logDate(g0)} ${line}`, heard: { ...(r ? { rumour: r, hud: rumourHud(r) } : {}), ...(p ? { patron: p } : {}) } }));
     } else if (el.id === "bm-look") {
-      act(() => lookForSupplier(game!, here, crew, [...bmPicked]));
+      act(() => lookForSupplier(S.game!, here, S.crew, [...bmPicked]));
     } else if (el.dataset.doctor) {
-      act(() => doctorLists(game!, here, crew, el.dataset.doctor as "warning" | "advisory", fixerChosen(game!, here)));
+      act(() => doctorLists(S.game!, here, S.crew, el.dataset.doctor as "warning" | "advisory", fixerChosen(S.game!, here)));
     } else if (el.id === "bm-police") {
-      act(() => arrangePolice(game!, here, crew, fixerChosen(game!, here)));
+      act(() => arrangePolice(S.game!, here, S.crew, fixerChosen(S.game!, here)));
     } else if (el.id === "bm-fixer") {
-      act(() => hireFixer(game!, here));
+      act(() => hireFixer(S.game!, here));
     } else if (el.dataset.bmbuy) {
       const n = Number(b.querySelector<HTMLInputElement>(`input[data-bmd66="${el.dataset.bmbuy}"]`)?.value ?? 0);
-      if (n > 0) act(() => buyBlack(game!, here, crew, Number(el.dataset.bmbuy), Math.floor(n), port));
+      if (n > 0) act(() => buyBlack(S.game!, here, S.crew, Number(el.dataset.bmbuy), Math.floor(n), port));
     } else if (el.dataset.bmsell) {
-      act(() => sellBlack(game!, here, crew, Number(el.dataset.bmsell), port));
+      act(() => sellBlack(S.game!, here, S.crew, Number(el.dataset.bmsell), port));
     } else if (el.dataset.board) {
       const k = Number(el.dataset.board);
       const want = {} as Record<Passage, number>;
       for (const p of PASSAGES) want[p] = Math.max(0, Math.floor(Number(b.querySelector<HTMLInputElement>(`input[data-proute="${k}"][data-pax="${p}"]`)?.value) || 0));
-      if (PASSAGES.some((p) => want[p])) act(() => board(game!, here, routes[k]!, want, crew));
+      if (PASSAGES.some((p) => want[p])) act(() => board(S.game!, here, routes[k]!, want, S.crew));
     } else if (el.dataset.load) {
       const k = Number(el.dataset.load);
       const tons = Math.max(0, Math.floor(Number(b.querySelector<HTMLInputElement>(`input[data-freight][data-route="${k}"]`)?.value) || 0));
       const mail = !!b.querySelector<HTMLInputElement>(`input[type=checkbox][data-route="${k}"][value=mail]:checked`);
-      if (tons || mail) act(() => loadFreight(game!, here, routes[k]!, tons, mail));
+      if (tons || mail) act(() => loadFreight(S.game!, here, routes[k]!, tons, mail));
     }
   });
 
@@ -3773,7 +3770,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
   for (const root of [b, side]) root.addEventListener("click", (e) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("button, [data-mpick]");
     if (!el || (el as HTMLButtonElement).disabled) return;
-    const d = el.dataset, g0 = game!;
+    const d = el.dataset, g0 = S.game!;
     const redo = (next: GameState) => { writeGame(next); show("comms"); };
     if (d.takejob) redo(takeJob(g0, d.takejob));
     else if (d.declinejob) redo(declineJob(g0, d.declinejob));
@@ -3787,30 +3784,30 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
 Not done: ${o.missing.join("; ")}.` : ""}
 
 Report it anyway?`)) return;
-      const r = reportMission(g0, d.report, (at) => universe!.byHex.get(at)); writeGame(r.g); crewBack(r.back); show("comms");
+      const r = reportMission(g0, d.report, (at) => S.universe!.byHex.get(at)); writeGame(r.g); crewBack(r.back); show("comms");
     }
     else if (d.callon) {
       // A regular called on (missionplay.ts): their own kind of work, or news.
       const reg = (g0.ship.regulars ?? []).find((x) => x.id === d.callon);
       if (!reg) return;
       const route = routeStopsOf(u, g0, astroTarget);
-      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, crew, route, { who: reg.who, done: reg.done })
+      redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
         : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
         (seed) => rumourAt(u, g0, here, seed)));
     } else if (d.herintercept) { const r = interceptHer(g0, d.herintercept); if (typeof r === "string") showMessage(r); else redo(r); }
-    else if (d.takecrew) redo(takeHerCrew(stopBeside(g0), crew, d.takecrew));
+    else if (d.takecrew) redo(takeHerCrew(stopBeside(g0), S.crew, d.takecrew));
     else if (d.takecargo) redo(takeHerCargo(stopBeside(g0), d.takecargo));
     else if (d.crewher) {
-      const party = prizeCrewFrom(crew);
+      const party = prizeCrewFrom(S.crew);
       if (!party) return;
-      const r = crewHer(stopBeside(g0), crew, d.crewher, party);
-      crew = r.crew; writeCrew(r.g.ship.crewSeed, crew); redo(r.g);
+      const r = crewHer(stopBeside(g0), S.crew, d.crewher, party);
+      S.crew = r.crew; writeCrew(r.g.ship.crewSeed, S.crew); redo(r.g);
     } else if (d.astro) { astroFocus = d.astro; switchTo("astrogation"); }
     else if (d.pilot !== undefined) switchTo("piloting");
     else if (d.mpick !== undefined && (el.tagName !== "BUTTON" || d.mpick === "")) { missionPick = d.mpick || null; show("comms"); }
   });
   side.querySelector<HTMLInputElement>("#hire-broker")?.addEventListener("change", (e) => {
-    writeGame(setLocalBroker(game!, here, (e.target as HTMLInputElement).checked, port));
+    writeGame(setLocalBroker(S.game!, here, (e.target as HTMLInputElement).checked, port));
   });
   content.append(b, side);
   return () => {};
@@ -3819,7 +3816,7 @@ Report it anyway?`)) return;
 /** The system's traffic from our ship (km east and north), for the fight's plot: the ship we're fighting left out. Kept for the watch. */
 let bystanderCache: { key: string; list: { id: string; dx: number; dy: number; label: string }[] } | null = null;
 function bystanders(g: GameState): { id: string; dx: number; dy: number; label: string }[] {
-  const u = universe;
+  const u = S.universe;
   if (!u || g.ship.jump) return [];
   const gNow = now(g), key = `${g.at}|${trafficHour(gNow, dayOf).toFixed(2)}|${g.ship.combat?.contact ?? ""}`;
   if (bystanderCache?.key === key) return bystanderCache.list;
@@ -3830,7 +3827,7 @@ function bystanders(g: GameState): { id: string; dx: number; dy: number; label: 
   const hr = trafficHour(gNow, dayOf);
   const list = contactsIn(u, here, bodies, gNow, dayOf).filter((c) => c.id !== g.ship.combat?.contact).map((c) => {
     const p = contactPosition(c, (l) => positionOf(l, system, bodies), hr);
-    return { id: c.id, dx: (p.x - at.x) * AU_KM, dy: -(p.y - at.y) * AU_KM, label: identified(c, g, crew) ? c.name : "?" };
+    return { id: c.id, dx: (p.x - at.x) * AU_KM, dy: -(p.y - at.y) * AU_KM, label: identified(c, g, S.crew) ? c.name : "?" };
   });
   bystanderCache = { key, list };
   return list;
@@ -3839,7 +3836,7 @@ function bystanders(g: GameState): { id: string; dx: number; dy: number; label: 
 /** Our ship's weapons, under the range plot when there's no fight: each mount, its gunner, ammunition and state, and the software. */
 function weaponsStatusHtml(g: GameState): string {
   const choice = readShipChoice();
-  const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
+  const sh = playerShip(choice.design, choice.name, S.crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   const range = (r: string | null) => r ? BAND_NAME[r as Band] : "special";
   const rows = sh.mounts.map((m, i) => {
     const gunner = sh.crew.gunners[i];
@@ -3859,7 +3856,7 @@ function weaponsStatusHtml(g: GameState): string {
 /** Our weapons in a line, for under a picked ship's reading: "Our weapons: Double turret 1 (Pulse Laser, Sandcaster), ready". */
 function weaponsLine(g: GameState): string {
   const choice = readShipChoice();
-  const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
+  const sh = playerShip(choice.design, choice.name, S.crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
   if (!sh.mounts.length) return "Our weapons: none.";
   return `Our weapons: ${sh.mounts.map((m) => `${m.label} (${m.groups.map((x) => x.label).join(", ")}), ${m.state === "ok" ? "ready" : m.state}`).join("; ")}. With no ship picked, the full list is here.`;
 }
@@ -3880,7 +3877,7 @@ function trafficHtml(u: Universe, here: World, g: GameState): string {
   const gNow = now(g), hr = trafficHour(gNow, dayOf);
   const list = contactsIn(u, here, bodies, gNow, dayOf).map((c) => {
     const km = kmBetween(shipAt, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
-    return { c, km, band: rangeBand(km), known: identified(c, g, crew) };
+    return { c, km, band: rangeBand(km), known: identified(c, g, S.crew) };
   }).sort(byRange(g));
   return `<h3 class="top">Traffic at ${esc(here.name)}</h3>
     <p class="m">Click a ship for what the sensors make of her.</p>
@@ -3919,9 +3916,9 @@ function atmOf(g: GameState, key: string | undefined): number {
 
 /** Mark a found corsair base's landing field for the pilot: a prepared pad, Routine (6+). */
 function markBase(at: string, b: Body, x: number, y: number): void {
-  if (!game) return;
+  if (!S.game) return;
   const mark: LandingMark = { at, body: b.key, name: b.name, x, y, target: 6, base: true, water: false, iced: false, aboveM: 0, riseM: 0 };
-  writeGame({ ...game, ship: { ...game.ship, mark } });
+  writeGame({ ...S.game, ship: { ...S.game.ship, mark } });
 }
 
 /**
@@ -3952,7 +3949,7 @@ const LURK_MAX = 14 * 24;
 
 /** Lying in wait, at Sensors (lurk.ts): until a ship comes within range, or a day, or six hours. */
 function lurkHtml(): string {
-  const g = game!;
+  const g = S.game!;
   // Already lying in wait: a Stop button, ending it where the clock has got to.
   if ((g.ship.busy?.tasks ?? []).some((k) => k.label === LURKING)) return `<h3>Lie in wait</h3>
     <div class="acts"><button type="button" class="act danger" id="lurk-stop" data-icon="⏹️">Stop waiting</button></div>
@@ -3967,8 +3964,8 @@ function lurkHtml(): string {
 
 /** Wait for a ship (lurk.ts): worked out now, then passed as a task the bridge fast-forwards. */
 function lieInWait(max0: number): void {
-  let g = game!;
-  const u = universe!;
+  let g = S.game!;
+  const u = S.universe!;
   if (g.ship.combat || g.ship.jump || g.ship.trip || holdsShip(g)) return;
   const here = hereOf(u, g), max = max0 || LURK_MAX;
   // Held by the nearest body whose jump shadow we're in, so the arrivals still pass; fixed if in none (travel.ts).
@@ -3977,7 +3974,7 @@ function lieInWait(max0: number): void {
   const gNow = now(g);
   const found = lurk(gNow, u, here, max, dayOf, (bodies, system) => shipPlace(loc, system, bodies));
   const hours = found ? found.hours : max, end = later(gNow, hours);
-  const who = found ? (identified(found.contact, g, crew) ? `the ${found.contact.kind} ${found.contact.name}` : "an unidentified ship") : "";
+  const who = found ? (identified(found.contact, g, S.crew) ? `the ${found.contact.kind} ${found.contact.name}` : "an unidentified ship") : "";
   const log = found ? `${end.date} After ${travelLabel(hours)} lying in wait, ${who} came within range, ${kmLabel(found.km)} off.`
     : `${end.date} Lay in wait ${travelLabel(hours)}: no ship came within range.`;
   const waiting = addTask(g, { label: LURKING, hours, log });
@@ -4011,14 +4008,14 @@ let combatUi: CombatView | null = null;
  */
 function gunnery(): () => void {
   // In a fight, the Weapons station is the fight.
-  const fight = game!.ship.combat;
+  const fight = S.game!.ship.combat;
   if (fight) {
     combatUi ??= mountCombat(
-      (id) => writeGame(id.startsWith("hush:") ? hushCrew(game!, id.slice(5) as "pay" | "threat", crew) : id === "scuttle" ? scuttleHer(game!) : combatAct(game!, id)),
+      (id) => writeGame(id.startsWith("hush:") ? hushCrew(S.game!, id.slice(5) as "pay" | "threat", S.crew) : id === "scuttle" ? scuttleHer(S.game!) : combatAct(S.game!, id)),
       () => {
         combatUi?.dispose(); combatUi = null;
         // What came of it (loot, damage, wounds, a wreck or a prize waiting), from the lines standing down adds to the log: shown here until OK.
-        const before = game!, c = before.ship.combat, after = standDown(before);
+        const before = S.game!, c = before.ship.combat, after = standDown(before);
         if (c?.training) {
           const how: Record<string, string> = { "pirates destroyed": "was destroyed", "pirates disabled": "was disabled", "pirates fled": "broke off", "boarders repelled": "cast off", yielded: "struck", escaped: "lost us", taken: "was taken" };
           fightResult = { title: `Combat training: ${c.outcome ? outcomeText(c) : "called off"}`, lines: [...(c.fallen ?? []).map((f) => `${f.ship.name} (${f.ship.type}) ${how[f.outcome] ?? "left the fight"}.`),
@@ -4034,19 +4031,19 @@ function gunnery(): () => void {
         fightResult = lines.length ? { title: own ?? title, lines: lines.filter((l) => l !== own), at: after.at } : null;
         writeGame(after);
       },
-      () => bystanders(game!),
-      () => game!.ship.credits,
-      () => ({ pay: hushHand(crew, "pay")?.text ?? "nobody aboard (−3)", threat: hushHand(crew, "threat")?.text ?? "nobody aboard (−3)" }),
-      () => scuttleWanted(game!)?.who ?? null,
+      () => bystanders(S.game!),
+      () => S.game!.ship.credits,
+      () => ({ pay: hushHand(S.crew, "pay")?.text ?? "nobody aboard (−3)", threat: hushHand(S.crew, "threat")?.text ?? "nobody aboard (−3)" }),
+      () => scuttleWanted(S.game!)?.who ?? null,
       // Fought before this was stopped: a mission's lost ship with nobody aboard, who can't report anything.
-      () => { const c = game!.ship.combat; return c?.contact ? nobodyAboard(game!, c.contact) : null; },
+      () => { const c = S.game!.ship.combat; return c?.contact ? nobodyAboard(S.game!, c.contact) : null; },
     );
     content.append(combatUi.view, combatUi.side);
     combatUi.update(fight, combatActions(fight));
     return () => {};
   }
   if (combatUi) { combatUi.dispose(); combatUi = null; }
-  const u = universe!, here = hereOf(u, game!);
+  const u = S.universe!, here = hereOf(u, S.game!);
   // A body picked on the Planet tab belongs to its system: in another, the tab starts with where the ship is.
   if (planetPickAt !== here.at) { planetPick = null; planetPickAt = here.at; }
   const outer = document.createElement("section");
@@ -4055,7 +4052,7 @@ function gunnery(): () => void {
   view.className = "weapons-plot";
   const status = document.createElement("div");
   status.className = "weapons-status";
-  status.innerHTML = weaponsStatusHtml(game!);
+  status.innerHTML = weaponsStatusHtml(S.game!);
   // The tabs switch what the main view shows, so they sit over it.
   const tabsNav = document.createElement("nav");
   tabsNav.className = "subtabs weapons-tabs";
@@ -4063,7 +4060,7 @@ function gunnery(): () => void {
   // (the user's, 10 December 2026: at a main-world belt the two on one tab were cluttered).
   const beltBody = (): Body | null => {
     try {
-      const g = game!;
+      const g = S.game!;
       if (g.ship.jump) return null;
       const { system, names } = systemOfWorld(u, here, g.date, g.hour), bodies = bodiesFor(system, names, here), b = planetHere(g, bodies);
       if (b.kind !== "belt") return null;
@@ -4104,19 +4101,19 @@ function gunnery(): () => void {
       wait.className = "note port-wait";
       wait.textContent = "Opening the shutters…";
       view.append(wait);
-      portLoading = import("../bridge/port").then((m) => m.mountPort(u, () => game!)).then((p) => {
+      portLoading = import("../bridge/port").then((m) => m.mountPort(u, () => S.game!)).then((p) => {
         portLoading = null;
         // Left before it was ready: not wanted now.
-        if (gunSheet !== "port" || current !== "gunnery" || game?.ship.combat) { p.dispose(); content.querySelector(".port-wait")?.remove(); return; }
+        if (gunSheet !== "port" || current !== "gunnery" || S.game?.ship.combat) { p.dispose(); content.querySelector(".port-wait")?.remove(); return; }
         portUi = p;
         const at = content.querySelector(".weapons-plot");
         content.querySelector(".port-wait")?.remove();
         at?.append(p.el);
       }, (err) => { portLoading = null; console.error("[port]", err); wait.textContent = "The observation port could not be shown."; });
     }
-    if (gunSheet === "traffic") sheet.innerHTML = game!.ship.jump ? `<p class="note">In Jump Space: nothing to see.</p>` : trafficHtml(u, here, game!);
+    if (gunSheet === "traffic") sheet.innerHTML = S.game!.ship.jump ? `<p class="note">In Jump Space: nothing to see.</p>` : trafficHtml(u, here, S.game!);
     if (gunSheet === "training") sheet.innerHTML = trainingHtml();
-    if (gunSheet === "lastfight") sheet.innerHTML = lastFightHtml(game!);
+    if (gunSheet === "lastfight") sheet.innerHTML = lastFightHtml(S.game!);
     // The belt the ship is at: its sites and the work at the one she is by (filled by showSide).
     if (gunSheet === "belt") {
       const b = beltBody();
@@ -4125,7 +4122,7 @@ function gunnery(): () => void {
     }
     // The world the ship is at, in detail (planetview.ts): its map drawn by the surface worker as soon as it is ready.
     if (gunSheet === "planet") {
-      const g = game!, { system, names } = systemOfWorld(u, here, g.date, g.hour);
+      const g = S.game!, { system, names } = systemOfWorld(u, here, g.date, g.hour);
       const bodies = bodiesFor(system, names, here);
       sheet.innerHTML = planetHtml(u, here, g, system, bodies, planetPick);
       const shown = planetShown(g, bodies, planetPick);
@@ -4134,9 +4131,9 @@ function gunnery(): () => void {
         markReading = true; showSide(gunTarget);
         void probeSpot(shown, system, x, y).then((t) => {
           markReading = false;
-          if (!t || !game) { showSide(gunTarget); return; }
+          if (!t || !S.game) { showSide(gunTarget); return; }
           const mark: LandingMark = { ...t, at: here.at, body: shown.key, name: shown.name, x, y, target: landingTarget(t), ...(near ? { near } : {}) };
-          writeGame({ ...game, ship: { ...game.ship, mark } });
+          writeGame({ ...S.game, ship: { ...S.game.ship, mark } });
           showSheet(); showSide(gunTarget);
         });
       };
@@ -4177,7 +4174,7 @@ function gunnery(): () => void {
   // The system as it is now, and the traffic this watch (changes every six game hours).
   let key = "", contacts: Contact[] = [], sys: { system: ReturnType<typeof systemOfWorld>["system"]; bodies: Body[] } | null = null;
   const refresh = () => {
-    const g = now(game!);
+    const g = now(S.game!);
     const k = `${g.at}|${Math.floor(trafficHour(g, dayOf) / 6)}`;
     if (k === key && sys) return;
     key = k;
@@ -4188,15 +4185,15 @@ function gunnery(): () => void {
   /** Each contact from the ship: km east and north, and the rest. */
   const relative = () => {
     refresh();
-    const g = game!, { system, bodies } = sys!;
+    const g = S.game!, { system, bodies } = sys!;
     const at = g.ship.trip ? tripPosition(g.ship.trip, progress(g.ship.trip), system, bodies) : shipPlace(g.ship.loc, system, bodies);
     return contacts.map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), trafficHour(now(g), dayOf));
       const dx = (p.x - at.x) * AU_KM, dy = -(p.y - at.y) * AU_KM;
-      return { c, dx, dy, km: Math.hypot(dx, dy), known: identified(c, g, crew) };
+      return { c, dx, dy, km: Math.hypot(dx, dy), known: identified(c, g, S.crew) };
     });
   };
-  const inGame = () => !game!.ship.jump;
+  const inGame = () => !S.game!.ship.jump;
   /** The figures that move on their own (data-live spans), and the panel's last drawing with them taken out. */
   const LIVE = /(<span[^>]*data-live="[^"]*"[^>]*>)[^<]*(<\/span>)/g, LIVE_VALUE = /<span[^>]*data-live="([^"]*)"[^>]*>([^<]*)<\/span>/g;
   // Nothing drawn yet: a shape no drawing has, so an empty one (the Belt tab's lower strip) still clears what is there.
@@ -4243,11 +4240,11 @@ function gunnery(): () => void {
     });
   };
   /** The system's bodies now, for the Planet tab's panels. */
-  const systemNow = () => { const g = game!, { system, names } = systemOfWorld(u, here, g.date, g.hour); return { system, bodies: bodiesFor(system, names, here) }; };
+  const systemNow = () => { const g = S.game!, { system, names } = systemOfWorld(u, here, g.date, g.hour); return { system, bodies: bodiesFor(system, names, here) }; };
   /** The Combat training tab's right panel: our ship as she would fight. */
   const readinessHtml = () => {
-    const g = game!, choice = readShipChoice();
-    const sh = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
+    const g = S.game!, choice = readShipChoice();
+    const sh = playerShip(choice.design, choice.name, S.crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
     const gunners = sh.crew.gunners.filter(Boolean).length;
     return `<h2>Sensors</h2><h3>Our ship, ready to fight</h3>
       <dl><dt>Hull</dt><dd>${sh.hull} of ${sh.hullMax} points</dd>
@@ -4263,13 +4260,13 @@ function gunnery(): () => void {
     if (!outer.isConnected) return; // drawn afresh (showSheet)
     // Each tab's own right panel and lower strip.
     if (gunSheet === "planet" || gunSheet === "belt") {
-      const g = game!, { system, bodies } = systemNow(), belting = gunSheet === "belt";
+      const g = S.game!, { system, bodies } = systemNow(), belting = gunSheet === "belt";
       const shown = (belting ? beltBody() : null) ?? planetShown(g, bodies, planetPick);
       // The detailed scan (scan.ts): the worlds whose scan holds show their settlements on the map.
       showScans(bodies.filter((b) => b.seed && lastScan(g.ship.scans, b.seed, g.date)?.holds).map((b) => b.seed!));
       // Hidden corsair bases found here (corsair.ts): on the map for good.
       showFoundBases((g.ship.corsairs ?? []).filter((c) => c.at === here.at).map((c) => c.seed));
-      const seed = shown.seed ?? "", op = sensorOperator(crew);
+      const seed = shown.seed ?? "", op = sensorOperator(S.crew);
       const opHand = op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["INT", "EDU"] }) : null;
       const sensorsDM = SHIP.sensorDM + ((g.ship.quirks ?? []).includes("sensors") ? -1 : 0) + moraleDM(g);
       const centre = ourState(g, system, bodies, shown.key).p, km = Math.max(0, Math.hypot(centre[0], centre[1]) - shown.diameterKm / 2);
@@ -4308,14 +4305,14 @@ function gunnery(): () => void {
       const field = belting && shown.kind === "belt" ? fieldOf(g, shown) : null, fp = field ? fieldPlace(shown, field.arc) : null;
       const fieldKm = fp ? Math.hypot(shown.x + centre[0] / AU_KM - fp.x, shown.y + centre[1] / AU_KM - fp.y) * AU_KM : 0;
       // The best aboard by INT or EDU, whichever serves them better (prospect.ts scanDMs).
-      const scanCheck = field ? beltScanCheck(g, shown, kitOf(g, crew), crew) : "";
+      const scanCheck = field ? beltScanCheck(g, shown, kitOf(g, S.crew), S.crew) : "";
       // Prospecting for a new field (the user's, 10 December 2026), in the lower strip: rolled now, where it lies by the
       // Effect and where the ship is; found when it is done, replacing the belt's field and its sites. Office work, in
       // the background (game.ts Background): it holds nothing and fast-forwards nothing.
       const wireProspect = (root: HTMLElement) => {
         for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-prospect]")) b.addEventListener("click", () => {
-          const g2 = game!, pace = b.dataset.prospect as Pace, f0 = fieldOf(g2, shown), name = beltNameOf(shown);
-          const r = prospectRoll(name, crew, moraleDM(g2), pace), sys = systemNow();
+          const g2 = S.game!, pace = b.dataset.prospect as Pace, f0 = fieldOf(g2, shown), name = beltNameOf(shown);
+          const r = prospectRoll(name, S.crew, moraleDM(g2), pace), sys = systemNow();
           // Measured from the starport, on a belt with one; else from the field now (the user's, 10 December 2026).
           const belt = bodyByKey(sys.bodies, shown.key) ?? shown, from = fieldFromArc(belt, f0);
           const arc = newFieldArc(r.effect, belt, from), at = fieldPlace(belt, arc), o = fieldPlace(belt, from), n = f0.n + 1;
@@ -4329,7 +4326,7 @@ function gunnery(): () => void {
       // Scanning the field for sites: the page's button, until the field has its sites.
       const wireScan = (root: HTMLElement) => {
         for (const b of root.querySelectorAll<HTMLButtonElement>("button[data-beltscan]")) b.addEventListener("click", () => {
-            const g2 = game!, kit = kitOf(g2, crew), f = fieldOf(g2, shown), s = beltScanRoll(f.name, crew, kit, moraleDM(g2), undefined, f.effect);
+            const g2 = S.game!, kit = kitOf(g2, S.crew), f = fieldOf(g2, shown), s = beltScanRoll(f.name, S.crew, kit, moraleDM(g2), undefined, f.effect);
             const suite = kit.suite && kit.densitometer;
             const sites = s.ok ? newSites(`${g2.at}|${shown.key}|${g2.date}|${Math.floor(Math.random() * 1e6)}`, fieldPlace(shown, f.arc), suite, s.effect) : [];
             const prev = beltScanOf(g2, g2.at, shown.key), stands = !s.ok && scanHolds(prev, g2.date);
@@ -4346,12 +4343,12 @@ function gunnery(): () => void {
       const away = !!g.ship.trip || fieldKm > 10_000, beltScan = beltScanOf(g, g.at, shown.key);
       if (field && work && writeLive(work, beltMainHtml(g, shown, fieldKm, (s) => courseButton(siteLoc(shown, s, beltScan), `Travel to ${esc(s.name)}`, `data-flysite="${esc(s.id)}"`),
         away ? courseButton(fieldLoc(shown, field), `Travel to ${esc(field.name)}`, `data-flyfield="1"`) : "",
-        siteHere(g)?.scan.body === shown.key ? siteHtmlNow(g) : "", scanCheck, prospectHtml(g, shown, crew)), beltShape)) {
+        siteHere(g)?.scan.body === shown.key ? siteHtmlNow(g) : "", scanCheck, prospectHtml(g, shown, S.crew)), beltShape)) {
         for (const b of work.querySelectorAll<HTMLButtonElement>("button[data-flysite]")) b.addEventListener("click", () => {
-          const sc = beltScanOf(game!, game!.at, shown.key), s = sc?.sites.find((x) => x.id === b.dataset.flysite);
+          const sc = beltScanOf(S.game!, S.game!.at, shown.key), s = sc?.sites.find((x) => x.id === b.dataset.flysite);
           if (s) setCourse(siteLoc(shown, s, sc));
         });
-        work.querySelector<HTMLButtonElement>("button[data-flyfield]")?.addEventListener("click", () => setCourse(fieldLoc(shown, fieldOf(game!, shown))));
+        work.querySelector<HTMLButtonElement>("button[data-flyfield]")?.addEventListener("click", () => setCourse(fieldLoc(shown, fieldOf(S.game!, shown))));
         wireScan(work);
         wireProspect(work);
         wireSite(work);
@@ -4368,16 +4365,16 @@ function gunnery(): () => void {
         });
         side.querySelector<HTMLButtonElement>("#mark-base")?.addEventListener("click", () => {
           const at = shown.seed ? baseOf(shown.seed)?.[0] : undefined;
-          if (!at || !game) return;
+          if (!at || !S.game) return;
           markBase(here.at, shown, at[0], at[1]);
           showSheet(); showSide(gunTarget);
         });
         // Search round the mark for a safe landing site (Companion p91): Difficult (10+) Electronics (sensors), INT,
         // 2D x 10 minutes, DM-2 a try after the first; its Effect on the Starship Landing table, by the world's Size.
         side.querySelector<HTMLButtonElement>("#site-search")?.addEventListener("click", () => {
-          const g2 = game!, mk = g2.ship.mark;
+          const g2 = S.game!, mk = g2.ship.mark;
           if (!mk) return;
-          const op2 = sensorOperator(crew), hand = op2 ? handOf(op2, { skill: "Electronics", spec: "sensors", stats: ["INT"] }) : nobody("Electronics");
+          const op2 = sensorOperator(S.crew), hand = op2 ? handOf(op2, { skill: "Electronics", spec: "sensors", stats: ["INT"] }) : nobody("Electronics");
           const c = check(`Searching for a landing site (${hand.name})`, SITE_SEARCH, [
             ...handDMs(hand),
             { label: "sensors", dm: SHIP.sensorDM },
@@ -4391,12 +4388,12 @@ function gunnery(): () => void {
             siteSearch: { x: mk.x, y: mk.y, ...("far" in r ? { far: r.far } : { none: r.none }) }, log: `${logDate(g2)} ${line}` }));
         });
         side.querySelector<HTMLButtonElement>("#mark-clear")?.addEventListener("click", () => {
-          const { mark: _gone, ...ship } = game!.ship;
-          writeGame({ ...game!, ship });
+          const { mark: _gone, ...ship } = S.game!.ship;
+          writeGame({ ...S.game!, ship });
           showSheet(); showSide(gunTarget);
         });
         side.querySelector<HTMLButtonElement>("#scan")?.addEventListener("click", () => {
-          const g2 = game!, s = worldScan(shown.name, crew, SHIP.sensorDM, (g2.ship.quirks ?? []).includes("sensors"), moraleDM(g2));
+          const g2 = S.game!, s = worldScan(shown.name, S.crew, SHIP.sensorDM, (g2.ship.quirks ?? []).includes("sensors"), moraleDM(g2));
           // A hidden corsair base on it (corsair.ts): found on Effect 4+, and known for good.
           const hb = hiddenBaseBody(here, bodies), known = (g2.ship.corsairs ?? []).some((c) => c.at === here.at);
           const found = s.ok && s.effect >= BASE_EFFECT && hb?.key === shown.key && !known;
@@ -4428,26 +4425,26 @@ function gunnery(): () => void {
       }
       // The system's bodies to pick from, on the Planet tab (on the Belt tab a pick would change the other tab); on the
       // Belt tab, prospecting for a new field.
-      const lower = field ? "" : game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(game!, bodies, shown);
+      const lower = field ? "" : S.game!.ship.jump ? `<p class="note">In Jump Space.</p>` : belting ? "" : bodiesHtml(S.game!, bodies, shown);
       if (writeLive(status, lower, lowShape)) {
         for (const li of status.querySelectorAll<HTMLElement>("li[data-body]")) li.addEventListener("click", () => { planetPick = li.dataset.body!; drawTabs(); showSheet(); showSide(gunTarget); });
       }
       return;
     }
     if (gunSheet === "lastfight") {
-      const f = game!.ship.lastFight;
+      const f = S.game!.ship.lastFight;
       writeLive(side, `<h2>Sensors</h2>${atStation("gunnery")}<h3>Last fight</h3>${f ? `<p>${esc(f.title)}${f.training ? " (training)" : ""}, ${esc(f.date)}.</p>
         <p class="note">Click a line's roll to see the dice and every DM. Kept until the next fight ends.</p>` : `<p class="note">No fight yet.</p>`}`, sideShape);
-      writeLive(status, weaponsStatusHtml(game!), lowShape);
+      writeLive(status, weaponsStatusHtml(S.game!), lowShape);
       return;
     }
     if (gunSheet === "training") {
       writeLive(side, readinessHtml(), sideShape);
-      writeLive(status, weaponsStatusHtml(game!), lowShape);
+      writeLive(status, weaponsStatusHtml(S.game!), lowShape);
       return;
     }
     if (gunSheet === "traffic") {
-      const t = trafficOf(u, here), op = sensorOperator(crew);
+      const t = trafficOf(u, here), op = sensorOperator(S.crew);
       const pickT = relative().find((x) => x.c.id === id);
       writeLive(side, `<h2>Sensors</h2>${atStation("gunnery")}<h3>Traffic at ${esc(here.name)}</h3>
         <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes, and ${t.local} local craft work the system.</p>
@@ -4462,8 +4459,8 @@ function gunnery(): () => void {
   };
   const showLocal = (id: string | null, lowerOnly: boolean) => {
     // A fight's result, once we've left its system (a year-long run: a week-old one still showed at another world).
-    if (fightResult?.at && (fightResult.at !== game!.at || game!.ship.jump)) fightResult = null;
-    const list = inGame() ? relative().filter((x) => x.km <= 300_000).sort(byRange(game!)) : [];
+    if (fightResult?.at && (fightResult.at !== S.game!.at || S.game!.ship.jump)) fightResult = null;
+    const list = inGame() ? relative().filter((x) => x.km <= 300_000).sort(byRange(S.game!)) : [];
     // Picked in Traffic (or at Piloting), she may be further off than Local's list reaches: shown all the same, to target
     // and intercept (playtest, 14 December 2026: a wreck 43M km off picked there showed nothing).
     const pick = list.find((x) => x.c.id === id) ?? (id && inGame() ? relative().find((x) => x.c.id === id) : undefined);
@@ -4476,7 +4473,7 @@ function gunnery(): () => void {
           <dt>Transponder</dt><dd>${c.transponder ? "on" : "off"}</dd>
           ${(() => {
             // A mission's own contact (missionplay.ts): which mission she is part of.
-            const j = c.job ? jobOfContact(game!, c.id) : undefined;
+            const j = c.job ? jobOfContact(S.game!, c.id) : undefined;
             // Her part in it, by her id's last part (traffic.ts missionShips): the target, the lost ship, a rival, a pirate.
             const part = j ? c.id.slice(`m|${j.id}|`.length).split("|")[0] : "";
             const role = part === "w" ? "The lost ship" : part === "r" ? `A rival, after the ${j?.mission.rescue?.ship.name ?? "lost ship"} too` : part?.startsWith("p") ? "One of the pirates" : "Mission target";
@@ -4484,32 +4481,32 @@ function gunnery(): () => void {
           })()}
           ${(() => {
             // Our letter of marque (marque.ts coverText): whether it covers her, once we know whose she is.
-            const cv = coverText(game!, u, here, c);
+            const cv = coverText(S.game!, u, here, c);
             return !cv ? "" : `<dt>Letter</dt><dd>${known ? `<span class="${cv.covered ? "gain" : "loss"}">${esc(cv.text)}</span>` : `<span class="m">Unidentified: no telling whose she is.</span>`}</dd>`;
           })()}
           ${known && !dark ? `<dt>Class</dt><dd>${esc(c.kind)}</dd><dt>Tonnage</dt><dd>${c.tons.toLocaleString()} t</dd>` : ""}${known ? `<dt>Doing</dt><dd>${esc(c.mission)}</dd>` : ""}</dl></div>
         ${(() => {
           // What the sensors make of her (scan.ts, Core p160): the detail at this range, and what it shows.
-          const sc = scanOf(c, band, sensorKinds(SHIP.sensors, !!game!.ship.dark));
+          const sc = scanOf(c, band, sensorKinds(SHIP.sensors, !!S.game!.ship.dark));
           // A ship running dark (Unknown) gives no class or tonnage of her own: those are what the sensors make of her,
           // about her size at Limited detail, her design and true tonnage at Full (Short range or nearer).
           const lines = sc.lines.filter((l) => !(known && !dark && (l.label === "Tonnage" || l.label === "Class")));
-          return `<div class="cblock"><h3>Sensors</h3><p class="m">${sc.level === "None" ? "Nothing at this range." : `${sc.level} detail, from the ${SENSOR_NAME[sc.by!]}${game!.ship.dark ? " (radar and lidar passive while running dark)" : ""}.`}</p>
+          return `<div class="cblock"><h3>Sensors</h3><p class="m">${sc.level === "None" ? "Nothing at this range." : `${sc.level} detail, from the ${SENSOR_NAME[sc.by!]}${S.game!.ship.dark ? " (radar and lidar passive while running dark)" : ""}.`}</p>
             ${lines.length ? `<dl>${lines.map((l) => `<dt>${esc(l.label)}</dt><dd>${esc(l.text)}</dd>`).join("")}</dl>` : ""}`;
         })()}
         ${known ? "" : `<p class="note">No transponder, and the sensors couldn't identify it (Average (8+) Electronics (sensors)). Hail her, or it may become clear closer in.</p>`}
-        </div>${(() => { const ms = missionShipHtml(game!, c) + derelictHtml(game!, c, km); return ms ? `<div class="cblock">${ms}</div>` : ""; })()}
-        ${inGame() ? `<div class="cblock"><h3>Chase</h3>${chaseHtml(game!, c)}</div>` : ""}<div class="cblock"><h3>Orders</h3>
+        </div>${(() => { const ms = missionShipHtml(S.game!, c) + derelictHtml(S.game!, c, km); return ms ? `<div class="cblock">${ms}</div>` : ""; })()}
+        ${inGame() ? `<div class="cblock"><h3>Chase</h3>${chaseHtml(S.game!, c)}</div>` : ""}<div class="cblock"><h3>Orders</h3>
         ${gunHail?.id === c.id ? `<p class="m">${esc(gunHail.text)}</p>` : ""}
         <p class="note">${band === "Medium" || band === "Long" || band === "Short" || band === "Close" || band === "Adjacent" ? "Within the turrets' working range." : "Beyond the turrets' working range (Medium to Long)."}</p>
         ${(() => {
-          const why = attackBlocked(game!, c, km);
+          const why = attackBlocked(S.game!, c, km);
           const dis = why ? ` disabled title="${esc(why)}"` : "";
           // A rival searcher (missionplay.ts warnOffRival): warned or threatened off the search, once.
-          const rv = rivalOf(game!, c.id)?.r.rival, warnable = !!rv && !rv.covered.some((k) => k <= -2);
+          const rv = rivalOf(S.game!, c.id)?.r.rival, warnable = !!rv && !rv.covered.some((k) => k <= -2);
           const warn = warnable ? `<div class="acts"><button type="button" class="act" data-warn="warn">Warn her off the search</button>
             <button type="button" class="act" data-warn="threaten">Threaten her</button></div>
-            <p class="note">Warning her off: Persuade (INT or SOC), ${rv!.kind === "jumper" ? "Average (8+)" : "Difficult (10+)"}; if it works she leaves the search. Threatening her: Persuade (STR or SOC), Very Difficult (12+), so it seldom works${RIVAL_FIRES[rv!.kind] === null ? ", and a company ship won't fight over it" : `; if not, she opens fire on 2D ${RIVAL_FIRES[rv!.kind]}+, or ignores us`}${(() => { const o = outgunAt(game!, c, km); return o > 0 ? `. We outgun her two to one here: DM+1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM−1 on her roll to fire"}` : o < 0 ? `. She outguns us two to one here: DM−1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM+1 on her roll to fire"}` : ""; })()}. Either way, once: after that she won't hear another word.</p>`
+            <p class="note">Warning her off: Persuade (INT or SOC), ${rv!.kind === "jumper" ? "Average (8+)" : "Difficult (10+)"}; if it works she leaves the search. Threatening her: Persuade (STR or SOC), Very Difficult (12+), so it seldom works${RIVAL_FIRES[rv!.kind] === null ? ", and a company ship won't fight over it" : `; if not, she opens fire on 2D ${RIVAL_FIRES[rv!.kind]}+, or ignores us`}${(() => { const o = outgunAt(S.game!, c, km); return o > 0 ? `. We outgun her two to one here: DM+1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM−1 on her roll to fire"}` : o < 0 ? `. She outguns us two to one here: DM−1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM+1 on her roll to fire"}` : ""; })()}. Either way, once: after that she won't hear another word.</p>`
             : rv?.covered.includes(-3) ? `<p class="note">She won't be warned off the search.</p>` : "";
           return `${warn}<div class="acts"><button type="button" class="act" data-hail="${esc(c.id)}">Hail</button>
             <button type="button" class="act" data-attack="demand"${dis}>Order her to heave to</button>
@@ -4519,31 +4516,31 @@ function gunnery(): () => void {
     })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In Jump Space: nothing to see."}</p>`;
     const html = `<h2>Sensors</h2>
       ${atStation("gunnery")}
-      ${hailHtml(game!)}
-      <div class="${game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
-        <button type="button" class="small" id="transponder">${game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>
-        <p class="note">${game!.ship.dark ? "Yellow alert. Nobody can name us from our transponder: a ship we attack can only describe us. No starport will clear a ship running dark to dock or land." : "Ships we attack, and anyone watching, know exactly who we are. Switched off, we run dark."}</p></div>
+      ${hailHtml(S.game!)}
+      <div class="${S.game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${S.game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
+        <button type="button" class="small" id="transponder">${S.game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>
+        <p class="note">${S.game!.ship.dark ? "Yellow alert. Nobody can name us from our transponder: a ship we attack can only describe us. No starport will clear a ship running dark to dock or land." : "Ships we attack, and anyone watching, know exactly who we are. Switched off, we run dark."}</p></div>
       ${lurkHtml()}
       ${fightResult ? `<div class="event"><p class="world"><b>${esc(fightResult.title)}</b></p>${fightResult.lines.map((l) => `<p>${esc(l)}</p>`).join("")}
-        ${game!.ship.event ? `<p class="note">${esc(game!.ship.event.title)}: waiting at Piloting.</p>` : ""}<button type="button" class="small" id="fight-ok">OK</button></div>` : ""}
+        ${S.game!.ship.event ? `<p class="note">${esc(S.game!.ship.event.title)}: waiting at Piloting.</p>` : ""}<button type="button" class="small" id="fight-ok">OK</button></div>` : ""}
       ${detail}
       ${list.length ? `<h3>Ships within 300,000 km</h3><ol class="contacts">${list.map(({ c, km, known }) =>
-        `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${known ? esc(c.name) : "<span class=\"loss\">Unidentified</span>"}${known && coverOf(game!, u, here, c) ? ` <span class="gain" title="Our letter of marque covers an attack on her">letter</span>` : ""} <span class="m" data-live="c-${esc(c.id)}">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}
+        `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${known ? esc(c.name) : "<span class=\"loss\">Unidentified</span>"}${known && coverOf(S.game!, u, here, c) ? ` <span class="gain" title="Our letter of marque covers an attack on her">letter</span>` : ""} <span class="m" data-live="c-${esc(c.id)}">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}
       `;
     // Every couple of seconds only the ranges and bearing move: when nothing else has changed, just those figures
     // are written, in place, so buttons, tooltips and focus survive and a click mid-update isn't lost.
     // The lower strip: the picked ship's reading across the width, our weapons in a line beneath; with none picked, our
     // weapons in full.
-    const low = pick ? `<div class="contact-strip">${detail}</div><p class="m weapons-line">${esc(weaponsLine(game!))}</p>`
-      : lowerOnly ? `<p class="note">Click a ship in the list for what the sensors make of her.</p>` : weaponsStatusHtml(game!);
+    const low = pick ? `<div class="contact-strip">${detail}</div><p class="m weapons-line">${esc(weaponsLine(S.game!))}</p>`
+      : lowerOnly ? `<p class="note">Click a ship in the list for what the sensors make of her.</p>` : weaponsStatusHtml(S.game!);
     if (writeLive(status, low, lowShape)) wireOrders(status);
     if (lowerOnly || !writeLive(side, html, sideShape)) return;
     wireOrders(side);
     for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-lurk]")) b.addEventListener("click", () => lieInWait(Number(b.dataset.lurk)));
-    side.querySelector<HTMLButtonElement>("#lurk-stop")?.addEventListener("click", () => { writeGame(stopLurking(game!)); showSide(gunTarget); });
+    side.querySelector<HTMLButtonElement>("#lurk-stop")?.addEventListener("click", () => { writeGame(stopLurking(S.game!)); showSide(gunTarget); });
     side.querySelector<HTMLButtonElement>("#fight-ok")?.addEventListener("click", () => { fightResult = null; showSide(gunTarget); });
     side.querySelector<HTMLButtonElement>("#transponder")?.addEventListener("click", () => {
-      const g = game!, dark = !g.ship.dark;
+      const g = S.game!, dark = !g.ship.dark;
       writeGame({ ...g, ship: { ...g.ship, dark, log: [`${logDate(g)} ${dark ? "Transponder off: running dark." : "Transponder back on."}`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } });
       showSide(gunTarget);
     });
@@ -4552,7 +4549,7 @@ function gunnery(): () => void {
   };
   const plot = mountRangePlot(view, () => inGame() ? relative().map(({ c, dx, dy, known }) => ({
     id: c.id, dx, dy, label: known ? c.name : "?",
-    colour: contactColour(game!, u, here, c, known), first: missionContact(game!, c),
+    colour: contactColour(S.game!, u, here, c, known), first: missionContact(S.game!, c),
   })) : [], (id) => { gunTarget = id; showSide(id); });
   plot.select(gunTarget);
   let plotted = gunTarget;
@@ -4577,13 +4574,13 @@ function benefitText(m: CrewMember): string {
   const b = m.benefits;
   if (!b) return "none recorded";
   // Ship shares spent on a ship (pooled when it was paid off, sold or repossessed) are gone.
-  const spent = game?.ship.spentShares?.[memberKey(m)] ?? 0;
-  const left = game ? sharesLeft(game, m) : shareCount(m);
+  const spent = S.game?.ship.spentShares?.[memberKey(m)] ?? 0;
+  const left = S.game ? sharesLeft(S.game, m) : shareCount(m);
   const parts = [
     spent ? (left ? `${left} ship share${left === 1 ? "" : "s"} left` : "") : b.shipShares ? `${b.shipShares} ship share${b.shipShares === 1 ? "" : "s"}` : "",
     spent ? `${spent} ship share${spent === 1 ? "" : "s"} spent on a ship` : "",
     // A stake in the paid-off ship (funds.ts): paid out from the account on leaving.
-    game?.ship.paidShares?.[memberKey(m)] ? `a stake of ${game.ship.paidShares[memberKey(m)]} share${game.ship.paidShares[memberKey(m)] === 1 ? "" : "s"} in this ship: Cr${(game.ship.paidShares[memberKey(m)]! * SHARE_CR).toLocaleString()} from the account on leaving` : "",
+    S.game?.ship.paidShares?.[memberKey(m)] ? `a stake of ${S.game.ship.paidShares[memberKey(m)]} share${S.game.ship.paidShares[memberKey(m)] === 1 ? "" : "s"} in this ship: Cr${(S.game.ship.paidShares[memberKey(m)]! * SHARE_CR).toLocaleString()} from the account on leaving` : "",
     b.cash ? `Cr${b.cash.toLocaleString()}` : "",
     b.pension ? `pension Cr${b.pension.toLocaleString()} a year` : "",
     b.tas ? "TAS member" : "",
@@ -4688,7 +4685,7 @@ function wireLaw(b: HTMLElement, u: Universe, here: World): void {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-prizecourt], #law-basedoctor");
     if (!el || (el as HTMLButtonElement).disabled) return;
     try {
-      if (el.id === "law-basedoctor") writeGame(doctorAtBase(game!, here));
+      if (el.id === "law-basedoctor") writeGame(doctorAtBase(S.game!, here));
       else if (el.dataset.prizecourt) handInPrize(u, here, el.dataset.prizecourt);
     } catch (err) { showMessage(errText(err)); }
   });
@@ -4696,9 +4693,9 @@ function wireLaw(b: HTMLElement, u: Universe, here: World): void {
 
 /** Hands in a prize here (marque.ts): the Law tab's button and Piloting's. Throws where she can't be. */
 function handInPrize(u: Universe, here: World, id: string): void {
-  const r = condemnPrize(game!, here, crew, id, prizeCargoValue(game!, u, here));
-  crew = r.crew;
-  writeCrew(game!.ship.crewSeed, crew);
+  const r = condemnPrize(S.game!, here, S.crew, id, prizeCargoValue(S.game!, u, here));
+  S.crew = r.crew;
+  writeCrew(S.game!.ship.crewSeed, S.crew);
   writeGame(r.g);
 }
 
@@ -4742,10 +4739,10 @@ function fillLog(b: HTMLElement, g: GameState): void {
 }
 
 function office(): () => void {
-  const g = game!;
-  const lawHere = universe ? hereOf(universe, g) : null;
-  const pay = crew.reduce((s, m) => s + m.salary, 0);
-  const shares = crew.reduce((s, m) => s + sharesLeft(g, m), 0);
+  const g = S.game!;
+  const lawHere = S.universe ? hereOf(S.universe, g) : null;
+  const pay = S.crew.reduce((s, m) => s + m.salary, 0);
+  const shares = S.crew.reduce((s, m) => s + sharesLeft(g, m), 0);
   const settings = readSettings();
   // Crew avatars (Settings): pictures in the crew list and record, or none.
   const avatars = settings.showAvatars;
@@ -4763,12 +4760,12 @@ function office(): () => void {
   // The tooltip only: written under every Hire, Replace and Let go it cluttered the list (showWhyNot skips data-quiet).
   const portOnly = atPort ? "" : "disabled data-quiet title=\"Only at a starport: docked at the highport or landed\"";
   const extraRoles = g.ship.extraRoles ?? [];
-  const roster = rosterOf(crew, extraRoles);
+  const roster = rosterOf(S.crew, extraRoles);
   const spareSet = new Set(roster.spare);
   // The marines on duty, ready to board or repel boarders, a shield by their name; one at a gun, the shield greyed
   // (the user's, 11 December 2026). With none on duty, a defender takes DM-2 (Core p175).
-  const choiceNow = readShipChoice(), gunsNow = playerShip(choiceNow.design, choiceNow.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) }).crew.gunners;
-  const atGuns = gunsNow.filter((h) => !!h).map((h) => h!.name), aboardNow = crew.filter((m) => !m.away);
+  const choiceNow = readShipChoice(), gunsNow = playerShip(choiceNow.design, choiceNow.name, S.crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) }).crew.gunners;
+  const atGuns = gunsNow.filter((h) => !!h).map((h) => h!.name), aboardNow = S.crew.filter((m) => !m.away);
   const onDuty = new Set(marinesOnDuty(aboardNow, atGuns).map((m) => m.name));
   const marinesAboard = aboardNow.filter((m) => rolesOf(m).includes("marine")).length;
   const marineMark = (m: CrewMember, post: string) => post !== "marine" || m.away ? ""
@@ -4785,7 +4782,7 @@ function office(): () => void {
   const crewOptions = (k: number) => {
     const s = roster.slots[k]!;
     const filling = new Set(roster.slots.filter((x) => x.post === s.post && x.member !== null).map((x) => x.member));
-    return crew.map((m, i) => ({ m, i })).filter(({ i }) => !filling.has(i))
+    return S.crew.map((m, i) => ({ m, i })).filter(({ i }) => !filling.has(i))
       .map(({ m, i }) => {
         // The skill, the post's characteristic DM, and the two together, as a check for the post would have them.
         // Untrained, -3 softened by Jack-of-all-Trades (skills.ts untrainedDM).
@@ -4797,7 +4794,7 @@ function office(): () => void {
   const crewChoice = (k: number) => {
     const s = roster.slots[k]!;
     const filled = s.member !== null;
-    return `<select class="assign" data-slotpick="${k}" data-filled="${filled ? 1 : ""}"><option value="" selected>${filled ? "Nobody" : "Choose…"}</option></select><button type="button" class="small" data-slotassign="${k}" ${filled ? `title="Blank takes ${esc(crew[s.member!]!.name)} off this role"` : `disabled title="Pick someone first"`}>Assign</button>`;
+    return `<select class="assign" data-slotpick="${k}" data-filled="${filled ? 1 : ""}"><option value="" selected>${filled ? "Nobody" : "Choose…"}</option></select><button type="button" class="small" data-slotassign="${k}" ${filled ? `title="Blank takes ${esc(S.crew[s.member!]!.name)} off this role"` : `disabled title="Pick someone first"`}>Assign</button>`;
   };
   const roleCell = (s: (typeof roster.slots)[number]) => `${esc(s.postName)}${s.locked ? ` <span class="m lock" title="The ship design's own role: it can't be removed">&#x1F512;</span>` : ""}`;
   const ps = payState(g, pay);
@@ -4831,7 +4828,7 @@ function office(): () => void {
       const pooledNow = crewPooledShares(g);
       if (!mortgageState(g).paidOff) return `The crew mustered out with <b>${shares}</b> ship share${shares === 1 ? "" : "s"} between them.
         ${settings.poolShipShares ? `<b>${pooledNow}</b> are pooled into the ship, counting against its mortgage while their owners are aboard. A ship someone owns a part of counts as shares: its price times the part paid off, a share to each MCr1.` : "They keep them: pooling ship shares is off."}`;
-      const stake = crew.reduce((s, m) => s + stakeOf(g, m), 0);
+      const stake = S.crew.reduce((s, m) => s + stakeOf(g, m), 0);
       return `The ship is paid off. ${stake ? `<b>${stake}</b> ship share${stake === 1 ? " was" : "s were"} spent on her: ${stake === 1 ? "its owner's" : "their owners'"} stake in the ship, paid out at Cr${SHARE_CR.toLocaleString()} a share from the account when ${stake === 1 ? "they leave" : "each leaves"}.` : "No ship shares were spent on her."}
         ${shares ? `The crew hold <b>${shares}</b> more ship share${shares === 1 ? "" : "s"} of their own${settings.poolShipShares && pooledNow ? `, ${pooledNow} of them pooled towards the next ship` : ""}.` : ""}`;
     })()}
@@ -4839,7 +4836,7 @@ function office(): () => void {
     <p>${settings.poolCredits ? `The crew's mustering-out cash bought them <b>${Math.round(crewPart(g) * 100)}%</b> of the ship's account (a unit is worth Cr${unitValue(g).toFixed(2)}). Each takes their part of the account with them when they leave, profit or loss.` : "The crew keep their mustering-out cash: pooling credits is off."}</p>
     </div>
     <div class="otab" data-otab-panel="crew"${shown("crew")}>
-    <h3 class="top">Crew <button type="button" class="small" id="assess-skills">Assess skills</button> ${(() => { const n = crew.filter((m) => termsDue(m, g.date) > 0).length; return `<button type="button" class="small${n ? " due" : ""}" id="ageing" title="Terms aboard ended, with their skills and the Ageing table">Ageing${n ? ` (${n} due)` : ""}</button>`; })()} <button type="button" class="small" data-app="chargen">Open CharGen</button></h3>
+    <h3 class="top">Crew <button type="button" class="small" id="assess-skills">Assess skills</button> ${(() => { const n = S.crew.filter((m) => termsDue(m, g.date) > 0).length; return `<button type="button" class="small${n ? " due" : ""}" id="ageing" title="Terms aboard ended, with their skills and the Ageing table">Ageing${n ? ` (${n} due)` : ""}</button>`; })()} <button type="button" class="small" data-app="chargen">Open CharGen</button></h3>
     <table class="crew"><tr><th>Post</th><th>Name</th><th>Species</th><th class="num">Age</th><th>UPP</th><th class="num">Post skill</th><th class="num">Cr / 4 weeks</th><th></th></tr>
       ${roster.slots.map((s, k) => {
         const remove = s.locked ? "" : `<button type="button" class="small" data-removerole="${s.extra}" title="Remove this added role">Remove role</button>`;
@@ -4847,7 +4844,7 @@ function office(): () => void {
           return `<tr class="vacant"><td>${roleCell(s)}</td><td colspan="5"><i>Vacant</i></td><td></td>
             <td class="num"><div class="crew-acts">${crewChoice(k)}<button type="button" class="small" data-fill="${k}" ${portOnly}>Hire</button>${remove}</div></td></tr>`;
         }
-        const i = s.member, m = crew[i]!, lv = levelFor(m, s.post);
+        const i = s.member, m = S.crew[i]!, lv = levelFor(m, s.post);
         // The design's crew list expects a person to each of its roles: a gentle warning when one fills several.
         const lockedHeld = roster.slots.filter((y) => y.locked && y.member === i).length;
         const warn = s.locked && lockedHeld > 1 ? ` <span class="soon" title="${esc(m.name)} fills ${lockedHeld} of the ${esc(SHIP.type)} design's own roles; the crew rules expect one person to each">⚠ ${lockedHeld} design roles</span>` : "";
@@ -4861,7 +4858,7 @@ function office(): () => void {
       }).join("")}
       ${roster.spare.length ? `<tr><td colspan="8" class="spare-head">No role: assign them to one above, or let them go at a starport</td></tr>` : ""}
       ${roster.spare.map((i) => {
-        const m = crew[i]!;
+        const m = S.crew[i]!;
         return `<tr data-i="${i}" class="spare${m.dead ? " dead" : ""}"><td><i>${m.post ? `was ${esc(m.postName)}` : "No role"}</i></td><td class="who">${avatars ? `<img class="face" data-face="${i}" alt="">` : ""}${m.dead ? `<span class="skull" title="Dead since ${esc(m.dead)}">&#x2620;</span> ` : ""}${esc(m.name)}${woundText(m)}${awayText(m)}</td><td>${esc(m.species)}</td><td class="num">${ageNow(m, g.date)}</td>
           <td><span class="uwp">${m.dead ? "000000" : m.upp}</span></td><td class="num"></td><td class="num">${m.salary.toLocaleString()}</td>
           <td class="num"><button type="button" class="small" data-letgo="${i}" ${m.dead ? portOnly : goOnly(m, true)}>${m.dead ? "Remove" : "Let go"}</button></td></tr>`;
@@ -4873,23 +4870,23 @@ function office(): () => void {
       ${SHIP.armed ? `<button type="button" class="small" id="gunnersbtn" title="Sensors' Local tab: each mount and the gunner on it">Gunners</button>` : ""}</p>
     <h3>Who sits where</h3>
     ${(() => {
-      const seats = seatsFor(crew);
+      const seats = seatsFor(S.crew);
       const at = (n: number) => (n >= 0 ? `+${n}` : `−${-n}`);
       // The spare consoles of the bridge the ship has now, and any taken on another bridge (so they can be cleared).
       const spareNames = SPARE_SEATS[bridgeOf(SHIP, readSettings().bridge)];
       const spares: { seat: SeatId; label: string }[] = spareNames.map((label, n) => ({ seat: `spare${n}` as SeatId, label }));
-      for (const m of crew) {
+      for (const m of S.crew) {
         if (m.seat?.startsWith("spare") && !spares.some((x) => x.seat === m.seat)) spares.push({ seat: m.seat, label: "Spare console, not on this bridge" });
       }
       const row = (seat: SeatId, label: string, spare: boolean) => {
-        const i = seats[seat], chosen = crew.findIndex((m) => m.seat === seat);
+        const i = seats[seat], chosen = S.crew.findIndex((m) => m.seat === seat);
         // At a spare, the work is the sitter's own role's.
         const work = (m: CrewMember) => { const st = spare ? roleStation(m) : (seat as StationId); return st ? at(rollFor(m, st)) : "no role"; };
-        const auto = spare ? "Nobody" : `Automatic${chosen < 0 && i !== undefined ? `: ${esc(crew[i]!.name)}` : chosen < 0 ? ": nobody" : ""}`;
+        const auto = spare ? "Nobody" : `Automatic${chosen < 0 && i !== undefined ? `: ${esc(S.crew[i]!.name)}` : chosen < 0 ? ": nobody" : ""}`;
         const opts = [`<option value="auto"${chosen < 0 ? " selected" : ""}>${auto}</option>`,
-          ...crew.map((m, k) => `<option value="${k}"${chosen === k ? " selected" : ""}>${esc(m.name)}, ${esc(rolesText(m) || "no role")} (${spare ? `as ${esc(roleStation(m) ? station(roleStation(m)!).label : "nothing")}, ` : ""}${work(m)})</option>`)];
-        const as = spare && i !== undefined ? roleStation(crew[i]!) : null;
-        return `<tr><td>${esc(label)}${as ? `<span class="m">working as ${esc(station(as).label)}</span>` : ""}</td><td><select data-seat="${seat}">${opts.join("")}</select></td><td class="num">${i === undefined ? "" : work(crew[i]!)}</td></tr>`;
+          ...S.crew.map((m, k) => `<option value="${k}"${chosen === k ? " selected" : ""}>${esc(m.name)}, ${esc(rolesText(m) || "no role")} (${spare ? `as ${esc(roleStation(m) ? station(roleStation(m)!).label : "nothing")}, ` : ""}${work(m)})</option>`)];
+        const as = spare && i !== undefined ? roleStation(S.crew[i]!) : null;
+        return `<tr><td>${esc(label)}${as ? `<span class="m">working as ${esc(station(as).label)}</span>` : ""}</td><td><select data-seat="${seat}">${opts.join("")}</select></td><td class="num">${i === undefined ? "" : work(S.crew[i]!)}</td></tr>`;
       };
       return `<table class="crew seats"><tr><th>Console</th><th>Sits there</th><th class="num">At its work</th></tr>
         ${FILL_ORDER.map((st) => row(st, station(st).label, false)).join("")}
@@ -4899,7 +4896,7 @@ function office(): () => void {
     <p class="note">The ${esc(SHIP.type)} design's own roles are locked (&#x1F512;). Roles can be added from the standard list, and removed again. One crew member can fill several roles, each a different one (a pilot who is also the astrogator); a combined role such as Pilot/Astrogator needs both skills in one person. Hiring is always into a role; someone whose role goes to another, or whose added role is removed, stays aboard with no role until assigned again or let go. Pay follows their main role.</p></details>
     <p class="note">Rolled by Traveller-Char-Gen: full lifepath characters for the posts the ${esc(SHIP.type)} design calls for. Click a crew member for their record. ${atPort ? "" : "Crew can be replaced only at a starport."}</p>
     </div>
-    <div class="otab" data-otab-panel="law"${shown("law")}>${lawHere ? lawSection(g, universe!, lawHere) : `<p class="note">The galaxy isn't loaded yet.</p>`}</div>
+    <div class="otab" data-otab-panel="law"${shown("law")}>${lawHere ? lawSection(g, S.universe!, lawHere) : `<p class="note">The galaxy isn't loaded yet.</p>`}</div>
     <div class="otab" data-otab-panel="log"${shown("log")}>
     <h3 class="top">Ship's log</h3>
     <p><input type="search" id="logq" placeholder="Search the whole log" value="${esc(logQuery)}" autocomplete="off"></p>
@@ -4918,12 +4915,12 @@ function office(): () => void {
   for (const sel of b.querySelectorAll<HTMLSelectElement>("select[data-seat]")) {
     sel.addEventListener("change", () => {
       const st = sel.dataset.seat as SeatId, k = sel.value === "auto" ? -1 : Number(sel.value);
-      crew = crew.map((m, j) => {
+      S.crew = S.crew.map((m, j) => {
         if (j === k) return { ...m, seat: st };
         if (m.seat === st) { const { seat: _gone, ...rest } = m; return rest; }
         return m;
       });
-      writeCrew(g.ship.crewSeed, crew);
+      writeCrew(g.ship.crewSeed, S.crew);
       show("office");
     });
   }
@@ -4965,9 +4962,9 @@ function office(): () => void {
         ${avatars ? `<img class="portrait" alt="${esc(m.name)}">` : ""}
         <div>
           <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.dead ? "000000" : m.upp}</span></p>
-          <p class="where">${esc(rolesText(m))}<br>${esc(m.species)} · ${esc(m.gender)} · age ${ageNow(m, game!.date)}</p>
+          <p class="where">${esc(rolesText(m))}<br>${esc(m.species)} · ${esc(m.gender)} · age ${ageNow(m, S.game!.date)}</p>
           <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} every four weeks</dd>
-            ${m.joined && crew.includes(m) ? `<dt>Aboard</dt><dd>${aboardText(m.joined, game!.date)} <span class="m">since ${esc(m.joined)}</span></dd>` : ""}</dl>
+            ${m.joined && S.crew.includes(m) ? `<dt>Aboard</dt><dd>${aboardText(m.joined, S.game!.date)} <span class="m">since ${esc(m.joined)}</span></dd>` : ""}</dl>
         </div>
       </div>
       <h3>Skills${role ? ` <span class="m">for ${esc((() => { try { return standardRoles().find((r) => r.id === role)?.name ?? role; } catch { return role; } })())}</span>` : ""}</h3>${skillsHtml(m, role)}
@@ -4975,7 +4972,7 @@ function office(): () => void {
       <h3>Mustering-out benefits</h3><p>${esc(benefitText(m))}</p>
       ${holdingText(m) ? `<p class="m">Pooled into the ship: ${holdingText(m)}.</p>` : ""}
       ${fullRecord(m)}
-      ${crew.includes(m) ? `<div class="acts">${window.traveller?.editInCharGen ? `<button type="button" class="small" id="edit-chargen" title="Opens them in Char-Gen, in a window of the game's. Save them there and their record here is updated">Edit in Char-Gen…</button> ` : ""}<button type="button" class="small" id="save-chargen" title="A .traveller file Traveller-Char-Gen opens: their record as it stands in this game">Save as a Char-Gen character…</button></div>` : ""}`;
+      ${S.crew.includes(m) ? `<div class="acts">${window.traveller?.editInCharGen ? `<button type="button" class="small" id="edit-chargen" title="Opens them in Char-Gen, in a window of the game's. Save them there and their record here is updated">Edit in Char-Gen…</button> ` : ""}<button type="button" class="small" id="save-chargen" title="A .traveller file Traveller-Char-Gen opens: their record as it stands in this game">Save as a Char-Gen character…</button></div>` : ""}`;
     const img = side.querySelector<HTMLImageElement>("img.portrait");
     if (img) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
     side.querySelector<HTMLButtonElement>("#save-chargen")?.addEventListener("click", () => void saveCharacter(m));
@@ -4986,9 +4983,9 @@ function office(): () => void {
    * choices for it, the anagathics, and one button that sees to them all.
    */
   const showAgeing = () => {
-    const today = game!.date, pay = readAnagathics(), credits = game!.ship.credits;
+    const today = S.game!.date, pay = readAnagathics(), credits = S.game!.ship.credits;
     const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
-    const due = crew.filter((m) => termsDue(m, today) > 0);
+    const due = S.crew.filter((m) => termsDue(m, today) > 0);
     const planOf = (m: CrewMember) => ageingPlans.get(m.name) ?? defaultPlan(m);
     const rolls = (m: CrewMember) => ageingRolls(m, termsDue(m, today));
     // Paid from their own cash, a term at a time while it lasts, each term's pension in first (pick 7a: those who can't
@@ -4996,7 +4993,7 @@ function office(): () => void {
     const ownTerms = (m: CrewMember) => ownAnagathics(m, termsDue(m, today));
     const shipTotal = pay === "ship" ? due.reduce((n, m) => n + rolls(m) * ANAGATHICS_CR, 0) : 0;
     const short = shipTotal > credits;
-    const next = crew.map((m) => ({ m, at: termEnds(m) })).filter((x): x is { m: CrewMember; at: string } => !!x.at).sort((a, b) => dayOf(a.at) - dayOf(b.at))[0];
+    const next = S.crew.map((m) => ({ m, at: termEnds(m) })).filter((x): x is { m: CrewMember; at: string } => !!x.at).sort((a, b) => dayOf(a.at) - dayOf(b.at))[0];
     const card = (m: CrewMember, k: number) => {
       const n = termsDue(m, today), r = rolls(m), p = planOf(m), terms = termsOf(m);
       // Aimed at a skill: only the services and tables that give it, the best first (the user's, 16 December 2026).
@@ -5071,7 +5068,7 @@ function office(): () => void {
     ageingDone = null;
     const sign = (n: number) => `${n >= 0 ? "+" : "−"}${Math.abs(n)}`;
     const bySkill = new Map<string, { stats: readonly string[]; who: { i: number; level: number; dm: number; stat: string }[] }>();
-    crew.forEach((m, i) => {
+    S.crew.forEach((m, i) => {
       for (const c of skillChips(m, "")) {
         const key = c.spec ? `${c.name} (${c.spec})` : c.name, stat = skillStatOf(m, c.name, c.spec, false, "")?.stat;
         const e = bySkill.get(key) ?? { stats: bookStats(c.name, c.spec), who: [] };
@@ -5084,21 +5081,21 @@ function office(): () => void {
     const skills = [...bySkill.entries()].sort(([a], [b]) => a.localeCompare(b));
     const rows = skills.map(([name, { stats, who }]) => {
       const stat = stats.length ? stats.join(" or ") : null;
-      who.sort((a, b) => b.level + b.dm - (a.level + a.dm) || b.level - a.level || crew[a.i]!.name.localeCompare(crew[b.i]!.name));
+      who.sort((a, b) => b.level + b.dm - (a.level + a.dm) || b.level - a.level || S.crew[a.i]!.name.localeCompare(S.crew[b.i]!.name));
       return `<tr class="skill-head"><th colspan="4">${esc(name)} <span class="mi">${stat ?? (/^Jack/.test(name) ? "softens untrained checks" : "no usual characteristic")}</span></th></tr>
-        ${who.map((w) => { const m = crew[w.i]!; return `<tr data-assess="${w.i}"><td>${esc(m.name)}${m.away ? ` <span class="mi">away</span>` : ""}${m.refusing ? ` <span class="mi">refusing duty</span>` : ""}</td><td class="num">${w.level}</td><td class="num">${stat ? `${sign(w.dm)}${stats.length > 1 || w.stat.endsWith("implant") ? ` <span class="mi">${w.stat}</span>` : ""}` : ""}</td><td class="num"><b>${sign(w.level + w.dm)}</b></td></tr>`; }).join("")}`;
+        ${who.map((w) => { const m = S.crew[w.i]!; return `<tr data-assess="${w.i}"><td>${esc(m.name)}${m.away ? ` <span class="mi">away</span>` : ""}${m.refusing ? ` <span class="mi">refusing duty</span>` : ""}</td><td class="num">${w.level}</td><td class="num">${stat ? `${sign(w.dm)}${stats.length > 1 || w.stat.endsWith("implant") ? ` <span class="mi">${w.stat}</span>` : ""}` : ""}</td><td class="num"><b>${sign(w.level + w.dm)}</b></td></tr>`; }).join("")}`;
     }).join("");
     side.innerHTML = `<h2>Admin</h2><h3 class="top">Skills aboard</h3>
       <p class="note">Each skill the crew have, and who has it, best first: their level plus their best DM of the characteristics the book's own example checks use with the skill. A check uses those and any its task calls for, whichever is best. Click a name for their record.</p>
       ${skills.length ? `<table class="trade assess"><tr><th>Crew member</th><th class="num">Level</th><th class="num">DM</th><th class="num">In all</th></tr>${rows}</table>` : `<p class="note">Nobody aboard has a skill.</p>`}`;
-    for (const tr of side.querySelectorAll<HTMLElement>("tr[data-assess]")) tr.addEventListener("click", () => showMember(crew[Number(tr.dataset.assess)]!));
+    for (const tr of side.querySelectorAll<HTMLElement>("tr[data-assess]")) tr.addEventListener("click", () => showMember(S.crew[Number(tr.dataset.assess)]!));
   };
   // Applicants for a post at this port this week, from Char-Gen: hire one in place of a crew member (i), or into a vacant post.
   const showApplicants = async (post: string, postName: string, i: number | null) => {
-    const m = i === null ? null : crew[i]!;
+    const m = i === null ? null : S.crew[i]!;
     side.innerHTML = `<h2>Admin</h2><p class="note">Looking for a ${esc(postName.toLowerCase())} at the port…</p>`;
     const { key, list, beltKey, belters } = await applicantsFor(post);
-    const here = hereOf(universe!, g), searchers = handSearchers(here, crew, moraleDM(g)), found = handsHere(g, here, dayOf);
+    const here = hereOf(S.universe!, g), searchers = handSearchers(here, S.crew, moraleDM(g)), found = handsHere(g, here, dayOf);
     // Who goes asking, and for what (the user's picks, 10 December 2026): any of the crew, each for a skill of their own;
     // the crew's best, for the skill last asked for, unless chosen.
     const lastSkill = g.ship.handsAsking?.party[0]?.skill ?? g.ship.foundHands?.skill ?? HAND_SKILLS[0]!;
@@ -5121,7 +5118,7 @@ function office(): () => void {
       ${m ? `<p class="world"><b>Replace ${esc(m.name)}</b></p>
       <p class="where">${esc(postName)} · now Cr${m.salary.toLocaleString()} every four weeks · skill ${Math.max(0, levelFor(m, post))}${postStat(m, post) ? `, ${postStat(m, post)}` : ""}${rolesOf(m).length > 1 ? ` · keeps ${esc(rolesText(takeRole(m, post)))}` : ""}</p>` : `<p class="world"><b>Hire ${/^[aeiou]/i.test(postName) ? "an" : "a"} ${esc(postName.toLowerCase())}</b></p><p class="where">The role is vacant.</p>`}
       ${outText ? `<p class="m">Leaving, they take their part of the pot: ${outText}.</p>` : ""}
-      <h3>Applicants at ${esc(hereOf(universe!, g).name)}</h3>
+      <h3>Applicants at ${esc(hereOf(S.universe!, g).name)}</h3>
       ${list.length ? "" : `<p class="note">Nobody is looking for a berth.</p>`}
       ${list.map((c, k) => card(c, "hire", k)).join("")}
       ${belters.length ? `<h3>Belters off the rocks</h3><p class="note">Asteroid miners and salvage hands from the belt, looking for any berth: taken on for this post, at its pay.</p>${belters.map((c, k) => card(c, "belter", k)).join("")}` : ""}
@@ -5155,7 +5152,7 @@ function office(): () => void {
       // Someone found asking round: taken on for this post, and off the list of those found.
       const fh = found.find((f) => f.m === who);
       if (fh) {
-        writeGame(withoutFound(game!, fh));
+        writeGame(withoutFound(S.game!, fh));
         who = forPost(who, post);
       }
       if (list.includes(who)) writePool(key, list.filter((c) => c !== who));
@@ -5165,8 +5162,8 @@ function office(): () => void {
       if (back) who = { ...who, post, postName };
       // Aboard from today; one of the former crew back starts again.
       who = { ...who, joined: g.date };
-      crew = i === null ? [...crew, who] : keeps ? [...crew.map((x, j) => (j === i ? takeRole(x, post) : x)), who] : crew.map((x, j) => (j === i ? who : x));
-      writeCrew(g.ship.crewSeed, crew);
+      S.crew = i === null ? [...S.crew, who] : keeps ? [...S.crew.map((x, j) => (j === i ? takeRole(x, post) : x)), who] : S.crew.map((x, j) => (j === i ? who : x));
+      writeCrew(g.ship.crewSeed, S.crew);
       if (back) dropFormer(back);
       if (m && !keeps && !m.dead) addFormer(m);
       poolFunds();
@@ -5180,16 +5177,16 @@ function office(): () => void {
       try {
         const text = await f.text(), loaded = fromSaved(text, post);
         // The same name is the same person (the user's, 5 December 2026): their record updated in place, roles and all.
-        const j = crew.findIndex((x) => x.name === loaded.name);
+        const j = S.crew.findIndex((x) => x.name === loaded.name);
         if (j < 0) { hire(loaded); return; }
-        const was = crew[j]!, now = updatedFrom(was, text, post);
-        crew = crew.map((x, k) => (k === j ? now : x));
-        writeCrew(g.ship.crewSeed, crew);
-        if (game) {
+        const was = S.crew[j]!, now = updatedFrom(was, text, post);
+        S.crew = S.crew.map((x, k) => (k === j ? now : x));
+        writeCrew(g.ship.crewSeed, S.crew);
+        if (S.game) {
           const line = `${now.name}'s record was updated from a saved character${now.upp !== was.upp || now.age !== was.age ? ` (${was.upp}, age ${was.age}, now ${now.upp}, age ${now.age})` : ""}. Their roles stay as they were.`;
-          const moved = rekeyMember(game, memberKey(was), memberKey(now));
-          game = { ...moved, ship: { ...moved.ship, log: [`${logDate(moved)} ${line}`, ...(moved.ship.log ?? [])].slice(0, LOG_CAP) } };
-          writeGame(game);
+          const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
+          S.game = { ...moved, ship: { ...moved.ship, log: [`${logDate(moved)} ${line}`, ...(moved.ship.log ?? [])].slice(0, LOG_CAP) } };
+          writeGame(S.game);
         }
         poolFunds();
         show("office");
@@ -5229,7 +5226,7 @@ function office(): () => void {
           const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + dayOf(g.date) * 17 + g.hour + skill.length * 131 + salt)) * 2 ** 31);
           asks.push({ who, skill, pool: await rollLeaning(post, leanFor(name!, spec), seed, 2, hireDM(here.profile.population, here.profile.starport)) });
         }
-        writeGame(lookForHand(game!, here, crew, asks));
+        writeGame(lookForHand(S.game!, here, S.crew, asks));
       } catch (err) {
         showMessage(errText(err));
         btn.disabled = false; btn.textContent = "Ask round · 1D days";
@@ -5244,14 +5241,14 @@ function office(): () => void {
     side.querySelector<HTMLButtonElement>("#keep")?.addEventListener("click", () => (m ? showMember(m) : show("office")));
   };
   /** Crew let go at this port in the last FORMER_DAYS, still looking for a berth here (ShipState.formerCrew). */
-  const formerHere = () => (game!.ship.formerCrew ?? []).filter((f) => f.at === game!.at && dayOf(game!.date) - dayOf(f.date) <= FORMER_DAYS);
+  const formerHere = () => (S.game!.ship.formerCrew ?? []).filter((f) => f.at === S.game!.at && dayOf(S.game!.date) - dayOf(f.date) <= FORMER_DAYS);
   /** Someone let go, or replaced: they stay at the port, and the stale entries go. */
   const addFormer = (m: CrewMember) => {
-    const g1 = game!, kept = (g1.ship.formerCrew ?? []).filter((f) => dayOf(g1.date) - dayOf(f.date) <= FORMER_DAYS);
+    const g1 = S.game!, kept = (g1.ship.formerCrew ?? []).filter((f) => dayOf(g1.date) - dayOf(f.date) <= FORMER_DAYS);
     writeGame({ ...g1, ship: { ...g1.ship, formerCrew: [...kept, { at: g1.at, date: g1.date, m }] } });
   };
   const dropFormer = (f: NonNullable<GameState["ship"]["formerCrew"]>[number]) => {
-    const g1 = game!;
+    const g1 = S.game!;
     writeGame({ ...g1, ship: { ...g1.ship, formerCrew: (g1.ship.formerCrew ?? []).filter((x) => x.m.name !== f.m.name || x.date !== f.date || x.at !== f.at) } });
   };
   /** This week's applicants at this port for a post: as rolled (seeded by port, week and post), or as hiring has left them. */
@@ -5264,7 +5261,7 @@ function office(): () => void {
     const seed = Math.floor(Math.abs(Math.sin(g.ship.crewSeed + portHash * 31 + weekOf(g.date) * 7 + postHash * 13)) * 2 ** 31);
     // More at bigger ports (applicantCount), and belters off the rocks where the system has a belt (beltersAt): their
     // own list, kept as the applicants are.
-    const w = hereOf(universe!, g);
+    const w = hereOf(S.universe!, g);
     const beltKey = `${key}|belters`, beltN = beltersAt(w.trade.some((t) => t.code === "As"), w.pbg.belts);
     // Each rolled for a skill level by the port (hireDM, hireLevel).
     const hdm = hireDM(w.profile.population, w.profile.starport);
@@ -5272,17 +5269,17 @@ function office(): () => void {
     const belters = beltN ? readPool(beltKey) ?? await rollLeaning(post, BELTER, seed ^ 0x5bd1e995, beltN, hdm) : [];
     return { key, list, beltKey, belters };
   };
-  b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => { if (payCrew(game!, pay)) crewPaid(); });
+  b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => { if (payCrew(S.game!, pay)) crewPaid(); });
   // Paying money into the account, or taking it out: a sum typed with thousands separators.
   const fundsBox = b.querySelector<HTMLInputElement>("#fundsamt");
   if (fundsBox) {
     moneyInput(fundsBox, () => {});
     const amount = () => Math.abs(Number(fundsBox.value.replace(/[^0-9]/g, "")) || 0);
-    b.querySelector<HTMLButtonElement>("#deposit")?.addEventListener("click", () => { const next = moveFunds(game!, amount()); if (next) writeGame(next); });
+    b.querySelector<HTMLButtonElement>("#deposit")?.addEventListener("click", () => { const next = moveFunds(S.game!, amount()); if (next) writeGame(next); });
     b.querySelector<HTMLButtonElement>("#withdraw")?.addEventListener("click", () => {
-      const a = amount(), most = Math.max(0, game!.ship.credits);
+      const a = amount(), most = Math.max(0, S.game!.ship.credits);
       if (a > most) { showMessage(`The account holds Cr${most.toLocaleString()}.`); return; }
-      const next = moveFunds(game!, -a); if (next) writeGame(next);
+      const next = moveFunds(S.game!, -a); if (next) writeGame(next);
     });
   }
   // A role's menu of crew, filled the first time it is opened (crewOptions).
@@ -5317,20 +5314,20 @@ function office(): () => void {
       // Blank: nobody, so whoever filled it comes off the role.
       const i = v === "" ? -1 : Number(v);
       if (i === s.member || (i === -1 && s.member === null)) return;
-      const next = crew.map((x, j) => j === s.member ? takeRole(x, s.post) : j === i ? giveRole(x, s.post, spareSet.has(i)) : x);
+      const next = S.crew.map((x, j) => j === s.member ? takeRole(x, s.post) : j === i ? giveRole(x, s.post, spareSet.has(i)) : x);
       // Someone who already held the role without filling it takes the holder's place in the list: the roster fills
       // a role with the first who hold it, so they get it, not another spare of the same trade further down.
-      if (i >= 0 && s.member !== null && rolesOf(crew[i]!).includes(s.post)) [next[i], next[s.member]] = [next[s.member]!, next[i]!];
-      crew = next;
-      writeCrew(g.ship.crewSeed, crew);
+      if (i >= 0 && s.member !== null && rolesOf(S.crew[i]!).includes(s.post)) [next[i], next[s.member]] = [next[s.member]!, next[i]!];
+      S.crew = next;
+      writeCrew(g.ship.crewSeed, S.crew);
       show("office");
       return;
     }
     if (btn?.dataset.removerole !== undefined) {
       // An added role goes; whoever filled it loses it.
       const x = Number(btn.dataset.removerole), s = roster.slots.find((y) => y.extra === x)!;
-      if (s.member !== null) { crew = crew.map((m, j) => (j === s.member ? takeRole(m, s.post) : m)); writeCrew(g.ship.crewSeed, crew); }
-      writeGame({ ...game!, ship: { ...game!.ship, extraRoles: extraRoles.filter((_, j) => j !== x) } });
+      if (s.member !== null) { S.crew = S.crew.map((m, j) => (j === s.member ? takeRole(m, s.post) : m)); writeCrew(g.ship.crewSeed, S.crew); }
+      writeGame({ ...S.game!, ship: { ...S.game!.ship, extraRoles: extraRoles.filter((_, j) => j !== x) } });
       show("office");
       return;
     }
@@ -5342,19 +5339,19 @@ function office(): () => void {
     }
     if (btn?.id === "addrolebtn") {
       const id = b.querySelector<HTMLSelectElement>("#addrole")!.value;
-      writeGame({ ...game!, ship: { ...game!.ship, extraRoles: [...extraRoles, id] } });
+      writeGame({ ...S.game!, ship: { ...S.game!.ship, extraRoles: [...extraRoles, id] } });
       show("office");
       return;
     }
     if (btn?.dataset.letgo) {
       // Let go at the port: they take their pooled funds and look for a berth here.
-      const i = Number(btn.dataset.letgo), m = crew[i]!;
+      const i = Number(btn.dataset.letgo), m = S.crew[i]!;
       if (!m.dead && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
       // They stay at the port looking for a berth, and can be hired back here for a while (formerHere); the dead are
       // given into the port's care.
-      crew = crew.filter((_, j) => j !== i);
-      writeCrew(g.ship.crewSeed, crew);
-      if (m.dead) { game = { ...g, ship: { ...g.ship, log: [`${logDate(g)} ${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${hereOf(universe!, g).name}'s port.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(game); }
+      S.crew = S.crew.filter((_, j) => j !== i);
+      writeCrew(g.ship.crewSeed, S.crew);
+      if (m.dead) { S.game = { ...g, ship: { ...g.ship, log: [`${logDate(g)} ${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${hereOf(S.universe!, g).name}'s port.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(S.game); }
       else addFormer(m);
       poolFunds();
       show("office");
@@ -5364,18 +5361,18 @@ function office(): () => void {
     if (btn?.id === "ageing") { ageingDone = null; showAgeing(); return; }
     if (el.closest("select")) return;
     const row = el.closest("tr[data-i]") as HTMLElement | null;
-    if (row) showMember(crew[Number(row.dataset.i)]!, row.dataset.post);
+    if (row) showMember(S.crew[Number(row.dataset.i)]!, row.dataset.post);
   });
-  b.querySelector<HTMLButtonElement>("#paymortgage")?.addEventListener("click", () => { const next = payMortgage(game!); if (next) writeGame(next); });
+  b.querySelector<HTMLButtonElement>("#paymortgage")?.addEventListener("click", () => { const next = payMortgage(S.game!); if (next) writeGame(next); });
   b.querySelector<HTMLButtonElement>("#payoff")?.addEventListener("click", () => {
-    const amount = payoffAmount(game!);
+    const amount = payoffAmount(S.game!);
     if (!confirm(`Pay off the mortgage now?\n\nCr${amount.toLocaleString()} settles the loan: what is left of the sum lent, without the interest still to come. No more payments.`)) return;
-    const next = payOffMortgage(game!);
+    const next = payOffMortgage(S.game!);
     if (next) writeGame(next);
   });
   b.querySelector<HTMLButtonElement>("#refinance")?.addEventListener("click", () => {
-    const t = refinanceTerms(game!);
-    if (confirm(`Refinance the mortgage?\n\nA charge of Cr${t.charge.toLocaleString()} and any late fees are added to the loan. Payments become Cr${t.payment.toLocaleString()}, ${t.paymentsLeft} of them.`)) writeGame(refinance(game!));
+    const t = refinanceTerms(S.game!);
+    if (confirm(`Refinance the mortgage?\n\nA charge of Cr${t.charge.toLocaleString()} and any late fees are added to the loan. Payments become Cr${t.payment.toLocaleString()}, ${t.paymentsLeft} of them.`)) writeGame(refinance(S.game!));
   });
   // Each crew member's face, as their portrait is ready: drawn when its row comes into view, not all at once. Each is a
   // small 3D render (portrait.ts), and with 800 aboard drawing every one held the terminal up for minutes.
@@ -5384,7 +5381,7 @@ function office(): () => void {
       if (!e.isIntersecting) continue;
       const img = e.target as HTMLImageElement;
       faces.unobserve(img);
-      const m = crew[Number(img.dataset.face)];
+      const m = S.crew[Number(img.dataset.face)];
       if (m) void portraitOf(m).then((url) => { img.src = url; }).catch(() => img.remove());
     }
   }, { rootMargin: "200px" });
@@ -5415,9 +5412,9 @@ function office(): () => void {
       b.querySelector(`#help-${a.dataset.help}`)?.scrollIntoView({ block: "start" });
     });
   };
-  const sideForTab = () => (officeTab === "accounts" ? accountsSide() : officeTab === "log" ? logSide() : officeTab === "help" ? helpSide() : crew[0] ? showMember(crew[0]) : undefined);
+  const sideForTab = () => (officeTab === "accounts" ? accountsSide() : officeTab === "log" ? logSide() : officeTab === "help" ? helpSide() : S.crew[0] ? showMember(S.crew[0]) : undefined);
   wireLedger(b, g);
-  if (lawHere) wireLaw(b, universe!, lawHere);
+  if (lawHere) wireLaw(b, S.universe!, lawHere);
   content.append(b, side);
   // Drawn again after the ageing was seen to: its results stay in the side panel.
   if (ageingDone && officeTab === "crew") showAgeing();
@@ -5485,10 +5482,10 @@ function wireFuel(root: HTMLElement, opts: readonly FuelOption[]): void {
     btn.addEventListener("click", () => {
       const o = opts[Number(btn.dataset.fuel)];
       if (!o || o.blocked) return;
-      const g1 = { ...game!, ship: { ...game!.ship, credits: game!.ship.credits - o.cost, books: booked(game!.ship, "fuel", -o.cost) } };
+      const g1 = { ...S.game!, ship: { ...S.game!.ship, credits: S.game!.ship.credits - o.cost, books: booked(S.game!.ship, "fuel", -o.cost) } };
       // Skimming a gas giant: down through its layers, the passes, and back up, rolled now (skimming.ts, Companion pp163-164).
       if (o.layer) {
-        const s = skimRun(o.layer, o.fuel, (target, extra) => pilotCheck(g1, crew, target, extra), Math.round(g1.ship.condition * SHIP.hullPoints));
+        const s = skimRun(o.layer, o.fuel, (target, extra) => pilotCheck(g1, S.crew, target, extra), Math.round(g1.ship.condition * SHIP.hullPoints));
         writeGame(addTask(g1, { label: o.task, hours: s.hours, fuel: s.fuel, unrefined: s.fuel, hud: true, ...(s.layer > 1 ? { layer: s.layer as 2 | 3 | 4 } : {}), log: `${logDate(g1)} ${s.text}`,
           ...(s.hull ? { condition: -s.hull / SHIP.hullPoints } : {}) }));
         return;
@@ -5510,14 +5507,14 @@ let refitDraft: { base: string; fit: Fit } | null = null;
 
 /** What the refit checks against: the yard here (or this world's TL, to plan by), the hold, the berths, the account. */
 function refitContext(g: GameState, here: World): RefitContext {
-  const be = berthsOf(g, crew);
+  const be = berthsOf(g, S.crew);
   const comp = compartmentsOf(g);
   // The yard's prices here (ports.ts): dearer at a private port, or with piracy in the region.
-  const yardK = atMarket(g) && !atCorsairBase(g) && universe ? portEffects(here, periodOf(g.date), portAt(universe, g, here)).yard : 1;
+  const yardK = atMarket(g) && !atCorsairBase(g) && S.universe ? portEffects(here, periodOf(g.date), portAt(S.universe, g, here)).yard : 1;
   return { tl: worldTL(here.uwp ?? ""), credits: g.ship.credits, surcharge: surchargeAt(g, here) * yardK, cargo: cargoTons(g), fuel: g.ship.fuel,
     ...(dockedBase(g) === "naval" ? { surplus: SURPLUS_PRICE } : {}),
     inConcealed: comp.inConcealed, inFuel: comp.inFuel, quirkConcealed: comp.concealed - SHIP.concealedTons,
-    crewInRooms: be.crewInRooms, marines: crew.filter((m) => m.post === "marine").length, passengerRooms: be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length, inBrig: inBrigs(g) };
+    crewInRooms: be.crewInRooms, marines: S.crew.filter((m) => m.post === "marine").length, passengerRooms: be.passengerRooms, low: aboard(g).low, weaponFaults: (g.ship.faults ?? []).filter((f) => f.kind === "weapon").length, inBrig: inBrigs(g) };
 }
 
 /** Why no refit can be ordered here and now, if it can't. */
@@ -5637,7 +5634,7 @@ function renameMounts<T extends { mount?: string; text?: string }>(faults: T[], 
 function wireRefit(b: HTMLElement, here: World): void {
   const box = b.querySelector<HTMLElement>("#refit");
   if (!box) return;
-  const redraw = () => { box.innerHTML = refitHtml(game!, here); };
+  const redraw = () => { box.innerHTML = refitHtml(S.game!, here); };
   const change = (el: HTMLInputElement | HTMLSelectElement | HTMLButtonElement) => {
     const key = el.dataset.rf;
     if (!key || !refitDraft) return;
@@ -5675,7 +5672,7 @@ function wireRefit(b: HTMLElement, here: World): void {
     else if (k === "fuelcomp") f.fuelCompartmentTons = n;
     else if (k === "reset") refitDraft = null;
     else if (k === "up" || k === "down") {
-      const choice = readShipChoice(), design = parseDesign(choice.design)!, g = game!;
+      const choice = readShipChoice(), design = parseDesign(choice.design)!, g = S.game!;
       if (moveBlocked(g, design, f)) return;
       const r = moveMount(design, i, k === "up" ? i - 1 : i + 1);
       writeShipChoice({ design: serialiseDesign(r.design) });
@@ -5685,7 +5682,7 @@ function wireRefit(b: HTMLElement, here: World): void {
       if (faults !== g.ship.faults) { writeGame({ ...g, ship: { ...g.ship, faults } }); return; }
     }
     else if (k === "order") {
-      const design = parseDesign(readShipChoice().design)!, g = game!;
+      const design = parseDesign(readShipChoice().design)!, g = S.game!;
       const q = quoteRefit(design, f, refitContext(g, here));
       if (refitBar(g, here) || q.why.length || !q.jobs.length) return;
       if (!confirm(`Order the refit?
@@ -5739,7 +5736,7 @@ function damageReport(c: CombatState): string {
 
 /** Engineering: the ship's status and maintenance desk. */
 function engineering(): () => void {
-  const g = game!, u = universe!, here = hereOf(u, g);
+  const g = S.game!, u = S.universe!, here = hereOf(u, g);
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   const ms = maintState(g);
   const atPort = atMarket(g) && canTrade(here);
@@ -5757,7 +5754,7 @@ function engineering(): () => void {
   const used = cargoTons(g), free = SHIP.cargoCapacity - used;
   // Tons as shown: a tenth at most, rounded down (spares come in fifths of a ton, and the sums leave float dust like 9.0999…).
   const t1 = (x: number) => Math.floor(x * 10 + 1e-6) / 10;
-  const pay = crew.reduce((t, m) => t + m.salary, 0);
+  const pay = S.crew.reduce((t, m) => t + m.salary, 0);
   const moving = !!(g.ship.trip || g.ship.jump);
   /** Whether a fault (or the hull) is being worked on now. */
   const working = (id: string) => (g.ship.busy?.tasks ?? []).some((t) => (id === "hull" ? t.label === "Patching the hull" : t.repairing === id));
@@ -5822,9 +5819,9 @@ function engineering(): () => void {
         <td>A shipyard (class A or B): ${f.replaceCost ? cr(replacePrice(f)) : "price on asking"}, ${replaceDays(f, worldTL(here.uwp ?? ""))} day${replaceDays(f, worldTL(here.uwp ?? "")) === 1 ? "" : "s"}<span class="m">after the yard's other work</span></td>
         <td class="num"><button type="button" class="small" data-replace="${f.id}" ${!yard ? `disabled title="Only at a shipyard"` : working(f.id) ? `disabled title="Ordered: under way or waiting its turn"` : g.ship.credits < replacePrice(f) ? `disabled title="Not enough credits"` : ""}>Replace</button></td></tr>`
         : `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}${(f.severity ?? 1) > 1 ? ` · Severity ${f.severity}` : ""}</span></td>
-        <td>${esc(repairerText(g, crew, f.kind))} vs 8+, ${Math.round(repairChance(g, crew, f) * 100)}% a try${g.ship.spares < 1 ? `<span class="m loss">${g.ship.spares > 0 ? `only ${t1(g.ship.spares)} t of spares aboard` : "no spare parts aboard"}: only the better rolls need ${g.ship.spares > 0 ? "so few" : "none"}</span>` : ""}</td>
-        <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, crew, f) === 0 ? `disabled title="Not without more spare parts"` : ""}>Repair</button></td></tr>`; }).join("")}
-      ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(crew, "hull"), team = hullTeam(crew), hrs = hullHours(lost, team.length); return `${esc(repairerText(g, crew, "hull"))} vs 6+ (Routine), ${Math.round(chance2D(repairDM(g, h, true), 6) * 100)}% a try; up to 1 t of spares and an hour a point${team.length > 1 ? `, ${team.length} with Mechanic working side by side (${esc(team.map((r) => r.who?.name ?? "").join(", "))})` : ""}: about ${hrs} hour${hrs === 1 ? "" : "s"}`; })()}</td>
+        <td>${esc(repairerText(g, S.crew, f.kind))} vs 8+, ${Math.round(repairChance(g, S.crew, f) * 100)}% a try${g.ship.spares < 1 ? `<span class="m loss">${g.ship.spares > 0 ? `only ${t1(g.ship.spares)} t of spares aboard` : "no spare parts aboard"}: only the better rolls need ${g.ship.spares > 0 ? "so few" : "none"}</span>` : ""}</td>
+        <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, S.crew, f) === 0 ? `disabled title="Not without more spare parts"` : ""}>Repair</button></td></tr>`; }).join("")}
+      ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(S.crew, "hull"), team = hullTeam(S.crew), hrs = hullHours(lost, team.length); return `${esc(repairerText(g, S.crew, "hull"))} vs 6+ (Routine), ${Math.round(chance2D(repairDM(g, h, true), 6) * 100)}% a try; up to 1 t of spares and an hour a point${team.length > 1 ? `, ${team.length} with Mechanic working side by side (${esc(team.map((r) => r.who?.name ?? "").join(", "))})` : ""}: about ${hrs} hour${hrs === 1 ? "" : "s"}`; })()}</td>
         <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : sparesFree(g) < 1 ? `disabled title="${g.ship.spares < 1 ? "No spare parts aboard" : "The spare parts aboard are for the repairs under way"}"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
       </table>
       <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check). Whoever aboard does it best does it: Engineer in the part's speciality (another speciality counts as 0) or Mechanic, with the better of their characteristics; the hull is patched with Mechanic. The log keeps every roll.</p>
@@ -5833,7 +5830,7 @@ function engineering(): () => void {
           <button type="button" class="act" id="yardrepair" ${moving ? `disabled title="Not while under way"` : (g.ship.busy?.tasks ?? []).some((k) => k.label === "Shipyard repairs") ? `disabled title="Under way now"` : g.ship.credits < q.cost ? `disabled title="Not enough credits"` : ""}>Shipyard repairs</button></p>
           <p class="note">The yard supplies the parts (at the spares price, plus 10% for the work) and its own people: no spares from the hold, no rolls. Destroyed parts are replaced separately.</p>`
           : `<p class="note">A starport can do this for a price: class A to C everything, class D the hull only.</p>`; })()}
-      ` : `<p class="note">No faults reported. Repairs would fall to ${esc(repairerText(g, crew, "jdrive"))} for the jump drive, and the hull to ${esc(repairerText(g, crew, "hull"))}.</p>`}</fieldset>
+      ` : `<p class="note">No faults reported. Repairs would fall to ${esc(repairerText(g, S.crew, "jdrive"))} for the jump drive, and the hull to ${esc(repairerText(g, S.crew, "hull"))}.</p>`}</fieldset>
     ${running(g).filter((p) => p.mission.rescue?.found && p.mission.rescue.faults?.length && p.mission.rescue.at === g.at && !p.mission.rescue.crewed && !p.mission.rescue.salvaged && !p.mission.rescue.stripped).map((p) => {
       // A crippled ship found on a search and rescue (missionplay.ts): her faults, repaired with our crew and spares.
       const r = p.mission.rescue!, apart = besideBlock(g, p, herKm(g, p));
@@ -5841,7 +5838,7 @@ function engineering(): () => void {
       const why = apart ? apart : busy ? "Already working on her" : sparesFree(g) <= 0 ? "No spare parts free" : null;
       return `<fieldset class="group"><legend>The ${esc(r.ship.name)}'s damage <span class="m">${esc(p.who)}'s mission</span></legend><table class="faults">
         ${r.faults!.map((f) => `<tr><td class="loss">${esc(HER_FAULT[f.kind])}<span class="m">${f.destroyed ? "destroyed" : `Severity ${f.severity}`}</span></td>
-          <td>${f.destroyed ? "Only a shipyard can replace it." : `${esc(repairerText(g, crew, f.kind === "hull" ? "hull" : f.kind === "sensors" ? "power" : f.kind))} vs 8+`}</td>
+          <td>${f.destroyed ? "Only a shipyard can replace it." : `${esc(repairerText(g, S.crew, f.kind === "hull" ? "hull" : f.kind === "sensors" ? "power" : f.kind))} vs 8+`}</td>
           <td class="num">${f.destroyed ? "" : `<button type="button" class="small" data-herfix="${esc(f.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Repair</button>`}</td></tr>`).join("")}
         </table><p class="note">${esc(fitToMove(r, p.at) ?? "Fit to move: put a prize crew aboard from Comms, Contacts.")}</p></fieldset>`; }).join("")}
     ${dronesHtml(g, atStarport(g.ship.loc) && !g.ship.trip)}
@@ -5866,7 +5863,7 @@ function engineering(): () => void {
       <button type="button" class="small" id="sellspares">${buyLabel(0.2, back, "Sell")}</button></p>` : ""; })(); })() : `<p class="note">Bought and sold at starports.</p>`}
     </fieldset><fieldset class="group"><legend>Running costs, every four weeks</legend>
     <dl class="status"><dt>Salaries</dt><dd>${cr(pay)}</dd><dt>Maintenance</dt><dd>${cr(maintenanceCost(g))}</dd>
-      <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${crew.filter((m) => !m.dead).length} crew</span></dd>
+      <dt>Life support</dt><dd>${cr(lifeSupportCost(g))} <span class="m">Cr1,000 for each of ${SHIP.staterooms} staterooms and each of ${S.crew.filter((m) => !m.dead).length} crew</span></dd>
       <dt>Mortgage</dt><dd>${cr((mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</dd>
       <dt>Total</dt><dd><b>${cr(pay + upkeepCost(g) + (mortgageState(g).left > 0 ? mortgageState(g).payment : 0))}</b></dd></dl>
     <p class="note">Maintenance and life support are one bill. Berthing is charged weekly while docked or landed at a starport (see the log).</p></fieldset>
@@ -5909,7 +5906,7 @@ function engineering(): () => void {
   wireRefit(b, here);
   // Expert software: the price and whether it can be had, for the skill and level picked.
   const expSkill = b.querySelector<HTMLSelectElement>("#expskill"), expLevel = b.querySelector<HTMLSelectElement>("#explevel");
-  const expOffer = () => expertOffers(game!, worldTL(here.uwp ?? ""), sur).find((o) => o.skill === expSkill!.value && o.level === Number(expLevel!.value));
+  const expOffer = () => expertOffers(S.game!, worldTL(here.uwp ?? ""), sur).find((o) => o.skill === expSkill!.value && o.level === Number(expLevel!.value));
   const expShow = () => {
     const o = expOffer(), btn = b.querySelector<HTMLButtonElement>("#buyexpert")!, why = b.querySelector<HTMLElement>("#expwhy")!;
     if (!o) return;
@@ -5924,7 +5921,7 @@ function engineering(): () => void {
     b.querySelector<HTMLButtonElement>("#buyexpert")!.addEventListener("click", () => {
       const o = expOffer();
       if (!o || o.why || !confirm(`Buy ${o.label} for the ship's computer?\n\nCr${o.cost.toLocaleString()}.`)) return;
-      const next = buyExpert(game!, o.skill, o.level, worldTL(here.uwp ?? ""), sur); if (next) writeGame(next);
+      const next = buyExpert(S.game!, o.skill, o.level, worldTL(here.uwp ?? ""), sur); if (next) writeGame(next);
     });
   }
   for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-etab]")) {
@@ -5947,63 +5944,63 @@ function engineering(): () => void {
     if (el.dataset.fuel) {
       return; // wireFuel handles it
     } else if (el.id === "paymaint") {
-      const next = payMaintenance(game!); if (next) writeGame(next);
+      const next = payMaintenance(S.game!); if (next) writeGame(next);
     } else if (el.id === "overhaul") {
-      const cost = Math.round((maintState(game!).owed || upkeepCost(game!)) * surYard);
+      const cost = Math.round((maintState(S.game!).owed || upkeepCost(S.game!)) * surYard);
       if (!confirm(`Overhaul the ship here?
 
 Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthing is charged weekly meanwhile).`)) return;
-      const next = overhaul(game!, surYard); if (next) writeGame(next);
+      const next = overhaul(S.game!, surYard); if (next) writeGame(next);
     } else if (el.id === "sellspares") {
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#selltons")!.value) * 10) / 10;
-      const next = sellSpares(game!, t); if (next) writeGame(next);
+      const next = sellSpares(S.game!, t); if (next) writeGame(next);
     } else if (el.id === "buyspares") {
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#sparetons")!.value) * 10) / 10;
-      const next = buySpares(game!, t, free, surSpares); if (next) writeGame(next);
+      const next = buySpares(S.game!, t, free, surSpares); if (next) writeGame(next);
     } else if (el.id === "yardrepair") {
-      const hullOnly = fixes === "hull", q = yardRepairQuote(game!, surYard, hullOnly);
+      const hullOnly = fixes === "hull", q = yardRepairQuote(S.game!, surYard, hullOnly);
       if (!confirm(`Have ${yardName} repair the ship${hullOnly ? "'s hull" : ""}?
 
 Cr${q.cost.toLocaleString()}, and ${hoursText(q.hours)} in the yard.`)) return;
-      const next = yardRepair(game!, surYard, hullOnly, yardName); if (next) writeGame(next);
+      const next = yardRepair(S.game!, surYard, hullOnly, yardName); if (next) writeGame(next);
     } else if (el.dataset.softlevel) {
       const [pkg, level] = el.dataset.softlevel.split(":");
-      writeGame(runSoftwareAt(game!, pkg as ForSale, Number(level)));
+      writeGame(runSoftwareAt(S.game!, pkg as ForSale, Number(level)));
     } else if (el.dataset.softrun) {
       const [pkg, on] = el.dataset.softrun.split(":");
-      writeGame(setSoftwareOn(game!, pkg as ForSale, on === "1"));
+      writeGame(setSoftwareOn(S.game!, pkg as ForSale, on === "1"));
     } else if (el.dataset.software) {
       const [pkg, level] = el.dataset.software.split(":");
-      const o = softwareOffers(game!, worldTL(here.uwp ?? ""), sur).find((x) => x.pkg === pkg && x.level === Number(level));
+      const o = softwareOffers(S.game!, worldTL(here.uwp ?? ""), sur).find((x) => x.pkg === pkg && x.level === Number(level));
       if (!o || !confirm(`Buy ${o.label} for the ship's computer?
 
 Cr${o.cost.toLocaleString()}.`)) return;
-      const next = buySoftware(game!, pkg as ForSale, Number(level), worldTL(here.uwp ?? ""), sur); if (next) writeGame(next);
+      const next = buySoftware(S.game!, pkg as ForSale, Number(level), worldTL(here.uwp ?? ""), sur); if (next) writeGame(next);
     } else if (el.dataset.replace) {
-      const next = replaceAtYard(game!, el.dataset.replace, worldTL(here.uwp ?? "")); if (next) writeGame(next);
+      const next = replaceAtYard(S.game!, el.dataset.replace, worldTL(here.uwp ?? "")); if (next) writeGame(next);
     } else if (el.dataset.repair) {
       // Short of spares, say so before the time is spent.
-      const f = (game!.ship.faults ?? []).find((x) => x.id === el.dataset.repair);
-      if (f && game!.ship.spares < 1 && !confirm(`${game!.ship.spares > 0 ? `Only ${Math.floor(game!.ship.spares * 10 + 1e-6) / 10} t of spare parts aboard` : "No spare parts aboard"}: the repair only works on a good enough roll (${Math.round(repairChance(game!, crew, f) * 100)}% a try). Spare parts are Cr100,000 a ton at a starport.
+      const f = (S.game!.ship.faults ?? []).find((x) => x.id === el.dataset.repair);
+      if (f && S.game!.ship.spares < 1 && !confirm(`${S.game!.ship.spares > 0 ? `Only ${Math.floor(S.game!.ship.spares * 10 + 1e-6) / 10} t of spare parts aboard` : "No spare parts aboard"}: the repair only works on a good enough roll (${Math.round(repairChance(S.game!, S.crew, f) * 100)}% a try). Spare parts are Cr100,000 a ton at a starport.
 
 Try anyway?`)) return;
-      const r = repair(game!, crew, el.dataset.repair, ++attempt + Math.floor(game!.hour * 60));
+      const r = repair(S.game!, S.crew, el.dataset.repair, ++attempt + Math.floor(S.game!.hour * 60));
       msg(r.text); writeGame(r.g);
     } else if (el.dataset.herfix) {
       // Her fault's id is the mission's, then the part.
       const fault = el.dataset.herfix, job = fault.slice(0, fault.lastIndexOf("|"));
-      const r = repairHer(stopBeside(game!), crew, job, fault, ++attempt + Math.floor(game!.hour * 60));
+      const r = repairHer(stopBeside(S.game!), S.crew, job, fault, ++attempt + Math.floor(S.game!.hour * 60));
       msg(r.text); writeGame(r.g);
     } else if (el.id === "replace-drones") {
-      const next = replaceDrones(game!); if (next) writeGame(next);
+      const next = replaceDrones(S.game!); if (next) writeGame(next);
     } else if (el.id === "repairhull") {
-      const r = repairHull(game!, crew, ++attempt + Math.floor(game!.hour * 60));
+      const r = repairHull(S.game!, S.crew, ++attempt + Math.floor(S.game!.hour * 60));
       msg(r.text); writeGame(r.g);
     }
   });
 
   // The jump-drive check, before each jump.
-  const e = jumpEngineer(crew);
+  const e = jumpEngineer(S.crew);
   const jdm = (e ? handOf(e, { skill: "Engineer", spec: "j-drive", stats: ["EDU"] }).dm : UNTRAINED) + moraleDM(g) + jumpConditions(g, 0).dms.reduce((t, x) => t + x.dm, 0);
   const last = g.ship.lastJump;
   const engSide = sidePanel("Engineering", `
@@ -6046,7 +6043,7 @@ function placeKey(u: Universe, w: World, g: GameState): string {
 
 /** The Settings tab's Game section: the ship, the date, where, the funds. Anything can be changed, mid-game too. */
 function gameSettings(): string {
-  const g = game!, u = universe!;
+  const g = S.game!, u = S.universe!;
   const here = hereOf(u, g);
   const choice = readShipChoice();
   const known = DESIGNS.findIndex((d) => d.text === choice.design);
@@ -6122,7 +6119,7 @@ function gameSettings(): string {
 }
 
 function wireGameSettings(b: HTMLElement): void {
-  const u = universe!;
+  const u = S.universe!;
   const $ = <T extends HTMLElement>(id: string) => b.querySelector<T>(`#${id}`)!;
   // Saved games: the game's text to a file, or a file's in place of this game (game.ts).
   const say = (t: string) => showMessage(t, /^(Could not|Not )/.test(t));
@@ -6130,7 +6127,7 @@ function wireGameSettings(b: HTMLElement): void {
   withCrew.addEventListener("change", () => { try { localStorage.setItem(CHARGEN_PREF, withCrew.checked ? "1" : "0"); } catch { /* no storage */ } });
   $<HTMLButtonElement>("g-save").addEventListener("click", async () => {
     const text = saveGameText(galaxyHome(u));
-    const name = `${SHIP.name} ${game!.date}.travellerone`.replace(/[\\/:*?"<>|]/g, "-");
+    const name = `${SHIP.name} ${S.game!.date}.travellerone`.replace(/[\\/:*?"<>|]/g, "-");
     const files = withCrew.checked ? charGenFiles(text) : [];
     const them = `${files.length} crew as Char-Gen characters`;
     // In a plain browser, or an app started before saving was added: download it instead (the characters each on
@@ -6204,7 +6201,7 @@ The game being played now is replaced. Save it first if you want to keep it.`)) 
   // A sector of the player's own in place of travellermap.com's (universe.ts replaceSector): the ship's sector to begin with.
   if (u.galaxy) {
     const gx = u.galaxy, sel = $<HTMLSelectElement>("g-ownsec"), ownFile = $<HTMLInputElement>("g-ownfile");
-    const shipSector = (gx.sectorOf.get(game!.at) ?? gx.sectors.find((x) => x.home))?.abbr;
+    const shipSector = (gx.sectorOf.get(S.game!.at) ?? gx.sectors.find((x) => x.home))?.abbr;
     void Promise.all([replaceableSectors(), ownSectors()]).then(([list, own]) => {
       sel.innerHTML = list.map((x) => `<option value="${esc(x.abbreviation)}" ${x.abbreviation === shipSector ? "selected" : ""}>${esc(x.name)}${own.some((o) => o.abbr === x.abbreviation) ? " (your own)" : ""}</option>`).join("");
       if (own.length) $("g-ownlist").textContent = `Your own: ${own.map((o) => `${list.find((x) => x.abbreviation === o.abbr)?.name ?? o.abbr} (from ${o.path})`).join(", ")}. The rest are travellermap.com's. Refresh or Forget fetched sectors puts travellermap.com's back.`;
@@ -6266,11 +6263,11 @@ OK starts the new game now. This cannot be undone.`)) return;
       if (kind === "cancel") { ask.hidden = true; ask.innerHTML = ""; $<HTMLSelectElement>("g-design").value = String(DESIGNS.findIndex((d) => d.text === readShipChoice().design)); return; }
       if (kind === "mod") {
         // The mortgage is lent on the price: pinned at what it is now, so the new design's cost changes nothing.
-        writeGame({ ...game!, ship: { ...game!.ship, price: game!.ship.price ?? Math.round(SHIP.cost * 1_000_000) } });
+        writeGame({ ...S.game!, ship: { ...S.game!.ship, price: S.game!.ship.price ?? Math.round(SHIP.cost * 1_000_000) } });
       } else {
         // Picked here, not bought: the design's own price, no quirks, and none of the old ship's additional shares.
-        const { price: _p, quirks: _q, extraShares: _x, refitValue: _v, ...rest } = (game!.ship.repossessed ? freshMortgage(game!) : game!).ship;
-        writeGame({ ...game!, ship: rest });
+        const { price: _p, quirks: _q, extraShares: _x, refitValue: _v, ...rest } = (S.game!.ship.repossessed ? freshMortgage(S.game!) : S.game!).ship;
+        writeGame({ ...S.game!, ship: rest });
       }
       try { writeShipChoice({ design }); location.reload(); } catch (err) { showMessage(errText(err)); }
     };
@@ -6299,8 +6296,8 @@ OK starts the new game now. This cannot be undone.`)) return;
     if (!parseImperialDate(date)) { $("g-dateerr").textContent = "A date is three digits for the day (001 to 365), a dash and the year: 007-1105."; return; }
     $("g-dateerr").textContent = "";
     // Exactly this date and time: the idle clock starts again from it.
-    const { idleSince: _i, ...ship } = game!.ship;
-    writeGame({ ...game!, date, hour: (hh ?? 0) + (mm ?? 0) / 60, ship });
+    const { idleSince: _i, ...ship } = S.game!.ship;
+    writeGame({ ...S.game!, date, hour: (hh ?? 0) + (mm ?? 0) / 60, ship });
   };
   $("g-date").addEventListener("change", setWhen);
   $("g-time").addEventListener("change", setWhen);
@@ -6309,13 +6306,13 @@ OK starts the new game now. This cannot be undone.`)) return;
   let places: { label: string; loc: Location; key: string }[] = [];
   const fillPlaces = () => {
     const w = u.byHex.get(sys.value);
-    places = w ? placesIn(u, w, game!.date) : [];
-    const atNow = w && w.at === game!.at ? placeKey(u, w, game!) : "";
+    places = w ? placesIn(u, w, S.game!.date) : [];
+    const atNow = w && w.at === S.game!.at ? placeKey(u, w, S.game!) : "";
     place.innerHTML = places.map((p, i) => `<option value="${i}" ${p.key === atNow ? "selected" : ""}>${esc(p.label)}</option>`).join("");
   };
   const fillSystems = () => {
     const ws = u.worlds.filter((w) => subsectorKey(u, w) === sub.value).sort((a, c) => a.at.localeCompare(c.at));
-    sys.innerHTML = ws.map((w) => `<option value="${w.at}" ${w.at === game!.at ? "selected" : ""}>${w.at} ${esc(w.name)} · ${w.uwp}</option>`).join("");
+    sys.innerHTML = ws.map((w) => `<option value="${w.at}" ${w.at === S.game!.at ? "selected" : ""}>${w.at} ${esc(w.name)} · ${w.uwp}</option>`).join("");
     fillPlaces();
   };
   sub.addEventListener("change", fillSystems);
@@ -6324,8 +6321,8 @@ OK starts the new game now. This cannot be undone.`)) return;
   $("g-move").addEventListener("click", () => {
     const p = places[Number(place.value)], w = u.byHex.get(sys.value);
     if (!p || !w) return;
-    const { trip: _t, jump: _j, plot: _p, ...ship } = game!.ship;
-    writeGame({ ...game!, at: w.at, ship: { ...ship, loc: p.loc } });
+    const { trip: _t, jump: _j, plot: _p, ...ship } = S.game!.ship;
+    writeGame({ ...S.game!, at: w.at, ship: { ...ship, loc: p.loc } });
   });
   // Universe: a PlanetHex file, kept for both windows.
   const uniFile = $<HTMLInputElement>("g-unifile");
@@ -6358,7 +6355,7 @@ OK starts the new game now. This cannot be undone.`)) return;
   });
   // Quirks: ticked on or off. An upgraded computer is in the design; concealed compartments can't go with goods in them.
   b.querySelectorAll<HTMLInputElement>("input[data-quirk]").forEach((box) => box.addEventListener("change", () => {
-    const id = box.dataset.quirk as QuirkId, on = box.checked, g = game!;
+    const id = box.dataset.quirk as QuirkId, on = box.checked, g = S.game!;
     const quirks = on ? [...(g.ship.quirks ?? []), id] : (g.ship.quirks ?? []).filter((q) => q !== id);
     if (!on && id === "smuggling") {
       const c = compartmentsOf(g), left = c.concealed - Math.max(1, Math.round(SHIP.tons * 0.02));
@@ -6372,9 +6369,9 @@ OK starts the new game now. This cannot be undone.`)) return;
     }
   }));
   // Funds: typed with thousands separators, kept as they are typed.
-  moneyInput($<HTMLInputElement>("g-repaid"), (v) => writeGame({ ...game!, ship: { ...game!.ship, mortgageRepaid: Math.max(0, v) } }));
-  moneyInput($<HTMLInputElement>("g-credits"), (v) => writeGame({ ...game!, ship: { ...game!.ship, credits: v } }));
-  moneyInput($<HTMLInputElement>("g-extrashares"), (v) => writeGame({ ...game!, ship: { ...game!.ship, extraShares: Math.max(0, v) } }));
+  moneyInput($<HTMLInputElement>("g-repaid"), (v) => writeGame({ ...S.game!, ship: { ...S.game!.ship, mortgageRepaid: Math.max(0, v) } }));
+  moneyInput($<HTMLInputElement>("g-credits"), (v) => writeGame({ ...S.game!, ship: { ...S.game!.ship, credits: v } }));
+  moneyInput($<HTMLInputElement>("g-extrashares"), (v) => writeGame({ ...S.game!, ship: { ...S.game!.ship, extraShares: Math.max(0, v) } }));
 }
 
 /**
@@ -6412,8 +6409,8 @@ const MOVED_NOTE_KEY = "traveller1.movedNote";
  * Throws if the file has no worlds.
  */
 function moveInto(nu: Universe): (() => void) | null {
-  const g = game!;
-  const old = universe?.byHex.get(g.at), there = nu.byHex.get(g.at);
+  const g = S.game!;
+  const old = S.universe?.byHex.get(g.at), there = nu.byHex.get(g.at);
   if (there && (!old || there.name === old.name)) return null;
   const w = old ? [...nu.worlds].sort((a, b) => parsecs(old, a) - parsecs(old, b))[0] : nu.worlds[0];
   if (!w) throw new Error("That file has no worlds in it.");
@@ -6565,7 +6562,7 @@ function settingsPanel(): () => void {
       ${check("lenientSentences", "Lenient courts", "a smuggler caught is fined or exiled, never worse; off, the book's sentences, prison, life and death among them")}
     </fieldset>
     </div>
-    <div ${panel("game")}>${universe && game ? `<p class="m top">The ship, quirks, date and time, where, funds, saved games, and a new game.</p>${gameSettings()}` : `<p class="note">No game yet.</p>`}</div>
+    <div ${panel("game")}>${S.universe && S.game ? `<p class="m top">The ship, quirks, date and time, where, funds, saved games, and a new game.</p>${gameSettings()}` : `<p class="note">No game yet.</p>`}</div>
     <div ${panel("about")}>${aboutHtml()}</div>`);
   // The tabs: About (aboutHtml, its "How to play" opening Admin's Help) and the settings themselves.
   for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-stab]")) t.addEventListener("click", () => {
@@ -6574,7 +6571,7 @@ function settingsPanel(): () => void {
     for (const panel of b.querySelectorAll<HTMLElement>("[data-stab-panel]")) panel.hidden = panel.dataset.stabPanel !== settingsTab;
   });
   aboutWire(b, () => { officeTab = "help"; show("office"); });
-  if (universe && game) wireGameSettings(b);
+  if (S.universe && S.game) wireGameSettings(b);
   b.addEventListener("change", (e) => {
     const input = e.target as HTMLInputElement;
     if (!input.name) return; // the Game section handles its own
@@ -6618,7 +6615,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "0") show("settings");
   if (e.key === "p" || e.key === "P") togglePause();
   // F: fast-forward what comes next, or stop the fast-forward under way, as on the bridge.
-  if ((e.key === "f" || e.key === "F") && game) { const next = fastForwardNext(game); if (next) writeGame(next); }
+  if ((e.key === "f" || e.key === "F") && S.game) { const next = fastForwardNext(S.game); if (next) writeGame(next); }
   if (e.key === "Escape" && embedded) parent.postMessage("close-terminal", "*");
 });
 
@@ -6643,16 +6640,16 @@ const initial = params.get("station") as Tab | null;
 show(initial === "settings" || (initial && STATIONS.some((s) => s.id === initial)) ? initial : null);
 
 const showWhere = () => {
-  const w = hereOf(universe!, game!);
-  where.textContent = `${w.name} ${w.at} · ${whenOf(game!)} · Cr${game!.ship.credits.toLocaleString()}`;
+  const w = hereOf(S.universe!, S.game!);
+  where.textContent = `${w.name} ${w.at} · ${whenOf(S.game!)} · Cr${S.game!.ship.credits.toLocaleString()}`;
   // Pause (P): the button says what it will do; "Paused" shows while it is.
   // In a fight the clock is held, six minutes a round, until the fight is stood down.
-  const paused = game!.ship.pausedAt !== undefined, fighting = !!game!.ship.combat && !game!.ship.combat.outcome;
+  const paused = S.game!.ship.pausedAt !== undefined, fighting = !!S.game!.ship.combat && !S.game!.ship.combat.outcome;
   // An encounter waiting on the captain holds the clock too (game.ts holdForEvent), until it is answered or left.
-  const waiting = !fighting && !!game!.ship.event && !!game!.ship.eventHeld;
+  const waiting = !fighting && !!S.game!.ship.event && !!S.game!.ship.eventHeld;
   pauseBtn.innerHTML = fighting || waiting ? "Clock held" : paused ? "&#x25B6; Paused" : "&#x23F8; Pause";
   pauseBtn.title = fighting ? "In a fight the clock moves six minutes a round; it runs again once the fight is stood down"
-    : waiting ? `${game!.ship.event!.title}: the clock waits for the captain's answer, at Piloting` : `${paused ? "Resume" : "Pause"} the game (P)`;
+    : waiting ? `${S.game!.ship.event!.title}: the clock waits for the captain's answer, at Piloting` : `${paused ? "Resume" : "Pause"} the game (P)`;
   pauseBtn.disabled = fighting || waiting;
   pauseBtn.classList.toggle("on", paused);
   waitBtn.disabled = fighting || waiting;
@@ -6668,41 +6665,41 @@ const PERIOD_DAYS = 28;
  * (strapped in), the dead's shares and credits seen to as after a fight, and first aid as the dust settles.
  */
 const landingHurt = () => {
-  const h = game?.ship.hurt;
-  if (!game || !h) return;
+  const h = S.game?.ship.hurt;
+  if (!S.game || !h) return;
   const roll = (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0);
   // Those aboard: not a prize crew sailing another ship (playtest, 14 December 2026: hurt in our landing on Iron).
-  const hits = crew.filter((m) => !m.dead && !m.away).map((m) => ({ name: m.name, dmg: roll(h.dice) }));
-  const w = applyWounds(crew, hits, game.date, h.how);
-  let after = estateOfTheDead(game, newlyDead(crew, w.crew), mortgageState(game).paidOff);
+  const hits = S.crew.filter((m) => !m.dead && !m.away).map((m) => ({ name: m.name, dmg: roll(h.dice) }));
+  const w = applyWounds(S.crew, hits, S.game.date, h.how);
+  let after = estateOfTheDead(S.game, newlyDead(S.crew, w.crew), mortgageState(S.game).paidOff);
   const fa = firstAid(w.crew, hits, after.date, roll, moraleDM(after));
-  crew = fa.crew;
-  writeCrew(after.ship.crewSeed, crew);
+  S.crew = fa.crew;
+  writeCrew(after.ship.crewSeed, S.crew);
   const lines = [...w.lines, ...fa.lines];
   const { hurt: _done, ...ship } = after.ship;
   after = withHud({ ...after, ship: { ...ship, log: [...lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(ship.log ?? [])].slice(0, LOG_CAP) } }, lines);
-  game = after;
+  S.game = after;
   writeGame(after);
 };
 
 /** Maintenance: paid automatically if the setting says so, else the Poor Maintenance rolls for periods skipped. */
 const upkeep = () => {
-  if (!game || game.ship.jump) return;
-  const mortgage = autoPayMortgage(game);
-  if (mortgage) { game = mortgage; writeGame(mortgage); return; }
-  const repo = universe ? repossessIfDue(game, hereOf(universe, game)) : null;
-  if (repo) { game = repo; writeGame(repo); return; }
+  if (!S.game || S.game.ship.jump) return;
+  const mortgage = autoPayMortgage(S.game);
+  if (mortgage) { S.game = mortgage; writeGame(mortgage); return; }
+  const repo = S.universe ? repossessIfDue(S.game, hereOf(S.universe, S.game)) : null;
+  if (repo) { S.game = repo; writeGame(repo); return; }
   // A ship laid up (fleet.ts): her berthing as it falls due, and the bank taking her past its final demand.
-  const laid = parkedUpkeep(game);
-  if (laid) { game = laid; writeGame(laid); return; }
+  const laid = parkedUpkeep(S.game);
+  if (laid) { S.game = laid; writeGame(laid); return; }
   // A letter of marque asked for (marque.ts): its answer, once the time has come.
-  const moved = oldMarqueAsk(game);
-  if (moved) { game = moved; writeGame(moved); return; }
-  const answer = marqueAnswer(game);
-  if (answer) { game = answer; writeGame(answer); return; }
-  if (autoPayMaintenance(game)) return;
-  const next = rollPoorMaintenance(game);
-  if (next) { game = next; writeGame(next); }
+  const moved = oldMarqueAsk(S.game);
+  if (moved) { S.game = moved; writeGame(moved); return; }
+  const answer = marqueAnswer(S.game);
+  if (answer) { S.game = answer; writeGame(answer); return; }
+  if (autoPayMaintenance(S.game)) return;
+  const next = rollPoorMaintenance(S.game);
+  if (next) { S.game = next; writeGame(next); }
   healTick();
 };
 
@@ -6712,23 +6709,23 @@ const upkeep = () => {
  */
 const healTick = () => {
   // With the power out (sos.ts) nobody heals, medical bay or not: it is dark too.
-  if (!game || game.ship.powerOut || !crew.some((m) => m.wounds && !m.dead)) return;
+  if (!S.game || S.game.ship.powerOut || !S.crew.some((m) => m.wounds && !m.dead)) return;
   // At a starport (docked or landed), its hospital or doctor; elsewhere a medical bay and a medic, if the ship has them.
-  const inPort = !game.ship.trip && atStarport(game.ship.loc);
+  const inPort = !S.game.ship.trip && atStarport(S.game.ship.loc);
   // Docked at a naval base with ex-Navy aboard, its advanced hospital: care as at a class A starport (bases.ts).
-  const port = navalHospital(game, crew) ? "A" : inPort && universe ? (hereOf(universe, game).uwp[0] ?? "X") : null;
+  const port = navalHospital(S.game, S.crew) ? "A" : inPort && S.universe ? (hereOf(S.universe, S.game).uwp[0] ?? "X") : null;
   const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
   // Aboard, a medical bay takes three patients a bay, the worst hurt first.
   const heal = (list: readonly CrewMember[], to: string, at: string | null) =>
-    healCrew(list, to, dayOf, careFor(at, SHIP.medicalBays, crew), roll, surgeonFor(at, SHIP.medicalBays, crew, moraleDM(game!)), placesFor(at, SHIP.medicalBays));
+    healCrew(list, to, dayOf, careFor(at, SHIP.medicalBays, S.crew), roll, surgeonFor(at, SHIP.medicalBays, S.crew, moraleDM(S.game!)), placesFor(at, SHIP.medicalBays));
   // The days under way, up to the trip's or jump's end, at the ship's own care; the rest where she is now.
-  const under = game.ship.cameIn && port ? heal(crew, game.ship.cameIn, null) : null;
-  const here = heal(under?.crew ?? crew, game.date, port);
+  const under = S.game.ship.cameIn && port ? heal(S.crew, S.game.ship.cameIn, null) : null;
+  const here = heal(under?.crew ?? S.crew, S.game.date, port);
   const r = here ? { crew: here.crew, lines: [...(under?.lines ?? []), ...here.lines] } : under;
   if (!r) return;
-  crew = r.crew;
-  writeCrew(game.ship.crewSeed, crew);
-  if (r.lines.length) { game = { ...game, ship: { ...game.ship, log: [...r.lines.map((l) => `${logDate(game!)} ${l}`), ...(game.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(game); }
+  S.crew = r.crew;
+  writeCrew(S.game.ship.crewSeed, S.crew);
+  if (r.lines.length) { S.game = { ...S.game, ship: { ...S.game.ship, log: [...r.lines.map((l) => `${logDate(S.game!)} ${l}`), ...(S.game.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(S.game); }
 };
 
 /** A crew member away as a prize crew (marque.ts), for the crew list. */
@@ -6745,55 +6742,55 @@ const woundText = (m: CrewMember) => {
 
 /** Freight and mail for this world: delivered and paid for on arrival at its starport. */
 const deliverHere = () => {
-  if (!game || !universe) return;
+  if (!S.game || !S.universe) return;
   // Arrived at a starport: the law there, before anything comes off her.
-  if (game.ship.lawDue) { game = lawArrives(game, universe, crew); writeGame(game); }
+  if (S.game.ship.lawDue) { S.game = lawArrives(S.game, S.universe, S.crew); writeGame(S.game); }
   // Berthing first, on arriving at a starport (and the stay ended on leaving).
   // Arriving: the berth was none, or one left (its week still paid: market.ts berth), and is now one we're at.
-  const b0 = game.ship.berth, prevAt = typeof b0 === "string" ? b0 : b0?.left ? undefined : b0?.at;
-  const berthed = berth(game, universe);
+  const b0 = S.game.ship.berth, prevAt = typeof b0 === "string" ? b0 : b0?.left ? undefined : b0?.at;
+  const berthed = berth(S.game, S.universe);
   if (berthed) {
-    game = berthed;
+    S.game = berthed;
     writeGame(berthed);
     const b1 = berthed.ship.berth;
     // Arriving at a starport: those refusing duty go if their shares can now be paid out; then the unpaid may walk off.
     if (b1 && typeof b1 === "object" && !b1.left && b1.at !== prevAt) {
       refusersLeave(); walkOff();
       // Salvage claims from this system registered with the starport, and paid (encounters.ts payClaims).
-      const paid = payClaims(game, universe);
-      if (paid) { game = paid; writeGame(paid); }
+      const paid = payClaims(S.game, S.universe);
+      if (paid) { S.game = paid; writeGame(paid); }
       // A rumour overheard on arriving (patrons.ts, the user's rule: one in three), up on the HUD in its own colour.
-      const here = hereOf(universe, game);
-      const seed = `${game.ship.crewSeed}|${here.at}|${game.date}|overheard`;
+      const here = hereOf(S.universe, S.game);
+      const seed = `${S.game.ship.crewSeed}|${here.at}|${S.game.date}|overheard`;
       let h = 0;
       for (const c of seed) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0;
-      const r = (h % 1000) / 1000 < OVERHEARD ? rumourAt(universe, game, here, seed) : null;
-      if (r) { game = withHud(withRumour(game, r), [rumourHud(r)]); game = { ...game, ship: { ...game.ship, log: [`${game.date} Overheard at ${here.name}: ${r.text}`, ...(game.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(game); }
+      const r = (h % 1000) / 1000 < OVERHEARD ? rumourAt(S.universe, S.game, here, seed) : null;
+      if (r) { S.game = withHud(withRumour(S.game, r), [rumourHud(r)]); S.game = { ...S.game, ship: { ...S.game.ship, log: [`${S.game.date} Overheard at ${here.name}: ${r.text}`, ...(S.game.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(S.game); }
     }
   }
   // A patron's job done here (patrons.ts): paid on time, nothing late; a job whose cargo or passenger is gone, lost.
-  const lost = lostJobs(game);
-  if (lost) { game = lost; writeGame(lost); }
+  const lost = lostJobs(S.game);
+  if (lost) { S.game = lost; writeGame(lost); }
   // A job's cargo or passenger comes off the ship like any other: not while customs or the police are aboard. A
   // dispatch, data or a report has nothing to bring off, and is handed over at once.
-  if (atMarket(game) || stationHere(game)) {
-    const jobs = jobsHere(game, hereOf(universe, game), stationHere(game) ?? "port", !!inspectionBlock(game), (at) => universe!.byHex.get(at));
-    if (jobs) { game = withHud(jobs.g, jobs.lines); writeGame(game); }
+  if (atMarket(S.game) || stationHere(S.game)) {
+    const jobs = jobsHere(S.game, hereOf(S.universe, S.game), stationHere(S.game) ?? "port", !!inspectionBlock(S.game), (at) => S.universe!.byHex.get(at));
+    if (jobs) { S.game = withHud(jobs.g, jobs.lines); writeGame(S.game); }
   }
-  const next = deliver(game, universe);
-  if (next) { game = next; writeGame(next); }
+  const next = deliver(S.game, S.universe);
+  if (next) { S.game = next; writeGame(next); }
   // A mission's delivery away from the patron (missionplay.ts): a cargo, data or a person handed over, a hijacked ship
   // handed in, her prize crew back aboard.
-  const dl = deliveriesHere(game, hereOf(universe, game));
-  if (dl) { game = withHud(dl.g, dl.lines.map((l) => `Mission: ${l}`)); crewBack(dl.back); writeGame(game); }
+  const dl = deliveriesHere(S.game, hereOf(S.universe, S.game));
+  if (dl) { S.game = withHud(dl.g, dl.lines.map((l) => `Mission: ${l}`)); crewBack(dl.back); writeGame(S.game); }
   encounterTick();
 };
 
 /** Crew back aboard from a prize or a ship brought in (missionplay.ts): no longer away. */
 function crewBack(names: readonly string[]): void {
-  if (!names.length || !game) return;
-  crew = crew.map((m) => (names.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
-  writeCrew(game.ship.crewSeed, crew);
+  if (!names.length || !S.game) return;
+  S.crew = S.crew.map((m) => (names.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
+  writeCrew(S.game.ship.crewSeed, S.crew);
 }
 
 /**
@@ -6803,22 +6800,22 @@ function crewBack(names: readonly string[]): void {
  * days add up to PAX_LIFE. With nobody left alive and no SOS sent, the ship's computer sends it.
  */
 const rescueTick = () => {
-  if (!game || !universe || game.ship.jump) return;
+  if (!S.game || !S.universe || S.game.ship.jump) return;
   // The clock as it runs (game.ts now): a fast-forward moves it, and burns the plant's fuel, before the state's own
   // date settles at its end, so a week's wait would pass the power failing by.
-  const r = sosTick(game, universe, now(game).date);
-  if (r) { game = stopFastForward(withHud(r.g, r.lines)); writeGame(game); }
-  const g = game, po = g.ship.powerOut, live = now(g);
+  const r = sosTick(S.game, S.universe, now(S.game).date);
+  if (r) { S.game = stopFastForward(withHud(r.g, r.lines)); writeGame(S.game); }
+  const g = S.game, po = g.ship.powerOut, live = now(g);
   const logOf = (x: GameState, lines: readonly string[]) => [...lines.map((l) => `${live.date} ${l}`).reverse(), ...(x.ship.log ?? [])].slice(0, LOG_CAP);
   if (powerOn(live)) {
     if (!po) return;
     const { powerOut: _p, ...ship } = g.ship;
     // Healing starts again from today: the days without power healed nobody.
-    crew = crew.map((m) => (m.wounds && !m.dead ? { ...m, wounds: { ...m.wounds, since: live.date } } : m));
-    writeCrew(g.ship.crewSeed, crew);
+    S.crew = S.crew.map((m) => (m.wounds && !m.dead ? { ...m, wounds: { ...m.wounds, since: live.date } } : m));
+    writeCrew(g.ship.crewSeed, S.crew);
     const line = "The power is back on.";
-    game = withHud({ ...g, ship: { ...ship, log: logOf(g, [line]) } }, [line]);
-    writeGame(game);
+    S.game = withHud({ ...g, ship: { ...ship, log: logOf(g, [line]) } }, [line]);
+    writeGame(S.game);
     return;
   }
   const today = dayOf(live.date);
@@ -6827,14 +6824,14 @@ const rescueTick = () => {
     const lines = ["The power plant's fuel is gone, and the power has failed: no heat, no air scrubbers, no medical bay. Everyone aboard takes 1D damage a day until it is back."];
     if (low) lines.push(`The low berths went cold with it: the ${low} low passenger${low === 1 ? "" : "s"} in them died.`);
     const passengers = (g.ship.passengers ?? []).filter((p) => p.passage !== "low");
-    game = stopFastForward(withHud({ ...g, ship: { ...g.ship, passengers, powerOut: { since: live.date, day: today, pax: 0 }, log: logOf(g, lines) } }, lines));
-    writeGame(game);
+    S.game = stopFastForward(withHud({ ...g, ship: { ...g.ship, passengers, powerOut: { since: live.date, day: today, pax: 0 }, log: logOf(g, lines) } }, lines));
+    writeGame(S.game);
     return;
   }
   if (today <= po.day) return;
   // Each day's lines dated that day: a fast-forward can pass several between ticks.
-  const before = crew, lines: string[] = [], dated: string[] = [];
-  let c = [...crew], pax = po.pax, passengers = g.ship.passengers ?? [];
+  const before = S.crew, lines: string[] = [], dated: string[] = [];
+  let c = [...S.crew], pax = po.pax, passengers = g.ship.passengers ?? [];
   for (let d = po.day + 1; d <= today; d++) {
     const date = addDays(po.since, d - dayOf(po.since)), took: string[] = [], day: string[] = [];
     c = c.map((m) => {
@@ -6851,8 +6848,8 @@ const rescueTick = () => {
     dated.push(...day.map((l) => `${date} ${l}`));
   }
   const killed = newlyDead(before, c), paxDied = passengers.length < (g.ship.passengers ?? []).length;
-  crew = c;
-  writeCrew(g.ship.crewSeed, crew);
+  S.crew = c;
+  writeCrew(g.ship.crewSeed, S.crew);
   let next: GameState = { ...g, ship: { ...g.ship, passengers, powerOut: { ...po, day: today, pax } } };
   if (killed.length) next = estateOfTheDead(next, killed, mortgageState(next).paidOff);
   const allDead = killed.length > 0 && !c.some((m) => !m.dead && !m.away);
@@ -6860,16 +6857,16 @@ const rescueTick = () => {
   const hud = [...lines];
   if (allDead && !next.ship.sos) {
     // Nobody left to send it: the ship's computer does, when no one answers it (house rule: never stuck for good).
-    const here = hereOf(universe, next);
-    if (!sosTerms(universe, here).why) { const s = sendSos(next, universe, here, d6); next = s.g; hud.push(`With nobody left alive, the ship's computer sent the SOS itself. ${s.lines[0]}`); }
+    const here = hereOf(S.universe, next);
+    if (!sosTerms(S.universe, here).why) { const s = sendSos(next, S.universe, here, d6); next = s.g; hud.push(`With nobody left alive, the ship's computer sent the SOS itself. ${s.lines[0]}`); }
   }
   if (allDead) {
     const line = `No one aboard is left alive.${next.ship.sos ? ` The ${next.ship.sos.rescuer} will still carry her to ${next.ship.sos.port}: hire a new crew there (Admin).` : ""}`;
     next = { ...next, ship: { ...next.ship, log: logOf(next, [line]) } };
     hud.push(line);
   }
-  game = killed.length || paxDied ? stopFastForward(withHud(next, hud)) : withHud(next, hud);
-  writeGame(game);
+  S.game = killed.length || paxDied ? stopFastForward(withHud(next, hud)) : withHud(next, hud);
+  writeGame(S.game);
 };
 
 /**
@@ -6878,41 +6875,41 @@ const rescueTick = () => {
  */
 const encounterTick = () => {
   // Nothing more happens to a ship whose story has ended (playtest: destroyed, and a second hunter still hailed).
-  if (!game || !universe || game.ship.pausedAt !== undefined || storyOver(game)) return;
+  if (!S.game || !S.universe || S.game.ship.pausedAt !== undefined || storyOver(S.game)) return;
   // A find just met (encounters.ts Derelict): on the sensors where we were.
-  const placed = placeFinds(game);
-  if (placed) { game = placed; writeGame(placed); }
+  const placed = placeFinds(S.game);
+  if (placed) { S.game = placed; writeGame(placed); }
   // The manoeuvre drive knocked out under way (battle damage, a breakdown): she can't hold her course, and stops where
   // she is, adrift; no longer under way, the crew can work on the drive (the user's, 14 December 2026: still flying
   // at Thrust 0).
-  if (SHIP.thrust === 0 && game.ship.trip && !game.ship.combat && !game.ship.event) {
-    const s = stopHere(game);
-    game = { ...s, ship: { ...s.ship, log: chaseLog(s, "The manoeuvre drive is out (Thrust 0): she can't hold her course, and drifts where she is until it's repaired (Engineering).") } };
-    writeGame(game);
+  if (SHIP.thrust === 0 && S.game.ship.trip && !S.game.ship.combat && !S.game.ship.event) {
+    const s = stopHere(S.game);
+    S.game = { ...s, ship: { ...s.ship, log: chaseLog(s, "The manoeuvre drive is out (Thrust 0): she can't hold her course, and drifts where she is until it's repaired (Engineering).") } };
+    writeGame(S.game);
   }
   // Stranded (sos.ts): the rescue as the days pass, and the power failing with the plant's fuel. Carried aboard the
   // rescue ship, nothing out here meets her.
   rescueTick();
-  if (game.ship.sos?.aboard) return;
+  if (S.game.ship.sos?.aboard) return;
   // A mission's target ship come into the system (missionplay.ts targetsArrived): any fast-forward stops there, and
   // the bridge pings (the user's, 12 December 2026).
-  const tin = targetsArrived(game, now(game));
-  if (tin) { game = stopFastForward(tin); writeGame(game); }
+  const tin = targetsArrived(S.game, now(S.game));
+  if (tin) { S.game = stopFastForward(tin); writeGame(S.game); }
   // The annual overhaul four weeks off (upkeep.ts overhaulNotice): once a year, the clock stopped and the bridge pinging.
-  const ohn = overhaulNotice(game, now(game));
-  if (ohn) { game = stopFastForward(ohn); writeGame(game); }
+  const ohn = overhaulNotice(S.game, now(S.game));
+  if (ohn) { S.game = stopFastForward(ohn); writeGame(S.game); }
   // A patron's betrayal (patrons.ts, roll 66): arrived in the system the job was for, out in space, the ambush is sprung.
-  if (!game.ship.combat && game.ship.loc.mode !== "docked" && game.ship.loc.mode !== "landed") {
-    const t = springTrap(game) ?? springBait(game);
-    if (t) { game = miningStopped(game, startFight(stopFastForward(t.g), t.seed, { cause: t.cause, surprise: true })); writeGame(game); switchTo("gunnery"); return; }
+  if (!S.game.ship.combat && S.game.ship.loc.mode !== "docked" && S.game.ship.loc.mode !== "landed") {
+    const t = springTrap(S.game) ?? springBait(S.game);
+    if (t) { S.game = miningStopped(S.game, startFight(stopFastForward(t.g), t.seed, { cause: t.cause, surprise: true })); writeGame(S.game); switchTo("gunnery"); return; }
     // A pirate who found the lost ship with us turns on us (missionplay.ts): pirates, so the fight is lawful.
-    const rv = springRival(game);
-    if (rv) { game = miningStopped(game, startFight(stopFastForward(rv.g), rv.seed, { cause: rv.cause, range: "medium" })); writeGame(game); switchTo("gunnery"); return; }
+    const rv = springRival(S.game);
+    if (rv) { S.game = miningStopped(S.game, startFight(stopFastForward(rv.g), rv.seed, { cause: rv.cause, range: "medium" })); writeGame(S.game); switchTo("gunnery"); return; }
   }
   // A Navy job let down is remembered on the day it falls due, handed in or not (missionplay.ts).
-  const lb = lateNavyTick(game);
-  if (lb) { game = lb.g; writeGame(lb.g); }
-  const met = resolveEncounters(game, now(game), universe, (g, hour, kind, ship) => startFight(g, hour,
+  const lb = lateNavyTick(S.game);
+  if (lb) { S.game = lb.g; writeGame(lb.g); }
+  const met = resolveEncounters(S.game, now(S.game), S.universe, (g, hour, kind, ship) => startFight(g, hour,
     kind === "hostile" ? { foe: "raiders", ...(ship ? { ships: [{ name: ship, weight: 1 }] } : {}) }
     : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g) }
     : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g) } : {}),
@@ -6930,11 +6927,11 @@ const encounterTick = () => {
   // An encounter that needs the captain stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).
   // One only logged (a sighting, a flare...) lets it run on. One that needs the captain stops any mining too, the ore
   // dug so far stowed (game.ts miningStopped).
-  game = met.happened ? miningStopped(game, stopFastForward(met.state, false, met.at)) : met.state;
+  S.game = met.happened ? miningStopped(S.game, stopFastForward(met.state, false, met.at)) : met.state;
   // A collision's report, shown at Piloting until it is dismissed.
   if (met.notice) eventResult = met.notice;
-  writeGame(game);
-  if (game.ship.combat) switchTo("gunnery");
+  writeGame(S.game);
+  if (S.game.ship.combat) switchTo("gunnery");
 };
 
 /**
@@ -6945,15 +6942,15 @@ const encounterTick = () => {
  */
 const restartTrip = (g: GameState): GameState => {
   const t = g.ship.trip;
-  if (!t || !universe || t.path || t.escort || t.follow || progress(t) >= 1) return g;
-  const here = hereOf(universe, g), { system, names } = systemOfWorld(universe, here, g.date, g.hour);
+  if (!t || !S.universe || t.path || t.escort || t.follow || progress(t) >= 1) return g;
+  const here = hereOf(S.universe, g), { system, names } = systemOfWorld(S.universe, here, g.date, g.hour);
   const fresh = changeCourse(t, t.to, system, bodiesFor(system, names, here));
   return newCourse(g, { ...t, ...fresh }, false);
 };
 
 /** Deal with the encounter. */
 const settleEvent = (f: (g: GameState) => GameState) => {
-  const before = restartTrip(game!), ev = before.ship.event;
+  const before = restartTrip(S.game!), ev = before.ship.event;
   const next = f(before);
   // What came of it, from the lines it added to the log: shown at Piloting until it is dismissed.
   const old = before.ship.log ?? [], log = next.ship.log ?? [];
@@ -6964,7 +6961,7 @@ const settleEvent = (f: (g: GameState) => GameState) => {
   const until = started.length ? Math.max(...started.map((x) => x.startH + x.hours)) : undefined;
   if (ev && added.length) eventResult = { title: ev.title, lines: added.map((l) => l.replace(/^\d{3}-\d{4} /, "")).reverse(), ...(until !== undefined ? { until, work: started.map((x) => x.label.toLowerCase()).join(" and "), hours: Math.max(...started.map((x) => x.hours)) } : {}) };
   writeGame(next);
-  if (game!.ship.combat && current !== "gunnery") switchTo("gunnery");
+  if (S.game!.ship.combat && current !== "gunnery") switchTo("gunnery");
 };
 /** The outcome of the last encounter settled (salvage found, a rescue's reward), shown at Piloting until dismissed. */
 let eventResult: { title: string; lines: string[]; until?: number; work?: string; hours?: number; find?: string } | null = null;
@@ -6975,16 +6972,16 @@ let eventResult: { title: string; lines: string[]; until?: number; work?: string
  * leaving without their pay (payroll.ts crewLeaves).
  */
 const walkOff = () => {
-  if (!game || !universe || !crew.length) return;
-  const months = payState(game, crew.reduce((s, m) => s + m.salary, 0)).months;
+  if (!S.game || !S.universe || !S.crew.length) return;
+  const months = payState(S.game, S.crew.reduce((s, m) => s + m.salary, 0)).months;
   if (months < 2) return;
   const roll2d = (who: CrewMember) => {
     let h = 2166136261;
-    for (const c of `${who.name}|${who.upp}|${game!.date}|${game!.at}|walkoff`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    for (const c of `${who.name}|${who.upp}|${S.game!.date}|${S.game!.at}|walkoff`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
     const r = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
     return Math.floor(r() * 6) + 1 + Math.floor(r() * 6) + 1;
   };
-  const wanting = crew.filter((m) => !m.dead && crewLeaves(roll2d(m), months));
+  const wanting = S.crew.filter((m) => !m.dead && crewLeaves(roll2d(m), months));
   if (!wanting.length) return;
   settleLeavers(wanting, `${months} months' pay owed`, true);
 };
@@ -6995,8 +6992,8 @@ const walkOff = () => {
  * 2026): then they stay aboard refusing duty, still drawing their pay, until it can (crew.ts refusing).
  */
 const settleLeavers = (wanting: readonly CrewMember[], why: string, unpaid = false) => {
-  if (!game || !universe) return;
-  const g = game, here = hereOf(universe, g).name;
+  if (!S.game || !S.universe) return;
+  const g = S.game, here = hereOf(S.universe, g).name;
   const going: CrewMember[] = [], staying = new Map<CrewMember, CrewMember>();
   let owed = 0;
   for (const m of wanting) {
@@ -7004,8 +7001,8 @@ const settleLeavers = (wanting: readonly CrewMember[], why: string, unpaid = fal
     else if (!m.refusing) staying.set(m, { ...m, refusing: g.date });
   }
   if (!going.length && !staying.size) return;
-  crew = crew.filter((m) => !going.includes(m)).map((m) => staying.get(m) ?? m);
-  writeCrew(g.ship.crewSeed, crew);
+  S.crew = S.crew.filter((m) => !going.includes(m)).map((m) => staying.get(m) ?? m);
+  writeCrew(g.ship.crewSeed, S.crew);
   const lines = [
     ...going.map((m) => `${logDate(g)} ${m.name} (${rolesText(m)}) ${m.refusing ? `left at ${here}, the account able to pay out their ship shares at last` : `walked off at ${here}: ${why}`}.`),
     ...[...staying.keys()].map((m) => `${logDate(g)} ${m.name} (${rolesText(m)}) wants to leave (${why}), but the account can't pay out their ${stakeOf(g, m)} ship share${stakeOf(g, m) === 1 ? "" : "s"} (Cr${(stakeOf(g, m) * SHARE_CR).toLocaleString()}): they stay aboard, refusing duty, on full pay, until it can.`),
@@ -7014,14 +7011,14 @@ const settleLeavers = (wanting: readonly CrewMember[], why: string, unpaid = fal
   // (payroll.ts tallyPay keeps the rest at what was owed when each pay day fell due).
   const a = g.ship.payArrears, forfeit = unpaid && a ? going.reduce((s, m) => s + m.salary, 0) * a.months : 0;
   const payArrears = a && forfeit ? { ...a, cr: Math.max(0, a.cr - forfeit) } : a;
-  game = { ...g, ship: { ...g.ship, payArrears, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
-  writeGame(game);
+  S.game = { ...g, ship: { ...g.ship, payArrears, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+  writeGame(S.game);
   poolFunds();
 };
 
 /** Those refusing duty, at a starport: they go if the account can now pay out their stake in the ship. */
 const refusersLeave = () => {
-  const waiting = crew.filter((m) => m.refusing);
+  const waiting = S.crew.filter((m) => m.refusing);
   if (waiting.length) settleLeavers(waiting, "still wanting to leave");
 };
 
@@ -7046,17 +7043,17 @@ const CASH_OUT_1105: [string, number, number][] = [
   ["Maro Hartan", 10000, 203_176], ["Garan Brannton", 10000, 203_176], ["Corel Elmwick", 27500, 98_008], ["Unaon Kellwick", 35000, 63_291], ["Ftahftahiyryu", 30000, 61_146],
 ];
 const repairCashOut = () => {
-  if (!game || game.ship.crewSeed !== 1105 || game.ship.repaired?.includes(CASH_OUT_REPAIR)) return;
-  const pooled = game.ship.pooled ?? {}, lines: string[] = [];
-  crew = crew.map((m) => {
+  if (!S.game || S.game.ship.crewSeed !== 1105 || S.game.ship.repaired?.includes(CASH_OUT_REPAIR)) return;
+  const pooled = S.game.ship.pooled ?? {}, lines: string[] = [];
+  S.crew = S.crew.map((m) => {
     const row = CASH_OUT_1105.find(([name, was]) => name === m.name && m.benefits?.cash === was);
     if (!row || !m.benefits || (pooled[memberKey(m)]?.units ?? 0) > 0) return m;
-    lines.push(`${logDate(game!)} ${m.name}'s record put right: Cr${row[2].toLocaleString()}, what they took from the ship's account when pooled credits were turned off on 216-1108.`);
+    lines.push(`${logDate(S.game!)} ${m.name}'s record put right: Cr${row[2].toLocaleString()}, what they took from the ship's account when pooled credits were turned off on 216-1108.`);
     return { ...m, benefits: { ...m.benefits, cash: row[2] } };
   });
-  if (lines.length) writeCrew(game.ship.crewSeed, crew);
-  game = { ...game, ship: { ...game.ship, repaired: [...(game.ship.repaired ?? []), CASH_OUT_REPAIR], ...(lines.length ? { log: [...lines, ...(game.ship.log ?? [])].slice(0, LOG_CAP) } : {}) } };
-  writeGame(game);
+  if (lines.length) writeCrew(S.game.ship.crewSeed, S.crew);
+  S.game = { ...S.game, ship: { ...S.game.ship, repaired: [...(S.game.ship.repaired ?? []), CASH_OUT_REPAIR], ...(lines.length ? { log: [...lines, ...(S.game.ship.log ?? [])].slice(0, LOG_CAP) } : {}) } };
+  writeGame(S.game);
 };
 
 /**
@@ -7064,14 +7061,14 @@ const repairCashOut = () => {
  * 2026-11-27 gave them Cr4,000) are put on their post's salary, and the log says so.
  */
 const paySalaried = () => {
-  if (!game) return;
-  const r = payUnsalaried(crew);
+  if (!S.game) return;
+  const r = payUnsalaried(S.crew);
   if (!r) return;
-  crew = r.crew;
-  writeCrew(game.ship.crewSeed, crew);
-  const lines = r.who.map((w) => `${logDate(game!)} ${w.name} now draws Cr${w.salary.toLocaleString()} every four weeks as ${w.post}: the post had no salary before.`);
-  game = { ...game, ship: { ...game.ship, log: [...lines, ...(game.ship.log ?? [])].slice(0, LOG_CAP) } };
-  writeGame(game);
+  S.crew = r.crew;
+  writeCrew(S.game.ship.crewSeed, S.crew);
+  const lines = r.who.map((w) => `${logDate(S.game!)} ${w.name} now draws Cr${w.salary.toLocaleString()} every four weeks as ${w.post}: the post had no salary before.`);
+  S.game = { ...S.game, ship: { ...S.game.ship, log: [...lines, ...(S.game.ship.log ?? [])].slice(0, LOG_CAP) } };
+  writeGame(S.game);
 };
 
 /**
@@ -7081,7 +7078,7 @@ const paySalaried = () => {
  * changed in UPP or age keep their money and stake (funds.ts rekeyMember), and the log has a line for each.
  */
 async function processAgeing(due: { m: CrewMember; plan: TermPlan }[], pay: AnagathicsPay): Promise<{ name: string; lines: string[]; died: boolean }[]> {
-  let g = game!;
+  let g = S.game!;
   let credits = g.ship.credits;
   const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
   const results: { name: string; lines: string[]; died: boolean }[] = [], dead: CrewMember[] = [], moved: [string, string][] = [];
@@ -7116,14 +7113,14 @@ async function processAgeing(due: { m: CrewMember; plan: TermPlan }[], pay: Anag
     else { changed.set(was, m); moved.push([memberKey(was), memberKey(m)]); }
   }
   // The dead stay aboard until replaced (crew.ts dead).
-  crew = crew.map((x) => (dead.includes(x) ? markDead(x, g.date) : changed.get(x) ?? x));
-  writeCrew(g.ship.crewSeed, crew);
+  S.crew = S.crew.map((x) => (dead.includes(x) ? markDead(x, g.date) : changed.get(x) ?? x));
+  writeCrew(g.ship.crewSeed, S.crew);
   g = { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "medical", credits - g.ship.credits) } };
   for (const [from, to] of moved) g = rekeyMember(g, from, to);
   if (dead.length) g = estateOfTheDead(g, dead, mortgageState(g).paidOff);
   const log = results.map((x) => `${logDate(g)} ${x.name}'s term${x.lines.filter((l) => /^Term \d+/.test(l)).length > 1 ? "s" : ""} aboard: ${x.lines.join(" ")}`);
   g = { ...g, ship: { ...g.ship, log: [...log.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
-  game = g;
+  S.game = g;
   writeGame(g);
   poolFunds();
   return results;
@@ -7131,20 +7128,20 @@ async function processAgeing(due: { m: CrewMember; plan: TermPlan }[], pay: Anag
 
 /** Bring the crew's pooled benefits into line with who is aboard and the settings. */
 const poolFunds = () => {
-  if (!game || !crew.length) return;
+  if (!S.game || !S.crew.length) return;
   repairCashOut();
   paySalaried();
   // Cashed out while still aboard (pooled credits turned off): what they took is their own cash now, so turning pooling
   // back on buys them in with it.
   const cashedOut = new Map<string, number>();
-  const synced = syncPooled(game, crew, cashedOut) ?? game;
+  const synced = syncPooled(S.game, S.crew, cashedOut) ?? S.game;
   if (cashedOut.size) {
-    crew = crew.map((m) => { const took = cashedOut.get(memberKey(m)); return took !== undefined && m.benefits ? { ...m, benefits: { ...m.benefits, cash: took } } : m; });
-    writeCrew(game.ship.crewSeed, crew);
+    S.crew = S.crew.map((m) => { const took = cashedOut.get(memberKey(m)); return took !== undefined && m.benefits ? { ...m, benefits: { ...m.benefits, cash: took } } : m; });
+    writeCrew(S.game.ship.crewSeed, S.crew);
   }
   // New hires' shares can cover what is left of the mortgage: settled then, the stakes recorded (mortgage.ts).
   const next = settleIfPaid(synced) ?? synced;
-  if (next !== game) { game = next; writeGame(next); }
+  if (next !== S.game) { S.game = next; writeGame(next); }
 };
 
 /**
@@ -7152,16 +7149,16 @@ const poolFunds = () => {
  * putByPay). The game too: paid while starting up, before onGame is listening, the next look at the pay saw it unpaid
  * and paid it again from the same state.
  */
-const crewPaid = () => { if (!game) return; game = readGame() ?? game; crew = readCrew(game.ship.crewSeed) ?? crew; };
+const crewPaid = () => { if (!S.game) return; S.game = readGame() ?? S.game; S.crew = readCrew(S.game.ship.crewSeed) ?? S.crew; };
 
 /** Pay owed: paid at once with auto-pay on, else shown in the header with a Pay button. */
 const showPay = () => {
-  if (!crew.length) return;
-  const pay = crew.reduce((s, m) => s + m.salary, 0);
-  if (autoPay(game!, pay)) { crewPaid(); return; } // the game's write comes back through onGame
-  const p = payState(game!, pay);
-  const m = maintState(game!);
-  const mg = mortgageState(game!);
+  if (!S.crew.length) return;
+  const pay = S.crew.reduce((s, m) => s + m.salary, 0);
+  if (autoPay(S.game!, pay)) { crewPaid(); return; } // the game's write comes back through onGame
+  const p = payState(S.game!, pay);
+  const m = maintState(S.game!);
+  const mg = mortgageState(S.game!);
   payBadge.hidden = !p.months && !m.months && !mg.months;
   if (payBadge.hidden) return;
   const key = `${p.owed}${p.canPay}${m.owed}${m.canPay}${mg.owed}${mg.canPay}`;
@@ -7169,19 +7166,19 @@ const showPay = () => {
   payBadge.dataset.text = key;
   const no = "disabled title=\"Not enough credits\"";
   // Worded and figured as the bridge HUD has them (mortgage.ts mortgageDueNow).
-  const due = mortgageDueNow(game!);
+  const due = mortgageDueNow(S.game!);
   payBadge.innerHTML = [
     p.months ? `Pay due ${owedText(p)} <button type="button" id="hdr-pay" ${p.canPay ? "" : no}>Pay crew</button>` : "",
     m.months ? `Maintenance due Cr${m.owed.toLocaleString()} <button type="button" id="hdr-maint" ${m.canPay ? "" : no}>Pay maintenance</button>` : "",
     mg.months ? `Mortgage due Cr${due.owed.toLocaleString()}${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
   ].filter(Boolean).join(" · ");
-  payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => { const next = payMortgage(game!); if (next) writeGame(next); });
-  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => { if (payCrew(game!, pay)) crewPaid(); });
-  payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => { const next = payMaintenance(game!); if (next) writeGame(next); });
+  payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => { const next = payMortgage(S.game!); if (next) writeGame(next); });
+  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => { if (payCrew(S.game!, pay)) crewPaid(); });
+  payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => { const next = payMaintenance(S.game!); if (next) writeGame(next); });
 };
 
-loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "standby"; content.textContent = t; } }).then(async (u) => {
-  universe = u;
+loadUniverse((t) => { universeNote = t; if (!S.universe) { content.className = "standby"; content.textContent = t; } }).then(async (u) => {
+  S.universe = u;
   // No game saved yet (a first run, or after New game): it is set up first (newGameSetup), and the terminal starts
   // again once it is written.
   if (readGame() === null) { newGameSetup(u); return; }
@@ -7203,58 +7200,58 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
     }
     console.warn("[terminal] game's sectors", err);
   }
-  game = startState(u);
+  S.game = startState(u);
   // An old save's single record of the law goes to the authority where it began (law.ts).
-  if (game.ship.law) { game = migrateLaw(game, u); writeGame(game); }
+  if (S.game.ship.law) { S.game = migrateLaw(S.game, u); writeGame(S.game); }
   // A chase from before targets were kept (chase.ts): dropped; any course it set is flown to its end.
   // A save from before docking or landing dropped the target: berthed, with no chase under way, she goes.
-  if (game.ship.target && !game.ship.chase && berthed(game)) { const { target: _t, ...ship } = game.ship; game = { ...game, ship }; writeGame(game); }
-  if (game.ship.chase && !("stage" in game.ship.chase)) { const { chase: _old, ...ship } = game.ship; game = { ...game, ship }; writeGame(game); }
+  if (S.game.ship.target && !S.game.ship.chase && berthed(S.game)) { const { target: _t, ...ship } = S.game.ship; S.game = { ...S.game, ship }; writeGame(S.game); }
+  if (S.game.ship.chase && !("stage" in S.game.ship.chase)) { const { chase: _old, ...ship } = S.game.ship; S.game = { ...S.game, ship }; writeGame(S.game); }
   showWhere();
   // The crew: rolled once by Char-Gen from the game's seed, then kept.
   // Only a new game, with no crew stored at all, is crewed by Char-Gen: a crew that has been let go stays gone.
-  const stored = readCrew(game.ship.crewSeed);
-  crew = stored ?? [];
+  const stored = readCrew(S.game.ship.crewSeed);
+  S.crew = stored ?? [];
   if (!stored) {
     content.className = "standby";
     content.textContent = "Hiring the crew…";
-    crew = (await rollCrew(game.ship.crewSeed)).map((m) => ({ ...m, joined: game!.date }));
-    writeCrew(game.ship.crewSeed, crew);
+    S.crew = (await rollCrew(S.game.ship.crewSeed)).map((m) => ({ ...m, joined: S.game!.date }));
+    writeCrew(S.game.ship.crewSeed, S.crew);
   } else {
     // Another ship design leaves posts vacant or crew without one: Admin
     // deals with that, one person at a time. Nobody is rolled for it here.
-    const once = withoutCopies(crew);
-    if (once.length !== crew.length) { crew = once; writeCrew(game.ship.crewSeed, crew); }
+    const once = withoutCopies(S.crew);
+    if (once.length !== S.crew.length) { S.crew = once; writeCrew(S.game.ship.crewSeed, S.crew); }
     // When each came aboard: crew from before it was kept date from the oldest record in the save (the account's
     // first entry, or the log's oldest line).
-    const firsts = [game.ship.ledger?.[0]?.date, game.ship.log?.at(-1)?.slice(0, 8)].filter((d): d is string => !!d && /^\d{3}-\d{4}$/.test(d));
-    const oldest = firsts.sort((x, y) => dayOf(x) - dayOf(y))[0] ?? game.date;
-    const dated = datedCrew(crew, game.date, oldest);
-    if (dated) { crew = dated; writeCrew(game.ship.crewSeed, crew); }
+    const firsts = [S.game.ship.ledger?.[0]?.date, S.game.ship.log?.at(-1)?.slice(0, 8)].filter((d): d is string => !!d && /^\d{3}-\d{4}$/.test(d));
+    const oldest = firsts.sort((x, y) => dayOf(x) - dayOf(y))[0] ?? S.game.date;
+    const dated = datedCrew(S.crew, S.game.date, oldest);
+    if (dated) { S.crew = dated; writeCrew(S.game.ship.crewSeed, S.crew); }
   }
   // A fifth of each salary put by in the crew's own mustering-out cash (payroll.ts PUT_BY, the user's, 12 December
   // 2026), for the pay days paid before that came in, each since they came aboard: once, in a game from before then.
-  if (!game.ship.repaired?.includes(PUT_BY_BACKDATED)) {
-    const since = crew.map((m) => m.joined).filter((d): d is string => !!d).sort((x, y) => dayOf(x) - dayOf(y))[0] ?? game.date;
-    const kept = putByPay(paidPayDays(game.ship.payDue, since));
-    if (kept) crew = readCrew(game.ship.crewSeed) ?? crew;
-    const line = `${game.date} A fifth of the crew's pay is now put by in their mustering-out cash each pay day; for the pay days since they came aboard, Cr${kept.toLocaleString()} in all.`;
-    game = { ...game, ship: { ...game.ship, repaired: [...(game.ship.repaired ?? []), PUT_BY_BACKDATED], ...(kept ? { log: [line, ...(game.ship.log ?? [])].slice(0, LOG_CAP) } : {}) } };
-    writeGame(game);
+  if (!S.game.ship.repaired?.includes(PUT_BY_BACKDATED)) {
+    const since = S.crew.map((m) => m.joined).filter((d): d is string => !!d).sort((x, y) => dayOf(x) - dayOf(y))[0] ?? S.game.date;
+    const kept = putByPay(paidPayDays(S.game.ship.payDue, since));
+    if (kept) S.crew = readCrew(S.game.ship.crewSeed) ?? S.crew;
+    const line = `${S.game.date} A fifth of the crew's pay is now put by in their mustering-out cash each pay day; for the pay days since they came aboard, Cr${kept.toLocaleString()} in all.`;
+    S.game = { ...S.game, ship: { ...S.game.ship, repaired: [...(S.game.ship.repaired ?? []), PUT_BY_BACKDATED], ...(kept ? { log: [line, ...(S.game.ship.log ?? [])].slice(0, LOG_CAP) } : {}) } };
+    writeGame(S.game);
   }
   // Characters saved in the Char-Gen window come back here.
   window.traveller?.onCharGenReturned?.(charGenReturned);
   // Paid from the bridge, some of the crew's pay is put by on their record there: read again here.
   window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) crewPaid(); });
   // Another ship design may hold less fuel.
-  if (game.ship.fuel > SHIP.fuelCapacity) {
-    game = { ...game, ship: { ...game.ship, fuel: SHIP.fuelCapacity } };
-    writeGame(game);
+  if (S.game.ship.fuel > SHIP.fuelCapacity) {
+    S.game = { ...S.game, ship: { ...S.game.ship, fuel: SHIP.fuelCapacity } };
+    writeGame(S.game);
   }
   // A fight saved mid-way: brought up to the player's next choice (the pirates' moves played out).
-  if (game.ship.combat) { game = { ...game, ship: { ...game.ship, combat: resumeCombat(game.ship.combat) } }; writeGame(game); }
+  if (S.game.ship.combat) { S.game = { ...S.game, ship: { ...S.game.ship, combat: resumeCombat(S.game.ship.combat) } }; writeGame(S.game); }
   poolFunds();
-  applyFaults(game);
+  applyFaults(S.game);
   deliverHere();
   upkeep();
   landingHurt();
@@ -7270,16 +7267,16 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
   if (import.meta.env.DEV) (window as unknown as { __pirates: () => void }).__pirates = devFight;
   // Developing: a derelict sighted now, with its notice, as an encounter would (window.__derelict()).
   if (import.meta.env.DEV) (window as unknown as { __derelict: () => void }).__derelict = () => {
-    const d = derelictOf(`${game!.at}|dev${Date.now() % 100000}`, game!.date, game!.at, { what: "a derelict" });
-    game = withFind(game!, d);
+    const d = derelictOf(`${S.game!.at}|dev${Date.now() % 100000}`, S.game!.date, S.game!.at, { what: "a derelict" });
+    S.game = withFind(S.game!, d);
     eventResult = { title: d.name, find: d.id, lines: [`On the sensors: ${d.what}, ${d.hurt}.`, "Close in on her to salvage her, or leave her be."] };
-    writeGame(game);
+    writeGame(S.game);
     switchTo("piloting");
   };
   // Developing: pick a ship on Piloting's map by id, as a click on her would.
   if (import.meta.env.DEV) (window as unknown as { __pickContact: (id: string) => void }).__pickContact = (id) => { pilotContact = id; show(current); };
   // Developing: the game as the terminal holds it, and setting it (tests of the chase and the like).
-  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __universe: () => universe, __game: () => game, __setGame: (g: GameState) => { game = g; writeGame(g); show(current); } });
+  if (import.meta.env.DEV) Object.assign(window as unknown as Record<string, unknown>, { __universe: () => S.universe, __game: () => S.game, __setGame: (g: GameState) => { S.game = g; writeGame(g); show(current); } });
   // A game just set up (newGameSetup) opens on Settings' About tab (about.ts), once.
   try { if (sessionStorage.getItem(WELCOME_KEY)) { sessionStorage.removeItem(WELCOME_KEY); settingsTab = "about"; show("settings"); } } catch { /* no storage */ }
   // Piloting's map reframed once nothing is fast-forwarding (checked on every change of the game, and on the clock's
@@ -7296,11 +7293,11 @@ loadUniverse((t) => { universeNote = t; if (!universe) { content.className = "st
     frameDue = null;
   };
   // While under way: the clock in the header, and the panel's countdown.
-  watchTrips(() => game, () => { encounterTick(); chaseTick(); if (game) callCaptain(game); showWhere(); tickPanel?.(); if (frameDue && game) frameIfQuiet(game); });
+  watchTrips(() => S.game, () => { encounterTick(); chaseTick(); if (S.game) callCaptain(S.game); showWhere(); tickPanel?.(); if (frameDue && S.game) frameIfQuiet(S.game); });
   // A jump, a trade or a repair, from either window: redraw the station.
   onGame((g) => {
-    const before = game!;
-    game = g;
+    const before = S.game!;
+    S.game = g;
     callCaptain(g);
     // Piloting's map, now or when next shown, rather than left where it was (the user's, 6 December 2026); held until
     // nothing is fast-forwarding any more (9 December 2026: a scan done mid-trip left it recentring as the trip ran on).
