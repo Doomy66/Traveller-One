@@ -304,7 +304,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Persuade (STR or SOC, Core p71), Very Difficult (12+), so it seldom works and is more a provocation. If it
         doesn't work she rolls 2D and opens fire on 7+ for a pirate or 9+ for a claim-jumper, else ignores you; a
         company ship never fights. If our guns at that range are worth twice hers, DM+1 to threaten her and DM−1 on
-        her roll to fire; if hers are worth twice ours, the other way round. The Sensors note says which. She opened fire, so the fight is no crime of ours. After either, she won't hear
+        her roll to fire; if hers are worth twice ours, the other way round. The note under the buttons says which. She opened fire, so the fight is no crime of ours. After either, she won't hear
         another word. Beaten in a fight, she leaves too. Found, she can be worked on from within 10,000 km of her, stopped, or
         keeping station on her after an intercept (no need to close in); further off, her panel offers Intercept her.
         Her crew can be taken aboard (staterooms, low berths, then the hold), her cargo taken off, her damage repaired
@@ -434,9 +434,12 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         sit.</li>
         <li>The right-hand panel and the strip along the bottom follow the tab.</li>
         <li><b>Local:</b> the plot of the ships round you, out to 300,000 km. Click one for what the sensors know of
-        her, and to hail her, demand she heave to, or open fire. Attacking a lawful ship is piracy (see The law).
-        The Chase block has Piloting's controls for the picked ship (target her, intercept, close in, break off or
-        drop her), and her hail's answers show at the top, so a ship can be dealt with without leaving Sensors.
+        her, along the bottom. What can be done with her is at the top of the right-hand panel, on this tab and
+        Traffic: target her, intercept, close in, break off, hail, order her to heave to or open fire, always in the
+        same places and greyed when they can't be used, with the reason beneath. What only some ships offer comes
+        after, in orange: a prize, salvage, a lost ship's crew and cargo, a rival to warn off, a hail to answer.
+        <b>Repair her</b> opens Engineering. Attacking a lawful ship is piracy (see The law).
+        Names in the lists of ships have the colours of the map's dots: the key is on Traffic.
         Ships on the same spot stack up: a click picks a mission's ship first, and each click after picks the next in
         the stack. Check the name in the panel before giving an order.</li>
         <li><b>What the sensors show</b> depends on range and the ship's sensors: close in, a ship's class, tonnage and

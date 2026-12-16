@@ -24,6 +24,7 @@ import { letterCoversStop, powerName, prizeCrewFrom } from "../shared/marque";
 /** The government an official speaks for: a power by name, a non-aligned world's own ("@hex") by the world's (playtest: "an official of @1511"). */
 const officialName = (id: string, world: string) => (id.startsWith("@") ? `the government of ${world}` : powerName(id));
 import type { CrewMember } from "../shared/crew";
+import { actButton, type Act } from "./html";
 import { basesAt, BASE_MARK, type Station } from "../shared/bases";
 import type { World } from "../shared/universe";
 
@@ -208,22 +209,29 @@ export function missionViews(c: MissionContext) {
   // ---- The right panel ----
   /** What can be done with a lost ship that has been found: her crew, her cargo, a prize crew (also on Piloting and Sensors). */
   const herActs = (p: Patron): string => {
-    const r = p.mission.rescue, f = r?.found;
-    if (!r || !f || !p.taken || p.done) return "";
-    const s = r.ship, off = besideBlock(g, p, c.herKm?.(p)), btns: string[] = [], out: string[] = [];
+    const { acts, off, notes } = herParts(p);
+    return [
+      acts.length ? `<p>${acts.map((a) => actButton(a, true)).join(" ")}</p>` : "",
+      // Too far off: the intercept that brings us beside her, right here (the user's, 9 December 2026).
+      off && acts.length ? `<p class="m">${esc(off)}.${off.startsWith(TOO_FAR) ? ` <button type="button" class="small" data-herintercept="${esc(p.id)}">Intercept her</button>` : ""}</p>` : "",
+      notes,
+    ].join("");
+  };
+  /** The same in its parts: the buttons, why we can't work on her from here, and how things stand with her. */
+  const herParts = (p: Patron): { acts: Act[]; off: string | null; notes: string } => {
+    const r = p.mission.rescue, f = r?.found, acts: Act[] = [], out: string[] = [];
+    if (!r || !f || !p.taken || p.done) return { acts, off: null, notes: "" };
+    const s = r.ship, off = besideBlock(g, p, c.herKm?.(p));
     const left = s.crew - (r.crewOff ?? 0);
-    if (!f.dead && r.find !== "bait" && left > 0 && !r.stripped) btns.push(`<button type="button" class="small" data-takecrew="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>${r.crewOff ? `Take the rest of her crew aboard (${left})` : `Take her crew aboard (${s.crew})`}</button>`);
-    if (s.cargo.length && !r.cargoOff) btns.push(`<button type="button" class="small" data-takecargo="${esc(p.id)}" ${off ? `disabled title="${esc(off)}"` : ""}>Take her cargo (${s.cargo.reduce((t, x) => t + x.tons, 0)} t)</button>`);
+    if (!f.dead && r.find !== "bait" && left > 0 && !r.stripped) acts.push({ label: r.crewOff ? `Take the rest of her crew aboard (${left})` : `Take her crew aboard (${s.crew})`, data: `data-takecrew="${esc(p.id)}"`, why: off });
+    if (s.cargo.length && !r.cargoOff) acts.push({ label: `Take her cargo (${s.cargo.reduce((t, x) => t + x.tons, 0)} t)`, data: `data-takecargo="${esc(p.id)}"`, why: off });
     // A wreck: salvaged once, alongside her (missionplay.ts salvageHer; the user's, 12 December 2026).
     const wreck = wreckOf(p.id, r, p.at);
-    if (wreck && !r.salvaged) btns.push(`<button type="button" class="small" data-salvageher="${esc(p.id)}" ${off ? "disabled " : ""}title="${esc(off ?? `She is ${wreck.hurt}`)}">Salvage her</button>`);
+    if (wreck && !r.salvaged) acts.push({ label: "Salvage her", data: `data-salvageher="${esc(p.id)}"`, why: off, title: `She is ${wreck.hurt}` });
     if (!r.crewed && !r.salvaged && !r.stripped && r.find !== "bait" && r.find !== "wreck") {
       const why = off ?? fitToMove(r, p.at) ?? (prizeCrewFrom(c.crew) ? null : "Too few crew aboard to spare a prize crew of two");
-      btns.push(`<button type="button" class="small" data-crewher="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Put a prize crew aboard</button>`);
+      acts.push({ label: "Put a prize crew aboard", data: `data-crewher="${esc(p.id)}"`, why });
     }
-    if (btns.length) out.push(`<p>${btns.join(" ")}</p>`);
-    // Too far off: the intercept that brings us beside her, right here (the user's, 9 December 2026).
-    if (off && btns.length) out.push(`<p class="m">${esc(off)}.${off.startsWith(TOO_FAR) ? ` <button type="button" class="small" data-herintercept="${esc(p.id)}">Intercept her</button>` : ""}</p>`);
     if (r.crewOff !== undefined) out.push(`<p class="m">${r.crewOff} of her crew taken aboard.</p>`);
     // Crippled past moving (missionplay.ts neverMoved): once her crew are all off she is abandoned, a derelict to salvage.
     const stuck = !r.stripped && !r.salvaged && r.find !== "bait" && r.find !== "wreck" ? neverMoved(r, p.at) : null;
@@ -232,7 +240,7 @@ export function missionViews(c: MissionContext) {
     // A dead wreck: nobody to take off. Say so, and what's still to be had (the user's, 4 December 2026).
     if (f.dead && !r.crewed) out.push(`<p class="m">Nobody to take off: her crew are lost.${stuck || r.salvaged || r.find === "wreck" ? "" : " A prize crew can bring her in once she can move; or salvage her."} ${p.mission.goals?.some((x) => x.id === "found") ? `Report her position to ${esc(p.who)} at ${esc(p.where)} for the finding.` : ""}</p>`);
     if (r.crewed) out.push(`<p class="m">${esc(r.crewed.join(" and "))} aboard her, bringing her in to ${esc(p.where)}.</p>`);
-    return out.join("");
+    return { acts, off, notes: out.join("") };
   };
   const rescueSection = (p: Patron): string => {
     const m = p.mission, r = m.rescue;
@@ -285,5 +293,5 @@ export function missionViews(c: MissionContext) {
     ].join("");
   };
 
-  return { head, title, goalList, goalTable, status, ended, card, offer, side, herActs, metAt };
+  return { head, title, goalList, goalTable, status, ended, card, offer, side, herActs, herParts, metAt };
 }

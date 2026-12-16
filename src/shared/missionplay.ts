@@ -480,6 +480,11 @@ export function crewHer(g: GameState, crew: readonly CrewMember[], id: string, p
   return { g: withHud({ ...g2, ship: { ...g2.ship, log: loggedInOrder(g2, line) } }, [line]), crew: crew.map((m) => (names.includes(m.name) ? { ...m, away: r.ship.name } : m)) };
 }
 
+/** Why her damage can't be repaired now (repairHer), or null. `km`: how far off she is (besideBlock). */
+export function repairHerBlock(g: GameState, p: Patron, km?: number): string | null {
+  return besideBlock(g, p, km) ?? (doing(g, "herRepair") ? "Already working on her" : sparesFree(g) <= 0 ? "No spare parts free" : null);
+}
+
 /** Repairing a fault of hers with our crew and spares, as our own are (CRB p159): Average (8+), 1D hours. */
 export function repairHer(g: GameState, crew: readonly CrewMember[], id: string, faultId: string, attempt: number): { g: GameState; text: string } {
   const p = (g.ship.patrons ?? []).find((x) => x.id === id), f = p?.mission.rescue?.faults?.find((x) => x.id === faultId);

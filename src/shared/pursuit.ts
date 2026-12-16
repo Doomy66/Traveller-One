@@ -55,12 +55,12 @@ export function besideFind(g: GameState, id: string, km: number): string | null 
   if (g.ship.jump) return "In Jump Space";
   if (g.ship.combat) return "Not in a fight";
   if (g.ship.trip) {
-    if (g.ship.target?.id !== id) return "Under way: stop beside her, or intercept her (Chase, above)";
+    if (g.ship.target?.id !== id) return "Under way: stop beside her, or intercept her";
     const st = g.ship.chase?.stage;
     return g.ship.trip.escort && (st === "alongside" || st === "closing" || st === "close" || st === "hailed") ? null : "Not beside her yet: the intercept is under way";
   }
   if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "Out in space, alongside her";
-  return km > BESIDE_KM ? `${TOO_FAR}, ${Math.round(km).toLocaleString()} km: within ${BESIDE_KM.toLocaleString()} km, or intercept her (Chase, above)` : null;
+  return km > BESIDE_KM ? `${TOO_FAR}, ${Math.round(km).toLocaleString()} km: within ${BESIDE_KM.toLocaleString()} km, or intercept her` : null;
 }
 
 /** Keeping station on a find: stopped where we are, beside her, before the work (as stopBeside for a lost ship). */

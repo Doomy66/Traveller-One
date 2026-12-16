@@ -20,14 +20,15 @@ import { waitForShip, stopLurking } from "../shared/lurk";
 import { V } from "./view";
 import { fightLine, mountCombat, type CombatView } from "./combatview";
 import { hushCrew, combatAct, hushHand, combatActions } from "../shared/combat/game";
-import { scuttleHer, scuttleWanted, nobodyAboard, jobOfContact, rivalOf, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
-import { standDown, bystanders, attackBlocked, outgunAt } from "../shared/fights";
+import { scuttleHer, scuttleWanted, nobodyAboard, jobOfContact, type WarnHow } from "../shared/missionplay";
+import { standDown, bystanders } from "../shared/fights";
 import { hereOf, ourState } from "../shared/whereabouts";
 import { systemOfWorld, savedWorldOf } from "../shared/universe";
 import { clockHours } from "../shared/calendar";
 import { bodiesFor } from "../shared/bases";
 import { planetHere, planetHtml, planetShown, probeSpot, drawPlanetMap, notesOf, showScans, showFoundBases, placesOf, baseOf, planetSideHtml, bodiesHtml, type ScanView, type LandingView } from "./planetview";
-import { trafficHtml, wireMissionShip, wireDerelict, wireChase, hailContact, warnRival, attackContact, byRange, missionShipHtml, derelictHtml, chaseHtml, hailHtml, contactColour, missionContact } from "./contacts";
+import { trafficHtml, wireMissionShip, wireDerelict, wireChase, hailContact, warnRival, attackContact, byRange, contactName, contactColour, missionContact } from "./contacts";
+import { shipActsHtml, shipNotesHtml } from "./shipacts";
 import { trainingHtml, wireTraining } from "./training";
 import { hiddenBaseBody } from "../shared/corsair";
 import { cannotLandOn } from "../shared/course";
@@ -41,7 +42,6 @@ import { courseButton, siteLoc, setCourse } from "./helm";
 import { atStation } from "./atstation";
 import { routeLabel } from "../shared/trade/fartrader";
 import { kmText } from "../shared/distance";
-import { missionText } from "../shared/patrons";
 import { coverText, coverOf } from "../shared/marque";
 import { LOG_CAP } from "../shared/logarchive";
 import { mountRangePlot } from "./rangeplot";
@@ -426,7 +426,7 @@ export function gunnery(): () => void {
     el.innerHTML = html;
     return true;
   };
-  /** The orders on a picked ship (Hail, Demand, Open fire), wherever her reading is drawn. */
+  /** The actions on a picked ship (shipacts.ts), and the links in her reading. */
   const wireOrders = (root: HTMLElement) => {
     wireMissionShip(root);
     wireDerelict(root);
@@ -596,13 +596,12 @@ export function gunnery(): () => void {
     }
     if (V.gunSheet === "traffic") {
       const t = trafficOf(u, here), op = sensorOperator(S.crew);
-      const pickT = relative().find((x) => x.c.id === id);
-      writeLive(side, `<h2>Sensors</h2>${atStation("gunnery")}<h3>Traffic at ${esc(here.name)}</h3>
+      const pickT = inGame() ? relative().find((x) => x.c.id === id) : undefined;
+      if (writeLive(side, `<h2>Sensors</h2>${inGame() ? shipActsHtml(S.game!, S.crew, pickT) : ""}${atStation("gunnery")}<h3>Traffic at ${esc(here.name)}</h3>
         <p>About <b>${t.arrivals}</b> ship${t.arrivals === 1 ? "" : "s"} a day arrive on the trade routes, and ${t.local} local craft work the system.</p>
         ${t.routes.length ? `<dl>${t.routes.map((r) => `<dt>${esc(r.world.name)}</dt><dd>${esc(routeLabel(r.btn))}</dd>`).join("")}</dl>` : `<p class="note">No regular trade routes.</p>`}
         <p>${esc(t.space.label)}.</p>
-        <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}. Ships with their transponders on name themselves; the rest take an Average (8+) Electronics (sensors) check to identify.</p>`, sideShape);
-      void pickT;
+        <p class="m">Sensors: ${esc(op?.name ?? "nobody")}, Electronics (sensors) ${Math.max(-3, skillOf(op, "Electronics", "sensors"))}. Ships with their transponders on name themselves; the rest take an Average (8+) Electronics (sensors) check to identify.</p>`, sideShape)) wireOrders(side);
       // The lower strip: the ship picked in the list, as on Local.
       return void showLocal(id, true);
     }
@@ -620,7 +619,7 @@ export function gunnery(): () => void {
       const bearing = Math.round(((90 - (Math.atan2(dy, dx) * 180) / Math.PI) + 360) % 360);
       return `<div class="cblock"><h3>Contact</h3>
         <p class="world"><b>${known ? esc(c.name) : "Unidentified"}</b>${known ? ` <span class="m">${esc(c.kind)}</span>` : ""}</p>
-        <dl><dt>Range</dt><dd><span data-live="d-range">${band}, ${kmText(km)}</span></dd><dt>Bearing</dt><dd><span data-live="d-bearing">${String(bearing).padStart(3, "0")}°</span></dd>
+        <dl><dt>Range</dt><dd><span data-live="d-range">${band}, ${kmText(km)}</span>${band === "Very Long" || band === "Distant" ? ` <span class="m">beyond the turrets' working range</span>` : ""}</dd><dt>Bearing</dt><dd><span data-live="d-bearing">${String(bearing).padStart(3, "0")}°</span></dd>
           <dt>Transponder</dt><dd>${c.transponder ? "on" : "off"}</dd>
           ${(() => {
             // A mission's own contact (missionplay.ts): which mission she is part of.
@@ -628,7 +627,7 @@ export function gunnery(): () => void {
             // Her part in it, by her id's last part (traffic.ts missionShips): the target, the lost ship, a rival, a pirate.
             const part = j ? c.id.slice(`m|${j.id}|`.length).split("|")[0] : "";
             const role = part === "w" ? "The lost ship" : part === "r" ? `A rival, after the ${j?.mission.rescue?.ship.name ?? "lost ship"} too` : part?.startsWith("p") ? "One of the pirates" : "Mission target";
-            return j ? `<dt>Mission</dt><dd class="mission-note">${esc(role)}: ${esc(j.who)}'s job, ${esc(missionText(j))}</dd>` : "";
+            return j ? `<dt>Mission</dt><dd class="mission-note">${esc(role)}</dd>` : "";
           })()}
           ${(() => {
             // Our letter of marque (marque.ts coverText): whether it covers her, once we know whose she is.
@@ -646,42 +645,25 @@ export function gunnery(): () => void {
             ${lines.length ? `<dl>${lines.map((l) => `<dt>${esc(l.label)}</dt><dd>${esc(l.text)}</dd>`).join("")}</dl>` : ""}`;
         })()}
         ${known ? "" : `<p class="note">No transponder, and the sensors couldn't identify it (Average (8+) Electronics (sensors)). Hail her, or it may become clear closer in.</p>`}
-        </div>${(() => { const ms = missionShipHtml(S.game!, c) + derelictHtml(S.game!, c, km); return ms ? `<div class="cblock">${ms}</div>` : ""; })()}
-        ${inGame() ? `<div class="cblock"><h3>Chase</h3>${chaseHtml(S.game!, c)}</div>` : ""}<div class="cblock"><h3>Orders</h3>
-        ${V.gunHail?.id === c.id ? `<p class="m">${esc(V.gunHail.text)}</p>` : ""}
-        <p class="note">${band === "Medium" || band === "Long" || band === "Short" || band === "Close" || band === "Adjacent" ? "Within the turrets' working range." : "Beyond the turrets' working range (Medium to Long)."}</p>
-        ${(() => {
-          const why = attackBlocked(S.game!, c, km);
-          const dis = why ? ` disabled title="${esc(why)}"` : "";
-          // A rival searcher (missionplay.ts warnOffRival): warned or threatened off the search, once.
-          const rv = rivalOf(S.game!, c.id)?.r.rival, warnable = !!rv && !rv.covered.some((k) => k <= -2);
-          const warn = warnable ? `<div class="acts"><button type="button" class="act" data-warn="warn">Warn her off the search</button>
-            <button type="button" class="act" data-warn="threaten">Threaten her</button></div>
-            <p class="note">Warning her off: Persuade (INT or SOC), ${rv!.kind === "jumper" ? "Average (8+)" : "Difficult (10+)"}; if it works she leaves the search. Threatening her: Persuade (STR or SOC), Very Difficult (12+), so it seldom works${RIVAL_FIRES[rv!.kind] === null ? ", and a company ship won't fight over it" : `; if not, she opens fire on 2D ${RIVAL_FIRES[rv!.kind]}+, or ignores us`}${(() => { const o = outgunAt(S.game!, S.crew, c, km); return o > 0 ? `. We outgun her two to one here: DM+1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM−1 on her roll to fire"}` : o < 0 ? `. She outguns us two to one here: DM−1 to threaten her${RIVAL_FIRES[rv!.kind] === null ? "" : ", DM+1 on her roll to fire"}` : ""; })()}. Either way, once: after that she won't hear another word.</p>`
-            : rv?.covered.includes(-3) ? `<p class="note">She won't be warned off the search.</p>` : "";
-          return `${warn}<div class="acts"><button type="button" class="act" data-hail="${esc(c.id)}">Hail</button>
-            <button type="button" class="act" data-attack="demand"${dis}>Order her to heave to</button>
-            <button type="button" class="act danger" data-attack="fire"${dis}>Open fire</button></div>
-            ${why ? `<p class="note">${esc(why)}.</p>` : `<p class="note">Demanding: a merchant may heave to, or run. Opening fire without warning catches her unawares: she can take no actions in the first round. A patrol fights, and arrests; attacking a lawful ship is piracy. A ship running dark with no reason to may be a pirate, and fair game.</p>`}`;
-        })()}</div>`;
-    })() : `<p class="note">${inGame() ? "Click a ship on the plot, or in the list, for what is known of it." : "In Jump Space: nothing to see."}</p>`;
+        </div>${shipNotesHtml(S.game!, pick)}`;
+    })() : "";
+    const acts = inGame() ? shipActsHtml(S.game!, S.crew, pick) : `<p class="note">In Jump Space: nothing to see.</p>`;
     const html = `<h2>Sensors</h2>
+      ${acts}
       ${atStation("gunnery")}
-      ${hailHtml(S.game!)}
       <div class="${S.game!.ship.dark ? "event" : ""}"><p>Transponder: <b>${S.game!.ship.dark ? `<span class="loss">off, running dark</span>` : "on"}</b>
         <button type="button" class="small" id="transponder">${S.game!.ship.dark ? "Switch it on" : "Switch it off"}</button></p>
         <p class="note">${S.game!.ship.dark ? "Yellow alert. Nobody can name us from our transponder: a ship we attack can only describe us. No starport will clear a ship running dark to dock or land." : "Ships we attack, and anyone watching, know exactly who we are. Switched off, we run dark."}</p></div>
       ${lurkHtml()}
       ${fightResult ? `<div class="event"><p class="world"><b>${esc(fightResult.title)}</b></p>${fightResult.lines.map((l) => `<p>${esc(l)}</p>`).join("")}
         ${S.game!.ship.event ? `<p class="note">${esc(S.game!.ship.event.title)}: waiting at Piloting.</p>` : ""}<button type="button" class="small" id="fight-ok">OK</button></div>` : ""}
-      ${detail}
       ${list.length ? `<h3>Ships within 300,000 km</h3><ol class="contacts">${list.map(({ c, km, known }) =>
-        `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${known ? esc(c.name) : "<span class=\"loss\">Unidentified</span>"}${known && coverOf(S.game!, u, here, c) ? ` <span class="gain" title="Our letter of marque covers an attack on her">letter</span>` : ""} <span class="m" data-live="c-${esc(c.id)}">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}
+        `<li data-contact="${esc(c.id)}" class="${c.id === id ? "on" : ""}">${contactName(S.game!, u, here, c, known)}${known && coverOf(S.game!, u, here, c) ? ` <span class="gain" title="Our letter of marque covers an attack on her">letter</span>` : ""} <span class="m" data-live="c-${esc(c.id)}">${rangeBand(km)}, ${kmText(km)}</span></li>`).join("")}</ol>` : ""}
       `;
     // Every couple of seconds only the ranges and bearing move: when nothing else has changed, just those figures
     // are written, in place, so buttons, tooltips and focus survive and a click mid-update isn't lost.
     // The lower strip: the picked ship's reading across the width, our weapons in a line beneath; with none picked, our
-    // weapons in full.
+    // weapons in full. What can be done with her is at the top of the right-hand panel (shipacts.ts).
     const low = pick ? `<div class="contact-strip">${detail}</div><p class="m weapons-line">${esc(weaponsLine(S.game!))}</p>`
       : lowerOnly ? `<p class="note">Click a ship in the list for what the sensors make of her.</p>` : weaponsStatusHtml(S.game!);
     if (writeLive(status, low, lowShape)) wireOrders(status);

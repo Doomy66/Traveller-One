@@ -21,7 +21,7 @@ import { fuelButtons, portPricesNote, wireFuel } from "./fuelview";
 import { worldTL, softwareOffers, softwareAboard, bandwidthUsed, SOFTWARE_DOES, runSoftwareAt, setSoftwareOn, buySoftware, type ForSale } from "../shared/software";
 import { chance as chance2D, handOf, UNTRAINED } from "../shared/skills";
 import { hoursText } from "../shared/rules";
-import { running, besideBlock, HER_FAULT, fitToMove, repairHer } from "../shared/missionplay";
+import { running, repairHerBlock, HER_FAULT, fitToMove, repairHer } from "../shared/missionplay";
 import { herKm, stopBeside } from "../shared/pursuit";
 import { dronesHtml } from "./prospectview";
 import { readSettings } from "../shared/settings";
@@ -167,9 +167,7 @@ export function engineering(): () => void {
       ` : `<p class="note">No faults reported. Repairs would fall to ${esc(repairerText(g, S.crew, "jdrive"))} for the jump drive, and the hull to ${esc(repairerText(g, S.crew, "hull"))}.</p>`}</fieldset>
     ${running(g).filter((p) => p.mission.rescue?.found && p.mission.rescue.faults?.length && p.mission.rescue.at === g.at && !p.mission.rescue.crewed && !p.mission.rescue.salvaged && !p.mission.rescue.stripped).map((p) => {
       // A crippled ship found on a search and rescue (missionplay.ts): her faults, repaired with our crew and spares.
-      const r = p.mission.rescue!, apart = besideBlock(g, p, herKm(g, u, p));
-      const busy = doing(g, "herRepair");
-      const why = apart ? apart : busy ? "Already working on her" : sparesFree(g) <= 0 ? "No spare parts free" : null;
+      const r = p.mission.rescue!, why = repairHerBlock(g, p, herKm(g, u, p));
       return `<fieldset class="group"><legend>The ${esc(r.ship.name)}'s damage <span class="m">${esc(p.who)}'s mission</span></legend><table class="faults">
         ${r.faults!.map((f) => `<tr><td class="loss">${esc(HER_FAULT[f.kind])}<span class="m">${f.destroyed ? "destroyed" : `Severity ${f.severity}`}</span></td>
           <td>${f.destroyed ? "Only a shipyard can replace it." : `${esc(repairerText(g, S.crew, f.kind === "hull" ? "hull" : f.kind === "sensors" ? "power" : f.kind))} vs 8+`}</td>

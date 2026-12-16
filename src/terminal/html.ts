@@ -9,6 +9,18 @@ export function esc(t: string): string {
   return t.replace(/[&<>"]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;"));
 }
 
+/**
+ * A button for something that can be done: what it says, what it does (the data attribute its station listens for),
+ * and why it can't be pressed now, if it can't. `title`: what it comes to, on hover.
+ */
+export interface Act { label: string; data: string; why?: string | null; title?: string; danger?: boolean }
+
+/** An action's button: `small`, or the big kind. `quiet`: its reason is written elsewhere, not under it (whynot.ts). */
+export function actButton(a: Act, small = false, quiet = false): string {
+  const tip = a.why ?? a.title;
+  return `<button type="button" class="${small ? "small" : "act"}${a.danger ? " danger" : ""}" ${a.data}${a.why ? " disabled" : ""}${tip ? ` title="${esc(tip)}"` : ""}${quiet ? " data-quiet" : ""}>${a.label}</button>`;
+}
+
 export function sidePanel(title: string, html: string): HTMLElement {
   const side = document.createElement("aside");
   side.className = "side";

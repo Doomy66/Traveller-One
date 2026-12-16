@@ -466,6 +466,22 @@ table.crew select.assign { width: 13em; }
 
 /* Weapons: the range plot fills the view; the contacts list in the side panel. */
 canvas.rangeplot { width: 100%; height: 100%; display: block; background: radial-gradient(circle at center, #071423 0%, #02060c 75%); cursor: crosshair; }
+/* Sensors: what can be done with the ship picked, at the top of the right-hand panel and kept in view as it scrolls. */
+.ship-acts { position: sticky; top: -18px; z-index: 2; margin: 0 -20px 16px; padding: 14px 20px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+@media (max-height: 760px) { .ship-acts { position: static; } }
+.act-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.act-grid .act { margin: 0; padding: 7px 8px; }
+.ship-acts p { margin: 8px 0 0; font-size: 12px; }
+.ship-acts p.m { color: var(--dim); }
+.ship-acts .hail-answer { font-size: 13px; }
+.ship-acts .special h3 { margin: 12px 0 6px; color: #ffa040; }
+.ship-acts .special > p + .act-grid { margin-top: 8px; }
+.ship-acts .special .act:not([disabled]) { color: #ffc98a; border-color: #ffa040; background: rgba(255, 160, 64, 0.12); }
+.ship-acts .special .act:hover:not([disabled]) { background: rgba(255, 160, 64, 0.22); }
+/* A ship in a list: her dot, in the map's colour (contacts.ts contactName). */
+.look { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; vertical-align: 1px; }
+.looks { display: flex; flex-wrap: wrap; gap: 2px 16px; color: var(--dim); font-size: 12px; }
+ol.contacts li b { font-weight: 600; }
 ol.contacts { list-style: none; padding: 0; margin: 4px 0; font-size: 13px; }
 ol.contacts li { padding: 3px 6px; border-radius: 3px; cursor: pointer; }
 ol.contacts li:hover { background: rgba(95, 212, 255, 0.08); }
@@ -602,12 +618,11 @@ dt.goto:hover { color: #fff; text-decoration: underline; }
 .port-hint { position: absolute; left: 12px; bottom: 8px; margin: 0; font-size: 12px; color: #9fb3c8; opacity: 0.7; pointer-events: none; }
 .weapons-plot .port-wait { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; }
 .weapons-status { overflow: auto; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 13px; }
-/* A picked ship's reading across the lower strip: who she is, what the sensors show, and the orders, side by side. */
+/* A picked ship's reading across the lower strip: who she is, what the sensors show, and the chase, side by side. */
 .weapons-status h3 { margin: 14px 0 6px; font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dim); }
 .weapons-status h3.top { margin-top: 0; }
-.contact-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; }
+.contact-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 24px; }
 .contact-strip .cblock h3 { margin-top: 0; }
-.contact-strip .acts .act { margin-top: 4px; }
 .weapons-line { margin: 8px 0 0; border-top: 1px solid var(--line); padding-top: 6px; }
 /* The Planet tab's list of the system's worlds, and the traffic list: pick one. */
 ol.bodies { list-style: none; padding: 0; margin: 4px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 16px; font-size: 13px; }
