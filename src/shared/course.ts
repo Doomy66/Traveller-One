@@ -5,7 +5,7 @@
 import { holdsShip, busyText, newCourse, setOff, logged, type GameState } from "./game";
 import { atStarport, atBaseStation, baseAccess, bodiesFor } from "./bases";
 import type { CrewMember } from "./crew";
-import { LOCAL_KM, bodyAt, changeCourse, startTrip, positionOf, type Location } from "./travel";
+import { LOCAL_KM, bodyAt, changeCourse, startTrip, positionOf, type Location, progress } from "./travel";
 import { systemOfWorld, type World, type Universe } from "./universe";
 import { portOf, type Body } from "./bodies";
 import { SHIP, hullAirDMs, hullAir } from "./ship";
@@ -153,4 +153,18 @@ export function cannotLandOn(b: Body): string | null {
   const air = hullAir(atm);
   if (!air.can) return air.why!;
   return null;
+}
+
+/**
+ * Under way, a fresh trip to the same place from where the ship is now, the clock settled to now (as a change of course
+ * does). An encounter's work (encounters.ts spend) lengthens the trip by its hours: done to a trip part-flown, that
+ * stretched it under the ship, which slid back along her course, and back in time too if it was being fast-forwarded.
+ * A rendezvous or station-keeping (chase.ts) keeps its own course.
+ */
+export function restartTrip(g: GameState, u: Universe): GameState {
+  const t = g.ship.trip;
+  if (!t || t.path || t.escort || t.follow || progress(t) >= 1) return g;
+  const here = hereOf(u, g), { system, names } = systemOfWorld(u, here, g.date, g.hour);
+  const fresh = changeCourse(t, t.to, system, bodiesFor(system, names, here));
+  return newCourse(g, { ...t, ...fresh }, false);
 }

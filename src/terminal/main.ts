@@ -1,38 +1,38 @@
 import { booked, BOOK_KINDS, type BookKind, busyText } from "../shared/game";
 import { LOG_CAP, LOG_KEEP, archivedLog, searchArchive } from "../shared/logarchive";
 import { chance as chance2D, handOf, handDMs, nobody, UNTRAINED, untrainedDM, untrainedText, jackOf, bookStats, augmentedSkill } from "../shared/skills";
-import { type Prize, marqueNow, marqueHere, marqueHand, applyForMarque, marqueAnswer, oldMarqueAsk, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, crewFind, prizeCourtHere, prizeAward, prizeWorth, condemnPrize, cargoBase, powerName, powers, standingDM, MARQUE_FEE, PRIZE_SHARE, type PrizeOffer } from "../shared/marque";
+import { type Prize, marqueNow, marqueHere, marqueHand, applyForMarque, coverOf, coverText, prizeBar, prizeCrewFrom, takePrize, crewFind, prizeCourtHere, prizeAward, prizeWorth, condemnPrize, cargoBase, powerName, powers, standingDM, MARQUE_FEE, PRIZE_SHARE, type PrizeOffer } from "../shared/marque";
 import { STATIONS, station, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, galaxyHome, rehomeGalaxy, joinKeptSectors, forgetFetchedSectors, refreshFetchedSectors, GALAXY_REV_KEY, unpublishedOf, replaceableSectors, ownSectors, sourceSectorOf, replaceSector } from "../shared/universe";
 import { loadUniverse, parsecs, subsectorOfWorld, systemOfWorld, fromText, universeFrom, subsectorKey, subsectorChoices, storeUniverse, pickUniverse, UNIVERSE_REV_KEY, type Universe, type World } from "../shared/universe";
 import { DESIGNS, readShipChoice, writeShipChoice, shipOf, SHIP_KEY, hullAir } from "../shared/ship";
 import { parseImperialDate } from "@planethex/traveller";
 import { charGenFiles } from "../shared/chargen-export";
-import { termsDue, termsOf, ageNow, ageingRolls, termPension, ownAnagathics, defaultPlan, tablesFor, serveTerm, termEnds, aimOptions, aimedPlan, skillLevel, CAREER_CHOICES, SKILL_CHOICES, LOSE_ORDERS, ANAGATHICS_CR, DOSES_A_TERM, DOSE_CR, AGEING_FROM, TERM_DAYS, type TermPlan, type AnagathicsPay } from "../shared/ageing";
+import { termsDue, termsOf, ageNow, ageingRolls, termPension, ownAnagathics, defaultPlan, tablesFor, termEnds, aimOptions, aimedPlan, skillLevel, CAREER_CHOICES, SKILL_CHOICES, LOSE_ORDERS, ANAGATHICS_CR, DOSES_A_TERM, DOSE_CR, TERM_DAYS, type TermPlan, type AnagathicsPay } from "../shared/ageing";
 import { writeGame, onGame, later, whenOf, watchTrips, jumpProgress, startState, newGame, saveGameText, loadGameText, savedHome, readGame, GAME_KEY, defaultStart, startLoc, beginGame, sectorMissing, SHIP, type GameState } from "../shared/game";
-import { maintState, payMaintenance, overhaul, overhaulNotice, hasShipyard, rollPoorMaintenance, autoPayMaintenance, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, replacePrice, replaceDays, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
+import { maintState, payMaintenance, overhaul, hasShipyard, jumpDriveWorks, repairsAt, powerNow, jumpPowerNeed, jumpPowerShort, applyFaults, repairerFor, repairerText, repairDM, repair, repairHull, hullTeam, hullHours, hullLost, buySpares, sellSpares, chance, SPARES_PRICE, SPARES_RESALE, replaceAtYard, replacePrice, replaceDays, repairChance, yardRepairQuote, yardRepair, hoursText, sparesFree } from "../shared/upkeep";
 import { roundRing, clearOf, clearFrom, clearSpot, clearHere, positionOf, tripHours, describe, destination, manoeuvre, bodyAt, samePlace, changeCourse, progress, tripPosition, pathState, shipPlace, heldInShadow, LOCAL_KM, ORBIT_KM, type Location } from "../shared/travel";
 import { CHASE_RANGE_KM, intercept, closeHours } from "../shared/chase";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { lurk, LURKING } from "../shared/lurk";
 import { bodyByKey, isStation, portOf } from "../shared/bodies";
-import { atBaseStation, atStarport, baseWorkDM, basesAt, bodiesFor, dockedBase, navalHospital, stationHere, SURPLUS_PRICE } from "../shared/bases";
+import { atBaseStation, atStarport, baseWorkDM, basesAt, bodiesFor, dockedBase, stationHere, SURPLUS_PRICE } from "../shared/bases";
 import { seatsFor, rollFor, roleStation, FILL_ORDER, type SeatId } from "../shared/looks";
 import { shipyardAt, newListing, tradeIn, buyShip, QUIRKS, stepComputer, type QuirkId, type Listing, fileListing, cannotBuild, designText, paymentFor, noTradeIn, holdWontFit, secondLoan } from "../shared/shipyard";
-import { laidUpShip, type ParkedShip, secondShipTerms, buySecondShip, reclaimTerms, reclaimShip, parkedSale, noSale, sellParked, parkedUpkeep, daysLaidUp, BERTH_DAYS, LAY_UP_DAYS, deliveryTerms, orderDelivery } from "../shared/fleet";
+import { laidUpShip, type ParkedShip, secondShipTerms, buySecondShip, reclaimTerms, reclaimShip, parkedSale, noSale, sellParked, daysLaidUp, BERTH_DAYS, LAY_UP_DAYS, deliveryTerms, orderDelivery } from "../shared/fleet";
 import { maintenanceCost, lifeSupportCost, upkeepCost } from "../shared/upkeep";
-import { mortgageDueNow, mortgageState, loanShip, settleIfPaid, payMortgage, payoffAmount, payOffMortgage, autoPayMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, repossessIfDue, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
+import { mortgageDueNow, mortgageState, loanShip, payMortgage, payoffAmount, payOffMortgage, MORTGAGE_PAYMENTS, surchargeAt, contractsRefused, bankPort, refinance, refinanceTerms, freshMortgage, DEMAND_DAYS } from "../shared/mortgage";
 import { portraitOf, portraitStage } from "./portrait";
 import { shipView } from "./shipview";
 import { fuelOptions, fuelAt, portFuelOf, wildWater, ftu, type FuelOption } from "../shared/refuel";
-import { logDate, logged, clockHours, storyOver, endText, addDays, addTask, endTaskNow, miningStopped, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, newCourse, cancelTasks, cargoAtCost, setPaused, stopFastForward, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
+import { logDate, clockHours, endText, addDays, addTask, endTaskNow, fastForwardNext, fastForwardTo, tasksLeft, refineRate, holdsShip, cancelTasks, cargoAtCost, setPaused, now, berthed, withHud, inspectionBlock, laidUp, loanParked, allScannedLine, fastForwarding, baseSearched } from "../shared/game";
 import { openWaitPicker } from "../shared/waituntil";
 import { jumpTargets, plotJump, jumpEngineer, jumpDMs, jumpChance, jumpFuel, engageJump, aimNameOf, jumpConditions } from "../shared/jumping";
-import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, payUnsalaried, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, hireDM, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
+import { readCrew, rollCrew, rosterOf, giveRole, takeRole, rolesOf, rolesText, standardRoles, levelFor, postStat, postStatOf, skillChips, skillStatOf, statScore, shipEquity, shareCount, withoutCopies, writeCrew, rollApplicants, fromSaved, updatedFrom, datedCrew, aboardText, poolKey, weekOf, readPool, hireDM, writePool, skillOf, applicantCount, beltersAt, BELTER, rollLeaning, leanFor, forPost, HAND_SKILLS, type CrewMember } from "../shared/crew";
 import { askingRound, handSearchers, handsHere, lookForHand, withoutFound, type HandAsk } from "../shared/hands";
 import { EXPERT_SKILLS, EXPERT_LEVELS, canRunExperts, expertsOwned, expertsRunning, expertOffers, buyExpert, expertDoes } from "../shared/expert";
-import { payState, payCrew, autoPay, owedText, moraleDM, crewLeaves, putByPay, paidPayDays, CREW_KEY } from "../shared/payroll";
-import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, sellAll, sellAllValue, glutDM, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, deliver, berth, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, tipDM, type Prospect, type Route } from "../shared/trade/market";
+import { payState, payCrew, owedText, moraleDM, putByPay, paidPayDays, CREW_KEY } from "../shared/payroll";
+import { portAt, periodOf, atMarket, canTrade, marketOf, purchasePct, prospects, crewBroker, localBroker, dealerAt, cargoTons, buy, sell, sellAll, sellAllValue, glutDM, saleValue, resaleBlock, setLocalBroker, routesFrom, loadFreight, boardingBlock, board, payFine, PERISHABLE, prospectAt, crewDealerAt, laneDM, LANES, expectedSpoil, spoiledPct, dump, dumpCost, inSpace, goodGuide, FREIGHT_DAYS, tipDM, type Prospect, type Route } from "../shared/trade/market";
 import { pilotCheck } from "../shared/piloting";
 import { skimRun } from "../shared/skimming";
 import { routeLabel } from "../shared/trade/fartrader";
@@ -51,9 +51,9 @@ import { kitOf, sitesOnMap, fieldsOnMap, sitePilotHtml, beltPilotHtml, beltScanC
 import { critEffect, thrustNow, repairable, outcomeText, ammoText, defencesText, type CombatState } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
-import { resolveEncounters, answerDistress, salvage, salvageDM, ignoreEvent, salvageDerelict, leaveFind, derelictOf, withFind, claimFind, claimWorth, payClaims, salvageHours, asEvent } from "../shared/encounters";
+import { answerDistress, salvage, salvageDM, ignoreEvent, salvageDerelict, leaveFind, derelictOf, withFind, claimFind, claimWorth, salvageHours, asEvent } from "../shared/encounters";
 import {
-  lawArrives, wantedAt, navyWantedAt, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
+  wantedAt, navyWantedAt, exiledFrom, checkChance, searchChance, compartmentsOf, stow, sentenceText, serve, hasBlackMarket, contactAt, finding, dealing, streetwise,
   briber, fixerBriber, doctorable, doctorLists, baseDoctoring, doctorAtBase, arrangePolice, arrangedAt, policeCost, bribeLawDM, DOCTORING, ARRANGING,
   fixerAt, lookForSupplier, searchParty, streetwiseOf, hireFixer, blackDealer, blackMarketOf, blackPurchasePct, blackSaleValue, buyBlack, sellBlack, blackProspects, blackProspectAt,
   isContraband, contrabandAboard, FIXER, portSupplierDM, supplierTries, supplierDM,
@@ -66,7 +66,7 @@ import { dayOf, savedWorldOf } from "../shared/universe";
 import { readSettings, writeSettings, SETTINGS_KEY, type Settings } from "../shared/settings";
 import { JUMP_STYLES } from "../shared/settings";
 import { BRIDGES, COCKPIT_BELOW, LARGE_FROM, SPARE_SEATS, bridgeForShip, bridgeOf } from "../shared/bridges";
-import { SHARE_CR, syncPooled, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey, moveFunds, stakeOf, canLeave, estateOfTheDead, rekeyMember } from "../shared/funds";
+import { SHARE_CR, holdingOf, worth, pooledShares, crewPooledShares, crewPart, unitValue, sharesLeft, memberKey, moveFunds, stakeOf, canLeave, rekeyMember } from "../shared/funds";
 import { parseUwp } from "@planethex/planet";
 import { starportOf } from "../shared/starport";
 import { mountStarMap, plotCourse } from "./starmap";
@@ -75,8 +75,8 @@ import { softwareOffers, buySoftware, softwareAboard, bandwidthUsed, worldTL, ru
 import { fitOf, moveMount, quoteRefit, orderRefit, computersFor, CAT_LABEL, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, type Fit, type RefitContext } from "../shared/refit";
 import type { BarbetteWeapon, MountKind, TurretWeapon } from "@shipdesign/rules/index";
 import { parse as parseDesign, serialise as serialiseDesign } from "@shipdesign/io/save";
-import { sendSos, sosTick, sosTerms, sosHud, strandedWhy, powerOn, plantHoursLeft, PAX_LIFE } from "../shared/sos";
-import { applyWounds, firstAid, healCrew, careFor, placesFor, surgeonFor, currentPhys, physOf, unconscious, markDead, wound } from "../shared/injury";
+import { sendSos, sosTerms, sosHud, strandedWhy, plantHoursLeft } from "../shared/sos";
+import { currentPhys, physOf, unconscious } from "../shared/injury";
 import { mountSystemView, frameCourse, frameShip, frameArea, type Body } from "./systemview";
 import { planetDetail } from "@planethex/gen/detail";
 import { uwpBreakdown } from "@planethex/gen/describe";
@@ -92,19 +92,21 @@ import { hiddenBaseBody, BASE_EFFECT, atCorsairBase, scanAdds, scannedClosely, b
 import { landingTarget, siteFound, SITE_SEARCH, DIG_DAYS_DICE, TARGET_NAME, type LandingMark, type LandingTarget } from "../shared/landing";
 import { d6, check, describeCheck, spanD } from "../shared/rules";
 import { portFeature, portEvent, portEffects, shipyardLacking, nexusBulkDM, NEXUS_BULK_TONS, type PortEffects } from "../shared/ports";
-import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, jobsHere, lostJobs, springTrap, rumourAt, withRumour, rumourHud, patronAt, navalPatronAt, navalStanding, corsairPatronAt, workHand, workTries, workKey, workDM, OVERHEARD, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
+import { patronOf, patronsNow, missionText, cannotTake, takeJob, declineJob, rumourAt, rumourHud, patronAt, navalPatronAt, navalStanding, corsairPatronAt, workHand, workTries, workKey, workDM, WORK_TARGET, CONTACT_DAYS, TIP_DM, type Patron } from "../shared/patrons";
 import { missionViews, baseMark } from "./missionview";
-import { MISSION_COLOUR, jobOfContact, deliveriesHere, reportMission, lateNavyTick, springBait, springRival, running,
+import { MISSION_COLOUR, jobOfContact, reportMission, running,
   startSweep, sweepBlock, takeHerCrew, takeHerCargo, crewHer, repairHer, fitToMove, besideBlock, HER_FAULT, areaCentre, inSearchArea, areaKm, uncovered, regularsHere, callBlock, spentThisMonth, callOn, regularDM, regularPay,
-  missionWorlds, goalsOf, nobodyAboard, targetsArrived, salvageHer, lostShipJob, scuttleWanted, scuttleHer, reportOutlook, rivalOf, RIVAL_COLOUR, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
+  missionWorlds, goalsOf, nobodyAboard, salvageHer, lostShipJob, scuttleWanted, scuttleHer, reportOutlook, rivalOf, RIVAL_COLOUR, RIVAL_FIRES, type WarnHow } from "../shared/missionplay";
 import { targetAt, hourNow, areaRel } from "../shared/missions";
 import { worldScan, lastScan } from "../shared/scan";
 import { travelLabel, hoursToStop } from "@planethex/gen/travel";
 import { S } from "./session";
-import { hereOf, spot, stopHere, nowSystem, ourState, shipShadow, shipClear, searchAreaHere } from "../shared/whereabouts";
-import { dropTarget, herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseStep, chaseBlocked, targetHer, interceptTarget, closeIn, breakOffChase, answerHer, letHerGo, interceptFind, placeFinds } from "../shared/pursuit";
-import { cantFly, courseBlock, courseTo, cannotLandOn, complaintHolds } from "../shared/course";
-import { attackShip, warnShip, hailShip, startFight, standDown, bystanders, attackBlocked, outgunAt, newlyDead, lawFleet } from "../shared/fights";
+import { hereOf, spot, nowSystem, ourState, shipShadow, shipClear, searchAreaHere } from "../shared/whereabouts";
+import { dropTarget, herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseBlocked, targetHer, interceptTarget, closeIn, breakOffChase, answerHer, letHerGo, interceptFind } from "../shared/pursuit";
+import { cantFly, courseBlock, courseTo, cannotLandOn, complaintHolds, restartTrip } from "../shared/course";
+import { attackShip, warnShip, hailShip, startFight, standDown, bystanders, attackBlocked, outgunAt } from "../shared/fights";
+import { crewBack, poolFunds, processAgeing, crewPaid, payDay, deliverHere, upkeep, landingHurt, encounterTick, chaseTick, settle, type Screens } from "../shared/tick";
+import { cantGo } from "../shared/crewlife";
 
 /**
  * The terminal: one station at a time. On a second monitor it is its own
@@ -577,12 +579,6 @@ function wireMissionShip(root: HTMLElement): void {
     else if (d.goto) switchTo(d.goto as StationId);
   });
 }
-
-/** The chase as time passes (chaseStep), written if it has moved on. */
-const chaseTick = () => {
-  const next = S.game && S.universe ? chaseStep(S.game, S.crew, S.universe) : null;
-  if (next) { S.game = next; writeGame(next); }
-};
 
 /**
  * The chase controls for a ship, on Piloting and on Sensors alike (the user's, 9 December 2026: dealing with a ship
@@ -1589,7 +1585,7 @@ function piloting(): () => void {
         // A power taking back its own ships (trade/contraband.ts reclaim): their prize crews come back aboard.
         const before = S.game!.ship.prizes ?? [], next = serve(S.game!, Number(btn.dataset.serve), S.universe ?? undefined);
         writeGame(next);
-        crewBack(before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew));
+        crewBack(S, before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew));
       });
     }
     side.querySelector<HTMLButtonElement>("#payfine")?.addEventListener("click", () => {
@@ -1770,7 +1766,7 @@ function charGenReturned(r: { key: string; text: string }): void {
     const moved = rekeyMember(S.game, memberKey(was), memberKey(now));
     S.game = { ...moved, ship: { ...moved.ship, log: [`${logDate(moved)} ${line}`, ...(moved.ship.log ?? [])].slice(0, LOG_CAP) } };
     writeGame(S.game);
-    poolFunds();
+    poolFunds(S);
     if (current) show(current);
     showMessage(line);
   } catch (err) {
@@ -3059,7 +3055,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
 Not done: ${o.missing.join("; ")}.` : ""}
 
 Report it anyway?`)) return;
-      const r = reportMission(g0, d.report, (at) => S.universe!.byHex.get(at)); writeGame(r.g); crewBack(r.back); show("comms");
+      const r = reportMission(g0, d.report, (at) => S.universe!.byHex.get(at)); writeGame(r.g); crewBack(S, r.back); show("comms");
     }
     else if (d.callon) {
       // A regular called on (missionplay.ts): their own kind of work, or news.
@@ -4290,7 +4286,7 @@ function office(): () => void {
       const cost = pay === "ship" ? who.reduce((n, m) => n + rolls(m) * ANAGATHICS_CR, 0) : 0;
       if (!confirm(`See to the terms aboard of ${who.map((m) => m.name).join(", ")}?${cost ? `\n\nAnagathics: ${cr(cost)} from the ship's account.` : ""}\n\nThe skill, advancement and ageing rolls are made now and can't be undone.`)) return;
       btn.disabled = true;
-      try { ageingDone = await processAgeing(who.map((m) => ({ m, plan: planOf(m) })), pay); }
+      try { ageingDone = await processAgeing(S, who.map((m) => ({ m, plan: planOf(m) })), pay); }
       catch (err) { showMessage(`Could not see to the ageing: ${errText(err)}`, true); return; }
       show("office");
     };
@@ -4404,7 +4400,7 @@ function office(): () => void {
       writeCrew(g.ship.crewSeed, S.crew);
       if (back) dropFormer(back);
       if (m && !keeps && !m.dead) addFormer(m);
-      poolFunds();
+      poolFunds(S);
       show("office");
     };
     const file = side.querySelector<HTMLInputElement>("#loadfile")!;
@@ -4426,7 +4422,7 @@ function office(): () => void {
           S.game = { ...moved, ship: { ...moved.ship, log: [`${logDate(moved)} ${line}`, ...(moved.ship.log ?? [])].slice(0, LOG_CAP) } };
           writeGame(S.game);
         }
-        poolFunds();
+        poolFunds(S);
         show("office");
       } catch (err) {
         showMessage(errText(err));
@@ -4507,7 +4503,7 @@ function office(): () => void {
     const belters = beltN ? readPool(beltKey) ?? await rollLeaning(post, BELTER, seed ^ 0x5bd1e995, beltN, hdm) : [];
     return { key, list, beltKey, belters };
   };
-  b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => { if (payCrew(S.game!, pay)) crewPaid(); });
+  b.querySelector<HTMLButtonElement>("#paycrew")?.addEventListener("click", () => { if (payCrew(S.game!, pay)) crewPaid(S); });
   // Paying money into the account, or taking it out: a sum typed with thousands separators.
   const fundsBox = b.querySelector<HTMLInputElement>("#fundsamt");
   if (fundsBox) {
@@ -4591,7 +4587,7 @@ function office(): () => void {
       writeCrew(g.ship.crewSeed, S.crew);
       if (m.dead) { S.game = { ...g, ship: { ...g.ship, log: [`${logDate(g)} ${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${hereOf(S.universe!, g).name}'s port.`, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(S.game); }
       else addFormer(m);
-      poolFunds();
+      poolFunds(S);
       show("office");
       return;
     }
@@ -5810,7 +5806,7 @@ function settingsPanel(): () => void {
     const value = input.type === "checkbox" ? input.checked : typeof now0[key] === "number" ? Number(input.value) : input.value;
     writeSettings({ ...now0, [key]: value } as Settings);
     // The pooled funds and auto-pay follow at once; the bridge picks up the rest from storage.
-    poolFunds();
+    poolFunds(S);
     showPay();
   });
   content.append(b, sidePanel("Settings", `
@@ -5890,73 +5886,8 @@ const showWhere = () => {
 /** Days in a trading period: markets and freight change every four weeks. */
 const PERIOD_DAYS = 28;
 
-/**
- * Crew hurt in a rough wilderness landing (landing.ts, Companion p92): the table's dice of damage to each of them
- * (strapped in), the dead's shares and credits seen to as after a fight, and first aid as the dust settles.
- */
-const landingHurt = () => {
-  const h = S.game?.ship.hurt;
-  if (!S.game || !h) return;
-  const roll = (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0);
-  // Those aboard: not a prize crew sailing another ship (playtest, 14 December 2026: hurt in our landing on Iron).
-  const hits = S.crew.filter((m) => !m.dead && !m.away).map((m) => ({ name: m.name, dmg: roll(h.dice) }));
-  const w = applyWounds(S.crew, hits, S.game.date, h.how);
-  let after = estateOfTheDead(S.game, newlyDead(S.crew, w.crew), mortgageState(S.game).paidOff);
-  const fa = firstAid(w.crew, hits, after.date, roll, moraleDM(after));
-  S.crew = fa.crew;
-  writeCrew(after.ship.crewSeed, S.crew);
-  const lines = [...w.lines, ...fa.lines];
-  const { hurt: _done, ...ship } = after.ship;
-  after = withHud({ ...after, ship: { ...ship, log: [...lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(ship.log ?? [])].slice(0, LOG_CAP) } }, lines);
-  S.game = after;
-  writeGame(after);
-};
-
-/** Maintenance: paid automatically if the setting says so, else the Poor Maintenance rolls for periods skipped. */
-const upkeep = () => {
-  if (!S.game || S.game.ship.jump) return;
-  const mortgage = autoPayMortgage(S.game);
-  if (mortgage) { S.game = mortgage; writeGame(mortgage); return; }
-  const repo = S.universe ? repossessIfDue(S.game, hereOf(S.universe, S.game)) : null;
-  if (repo) { S.game = repo; writeGame(repo); return; }
-  // A ship laid up (fleet.ts): her berthing as it falls due, and the bank taking her past its final demand.
-  const laid = parkedUpkeep(S.game);
-  if (laid) { S.game = laid; writeGame(laid); return; }
-  // A letter of marque asked for (marque.ts): its answer, once the time has come.
-  const moved = oldMarqueAsk(S.game);
-  if (moved) { S.game = moved; writeGame(moved); return; }
-  const answer = marqueAnswer(S.game);
-  if (answer) { S.game = answer; writeGame(answer); return; }
-  if (autoPayMaintenance(S.game)) return;
-  const next = rollPoorMaintenance(S.game);
-  if (next) { S.game = next; writeGame(next); }
-  healTick();
-};
-
-/**
- * The wounded heal as the days pass (injury.ts): medical care at a starport (docked or landed), natural healing
- * elsewhere, a day at a time; anyone fully healed is noted in the log.
- */
-const healTick = () => {
-  // With the power out (sos.ts) nobody heals, medical bay or not: it is dark too.
-  if (!S.game || S.game.ship.powerOut || !S.crew.some((m) => m.wounds && !m.dead)) return;
-  // At a starport (docked or landed), its hospital or doctor; elsewhere a medical bay and a medic, if the ship has them.
-  const inPort = !S.game.ship.trip && atStarport(S.game.ship.loc);
-  // Docked at a naval base with ex-Navy aboard, its advanced hospital: care as at a class A starport (bases.ts).
-  const port = navalHospital(S.game, S.crew) ? "A" : inPort && S.universe ? (hereOf(S.universe, S.game).uwp[0] ?? "X") : null;
-  const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
-  // Aboard, a medical bay takes three patients a bay, the worst hurt first.
-  const heal = (list: readonly CrewMember[], to: string, at: string | null) =>
-    healCrew(list, to, dayOf, careFor(at, SHIP.medicalBays, S.crew), roll, surgeonFor(at, SHIP.medicalBays, S.crew, moraleDM(S.game!)), placesFor(at, SHIP.medicalBays));
-  // The days under way, up to the trip's or jump's end, at the ship's own care; the rest where she is now.
-  const under = S.game.ship.cameIn && port ? heal(S.crew, S.game.ship.cameIn, null) : null;
-  const here = heal(under?.crew ?? S.crew, S.game.date, port);
-  const r = here ? { crew: here.crew, lines: [...(under?.lines ?? []), ...here.lines] } : under;
-  if (!r) return;
-  S.crew = r.crew;
-  writeCrew(S.game.ship.crewSeed, S.crew);
-  if (r.lines.length) { S.game = { ...S.game, ship: { ...S.game.ship, log: [...r.lines.map((l) => `${logDate(S.game!)} ${l}`), ...(S.game.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(S.game); }
-};
+/** In ship.repaired once a game from before pay was put by (payroll.ts PUT_BY) has had it for the pay days already paid. */
+const PUT_BY_BACKDATED = "pay put by";
 
 /** A crew member away as a prize crew (marque.ts), for the crew list. */
 const awayText = (m: CrewMember) => (m.away ? ` <span class="soon" title="Away: aboard the prize ${esc(m.away)}">&#x26F5; away</span><span class="m">aboard the prize ${esc(m.away)}: off the bridge and out of fights until she is delivered</span>` : "")
@@ -5970,222 +5901,9 @@ const woundText = (m: CrewMember) => {
   return `<span class="m loss">${unconscious(m) ? "unconscious, " : "wounded, "}STR ${c.STR}/${p.STR} DEX ${c.DEX}/${p.DEX} END ${c.END}/${p.END}</span>`;
 };
 
-/** Freight and mail for this world: delivered and paid for on arrival at its starport. */
-const deliverHere = () => {
-  if (!S.game || !S.universe) return;
-  // Arrived at a starport: the law there, before anything comes off her.
-  if (S.game.ship.lawDue) { S.game = lawArrives(S.game, S.universe, S.crew); writeGame(S.game); }
-  // Berthing first, on arriving at a starport (and the stay ended on leaving).
-  // Arriving: the berth was none, or one left (its week still paid: market.ts berth), and is now one we're at.
-  const b0 = S.game.ship.berth, prevAt = typeof b0 === "string" ? b0 : b0?.left ? undefined : b0?.at;
-  const berthed = berth(S.game, S.universe);
-  if (berthed) {
-    S.game = berthed;
-    writeGame(berthed);
-    const b1 = berthed.ship.berth;
-    // Arriving at a starport: those refusing duty go if their shares can now be paid out; then the unpaid may walk off.
-    if (b1 && typeof b1 === "object" && !b1.left && b1.at !== prevAt) {
-      refusersLeave(); walkOff();
-      // Salvage claims from this system registered with the starport, and paid (encounters.ts payClaims).
-      const paid = payClaims(S.game, S.universe);
-      if (paid) { S.game = paid; writeGame(paid); }
-      // A rumour overheard on arriving (patrons.ts, the user's rule: one in three), up on the HUD in its own colour.
-      const here = hereOf(S.universe, S.game);
-      const seed = `${S.game.ship.crewSeed}|${here.at}|${S.game.date}|overheard`;
-      let h = 0;
-      for (const c of seed) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0;
-      const r = (h % 1000) / 1000 < OVERHEARD ? rumourAt(S.universe, S.game, here, seed) : null;
-      if (r) { S.game = withHud(withRumour(S.game, r), [rumourHud(r)]); S.game = { ...S.game, ship: { ...S.game.ship, log: [`${S.game.date} Overheard at ${here.name}: ${r.text}`, ...(S.game.ship.log ?? [])].slice(0, LOG_CAP) } }; writeGame(S.game); }
-    }
-  }
-  // A patron's job done here (patrons.ts): paid on time, nothing late; a job whose cargo or passenger is gone, lost.
-  const lost = lostJobs(S.game);
-  if (lost) { S.game = lost; writeGame(lost); }
-  // A job's cargo or passenger comes off the ship like any other: not while customs or the police are aboard. A
-  // dispatch, data or a report has nothing to bring off, and is handed over at once.
-  if (atMarket(S.game) || stationHere(S.game)) {
-    const jobs = jobsHere(S.game, hereOf(S.universe, S.game), stationHere(S.game) ?? "port", !!inspectionBlock(S.game), (at) => S.universe!.byHex.get(at));
-    if (jobs) { S.game = withHud(jobs.g, jobs.lines); writeGame(S.game); }
-  }
-  const next = deliver(S.game, S.universe);
-  if (next) { S.game = next; writeGame(next); }
-  // A mission's delivery away from the patron (missionplay.ts): a cargo, data or a person handed over, a hijacked ship
-  // handed in, her prize crew back aboard.
-  const dl = deliveriesHere(S.game, hereOf(S.universe, S.game));
-  if (dl) { S.game = withHud(dl.g, dl.lines.map((l) => `Mission: ${l}`)); crewBack(dl.back); writeGame(S.game); }
-  encounterTick();
-};
-
-/** Crew back aboard from a prize or a ship brought in (missionplay.ts): no longer away. */
-function crewBack(names: readonly string[]): void {
-  if (!names.length || !S.game) return;
-  S.crew = S.crew.map((m) => (names.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
-  writeCrew(S.game.ship.crewSeed, S.crew);
-}
-
-/**
- * Stranded (sos.ts): the rescue's progress, then the power. Once the plant's fuel is gone and the power fails, low
- * passengers die as their berths go cold, and everyone else aboard takes 1D damage a day (no healing: the medical bay
- * is dark too) until the power is back: the dead stay aboard (crew.ts dead), the passengers die together once their
- * days add up to PAX_LIFE. With nobody left alive and no SOS sent, the ship's computer sends it.
- */
-const rescueTick = () => {
-  if (!S.game || !S.universe || S.game.ship.jump) return;
-  // The clock as it runs (game.ts now): a fast-forward moves it, and burns the plant's fuel, before the state's own
-  // date settles at its end, so a week's wait would pass the power failing by.
-  const r = sosTick(S.game, S.universe, now(S.game).date);
-  if (r) { S.game = stopFastForward(withHud(r.g, r.lines)); writeGame(S.game); }
-  const g = S.game, po = g.ship.powerOut, live = now(g);
-  const logOf = (x: GameState, lines: readonly string[]) => [...lines.map((l) => `${live.date} ${l}`).reverse(), ...(x.ship.log ?? [])].slice(0, LOG_CAP);
-  if (powerOn(live)) {
-    if (!po) return;
-    const { powerOut: _p, ...ship } = g.ship;
-    // Healing starts again from today: the days without power healed nobody.
-    S.crew = S.crew.map((m) => (m.wounds && !m.dead ? { ...m, wounds: { ...m.wounds, since: live.date } } : m));
-    writeCrew(g.ship.crewSeed, S.crew);
-    const line = "The power is back on.";
-    S.game = withHud({ ...g, ship: { ...ship, log: logOf(g, [line]) } }, [line]);
-    writeGame(S.game);
-    return;
-  }
-  const today = dayOf(live.date);
-  if (!po) {
-    const low = (g.ship.passengers ?? []).filter((p) => p.passage === "low").reduce((t, p) => t + p.count, 0);
-    const lines = ["The power plant's fuel is gone, and the power has failed: no heat, no air scrubbers, no medical bay. Everyone aboard takes 1D damage a day until it is back."];
-    if (low) lines.push(`The low berths went cold with it: the ${low} low passenger${low === 1 ? "" : "s"} in them died.`);
-    const passengers = (g.ship.passengers ?? []).filter((p) => p.passage !== "low");
-    S.game = stopFastForward(withHud({ ...g, ship: { ...g.ship, passengers, powerOut: { since: live.date, day: today, pax: 0 }, log: logOf(g, lines) } }, lines));
-    writeGame(S.game);
-    return;
-  }
-  if (today <= po.day) return;
-  // Each day's lines dated that day: a fast-forward can pass several between ticks.
-  const before = S.crew, lines: string[] = [], dated: string[] = [];
-  let c = [...S.crew], pax = po.pax, passengers = g.ship.passengers ?? [];
-  for (let d = po.day + 1; d <= today; d++) {
-    const date = addDays(po.since, d - dayOf(po.since)), took: string[] = [], day: string[] = [];
-    c = c.map((m) => {
-      if (m.dead || m.away) return m;
-      const dmg = d6(), w = wound(m, dmg, date);
-      if (w.dead) { day.push(`${m.name} (${m.postName || "crew"}) was killed by the cold and the foul air, the power gone.`); return markDead(m, date); }
-      took.push(`${m.name} ${dmg}`);
-      return w.m;
-    });
-    if (took.length) day.unshift(`Day ${d - dayOf(po.since)} without power: ${took.join(", ")} damage.`);
-    const n = passengers.reduce((t, p) => t + p.count, 0);
-    if (n) { pax += d6(); if (pax >= PAX_LIFE) { day.push(`The ${n} passenger${n === 1 ? "" : "s"} aboard died of the cold and the foul air.`); passengers = []; } }
-    lines.push(...day);
-    dated.push(...day.map((l) => `${date} ${l}`));
-  }
-  const killed = newlyDead(before, c), paxDied = passengers.length < (g.ship.passengers ?? []).length;
-  S.crew = c;
-  writeCrew(g.ship.crewSeed, S.crew);
-  let next: GameState = { ...g, ship: { ...g.ship, passengers, powerOut: { ...po, day: today, pax } } };
-  if (killed.length) next = estateOfTheDead(next, killed, mortgageState(next).paidOff);
-  const allDead = killed.length > 0 && !c.some((m) => !m.dead && !m.away);
-  next = { ...next, ship: { ...next.ship, log: [...dated.reverse(), ...(next.ship.log ?? [])].slice(0, LOG_CAP) } };
-  const hud = [...lines];
-  if (allDead && !next.ship.sos) {
-    // Nobody left to send it: the ship's computer does, when no one answers it (house rule: never stuck for good).
-    const here = hereOf(S.universe, next);
-    if (!sosTerms(S.universe, here).why) { const s = sendSos(next, S.universe, here, d6); next = s.g; hud.push(`With nobody left alive, the ship's computer sent the SOS itself. ${s.lines[0]}`); }
-  }
-  if (allDead) {
-    const line = `No one aboard is left alive.${next.ship.sos ? ` The ${next.ship.sos.rescuer} will still carry her to ${next.ship.sos.port}: hire a new crew there (Admin).` : ""}`;
-    next = { ...next, ship: { ...next.ship, log: logOf(next, [line]) } };
-    hud.push(line);
-  }
-  S.game = killed.length || paxDied ? stopFastForward(withHud(next, hud)) : withHud(next, hud);
-  writeGame(S.game);
-};
-
-/**
- * Space encounters as game time passes (encounters.ts): each comes up at its
- * own hour, live or fast-forwarded; when one needs the captain (a fight, or an event to answer), a fast-forward stops there.
- */
-const encounterTick = () => {
-  // Nothing more happens to a ship whose story has ended (playtest: destroyed, and a second hunter still hailed).
-  if (!S.game || !S.universe || S.game.ship.pausedAt !== undefined || storyOver(S.game)) return;
-  // A find just met (encounters.ts Derelict): on the sensors where we were.
-  const placed = placeFinds(S.game, S.universe!);
-  if (placed) {
-    // One targeted is picked at Sensors too, so her panel is up there (the user's, 13 December 2026: targeted, but nothing shown).
-    const aimed = placed.ship.target;
-    if (aimed && aimed !== S.game.ship.target) gunTarget = aimed.id;
-    S.game = placed; writeGame(placed);
-  }
-  // The manoeuvre drive knocked out under way (battle damage, a breakdown): she can't hold her course, and stops where
-  // she is, adrift; no longer under way, the crew can work on the drive (the user's, 14 December 2026: still flying
-  // at Thrust 0).
-  if (SHIP.thrust === 0 && S.game.ship.trip && !S.game.ship.combat && !S.game.ship.event) {
-    const s = stopHere(S.game, S.universe!);
-    S.game = { ...s, ship: { ...s.ship, log: logged(s, "The manoeuvre drive is out (Thrust 0): she can't hold her course, and drifts where she is until it's repaired (Engineering).") } };
-    writeGame(S.game);
-  }
-  // Stranded (sos.ts): the rescue as the days pass, and the power failing with the plant's fuel. Carried aboard the
-  // rescue ship, nothing out here meets her.
-  rescueTick();
-  if (S.game.ship.sos?.aboard) return;
-  // A mission's target ship come into the system (missionplay.ts targetsArrived): any fast-forward stops there, and
-  // the bridge pings (the user's, 12 December 2026).
-  const tin = targetsArrived(S.game, now(S.game));
-  if (tin) { S.game = stopFastForward(tin); writeGame(S.game); }
-  // The annual overhaul four weeks off (upkeep.ts overhaulNotice): once a year, the clock stopped and the bridge pinging.
-  const ohn = overhaulNotice(S.game, now(S.game));
-  if (ohn) { S.game = stopFastForward(ohn); writeGame(S.game); }
-  // A patron's betrayal (patrons.ts, roll 66): arrived in the system the job was for, out in space, the ambush is sprung.
-  if (!S.game.ship.combat && S.game.ship.loc.mode !== "docked" && S.game.ship.loc.mode !== "landed") {
-    const t = springTrap(S.game) ?? springBait(S.game);
-    if (t) { S.game = miningStopped(S.game, startFight(stopFastForward(t.g), S.crew, S.universe!, t.seed, { cause: t.cause, surprise: true })); writeGame(S.game); switchTo("gunnery"); return; }
-    // A pirate who found the lost ship with us turns on us (missionplay.ts): pirates, so the fight is lawful.
-    const rv = springRival(S.game);
-    if (rv) { S.game = miningStopped(S.game, startFight(stopFastForward(rv.g), S.crew, S.universe!, rv.seed, { cause: rv.cause, range: "medium" })); writeGame(S.game); switchTo("gunnery"); return; }
-  }
-  // A Navy job let down is remembered on the day it falls due, handed in or not (missionplay.ts).
-  const lb = lateNavyTick(S.game);
-  if (lb) { S.game = lb.g; writeGame(lb.g); }
-  const met = resolveEncounters(S.game, now(S.game), S.universe, (g, hour, kind, ship) => startFight(g, S.crew, S.universe!, hour,
-    kind === "hostile" ? { foe: "raiders", ...(ship ? { ships: [{ name: ship, weight: 1 }] } : {}) }
-    : kind === "arrest" ? { foe: "patrol", cause: "The system patrol, come to arrest us (we're on the watch lists)", ...lawFleet(g, S.universe!) }
-    : kind === "hunters" ? { foe: "hunters", cause: "Pirate hunters, sent after us", ...lawFleet(g, S.universe!) } : {}),
-    // How far from the main world she was at the encounter's hour: the highport's DM counts only near it
-    // (encounters.ts NEAR_PORT_KM). A trip's state keeps its start's clock, so her progress then is from that (a
-    // fast-forward flies on hours past it before the terminal sees it: the review, 10 December 2026).
-    (g, atH) => {
-      const { system, bodies } = nowSystem(g, S.universe!), t = g.ship.trip;
-      const p = t ? (t.hours > 0 ? Math.min(progress(t), Math.max(0, (atH - (dayOf(g.date) * 24 + g.hour)) / t.hours)) : 1) : 0;
-      const at = t ? tripPosition(t, p, system, bodies) : shipPlace(g.ship.loc, system, bodies);
-      const main = positionOf({ mode: "orbit", body: "main" }, system, bodies);
-      return Math.hypot(at.x - main.x, at.y - main.y) * AU_KM;
-    });
-  if (!met) return;
-  // An encounter that needs the captain stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).
-  // One only logged (a sighting, a flare...) lets it run on. One that needs the captain stops any mining too, the ore
-  // dug so far stowed (game.ts miningStopped).
-  S.game = met.happened ? miningStopped(S.game, stopFastForward(met.state, false, met.at)) : met.state;
-  // A collision's report, shown at Piloting until it is dismissed.
-  if (met.notice) eventResult = met.notice;
-  writeGame(S.game);
-  if (S.game.ship.combat) switchTo("gunnery");
-};
-
-/**
- * Under way, a fresh trip to the same place from where the ship is now, the clock settled to now (as a change of course
- * does). An encounter's work (encounters.ts spend) lengthens the trip by its hours: done to a trip part-flown, that
- * stretched it under the ship, which slid back along her course, and back in time too if it was being fast-forwarded.
- * A rendezvous or station-keeping (chase.ts) keeps its own course.
- */
-const restartTrip = (g: GameState): GameState => {
-  const t = g.ship.trip;
-  if (!t || !S.universe || t.path || t.escort || t.follow || progress(t) >= 1) return g;
-  const here = hereOf(S.universe, g), { system, names } = systemOfWorld(S.universe, here, g.date, g.hour);
-  const fresh = changeCourse(t, t.to, system, bodiesFor(system, names, here));
-  return newCourse(g, { ...t, ...fresh }, false);
-};
-
 /** Deal with the encounter. */
 const settleEvent = (f: (g: GameState) => GameState) => {
-  const before = restartTrip(S.game!), ev = before.ship.event;
+  const before = restartTrip(S.game!, S.universe!), ev = before.ship.event;
   const next = f(before);
   // What came of it, from the lines it added to the log: shown at Piloting until it is dismissed.
   const old = before.ship.log ?? [], log = next.ship.log ?? [];
@@ -6198,199 +5916,21 @@ const settleEvent = (f: (g: GameState) => GameState) => {
   writeGame(next);
   if (S.game!.ship.combat && current !== "gunnery") switchTo("gunnery");
 };
+/** What the tick shows here (tick.ts): a fight at Sensors, a find picked there, an encounter's report at Piloting. */
+const screens: Screens = {
+  fight: () => switchTo("gunnery"),
+  found: (id) => { gunTarget = id; },
+  report: (r) => { eventResult = r; },
+};
+
 /** The outcome of the last encounter settled (salvage found, a rescue's reward), shown at Piloting until dismissed. */
 let eventResult: { title: string; lines: string[]; until?: number; work?: string; hours?: number; find?: string } | null = null;
-
-/**
- * Unpaid crew (house rule): arriving at a starport with two or more months' pay
- * owed, each crew member rolls 2D + the months owed and on 12+ walks off,
- * leaving without their pay (payroll.ts crewLeaves).
- */
-const walkOff = () => {
-  if (!S.game || !S.universe || !S.crew.length) return;
-  const months = payState(S.game, S.crew.reduce((s, m) => s + m.salary, 0)).months;
-  if (months < 2) return;
-  const roll2d = (who: CrewMember) => {
-    let h = 2166136261;
-    for (const c of `${who.name}|${who.upp}|${S.game!.date}|${S.game!.at}|walkoff`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-    const r = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
-    return Math.floor(r() * 6) + 1 + Math.floor(r() * 6) + 1;
-  };
-  const wanting = S.crew.filter((m) => !m.dead && crewLeaves(roll2d(m), months));
-  if (!wanting.length) return;
-  settleLeavers(wanting, `${months} months' pay owed`, true);
-};
-
-/**
- * Crew who want to leave (walking off unpaid, or having asked before), at a starport. They go, taking what they
- * pooled, unless they hold a stake in the paid-off ship the account can't pay out (the user's rule, 22 November
- * 2026): then they stay aboard refusing duty, still drawing their pay, until it can (crew.ts refusing).
- */
-const settleLeavers = (wanting: readonly CrewMember[], why: string, unpaid = false) => {
-  if (!S.game || !S.universe) return;
-  const g = S.game, here = hereOf(S.universe, g).name;
-  const going: CrewMember[] = [], staying = new Map<CrewMember, CrewMember>();
-  let owed = 0;
-  for (const m of wanting) {
-    if (canLeave(g, m, owed)) { going.push(m); owed += stakeOf(g, m) * SHARE_CR; }
-    else if (!m.refusing) staying.set(m, { ...m, refusing: g.date });
-  }
-  if (!going.length && !staying.size) return;
-  S.crew = S.crew.filter((m) => !going.includes(m)).map((m) => staying.get(m) ?? m);
-  writeCrew(g.ship.crewSeed, S.crew);
-  const lines = [
-    ...going.map((m) => `${logDate(g)} ${m.name} (${rolesText(m)}) ${m.refusing ? `left at ${here}, the account able to pay out their ship shares at last` : `walked off at ${here}: ${why}`}.`),
-    ...[...staying.keys()].map((m) => `${logDate(g)} ${m.name} (${rolesText(m)}) wants to leave (${why}), but the account can't pay out their ${stakeOf(g, m)} ship share${stakeOf(g, m) === 1 ? "" : "s"} (Cr${(stakeOf(g, m) * SHARE_CR).toLocaleString()}): they stay aboard, refusing duty, on full pay, until it can.`),
-  ];
-  // Walking off unpaid, they go without their pay (crewLeaves): their part of the arrears counted so far goes with them
-  // (payroll.ts tallyPay keeps the rest at what was owed when each pay day fell due).
-  const a = g.ship.payArrears, forfeit = unpaid && a ? going.reduce((s, m) => s + m.salary, 0) * a.months : 0;
-  const payArrears = a && forfeit ? { ...a, cr: Math.max(0, a.cr - forfeit) } : a;
-  S.game = { ...g, ship: { ...g.ship, payArrears, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
-  writeGame(S.game);
-  poolFunds();
-};
-
-/** Those refusing duty, at a starport: they go if the account can now pay out their stake in the ship. */
-const refusersLeave = () => {
-  const waiting = S.crew.filter((m) => m.refusing);
-  if (waiting.length) settleLeavers(waiting, "still wanting to leave");
-};
-
-/** Why a stakeholder can't be let go or replaced: their shares, and what the account holds. */
-const cantGo = (g: GameState, m: CrewMember) => {
-  const n = stakeOf(g, m);
-  return `${m.name} can't be let go: their ${n} ship share${n === 1 ? "" : "s"} in the paid-off ship must be paid out as they leave, Cr${(n * SHARE_CR).toLocaleString()}, and the account holds Cr${Math.max(0, Math.round(g.ship.credits)).toLocaleString()}.`;
-};
-
-/**
- * A one-off repair to the player's save (the user's request, 2026-11-25): pooled credits turned off there before
- * cashing out was recorded (funds.ts syncPooled) left the account, Cr97,111,784 in all, and went on no one's record.
- * What each took, worked out from the ledger (the account at Cr242,108,254 before, Cr144,996,471 after, to the
- * credit), becomes their own cash, so pooling again buys them in with it. Only that crew (seed 1105), only those
- * whose record still shows what they mustered out with and who have nothing pooled now, and only once.
- */
-const CASH_OUT_REPAIR = "cash-out 216-1108";
-/** In ship.repaired once a game from before pay was put by (payroll.ts PUT_BY) has had it for the pay days already paid. */
-const PUT_BY_BACKDATED = "pay put by";
-const CASH_OUT_1105: [string, number, number][] = [
-  ["Niael Forrwick", 21000, 30_449_259], ["Rzuknaz", 20000, 28_999_294], ["Hwokho'ryu", 41000, 18_909_875], ["Dava Elmford", 12500, 18_124_559],
-  ["Maro Hartan", 10000, 203_176], ["Garan Brannton", 10000, 203_176], ["Corel Elmwick", 27500, 98_008], ["Unaon Kellwick", 35000, 63_291], ["Ftahftahiyryu", 30000, 61_146],
-];
-const repairCashOut = () => {
-  if (!S.game || S.game.ship.crewSeed !== 1105 || S.game.ship.repaired?.includes(CASH_OUT_REPAIR)) return;
-  const pooled = S.game.ship.pooled ?? {}, lines: string[] = [];
-  S.crew = S.crew.map((m) => {
-    const row = CASH_OUT_1105.find(([name, was]) => name === m.name && m.benefits?.cash === was);
-    if (!row || !m.benefits || (pooled[memberKey(m)]?.units ?? 0) > 0) return m;
-    lines.push(`${logDate(S.game!)} ${m.name}'s record put right: Cr${row[2].toLocaleString()}, what they took from the ship's account when pooled credits were turned off on 216-1108.`);
-    return { ...m, benefits: { ...m.benefits, cash: row[2] } };
-  });
-  if (lines.length) writeCrew(S.game.ship.crewSeed, S.crew);
-  S.game = { ...S.game, ship: { ...S.game.ship, repaired: [...(S.game.ship.repaired ?? []), CASH_OUT_REPAIR], ...(lines.length ? { log: [...lines, ...(S.game.ship.log ?? [])].slice(0, LOG_CAP) } : {}) } };
-  writeGame(S.game);
-};
-
-/**
- * Crew on Cr0 in a post the crew table now pays (crew.ts payUnsalaried: a scientist, before the house rule of
- * 2026-11-27 gave them Cr4,000) are put on their post's salary, and the log says so.
- */
-const paySalaried = () => {
-  if (!S.game) return;
-  const r = payUnsalaried(S.crew);
-  if (!r) return;
-  S.crew = r.crew;
-  writeCrew(S.game.ship.crewSeed, S.crew);
-  const lines = r.who.map((w) => `${logDate(S.game!)} ${w.name} now draws Cr${w.salary.toLocaleString()} every four weeks as ${w.post}: the post had no salary before.`);
-  S.game = { ...S.game, ship: { ...S.game.ship, log: [...lines, ...(S.game.ship.log ?? [])].slice(0, LOG_CAP) } };
-  writeGame(S.game);
-};
-
-/**
- * Every term aboard ended, seen to at once (ageing.ts serveTerm), in crew order: anagathics paid for those who roll
- * for ageing (the ship's account, or their own cash while it lasts), an ageing crisis's care from the account if it
- * can (else they die: their shares and credits seen to as for anyone killed, funds.ts estateOfTheDead). Records
- * changed in UPP or age keep their money and stake (funds.ts rekeyMember), and the log has a line for each.
- */
-async function processAgeing(due: { m: CrewMember; plan: TermPlan }[], pay: AnagathicsPay): Promise<{ name: string; lines: string[]; died: boolean }[]> {
-  let g = S.game!;
-  let credits = g.ship.credits;
-  const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
-  const results: { name: string; lines: string[]; died: boolean }[] = [], dead: CrewMember[] = [], moved: [string, string][] = [];
-  const changed = new Map<CrewMember, CrewMember>();
-  for (const { m: was, plan } of due) {
-    let m = was, died = false;
-    const lines: string[] = [];
-    for (let k = termsDue(was, g.date); k > 0 && !died; k--) {
-      let ana = false;
-      // Their pension for the term's four years, into their own cash first (the user's, 12 December 2026).
-      const pension = termPension(m);
-      if (pension > 0) {
-        m = { ...m, benefits: { ...m.benefits, cash: (m.benefits.cash ?? 0) + pension } };
-        lines.push(`Pension for the term: ${cr(pension)} (${cr(pension / 4)} a year) into their own cash.`);
-      }
-      if (termsOf(m) + 1 >= AGEING_FROM && pay !== "none") {
-        const own = m.benefits?.cash ?? 0;
-        if (pay === "ship") { credits -= ANAGATHICS_CR; ana = true; lines.push(`Anagathics for the term: ${cr(ANAGATHICS_CR)} from the ship's account.`); }
-        else if (own >= ANAGATHICS_CR) { m = { ...m, benefits: { ...m.benefits, cash: own - ANAGATHICS_CR } }; ana = true; lines.push(`Anagathics for the term: ${cr(ANAGATHICS_CR)} of their own.`); }
-        else lines.push(`No anagathics: ${cr(own)} of their own, short of ${cr(ANAGATHICS_CR)}.`);
-      }
-      const r = await serveTerm(m, plan, { ship: SHIP.name, anagathics: ana });
-      lines.push(...r.lines);
-      m = r.m;
-      if (r.crisisCr) {
-        if (credits >= r.crisisCr) { credits -= r.crisisCr; lines.push(`The ship's account paid the ${cr(r.crisisCr)} for their care.`); }
-        else { died = true; lines.push(`The account couldn't pay the ${cr(r.crisisCr)} for their care, and ${was.name} died.`); }
-      }
-    }
-    results.push({ name: was.name, lines, died });
-    if (died) dead.push(was);
-    else { changed.set(was, m); moved.push([memberKey(was), memberKey(m)]); }
-  }
-  // The dead stay aboard until replaced (crew.ts dead).
-  S.crew = S.crew.map((x) => (dead.includes(x) ? markDead(x, g.date) : changed.get(x) ?? x));
-  writeCrew(g.ship.crewSeed, S.crew);
-  g = { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "medical", credits - g.ship.credits) } };
-  for (const [from, to] of moved) g = rekeyMember(g, from, to);
-  if (dead.length) g = estateOfTheDead(g, dead, mortgageState(g).paidOff);
-  const log = results.map((x) => `${logDate(g)} ${x.name}'s term${x.lines.filter((l) => /^Term \d+/.test(l)).length > 1 ? "s" : ""} aboard: ${x.lines.join(" ")}`);
-  g = { ...g, ship: { ...g.ship, log: [...log.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
-  S.game = g;
-  writeGame(g);
-  poolFunds();
-  return results;
-}
-
-/** Bring the crew's pooled benefits into line with who is aboard and the settings. */
-const poolFunds = () => {
-  if (!S.game || !S.crew.length) return;
-  repairCashOut();
-  paySalaried();
-  // Cashed out while still aboard (pooled credits turned off): what they took is their own cash now, so turning pooling
-  // back on buys them in with it.
-  const cashedOut = new Map<string, number>();
-  const synced = syncPooled(S.game, S.crew, cashedOut) ?? S.game;
-  if (cashedOut.size) {
-    S.crew = S.crew.map((m) => { const took = cashedOut.get(memberKey(m)); return took !== undefined && m.benefits ? { ...m, benefits: { ...m.benefits, cash: took } } : m; });
-    writeCrew(S.game.ship.crewSeed, S.crew);
-  }
-  // New hires' shares can cover what is left of the mortgage: settled then, the stakes recorded (mortgage.ts).
-  const next = settleIfPaid(synced) ?? synced;
-  if (next !== S.game) { S.game = next; writeGame(next); }
-};
-
-/**
- * The crew read again: a pay day put some of their pay by in their own cash, straight on the stored record (payroll.ts
- * putByPay). The game too: paid while starting up, before onGame is listening, the next look at the pay saw it unpaid
- * and paid it again from the same state.
- */
-const crewPaid = () => { if (!S.game) return; S.game = readGame() ?? S.game; S.crew = readCrew(S.game.ship.crewSeed) ?? S.crew; };
 
 /** Pay owed: paid at once with auto-pay on, else shown in the header with a Pay button. */
 const showPay = () => {
   if (!S.crew.length) return;
   const pay = S.crew.reduce((s, m) => s + m.salary, 0);
-  if (autoPay(S.game!, pay)) { crewPaid(); return; } // the game's write comes back through onGame
+  if (payDay(S, pay)) return;
   const p = payState(S.game!, pay);
   const m = maintState(S.game!);
   const mg = mortgageState(S.game!);
@@ -6408,7 +5948,7 @@ const showPay = () => {
     mg.months ? `Mortgage due Cr${due.owed.toLocaleString()}${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
   ].filter(Boolean).join(" · ");
   payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => { const next = payMortgage(S.game!); if (next) writeGame(next); });
-  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => { if (payCrew(S.game!, pay)) crewPaid(); });
+  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => { if (payCrew(S.game!, pay)) crewPaid(S); });
   payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => { const next = payMaintenance(S.game!); if (next) writeGame(next); });
 };
 
@@ -6477,7 +6017,7 @@ loadUniverse((t) => { universeNote = t; if (!S.universe) { content.className = "
   // Characters saved in the Char-Gen window come back here.
   window.traveller?.onCharGenReturned?.(charGenReturned);
   // Paid from the bridge, some of the crew's pay is put by on their record there: read again here.
-  window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) crewPaid(); });
+  window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) crewPaid(S); });
   // Another ship design may hold less fuel.
   if (S.game.ship.fuel > SHIP.fuelCapacity) {
     S.game = { ...S.game, ship: { ...S.game.ship, fuel: SHIP.fuelCapacity } };
@@ -6485,11 +6025,11 @@ loadUniverse((t) => { universeNote = t; if (!S.universe) { content.className = "
   }
   // A fight saved mid-way: brought up to the player's next choice (the pirates' moves played out).
   if (S.game.ship.combat) { S.game = { ...S.game, ship: { ...S.game.ship, combat: resumeCombat(S.game.ship.combat) } }; writeGame(S.game); }
-  poolFunds();
+  poolFunds(S);
   applyFaults(S.game);
-  deliverHere();
-  upkeep();
-  landingHurt();
+  deliverHere(S, screens);
+  upkeep(S);
+  landingHurt(S);
   show(current);
   showPay();
   // Moved into empty space by a new universe file (moveInto): said once, now the terminal has reloaded, on Settings
@@ -6497,7 +6037,7 @@ loadUniverse((t) => { universeNote = t; if (!S.universe) { content.className = "
   const moved = sessionStorage.getItem(MOVED_NOTE_KEY);
   if (moved) { sessionStorage.removeItem(MOVED_NOTE_KEY); show("settings"); showMessage(moved, false); }
   // A pooling setting changed (from the settings page, when there is one): put in or pay back.
-  window.addEventListener("storage", (e) => { if (e.key === SETTINGS_KEY) { poolFunds(); show(current); } });
+  window.addEventListener("storage", (e) => { if (e.key === SETTINGS_KEY) { poolFunds(S); show(current); } });
   // Developing: start a real pirate attack from the console (window.__pirates()).
   if (import.meta.env.DEV) (window as unknown as { __pirates: () => void }).__pirates = devFight;
   // Developing: a derelict sighted now, with its notice, as an encounter would (window.__derelict()).
@@ -6528,7 +6068,7 @@ loadUniverse((t) => { universeNote = t; if (!S.universe) { content.className = "
     frameDue = null;
   };
   // While under way: the clock in the header, and the panel's countdown.
-  watchTrips(() => S.game, () => { encounterTick(); chaseTick(); if (S.game) callCaptain(S.game); showWhere(); tickPanel?.(); if (frameDue && S.game) frameIfQuiet(S.game); });
+  watchTrips(() => S.game, () => { encounterTick(S, screens); chaseTick(S); if (S.game) callCaptain(S.game); showWhere(); tickPanel?.(); if (frameDue && S.game) frameIfQuiet(S.game); });
   // A jump, a trade or a repair, from either window: redraw the station.
   onGame((g) => {
     const before = S.game!;
@@ -6550,10 +6090,7 @@ loadUniverse((t) => { universeNote = t; if (!S.universe) { content.className = "
     const kb = ffKey(before);
     if (kb && (kb !== ffKey(g) || (g.ship.busy?.tasks.length ?? 0) < before.ship.busy!.tasks.length)) due("follow");
     if (frameDue) frameIfQuiet(g);
-    if (g.ship.hurt) { landingHurt(); return; }
-    applyFaults(g);
-    deliverHere();
-    upkeep();
+    if (!settle(S, screens)) return;
     showWhere();
     if (before.at !== g.at || before.date !== g.date || before.hour !== g.hour || JSON.stringify(before.ship) !== JSON.stringify(g.ship)) show(current);
   });

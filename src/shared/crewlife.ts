@@ -1,0 +1,259 @@
+/**
+ * The crew as time and the voyage treat them: hurt in a landing, healing, the cold of a ship without power, years
+ * aboard, and leaving when they aren't paid. Each takes the game and the crew and gives both back (tick.ts puts them
+ * in the save), or null when nothing has changed.
+ */
+
+import { withHud, logDate, now, stopFastForward, addDays, booked, type GameState } from "./game";
+import { rolesText, type CrewMember } from "./crew";
+import { d6 } from "./rules";
+import { applyWounds, firstAid, healCrew, careFor, surgeonFor, placesFor, wound, markDead } from "./injury";
+import { estateOfTheDead, stakeOf, SHARE_CR, canLeave, memberKey, rekeyMember, syncPooled } from "./funds";
+import { newlyDead } from "./fights";
+import { mortgageState, settleIfPaid } from "./mortgage";
+import { moraleDM, payState, crewLeaves } from "./payroll";
+import { LOG_CAP } from "./logarchive";
+import { dayOf, type Universe } from "./universe";
+import { atStarport, navalHospital } from "./bases";
+import { hereOf } from "./whereabouts";
+import { SHIP } from "./ship";
+import { powerOn, PAX_LIFE, sosTerms, sendSos } from "./sos";
+import { termsDue, termPension, termsOf, AGEING_FROM, ANAGATHICS_CR, serveTerm, type TermPlan, type AnagathicsPay } from "./ageing";
+
+/** The game and the crew after something has happened to them. */
+export interface Both { g: GameState; crew: CrewMember[] }
+
+/**
+ * Crew hurt in a rough wilderness landing (landing.ts, Companion p92): the table's dice of damage to each of them
+ * (strapped in), the dead's shares and credits seen to as after a fight, and first aid as the dust settles.
+ */
+export function hurtInLanding(g: GameState, crew: CrewMember[]): Both | null {
+  const h = g.ship.hurt;
+  if (!h) return null;
+  const roll = (n: number) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0);
+  // Those aboard: not a prize crew sailing another ship (playtest, 14 December 2026: hurt in our landing on Iron).
+  const hits = crew.filter((m) => !m.dead && !m.away).map((m) => ({ name: m.name, dmg: roll(h.dice) }));
+  const w = applyWounds(crew, hits, g.date, h.how);
+  let after = estateOfTheDead(g, newlyDead(crew, w.crew), mortgageState(g).paidOff);
+  const fa = firstAid(w.crew, hits, after.date, roll, moraleDM(after));
+  const lines = [...w.lines, ...fa.lines];
+  const { hurt: _done, ...ship } = after.ship;
+  after = withHud({ ...after, ship: { ...ship, log: [...lines.map((l) => `${logDate(after)} ${l}`).reverse(), ...(ship.log ?? [])].slice(0, LOG_CAP) } }, lines);
+  return { g: after, crew: fa.crew };
+}
+
+/**
+ * The wounded heal as the days pass (injury.ts): medical care at a starport (docked or landed), natural healing
+ * elsewhere, a day at a time; anyone fully healed is noted in the log.
+ */
+export function healed(g: GameState, crew: CrewMember[], u: Universe): Both | null {
+  // With the power out (sos.ts) nobody heals, medical bay or not: it is dark too.
+  if (g.ship.powerOut || !crew.some((m) => m.wounds && !m.dead)) return null;
+  // At a starport (docked or landed), its hospital or doctor; elsewhere a medical bay and a medic, if the ship has them.
+  const inPort = !g.ship.trip && atStarport(g.ship.loc);
+  // Docked at a naval base with ex-Navy aboard, its advanced hospital: care as at a class A starport (bases.ts).
+  const port = navalHospital(g, crew) ? "A" : inPort ? (hereOf(u, g).uwp[0] ?? "X") : null;
+  const roll = (who: string, day: number) => { let h = 2166136261; for (const c of `${who}|${day}|heal`) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 6) + 1; };
+  // Aboard, a medical bay takes three patients a bay, the worst hurt first.
+  const heal = (list: readonly CrewMember[], to: string, at: string | null) =>
+    healCrew(list, to, dayOf, careFor(at, SHIP.medicalBays, crew), roll, surgeonFor(at, SHIP.medicalBays, crew, moraleDM(g)), placesFor(at, SHIP.medicalBays));
+  // The days under way, up to the trip's or jump's end, at the ship's own care; the rest where she is now.
+  const under = g.ship.cameIn && port ? heal(crew, g.ship.cameIn, null) : null;
+  const here = heal(under?.crew ?? crew, g.date, port);
+  const r = here ? { crew: here.crew, lines: [...(under?.lines ?? []), ...here.lines] } : under;
+  if (!r) return null;
+  return { crew: r.crew, g: r.lines.length ? { ...g, ship: { ...g.ship, log: [...r.lines.map((l) => `${logDate(g)} ${l}`), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } } : g };
+}
+
+/**
+ * The power aboard (sos.ts). Once the plant's fuel is gone and it fails, low passengers die as their berths go cold,
+ * and everyone else aboard takes 1D damage a day (no healing: the medical bay is dark too) until it is back: the dead
+ * stay aboard (crew.ts dead), the passengers die together once their days add up to PAX_LIFE. With nobody left alive
+ * and no SOS sent, the ship's computer sends it. Null: nothing new.
+ */
+export function powerTick(g: GameState, crew: CrewMember[], u: Universe): Both | null {
+  const po = g.ship.powerOut, live = now(g);
+  const logOf = (x: GameState, lines: readonly string[]) => [...lines.map((l) => `${live.date} ${l}`).reverse(), ...(x.ship.log ?? [])].slice(0, LOG_CAP);
+  if (powerOn(live)) {
+    if (!po) return null;
+    const { powerOut: _p, ...ship } = g.ship;
+    // Healing starts again from today: the days without power healed nobody.
+    const line = "The power is back on.";
+    return { crew: crew.map((m) => (m.wounds && !m.dead ? { ...m, wounds: { ...m.wounds, since: live.date } } : m)),
+      g: withHud({ ...g, ship: { ...ship, log: logOf(g, [line]) } }, [line]) };
+  }
+  const today = dayOf(live.date);
+  if (!po) {
+    const low = (g.ship.passengers ?? []).filter((p) => p.passage === "low").reduce((t, p) => t + p.count, 0);
+    const lines = ["The power plant's fuel is gone, and the power has failed: no heat, no air scrubbers, no medical bay. Everyone aboard takes 1D damage a day until it is back."];
+    if (low) lines.push(`The low berths went cold with it: the ${low} low passenger${low === 1 ? "" : "s"} in them died.`);
+    const passengers = (g.ship.passengers ?? []).filter((p) => p.passage !== "low");
+    return { crew, g: stopFastForward(withHud({ ...g, ship: { ...g.ship, passengers, powerOut: { since: live.date, day: today, pax: 0 }, log: logOf(g, lines) } }, lines)) };
+  }
+  if (today <= po.day) return null;
+  // Each day's lines dated that day: a fast-forward can pass several between ticks.
+  const lines: string[] = [], dated: string[] = [];
+  let c = [...crew], pax = po.pax, passengers = g.ship.passengers ?? [];
+  for (let d = po.day + 1; d <= today; d++) {
+    const date = addDays(po.since, d - dayOf(po.since)), took: string[] = [], day: string[] = [];
+    c = c.map((m) => {
+      if (m.dead || m.away) return m;
+      const dmg = d6(), w = wound(m, dmg, date);
+      if (w.dead) { day.push(`${m.name} (${m.postName || "crew"}) was killed by the cold and the foul air, the power gone.`); return markDead(m, date); }
+      took.push(`${m.name} ${dmg}`);
+      return w.m;
+    });
+    if (took.length) day.unshift(`Day ${d - dayOf(po.since)} without power: ${took.join(", ")} damage.`);
+    const n = passengers.reduce((t, p) => t + p.count, 0);
+    if (n) { pax += d6(); if (pax >= PAX_LIFE) { day.push(`The ${n} passenger${n === 1 ? "" : "s"} aboard died of the cold and the foul air.`); passengers = []; } }
+    lines.push(...day);
+    dated.push(...day.map((l) => `${date} ${l}`));
+  }
+  const killed = newlyDead(crew, c), paxDied = passengers.length < (g.ship.passengers ?? []).length;
+  let next: GameState = { ...g, ship: { ...g.ship, passengers, powerOut: { ...po, day: today, pax } } };
+  if (killed.length) next = estateOfTheDead(next, killed, mortgageState(next).paidOff);
+  const allDead = killed.length > 0 && !c.some((m) => !m.dead && !m.away);
+  next = { ...next, ship: { ...next.ship, log: [...dated.reverse(), ...(next.ship.log ?? [])].slice(0, LOG_CAP) } };
+  const hud = [...lines];
+  if (allDead && !next.ship.sos) {
+    // Nobody left to send it: the ship's computer does, when no one answers it (house rule: never stuck for good).
+    const here = hereOf(u, next);
+    if (!sosTerms(u, here).why) { const s = sendSos(next, u, here, d6); next = s.g; hud.push(`With nobody left alive, the ship's computer sent the SOS itself. ${s.lines[0]}`); }
+  }
+  if (allDead) {
+    const line = `No one aboard is left alive.${next.ship.sos ? ` The ${next.ship.sos.rescuer} will still carry her to ${next.ship.sos.port}: hire a new crew there (Admin).` : ""}`;
+    next = { ...next, ship: { ...next.ship, log: logOf(next, [line]) } };
+    hud.push(line);
+  }
+  return { crew: c, g: killed.length || paxDied ? stopFastForward(withHud(next, hud)) : withHud(next, hud) };
+}
+
+/** Crew back aboard from a prize or a ship brought in (missionplay.ts): no longer away. */
+export function backAboard(crew: CrewMember[], names: readonly string[]): CrewMember[] {
+  if (!names.length) return crew;
+  return crew.map((m) => (names.includes(m.name) && m.away ? (({ away: _a, ...rest }) => rest)(m) as CrewMember : m));
+}
+
+/** Why a stakeholder can't be let go or replaced: their shares, and what the account holds. */
+export const cantGo = (g: GameState, m: CrewMember) => {
+  const n = stakeOf(g, m);
+  return `${m.name} can't be let go: their ${n} ship share${n === 1 ? "" : "s"} in the paid-off ship must be paid out as they leave, Cr${(n * SHARE_CR).toLocaleString()}, and the account holds Cr${Math.max(0, Math.round(g.ship.credits)).toLocaleString()}.`;
+};
+
+/**
+ * Crew who want to leave (walking off unpaid, or having asked before), at a starport. They go, taking what they
+ * pooled, unless they hold a stake in the paid-off ship the account can't pay out (the user's rule, 22 November
+ * 2026): then they stay aboard refusing duty, still drawing their pay, until it can (crew.ts refusing).
+ */
+function leavers(g: GameState, crew: CrewMember[], u: Universe, wanting: readonly CrewMember[], why: string, unpaid = false): Both | null {
+  const here = hereOf(u, g).name;
+  const going: CrewMember[] = [], staying = new Map<CrewMember, CrewMember>();
+  let owed = 0;
+  for (const m of wanting) {
+    if (canLeave(g, m, owed)) { going.push(m); owed += stakeOf(g, m) * SHARE_CR; }
+    else if (!m.refusing) staying.set(m, { ...m, refusing: g.date });
+  }
+  if (!going.length && !staying.size) return null;
+  const lines = [
+    ...going.map((m) => `${logDate(g)} ${m.name} (${rolesText(m)}) ${m.refusing ? `left at ${here}, the account able to pay out their ship shares at last` : `walked off at ${here}: ${why}`}.`),
+    ...[...staying.keys()].map((m) => `${logDate(g)} ${m.name} (${rolesText(m)}) wants to leave (${why}), but the account can't pay out their ${stakeOf(g, m)} ship share${stakeOf(g, m) === 1 ? "" : "s"} (Cr${(stakeOf(g, m) * SHARE_CR).toLocaleString()}): they stay aboard, refusing duty, on full pay, until it can.`),
+  ];
+  // Walking off unpaid, they go without their pay (crewLeaves): their part of the arrears counted so far goes with them
+  // (payroll.ts tallyPay keeps the rest at what was owed when each pay day fell due).
+  const a = g.ship.payArrears, forfeit = unpaid && a ? going.reduce((s, m) => s + m.salary, 0) * a.months : 0;
+  const payArrears = a && forfeit ? { ...a, cr: Math.max(0, a.cr - forfeit) } : a;
+  return { crew: crew.filter((m) => !going.includes(m)).map((m) => staying.get(m) ?? m),
+    g: { ...g, ship: { ...g.ship, payArrears, log: [...lines.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } } };
+}
+
+/**
+ * Unpaid crew (house rule): arriving at a starport with two or more months' pay
+ * owed, each crew member rolls 2D + the months owed and on 12+ walks off,
+ * leaving without their pay (payroll.ts crewLeaves).
+ */
+export function walkOff(g: GameState, crew: CrewMember[], u: Universe): Both | null {
+  if (!crew.length) return null;
+  const months = payState(g, crew.reduce((s, m) => s + m.salary, 0)).months;
+  if (months < 2) return null;
+  const roll2d = (who: CrewMember) => {
+    let h = 2166136261;
+    for (const c of `${who.name}|${who.upp}|${g.date}|${g.at}|walkoff`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    const r = () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; };
+    return Math.floor(r() * 6) + 1 + Math.floor(r() * 6) + 1;
+  };
+  const wanting = crew.filter((m) => !m.dead && crewLeaves(roll2d(m), months));
+  if (!wanting.length) return null;
+  return leavers(g, crew, u, wanting, `${months} months' pay owed`, true);
+}
+
+/** Those refusing duty, at a starport: they go if the account can now pay out their stake in the ship. */
+export function refusersLeave(g: GameState, crew: CrewMember[], u: Universe): Both | null {
+  const waiting = crew.filter((m) => m.refusing);
+  return waiting.length ? leavers(g, crew, u, waiting, "still wanting to leave") : null;
+}
+
+/** What one of the crew's terms aboard came to. */
+export interface TermServed { name: string; lines: string[]; died: boolean }
+
+/**
+ * Every term aboard ended, seen to at once (ageing.ts serveTerm), in crew order: anagathics paid for those who roll
+ * for ageing (the ship's account, or their own cash while it lasts), an ageing crisis's care from the account if it
+ * can (else they die: their shares and credits seen to as for anyone killed, funds.ts estateOfTheDead). Records
+ * changed in UPP or age keep their money and stake (funds.ts rekeyMember), and the log has a line for each. `after` puts
+ * it on the crew as they are once the rolls are in.
+ */
+export async function termsServed(g0: GameState, due: { m: CrewMember; plan: TermPlan }[], pay: AnagathicsPay): Promise<{ results: TermServed[]; after: (crew: CrewMember[]) => Both }> {
+  let g = g0;
+  let credits = g.ship.credits;
+  const cr = (n: number) => `Cr${Math.round(n).toLocaleString()}`;
+  const results: TermServed[] = [], dead: CrewMember[] = [], moved: [string, string][] = [];
+  const changed = new Map<CrewMember, CrewMember>();
+  for (const { m: was, plan } of due) {
+    let m = was, died = false;
+    const lines: string[] = [];
+    for (let k = termsDue(was, g.date); k > 0 && !died; k--) {
+      let ana = false;
+      // Their pension for the term's four years, into their own cash first (the user's, 12 December 2026).
+      const pension = termPension(m);
+      if (pension > 0) {
+        m = { ...m, benefits: { ...m.benefits, cash: (m.benefits.cash ?? 0) + pension } };
+        lines.push(`Pension for the term: ${cr(pension)} (${cr(pension / 4)} a year) into their own cash.`);
+      }
+      if (termsOf(m) + 1 >= AGEING_FROM && pay !== "none") {
+        const own = m.benefits?.cash ?? 0;
+        if (pay === "ship") { credits -= ANAGATHICS_CR; ana = true; lines.push(`Anagathics for the term: ${cr(ANAGATHICS_CR)} from the ship's account.`); }
+        else if (own >= ANAGATHICS_CR) { m = { ...m, benefits: { ...m.benefits, cash: own - ANAGATHICS_CR } }; ana = true; lines.push(`Anagathics for the term: ${cr(ANAGATHICS_CR)} of their own.`); }
+        else lines.push(`No anagathics: ${cr(own)} of their own, short of ${cr(ANAGATHICS_CR)}.`);
+      }
+      const r = await serveTerm(m, plan, { ship: SHIP.name, anagathics: ana });
+      lines.push(...r.lines);
+      m = r.m;
+      if (r.crisisCr) {
+        if (credits >= r.crisisCr) { credits -= r.crisisCr; lines.push(`The ship's account paid the ${cr(r.crisisCr)} for their care.`); }
+        else { died = true; lines.push(`The account couldn't pay the ${cr(r.crisisCr)} for their care, and ${was.name} died.`); }
+      }
+    }
+    results.push({ name: was.name, lines, died });
+    if (died) dead.push(was);
+    else { changed.set(was, m); moved.push([memberKey(was), memberKey(m)]); }
+  }
+  // The dead stay aboard until replaced (crew.ts dead).
+  const crewAfter = (crew: CrewMember[]) => crew.map((x) => (dead.includes(x) ? markDead(x, g0.date) : changed.get(x) ?? x));
+  g = { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "medical", credits - g.ship.credits) } };
+  for (const [from, to] of moved) g = rekeyMember(g, from, to);
+  if (dead.length) g = estateOfTheDead(g, dead, mortgageState(g).paidOff);
+  const log = results.map((x) => `${logDate(g)} ${x.name}'s term${x.lines.filter((l) => /^Term \d+/.test(l)).length > 1 ? "s" : ""} aboard: ${x.lines.join(" ")}`);
+  g = { ...g, ship: { ...g.ship, log: [...log.reverse(), ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
+  return { results, after: (crew) => ({ g, crew: crewAfter(crew) }) };
+}
+
+/** The crew's pooled benefits brought into line with who is aboard and the settings. */
+export function pooledInLine(g: GameState, crew: CrewMember[]): Both {
+  // Cashed out while still aboard (pooled credits turned off): what they took is their own cash now, so turning pooling
+  // back on buys them in with it.
+  const cashedOut = new Map<string, number>();
+  const synced = syncPooled(g, crew, cashedOut) ?? g;
+  const after = cashedOut.size ? crew.map((m) => { const took = cashedOut.get(memberKey(m)); return took !== undefined && m.benefits ? { ...m, benefits: { ...m.benefits, cash: took } } : m; }) : crew;
+  // New hires' shares can cover what is left of the mortgage: settled then, the stakes recorded (mortgage.ts).
+  return { g: settleIfPaid(synced) ?? synced, crew: after };
+}
