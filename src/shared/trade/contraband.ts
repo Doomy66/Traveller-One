@@ -53,11 +53,11 @@
  *   or exile.
  */
 import { moraleDM } from "../payroll";
-import { booked, logDate, logged, loggedOn } from "../game";
+import { booked, logDate, logged, loggedOn, doing } from "../game";
 import { parsecs, type Universe, type World } from "../universe";
 import { dayOf, addDays, periodOf } from "../calendar";
 import { atBaseStation, atStarport, baseInspectionDM } from "../bases";
-import { CUSTOMS, addTask, fastForwardTo, inspectionBlock, withArrivalLaw, type Court, type GameState, type Lot, type Sentence } from "../game";
+import { addTask, fastForwardTo, inspectionBlock, withArrivalLaw, type Court, type GameState, type Lot, type Sentence } from "../game";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
 import { dice, dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
@@ -127,11 +127,11 @@ export function stow(g: GameState, index: number, to: Stowed): GameState {
 /** A fixer: DM+2 to the deal, 20% of it. */
 export const FIXER = { dm: 2, cut: 0.2 };
 /** The tasks of finding a contact. */
-export const LOOKING = "Looking for a black market";
-export const MEETING = "Meeting a fixer";
+const LOOKING = "Looking for a black market";
+const MEETING = "Meeting a fixer";
 /** The tasks of bribing officials (house rules below). */
-export const DOCTORING = "Doctoring the watch lists";
-export const ARRANGING = "Arranging the port police";
+const DOCTORING = "Doctoring the watch lists";
+const ARRANGING = "Arranging the port police";
 
 type Dice = { d6: () => number; roll: (n: number) => number };
 
@@ -179,7 +179,7 @@ export function contactAt(g: GameState, w: World): GameState["ship"]["blackMarke
 
 /** Still finding one: asking around, or meeting the fixer. */
 export function finding(g: GameState): boolean {
-  return (g.ship.busy?.tasks ?? []).some((t) => t.label === LOOKING || t.label === MEETING);
+  return doing(g, "blackMarket", "fixer");
 }
 
 /** Whether the black market here is open to the ship: a contact found, and done finding. */
@@ -235,7 +235,7 @@ export function lookForSupplier(g: GameState, w: World, crew: readonly CrewMembe
   const rolls = tries.map((t) => `${tries.length > 1 ? `${t.m.name} ` : ""}${t.total}`).join(", ");
   const kept = { ...(g.ship.supplierTries ?? {}), [triesKey(g, w)]: supplierTries(g, w) + tries.length };
   return addTask({ ...g, ship: { ...g.ship, supplierTries: kept, blackMarket: { at: w.at, via: "crew", found: !!finder, who, ...(finder ? { until: addDays(g.date, 28) } : {}) } } }, {
-    label: LOOKING, hours: days * 24,
+    kind: "blackMarket", label: LOOKING, hours: days * 24,
     log: finder ? `${end} ${who} found a black-market supplier at ${w.name} after ${hoursText(days * 24)} asking around (Streetwise ${rolls}; 8 needed).`
       : `${end} ${who} asked around ${w.name} for ${hoursText(days * 24)} and found no black market (Streetwise ${rolls}; 8 needed).`,
   });
@@ -253,7 +253,7 @@ export function hireFixer(g: GameState, w: World): GameState {
   if (finding(g)) throw new Error("Someone is already finding one.");
   const f = fixerAt(w, periodOf(g.date));
   return addTask({ ...g, ship: { ...g.ship, blackMarket: { at: w.at, via: "fixer", found: true, who: "the fixer", skill: f.skill, until: addDays(g.date, 28), ...(f.informer ? { informer: true } : {}) } } },
-    { label: MEETING, hours: spanD(1), log: `${logDate(g)} Hired a fixer at ${w.name} (Streetwise ${f.skill}): the black market is open to us, at 20% of every deal.` });
+    { kind: "fixer", label: MEETING, hours: spanD(1), log: `${logDate(g)} Hired a fixer at ${w.name} (Streetwise ${f.skill}): the black market is open to us, at 20% of every deal.` });
 }
 
 /** Who deals on the black market: the fixer, if one is hired, else the crew's broker. */
@@ -331,7 +331,7 @@ export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d6
   const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(port !== w.at ? { port } : {}) };
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "purchases", -cost, offer.good.name), market, hold: [...g.ship.hold, lot],
     log: logged(g, `Bought ${tons} t of ${offer.good.name} on the black market at ${w.name} for Cr${cost.toLocaleString()}.`) } },
-    { label: `Buying ${offer.good.name}`, hours: spanD(1) });
+    { kind: "buy", label: `Buying ${offer.good.name}`, hours: spanD(1) });
 }
 
 /** Sell a lot of contraband on the black market here. */
@@ -349,7 +349,7 @@ export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], i
   const gain = v.total - lot.paid * lot.tons;
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold: g.ship.hold.filter((_, i) => i !== index),
     log: logged(g, `Sold ${lot.tons} t of ${lot.name} on the black market at ${w.name} for Cr${v.total.toLocaleString()} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } },
-    { label: `Selling ${lot.name}`, hours: spanD(1) });
+    { kind: "sell", label: `Selling ${lot.name}`, hours: spanD(1) });
 }
 
 /**
@@ -513,7 +513,7 @@ export function lawArrives(g: GameState, u: Universe, crew: readonly CrewMember[
   // At a naval base's station, the Navy (its station's name in lawDue); at a starport, its police and customs.
   const naval = typeof due === "string" && atBaseStation(g.ship.loc) ? due : undefined;
   if (!naval && !atStarport(g.ship.loc)) return { ...g, ship };
-  const customs = (g.ship.busy?.tasks ?? []).some((k) => k.label === CUSTOMS);
+  const customs = doing(g, "customs");
   const law = arrivalLaw(g, u, crew, customs, naval);
   // A visit's police check is the starport's: the Navy has none.
   const checked: GameState = { ...g, ship: naval ? ship : { ...ship, lawSeen: g.at } };
@@ -732,7 +732,7 @@ export function serve(g: GameState, choice: number, u?: Universe): GameState {
     case "prison": {
       const days = s.months * 30;
       const jailed = addTask({ ...base, ship: { ...ship, log: line(`${c.where}'s court sentenced the crew to ${s.months} month${s.months === 1 ? "" : "s"} in prison for ${crime}; the ship is impounded.`) } },
-        { label: `In prison at ${c.where}`, hours: days * 24, log: `${addDays(g.date, days)} Released from prison at ${c.where}, the ship with us.` });
+        { kind: "prison", label: `In prison at ${c.where}`, hours: days * 24, log: `${addDays(g.date, days)} Released from prison at ${c.where}, the ship with us.` });
       const t = jailed.ship.busy!.tasks.at(-1)!;
       return fastForwardTo(jailed, t.startH + t.hours);
     }
@@ -823,7 +823,7 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
     next = g;
     line = `${end} The official at ${w.name} wouldn't touch the watch lists, and kept clear of us (${b.name}'s ${b.skill}, ${total}, needed 8).`;
   }
-  return addTask(next, { label: DOCTORING, hours: days * 24, log: line });
+  return addTask(next, { kind: "doctor", label: DOCTORING, hours: days * 24, log: line });
 }
 
 /**
@@ -858,7 +858,7 @@ export function doctorAtBase(g: GameState, w: World): GameState {
   const next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost, books: booked(g.ship, "law", -d.cost) } }, d.auth, kept);
   const list = d.clears.length < 2 ? d.clears.join("") : `${d.clears.slice(0, -1).join(", ")} and ${d.clears.at(-1)}`;
   const line = `${end} For Cr${d.cost.toLocaleString()}, the corsair base's forger saw to it that ${list} went missing from ${possessive(d.auth.name)} records.`;
-  return addTask(next, { label: DOCTORING, hours: days * 24, log: line });
+  return addTask(next, { kind: "doctor", label: DOCTORING, hours: days * 24, log: line });
 }
 
 /** What an arrangement with this port's police costs: Cr6,000 a Law Level (the port's own, law.ts portLawOf), for three months. */
@@ -894,5 +894,5 @@ export function arrangePolice(g: GameState, w: World, crew: readonly CrewMember[
     next = g;
     line = `${logDate(g)} ${w.name}'s port police wouldn't be bought (${b.name}'s ${b.skill}, ${total}, needed 8).`;
   }
-  return addTask(next, { label: ARRANGING, hours: spanD(1), log: line });
+  return addTask(next, { kind: "bribe", label: ARRANGING, hours: spanD(1), log: line });
 }

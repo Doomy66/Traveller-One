@@ -197,8 +197,8 @@ export function takeFuel(g: GameState, crew: readonly CrewMember[], o: FuelOptio
   // Skimming a gas giant: down through its layers, the passes, and back up, rolled now (skimming.ts, Companion pp163-164).
   if (o.layer) {
     const s = skimRun(o.layer, o.fuel, (target, extra) => pilotCheck(g1, crew, target, extra), Math.round(g1.ship.condition * SHIP.hullPoints));
-    return addTask(g1, { label: o.task, hours: s.hours, fuel: s.fuel, unrefined: s.fuel, hud: true, ...(s.layer > 1 ? { layer: s.layer as 2 | 3 | 4 } : {}), log: `${logDate(g1)} ${s.text}`,
+    return addTask(g1, { kind: "skim", label: o.task, hours: s.hours, fuel: s.fuel, unrefined: s.fuel, hud: true, ...(s.layer > 1 ? { layer: s.layer as 2 | 3 | 4 } : {}), log: `${logDate(g1)} ${s.text}`,
       ...(s.hull ? { condition: -s.hull / SHIP.hullPoints } : {}) });
   }
-  return addTask(g1, { label: o.task, hours: o.hours(), fuel: o.fuel, unrefined: o.unrefined });
+  return addTask(g1, { kind: "refuel", label: o.task, hours: o.hours(), fuel: o.fuel, unrefined: o.unrefined });
 }

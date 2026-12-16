@@ -18,7 +18,7 @@
  *   Trader's route numbers as the referee's DM; they are delivered and paid
  *   for automatically on arrival at the destination's starport.
  */
-import { booked, logDate, logged } from "../game";
+import { booked, logDate, logged, doing } from "../game";
 import { LOG_CAP } from "../logarchive";
 import { atStarport } from "../bases";
 import { bodiesFor } from "../bases";
@@ -570,7 +570,7 @@ export function buy(g: GameState, u: Universe, w: World, crew: readonly CrewMemb
   // Negotiating the deal is a Broker check, 1D hours (CRB p66).
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "purchases", -cost, offer.good.name), market, hold: [...g.ship.hold, lot], tradedAt: tradedHere(g, w),
     log: logged(g, `Bought ${tons} t of ${offer.good.name} at ${w.name} for Cr${cost.toLocaleString()}.`) } },
-    { label: `Buying ${offer.good.name}`, hours: spanD(1) });
+    { kind: "buy", label: `Buying ${offer.good.name}`, hours: spanD(1) });
 }
 
 /** Days before goods can be sold again where they were bought (resaleBlock). */
@@ -657,7 +657,7 @@ export function sell(g: GameState, u: Universe, w: World, crew: readonly CrewMem
   if (!lot || lot.kind !== "goods") return g;
   checkSale(g, u, w, lot);
   // Negotiating the deal is a Broker check, 1D hours (CRB p66).
-  return addTask(dealOnce(g, u, w, crew, index), { label: `Selling ${lot.name}`, hours: spanD(1) });
+  return addTask(dealOnce(g, u, w, crew, index), { kind: "sell", label: `Selling ${lot.name}`, hours: spanD(1) });
 }
 
 /** The whole of a lot sold here, buyer after buyer, each at the glut the ones before left (sellAll). */
@@ -685,7 +685,7 @@ export function sellAll(g: GameState, u: Universe, w: World, crew: readonly Crew
   if (!lot || lot.kind !== "goods") return g;
   checkSale(g, u, w, lot);
   const r = dealAll(g, u, w, crew, index);
-  return addTask(r.g, { label: `Selling ${lot.name} to ${r.buyers} buyer${r.buyers === 1 ? "" : "s"}`, hours: spanD(r.buyers) });
+  return addTask(r.g, { kind: "sell", label: `Selling ${lot.name} to ${r.buyers} buyer${r.buyers === 1 ? "" : "s"}`, hours: spanD(r.buyers) });
 }
 
 /** Stolen goods sold openly: maybe questions, and an Advisory (Drinaxian Companion p76: "attracted suspicion recently"). */
@@ -897,7 +897,7 @@ export function board(g: GameState, here: World, route: Route, want: Record<Pass
   return addTask({ ...g, ship: { ...g.ship, market, credits: g.ship.credits + fares - support, books: booked(g.ship, "passengers", fares - support),
     passengers: [...(g.ship.passengers ?? []), ...groups],
     log: logged(g, `Boarded ${who} for ${route.to.name}: fares Cr${fares.toLocaleString()}, less Cr${support.toLocaleString()} life support.`) } },
-    { label: `Boarding passengers for ${route.to.name}`, hours: spanD(1) });
+    { kind: "board", label: `Boarding passengers for ${route.to.name}`, hours: spanD(1) });
 }
 
 /** The market record of freight tons taken from here to there this period. */
@@ -925,7 +925,7 @@ export function loadFreight(g: GameState, here: World, route: Route, freightTons
   // Loading takes 10D minutes, the mail with it (a house rule, the user's, 28 November 2026: the book gives no time).
   return addTask({ ...g, ship: { ...g.ship, market, hold: [...g.ship.hold, ...added],
     log: logged(g, `Loaded ${tons} t for ${route.to.name}${mail && route.mail ? ", with the mail" : ""}.`) } },
-    { label: `Loading ${ft ? "freight" : "the mail"} for ${route.to.name}`, hours: spanD(10) / 60 });
+    { kind: "load", label: `Loading ${ft ? "freight" : "the mail"} for ${route.to.name}`, hours: spanD(10) / 60 });
 }
 
 /** How long a let-down shipper (three months), or the post office (a year), remembers. */
@@ -1007,14 +1007,14 @@ export function trafficControl(g: GameState, u: Universe): { log: string; hold: 
 }
 
 /** The task a Black-listed ship is held by the authorities with. */
-export const HELD = "Held by the port authority";
+const HELD = "Held by the port authority";
 
 /** Pay the fine and be released at once. Throws if the account can't cover it. */
 export function payFine(g: GameState): GameState {
   const h = g.ship.held;
   if (!h) return g;
   if (g.ship.credits < h.fine) throw new Error(`The fine is Cr${h.fine.toLocaleString()}; the account has Cr${g.ship.credits.toLocaleString()}.`);
-  const freed = cancelTasks(g, (t) => t.label === HELD);
+  const freed = cancelTasks(g, (t) => t.kind === "held");
   return { ...freed, ship: { ...freed.ship, held: undefined, credits: freed.ship.credits - h.fine, books: booked(freed.ship, "law", -h.fine), log: logged(g, `Paid the port authority's fine, Cr${h.fine.toLocaleString()}, and the ship is free to go.`) } };
 }
 
@@ -1033,7 +1033,7 @@ export function berthRate(at: string, name: string, cls: string): number {
  */
 export function berth(g: GameState, u: Universe): GameState | null {
   // Held, and the hold has run its course: free to go.
-  if (g.ship.held && !(g.ship.busy?.tasks ?? []).some((t) => t.label === HELD)) return { ...g, ship: { ...g.ship, held: undefined } };
+  if (g.ship.held && !doing(g, "held")) return { ...g, ship: { ...g.ship, held: undefined } };
   // Leaving port ends the stay, and a search for a black-market contact still unfinished; a contact found stays its
   // 28 days (contraband.ts, the user's rule), there to deal with again on coming back.
   const bm = g.ship.blackMarket, keepBm = bm?.found && bm.until ? bm : undefined;
@@ -1080,7 +1080,7 @@ export function berth(g: GameState, u: Universe): GameState | null {
     if (d.roll(2) >= 8) {
       const days = spanD(1, d.random), fine = d.roll(1) * 5_000;
       log = [`${logDate(g)} The port authority at ${name} has the ship on its black list: held for ${hoursText(days * 24)}, or a fine of Cr${fine.toLocaleString()}.`, ...(log ?? [])].slice(0, LOG_CAP);
-      next = addTask({ ...next, ship: { ...next.ship, held: { at: g.at, fine }, log } }, { label: HELD, hours: days * 24 });
+      next = addTask({ ...next, ship: { ...next.ship, held: { at: g.at, fine }, log } }, { kind: "held", label: HELD, hours: days * 24 });
     }
   }
   return next;

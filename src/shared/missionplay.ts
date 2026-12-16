@@ -11,7 +11,7 @@
  * - Reported where the patron was met: paid for the goals met by the due date, however late the report (a goal met
  *   after it, nothing; a trap, nothing), a pardon given for any success, the patron becoming a regular; complete failure, a Naval patron's bar once the ship has left.
  */
-import { booked, logDate, loggedInOrder } from "./game";
+import { booked, logDate, loggedInOrder, doing } from "./game";
 import { addTask, withHud, tenths, type GameState, type Passenger } from "./game";
 import { type Universe, type World } from "./universe";
 import { dayOf, addDays, clockHours, PERIOD_DAYS } from "./calendar";
@@ -42,7 +42,7 @@ export const MISSION_COLOUR = "#ffa040";
 /** A rival searcher's colour (the user's pick 3a, 12 December 2026): told apart from the mission's own ships. */
 export const RIVAL_COLOUR = "#d79cff";
 /** The search task's label. */
-export const SEARCHING = "Searching the area";
+const SEARCHING = "Searching the area";
 /** The patrons' naval bar, as Naval Intelligence's (patrons.ts). */
 
 /** A patron whose mission was done (in full or in part): called on directly at their world or base. */
@@ -153,7 +153,7 @@ export function sweepBlock(g: GameState, p: Patron, inArea: boolean): string | n
   if (g.ship.trip) return "Under way";
   if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "Out in space";
   if (!inArea) return "Fly to the search area first (Piloting)";
-  if ((g.ship.busy?.tasks ?? []).some((t) => t.sweep)) return "Already searching";
+  if (doing(g, "sweep")) return "Already searching";
   return null;
 }
 
@@ -239,7 +239,7 @@ export function startSweep(g: GameState, crew: readonly CrewMember[], id: string
     if (wreck) lines.push(`She is ${wreck.hurt}: salvage her from Sensors, once alongside.`);
   }
   const hud = lines.join(" ");
-  return { g: addTask(g, { label: SEARCHING, hours, hud: true, log: `${logDate(g)} ${hud}`, sweep: { job: id, rescue: r } }), text: `${hand.name} works the sensors: ${hoursText(hours)}.` };
+  return { g: addTask(g, { kind: "sweep", label: SEARCHING, hours, hud: true, log: `${logDate(g)} ${hud}`, sweep: { job: id, rescue: r } }), text: `${hand.name} works the sensors: ${hoursText(hours)}.` };
 }
 
 /** A lost ship baited by pirates (a patron's trap): the beacon was theirs, and they spring it once she is found. */
@@ -453,7 +453,7 @@ export function salvageHer(g: GameState, id: string): { g: GameState; text: stri
   const res = salvageFind(g, { id: `${id}|salvage`, name: `${r.ship.kind} ${r.ship.name}`, dm: w.dm, hurt: w.hurt, fuel: st.fuel, hold: st.hold, value: 0 }, held);
   const hours = salvageHours({ id: `${id}|wreck`, tons: r.ship.tons });
   const g2 = withPatron(res.g, id, (x) => ({ ...x, mission: { ...x.mission, rescue: { ...r, salvaged: true } } }));
-  return { g: addTask(g2, { label: "Salvaging", hours, hud: true }), text: res.lines[0]!, hours };
+  return { g: addTask(g2, { kind: "salvage", label: "Salvaging", hours, hud: true }), text: res.lines[0]!, hours };
 }
 
 /** Take her cargo off: as much as the hold will carry, the patron's, not ours to sell. */
@@ -492,11 +492,11 @@ export function repairHer(g: GameState, crew: readonly CrewMember[], id: string,
   const name = rr.who?.name ?? "Nobody", label = `Repairing her ${HER_FAULT[f.kind]}`;
   const c = check(`${label} (${name})`, 8, repairDMs(g, rr, kind === "hull"));
   const span = hoursText(hours);
-  if (!c.success) return { g: addTask(g, { label, hours, hud: true, log: `${logDate(g)} ${describeCheck(c)}: ${name} spent ${span} on it and could not fix it.` }), text: `${name} is on it: ${span}.` };
+  if (!c.success) return { g: addTask(g, { kind: "herRepair", label, hours, hud: true, log: `${logDate(g)} ${describeCheck(c)}: ${name} spent ${span} on it and could not fix it.` }), text: `${name} is on it: ${span}.` };
   const effect = c.effect - Math.max(0, f.severity - 1);
   const need = effect >= 6 ? 0 : [1, 1, 0.8, 0.6, 0.4, 0.2][Math.max(0, effect)]!;
-  if (need > sparesFree(g) + 1e-9) return { g: addTask(g, { label, hours, hud: true, log: `${logDate(g)} ${describeCheck(c)}: ${name} found the trouble, but mending it needs ${need} t of spare parts and we had only ${Math.floor(sparesFree(g) * 10) / 10} t of spares to use.` }), text: `${name} is on it: ${span}.` };
-  return { g: addTask(g, { label, hours, hud: true, spares: -need, herFix: { job: id, fault: faultId },
+  if (need > sparesFree(g) + 1e-9) return { g: addTask(g, { kind: "herRepair", label, hours, hud: true, log: `${logDate(g)} ${describeCheck(c)}: ${name} found the trouble, but mending it needs ${need} t of spare parts and we had only ${Math.floor(sparesFree(g) * 10) / 10} t of spares to use.` }), text: `${name} is on it: ${span}.` };
+  return { g: addTask(g, { kind: "herRepair", label, hours, hud: true, spares: -need, herFix: { job: id, fault: faultId },
     log: `${logDate(g)} ${describeCheck(c)}: ${name} repaired her ${HER_FAULT[f.kind]} in ${span}${need ? `, using ${need} t of spares` : ""}.` }), text: `${name} is on it: ${span}.` };
 }
 
@@ -1030,7 +1030,7 @@ export function callBlock(g: GameState, r: Regular): string | null {
   if (calledLately(g, r)) return `Called on already this month: again from ${nextPeriod(g, r)}`;
   const c = callRolls(g, r);
   if (!c.work && !c.news) return `Nothing for us this month, no work and no news: try again from ${nextPeriod(g, r)}`;
-  if ((g.ship.busy?.tasks ?? []).some((t) => t.heard && t.label.startsWith("Calling on"))) return "Already calling on someone";
+  if (doing(g, "call")) return "Already calling on someone";
   return null;
 }
 
@@ -1048,7 +1048,7 @@ export function callOn(g: GameState, r: Regular, work: (seed: string) => Patron 
     : patron ? `${r.who} has work for us: ${patron.mission.text.toLowerCase()} (Comms, Contacts).`
     : heard ? `${r.who} had no work, but passed on some news: ${heard.text}` : `${r.who} had no work for us this time, and no news.`;
   const g2 = { ...g, ship: { ...g.ship, regulars: (g.ship.regulars ?? []).map((x) => (x.id === r.id ? { ...x, calledOn: g.date } : x)) } };
-  return addTask(g2, { label: `Calling on ${r.who}`, hours, log: `${logDate(g)} Called on ${r.who} (${r.title}), ${hoursText(hours)}: ${text}`,
+  return addTask(g2, { kind: "call", label: `Calling on ${r.who}`, hours, log: `${logDate(g)} Called on ${r.who} (${r.title}), ${hoursText(hours)}: ${text}`,
     heard: { ...(patron ? { patron } : {}), ...(heard ? { rumour: heard } : {}), hud: text } });
 }
 

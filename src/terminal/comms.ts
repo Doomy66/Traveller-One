@@ -2,10 +2,10 @@
  * Comms: the market, freight and passengers, contacts and missions, and the shipyard's ships.
  */
 import { shipyardAt, tradeIn, noTradeIn, secondLoan, holdWontFit, QUIRKS, newListing, designText, paymentFor, cannotBuild, fileListing, buyShip, type Listing } from "../shared/shipyard";
-import { inspectionBlock, laidUp, loanParked, writeGame, type GameState } from "../shared/game";
+import { inspectionBlock, laidUp, loanParked, writeGame, type GameState, doing } from "../shared/game";
 import { type World } from "../shared/universe";
 import { dayOf, addDays, periodOf, PERIOD_DAYS } from "../shared/calendar";
-import { fixerBriber, briber, blackProspectAt, compartmentsOf, isContraband, blackProspects, contrabandAboard, blackSaleValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, DOCTORING, ARRANGING, doctorable, arrangedAt, policeCost, bribeLawDM, stow, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
+import { fixerBriber, briber, blackProspectAt, compartmentsOf, isContraband, blackProspects, contrabandAboard, blackSaleValue, hasBlackMarket, contactAt, streetwise, fixerAt, searchChance, checkChance, finding, FIXER, streetwiseOf, searchParty, portSupplierDM, supplierTries, supplierDM, dealing, blackDealer, blackMarketOf, blackPurchasePct, doctorable, arrangedAt, policeCost, bribeLawDM, stow, lookForSupplier, doctorLists, arrangePolice, hireFixer, buyBlack, sellBlack } from "../shared/trade/contraband";
 import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
 import { atMarket, canTrade, portAt, dealerAt, crewBroker, localBroker, cargoTons, crewDealerAt, glutDM, laneDM, goodGuide, LANES, prospectAt, marketOf, tipDM, purchasePct, expectedSpoil, prospects, PERISHABLE, resaleBlock, saleValue, sellAllValue, spoiledPct, inSpace, dumpCost, TIP_DM, routesFrom, FREIGHT_DAYS, boardingBlock, dump, buy, sell, sellAll, board, loadFreight, setLocalBroker, type Prospect, type Route } from "../shared/trade/market";
@@ -20,7 +20,7 @@ import { V, type CommsPanel } from "./view";
 import { nexusBulkDM, NEXUS_BULK_TONS, portFeature, portEvent } from "../shared/ports";
 import { patronOf, workHand, workTries, workDM, WORK_TARGET, navalStanding, patronsNow, cannotTake, CONTACT_DAYS, takeJob, declineJob, navalPatronAt, corsairPatronAt, patronAt, rumourAt, type Patron } from "../shared/patrons";
 import { berthsOf, LUGGAGE_TONS, stewardsOf, PASSAGES, PASSAGE_NAME, reviveChance, type Passage } from "../shared/trade/passengers";
-import { ASKING, askRound } from "../shared/askround";
+import { askRound } from "../shared/askround";
 import { moraleDM } from "../shared/payroll";
 import { chance as chance2D, untrainedText, skillOf } from "../shared/skills";
 import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, takeHerCrew, takeHerCargo, crewHer } from "../shared/missionplay";
@@ -318,7 +318,7 @@ export function comms(): () => void {
   const askWhere = atBase ? "at the corsair base" : station ? `at ${esc(here.name)} ${esc(stationName)}` : trading ? `at ${esc(here.name)}` : "";
   const askHtml = (() => {
     if (!trading && !station) return `<p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to ask round for work and rumours." : `${esc(here.name)} has no starport: nobody to ask.`}</p>`;
-    const hand = workHand(S.crew), tries = workTries(g, here), asking = (g.ship.busy?.tasks ?? []).some((t) => t.label === ASKING);
+    const hand = workHand(S.crew), tries = workTries(g, here), asking = doing(g, "ask");
     const bdm = baseWorkDM(g, S.crew), unpaid = moraleDM(g), chanceNow = chance2D(workDM(g, here, S.crew) + bdm.dm + unpaid, WORK_TARGET);
     // What the last ask here found (the log's line for it).
     const last = (g.ship.log ?? []).find((l) => l.includes(`Asking round at ${here.name}`));
@@ -395,7 +395,7 @@ export function comms(): () => void {
       // The crew's best does the talking; a hired fixer who would do better is offered too, never used without asking.
       const ours = briber(S.crew), fixer = fixerBriber(g, here), better = fixer && fixer.dm > ours.dm ? fixer : null;
       const viaFixer = !!better && bribeVia === "fixer", b = viaFixer ? better! : ours, cut = viaFixer ? FIXER.cut : 0;
-      const busy = (g.ship.busy?.tasks ?? []).some((t) => t.label === DOCTORING || t.label === ARRANGING);
+      const busy = doing(g, "doctor", "bribe");
       const odds = (dm: number) => `${Math.round(chance2D(b.dm + dm, 8) * 100)}%`;
       const entries = doctorable(g, here).map((e) => ({ ...e, cost: Math.round(e.cost * (1 + cut)) }));
       const auth = authorityOf(here, u), until = arrangedAt(g, here), cost = Math.round(policeCost(here) * (1 + cut));

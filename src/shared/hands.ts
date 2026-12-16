@@ -12,7 +12,7 @@
  */
 
 import type { World } from "./universe";
-import { addTask, type GameState } from "./game";
+import { addTask, type GameState, doing } from "./game";
 import { addDays, dayOf } from "./calendar";
 import { dice } from "./trade/market";
 import { spanD, hoursText } from "./rules";
@@ -20,7 +20,7 @@ import { bestHand, chance, handDMs, canAct, type Hand, type Way } from "./skills
 import type { CrewMember } from "./crew";
 import { moraleDM } from "./payroll";
 
-export const LOOKING_HAND = "Asking round for a hand";
+const LOOKING_HAND = "Asking round for a hand";
 const WAYS: readonly Way[] = [{ skill: "Admin", stats: ["EDU"] }, { skill: "Streetwise", stats: ["INT", "SOC"] }];
 const TARGET = 8, TWO_AT = 4, KEEP_DAYS = 28;
 
@@ -34,7 +34,7 @@ export const populationDM = (w: World): number => {
 };
 
 /** Whether someone is out asking now. */
-export const askingRound = (g: GameState): boolean => (g.ship.busy?.tasks ?? []).some((t) => t.label === LOOKING_HAND);
+export const askingRound = (g: GameState): boolean => doing(g, "hand");
 
 /** Who can go asking: those aboard and not refusing duty. */
 const able = (crew: readonly CrewMember[]) => crew.filter(canAct);
@@ -98,5 +98,5 @@ export function lookForHand(g: GameState, w: World, crew: readonly CrewMember[],
   });
   const log = `${end} Asking round ${w.name}: ${each.join("; ")}.`;
   return addTask({ ...g, ship: { ...g.ship, handsFound: [...allFound(g).filter((f) => dayOf(f.until) >= dayOf(g.date)), ...found], handsAsking: { batch, party: tries.map((t) => ({ who: t.m.name, skill: t.a.skill })) } } },
-    { label: LOOKING_HAND, hours: days * 24, log });
+    { kind: "hand", label: LOOKING_HAND, hours: days * 24, log });
 }

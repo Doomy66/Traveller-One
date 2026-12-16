@@ -14,8 +14,7 @@ import { payState, payCrew, readPayroll, owedText } from "../shared/payroll";
 import { maintState, payMaintenance, overhauling, OVERHAUL_NOTICE_DAYS } from "../shared/upkeep";
 import { marqueWait } from "../shared/marque";
 import { hoursText } from "../shared/rules";
-import { LURKING } from "../shared/lurk";
-import { backgroundLeft, ffReaches, waitForBackground, tasksLeft, endTaskNow, fastForwardTo, refiningHours, waitForRefining, WAIT_REFINING, setPaused, fastForwarding, stopFastForward, withHud, HULL_LOSS, loanParked } from "../shared/game";
+import { backgroundLeft, ffReaches, waitForBackground, tasksLeft, endTaskNow, fastForwardTo, refiningHours, waitForRefining, setPaused, fastForwarding, stopFastForward, withHud, HULL_LOSS, loanParked, doing } from "../shared/game";
 import { writeGame, whenOf, later, now, jumpProgress, jumpRemainingMs, type GameState } from "../shared/game";
 import { describe, destination, manoeuvre, progress, speedKms, phaseOf, fastForwardTrip } from "../shared/travel";
 import { openWaitPicker, carryOnWaiting, dropWait, whenText as waitWhen } from "../shared/waituntil";
@@ -106,8 +105,8 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     // stop button stands on those it skips through (up to the one picked); those after keep their fast-forward.
     if (g.ship.busy) {
       // Lying in wait (lurk.ts) can be stopped outright: the clock stays where it has got to.
-      body += tasksLeft(g.ship.busy).filter((k) => !k.waiting).map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
-        ${k.label === LURKING ? `<button type="button" id="lurkstop" class="lurkstop" title="Stop lying in wait">Stop</button>` : ""}
+      body += tasksLeft(g.ship.busy).filter((k) => k.kind !== "background").map((k) => `<div class="trip">${k.label} · <b>${hms(k.left)}</b> to go
+        ${k.kind === "lurk" ? `<button type="button" id="lurkstop" class="lurkstop" title="Stop lying in wait">Stop</button>` : ""}
         ${ffing.busy && k.end <= (g.ship.busy!.ffUntil ?? Infinity) + 1e-6 ? stopBtn : `<button type="button" class="ffk" data-end="${k.end}" title="Fast-forward to the end of this">&#x23E9;</button>`}</div>`).join("");
     }
     // Background work (game.ts Background: prospecting for a belt field): how long to go, and a fast-forward to its
@@ -136,7 +135,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     // The processor refining unrefined fuel, on its own: how long until it is all done, and a button to wait for it.
     // In jump too: the jump's own fuel went at the start, and the processor works on what is left.
     const rh = refiningHours(now(g));
-    if (rh > 0 && !(g.ship.busy?.tasks ?? []).some((k) => k.label === WAIT_REFINING)) {
+    if (rh > 0 && !doing(g, "refine")) {
       body += `<div class="trip">Refining fuel · <b>${hms(rh)}</b> to go
         ${t || j ? "" : `<button type="button" id="ffrefine" title="Wait here until it is all refined, fast-forwarded">&#x23E9;</button>`}</div>`;
     }
@@ -279,7 +278,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     else if (btn.id === "paymaint") { const next = payMaintenance(latest()); if (next) writeGame(next); }
     else if (btn.id === "paymortgage") { const next = payMortgage(latest()); if (next) writeGame(next); }
     else if (btn.classList.contains("ffstop")) { stoppedHere(); writeGame(stopFastForward(latest(), true)); }
-    else if (btn.id === "lurkstop") { stoppedHere(); writeGame(endTaskNow(latest(), LURKING, (ran) => `${now(latest()).date} Stopped lying in wait after ${Math.floor(ran)} h ${String(Math.round((ran % 1) * 60)).padStart(2, "0")} min: no ship had come within range.`)); }
+    else if (btn.id === "lurkstop") { stoppedHere(); writeGame(endTaskNow(latest(), "lurk", (ran) => `${now(latest()).date} Stopped lying in wait after ${Math.floor(ran)} h ${String(Math.round((ran % 1) * 60)).padStart(2, "0")} min: no ship had come within range.`)); }
     else if (btn.id === "hudx") writeGame(withHud(latest(), [], true));
     else if (btn.id === "updnotes") window.traveller?.openUpdate?.("notes");
     else if (btn.id === "upddl") { window.traveller?.openUpdate?.("download"); updateSteps = true; showWhere(latest()); }
@@ -290,7 +289,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     else if (btn.id === "ff") fastForward();
     else if (btn.id === "ffrefine") {
       const waiting = waitForRefining(latest());
-      const task = waiting.ship.busy?.tasks.find((k) => k.label === WAIT_REFINING);
+      const task = waiting.ship.busy?.tasks.find((k) => k.kind === "refine");
       writeGame(task ? fastForwardTo(waiting, task.startH + task.hours) : waiting);
     }
   });

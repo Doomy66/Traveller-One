@@ -1,7 +1,7 @@
 /**
  * Sensors and weapons: the range plot and the fight, the Planet, Belt and Port tabs, scans, mining and lying in wait.
  */
-import { holdsShip, busyText, writeGame, endTaskNow, now, logDate, type GameState } from "../shared/game";
+import { holdsShip, busyText, writeGame, endTaskNow, now, logDate, type GameState, doing } from "../shared/game";
 import { sitePilotHtml, beltScanCheck, beltMainHtml, prospectHtml } from "./prospectview";
 import { S } from "./session";
 import { kitOf, mineHere, fieldOf, fieldPlace, seekField, scanField, beltScanOf, fieldLoc, siteHere, type Pace } from "../shared/prospect";
@@ -16,7 +16,7 @@ import { ammoText, defencesText, outcomeText } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
 import type { Body } from "../shared/bodies";
 import { landingTarget, searchSite, type LandingMark } from "../shared/landing";
-import { LURKING, waitForShip, stopLurking } from "../shared/lurk";
+import { waitForShip, stopLurking } from "../shared/lurk";
 import { V } from "./view";
 import { fightLine, mountCombat, type CombatView } from "./combatview";
 import { hushCrew, combatAct, hushHand, combatActions } from "../shared/combat/game";
@@ -68,8 +68,7 @@ function wireSite(side: HTMLElement): void {
     writeGame({ ...S.game!, ship: (e.target as HTMLInputElement).checked ? { ...ship, leaveUncommon: true } : ship });
   });
   side.querySelector<HTMLButtonElement>("#mine-stop")?.addEventListener("click", () => {
-    const k = (S.game!.ship.busy?.tasks ?? []).find((t) => t.prospect?.kind === "mine");
-    if (k) writeGame(endTaskNow(S.game!, k.label, () => ""));
+    if (doing(S.game!, "mine")) writeGame(endTaskNow(S.game!, "mine", () => ""));
   });
 }
 
@@ -180,7 +179,7 @@ function markBase(at: string, b: Body, x: number, y: number): void {
 function lurkHtml(): string {
   const g = S.game!;
   // Already lying in wait: a Stop button, ending it where the clock has got to.
-  if ((g.ship.busy?.tasks ?? []).some((k) => k.label === LURKING)) return `<h3>Lie in wait</h3>
+  if (doing(g, "lurk")) return `<h3>Lie in wait</h3>
     <div class="acts"><button type="button" class="act danger" id="lurk-stop" data-icon="⏹️">Stop waiting</button></div>
     <p class="note">Lying in wait: ${esc(busyText(g))}. Stop, and the clock stays where it has got to.</p>`;
   const why = g.ship.combat ? "In a fight" : g.ship.jump ? "In Jump Space" : g.ship.trip ? "Under way: stop somewhere first" : holdsShip(g) ? `Busy: ${busyText(g)}` : null;

@@ -27,7 +27,7 @@
  * The refit is a change to the design (Ship-Design), worked out again by its engine: a refit it rejects (too many
  * tons, too many mounts for the hardpoints), or that leaves the power plant short, can't be ordered.
  */
-import { booked, logDate } from "./game";
+import { booked, logDate, doing } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { sheet, type Sheet } from "@shipdesign/engine/sheet";
 import { addYardTask, type GameState } from "./game";
@@ -393,10 +393,10 @@ export const computersFor = (d: Design) => COMPUTERS.filter((c) => c.core === (d
 export { MOUNTS, TURRET_WEAPONS, BARBETTES, SENSORS };
 
 /** The task while the yard works: the ship stays put until it is done (the bridge HUD can fast-forward it). */
-export const REFITTING = "Refitting at the shipyard";
+const REFITTING = "Refitting at the shipyard";
 
 export function refitting(g: GameState): boolean {
-  return (g.ship.busy?.tasks ?? []).some((t) => t.label === REFITTING);
+  return doing(g, "refit");
 }
 
 /**
@@ -413,5 +413,5 @@ export function orderRefit(g: GameState, q: Quote, shipCostMCr: number, where: s
   const log = `${logDate(g)} ${q.days ? "Ordered a refit" : "Refitted"} at ${where}: ${what}. ${q.cost ? `Cr${q.cost.toLocaleString()}` : "No charge"}, ${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard` : "no time in the yard"}.`;
   const next: GameState = { ...g, ship: { ...g.ship, price, refitValue, fuel, ...(g.ship.unrefined !== undefined ? { unrefined } : {}),
     credits: g.ship.credits - q.cost, books: booked(g.ship, "refits", -q.cost), log: [log, ...(g.ship.log ?? [])].slice(0, LOG_CAP) } };
-  return q.days ? addYardTask(next, { label: REFITTING, hours: q.days * 24, log: `${logDate(g)} The refit at ${where} is done.` }) : next;
+  return q.days ? addYardTask(next, { kind: "refit", label: REFITTING, hours: q.days * 24, log: `${logDate(g)} The refit at ${where} is done.` }) : next;
 }

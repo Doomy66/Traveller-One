@@ -16,7 +16,7 @@
  *
  * Rolls are seeded by the game and the period, so reloading changes nothing.
  */
-import { booked, logDate, logged } from "./game";
+import { booked, logDate, logged, doing } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { runningSoftware } from "./software";
 import { seededRandom } from "@chargen/engine/dice";
@@ -170,7 +170,7 @@ export function overhaul(g: GameState, u: Universe, surcharge = 1): GameState | 
   // Two weeks in the yard: a task like any other, so the ship stays put and the HUD can fast-forward it.
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost), lastOverhaul: g.date,
     maintDue: addDays(g.ship.maintDue, Math.max(1, m.months) * PERIOD_DAYS), maintRolled: 0 } },
-    { label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${logDate(g)} The annual overhaul at the shipyard is done.` });
+    { kind: "overhaul", label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${logDate(g)} The annual overhaul at the shipyard is done.` });
 }
 
 /** How far ahead of the annual overhaul the captain is told, stopping the clock (overhaulNotice). */
@@ -198,7 +198,7 @@ export function overhaulNotice(g: GameState, n: GameState = g): GameState | null
 
 /** Whether the ship is in the middle of its annual overhaul. */
 export function overhauling(g: GameState): boolean {
-  return (g.ship.busy?.tasks ?? []).some((t) => t.label === "Annual overhaul");
+  return doing(g, "overhaul");
 }
 
 /** A class A or B starport has a shipyard. */
@@ -419,15 +419,15 @@ export function repair(g: GameState, crew: readonly CrewMember[], faultId: strin
   const span = hoursText(hours);
   const text = `${name} is on it: ${span}. The bridge HUD can fast-forward; the outcome goes in the log.`;
   if (effect < 0) {
-    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${logDate(g)} ${c.text}: ${name} spent ${span} on it and could not fix it.` }), text };
+    return { g: addTask(g, { kind: "repair", label, hours, hud: true, repairing: faultId, log: `${logDate(g)} ${c.text}: ${name} spent ${span} on it and could not fix it.` }), text };
   }
   // The worse the damage, the more parts it takes: Severity past the first counts against the Effect (Core p159).
   const need = sparesFor(effect - Math.max(0, (f.severity ?? 1) - 1));
   const have = sparesFree(g);
   if (need > have + 1e-9) {
-    return { g: addTask(g, { label, hours, hud: true, repairing: faultId, log: `${logDate(g)} ${c.text}: ${name} found the fault, but mending it needs ${need} t of spare parts and the ship had only ${Math.floor(have * 10 + 1e-6) / 10} t of spares to use.` }), text };
+    return { g: addTask(g, { kind: "repair", label, hours, hud: true, repairing: faultId, log: `${logDate(g)} ${c.text}: ${name} found the fault, but mending it needs ${need} t of spare parts and the ship had only ${Math.floor(have * 10 + 1e-6) / 10} t of spares to use.` }), text };
   }
-  return { g: addTask(g, { label, hours, hud: true, repairing: faultId, fixFault: faultId, spares: -need,
+  return { g: addTask(g, { kind: "repair", label, hours, hud: true, repairing: faultId, fixFault: faultId, spares: -need,
     log: `${logDate(g)} ${c.text}: ${name} repaired it in ${span}${need ? `, using ${need} t of spares` : ", a clean job that needed no spares"}.` }), text };
 }
 
@@ -482,7 +482,7 @@ export function repairHull(g: GameState, crew: readonly CrewMember[], attempt: n
   const who = names.length > 2 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(" and ");
   // Every roll in the log, with who made them and their DMs; the HUD drops the bracket when it hides the dice.
   const working = team.filter((w) => w.rolls.length).map((w) => `${team.length > 1 ? `${w.r.who?.name}: ` : ""}${dmsText(w.dms)}: ${w.rolls.join(", ")}`).join("; ");
-  return { g: addTask(g, { label: "Patching the hull", hours, hud: true, condition: fixed / SHIP.hullPoints, spares: -used,
+  return { g: addTask(g, { kind: "patch", label: "Patching the hull", hours, hud: true, condition: fixed / SHIP.hullPoints, spares: -used,
     log: `${logDate(g)} ${who} patched ${fixed} of ${lost} hull points in ${hours} h, using ${used ? `${used} t of spares` : "no spares"}${short ? "; the spares ran short" : ""} (a Routine (6+) check an hour a point${team.length > 1 ? `, ${team.length} working side by side` : ""}, ${working}).` }),
     text: `${who} ${team.length > 1 ? "are" : "is"} patching the hull: ${hours} hour${hours === 1 ? "" : "s"}.` };
 }
@@ -560,7 +560,7 @@ export function replaceAtYard(g: GameState, faultId: string, tl: number): GameSt
   const cost = replacePrice(f), days = replaceDays(f, tl);
   if (g.ship.credits < cost) return null;
   return addYardTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "yard", -cost) } },
-    { label: `Replacing the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}`, hours: days * 24, fixFault: faultId, repairing: faultId,
+    { kind: "replace", label: `Replacing the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}`, hours: days * 24, fixFault: faultId, repairing: faultId,
       log: `${logDate(g)} The shipyard replaced the ${FAULT_NAME[f.kind]}${f.mount ? ` (${f.mount})` : ""}: Cr${cost.toLocaleString()}, ${days} day${days === 1 ? "" : "s"}.` });
 }
 
@@ -588,7 +588,7 @@ export function yardRepair(g: GameState, surcharge = 1, hullOnly = false, yard =
   if ((!q.hull && !q.faults.length) || g.ship.credits < q.cost) return null;
   const what = [q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
   return addYardTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - q.cost, books: booked(g.ship, "yard", -q.cost) } }, {
-    label: "Shipyard repairs", hours: q.hours, condition: q.hull / SHIP.hullPoints, fixFaults: q.faults.map((f) => f.id),
+    kind: "yardRepair", label: "Shipyard repairs", hours: q.hours, condition: q.hull / SHIP.hullPoints, fixFaults: q.faults.map((f) => f.id),
     log: `${logDate(g)} ${yard[0]!.toUpperCase()}${yard.slice(1)} repaired ${what}: Cr${q.cost.toLocaleString()}, ${hoursText(q.hours)}.`,
   });
 }

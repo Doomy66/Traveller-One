@@ -1,7 +1,7 @@
 /**
  * The law, a letter of marque and the prizes taken, for Admin and Comms.
  */
-import { writeGame, type GameState } from "../shared/game";
+import { writeGame, type GameState, doing } from "../shared/game";
 import { parsecs, type Universe, type World } from "../shared/universe";
 import { dayOf } from "../shared/calendar";
 import { marqueHere, marqueHand, standingDM, powerName, MARQUE_FEE, marqueNow, powers, cargoBase, prizeCourtHere, prizeAward, PRIZE_SHARE, condemnPrize, type Prize } from "../shared/marque";
@@ -11,7 +11,7 @@ import { authorityOf, possessive, nameDM, nameText, lawIds, lawNow, piracySeveri
 import { chance as chance2D } from "../shared/skills";
 import { atMarket, canTrade, saleValue } from "../shared/trade/market";
 import { atCorsairBase, baseRumourDisproved } from "../shared/corsair";
-import { baseDoctoring, DOCTORING, doctorAtBase } from "../shared/trade/contraband";
+import { baseDoctoring, doctorAtBase } from "../shared/trade/contraband";
 import { showMessage } from "./shell";
 import { writeCrew } from "../shared/crew";
 
@@ -120,7 +120,7 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
   // Landed at one: its forger.
   let forger = "";
   if (atCorsairBase(g)) {
-    const d = baseDoctoring(g, here), busy = (g.ship.busy?.tasks ?? []).some((x) => x.label === DOCTORING);
+    const d = baseDoctoring(g, here), busy = doing(g, "doctor");
     const why = !d ? null : busy ? "Already dealing with an official" : d.cost > g.ship.credits ? `The account has Cr${g.ship.credits.toLocaleString()}` : null;
     forger = `<h3>The base's forger</h3>${d ? `<p>For Cr${d.cost.toLocaleString()}, ${esc(d.clears.join("; "))} can go missing from ${esc(possessive(d.auth.name))} records.</p>
       <p><button type="button" class="act" id="law-basedoctor" ${why ? `disabled title="${esc(why)}"` : ""}>Have our record with ${esc(d.auth.name)} doctored · Cr${d.cost.toLocaleString()}</button>

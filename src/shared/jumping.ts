@@ -227,11 +227,11 @@ export function jumpReady(g: GameState, u: Universe): boolean {
 /** Plot the jump to `next`, aimed at a body of it; `dest`: the world the course goes on to. */
 export function plotTo(g0: GameState, crew: readonly CrewMember[], u: Universe, here: World, next: World, aim: string, dest: string | undefined): GameState {
   // A plot already under way (to somewhere else) is dropped for this one.
-  const g = cancelTasks(g0, (t) => !!t.plot);
+  const g = cancelTasks(g0, (t) => t.kind === "plot");
   const p = plotJump(parsecs(here, next), crew, moraleDM(g0));
   const plot = { to: next.at, dest, target: aim, ok: p.ok, check: p.text, effect: p.effect };
   const a = aimNameOf(u, next, aim, g.date), where = `${next.name}${a ? `, ${a}` : ""}`;
   // On the way somewhere it is done on the way; otherwise it takes up to an hour (1D x 10 minutes), in real time.
   return g.ship.trip ? { ...g, ship: { ...g.ship, plot } }
-    : addTask(g, { label: `Plotting the jump to ${where}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${logDate(g)} ${p.who} plotted the jump to ${where}: ${p.ok ? "a good plot" : "the plot is bad"}.` });
+    : addTask(g, { kind: "plot", label: `Plotting the jump to ${where}`, hours: p.minutes / 60, plot, onTheWay: true, log: `${logDate(g)} ${p.who} plotted the jump to ${where}: ${p.ok ? "a good plot" : "the plot is bad"}.` });
 }

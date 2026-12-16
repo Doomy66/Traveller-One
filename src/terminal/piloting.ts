@@ -1,7 +1,7 @@
 /**
  * Piloting: the system map, courses and landing, encounters, and refuelling in the wilds.
  */
-import { whenOf, later, busyText, holdsShip, now, writeGame, fastForwarding, fastForwardTo, withHud, type GameState } from "../shared/game";
+import { whenOf, later, busyText, holdsShip, now, writeGame, fastForwarding, fastForwardTo, withHud, type GameState, doing } from "../shared/game";
 import { targetAt, areaRel } from "../shared/missions";
 import { running, goalsOf, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, rivalOf, areaKm, MISSION_COLOUR } from "../shared/missionplay";
 import { S } from "./session";
@@ -393,7 +393,7 @@ export function piloting(): () => void {
     ${main && canLand(main) ? go({ mode: "landed", body: main.key }, `Land at ${esc(main.name)} starport`) : ""}
     ${baseDocks()}` : [
     loc.mode === "landed" && g.ship.stuck ? `<p class="loss">Stuck fast after the crash landing: she can't lift off until she is dug free.</p>
-      <button type="button" class="act" id="digfree" ${g.ship.busy?.tasks.some((k) => k.unstick) ? "disabled" : ""}>Dig her free · ${DIG_DAYS_DICE}D days</button>` : "",
+      <button type="button" class="act" id="digfree" ${doing(g, "dig") ? "disabled" : ""}>Dig her free · ${DIG_DAYS_DICE}D days</button>` : "",
     loc.mode === "landed" && !g.ship.stuck ? go({ mode: "orbit", body: at.key }, `Lift off to orbit${g.ship.tilt ? ` (tilted: DM-${g.ship.tilt} to the Pilot check)` : ""}`) : "",
     loc.mode === "docked" ? go({ mode: "orbit", body: round.key }, `Undock to orbit round ${esc(round.name)}`) : "",
     !clearHere(loc, system, bodies) ? go(clearPlace, "Travel clear of the jump shadows") : "",

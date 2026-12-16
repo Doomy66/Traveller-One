@@ -269,7 +269,7 @@ export function astrogation(): () => void {
       render(target, course);
     });
     side.querySelector<HTMLButtonElement>("#cancelplot")?.addEventListener("click", () => {
-      writeGame(cancelTasks(S.game!, (t) => !!t.plot));
+      writeGame(cancelTasks(S.game!, (t) => t.kind === "plot"));
     });
     side.querySelector<HTMLButtonElement>("#plot")?.addEventListener("click", () => {
       const next = course![1]!;

@@ -24,7 +24,7 @@ import { VERY_LONG_KM } from "./distance";
 
 export const LURK_RANGE_KM = VERY_LONG_KM;
 /** The task's label. */
-export const LURKING = "Lying in wait";
+const LURKING = "Lying in wait";
 
 /**
  * The first ship to come within range of where we hold, within `maxHours` of game hour `hours` now (`g`'s clock):
@@ -73,12 +73,12 @@ export function waitForShip(g0: GameState, crew: readonly CrewMember[], u: Unive
   const who = found ? (identified(found.contact, g, crew) ? `the ${found.contact.kind} ${found.contact.name}` : "an unidentified ship") : "";
   const log = found ? `${end.date} After ${travelLabel(hours)} lying in wait, ${who} came within range, ${kmLabel(found.km)} off.`
     : `${end.date} Lay in wait ${travelLabel(hours)}: no ship came within range.`;
-  const waiting = addTask(g, { label: LURKING, hours, log });
-  const task = waiting.ship.busy?.tasks.find((k) => k.label === LURKING);
+  const waiting = addTask(g, { kind: "lurk", label: LURKING, hours, log });
+  const task = waiting.ship.busy?.tasks.find((k) => k.kind === "lurk");
   return { g: task ? fastForwardTo(waiting, task.startH + task.hours) : waiting, ...(found ? { met: found.contact.id } : {}) };
 }
 
 /** Stop lying in wait (Sensors, or the bridge HUD): the clock stays where it has got to; no ship came. */
 export function stopLurking(g: GameState): GameState {
-  return endTaskNow(g, LURKING, (ran) => `${now(g).date} Stopped lying in wait${ran < 0.05 ? " at once" : ` after ${travelLabel(ran)}`}: no ship had come within range.`);
+  return endTaskNow(g, "lurk", (ran) => `${now(g).date} Stopped lying in wait${ran < 0.05 ? " at once" : ` after ${travelLabel(ran)}`}: no ship had come within range.`);
 }

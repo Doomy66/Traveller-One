@@ -21,7 +21,7 @@
  * (24, 51) still only shadow the ship and break off.
  * Rolls are seeded by the system and the day.
  */
-import { booked, logDate, logged, loggedOn } from "./game";
+import { booked, logDate, logged, loggedOn, type TaskKind } from "./game";
 import { LOG_CAP } from "./logarchive";
 import { addTask, withHud, storyOver, HULL_LOSS, type GameState, type Lot } from "./game";
 import { parsecs, type Universe, type World } from "./universe";
@@ -63,9 +63,9 @@ export interface PendingEvent {
  * Time spent on an encounter: under way, the trip takes that much longer (the
  * ship stopped for it); otherwise it is a task, like any other.
  */
-function spend(g: GameState, label: string, hours: number): GameState {
+function spend(g: GameState, kind: TaskKind, label: string, hours: number): GameState {
   const t = g.ship.trip;
-  if (!t) return addTask(g, { label, hours });
+  if (!t) return addTask(g, { kind, label, hours });
   return { ...g, ship: { ...g.ship, trip: { ...t, hours: t.hours + hours, realMs: t.realMs + hours * 3_600_000 } } };
 }
 
@@ -285,7 +285,7 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
   if (roll === 1) {
     // A trap: the 'wreck' is a pirate, and springs it once the ship is close (a fight, if the caller can start one).
     const sprung = { ...g, ship: { ...g.ship, event: undefined, log: logged(g, "Answered the distress call: a trap. As we closed, the 'wreck' lit its drives.") } };
-    return trap ? trap(sprung) : spend({ ...sprung, ship: { ...sprung.ship, log: logged(g, "Answered the distress call: a trap. As we closed, the 'wreck' lit its drives and ran.") } }, "Answering a distress call", hours);
+    return trap ? trap(sprung) : spend({ ...sprung, ship: { ...sprung.ship, log: logged(g, "Answered the distress call: a trap. As we closed, the 'wreck' lit its drives and ran.") } }, "distress", "Answering a distress call", hours);
   }
   const reward = (d6(r) + d6(r)) * 1_000;
   const next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + reward, books: booked(g.ship, "salvage", reward),
@@ -296,7 +296,7 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
   // wreck is (playtest, 14 December 2026: left 746,000 km behind with nothing to act on at Local).
   const wreck: GameState = roll === 6 ? withFind({ ...cleared, ship: { ...cleared.ship, log: logged(cleared, "With the survivors aboard, the wreck herself is ours to salvage: at Sensors, alongside her.") } },
     { ...derelictOf(`${e.id}|wreck`, g.date, g.at, { what: "a derelict ship" }), aim: true }) : cleared;
-  return spend(wreck, "Answering a distress call", hours);
+  return spend(wreck, "distress", "Answering a distress call", hours);
 }
 
 /**
@@ -347,7 +347,7 @@ export function salvage(g: GameState, u: Universe): GameState {
     else { shipSold = true; const cr = (d6(r) + d6(r)) * 1_000_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`a repairable ship: the salvage claim sold for Cr${cr.toLocaleString()}`); }
   }
   const line = `Salvaged ${e.title.replace(/^Salvage: /, "").replace(/^A /, "the ").toLowerCase()}: ${found.join("; ")}. Claim registered with ${here} starport.`;
-  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1, r) + 1);
+  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "salvage", "Salvaging", spanD(1, r) + 1);
 }
 
 /**
@@ -516,7 +516,7 @@ export function salvageDerelict(g: GameState, id: string): { g: GameState; text:
   const res = salvageFind(g, { ...d, name: d.kind === "Unknown" ? d.name.toLowerCase() : d.name.replace(/^Derelict/, "derelict") }), hours = salvageHours(d);
   const rest = (res.g.ship.derelicts ?? []).filter((x) => x.id !== id);
   const derelicts = res.repairable ? [...rest, { ...d, repairable: true }] : rest;
-  const g2 = addTask({ ...res.g, ship: { ...res.g.ship, derelicts } }, { label: d.pod ? "Taking a cargo pod aboard" : "Salvaging", hours, hud: true });
+  const g2 = addTask({ ...res.g, ship: { ...res.g.ship, derelicts } }, { kind: "salvage", label: d.pod ? "Taking a cargo pod aboard" : "Salvaging", hours, hud: true });
   return { g: g2, text: res.lines[0]!, hours };
 }
 
@@ -568,7 +568,7 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
     found.push(crew > 1 ? `her ${crew} crew handed over for the bounty, ${cr(each)} a head, ${cr(bounty)}` : `her crew handed over for the bounty, ${cr(bounty)}`,
       p.value ? `the ${p.ship} herself condemned, our share ${Math.round(PRIZE_SHARE * 100)}% of her value${sound < 1 ? ` (${Math.round(sound * 100)}% sound)` : ""}, ${cr(claim)}` : `the ${p.ship} herself impounded, our finder's share ${cr(claim)}`);
     const line = `Took the ${p.ship} as a prize: ${found.join("; ")}. Claim registered with ${here} starport.`;
-    return spend({ ...g, ship: { ...ship, log: logged(g, line) } }, "Securing the prize", spanD(1, r) + 2);
+    return spend({ ...g, ship: { ...ship, log: logged(g, line) } }, "prize", "Securing the prize", spanD(1, r) + 2);
   }
   for (const t of p.turrets) {
     if (t.state === "destroyed") continue;
@@ -589,7 +589,7 @@ function pirateSalvage(g: GameState, u: Universe, e: PendingEvent, p: NonNullabl
   else if (n <= 9) { const sp = Math.min(d6(r), Math.max(0, Math.floor(SHIP.cargoCapacity - cargoTons({ ...g, ship })))); if (sp > 0) { ship = { ...ship, spares: (ship.spares ?? 0) + sp }; found.push(`${sp} t of spare parts`); } }
   else { const c = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + c, books: booked(ship, "salvage", c) }; found.push(`fittings (computers, an air/raft) worth ${cr(c)}`); }
   const line = `Salvaged the wreck of the ${p.ship}: ${found.join("; ") || "nothing worth taking"}.${p.victim ? "" : ` Claim registered with ${here} starport.`}`;
-  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "Salvaging", spanD(1, r) + 1);
+  return spend(hullHud({ ...g, ship: { ...ship, log: logged(g, line) } }, line), "salvage", "Salvaging", spanD(1, r) + 1);
 }
 
 /** A line that reports hull points lost goes on the HUD too, where they show in red. */

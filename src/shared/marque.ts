@@ -66,8 +66,7 @@ export const PRIZE_CREW = 2;
 export const PRIZE_SHARE = 0.05;
 /** The bounty on a proven pirate, a head (the Drinaxian Companion's run Cr2D x 2,000 to x 5,000): Cr2D x 5,000. */
 export const pirateBounty = (seed: string) => { const d = dice(seed, "bounty"); return (d() + d()) * 5_000; };
-export const SEEKING = "Seeking a letter of marque";
-export const PRIZE_COURT = "Before the prize court";
+const PRIZE_COURT = "Before the prize court";
 
 export interface Marque { issuer: string; name: string; against: string[]; granted: string; until: string }
 /** A letter asked for, the answer to come: the check is made on asking, and its outcome kept until the game hour `dueH`. */
@@ -219,13 +218,13 @@ export function marqueWait(g: GameState): number | null {
  */
 export function oldMarqueAsk(g: GameState): GameState | null {
   const b = g.ship.busy;
-  const t = b && tasksLeft(b).find((k) => k.label === SEEKING && k.left > 0);
+  const t = b && tasksLeft(b).find((k) => k.kind === "marque" && k.left > 0);
   if (!t) return null;
   const sp = (t.log ?? "").indexOf(" "), asked = sp > 0 ? t.log!.slice(0, sp) : g.date, line = sp > 0 ? t.log!.slice(sp + 1) : "";
   const ok = / granted us a letter of marque/.test(line);
   const m = g.ship.marque;
   const issuer = ok && m ? m.issuer : Object.entries(g.ship.marqueTried ?? {}).find(([, d]) => d === asked)?.[0];
-  const dropped = cancelTasks(g, (k) => k === b!.tasks.find((x) => x.label === SEEKING && x.startH === t.startH));
+  const dropped = cancelTasks(g, (k) => k === b!.tasks.find((x) => x.kind === "marque" && x.startH === t.startH));
   if (!issuer || !line) return dropped;
   const n = now(g), dueH = clockHours(n) + t.left, due = addDays(n.date, Math.floor((n.hour + t.left) / 24));
   const { marque: _m, marqueTried, ...ship } = dropped.ship;
@@ -371,7 +370,7 @@ export function condemnPrize(g: GameState, w: World, crew: readonly CrewMember[]
   const next = { ...g, ship: { ...g.ship, credits: g.ship.credits + a.total, books: booked(g.ship, "prizes", a.total), prizes: (g.ship.prizes ?? []).filter((x) => x !== p), log: logged(g, line) } };
   // 1D days; at a naval or scout base, the lower of two 1D rolls (the user's, 15 December 2026).
   const days = Math.min(spanD(1, rng(p.id, "court")), dockedBase(g) ? spanD(1, rng(p.id, "court", 2)) : Infinity);
-  return { g: addTask(next, { label: PRIZE_COURT, hours: days * 24 }), crew: back };
+  return { g: addTask(next, { kind: "prizeCourt", label: PRIZE_COURT, hours: days * 24 }), crew: back };
 }
 
 /** A cargo's worth at base price, for a prize's list (the court pays what it fetches at the port). */

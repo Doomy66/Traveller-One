@@ -187,5 +187,5 @@ export function scanBody(g: GameState, crew: readonly CrewMember[], here: World,
   const rough = s.ok && s.effect < BASE_EFFECT && !found && !baseSearched(before) ? ", but too rough a scan to show a hidden corsair base (that needs Effect 4+)" : "";
   const line = `${s.check}: ${s.ok ? `its settlements are on the Planet map${found ? ", and a hidden corsair base" : rough}` : stands ? `nothing more to be made of it: the scan of ${before!.date} stands` : "nothing to be made of it"}.${all}`;
   const base = found ? { base: { at: here.at, body: b.key, seed, name: b.name, date: g.date, ...(pad ? { x: pad[0], y: pad[1] } : {}) } } : {};
-  return quickened(addTask(g, { label: `Scanning ${b.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT, ...base }, onTheWay: true, hud: true, log: `${logDate(g)} ${line}` }));
+  return quickened(addTask(g, { kind: "scan", label: `Scanning ${b.name}`, hours: s.minutes / 60, scan: { seed, ok: s.ok, deep: s.ok && s.effect >= BASE_EFFECT, ...base }, onTheWay: true, hud: true, log: `${logDate(g)} ${line}` }));
 }

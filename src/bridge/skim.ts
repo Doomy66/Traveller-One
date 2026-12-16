@@ -38,7 +38,6 @@ export interface Skim {
   frame(g: GameState, near: number): void;
 }
 
-const SKIM_TASK = "Skimming fuel";
 
 /** How each layer looks: where the deck sits below, the haze, the cloud streamers, the overcast above, the buffeting. */
 interface Look {
@@ -446,7 +445,7 @@ export function buildSkim(scene: B.Scene, space: Space, camera: B.Camera, pitch:
       const now = performance.now();
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      const task = g.ship.trip || g.ship.jump || !g.ship.busy ? undefined : tasksLeft(g.ship.busy).find((t) => t.label === SKIM_TASK);
+      const task = g.ship.trip || g.ship.jump || !g.ship.busy ? undefined : tasksLeft(g.ship.busy).find((t) => t.kind === "skim");
       if (!task) { if (active) stop(); return; }
       if (!active) {
         start();

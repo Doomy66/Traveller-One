@@ -252,7 +252,7 @@ export function reclaimShip(g: GameState, w: World, id: string): GameState {
   if (t.overhaul) {
     // Laid up a month or more: the yard overhauls her before she flies (two weeks, as the annual overhaul).
     next = addTask({ ...next, ship: { ...next.ship, credits: next.ship.credits - t.cost, books: booked(next.ship, "yard", -t.cost), lastOverhaul: g.date, maintDue: addDays(g.date, PERIOD_DAYS), maintRolled: 0 } },
-      { label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${g.date} The annual overhaul at the shipyard is done.` });
+      { kind: "overhaul", label: "Annual overhaul", hours: OVERHAUL_HOURS, log: `${g.date} The annual overhaul at the shipyard is done.` });
     lines.push(`After ${days} days laid up she goes through the annual overhaul before she flies: ${cr(t.cost)}.`);
   }
   return { ...next, ship: { ...next.ship, log: loggedInOrder(g, ...lines) } };

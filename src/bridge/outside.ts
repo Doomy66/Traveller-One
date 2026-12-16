@@ -702,8 +702,8 @@ function cargoMoving(g: GameState): { in: boolean; out: boolean } | null {
   let inbound = false, outbound = false;
   for (const t of tasksLeft(b)) {
     if (t.left <= 0) continue;
-    if (/^(Loading|Buying) /.test(t.label)) inbound = true;
-    else if (/^Selling /.test(t.label)) outbound = true;
+    if (t.kind === "load" || t.kind === "buy") inbound = true;
+    else if (t.kind === "sell") outbound = true;
   }
   return inbound || outbound ? { in: inbound, out: outbound } : null;
 }

@@ -15,7 +15,7 @@ import { bodiesFor, atStarport } from "../shared/bases";
 import { bodyAt } from "../shared/travel";
 import { surchargeAt, mortgageState } from "../shared/mortgage";
 import { fuelOptions } from "../shared/refuel";
-import { tasksLeft, refineRate, writeGame } from "../shared/game";
+import { tasksLeft, refineRate, writeGame, doing } from "../shared/game";
 import { travelLabel } from "@planethex/gen/travel";
 import { fuelButtons, portPricesNote, wireFuel } from "./fuelview";
 import { worldTL, softwareOffers, softwareAboard, bandwidthUsed, SOFTWARE_DOES, runSoftwareAt, setSoftwareOn, buySoftware, type ForSale } from "../shared/software";
@@ -91,7 +91,7 @@ export function engineering(): () => void {
   const pay = S.crew.reduce((t, m) => t + m.salary, 0);
   const moving = !!(g.ship.trip || g.ship.jump);
   /** Whether a fault (or the hull) is being worked on now. */
-  const working = (id: string) => (g.ship.busy?.tasks ?? []).some((t) => (id === "hull" ? t.label === "Patching the hull" : t.repairing === id));
+  const working = (id: string) => (g.ship.busy?.tasks ?? []).some((t) => (id === "hull" ? t.kind === "patch" : t.repairing === id));
   const { system, names } = systemOfWorld(u, here, g.date);
   const bodies = bodiesFor(system, names, here);
   const at = bodyAt(g.ship.loc, bodies);
@@ -161,14 +161,14 @@ export function engineering(): () => void {
       <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check). Whoever aboard does it best does it: Engineer in the part's speciality (another speciality counts as 0) or Mechanic, with the better of their characteristics; the hull is patched with Mechanic. The log keeps every roll.</p>
       ${(() => { const q = yardRepairQuote(g, surYard, fixes === "hull"); if (!q.hull && !q.faults.length) return fixes === "hull" && (g.ship.faults ?? []).length ? `<p class="note">${esc(here.name)}'s starport has limited repair facilities: the hull only.</p>` : "";
         return fixes ? `<p class="pay">Or have ${yardName} do it${fixes === "hull" ? " (the hull only here)" : ""}: ${[q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}, <b>${cr(q.cost)}</b>, ${hoursText(q.hours)}
-          <button type="button" class="act" id="yardrepair" ${moving ? `disabled title="Not while under way"` : (g.ship.busy?.tasks ?? []).some((k) => k.label === "Shipyard repairs") ? `disabled title="Under way now"` : g.ship.credits < q.cost ? `disabled title="Not enough credits"` : ""}>Shipyard repairs</button></p>
+          <button type="button" class="act" id="yardrepair" ${moving ? `disabled title="Not while under way"` : doing(g, "yardRepair") ? `disabled title="Under way now"` : g.ship.credits < q.cost ? `disabled title="Not enough credits"` : ""}>Shipyard repairs</button></p>
           <p class="note">The yard supplies the parts (at the spares price, plus 10% for the work) and its own people: no spares from the hold, no rolls. Destroyed parts are replaced separately.</p>`
           : `<p class="note">A starport can do this for a price: class A to C everything, class D the hull only.</p>`; })()}
       ` : `<p class="note">No faults reported. Repairs would fall to ${esc(repairerText(g, S.crew, "jdrive"))} for the jump drive, and the hull to ${esc(repairerText(g, S.crew, "hull"))}.</p>`}</fieldset>
     ${running(g).filter((p) => p.mission.rescue?.found && p.mission.rescue.faults?.length && p.mission.rescue.at === g.at && !p.mission.rescue.crewed && !p.mission.rescue.salvaged && !p.mission.rescue.stripped).map((p) => {
       // A crippled ship found on a search and rescue (missionplay.ts): her faults, repaired with our crew and spares.
       const r = p.mission.rescue!, apart = besideBlock(g, p, herKm(g, u, p));
-      const busy = (g.ship.busy?.tasks ?? []).some((t) => t.herFix || t.label.startsWith("Repairing her "));
+      const busy = doing(g, "herRepair");
       const why = apart ? apart : busy ? "Already working on her" : sparesFree(g) <= 0 ? "No spare parts free" : null;
       return `<fieldset class="group"><legend>The ${esc(r.ship.name)}'s damage <span class="m">${esc(p.who)}'s mission</span></legend><table class="faults">
         ${r.faults!.map((f) => `<tr><td class="loss">${esc(HER_FAULT[f.kind])}<span class="m">${f.destroyed ? "destroyed" : `Severity ${f.severity}`}</span></td>
@@ -181,7 +181,7 @@ export function engineering(): () => void {
     <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate
         ? ` <span class="loss">(${ms.overhaulLate} four-week period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>`
         : ` <span class="${ms.overhaulDays <= 28 ? "soon" : ""}">(${ms.overhaulDays === 0 ? "today" : `in ${ms.overhaulDays} day${ms.overhaulDays === 1 ? "" : "s"}`})</span>`}.
-      ${yard ? `<button type="button" class="small" id="overhaul" ${(g.ship.busy?.tasks ?? []).some((t) => t.label === "Annual overhaul") ? "disabled title=\"Under way now\"" : ""}>Overhaul here · ${cr((ms.owed || upkeepCost(g)) * surYard)} · two weeks</button>` : ""}</p>
+      ${yard ? `<button type="button" class="small" id="overhaul" ${doing(g, "overhaul") ? "disabled title=\"Under way now\"" : ""}>Overhaul here · ${cr((ms.owed || upkeepCost(g)) * surYard)} · two weeks</button>` : ""}</p>
     <details class="why how"><summary>How this works</summary><p class="note">The overhaul keeps the ship in the yard for two weeks (Classic Traveller's figure; the 2022 books give none). Berthing is charged weekly meanwhile; the bridge HUD can fast-forward it.</p></details>
     ${sur > 1 ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: services at this starport cost 10% more.</p>` : ""}
     ${fx ? portPricesNote(fx) : ""}

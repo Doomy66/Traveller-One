@@ -529,7 +529,7 @@ export const miningLabel = (site: string, belt: string) => `Mining ${site}, ${be
 /** The task for a run of mining days: as long as the days rolled. */
 export function miningTask(r: MineResult, siteName: string): Omit<Task, "startH"> {
   // As long as the work goes on: to the hour the last day ends (the user's, 9 December 2026; whole days before).
-  return { label: miningLabel(siteName, r.belt), hours: Math.max(1 / 60, r.days[r.days.length - 1]?.h ?? 1), prospect: { kind: "mine", ...r } };
+  return { kind: "mine", label: miningLabel(siteName, r.belt), hours: Math.max(1 / 60, r.days[r.days.length - 1]?.h ?? 1), prospect: { kind: "mine", ...r } };
 }
 
 /** Replace the mining drones lost, at a starport: Cr200,000 each. Null if none are lost or the account is short. */
@@ -574,7 +574,7 @@ function stow(hold: Lot[], tons: Record<number, number>, at: string, belt: strin
  * site, a run of mining days (those the task ran to: stopped early, the rest are dropped) into the hold and on the
  * site, with what went wrong. The ship as it is after the other results; what changed, and lines for the log and HUD.
  */
-export function prospectAfter(ship: ShipState, done: readonly Task[], date: string, at: string, hullPoints: number): { ship: Partial<ShipState>; log: string[]; hud: string[] } | null {
+export function prospectAfter(ship: ShipState, done: readonly Omit<Task, "kind">[], date: string, at: string, hullPoints: number): { ship: Partial<ShipState>; log: string[]; hud: string[] } | null {
   const tasks = done.filter((k) => k.prospect);
   if (!tasks.length) return null;
   let belts = [...(ship.belts ?? [])], fields = [...(ship.fields ?? [])], hold = ship.hold, condition = ship.condition, faults = [...(ship.faults ?? [])];
@@ -660,7 +660,7 @@ export function scanField(g: GameState, crew: readonly CrewMember[], belt: Body)
   const prev = beltScanOf(g, g.at, belt.key), stands = !s.ok && scanHolds(prev, g.date);
   const line = `${s.check}: ${s.ok ? `${sites.length} sites round ${f.name}, prospects ${prospectsWord(chainDM(s.effect))} (${chainText(s.effect)})${suite ? "; the mineral detection suite shows what each holds" : ""}, marked on Piloting's map`
     : stands ? `nothing more to be made of it: the scan of ${prev!.date} stands` : "nothing to be made of it"}.`;
-  return quickened(addTask(g, { label: `Scanning ${f.name}`, hours: s.minutes / 60, onTheWay: true, hud: true, log: `${logDate(g)} ${line}`,
+  return quickened(addTask(g, { kind: "beltscan", label: `Scanning ${f.name}`, hours: s.minutes / 60, onTheWay: true, hud: true, log: `${logDate(g)} ${line}`,
     prospect: { kind: "scan", scan: { at: g.at, body: belt.key, belt: f.name, date: g.date, ok: s.ok, effect: s.effect, arc: f.arc, ...(suite ? { suite: true as const } : {}), sites } } }));
 }
 

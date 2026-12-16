@@ -12,6 +12,7 @@
  */
 import { LOG_CAP } from "./logarchive";
 import { logDate, writeGame, berthed, type GameState, type ShipState } from "./game";
+import type { Task, TaskKind } from "./game";
 import type { CombatState } from "./combat/engine";
 import type { ParkedShip } from "./fleet";
 import type { Patron } from "./patrons";
@@ -144,7 +145,29 @@ const SAVE_FIXES: readonly SaveFix[] = [
     }
     return { ...s, combat: fight };
   },
+  // Tasks were told apart by their labels, and two by a mark of their own.
+  (s) => {
+    type Old = Task & { waiting?: true; unstick?: boolean };
+    if (!s.busy?.tasks.some((t) => !t.kind)) return null;
+    return { ...s, busy: { ...s.busy, tasks: s.busy.tasks.map((t) => {
+      if (t.kind) return t;
+      const { waiting, unstick, ...rest } = t as Old;
+      return { ...rest, kind: waiting ? "background" : unstick ? "dig" : kindOfTask(t) };
+    }) } };
+  },
 ];
+
+/** What a task from before they had kinds is, by its label. */
+const TASK_LABELS: readonly [RegExp, TaskKind][] = [
+  [/^Skimming fuel$/, "skim"], [/^Waiting for the fuel to refine$/, "refine"], [/^Waiting$/, "wait"], [/^Plotting /, "plot"], [/^Searching the area$/, "sweep"],
+  [/^Lying in wait$/, "lurk"], [/^Patching the hull$/, "patch"], [/^Repairing her /, "herRepair"], [/^Repairing /, "repair"], [/^Digging /, "dig"], [/^Shipyard repairs$/, "yardRepair"],
+  [/^Replacing /, "replace"], [/^Refitting /, "refit"], [/^Annual overhaul$/, "overhaul"], [/^Buying /, "buy"], [/^Selling /, "sell"], [/^Boarding /, "board"], [/^Loading /, "load"],
+  [/^Customs inspection$/, "customs"], [/^(Port police searching the ship|Searched by the port police)$/, "police"], [/^Held by the port authority$/, "held"], [/^In prison /, "prison"],
+  [/^Doctoring /, "doctor"], [/^Arranging the port police$/, "bribe"], [/^Asking round for a hand$/, "hand"], [/^Asking round /, "ask"], [/^Calling on /, "call"], [/^Looking for a black market$/, "blackMarket"],
+  [/^Meeting a fixer$/, "fixer"], [/^Seeking a letter of marque$/, "marque"], [/^Answering a distress call$/, "distress"], [/^(Salvaging|Taking a cargo pod aboard)$/, "salvage"], [/^Securing the prize$/, "prize"], [/^Before the prize court$/, "prizeCourt"],
+];
+const kindOfTask = (t: Task): TaskKind =>
+  t.prospect ? (t.prospect.kind === "scan" ? "beltscan" : "mine") : t.scan ? "scan" : t.siteSearch ? "siteSearch" : t.plot ? "plot" : TASK_LABELS.find(([l]) => l.test(t.label))?.[1] ?? "refuel";
 
 /** A save with every fix it needs made, or null if it needs none. */
 export function broughtUpToDate(g: GameState): GameState | null {

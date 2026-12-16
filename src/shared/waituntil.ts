@@ -86,7 +86,7 @@ export function startWait(g0: GameState, until0: number): GameState | null {
     const b = s.ship.busy;
     if (!t && !j) {
       // Nothing under way: a task to wait through, which keeps the clock (game.ts now).
-      s = addTask(s, { label: WAITING, hours: span });
+      s = addTask(s, { kind: "wait", label: WAITING, hours: span });
       const k = s.ship.busy!.tasks[s.ship.busy!.tasks.length - 1]!;
       s = fastForwardTo(s, k.startH + k.hours);
     } else if (b) s = fastForwardTo(s, busyHours(b) + span);

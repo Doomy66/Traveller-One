@@ -143,7 +143,7 @@ export function netDirection(x: number, y: number): [number, number, number] | n
 /** Dig a stuck ship free (house rule): 2D days of digging and shoring, a task the HUD can fast-forward. */
 export function digFree(g: GameState): GameState {
   const days = spanD(DIG_DAYS_DICE);
-  return addTask(g, { label: "Digging the ship free", hours: days * 24, hud: true, unstick: true,
+  return addTask(g, { kind: "dig", label: "Digging the ship free", hours: days * 24, hud: true,
     log: `${logDate(g)} The crew dug and shored the ship free after ${hoursText(days * 24)} of work: she can lift off.` });
 }
 
@@ -162,6 +162,6 @@ export function searchSite(g: GameState, crew: readonly CrewMember[], b: Body, m
   ]);
   const r = siteFound(d6() + d6() + c.effect, Math.round(b.diameterKm / 1600), d6);
   const line = `${describeCheck(c)}: ${"far" in r ? `a safe landing site ${r.far} from the mark` : r.none}.`;
-  return addTask(g, { label: `Searching ${b.name} for a landing site`, hours: (spanD(2) * 10) / 60, hud: true,
+  return addTask(g, { kind: "siteSearch", label: `Searching ${b.name} for a landing site`, hours: (spanD(2) * 10) / 60, hud: true,
     siteSearch: { x: mk.x, y: mk.y, ...("far" in r ? { far: r.far } : { none: r.none }) }, log: `${logDate(g)} ${line}` });
 }

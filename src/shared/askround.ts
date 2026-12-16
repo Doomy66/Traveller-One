@@ -12,7 +12,7 @@ import { moraleDM } from "./payroll";
 import { routeStopsOf } from "./route";
 
 /** The task's label. */
-export const ASKING = "Asking round for work and rumours";
+const ASKING = "Asking round for work and rumours";
 
 /**
  * Asking round here: rolled now, known when the 1D hours are up; a rumour heard goes up on the HUD. `picked`: the
@@ -37,5 +37,5 @@ export function askRound(g0: GameState, crew: readonly CrewMember[], u: Universe
   const key = workKey(g0, here);
   const line = `${describeCheck(c)}: ${!c.success ? "nothing worth hearing" : [r ? "a rumour" : "nothing new", p ? `and ${p.who} (${p.title}) has a job for us (Contacts)` : typeof p0 === "string" ? `and ${p0}` : ""].filter(Boolean).join(" ")}.`;
   return addTask({ ...g0, ship: { ...g0.ship, workTries: { ...(g0.ship.workTries ?? {}), [key]: tries + 1 } } },
-    { label: ASKING, hours: spanD(1), hud: true, log: `${logDate(g0)} ${line}`, heard: { ...(r ? { rumour: r, hud: rumourHud(r) } : {}), ...(p ? { patron: p } : {}) } });
+    { kind: "ask", label: ASKING, hours: spanD(1), hud: true, log: `${logDate(g0)} ${line}`, heard: { ...(r ? { rumour: r, hud: rumourHud(r) } : {}), ...(p ? { patron: p } : {}) } });
 }

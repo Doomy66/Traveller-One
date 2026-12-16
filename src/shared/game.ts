@@ -116,13 +116,13 @@ export function backgroundLeft(g: GameState): (Background & { left: number })[] 
 /**
  * Fast-forward to background work's end (the HUD's button; the user's, 10 December 2026: offered, never done of
  * itself, and an ordinary fast-forward). The busy clock is what fast-forwards, so a hidden task keeps it running to
- * then (Task.waiting). Null under way or in Jump Space, whose own fast-forward does it, or if it has ended.
+ * then. Null under way or in Jump Space, whose own fast-forward does it, or if it has ended.
  */
 export function waitForBackground(g: GameState, until: number): GameState | null {
   if (g.ship.trip || g.ship.jump) return null;
   const left = until - clockHours(now(g));
   if (left <= 1e-6) return null;
-  const s = addTask(g, { label: "Waiting", hours: left, waiting: true }), k = s.ship.busy!.tasks[s.ship.busy!.tasks.length - 1]!;
+  const s = addTask(g, { kind: "background", label: "Waiting", hours: left }), k = s.ship.busy!.tasks[s.ship.busy!.tasks.length - 1]!;
   return fastForwardTo(s, k.startH + k.hours);
 }
 
@@ -158,7 +158,29 @@ export function backgroundDone(g: GameState): GameState | null {
   return withHud(s, [...done.filter((j) => j.hud && j.log).map((j) => j.log!), ...(pa?.hud ?? [])]);
 }
 
+/** What a task is, for whatever asks what the ship is doing; its label is only for reading. */
+export type TaskKind =
+  // Fuel: bought, melted or pumped; skimmed; the clock run on until it is refined.
+  | "refuel" | "skim" | "refine"
+  // The clock run on: to a time picked (waituntil.ts), or for background work (waitForBackground: not shown on the HUD,
+  // the work's own row is; it doesn't stop the ship leaving, which ends it, and stopping the fast-forward ends it too).
+  | "wait" | "background"
+  // The bridge and the sensors: a jump plotted, a world or a belt scanned, a landing site or a lost ship searched for, lying in wait.
+  | "plot" | "scan" | "beltscan" | "siteSearch" | "sweep" | "lurk"
+  | "mine"
+  // Repairs by the crew: a fault, the hull, a fault of a crippled ship's, a stuck ship dug free. At a shipyard: repairs, a part replaced, a refit, the overhaul.
+  | "repair" | "patch" | "herRepair" | "dig" | "yardRepair" | "replace" | "refit" | "overhaul"
+  // Trade at a port.
+  | "buy" | "sell" | "board" | "load"
+  // The law: customs or the port police aboard, held by the port, in prison, and what is arranged about it.
+  | "customs" | "police" | "held" | "prison" | "doctor" | "bribe"
+  // Asking round: for work, a regular called on, a hand, a black market, its fixer met, a letter of marque (marque.ts oldMarqueAsk only).
+  | "ask" | "call" | "hand" | "blackMarket" | "fixer" | "marque"
+  // Encounters and prizes: a distress call answered, a wreck worked, a prize secured, the prize court.
+  | "distress" | "salvage" | "prize" | "prizeCourt";
+
 export interface Task {
+  kind: TaskKind;
   label: string;
   /** Busy-clock hours at which it started, and how long it takes. */
   startH: number;
@@ -172,11 +194,6 @@ export interface Task {
   scan?: { seed: string; ok: boolean; deep?: boolean; base?: FoundBase };
   /** Can be finished on the way (plotting a jump): it doesn't stop the ship leaving, and is done when it sets off. */
   onTheWay?: boolean;
-  /**
-   * Only the clock running for background work's fast-forward (waitForBackground): not shown on the HUD (the work's own
-   * row is), it doesn't stop the ship leaving, which ends it, and stopping the fast-forward ends it too.
-   */
-  waiting?: true;
   fixFault?: string;
   /** Prospecting a belt (prospect.ts): a scan's sites, a site's survey, a run of mining days, put on the ship when done. */
   prospect?: import("./prospect").ProspectTask;
@@ -184,8 +201,6 @@ export interface Task {
   fixFaults?: string[];
   /** Skimming a gas giant: in which layer (skimming.ts: 2 Extreme Shallows, 3 Shallows, 4 Deep), for the bridge's view. */
   layer?: 2 | 3 | 4;
-  /** A stuck ship dug free (landing.ts). */
-  unstick?: boolean;
   /** A sweep of a search area (missionplay.ts startSweep): the search as it stands after it, and any find to work. */
   sweep?: { job: string; rescue: import("./missions").Rescue; event?: ShipState["event"] };
   /** A crippled ship's fault mended (missionplay.ts repairHer). */
@@ -259,6 +274,9 @@ export function addYardTask(g: GameState, task: Omit<Task, "startH" | "yard">): 
   return addTask(g, { ...task, yard: true }, free);
 }
 
+/** Whether the ship is busy with any of these. */
+export const doing = (g: GameState, ...kinds: readonly TaskKind[]): boolean => (g.ship.busy?.tasks ?? []).some((t) => kinds.includes(t.kind));
+
 /** The tasks, soonest done first, with the busy-clock hours left on each. */
 export function tasksLeft(b: Busy, at = gameNow()): (Task & { left: number; end: number })[] {
   const h = busyHours(b, at);
@@ -315,7 +333,7 @@ export function stopFastForward(g: GameState, local = false, atH?: number): Game
     const h = busyHours(b);
     // Waiting for the fuel to refine is only waiting (the processor refines as time passes, waiting or not): stopped,
     // it ends here, the clock moved on by what it ran, rather than go on in real time holding the ship where she is.
-    const tasks = rest.tasks.map((k) => ((k.label === WAIT_REFINING || k.label === WAITING || k.waiting) && k.startH + k.hours > h ? { ...k, hours: Math.max(0, h - k.startH) } : k));
+    const tasks = rest.tasks.map((k) => ((k.kind === "refine" || k.kind === "wait" || k.kind === "background") && k.startH + k.hours > h ? { ...k, hours: Math.max(0, h - k.startH) } : k));
     ship = { ...ship, busy: { ...rest, tasks, originReal: gameNow(), originH: h, rate: 1 } };
   }
   return ship === g.ship ? g : { ...g, ship };
@@ -329,7 +347,7 @@ export function fastForwardTo(g: GameState, end: number): GameState {
   if (end <= h + 0.001) return g;
   // Skimming a gas giant gets longer, about twelve seconds: the bridge shows the dive, the run through the clouds and
   // the climb out (bridge/skim.ts), and four seconds left no time in the clouds.
-  const skim = b.tasks.some((k) => k.label === "Skimming fuel" && k.startH + k.hours > h && k.startH + k.hours <= end + 1e-6);
+  const skim = b.tasks.some((k) => k.kind === "skim" && k.startH + k.hours > h && k.startH + k.hours <= end + 1e-6);
   const ms = paceMs(skim ? 12_000 : 4000);
   return { ...g, ship: { ...g.ship, busy: { ...b, originReal: gameNow(), originH: h, rate: ((end - h) * 3_600_000) / ms, ffUntil: end } } };
 }
@@ -1017,7 +1035,6 @@ export function withHud(g: GameState, lines: readonly string[], fresh = false): 
   return { ...g, ship: { ...g.ship, hud: next } };
 }
 
-export const WAIT_REFINING = "Waiting for the fuel to refine";
 /** Waiting until a date and time with nothing else under way (waituntil.ts): a task the clock is fast-forwarded through. */
 export const WAITING = "Waiting";
 
@@ -1027,9 +1044,9 @@ export const WAITING = "Waiting";
  * passes), so it can be fast-forwarded like any other.
  */
 export function waitForRefining(g: GameState): GameState {
-  if ((g.ship.busy?.tasks ?? []).some((t) => t.label === WAIT_REFINING)) return g;
+  if (doing(g, "refine")) return g;
   const hours = refiningHours(now(g));
-  return hours > 0 ? addTask(g, { label: WAIT_REFINING, hours }) : g;
+  return hours > 0 ? addTask(g, { kind: "refine", label: "Waiting for the fuel to refine", hours }) : g;
 }
 
 /** Tons of unrefined fuel the ship's processor refines in an hour (0 without one). */
@@ -1083,11 +1100,11 @@ export const loggedInOrder = (g: GameState, ...lines: string[]): string[] => log
  * End a task here and now (lying in wait, lurk.ts): any fast-forward stopped, the task cut to the hours it has run, its
  * log replaced by `log(ran)`, so it finishes at once with nothing more coming of it. Unchanged if it isn't running.
  */
-export function endTaskNow(g: GameState, label: string, log: (ran: number) => string): GameState {
-  if (!g.ship.busy?.tasks.some((k) => k.label === label)) return g;
+export function endTaskNow(g: GameState, kind: TaskKind, log: (ran: number) => string): GameState {
+  if (!doing(g, kind)) return g;
   const g1 = stopFastForward(g, true), b = g1.ship.busy!, h = busyHours(b);
   const tasks = b.tasks.map((k) => {
-    if (k.label !== label || k.startH + k.hours <= h) return k;
+    if (k.kind !== kind || k.startH + k.hours <= h) return k;
     const ran = Math.max(0, h - k.startH);
     return { ...k, hours: ran, log: log(ran) };
   });
@@ -1104,7 +1121,7 @@ export function endTaskNow(g: GameState, label: string, log: (ran: number) => st
 export function miningStopped(before: GameState, g: GameState): GameState {
   const k = (g.ship.busy?.tasks ?? []).find((t) => t.prospect?.kind === "mine");
   if (!k) return g;
-  const ended = endTaskNow(g, k.label, () => "");
+  const ended = endTaskNow(g, "mine", () => "");
   const done = settled(ended);
   if (!done) return ended;
   const old = new Set(before.ship.log ?? []), mid = new Set(g.ship.log ?? []);
@@ -1169,9 +1186,7 @@ function scansAfter(ship: ShipState, done: readonly Task[], date: string): Pick<
 }
 
 /** Customs going through the ship on arrival, and the port police searching her (contraband.ts arrivalLaw). */
-export const CUSTOMS = "Customs inspection", POLICE_SEARCH = "Port police searching the ship";
-/** The search's label in a save from before it was put in the present tense, still under way there. */
-const POLICE_SEARCH_OLD = "Searched by the port police";
+const CUSTOMS = "Customs inspection", POLICE_SEARCH = "Port police searching the ship";
 
 /**
  * Customs or the port police going through the ship (house rule, the user's): until they are done she can't leave (a
@@ -1182,8 +1197,8 @@ export function underInspection(g: GameState): string | null {
   const b = g.ship.busy;
   if (!b) return null;
   const h = busyHours(b);
-  const t = b.tasks.find((k) => (k.label === CUSTOMS || k.label === POLICE_SEARCH || k.label === POLICE_SEARCH_OLD) && k.startH + k.hours > h + 1e-6);
-  return t ? (t.label === CUSTOMS ? "Customs are" : "The port police are") : null;
+  const t = b.tasks.find((k) => (k.kind === "customs" || k.kind === "police") && k.startH + k.hours > h + 1e-6);
+  return t ? (t.kind === "customs" ? "Customs are" : "The port police are") : null;
 }
 
 /** Why nothing can come off the ship now, for a disabled button's title; null if it can. */
@@ -1196,7 +1211,7 @@ export function inspectionBlock(g: GameState): string | null {
 export function holdsShip(g: GameState): boolean {
   // A plot started before plots were marked to finish on the way counts as one too.
   // Nor does waiting for the fuel to refine: setting off ends the wait, and the processor refines on the way.
-  return (g.ship.busy?.tasks ?? []).some((t) => !t.onTheWay && !t.plot && !t.waiting && t.label !== WAIT_REFINING);
+  return (g.ship.busy?.tasks ?? []).some((t) => !t.onTheWay && !t.plot && t.kind !== "background" && t.kind !== "refine");
 }
 
 /**
@@ -1329,7 +1344,7 @@ function settle(g: GameState): GameState | null {
       ...(seize.length ? { hold: seized(g.ship.hold, seize) } : {}),
       ...(plot ? { plot } : {}),
       ...scansAfter(g.ship, done, at.date),
-      ...(done.some((k) => k.unstick) ? { stuck: false } : {}),
+      ...(done.some((k) => k.kind === "dig") ? { stuck: false } : {}),
       ...heardAfter(g.ship, done),
       ...markAfter(g.ship.mark, done),
       ...missionAfter(g.ship, done),
@@ -1384,11 +1399,11 @@ function settle(g: GameState): GameState | null {
     ...(now?.log ?? []),
   ], true);
   const pending = found && searching ? { found } : {};
-  if (t.law?.searchHours) arrived = addTask(arrived, { label: POLICE_SEARCH, hours: t.law.searchHours, ...pending });
+  if (t.law?.searchHours) arrived = addTask(arrived, { kind: "police", label: POLICE_SEARCH, hours: t.law.searchHours, ...pending });
   // Customs inspect the ship once it is in: the ship can't leave until they are done, and nothing comes off her (underInspection).
   // Their 1 + 1D hours seeded by the trip: both windows settle it (watchTrips), and an unseeded roll had them write
   // different times, the HUD and the hold on the ship flipping between them.
-  return t.customs ? addTask(arrived, { label: CUSTOMS, hours: 1 + spanD(1, seededUnit(t.realStart / 1000)), ...(t.law?.searchHours ? {} : pending) }) : arrived;
+  return t.customs ? addTask(arrived, { kind: "customs", label: CUSTOMS, hours: 1 + spanD(1, seededUnit(t.realStart / 1000)), ...(t.law?.searchHours ? {} : pending) }) : arrived;
 }
 
 /**
@@ -1396,7 +1411,7 @@ function settle(g: GameState): GameState | null {
  * HUD; what a search finds is known when it is over (the police search's task, or customs' already aboard), else at once.
  */
 export function withArrivalLaw(g: GameState, law: NonNullable<Trip["law"]>): GameState {
-  const customs = (g.ship.busy?.tasks ?? []).find((k) => k.label === CUSTOMS);
+  const customs = (g.ship.busy?.tasks ?? []).find((k) => k.kind === "customs");
   const searching = !!law.searchHours || !!customs;
   const found = law.after?.length || law.court ? { log: law.after ?? [], ...(law.court ? { court: law.court } : {}), ...(law.seize?.length ? { seize: law.seize } : {}) } : undefined;
   const now = found && !searching ? found : undefined;
@@ -1405,7 +1420,7 @@ export function withArrivalLaw(g: GameState, law: NonNullable<Trip["law"]>): Gam
     log: loggedInOrder(g, ...lines) } };
   if (lines.length) out = withHud(out, lines);
   if (!found || !searching) return out;
-  if (law.searchHours) return addTask(out, { label: POLICE_SEARCH, hours: law.searchHours, found });
+  if (law.searchHours) return addTask(out, { kind: "police", label: POLICE_SEARCH, hours: law.searchHours, found });
   // Customs already aboard: what they find is known when they are done.
   const b = out.ship.busy!;
   return { ...out, ship: { ...out.ship, busy: { ...b, tasks: b.tasks.map((k) => (k === customs ? { ...k, found } : k)) } } };
@@ -1774,10 +1789,10 @@ export function busyStations(g: GameState): Set<import("./stations").StationId> 
   for (const t of s.busy?.tasks ?? []) {
     if (t.plot) busy.add("astrogation");
     if (t.layer) busy.add("piloting");
-    if (t.repairing || t.fixFault || t.fixFaults || t.condition !== undefined || t.fuel || t.layer || t.unstick || t.label === WAIT_REFINING) busy.add("engineering");
+    if (t.repairing || t.fixFault || t.fixFaults || t.condition !== undefined || t.fuel || t.layer || t.kind === "dig" || t.kind === "refine") busy.add("engineering");
     if (t.scan || t.siteSearch) busy.add("gunnery");
-    if (t.heard || /^(Buying|Selling|Boarding|Loading) /.test(t.label)) busy.add("comms");
-    if (t.label === CUSTOMS || t.label === POLICE_SEARCH) busy.add("office");
+    if (t.heard || t.kind === "buy" || t.kind === "sell" || t.kind === "board" || t.kind === "load") busy.add("comms");
+    if (t.kind === "customs" || t.kind === "police") busy.add("office");
   }
   return busy;
 }
@@ -1844,7 +1859,7 @@ export function fastForwardNext(g: GameState): GameState | null {
   if (soonest) return fastForwardTo(g, soonest.end);
   if (refiningHours(now(g)) > 0) {
     const waiting = waitForRefining(g);
-    const task = waiting.ship.busy?.tasks.find((k) => k.label === WAIT_REFINING);
+    const task = waiting.ship.busy?.tasks.find((k) => k.kind === "refine");
     return task ? fastForwardTo(waiting, task.startH + task.hours) : waiting;
   }
   return null;
@@ -1854,6 +1869,6 @@ export function fastForwardNext(g: GameState): GameState | null {
 export function busyText(g: GameState): string {
   const b = g.ship.busy;
   if (!b) return "";
-  // A fast-forward's hidden clock for background work (Task.waiting) is nothing the crew are doing.
-  return tasksLeft(b).filter((t) => !t.waiting).map((t) => `${t.label.toLowerCase()} (${travelLabel(t.left)} to go)`).join(", ");
+  // A fast-forward's hidden clock for background work is nothing the crew are doing.
+  return tasksLeft(b).filter((t) => t.kind !== "background").map((t) => `${t.label.toLowerCase()} (${travelLabel(t.left)} to go)`).join(", ");
 }
