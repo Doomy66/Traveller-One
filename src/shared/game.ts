@@ -26,6 +26,7 @@ import type { Fault } from "./upkeep";
 import type { CombatState } from "./combat/engine";
 import { prospectAfter } from "./prospect";
 import { archiveLog, LOG_CAP, LOG_KEEP } from "./logarchive";
+import { travelLabel } from "@planethex/gen/travel";
 
 export { SHIP };
 
@@ -1946,4 +1947,12 @@ export function fastForwardNext(g: GameState): GameState | null {
     return task ? fastForwardTo(waiting, task.startH + task.hours) : waiting;
   }
   return null;
+}
+
+/** What the ship is busy with, soonest done first: "refuelling (1:20 to go), dealing (0:40)". */
+export function busyText(g: GameState): string {
+  const b = g.ship.busy;
+  if (!b) return "";
+  // A fast-forward's hidden clock for background work (Task.waiting) is nothing the crew are doing.
+  return tasksLeft(b).filter((t) => !t.waiting).map((t) => `${t.label.toLowerCase()} (${travelLabel(t.left)} to go)`).join(", ");
 }
