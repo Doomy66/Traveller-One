@@ -14,12 +14,15 @@ export interface FuelPlan {
   capacity: number;
   /** In the tanks now. */
   start: number;
-  /** Tons a parsec of jump. */
-  perParsec: number;
+  /** Tons for a jump of so many parsecs (jumpFuel). */
+  burn: (pc: number) => number;
   /** Whether the ship can refuel in a system: a port that sells fuel, or a gas giant it can skim. */
   canRefuel: (w: World) => boolean;
 }
 
+
+/** Fuel for a jump of so many parsecs, to the ton: a tenth of the hull a parsec. The one sum for a jump made, planned or ruled out. */
+export const jumpFuel = (pc: number, tons = SHIP.tons): number => Math.round(0.1 * tons * pc);
 
 /**
  * The ship's fuel plan: its tanks, its burn, where it can fill up. Courses are
@@ -28,7 +31,7 @@ export interface FuelPlan {
  */
 export function fuelPlanFor(_g: GameState): FuelPlan {
   return {
-    capacity: SHIP.fuelCapacity, start: SHIP.fuelCapacity, perParsec: 0.1 * SHIP.tons,
+    capacity: SHIP.fuelCapacity, start: SHIP.fuelCapacity, burn: (pc) => jumpFuel(pc),
     // Starport fuel (none at a port short of it: ports.ts), a gas giant to skim, or water to take on in the wilds of
     // the main world (refuel.ts; allowed beside a port that sells none).
     canRefuel: (w) => { const sells = !!portFuelOf(w); return sells || (SHIP.fuelScoops && w.pbg.gasGiants > 0) || wildAtUwp(w.uwp, sells); },
@@ -91,7 +94,7 @@ export function plotFuelledCourse(u: Universe, a: World, b: World, jump: number,
     for (const s of frontier) {
       for (const n of near.get(s.w) ?? []) {
         const d = parsecs(s.w, n);
-        const left = s.f - d * fuel.perParsec;
+        const left = s.f - fuel.burn(d);
         if (left < -1e-6) continue;
         if (n === b) {
           const path = [b];
@@ -152,7 +155,7 @@ export function jumpsFrom(u: Universe, a: World, jump: number, jumps: number, fu
   for (let n = 1; n <= jumps && frontier.length; n++) {
     const next: { w: World; f: number }[] = [];
     for (const s of frontier) for (const x of near.get(s.w) ?? []) {
-      const left = fuel ? s.f - parsecs(s.w, x) * fuel.perParsec : Infinity;
+      const left = fuel ? s.f - fuel.burn(parsecs(s.w, x)) : Infinity;
       if (left < -1e-6) continue;
       if (!hops.has(x)) hops.set(x, n);
       const f = full(x, left);

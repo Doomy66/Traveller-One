@@ -8,7 +8,7 @@ import { worldSettings } from "@planethex/gen/system";
 import { uwpBreakdown } from "@planethex/gen/describe";
 import { esc } from "./html";
 import { starsLabel } from "@planethex/gen/star";
-import { jumpTargets, aimNameOf, jumpChance, jumpDMs, jumpConditions, plotTo, jumpFuel, engageJump } from "../shared/jumping";
+import { jumpTargets, aimNameOf, jumpChance, jumpDMs, jumpConditions, plotTo, engageJump } from "../shared/jumping";
 import { bodyByKey } from "../shared/bodies";
 import { portFeature } from "../shared/ports";
 import { fuelAt, portFuelOf } from "../shared/refuel";
@@ -16,7 +16,7 @@ import { SHIP } from "../shared/ship";
 import { busyText, writeGame, cancelTasks, type GameState } from "../shared/game";
 import { hereOf, shipClear, shipShadow } from "../shared/whereabouts";
 import { content, switchTo, freshShow } from "./shell";
-import { ROUTE_TARGET_KEY, plotCourse, fuelPlanFor } from "../shared/route";
+import { ROUTE_TARGET_KEY, plotCourse, fuelPlanFor, jumpFuel } from "../shared/route";
 import { hoursToStop, travelLabel } from "@planethex/gen/travel";
 import { AU_KM } from "@planethex/gen/jump";
 import { cantFly } from "../shared/course";
@@ -101,7 +101,6 @@ export function astrogation(): () => void {
   side.className = "side";
   content.append(view, side);
 
-  const fuelPerJump = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
   const g0 = S.game!;
   const isClear = shipClear(g0, u) && !g0.ship.trip, depth = isClear ? 0 : shipShadow(g0, u);
   const grounded = g0.ship.loc.mode === "docked" || g0.ship.loc.mode === "landed";
@@ -148,7 +147,7 @@ export function astrogation(): () => void {
           ?? (running?.to === next.to.at ? running.target : null)
           ?? (g0.ship.plot?.to === next.to.at ? g0.ship.plot.target : null) ?? giant?.key ?? "main";
         if (!jumpTargets(u, next.to, g0.date).some((b) => (b.main ? "main" : b.key) === aim)) aim = "main";
-        const need = fuelPerJump(next.pc);
+        const need = jumpFuel(next.pc);
         const plotted = g0.ship.plot && g0.ship.plot.to === next.to.at && g0.ship.plot.target === aim ? g0.ship.plot : null;
         const enough = S.game!.ship.fuel >= need;
         const plotting = (S.game!.ship.busy?.tasks ?? []).find((t) => t.plot);
@@ -157,7 +156,7 @@ export function astrogation(): () => void {
             <dt>Jumps</dt><dd>${legs.length}, about ${legs.length} week${legs.length > 1 ? "s" : ""}</dd></dl>`;
         // Each stop on the way, the destination last: opened, the system's details and its map; the next one open.
         stops = `<h3>Stops</h3><ol class="stops">${legs.map((l, i) => `<li><details${i === 0 ? " open" : ""}>
-            <summary><b>${esc(l.to.name)}</b>${l.to === target ? " (destination)" : ""} <span class="m">J-${l.pc} · ${fuelPerJump(l.pc)} t · refuel: ${refuel(l.to, "main")}</span></summary>
+            <summary><b>${esc(l.to.name)}</b>${l.to === target ? " (destination)" : ""} <span class="m">J-${l.pc} · ${jumpFuel(l.pc)} t · refuel: ${refuel(l.to, "main")}</span></summary>
             ${worldInfo(u, l.to)}
             <button type="button" class="small viewstop" data-at="${l.to.at}">View ${esc(l.to.name)}'s system map</button>
           </details></li>`).join("")}</ol>`;

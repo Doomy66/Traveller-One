@@ -19,7 +19,7 @@ import { SHIP } from "./ship";
 import { starportOf } from "./starport";
 import { DAYS_A_JUMP } from "./fleet";
 import { hasShipyard, LIFE_SUPPORT, repairsAt, sparesFree } from "./upkeep";
-import { fuelPlanFor } from "./route";
+import { fuelPlanFor, jumpFuel } from "./route";
 import type { Location } from "./travel";
 import { hashByChar } from "./seeded";
 
@@ -74,7 +74,7 @@ export function strandedWhy(g: GameState, here: World): string | null {
     return "The jump drive is destroyed, and no shipyard in this system can replace it";
   if (jd.length && sparesFree(g) <= 0 && repairsAt(port) !== "full")
     return "The jump drive is damaged, with no spare parts aboard and no starport in this system able to repair it";
-  if (g.ship.fuel < 0.1 * SHIP.tons && !fuelPlanFor(g).canRefuel(here)) return "Too little fuel to jump, and nowhere in this system to get more";
+  if (g.ship.fuel < jumpFuel(1) && !fuelPlanFor(g).canRefuel(here)) return "Too little fuel to jump, and nowhere in this system to get more";
   return null;
 }
 

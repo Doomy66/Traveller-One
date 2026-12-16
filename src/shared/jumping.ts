@@ -21,6 +21,7 @@ import { skipping, huntCheck } from "./mortgage";
 import { readSettings, paceMs } from "./settings";
 import { lapseOffers } from "./patrons";
 import { hereOf } from "./whereabouts";
+import { jumpFuel } from "./route";
 
 /** The bodies of a system a ship can aim a jump at: worlds, gas giants and moons. */
 export function jumpTargets(u: Universe, w: World, date: string): Body[] {
@@ -162,9 +163,6 @@ export function aimNameOf(u: Universe, w: World, key: string, date: string): str
   const b = bodyByKey(jumpTargets(u, w, date), key);
   return b ? `${b.name}${b.kind === "giant" ? " (gas giant)" : b.kind === "moon" ? " (moon)" : ""}` : "";
 }
-
-/** Fuel for a jump of so many parsecs: a tenth of the hull a parsec. */
-export const jumpFuel = (pc: number) => Math.round(0.1 * SHIP.tons * pc);
 
 /**
  * The conditions on a jump of so many tons of fuel (CRB p157): refined fuel if there's enough of it; if not, the

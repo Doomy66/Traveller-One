@@ -40,7 +40,7 @@ import { spendShares, addStakes, SHARE_CR } from "./funds";
 import { noTradeIn, type Listing, type Shipyard } from "./shipyard";
 import { FAULT_TEXT, LIFE_SUPPORT, OVERHAUL_HOURS, maintenanceOf, type Fault } from "./upkeep";
 import { livingCrew } from "./looks";
-import { plotFuelledCourse } from "./route";
+import { plotFuelledCourse, jumpFuel } from "./route";
 import { portFuelOf } from "./refuel";
 import { starportOf } from "./starport";
 import { hashByChar } from "./seeded";
@@ -337,7 +337,7 @@ export function deliveryTerms(g: GameState, u: Universe, w: World, id: string): 
   const from = u.byHex.get(p.at);
   const s = shipOf(p.design, p.name, p.military);
   // The fewest jumps her drive allows, filling up at starports that sell fuel (no skimming for a delivery crew).
-  const plan = { capacity: s.fuelCapacity, start: s.fuelCapacity, perParsec: 0.1 * s.tons, canRefuel: (x: World) => !!portFuelOf(x) };
+  const plan = { capacity: s.fuelCapacity, start: s.fuelCapacity, burn: (pc: number) => jumpFuel(pc, s.tons), canRefuel: (x: World) => !!portFuelOf(x) };
   const path = from && s.jump > 0 ? plotFuelledCourse(u, from, w, s.jump, plan) : null;
   if (!path) return { why: `No course for her from ${p.port} to here: her drive (Jump-${s.jump}) and the starports' fuel on the way don't allow one.`, ...none };
   const jumps = path.length - 1, hire = hireDays(g, p), days = hire + jumps * DAYS_A_JUMP;
