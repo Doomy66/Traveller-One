@@ -13,7 +13,7 @@
  * (21). The crew die as their own wounds take them, and stay aboard, dead, until they are replaced (crew.ts dead).
  */
 import { booked } from "./books";
-import { cr } from "./text";
+import { cr, plural } from "./text";
 import { type GameState } from "./game";
 import { parsecs, type Universe, type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
@@ -153,7 +153,7 @@ export function sendSos(g: GameState, u: Universe, here: World, d6: () => number
   const sos: Sos = { from: here.at, at: t.port.at, port: t.port.name, loc: startLoc(t.port), rescuer, tons: t.tons, jumps: t.jumps, cost: t.cost, sent: g.date, ready, alongside, due };
   const credits = g.ship.credits - t.cost;
   const lines = [
-    `SOS sent: registering with the ${t.port.name} transport company takes ${reg} days (until ${ready}). Then the ${rescuer} (${t.tons.toLocaleString()} t) comes for us${t.jumps ? ` in ${t.jumps} jump${t.jumps === 1 ? "" : "s"}` : ""}, alongside on ${alongside}, and carries us to ${t.port.name}, due ${due}. ${cr(t.cost)}${credits < 0 ? `: the account is ${cr(-credits)} in debt` : ""}.`,
+    `SOS sent: registering with the ${t.port.name} transport company takes ${reg} days (until ${ready}). Then the ${rescuer} (${t.tons.toLocaleString()} t) comes for us${t.jumps ? ` in ${plural(t.jumps, "jump")}` : ""}, alongside on ${alongside}, and carries us to ${t.port.name}, due ${due}. ${cr(t.cost)}${credits < 0 ? `: the account is ${cr(-credits)} in debt` : ""}.`,
   ];
   return { g: { ...g, ship: { ...g.ship, credits, books: booked(g.ship, "yard", -t.cost), sos, log: loggedInOrder(g, ...lines) } }, lines };
 }
@@ -198,7 +198,7 @@ export function plantHoursLeft(g: GameState): number {
 export function sosHud(g: GameState): { line: string; warn: string | null } | null {
   const s = g.ship.sos;
   if (!s) return null;
-  const today = dayOf(g.date), days = (d: string) => { const n = dayOf(d) - today; return n <= 0 ? "today" : `in ${n} day${n === 1 ? "" : "s"}`; };
+  const today = dayOf(g.date), days = (d: string) => { const n = dayOf(d) - today; return n <= 0 ? "today" : `in ${plural(n, "day")}`; };
   const line = s.aboard ? `Aboard the ${s.rescuer} · at ${s.port} on ${s.due}, ${days(s.due)}`
     : today < dayOf(s.ready) ? `SOS · registering with the ${s.port} transport company until ${s.ready}; the ${s.rescuer} alongside on ${s.alongside}, ${days(s.alongside)}`
     : `SOS · the ${s.rescuer} is on her way: alongside on ${s.alongside}, ${days(s.alongside)}`;

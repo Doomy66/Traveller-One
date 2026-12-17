@@ -1,10 +1,10 @@
 /**
  * The fight at Sensors: its screen while it lasts, what came of it, and the last one's log.
  */
-import { esc } from "../shared/text";
+import { esc, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { S } from "./session";
-import { content } from "./shell";
+import { content, written } from "./shell";
 import { confirmSink } from "./html";
 import { outcomeText, type CombatState } from "../shared/combat/engine";
 import { fightLine, mountCombat, type CombatView } from "./combatview";
@@ -46,7 +46,7 @@ function leaveFight(): void {
   if (c?.training) {
     const how: Record<string, string> = { "pirates destroyed": "was destroyed", "pirates disabled": "was disabled", "pirates fled": "broke off", yielded: "struck", escaped: "lost us", taken: "was taken" };
     fightResult = { title: `Combat training: ${c.outcome ? outcomeText(c) : "called off"}`, lines: [...(c.fallen ?? []).map((f) => `${f.ship.name} (${f.ship.type}) ${how[f.outcome] ?? "left the fight"}.`),
-      `${c.round} round${c.round === 1 ? "" : "s"}. A simulation: the ship, the crew, the money and the clock are as they were.`] };
+      `${plural(c.round, "round")}. A simulation: the ship, the crew, the money and the clock are as they were.`] };
     writeGame(after);
     return;
   }
@@ -62,7 +62,7 @@ export function showFight(fight: CombatState): void {
   combatUi ??= mountCombat(
     // Surrender asks first, as opening fire without warning does (the user's, 17 December 2026).
     // So does killing a crew that has surrendered (playtest, 17 December 2026).
-    (id) => (id !== "surrender" || confirm(`Surrender? ${combatActions(S.game!.ship.combat!).find((a) => a.id === id)?.detail ?? ""}.`)) && (id !== "scuttle" || confirmSink(S.game!.ship.combat!.ships.pirate.name)) && writeGame(id.startsWith("hush:") ? hushCrew(S.game!, id.slice(5) as "pay" | "threat", S.crew) : id === "scuttle" ? scuttleHer(S.game!) : combatAct(S.game!, id)),
+    (id) => (id !== "surrender" || confirm(`Surrender? ${combatActions(S.game!.ship.combat!).find((a) => a.id === id)?.detail ?? ""}.`)) && (id !== "scuttle" || confirmSink(S.game!.ship.combat!.ships.pirate.name)) && written(id.startsWith("hush:") ? hushCrew(S.game!, id.slice(5) as "pay" | "threat", S.crew) : id === "scuttle" ? scuttleHer(S.game!) : combatAct(S.game!, id)),
     leaveFight,
     () => bystanders(S.game!, S.crew, S.universe!),
     () => S.game!.ship.credits,

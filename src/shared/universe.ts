@@ -19,7 +19,7 @@ import type { BorderPath, ChartedMap } from "@planethex/charted-map";
 import { fetchCatalogue, fetchMetadata, fetchSectorTable, MILIEU, TRAVELLER_MAP, type CataloguedSector } from "@planethex/io/travellermap";
 import { importSector } from "@planethex/io/charted";
 import { flavourFor, worldNameFor, ZHODANI } from "@planethex/gen/settle";
-import { chooseSector } from "../ui/firstrun";
+import type { chooseSector } from "../ui/firstrun";
 import { dayOf } from "./calendar";
 import { UNIVERSE_REV_KEY, GALAXY_REV_KEY } from "./keys";
 
@@ -69,14 +69,14 @@ let loading: Promise<Universe> | null = null;
 
 /**
  * The universe, read once per page. `say` hears what is happening while it takes a while (a first run, fetching the
- * sector from travellermap.com).
+ * sector from travellermap.com). `choose`: how the player picks a sector on a first run, in the window that asks (the terminal).
  */
-export function loadUniverse(say: (text: string) => void = () => {}): Promise<Universe> {
-  loading ??= read(say).then(({ path, text }) => universeFrom(text, path));
+export function loadUniverse(say: (text: string) => void = () => {}, choose?: typeof chooseSector): Promise<Universe> {
+  loading ??= read(say, choose).then(({ path, text }) => universeFrom(text, path));
   return loading;
 }
 
-async function read(say: (text: string) => void): Promise<{ path: string; text: string }> {
+async function read(say: (text: string) => void, choose?: typeof chooseSector): Promise<{ path: string; text: string }> {
   // A file loaded on the Settings tab (or fetched on a first run) comes first.
   const stored = await storedUniverse().catch(() => null);
   if (stored) return stored;
@@ -84,7 +84,7 @@ async function read(say: (text: string) => void): Promise<{ path: string; text: 
   const local = await defaultFile().catch(() => null);
   if (local) return local;
   // A first run with neither: a sector the player picks, from travellermap.com, kept for next time.
-  return fetchDefaultSector(say);
+  return fetchDefaultSector(say, choose);
 }
 
 /** The default universe file, or null where there is none: from Electron, or the dev server in a plain browser. */
@@ -103,15 +103,15 @@ const DEFAULT_SECTOR = "Spin";
  * Mongoose Publishing's, published on travellermap.com under their Fair Use Policy, and is not ours to ship: the game
  * carries no sector, and what is fetched stays on the player's machine.
  */
-async function fetchDefaultSector(say: (text: string) => void): Promise<{ path: string; text: string }> {
+async function fetchDefaultSector(say: (text: string) => void, choose?: typeof chooseSector): Promise<{ path: string; text: string }> {
   // Chosen on the terminal only (the user's, 28 November 2026): the bridge waits, and starts again when it is kept
   // (bridge/windows.ts reloads on UNIVERSE_REV_KEY).
-  if (!/terminal\.html$/.test(location.pathname)) {
+  if (!choose) {
     say("Choose a sector on the terminal.");
     return new Promise(() => {});
   }
   try {
-    const got = await pickUniverse((t) => say(`First run: ${t}`), DEFAULT_SECTOR, false);
+    const got = await pickUniverse((t) => say(`First run: ${t}`), DEFAULT_SECTOR, choose, false);
     if (!got) throw new Error("nothing was chosen");
     await storeUniverse(got.path, got.text);
     return got;
@@ -128,7 +128,7 @@ async function fetchDefaultSector(say: (text: string) => void): Promise<{ path: 
  * file can be picked. Its text, not yet kept: the first run keeps it, and so does Settings once the ship has a place in
  * it. Null if the player thought better of it (`cancellable`: not on a first run).
  */
-export async function pickUniverse(say: (text: string) => void, start: string, cancellable = true): Promise<{ path: string; text: string } | null> {
+export async function pickUniverse(say: (text: string) => void, start: string, choose: typeof chooseSector, cancellable = true): Promise<{ path: string; text: string } | null> {
   say("Asking travellermap.com which sectors there are…");
   let sectors: CataloguedSector[] = [], offline = "";
   try {
@@ -138,7 +138,7 @@ export async function pickUniverse(say: (text: string) => void, start: string, c
   }
   say("Choose a sector.");
   const first = sectors.find((s) => s.abbreviation === start || s.name === start) ?? sectors.find((s) => s.abbreviation === DEFAULT_SECTOR) ?? sectors[0];
-  const chosen = await chooseSector(sectors, first?.abbreviation ?? "", cancellable, (text, name) => void fromText(text, name), offline);
+  const chosen = await choose(sectors, first?.abbreviation ?? "", cancellable, (text, name) => void fromText(text, name), offline);
   if (!chosen) return null;
   if (chosen.kind === "file") return { path: chosen.name, text: chosen.text };
   const sector = chosen.sector;

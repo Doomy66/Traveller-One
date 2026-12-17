@@ -42,8 +42,8 @@ export function comms(): () => void {
   // A passenger's demand for a refund, waiting on the captain (paxevents.ts).
   const pc = g.ship.paxComplaint;
   const complaintHtml = pc ? `<div class="event court"><p class="world"><b>A passenger complains</b></p>
-    <p>At ${esc(u.byHex.get(pc.at)?.name ?? pc.at)}, ${esc(pc.who)} ${esc(pc.why)}, and demands Cr${pc.refund.toLocaleString()} back.</p>
-    <p><button type="button" class="act" data-complaint="grant" ${g.ship.credits < pc.refund ? `disabled title="The account holds ${cr(g.ship.credits)}"` : ""}>Refund Cr${pc.refund.toLocaleString()}</button>
+    <p>At ${esc(u.byHex.get(pc.at)?.name ?? pc.at)}, ${esc(pc.who)} ${esc(pc.why)}, and demands ${cr(pc.refund)} back.</p>
+    <p><button type="button" class="act" data-complaint="grant" ${g.ship.credits < pc.refund ? `disabled title="The account holds ${cr(g.ship.credits)}"` : ""}>Refund ${cr(pc.refund)}</button>
       <button type="button" class="small danger" data-complaint="refuse">Refuse</button>
       <span class="m">refusing costs the ship's name with passengers; refunding wins a little of it back</span></p>
     ${complaintHolds(g) ? `<p class="m">The ship can't leave port until it's answered.</p>` : ""}</div>` : "";

@@ -16,6 +16,7 @@
  * - Alongside, we can close in. She may get nervous and hail us: then it's ours to decide, let her go or begin
  *   the encounter (Weapons).
  */
+import { diceFrom } from "./seeded";
 import type { StarSystem } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { bodyByKey, type Body } from "./bodies";
@@ -248,7 +249,7 @@ export function closeHours(fromKm: number, thrust = SHIP.thrust): number {
  * `r` gives 0-1. Her words, or null.
  */
 export function nervousHail(t: Target, dark: boolean, r: () => number): string | null {
-  const d = () => Math.floor(r() * 6) + 1, roll = d() + d();
+  const roll = diceFrom(r).roll(2);
   const law = /Police|Patrol|Defence|Corvette/.test(t.kind);
   if (law) return `"This is the ${t.name}. You are closing on a patrol vessel. Identify yourself and state your intentions."`;
   if (t.kind === "Unknown") return roll + (dark ? 2 : 0) >= 9 ? `"You there. Sheer off, or we'll take it you mean trouble."` : null;

@@ -4,7 +4,7 @@
  * in the save), or null when nothing has changed.
  */
 
-import { cr, possessive } from "./text";
+import { cr, possessive, plural } from "./text";
 import { logWith } from "./logarchive";
 import { type GameState } from "./game";
 import { rolesText, type CrewMember, payUnsalaried } from "./crew";
@@ -21,7 +21,7 @@ import { hereOf } from "./whereabouts";
 import { SHIP } from "./ship";
 import { PAX_LIFE, sendSos } from "./sos";
 import { termsDue, termPension, termsOf, AGEING_FROM, ANAGATHICS_CR, serveTerm, type TermPlan, type AnagathicsPay } from "./ageing";
-import { hashByChar, rng } from "./seeded";
+import { hashByChar, rng, diceFrom } from "./seeded";
 import { withHud, alertIf, type HudLine } from "./hudlines";
 import { now, powerOn } from "./gameclock";
 import { logged, loggedOn, logDate, loggedInOrder } from "./shiplog";
@@ -94,7 +94,7 @@ export function powerTick(g: GameState, crew: CrewMember[], u: Universe): Both |
   if (!po) {
     const low = (g.ship.passengers ?? []).filter((p) => p.passage === "low").reduce((t, p) => t + p.count, 0);
     const lines = ["The power plant's fuel is gone, and the power has failed: no heat, no air scrubbers, no medical bay. Everyone aboard takes 1D damage a day until it is back."];
-    if (low) lines.push(`The low berths went cold with it: the ${low} low passenger${low === 1 ? "" : "s"} in them died.`);
+    if (low) lines.push(`The low berths went cold with it: the ${plural(low, "low passenger")} in them died.`);
     const passengers = (g.ship.passengers ?? []).filter((p) => p.passage !== "low");
     return { crew, g: stopFastForward(withHud({ ...g, ship: { ...g.ship, passengers, powerOut: { since: live.date, day: today, pax: 0 }, log: logOf(g, lines) } }, lines)) };
   }
@@ -113,7 +113,7 @@ export function powerTick(g: GameState, crew: CrewMember[], u: Universe): Both |
     });
     if (took.length) day.unshift(`Day ${d - dayOf(po.since)} without power: ${took.join(", ")} damage.`);
     const n = passengers.reduce((t, p) => t + p.count, 0);
-    if (n) { pax += d6(); if (pax >= PAX_LIFE) { day.push(`The ${n} passenger${n === 1 ? "" : "s"} aboard died of the cold and the foul air.`); passengers = []; } }
+    if (n) { pax += d6(); if (pax >= PAX_LIFE) { day.push(`The ${plural(n, "passenger")} aboard died of the cold and the foul air.`); passengers = []; } }
     lines.push(...day.map((l) => alertIf(deaths.some((x) => deathLine(x) === l), l)));
     dated.push(...day.map((l) => `${date} ${l}`));
   }
@@ -147,7 +147,7 @@ export function backAboard(crew: CrewMember[], names: readonly string[]): CrewMe
 /** Why a stakeholder can't be let go or replaced: their shares, and what the account holds. */
 export const cantGo = (g: GameState, m: CrewMember) => {
   const n = stakeOf(g, m);
-  return `${m.name} can't be let go: their ${n} ship share${n === 1 ? "" : "s"} in the paid-off ship must be paid out as they leave, Cr${(n * SHARE_CR).toLocaleString()}, and the account holds Cr${Math.max(0, Math.round(g.ship.credits)).toLocaleString()}.`;
+  return `${m.name} can't be let go: their ${plural(n, "ship share")} in the paid-off ship must be paid out as they leave, ${cr(n * SHARE_CR)}, and the account holds ${cr(Math.max(0, Math.round(g.ship.credits)))}.`;
 };
 
 /**
@@ -166,7 +166,7 @@ function leavers(g: GameState, crew: CrewMember[], u: Universe, wanting: readonl
   if (!going.length && !staying.size) return null;
   const lines = [
     ...going.map((m) => `${m.name} (${rolesText(m)}) ${m.refusing ? `left at ${here}, the account able to pay out their ship shares at last` : `walked off at ${here}: ${why}`}.`),
-    ...[...staying.keys()].map((m) => `${m.name} (${rolesText(m)}) wants to leave (${why}), but the account can't pay out their ${stakeOf(g, m)} ship share${stakeOf(g, m) === 1 ? "" : "s"} (Cr${(stakeOf(g, m) * SHARE_CR).toLocaleString()}): they stay aboard, refusing duty, on full pay, until it can.`),
+    ...[...staying.keys()].map((m) => `${m.name} (${rolesText(m)}) wants to leave (${why}), but the account can't pay out their ${plural(stakeOf(g, m), "ship share")} (${cr(stakeOf(g, m) * SHARE_CR)}): they stay aboard, refusing duty, on full pay, until it can.`),
   ];
   // Walking off unpaid, they go without their pay (crewLeaves): their part of the arrears counted so far goes with them
   // (payroll.ts tallyPay keeps the rest at what was owed when each pay day fell due).
@@ -185,10 +185,7 @@ export function walkOff(g: GameState, crew: CrewMember[], u: Universe): Both | n
   if (!crew.length) return null;
   const months = payState(g, crew).months;
   if (months < 2) return null;
-  const roll2d = (who: CrewMember) => {
-    const r = rng(who.name, who.upp, g.date, g.at, "walkoff");
-    return Math.floor(r() * 6) + 1 + Math.floor(r() * 6) + 1;
-  };
+  const roll2d = (who: CrewMember) => diceFrom(rng(who.name, who.upp, g.date, g.at, "walkoff")).roll(2);
   const wanting = crew.filter((m) => !m.dead && crewLeaves(roll2d(m), months));
   if (!wanting.length) return null;
   return leavers(g, crew, u, wanting, `${months} months' pay owed`, true);
@@ -261,7 +258,7 @@ export async function termsServed(g0: GameState, due: { m: CrewMember; plan: Ter
 export function postsPaid(g: GameState, crew: CrewMember[]): { g: GameState; crew: CrewMember[] } | null {
   const r = payUnsalaried(crew);
   if (!r) return null;
-  const lines = r.who.map((w) => `${w.name} now draws Cr${w.salary.toLocaleString()} every four weeks as ${w.post}: the post had no salary before.`);
+  const lines = r.who.map((w) => `${w.name} now draws ${cr(w.salary)} every four weeks as ${w.post}: the post had no salary before.`);
   return { crew: r.crew, g: { ...g, ship: { ...g.ship, log: logged(g, ...lines) } } };
 }
 
@@ -276,4 +273,34 @@ export function pooledInLine(g: GameState, crew: CrewMember[]): Both {
   const paid: GameState = cashedOut.size && former ? { ...synced, ship: { ...synced.ship, formerCrew: former.map((f) => ({ ...f, m: withCash(f.m) })) } } : synced;
   // New hires' shares can cover what is left of the mortgage: settled then, the stakes recorded (mortgage.ts).
   return { g: settleIfPaid(paid) ?? paid, crew: after };
+}
+
+// ---- Let go ------------------------------------------------------------------------------
+
+type FormerCrew = NonNullable<GameState["ship"]["formerCrew"]>[number];
+
+/** How long crew let go stay at the port looking for a berth, to be hired back (house rule): four weeks. */
+const FORMER_DAYS = 28;
+
+/** Crew let go at this port in the last FORMER_DAYS, still looking for a berth here (ShipState.formerCrew). */
+export const formerHere = (g: GameState): FormerCrew[] => (g.ship.formerCrew ?? []).filter((f) => f.at === g.at && dayOf(g.date) - dayOf(f.date) <= FORMER_DAYS);
+
+/** Someone let go, or replaced: they stay at the port, and the stale entries go. */
+export function withFormer(g1: GameState, m: CrewMember): GameState {
+  const kept = (g1.ship.formerCrew ?? []).filter((f) => dayOf(g1.date) - dayOf(f.date) <= FORMER_DAYS);
+  return { ...g1, ship: { ...g1.ship, formerCrew: [...kept, { at: g1.at, date: g1.date, m }] } };
+}
+
+/** One of them hired again: off the list. */
+export const withoutFormer = (g1: GameState, f: FormerCrew): GameState =>
+  ({ ...g1, ship: { ...g1.ship, formerCrew: (g1.ship.formerCrew ?? []).filter((x) => x.m.name !== f.m.name || x.date !== f.date || x.at !== f.at) } });
+
+/** One of the crew let go at a port, to look for a berth there, or one of the dead given into its care. A string: why not. */
+export function letCrewGo(g: GameState, crew: CrewMember[], m: CrewMember, port: string): Both | string {
+  if (!m.dead && !canLeave(g, m)) return cantGo(g, m);
+  // Never an empty ship: she went on trading, flying and fighting with nobody aboard (playtest, 16 December 2026).
+  if (!m.dead && !crew.some((x) => x !== m && !x.dead)) return `${m.name} is the last of the crew: hire somebody else first.`;
+  const line = m.dead ? `${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${possessive(port)} port.` : `Let ${m.name} go at ${port}.`;
+  const next = { ...g, ship: { ...g.ship, log: logged(g, line) } };
+  return { g: m.dead ? next : withFormer(next, m), crew: crew.filter((x) => x !== m) };
 }

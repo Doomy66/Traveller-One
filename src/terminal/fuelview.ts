@@ -1,6 +1,7 @@
 /**
  * Fuel and the starport's services on the page: the buttons that take it on, what a port lacks, and its prices.
  */
+import { written } from "./shell";
 import { type GameState } from "../shared/game";
 import { type World } from "../shared/universe";
 import { periodOf, periodEnd } from "../shared/calendar";
@@ -8,7 +9,6 @@ import { portFeature, portEvent, type PortEffects } from "../shared/ports";
 import { esc } from "../shared/text";
 import { takeFuel, type FuelOption } from "../shared/refuel";
 import { S } from "./session";
-import { writeGame } from "../shared/store";
 
 /** ", 40 t of it unrefined" when there is any. */
 export function fuelSplit(g: GameState): string {
@@ -59,8 +59,7 @@ export function wireFuel(root: HTMLElement, opts: readonly FuelOption[]): void {
     btn.addEventListener("click", () => {
       const o = opts[Number(btn.dataset.fuel)];
       if (!o) return;
-      const next = takeFuel(S.game!, S.crew, o);
-      if (next) writeGame(next);
+      written(takeFuel(S.game!, S.crew, o));
     });
   }
 }

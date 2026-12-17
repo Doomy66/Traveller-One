@@ -10,7 +10,7 @@
  */
 import { hexDistance, parseSectorHex } from "@planethex/location";
 import { pirateName } from "../shipnames";
-import type { Outcome, CombatState } from "./engine";
+import { sheIsDown, type Outcome, type CombatState } from "./engine";
 import type { CombatShip } from "./ships";
 import { dayOf } from "../calendar";
 
@@ -36,7 +36,7 @@ const KEEP = 2000;
 
 /** Her fate, from how the fight ended for her. */
 export function fateOf(o: Outcome | null): Raider["fate"] {
-  return o === "pirates destroyed" ? "destroyed" : o === "pirates disabled" || o === "taken" ? "disabled" : "at large";
+  return o === "pirates destroyed" ? "destroyed" : sheIsDown(o) ? "disabled" : "at large";
 }
 
 /** Each pirate ship in a fight that has ended, with what became of her. */

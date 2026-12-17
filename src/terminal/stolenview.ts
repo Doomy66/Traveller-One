@@ -2,8 +2,8 @@
  * Stolen goods on Comms (trade/stolen.ts): their mark, and the buttons to have them cleaned or hand them in, for the
  * hold and the black market.
  */
+import { cantAfford } from "../shared/books";
 import { cr, esc } from "../shared/text";
-import { cantAfford } from "../shared/trade/market";
 import { cleanCost, cleanGoods, handIn, handInPay, type Goods } from "../shared/trade/stolen";
 import { S } from "./session";
 import { written } from "./shell";

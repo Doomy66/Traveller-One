@@ -1,14 +1,14 @@
 /**
  * Hiring: the applicants at a port, asking round for someone, and those let go here.
  */
-import { cr, signed, esc, errText, possessive } from "../shared/text";
+import { cr, signed, esc, errText, possessive, plural } from "../shared/text";
 import { peoplesAt } from "../shared/peoples";
 import type { GameState } from "../shared/game";
 import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, forPost, writePool, fromSaved, updatedFrom, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, type CrewMember, changedText } from "../shared/crew";
 import { S } from "./session";
 import { memberKey, holdingOf, worth, canLeave, rekeyMember } from "../shared/funds";
 import { hereOf } from "../shared/whereabouts";
-import { cantGo } from "../shared/crewlife";
+import { cantGo, formerHere, withFormer, withoutFormer } from "../shared/crewlife";
 import { rolesOf } from "../shared/looks";
 import { moraleDM } from "../shared/payroll";
 import { show, showMessage, written } from "./shell";
@@ -24,23 +24,8 @@ import { benefitText, fullRecord, skillsHtml, showMember } from "./crewside";
 /** Who goes asking round for someone to hire (Admin), each with the skill they ask for: empty, the crew's best. */
 const handPicked = new Map<string, string>();
 
-/** How long crew let go stay at the port looking for a berth, to be hired back (house rule): four weeks. */
-const FORMER_DAYS = 28;
-
 /** Whether the hiring screen's Ask round block is open: folded to start with (the user's, 11 December 2026). */
 let askRoundOpen = false;
-
-/** Crew let go at this port in the last FORMER_DAYS, still looking for a berth here (ShipState.formerCrew). */
-const formerHere = () => (S.game!.ship.formerCrew ?? []).filter((f) => f.at === S.game!.at && dayOf(S.game!.date) - dayOf(f.date) <= FORMER_DAYS);
-
-/** Someone let go, or replaced: they stay at the port, and the stale entries go. */
-export function withFormer(g1: GameState, m: CrewMember): GameState {
-  const kept = (g1.ship.formerCrew ?? []).filter((f) => dayOf(g1.date) - dayOf(f.date) <= FORMER_DAYS);
-  return { ...g1, ship: { ...g1.ship, formerCrew: [...kept, { at: g1.at, date: g1.date, m }] } };
-}
-
-const withoutFormer = (g1: GameState, f: NonNullable<GameState["ship"]["formerCrew"]>[number]): GameState =>
-  ({ ...g1, ship: { ...g1.ship, formerCrew: (g1.ship.formerCrew ?? []).filter((x) => x.m.name !== f.m.name || x.date !== f.date || x.at !== f.at) } });
 
 /** This week's applicants at this port for a post: as rolled (seeded by port, week and post), or as hiring has left them. */
 async function applicantsFor(g: GameState, post: string) {
@@ -76,18 +61,18 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
   const card = (c: CrewMember, attr: string, k: number) => `<div class="applicant">
       <div class="applicant-head"><p class="world"><b>${esc(c.name)}</b> <span class="uwp">${c.upp}</span></p>
         <button type="button" class="act" data-${attr}="${k}">Hire ${esc(c.name)}</button></div>
-      <p class="where">${esc(c.species)} · ${esc(c.gender)} · age ${c.age} · post skill ${c.level}${postStat(c, c.post) ? `, ${postStat(c, c.post)}` : ""} · Cr${c.salary.toLocaleString()} every four weeks</p>
+      <p class="where">${esc(c.species)} · ${esc(c.gender)} · age ${c.age} · post skill ${c.level}${postStat(c, c.post) ? `, ${postStat(c, c.post)}` : ""} · ${cr(c.salary)} every four weeks</p>
       ${skillsHtml(c, post)}
       <p class="m">${esc(c.careers)}</p>
       <p class="m">Benefits: ${esc(benefitText(c))}</p>
       ${fullRecord(c)}</div>`;
-  const former = formerHere();
+  const former = formerHere(S.game!);
   // Letting them go cashes in what they pooled, at what it is worth now.
   const h = m ? holdingOf(g, m) : undefined;
-  const outText = h ? [h.units ? `Cr${worth(g, h).toLocaleString()} (they paid in Cr${h.paidIn.toLocaleString()})` : "", h.shares ? `${h.shares} ship share${h.shares === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ") : "";
+  const outText = h ? [h.units ? `${cr(worth(g, h))} (they paid in ${cr(h.paidIn)})` : "", h.shares ? `${plural(h.shares, "ship share")}` : ""].filter(Boolean).join(" and ") : "";
   side.innerHTML = `<h2>Admin</h2>
     ${m ? `<p class="world"><b>Replace ${esc(m.name)}</b></p>
-    <p class="where">${esc(postName)} · now Cr${m.salary.toLocaleString()} every four weeks · skill ${Math.max(0, levelFor(m, post))}${postStat(m, post) ? `, ${postStat(m, post)}` : ""}${rolesOf(m).length > 1 ? ` · keeps ${esc(rolesText(takeRole(m, post)))}` : ""}</p>` : `<p class="world"><b>Hire ${/^[aeiou]/i.test(postName) ? "an" : "a"} ${esc(postName.toLowerCase())}</b></p><p class="where">The role is vacant.</p>`}
+    <p class="where">${esc(postName)} · now ${cr(m.salary)} every four weeks · skill ${Math.max(0, levelFor(m, post))}${postStat(m, post) ? `, ${postStat(m, post)}` : ""}${rolesOf(m).length > 1 ? ` · keeps ${esc(rolesText(takeRole(m, post)))}` : ""}</p>` : `<p class="world"><b>Hire ${/^[aeiou]/i.test(postName) ? "an" : "a"} ${esc(postName.toLowerCase())}</b></p><p class="where">The role is vacant.</p>`}
     ${outText ? `<p class="m">Leaving, they take their part of the pot: ${outText}.</p>` : ""}
     <h3>Applicants at ${esc(hereOf(S.universe!, g).name)}</h3>
     ${list.length ? "" : `<p class="note">Nobody is looking for a berth.</p>`}
@@ -96,7 +81,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     ${former.length ? `<h3>Recently let go here</h3>${former.map((f, k) => `<div class="applicant">
       <div class="applicant-head"><p class="world"><b>${esc(f.m.name)}</b> <span class="uwp">${f.m.upp}</span></p>
         <button type="button" class="act" data-rehire="${k}">Take ${esc(f.m.name)} back</button></div>
-      <p class="where">was ${esc(f.m.postName || "crew")} · left ${f.date} · ${esc(postName.toLowerCase())} skill ${Math.max(0, levelFor(f.m, post))} · Cr${f.m.salary.toLocaleString()} every four weeks</p>
+      <p class="where">was ${esc(f.m.postName || "crew")} · left ${f.date} · ${esc(postName.toLowerCase())} skill ${Math.max(0, levelFor(f.m, post))} · ${cr(f.m.salary)} every four weeks</p>
       ${skillsHtml(f.m, post)}</div>`).join("")}` : ""}
     <details class="ask-fold" id="askfold"${askRoundOpen ? " open" : ""}><summary><h3>Ask round for someone${askingRound(g) ? ` <span class="m">· asking now</span>` : ""}</h3></summary>
     ${askingRound(g) ? `<p class="note">Asking round ${esc(here.name)}: ${esc((g.ship.handsAsking?.party ?? []).map((p) => `${p.who} for someone with ${p.skill}`).join("; ") || `the crew, for someone with ${g.ship.handsFound?.find((f) => !f.batch)?.skill ?? "a skill"}`)}. Anyone found earlier is still listed below.</p>`

@@ -15,14 +15,11 @@
  * to be strapped in for a landing; a stuck ship takes 2D days' digging and shoring before she can lift off; lifting
  * off a tilted ship is a Routine (6+) Pilot check with the table's DM, a failure costing an hour and a hull point.
  */
+import { atSensors } from "./scan";
 import { ICO_FACES, ICO_VERTICES } from "@planethex/grid/icosahedron";
 import { type GameState } from "./game";
 import { spanD, hoursText, check, d6, describeCheck } from "./rules";
 import type { CrewMember } from "./crew";
-import { sensorOperator } from "./traffic";
-import { handOf, nobody, handDMs } from "./skills";
-import { SHIP } from "./ship";
-import { moraleDM } from "./payroll";
 import type { Body } from "./bodies";
 import { addTask } from "./tasks";
 import { logDate } from "./shiplog";
@@ -158,12 +155,8 @@ export function digFree(g: GameState): GameState {
  * minutes, DM-2 a try after the first; its Effect on the Starship Landing table, by the world's Size.
  */
 export function searchSite(g: GameState, crew: readonly CrewMember[], b: Body, mk: LandingMark): GameState {
-  const op2 = sensorOperator(crew), hand = op2 ? handOf(op2, { skill: "Electronics", spec: "sensors", stats: ["INT"] }) : nobody("Electronics");
-  const c = check(`Searching for a landing site (${hand.name})`, SITE_SEARCH, [
-    ...handDMs(hand),
-    { label: "sensors", dm: SHIP.sensorDM },
-    { label: "damaged sensors", dm: (g.ship.quirks ?? []).includes("sensors") ? -1 : 0 },
-    { label: "crew unpaid", dm: moraleDM(g) },
+  const { who, dms } = atSensors(g, crew, ["INT"]);
+  const c = check(`Searching for a landing site (${who})`, SITE_SEARCH, [...dms,
     { label: "searched before", dm: -2 * (mk.searches ?? 0) },
   ]);
   const r = siteFound(d6() + d6() + c.effect, Math.round(b.diameterKm / 1600), d6);

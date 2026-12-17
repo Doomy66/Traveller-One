@@ -18,7 +18,7 @@ import { type Trip, progress, fastForwardTrip } from "./travel";
 import { readSettings } from "./settings";
 import { gameNow } from "./clock";
 import { spanD } from "./rules";
-import { shuffled } from "./seeded";
+import { shuffled, diceFrom } from "./seeded";
 import type { LandingMark } from "./landing";
 import { writeGame } from "./store";
 import { baseSearched } from "./scan";
@@ -333,7 +333,7 @@ export function withArrivalLaw(g: GameState, law: NonNullable<Trip["law"]>): Gam
 
 /** A dangerous cargo in jump (patrons.ts): 1D hull points on 2D of 2, else 0; seeded by the jump's own seed. */
 function jumpHazard(seed: number): number {
-  const r = seededUnit(seed), d6 = () => 1 + Math.floor(r() * 6);
+  const { d6 } = diceFrom(seededUnit(seed));
   return d6() + d6() === 2 ? d6() : 0;
 }
 
@@ -367,12 +367,14 @@ function paidFor(ship: ShipState, done: readonly Task[], when: string): Partial<
 function missionAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState> {
   const sweeps = done.filter((k) => k.sweep), fixes = done.filter((k) => k.herFix);
   if (!sweeps.length && !fixes.length) return {};
+  // What a crew goal says once her crew are found dead.
+  const NONE_LEFT = ": none is left alive";
   const patrons = (ship.patrons ?? []).map((p) => {
     let q = p;
     for (const k of sweeps) if (k.sweep!.job === p.id) {
       const r = k.sweep!.rescue, dead = r.find === "wreck" || (r.stripped && r.rival?.kind === "pirate");
       // Her crew found dead: the goal says so, rather than asking for them still (the corners run).
-      const goals = dead ? q.mission.goals?.map((x) => (x.id === "crew" && !x.done && !x.text.includes("none is left") ? { ...x, text: `${x.text}: none is left alive` } : x)) : q.mission.goals;
+      const goals = dead ? q.mission.goals?.map((x) => (x.id === "crew" && !x.done && !x.text.endsWith(NONE_LEFT) ? { ...x, text: `${x.text}${NONE_LEFT}` } : x)) : q.mission.goals;
       q = { ...q, mission: { ...q.mission, ...(goals ? { goals } : {}), rescue: r } };
     }
     for (const k of fixes) if (k.herFix!.job === p.id) q = withoutFault(q, k.herFix!.fault);

@@ -1,6 +1,7 @@
 /**
  * Sensors' Local and Traffic tabs: the ships about, what the sensors make of one, our weapons, and lying in wait.
  */
+import { missionShipOf } from "../shared/contactid";
 import { ourShip } from "../shared/combat/ourship";
 import { inCompany } from "../shared/escort";
 import { signed, esc } from "../shared/text";
@@ -17,12 +18,11 @@ import { jobOfContact, type WarnHow } from "../shared/missionplay";
 import { wireMissionShip, wireDerelict, wireChase, hailContact, scanContact, warnRival, attackContact, byRange, contactName } from "./contacts";
 import { shipActsHtml, shipNotesHtml } from "./shipacts";
 import { sensorOperator, trafficOf } from "../shared/traffic";
-import { classOf, pictureOf } from "../shared/sensing";
+import { classOf, pictureOf, switchTransponder } from "../shared/sensing";
 import { skillOf } from "../shared/skills";
 import { atStation } from "./atstation";
 import { coverText, coverOf } from "../shared/marque";
 import { busyText, doing } from "../shared/tasks";
-import { logged } from "../shared/shiplog";
 import { writeGame } from "../shared/store";
 import { writeLive } from "./html";
 import type { Sighting, Desk } from "./desk";
@@ -148,9 +148,7 @@ function contactHtml(d: Desk, pick: Sighting): string {
       ${(() => {
         // A mission's own contact (missionplay.ts): which mission she is part of.
         const j = c.job ? jobOfContact(S.game!, c.id) : undefined;
-        // Her part in it, by her id's last part (traffic.ts missionShips): the target, the lost ship, a rival, a pirate.
-        const part = j ? c.id.slice(`m|${j.id}|`.length).split("|")[0] : "";
-        const role = part === "w" ? "The lost ship" : part === "r" ? `A rival, after the ${j?.mission.rescue?.ship.name ?? "lost ship"} too` : part?.startsWith("p") ? "One of the pirates" : "Mission target";
+        const role = { lost: "The lost ship", rival: `A rival, after the ${j?.mission.rescue?.ship.name ?? "lost ship"} too`, pirate: "One of the pirates", target: "Mission target" }[missionShipOf(c.id)?.part ?? "target"];
         return j ? `<dt>Mission</dt><dd class="mission-note">${esc(role)}</dd>` : "";
       })()}
       ${(() => {
@@ -209,8 +207,7 @@ export function showLocal(d: Desk, id: string | null, lowerOnly: boolean): void 
   side.querySelector<HTMLButtonElement>("#lurk-stop")?.addEventListener("click", () => { writeGame(stopLurking(S.game!)); d.showSide(); });
   side.querySelector<HTMLButtonElement>("#fight-ok")?.addEventListener("click", () => { dropResult(); d.showSide(); });
   side.querySelector<HTMLButtonElement>("#transponder")?.addEventListener("click", () => {
-    const g = S.game!, dark = !g.ship.dark;
-    writeGame({ ...g, ship: { ...g.ship, dark, log: logged(g, `${dark ? "Transponder off: running dark." : "Transponder back on."}`) } });
+    writeGame(switchTransponder(S.game!));
     d.showSide();
   });
   for (const li of side.querySelectorAll<HTMLElement>("li[data-contact]")) li.addEventListener("click", () => { d.pick(li.dataset.contact!); });

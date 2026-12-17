@@ -52,7 +52,8 @@
  *   life or death end the game. The lenient setting caps sentences at a fine
  *   or exile.
  */
-import { andList, possessive, signed } from "../text";
+import { tonsOf } from "./cargo";
+import { andList, possessive, signed, cr, plural } from "../text";
 import { readCrew } from "../crewstore";
 import { type Dice, dice } from "../seeded";
 import { moraleDM } from "../payroll";
@@ -61,7 +62,7 @@ import { parsecs, type Universe, type World } from "../universe";
 import { dayOf, addDays, periodOf } from "../calendar";
 import { atBaseStation, atStarport, baseInspectionDM, hasNavalBase, portSecurityOf } from "../bases";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
-import { dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect, cantAfford } from "./market";
+import { dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, shutAway, stolenBlock, type Dealer, type Offer, type Prospect } from "./market";
 import { SHIP } from "../ship";
 import { reachOf } from "../route";
 import { spanD, hoursText } from "../rules";
@@ -72,12 +73,12 @@ import { stored as storedLaw, attacksOf, chargeAt, type Charge, crimeScene, isOf
 import { atCorsairBase } from "../corsair";
 import type { Prize } from "../marque";
 import { safeConductAt } from "../missions";
-import { letDown } from "../patrons";
+import { letDown, patronOf } from "../patrons";
 import { portEffects, portFeature, type Lacks } from "../ports";
 import type { Lot } from "./cargo";
-import { doing, addTask, fastForwardTo, inspectionBlock } from "../tasks";
+import { doing, addTask, inspectionBlock, fastForwardTask } from "../tasks";
 import { logDate, logged, loggedOn } from "../shiplog";
-import { booked } from "../books";
+import { booked, cantAfford } from "../books";
 import { withArrivalLaw } from "../arrive";
 export { violenceOf } from "../law";
 
@@ -340,7 +341,7 @@ export function buyBlack(g: GameState, w: World, crew: readonly CrewMember[], d6
   market[key] = (market[key] ?? 0) + tons;
   const lot: Lot = { kind: "goods", d66, name: offer.good.name, tons, paid: Math.round(cost / tons), from: w.at, bought: g.date, ...(port !== w.at ? { port } : {}) };
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "purchases", -cost, offer.good.name), market, hold: [...g.ship.hold, lot],
-    log: logged(g, `Bought ${tons} t of ${offer.good.name} on the black market at ${w.name} for Cr${cost.toLocaleString()}.`) } },
+    log: logged(g, `Bought ${tons} t of ${offer.good.name} on the black market at ${w.name} for ${cr(cost)}.`) } },
     { kind: "buy", label: `Buying ${offer.good.name}`, hours: spanD(1) });
 }
 
@@ -357,7 +358,7 @@ export function sellBlack(g: GameState, w: World, crew: readonly CrewMember[], i
   const v = blackSaleValue(g, w, crew, lot, port);
   const gain = v.total - lot.paid * lot.tons;
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits + v.total, books: booked(g.ship, "sales", v.total, lot.name), hold: g.ship.hold.filter((_, i) => i !== index),
-    log: logged(g, `Sold ${lot.tons} t of ${lot.name} on the black market at ${w.name} for Cr${v.total.toLocaleString()} (${gain >= 0 ? "profit" : "loss"} Cr${Math.abs(gain).toLocaleString()}).`) } },
+    log: logged(g, `Sold ${lot.tons} t of ${lot.name} on the black market at ${w.name} for ${cr(v.total)} (${gain >= 0 ? "profit" : "loss"} ${cr(Math.abs(gain))}).`) } },
     { kind: "sell", label: `Selling ${lot.name}`, hours: spanD(1) });
 }
 
@@ -441,7 +442,7 @@ function advocateIn(crew: readonly CrewMember[], d: Dice): { effect: number; tex
 function courtCase(g: GameState, w: World, how: string, d: Dice, found?: readonly Extract<Lot, { kind: "goods" }>[]): { court: Court; seize: string[] } {
   const lots = found?.length ? [...found] : contrabandAboard(g, w);
   const law = w.profile.law;
-  const tons = lots.reduce((s, l) => s + l.tons, 0);
+  const tons = tonsOf(lots);
   const banDM = Math.max(...lots.map((l) => law - (banOf(goodOf(l.d66), law) ?? 0)));
   const crew = readCrew(g.ship.crewSeed) ?? [];
   const adv = advocateIn(crew, d), effect = adv.effect;
@@ -699,10 +700,10 @@ export function policeBoard(g: GameState, w: World, d: Dice, date: string): Game
 export function sentenceText(s: Sentence, where: string): string {
   switch (s.k) {
     case "dismissed": return "Case dismissed";
-    case "fine": return `A fine of Cr${s.cr.toLocaleString()}`;
+    case "fine": return `A fine of ${cr(s.cr)}`;
     case "exile": return `Exile from ${where}, never to return`;
-    case "prison": return `${s.months} month${s.months === 1 ? "" : "s"} in prison, the ship impounded`;
-    case "years": return `${s.years} year${s.years === 1 ? "" : "s"} in prison: the end of the ship's story`;
+    case "prison": return `${plural(s.months, "month")} in prison, the ship impounded`;
+    case "years": return `${plural(s.years, "year")} in prison: the end of the ship's story`;
     case "life": return "Life imprisonment: the end of the ship's story";
     case "death": return "Death: the end of the ship's story";
   }
@@ -739,14 +740,14 @@ function reclaim(g: GameState, c: Court, u?: Universe): { g: GameState; text: st
   const auth = c.auth;
   if (!auth) return { g, text: "" };
   // Hijacked for a patron, unless for this power's own official.
-  const jobOf = (p: Prize) => (p.mission ? (g.ship.patrons ?? []).find((x) => x.id === p.mission) : undefined);
+  const jobOf = (p: Prize) => (p.mission ? patronOf(g, p.mission) : undefined);
   const hijacked = (p: Prize) => !!p.mission && jobOf(p)?.mission.official !== auth;
   const authAt = (hex: string) => { const w = u?.byHex.get(hex); return w ? authorityOf(w, u).id : undefined; };
   const theirs = (id: string | undefined) => id !== undefined && (id === auth || id === authAt(g.at));
   const prizes = (g.ship.prizes ?? []).filter((p) => !p.salvage && (theirs(p.enemy) || hijacked(p)));
   const goods = g.ship.hold.filter((l) => l.kind === "goods" && l.stolen && theirs(authAt(l.from)));
   if (!prizes.length && !goods.length) return { g, text: "" };
-  const tons = goods.reduce((t, l) => t + l.tons, 0);
+  const tons = tonsOf(goods);
   const what = [...prizes.map((p) => `the ${p.type} ${p.name} (her prize crew back aboard${jobOf(p) ? `; ${jobOf(p)!.who} won't get her now` : ""})`), ...(tons ? [`${tons} t of goods stolen in its power's space${theirs(auth) && authAt(g.at) !== auth ? " and where we are held" : ""}`] : [])];
   const list = andList(what);
   // A job she was hijacked for is over with her gone.
@@ -775,7 +776,7 @@ export function serve(g: GameState, choice: number, u?: Universe): GameState {
       // A piracy case seizes nothing (piracyCourt), so only a smuggling case has anything to keep.
       return { ...base, ship: { ...ship, log: line(`${possessive(c.where)} court dismissed the case against us.${piracy ? "" : " What was seized stays seized."}`) } };
     case "fine":
-      return { ...base, ship: { ...ship, credits: ship.credits - s.cr, books: booked(ship, "law", -s.cr), log: line(`${possessive(c.where)} court fined us Cr${s.cr.toLocaleString()} for ${crime}.`) } };
+      return { ...base, ship: { ...ship, credits: ship.credits - s.cr, books: booked(ship, "law", -s.cr), log: line(`${possessive(c.where)} court fined us ${cr(s.cr)} for ${crime}.`) } };
     case "exile": {
       const here = g.at === c.at && (g.ship.loc.mode === "docked" || (g.ship.loc.mode === "landed" && !g.ship.loc.site)) && !g.ship.trip;
       return { ...base, ship: { ...ship, exiled: [...new Set([...(ship.exiled ?? []), c.at])], ...(here ? { loc: { mode: "orbit", body: "main" } } : {}),
@@ -784,10 +785,10 @@ export function serve(g: GameState, choice: number, u?: Universe): GameState {
     case "prison": {
       // Held where we were arrested, whoever's court it was.
       const days = s.months * 30, held = u?.byHex.get(g.at)?.name ?? c.where;
-      const jailed = addTask({ ...base, ship: { ...ship, log: line(`${possessive(c.where)} court sentenced the crew to ${s.months} month${s.months === 1 ? "" : "s"} in prison for ${crime}; the ship is impounded.`) } },
+      const jailed = addTask({ ...base, ship: { ...ship, log: line(`${possessive(c.where)} court sentenced the crew to ${plural(s.months, "month")} in prison for ${crime}; the ship is impounded.`) } },
         { kind: "prison", label: `In prison at ${held}`, hours: days * 24, log: `${addDays(g.date, days)} Released from prison at ${held}, the ship with us.` });
       const t = jailed.ship.busy!.tasks.at(-1)!;
-      return fastForwardTo(jailed, t.startH + t.hours);
+      return fastForwardTask(jailed, t);
     }
     default:
       return { ...base, ship: { ...ship, ended: { by: "court", date: g.date, court: c.where, why: sentenceText(s, c.where).replace(/: the end.*$/, "") },
@@ -871,11 +872,11 @@ export function doctorLists(g: GameState, w: World, crew: readonly CrewMember[],
     const left = (had ?? []).filter((o) => (what === "warning") !== !!o.named);
     const kept = left.length ? { ...bare, offences: left } : bare;
     next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost, books: booked(g.ship, "law", -entry.cost) } }, auth, kept);
-    line = `${end} For Cr${entry.cost.toLocaleString()}, an official at ${w.name} saw to it that ${entry.label} went missing from ${possessive(auth.name)} watch lists (${possessive(b.name)} ${b.skill}, ${total}).`;
+    line = `${end} For ${cr(entry.cost)}, an official at ${w.name} saw to it that ${entry.label} went missing from ${possessive(auth.name)} watch lists (${possessive(b.name)} ${b.skill}, ${total}).`;
   } else if (effect <= -6) {
     const months = d.roll(1);
     next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - entry.cost, books: booked(g.ship, "law", -entry.cost) } }, w, months);
-    line = `${end} The official at ${w.name} took Cr${entry.cost.toLocaleString()} and reported us: a ship of our description is on ${possessive(auth.name)} watch lists for trying to bribe an officer (${possessive(b.name)} ${b.skill}, ${total}).`;
+    line = `${end} The official at ${w.name} took ${cr(entry.cost)} and reported us: a ship of our description is on ${possessive(auth.name)} watch lists for trying to bribe an officer (${possessive(b.name)} ${b.skill}, ${total}).`;
   } else {
     next = g;
     line = `${end} The official at ${w.name} wouldn't touch the watch lists, and kept clear of us (${possessive(b.name)} ${b.skill}, ${total}, needed 8).`;
@@ -915,7 +916,7 @@ export function doctorAtBase(g: GameState, w: World): GameState | string {
   void _w; void _a; void _x; void _h; void _o;
   const next = withLaw({ ...g, ship: { ...g.ship, credits: g.ship.credits - d.cost, books: booked(g.ship, "law", -d.cost) } }, d.auth, kept);
   const list = andList(d.clears);
-  const line = `${end} For Cr${d.cost.toLocaleString()}, the corsair base's forger saw to it that ${list} went missing from ${possessive(d.auth.name)} records.`;
+  const line = `${end} For ${cr(d.cost)}, the corsair base's forger saw to it that ${list} went missing from ${possessive(d.auth.name)} records.`;
   return addTask(next, { kind: "doctor", label: DOCTORING, hours: days * 24, log: line });
 }
 
@@ -945,10 +946,10 @@ export function arrangePolice(g: GameState, w: World, crew: readonly CrewMember[
   if (effect >= 0) {
     const until = addDays(g.date, ARRANGED_DAYS);
     next = { ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost), arranged: { ...(g.ship.arranged ?? {}), [w.at]: until } } };
-    line = `${logDate(g)} For Cr${cost.toLocaleString()}, ${possessive(w.name)} port police will wave us through until ${until}: no checks, no searches, whatever the lists say (${possessive(b.name)} ${b.skill}, ${total}).`;
+    line = `${logDate(g)} For ${cr(cost)}, ${possessive(w.name)} port police will wave us through until ${until}: no checks, no searches, whatever the lists say (${possessive(b.name)} ${b.skill}, ${total}).`;
   } else if (effect <= -6) {
     next = reported({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost) } }, w, d.roll(1));
-    line = `${logDate(g)} The police officer at ${w.name} took Cr${cost.toLocaleString()} and reported us: a ship of our description is on ${possessive(auth.name)} watch lists for trying to bribe the police (${possessive(b.name)} ${b.skill}, ${total}).`;
+    line = `${logDate(g)} The police officer at ${w.name} took ${cr(cost)} and reported us: a ship of our description is on ${possessive(auth.name)} watch lists for trying to bribe the police (${possessive(b.name)} ${b.skill}, ${total}).`;
   } else {
     next = g;
     line = `${logDate(g)} ${possessive(w.name)} port police wouldn't be bought (${possessive(b.name)} ${b.skill}, ${total}, needed 8).`;

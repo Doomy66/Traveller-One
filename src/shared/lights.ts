@@ -1,6 +1,8 @@
 /**
  * The light over each bridge console: what its station is doing, or that it needs somebody.
  */
+import { tonsOf } from "./trade/cargo";
+import { cr, plural } from "./text";
 import { type StationId } from "./stations";
 import { STATIONS_OF } from "./tasks";
 import type { GameState } from "./game";
@@ -33,14 +35,14 @@ function combatIndicator(station: string, g: GameState): Indicator | null {
     }
     case "engineering": {
       const worst = crits.reduce((t, [, v]) => t + v, 0);
-      return { value: 1 - worst / 8, text: crits.length ? `${crits.length} critical hit${crits.length === 1 ? "" : "s"}, Severity ${worst} in all` : "No critical hits" };
+      return { value: 1 - worst / 8, text: crits.length ? `${plural(crits.length, "critical hit")}, Severity ${worst} in all` : "No critical hits" };
     }
     case "astrogation": {
       const left = g.ship.fuel * (1 - me.fuelLost);
       return { value: left / SHIP.fuelCapacity, text: `Fuel ${Math.round(left)} of ${SHIP.fuelCapacity} t${me.fuelLost > 0 ? `, ${Math.round(me.fuelLost * 100)}% lost` : ""}` };
     }
     case "comms": {
-      const tons = (g.ship.hold.reduce((t, l) => t + l.tons, 0) + g.ship.spares) * (1 - me.cargoLost);
+      const tons = (tonsOf(g.ship.hold) + g.ship.spares) * (1 - me.cargoLost);
       return { value: tons / SHIP.cargoCapacity, text: `Cargo ${Math.round(tons)} of ${SHIP.cargoCapacity} t${me.cargoLost > 0 ? `, ${Math.round(me.cargoLost * 100)}% lost` : ""}` };
     }
     default:
@@ -78,14 +80,14 @@ export function indicatorFor(station: string, g: GameState): Indicator {
     }
     case "comms":
     {
-      const tons = s.hold.reduce((t, l) => t + l.tons, 0) + s.spares;
+      const tons = tonsOf(s.hold) + s.spares;
       return { value: tons / SHIP.cargoCapacity, text: `Cargo ${tons} of ${SHIP.cargoCapacity} t` };
     }
     case "engineering": {
       // Maintenance: full when paid up and nothing broken; down a quarter for each period skipped or fault.
       const skipped = periodsDue(s.maintDue, g.date);
       const faults = s.faults?.length ?? 0;
-      return { value: 1 - 0.25 * (skipped + faults), text: faults ? `${faults} fault${faults === 1 ? "" : "s"}` : skipped ? `Maintenance ${skipped} period${skipped === 1 ? "" : "s"} skipped` : "Maintenance up to date" };
+      return { value: 1 - 0.25 * (skipped + faults), text: faults ? `${plural(faults, "fault")}` : skipped ? `Maintenance ${plural(skipped, "period")} skipped` : "Maintenance up to date" };
     }
     case "piloting":
       return { value: s.condition, text: `Hull ${Math.round(s.condition * 100)}%` };
@@ -95,7 +97,7 @@ export function indicatorFor(station: string, g: GameState): Indicator {
         : { value: 0, text: "No weapons" };
     case "admin":
       // Funds: a full bar at Cr200,000 or more in the account.
-      return { value: s.credits / 200_000, text: `Credits Cr${s.credits.toLocaleString()}` };
+      return { value: s.credits / 200_000, text: `Credits ${cr(s.credits)}` };
     default:
       return { value: 0, text: "" };
   }

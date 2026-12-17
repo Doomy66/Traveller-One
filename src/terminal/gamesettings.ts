@@ -1,6 +1,7 @@
 /**
  * The game itself on Settings: the ship, the date, the place and the funds changed, saves, and another universe.
  */
+import { chooseSector } from "../ui/firstrun";
 import { freshShip } from "../shared/fleet";
 import { logWith } from "../shared/logarchive";
 import { systemOfWorld, subsectorChoices, subsectorKey, galaxyHome, rehomeGalaxy, refreshFetchedSectors, replaceableSectors, ownSectors, sourceSectorOf, replaceSector, forgetFetchedSectors, fromText, storeUniverse, pickUniverse, universeFrom, parsecs, type Universe, type World } from "../shared/universe";
@@ -12,7 +13,7 @@ import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
 import { readShipChoice, DESIGNS, SHIP, writeShipChoice, shipOf } from "../shared/ship";
 import { downloadText, moneyInput } from "./html";
-import { esc, errText, possessive } from "../shared/text";
+import { esc, errText, possessive, cr } from "../shared/text";
 import { QUIRKS, stepComputer, type QuirkId } from "../shared/shipyard";
 import { mortgageState, freshMortgage } from "../shared/mortgage";
 import { crewPooledShares } from "../shared/funds";
@@ -135,7 +136,7 @@ export function gameSettings(): string {
     <fieldset><legend>Funds</legend>
       <label class="row">Credits <input type="text" inputmode="numeric" class="money" id="g-credits" value="${Math.round(g.ship.credits).toLocaleString()}"></label>
       <label class="row">Mortgage repaid <input type="text" inputmode="numeric" class="money" id="g-repaid" value="${Math.round(g.ship.mortgageRepaid ?? 0).toLocaleString()}"></label>
-      <p class="m">Of ${`Cr${mortgageState(g).total.toLocaleString()}`} owed in all on the ${esc(SHIP.type)} (its price, less the ship shares aboard, twice over). Set it to what the ship has already paid off.</p>
+      <p class="m">Of ${`${cr(mortgageState(g).total)}`} owed in all on the ${esc(SHIP.type)} (its price, less the ship shares aboard, twice over). Set it to what the ship has already paid off.</p>
       <label class="row">Additional shares <input type="text" inputmode="numeric" class="money" id="g-extrashares" value="${Math.round(g.ship.extraShares ?? 0).toLocaleString()}"></label>
       <p class="m">Ship shares this ship counts besides the crew's (${crewPooledShares(g).toLocaleString()} pooled now): MCr1 each off the mortgage, and counted wherever ship shares are. Only ever changed here; paying the ship off leaves them as they are. They belong to this ship: changing to another, bought at a yard or picked above, clears them.</p>
     </fieldset>
@@ -369,7 +370,7 @@ OK starts the new game now. This cannot be undone.`)) return;
     const btn = e.currentTarget as HTMLButtonElement;
     btn.disabled = true;
     try {
-      const got = await pickUniverse((t) => showMessage(t, false), u.name);
+      const got = await pickUniverse((t) => showMessage(t, false), u.name, chooseSector);
       if (!got) return;
       const move = moveInto(await universeFrom(got.text, got.path));
       await storeUniverse(got.path, got.text);

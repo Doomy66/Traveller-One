@@ -3,7 +3,7 @@
  * the last action, with its buttons.
  */
 import { crewNow } from "../shared/crewstore";
-import { esc, possessive } from "../shared/text";
+import { esc, possessive, cr, plural } from "../shared/text";
 import { routeStopsOf } from "../shared/route";
 import { escortHeld, escortJob } from "../shared/escort";
 import { ROUTE_TARGET_KEY } from "../shared/keys";
@@ -29,10 +29,11 @@ import { plainRolls } from "../shared/plainroll";
 import { where } from "./page";
 import { openStation } from "./windows";
 import { loanParked } from "../shared/laidup";
-import { withHud, HULL_LOSS } from "../shared/hudlines";
+import { withHud, kindOfLine, HULL_LOSS } from "../shared/hudlines";
 import { tasksLeft, fastForwardTo, doing } from "../shared/tasks";
 import { refiningHours, setPaused, whenOf, later, now, jumpProgress } from "../shared/gameclock";
-import { backgroundLeft, ffReaches, waitForBackground, endTaskNow, fastForwarding, stopFastForward, fastForwardNext, fastForwardRefining } from "../shared/fastforward";
+import { stopLurking } from "../shared/lurk";
+import { backgroundLeft, ffReaches, waitForBackground, fastForwarding, stopFastForward, fastForwardNext, fastForwardRefining } from "../shared/fastforward";
 import { writeGame } from "../shared/store";
 import { openWaitPicker } from "../ui/waitpicker";
 
@@ -163,7 +164,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     const ward = escortJob(g)?.mission;
     if (ward) body += `<div class="trip">&#x26F5; In our charge · ${ward.escort.name} (${ward.escort.kind}), for ${ward.toName}${escortHeld(g, true) ? " · can't go on: see Engineering" : ward.escort.faults?.length ? " · damaged" : ""}</div>`;
     // Traffic in sensor range (shared/traffic.ts).
-    if (sensorCount() && !j) body += `<div class="trip">Sensors · ${sensorCount()} contact${sensorCount() === 1 ? "" : "s"} within ${kmText(VERY_LONG_KM)}</div>`;
+    if (sensorCount() && !j) body += `<div class="trip">Sensors · ${plural(sensorCount(), "contact")} within ${kmText(VERY_LONG_KM)}</div>`;
     // A fight: red alert, who and how far, until it is stood down at Sensors.
     const fight = g.ship.combat;
     if (fight) body += fight.outcome
@@ -188,11 +189,10 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
         return r && onRoute.has(r.about) ? u.byHex.get(r.about)?.name ?? null : null;
       };
       body += `<div class="notes"><button type="button" id="hudx" title="Dismiss">&#x2715;</button>${g.ship.hud.map((l) => {
-        const rumour = /^Rumour\b/.test(l), name = rumour ? routeName(l) : null;
+        const kind = kindOfLine(l), name = kind === "rumour" ? routeName(l) : null;
         let html = esc(hudRolls ? l : plainRolls(l)).replace(HULL_LOSS, (m) => `<span class="loss">${m}</span>`);
         if (name) { const n = esc(name), at = html.indexOf(n, html.indexOf(":")); if (at >= 0) html = `${html.slice(0, at)}<span class="on-route" title="On your route">${n}</span>${html.slice(at + n.length)}`; }
-        const mission = /^Mission/.test(l);
-        return `<div${rumour ? ` class="rumour"` : mission ? ` class="mission"` : ""}>${html}</div>`;
+        return `<div${kind ? ` class="${kind}"` : ""}>${html}</div>`;
       }).join("")}</div>`;
     }
     // Passengers aboard, by passage.
@@ -210,12 +210,12 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     }
     const ms = maintState(g);
     if (ms.months) {
-      body += `<div class="pay">Maintenance due <b>Cr${ms.owed.toLocaleString()}</b>
+      body += `<div class="pay">Maintenance due <b>${cr(ms.owed)}</b>
         <button type="button" id="paymaint" ${ms.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay maintenance</button></div>`;
     }
     // The annual overhaul, from four weeks before it falls due (and once it is late), in red.
     if (ms.overhaulDays <= OVERHAUL_NOTICE_DAYS && !overhauling(g)) {
-      const d = Math.abs(ms.overhaulDays), days = `${d} day${d === 1 ? "" : "s"}`;
+      const d = Math.abs(ms.overhaulDays), days = `${plural(d, "day")}`;
       body += `<div class="pay red">Annual overhaul ${ms.overhaulDays > 0 ? `due in <b>${days}</b>` : ms.overhaulDays === 0 ? "due <b>today</b>" : `<b>${days}</b> overdue`}</div>`;
     }
     const mg = mortgageState(g);
@@ -226,7 +226,7 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
       const due = mortgageDueNow(g);
       // On a ship laid up (fleet.ts), named: its payments fall due all the same.
       const lp = loanParked(g.ship), on = lp ? ` on the ${lp.name}` : "";
-      body += `<div class="pay">Mortgage due${on} <b>Cr${due.owed.toLocaleString()}</b>${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""}
+      body += `<div class="pay">Mortgage due${on} <b>${cr(due.owed)}</b>${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""}
         <button type="button" id="paymortgage" ${mg.canPay ? "" : "disabled title=\"Not enough credits\""}>Pay mortgage</button></div>`;
       if (mg.demandBy) body += `<div class="pay">Final demand: pay by ${mg.demandBy} or lose the ship</div>`;
       else if (mg.flagged) body += `<div class="pay">The bank has flagged the ship</div>`;
@@ -274,6 +274,8 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     }
     for (const extra of have.slice(want.length)) extra.remove();
   };
+  /** A rule's outcome written, or why not said here. */
+  const done = (r: GameState | string) => writeGame(typeof r === "string" ? withHud(latest(), [r]) : r);
   where.addEventListener("pointerdown", (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
     if (!btn || btn.disabled || e.button !== 0) return;
@@ -282,13 +284,13 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
     if (btn.dataset.go) void openStation(btn.dataset.go as StationId);
     else if (btn.id === "pause") writeGame(setPaused(latest(), latest().ship.pausedAt === undefined));
     else if (btn.id === "waituntil") openWaitPicker(document, latest, writeGame);
-    else if (btn.id === "waiton") { const next = carryOnWaiting(latest()); if (next) writeGame(next); }
+    else if (btn.id === "waiton") done(carryOnWaiting(latest()));
     else if (btn.id === "waitx") writeGame(dropWait(latest()));
-    else if (btn.id === "pay") { const paid = payCrew(latest(), crewNow(latest().ship.crewSeed) ?? []); if (paid) writeGame(paid.g, paid.crew); }
-    else if (btn.id === "paymaint") { const next = payMaintenance(latest()); if (next) writeGame(next); }
-    else if (btn.id === "paymortgage") { const next = payMortgage(latest()); if (next) writeGame(next); }
+    else if (btn.id === "pay") { const paid = payCrew(latest(), crewNow(latest().ship.crewSeed) ?? []); if (typeof paid === "string") done(paid); else writeGame(paid.g, paid.crew); }
+    else if (btn.id === "paymaint") done(payMaintenance(latest()));
+    else if (btn.id === "paymortgage") done(payMortgage(latest()));
     else if (btn.classList.contains("ffstop")) { stoppedHere(); writeGame(stopFastForward(latest(), true)); }
-    else if (btn.id === "lurkstop") { stoppedHere(); writeGame(endTaskNow(latest(), "lurk", (ran) => `${now(latest()).date} Stopped lying in wait after ${Math.floor(ran)} h ${String(Math.round((ran % 1) * 60)).padStart(2, "0")} min: no ship had come within range.`)); }
+    else if (btn.id === "lurkstop") { stoppedHere(); writeGame(stopLurking(latest())); }
     else if (btn.id === "hudx") writeGame(withHud(latest(), [], true));
     else if (btn.id === "updnotes") window.traveller?.openUpdate?.("notes");
     else if (btn.id === "upddl") { window.traveller?.openUpdate?.("download"); updateSteps = true; showWhere(latest()); }

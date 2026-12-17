@@ -3,7 +3,7 @@
  */
 import { foeOf, type FoeId } from "../shared/combat/foes";
 import { startTraining, type Training } from "../shared/combat/game";
-import { esc } from "../shared/text";
+import { esc, plural } from "../shared/text";
 import { DESIGNS, SHIP } from "../shared/ship";
 import { BAND_NAME, type Band, BANDS } from "../shared/distance";
 import { S } from "./session";
@@ -47,7 +47,7 @@ export function trainingHtml(): string {
           <input type="number" min="1" max="12" value="${r.count}" data-tr-count="${i}" style="width:4em" aria-label="How many">
           ${p.rows.length > 1 ? `<button type="button" class="small" data-tr-del="${i}" title="Take this line out">×</button>` : ""}</div>`).join("")}
         ${p.rows.length < 6 && total < 12 ? `<button type="button" class="small" id="tr-add">Add another design</button>` : ""}
-        <p class="m">${total} ship${total === 1 ? "" : "s"}, 12 at most. Small craft come as fighters (a pilot and gunners, nobody to board with); ships with crews to board.</p>` : ""}
+        <p class="m">${plural(total, "ship")}, 12 at most. Small craft come as fighters (a pilot and gunners, nobody to board with); ships with crews to board.</p>` : ""}
     </fieldset>
     <p><button type="button" class="act" id="tr-go">Start training</button></p>`;
 }

@@ -5,7 +5,7 @@
  * digit by digit, and its physical details. The main world adds its starport, trade codes, bases and allegiance.
  */
 import { kmText } from "../shared/distance";
-import { esc, signed } from "../shared/text";
+import { esc, signed, plural } from "../shared/text";
 import { SHIP } from "../shared/ship";
 import { ehexDigit } from "../shared/skills";
 import { planetDetail, compactNumber } from "@planethex/gen/detail";
@@ -72,7 +72,7 @@ export function planetHtml(u: Universe, here: World, g: GameState, system: StarS
 function aboutHtml(u: Universe, here: World, system: StarSystem, bodies: readonly Body[], b: Body): string {
   if (b.kind === "giant") {
     const moons = bodies.filter((m) => m.kind === "moon" && m.parent === b).length;
-    return `<p>A gas giant, ${kmText(b.diameterKm)} across, ${b.orbit.au.toFixed(2)} AU from its star, with ${moons} moon${moons === 1 ? "" : "s"}.</p>`;
+    return `<p>A gas giant, ${kmText(b.diameterKm)} across, ${b.orbit.au.toFixed(2)} AU from its star, with ${plural(moons, "moon")}.</p>`;
   }
   if (!b.uwp || !b.seed) return "";
   const detail = planetDetail(b.seed, b.uwp, worldSettings(system, b.orbit.index));

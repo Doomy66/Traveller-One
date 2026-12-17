@@ -32,7 +32,7 @@ import { foeOf } from "./foes";
 import { LOCATIONS, type Location, type CombatShip, type Mount } from "./ships";
 import {
   firepower, breakOff, dock, heavyReaction, pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say, lockOn, breakOurs, fixIt, jamIt, board, warheadIn,
-  elsewhere, enemyKeys, fightersAtHome, ourFire, theirShips, WARD_KEY,
+  elsewhere, enemyKeys, fightersAtHome, ourFire, theirShips, sheIsDown, WARD_KEY,
   type CombatState, type Pending, type PirateMind, type Reaction, type Side,
 } from "./engine";
 
@@ -79,9 +79,10 @@ const canClamp = (s: CombatState): boolean => hasBoarders(s) && thrustNow(s, "pi
 function warningShot(s: CombatState): boolean {
   // Not into a ship their own people are aboard.
   if (s.boarding) return false;
-  const calls = new Set(s.log.filter((l) => l.side === "pirate" && l.text.startsWith("Holding fire")).map((l) => l.round));
-  if (calls.size !== 2 || calls.has(s.round) || s.log.some((l) => l.side === "pirate" && l.text.startsWith("A warning shot"))) return false;
+  if (s.calls?.n !== 2 || s.calls.round === s.round || s.warned !== undefined) return false;
+  s.warned = s.round;
   const us = s.ships.player, hit = us.hull > us.hullMax * 0.25;
+  // Put in the log as it stands, not by say(): the "we" in it is theirs, not ours to be put in our escorted ship's name.
   s.log.push({ round: s.round, step: s.step, side: "pirate", text: `A warning shot${hit ? "" : " across our bow"}: "We won't ask many more times. Heave to."`, ...(s.focus ? { foe: s.focus } : {}) });
   return hit;
 }
@@ -89,12 +90,12 @@ function warningShot(s: CombatState): boolean {
 /** Holding fire, they call again for the ship to heave to: once a round. */
 function demand(s: CombatState): void {
   if (s.boarding) return;
-  const asked = s.log.filter((l) => l.side === "pirate" && l.text.startsWith("Holding fire"));
-  if (asked.some((l) => l.round === s.round)) return;
-  // Not on top of the warning shot.
-  if (s.log.some((l) => l.round === s.round && l.side === "pirate" && l.text.startsWith("A warning shot"))) return;
+  // Nor on top of the warning shot.
+  if (s.calls?.round === s.round || s.warned === s.round) return;
+  const asked = s.calls?.n ?? 0;
+  s.calls = { n: asked + 1, round: s.round };
   // In full once; after that, shorter (the corners run: the same words ten rounds running).
-  s.log.push({ round: s.round, step: s.step, side: "pirate", text: asked.length ? `Holding fire, they ${asked.length % 3 ? "wait" : "call on us to heave to again"}.` : `Holding fire, they call again: "Heave to. You can't win this, and we don't want you dead."` });
+  s.log.push({ round: s.round, step: s.step, side: "pirate", text: asked ? `Holding fire, they ${asked % 3 ? "wait" : "call on us to heave to again"}.` : `Holding fire, they call again: "Heave to. You can't win this, and we don't want you dead."` });
 }
 
 // ---- What any ship of theirs does ---------------------------------------------------
@@ -305,7 +306,7 @@ export const PIRATES: PirateMind = {
     if (s.fleeing) return;
     // A group that has lost half its strength to us, by tonnage, has had enough (playtest, 16 December 2026: by number, a
     // battle cruiser ran for the loss of her pinnace).
-    const beaten = (s.fallen ?? []).filter((f) => f.outcome === "pirates destroyed" || f.outcome === "pirates disabled" || f.outcome === "taken");
+    const beaten = (s.fallen ?? []).filter((f) => sheIsDown(f.outcome));
     const all = [...(s.fallen ?? []), ...(s.wing ?? [])], tons = (xs: readonly { ship: CombatShip }[]) => xs.reduce((t, x) => t + x.ship.tons, 0);
     const lost = beaten.length, group = all.length + 1;
     if (lost && tons(beaten) * 2 >= tons(all) + sh.tons) breakOff(s, `with ${lost === 1 ? "one" : lost} of their ${group} lost`);

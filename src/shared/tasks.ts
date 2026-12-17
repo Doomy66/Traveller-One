@@ -163,6 +163,12 @@ export function tasksLeft(b: Busy, at = gameNow()): (Task & { left: number; end:
 /** When the last of the work under way ends, in busy hours. */
 export const tasksEnd = (b: Busy): number => Math.max(0, ...b.tasks.map((k) => k.startH + k.hours));
 
+/** The task last begun, if there is any. */
+export const lastTask = (g: GameState): Task | undefined => g.ship.busy?.tasks[g.ship.busy.tasks.length - 1];
+
+/** Fast-forward to the end of one task. When a task just begun runs on by itself is its own business: a scan by the player's setting, mining, a sweep and lying in wait always (the user's). */
+export const fastForwardTask = (g: GameState, k: Task): GameState => fastForwardTo(g, k.startH + k.hours);
+
 /** Fast-forward to a task's end: about four seconds of real time (twelve for a skim), then real time again. */
 export function fastForwardTo(g: GameState, end: number): GameState {
   const b = g.ship.busy;

@@ -1,7 +1,7 @@
 /**
  * Engineering: the ship herself, her power and fuel, maintenance, faults and repairs, software and refits.
  */
-import { cr, signed, esc, andList, partyText, possessive } from "../shared/text";
+import { cr, signed, esc, andList, partyText, possessive, plural } from "../shared/text";
 import { repairable, critEffect, thrustNow, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { body, buyLabel, updateBuyLabel, sidePanel } from "./html";
@@ -34,7 +34,7 @@ import { jumpEngineer, jumpConditions } from "../shared/jumping";
 import { moraleDM, payrollOf } from "../shared/payroll";
 import { atStation } from "./atstation";
 import { hullNodes } from "./shipview";
-import { content, written } from "./shell";
+import { content, did, written } from "./shell";
 import { courtFirst, tasksLeft, doing } from "../shared/tasks";
 import type { GameState } from "../shared/game";
 import { refineRate } from "../shared/gameclock";
@@ -134,8 +134,8 @@ export function engineering(): () => void {
 
   const maintHtml = ms.months
     ? `<p class="pay due">Maintenance ${ms.months === 1 ? "due" : `skipped ${ms.months} times (every four weeks)`}${ms.days < 0 ? ` since ${ms.due}` : " today"}: <b>${cr(ms.owed)}</b>
-        <button type="button" class="act" id="paymaint" ${ms.canPay ? "" : `disabled title="The account is Cr${Math.max(0, ms.owed - g.ship.credits).toLocaleString()} short"`}>Pay for maintenance</button></p>`
-    : `<p class="pay">Next maintenance ${ms.due}, in ${ms.days} day${ms.days === 1 ? "" : "s"}: ${cr(upkeepCost(g))} <span class="m">maintenance ${cr(maintenanceCost(g))} and life support ${cr(lifeSupportCost(g))}</span>.</p>`;
+        <button type="button" class="act" id="paymaint" ${ms.canPay ? "" : `disabled title="The account is ${cr(Math.max(0, ms.owed - g.ship.credits))} short"`}>Pay for maintenance</button></p>`
+    : `<p class="pay">Next maintenance ${ms.due}, in ${plural(ms.days, "day")}: ${cr(upkeepCost(g))} <span class="m">maintenance ${cr(maintenanceCost(g))} and life support ${cr(lifeSupportCost(g))}</span>.</p>`;
   const riskHtml = ms.risk
     ? `<p class="loss">While maintenance is skipped, every period rolls 2D + ${ms.risk}: on 8+ something breaks (${Math.round(chance(ms.risk) * 100)}% next period).</p>`
     : "";
@@ -170,17 +170,17 @@ export function engineering(): () => void {
     ${faults.length || lost ? `<table class="faults">
       ${faults.map((f) => { return f.destroyed
         ? `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}</span></td>
-        <td>A shipyard (class A or B): ${f.replaceCost ? cr(replacePrice(f)) : "price on asking"}, ${replaceDays(f, worldTL(here.uwp ?? ""))} day${replaceDays(f, worldTL(here.uwp ?? "")) === 1 ? "" : "s"}<span class="m">after the yard's other work</span>${!yard && f.kind === "jdrive" ? `<span class="m">No shipyard here: out in space, the SOS at Piloting brings a tow to one.</span>` : ""}</td>
+        <td>A shipyard (class A or B): ${f.replaceCost ? cr(replacePrice(f)) : "price on asking"}, ${plural(replaceDays(f, worldTL(here.uwp ?? "")), "day")}<span class="m">after the yard's other work</span>${!yard && f.kind === "jdrive" ? `<span class="m">No shipyard here: out in space, the SOS at Piloting brings a tow to one.</span>` : ""}</td>
         <td class="num"><button type="button" class="small" data-replace="${f.id}" ${!yard ? `disabled title="Only at a shipyard"` : working(f.id) ? `disabled title="Ordered: under way or waiting its turn"` : g.ship.credits < replacePrice(f) ? `disabled title="Not enough credits"` : ""}>Replace</button></td></tr>`
         : `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}${(f.severity ?? 1) > 1 ? ` · Severity ${f.severity}` : ""}</span></td>
         <td>${esc(repairerText(g, S.crew, f.kind))} vs 8+${oddsText(g, repairChance(g, S.crew, f))}</td>
         <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, S.crew, f) === 0 ? `disabled title="${NO_SPARES}"` : ""}>Repair</button></td></tr>`; }).join("")}
-      ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(S.crew, "hull"), team = hullTeam(S.crew), hrs = hullHours(lost, team.length); return `${esc(repairerText(g, S.crew, "hull"))} vs 6+ (Routine), ${Math.round(chance2D(repairDM(g, h, true), 6) * 100)}% a try; up to 1 t of spares and an hour for each point${team.length > 1 ? `, ${team.length} working side by side (${esc(partyText(team.map((r) => r.who?.name ?? "")))})` : ""}: about ${hrs} hour${hrs === 1 ? "" : "s"}`; })()}</td>
+      ${lost ? `<tr><td class="loss">${plural(lost, "hull point")} lost</td><td>${(() => { const h = repairerFor(S.crew, "hull"), team = hullTeam(S.crew), hrs = hullHours(lost, team.length); return `${esc(repairerText(g, S.crew, "hull"))} vs 6+ (Routine), ${Math.round(chance2D(repairDM(g, h, true), 6) * 100)}% a try; up to 1 t of spares and an hour for each point${team.length > 1 ? `, ${team.length} working side by side (${esc(partyText(team.map((r) => r.who?.name ?? "")))})` : ""}: about ${plural(hrs, "hour")}`; })()}</td>
         <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : sparesFree(g) < 1 ? `disabled title="${g.ship.spares < 1 ? (g.ship.spares > 0 ? `Only ${t1(g.ship.spares)} t of spare parts aboard: it takes a ton` : "No spare parts aboard") : "The spare parts aboard are for the repairs under way"}"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
       </table>
       <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check). Whoever aboard does it best does it: Engineer in the part's speciality (another speciality counts as 0) or Mechanic, with the better of their characteristics; the hull is patched with Mechanic, by the best mechanic aboard with everyone in a maintenance role and any engineer who has Mechanic above 0, an hour a point each. The log keeps every roll.</p>
       ${(() => { const q = yardRepairQuote(g, surYard, fixes === "hull"); if (!q.hull && !q.faults.length) return fixes === "hull" && (g.ship.faults ?? []).length ? `<p class="note">${possessive(esc(here.name))} starport has limited repair facilities: the hull only.</p>` : "";
-        return fixes ? `<p class="pay">Or have ${yardName} do it${fixes === "hull" ? " (the hull only here)" : ""}: ${[q.hull ? `${q.hull} hull point${q.hull === 1 ? "" : "s"}` : "", q.faults.length ? `${q.faults.length} fault${q.faults.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ")}, <b>${cr(q.cost)}</b>, ${hoursText(q.hours)}
+        return fixes ? `<p class="pay">Or have ${yardName} do it${fixes === "hull" ? " (the hull only here)" : ""}: ${[q.hull ? `${plural(q.hull, "hull point")}` : "", q.faults.length ? `${plural(q.faults.length, "fault")}` : ""].filter(Boolean).join(" and ")}, <b>${cr(q.cost)}</b>, ${hoursText(q.hours)}
           <button type="button" class="act" id="yardrepair" ${moving ? `disabled title="Not while under way"` : doing(g, "yardRepair") ? `disabled title="Under way now"` : g.ship.credits < q.cost ? `disabled title="Not enough credits"` : ""}>Shipyard repairs</button></p>
           <p class="note">The yard supplies the parts (at the spares price, plus 10% for the work) and its own people: no spares from the hold, no rolls. Destroyed parts are replaced separately.</p>`
           : `<p class="note">A starport can do this for a price: class A to C everything, class D the hull only.</p>`; })()}
@@ -197,8 +197,8 @@ export function engineering(): () => void {
     <fieldset class="group"><legend>Maintenance</legend>
     ${maintHtml}${riskHtml}
     <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate
-        ? ` <span class="loss">(${ms.overhaulLate} four-week period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>`
-        : ` <span class="${ms.overhaulDays <= 28 ? "soon" : ""}">(${ms.overhaulDays === 0 ? "today" : `in ${ms.overhaulDays} day${ms.overhaulDays === 1 ? "" : "s"}`})</span>`}.
+        ? ` <span class="loss">(${plural(ms.overhaulLate, "four-week period")} overdue)</span>`
+        : ` <span class="${ms.overhaulDays <= 28 ? "soon" : ""}">(${ms.overhaulDays === 0 ? "today" : `in ${plural(ms.overhaulDays, "day")}`})</span>`}.
       ${yard ? `<button type="button" class="small" id="overhaul" ${(() => { const o = doing(g, "overhaul") ? "Under way now" : overhaul(g, u, surYard); return typeof o === "string" ? `disabled title="${esc(o)}"` : ""; })()}>Overhaul here · ${cr(overhaulCost(g, surYard))} · two weeks</button>` : ""}</p>
     <details class="why how"><summary>How this works</summary><p class="note">The overhaul keeps the ship in the yard for two weeks (Classic Traveller's figure; the 2022 books give none). Berthing is charged weekly meanwhile; the bridge HUD can fast-forward it.</p></details>
     ${sur > 1 ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: services at this starport cost 10% more.</p>` : ""}
@@ -275,8 +275,8 @@ export function engineering(): () => void {
     expShow();
     b.querySelector<HTMLButtonElement>("#buyexpert")!.addEventListener("click", () => {
       const o = expOffer();
-      if (!o || o.why || !confirm(`Buy ${o.label} for the ship's computer?\n\nCr${o.cost.toLocaleString()}.`)) return;
-      const next = buyExpert(S.game!, o.skill, o.level, worldTL(here.uwp ?? ""), sur); if (next) writeGame(next);
+      if (!o || o.why || !confirm(`Buy ${o.label} for the ship's computer?\n\n${cr(o.cost)}.`)) return;
+      written(buyExpert(S.game!, o.skill, o.level, worldTL(here.uwp ?? ""), sur));
     });
   }
   for (const t of b.querySelectorAll<HTMLButtonElement>("nav.subtabs button[data-etab]")) {
@@ -299,25 +299,25 @@ export function engineering(): () => void {
     if (el.dataset.fuel) {
       return; // wireFuel handles it
     } else if (el.id === "paymaint") {
-      const next = payMaintenance(S.game!); if (next) writeGame(next);
+      written(payMaintenance(S.game!));
     } else if (el.id === "overhaul") {
       const cost = overhaulCost(S.game!, surYard);
       if (!confirm(`Overhaul the ship here?
 
-Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthing is charged weekly meanwhile).`)) return;
+${cr(cost)}, and the ship stays in the yard for two weeks (berthing is charged weekly meanwhile).`)) return;
       written(overhaul(S.game!, u, surYard));
     } else if (el.id === "sellspares") {
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#selltons")!.value) * 10) / 10;
-      const next = sellSpares(S.game!, t); if (next) writeGame(next);
+      written(sellSpares(S.game!, t));
     } else if (el.id === "buyspares") {
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#sparetons")!.value) * 10) / 10;
-      const next = buySpares(S.game!, t, free, surSpares); if (next) writeGame(next);
+      written(buySpares(S.game!, t, free, surSpares));
     } else if (el.id === "yardrepair") {
       const hullOnly = fixes === "hull", q = yardRepairQuote(S.game!, surYard, hullOnly);
       if (!confirm(`Have ${yardName} repair the ship${hullOnly ? "'s hull" : ""}?
 
-Cr${q.cost.toLocaleString()}, and ${hoursText(q.hours)} in the yard.`)) return;
-      const next = yardRepair(S.game!, surYard, hullOnly, yardName); if (next) writeGame(next);
+${cr(q.cost)}, and ${hoursText(q.hours)} in the yard.`)) return;
+      written(yardRepair(S.game!, surYard, hullOnly, yardName));
     } else if (el.dataset.softlevel) {
       const [pkg, level] = el.dataset.softlevel.split(":");
       writeGame(runSoftwareAt(S.game!, pkg as ForSale, Number(level)));
@@ -329,10 +329,10 @@ Cr${q.cost.toLocaleString()}, and ${hoursText(q.hours)} in the yard.`)) return;
       const o = softwareOffers(S.game!, worldTL(here.uwp ?? ""), sur).find((x) => x.pkg === pkg && x.level === Number(level));
       if (!o || !confirm(`Buy ${o.label} for the ship's computer?
 
-Cr${o.cost.toLocaleString()}.${(() => { const off = stoppedBy(S.game!, o.pkg, o.level); return off.length ? ` The computer hasn't the room for everything: ${andList(off)} will stop running.` : ""; })()}`)) return;
-      const next = buySoftware(S.game!, pkg as ForSale, Number(level), worldTL(here.uwp ?? ""), sur); if (next) writeGame(next);
+${cr(o.cost)}.${(() => { const off = stoppedBy(S.game!, o.pkg, o.level); return off.length ? ` The computer hasn't the room for everything: ${andList(off)} will stop running.` : ""; })()}`)) return;
+      written(buySoftware(S.game!, pkg as ForSale, Number(level), worldTL(here.uwp ?? ""), sur));
     } else if (el.dataset.replace) {
-      const next = replaceAtYard(S.game!, el.dataset.replace, worldTL(here.uwp ?? "")); if (next) writeGame(next);
+      written(replaceAtYard(S.game!, el.dataset.replace, worldTL(here.uwp ?? "")));
     } else if (el.dataset.repair) {
       // Short of spares, say so before the time is spent.
       const f = (S.game!.ship.faults ?? []).find((x) => x.id === el.dataset.repair);
@@ -344,11 +344,11 @@ Try anyway?`)) return;
     } else if (el.dataset.herfix) {
       const fault = el.dataset.herfix, job = el.dataset.job!;
       const r = repairHer(stopBeside(S.game!, u), S.crew, job, fault, ++attempt + Math.floor(S.game!.hour * 60));
-      msg(r.text); writeGame(r.g);
+      did(r, (x) => { msg(x.text); writeGame(x.g); });
     } else if (el.id === "yardher") {
       written(yardMendsHer(S.game!, u, el.dataset.job!));
     } else if (el.id === "replace-drones") {
-      const next = replaceDrones(S.game!); if (next) writeGame(next);
+      written(replaceDrones(S.game!));
     } else if (el.id === "repairhull") {
       const r = repairHull(S.game!, S.crew, ++attempt + Math.floor(S.game!.hour * 60));
       msg(r.text); writeGame(r.g);
@@ -363,7 +363,7 @@ Try anyway?`)) return;
     ${atStation("engineering")}
     <div data-hull></div>
     <h3>Jump drive</h3>
-    <p>Each jump is an Easy (4+) Engineer (j-drive) check, EDU, with the plot's Effect carried over (DM+1 for a bare success, up to +3). ${esc(e?.name ?? "Nobody")} makes it ${Math.round(chance(jdm + 1, 4) * 100)}% of the time on a bare plot${maintState(g).months ? `, ${maintState(g).months} month${maintState(g).months === 1 ? "" : "s"} behind on maintenance` : ""}. Unrefined fuel is DM−2; jumping inside 100 diameters DM−4, inside 10 DM−8.</p>
+    <p>Each jump is an Easy (4+) Engineer (j-drive) check, EDU, with the plot's Effect carried over (DM+1 for a bare success, up to +3). ${esc(e?.name ?? "Nobody")} makes it ${Math.round(chance(jdm + 1, 4) * 100)}% of the time on a bare plot${maintState(g).months ? `, ${plural(maintState(g).months, "month")} behind on maintenance` : ""}. Unrefined fuel is DM−2; jumping inside 100 diameters DM−4, inside 10 DM−8.</p>
     ${last ? `<h3>Last jump</h3><p>${esc(last.summary)}</p><ol class="log">${last.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>` : ""}`);
   // Our ship herself at the top, as on Admin's Accounts (shipview.ts).
   engSide.querySelector("[data-hull]")?.replaceWith(...hullNodes());

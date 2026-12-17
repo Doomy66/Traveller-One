@@ -9,7 +9,8 @@
  * they are rolled once.
  */
 
-import { signed } from "./text";
+import { dieOf } from "./seeded";
+import { signed, plural } from "./text";
 import { type SeatId, rolesOf } from "./looks";
 import { rollCrewMember, crewLevel } from "@chargen/engine/crew";
 import { DEFAULT_SETTINGS } from "@chargen/engine/context";
@@ -469,7 +470,7 @@ export function datedCrew(crew: readonly CrewMember[], today: string, oldest: st
 export function aboardText(joined: string, today: string): string {
   const days = Math.max(0, dayOf(today) - dayOf(joined));
   const y = Math.floor(days / 365), d = days % 365;
-  return `${y} year${y === 1 ? "" : "s"} ${d} day${d === 1 ? "" : "s"}`;
+  return `${plural(y, "year")} ${plural(d, "day")}`;
 }
 
 /**
@@ -506,7 +507,7 @@ export function hireDM(population: number, starport: string): number {
  * is the post's salary +50% a level above 1 (Core p181, Char-Gen crewSalary).
  */
 export function hireLevel(random: () => number, dm: number): number {
-  const roll = 2 + Math.floor(random() * 6) + Math.floor(random() * 6) + dm;
+  const roll = dieOf(random) + dieOf(random) + dm;
   return roll >= 12 ? 3 : roll >= 9 ? 2 : 1;
 }
 
@@ -617,7 +618,7 @@ function summarise(t: Traveller, post: string, postName: string, level: number):
     salary: crewSalary(findPosition(post), Math.max(1, level)),
     skills: t.skills,
     dm: Object.fromEntries(stats.map((s) => [s, dm(t, s)])) as CrewMember["dm"],
-    careers: t.careers.map((c) => `${c.careerId}${c.assignmentId ? ` (${c.assignmentId})` : ""} ${c.terms} term${c.terms === 1 ? "" : "s"}`).join("; "),
+    careers: t.careers.map((c) => `${c.careerId}${c.assignmentId ? ` (${c.assignmentId})` : ""} ${plural(c.terms, "term")}`).join("; "),
     skillText: skillList(t).map((s) => `${s.name} ${s.level}`).join(", "),
     benefits: {
       shipShares: t.shipShares,

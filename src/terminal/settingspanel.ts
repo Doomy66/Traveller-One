@@ -14,7 +14,7 @@ import { poolFunds, payday } from "../shared/tick";
 import { showPay } from "./header";
 import { crewPart, withSharesPooled, SHARE_CR } from "../shared/funds";
 import { mortgageState } from "../shared/mortgage";
-import { cr } from "../shared/text";
+import { cr, plural } from "../shared/text";
 
 /**
  * Asked before the crew's ship shares are pooled (the user's, 16 December 2026: ticking it paid off a whole mortgage with
@@ -25,7 +25,7 @@ function poolSure(): boolean {
   if (!g || mortgageState(g).paidOff) return true;
   const was = mortgageState(g), then = mortgageState(withSharesPooled(g, S.crew)), n = then.shares - was.shares;
   if (n <= 0) return true;
-  return confirm(`Pool the crew's ${n} ship share${n === 1 ? "" : "s"} into the ship?\n\n${then.paidOff
+  return confirm(`Pool the crew's ${plural(n, "ship share")} into the ship?\n\n${then.paidOff
     ? `At ${cr(SHARE_CR)} each they cover all that is left of the mortgage, ${cr(was.principalLeft)} of the loan. It is settled at once and the shares are spent for good: turning this off won't bring them back. Each owner is paid ${cr(SHARE_CR)} a share from the account when they leave.`
     : `${cr(then.sharesCr - was.sharesCr)} comes off the price the loan is worked out on: the payments go from ${cr(was.payment)} to ${cr(then.payment)} every four weeks, and ${cr(then.left)} is left to pay, not ${cr(was.left)}. They take the shares with them when they leave.`}`);
 }
@@ -39,7 +39,7 @@ function unpoolSure(key: "poolShipShares" | "poolCredits"): boolean {
     return out <= 0 || confirm(`Stop pooling the crew's credits?\n\nEach of them takes their part of the ship's account back: ${cr(out)} in all.`);
   }
   const n = mortgageState(g).shares;
-  return !n || confirm(`Stop pooling the crew's ship shares?\n\nTheir ${n} share${n === 1 ? "" : "s"} no longer count${n === 1 ? "s" : ""} against the mortgage, and the payments go up.`);
+  return !n || confirm(`Stop pooling the crew's ship shares?\n\nTheir ${plural(n, "share")} no longer count${n === 1 ? "s" : ""} against the mortgage, and the payments go up.`);
 }
 
 export function settingsPanel(): () => void {

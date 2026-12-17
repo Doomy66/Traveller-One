@@ -1,7 +1,7 @@
 /**
  * Comms' Contacts tab: asking round, missions, offers, rumours and the black market, and what is picked in full.
  */
-import { signed, esc } from "../shared/text";
+import { signed, esc, cr, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { dayOf } from "../shared/calendar";
 import { contactAt, FIXER } from "../shared/trade/contraband";
@@ -12,17 +12,17 @@ import { baseWorkDM, stationHere } from "../shared/bases";
 import { astroTarget } from "./astrogation";
 import { routeStopsOf } from "../shared/route";
 import { V } from "./view";
-import { workHand, workTries, workDM, WORK_TARGET, navalStanding, patronsNow, cannotTake, CONTACT_DAYS, takeJob, declineJob, navalPatronAt, corsairPatronAt, patronAt, rumourAt } from "../shared/patrons";
+import { workHand, workTries, workDM, WORK_TARGET, navalStanding, patronsNow, cannotTake, CONTACT_DAYS, patronOf, takeJob, declineJob, navalPatronAt, corsairPatronAt, patronAt, rumourAt } from "../shared/patrons";
 import { berthsOf } from "../shared/trade/passengers";
 import { askRound } from "../shared/askround";
 import { chance as chance2D } from "../shared/skills";
 import { moraleDM } from "../shared/payroll";
-import { salvageWork } from "./contacts";
-import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, escortLost, takeHerCrew, takeHerCargo, crewHer } from "../shared/missionplay";
+import { workHer } from "./contacts";
+import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, escortLost } from "../shared/missionplay";
 import { baseMark, missionViews } from "./missionview";
-import { herKm, interceptHer, stopBeside } from "../shared/pursuit";
-import { show, showMessage, switchTo, written } from "./shell";
-import { applyForMarque, MARQUE_FEE, prizeCrewFrom } from "../shared/marque";
+import { herKm } from "../shared/pursuit";
+import { show, switchTo, written } from "./shell";
+import { applyForMarque, MARQUE_FEE } from "../shared/marque";
 import { marqueAsk } from "./lawview";
 import { atStation } from "./atstation";
 import { crewBack } from "../shared/tick";
@@ -59,7 +59,7 @@ function askHtml(d: Dealings): string {
   const regsHtml = regs.length ? `<h3>Regulars</h3>${regs.map((r) => { const why = callBlock(g, r);
     // Nothing more from them this month (called on already, or nothing to give): the whole entry greys out (the user's).
     return `<p${spentThisMonth(g, r) ? ` class="spent"` : ""}><button type="button" class="small" data-callon="${esc(r.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Call on ${esc(r.who)}${baseMark(r.station)} · 1D hours</button>
-      <span class="m">${esc(r.title)}: ${r.done} mission${r.done === 1 ? "" : "s"} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${r.done >= 3 ? `, the better paid of two jobs, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month.</span></p>`; }).join("")}` : "";
+      <span class="m">${esc(r.title)}: ${plural(r.done, "mission")} done for them since ${r.since}. No check: work on 1D 4+${r.done > 1 ? ` (DM+${regularDM(r)} for the missions done)` : ""}${r.done >= 3 ? `, the better paid of two jobs, at ${regularPay(r.done)} times the pay` : ""}, else news on 1D 4+. Once a month.</span></p>`; }).join("")}` : "";
   return `${last ? `<p class="m">Last time: ${esc(last.replace(/^\S+ /, ""))}</p>` : ""}
     ${station === "naval" ? (() => {
       // Our standing with this Navy (patrons.ts navalStanding): the DMs on its table, Effect and an officer aside.
@@ -129,17 +129,19 @@ export function wireContacts(root: HTMLElement, d: Dealings): void {
     if (!el || (el as HTMLButtonElement).disabled) return;
     const set = el.dataset, g0 = S.game!;
     const redo = (next: GameState, crew?: CrewMember[]) => { writeGame(next, crew); show("comms"); };
+    const worked = workHer(set, g0, u);
+    if (worked !== undefined) { if (worked) show("comms"); return; }
     if (el.id === "ask-round") written(askRound(g0, S.crew, u, here, astroTarget));
     else if (set.takejob) redo(takeJob(g0, set.takejob));
     else if (set.declinejob && confirm("Turn this job down? The offer goes, and it won't be made again.")) redo(declineJob(g0, set.declinejob));
     else if (set.giveup) { if (confirm("Give her up? The job has failed, and is unpaid.")) redo(escortLost(g0, set.giveup, "given up")); }
-    else if (el.id === "mq-apply") { if (confirm(`Pay Cr${MARQUE_FEE.toLocaleString()} to ask for the letter? It is kept whether the letter is granted or not.`)) written(applyForMarque(g0, here, S.crew, u)); }
+    else if (el.id === "mq-apply") { if (confirm(`Pay ${cr(MARQUE_FEE)} to ask for the letter? It is kept whether the letter is granted or not.`)) written(applyForMarque(g0, here, S.crew, u)); }
     // A rumour not wanted: struck off the list (heard again later, it comes back).
     else if (set.forget) redo({ ...g0, ship: { ...g0.ship, rumours: (g0.ship.rumours ?? []).filter((r) => r.id !== set.forget) } });
     else if (set.report) {
       // Not all done: reporting ends the job, paid only for what's done (nothing done: failed), so asked first.
       const o = reportOutlook(g0, set.report);
-      if (o && o.how !== "full" && !confirm(`${o.how === "late" ? `Done only after the due date (${(g0.ship.patrons ?? []).find((x) => x.id === set.report)?.due}): reporting now ends it as late, unpaid.` : o.how === "none" ? "Nothing of this mission is done yet: reporting now ends it as failed, unpaid." : "This mission is only done in part: reporting now ends it, paid for what's done."}${o.missing.length ? `
+      if (o && o.how !== "full" && !confirm(`${o.how === "late" ? `Done only after the due date (${patronOf(g0, set.report)?.due}): reporting now ends it as late, unpaid.` : o.how === "none" ? "Nothing of this mission is done yet: reporting now ends it as failed, unpaid." : "This mission is only done in part: reporting now ends it, paid for what's done."}${o.missing.length ? `
 
 Not done: ${o.missing.join("; ")}.` : ""}
 
@@ -154,14 +156,6 @@ Report it anyway?`)) return;
       redo(callOn(g0, reg, (seed) => reg.station === "naval" ? navalPatronAt(u, g0, here, seed, S.crew, route, { who: reg.who, done: reg.done })
         : reg.station === "corsair" ? corsairPatronAt(u, g0, here, seed, route, { who: reg.who, title: reg.title }) : patronAt(u, g0, here, seed, reg.station === "scout", route, { roll: reg.roll, who: reg.who, title: reg.title }),
         (seed) => rumourAt(u, g0, here, seed)));
-    } else if (set.herintercept) { const r = interceptHer(g0, S.crew, u, set.herintercept); if (typeof r === "string") showMessage(r); else redo(r); }
-    else if (set.takecrew) redo(takeHerCrew(stopBeside(g0, u), S.crew, set.takecrew));
-    else if (set.takecargo) { salvageWork(takeHerCargo(stopBeside(g0, u), set.takecargo)); show("comms"); }
-    else if (set.crewher) {
-      const party = prizeCrewFrom(S.crew);
-      if (!party) return;
-      const r = crewHer(stopBeside(g0, u), S.crew, set.crewher, party);
-      S.crew = r.crew; redo(r.g, r.crew);
     } else if (set.astro) { V.astroFocus = set.astro; switchTo("astrogation"); }
     else if (set.pilot !== undefined) switchTo("piloting");
     else if (set.mpick !== undefined && (el.tagName !== "BUTTON" || set.mpick === "")) { V.missionPick = set.mpick || null; show("comms"); }

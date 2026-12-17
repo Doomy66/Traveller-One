@@ -5,6 +5,8 @@
  * which the Trade Goods table uses like trade codes.
  */
 
+import { dieOf } from "../seeded";
+
 export type Code =
   | "Ag" | "As" | "Ba" | "De" | "Fl" | "Ga" | "Hi" | "Ht" | "IC" | "In"
   | "Lo" | "Lt" | "Na" | "NI" | "Po" | "Ri" | "Va" | "Wa" | "Amber" | "Red";
@@ -89,7 +91,7 @@ export function randomCargo(tons: number, goods: readonly Good[], kinds: number,
   let left = tons;
   const load = (g: Good, share = left) => {
     let most = 0;
-    for (let i = 0; i < g.tons.dice; i++) most += Math.floor(r() * 6) + 1;
+    for (let i = 0; i < g.tons.dice; i++) most += dieOf(r);
     const t = Math.min(left, Math.max(1, Math.round(share)), most * g.tons.times * (g.holdTimes ?? HOLD_TIMES)), had = out.find((x) => x.d66 === g.d66);
     if (had) had.tons += t; else out.push({ d66: g.d66, name: g.name, tons: t });
     left -= t;

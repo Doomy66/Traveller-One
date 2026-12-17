@@ -2,7 +2,8 @@
  * The chase as it is flown (chase.ts has its sums): a ship or a find targeted, intercepted and closed in on, and what
  * that comes to as time passes (chaseStep). Each takes the game and gives the game back, or says why it can't be done.
  */
-import { kmText, VERY_LONG_KM } from "./distance";
+import { findContactId, findOf, missionShipId, missionShipOf } from "./contactid";
+import { kmText, VERY_LONG_KM, kmBetween } from "./distance";
 import { spanD } from "./rules";
 import { type Path, type Trip, pathTrip, pathState, escortState, nearestBody, positionOf, LOCAL_KM, shipAt } from "./travel";
 import { spot, stopHere, systemNow, hereOf, ourState, contactNow } from "./whereabouts";
@@ -12,7 +13,7 @@ import { gameNow } from "./clock";
 import { type GameState } from "./game";
 import type { Universe } from "./universe";
 import { BESIDE_KM, TOO_FAR, rivalOf, rescuePlea, rivalWords, nobodyAboard } from "./missionplay";
-import { type Contact, isGone, jumpedOut, contactsIn, contactPosition, kmBetween } from "./traffic";
+import { type Contact, isGone, jumpedOut, contactsIn, contactPosition } from "./traffic";
 import type { PendingEvent } from "./encounters";
 import { AU_KM } from "@planethex/gen/jump";
 import type { CrewMember } from "./crew";
@@ -45,7 +46,7 @@ function escortTrip(tg: Target, h0: number, off: Vec, to?: Vec): Trip {
 
 /** Keeping station a kilometre off a lost ship we're to work on: the chase ends and we stop beside her (she is adrift). */
 export function stopBeside(g: GameState, u: Universe): GameState {
-  if (!g.ship.trip?.escort || !g.ship.chase || !g.ship.target?.id.endsWith("|w")) return g;
+  if (!g.ship.trip?.escort || !g.ship.chase || !g.ship.target || missionShipOf(g.ship.target.id)?.part !== "lost") return g;
   const km = Math.hypot(...g.ship.chase.off), s = stopHere(g, u), { chase: _c, target: tg, ...ship } = s.ship;
   return { ...s, ship: { ...ship, log: logged(s, `Stopped beside the ${tg!.name}, ${km <= CLOSE_KM * 1.5 ? "a kilometre" : `${kmText(km)}`} off.`) } };
 }
@@ -70,7 +71,7 @@ export function besideFind(g: GameState, id: string, km: number): string | null 
 
 /** Keeping station on a find: stopped where we are, beside her, before the work (as stopBeside for a lost ship). */
 export function stopByFind(g: GameState, u: Universe): GameState {
-  if (!g.ship.trip?.escort || !g.ship.chase || !g.ship.target?.id.startsWith("d|")) return g;
+  if (!g.ship.trip?.escort || !g.ship.chase || !g.ship.target || findOf(g.ship.target.id) === null) return g;
   const s = stopHere(g, u), { chase: _c, target: tg, ...ship } = s.ship;
   return { ...s, ship: { ...ship, log: logged(s, `Stopped beside the ${tg!.name}.`) } };
 }
@@ -105,7 +106,7 @@ export function placeFinds(g0: GameState, u: Universe): GameState | null {
   });
   // One the fight left us beside (combat/game.ts): targeted where she lies, adrift (traffic.ts has her so on the sensors).
   const aimed = open.find((d) => d.aim), placed = aimed && derelicts.find((d) => d.id === aimed.id)?.place;
-  const target: Target | undefined = aimed && placed ? { id: `d|${aimed.id}`, at: g.at, name: aimed.name, kind: aimed.kind, tons: aimed.tons, transponder: false,
+  const target: Target | undefined = aimed && placed ? { id: findContactId(aimed.id), at: g.at, name: aimed.name, kind: aimed.kind, tons: aimed.tons, transponder: false,
     mission: aimed.beaten?.prizeOffer ? "struck to us" : "a wreck, adrift",
     track: { frame: placed.frame, legs: [{ t0: 0, t1: Infinity, p0: placed.p, v0: [0, 0], a: [0, 0] }], end: { kind: "stay", at: Infinity } } } : undefined;
   if (!target) return { ...g, ship: { ...g.ship, derelicts } };
@@ -139,7 +140,7 @@ export function struckGo(g: GameState, u: Universe): GameState | null {
     if (d.leaves === undefined) { changed = true; return [{ ...d, leaves: hr + spanD(1) * (d.crippled ? 24 : 1) }]; }
     if (hr < d.leaves) return [d];
     changed = true;
-    gone.push(`d|${d.id}`);
+    gone.push(findContactId(d.id));
     lines.push(d.crippled ? `Help came out for the ${d.name}, and towed her in.` : `The ${d.name}, left to herself, got under way and is gone.`);
     return [];
   });
@@ -228,7 +229,7 @@ function setsOut(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Tar
   const known = knowHer(g, crew, u, tg), who = known ? `The ${tg.name}` : "The ship we're watching";
   if (!c) {
     const base = g.ship.trip?.escort ? stopHere(g, u) : g, { target: _g, chase: _c, ...ship } = base.ship;
-    return { ...base, ship: { ...ship, ...(tg.id.startsWith("d|") ? {} : { log: logged(base, `${who} has gone: she is no longer on the sensors.`) }) } };
+    return { ...base, ship: { ...ship, ...(findOf(tg.id) !== null ? {} : { log: logged(base, `${who} has gone: she is no longer on the sensors.`) }) } };
   }
   if (!("from" in c.place) || (!tg.docked && c.place.to.mode !== "clear")) return null;
   const leaves = tg.docked ? "undocks from the highport" : "leaves orbit";
@@ -276,7 +277,7 @@ export function closeIn(g: GameState, u: Universe, answered = false): GameState 
   // Nor aboard a find, a derelict or a beaten ship.
   // A rival searcher always has her say (missionplay.ts rivalWords).
   const rival = rivalOf(g, tg.id);
-  const hail = answered ? null : rescuePlea(g, tg.id) ?? (rival ? rivalWords(rival.r, tg.name, tg.kind) : nobodyAboard(g, tg.id) || tg.id.startsWith("d|") ? null : nervousHail(tg, !!g.ship.dark, Math.random));
+  const hail = answered ? null : rescuePlea(g, tg.id) ?? (rival ? rivalWords(rival.r, tg.name, tg.kind) : nobodyAboard(g, tg.id) || findOf(tg.id) !== null ? null : nervousHail(tg, !!g.ship.dark, Math.random));
   const d = Math.hypot(...ch.off), out: Vec = d > 0 ? [ch.off[0] / d, ch.off[1] / d] : [1, 0];
   // She hails before we're in close: at about two thousand km.
   const to: Vec = hail ? [out[0] * Math.min(d, 2_000), out[1] * Math.min(d, 2_000)] : [out[0] * CLOSE_KM, out[1] * CLOSE_KM];
@@ -289,7 +290,7 @@ export function closeIn(g: GameState, u: Universe, answered = false): GameState 
 export function herKm(g: GameState, u: Universe, p: Patron): number | undefined {
   if (g.ship.jump || p.mission.rescue?.at !== g.at) return undefined;
   const { system, bodies, hr } = systemNow(g, u);
-  const c = contactsIn(u, hereOf(u, g), bodies, now(g)).find((x) => x.id === `m|${p.id}|w`);
+  const c = contactsIn(u, hereOf(u, g), bodies, now(g)).find((x) => x.id === missionShipId(p.id, "lost"));
   if (!c) return undefined;
   const us = shipAt(g, system, bodies);
   return kmBetween(us, contactPosition(c, (l) => positionOf(l, system, bodies), hr));
@@ -298,7 +299,7 @@ export function herKm(g: GameState, u: Universe, p: Patron): number | undefined 
 /** A lost ship found on a search, too far off to work on: targeted and intercepted in one (missionplay.ts besideBlock). */
 export function interceptHer(g: GameState, crew: readonly CrewMember[], u: Universe, pid: string): GameState | string {
   if (g.ship.combat) return "In a fight";
-  const c = contactNow(g, u, `m|${pid}|w`);
+  const c = contactNow(g, u, missionShipId(pid, "lost"));
   if (!c) return "She is no longer in the traffic";
   const blocked = chaseBlocked(g);
   if (blocked) return blocked;
@@ -361,6 +362,9 @@ export function interceptTarget(g: GameState, crew: readonly CrewMember[], u: Un
 function offHerCourse(g: GameState, u: Universe): GameState {
   return g.ship.trip && (g.ship.trip.path || g.ship.trip.escort) ? stopHere(g, u) : g;
 }
+
+/** Caught up with her: the encounter is played where we are. */
+export const meetHer = (g: GameState): GameState => (g.ship.chase ? { ...g, ship: { ...g.ship, chase: { ...g.ship.chase, stage: "close" } } } : g);
 
 /** Break off the chase: she's given up with it. */
 export function breakOffChase(g: GameState, crew: readonly CrewMember[], u: Universe): GameState {

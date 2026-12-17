@@ -40,13 +40,14 @@
  * - A starport's own Law Level and security (Companion pp140-141, portLawOf, portSecurityOf): the port police check
  *   ships on the port's Law Level, not the world's, and a port without a security force arrests and searches nobody.
  */
+import { tonsOf } from "./trade/cargo";
 import { logDate, logged } from "./shiplog";
-import { cap, signed, andList, possessive } from "./text";
+import { cap, signed, andList, possessive, cr, plural } from "./text";
 import { type GameState } from "./game";
 import { parsecs as parsecsApart, type Universe, type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS } from "./calendar";
 import { SHIP } from "./ship";
-import { rng } from "./seeded";
+import { rng, dieOf } from "./seeded";
 
 /** Whose law it is: an authority's key (in ShipState.laws) and what it's called. */
 export interface Authority { id: string; name: string }
@@ -130,7 +131,7 @@ export const stored = (g: GameState, id: string): Law | undefined => {
 
 /** The extradition requests out for the crew, with the bounties on them, which follow them to another ship: said when they change ships. "" if none. */
 export function followsCrew(g: GameState, ship: string): string {
-  const out = lawIds(g).flatMap((id) => { const w = lawNow(g, id).wanted; return w ? [`${possessive(w.where)} extradition request${w.bounty ? `, with its Cr${w.bounty.toLocaleString()} bounty,` : ""}`] : []; });
+  const out = lawIds(g).flatMap((id) => { const w = lawNow(g, id).wanted; return w ? [`${possessive(w.where)} extradition request${w.bounty ? `, with its ${cr(w.bounty)} bounty,` : ""}`] : []; });
   return out.length ? `${andList(out)} follow${out.length === 1 ? "s" : ""} the crew to another ship. Anything else the law has on the ${ship} stays with her.` : "";
 }
 
@@ -141,7 +142,6 @@ export const lawIds = (g: GameState): string[] => [...new Set([...Object.keys(g.
 export function withLaw(g: GameState, auth: Authority | string, law: Law): GameState {
   const id = typeof auth === "string" ? auth : auth.id, name = typeof auth === "string" ? law.name : auth.name;
   const { pri, since, lastAttack, wanted, name: _n, ...rest } = law;
-  void _n;
   const laws = { ...(g.ship.laws ?? {}) }, crew = { ...(g.ship.pri ?? {}) };
   if (Object.keys(rest).length) laws[id] = { ...rest, ...(name ? { name } : {}) }; else delete laws[id];
   if (pri > 0 || lastAttack || wanted) crew[id] = { pri, ...(since ? { since } : {}), ...(lastAttack ? { lastAttack } : {}), ...(wanted ? { wanted } : {}), ...(name ? { name } : {}) }; else delete crew[id];
@@ -241,7 +241,7 @@ export function warningFrom(offences: readonly Offence[], today: string, old?: L
 const later = (kept: string | undefined, until: string) => (kept && dayOf(kept) > dayOf(until) ? kept : until);
 
 /** How long a notice now runs, for the log: this time's months, or the earlier end it keeps (playtest: "5 months", "3 months", "1 month" while the lists kept one date). */
-const runsText = (end: string, until: string, months: number) => (end === until ? `for ${months} month${months === 1 ? "" : "s"}, until ${until}` : `still until ${end}`);
+const runsText = (end: string, until: string, months: number) => (end === until ? `for ${plural(months, "month")}, until ${until}` : `still until ${end}`);
 
 /** The Advisory raised a point (at most +4) for `months` more, keeping its end if that is later. */
 export function raisedAdvisory(law: Law, date: string, months: number): NonNullable<Law["advisory"]> {
@@ -251,7 +251,6 @@ export function raisedAdvisory(law: Law, date: string, months: number): NonNulla
 /** Whether an authority's courts try a letter of marque's raiders as raiders, DM-2: the Imperium is unimpressed (Drinaxian Companion p73). */
 export const honoursLetters = (auth: string) => auth !== "Im";
 
-export const d6 = (r: () => number) => Math.floor(r() * 6) + 1;
 const d3 = (r: () => number) => Math.floor(r() * 3) + 1;
 
 /**
@@ -266,7 +265,7 @@ function beatenNow(l: Law, date: string): { beaten: number; on?: string; next?: 
   const from = l.beatenOn ?? l.lastAttack?.date ?? l.since ?? date, today = dayOf(date);
   let on = from;
   for (let k = 0; ; k++) {
-    const r = rng(from, k, "beaten"), next = addDays(on, (d6(r) + d6(r)) * PERIOD_DAYS);
+    const r = rng(from, k, "beaten"), next = addDays(on, (dieOf(r) + dieOf(r)) * PERIOD_DAYS);
     if (dayOf(next) > today) return { beaten, on, next };
     on = next;
     if (--beaten === 0) return { beaten: 0 };
@@ -287,7 +286,7 @@ export function lawNow(g: GameState, auth: Authority | string): Law {
   let pri = Math.min(PRI_TOP, l.pri), since = l.since ?? g.date;
   // PRI drops by 1 every 2D weeks without an attack (p71).
   for (let k = 0; pri > 0; k++) {
-    const r = rng(l.since ?? "", k, "pri"), next = addDays(since, (d6(r) + d6(r)) * 7);
+    const r = rng(l.since ?? "", k, "pri"), next = addDays(since, (dieOf(r) + dieOf(r)) * 7);
     if (dayOf(next) > today) break;
     pri--; since = next;
   }
@@ -423,7 +422,7 @@ export function lawShips(g: GameState, w: World): readonly { name: string; weigh
 
 /** The same, by what an authority has on us: how many of its ships we've beaten, and the tonnage of its hunters. */
 export function heavierShips(l: Pick<ShipLaw, "beaten" | "hunters">): readonly { name: string; weight: number }[] | null {
-  const tons = (l.hunters ?? []).reduce((t, h) => t + h.tons, 0), b = l.beaten ?? 0;
+  const tons = tonsOf(l.hunters ?? []), b = l.beaten ?? 0;
   const tier = Math.max(b >= 5 ? 3 : b >= 3 ? 2 : b >= 1 ? 1 : 0, tons >= 3000 ? 2 : tons >= 1000 ? 1 : 0);
   return tier === 0 ? null : LAW_TIERS[tier - 1]!;
 }
@@ -513,7 +512,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     lines.push(`Nobody saw the attack on the ${a.victim}, and no distress call got out: no report reached ${their} authorities.`);
     return { g, lines, known };
   }
-  const how = [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${a.witnesses} other ship${a.witnesses === 1 ? "" : "s"} saw it` : ""].filter(Boolean).join(", ");
+  const how = [a.survived ? `the ${a.reporters || a.victim} reported it` : "", a.distress ? "her distress call got out" : "", a.witnesses ? `${plural(a.witnesses, "other ship")} saw it` : ""].filter(Boolean).join(", ");
   // On the record until its notice lapses, with the mission it was part of (a pardon covers only those).
   const record = (until: string) => { law.offences = [...(law.offences ?? []), { id: attackId(today, a.victim, a.where, a.fight), why: `the attack on the ${a.victim} at ${a.where}`, until,
     ...(a.mission ? { mission: a.mission } : {}), ...(a.named ? { named: true } : {}), circumstance: a.circumstance, where: a.where, ...(a.lawLevel !== undefined ? { level: a.lawLevel } : {}), fight: a.fight,
@@ -533,7 +532,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     if (wr.wanted) law.wanted = mergedWanted(law.wanted, wr.wanted, today);
     if (wr.line) lines.push(wr.line);
   } else {
-    const months = d6(r), until = addDays(today, months * PERIOD_DAYS);
+    const months = dieOf(r), until = addDays(today, months * PERIOD_DAYS);
     law.advisory = raisedAdvisory(law, today, months);
     const dm = law.advisory.dm;
     record(law.advisory.until);
@@ -541,7 +540,7 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
     lines.push(`The attack is known (${how}). Running dark, we weren't named${a.sighting ? `: ${a.sighting}` : ""}. A ship of our description is on ${their} watch lists: Advisory DM+${dm}, ${till}.`);
   }
   // Moving on: an attack far from the last may convince them the trouble has gone elsewhere (p71).
-  if (a.parsecs !== undefined && a.parsecs >= 6 && law.pri > 0 && d6(r) + d6(r) + a.parsecs >= 12) {
+  if (a.parsecs !== undefined && a.parsecs >= 6 && law.pri > 0 && dieOf(r) + dieOf(r) + a.parsecs >= 12) {
     const drop = Math.min(law.pri, d3(r));
     law.pri -= drop;
     lines.push(`Far from our last attack: ${their} authorities think the trouble has moved on (PRI −${drop}).`);
@@ -557,32 +556,32 @@ export function reportAttack(g: GameState, a: Attack): { g: GameState; lines: st
   // The response (pp69-70), with the name as this attack leaves it (the user's pick 24.1b, 15 December 2026: the roll
   // used the name from before, so it didn't match the DM the log had just given).
   const name = nameDM(g);
-  const onLaw = a.onLaw ? 2 : 0, dice = d6(r) + d6(r), total = dice + portDM(a.port) + a.circumstance + onLaw + name + law.pri;
+  const onLaw = a.onLaw ? 2 : 0, dice = dieOf(r) + dieOf(r), total = dice + portDM(a.port) + a.circumstance + onLaw + name + law.pri;
   law.lastAttack = { at: a.at, date: today };
   law.since = today;
   if (total < 12) {
     lines.push(`No hunters sent and ${law.advisory || law.warning ? "nothing more" : "no Advisory"} posted: ${their} authorities go no further (2D ${dice} + port ${portDM(a.port)} + circumstances ${a.circumstance}${onLaw ? ` + the law's own ship ${onLaw}` : ""}${name ? ` + our name ${name}` : ""} + PRI ${law.pri} = ${total}; 12+ provokes one).`);
     return { g: withLaw(g, a.auth, law), lines, known };
   }
-  const priWas = law.pri, act = d6(r) + d6(r) + priWas;
+  const priWas = law.pri, act = dieOf(r) + dieOf(r) + priWas;
   const hunt = (tons: number, months: number) => {
     law.hunters = [...(law.hunters ?? []), { tons, until: addDays(today, months * PERIOD_DAYS), near: a.at, where: a.where }];
   };
   const wasHunted = noQuarter(law), raise = (n: number) => { law.pri = Math.min(PRI_TOP, law.pri + n); };
   let what: string;
   if (act <= 3) { raise(1); what = "a statement of condemnation, nothing more"; }
-  else if (act <= 5) { raise(1); law.bounty = (d6(r) + d6(r)) * 2_000; what = `a bounty of Cr${law.bounty.toLocaleString()} on any proven pirate`; }
-  else if (act <= 7) { raise(1); law.bounty = (d6(r) + d6(r)) * 5_000; what = `a bounty of Cr${law.bounty.toLocaleString()} on any proven pirate`; }
+  else if (act <= 5) { raise(1); law.bounty = (dieOf(r) + dieOf(r)) * 2_000; what = `a bounty of ${cr(law.bounty)} on any proven pirate`; }
+  else if (act <= 7) { raise(1); law.bounty = (dieOf(r) + dieOf(r)) * 5_000; what = `a bounty of ${cr(law.bounty)} on any proven pirate`; }
   else if (act <= 9) {
     raise(d3(r));
     const was = law.advisory?.dm ?? 0;
-    law.advisory = raisedAdvisory(law, today, d6(r));
+    law.advisory = raisedAdvisory(law, today, dieOf(r));
     what = `loud condemnation, and agents sent to the nearby worlds asking questions (the Advisory ${law.advisory.dm > was ? "goes up by one" : `stays at its top, DM+${was}`})`;
   }
-  else if (act <= 11) { raise(d3(r)); const m = d6(r) + d6(r); hunt(400, m); what = `a patrol corvette sent to hunt the pirates for ${m} months`; }
+  else if (act <= 11) { raise(d3(r)); const m = dieOf(r) + dieOf(r); hunt(400, m); what = `a patrol corvette sent to hunt the pirates for ${m} months`; }
   else {
-    const per = act <= 13 ? 100 : act <= 15 ? 200 : 500, tons = (d6(r) + d6(r)) * per, m = d6(r) + d6(r) + d6(r) + d6(r);
-    raise(act >= 16 ? d6(r) : d3(r));
+    const per = act <= 13 ? 100 : act <= 15 ? 200 : 500, tons = (dieOf(r) + dieOf(r)) * per, m = dieOf(r) + dieOf(r) + dieOf(r) + dieOf(r);
+    raise(act >= 16 ? dieOf(r) : d3(r));
     hunt(tons, m);
     what = `${tons.toLocaleString()} tons of warships assigned to hunt the pirates for ${m} months`;
   }
@@ -656,15 +655,15 @@ export function piracySeverity(violence: number): { name: string; dm: number; wh
  * includes the extradition request. The agents are recorded and shown; they don't yet come after the ship.
  */
 function governmentResponse(r: () => number, level: number, violence: number): { text: string; wanted?: { parsecs: number; bounty?: number; agents?: number; taskForce?: boolean } } {
-  const sev = piracySeverity(violence), dice = d6(r) + d6(r), total = dice + level + sev.dm;
+  const sev = piracySeverity(violence), dice = dieOf(r) + dieOf(r), total = dice + level + sev.dm;
   const sum = `2D ${dice} + Law Level ${level} ${sev.dm < 0 ? `− ${-sev.dm}` : `+ ${sev.dm}`} (${sev.name}: ${sev.what}) = ${total}`;
   if (total <= 6) return { text: `no pursuit (${sum}); the warrant stands if we go back` };
-  const parsecs = d6(r) + d6(r);
+  const parsecs = dieOf(r) + dieOf(r);
   if (total <= 9) return { text: `an extradition request to the worlds within ${parsecs} parsecs (${sum})`, wanted: { parsecs } };
-  const bounty = 1_000 * Math.max(1, d6(r) + d6(r) + sev.dm) * (total <= 12 ? 1 : total <= 15 ? 5 : 25);
-  const agents = total <= 12 ? 0 : total >= 19 ? d6(r) + d6(r) : d3(r);
-  const more = total <= 12 ? "" : total >= 19 ? `, a special task force of ${agents} agents` : `, ${agents} agent${agents === 1 ? "" : "s"} sent after us`;
-  return { text: `a bounty of Cr${bounty.toLocaleString()} on the crew${more}, and an extradition request to the worlds within ${parsecs} parsecs (${sum})`,
+  const bounty = 1_000 * Math.max(1, dieOf(r) + dieOf(r) + sev.dm) * (total <= 12 ? 1 : total <= 15 ? 5 : 25);
+  const agents = total <= 12 ? 0 : total >= 19 ? dieOf(r) + dieOf(r) : d3(r);
+  const more = total <= 12 ? "" : total >= 19 ? `, a special task force of ${agents} agents` : `, ${plural(agents, "agent")} sent after us`;
+  return { text: `a bounty of ${cr(bounty)} on the crew${more}, and an extradition request to the worlds within ${parsecs} parsecs (${sum})`,
     wanted: { parsecs, bounty, ...(agents ? { agents } : {}), ...(total >= 19 ? { taskForce: true } : {}) } };
 }
 
@@ -707,7 +706,7 @@ export function treatyBetween(a: World, b: World): boolean {
   const r = rng(x!, y!, "extradition treaty");
   // Within a multiworld polity such as the Imperium, DM+4 (Companion p144; the user's pick 25.3b, 15 December 2026).
   const polity = authorityOf(a).id === authorityOf(b).id && !authorityOf(a).id.startsWith("@") ? 4 : 0;
-  return d6(r) + d6(r) + Math.floor((a.profile.law + b.profile.law) / 2) - parsecsApart(a, b) + polity >= 8;
+  return dieOf(r) + dieOf(r) + Math.floor((a.profile.law + b.profile.law) / 2) - parsecsApart(a, b) + polity >= 8;
 }
 
 /**
@@ -763,7 +762,7 @@ export function portLawOf(w: World): number {
   const dm = PORT_LAW_DM[w.uwp.charAt(0).toUpperCase()];
   if (dm === undefined) return w.profile.law;
   const r = rng(w.seed, "port law");
-  const off = Math.max(-PORT_LAW_SPREAD, Math.min(PORT_LAW_SPREAD, Math.round((dm - (d6(r) + d6(r))) / 2)));
+  const off = Math.max(-PORT_LAW_SPREAD, Math.min(PORT_LAW_SPREAD, Math.round((dm - (dieOf(r) + dieOf(r))) / 2)));
   return Math.max(0, w.profile.law + off);
 }
 
@@ -774,7 +773,7 @@ export const letGo = (l: Law): boolean => !!l.cleared && !l.warning && !l.wanted
 export function huntersNear(g: GameState, w: World, parsecsTo: (hex: string) => number): number {
   const law = lawNow(g, authorityOf(w));
   if (letGo(law)) return 0;
-  return (law.hunters ?? []).filter((h) => parsecsTo(h.near) <= 3).reduce((t, h) => t + h.tons, 0);
+  return tonsOf((law.hunters ?? []).filter((h) => parsecsTo(h.near) <= 3));
 }
 
 /** The hunt that caught us goes home: the nearest of those searching near a world (huntersNear). */
@@ -791,7 +790,7 @@ function watchOf(l: Law): string[] {
   if (l.advisory) parts.push(`Advisory DM+${l.advisory.dm}, until ${l.advisory.until}`);
   if (l.hunters?.length) parts.push(`hunters out: ${l.hunters.map((h) => `${h.tons.toLocaleString()} t near ${h.where} until ${h.until}`).join("; ")}`);
   if (l.pri) parts.push(`PRI ${l.pri}`);
-  if (l.wanted) parts.push(`wanted by ${l.wanted.where}: extradition within ${l.wanted.parsecs} parsecs${l.wanted.bounty ? `, a Cr${l.wanted.bounty.toLocaleString()} bounty` : ""}${l.wanted.agents ? `, ${l.wanted.agents} agent${l.wanted.agents === 1 ? "" : "s"}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}, until ${l.wanted.until}`);
+  if (l.wanted) parts.push(`wanted by ${l.wanted.where}: extradition within ${l.wanted.parsecs} parsecs${l.wanted.bounty ? `, a ${cr(l.wanted.bounty)} bounty` : ""}${l.wanted.agents ? `, ${plural(l.wanted.agents, "agent")}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}, until ${l.wanted.until}`);
   return parts;
 }
 

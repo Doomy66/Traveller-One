@@ -8,7 +8,7 @@ import { gameNow } from "./clock";
 import { readSettings, paceMs } from "./settings";
 import { clockHours } from "./calendar";
 import { now, jumpProgress, refiningHours, jumpRemainingMs, later } from "./gameclock";
-import { busyHours, addTask, fastForwardTo, doing, type TaskKind, tasksEnd, tasksLeft, type Task } from "./tasks";
+import { busyHours, addTask, fastForwardTask, fastForwardTo, lastTask, doing, type TaskKind, tasksEnd, tasksLeft, type Task } from "./tasks";
 import { progress, fastForwardTrip } from "./travel";
 
 /** A jump set out on now: a week (148 hours plus up to a day, as the rules have it). */
@@ -68,8 +68,8 @@ export function waitForBackground(g: GameState, until: number): GameState | null
   if (g.ship.trip || g.ship.jump) return null;
   const left = until - clockHours(now(g));
   if (left <= 1e-6) return null;
-  const s = addTask(g, { kind: "background", label: WAITING, hours: left }), k = s.ship.busy!.tasks[s.ship.busy!.tasks.length - 1]!;
-  return fastForwardTo(s, k.startH + k.hours);
+  const s = addTask(g, { kind: "background", label: WAITING, hours: left });
+  return fastForwardTask(s, lastTask(s)!);
 }
 
 /** What is being fast-forwarded now: the trip, the jump, the tasks (and so which HUD buttons stop it). */
@@ -217,7 +217,7 @@ export function fastForwardNext(g: GameState): GameState | null {
 /** Wait, fast-forwarded, while the fuel processor refines the fuel. */
 export function fastForwardRefining(g: GameState): GameState {
   const waiting = waitForRefining(g), task = waiting.ship.busy?.tasks.find((k) => k.kind === "refine");
-  return task ? fastForwardTo(waiting, task.startH + task.hours) : waiting;
+  return task ? fastForwardTask(waiting, task) : waiting;
 }
 
 /**

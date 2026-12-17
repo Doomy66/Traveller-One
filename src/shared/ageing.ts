@@ -18,6 +18,7 @@
  * Char-Gen does the term: the crew member made a Char-Gen character (its reader of our saves), its skill roll and
  * advancement run, and the record made again from the character (crew.ts withTraveller).
  */
+import { cr } from "./text";
 import { GAME_KEY, CREW_KEY } from "./keys";
 import type { CareerRecord, Traveller } from "@chargen/engine/character";
 import { Ctx, DEFAULT_SETTINGS, type Answerer, type Ask } from "@chargen/engine/context";
@@ -351,7 +352,7 @@ async function ageingRoll(ctx: Ctx, t: Traveller, plan: TermPlan): Promise<numbe
   const cost = (await ctx.roll("1D", "Ageing crisis care")).total * AGEING_CRISIS_COST;
   for (const s of zero) t.stats[s] = 1;
   t.ageingCrisis = true;
-  ctx.log(`Ageing crisis: ${zero.join(", ")} at 0. Care would cost Cr${cost.toLocaleString()} and bring ${zero.length > 1 ? "them" : "it"} back to 1.`, "warn");
+  ctx.log(`Ageing crisis: ${zero.join(", ")} at 0. Care would cost ${cr(cost)} and bring ${zero.length > 1 ? "them" : "it"} back to 1.`, "warn");
   return cost;
 }
 

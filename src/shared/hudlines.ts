@@ -1,6 +1,7 @@
 /**
  * The notice on the bridge HUD: what has just happened, and which lines of it alert the captain.
  */
+import { plural } from "./text";
 import type { GameState } from "./game";
 
 /**
@@ -9,6 +10,11 @@ import type { GameState } from "./game";
  * annual overhaul soon due.
  */
 export type HudLine = string | { alert: string };
+
+/** A mission's line, and a rumour's: the bridge colours them (`kindOfLine`). */
+export const missionLine = (text: string): string => `Mission: ${text}`;
+export const rumourLine = (where: string, text: string): string => `Rumour (${where}): ${text}`;
+export const kindOfLine = (l: string): "mission" | "rumour" | null => (/^Mission\b/.test(l) ? "mission" : /^Rumour\b/.test(l) ? "rumour" : null);
 
 /** A line that is an alert where `when` holds. */
 export const alertIf = (when: unknown, line: string): HudLine => (when ? { alert: line } : line);
@@ -19,7 +25,7 @@ const textOf = (l: HudLine): string => (typeof l === "string" ? l : l.alert);
 const hudLine = (l: string) => l.replace(/^\d{3}-\d{4} /, "");
 
 /** "3 hull points lost", or "of damage": how every line words a loss, so that the HUD can find it (HULL_LOSS, below). */
-export const hullLoss = (n: number, how: "lost" | "of damage" = "lost"): string => `${n} hull point${n === 1 ? "" : "s"} ${how}`;
+export const hullLoss = (n: number, how: "lost" | "of damage" = "lost"): string => `${plural(n, "hull point")} ${how}`;
 
 /** Hull points lost, as hullLoss words it, or a fight's line does ("cost 10 hull points"): the HUD shows them in red. */
 export const HULL_LOSS = /\d+ hull points? (?:lost|of damage)|(?<=cost )\d+ hull points?/g;

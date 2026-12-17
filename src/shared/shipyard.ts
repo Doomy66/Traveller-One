@@ -26,10 +26,10 @@
  * short has to come from it. The new ship comes with a fresh mortgage on its
  * price (mortgage.ts), and its quirks go with it (upkeep.ts maintenance, market.ts quirkDM).
  */
-import { possessive } from "./text";
+import { possessive, cr, plural } from "./text";
 import { type GameState } from "./game";
 import { seededRandom } from "@chargen/engine/dice";
-import { DESIGNS, SHIP, shipOf, type Ship } from "./ship";
+import { DESIGNS, SHIP, type Ship, shipOf } from "./ship";
 import { parse, serialise } from "@shipdesign/io/save";
 import { COMPUTERS } from "@shipdesign/rules/index";
 import { addDays, periodOf, PERIOD_DAYS } from "./calendar";
@@ -42,7 +42,7 @@ import { bedless, noBeds } from "./trade/passengers";
 import { livingCrew } from "./crewstore";
 import { shipName } from "./traffic";
 import { shipyardLacking } from "./ports";
-import { hashOf } from "./seeded";
+import { hashOf, dieOf, diceFrom } from "./seeded";
 import { loanParked } from "./laidup";
 import { logged } from "./shiplog";
 import { booked } from "./books";
@@ -116,7 +116,7 @@ const USED_STOCK = STARSHIPS.filter((s) => s.ship.tons <= 800);
 /** A used ship as the yard has it. */
 function usedShip(w: World, per: number, k: number, ageDM: number, rough: boolean): Listing {
   const r = rng(w.at, per, "yard", k);
-  const d6 = () => Math.floor(r() * 6) + 1;
+  const { d6 } = diceFrom(r);
   const pick = USED_STOCK[Math.floor(r() * USED_STOCK.length)]!;
   const roll = d6() + d6() + ageDM;
   const band = [...OUTDATED].reverse().find((b) => roll >= b.min)!;
@@ -164,7 +164,7 @@ export function shipyardAt(g: GameState, w: World): Shipyard | null {
   if (shipyardLacking(w)) return null;
   const per = periodOf(g.date);
   const r = rng(w.at, per, "yard-count");
-  const n = Math.max(0, Math.floor(r() * 6) + 1 - (cls === "A" ? 2 : 1));
+  const n = Math.max(0, dieOf(r) - (cls === "A" ? 2 : 1));
   const sold = g.ship.market ?? {};
   const used = Array.from({ length: n }, (_, k) => usedShip(w, per, k, cls === "A" ? -2 : 1, cls === "B"))
     .filter((l) => !sold[`sold|${l.id}`]);
@@ -281,7 +281,7 @@ export function cannotTradeFor(g: GameState, l: Listing): string | null {
   const why = noTradeIn(g) ?? secondLoan(g) ?? holdWontFit(g, l.ship);
   if (why) return why;
   const t = tradeIn(g), credits = g.ship.credits + t.net;
-  return credits < 0 ? `The old ship still owes Cr${t.owed.toLocaleString()} and fetches Cr${t.value.toLocaleString()}: the account is Cr${(-credits).toLocaleString()} short.` : null;
+  return credits < 0 ? `The old ship still owes ${cr(t.owed)} and fetches ${cr(t.value)}: the account is ${cr(-credits)} short.` : null;
 }
 
 /**
@@ -306,6 +306,6 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState | string 
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date, maintDue: addDays(g.date, PERIOD_DAYS), maintRolled: 0,
     hold: ship.hold.map((x) => (x.kind === "goods" && x.hidden ? (({ hidden: _h, ...rest }) => rest)(x) : x)),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
-    log: logged(g, `Bought the ${l.name}, ${ageText(l)} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`) } };
+    log: logged(g, `Bought the ${l.name}, ${ageText(l)} ${l.ship.type}, at ${w.name} for ${cr(l.price)}; the old ship went for ${cr(t.value)}${t.owed ? `, ${cr(t.owed)} of it to the bank` : ""}${t.shares ? `; the ${plural(t.shares, "ship share")} pooled into it go to the new ship` : ""}.`) } };
   return next;
 }

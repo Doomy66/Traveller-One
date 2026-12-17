@@ -28,7 +28,7 @@ import {
     type CombatState, type PirateMind, type Side
 } from "./engine";
 import { PIRATES, chooseQuarry, gunsUp, readyToFire, reactAs, jamIncoming, fixWorst } from "./pirates";
-import { mulberry32, hashByChar } from "../seeded";
+import { mulberry32, hashByChar, dieOf } from "../seeded";
 
 export type { Role } from "../kinds";
 
@@ -72,7 +72,7 @@ function holdOf(hold: number, goods: readonly (typeof GOODS)[number][], r: () =>
 }
 
 /** A trader's safe: 2D x Cr5,000 for each 200 tons of her. */
-const safeOf = (tons: number, r: () => number) => (Math.floor(r() * 6) + Math.floor(r() * 6) + 2) * 5_000 * Math.max(1, Math.round(tons / 200));
+const safeOf = (tons: number, r: () => number) => (dieOf(r) + dieOf(r)) * 5_000 * Math.max(1, Math.round(tons / 200));
 
 /**
  * What a pirate carries (house rule, the user's, 15 December 2026: the books are silent). Bound home, to her base's
@@ -85,15 +85,15 @@ function pirateHold(ship: CombatShip, mission: string | undefined, r: () => numb
     ship.purse = safeOf(ship.tons, r);
   } else {
     ship.cargo = [];
-    ship.purse = (Math.floor(r() * 6) + 1) * 1_000;
+    ship.purse = dieOf(r) * 1_000;
   }
 }
 
 /** The dearest goods (Cr a ton) a working craft (a shuttle, a tanker) carries about a port: no merchant's riches (the second outlaw run). */
 const WORKING_GOODS = 20_000;
 
-/** The ship behind a contact, her crew, and what she carries; who she fights as, and whether attacking her is a crime. */
-export function contactShip(c: { name: string; kind: ContactKind; tons?: number; id?: string; mission?: string; danger?: PirateDanger }, r: () => number): { ship: CombatShip; foe: FoeId; lawful: boolean } {
+/** The ship behind a contact, her crew (`whose`, in the log), and what she carries; who she fights as, and whether attacking her is a crime. */
+export function contactShip(c: { name: string; kind: ContactKind; tons?: number; id?: string; mission?: string; danger?: PirateDanger }, r: () => number, whose: "their" | "her" = "their"): { ship: CombatShip; foe: FoeId; lawful: boolean } {
   const role = roleOf(c.kind);
   if (role === "pirate") {
     // Now and then a ship running dark is the FOO3, a stealth ship (the user's, 12 December 2026). Her own dice, from
@@ -109,21 +109,24 @@ export function contactShip(c: { name: string; kind: ContactKind; tons?: number;
   const built = shipOfDesign(parse(entry.text)!, c.name, !!KIND[c.kind].mayBeArmed && r() < 1 / 3), base = { ...built, type: c.kind, design: built.type };
   const foe = FOES[role === "patrol" ? "patrol" : "merchant"];
   const hand = handsOf(foe, r);
-  const marines = role !== "patrol" ? 0 : KIND[c.kind].working ? 4 + Math.floor(r() * 6) : marinesOf(parse(entry.text)!);
+  const marines = role !== "patrol" ? 0 : KIND[c.kind].working ? 3 + dieOf(r) : marinesOf(parse(entry.text)!);
   const ship: CombatShip = {
     ...base,
     crew: {
-      ...theirPosts(base, hand),
-      aboard: 3 + base.mounts.length + marines + Math.floor(r() * 4), fighters: marines || 1 + Math.floor(r() * 2), marines, boarders: hand(role === "patrol" ? "their marines" : "her crew"),
+      ...theirPosts(base, hand, whose),
+      aboard: 3 + base.mounts.length + marines + Math.floor(r() * 4), fighters: marines || 1 + Math.floor(r() * 2), marines, boarders: hand(role === "patrol" ? `${whose} marines` : "her crew"),
     },
   };
   if (role === "merchant") {
     // Her cargo: the hold two-fifths to full, of one to three legal goods; and her safe.
     ship.cargo = holdOf(base.hold, GOODS.filter((g) => !g.illegal && (!KIND[c.kind].working || g.base <= WORKING_GOODS)), r);
-    ship.purse = KIND[c.kind].working ? (Math.floor(r() * 6) + 1) * 1_000 : safeOf(base.tons, r);
+    ship.purse = KIND[c.kind].working ? dieOf(r) * 1_000 : safeOf(base.tons, r);
   }
   return { ship, foe: foe.id, lawful: true };
 }
+
+/** The ship behind a contact on the sensors: from her id, so the same ship whoever asks (a fight, the sensors, the view outside). */
+export const contactShipOf = (c: Parameters<typeof contactShip>[0] & { id: string }): ReturnType<typeof contactShip> => contactShip(c, mulberry32(hashByChar(c.id)));
 
 /** A merchant captain's DMs to yield: called on to heave to, or her power drained by an ion hit. */
 function yieldDMs(s: CombatState): { label: string; dm: number }[] {

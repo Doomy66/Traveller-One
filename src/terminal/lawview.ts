@@ -1,7 +1,7 @@
 /**
  * The law, a letter of marque and the prizes taken, for Admin and Comms.
  */
-import { cr, signed, esc, andList, possessive } from "../shared/text";
+import { cr, signed, esc, andList, possessive, plural } from "../shared/text";
 import { running } from "../shared/missionplay";
 import { type GameState } from "../shared/game";
 import { parsecs, type Universe, type World } from "../shared/universe";
@@ -23,7 +23,7 @@ export function marqueAsk(g: GameState, u: Universe, here: World): string {
   const standing = standingDM(h.missions), dm = hand.dm + standing;
   return `<h3>Letters of marque</h3>
     <p><button type="button" class="act" id="mq-apply" ${h.why ? `disabled title="${esc(h.why)}"` : ""}>Ask ${esc(possessive(h.name))} Navy for a letter against ${esc(h.against.map(powerName).join(" and "))}</button>
-      <span class="m">Cr${MARQUE_FEE.toLocaleString()} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it. ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${signed(hand.dm)}; standing with the Navy ${signed(standing)} (${h.missions} naval mission${h.missions === 1 ? "" : "s"} done for it, +1 each up to five): ${Math.round(chance2D(dm, 8) * 100)}% to be granted</span></p>
+      <span class="m">${cr(MARQUE_FEE)} paid on asking, granted or not; the answer in 1D days, and the ship needn't wait for it. ${esc(hand.who?.name ?? "Nobody")}, ${hand.skill} ${signed(hand.dm)}; standing with the Navy ${signed(standing)} (${plural(h.missions, "naval mission")} done for it, +1 each up to five): ${Math.round(chance2D(dm, 8) * 100)}% to be granted</span></p>
     ${h.why ? `<p class="note">${esc(h.why)}.</p>` : ""}`;
 }
 
@@ -54,7 +54,7 @@ function prizesSection(g: GameState, u: Universe, here: World): string {
   // Two rows a prize, so the narrow column isn't squashed a word to a line (the user's, 15 December 2026).
   const prizeRows = prizes.map((p) => {
     const why = prizeCourtHere(g, here, p), a = prizeAward(p, why ? cargoBase : cargoHere);
-    return `<tr><td><b>${esc(p.type)} ${esc(p.name)}</b></td><td class="num">${p.mission ? `<span class="m">what the job pays</span>` : `Cr${a.total.toLocaleString()}<span class="m">${why ? "about, at base prices" : "here"}</span>`}</td>
+    return `<tr><td><b>${esc(p.type)} ${esc(p.name)}</b></td><td class="num">${p.mission ? `<span class="m">what the job pays</span>` : `${cr(a.total)}<span class="m">${why ? "about, at base prices" : "here"}</span>`}</td>
       <td class="num"><button type="button" class="small" data-prizecourt="${esc(p.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>${p.salvage || p.outlaw ? "Sell her" : p.pirates ? "Hand her in" : "Prize court"} · 1D days</button>${jobOver(g, p) ? ` <button type="button" class="small" data-prizego="${esc(p.id)}" title="Her prize crew come back aboard, and she goes her way">Let her go</button>` : ""}</td></tr>
       <tr><td colspan="3"><span class="m">${p.salvage ? `found adrift ${p.taken}, for salvage` : p.pirates ? `taken from pirates ${p.taken}, for any starport or naval or scout base` : p.outlaw ? `stolen ${p.taken}, for a corsair base` : p.mission ? `taken ${p.taken} for a patron` : `taken ${p.taken} under ${esc(powers(p.issuer))} letter`} · ${Math.round(p.condition * 100)}% sound · ${p.cargo.length ? esc(p.cargo.map((c) => `${c.tons} t ${c.name}`).join(", ")) : "no cargo"} · prize crew ${esc(p.crew.join(" and "))}${why ? ` · ${esc(why)}` : ""}</span></td></tr>`;
   }).join("");
@@ -82,7 +82,7 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
     const row = (k: string, v: string) => rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
     if (l.warning) row("Warning", `<span class="loss">until ${l.warning.until}, for ${esc(l.warning.why)}</span> <span class="m">${esc(piracySeverity(violenceOf(circumstanceOf(g, id, l.warning.id ?? l.warning.why) ?? l.warning.violence)).name)}${l.warning.marque ? "; under a letter of marque" : ""}. Its ports, naval bases and patrols arrest us</span>`);
     if (l.advisory) row("Advisory", `DM+${l.advisory.dm} to their customs searches, until ${l.advisory.until}`);
-    if (l.wanted) row("Extradition", `${possessive(esc(l.wanted.where))} request, to the worlds within ${l.wanted.parsecs} parsecs, until ${l.wanted.until}${l.wanted.bounty ? `; a Cr${l.wanted.bounty.toLocaleString()} bounty` : ""}${l.wanted.agents ? `; ${l.wanted.agents} agent${l.wanted.agents === 1 ? "" : "s"}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}${l.warning ? "" : ` <span class="m">it's out for the crew, not this ship: this power's own ports in reach arrest us for it too</span>`}`);
+    if (l.wanted) row("Extradition", `${possessive(esc(l.wanted.where))} request, to the worlds within ${l.wanted.parsecs} parsecs, until ${l.wanted.until}${l.wanted.bounty ? `; a ${cr(l.wanted.bounty)} bounty` : ""}${l.wanted.agents ? `; ${plural(l.wanted.agents, "agent")}${l.wanted.taskForce ? " (a task force)" : ""}` : ""}${l.warning ? "" : ` <span class="m">it's out for the crew, not this ship: this power's own ports in reach arrest us for it too</span>`}`);
     if (l.hunters?.length) row("Hunters", l.hunters.map((h) => `${h.tons.toLocaleString()} t searching from ${esc(h.where)}, until ${h.until}`).join("<br>") + (letGo(l) ? ` <span class="m">they have inspected us and let us go: they leave us be until another attack</span>` : ""));
     row("PRI", `${l.pri} <span class="m">the Piracy Response Indicator, added to their response to each attack; it drops by 1 every 2D weeks without one, and goes no higher than ${PRI_TOP}</span>${quarterText(l) ? `<br><span class="loss">${quarterText(l)}</span>` : ""}`);
     if (l.beaten) {
@@ -124,8 +124,8 @@ export function lawSection(g: GameState, u: Universe, here: World): string {
   if (atCorsairBase(g)) {
     const d = baseDoctoring(g, here), busy = doing(g, "doctor");
     const why = !d ? null : busy ? "Already dealing with an official" : d.cost > g.ship.credits ? `The account has ${cr(g.ship.credits)}` : null;
-    forger = `<h3>The base's forger</h3>${d ? `<p>For Cr${d.cost.toLocaleString()}, ${esc(d.clears.join("; "))} can go missing from ${esc(possessive(d.auth.name))} records.</p>
-      <p><button type="button" class="act" id="law-basedoctor" ${why ? `disabled title="${esc(why)}"` : ""}>Have our record with ${esc(d.auth.name)} doctored · Cr${d.cost.toLocaleString()}, 1D days</button>
+    forger = `<h3>The base's forger</h3>${d ? `<p>For ${cr(d.cost)}, ${esc(d.clears.join("; "))} can go missing from ${esc(possessive(d.auth.name))} records.</p>
+      <p><button type="button" class="act" id="law-basedoctor" ${why ? `disabled title="${esc(why)}"` : ""}>Have our record with ${esc(d.auth.name)} doctored · ${cr(d.cost)}, 1D days</button>
       <span class="m">certain; only ${esc(possessive(d.auth.name))}, whose space this is; the PRI stays</span></p>`
       : `<p class="note">${esc(authorityOf(here, u).name.replace(/^the /, "The "))}, whose space this is, has nothing on us to doctor.</p>`}`;
   }

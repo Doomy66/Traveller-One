@@ -3,7 +3,7 @@
  */
 import { writeCrew } from "../shared/crewstore";
 import { ourShip } from "../shared/combat/ourship";
-import { signed, esc, possessive } from "../shared/text";
+import { signed, esc } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { termsDue, ageNow } from "../shared/ageing";
 import { rosterOf, levelFor, postStatOf, statScore, postStat, standardRoles, rolesText, takeRole, giveRole, type CrewMember } from "../shared/crew";
@@ -12,7 +12,7 @@ import { canLeave } from "../shared/funds";
 import { hereOf } from "../shared/whereabouts";
 import { readSettings } from "../shared/settings";
 import { atStarport } from "../shared/bases";
-import { cantGo } from "../shared/crewlife";
+import { cantGo, letCrewGo } from "../shared/crewlife";
 import { SHIP } from "../shared/ship";
 import { marinesOnDuty } from "../shared/combat/ships";
 import { rolesOf, seatsFor, roleStation, rollFor, FILL_ORDER, type SeatId } from "../shared/looks";
@@ -21,14 +21,13 @@ import { payrollOf } from "../shared/payroll";
 import { V } from "./view";
 import { SPARE_SEATS, bridgeOf } from "../shared/bridges";
 import { station, type StationId } from "../shared/stations";
-import { show, showMessage } from "./shell";
+import { show, written } from "./shell";
 import { portraitOf } from "./portrait";
 import { poolFunds } from "../shared/tick";
 import { currentPhys, physOf, unconscious } from "../shared/injury";
-import { logged } from "../shared/shiplog";
 import { writeGame } from "../shared/store";
 import { showMember, showAgeing, assessSkills } from "./crewside";
-import { withFormer, showApplicants } from "./hiring";
+import { showApplicants } from "./hiring";
 
 /** The crew's roles as they stand: who fills each, who is on duty, and what can be done about each here. */
 type Roster = ReturnType<typeof rosterView>;
@@ -238,16 +237,12 @@ export function wireCrew(b: HTMLElement, side: HTMLElement, g: GameState): () =>
     }
     if (btn?.dataset.letgo) {
       // Let go at the port: they take their pooled funds and look for a berth here.
-      const i = Number(btn.dataset.letgo), m = S.crew[i]!;
-      if (!m.dead && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
-      // Never an empty ship: she went on trading, flying and fighting with nobody aboard (playtest, 16 December 2026).
-      if (!m.dead && !S.crew.some((x) => x !== m && !x.dead)) { showMessage(`${m.name} is the last of the crew: hire somebody else first.`); return; }
-      if (!m.dead && !confirm(`Let ${m.name} go at ${hereOf(S.universe!, g).name}?\n\nThey take their part of anything pooled with them, and can be hired back here for four weeks.`)) return;
+      const m = S.crew[Number(btn.dataset.letgo)]!;
+      const port = hereOf(S.universe!, g).name, r = letCrewGo(g, S.crew, m, port);
+      if (typeof r !== "string" && !m.dead && !confirm(`Let ${m.name} go at ${port}?\n\nThey take their part of anything pooled with them, and can be hired back here for four weeks.`)) return;
       // They stay at the port looking for a berth, and can be hired back here for a while (formerHere); the dead are
       // given into the port's care.
-      S.crew = S.crew.filter((_, j) => j !== i);
-      if (m.dead) { S.game = { ...g, ship: { ...g.ship, log: logged(g, `${m.name} (${rolesText(m)}), dead since ${m.dead}, given into the care of ${possessive(hereOf(S.universe!, g).name)} port.`) } }; writeGame(S.game, S.crew); }
-      else writeGame(withFormer({ ...S.game!, ship: { ...S.game!.ship, log: logged(S.game!, `Let ${m.name} go at ${hereOf(S.universe!, g).name}.`) } }, m), S.crew);
+      if (!written(r)) return;
       poolFunds(S);
       show("admin");
       return;

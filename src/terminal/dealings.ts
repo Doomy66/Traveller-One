@@ -1,7 +1,7 @@
 /**
  * What Comms' panels share: the ship at this port, who deals for her, her course, and the words for prices.
  */
-import { cr, signed, esc, possessive } from "../shared/text";
+import { cr, signed, esc, possessive, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import type { World, Universe } from "../shared/universe";
 import { periodOf } from "../shared/calendar";
@@ -49,7 +49,7 @@ export function dealings(g: GameState, u: Universe, here: World) {
   const hired = !!g.ship.market?.[`${port}|${period}|broker`];
   const used = cargoTons(g);
   const free = Math.floor(SHIP.cargoCapacity - used + 1e-9);
-  const jumpsText = (p: Prospect) => `${p.jumps} jump${p.jumps === 1 ? "" : "s"}`;
+  const jumpsText = (p: Prospect) => `${plural(p.jumps, "jump")}`;
   /** "+Cr9,000", "−Cr2,000" */
   const money = (n: number) => `${n < 0 ? "−" : "+"}${cr(Math.abs(n))}`;
   // The broker at each destination: the crew's, with the ship's quirks there and the crew's morale (a local broker there is a gamble).

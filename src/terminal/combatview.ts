@@ -11,9 +11,9 @@
  * every change to the game, which would restart the animations, so the page
  * puts this view's own elements back each time and calls update().
  */
-import { esc, signed } from "../shared/text";
+import { esc, signed, cr, plural } from "../shared/text";
 import { canHush, hushCost } from "../shared/combat/game";
-import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, wardThrust, ammoText, defencesText, enemiesOf, boardingView, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
+import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, wardThrust, ammoText, defencesText, enemiesOf, boardingView, weGaveIn, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
 import { LOCATION_NAME, type Location } from "../shared/combat/ships";
 import { BAND_NAME, BAND_KM, BANDS } from "../shared/distance";
 import { drawRings, plotRadius } from "./rangeplot";
@@ -60,7 +60,7 @@ function boardStrip(s: CombatState): string {
   const v = boardingView(s);
   if (!v) return "";
   const cells = v.places.map((p, i) => `<li class="${i < v.at ? "taken" : i === v.at ? "front" : ""}" title="${esc(p)}">${esc(p.replace(/^the /, ""))}</li>`).join("");
-  return `<div class="board-strip ${v.ours ? "ours" : "theirs"}"><p class="m">${v.ours ? `Our boarders aboard the ${esc(s.ships.pirate.name)}` : "Boarders aboard us"}: ${v.rounds} round${v.rounds === 1 ? "" : "s"} to go</p><ol>${cells}</ol></div>`;
+  return `<div class="board-strip ${v.ours ? "ours" : "theirs"}"><p class="m">${v.ours ? `Our boarders aboard the ${esc(s.ships.pirate.name)}` : "Boarders aboard us"}: ${plural(v.rounds, "round")} to go</p><ol>${cells}</ol></div>`;
 }
 
 export function mountCombat(onAct: (id: string) => void, onClose: () => void, traffic: () => Bystander[] = () => [], credits: () => number = () => 0,
@@ -279,7 +279,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     if (s.hush) return `<p class="m">${s.hush.ok ? "She won't report the attack, though any distress call that got out and any ship that saw still count." : "Her crew will talk."}</p>`;
     const cost = hushCost(s), poor = cost > credits(), who = hushers();
     return `<p>So she doesn't report it, one try, against her captain's 2D+1:</p>
-      <p><button type="button" class="small" data-act="hush:pay" ${poor ? `disabled title="The account has Cr${credits().toLocaleString()}"` : ""}>Pay her crew off · Cr${cost.toLocaleString()}</button>
+      <p><button type="button" class="small" data-act="hush:pay" ${poor ? `disabled title="The account has ${cr(credits())}"` : ""}>Pay her crew off · ${cr(cost)}</button>
         <span class="m">${esc(who.pay)}, +2 for paying</span></p>
       <p><button type="button" class="small" data-act="hush:threat">Threaten them</button>
         <span class="m">${esc(who.threat)}</span></p>
@@ -334,9 +334,9 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     const groups = { react: acts.filter((a) => a.group === "react"), step: acts.filter((a) => a.group === "step"), always: acts.filter((a) => a.group === "always"), target: acts.filter((a) => a.group === "target") };
     const several = enemiesOf(s).length > 1;
     side.innerHTML = `<h2>Sensors <span class="red-alert">${s.training ? "Combat training" : "Red alert"}</span></h2>
-      <p class="combat-range">${several ? `${esc(s.pending ? "Firing on us" : "Target")}: ${esc(s.ships.pirate.name)} · ` : ""}${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${v.missiles} missile${v.missiles === 1 ? "" : "s"} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
+      <p class="combat-range">${several ? `${esc(s.pending ? "Firing on us" : "Target")}: ${esc(s.ships.pirate.name)} · ` : ""}${esc(BAND_NAME[s.range])} range${s.docked ? ", docked" : ""}${s.dogfight?.on ? ` · dogfight: ${s.dogfight.winner === "player" ? `we have the edge (+2${s.dogfight.margin ? `, +${s.dogfight.margin} next round` : ""})` : s.dogfight.winner === "pirate" ? "they have the edge (−2 to us)" : "even"}` : ""}${s.salvos.length ? ` · ${s.salvos.map((v) => `${plural(v.missiles, "missile")} ${v.from === "player" ? "outbound" : "inbound"}${v.roundsLeft > 0 ? ` (${v.roundsLeft})` : ""}`).join(", ")}` : ""}</p>
       ${boardStrip(s)}
-      ${s.outcome ? `<div class="event${["complied", "surrendered", "boarded", "destroyed"].includes(s.outcome) ? " court" : ""}"><p class="world"><b>${esc(outcomeText(s))}</b></p>${scuttleHtml(s)}${hushHtml(s)}<p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
+      ${s.outcome ? `<div class="event${weGaveIn(s.outcome) || s.outcome === "destroyed" ? " court" : ""}"><p class="world"><b>${esc(outcomeText(s))}</b></p>${scuttleHtml(s)}${hushHtml(s)}<p><button type="button" class="act" data-act="close">Stand down</button></p></div>` : ""}
       ${who ? `<h3>${esc(who)}</h3>` : ""}
       <div class="combat-actions">
         ${acts.filter((a) => a.id === "done").map(button).join("")}

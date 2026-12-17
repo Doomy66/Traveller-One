@@ -9,6 +9,7 @@
  * - A starport, or a naval or scout base, takes them as lost property, for a prize court's share of their market value.
  * Goods found adrift (a derelict's) were nobody's, so they aren't stolen.
  */
+import { cr } from "../text";
 import type { GameState } from "../game";
 import type { Universe, World } from "../universe";
 import type { CrewMember } from "../crew";
@@ -16,10 +17,10 @@ import type { Lot } from "./cargo";
 import { atStarport, dockedBase } from "../bases";
 import { PRIZE_SHARE } from "../marque";
 import { spanD } from "../rules";
-import { booked } from "../books";
+import { booked, cantAfford } from "../books";
 import { logged } from "../shiplog";
 import { addTask, inspectionBlock, paidWhenDone } from "../tasks";
-import { cantAfford, portAt, saleValue, shutAway } from "./market";
+import { portAt, saleValue, shutAway } from "./market";
 import { blackSaleValue, dealing, isContraband } from "./contraband";
 
 export type Goods = Extract<Lot, { kind: "goods" }>;
@@ -52,7 +53,7 @@ export function cleanGoods(g: GameState, u: Universe, w: World, crew: readonly C
   // What the cleaning cost is part of what the lot cost us, for its profit when sold.
   const { stolen: _s, ...bare } = lot, clean = { ...bare, paid: Math.round(lot.paid + cost / lot.tons) };
   return addTask({ ...g, ship: { ...g.ship, credits: g.ship.credits - cost, books: booked(g.ship, "law", -cost), hold: g.ship.hold.map((l, i) => (i === index ? clean : l)),
-    log: logged(g, `Had ${lot.tons} t of stolen ${lot.name} cleaned on the black market at ${w.name} for Cr${cost.toLocaleString()}: it no longer counts as stolen.`) } },
+    log: logged(g, `Had ${lot.tons} t of stolen ${lot.name} cleaned on the black market at ${w.name} for ${cr(cost)}: it no longer counts as stolen.`) } },
     { kind: "clean", label: `Cleaning ${lot.name}`, hours: spanD(1) });
 }
 
@@ -65,6 +66,6 @@ export function handIn(g: GameState, u: Universe, w: World, crew: readonly CrewM
   const held = inspectionBlock(g), why = held ? `${held}.` : shutAway(g, lot);
   if (why) return why;
   return paidWhenDone(g, { ...g, ship: { ...g.ship, credits: g.ship.credits + pay, hold: g.ship.hold.filter((_, i) => i !== index) } }, "salvage",
-    `Handed in ${lot.tons} t of stolen ${lot.name} at ${w.name}: a reward of Cr${pay.toLocaleString()}.`,
+    `Handed in ${lot.tons} t of stolen ${lot.name} at ${w.name}: a reward of ${cr(pay)}.`,
     { kind: "sell", label: `Handing in ${lot.name}`, hours: spanD(1) });
 }

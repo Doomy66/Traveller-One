@@ -2,7 +2,7 @@
 import { sensorOperator } from "./traffic";
 import { VERY_LONG_KM } from "./distance";
 import type { CrewMember } from "./crew";
-import { handOf, handDMs, nobody } from "./skills";
+import { handOf, handDMs, nobody, type DM } from "./skills";
 import { check, describeCheck, spanD } from "./rules";
 import { type GameState } from "./game";
 import { type World } from "./universe";
@@ -12,7 +12,7 @@ import { SHIP } from "./ship";
 import { moraleDM } from "./payroll";
 import { hiddenBaseBody, BASE_EFFECT, scanAdds } from "./corsair";
 import type { Body } from "./bodies";
-import { fastForwardTo, addTask } from "./tasks";
+import { addTask, fastForwardTask, lastTask } from "./tasks";
 import { logDate } from "./shiplog";
 import { fastForwarding } from "./fastforward";
 
@@ -34,16 +34,17 @@ export const SCAN_DAYS = 28;
 
 export interface WorldScan { ok: boolean; effect: number; check: string; minutes: number; who: string }
 
-export function worldScan(world: string, crew: readonly CrewMember[], sensorDM: number, damaged: boolean, crewDM: number): WorldScan {
-  const op = sensorOperator(crew);
-  const hand = op ? handOf(op, { skill: "Electronics", spec: "sensors", stats: ["INT", "EDU"] }) : nobody("Electronics");
-  const c = check(`Detailed sensor scan of ${world} (${hand.name})`, SCAN_TARGET, [
-    ...handDMs(hand),
-    { label: "sensors", dm: sensorDM },
-    { label: "damaged sensors", dm: damaged ? -1 : 0 },
-    { label: "crew unpaid", dm: crewDM },
-  ]);
-  return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 10, who: hand.name };
+/** Whoever is at our sensors, and the DMs every use of them has: theirs, the suite's (called `suite`), its damage, the crew's pay. */
+export function atSensors(g: GameState, crew: readonly CrewMember[], stats: ("INT" | "EDU")[], suite = "sensors"): { who: string; dms: DM[] } {
+  const op = sensorOperator(crew), hand = op ? handOf(op, { skill: "Electronics", spec: "sensors", stats }) : nobody("Electronics");
+  return { who: hand.name, dms: [...handDMs(hand), { label: suite, dm: SHIP.sensorDM },
+    { label: "damaged sensors", dm: (g.ship.quirks ?? []).includes("sensors") ? -1 : 0 }, { label: "crew unpaid", dm: moraleDM(g) }] };
+}
+
+function worldScan(g: GameState, world: string, crew: readonly CrewMember[]): WorldScan {
+  const { who, dms } = atSensors(g, crew, ["INT", "EDU"]);
+  const c = check(`Detailed sensor scan of ${world} (${who})`, SCAN_TARGET, dms);
+  return { ok: c.success, effect: c.effect, check: describeCheck(c), minutes: spanD(1) * 10, who };
 }
 
 /**
@@ -63,8 +64,8 @@ export function lastScan(scans: readonly { seed: string; date: string; ok: boole
  * once, unless the ship is under way or in jump, or something is fast-forwarding already.
  */
 export function quickened(g: GameState): GameState {
-  const k = g.ship.busy?.tasks[g.ship.busy.tasks.length - 1], ff = fastForwarding(g);
-  return readSettings().fastManoeuvres && k && !g.ship.trip && !g.ship.jump && !ff.busy ? fastForwardTo(g, k.startH + k.hours) : g;
+  const k = lastTask(g), ff = fastForwarding(g);
+  return readSettings().fastManoeuvres && k && !g.ship.trip && !g.ship.jump && !ff.busy ? fastForwardTask(g, k) : g;
 }
 
 /**
@@ -72,7 +73,7 @@ export function quickened(g: GameState): GameState {
  * field is on its map, if the map has placed it.
  */
 export function scanBody(g: GameState, crew: readonly CrewMember[], here: World, b: Body, bodies: readonly Body[], pad?: readonly [number, number]): GameState {
-  const seed = b.seed ?? "", s = worldScan(b.name, crew, SHIP.sensorDM, (g.ship.quirks ?? []).includes("sensors"), moraleDM(g));
+  const seed = b.seed ?? "", s = worldScan(g, b.name, crew);
   // A hidden corsair base on it (corsair.ts): found on Effect 4+, and known for good.
   const hb = hiddenBaseBody(here, bodies), known = (g.ship.corsairs ?? []).some((c) => c.at === here.at);
   const found = s.ok && s.effect >= BASE_EFFECT && hb?.key === b.key && !known;

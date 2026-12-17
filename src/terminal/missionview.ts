@@ -13,7 +13,9 @@
  * The right panel adds the briefing, the goals with their pay, and the kind's own section (the search, the target
  * ship, the area).
  */
-import { cap, cr, andList, possessive } from "../shared/text";
+import { tonsOf } from "../shared/trade/cargo";
+import { missionShipId } from "../shared/contactid";
+import { cap, cr, andList, possessive, plural } from "../shared/text";
 import { type GameState } from "../shared/game";
 import { dayOf, clockHours } from "../shared/calendar";
 import { missionText, crimeOf, lateDelivery, reportsAt, type Patron } from "../shared/patrons";
@@ -128,7 +130,7 @@ export function missionViews(c: MissionContext) {
   const crimeMark = (p: Patron) => (crimeOf(p.mission) ? `<span class="crime-mark" title="${esc(crimeText(p))}" aria-label="${esc(crimeText(p))}">\u2620\ufe0e</span> ` : "");
   /** The days left (the user's, 9 December 2026): a mission's to its due date, an offer's to take it. */
   const remaining = (p: Patron) => {
-    const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+    const days = (n: number) => `${plural(n, "day")}`;
     if (p.taken && !p.done && p.due) { const left = dayOf(p.due) - today; return left > 0 ? ` (${days(left)} remaining)` : left === 0 ? " (due today)" : " (past its due date)"; }
     if (!p.taken) { const left = dayOf(p.until) - today; return left > 0 ? ` (open until we jump, ${days(left)} at most)` : " (the last day to take it)"; }
     return "";
@@ -143,11 +145,11 @@ export function missionViews(c: MissionContext) {
   const due = (p: Patron) => {
     // Past the due date, what was done by it is still paid when reported (missionplay.ts inTime); nothing done by then, late.
     const past = !!p.due && dayOf(p.due) < today, late = past && reportLate(g, p), left = p.due ? dayOf(p.due) - today : 0;
-    return `${complete(p) ? `<span class="gain">Ready to hand in.</span> ` : ""}<span class="${late ? "loss" : ""}">${late ? (lateDelivery(p) ? `Late (due ${p.due}): the fee is cut by 1D+4 tenths when delivered.` : `Late (due ${p.due}): it pays nothing now.`) : past ? `Due ${p.due}: what was done by then is paid when it's reported.` : left === 0 ? `Due today, ${p.due}.` : `${left} day${left === 1 ? "" : "s"} left, due ${p.due}.`}</span>${past ? "" : ` <span class="m">${lateRule(p)}</span>`}`;
+    return `${complete(p) ? `<span class="gain">Ready to hand in.</span> ` : ""}<span class="${late ? "loss" : ""}">${late ? (lateDelivery(p) ? `Late (due ${p.due}): the fee is cut by 1D+4 tenths when delivered.` : `Late (due ${p.due}): it pays nothing now.`) : past ? `Due ${p.due}: what was done by then is paid when it's reported.` : left === 0 ? `Due today, ${p.due}.` : `${plural(left, "day")} left, due ${p.due}.`}</span>${past ? "" : ` <span class="m">${lateRule(p)}</span>`}`;
   };
   /** What's aboard for it (captives, her crew). */
   const aboardFor = (p: Patron) => { const n = captivesOf(g, p.id), r = rescuedOf(g, p.id);
-    return [n ? `${n} captive${n === 1 ? "" : "s"} aboard` : "", r ? `${r} of her crew aboard` : ""].filter(Boolean).join(", "); };
+    return [n ? `${plural(n, "captive")} aboard` : "", r ? `${r} of her crew aboard` : ""].filter(Boolean).join(", "); };
   /** Her owners' salvage award for what the patron didn't ask for (missionplay.ts salvageAward). */
   const salvageNote = (p: Patron) => {
     const r = p.mission.rescue;
@@ -194,7 +196,7 @@ export function missionViews(c: MissionContext) {
   const nextStop = (p: Patron, t: NonNullable<Patron["mission"]["target"]>) => {
     const h = clockHours(g), i = t.route.findIndex((s) => s.leave > h), s = t.route[i];
     if (!s) return `The ${t.name} has left the last stop we know of.`;
-    if (s.arrive <= h && s.at === g.at && isGone(g, `m|${p.id}|t`)) return `The ${t.name} slipped away from us, and is off our sensors.`;
+    if (s.arrive <= h && s.at === g.at && isGone(g, missionShipId(p.id, "target"))) return `The ${t.name} slipped away from us, and is off our sensors.`;
     return `The ${t.name} is ${s.arrive <= h ? "in" : `due ${i ? "next" : "first"} in`} the ${s.name} system${s.arrive <= h ? " now" : `, ${t.exact ? hourText(g, s.arrive) : `about ${missionWhen(g, s.arrive).date}`}`}.`;
   };
   /** Where the work is, for the kinds whose goals don't say: the lost ship's system, the target's first stop, the area. */
@@ -234,7 +236,7 @@ export function missionViews(c: MissionContext) {
     const s = r.ship, off = besideBlock(g, p, c.herKm?.(p));
     const left = s.crew - (r.crewOff ?? 0);
     if (!f.dead && r.find !== "bait" && left > 0 && !r.stripped) acts.push({ label: r.crewOff ? `Take the rest of her crew aboard (${left})` : `Take her crew aboard (${s.crew})`, data: `data-takecrew="${esc(p.id)}"`, why: off });
-    if (s.cargo.length && !r.cargoOff) acts.push({ label: `Take her cargo (${s.cargo.reduce((t, x) => t + x.tons, 0)} t)`, data: `data-takecargo="${esc(p.id)}"`, why: off });
+    if (s.cargo.length && !r.cargoOff) acts.push({ label: `Take her cargo (${tonsOf(s.cargo)} t)`, data: `data-takecargo="${esc(p.id)}"`, why: off });
     // A wreck: salvaged once, alongside her (missionplay.ts salvageHer; the user's, 12 December 2026).
     const wreck = wreckOf(p.id, r, p.at);
     if (wreck && !r.salvaged) acts.push({ label: "Salvage her", data: `data-salvageher="${esc(p.id)}"`, why: off, title: `She is ${wreck.hurt}` });
@@ -258,10 +260,10 @@ export function missionViews(c: MissionContext) {
     const s = r.ship, out: string[] = [];
     out.push(`<h3>The search</h3><p>The ${esc(s.kind)} ${esc(s.name)}, ${s.tons} t, crew ${s.crew}, lost ${r.lost} ${esc(r.where)} in the ${place(r.at, r.atName)} system.</p>`);
     if (p.taken && !p.done && !r.found) {
-      const left = uncovered(r).length, rc = r.rival?.covered.filter((k) => k >= 0).length ?? 0;
-      out.push(`<p>${left} of ${r.patches} patches of the area still to search; ${r.sweeps} sweep${r.sweeps === 1 ? "" : "s"} made. Fly to the area and search it from <button type="button" class="link" data-pilot>Piloting</button>: the area is shaded there.</p>
-        ${r.rival && r.sweeps > r.rival.after ? (r.rival.covered.includes(-2) ? `<p>The ${esc(r.rival.name)} has given up the search (${rc} patch${rc === 1 ? "" : "es"} covered).</p>`
-          : `<p class="loss">The ${esc(r.rival.name)} is searching too: ${rc} patch${rc === 1 ? "" : "es"} covered.${r.rival.covered.includes(-3) ? " She won't be warned off." : ""}</p>`) : ""}`);
+      const left = uncovered(r).length, rc = r.rival?.covered.length ?? 0;
+      out.push(`<p>${left} of ${r.patches} patches of the area still to search; ${plural(r.sweeps, "sweep")} made. Fly to the area and search it from <button type="button" class="link" data-pilot>Piloting</button>: the area is shaded there.</p>
+        ${r.rival && r.sweeps > r.rival.after ? (r.rival.gone ? `<p>The ${esc(r.rival.name)} has given up the search (${rc} patch${rc === 1 ? "" : "es"} covered).</p>`
+          : `<p class="loss">The ${esc(r.rival.name)} is searching too: ${rc} patch${rc === 1 ? "" : "es"} covered.${r.rival.deaf ? " She won't be warned off." : ""}</p>`) : ""}`);
     }
     if (r.found) {
       const f = r.found;
@@ -276,7 +278,7 @@ export function missionViews(c: MissionContext) {
     if (!t) return "";
     // Our letter's column, for a lawful target (not a pirate), while we hold one.
     const lettered = t.goal !== "pirate" && t.route.some((s) => covers(s) !== null);
-    return `<h3>The ${esc(t.name)}</h3><p>${t.kind === "Unknown" ? "A pirate, running dark" : `${esc(t.kind)}, ${t.tons} t`}${t.claimed ? `, with ${t.claimed} escort${t.claimed === 1 ? "" : "s"}, the patron says` : ""}.${t.person ? ` Aboard her: ${esc(t.person)}.` : ""}${t.cargo ? ` Her cargo: ${esc(t.cargo.name)}${t.cargo.tons ? `, ${t.cargo.tons} t` : ""}.` : ""}</p>
+    return `<h3>The ${esc(t.name)}</h3><p>${t.kind === "Unknown" ? "A pirate, running dark" : `${esc(t.kind)}, ${t.tons} t`}${t.claimed ? `, with ${plural(t.claimed, "escort")}, the patron says` : ""}.${t.person ? ` Aboard her: ${esc(t.person)}.` : ""}${t.cargo ? ` Her cargo: ${esc(t.cargo.name)}${t.cargo.tons ? `, ${t.cargo.tons} t` : ""}.` : ""}</p>
       ${p.taken ? `<p>${esc(targetWhere(g, p))}</p>` : ""}
       <table class="trade"><tr><th>Her route</th><th>Arrives</th><th>Leaves</th>${lettered ? "<th>Our letter</th>" : ""}</tr>${t.route.map((s) => `<tr><td>${place(s.at, s.name)}</td><td>${t.exact ? hourText(g, s.arrive) : missionWhen(g, s.arrive).date}</td><td>${t.exact ? hourText(g, s.leave) : "?"}</td>${lettered ? `<td>${covers(s) === "covers" ? `<span class="gain">covers her</span>` : covers(s) === "lapsed" ? `<span class="m">lapsed by then</span>` : `<span class="m">not here</span>`}</td>` : ""}</tr>`).join("")}</table>
       <p class="m">${t.exact ? "The patron gave her times to the hour." : "The patron knows only the days she arrives."} She shows in the mission colour on Piloting and Sensors once she is in the system.</p>

@@ -5,6 +5,7 @@
  * before it returns.
  */
 
+import { kmBetween } from "./distance";
 import { noticesLapsed } from "./law";
 import { waitTick } from "./waituntil";
 import { crewUnsaved, writeCrew, readCrew } from "./crewstore";
@@ -34,10 +35,9 @@ import { placeFinds, struckGo, chaseStep } from "./pursuit";
 import { thrustChanged } from "./course";
 import { startFight, lawFleet, huntersCome } from "./fights";
 import { progress, tripPosition, shipPlace, positionOf } from "./travel";
-import { AU_KM } from "@planethex/gen/jump";
 import { times31 } from "./seeded";
 import { storyOver } from "./ending";
-import { withHud } from "./hudlines";
+import { missionLine, withHud } from "./hudlines";
 import { inspectionBlock } from "./tasks";
 import { now } from "./gameclock";
 import { logged } from "./shiplog";
@@ -182,7 +182,7 @@ export function arrivals(P: Play, on: Screens): void {
   // A mission's delivery away from the patron (missionplay.ts): a cargo, data or a person handed over, a hijacked ship
   // handed in, her prize crew back aboard.
   const dl = deliveriesHere(P.game, hereOf(P.universe, P.game));
-  if (dl) { keep(P, withHud(dl.g, dl.lines.map((l) => `Mission: ${l}`)), crewBack(P, dl.back)); }
+  if (dl) { keep(P, withHud(dl.g, dl.lines.map(missionLine)), crewBack(P, dl.back)); }
   outThere(P, on);
 }
 
@@ -310,7 +310,7 @@ function nextEncounter(P: Play, on: Screens): boolean {
       const p = t ? (t.hours > 0 ? Math.min(progress(t), Math.max(0, (atH - clockHours(g)) / t.hours)) : 1) : 0;
       const at = t ? tripPosition(t, p, system, bodies) : shipPlace(g.ship.loc, system, bodies);
       const main = positionOf({ mode: "orbit", body: "main" }, system, bodies);
-      return Math.hypot(at.x - main.x, at.y - main.y) * AU_KM;
+      return kmBetween(at, main);
     });
   if (!met) return false;
   // An encounter that needs the captain stops any fast-forward there (the game goes on in real time; it doesn't pause, unless it is a fight).

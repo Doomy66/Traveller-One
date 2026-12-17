@@ -5,13 +5,14 @@
  * needs the captain, as it stops any fast-forward. Stopped short, the HUD offers to carry on waiting until the time.
  * At most 28 days ahead.
  */
+import { plural } from "./text";
 import { type GameState } from "./game";
 import { dayOf, addDays, clockHours } from "./calendar";
 import { fastForwardTrip, progress } from "./travel";
 import { gameNow } from "./clock";
 import { paceMs } from "./settings";
 import { withHud } from "./hudlines";
-import { addTask, busyHours, fastForwardTo, tasksLeft } from "./tasks";
+import { addTask, busyHours, fastForwardTo, tasksLeft, fastForwardTask, lastTask } from "./tasks";
 import { clockUp, jumpProgress, now, setPaused } from "./gameclock";
 import { logged } from "./shiplog";
 import { fastForwarding, stopFastForward, WAITING, fastForwardJump } from "./fastforward";
@@ -32,7 +33,7 @@ export function whenText(g: GameState, h: number): string {
 /** "1 day 4 h 10 min". */
 export function spanText(hours: number): string {
   const mins = Math.max(0, Math.round(hours * 60)), d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60;
-  return [d ? `${d} day${d === 1 ? "" : "s"}` : "", h ? `${h} h` : "", m || (!d && !h) ? `${m} min` : ""].filter(Boolean).join(" ");
+  return [d ? `${plural(d, "day")}` : "", h ? `${h} h` : "", m || (!d && !h) ? `${m} min` : ""].filter(Boolean).join(" ");
 }
 
 /** Why the ship can't wait now, or null. */
@@ -92,16 +93,16 @@ export function startWait(g0: GameState, until0: number): GameState | null {
     if (!t && !j) {
       // Nothing under way: a task to wait through, which keeps the clock (gameclock.ts now).
       s = addTask(s, { kind: "wait", label: WAITING, hours: span });
-      const k = s.ship.busy!.tasks[s.ship.busy!.tasks.length - 1]!;
-      s = fastForwardTo(s, k.startH + k.hours);
+      const k = lastTask(s)!;
+      s = fastForwardTask(s, k);
     } else if (b) s = fastForwardTo(s, busyHours(b) + span);
   }
   return { ...s, ship: { ...s.ship, wait: { until, on: true } } };
 }
 
-/** Carry on waiting until the time a wait was stopped short of. Null if it can't. */
-export function carryOnWaiting(g: GameState): GameState | null {
-  return g.ship.wait ? startWait(g, g.ship.wait.until) : null;
+/** Carry on waiting until the time a wait was stopped short of. A string if it can't. */
+export function carryOnWaiting(g: GameState): GameState | string {
+  return (g.ship.wait && startWait(g, g.ship.wait.until)) ?? `${waitBlock(g) ?? "That time has come"}.`;
 }
 
 /** Forget a wait stopped short (the HUD's dismiss). */

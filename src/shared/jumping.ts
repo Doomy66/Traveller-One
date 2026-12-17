@@ -2,15 +2,15 @@
  * Plotting and making a jump, with the rolls (rules.ts has the procedure),
  * and where the ship comes out.
  */
-import { possessive } from "./text";
-import { kmText } from "./distance";
+import { possessive, plural } from "./text";
+import { kmText, kmBetween } from "./distance";
 import { bodiesFor } from "./bases";
 import { type Universe, type World, systemOfWorld, parsecs } from "./universe";
 import { bodiesOf, bodyByKey, type Body } from "./bodies";
 import { starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { bestFor, handAt, type CrewMember } from "./crew";
-import { chainDM, chance, handDMs, handOf, nobody, type DM, type Hand } from "./skills";
+import { chainDM, chance, handDMs, handOf, nobody, type DM, type Hand, totalDM } from "./skills";
 import { check, describeCheck, d6, spanD, hoursText, jumpOutcome } from "./rules";
 import { type Jump, type GameState } from "./game";
 import { addDays } from "./calendar";
@@ -79,7 +79,7 @@ export function jumpDMs(crew: readonly CrewMember[], plotEffect: number, shadow:
 }
 
 /** The chance (0 to 1) the jump goes right, with these DMs. */
-export const jumpChance = (dms: readonly DM[]) => chance(dms.reduce((t, d) => t + d.dm, 0), JUMP_TARGET);
+export const jumpChance = (dms: readonly DM[]) => chance(totalDM(dms), JUMP_TARGET);
 
 /**
  * The jump drive fires and the ship jumps: the check is made now and decides where it will emerge, a week later
@@ -117,7 +117,7 @@ export function makeJump(u: Universe, from: World, to: World, targetKey: string,
   const lost = pool[Math.floor(Math.random() * pool.length)]!;
   const { loc, summary } = scatter(u, lost, "main", arrive);
   return { hours, arrival: { at: lost.at, loc, outcome, checks,
-    summary: `Misjump, failed by ${-jump.effect}: thrown ${parsecs(from, lost)} parsec${parsecs(from, lost) === 1 ? "" : "s"} from ${from.name}, to ${lost.name}: ${summary}` } };
+    summary: `Misjump, failed by ${-jump.effect}: thrown ${plural(parsecs(from, lost), "parsec")} from ${from.name}, to ${lost.name}: ${summary}` } };
 }
 
 /**
@@ -134,7 +134,7 @@ function offTarget(u: Universe, w: World, targetKey: string, date: string, k: nu
     const rAu = b.shadowKm / AU_KM, dx = x - b.x, dy = y - b.y, d = Math.hypot(dx, dy);
     if (b !== target && rAu > 0 && d < rAu) { x = b.x + (dx / (d || 1)) * rAu * 1.02; y = b.y + (dy / (d || 1)) * rAu * 1.02; }
   }
-  const away = Math.hypot(x - target.x, y - target.y) * AU_KM;
+  const away = kmBetween({ x, y }, target);
   return {
     loc: { mode: "space", body: target.key, x, y },
     summary: `emerged at ${w.name}, ${k * 100} diameters from ${target.name} (${kmText(away)}), a long flight in.`,
@@ -206,7 +206,7 @@ export function engageJump(g: GameState, crew: readonly CrewMember[], u: Univers
   if (skipping(gNow)) {
     skip ??= { from: here.at, name: SHIP.name, refit: gNow.ship.refitValue ?? 0 };
     const at = u.byHex.get(j.arrival.at) ?? next, from = u.byHex.get(skip.found ?? skip.from) ?? here;
-    const h = huntCheck({ ...gNow, ship: { ...gNow.ship, skip } }, from, at, parsecs(from, at), Math.floor(Math.random() * 6) + Math.floor(Math.random() * 6) + 2);
+    const h = huntCheck({ ...gNow, ship: { ...gNow.ship, skip } }, from, at, parsecs(from, at), d6() + d6());
     j.arrival = { ...j.arrival, checks: [...j.arrival.checks, h.text], ...(h.found ? { hunted: true } : {}) };
   } else skip = undefined;
   const { plot: _used, skip: _s, ...rest0 } = gNow.ship;

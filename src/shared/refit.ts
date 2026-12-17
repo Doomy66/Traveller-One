@@ -27,6 +27,7 @@
  * The refit is a change to the design (Ship-Design), worked out again by its engine: a refit it rejects (too many
  * tons, too many mounts for the hardpoints), or that leaves the power plant short, can't be ordered.
  */
+import { cr, plural } from "./text";
 import { type GameState } from "./game";
 import { sheet, type Sheet } from "@shipdesign/engine/sheet";
 import { yardDays } from "./upkeep";
@@ -379,7 +380,7 @@ export function quoteRefit(d: Design, f: Fit, ctx: RefitContext): Quote {
   if ((ctx.inBrig ?? 0) > brigRoom) why.push(`${ctx.inBrig} captives are held in the brigs; the refit leaves room for ${brigRoom}.`);
   if (ctx.low > (design.lowBerths ?? 0)) why.push(`${ctx.low} low passengers are aboard; the refit leaves ${design.lowBerths ?? 0} low berths.`);
   if (ctx.weaponFaults && jobs.has("weapons")) why.push("A weapon is damaged or destroyed: repair or replace it before refitting the weapons.");
-  if (list.length && cost > ctx.credits) why.push(`The account is Cr${(cost - ctx.credits).toLocaleString()} short.`);
+  if (list.length && cost > ctx.credits) why.push(`The account is ${cr(cost - ctx.credits)} short.`);
   const notes: string[] = [];
   if (ctx.fuel > capNow.fuelCapacity + 1e-9) notes.push(`${Math.round(ctx.fuel - capNow.fuelCapacity)} t of fuel will be pumped out: the tanks hold ${capNow.fuelCapacity} t after.`);
   return { jobs: list, cost, days, why, notes, before, after, design, power, hold: [capWas.cargoCapacity, capNow.cargoCapacity], tanks: [capWas.fuelCapacity, capNow.fuelCapacity] };
@@ -411,7 +412,7 @@ export function orderRefit(g: GameState, q: Quote, shipCostMCr: number, where: s
   const refitValue = (g.ship.refitValue ?? 0) + Math.round((q.after.purchaseCost - q.before.purchaseCost) * 1_000_000);
   const fuel = Math.min(g.ship.fuel, q.tanks[1]), unrefined = Math.min(g.ship.unrefined ?? 0, fuel);
   const what = q.jobs.map((j) => `${CAT_LABEL[j.cat].toLowerCase()} (${[j.fit.length ? `fitted ${j.fit.join(", ")}` : "", j.out.length ? `took out ${j.out.join(", ")}` : ""].filter(Boolean).join("; ")})`).join(", ");
-  const line = `${q.days ? "Ordered a refit" : "Refitted"} at ${where}: ${what}. ${q.cost ? `Cr${q.cost.toLocaleString()}` : "No charge"}, ${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard` : "no time in the yard"}.`;
+  const line = `${q.days ? "Ordered a refit" : "Refitted"} at ${where}: ${what}. ${q.cost ? `${cr(q.cost)}` : "No charge"}, ${q.days ? `${plural(q.days, "day")} in the yard` : "no time in the yard"}.`;
   const next: GameState = { ...g, ship: { ...g.ship, price, refitValue, fuel, ...(g.ship.unrefined !== undefined ? { unrefined } : {}),
     credits: g.ship.credits - q.cost, books: booked(g.ship, "refits", -q.cost), log: logged(g, line) } };
   return q.days ? addYardTask(next, { kind: "refit", label: REFITTING, hours: q.days * 24, log: `${logDate(g)} The refit at ${where} is done.` }) : next;

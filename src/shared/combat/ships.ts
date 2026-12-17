@@ -13,6 +13,7 @@
  * proper raider. A design that carries an empty turret has a pulse laser and a
  * sandcaster fitted, as pirates would.
  */
+import { dieOf } from "../seeded";
 import { possessive } from "../text";
 import { FOES, type Foe } from "./foes";
 import { parse } from "@shipdesign/io/save";
@@ -712,10 +713,10 @@ export const handsOf = (foe: Foe, r: () => number) => (name: string): Hand => {
   return { name, dm, skill };
 };
 
-/** Their people at a fight's posts, all but those aboard to board. */
-export const theirPosts = (base: { mounts: readonly unknown[] }, hand: (name: string) => Hand) => ({
-  pilot: hand("their pilot"), gunners: base.mounts.map((_, i) => hand(`their gunner${base.mounts.length > 1 ? ` ${i + 1}` : ""}`)),
-  sensors: hand("their sensor operator"), engineer: hand("their engineer"), tactics: hand("their captain"), leadership: hand("their captain"),
+/** Her people at a fight's posts, all but those aboard to board: "their pilot", or "her pilot" for a ship on our side. */
+export const theirPosts = (base: { mounts: readonly unknown[] }, hand: (name: string) => Hand, whose: "their" | "her" = "their") => ({
+  pilot: hand(`${whose} pilot`), gunners: base.mounts.map((_, i) => hand(`${whose} gunner${base.mounts.length > 1 ? ` ${i + 1}` : ""}`)),
+  sensors: hand(`${whose} sensor operator`), engineer: hand(`${whose} engineer`), tactics: hand(`${whose} captain`), leadership: hand(`${whose} captain`),
 });
 
 /**
@@ -735,7 +736,7 @@ export function crewedShip(text: string, name: string, foe: Foe, r: () => number
   // Scout/Courier, four staterooms, came with 13; double occupancy, High Guard 2022), but two staterooms kept to one,
   // for her captain and an officer, whatever her size. A design with no staterooms (a cutter) keeps the roll.
   const rooms = design.staterooms ?? 0, single = Math.min(rooms, 2);
-  const rolled = 4 + Math.floor(r() * 6), room = rooms ? single + (rooms - single) * 2 : 0;
+  const rolled = 3 + dieOf(r), room = rooms ? single + (rooms - single) * 2 : 0;
   const raiders = foe.take.arrest ? marinesOf(design) : room > 0 ? Math.max(1, Math.min(rolled, room - 3 - base.mounts.length)) : rolled;
   return {
     ...base,

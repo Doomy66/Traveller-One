@@ -40,7 +40,7 @@
  *   each of theirs. She stands in ours' place (inWard) for whatever she does and whatever is done to her, so the same
  *   rules play both. Her crew play her (combat/targets.ts WARD); each of theirs is after one of us (`quarry`) each round.
  */
-import { signed, andList, cap, possessive } from "../text";
+import { signed, andList, cap, possessive, plural } from "../text";
 import { foeOf, outcomeWords, type FoeId } from "./foes";
 import { LOCATIONS, LOCATION_NAME, computerRuns, ewDM, sensorsHit, type CombatShip, type Hand, type Location, type Mount, type WeaponGroup } from "./ships";
 import { BAND_NAME, type Band, BANDS } from "../distance";
@@ -136,6 +136,8 @@ export interface Boarding {
   wounds?: number;
   /** The last round's line, so the next is another. */
   said?: number;
+  /** The round this stretch began, whose own line gives the rounds to go. */
+  since?: number;
 }
 
 /** What a side has done this round. */
@@ -182,6 +184,16 @@ export type Outcome =
   /** Our boarders took one of theirs (Core p175). */
   | "taken";
 
+/**
+ * What an outcome means, asked by the same names everywhere (the review of 17 December 2026: the lists were spelt out
+ * in some twenty places). A caller that wants one fewer says so beside it.
+ */
+export const weGaveIn = (o?: Outcome | null): boolean => o === "complied" || o === "surrendered" || o === "boarded";
+/** One of theirs beaten by force: destroyed, crippled, or boarded and taken. */
+export const sheIsDown = (o?: Outcome | null): boolean => o === "pirates destroyed" || o === "pirates disabled" || o === "taken";
+/** One of theirs beaten: down, or she struck to us. */
+export const sheIsBeaten = (o?: Outcome | null): boolean => sheIsDown(o) || o === "yielded";
+
 export const OUTCOME_TEXT: Readonly<Record<Outcome, string>> = {
   complied: "The ship heaved to and let the pirates take what they wanted.",
   surrendered: "The ship surrendered; the pirates docked and took what they wanted.",
@@ -207,9 +219,8 @@ export function outcomeText(s: CombatState): string {
   return s.outcome ? outcomeWords(OUTCOME_TEXT[s.outcome], foe) + after : "";
 }
 
-/** What stands between one of theirs and a ship of ours: with us, the fight's own fields; with the ship we escort, kept for each of theirs (Ward.meets). */
-const MEET = ["range", "bank", "moved", "locks", "docked", "boarding", "dogfight", "tractor", "unchased", "stale", "boardFight", "away"] as const;
-export type Meet = Pick<CombatState, (typeof MEET)[number]>;
+/** What stands between one of theirs and a ship of ours (`between` in WHOSE): with us, the fight's own fields; with the ship we escort, kept for each of theirs (Ward.meets). */
+export type Meet = Pick<CombatState, Between>;
 
 /**
  * A ship we escort, in the fight beside us (the user's, 16 December 2026). `fate`: out of it, and how: destroyed, taken
@@ -338,6 +349,9 @@ export interface CombatState {
   jumpbreaker?: number;
   /** She has met us before and knows who we are, transponder or not (game.ts startAttack). */
   knewUs?: boolean;
+  /** Holding fire, how often they have called on us to heave to, and the round of the last; and the round of their warning shot (pirates.ts). */
+  calls?: { n: number; round: number };
+  warned?: number;
   /** A ship that yielded to us, her crew paid off or threatened into silence (combat/game.ts hushCrew): whether it worked, and what it cost. */
   hush?: { how: "pay" | "threat"; ok: boolean; cost: number };
   /** The call for help of the ship we attacked (distress.ts): whether it got out, whether she knew who we were, what she made of us running dark, and the rolls in words, for the ship's log. */
@@ -407,24 +421,26 @@ function captorKey(s: CombatState): string {
 
 /**
  * Every field of a fight, and whose it is. Hers alone (`hers`: swapped in and out with the focus, under the name given
- * where it is a value a side and hers is the pirate's half); part of her kind (ShipKind); the repairs, hers by their
+ * where it is a value a side and hers is the pirate's half); hers, and between her and one ship of ours (`between`:
+ * swapped with the ship we escort as well, changePlaces); part of her kind (ShipKind); the repairs, hers by their
  * key; or the whole fight's. A field added to CombatState doesn't compile until it is in here, so one that is hers
  * can't be left behind with the ship before.
  */
 const WHOSE = {
   focus: "key",
-  ships: { hers: "ship" }, range: "hers", bank: "hers", moved: "hers", initiative: { hers: "initiative" }, rally: { hers: "rally" }, turns: { hers: "turn" },
-  locks: "hers", overload: { hers: "overload" }, ew: { hers: "ew" }, fleeing: "hers", unchased: "hers", docked: "hers", boarding: "hers", repairs: "repairs",
-  dogfight: "hers", tractor: "hers", bearing: "hers", stale: "hers", boardFight: "hers", hush: "hers", quarry: "hers", away: "hers", hurtBy: "hers",
+  ships: { hers: "ship" }, range: "between", bank: "between", moved: "between", initiative: { hers: "initiative" }, rally: { hers: "rally" }, turns: { hers: "turn" },
+  locks: "between", overload: { hers: "overload" }, ew: { hers: "ew" }, fleeing: "hers", unchased: "between", docked: "between", boarding: "between", repairs: "repairs",
+  dogfight: "between", tractor: "between", bearing: "hers", stale: "between", boardFight: "between", hush: "hers", quarry: "hers", away: "between", hurtBy: "hers",
   foe: "kind", temper: "kind", lawful: "kind",
   heldClock: "fight", training: "fight", nameDM: "fight", marque: "fight", surprise: "fight", illegal: "fight", by: "fight", contact: "fight", law: "fight",
   cause: "fight", seed: "fight", rolls: "fight", round: "fight", step: "fight", order: "fight", wing: "fight", target: "fight", fallen: "fight",
-  hijack: "fight", call: "fight", knewUs: "fight", fired: "fight", first: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight",
+  hijack: "fight", call: "fight", calls: "fight", warned: "fight", knewUs: "fight", fired: "fight", first: "fight", acting: "fight", salvos: "fight", struck: "fight", pending: "fight", log: "fight", surrendered: "fight",
   jumpFuel: "fight", canJump: "fight", minutes: "fight", roundTimed: "fight", jumpbreaker: "fight",
   scuttled: "fight", reviewDue: "fight", outcome: "fight", ward: "fight", forWard: "fight", plan: "fight", orders: "fight",
-} as const satisfies { [K in keyof CombatState]-?: "fight" | "key" | "kind" | "repairs" | "hers" | { hers: string } };
+} as const satisfies { [K in keyof CombatState]-?: "fight" | "key" | "kind" | "repairs" | "hers" | "between" | { hers: string } };
 type Whose = typeof WHOSE;
-type HerOwn = { [K in keyof Whose]: Whose[K] extends "hers" ? K : never }[keyof Whose];
+type Between = { [K in keyof Whose]: Whose[K] extends "between" ? K : never }[keyof Whose];
+type HerOwn = { [K in keyof Whose]: Whose[K] extends "hers" ? K : never }[keyof Whose] | Between;
 type HerHalf = { [K in keyof Whose]: Whose[K] extends { hers: string } ? K : never }[keyof Whose];
 
 /** A ship of theirs not in focus, waiting in the wing: everything of hers (WHOSE), and her own kind. */
@@ -477,13 +493,21 @@ export function say(s: CombatState, side: Side | "both", text: string, roll?: Ro
   s.log.push(s.forWard ? { ...line, ward: true, text: cap(ofHer(s, text)), ...(roll ? { roll: { ...roll, what: ofHer(s, roll.what) } } : {}) } : line);
 }
 
+/** A line said at most once a round of the ship in focus, whatever comes to it again. */
+function sayOnce(s: CombatState, side: Side, text: string, fx: LogLine["fx"], show: Show): void {
+  const was = s.log.length;
+  say(s, side, text, undefined, fx, show);
+  const line = s.log[was]!;
+  if (s.log.slice(0, was).some((l) => l.round === line.round && l.side === side && l.foe === line.foe && l.text === line.text)) s.log.pop();
+}
+
 /** A line's "our", "us" and "we" said of the ship we escort, who stands in our place: her name the first time, "her" after. */
 function ofHer(s: CombatState, text: string): string {
   const name = `the ${s.ships.player.name}`;
   let named = false;
   const first = (full: string, after: string) => { const t = named ? after : full; named = true; return t; };
   return text.replace(/\b(?:[Ww]e can't|[Ww]e (\w+)|[Oo]ur|us)\b/g, (w, does?: string) => {
-    const said = /can't$/.test(w) ? `${first(name, "she")} can't` : does ? `${first(name, "she")} ${does}${/(s|sh|ch)$/.test(does) ? "es" : "s"}`
+    const said = /can't$/.test(w) ? `${first(name, "she")} can't` : does ? `${first(name, "she")} ${/(s|sh|ch)$/.test(does) ? `${does}es` : does.replace(/([^aeiou])y$/, "$1ie") + "s"}`
       : w === "us" ? first(name, "her") : first(possessive(name), "her");
     return /^[A-Z]/.test(w) ? said[0]!.toUpperCase() + said.slice(1) : said;
   });
@@ -498,12 +522,14 @@ export const elsewhere = (s: CombatState): Meet | undefined => (wardIn(s) ? s.wa
 /** What giving in costs besides: the ship we escort. */
 const herToo = (s: CombatState): string => (wardIn(s) ? `. The ${s.ward!.ship.name} is given up to them too` : "");
 
+/** How long a round is, minutes: six seconds in a dogfight. */
+export const roundMinutes = (s: CombatState): number => (s.dogfight?.on ? 0.1 : 6);
+
 /** Her Thrust as she is, for the screens. */
 export function wardThrust(s: CombatState): number {
-  const c = structuredClone(s);
-  let t = 0;
-  inWard(c, () => { t = thrustNow(c, "player"); });
-  return t;
+  if (!wardIn(s)) return 0;
+  const w = s.ward!, { tractor: _t, ...rest } = s, held = w.meets[s.focus ?? "e0"]?.tractor;
+  return thrustNow({ ...rest, ships: { ...s.ships, player: w.ship }, overload: { ...s.overload, player: w.overload }, ...(held ? { tractor: held } : {}) }, "player");
 }
 /** Everything our side can bring to bear on one of theirs. */
 export const ourFire = (s: CombatState): number => firepower(s.ships.player) + (wardIn(s) ? firepower(s.ward!.ship) : 0);
@@ -605,6 +631,7 @@ function wardPart(s: CombatState, mind: PirateMind): boolean {
 const ENEMY_OUT: ReadonlySet<Outcome> = new Set<Outcome>(["pirates fled", "pirates disabled", "pirates destroyed", "yielded", "escaped", "taken"]);
 
 const FIELDS = Object.entries(WHOSE) as [keyof CombatState, Whose[keyof CombatState]][];
+const MEET = FIELDS.filter(([, whose]) => whose === "between").map(([k]) => k);
 const isHers = (repair: string) => repair.startsWith("pirate|");
 
 /** The ship in focus, and what is hers alone (WHOSE), as a Pair. */
@@ -612,7 +639,7 @@ function pairOf(s: CombatState): Pair {
   const p: Record<string, unknown> = {};
   for (const [k, whose] of FIELDS) {
     if (whose === "key") p.key = s.focus ?? "e0";
-    else if (whose === "hers") { if (s[k] !== undefined) p[k] = s[k]; }
+    else if (whose === "hers" || whose === "between") { if (s[k] !== undefined) p[k] = s[k]; }
     else if (whose === "repairs") p.repairs = Object.fromEntries(Object.entries(s.repairs).filter(([r]) => isHers(r)));
     else if (typeof whose === "object") { const v = (s[k] as Record<Side, unknown> | undefined)?.pirate; if (v !== undefined) p[whose.hers] = v; }
   }
@@ -626,7 +653,7 @@ function applyPair(s: CombatState, p: Pair): void {
   const set = (k: string, v: unknown) => { if (v !== undefined) fight[k] = v; else delete fight[k]; };
   for (const [k, whose] of FIELDS) {
     if (whose === "key") s.focus = p.key;
-    else if (whose === "hers") set(k, hers[k]);
+    else if (whose === "hers" || whose === "between") set(k, hers[k]);
     else if (whose === "kind") { if (kind) set(k, kind[k]); }
     else if (whose === "repairs") s.repairs = { ...Object.fromEntries(Object.entries(s.repairs).filter(([r]) => !isHers(r))), ...p.repairs };
     else if (typeof whose === "object") {
@@ -1012,7 +1039,7 @@ export function actions(s: CombatState): Action[] {
         if (grp.missile) {
           const wh = warheadIn(m), flight = flightRounds(wh.thrust, s.range), kind = wh.torpedo ? "torpedoes" : "missiles";
           const why = m.missiles <= 0 ? "Empty: reload in the Actions step" : (me.globe?.flicker ?? 0) >= 6 ? "The black globe is full on" : null;
-          out.push({ id: `launch:${m.id}:${k}`, label: `${m.label}: launch ${wh.key === "standard" || wh.key === "t:standard" ? kind : `${wh.label.toLowerCase()}s`}`, detail: `${g0.name}${g ? "" : " (automated)"}; ${m.missiles} left; ${flight ? `${flight} round${flight === 1 ? "" : "s"} to arrive` : "strikes at once"}`, group: "step", ...(why ? { disabled: why } : {}) });
+          out.push({ id: `launch:${m.id}:${k}`, label: `${m.label}: launch ${wh.key === "standard" || wh.key === "t:standard" ? kind : `${wh.label.toLowerCase()}s`}`, detail: `${g0.name}${g ? "" : " (automated)"}; ${m.missiles} left; ${flight ? `${plural(flight, "round")} to arrive` : "strikes at once"}`, group: "step", ...(why ? { disabled: why } : {}) });
           // Fragmentation missiles at an incoming missile salvo (High Guard p37).
           if (wh.frag && !why) for (const v of s.salvos.filter((x) => x.from === "pirate" && x.seen && !warheadOf(x.warhead).torpedo))
             out.push({ id: `launch:${m.id}:${k}:${v.id}`, label: `${m.label}: ${wh.label.toLowerCase()}s at the incoming salvo (${v.missiles})`, detail: wh.antiTorpedo ? "1D + Effect torpedoes taken out" : "A missile taken out for each of ours", group: "step" });
@@ -1302,7 +1329,7 @@ function finishPart(s: CombatState): void {
     // Each of theirs against us: our movement counts against each (our own part, the aid to the gunners, once).
     let first = true;
     const dog = s.step === "dogfight";
-    eachEnemy(s, () => { if (dog) resolveDogfight(s, first); else resolveMovement(s, first); first = false; });
+    eachEnemy(s, () => { if (dog) resolveDogfight(s); else resolveMovement(s, first); first = false; });
     if (s.outcome) return;
     // And each of theirs against the ship we escort.
     first = true;
@@ -1321,7 +1348,7 @@ function spot(s: CombatState): void {
   for (const v of s.salvos.filter((x) => !x.seen && (x.foe ?? s.focus) === s.focus)) {
     const tgt = s.ships[other(v.from)], c = tgt.crew.sensors;
     const r = check(s, c.name, "Electronics (sensors): spot incoming missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: tgt.sensorDM }, sensorsHit(tgt)], 8);
-    if (r.effect! >= 0) { v.seen = true; say(s, other(v.from), `${c.name} picks up ${v.missiles} missile${v.missiles === 1 ? "" : "s"} inbound.`, r, "missile"); }
+    if (r.effect! >= 0) { v.seen = true; say(s, other(v.from), `${c.name} picks up ${plural(v.missiles, "missile")} inbound.`, r, "missile"); }
   }
 }
 
@@ -1380,7 +1407,7 @@ function sizeDM(tons: number): number {
  * needs more Thrust than the enemy, or the enemy letting you go. The winner chooses Close or Adjacent, and pirates
  * who win with more Thrust than their target clamp on (High Guard p125).
  */
-function resolveDogfight(s: CombatState, _first = true): void {
+function resolveDogfight(s: CombatState): void {
   const df = s.dogfight!;
   const T = { player: thrustNow(s, "player"), pirate: thrustNow(s, "pirate") };
   /** The Thrust a side keeps back for evasion this round (its intent, as far as its Thrust allows), set on its turn. */
@@ -1452,7 +1479,7 @@ function resolveDogfight(s: CombatState, _first = true): void {
 
 function endRound(s: CombatState): void {
   // Six minutes a round, or six seconds in a dogfight (Core p174).
-  const length = s.dogfight?.on ? 0.1 : 6;
+  const length = roundMinutes(s);
   s.minutes = Math.round((s.minutes + length) * 10) / 10;
   s.roundTimed = true;
   sideTick(s, "player", length);
@@ -1520,7 +1547,7 @@ function clinch(s: CombatState): void {
   // Boarding under way: a round nearer the fight being settled.
   if (s.boarding && --s.boarding.rounds <= 0) settleBoarding(s);
   // A countdown each round after the one it began in (that round's line already gives the count).
-  else if (s.boarding && !s.log.some((l) => l.round === s.round && (l.foe ?? s.focus) === s.focus && /settled (again )?in \d+ rounds?\.$/.test(l.text))) {
+  else if (s.boarding && s.boarding.since !== s.round) {
     boardingBeat(s);
   }
 }
@@ -1811,19 +1838,19 @@ function launch(s: CombatState, side: Side, m: Mount, pirates: PirateMind, at?: 
   if (side === "player" && !s.forWard) s.fired = true;
   s.first ??= side;
   const sh = s.ships[side], n = Math.min(m.missiles, m.groups.filter((g) => g.missile).reduce((t, g) => t + g.count, 0));
-  const w = warheadIn(m), what = w.torpedo ? "torpedo" : "missile", plural = (k: number) => `${k} ${w.key === "standard" || w.key === "t:standard" ? "" : `${w.label.replace(/ (Missile|Torpedo)$/, "").toLowerCase()} `}${what}${k === 1 ? "" : w.torpedo ? "es" : "s"}`;
+  const w = warheadIn(m), what = w.torpedo ? "torpedo" : "missile", launched = (k: number) => `${k} ${w.key === "standard" || w.key === "t:standard" ? "" : `${w.label.replace(/ (Missile|Torpedo)$/, "").toLowerCase()} `}${what}${k === 1 ? "" : w.torpedo ? "es" : "s"}`;
   m.missiles -= n;
   if (at) { interceptSalvo(s, side, w, n, at); return; }
   const rounds = flightRounds(w.thrust, s.range);
   const same = s.salvos.find((x) => x.from === side && x.round === s.round && x.roundsLeft === rounds && (x.warhead ?? "standard") === w.key && (x.foe ?? s.focus) === s.focus);
-  if (same) { same.missiles += n; say(s, side, `${plural(n)} more join the salvo: ${same.missiles} in all.`, undefined, "missile"); return; }
+  if (same) { same.missiles += n; say(s, side, `${launched(n)} more join the salvo: ${same.missiles} in all.`, undefined, "missile"); return; }
   const v: Salvo = { id: `v${s.rolls}${side[1]}`, from: side, missiles: n, roundsLeft: rounds, far: s.range === "distant", tl: sh.tl, seen: false, round: s.round, ...(w.key !== "standard" ? { warhead: w.key } : {}), ...(s.focus ? { foe: s.focus } : {}) };
   // The target's sensors: Routine (6+) to see the launch (Core p173).
   const tgt = s.ships[other(side)].crew.sensors;
   const seen = check(s, tgt.name, "Electronics (sensors): detect the launch", [{ label: "Electronics + INT", dm: tgt.dm }, { label: "sensor suite", dm: s.ships[other(side)].sensorDM }, sensorsHit(s.ships[other(side)])], 6);
   v.seen = seen.effect! >= 0;
   s.salvos.push(v);
-  say(s, side, `${side === "player" ? "We" : "They"} launch ${plural(n)}${v.roundsLeft ? `: ${v.roundsLeft} round${v.roundsLeft === 1 ? "" : "s"} to impact` : ""}.${v.seen ? "" : " The launch goes unseen."}`, seen, "missile");
+  say(s, side, `${side === "player" ? "We" : "They"} launch ${launched(n)}${v.roundsLeft ? `: ${plural(v.roundsLeft, "round")} to impact` : ""}.${v.seen ? "" : " The launch goes unseen."}`, seen, "missile");
   if (v.roundsLeft <= 0) strike(s, v, pirates);
 }
 
@@ -1950,7 +1977,7 @@ function strikeResolve(s: CombatState, v: Salvo, re: Reaction): void {
     const drain = sum(roll(s, w.ion.dice)) * w.ion.times * r.effect!, rounds = r.effect! >= 6 ? Math.ceil(d6(s) / 2) : 1;
     if (absorbed(s, tgt, drain, "the ion warheads")) return;
     drainIon(target, drain, s.round + rounds);
-    say(s, v.from, `The ion warheads burst: ${drain} Power drained, for ${rounds} round${rounds === 1 ? "" : "s"}.`, r, "hit", { what: "fire", struck: true });
+    say(s, v.from, `The ion warheads burst: ${drain} Power drained, for ${plural(rounds, "round")}.`, r, "hit", { what: "fire", struck: true });
     return;
   }
   // Jumpbreakers and shockwaves do no damage: DM-8 to a jump this round or next; no sand this round or next.
@@ -1994,7 +2021,7 @@ function damage(s: CombatState, side: Side, dmg: number, severity: number, calle
   if (sh.hull <= 0) {
     // Once: a critical's own damage, nested here, can reach this again (year-long runs, 15 December 2026: logged twice).
     const gone = `${side === "player" ? "Our" : "Their"} hull is gone: the ship is a wreck.`;
-    if (!s.log.some((l) => l.round === s.round && l.side === side && l.foe === s.focus && l.text === gone)) say(s, side, gone, undefined, "end", { what: "wreck" });
+    sayOnce(s, side, gone, "end", { what: "wreck" });
     s.outcome = side === "player" ? "destroyed" : "pirates destroyed";
     if (side === "pirate" && s.boarding?.by === "player") fightInTheDark(s);
   }
@@ -2019,8 +2046,6 @@ function hurtPeople(s: CombatState, sh: CombatShip, n: number, dice: number | "1
 
 const NOBODY: Hand = { name: "nobody", dm: -3, skill: -3 };
 
-/** "a", "a and b", "a, b and c". */
-
 /**
  * Whoever the fight's wounds, with any they came in with, have left unconscious or dead (STR or DEX at 0: Core
  * p78) is out of the fight at once, not when it ends; each duty they held goes to the next best still standing,
@@ -2040,11 +2065,12 @@ function knockOut(s: CombatState, side: Side): void {
     const left = sh.injuries.filter((h) => h.name === name).reduce((p, h) => hurtPhys(p, h.dmg), start);
     if (!physDown(left)) continue;
     down.push(name);
-    say(s, side, handOver(sh, name), undefined, "crit");
+    const handed = handOver(sh, name);
+    say(s, side, `${name} is down${handed ? `: ${handed}` : ""}.`, undefined, "crit");
   }
 }
 
-/** A fallen person's duties given to the next in each duty's list still standing; the line for the log. */
+/** A fallen person's duties given to the next in each duty's list still standing: who takes what, in words, or "". */
 function handOver(sh: CombatShip, name: string): string {
   const r = sh.roster!, c = sh.crew, down = sh.down ?? [], away = sh.away ?? [];
   // Those across with the boarders can't take a duty here.
@@ -2070,8 +2096,7 @@ function handOver(sh: CombatShip, name: string): string {
   // No longer among those who can fight off boarders.
   if (r.fighters.includes(name)) c.fighters = Math.max(0, c.fighters - 1);
   if (r.marines.includes(name)) c.marines = Math.max(0, (c.marines ?? 0) - 1);
-  const parts = [...took].map(([who, what]) => (who === NOBODY.name ? `nobody is left for ${andList(what)}` : `${who} takes ${andList(what)}`));
-  return `${name} is down${parts.length ? `: ${parts.join("; ")}` : ""}.`;
+  return [...took].map(([who, what]) => (who === NOBODY.name ? `nobody is left for ${andList(what)}` : `${who} takes ${andList(what)}`)).join("; ");
 }
 
 /** What a critical hit at each Severity leaves standing (Core pp169-170), for the damage report. */
@@ -2168,8 +2193,7 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
   // Once: a critical hit's own hull damage can set off more critical hits, each ending here (the year-long legal run,
   // 15 December 2026: "breaks up" logged twice for one ship).
   const broke = `${who} ship breaks up.`;
-  if (s.outcome === (side === "player" ? "destroyed" : "pirates destroyed")
-    && !s.log.some((l) => l.round === s.round && l.side === side && l.foe === s.focus && l.text === broke)) say(s, side, broke, undefined, "end", { what: "wreck" });
+  if (s.outcome === (side === "player" ? "destroyed" : "pirates destroyed")) sayOnce(s, side, broke, "end", { what: "wreck" });
 }
 
 // ---- Actions ----------------------------------------------------------------------
@@ -2435,10 +2459,10 @@ export function board(s: CombatState): void {
   if (!s.docked || s.boarding) return;
   // A breaching tube can only be fixed to a ship that can't manoeuvre (High Guard): one that gave in, or is dead in space.
   const tube = !!s.ships.pirate.breachingTube && (s.surrendered || thrustNow(s, "player") === 0);
-  s.boarding = { rounds: sum(roll(s, 2)), dm: 0, ...(tube ? { tube: true } : {}) };
+  s.boarding = { since: s.round, rounds: sum(roll(s, 2)), dm: 0, ...(tube ? { tube: true } : {}) };
   lockBoarding(s);
   const f = noteBoardFight(s);
-  say(s, "pirate", `Boarders cutting in${tube ? " through a breaching tube" : ""}, ${f.theirs} of them against our ${f.ours}, ${f.lead} leading our defence: the fight aboard is settled in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`);
+  say(s, "pirate", `Boarders cutting in${tube ? " through a breaching tube" : ""}, ${f.theirs} of them against our ${f.ours}, ${f.lead} leading our defence: the fight aboard is settled in ${plural(s.boarding.rounds, "round")}.`);
 }
 
 /**
@@ -2480,7 +2504,7 @@ function partyText(sh: CombatShip, gunners = false): string {
   const p = pickParty(sh, gunners);
   if (!p.marines) return `${p.n} of the crew`;
   const r = sh.roster, m = r ? p.names.filter((n) => r.marines.includes(n)).length : p.n, rest = p.n - m;
-  return `our ${m} marine${m === 1 ? "" : "s"}${rest ? ` and ${rest} gunner${rest === 1 ? "" : "s"}` : ""}`;
+  return `our ${plural(m, "marine")}${rest ? ` and ${plural(rest, "gunner")}` : ""}`;
 }
 
 /**
@@ -2564,16 +2588,16 @@ function boardThem(s: CombatState, gunners = false): void {
 function launchBoarders(s: CombatState, tube: boolean, gunners = false): void {
   const sh = s.ships.player, c = sh.crew, p = pickParty(sh, gunners);
   const duties = { pilot: c.pilot, tactics: c.tactics, leadership: c.leadership, sensors: c.sensors, engineer: c.engineer, boarders: c.boarders };
-  s.boarding = { rounds: sum(roll(s, 2)), dm: 0, by: "player", ...(tube ? { tube: true } : {}), ...(p.names.length ? { party: p.names } : {}), ...(!p.marines && p.names.length ? { duties } : {}) };
+  s.boarding = { since: s.round, rounds: sum(roll(s, 2)), dm: 0, by: "player", ...(tube ? { tube: true } : {}), ...(p.names.length ? { party: p.names } : {}), ...(!p.marines && p.names.length ? { duties } : {}) };
   lockBoarding(s);
   const who = partyText(sh, gunners), f = noteBoardFight(s);
-  say(s, "player", `${who[0]!.toUpperCase()}${who.slice(1)}, led by ${f.lead}, ${p.n === 1 ? "goes" : "go"} across${tube ? " through the breaching tube" : ""}, ${f.ours} against her ${f.theirs}: the fight aboard her is settled in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`, undefined, "dock");
+  say(s, "player", `${who[0]!.toUpperCase()}${who.slice(1)}, led by ${f.lead}, ${p.n === 1 ? "goes" : "go"} across${tube ? " through the breaching tube" : ""}, ${f.ours} against her ${f.theirs}: the fight aboard her is settled in ${plural(s.boarding.rounds, "round")}.`, undefined, "dock");
   if (p.gunners.length) say(s, "player", `${andList(p.gunners)} ${p.gunners.length === 1 ? "leaves" : "leave"} the guns: they fire at DM−2 until the boarders are back.`);
   // With no marines, everyone who can fight goes: their posts (all but the guns) pass to whoever stays.
   if (!p.marines && p.names.length) {
     sh.away = [...p.names];
     const handed: string[] = [];
-    for (const name of p.away) { const t = handOver(sh, name).replace(/^.*? is down:? ?/, "").replace(/\.$/, ""); if (t) handed.push(t); }
+    for (const name of p.away) { const t = handOver(sh, name); if (t) handed.push(t); }
     // handOver counts them out of the fighters: those across still fight, so put them back.
     c.fighters += p.away.filter((n) => sh.roster!.fighters.includes(n)).length;
     if (handed.length) say(s, "player", `With them across: ${handed.join("; ")}.`);
@@ -2649,8 +2673,8 @@ const BEATS: Record<"ours" | "theirs", Record<Swing, string[]>> = {
  */
 function boardingBeat(s: CombatState): void {
   const b = s.boarding!, ours = b.by === "player", n = b.rounds;
-  const tail = ` ${n} round${n === 1 ? "" : "s"} to go.`;
-  if (!b.roll) { say(s, b.by ?? "pirate", `The fight aboard ${ours ? "her" : "us"} goes on: settled in ${n} more round${n === 1 ? "" : "s"}.`, undefined, "dock"); return; }
+  const tail = ` ${plural(n, "round")} to go.`;
+  if (!b.roll) { say(s, b.by ?? "pirate", `The fight aboard ${ours ? "her" : "us"} goes on: settled in ${plural(n, "more round")}.`, undefined, "dock"); return; }
   const places = boardingPlaces(s.ships[ours ? "pirate" : "player"].tons), last = places.length - 1;
   const sw = swingOf(b.roll.a.total - b.roll.d.total), from = b.from ?? 0, of = Math.max(1, b.of ?? n), t = Math.min(1, (of - n) / Math.max(1, of - 1));
   // Storming: right through to the bridge; in: most of the way; going on: halfway; beaten back: held near the way in.
@@ -2757,7 +2781,7 @@ function loseOurs(s: CombatState, names: readonly string[], n: number, how: stri
   // All of them out before their duties are handed on, so none goes to another of the lost.
   const fresh = gone.filter((who) => !down.includes(who));
   lost.push(...gone); down.push(...fresh);
-  for (const who of fresh) { const t = handOver(sh, who).replace(/^.*? is down:? ?/, "").replace(/\.$/, ""); if (t) handed.push(t); }
+  for (const who of fresh) { const t = handOver(sh, who); if (t) handed.push(t); }
   if (gone.length) say(s, "player", `${andList(gone)} ${gone.length === 1 ? "is" : "are"} ${how}.${handed.length ? ` ${handed.join("; ")}.` : ""}`, undefined, "crit");
 }
 
@@ -2876,9 +2900,9 @@ function settleTheirs(s: CombatState, atk: { label: string; dm: number }[], defe
     return;
   }
   const loss = diff !== 0 ? sum(roll(s, 2)) : 0;
-  s.boarding = { ...b, rounds: d6(s), dm: diff };
+  s.boarding = { ...b, since: s.round, rounds: d6(s), dm: diff };
   lockBoarding(s);
-  say(s, "both", `The fighting goes on${loss ? `, the ship taking ${loss} damage` : ""}: settled again in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`);
+  say(s, "both", `The fighting goes on${loss ? `, the ship taking ${loss} damage` : ""}: settled again in ${plural(s.boarding.rounds, "round")}.`);
   if (loss) damage(s, "player", loss, 0, null);
 }
 
@@ -2924,9 +2948,9 @@ function settleOurs(s: CombatState, atk: { label: string; dm: number }[], defenc
   }
   if (diff <= -4) { say(s, "pirate", "Our boarders are beaten back across the tube, and we cast off.", undefined, "dock"); woundOurs(s, party0, left(d3(s)), "Falling back"); castOff(s); return; }
   const loss = diff !== 0 ? sum(roll(s, 2)) : 0;
-  s.boarding = { ...b, rounds: d6(s), dm: diff };
+  s.boarding = { ...b, since: s.round, rounds: d6(s), dm: diff };
   lockBoarding(s);
-  say(s, "both", `The fighting aboard her goes on${loss ? `, her hull taking ${loss} damage` : ""}: settled again in ${s.boarding.rounds} round${s.boarding.rounds === 1 ? "" : "s"}.`);
+  say(s, "both", `The fighting aboard her goes on${loss ? `, her hull taking ${loss} damage` : ""}: settled again in ${plural(s.boarding.rounds, "round")}.`);
   if (loss) {
     // The book's 2D Hull for a fight going on (Core p175) can wreck her: said so, before the wreck's own line.
     if (loss >= them.hull) say(s, "both", `The firefight in her corridors has torn the ${them.name} apart.`, undefined, "crit");
@@ -2956,7 +2980,7 @@ function fightInTheDark(s: CombatState): void {
     if (diff >= 4) { say(s, "player", "Her crew give in; our boarders come back across.", undefined, "dock"); if (diff < 7) woundOurs(s, party0, 1, "The last of the fighting"); break; }
     if (diff <= -7) { loseOurs(s, party0, d6(s), `killed or captured aboard the wreck of the ${them.name}`); say(s, "player", "The rest of our boarders get back across.", undefined, "dock"); break; }
     if (diff <= -4) { woundOurs(s, party0, d3(s), "Falling back"); say(s, "player", "Our boarders are beaten back across the tube.", undefined, "dock"); break; }
-    s.boarding = { ...b, rounds: d6(s), dm: diff };
+    s.boarding = { ...b, since: s.round, rounds: d6(s), dm: diff };
     if (k === 29) say(s, "both", "The fighting dies away in the dark; our boarders come back across.", undefined, "dock");
   }
   boardersBack(s);

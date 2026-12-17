@@ -1,6 +1,7 @@
 /**
  * Piloting's map: what it shows besides the system's bodies.
  */
+import { kmBetween } from "../shared/distance";
 import { identified } from "../shared/sensing";
 import type { GameState } from "../shared/game";
 import { targetAt, areaRel } from "../shared/missions";
@@ -12,7 +13,7 @@ import { AU_KM } from "@planethex/gen/jump";
 import { shipPlace, positionOf, pathState } from "../shared/travel";
 import { sitesOnMap, fieldsOnMap } from "./prospectview";
 import { DERELICT_COLOUR, contactColour } from "./contacts";
-import { contactsIn, contactPosition, kmBetween, type Contact } from "../shared/traffic";
+import { contactsIn, contactPosition, type Contact } from "../shared/traffic";
 import { scannedClosely } from "../shared/corsair";
 import { trackEnd, trackState, type Vec } from "../shared/track";
 import { whenOf, later, now } from "../shared/gameclock";
@@ -23,7 +24,7 @@ import type { Chart } from "./courses";
 function missionKey(g: GameState): string {
   const h = clockHours(g);
   return running(g).map((p) => { const m = p.mission, at = m.target ? targetAt(m.target, h) : null;
-    return [p.id, m.rescue?.sweeps, m.rescue?.found?.h, m.rescue?.crewed?.length, m.rescue?.rival?.covered.length, m.target?.taken, m.target?.destroyed, at?.stop, at?.inJump].join(","); }).join(";")
+    return [p.id, m.rescue?.sweeps, m.rescue?.found?.h, m.rescue?.crewed?.length, m.rescue?.rival?.covered.length, m.rescue?.rival?.gone, m.target?.taken, m.target?.destroyed, at?.stop, at?.inJump].join(","); }).join(";")
     + `|${(g.ship.derelicts ?? []).map((d) => `${d.id}${d.place ? "p" : ""}${d.repairable ? "r" : ""}`).join(",")}`;
 }
 

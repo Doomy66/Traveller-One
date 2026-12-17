@@ -3,7 +3,8 @@
  * field's scan, its sites to travel to, and the site the ship is holding at, with its mining; on Piloting, the fields
  * and sites on the map, to travel to.
  */
-import { esc, signed } from "../shared/text";
+import { kmBetween } from "../shared/distance";
+import { esc, signed, cr, plural } from "../shared/text";
 import { portOf, type Body } from "../shared/bodies";
 import type { CrewMember } from "../shared/crew";
 import { type GameState } from "../shared/game";
@@ -13,7 +14,6 @@ import { SHIP } from "../shared/ship";
 import { cargoTons } from "../shared/trade/market";
 import { moraleDM } from "../shared/payroll";
 import { pilotDMs } from "../shared/piloting";
-import { AU_KM } from "@planethex/gen/jump";
 import { chainDM, type DM } from "../shared/skills";
 import {
     beltScanOf, scanHolds, prospectsWord, siteLeft, siteHere, mineBlock, prospectsText, siteDM, siteEffect, chainText, miningLabel,
@@ -51,7 +51,7 @@ export const sitePlace = (belt: Body, s: Site, arc = 0) => { const f = fieldPlac
 export function fieldsOnMap(g: GameState, bodies: readonly Body[], shipAt: { x: number; y: number } | null): { x: number; y: number; label: string; here: boolean; belt: string }[] {
   return bodies.filter((b) => b.kind === "belt").map((b) => {
     const f = fieldOf(g, b), p = fieldPlace(b, f.arc);
-    return { ...p, label: f.name, belt: b.key, here: !!shipAt && Math.hypot(shipAt.x - p.x, shipAt.y - p.y) * AU_KM < 10_000 };
+    return { ...p, label: f.name, belt: b.key, here: !!shipAt && kmBetween(shipAt, p) < 10_000 };
   });
 }
 
@@ -78,13 +78,13 @@ export function siteText(s: Site): string {
   ].join(", ");
 }
 
-/** Why a field can't be scanned for sites now, or null: `km`, how far the ship is from it. */
+/** What to do first, or what is in the way, before a field can be scanned for sites; null if it can be now. `km`, how far the ship is from it. */
 export function beltScanBlock(g: GameState, km: number, field: FieldNow, scanned: BeltScan | undefined): string | null {
   if (g.ship.jump) return "In Jump Space";
   if (g.ship.trip) return "Under way";
   if (scanned?.ok) return `${field.name} has been scanned: prospect for a new field for more sites`;
-  if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "Out in space";
-  if (km > BELT_REACH_KM) return `Too far: it is scanned within ${(BELT_REACH_KM / 1_000_000).toLocaleString()} million km of ${field.name} (travel to it)`;
+  if (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return "It is scanned from space, at the field";
+  if (km > BELT_REACH_KM) return "Travel to the field to scan it";
   if ((g.ship.busy?.tasks ?? []).some((t) => t.prospect?.kind === "scan")) return "Scanning…";
   return null;
 }
@@ -135,15 +135,13 @@ export function prospectHtml(g: GameState, belt: Body, crew: readonly CrewMember
 export function beltMainHtml(g: GameState, belt: Body, km: number, travel: (s: Site) => string, toField: string, siteHtml: string, scanCheck: string, prospect: string): string {
   const field = fieldOf(g, belt), scan = beltScanOf(g, g.at, belt.key), holds = scanHolds(scan), own = fieldScan(g, belt, field);
   const found = field.date ? `Found by prospecting ${field.date} (${field.who ?? ""}): ${chainText(field.effect ?? 0)} to its scan.` : "The belt's first field.";
-  // The scan's button here only when it can be made; else, in a few words, what to do first (the console says why in full).
+  // The scan's button here only when it can be made; else what to do first.
   const why = beltScanBlock(g, km, field, own);
-  const first = !why ? "" : why.startsWith("Too far") ? "travel to the field to scan it" : why === "Out in space" ? "it is scanned from space, at the field"
-    : why === "Scanning…" ? "scanning…" : why.toLowerCase();
-  const scanBtn = why ? `<span class="m">${esc(first.charAt(0).toUpperCase() + first.slice(1))}${first.endsWith("…") ? "" : "."}</span>`
+  const scanBtn = why ? `<span class="m">${esc(why)}${why.endsWith("…") ? "" : "."}</span>`
     : `<button type="button" class="small" data-beltscan="1">Scan for sites · 1D hours</button><br><span class="m">${esc(scanCheck)}.</span>`;
   const sites = !scan ? `<p>Not scanned yet. ${scanBtn}</p>`
     : !scan.ok ? `<p>Scanned ${esc(scan.date)}: nothing found. ${scanBtn}</p>`
-    : `<p>Scanned ${esc(scan.date)} · ${scan.sites.length} site${scan.sites.length === 1 ? "" : "s"} · prospects ${esc(prospectsWord(chainDM(scan.effect)))} (${esc(chainText(scan.effect))})${own ? "" : `, found before ${esc(field.name)}, round the belt's own place`}.</p>`;
+    : `<p>Scanned ${esc(scan.date)} · ${plural(scan.sites.length, "site")} · prospects ${esc(prospectsWord(chainDM(scan.effect)))} (${esc(chainText(scan.effect))})${own ? "" : `, found before ${esc(field.name)}, round the belt's own place`}.</p>`;
   // The hold's level at the top, right of prospecting, always in sight (the user's, 11 December 2026).
   return `<div class="belt-top">${prospect}<div class="belt-hold">${holdBar(g)}</div></div><h3 title="${esc(found)}">${esc(field.name)}</h3>
     <div class="belt-sites"><p class="belt-field">${toField ? `<span class="acts">${toField}</span>` : "The ship is at the field."}</p>
@@ -232,8 +230,8 @@ export function dronesHtml(g: GameState, atPort: boolean): string {
   const lost = Math.min(g.ship.dronesLost ?? 0, SHIP.miningDrones * 5), cost = lost * DRONE_PRICE;
   return `<fieldset class="group"><legend>Mining drones</legend>
     <p>${SHIP.miningDrones * 5 - lost} of ${SHIP.miningDrones * 5} working${lost ? `, <span class="loss">${lost} lost</span>` : ""}.</p>
-    ${lost ? `<button type="button" class="small" id="replace-drones" ${!atPort ? `disabled title="At a starport"` : g.ship.credits < cost ? `disabled title="Not enough credits"` : ""}>Replace ${lost} · Cr${cost.toLocaleString()}</button>
-    <p class="note">Any starport sells them, Cr${DRONE_PRICE.toLocaleString()} each (a set of five is MCr1).</p>` : ""}</fieldset>`;
+    ${lost ? `<button type="button" class="small" id="replace-drones" ${!atPort ? `disabled title="At a starport"` : g.ship.credits < cost ? `disabled title="Not enough credits"` : ""}>Replace ${lost} · ${cr(cost)}</button>
+    <p class="note">Any starport sells them, ${cr(DRONE_PRICE)} each (a set of five is MCr1).</p>` : ""}</fieldset>`;
 }
 
 export { miningLabel };

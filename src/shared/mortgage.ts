@@ -31,7 +31,8 @@
  * rolled into the loan (the charge 2% of what is still to pay), and the payments drop by a quarter, so there are more
  * of them and more to pay in all.
  */
-import { cr, signed } from "./text";
+import { totalDM } from "./skills";
+import { cr, signed, plural } from "./text";
 import { type GameState } from "./game";
 import { atStarport } from "./bases";
 import { SHIP } from "./ship";
@@ -42,7 +43,7 @@ import { dayOf, addDays, PERIOD_DAYS, periodsDue } from "./calendar";
 import { loanParked, replaceLaidUp } from "./laidup";
 import { asOf, now } from "./gameclock";
 import { logged, loggedDue } from "./shiplog";
-import { booked } from "./books";
+import { booked, cantAfford } from "./books";
 
 export const MORTGAGE_DAYS = PERIOD_DAYS;
 /** Payments over the term, and what each is of the amount lent. */
@@ -149,19 +150,21 @@ export function mortgageState(g0: GameState): MortgageState {
 
 
 /**
- * Pay what has fallen due, late fees and all. Null if nothing is due or the
+ * Pay what has fallen due, late fees and all. A string if nothing is due or the
  * account can't cover it. `onTime` (automatic payment): the first due alone, with no late fee: the
  * bank took it on the day it fell due, even if the game only settles it now
  * (after a jump or a fast-forwarded trip), and takes the next on its own day.
  */
-export function payMortgage(g: GameState, onTime = false): GameState | null {
+export function payMortgage(g: GameState, onTime = false): GameState | string {
   const m = mortgageState(onTime && mortgageState(g).months ? asOf(g, g.ship.mortgageDue) : g), { fees, owed } = m;
-  if (owed <= 0 || g.ship.credits < owed) return null;
+  if (owed <= 0) return "No mortgage payment is due.";
+  const short = cantAfford(g, owed);
+  if (short) return short;
   const repaid = m.repaid + (owed - fees);
   const { mortgageMissed: _missed, ...ship } = g.ship;
   const paid: GameState = { ...g, ship: { ...ship, credits: g.ship.credits - owed, books: booked(g.ship, "mortgage", -owed, undefined, onTime ? m.due : undefined), mortgageRepaid: repaid,
     mortgageDue: addDays(g.ship.mortgageDue, m.months * MORTGAGE_DAYS),
-    log: onTime ? loggedDue(g, m.due, `Paid the mortgage automatically: Cr${owed.toLocaleString()}.`) : logged(g, `Paid the mortgage: Cr${owed.toLocaleString()}${fees ? `, Cr${fees.toLocaleString()} of it late fees` : ""}.`) } };
+    log: onTime ? loggedDue(g, m.due, `Paid the mortgage automatically: ${cr(owed)}.`) : logged(g, `Paid the mortgage: ${cr(owed)}${fees ? `, ${cr(fees)} of it late fees` : ""}.`) } };
   return repaid >= m.total ? cleared(paid, "The last mortgage payment is made") : paid;
 }
 
@@ -172,7 +175,7 @@ function cleared(g: GameState, what: string): GameState {
   const p = loanParked(g.ship);
   const state = p && spent ? { ...s0, ship: { ...s0.ship, paidShares: g.ship.paidShares,
     laidUp: replaceLaidUp(s0.ship, p.id, { ...p, vessel: { ...p.vessel, paidShares: addStakes(p.vessel.paidShares, stakesAdded(g.ship.paidShares, s0.ship.paidShares)) } }) } } : s0;
-  return { ...state, ship: { ...state.ship, log: logged(g, `${what}: the ${loanShip(g).type}${p ? ` laid up at ${p.port}` : ""} is ours${spent ? `, and the ${spent} ship share${spent === 1 ? "" : "s"} pooled into it are spent: whoever leaves takes Cr1,000,000 a share of theirs from the account` : ""}.`) } };
+  return { ...state, ship: { ...state.ship, log: logged(g, `${what}: the ${loanShip(g).type}${p ? ` laid up at ${p.port}` : ""} is ours${spent ? `, and the ${plural(spent, "ship share")} pooled into it are spent: whoever leaves takes Cr1,000,000 a share of theirs from the account` : ""}.`) } };
 }
 
 /**
@@ -191,12 +194,14 @@ export function payoffAmount(g: GameState): number {
   return m.paidOff ? 0 : m.principalLeft + m.fees;
 }
 
-/** Pay the mortgage off early. Null if it is already paid or the account can't cover it. */
-export function payOffMortgage(g: GameState): GameState | null {
+/** Pay the mortgage off early. A string if it is already paid or the account can't cover it. */
+export function payOffMortgage(g: GameState): GameState | string {
   const m = mortgageState(g), amount = payoffAmount(g);
-  if (m.paidOff || amount <= 0 || g.ship.credits < amount) return null;
+  if (m.paidOff || amount <= 0) return "The mortgage is paid off already.";
+  const short = cantAfford(g, amount);
+  if (short) return short;
   return cleared({ ...g, ship: { ...g.ship, credits: g.ship.credits - amount, books: booked(g.ship, "mortgage", -amount), mortgageRepaid: m.total,
-    log: logged(g, `Paid off the mortgage early: Cr${amount.toLocaleString()}${m.fees ? `, Cr${m.fees.toLocaleString()} of it late fees` : ""}.`) } }, "Mortgage paid off");
+    log: logged(g, `Paid off the mortgage early: ${cr(amount)}${m.fees ? `, ${cr(m.fees)} of it late fees` : ""}.`) } }, "Mortgage paid off");
 }
 
 /**
@@ -209,12 +214,12 @@ export function autoPayMortgage(g: GameState): GameState | null {
   const m = mortgageState(g);
   if (!m.months) return null;
   const paid = payMortgage(g, !autoMissed(g));
-  if (paid) return paid;
+  if (typeof paid !== "string") return paid;
   // Said in the log each time, as upkeep and pay are (playtests: the first went by without a word, then all but the first), for the day it fell due.
   const last = g.ship.mortgageMissed, next = autoMissed(g) ? addDays(last!, MORTGAGE_DAYS) : m.due;
   if (dayOf(next) > dayOf(now(g).date)) return null;
   const then = mortgageState(asOf(g, next));
-  const line = `The mortgage payment fell due and couldn't be paid: Cr${then.owed.toLocaleString()} owed${then.months > 1 ? ` for ${then.months} payments and their late fees` : ", and a late fee of 10% to come"}, and the account has ${cr(g.ship.credits)}.`
+  const line = `The mortgage payment fell due and couldn't be paid: ${cr(then.owed)} owed${then.months > 1 ? ` for ${then.months} payments and their late fees` : ", and a late fee of 10% to come"}, and the account has ${cr(g.ship.credits)}.`
     + (then.demandBy ? ((then.demandDays ?? 0) > 0 ? ` Final demand: all of it by ${then.demandBy}, or the bank takes the ship.` : " The final demand has run out: the bank takes the ship at any class A or B starport.") : then.flagged ? " The bank has flagged the ship." : "");
   return { ...g, ship: { ...g.ship, mortgageMissed: next, log: loggedDue(g, next, line) } };
 }
@@ -279,7 +284,7 @@ export function refinance(g: GameState): GameState | string {
   return { ...g, ship: { ...ship,
     mortgageRefi: { factor: refi.factor * REFI_PAYMENT, extra: refi.extra + m.fees + t.charge, times: refi.times + 1, last: now(g).date },
     mortgageDue: addDays(now(g).date, MORTGAGE_DAYS),
-    log: logged(g, `Refinanced the mortgage: Cr${(m.fees + t.charge).toLocaleString()} added, payments now Cr${t.payment.toLocaleString()}.`) } };
+    log: logged(g, `Refinanced the mortgage: ${cr(m.fees + t.charge)} added, payments now ${cr(t.payment)}.`) } };
 }
 
 /** Past the final demand: the crew are skipping on their debts (Core p153). */
@@ -310,7 +315,7 @@ export function huntCheck(g: GameState, from: World, to: World, parsecsTo: numbe
     { label: "how long overdue", dm: weeks < 4 ? -4 : weeks <= 24 ? 4 : weeks <= 52 ? 2 : 0 },
     { label: "Law Level less 5", dm: to.profile.law - 5 },
   ].filter((d) => d.dm !== 0);
-  const total = r2D + dms.reduce((t, d) => t + d.dm, 0);
+  const total = r2D + totalDM(dms);
   return { found: total >= 8, text: `Skipping on debts: 2D ${r2D}${dms.map((d) => ` ${signed(d.dm)} ${d.label}`).join("")} = ${total} vs 8+` };
 }
 
@@ -331,7 +336,7 @@ export function repossessIfDue(g: GameState, w: World): GameState | null {
   const { state, spent } = spendShares(g);
   return { ...state, ship: { ...state.ship, credits: g.ship.credits + over, books: booked(g.ship, "ships", over),
     repossessed: { date: g.date, where: w.name, sale, debt },
-    log: logged(g, `The bank repossessed the ship at ${w.name}: sold for Cr${sale.toLocaleString()} against Cr${debt.toLocaleString()} owed${over ? `; Cr${over.toLocaleString()} came back` : ""}${spent ? `. The ${spent} ship share${spent === 1 ? "" : "s"} pooled into it went with it` : ""}.`) } };
+    log: logged(g, `The bank repossessed the ship at ${w.name}: sold for ${cr(sale)} against ${cr(debt)} owed${over ? `; ${cr(over)} came back` : ""}${spent ? `. The ${plural(spent, "ship share")} pooled into it went with it` : ""}.`) } };
 }
 
 /** A new ship after a repossession: a fresh mortgage on it, the next payment four weeks on. */

@@ -14,7 +14,7 @@ import { addDays, PERIOD_DAYS, dayOf, periodsDue } from "./calendar";
 import { readSettings } from "./settings";
 import { asOf, now } from "./gameclock";
 import { logged, loggedDue } from "./shiplog";
-import { booked } from "./books";
+import { booked, cantAfford } from "./books";
 
 /** Days between pay days. */
 export const PAY_DAYS = PERIOD_DAYS;
@@ -76,7 +76,7 @@ export function payState(g0: GameState, crew: readonly CrewMember[]): PayState {
 export function tallyPay(g: GameState, crew: readonly CrewMember[]): GameState | null {
   const p = payState(g, crew);
   if (p.months <= tallied(g, p.months).months) return null;
-  const log = g.ship.credits < p.owed ? logged(g, `The crew went unpaid: Cr${p.owed.toLocaleString()} due, and the account has ${cr(g.ship.credits)}.`) : g.ship.log;
+  const log = g.ship.credits < p.owed ? logged(g, `The crew went unpaid: ${cr(p.owed)} due, and the account has ${cr(g.ship.credits)}.`) : g.ship.log;
   return { ...g, ship: { ...g.ship, payArrears: { due: g.ship.payDue, months: p.months, cr: p.owed }, log } };
 }
 
@@ -124,12 +124,12 @@ export interface Paid { g: GameState; crew?: CrewMember[] }
 
 /**
  * Pay everything owed: the credits go out, the next pay day moves on, each of the crew puts some by, and the log says
- * so. Null if it can't be paid. `auto`: a month at a time, each on its own pay day (playtest, 17 December 2026: two
+ * so. A string: why it can't be paid. `auto`: a month at a time, each on its own pay day (playtest, 17 December 2026: two
  * months in prison were both dated the first).
  */
-export function payCrew(g: GameState, crew: readonly CrewMember[], auto = false): Paid | null {
+export function payCrew(g: GameState, crew: readonly CrewMember[], auto = false): Paid | string {
   const each = auto && !g.ship.payArrears && payState(g, crew).months > 0, p = payState(each ? asOf(g, g.ship.payDue) : g, crew);
-  if (!p.canPay) return null;
+  if (!p.canPay) return cantAfford(g, p.owed) ?? "No pay is due.";
   // Nothing to pay (nobody alive, or all hired that day): the pay day passes without a word.
   if (!p.owed) return { g: { ...g, ship: { ...g.ship, payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined } } };
   const days = Array.from({ length: p.months }, (_, i) => addDays(g.ship.payDue, i * PAY_DAYS));
@@ -144,8 +144,8 @@ export function payCrew(g: GameState, crew: readonly CrewMember[], auto = false)
  * passes, for the crew then (tallyPay). Null if there is nothing new.
  */
 export function payDay(g: GameState, crew: readonly CrewMember[]): Paid | null {
-  const paid = readSettings().autoPaySalaries ? payCrew(g, crew, true) : null;
-  if (paid) return paid;
+  const paid = readSettings().autoPaySalaries ? payCrew(g, crew, true) : "";
+  if (typeof paid !== "string") return paid;
   const t = tallyPay(g, crew);
   return t && { g: t };
 }
@@ -167,5 +167,5 @@ export function crewLeaves(roll2d: number, months: number): boolean {
 
 /** "Pay due: Cr12,000" or "Pay due: Cr24,000 (2 months)" */
 export function owedText(p: PayState): string {
-  return `Cr${p.owed.toLocaleString()}${p.months > 1 ? ` (${p.months} months)` : ""}`;
+  return `${cr(p.owed)}${p.months > 1 ? ` (${p.months} months)` : ""}`;
 }

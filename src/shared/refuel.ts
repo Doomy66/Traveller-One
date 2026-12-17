@@ -31,7 +31,7 @@ import { SHIP, hullAir } from "./ship";
 import { type Body, portOf } from "./bodies";
 import type { Location } from "./travel";
 import { type GameState } from "./game";
-import { spanD } from "./rules";
+import { d6, spanD } from "./rules";
 import { ehexDigit } from "./skills";
 import { LAYER, skimHoursTypical, type SkimLayer, skimRun } from "./skimming";
 import { planetDetail } from "@planethex/gen/detail";
@@ -126,7 +126,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
       const cost = Math.round(room * PRICE[kind] * surcharge);
       const broke = cost > g.ship.credits ? { blocked: `Not enough credits: ${cr(g.ship.credits)}` } : {};
       out.push({
-        label: `Buy: ${Math.round(room)} t ${kind} · Cr${cost.toLocaleString()}`, task: "Refuelling", timeText: "up to 6 hours", hours: () => spanD(1),
+        label: `Buy: ${Math.round(room)} t ${kind} · ${cr(cost)}`, task: "Refuelling", timeText: "up to 6 hours", hours: () => spanD(1),
         cost, fuel: room, unrefined: kind === "unrefined" ? room : 0, ...broke, port: { kind, at, main },
       });
     }
@@ -134,7 +134,7 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
   // Landed in the wilds: water pumped aboard, or ice melted, a few tons an hour (Drinax p75).
   if (loc.mode === "landed" && (loc.site === "shore" || loc.site === "ice" || loc.spot?.on) && room > 0.5) {
     const ice = loc.site === "ice" || loc.spot?.on === "ice", n = ftu();
-    const d3 = () => Math.floor(Math.random() * 3) + 1, d6 = () => Math.floor(Math.random() * 6) + 1;
+    const d3 = () => Math.floor(Math.random() * 3) + 1;
     const typical = (ice ? 3.5 : 6) * n;
     out.push({
       label: `${ice ? "Melt ice" : "Pump water"}: ${Math.round(room)} t unrefined`, task: ice ? "Melting ice for fuel" : "Pumping water for fuel",
@@ -177,11 +177,12 @@ export function fuelAt(b: Body, system: StarSystem, mainLacks?: Lacks): ("Refine
 }
 
 /**
- * Take up a fuel option: paid for now, the fuel in the tanks when the task ends. Null if it can't be done: blocked, or
+ * Take up a fuel option: paid for now, the fuel in the tanks when the task ends. A string if it can't be done: blocked, or
  * bought fuel where the ship is no longer at a port that sells it.
  */
-export function takeFuel(g: GameState, crew: readonly CrewMember[], o: FuelOption): GameState | null {
-  if (o.blocked || (o.port && (g.ship.trip || g.ship.jump || !soldAt(g.ship.loc, o.port.at, o.port.main).includes(o.port.kind)))) return null;
+export function takeFuel(g: GameState, crew: readonly CrewMember[], o: FuelOption): GameState | string {
+  if (o.blocked) return `${o.blocked}.`;
+  if (o.port && (g.ship.trip || g.ship.jump || !soldAt(g.ship.loc, o.port.at, o.port.main).includes(o.port.kind))) return "That fuel isn't sold where we are now.";
   const g1 = { ...g, ship: { ...g.ship, credits: g.ship.credits - o.cost, books: booked(g.ship, "fuel", -o.cost) } };
   // Skimming a gas giant: down through its layers, the passes, and back up, rolled now (skimming.ts, Companion pp163-164).
   if (o.layer) {

@@ -39,6 +39,8 @@ export function bookStats(skill: string, spec?: string): Stat[] {
 export function checkStatsFor(way: Pick<Way, "skill" | "spec" | "stats">): readonly Stat[] {
   return way.stats.length ? [...new Set([...way.stats, ...bookStats(way.skill, way.spec)])] : way.stats;
 }
+/** DMs added up. */
+export const totalDM = (dms: readonly { dm: number }[]): number => dms.reduce((t, d) => t + d.dm, 0);
 export interface DM { label: string; dm: number; /** Written out in a check even at 0 (the skill itself). */ show?: boolean }
 
 /** Untrained, or nobody to do it (Core p59). */

@@ -14,7 +14,7 @@
  */
 import { contactShip, kindValue } from "./combat/targets";
 import type { CombatShip } from "./combat/ships";
-import { theirShips, type CombatState } from "./combat/engine";
+import { sheIsBeaten, theirShips, weGaveIn, type CombatState } from "./combat/engine";
 import { clockHours } from "./calendar";
 import { hasNavalBase } from "./bases";
 import type { GameState } from "./game";
@@ -58,8 +58,8 @@ const WAITING = 8;
 export const escortJob = (g: GameState): (Patron & { mission: { escort: Escort } }) | undefined =>
   (g.ship.patrons ?? []).find((p) => p.taken && !p.done && p.mission.escort) as ReturnType<typeof escortJob>;
 
-/** Her as she is built: the same ship each time, from her name (combat/targets.ts). */
-const built = (e: Pick<Escort, "name" | "kind">): CombatShip => contactShip(e, mulberry32(hashByChar(`${e.name}|${e.kind}|escort`))).ship;
+/** Her as she is built: the same ship each time, from her name (combat/targets.ts). Her crew are hers in the log, where "their" is the other side's. */
+const built = (e: Pick<Escort, "name" | "kind">): CombatShip => contactShip(e, mulberry32(hashByChar(`${e.name}|${e.kind}|escort`)), "her").ship;
 
 /** An escort from here, or null: no jump drive of our own, or nowhere to send her. `navy`: Naval Intelligence's, and half as much again. */
 export function escortMission(u: Universe, g: GameState, here: World, d: Dice, navy = false): Mission | null {
@@ -101,8 +101,6 @@ export function wardShip(g: GameState): CombatShip | undefined {
   const e = escortJob(g)?.mission.escort;
   if (!e) return undefined;
   const ship = built(e);
-  // Hers in the log, where "their" is the other side's.
-  ship.crew = JSON.parse(JSON.stringify(ship.crew).replace(/"their /g, '"her ')) as CombatShip["crew"];
   if (e.hull !== undefined) ship.hull = Math.max(1, Math.round(ship.hullMax * e.hull));
   for (const f of e.faults ?? []) if (f.kind !== "hull") ship.crits[f.kind] = f.severity;
   return ship;
@@ -127,7 +125,7 @@ export function escortAfter(e: Escort, id: string, w: CombatShip): Escort {
 
 /** Whether she was taken, and then every one of theirs beaten: nobody is left to sail off with her (playtest, 17 December 2026). */
 export const retaken = (c: CombatState): boolean => c.ward?.fate === "taken"
-  && theirShips(c).every((x) => x.outcome === "yielded" || x.outcome === "taken" || x.outcome === "pirates destroyed" || x.outcome === "pirates disabled");
+  && theirShips(c).every((x) => sheIsBeaten(x.outcome));
 
 /** What became of her in a fight, if we no longer have her: what they took us for they took her for too, and she can't follow us out of it unless she can jump. */
 export function lostInFight(c: CombatState): Escort["lost"] | undefined {
@@ -135,7 +133,7 @@ export function lostInFight(c: CombatState): Escort["lost"] | undefined {
   if (!w) return undefined;
   if (retaken(c)) return undefined;
   if (w.fate === "destroyed" || w.fate === "taken") return w.fate;
-  if (c.outcome === "complied" || c.outcome === "surrendered" || c.outcome === "boarded") return "taken";
+  if (weGaveIn(c.outcome)) return "taken";
   const jumps = c.outcome === "jumped" && (w.ship.crits.jdrive ?? 0) < 2 && (w.ship.crits.power ?? 0) < 4 && !Object.values(w.meets).some((m) => m.docked);
   return w.fate === "left" || (c.outcome === "jumped" && !jumps) ? "left" : undefined;
 }

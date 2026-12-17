@@ -8,6 +8,9 @@ export function esc(t: string): string {
 /** Credits, to the nearest: "Cr12,500", "−Cr300". */
 export const cr = (n: number): string => `${Math.round(n) < 0 ? "−" : ""}Cr${Math.abs(Math.round(n)).toLocaleString()}`;
 
+/** So many of a thing: "1 round", "3 rounds". For a word that takes an s. */
+export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 /** A DM or a change, with its sign: "+2", "−1", "+0". */
 export const signed = (n: number): string => (n >= 0 ? `+${n}` : `−${-n}`);
 

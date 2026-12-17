@@ -10,5 +10,6 @@ import { playerShip, type CombatShip } from "./ships";
 export function ourShip(g: GameState, crew: readonly CrewMember[]): CombatShip {
   const choice = readShipChoice();
   const ship = playerShip(choice.design, choice.name, crew, { hullLost: hullLost(g), faults: g.ship.faults ?? [], software: runningSoftware(g) });
+  ship.fuelTons = g.ship.fuel;
   return unpowered(g) === "fuel" ? { ...ship, dry: true } : ship;
 }

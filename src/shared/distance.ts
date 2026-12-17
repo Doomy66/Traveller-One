@@ -1,4 +1,7 @@
-import { kmLabel } from "@planethex/gen/jump";
+import { AU_KM, kmLabel } from "@planethex/gen/jump";
+
+/** km between two points, AU. */
+export const kmBetween = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y) * AU_KM;
 
 /**
  * Distances as the screens and the log show them, one way everywhere: "800 m" under a kilometre, "36,879 km" in full

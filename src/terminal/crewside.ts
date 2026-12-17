@@ -1,7 +1,7 @@
 /**
  * Admin's side panel for the crew: one's record, their ageing, and every skill aboard.
  */
-import { cr, signed, esc, errText, possessive } from "../shared/text";
+import { cr, signed, esc, errText, possessive, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { termsDue, ageNow, defaultPlan, ageingRolls, ownAnagathics, ANAGATHICS_CR, termEnds, termsOf, aimOptions, TERM_DAYS, termPension, SKILL_CHOICES, skillLevel, CAREER_CHOICES, tablesFor, LOSE_ORDERS, DOSES_A_TERM, DOSE_CR, aimedPlan, type TermPlan, type AnagathicsPay } from "../shared/ageing";
 import { shareCount, shipEquity, statScore, postStat, standardRoles, rolesText, skillChips, skillStatOf, aboardText, type CrewMember } from "../shared/crew";
@@ -38,14 +38,14 @@ export function benefitText(m: CrewMember): string {
   const spent = S.game?.ship.spentShares?.[memberKey(m)] ?? 0;
   const left = S.game ? sharesLeft(S.game, m) : shareCount(m);
   const parts = [
-    spent ? (left ? `${left} ship share${left === 1 ? "" : "s"} left` : "") : b.shipShares ? `${b.shipShares} ship share${b.shipShares === 1 ? "" : "s"}` : "",
-    spent ? `${spent} ship share${spent === 1 ? "" : "s"} spent on a ship` : "",
+    spent ? (left ? `${plural(left, "ship share")} left` : "") : b.shipShares ? `${plural(b.shipShares, "ship share")}` : "",
+    spent ? `${plural(spent, "ship share")} spent on a ship` : "",
     // A stake in the paid-off ship (funds.ts): paid out from the account on leaving.
-    S.game?.ship.paidShares?.[memberKey(m)] ? `a stake of ${S.game.ship.paidShares[memberKey(m)]} share${S.game.ship.paidShares[memberKey(m)] === 1 ? "" : "s"} in this ship: Cr${(S.game.ship.paidShares[memberKey(m)]! * SHARE_CR).toLocaleString()} from the account on leaving` : "",
-    b.cash ? `Cr${b.cash.toLocaleString()}` : "",
-    b.pension ? `pension Cr${b.pension.toLocaleString()} a year` : "",
+    S.game?.ship.paidShares?.[memberKey(m)] ? `a stake of ${plural(S.game.ship.paidShares[memberKey(m)], "share")} in this ship: ${cr(S.game.ship.paidShares[memberKey(m)]! * SHARE_CR)} from the account on leaving` : "",
+    b.cash ? `${cr(b.cash)}` : "",
+    b.pension ? `pension ${cr(b.pension)} a year` : "",
     b.tas ? "TAS member" : "",
-    ...shipEquity(m).map((e) => e.shares && !spent ? `${e.text}: ${e.shares} ship share${e.shares === 1 ? "" : "s"}` : e.text), ...b.possessions,
+    ...shipEquity(m).map((e) => e.shares && !spent ? `${e.text}: ${plural(e.shares, "ship share")}` : e.text), ...b.possessions,
   ].filter(Boolean);
   return parts.join(", ") || "none";
 }
@@ -63,8 +63,8 @@ export function fullRecord(m: CrewMember): string {
 function holdingText(g: GameState, m: CrewMember): string {
   const h = holdingOf(g, m);
   if (!h) return "";
-  return [h.units ? `paid in Cr${h.paidIn.toLocaleString()}, now worth Cr${worth(g, h).toLocaleString()}` : "",
-    h.shares ? `${h.shares} ship share${h.shares === 1 ? "" : "s"}` : ""].filter(Boolean).join("; ");
+  return [h.units ? `paid in ${cr(h.paidIn)}, now worth ${cr(worth(g, h))}` : "",
+    h.shares ? `${plural(h.shares, "ship share")}` : ""].filter(Boolean).join("; ");
 }
 
 /** Skills as chips, the post's own first and marked, with the characteristic DM that goes with them. */
@@ -92,7 +92,7 @@ export function showMember(side: HTMLElement, m: CrewMember, role = m.post): voi
       <div>
         <p class="world"><b>${esc(m.name)}</b> <span class="uwp">${m.dead ? "000000" : m.upp}</span></p>
         <p class="where">${esc(rolesText(m))}<br>${esc(m.species)} · ${esc(m.gender)} · age ${ageNow(m, S.game!.date)}</p>
-        <dl><dt>Salary</dt><dd>Cr${m.salary.toLocaleString()} every four weeks</dd>
+        <dl><dt>Salary</dt><dd>${cr(m.salary)} every four weeks</dd>
           ${m.joined && S.crew.includes(m) ? `<dt>Aboard</dt><dd>${aboardText(m.joined, S.game!.date)} <span class="m">since ${esc(m.joined)}</span></dd>` : ""}</dl>
       </div>
     </div>
@@ -136,7 +136,7 @@ export function showAgeing(side: HTMLElement, fresh = false): void {
     const pension = termPension(m) ? `Pension: ${cr(n * termPension(m))} into their own cash (${cr(termPension(m) / 4)} a year${n > 1 ? `, ${n} terms` : ""}).` : "";
     const opt = (v: string, label: string, sel: boolean) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(label)}</option>`;
     return `<div class="age-card">
-      <p><b>${esc(m.name)}</b> <span class="m">${esc(m.postName || "no post")} · age ${ageNow(m, today)} · ${terms} term${terms === 1 ? "" : "s"}</span></p>
+      <p><b>${esc(m.name)}</b> <span class="m">${esc(m.postName || "no post")} · age ${ageNow(m, today)} · ${plural(terms, "term")}</span></p>
       <p class="m">${n === 1 ? "A term" : `${n} terms`} aboard ended${n > 1 ? `, the last` : ""} on ${ended}. ${r ? `${r === n ? (n === 1 ? "It ends" : "Each ends") : `${r} of them end`} with an ageing roll, 2D DM−${terms + 1 + n - r}${r > 1 ? " and worse" : ""}.` : "No ageing roll yet: under four terms."}</p>
       <label class="row">Aim for <select data-ageaim="${k}">${opt("", "Nothing: I'll choose the service and table", !p.aim)}${SKILL_CHOICES.map((s) => { const l = skillLevel(m, s); return opt(s, `${s}${l >= 0 ? ` (now ${l})` : ""}`, s === p.aim); }).join("")}</select></label>
       ${p.aim ? (() => { const a = aims.find((x) => x.career === p.career && x.table === p.table) ?? aims[0]; return a ? `<p class="m">${a.rows === 1 ? "One" : a.rows} of the six rows of ${possessive(esc(a.label))} ${esc(a.table)} give${a.rows === 1 ? "s" : ""} ${esc(p.aim)}; advancement (${a.advancement}, ${Math.round(a.pass * 100)}%) gives another roll.${skillLevel(m, p.aim) >= 4 ? ` <span class="bad">${esc(p.aim)} is at 4 already: no more.</span>` : ""}</p>` : ""; })() : ""}

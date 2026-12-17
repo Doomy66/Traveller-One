@@ -16,7 +16,7 @@ import type { CrewMember } from "./crew";
 import { bestHand, ehexDigit, handDMs, handOf, skillCheck, checkText } from "./skills";
 import { dayOf } from "./calendar";
 import type { GameState } from "./game";
-import { partyText, possessive } from "./text";
+import { partyText, possessive, plural } from "./text";
 
 export type Phys = "STR" | "DEX" | "END";
 const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
@@ -200,7 +200,7 @@ export function firstAid(crew: readonly CrewMember[], hits: readonly { name: str
     for (const s of PHYS.filter((x) => left[x] > 0).sort((a, b) => left[a] - left[b])) { const t = Math.min(left[s], pts); left[s] -= t; pts -= t; }
     const was = unconscious(m);
     out[i] = withWounds(m, left, m.wounds!.since ?? date);
-    lines.push(`${checkText(c)}: ${back - pts} point${back - pts === 1 ? "" : "s"} back.`);
+    lines.push(`${checkText(c)}: ${plural(back - pts, "point")} back.`);
     // Brought round, they help with the rest.
     if (was && !unconscious(out[i]!) && !out[i]!.refusing) medics.push({ name: p.name, free: medic.free, dm: handOf(out[i]!, way).dm });
   }
@@ -260,7 +260,7 @@ export function healCrew(crew: readonly CrewMember[], date: string, care: number
           } else {
             const worse = Math.min(phys.END, left.END + 3 - effect) - left.END;
             left.END += worse;
-            lines.push(`${possessive(m.name)} surgery went badly (Medic, Effect ${effect}): ${worse ? `${worse} more point${worse === 1 ? "" : "s"} lost` : "no worse for it, but no better"}.`);
+            lines.push(`${possessive(m.name)} surgery went badly (Medic, Effect ${effect}): ${worse ? `${plural(worse, "more point")} lost` : "no worse for it, but no better"}.`);
           }
         } else if (endDM < 0) left.END = Math.min(phys.END, left.END - endDM);
         else { let pts = endDM; for (const k of ["STR", "DEX", "END"] as Phys[]) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; } }

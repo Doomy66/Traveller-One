@@ -12,7 +12,7 @@
  * Wheel: zoom about the pointer. Drag: pan. Right-drag (or Shift-drag):
  * rotate and tilt. Double-click a body: centre on it. Click: select.
  */
-import { kmText } from "../shared/distance";
+import { kmText, kmBetween } from "../shared/distance";
 import { type StarSystem, starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { diameterKm } from "@planethex/gen/star";
@@ -708,7 +708,7 @@ export function mountSystemView(
     // The body the ship is at (the nearest), framed to show its shadow and the ship.
     const near = nearestBody();
     const at = centreOf(near);
-    const off = Math.hypot(ship.x - at.x, ship.y - at.y) * AU_KM;
+    const off = kmBetween(ship, at);
     focus(at.x, at.y, Math.max(reach(at), off * 2.6));
   };
 
@@ -716,7 +716,7 @@ export function mountSystemView(
   const centreShip = (zoom: boolean) => {
     const near = nearestBody();
     const at = centreOf(near), room = reach(at);
-    const off = Math.hypot(ship.x - at.x, ship.y - at.y) * AU_KM;
+    const off = kmBetween(ship, at);
     goal.cx = ship.x; goal.cy = ship.y;
     if (zoom && off * 2.6 <= room) goal.scale = (Math.min(w, h) * 0.33) / (room / AU_KM);
   };

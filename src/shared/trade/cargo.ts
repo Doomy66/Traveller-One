@@ -63,3 +63,6 @@ export interface Glut {
  * 1.8000000000000007 t aboard (the user's, 7 December 2026, after the pirates' take).
  */
 export const tenths = (t: number): number => Math.round(t * 10) / 10;
+
+/** The tons in a cargo, or of several ships. */
+export const tonsOf = (xs: readonly { tons: number }[]): number => xs.reduce((t, x) => t + x.tons, 0);

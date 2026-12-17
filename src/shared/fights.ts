@@ -3,6 +3,9 @@
  * and the law coming for us, our own attacks and hails, warning a rival off, and standing down: the dead and wounded,
  * who saw it, the missions it met, and a jump out of it.
  */
+import { dice } from "./rules";
+import { tonsOf } from "./trade/cargo";
+import { findOf, missionShipOf } from "./contactid";
 import { SHIP } from "./ship";
 import { ourShip } from "./combat/ourship";
 import { type GameState } from "./game";
@@ -16,7 +19,7 @@ import { nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWor
 import { rouseBase } from "./basedefence";
 import { pirateDanger } from "./corsair";
 import type { CrewMember } from "./crew";
-import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, ofTheLaw, foundOut, struckTo, tonsIn, transferring, type PirateStart } from "./combat/game";
+import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, ofTheLaw, foundOut, struckTo, transferring, type PirateStart } from "./combat/game";
 import { contrabandAboard } from "./trade/contraband";
 import { contactsIn, contactPosition, type Contact } from "./traffic";
 import { rangeBand, VERY_LONG_KM, bandAt, kmText } from "./distance";
@@ -24,7 +27,7 @@ import { beatenOf, dropTarget } from "./pursuit";
 import { coverOf } from "./marque";
 import { hullLost } from "./upkeep";
 import { carried, courtFirst } from "./tasks";
-import { roleOf, contactShip } from "./combat/targets";
+import { roleOf, contactShipOf } from "./combat/targets";
 import { HEAVY_TEMPER, KILL_TEMPER, type Temper } from "./combat/foes";
 import { callForHelp } from "./combat/distress";
 import { identified, recognised, sightDM, type Witness } from "./sensing";
@@ -36,7 +39,7 @@ import { moraleDM } from "./payroll";
 import { starportOf } from "./starport";
 import { positionOf, shipAt, tripHours, type Location } from "./travel";
 import { AU_KM } from "@planethex/gen/jump";
-import { shuffled, mulberry32, hashByChar } from "./seeded";
+import { shuffled } from "./seeded";
 import { now, later } from "./gameclock";
 import { loggedInOrder, loggedOn, logged, logDate } from "./shiplog";
 
@@ -50,7 +53,7 @@ function fightContext(g: GameState, u: Universe): { canJump: boolean; jumpFuel?:
 /** A contact with nobody aboard to tell of anything: a find adrift (not a prize whose crew struck to us), a mission's empty ship, or a crew we have silenced. */
 function tellsNothing(g: GameState, id: string): boolean {
   if (nobodyAboard(g, id) || g.ship.hushed?.includes(id)) return true;
-  const d = id.startsWith("d|") ? (g.ship.derelicts ?? []).find((x) => `d|${x.id}` === id) : undefined;
+  const find = findOf(id), d = find ? (g.ship.derelicts ?? []).find((x) => x.id === find) : undefined;
   return !!d && !d.beaten?.prizeOffer;
 }
 
@@ -88,7 +91,7 @@ export function attackShip(g: GameState, crew: readonly CrewMember[], u: Univers
   const here = hereOf(u, g);
   // A mission's target (missions.ts): her escort, as many as there are (a trap has more than the patron said); a
   // renowned pirate keeps company.
-  const job = jobOfContact(g, c.id), t = job?.mission.target, isTarget = !!t && c.id === `m|${job!.id}|t`;
+  const job = jobOfContact(g, c.id), t = job?.mission.target, isTarget = !!t && missionShipOf(c.id)?.part === "target";
   return startAttack(g, crew, c, bandAt(km), how, { ...fightContext(g, u), bearing,
     ...((() => { const m = coverOf(g, u, here, c); return m ? { marque: m } : {}; })()),
     ...(isTarget && job!.mission.official ? { orderedBy: job!.mission.official } : {}),
@@ -120,15 +123,15 @@ let outgunMemo: { key: string; o: -1 | 0 | 1 } | null = null;
 
 /**
  * Warning a rival searcher off (missionplay.ts warnOffRival): the check, what she says, and if she answers with her
- * guns, the fight begun by her at the range she is. Null: nothing came of it.
+ * guns, the fight begun by her at the range she is. A string: why she can't be.
  */
-export function warnShip(g: GameState, crew: readonly CrewMember[], u: Universe, c: Contact, km: number, how: WarnHow, bearing: number): { g: GameState; text: string; fight: boolean } | null {
-  if (g.ship.combat) return null;
+export function warnShip(g: GameState, crew: readonly CrewMember[], u: Universe, c: Contact, km: number, how: WarnHow, bearing: number): { g: GameState; text: string; fight: boolean } | string {
+  if (g.ship.combat) return "Not in a fight.";
   const r = warnOffRival(g, crew, c.id, how, how === "threaten" ? outgunAt(g, crew, c, km) : 0);
-  if (!r.text) return null;
+  if (typeof r === "string") return r;
   if (!r.fight) {
     // Gone from the search, she's gone from the traffic: any chase of her ends where we are.
-    const gone = rivalOf(r.g, c.id)?.r.rival?.covered.includes(-2);
+    const gone = rivalOf(r.g, c.id)?.r.rival?.gone;
     return { g: gone && r.g.ship.target?.id === c.id ? dropTarget(r.g, u) : r.g, text: r.text, fight: false };
   }
   return { g: startAttack(r.g, crew, c, bandAt(km), "fire", { ...fightContext(r.g, u), bearing, theyOpen: true, ...(r.hail ? { hail: r.hail } : {}) }), text: r.text, fight: true };
@@ -219,7 +222,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     // credits stay as the ship's (funds.ts). They stay aboard, dead, until replaced (crew.ts dead).
     after = estateOfTheDead(after, newlyDead(crew, w.crew), mortgageState(after).paidOff);
     // First aid as the fight ends (injury.ts): within the minute, worst hurt first, best Medic first.
-    const fa = firstAid(w.crew, hits, logDate(after), (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 6) + 1).reduce((a, b) => a + b, 0), moraleDM(after));
+    const fa = firstAid(w.crew, hits, logDate(after), dice, moraleDM(after));
     crew = fa.crew;
     after = withDeaths(after, w.deaths);
     after = { ...after, ship: { ...after.ship, log: loggedInOrder(after, ...[...w.lines, ...fa.lines]) } };
@@ -248,7 +251,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     // An attack on a mission's own target is the mission's (missionplay.ts): a pardon covers it.
     const mission = missionOfAttack(g0, c.contact);
     // Running dark, we are named if she knew us and got word out, or one looking on made us out (sensing.ts recognised).
-    const seen = after.ship.dark ? recognised(c.ships.player, witnesses.map((b): Witness => ({ name: `${b.c.kind} ${b.c.name}`, ship: contactShip(b.c, mulberry32(hashByChar(b.id))).ship,
+    const seen = after.ship.dark ? recognised(c.ships.player, witnesses.map((b): Witness => ({ name: `${b.c.kind} ${b.c.name}`, ship: contactShipOf(b.c).ship,
       band: bandAt(Math.hypot(b.dx, b.dy)) })), shuffled(c.seed ^ 0x51ab3c7d)) : null;
     const byHer = herWord && (distress || left.length > 0), tales = [...(distress || left.length ? [sighting] : []), seen?.text];
     // How good a description they can give of us, the best of those who tell of it.
@@ -272,7 +275,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   // The missions' goals the fight met (missionplay.ts): a target dealt with, pirates beaten in an area, captives taken.
   if (c && !c.training) after = missionAfterFight(after, c, crew);
   // Goods taken off her as she struck take the same time to bring across as any others (playtest, 17 December 2026: 108 t in no time).
-  if (tonsIn(after) > tonsIn(g)) after = transferring(after);
+  if (tonsOf(after.ship.hold) > tonsOf(g.ship.hold)) after = transferring(after);
   // An attack of ours in a corsair base's system brings its ships out (basedefence.ts): shots fired, or a ship that struck to us.
   // Not one the base itself gave us the job of (playtest, 17 December 2026).
   const forBase = jobOfContact(g0, c?.contact ?? "");

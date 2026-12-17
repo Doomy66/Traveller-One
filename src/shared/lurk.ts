@@ -10,7 +10,6 @@
  */
 import { identified } from "./sensing";
 import { bodiesFor } from "./bases";
-import { AU_KM } from "@planethex/gen/jump";
 import { type GameState } from "./game";
 import { systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, clockHours } from "./calendar";
@@ -20,8 +19,8 @@ import { positionOf, heldInShadow, shipPlace } from "./travel";
 import type { CrewMember } from "./crew";
 import { hereOf, systemNow } from "./whereabouts";
 import { travelLabel } from "@planethex/gen/travel";
-import { VERY_LONG_KM, kmText } from "./distance";
-import { holdsShip, busyText, carried, addTask, fastForwardTo } from "./tasks";
+import { VERY_LONG_KM, kmText, kmBetween } from "./distance";
+import { holdsShip, busyText, carried, addTask, fastForwardTask } from "./tasks";
 import { now, later } from "./gameclock";
 import { endTaskNow } from "./fastforward";
 
@@ -43,7 +42,7 @@ export function lurk(g: GameState, u: Universe, w: World, maxHours: number,
     const bodies = bodiesFor(system, names, w), me = ours(bodies, system);
     return contactsIn(u, w, bodies, gAt).map((c) => {
       const p = contactPosition(c, (l) => positionOf(l, system, bodies), abs);
-      return { c, km: Math.hypot(p.x - me.x, p.y - me.y) * AU_KM };
+      return { c, km: kmBetween(p, me) };
     });
   };
   const already = new Set(at(0).filter((x) => x.km <= LURK_RANGE_KM).map((x) => x.c.id));
@@ -85,7 +84,7 @@ export function waitForShip(g0: GameState, crew: readonly CrewMember[], u: Unive
     : `${end.date} Lay in wait ${travelLabel(hours)}: no ship came within range.`;
   const waiting = addTask(g, { kind: "lurk", label: LURKING, hours, log });
   const task = waiting.ship.busy?.tasks.find((k) => k.kind === "lurk");
-  return { g: task ? fastForwardTo(waiting, task.startH + task.hours) : waiting, ...(found ? { met: found.contact.id } : {}) };
+  return { g: task ? fastForwardTask(waiting, task) : waiting, ...(found ? { met: found.contact.id } : {}) };
 }
 
 /** Stop lying in wait (Sensors, or the bridge HUD): the clock stays where it has got to; no ship came. */

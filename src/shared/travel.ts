@@ -10,7 +10,7 @@
  */
 import { possessive } from "./text";
 import { type GameState } from "./game";
-import { kmText } from "./distance";
+import { kmText, kmBetween } from "./distance";
 import { type StarSystem, starShadowAu } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
 import { hoursStraight, hoursToStop } from "@planethex/gen/travel";
@@ -251,7 +251,7 @@ export function shipPlace(loc: Location, system: StarSystem, bodies: readonly Bo
 /** Hours from one place to another, at the ship's Thrust. */
 export function tripHours(from: Location, to: Location, system: StarSystem, bodies: readonly Body[]): number {
   const a = positionOf(from, system, bodies), b = positionOf(to, system, bodies);
-  const km = Math.hypot(a.x - b.x, a.y - b.y) * AU_KM;
+  const km = kmBetween(a, b);
   // Out to jump the ship burns all the way; anywhere else it arrives at rest.
   let hours = to.mode === "clear" ? hoursStraight(km, SHIP.thrust) : hoursToStop(km, SHIP.thrust);
   if (from.mode === "landed") hours += LANDING_HOURS;
@@ -311,7 +311,7 @@ export function samePlace(a: Location, b: Location, bodies: readonly Body[]): bo
   // Two points in open space: the same only if within a kilometre or so of each other.
   const off = (l: Location) => l.rel ?? { x: (l.x ?? 0) - bodyAt(l, bodies).x, y: (l.y ?? 0) - bodyAt(l, bodies).y };
   const p = off(a), q = off(b);
-  return Math.hypot(p.x - q.x, p.y - q.y) * AU_KM < 2;
+  return kmBetween(p, q) < 2;
 }
 
 /**
@@ -463,7 +463,7 @@ export function pathTrip(from: Location, to: Location, path: Path, hours: number
 export function startTrip(from: Location, to: Location, system: StarSystem, bodies: readonly Body[]): Trip {
   const a = positionOf(from, system, bodies), b = positionOf(to, system, bodies);
   const hours = tripHours(from, to, system, bodies);
-  const km = Math.hypot(a.x - b.x, a.y - b.y) * AU_KM;
+  const km = kmBetween(a, b);
   // Real time: an hour of travel is an hour at the console, docking and landing included (the bridge HUD can
   // fast-forward, and the Fast-forward manoeuvres setting does it as the ship sets off: arrive.ts setOff).
   const ground = to.mode === "landed" ? to : from.mode === "landed" ? from : null;
@@ -489,7 +489,7 @@ export function changeCourse(trip: Trip, to: Location, system: StarSystem, bodie
   const vx = vxh / 3.6, vy = vyh / 3.6;
   // Split along and across the new line.
   const dest = positionOf(to, system, bodies);
-  const d = Math.hypot(dest.x - here.x, dest.y - here.y) * AU_KM * 1000; // m
+  const d = kmBetween(dest, here) * 1000; // m
   const ux = d > 0 ? (dest.x - here.x) / Math.hypot(dest.x - here.x, dest.y - here.y) : 0, uy = d > 0 ? (dest.y - here.y) / Math.hypot(dest.x - here.x, dest.y - here.y) : 0;
   const v0 = vx * ux + vy * uy, across = Math.abs(vy * ux - vx * uy);
   const acc = SHIP.thrust * 9.81;

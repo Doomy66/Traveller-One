@@ -28,7 +28,7 @@
  * The 2022 books say nothing of laying a ship up, so all of this is house rule beside the book's berthing (p154).
  */
 import { livingCrew } from "./crewstore";
-import { cr, possessive } from "./text";
+import { cr, possessive, plural } from "./text";
 import type { Vessel } from "./shipstate";
 import { type GameState, type ShipState } from "./game";
 import type { Location } from "./travel";
@@ -162,7 +162,7 @@ export function secondShipTerms(g: GameState, yard: Shipyard, l: Listing): Secon
     : noTradeIn(g)
     ?? noBeds(l.ship, livingCrew(g.ship.crewSeed), 0)
     ?? (g.ship.credits < pay ? (loan ? `The ${onLaid ? `${onLaid.type} laid up at ${onLaid.port}` : SHIP.type} is still mortgaged, so the new ship must be paid for in full: ${cr(pay)}, and the account holds ${cr(g.ship.credits)}.`
-      : `The crew's stake of ${stake} ship share${stake === 1 ? "" : "s"} in the ${SHIP.type} must be bought back first: ${cr(pay)}, and the account holds ${cr(g.ship.credits)}.`) : null);
+      : `The crew's stake of ${plural(stake, "ship share")} in the ${SHIP.type} must be bought back first: ${cr(pay)}, and the account holds ${cr(g.ship.credits)}.`) : null);
   return { why, mortgage: !loan, pay, stake };
 }
 
@@ -201,7 +201,7 @@ export function buySecondShip(g: GameState, w: World, yard: Shipyard, l: Listing
       }
       ship = { ...ship, spentShares };
       parked.vessel = { ...parked.vessel, paidShares: Object.fromEntries(Object.entries(kept).filter(([, n]) => n > 0)) };
-      lines.push(`Bought back the crew's stake of ${t.stake} ship share${t.stake === 1 ? "" : "s"} in the ${SHIP.name} for ${cr(t.pay)}: the shares go into the new ship's mortgage.`);
+      lines.push(`Bought back the crew's stake of ${plural(t.stake, "ship share")} in the ${SHIP.name} for ${cr(t.pay)}: the shares go into the new ship's mortgage.`);
     }
   } else {
     // The mortgage stays on a ship laid up: no skipping out on it, and no hunt (mortgage.ts skipping).
@@ -258,7 +258,7 @@ export function reclaimShip(g: GameState, w: World, id: string): GameState | str
   // The ship flown takes her place in the list.
   let ship: ShipState = { ...withoutVessel(g.ship), ...vessel, crewInHold: bedless(shipOf(p.design, p.name), livingCrew(g.ship.crewSeed)) || undefined, loc: p.loc, laidUp: replaceLaidUp(g.ship, id, parked) } as ShipState;
   if (flownLoan) { const { skip: _s, hunted: _h, ...rest } = ship; ship = rest; }
-  const lines = [`Took the ${p.name} back at ${p.port} after ${days} day${days === 1 ? "" : "s"} laid up; the ${SHIP.name} is laid up in her place.`];
+  const lines = [`Took the ${p.name} back at ${p.port} after ${plural(days, "day")} laid up; the ${SHIP.name} is laid up in her place.`];
   let next: GameState = { ...g, ship };
   if (t.overhaul) {
     // Laid up a month or more: the yard overhauls her before she flies (two weeks, as the annual overhaul).
@@ -307,7 +307,7 @@ export function sellParked(g: GameState, id: string): GameState | string {
     // Her mortgage settled from the sale; the shares pooled into it went with her (funds.ts).
     const r = spendShares(g);
     next = { ...r.state, ship: { ...r.state.ship, mortgageCleared: g.date } };
-    if (r.spent) sharesLine = ` The ${r.spent} ship share${r.spent === 1 ? "" : "s"} pooled into her went with the sale.`;
+    if (r.spent) sharesLine = ` The ${plural(r.spent, "ship share")} pooled into her went with the sale.`;
   } else if (p.loan) {
     next = { ...g, ship: { ...g.ship, mortgageCleared: g.ship.mortgageCleared ?? g.date } };
   }
@@ -381,7 +381,7 @@ export function orderDelivery(g: GameState, u: Universe, w: World, id: string): 
   if (!p || t.why) return t.why ?? NONE;
   const delivery = { at: g.at, port: w.name, cls: starportOf(w.uwp, w.seed).cls, loc: g.ship.loc, due: t.due };
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - t.cost, books: booked(g.ship, "ships", -t.cost), laidUp: replaceLaidUp(g.ship, id, { ...p, delivery }),
-    log: logged(g, `Sent for the ${p.name}, laid up at ${p.port}: a delivery crew of ${t.crew} brings her here in ${t.jumps} jump${t.jumps === 1 ? "" : "s"}, due ${t.due}. ${cr(t.cost)}.`) } };
+    log: logged(g, `Sent for the ${p.name}, laid up at ${p.port}: a delivery crew of ${t.crew} brings her here in ${plural(t.jumps, "jump")}, due ${t.due}. ${cr(t.cost)}.`) } };
 }
 
 // ---- While she is laid up ------------------------------------------------------
@@ -416,7 +416,7 @@ function upkeepParked(g: GameState, p: ParkedShip): GameState | null {
       const r = spendShares(g);
       const ship = { ...r.state.ship, laidUp: replaceLaidUp(r.state.ship, p.id, null) };
       return { ...r.state, ship: { ...ship, credits: ship.credits + over, books: booked(ship, "ships", over), mortgageCleared: g.date,
-        log: logged(g, `The bank repossessed the ${p.name}, laid up at ${p.port}: sold for ${cr(sale)} against ${cr(debt)} owed${over ? `; ${cr(over)} came back` : ""}${r.spent ? `. The ${r.spent} ship share${r.spent === 1 ? "" : "s"} pooled into her went with her` : ""}.`) } };
+        log: logged(g, `The bank repossessed the ${p.name}, laid up at ${p.port}: sold for ${cr(sale)} against ${cr(debt)} owed${over ? `; ${cr(over)} came back` : ""}${r.spent ? `. The ${plural(r.spent, "ship share")} pooled into her went with her` : ""}.`) } };
     }
   }
   const today = dayOf(g.date), end = dayOf(addDays(p.since, BERTH_DAYS));

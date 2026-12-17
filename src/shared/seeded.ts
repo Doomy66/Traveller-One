@@ -80,12 +80,20 @@ export function scattered(seed: number): () => number {
 }
 
 // ---- Dice ------------------------------------------------------------------------
+//
+// Two kinds of roll. What is there in the world (a port's market, a ship's crew, a find's damage, who is looking for
+// work) falls from a seed, so it is the same each time it is looked at. What somebody tries (a skill check, the hours
+// a job takes) is thrown live, by rules.ts `check`, `spanD` and `d6`, and is kept in the save once made. A fight has
+// its own run, kept with it (combat/engine.ts), so a fight loaded again goes on as it would have.
+
+/** One die from a run of numbers. */
+export const dieOf = (random: () => number): number => Math.floor(random() * 6) + 1;
 
 /** A run of numbers thrown as dice. */
 export interface Dice { d6(): number; roll(n: number): number; random(): number }
 
 export const diceFrom = (random: () => number): Dice => {
-  const d6 = () => Math.floor(random() * 6) + 1;
+  const d6 = () => dieOf(random);
   return { d6, random, roll: (n) => Array.from({ length: n }, d6).reduce((a, b) => a + b, 0) };
 };
 

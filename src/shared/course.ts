@@ -2,6 +2,7 @@
  * Setting a course (travel.ts has the flying): the rules on whether the ship may go, and the law, traffic control and
  * the Pilot checks as she sets out. For Piloting's buttons and Sensors' alike.
  */
+import { findOf } from "./contactid";
 import { type GameState } from "./game";
 import { atStarport, atBaseStation } from "./bases";
 import type { CrewMember } from "./crew";
@@ -154,7 +155,7 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   // Another course gives up on any ship we had targeted: the chase and the target both end.
   const { chase: _ended, target: dropped, ...ship } = next.ship;
   // Nothing to give up on, where she was a wreck, or there's nobody aboard her (playtest, 16 December 2026: stripped, and "Gave up on" her).
-  const over = !!dropped && (dropped.id.startsWith("d|") || !!nobodyAboard(gNow, dropped.id));
+  const over = !!dropped && (findOf(dropped.id) !== null || !!nobodyAboard(gNow, dropped.id));
   return { aim: positionOf(to, system, bodies), g: { ...next, ship: { ...ship, ...(dropped && !over && !(ship.prizes ?? []).some((p) => dropped.name.endsWith(p.name)) ? { log: logged(next, `Gave up on the ${dropped.name}.`) } : {}) } } };
 }
 

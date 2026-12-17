@@ -15,6 +15,7 @@
  * below it). A package can be switched off to make room for another (Fire Control and Advanced Fire Control don't add together, so running both
  * wastes the bandwidth). A package needs the world's tech level to be had there. The price is the book's.
  */
+import { cr } from "./text";
 import { type GameState } from "./game";
 import { ehexDigit } from "./skills";
 import { SOFTWARE, type SoftwarePackage } from "@shipdesign/rules/software";
@@ -201,14 +202,14 @@ export function softwareOffers(g: GameState, tl: number, surcharge = 1): Offer[]
 }
 
 /** Buy a package at a level: the highest bought goes in `software`, the others are kept below it (`softwareKept`). */
-export function buySoftware(g: GameState, pkg: ForSale, level: number, tl: number, surcharge = 1): GameState | null {
+export function buySoftware(g: GameState, pkg: ForSale, level: number, tl: number, surcharge = 1): GameState | string {
   const o = softwareOffers(g, tl, surcharge).find((x) => x.pkg === pkg && x.level === level);
-  if (!o || o.why) return null;
+  if (!o || o.why) return `${o?.why ?? "That isn't sold here"}.`;
   const bought = [boughtLevel(g, pkg), ...(g.ship.softwareKept?.[pkg] ?? []), level].filter((l) => l !== NONE).sort((a, b) => b - a);
   const [top, ...lower] = [...new Set(bought)];
   const { [pkg]: _k, ...keptRest } = g.ship.softwareKept ?? {};
   const kept = lower.length ? { ...keptRest, [pkg]: lower } : keptRest;
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - o.cost, books: booked(g.ship, "software", -o.cost), software: { ...g.ship.software, [pkg]: top! },
     softwareKept: Object.keys(kept).length ? kept : undefined,
-    log: logged(g, `Bought ${o.label} for the ship's computer: Cr${o.cost.toLocaleString()}.`) } };
+    log: logged(g, `Bought ${o.label} for the ship's computer: ${cr(o.cost)}.`) } };
 }

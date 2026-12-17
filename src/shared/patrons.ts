@@ -28,8 +28,9 @@
  *   a world (a Detailed Scan), or finding a corsair base they suspect. Its jobs are taken and reported at the base,
  *   never a trap; one let down (late, or the cargo lost) closes that power's naval bases to the ship for 84 days.
  */
-import { signed, possessive } from "./text";
+import { signed, possessive, cr } from "./text";
 import { type GameState } from "./game";
+import { rumourLine } from "./hudlines";
 import { parsecs, systemOfWorld, type Universe, type World } from "./universe";
 import { dayOf, addDays, periodOf, periodEnd, clockHours } from "./calendar";
 import { GOODS, FREIGHT_RATE, type Good } from "./trade/tables";
@@ -302,8 +303,8 @@ export function withRumour(g: GameState, r: Rumour): GameState {
   return { ...g, ship: { ...g.ship, rumours: [r, ...kept].slice(0, 12) } };
 }
 
-/** The HUD's line for a rumour: "Rumour: ..." (the bridge colours it). */
-export const rumourHud = (r: Rumour) => `Rumour (${r.where}): ${r.text}`;
+/** The HUD's line for a rumour. */
+export const rumourHud = (r: Rumour) => rumourLine(r.where, r.text);
 
 // ---- Patrons ------------------------------------------------------------------------
 
@@ -621,7 +622,7 @@ export function letDown(g: GameState, p: Patron): { g: GameState; line: string }
 export function crimeOf(m: Mission): "smuggling" | "murder" | "piracy" | null {
   if (m.kind === "secret") return "smuggling";
   if (m.kind !== "target" || !m.target || m.target.goal === "pirate") return null;
-  return m.text.startsWith("Assassinate") ? "murder" : "piracy";
+  return m.target.murder ? "murder" : "piracy";
 }
 
 /** What a survey is of: the main world by name, another body with its system's. */
@@ -630,7 +631,7 @@ export const surveyName = (m: Mission) => (m.body ? `${m.body}, in the ${m.toNam
 /** What the job is, in a line: "Transport goods: 8 t to Rhylanor within 21 days, Cr48,000". */
 export function missionText(p: Patron): string {
   const m = p.mission;
-  if (m.goals) return `${m.text}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.goals.map((x) => x.text).join("; ")}, within ${m.days} days, for up to Cr${m.pay.toLocaleString()}${m.pardon ? ", and a pardon" : ""}`;
+  if (m.goals) return `${m.text}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.goals.map((x) => x.text).join("; ")}, within ${m.days} days, for up to ${cr(m.pay)}${m.pardon ? ", and a pardon" : ""}`;
   // A base's job reports at any base of its kind and power (reportPolity, 45be61f): the year-long naval run found the
   // briefing still said "reported back here".
   const pol = reportPolity(p);
@@ -641,7 +642,7 @@ export function missionText(p: Patron): string {
     : m.escort ? `the ${m.escort.kind} ${m.escort.name} (${m.escort.tons} t, Jump-${m.escort.jump}) seen safely to ${m.toName}`
     : m.kind === "person" ? `a passenger to ${m.toName} (a stateroom)` : m.kind === "data" ? `a data package to ${m.toName}`
     : `${m.tons} t to ${m.toName}${m.kind === "secret" ? " (don't ask what: it would not pass a search)" : m.kind === "dangerous" ? " (hazardous: it may damage the ship)" : ""}`;
-  return `${m.text}: ${what}, within ${m.days} days, for Cr${m.pay.toLocaleString()}`;
+  return `${m.text}: ${what}, within ${m.days} days, for ${cr(m.pay)}`;
 }
 
 /** The body a survey is of: the main world one time in three, else another world or moon there with a profile. */
@@ -709,7 +710,7 @@ export function cannotTake(g: GameState, p: Patron, freeRooms: number): string |
 
 /** Take the job: the goods in the hold (a secret cargo as what it is), the passenger aboard. */
 export function takeJob(g: GameState, id: string): GameState {
-  const p = (g.ship.patrons ?? []).find((x) => x.id === id);
+  const p = patronOf(g, id);
   if (!p || p.taken) return g;
   const m = p.mission, due = addDays(g.date, m.days);
   let ship = { ...g.ship };
@@ -737,7 +738,7 @@ export function lapseOffers(g: GameState): GameState {
 
 /** Turn the job down: the patron goes. */
 export function declineJob(g: GameState, id: string): GameState {
-  const p = (g.ship.patrons ?? []).find((x) => x.id === id);
+  const p = patronOf(g, id);
   if (!p || p.taken) return g;
   return withPatrons(g, (g.ship.patrons ?? []).filter((x) => x.id !== id));
 }
@@ -819,9 +820,9 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
     const cut = late && lateDelivery(p) ? lateCut(p) : null;
     if (!late) credits += p.mission.pay;
     else if (cut) credits += cut.pay;
-    lines.push(cut ? `${p.who} takes the ${p.mission.text.toLowerCase()} delivery, late (due ${p.due}): ${cut.pay ? `Cr${cut.pay.toLocaleString()} paid, the fee cut by ${cut.tenths} tenths` : "the fee cut to nothing (1D+4 tenths off, and the die came up 6)"}.`
+    lines.push(cut ? `${p.who} takes the ${p.mission.text.toLowerCase()} delivery, late (due ${p.due}): ${cut.pay ? `${cr(cut.pay)} paid, the fee cut by ${cut.tenths} tenths` : "the fee cut to nothing (1D+4 tenths off, and the die came up 6)"}.`
       : late ? `${p.who} won't pay for the ${p.mission.text.toLowerCase()} job: it came in after ${p.due}.`
-      : `${p.mission.text} for ${p.who} done at ${here.name}: Cr${p.mission.pay.toLocaleString()} paid.`);
+      : `${p.mission.text} for ${p.who} done at ${here.name}: ${cr(p.mission.pay)} paid.`);
     // Done on time, a regular, as after a mission (missionplay.ts reportMission): these jobs never made one, so six
     // Naval Intelligence officers at one base, all paid, were forgotten a month later (the user's, 6 December 2026).
     if (!late && !p.mission.trap) {

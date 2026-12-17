@@ -419,6 +419,10 @@ Unreal is ruled out for now: the development laptop has a 4 GB NVIDIA T600, whic
 - The big stations are split, a file for each tab or panel (16 December 2026): Comms into `dealings`, `marketview`, `loadview`, `blackview`, `contactsview` and `yardview`; Admin into `accountstab`, `crewtab`, `crewside` and `hiring`; Piloting into `courses`, `pilotevents`, `pilotmap` and `systembrowser`; Sensors into `fightview`, `porttab`, `planettab`, `beltview` and `localtab`, with `desk.ts` for what they pass between them. The station's own file puts them together.
 - A rule that can't be done returns a sentence saying why, in place of the new game; it doesn't throw. `written()` in `shell.ts` saves the game or shows the sentence, and `did()` says whether it was done. `writeLive()` in `html.ts` redraws a panel only where its text has changed.
 - The system the ship is in: `systemNow` by the running clock, `systemAtStart` by the stored one (`whereabouts.ts`).
+- The ids of a mission's ships, the pirates of its area and the finds adrift are made and read in `contactid.ts` only (17 December 2026).
+- A fight's end is asked by name: `weGaveIn`, `sheIsDown`, `sheIsBeaten` (`combat/engine.ts`).
+- Dice: what is there in the world falls from a seed, what somebody tries is thrown live. The note at the top of the dice in `seeded.ts` says which is which.
+- One helper each for what is asked everywhere: `atSensors` (whoever is at our sensors, with the DMs every use of them has), `cantAfford`, `tonsOf`, `kmBetween`, `totalDM`, `plural`, and `fastForwardTask` (when a job runs on by itself is still each job's own rule).
 - The HUD finds hull points lost by their wording, so every line words them with `hullLoss()` (`hudlines.ts`).
 - What the highport and the bases have in common (lights, windows, where they hang from the ship) is in `bridge/stationparts.ts`.
 - `src/bridge` has `main.ts`, which builds the bridge, `loop.ts`, which runs it frame by frame, and `windows.ts` for the terminal's window or pop-up.

@@ -2,7 +2,7 @@
  * What waits on the captain at Piloting: encounters, courts, searches, and being stranded.
  */
 import { cameOf } from "../shared/shiplog";
-import { esc, possessive } from "../shared/text";
+import { esc, possessive, cr, plural } from "../shared/text";
 import type { GameState } from "../shared/game";
 import { areaRel } from "../shared/missions";
 import { running, areaCentre, inSearchArea, sweepBlock, uncovered, startSweep, takeBeaten } from "../shared/missionplay";
@@ -26,7 +26,7 @@ import type { CrewMember } from "../shared/crew";
 import { interceptFind, stopByFind } from "../shared/pursuit";
 import { crewBack } from "../shared/tick";
 import { withHud } from "../shared/hudlines";
-import { fastForwardTo } from "../shared/tasks";
+import { fastForwardTo, fastForwardTask, lastTask } from "../shared/tasks";
 import { fastForwarding } from "../shared/fastforward";
 import { writeGame } from "../shared/store";
 import type { Chart, Courses } from "./courses";
@@ -41,13 +41,12 @@ export const sosHtml = (g: GameState): string => {
   const t = sosTerms(g, S.universe, here);
   if (t.why || !t.port) return `<h3>Stranded</h3><p>${esc(why)}.</p><p class="m">${esc(t.why ?? "")}</p>`;
   const alive = S.crew.some((m) => !m.dead && !m.away), soonest = 4 + t.leg, latest = 9 + t.leg, left = plantHoursLeft(g);
-  const crs = (n: number) => `Cr${n.toLocaleString()}`;
   const lasts = left === Infinity ? "" : left < 48 ? `${Math.floor(left)} hours` : `${Math.floor(left / 24)} days`;
   return `<h3>Stranded</h3><p>${esc(why)}.</p>
-    <p>An SOS registers the ship with the transport company at ${esc(t.port.name)}, the nearest class A starport${t.dist ? ` (${t.dist} parsec${t.dist === 1 ? "" : "s"})` : ", in this system"}: that takes 1D+3 days. Then the ${t.tons.toLocaleString()} t ship they send takes ${t.leg} days to reach us, and ${t.leg} more to carry us there. Alongside in ${soonest} to ${latest} days.</p>
-    <dl><dt>Her crew</dt><dd>${t.crew}: ${crs(t.wages)}</dd><dt>Life support</dt><dd>${crs(t.lifeSupport)}</dd>
-      <dt>Fuel</dt><dd>${crs(t.fuel)} <span class="m">there and back</span></dd><dt>Company's fee</dt><dd>${crs(t.fee)}</dd>
-      <dt>In all</dt><dd><b>${crs(t.cost)}</b>${g.ship.credits < t.cost ? ` <span class="loss">the account holds ${crs(g.ship.credits)}: it goes into debt</span>` : ""}</dd></dl>
+    <p>An SOS registers the ship with the transport company at ${esc(t.port.name)}, the nearest class A starport${t.dist ? ` (${plural(t.dist, "parsec")})` : ", in this system"}: that takes 1D+3 days. Then the ${t.tons.toLocaleString()} t ship they send takes ${t.leg} days to reach us, and ${t.leg} more to carry us there. Alongside in ${soonest} to ${latest} days.</p>
+    <dl><dt>Her crew</dt><dd>${t.crew}: ${cr(t.wages)}</dd><dt>Life support</dt><dd>${cr(t.lifeSupport)}</dd>
+      <dt>Fuel</dt><dd>${cr(t.fuel)} <span class="m">there and back</span></dd><dt>Company's fee</dt><dd>${cr(t.fee)}</dd>
+      <dt>In all</dt><dd><b>${cr(t.cost)}</b>${g.ship.credits < t.cost ? ` <span class="loss">the account holds ${cr(g.ship.credits)}: it goes into debt</span>` : ""}</dd></dl>
     ${g.ship.powerOut ? `<p class="loss">The power is out already, since ${esc(g.ship.powerOut.since)}: everyone aboard takes 1D damage a day until she comes, and few last ten days of it.</p>`
       : lasts && left < latest * 24 ? `<p class="loss">The plant's fuel lasts ${lasts}${left < soonest * 24 ? ": it runs out before the rescue can come" : ": the rescue may come after it runs out"}. Then the power fails, and everyone aboard takes 1D damage a day until she comes: few last ten days of it.</p>` : lasts ? `<p class="m">The plant's fuel lasts ${lasts}.</p>` : ""}
     <p><button type="button" class="act danger" id="sos-send" ${alive ? "" : `disabled title="Nobody aboard is alive to send it"`}>Send an SOS</button></p>
@@ -103,12 +102,12 @@ export function eventsHtml(c: Chart, q: Courses): string {
 export function wireEvents(side: HTMLElement, c: Chart): void {
   const { u, here } = c;
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-sweep]")) b.addEventListener("click", () => {
-    const r = startSweep(S.game!, S.crew, b.dataset.sweep!);
-    if (!r.text) return;
+    did(startSweep(S.game!, S.crew, b.dataset.sweep!), (r) => {
     // A sweep starts fast-forwarded, as mining does (the user's, 12 December 2026): its hours are only waiting.
-    const k = r.g.ship.busy?.tasks[r.g.ship.busy.tasks.length - 1];
-    writeGame(k?.sweep && !fastForwarding(r.g).busy && !r.g.ship.combat ? fastForwardTo(r.g, k.startH + k.hours) : r.g);
+    const k = lastTask(r.g);
+    writeGame(k?.sweep && !fastForwarding(r.g).busy && !r.g.ship.combat ? fastForwardTask(r.g, k) : r.g);
     showMessage(r.text, false);
+    });
   });
   side.querySelector<HTMLButtonElement>("#ev-answer")?.addEventListener("click", () => settleEvent((g) => answerDistress(g, (x) => startFight(x, S.crew, u, 7, { range: "close", cause: "A pirate's trap", surprise: true }))));
   // Stranded: the SOS sent (sos.ts), charged now.

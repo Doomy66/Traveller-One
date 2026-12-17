@@ -21,6 +21,8 @@
  * (24, 51) still only shadow the ship and break off.
  * Rolls are seeded by the system and the day.
  */
+import { cr } from "./text";
+import { findContactId } from "./contactid";
 import { type ShipState } from "./shipstate";
 import { type GameState } from "./game";
 import { parsecs, type Universe, type World } from "./universe";
@@ -36,7 +38,7 @@ import { huntersNear, warningOf } from "./law";
 import { PRIZE_SHARE } from "./marque";
 import { kindStats } from "./combat/targets";
 import { atStarport } from "./bases";
-import { rng, diceFrom } from "./seeded";
+import { rng, diceFrom, dieOf } from "./seeded";
 import type { Lot } from "./trade/cargo";
 import { storyOver } from "./ending";
 import { withHud, hullLoss } from "./hudlines";
@@ -44,7 +46,6 @@ import { type TaskKind, addTask, doing, paidWhenDone } from "./tasks";
 import { logged, loggedOn } from "./shiplog";
 import { booked } from "./books";
 
-const d6 = (r: () => number) => Math.floor(r() * 6) + 1;
 
 /** The chance of an encounter in an hour, at the book's 1 in 6 a day. */
 export const HOURLY = 1 - Math.pow(5 / 6, 1 / 24);
@@ -68,9 +69,10 @@ function spend(g: GameState, kind: TaskKind, label: string, hours: number): Game
  * Salvage table by the damage; the user's, 6 December 2026). 1D-1, and `worse` more for what's broken already (junk,
  * a stripped wreck). `text` reads after the find's name: "badly damaged (DM-4 on the Salvage table: ...)".
  */
+const INTACT = "intact, only cold and dark";
 export function damaged(id: string, worse = 0): { dm: number; text: string } {
-  const dm = -Math.min(6, d6(rng(id, "damage")) - 1 + worse);
-  const word = ["intact, only cold and dark", "barely damaged", "lightly damaged", "damaged", "badly damaged", "wrecked", "barely holding together"][-dm]!;
+  const dm = -Math.min(6, dieOf(rng(id, "damage")) - 1 + worse);
+  const word = [INTACT, "barely damaged", "lightly damaged", "damaged", "badly damaged", "wrecked", "barely holding together"][-dm]!;
   if (dm === 0) return { dm, text: `${word} (DM+${INTACT_DM} on the Salvage table, and at least ${INTACT_LEAST}: nothing to come apart, and always something worth taking)` };
   return { dm, text: `${word} (${onTable(dm)})` };
 }
@@ -88,10 +90,10 @@ export const WRECK_TEXT = `shot to pieces (${onTable(WRECK_DM)})`;
  * (claimWorth) is as before, the DM for damage staying 0.
  */
 export const INTACT_DM = 2, INTACT_LEAST = 5;
-const intactOf = (d: { dm?: number; hurt?: string; pod?: boolean }) => !d.pod && (d.dm ?? 0) === 0 && !!d.hurt?.startsWith("intact");
+const intactOf = (d: { dm?: number; hurt?: string; pod?: boolean }) => !d.pod && (d.dm ?? 0) === 0 && !!d.hurt?.startsWith(INTACT);
 /** The DM a find rolls at on the Salvage table, and the least it can roll. */
 export const salvageDM = (d: { dm?: number; hurt?: string; pod?: boolean }) => (intactOf(d) ? INTACT_DM : d.dm ?? 0);
-const salvageRoll = (d: { dm?: number; hurt?: string; pod?: boolean }, r: () => number) => Math.max(intactOf(d) ? INTACT_LEAST : 0, d6(r) + d6(r) + salvageDM(d));
+const salvageRoll = (d: { dm?: number; hurt?: string; pod?: boolean }, r: () => number) => Math.max(intactOf(d) ? INTACT_LEAST : 0, dieOf(r) + dieOf(r) + salvageDM(d));
 
 /** The Space Encounters table's D66 (Core p155), by its two dice (first 0-9 after the DM), as what the game does with each. */
 type Outcome =
@@ -206,7 +208,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
     // Something, at a moment of its own within the hour: not yet, if the clock hasn't got there.
     const at = hour + r();
     if (at > nowH) break;
-    const first = Math.max(0, Math.min(9, d6(r) + spaceDM(s, w, at, portKm))), second = d6(r);
+    const first = Math.max(0, Math.min(9, dieOf(r) + spaceDM(s, w, at, portKm))), second = dieOf(r);
     const o = outcome(first, second);
     const id = `${stored.at}|${hour}`;
     s = { ...s, ship: { ...s.ship, encounterHour: hour } };
@@ -216,7 +218,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
       case "hostile":
       {
         // A Hostile Vessel: roll again for type, with the same DM (Core p155; hostileType above).
-        const t = hostileType(Math.max(0, Math.min(9, d6(r) + spaceDM(s, w, at, portKm))) * 10 + d6(r));
+        const t = hostileType(Math.max(0, Math.min(9, dieOf(r) + spaceDM(s, w, at, portKm))) * 10 + dieOf(r));
         if (!t) break;
         s = pirates ? t.kind === "pirates" ? pirates(s, at, "pirates") : pirates(s, at, "hostile", t.ship) : shadowed(s);
         if (s.ship.combat) return { state: s, happened: true, at };
@@ -227,10 +229,10 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         s = pirates ? pirates(s, at, "pirates") : shadowed(s);
         if (s.ship.combat) return { state: s, happened: true, at };
         break;
-      case "flare": s = { ...s, ship: { ...s.ship, log: logAt(s, `A solar flare: ${d6(r) * 100} rads outside; the hull's shielding took it.`) } }; break;
+      case "flare": s = { ...s, ship: { ...s.ship, log: logAt(s, `A solar flare: ${dieOf(r) * 100} rads outside; the hull's shielding took it.`) } }; break;
       case "collision": {
         // Damage done: the fast-forward stops, and Piloting says what happened.
-        const dmg = d6(r), text = `Collision with ${o.what}: ${hullLoss(dmg, "of damage")}.`;
+        const dmg = dieOf(r), text = `Collision with ${o.what}: ${hullLoss(dmg, "of damage")}.`;
         s = withHud({ ...s, ship: { ...s.ship, condition: Math.max(0, s.ship.condition - dmg / SHIP.hullPoints), log: logAt(s, text) } }, [{ alert: text }]);
         return { state: s, happened: true, at, notice: { title: "Collision", lines: [text, "The hull can be patched at Engineering, or repaired at a starport's yard."] } };
       }
@@ -243,9 +245,9 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
         if (boarded) { s = boarded; if (boarded.ship.court) return { state: s, happened: true, at }; break; }
         // A fine for an ignored distress call, if the police have heard of it (within four weeks).
         const sos = s.ship.sosIgnored && today - dayOf(s.ship.sosIgnored) <= 28;
-        const fine = sos ? d6(r) * 5_000 : 0;
+        const fine = sos ? dieOf(r) * 5_000 : 0;
         s = { ...s, ship: { ...s.ship, credits: s.ship.credits - fine, books: booked(s.ship, "law", -fine), ...(sos ? { sosIgnored: undefined } : {}),
-          log: logAt(s, sos ? `A police vessel stopped us: the distress call we ignored was reported. Fined Cr${fine.toLocaleString()}.` : "A police vessel hailed us, scanned the ship and waved us on.") } };
+          log: logAt(s, sos ? `A police vessel stopped us: the distress call we ignored was reported. Fined ${cr(fine)}.` : "A police vessel hailed us, scanned the ship and waved us on.") } };
         break;
       }
       case "distress": {
@@ -283,16 +285,16 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
   const e = g.ship.event;
   if (!e || e.kind !== "distress") return g;
   const r = rng(e.id, "answer");
-  const roll = d6(r), hours = spanD(1, r) + 1, pod = e.title === "An escape pod";
+  const roll = dieOf(r), hours = spanD(1, r) + 1, pod = e.title === "An escape pod";
   const sprang = pod ? "Answered the escape pod's beacon: a lure. As we closed, the ships lying in wait by it lit their drives" : "Answered the distress call: a trap. As we closed, the 'wreck' lit its drives";
   if (roll === 1) {
     // A trap: the 'wreck' is a pirate, and springs it once the ship is close (a fight, if the caller can start one).
     const sprung = { ...g, ship: { ...g.ship, event: undefined, log: logged(g, `${sprang}.`) } };
     return trap ? trap(sprung) : spend({ ...sprung, ship: { ...sprung.ship, log: logged(g, `${sprang} and ran.`) } }, "distress", "Answering a distress call", hours);
   }
-  const reward = (d6(r) + d6(r)) * 1_000;
+  const reward = (dieOf(r) + dieOf(r)) * 1_000;
   const next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + reward, books: booked(g.ship, "salvage", reward),
-    log: logged(g, `Answered the distress call: the survivors were taken off safely, and their insurers paid Cr${reward.toLocaleString()} for the rescue.`) } };
+    log: logged(g, `Answered the distress call: the survivors were taken off safely, and their insurers paid ${cr(reward)} for the rescue.`) } };
   // Now and then the wreck itself can be salvaged afterwards: a find on the sensors, worked at Sensors.
   const cleared: GameState = { ...next, ship: { ...next.ship, event: undefined } };
   // Beside us, as we took the survivors off her: we stop there with her targeted (pursuit.ts placeFinds), as a fight's
@@ -409,7 +411,7 @@ export function asEvent(g: GameState, id: string): GameState | null {
   if (!d?.beaten) return null;
   // Our target no longer: a ship taken as a prize and in company was "given up on" at the next course (playtest, 16
   // December 2026). Still there after the work, she is targeted again (placeFinds).
-  const { target, chase, ...ship } = g.ship, others = target?.id === `d|${id}` ? {} : { ...(target ? { target } : {}), ...(chase ? { chase } : {}) };
+  const { target, chase, ...ship } = g.ship, others = target?.id === findContactId(id) ? {} : { ...(target ? { target } : {}), ...(chase ? { chase } : {}) };
   return { ...g, ship: { ...ship, ...others, event: d.beaten, derelicts: (g.ship.derelicts ?? []).filter((x) => x.id !== id) } };
 }
 
@@ -467,32 +469,32 @@ export function salvageFind(g: GameState, f: { id: string; name: string; dm: num
   let shipDone = false;
   for (const n of rolls) {
     if (n <= 3) {
-      const dmg = d6(r);
+      const dmg = dieOf(r);
       ship = { ...ship, condition: Math.max(0, ship.condition - dmg / SHIP.hullPoints) };
       found.push(`a hazard: she started to break up as we worked, ${hullLoss(dmg, "of damage")}, and we had to cast off`);
       hazard = true;
       break;
     }
     if (n === 4) found.push("nothing worth taking");
-    else if (n === 5) { const cr = d6(r) * 500; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`junk worth Cr${cr.toLocaleString()}`); }
+    else if (n === 5) { const got = dieOf(r) * 500; ship = { ...ship, credits: ship.credits + got, books: booked(ship, "salvage", got) }; found.push(`junk worth ${cr(got)}`); }
     else if (n === 6) {
-      const want = Math.min((d6(r) + d6(r)) * 10, tanks), room = Math.max(0, SHIP.fuelCapacity - ship.fuel), t = Math.min(want, room);
+      const want = Math.min((dieOf(r) + dieOf(r)) * 10, tanks), room = Math.max(0, SHIP.fuelCapacity - ship.fuel), t = Math.min(want, room);
       tanks -= want;
       if (want <= 0) found.push("her tanks, already dry");
       else { ship = { ...ship, fuel: ship.fuel + t, unrefined: (ship.unrefined ?? 0) + t }; found.push(`${Math.round(t)} t of unrefined fuel from her tanks${t < want ? " (ours are full)" : ""}`); }
-    } else if (n === 7) { const cr = (d6(r) + d6(r)) * 2_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`equipment worth Cr${cr.toLocaleString()}`); }
-    else if (n === 8) cargo(d6(r) + d6(r));
-    else if (n === 9) cargo((d6(r) + d6(r)) * 10);
-    else if (n === 10) { const cr = (d6(r) + d6(r)) * 10_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`an artefact, sold to a collector for Cr${cr.toLocaleString()}`); }
-    else if (n === 11) { const cr = (d6(r) + d6(r)) * 250_000; ship = { ...ship, credits: ship.credits + cr, books: booked(ship, "salvage", cr) }; found.push(`fittings (turrets, computers, an air/raft) worth Cr${cr.toLocaleString()}`); }
+    } else if (n === 7) { const got = (dieOf(r) + dieOf(r)) * 2_000; ship = { ...ship, credits: ship.credits + got, books: booked(ship, "salvage", got) }; found.push(`equipment worth ${cr(got)}`); }
+    else if (n === 8) cargo(dieOf(r) + dieOf(r));
+    else if (n === 9) cargo((dieOf(r) + dieOf(r)) * 10);
+    else if (n === 10) { const got = (dieOf(r) + dieOf(r)) * 10_000; ship = { ...ship, credits: ship.credits + got, books: booked(ship, "salvage", got) }; found.push(`an artefact, sold to a collector for ${cr(got)}`); }
+    else if (n === 11) { const got = (dieOf(r) + dieOf(r)) * 250_000; ship = { ...ship, credits: ship.credits + got, books: booked(ship, "salvage", got) }; found.push(`fittings (turrets, computers, an air/raft) worth ${cr(got)}`); }
     // 12, "Ship: the ship is potentially repairable" (CRB p156), is one ship: rolled again, it adds nothing (the naval
     // rerun, 15 December 2026: two claims, Cr8M and Cr3M, on the one Free Trader).
     else if (shipDone) continue;
     else if ((shipDone = true) && f.value > 0) { repairable = true; found.push("she can be repaired: she can be crewed home as a prize, or her claim sold at the starport"); }
     else {
-      const cr = (d6(r) + d6(r)) * 1_000_000;
-      ship = { ...ship, claims: [...(ship.claims ?? []), { at: g.at, what: f.name, cr, date: g.date }] };
-      found.push(`she's sound enough to be worth a salvage claim of Cr${cr.toLocaleString()}, paid once it's registered at the starport here`);
+      const got = (dieOf(r) + dieOf(r)) * 1_000_000;
+      ship = { ...ship, claims: [...(ship.claims ?? []), { at: g.at, what: f.name, cr: got, date: g.date }] };
+      found.push(`she's sound enough to be worth a salvage claim of ${cr(got)}, paid once it's registered at the starport here`);
     }
   }
   const lines = [`Salvaged the ${f.name.replace(/^the /i, "")}: ${found.join("; ")}.`];
@@ -519,9 +521,9 @@ export function claimWorth(d: Derelict): number {
 export function claimFind(g: GameState, id: string): GameState {
   const d = (g.ship.derelicts ?? []).find((x) => x.id === id);
   if (!d?.repairable) return g;
-  const cr = claimWorth(d);
-  const line = `Claimed the ${findName(d)} as salvage: Cr${cr.toLocaleString()} once the claim is registered at the starport here.`;
-  return { ...g, ship: { ...g.ship, derelicts: (g.ship.derelicts ?? []).filter((x) => x.id !== id), claims: [...(g.ship.claims ?? []), { at: g.at, what: d.name, cr, date: g.date }], log: logged(g, line) } };
+  const worth = claimWorth(d);
+  const line = `Claimed the ${findName(d)} as salvage: ${cr(worth)} once the claim is registered at the starport here.`;
+  return { ...g, ship: { ...g.ship, derelicts: (g.ship.derelicts ?? []).filter((x) => x.id !== id), claims: [...(g.ship.claims ?? []), { at: g.at, what: d.name, cr: worth, date: g.date }], log: logged(g, line) } };
 }
 
 /** At a starport: the salvage claims from this system registered and paid. Null if none. */
@@ -531,9 +533,9 @@ export function payClaims(g: GameState, u: Universe): GameState | null {
   // Not while the port has a Warning out on us: the claim waits (the second outlaw run).
   const w = u.byHex.get(g.at);
   if (w && warningOf(g, w)) return null;
-  const cr = due.reduce((t, c) => t + c.cr, 0), here = u.byHex.get(g.at)?.name ?? g.at;
-  const line = `Registered our salvage claim${due.length === 1 ? "" : "s"} with ${here} starport (${due.map((c) => c.what.toLowerCase()).join(", ")}): Cr${cr.toLocaleString()} paid.`;
-  return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits + cr, books: booked(g.ship, "salvage", cr), claims: (g.ship.claims ?? []).filter((c) => c.at !== g.at), log: logged(g, line) } }, [line]);
+  const paid = due.reduce((t, c) => t + c.cr, 0), here = u.byHex.get(g.at)?.name ?? g.at;
+  const line = `Registered our salvage claim${due.length === 1 ? "" : "s"} with ${here} starport (${due.map((c) => c.what.toLowerCase()).join(", ")}): ${cr(paid)} paid.`;
+  return withHud({ ...g, ship: { ...g.ship, credits: g.ship.credits + paid, books: booked(g.ship, "salvage", paid), claims: (g.ship.claims ?? []).filter((c) => c.at !== g.at), log: logged(g, line) } }, [line]);
 }
 
 /** Work that cost hull points (the ship as she was `before`) goes on the HUD too, where they show in red. */

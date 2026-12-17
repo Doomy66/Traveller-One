@@ -1,6 +1,7 @@
 /**
  * Old saves put right as the terminal starts: the few fixes that need the charts or the crew (oldsaves.ts has the rest).
  */
+import { cr } from "./text";
 import { aboutAboard, WRECK_DM, WRECK_TEXT, derelictOf, withFind } from "./encounters";
 import type { Play } from "./tick";
 import type { Universe } from "./universe";
@@ -64,7 +65,7 @@ export function crewFixes(P: Play, stored: boolean): void {
     const g = P.game!, since = P.crew.map((m) => m.joined).filter((d): d is string => !!d).sort((x, y) => dayOf(x) - dayOf(y))[0] ?? g.date;
     const by = putByPay(P.crew, paidPayDays(g.ship.payDue, since)), kept = by?.kept ?? 0;
     if (by) P.crew = by.crew;
-    const line = `${g.date} A fifth of the crew's pay is now put by in their mustering-out cash each pay day; for the pay days since they came aboard, Cr${kept.toLocaleString()} in all.`;
+    const line = `${g.date} A fifth of the crew's pay is now put by in their mustering-out cash each pay day; for the pay days since they came aboard, ${cr(kept)} in all.`;
     P.game = { ...g, ship: { ...g.ship, repaired: [...(g.ship.repaired ?? []), PUT_BY_BACKDATED], ...(kept ? { log: logWith(g.ship.log, line) } : {}) } };
     writeGame(P.game, by?.crew);
   }

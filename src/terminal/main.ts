@@ -1,3 +1,4 @@
+import { chooseSector } from "../ui/firstrun";
 import { readCrew, writeCrew } from "../shared/crewstore";
 import { peoplesAt } from "../shared/peoples";
 import { hereOf } from "../shared/whereabouts";
@@ -138,7 +139,7 @@ const screens: Screens = {
   report: (r) => { V.eventResult = r; },
 };
 
-loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className = "standby"; content.textContent = t; } }).then(async (u) => {
+loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className = "standby"; content.textContent = t; } }, chooseSector).then(async (u) => {
   S.universe = u;
   // No game saved yet (a first run, or after New game): it is set up first (newGameSetup), and the terminal starts
   // again once it is written.

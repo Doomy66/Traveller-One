@@ -56,7 +56,7 @@ function usual(g: GameState, crew: readonly CrewMember[], pick: Picked | undefin
 function rivalActs(g: GameState, crew: readonly CrewMember[], { c, km }: Picked): ActGroup | null {
   const rv = rivalOf(g, c.id)?.r.rival;
   if (!rv) return null;
-  if (rv.covered.some((k) => k <= -2)) return rv.covered.includes(-3) ? { title: "Rival searcher", acts: [], note: "She won't be warned off the search." } : null;
+  if (rv.gone || rv.deaf) return rv.deaf ? { title: "Rival searcher", acts: [], note: "She won't be warned off the search." } : null;
   const fires = RIVAL_FIRES[rv.kind], o = outgunAt(g, crew, c, km);
   return { title: "Rival searcher", acts: [
     { label: "Warn her off the search", data: `data-warn="warn"`, title: `Persuade (INT or SOC), ${rv.kind === "jumper" ? "Average (8+)" : "Difficult (10+)"}; if it works she leaves the search` },

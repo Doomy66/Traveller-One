@@ -8,7 +8,7 @@ import { S } from "./session";
 import { kitOf, mineHere } from "../shared/prospect";
 import { SHIP } from "../shared/ship";
 import { cargoTons } from "../shared/trade/market";
-import { showMessage } from "./shell";
+import { written } from "./shell";
 import { holdsShip, busyText, doing } from "../shared/tasks";
 import { endTaskNow } from "../shared/fastforward";
 import { writeGame } from "../shared/store";
@@ -24,7 +24,7 @@ export function siteHtmlNow(g: GameState): string {
 export function wireSite(side: HTMLElement): void {
   for (const b of side.querySelectorAll<HTMLButtonElement>("button[data-mine]")) b.addEventListener("click", () => {
     const r = mineHere(S.game!, S.crew, Number(b.dataset.mine));
-    if (typeof r === "string") showMessage(r); else if (r) writeGame(r);
+    if (r) written(r);
   });
   side.querySelector<HTMLInputElement>("#leave-common")?.addEventListener("change", (e) => {
     const { keepCommon: _k, ...ship } = S.game!.ship;

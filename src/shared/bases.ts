@@ -16,11 +16,11 @@ import type { World } from "./universe";
 import type { CrewMember } from "./crew";
 import type { GameState } from "./game";
 import type { Location } from "./travel";
-import { PORT_FORCE_DM, d6, lawless } from "./law";
+import { PORT_FORCE_DM, lawless } from "./law";
 import { bodiesOf, type Body } from "./bodies";
 import { starportOf } from "./starport";
 import type { StarSystem, SystemNames } from "@planethex/gen/system";
-import { rng } from "./seeded";
+import { rng, dieOf } from "./seeded";
 
 export type BaseKind = "naval" | "scout";
 export const BASE_KINDS: readonly BaseKind[] = ["naval", "scout"];
@@ -151,7 +151,7 @@ export function portSecurityOf(w: World): { roll: number; name: string; force: b
   if (dm === undefined) return { roll: 0, name: "no starport", force: false, searchDM: 0 };
   if (lawless(w)) return { roll: 0, name: "nobody to keep the law", force: false, searchDM: 0 };
   // A naval or military base in the system +4, a naval depot +8 (p141, bases.ts).
-  const r = rng(w.seed, "port enforcement"), roll = d6(r) + d6(r) + dm + baseSecurityDM(w);
+  const r = rng(w.seed, "port enforcement"), roll = dieOf(r) + dieOf(r) + dm + baseSecurityDM(w);
   const [name, searchDM]: [string, number] = roll <= 0 ? ["but nobody at the port to keep it: lawless and violent", 0] : roll <= 2 ? ["but nobody at the port to keep it: lawless, if harmonious", 0] : roll <= 4 ? ["a minimal security force", -2]
     : roll <= 6 ? ["a small security force", -1] : roll <= 8 ? ["an average security force", 0] : roll <= 10 ? ["a well-equipped security force", 1]
     : roll <= 12 ? ["a paramilitary security service", 2] : roll <= 14 ? ["a military security service", 3] : ["a private army", 4];

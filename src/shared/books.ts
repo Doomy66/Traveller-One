@@ -1,10 +1,16 @@
 /**
  * The account's books: what each change to the credits was for, by the year, and what the ship was worth day by day.
  */
+import { cr } from "./text";
 import type { ShipState } from "./shipstate";
 import type { GameState } from "./game";
 import { now } from "./gameclock";
 import { clockHours } from "./calendar";
+
+/** Why a cost can't be paid, or null where the account covers it. */
+export function cantAfford(g: GameState, cost: number): string | null {
+  return cost > g.ship.credits ? `That costs ${cr(cost)}; the account has ${cr(g.ship.credits)}.` : null;
+}
 
 /**
  * The account's money by kind (the user's ruling, 14 December 2026: the playtest couldn't tell where 2.5 years'

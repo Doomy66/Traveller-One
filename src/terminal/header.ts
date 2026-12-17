@@ -2,10 +2,10 @@
  * The bar across the top of the terminal, over every station: where the ship is and when, the clock's buttons, and the
  * pay, maintenance and mortgage owed.
  */
+import { written } from "./shell";
 import { cr } from "../shared/text";
 import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
-import { put } from "../shared/tick";
 import { payState, owedText, payCrew } from "../shared/payroll";
 import { maintState, payMaintenance } from "../shared/upkeep";
 import { mortgageState, mortgageDueNow, payMortgage } from "../shared/mortgage";
@@ -66,10 +66,10 @@ export const showPay = () => {
   const due = mortgageDueNow(S.game!);
   payBadge.innerHTML = [
     p.months ? `Pay due ${owedText(p)} <button type="button" id="hdr-pay" ${p.canPay ? "" : no}>Pay crew</button>` : "",
-    m.months ? `Maintenance due Cr${m.owed.toLocaleString()} <button type="button" id="hdr-maint" ${m.canPay ? "" : no}>Pay maintenance</button>` : "",
-    mg.months ? `Mortgage due Cr${due.owed.toLocaleString()}${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
+    m.months ? `Maintenance due ${cr(m.owed)} <button type="button" id="hdr-maint" ${m.canPay ? "" : no}>Pay maintenance</button>` : "",
+    mg.months ? `Mortgage due ${cr(due.owed)}${due.auto ? " · paid automatically" : due.fees ? " with late fees" : ""} <button type="button" id="hdr-mortgage" ${mg.canPay ? "" : no}>Pay mortgage</button>` : "",
   ].filter(Boolean).join(" · ");
-  payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => { const next = payMortgage(S.game!); if (next) writeGame(next); });
-  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => put(S, payCrew(S.game!, S.crew)));
-  payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => { const next = payMaintenance(S.game!); if (next) writeGame(next); });
+  payBadge.querySelector("#hdr-mortgage")?.addEventListener("click", () => written(payMortgage(S.game!)));
+  payBadge.querySelector("#hdr-pay")?.addEventListener("click", () => written(payCrew(S.game!, S.crew)));
+  payBadge.querySelector("#hdr-maint")?.addEventListener("click", () => written(payMaintenance(S.game!)));
 };

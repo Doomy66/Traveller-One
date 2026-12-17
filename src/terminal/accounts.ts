@@ -1,7 +1,7 @@
 /**
  * Admin's accounts: the mortgage, the ledger and the books, and ships laid up.
  */
-import { cr, esc } from "../shared/text";
+import { cr, esc, plural } from "../shared/text";
 import { type GameState } from "../shared/game";
 import { S } from "./session";
 import { subsectorOfWorld } from "../shared/universe";
@@ -33,7 +33,7 @@ export function shipsHtml(g: GameState): string {
     const days = daysLaidUp(g, p), berthEnds = addDays(p.since, BERTH_DAYS);
     const berth = dayOf(g.date) < dayOf(berthEnds) ? `berthing weekly until ${berthEnds}` : "in the yard's store, nothing to pay";
     return `<tr><td><b>${esc(p.name)}</b><span class="m">${esc(p.type)}</span></td><td>${where(p.at, p.port, p.loc)}${p.delivery ? `<span class="m">on her way to ${esc(p.delivery.port)}, due ${p.delivery.due}</span>` : ""}</td>
-      <td>since ${p.since}<span class="m">${days} day${days === 1 ? "" : "s"}; ${berth}${days >= LAY_UP_DAYS ? "; needs the annual overhaul to be taken back" : ""}</span></td>
+      <td>since ${p.since}<span class="m">${plural(days, "day")}; ${berth}${days >= LAY_UP_DAYS ? "; needs the annual overhaul to be taken back" : ""}</span></td>
       <td>${p.loan && !paidOff ? "on her" : "paid off"}</td></tr>`;
   };
   const flownWhere = (() => { const w = u?.byHex.get(g.at); return w ? `${esc(w.name)} <span class="m">${esc(g.at)}</span>` : esc(g.at); })();
@@ -50,7 +50,7 @@ export function mortgageHtml(g: GameState): string {
   const mg = mortgageState(g);
   if (mg.paidOff) return g.ship.mortgageCleared
     ? `<p>The ${esc(SHIP.type)} is paid for: the mortgage was paid off early on ${g.ship.mortgageCleared}.</p>`
-    : `<p>The ${esc(SHIP.type)} is paid for: ${cr(mg.total)} repaid on a price of ${cr(mg.price)}${mg.shares ? `, less ${mg.shares} ship share${mg.shares === 1 ? "" : "s"}` : ""}.</p>`;
+    : `<p>The ${esc(SHIP.type)} is paid for: ${cr(mg.total)} repaid on a price of ${cr(mg.price)}${mg.shares ? `, less ${plural(mg.shares, "ship share")}` : ""}.</p>`;
   const yearsLeft = mg.paymentsLeft * PERIOD_DAYS / 365;
   const here = S.universe ? hereOf(S.universe, g) : null;
   const atBank = !!here && bankPort(here) && atStarport(g.ship.loc);
@@ -67,7 +67,7 @@ export function mortgageHtml(g: GameState): string {
       ? `<p class="pay due">Mortgage due${mg.days < 0 ? ` since ${mg.due} (${-mg.days} day${mg.days === -1 ? "" : "s"} overdue)` : " today"}: <b>${cr(mg.owed)}</b>${mg.months > 1 ? ` (${mg.months} payments)` : ""}
           <button type="button" class="act" id="paymortgage" ${mg.canPay ? "" : "disabled"}>Pay the mortgage</button></p>
          ${mg.canPay ? "" : `<p class="note">The account is ${cr(mg.owed - g.ship.credits)} short.</p>`}`
-      : `<p class="pay">Next payment ${mg.due}, in ${mg.days} day${mg.days === 1 ? "" : "s"}: ${cr(mg.payment)}.</p>`}
+      : `<p class="pay">Next payment ${mg.due}, in ${plural(mg.days, "day")}: ${cr(mg.payment)}.</p>`}
     <dl>
       <dt>Price</dt><dd>${cr(mg.price)} <span class="m">the ${esc(loanShip(g).type)}${loanParked(g.ship) ? `, laid up at ${esc(loanParked(g.ship)!.port)}` : ", new"}</span></dd>
       <dt>Ship shares</dt><dd>${mg.shares ? `${mg.shares}, ${cr(mg.sharesCr)} off <span class="m">the crew's, pooled while they are aboard</span>` : `none <span class="m">${readSettings().poolShipShares ? "nobody aboard has any to spend" : "pooling ship shares is off (Settings)"}</span>`}</dd>
@@ -79,7 +79,7 @@ export function mortgageHtml(g: GameState): string {
     <p><button type="button" class="small" id="payoff" ${g.ship.credits >= payoffAmount(g) ? "" : `disabled title="The account is ${cr(payoffAmount(g) - g.ship.credits)} short"`}>Pay off the loan</button>
       <span class="m">${g.ship.credits >= payoffAmount(g) ? `settles the loan now for ${cr(payoffAmount(g))}.` : `the account is ${cr(payoffAmount(g) - g.ship.credits)} short of the ${cr(payoffAmount(g))} it takes.`}</span></p>
     ${refi}
-    <details class="why how"><summary>How this works</summary><p class="note">Every four weeks, 1/240 of what was lent (Core Rulebook). More ship shares aboard, smaller payments; a shareholder leaving, larger.${mg.refinanced ? ` Refinanced ${mg.refinanced} time${mg.refinanced === 1 ? "" : "s"}.` : ""} Automatic payment is ${readSettings().autoPayMortgage ? "on" : "off"} (Settings).</p></details>`;
+    <details class="why how"><summary>How this works</summary><p class="note">Every four weeks, 1/240 of what was lent (Core Rulebook). More ship shares aboard, smaller payments; a shareholder leaving, larger.${mg.refinanced ? ` Refinanced ${plural(mg.refinanced, "time")}.` : ""} Automatic payment is ${readSettings().autoPayMortgage ? "on" : "off"} (Settings).</p></details>`;
 }
 
 /** The chart's size, in its own units (it scales to the panel's width). */
@@ -127,7 +127,7 @@ export function booksHtml(g: GameState): string {
   const all = (kind: string, detail?: string) => Object.values(years).reduce((t, y) => t + sum(y, kind, detail), 0);
   const kinds = (Object.keys(BOOK_KINDS) as BookKind[]).filter((k) => Math.round(all(k)) !== 0);
   if (!kinds.length) return `<h3>Where the money went</h3><p class="note">Nothing booked since ${b.since}.</p>`;
-  const sgn = (n: number) => (Math.round(n) ? `<span class="${n < 0 ? "loss" : "gain"}">${n < 0 ? "−" : "+"}Cr${Math.abs(Math.round(n)).toLocaleString()}</span>` : `<span class="m">–</span>`);
+  const sgn = (n: number) => (Math.round(n) ? `<span class="${n < 0 ? "loss" : "gain"}">${n < 0 ? "−" : "+"}${cr(Math.abs(Math.round(n)))}</span>` : `<span class="m">–</span>`);
   const row = (label: string, kind: string, detail?: string, sub = false, fold = false) =>
     `<tr${sub ? ` class="sub" data-of="${kind}"${booksOpen.has(kind) ? "" : " hidden"}` : fold ? ` data-fold="${kind}" class="fold${booksOpen.has(kind) ? " open" : ""}" aria-expanded="${booksOpen.has(kind)}" title="Show or hide the goods"` : ""}><td>${sub ? "&nbsp;&nbsp;" : ""}${fold ? `<span class="caret"></span>` : ""}${esc(label)}</td><td class="num">${sgn(sum(years[year], kind, detail))}</td><td class="num">${sgn(sum(years[last], kind, detail))}</td><td class="num">${sgn(all(kind, detail))}</td></tr>`;
   const goods = (kind: string) => [...new Set(Object.values(years).flatMap((y) => Object.keys(y).filter((k) => k.startsWith(`${kind}:`)).map((k) => k.slice(kind.length + 1))))]
@@ -216,7 +216,7 @@ export function wireLedger(root: HTMLElement, g: GameState): void {
     cross.setAttribute("x1", px.toFixed(1)); cross.setAttribute("x2", px.toFixed(1));
     dot.setAttribute("cx", px.toFixed(1)); dot.setAttribute("cy", pt.y.toFixed(1));
     tip.hidden = false;
-    tip.innerHTML = `${esc(p.date)} ${String(Math.floor(p.hour)).padStart(2, "0")}:00<br><b>Cr${p.credits.toLocaleString()}</b>`;
+    tip.innerHTML = `${esc(p.date)} ${String(Math.floor(p.hour)).padStart(2, "0")}:00<br><b>${cr(p.credits)}</b>`;
     const left = (px / LEDGER_W) * box.width;
     tip.style.left = `${Math.min(box.width - 140, Math.max(0, left + 10))}px`;
     tip.style.top = `${(pt.y / LEDGER_H) * box.height - 40}px`;

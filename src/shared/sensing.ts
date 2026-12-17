@@ -23,22 +23,22 @@
  * - Inside her: the cargo in her hold, and how many are aboard. A densitometer at Limited or better shows how full her
  *   hold is without it, and a neural activity scanner something of her crew.
  */
-import { type Contact, sensorOperator } from "./traffic";
+import { tonsOf } from "./trade/cargo";
+import { type Contact } from "./traffic";
 import { KIND } from "./kinds";
 import { type Band, type RangeBand, BAND_NAME, VERY_LONG_KM, rangeBand, kmText } from "./distance";
-import { contactShip } from "./combat/targets";
+import { contactShipOf } from "./combat/targets";
 import { ewDM, sensorsHit, shipOfDesign, type CombatShip } from "./combat/ships";
 import type { CrewMember } from "./crew";
 import { parse } from "@shipdesign/io/save";
-import { handOf, handDMs, nobody, skillCheck, type DM } from "./skills";
+import { skillCheck, type DM, totalDM } from "./skills";
 import { check, describeCheck, spanD } from "./rules";
 import type { GameState } from "./game";
 import { DESIGNS, SHIP } from "./ship";
-import { moraleDM } from "./payroll";
-import { mulberry32, hashByChar, rng } from "./seeded";
+import { rng, diceFrom } from "./seeded";
 import { addTask, carried } from "./tasks";
-import { quickened } from "./scan";
-import { logDate } from "./shiplog";
+import { atSensors, quickened } from "./scan";
+import { logDate, logged } from "./shiplog";
 import { signed } from "./text";
 
 export type Detail = "None" | "Minimal" | "Limited" | "Full";
@@ -79,14 +79,14 @@ export type Seen = Pick<Contact, "id" | "name" | "kind" | "tons" | "transponder"
 
 const sizeOf = (tons: number) => (tons < 100 ? "small craft" : tons < 400 ? "a small ship" : tons < 2_000 ? "a middling ship" : "a big ship");
 
-/** The ship behind a contact, as a fight with her would find her (combat/game.ts startAttack rolls her the same way). Kept: the map asks after every ship in every frame. */
+/** The ship behind a contact, as a fight with her would find her (combat/targets.ts contactShipOf). Kept: the map asks after every ship in every frame. */
 const behind = new Map<string, CombatShip>();
 function shipBehind(c: Seen): CombatShip {
   const kept = behind.get(c.id);
   if (kept) return kept;
   if (behind.size > 400) behind.clear();
   // A wreck or a prize is the ship she was (playtest, 17 December 2026: a Broadsword struck, and read as a Far Trader).
-  const was = c.derelict && DESIGNS.find((d) => d.name === c.design), rolled = contactShip(c, mulberry32(hashByChar(c.id))).ship;
+  const was = c.derelict && DESIGNS.find((d) => d.name === c.design), rolled = contactShipOf(c).ship;
   const sh = was ? { ...rolled, ...shipOfDesign(parse(was.text)!, c.name, false) } : rolled;
   behind.set(c.id, sh);
   return sh;
@@ -94,9 +94,8 @@ function shipBehind(c: Seen): CombatShip {
 
 /** The DMs to make a ship out: the operator's, our suite's, and High Guard's for her (p76: her Thrust, her power plant, our TL over hers, her stealth). */
 function sightDMs(c: Seen, g: GameState, crew: readonly CrewMember[], stats: ("INT" | "EDU")[]): { who: string; dms: DM[] } {
-  const op = sensorOperator(crew), hand = op ? handOf(op, { skill: "Electronics", spec: "sensors", stats }) : nobody("Electronics");
-  return { who: hand.name, dms: [...handDMs(hand), { label: `${SHIP.sensors} sensors`, dm: SHIP.sensorDM },
-    { label: "damaged sensors", dm: (g.ship.quirks ?? []).includes("sensors") ? -1 : 0 }, { label: "crew unpaid", dm: moraleDM(g) },
+  const us = atSensors(g, crew, stats, `${SHIP.sensors} sensors`);
+  return { who: us.who, dms: [...us.dms,
     { label: "her drive", dm: c.thrust ?? KIND[c.kind].thrust }, { label: "her power plant", dm: c.derelict ? 0 : 1 },
     { label: "our TL", dm: Math.max(0, SHIP.tl - (c.tl ?? SHIP.tl)) }, { label: "her stealth", dm: shipBehind(c).stealthDM ?? 0 }] };
 }
@@ -116,7 +115,7 @@ function look(c: Seen, km: number, g: GameState, crew: readonly CrewMember[]): L
   const by = kind ? `from the ${SENSOR_NAME[kind]}${g.ship.dark ? " (radar and lidar passive while running dark)" : ""}` : "";
   if (km > VERY_LONG_KM) return { level, by, inside: false };
   // High Guard p77, Average (8+), EDU. Her own dice, the same however often she is looked at.
-  const { who, dms } = sightDMs(c, g, crew, ["EDU"]), r = rng(c.id, "identify"), die = () => Math.floor(r() * 6) + 1;
+  const { who, dms } = sightDMs(c, g, crew, ["EDU"]), r = rng(c.id, "identify"), die = diceFrom(r).d6;
   const x = skillCheck(`Making her out (${who})`, die() + die(), 8, dms), steps = x.effect >= INSIDE_EFFECT ? 2 : x.success ? 1 : x.effect <= -6 ? -1 : 0;
   return { level: LEVELS[Math.max(1, Math.min(3, RANK[level] + steps))]!, by: `${by}. ${describeCheck(x)}`, inside: x.effect >= INSIDE_EFFECT };
 }
@@ -147,7 +146,7 @@ export function pictureOf(c: Seen, km: number, g: GameState, crew: readonly Crew
   if (inside) return { level, by, lines: [...lines, { label: "Cargo", text: cargoText(sh) }, { label: "Aboard", text: peopleText(sh) }] };
   // A densitometer sees how full her hold is (internal structure, Limited or better).
   if (kinds.includes("densitometer") && RANK[detailOf("densitometer", band)] >= RANK.Limited && sh.hold > 0) {
-    const carriedTons = cargoTons(sh);
+    const carriedTons = tonsOf(sh.cargo ?? []);
     lines.push({ label: "Hold", text: `${sh.hold.toLocaleString()} t, ${carriedTons ? `about ${Math.round((carriedTons / sh.hold) * 10) * 10}% full` : "empty"}` });
   }
   // A neural activity scanner: who is aboard (Full: each mind; Limited: how busy; Minimal: whether anyone is).
@@ -164,8 +163,7 @@ export function pictureOf(c: Seen, km: number, g: GameState, crew: readonly Crew
 export const classOf = (c: Seen, sh = shipBehind(c)) => (c.derelict && c.design ? c.design : c.kind === "Unknown" ? sh.type : c.kind);
 const gunsOf = (sh: CombatShip) => sh.mounts.map((m) => ({ m, guns: m.groups.filter((x) => !x.sand && !x.repulsor) })).filter((x) => x.guns.length)
   .map(({ m, guns }) => `${m.label}: ${guns.map((x) => x.label).join(", ")}`).join("; ");
-const cargoTons = (sh: CombatShip) => (sh.cargo ?? []).reduce((t, x) => t + x.tons, 0);
-const cargoText = (sh: CombatShip) => `${cargoTons(sh).toLocaleString()} t in a hold of ${sh.hold.toLocaleString()} t`;
+const cargoText = (sh: CombatShip) => `${tonsOf(sh.cargo ?? []).toLocaleString()} t in a hold of ${sh.hold.toLocaleString()} t`;
 const peopleText = (sh: CombatShip) => `${sh.crew.aboard} ${sh.crew.aboard === 1 ? "person" : "people"}${/Liner/.test(sh.type) ? ", besides her passengers" : ""}`;
 
 /** Why a ship can't be given a Detailed Scan now, or null. */
@@ -214,6 +212,13 @@ export function witnessDMs(ours: CombatShip, w: Witness): DM[] | null {
     { label: "her TL over ours", dm: Math.max(0, w.ship.tl - ours.tl) }, { label: `${BAND_NAME[w.band]} range`, dm: range }, { label: "our stealth", dm: ours.stealthDM ?? 0 }];
 }
 
+/** The best placed of those looking at us to work out who we are, and her DMs; undefined if nothing of us shows to any. */
+export function bestPlaced<W extends Witness>(ours: CombatShip, saw: readonly W[]): { w: W; dms: DM[]; dm: number } | undefined {
+  return saw.flatMap((w) => { const dms = witnessDMs(ours, w); return dms ? [{ w, dms, dm: totalDM(dms) }] : []; }).sort((a, b) => b.dm - a.dm)[0];
+}
+/** Whether a ship gets through our jamming, by both totals: she needs 8+, and to beat us. */
+export const beatsJam = (hers: number, ours: number): boolean => hers >= 8 && hers > ours;
+
 /** Our sensor operator's DMs to jam them: an electronic warfare check like any other in a fight (High Guard p74), in this round of it. */
 export const jammingDMs = (ours: CombatShip, round = Infinity): DM[] => [{ label: "Electronics", dm: ours.crew.sensors.dm }, { label: "sensor suite", dm: ours.sensorDM }, sensorsHit(ours), ewDM(ours, round)].filter((d, i) => i < 2 || d.dm);
 
@@ -223,10 +228,15 @@ export const jammingDMs = (ours: CombatShip, round = Infinity): DM[] => [{ label
  * operator's jamming. With what to say of it. (The ship we attack rolls as the fight begins: combat/distress.ts.)
  */
 export function recognised(ours: CombatShip, saw: readonly Witness[], random: () => number): { named: boolean; text: string } | null {
-  const total = (dms: readonly DM[]) => dms.reduce((t, d) => t + d.dm, 0);
-  const best = saw.flatMap((w) => { const dms = witnessDMs(ours, w); return dms ? [{ w, dm: total(dms) }] : []; }).sort((a, b) => b.dm - a.dm)[0];
+  const best = bestPlaced(ours, saw);
   if (!best) return null;
-  const roll = () => Math.floor(random() * 6) + Math.floor(random() * 6) + 2, a = roll(), b = roll(), jam = total(jammingDMs(ours));
-  const hers = a + best.dm, named = hers >= 8 && hers > b + jam;
+  const d = diceFrom(random), a = d.roll(2), b = d.roll(2), jam = totalDM(jammingDMs(ours));
+  const hers = a + best.dm, named = beatsJam(hers, b + jam);
   return { named, text: `the ${best.w.name}, looking on, ${named ? "worked out who we were" : "couldn't tell who we were"} (2D ${a} DM${signed(best.dm)} = ${hers}; she needed 8+ and over our jamming, 2D ${b} DM${signed(jam)} = ${b + jam})` };
+}
+
+/** The transponder switched off, to run dark, or back on. */
+export function switchTransponder(g: GameState): GameState {
+  const dark = !g.ship.dark;
+  return { ...g, ship: { ...g.ship, dark, log: logged(g, dark ? "Transponder off: running dark." : "Transponder back on.") } };
 }

@@ -1,7 +1,7 @@
 /**
  * Refitting the ship at a yard, from Engineering.
  */
-import { cr, signed, esc, possessive } from "../shared/text";
+import { cr, signed, esc, possessive, plural } from "../shared/text";
 import { courtFirst } from "../shared/tasks";
 import { fitOf, quoteRefit, MOUNT_KINDS, MOUNTS, TURRET_WEAPON_KINDS, TURRET_WEAPONS, BARBETTE_KINDS, BARBETTES, SENSOR_GRADES, SENSORS, computersFor, CAT_LABEL, moveMount, orderRefit, type Fit, type RefitContext } from "../shared/refit";
 import { type GameState } from "../shared/game";
@@ -114,7 +114,7 @@ export function refitHtml(g: GameState, here: World): string {
     </fieldset><fieldset class="group"><legend>The refit</legend>
     ${q.jobs.length ? `<table class="trade"><tr><th>Work</th><th>In</th><th>Out</th><th class="num">Cost</th></tr>
       ${q.jobs.map((j) => `<tr><td>${CAT_LABEL[j.cat]}</td><td>${j.fit.map(esc).join(", ") || "none"}</td><td>${j.out.map(esc).join(", ") || "none"}</td><td class="num">${cr(j.cost)}</td></tr>`).join("")}
-      <tr><td colspan="3"><b>${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard${(g.ship.busy?.tasks ?? []).some((k) => k.yard) ? ", after the work already ordered" : ""}` : "No time in the yard"}</b>${ctx.surcharge > 1 ? ` <span class="loss">(this yard's prices are up ${Math.round((ctx.surcharge - 1) * 100)}%)</span>` : ""}</td><td class="num"><b>${cr(q.cost)}</b></td></tr></table>
+      <tr><td colspan="3"><b>${q.days ? `${plural(q.days, "day")} in the yard${(g.ship.busy?.tasks ?? []).some((k) => k.yard) ? ", after the work already ordered" : ""}` : "No time in the yard"}</b>${ctx.surcharge > 1 ? ` <span class="loss">(this yard's prices are up ${Math.round((ctx.surcharge - 1) * 100)}%)</span>` : ""}</td><td class="num"><b>${cr(q.cost)}</b></td></tr></table>
       <table class="trade"><tr><th>The ship</th><th class="num">Now</th><th class="num">After</th></tr>
         ${row("Cargo hold", `${q.hold[0]} t`, `${q.hold[1]} t`)}
         ${row("Fuel tanks", `${q.tanks[0]} t`, `${q.tanks[1]} t`)}
@@ -210,7 +210,7 @@ export function wireRefit(b: HTMLElement, here: World): void {
 
 ${q.jobs.map((j) => `${CAT_LABEL[j.cat]}: ${[...j.fit.map((x) => `in ${x}`), ...j.out.map((x) => `out ${x}`)].join(", ")}`).join("\n")}
 
-${q.cost ? `Cr${q.cost.toLocaleString()}` : "No charge"}, and ${q.days ? `${q.days} day${q.days === 1 ? "" : "s"} in the yard` : "no time in the yard"}. Both windows reload with the refitted ship.`)) return;
+${q.cost ? `${cr(q.cost)}` : "No charge"}, and ${q.days ? `${plural(q.days, "day")} in the yard` : "no time in the yard"}. Both windows reload with the refitted ship.`)) return;
       writeGame(orderRefit(g, q, SHIP.cost, here.name));
       refitDraft = null;
       writeShipChoice({ design: serialiseDesign(q.design) }); location.reload();

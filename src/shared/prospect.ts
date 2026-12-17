@@ -36,8 +36,10 @@
  * 28 days before): it holds 1D x 50 tons. The first day's mining shows whether it has radioactive traces; its tonnage,
  * unless seen by the suite, shows when it runs dry.
  */
+import { diceFrom } from "./seeded";
+import { tonsOf } from "./trade/cargo";
 import { ourShip } from "./combat/ourship";
-import { signed } from "./text";
+import { signed, cr, plural } from "./text";
 import { type GameState, type ShipState } from "./game";
 import type { CrewMember } from "./crew";
 import { type Fault } from "./upkeep";
@@ -56,11 +58,11 @@ import { cargoTons } from "./trade/market";
 import { pilotCheck } from "./piloting";
 import { mountGunners } from "./combat/ships";
 import type { Lot } from "./trade/cargo";
-import { addTask, fastForwardTo, type Task } from "./tasks";
+import { addTask, type Task, fastForwardTask } from "./tasks";
 import { now } from "./gameclock";
 import { logDate, logged } from "./shiplog";
 import { fastForwarding } from "./fastforward";
-import { booked } from "./books";
+import { booked, cantAfford } from "./books";
 import { hullLoss } from "./hudlines";
 
 export const BELT_SCAN_TARGET = 6, FIELD_TARGET = 8, DRONE_TARGET = 6, DRILL_TARGET = 8, CLOSE_TARGET = 6;
@@ -234,7 +236,7 @@ export const SITE_KM = { min: 400_000, max: 3_000_000 };
  * traces on 2 + Effect/3: too high, the user said, what Effect 4 gave should come at Effect 9.)
  */
 export function newSites(id: string, place: { x: number; y: number }, suite: boolean, effect = 0, r: () => number = Math.random): Site[] {
-  const d = () => 1 + Math.floor(r() * 6);
+  const d = diceFrom(r).d6;
   const e = Math.max(0, effect), bigger = 1 + e / 13.5, traces = Math.min(5, 2 + Math.floor(e / 7));
   const n = d() + 1 + (e >= 4 ? 1 : 0), out: Site[] = [];
   const span = SITE_KM, radius = Math.hypot(place.x, place.y) || 1;
@@ -537,12 +539,14 @@ export function miningTask(r: MineResult, siteName: string): Omit<Task, "startH"
   return { kind: "mine", label: miningLabel(siteName, r.belt), hours: Math.max(1 / 60, r.days[r.days.length - 1]?.h ?? 1), prospect: { kind: "mine", ...r } };
 }
 
-/** Replace the mining drones lost, at a starport: Cr200,000 each. Null if none are lost or the account is short. */
-export function replaceDrones(g: GameState): GameState | null {
+/** Replace the mining drones lost, at a starport: Cr200,000 each. A string if none are lost or the account is short. */
+export function replaceDrones(g: GameState): GameState | string {
   const n = g.ship.dronesLost ?? 0, cost = n * DRONE_PRICE;
-  if (n <= 0 || g.ship.credits < cost) return null;
+  if (n <= 0) return "No mining drones are missing.";
+  const short = cantAfford(g, cost);
+  if (short) return short;
   const { dronesLost: _gone, ...ship } = g.ship;
-  return { ...g, ship: { ...ship, credits: ship.credits - cost, books: booked(ship, "equipment", -cost), log: logged(g, `Replaced ${n} mining drone${n === 1 ? "" : "s"}: Cr${cost.toLocaleString()}.`) } };
+  return { ...g, ship: { ...ship, credits: ship.credits - cost, books: booked(ship, "equipment", -cost), log: logged(g, `Replaced ${plural(n, "mining drone")}: ${cr(cost)}.`) } };
 }
 
 /** What a prospecting task carries, to be put on the ship when it is done (arrive.ts settle). */
@@ -564,7 +568,7 @@ function stow(hold: Lot[], tons: Record<number, number>, at: string, belt: strin
   let out = [...hold];
   for (const [k, t] of Object.entries(tons)) {
     const d66 = Number(k), lots = out.filter((l) => same(l, d66)) as Extract<Lot, { kind: "goods" }>[];
-    const was = lots.reduce((s, l) => s + l.tons, 0);
+    const was = tonsOf(lots);
     const lot: Lot = lots[0] ? { ...lots[0], tons: Math.round((was + t) * 10) / 10 }
       : { kind: "goods", d66, name: ORE_NAME[d66]!, tons: Math.round(t * 10) / 10, paid: 0, from: at, bought: date, mined: belt };
     const i = lots[0] ? out.indexOf(lots[0]) : -1;
@@ -697,7 +701,7 @@ export function mineHere(g0: GameState, crew: readonly CrewMember[], days: numbe
     pilot: (extra) => pilotCheck(g0, crew, CLOSE_TARGET, extra) });
   // Mining starts fast-forwarded, as lying in wait does (the user's, 9 December 2026): a day or a month of it is only waiting.
   const g1 = addTask(g0, miningTask(r, h.site.name)), k = g1.ship.busy?.tasks.find((t) => t.prospect?.kind === "mine");
-  return k && !fastForwarding(g1).busy ? fastForwardTo(g1, k.startH + k.hours) : g1;
+  return k && !fastForwarding(g1).busy ? fastForwardTask(g1, k) : g1;
 }
 
 /** The ship's prospecting kit as she is now: sensors, drones (less those lost), laser drills (and whether each works). */

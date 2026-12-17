@@ -12,6 +12,7 @@
  * Two put right one player's save after a bug (the Nyma job, the cash-out of 1108): kept, so an old backup of it still
  * loads right.
  */
+import { cr } from "./text";
 import { logWith } from "./logarchive";
 import { type GameState, type ShipState } from "./game";
 import type { CombatState } from "./combat/engine";
@@ -93,6 +94,19 @@ const SAVE_FIXES: readonly SaveFix[] = [
       if (!r?.faults?.some((f) => f.kind === "hull" && f.destroyed)) return p;
       const faults = r.faults.map((f) => { if (f.kind !== "hull" || !f.destroyed) return f; const { destroyed: _d, ...rest } = f; return { ...rest, severity: 4 }; });
       return { ...p, mission: { ...p.mission, rescue: { ...r, faults } } };
+    }) };
+  },
+  // A rival searcher's marks were kept among the patches she had covered (-1, -2 and -3), and an assassination was told
+  // by its wording (both until 17 December 2026).
+  (s) => {
+    const marked = (p: Patron) => p.mission.rescue?.rival?.covered.some((k) => k < 0), murder = (p: Patron) => !!p.mission.target && !p.mission.target.murder && p.mission.text.startsWith("Assassinate");
+    if (!s.patrons?.some((p) => marked(p) || murder(p))) return null;
+    return { ...s, patrons: s.patrons.map((p) => {
+      if (murder(p)) return { ...p, mission: { ...p.mission, target: { ...p.mission.target!, murder: true } } };
+      if (!marked(p)) return p;
+      const r = p.mission.rescue!, rv = r.rival!, has = (k: number) => rv.covered.includes(k);
+      return { ...p, mission: { ...p.mission, rescue: { ...r, rival: { ...rv, covered: rv.covered.filter((k) => k >= 0),
+        ...(has(-1) ? { sprung: true } : {}), ...(has(-2) ? { gone: true } : {}), ...(has(-3) ? { deaf: true } : {}) } } } };
     }) };
   },
   // A Navy job let down barred every naval base of its power; now only the one it came from (the user's, 16 December
@@ -322,7 +336,7 @@ export function repairCashOut(g: GameState, crew: CrewMember[]): { g: GameState;
   const after = crew.map((m) => {
     const row = CASH_OUT_1105.find(([name, was]) => name === m.name && m.benefits?.cash === was);
     if (!row || !m.benefits || (pooled[memberKey(m)]?.units ?? 0) > 0) return m;
-    lines.push(`${logDate(g)} ${m.name}'s record put right: Cr${row[2].toLocaleString()}, what they took from the ship's account when pooled credits were turned off on 216-1108.`);
+    lines.push(`${logDate(g)} ${m.name}'s record put right: ${cr(row[2])}, what they took from the ship's account when pooled credits were turned off on 216-1108.`);
     return { ...m, benefits: { ...m.benefits, cash: row[2] } };
   });
   return { crew: lines.length ? after : crew,

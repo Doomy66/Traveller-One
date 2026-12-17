@@ -5,7 +5,7 @@ import { type GameState } from "../shared/game";
 import { station, type StationId } from "../shared/stations";
 import { S } from "./session";
 import { V } from "./view";
-import { esc } from "../shared/text";
+import { esc, cr } from "../shared/text";
 import { endText } from "../shared/ending";
 import { jumpProgress } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
@@ -126,7 +126,7 @@ function showStation(id: Tab | null): void {
   if (repo) {
     content.className = "standby";
     content.innerHTML = `<div>The bank repossessed the ship at ${esc(repo.where)} on ${repo.date}.<br>
-      <span class="m">It sold for Cr${repo.sale.toLocaleString()} against Cr${repo.debt.toLocaleString()} owed. Choose another ship under Settings (0) to go on.</span></div>`;
+      <span class="m">It sold for ${cr(repo.sale)} against ${cr(repo.debt)} owed. Choose another ship under Settings (0) to go on.</span></div>`;
     return;
   }
   if (S.game?.ship.jump && S.universe) {
@@ -166,8 +166,8 @@ export function did<T extends object>(r: T | string, use: (r: T) => void): boole
 }
 
 /** A rule's outcome written, the crew's record with it where it changed that; or why not shown. True: it was done. */
-export const written = (r: GameState | { g: GameState; crew: CrewMember[] } | string): boolean =>
-  did(r, (x) => { if ("g" in x) { S.crew = x.crew; writeGame(x.g, x.crew); } else writeGame(x); });
+export const written = (r: GameState | { g: GameState; crew?: CrewMember[] } | string): boolean =>
+  did(r, (x) => { if ("g" in x) { if (x.crew) S.crew = x.crew; writeGame(x.g, x.crew); } else writeGame(x); });
 
 /**
  * A message kept through the panel's redrawing (showMessage `held`), until OK or another station: what came of work

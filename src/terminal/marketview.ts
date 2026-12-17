@@ -1,7 +1,8 @@
 /**
  * Comms' market and the hold: buying and selling, the goods' guides, stowing and dumping.
  */
-import { cr, esc, signed, possessive } from "../shared/text";
+import { tonsOf } from "../shared/trade/cargo";
+import { cr, esc, signed, possessive, plural } from "../shared/text";
 import { dayOf, PERIOD_DAYS } from "../shared/calendar";
 import { isContraband, blackProspects, contrabandAboard, stow } from "../shared/trade/contraband";
 import { S } from "./session";
@@ -111,7 +112,7 @@ export function holdHtml(d: Dealings): string {
     const job = l.kind === "freight" && l.mission ? patronOf(g, l.mission) : undefined;
     // A job's that is over (missionplay.ts overdueJobs): nobody's now, worth nothing, and free to dump.
     const lapsed = l.kind === "freight" && !job && !l.fee;
-    const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : job ? `${possessive(job.who)} cargo${l.kind === "freight" && l.dangerous ? " (dangerous)" : ""}` : lapsed ? "Cargo of a job that is over" : "Freight";
+    const what = l.kind === "mail" ? `Mail, ${plural(l.containers, "container")}` : job ? `${possessive(job.who)} cargo${l.kind === "freight" && l.dangerous ? " (dangerous)" : ""}` : lapsed ? "Cargo of a job that is over" : "Freight";
     const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
     return `<tr><td>${esc(what)}<span class="m">for ${esc(to)}</span></td><td class="num">${l.tons}</td><td class="num">${cr(job ? job.mission.pay : l.fee)}<span class="m">${job ? "the job's pay" : "on delivery"}</span></td>
       <td>${lapsed ? "Nobody is waiting for it: dump it" : l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? (job ? ": late, the patron pays less (1D+4 tenths off)" : ": late, pays less") : ""}</span>` : "Flat fee, no deadline"}</td>
@@ -126,13 +127,13 @@ export function holdHtml(d: Dealings): string {
   const basicHeld = pax.reduce((s, p) => s + (p.inHold ?? 0), 0);
   return `
     <h3>Hold · ${used} of ${SHIP.cargoCapacity} t${(() => {
-      const cb = contrabandAboard(g, here), open = cb.filter((l) => !l.hidden).reduce((s, l) => s + l.tons, 0), hid = cb.filter((l) => l.hidden).reduce((s, l) => s + l.tons, 0);
+      const cb = contrabandAboard(g, here), open = tonsOf(cb.filter((l) => !l.hidden)), hid = tonsOf(cb.filter((l) => l.hidden));
       return `${open ? ` <span class="loss">· ${open} t contraband here</span>` : ""}${hid ? ` <span class="gain">· ${hid} t of it stowed out of sight</span>` : ""}`;
     })()}</h3>
     ${inspected ? `<p class="loss">${esc(inspected)}: no goods sold, no freight, mail or passengers off. Goods can still be stowed out of sight before they finish. The bridge HUD can fast-forward it.</p>` : ""}
     ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">${g.ship.crewInHold ? `No cargo. ${g.ship.crewInHold} of the crew sleep${g.ship.crewInHold === 1 ? "s" : ""} here, 2 t each.` : "Empty."}</p>`}
     ${comp.concealed || comp.fuel ? `<p class="m">Hidden compartments: ${[comp.concealed ? `concealed ${comp.inConcealed} of ${comp.concealed} t (DM−4 to a search)` : "", comp.fuel ? `fuel tank ${comp.inFuel} of ${comp.fuel} t (DM−6; reached only with the tanks a quarter full or less${comp.fuelOpen ? "" : ", shut now"})` : ""].filter(Boolean).join(" · ")}. What is stowed there takes no room in the hold.</p>` : ""}
-    ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
+    ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of passengers' luggage` : "", basicHeld ? `${plural(basicHeld, "basic passenger")} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
 }
 
 /** The goods guides left open on the trade page ("table heading|d66"). */
@@ -143,7 +144,7 @@ function guideHtml({ u, g, here }: Dealings, good: Good): string {
   const gd = goodGuide(u, g, here, good);
   const codes = (list: { code: string; dm: number }[]) => list.map((c) => `${CODE_NAMES[c.code as keyof typeof CODE_NAMES]} ${signed(c.dm)}`).join(", ") || "none";
   const where = (list: typeof gd.buyNear, none: string) => list.length
-    ? `<ol>${list.map((e) => `<li><b>${esc(e.world.name)}</b> <span class="m">${e.world === here ? "here" : `${e.jumps} jump${e.jumps === 1 ? "" : "s"}`}</span> DM ${signed(e.dm)} <span class="m">${esc(e.why)}</span></li>`).join("")}</ol>`
+    ? `<ol>${list.map((e) => `<li><b>${esc(e.world.name)}</b> <span class="m">${e.world === here ? "here" : `${plural(e.jumps, "jump")}`}</span> DM ${signed(e.dm)} <span class="m">${esc(e.why)}</span></li>`).join("")}</ol>`
     : `<p class="m">${none}</p>`;
   return `<div class="guide">
     <p>${esc(good.name)} come from ${esc(gd.produced)}.${good.illegal ? " Illegal in the Imperium: bought only on the black market, and sold there, or openly on a world of Law Level 0." : ""}</p>

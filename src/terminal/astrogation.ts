@@ -1,6 +1,7 @@
 /**
  * Astrogation: the star map, the course, and plotting and making the jump.
  */
+import { kmBetween } from "../shared/distance";
 import { signed, esc, cr, possessive } from "../shared/text";
 import { systemOfWorld, subsectorOfWorld, unpublishedOf, parsecs, type Universe, type World, worldNamed } from "../shared/universe";
 import { jobWorlds } from "../shared/patrons";
@@ -22,7 +23,6 @@ import { content, switchTo, freshShow } from "./shell";
 import { plotCourse, fuelPlanFor, jumpFuel, jumpRange, portFuelOf } from "../shared/route";
 import { ROUTE_TARGET_KEY } from "../shared/keys";
 import { hoursToStop, travelLabel } from "@planethex/gen/travel";
-import { AU_KM } from "@planethex/gen/jump";
 import { cantFly } from "../shared/course";
 import { jumpDriveWorks, jumpPowerShort } from "../shared/upkeep";
 import { moraleDM } from "../shared/payroll";
@@ -182,7 +182,7 @@ export function astrogation(): () => void {
             if (aim === "main") return "";
             const bs = jumpTargets(u, next.to, g0.date), b = bodyByKey(bs, aim), m = bs.find((x) => x.main);
             if (!b || !m || !SHIP.thrust) return "";
-            const h = hoursToStop(Math.hypot(b.x - m.x, b.y - m.y) * AU_KM, SHIP.thrust);
+            const h = hoursToStop(kmBetween(b, m), SHIP.thrust);
             return h >= 24 ? `<p class="loss">${esc(b.name)} is ${travelLabel(h)} from ${esc(m.name)} at Thrust ${SHIP.thrust} (as the two lie today).</p>` : "";
           })()}
           ${plotted ? `<p class="roll ${plotted.ok ? "ok" : "bad"}">${esc(plotted.check)}</p>` : ""}
