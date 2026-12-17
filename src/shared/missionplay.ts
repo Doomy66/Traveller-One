@@ -32,13 +32,16 @@ import { takePrize, type PrizeOffer } from "./marque";
 import { BAND_KM, kmText } from "./distance";
 import { asDisabled, boardAndLoot, cargoLeft, transferring } from "./combat/game";
 import { kindStats } from "./combat/targets";
+import { isHeavyPirate } from "./combat/foes";
 import { AU_KM } from "@planethex/gen/jump";
 import { SALVAGE_SHARE, stillAbout, herGone, herWreck, cargoInHer, tonsOf, goalsEarned, goalsPay, successOf, targetAt, cargoWorth, type HerFault, type Rescue, type Goal, goalMet, areaRel } from "./missions";
-import { befriend, dropRegular, lateDelivery, lotMission, navyLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, type Patron } from "./patrons";
+import { escortAfter, escortHeld, escortJob, herFaults, lostInFight, withEscort, type Escort } from "./escort";
+import { befriend, dropRegular, lateDelivery, letDown, lotMission, navyLetDown, nearestReportBase, regularOf, reportPolity, reportsAt, NOTHING_ABOARD, surveyName, type Patron } from "./patrons";
 import type { CrewMember } from "./crew";
 import type { CombatState } from "./combat/engine";
 import { tenths, type Passenger } from "./trade/cargo";
 import { withHud } from "./hudlines";
+import { servicesHere } from "./services";
 import { carried, doing, addTask } from "./tasks";
 import { logDate, loggedInOrder } from "./shiplog";
 import { booked } from "./books";
@@ -511,7 +514,8 @@ export function crewHer(g: GameState, crew: readonly CrewMember[], id: string, p
 
 /** Why her damage can't be repaired now (repairHer), or null. `km`: how far off she is (besideBlock). */
 export function repairHerBlock(g: GameState, p: Patron, km?: number): string | null {
-  return besideBlock(g, p, km) ?? (doing(g, "herRepair") ? "Already working on her" : null);
+  const beside = p.mission.escort ? (g.ship.jump ? "Not in Jump Space" : g.ship.combat ? "Not in a fight" : carried(g) ?? (g.ship.trip ? "Not while under way" : null)) : besideBlock(g, p, km);
+  return beside ?? (doing(g, "herRepair") ? "Already working on her" : null);
 }
 
 /** What of ours a fault of hers is mended as. */
@@ -520,8 +524,18 @@ export const herKind = (f: HerFault) => (f.kind === "hull" ? "hull" as const : f
 export const herChance = (g: GameState, crew: readonly CrewMember[], f: HerFault): number => mendChance(g, repairDM(g, repairerFor(crew, herKind(f)), f.kind === "hull"), f.severity);
 
 /** Repairing a fault of hers with our crew and spares, as our own are (CRB p159): Average (8+), 1D hours. */
+/** The yard here mends the ship in our charge, at her owners' cost (escort.ts): all of it, in 1D days. A string: why not. */
+export function yardMendsHer(g: GameState, u: Universe, id: string): GameState | string {
+  const p = (g.ship.patrons ?? []).find((x) => x.id === id), e = p?.mission.escort;
+  if (!p || !e?.faults?.length) return "There is nothing to mend";
+  if (!servicesHere(g, u, hereOf(u, g)).yard) return "Only at a shipyard, docked or landed at its starport";
+  if (doing(g, "herRepair")) return "Already working on her";
+  return addTask(g, { kind: "herRepair", label: `The yard mending the ${e.name}`, hours: 24 * spanD(1, dice(id, g.at, g.date, "yard").random), hud: true, herFix: { job: id },
+    log: `${logDate(g)} The shipyard has put the ${e.name} right, at her owners' cost.` });
+}
+
 export function repairHer(g: GameState, crew: readonly CrewMember[], id: string, faultId: string, attempt: number): { g: GameState; text: string } {
-  const p = (g.ship.patrons ?? []).find((x) => x.id === id), f = p?.mission.rescue?.faults?.find((x) => x.id === faultId);
+  const p = (g.ship.patrons ?? []).find((x) => x.id === id), f = p && herFaults(p.mission).find((x) => x.id === faultId);
   if (!p || !f) return { g, text: "" };
   if (f.destroyed) return { g, text: "Destroyed: only a shipyard can replace it." };
   const kind = herKind(f);
@@ -555,9 +569,37 @@ export function antiAreasOf(g: GameState, at: string): Patron[] {
  * and boarded (her cargo, data packet or passenger taken; a hijack offered as a prize); pirates beaten in an
  * anti-piracy area counted, captives taken from one crippled; a rival searcher beaten. Lines for the log.
  */
+/** How the ship in our charge was lost, for the log. */
+const ESCORT_LOST: Record<NonNullable<Escort["lost"]>, string> = {
+  destroyed: "was destroyed", taken: "was taken", left: "was left behind with them, and is lost", "given up": "was given up, and goes no further with us",
+};
+
+/** The ship in our charge is lost (escort.ts): the job has failed. */
+export function escortLost(g: GameState, id: string, how: NonNullable<Escort["lost"]>): GameState {
+  const p = (g.ship.patrons ?? []).find((x) => x.id === id), e = p?.mission.escort;
+  if (!p || !e || p.done) return g;
+  // Stuck where she lies, her people come off with us; a sound one carries on alone.
+  const off = how === "given up" ? escortHeld(g, true) ? `Her crew of ${e.crew} came off with us, to be put down at the next port.` : "She goes on alone." : "";
+  const d = letDown(withPatron(g, id, (x) => ({ ...x, done: "failed", until: addDays(g.date, 28), mission: { ...x.mission, escort: { ...e, lost: how } } })), p);
+  const lines = [`The ${e.name} ${ESCORT_LOST[how]}: ${possessive(p.who)} job has failed. ${off}`.trim(), ...(d.line ? [d.line] : [])];
+  return withHud({ ...d.g, ship: { ...d.g.ship, log: loggedInOrder(d.g, ...lines) } }, [{ alert: `Mission: ${lines[0]}` }]);
+}
+
+/** The ship in our charge after a fight she was in: lost, or with us still and what she needs mending. */
+function escortFought(g: GameState, c: CombatState): GameState {
+  const p = escortJob(g), e = p?.mission.escort;
+  if (!p || !e || !c.ward || c.outcome === "destroyed") return g;
+  const lost = lostInFight(c);
+  if (lost) return escortLost(g, p.id, lost);
+  const now = escortAfter(e, `${p.id}|${c.seed}`, c.ward.ship), next = withEscort(g, p.id, now);
+  const held = escortHeld(next, true), hurt = now.faults?.length ? `The ${e.name} is still with us, damaged: ${andList(now.faults.map((f) => HER_FAULT[f.kind]))}.${held ? ` ${held}.` : ""}` : `The ${e.name} came through it.`;
+  return withHud({ ...next, ship: { ...next.ship, log: loggedInOrder(next, hurt) } }, [held ? { alert: hurt } : hurt]);
+}
+
 export function missionAfterFight(g: GameState, c: CombatState, crew: readonly CrewMember[]): GameState {
   const o = asDisabled(c.outcome);
   if (!o || c.training) return g;
+  g = escortFought(g, c);
   // Lost to the rest of them (an escort), we take nothing off her, though she had struck (playtest, 16 December 2026).
   const lost = o === "surrendered" || o === "boarded" || o === "destroyed";
   // The day of the fight, not the day a trip under way began (shiplog.ts logDate).
@@ -635,6 +677,12 @@ export function missionAfterFight(g: GameState, c: CombatState, crew: readonly C
       g = withPatron(g, a.id, (p) => count(p, "ships", n, today));
       lines.push(`${n} pirate ship${n === 1 ? "" : "s"} dealt with for ${a.who}.`);
       down -= n;
+    }
+    // The flagship beaten (missions.ts AntiPiracy): the base has no other like her.
+    const sunk = [...(c.fallen ?? []), { ship: c.ships.pirate, outcome: c.outcome }].some((f) => isHeavyPirate(f.ship.type) && /^pirates (destroyed|disabled)$/.test(asDisabled(f.outcome) ?? ""));
+    for (const a of antis) if (sunk && a.mission.anti!.flagship && a.mission.anti!.base === g.at) {
+      g = withPatron(g, a.id, (p) => ({ ...p, mission: { ...p.mission, anti: { ...p.mission.anti!, flagship: false } } }));
+      lines.push("The pirates' flagship is beaten.");
     }
     const anti = antis.find((a) => a.mission.anti!.captives > captivesOf(g, a.id)) ?? antis[0]!;
     const want = anti.mission.anti!.captives - captivesOf(g, anti.id);
@@ -805,9 +853,9 @@ export function goalsOf(g: GameState, p: Patron): Goal[] {
     const done = c ? (dayOf(c.date) >= dayOf(since) ? c.date : since) : undefined;
     return [{ id: "base", text: `the suspected base in the ${m.toName} system found (a Detailed Scan finds it)`, pay: m.pay, ...(done ? { done } : {}) }];
   }
-  const what = m.kind === "person" ? "the passenger" : m.kind === "data" ? "the data package" : m.kind === "courier" ? "the pouch, unopened," : `the ${m.tons} t`;
-  const aboard = live && (NOTHING_ABOARD.has(m.kind) || g.ship.hold.some((l) => lotMission(l) === p.id) || (g.ship.passengers ?? []).some((x) => x.mission === p.id));
-  return [{ id: "deliver", text: `${what} delivered to ${m.kind === "courier" ? "the naval base at " : ""}${m.toName}`, pay: m.pay, ...(aboard ? { aboard: true } : {}) }];
+  const what = m.escort ? `the ${m.escort.name} brought safely` : m.kind === "person" ? "the passenger" : m.kind === "data" ? "the data package" : m.kind === "courier" ? "the pouch, unopened," : `the ${m.tons} t`;
+  const aboard = live && !m.escort && (NOTHING_ABOARD.has(m.kind) || g.ship.hold.some((l) => lotMission(l) === p.id) || (g.ship.passengers ?? []).some((x) => x.mission === p.id));
+  return [{ id: "deliver", text: m.escort ? `${what} to ${m.toName}` : `${what} delivered to ${m.kind === "courier" ? "the naval base at " : ""}${m.toName}`, pay: m.pay, ...(aboard ? { aboard: true } : {}) }];
 }
 
 /** Every goal met (a lesser one aside, and nothing only aboard): all that's left is to hand it in. */
@@ -1185,7 +1233,7 @@ export function missionWorlds(g: GameState, u?: Universe): { at: string; why: st
     const near = h.polity && u && from ? nearestReportBase(u, from, p) : null;
     if (missionComplete(g, p) || (!m.goals && !h.who)) {
       out.push(near ? { at: near.at, why: `Report for ${p.who} at the ${h.station} base at ${near.name} (the nearest)` }
-        : { at: h.at, why: h.who ? `Report to ${h.who} at ${h.name}` : `Deliver to ${h.name} for ${p.who}` });
+        : { at: h.at, why: h.who ? `Report to ${h.who} at ${h.name}` : m.escort ? `The ${m.escort.name}, brought safely here for ${p.who}` : `Deliver to ${h.name} for ${p.who}` });
       continue;
     }
     if (m.kind === "survey") out.push({ at: m.to, why: `A Detailed Scan of ${surveyName(m)} for ${p.who}` });

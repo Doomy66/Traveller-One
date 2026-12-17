@@ -184,6 +184,7 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
   }
   let s: GameState = stored;
   const logAt = (g: GameState, line: string) => loggedOn(g, current.date, line);
+  const shadowed = (g: GameState): GameState => ({ ...g, ship: { ...g.ship, log: logAt(g, "A ship running without a transponder shadowed us for a while, then broke off.") } });
   // Hunters sent after us (law.ts), searching within 3 parsecs of where they were sent: their tons.
   const hunting = pirates ? huntersNear(s, w, (hex) => { const h = u.byHex.get(hex); return h ? parsecs(w, h) : 99; }) : 0;
   for (let hour = Math.max(last + 1, thisHour - 72); hour <= thisHour; hour++) {
@@ -211,20 +212,20 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
     s = { ...s, ship: { ...s.ship, encounterHour: hour } };
     switch (o.k) {
       case "sight": s = { ...s, ship: { ...s.ship, log: logAt(s, `Sighted ${o.what}.`) } }; break;
-      case "dark": s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } }; break;
+      case "dark": s = shadowed(s); break;
       case "hostile":
       {
         // A Hostile Vessel: roll again for type, with the same DM (Core p155; hostileType above).
         const t = hostileType(Math.max(0, Math.min(9, d6(r) + spaceDM(s, w, at, portKm))) * 10 + d6(r));
         if (!t) break;
-        if (pirates) return { state: t.kind === "pirates" ? pirates(s, hour, "pirates") : pirates(s, hour, "hostile", t.ship), happened: true, at };
-        s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } };
+        s = pirates ? t.kind === "pirates" ? pirates(s, hour, "pirates") : pirates(s, hour, "hostile", t.ship) : shadowed(s);
+        if (s.ship.combat) return { state: s, happened: true, at };
         break;
       }
       case "pirates":
-        // A fight, if the caller can start one; otherwise they shadow the ship and break off as before.
-        if (pirates) return { state: pirates(s, hour, "pirates"), happened: true, at };
-        s = { ...s, ship: { ...s.ship, log: logAt(s, "A ship running without a transponder shadowed us for a while, then broke off.") } };
+        // A fight, if the caller can start one and they think they can win it (combat/game.ts sizedUp); otherwise they shadow the ship and break off.
+        s = pirates ? pirates(s, hour, "pirates") : shadowed(s);
+        if (s.ship.combat) return { state: s, happened: true, at };
         break;
       case "flare": s = { ...s, ship: { ...s.ship, log: logAt(s, `A solar flare: ${d6(r) * 100} rads outside; the hull's shielding took it.`) } }; break;
       case "collision": {

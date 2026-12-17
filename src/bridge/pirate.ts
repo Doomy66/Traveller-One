@@ -186,7 +186,8 @@ export function buildPirate(scene: B.Scene, addOutside: (m: B.AbstractMesh) => v
   const play = (l: LogLine, delay: number): boolean => {
     const f = foes.get(l.foe ?? "e0") ?? [...foes.values()][0];
     const v = l.show;
-    if (!f || !v) return false;
+    // The ship in our charge isn't drawn: what she fires, and what is fired at her, is in the log.
+    if (!f || !v || (l.ward && v.what === "fire")) return false;
     const at = performance.now() + delay, later = (ms: number, run: () => void) => queue.push({ at: at + ms, run });
     const { beam: gun, struck, dmg = 0 } = v.what === "fire" ? v : {}, size = 0.25 + Math.min(1, dmg / 20) * 0.35;
     if (v.what === "fire" && l.side === "player") {

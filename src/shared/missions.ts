@@ -6,7 +6,7 @@
  * The book's Random Mission table decides (CRB p93), rolled again only where the ship still can't play it out:
  * 11 assassinate, 13 destroy a target (anti-piracy from an anti-piracy patron with a corsair base within 4 parsecs),
  * 14 steal from a target, 21 retrieve data (a data packet off a ship), 23 find a lost cargo, 24 find a lost person,
- * 55 salvage a ship, 61 hijack a ship, 63 protect a target (anti-piracy, as 13), 64 save a target. Everything about
+ * 55 salvage a ship, 61 hijack a ship, 63 protect a target (anti-piracy, as 13, or in port an escort: escort.ts), 64 save a target. Everything about
  * how they run is house rules, the user's, each marked in docs/missions.md.
  */
 import { andList } from "./text";
@@ -168,6 +168,8 @@ export interface TargetShip {
   claimed: number;
   /** Where the cargo or the ship is to be delivered, if not back to the patron. */
   deliver?: { at: string; name: string };
+  /** A renowned pirate the Navy sends us after: she flies a heavy ship (combat/foes.ts PirateDanger 2). */
+  heavy?: boolean;
   /** Dealt with: when, and how; the data packet aboard us. */
   taken?: string;
   destroyed?: string;
@@ -185,6 +187,8 @@ export interface AntiPiracy {
   /** Pirate ships to deal with, and captives wanted (0: none). */
   ships: number;
   captives: number;
+  /** The Navy's job: one of the ships at the base is a heavy one, the flagship. */
+  flagship?: boolean;
 }
 
 /** The goals' pay summed, or the best one only (search and rescue's levels). */
@@ -477,7 +481,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   const person = goal === "person" || hit ? `${pickOf(d, ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Ivo", "Jarl", "Kesi", "Lio"])} ${pickOf(d, ["Ashdown", "Brannoc", "Corvane", "Falke", "Harrow", "Kessler", "Marrok", "Orsini", "Strand", "Varga"])}` : undefined;
   // An assassination's mark goes down with the ship: not one to take off her.
   const target: TargetShip = { goal, name, kind, tons: kindTons(kind), value, ...(cargo ? { cargo } : {}), ...(goal === "data" ? { packet: true } : {}), ...(person && !hit ? { person } : {}),
-    route, exact: d.d6() >= 4, escort, claimed, ...(guardKind ? { guard: guardKind } : {}), ...(deliver ? { deliver } : {}) };
+    route, exact: d.d6() >= 4, escort, claimed, ...(guardKind ? { guard: guardKind } : {}), ...(deliver ? { deliver } : {}), ...(goal === "pirate" && who.station === "naval" ? { heavy: true } : {}) };
   const back = backText(here, who), dest = deliver ? deliver.name : back;
   const goals: Goal[] = [];
   // A flat fee, as a hijack's, whatever the goods (the user's pick 1b, 14 December 2026: their value paid Cr32M for 16 t of Radioactives).
@@ -492,7 +496,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   const first = route[0]!, exact = target.exact;
   const whenText = exact ? `in the ${first.name} system from ${hourText(g, first.arrive)}, and jumping out at ${hourText(g, first.leave)}` : `due in the ${first.name} system about ${whenOf(g, first.arrive).date}, for a day or two`;
   const spyWord = SPY.has(who.roll) ? "espionage" as const : (COUNTER.has(who.roll) || who.station === "naval") && (goal === "data" || goal === "person" || goal === "destroy") ? "counter" as const : undefined;
-  const why = goal === "pirate" ? `The pirate ${name} has been preying on shipping here; she runs dark, and keeps company.`
+  const why = goal === "pirate" ? `The pirate ${name} has been preying on shipping here; she runs dark, and keeps company.${target.heavy ? " She flies a warship: go well armed." : ""}`
     : hit ? `${person} travels aboard the ${kind} ${name}, and is not to arrive: destroy her.`
     : goal === "destroy" ? `The ${kind} ${name} is to be destroyed${spyWord === "counter" ? ": a courier for a foreign power" : ""}.`
     : goal === "data" ? `The ${kind} ${name} carries a data packet ${spyWord === "counter" ? "stolen from us" : "we want"}: she must heave to, or be disabled and boarded.`
@@ -518,7 +522,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
  * be the one: what we know is ours, not the navy's, so they may still ask, and its goal is met as soon as the job is
  * taken, with no scan again (missionplay.ts deliveredNow; the user's, 6 December 2026).
  */
-function antiMission(u: Universe, g: GameState, here: World, d: Dice, _who: Offerer): NewMission | null {
+function antiMission(u: Universe, g: GameState, here: World, d: Dice, who: Offerer): NewMission | null {
   const bases = u.worlds.filter((w) => parsecs(here, w) <= 4 && hasHiddenBase(w));
   if (!bases.length) return null;
   const base = pickOf(d, bases);
@@ -531,13 +535,13 @@ function antiMission(u: Universe, g: GameState, here: World, d: Dice, _who: Offe
   const attacks = Array.from({ length: 2 + Math.floor(d.d6() / 3) }, () => { const w = pickOf(d, area); return { at: w.at, name: w.name, date: addDays(g.date, -(d.roll(2) * 3)) }; })
     .sort((a, b) => dayOf(b.date) - dayOf(a.date));
   const ships = Math.min(3, Math.ceil(d.d6() / 2)), captives = d.d6() >= 4 ? d.d6() + 1 : 0;
-  const anti: AntiPiracy = { area: area.map((w) => w.at), areaNames: area.map((w) => w.name), base: base.at, baseName: base.name, attacks, ships, captives };
+  const anti: AntiPiracy = { area: area.map((w) => w.at), areaNames: area.map((w) => w.name), base: base.at, baseName: base.name, attacks, ships, captives, ...(who.station === "naval" ? { flagship: true } : {}) };
   const goals: Goal[] = [
     { id: "base", text: "the pirates' base located (a Detailed Scan finds it)", pay: round100(d.roll(4) * 20_000) },
     { id: "ships", text: `${ships} pirate ship${ships === 1 ? "" : "s"} destroyed or taken`, pay: round100(d.roll(2) * 10_000), need: ships, have: 0 },
     ...(captives ? [{ id: "captives", text: `${captives} pirates brought back captive`, pay: 5_000, need: captives, have: 0 }] : []),
   ];
-  const brief = `Pirates are troubling the ${andList(area.map((w) => w.name))} ${area.length > 1 ? "systems" : "system"}. Recent attacks: ${[...new Set(attacks.map((a) => `${a.name} (${a.date}`))].map((t) => { const n = attacks.filter((a) => `${a.name} (${a.date}` === t).length; return `${t}${n > 1 ? `, ${n} of them` : ""})`; }).join(", ")}. Find their base, which is somewhere near, and deal with their ships. Paid on top of any bounty; all of it met, half as much again.`;
+  const brief = `Pirates are troubling the ${andList(area.map((w) => w.name))} ${area.length > 1 ? "systems" : "system"}. Recent attacks: ${[...new Set(attacks.map((a) => `${a.name} (${a.date}`))].map((t) => { const n = attacks.filter((a) => `${a.name} (${a.date}` === t).length; return `${t}${n > 1 ? `, ${n} of them` : ""})`; }).join(", ")}. Find their base, which is somewhere near, and deal with their ships.${anti.flagship ? " A warship leads them, and is mostly at the base." : ""} Paid on top of any bounty; all of it met, half as much again.`;
   return { kind: "anti", text: "Stop the pirates", to: here.at, toName: here.name, days: 56, pay: 0, goals, brief, anti };
 }
 

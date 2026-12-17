@@ -88,7 +88,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         Intelligence rolls 2D on its own table, plus your standing with it, and pays half as much again. The more it
         trusts you, the bigger the job: a sealed dispatch, munitions, an agent or a defector, a quiet cargo (contraband
         if found, and they will deny it), reconnaissance, a data packet, a lost crew, a foreign agent to seize, a courier
-        to destroy, a ship to hijack, a lost cargo or ship to salvage, pirates to stop or a renowned pirate to hunt. Your
+        to destroy, a ship to hijack, a lost cargo or ship to salvage, pirates to stop, a renowned pirate to hunt or a transport to escort. Your
         standing: +1 for 3 missions done for that Navy, +2 for 8; with an officer you know, +1 for 2 done for them, +2
         for 4, and +1 for calling on them (asking round instead, +1 at Effect 4+, +2 at 6+); +1 for an armed ship, +1
         more for a warship; +1 for anyone aboard who served in the Navy, the Marines or the Scouts, +2 for an officer;
@@ -283,7 +283,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
     id: "missions", title: "Missions: Comms, Contacts", html: `
       <ul>
         <li><b>Where they come from:</b> a patron met asking round (Comms, Contacts) may offer more than a cargo to
-        carry: a search and rescue, a ship to intercept, or pirates to stop. A naval base's Naval Intelligence offers
+        carry: a search and rescue, a ship to intercept, a ship to escort, or pirates to stop. A naval base's Naval Intelligence offers
         anti-piracy work; a scout base's Scout Service searches for lost ships. Asking round at a corsair base's landing
         field turns up work for those outside the law: piracy, assassinations, smuggling, freight, data and passengers
         carried, and searches for lost ships, taken and reported there. A criminal job (smuggling, piracy, murder)
@@ -338,7 +338,18 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         found again.</li>
         <li><b>Anti-piracy:</b> the patron names an area of systems; pirates come and go there, and their base is hidden
         nearby. Beat the pirate ships the job asks for, take captives if wanted, and find the base: follow a pirate
-        home (target her on Piloting and her destination shows) or make a captive talk.</li>
+        home (target her on Piloting and her destination shows) or make a captive talk. Once you have found it, its
+        ships come out after you, and so they do if you attack anyone in its system. Until you jump out it won't have
+        you at its landing field. Anyone else can dock and trade there.</li>
+        <li><b>Escorts:</b> a ship keeps you company to the world she is for: a trader, a yacht or a liner for a patron
+        at a starport, a transport for the Navy at half as much again. You are paid about Cr140,000 for each jump when
+        she comes in with you, damaged or not, if it's on time. She jumps with you, so your jumps can be no longer than
+        hers. Attackers are often waiting for her at a system on the way, or at the last one. She flies herself in the
+        fight and shoots back; they go for her, or for you if you are the bigger threat, and a pack splits between you.
+        If she is destroyed or taken, or you leave her behind, the job has failed. Afterwards mend her at Engineering
+        with your own crew and spares, or have a shipyard do it at her owners' cost. She can't go on with her drive or
+        power plant out, nor jump with her jump drive out, and a destroyed jump drive needs a shipyard. Give her up from
+        the mission's page (Comms, Contacts). You can have one ship in your charge at a time.</li>
         <li><b>Officials</b> (a police officer, a naval officer, an Imperial agent, Naval Intelligence) can offer a
         pardon for any success: it wipes what that power has on record for the mission's own attacks, and only those.
         Anything else you did stays, with the Warning or Advisory for it (Admin, Law). While their contract runs you have safe conduct where you
@@ -515,7 +526,9 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         the sensors where the fight ended: pick her at Sensors and, alongside her, salvage her, take her or let her go. A ship
         that gives in to pirates loses what cargo their holds will carry, but not goods in hidden compartments they
         fail to find, and the cash aboard: Cr10,000 of petty cash and Cr1,000 for each of those aboard. The ship's
-        account is out of their reach. A renowned pirate we were hired to stop counts once she is destroyed, or once our
+        account is out of their reach. Pirates are at their worst within 2 parsecs of a corsair base
+        and in Amber and Red zones: more Corsairs, bigger packs and more veteran crews. They size you up first,
+        and mostly leave a ship twice their strength alone, though now and then they come for her in strength. A renowned pirate we were hired to stop counts once she is destroyed, or once our
         prize crew are aboard her. Looting a prize takes 1D hours.
         <b>Last fight</b> keeps the most recent fight's log.</li>
         <li><b>Combat training</b> sets up a practice fight of your choosing, and shows how ready the ship is to

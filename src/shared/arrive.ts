@@ -22,6 +22,7 @@ import { shuffled } from "./seeded";
 import type { LandingMark } from "./landing";
 import { writeGame } from "./store";
 import { baseSearched } from "./scan";
+import { escortArrives, withoutFault } from "./escort";
 
 /**
  * Background work at the belt (`at`, `body`) held back by work at its field: a new field ends the old one's sites, so
@@ -179,8 +180,8 @@ function settle(g: GameState): GameState | null {
     // fuel burn and refining are kept (taking the ship from before it would undo them).
     const moved = later(g, j.hours);
     // A ship we had targeted (chase.ts) was in the system we left: she goes from our list with it.
-    // A new visit: the port police check her again (lawSeen).
-    const { jump: _done, target: _t, chase: _c, lawSeen: _seen, ...ship } = moved.ship;
+    // A new visit: the port police check her again (lawSeen), and a corsair base here has nothing against her yet (baseRoused).
+    const { jump: _done, target: _t, chase: _c, lawSeen: _seen, baseRoused: _base, ...ship } = moved.ship;
     const a = j.arrival;
     // Arrivals kept (the last 40), for skipping on debts (mortgage.ts); found by the bank's tracers, they know where she is.
     const arrivals = [{ at: a.at, date: moved.date }, ...(ship.arrivals ?? [])].slice(0, 40);
@@ -189,14 +190,14 @@ function settle(g: GameState): GameState | null {
     const hazard = ship.hold.some((l) => l.kind === "freight" && l.dangerous) ? jumpHazard(j.seed) : 0;
     const hazardLine = hazard ? `The dangerous cargo broke loose in jump: ${hullLoss(hazard)}.` : "";
     const log0 = a.hunted ? [`${moved.date} The bank's tracers have found the ship at this system: berthing at any starport here, she will be repossessed.`, ...(ship.log ?? [])] : (ship.log ?? []);
-    return withHud({
+    return escortArrives(withHud({
       ...moved, at: a.at,
       ship: { ...ship, ...found, arrivals, cameIn: moved.date, encounterHour: searchedTo(moved), loc: a.loc, lastJump: { outcome: a.outcome, summary: a.summary, checks: a.checks },
         ...(hazard ? { condition: Math.max(0, ship.condition - hazard / SHIP.hullPoints) } : {}),
         // The jump in the log too, not only on the HUD (the user's playtest, 14 December 2026: plotted, then nothing
         // until the landing at the far end).
         log: logWith(log0, ...(hazard ? [`${moved.date} ${hazardLine}`] : []), `${moved.date} ${a.summary}`) },
-    }, [a.summary, ...a.checks, ...(hazardLine ? [{ alert: hazardLine }] : []), ...(a.hunted ? ["The bank's tracers have found us here: berth at a starport in this system and the ship is repossessed."] : [])], true);
+    }, [a.summary, ...a.checks, ...(hazardLine ? [{ alert: hazardLine }] : []), ...(a.hunted ? ["The bank's tracers have found us here: berth at a starport in this system and the ship is repossessed."] : [])], true));
   }
   const b = g.ship.busy;
   // A trip with tasks begun on the way (a detailed scan): the trip settles when it ends, whatever the tasks are doing
@@ -349,7 +350,7 @@ function missionAfter(ship: ShipState, done: readonly Task[]): Partial<ShipState
       const goals = dead ? q.mission.goals?.map((x) => (x.id === "crew" && !x.done && !x.text.includes("none is left") ? { ...x, text: `${x.text}: none is left alive` } : x)) : q.mission.goals;
       q = { ...q, mission: { ...q.mission, ...(goals ? { goals } : {}), rescue: r } };
     }
-    for (const k of fixes) if (k.herFix!.job === p.id && q.mission.rescue) q = { ...q, mission: { ...q.mission, rescue: { ...q.mission.rescue, faults: (q.mission.rescue.faults ?? []).filter((f) => f.id !== k.herFix!.fault) } } };
+    for (const k of fixes) if (k.herFix!.job === p.id) q = withoutFault(q, k.herFix!.fault);
     return q;
   });
   const event = !ship.event ? sweeps.find((k) => k.sweep!.event)?.sweep!.event : undefined;

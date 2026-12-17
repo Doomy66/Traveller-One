@@ -13,7 +13,7 @@
  */
 import { esc, signed } from "../shared/text";
 import { canHush, hushCost } from "../shared/combat/game";
-import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, ammoText, defencesText, enemiesOf, boardingView, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
+import { STEP_NAME, outcomeText, MOVE_COST, thrustNow, wardThrust, ammoText, defencesText, enemiesOf, boardingView, type Action, type CombatState, type LogLine, type Pair, type Side } from "../shared/combat/engine";
 import { LOCATION_NAME, type Location } from "../shared/combat/ships";
 import { BAND_NAME, BAND_KM, BANDS } from "../shared/distance";
 import { drawRings, plotRadius } from "./rangeplot";
@@ -30,7 +30,7 @@ export interface CombatView {
 
 
 /** One animation on the plot: what, from which side, how long, and when it began. */
-interface Fx { kind: NonNullable<LogLine["fx"]>; side: Side | "both"; ms: number; start: number; foe?: string }
+interface Fx { kind: NonNullable<LogLine["fx"]>; side: Side | "both"; ms: number; start: number; foe?: string; ward?: true }
 
 /** The step on each log line, short: Attack and Actions both start with A. */
 const STEP_TAG: Readonly<Record<keyof typeof STEP_NAME, string>> = { hail: "Hail", manoeuvre: "Man", dogfight: "Dog", attack: "Att", actions: "Act", over: "End" };
@@ -137,6 +137,8 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     }
     // Where each of theirs is: on her bearing, in her band, nudged by the Thrust banked towards the next band.
     const us = { x: cx, y: cy };
+    // The ship in our charge (escort.ts): close by us, astern, whatever the range she is at with each of them.
+    const ward = s.ward && (!s.ward.fate || s.ward.fate === "clear") ? { x: cx - 46, y: cy + 46 } : null;
     const placeOf = (p: Pair) => {
       const i = BANDS.indexOf(p.range), cost = MOVE_COST[p.range];
       const frac = Math.max(-0.45, Math.min(0.45, -p.bank / cost / 2));
@@ -174,6 +176,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
       c.fillRect(p.x - 22, p.y + 31, 44 * Math.max(0, hull / max), 4);
     };
     ship({ ...us, b: bearing }, "#5fd4ff", 1, s.ships.player.name, s.ships.player.hull, s.ships.player.hullMax);
+    if (ward) ship({ ...ward, b: bearing }, "#8fe0c0", 1, s.ward!.ship.name, s.ward!.ship.hull, s.ward!.ship.hullMax);
     for (const p of foes) {
       if (p.key === focus && s.outcome === "pirates destroyed") continue;
       const at = places.get(p.key)!;
@@ -194,7 +197,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     if (!playing && queue.length) { playing = queue.shift()!; playing.start = now; }
     if (playing) {
       const f = playing, t = Math.min(1, (now - f.start) / f.ms), other = posOf(f.foe);
-      const shooter = f.side === "player" ? us : other, victim = f.side === "player" ? other : us;
+      const ours = (f.ward && ward) || us, shooter = f.side === "player" ? ours : other, victim = f.side === "player" ? other : ours;
       c.lineWidth = 2;
       if (f.kind === "shot" || f.kind === "hit" || f.kind === "miss") {
         const end = f.kind === "miss" ? { x: victim.x + (victim.x - shooter.x) * 0.15, y: victim.y - 18 } : victim;
@@ -206,12 +209,12 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
         c.beginPath(); c.arc(shooter.x + (victim.x - shooter.x) * t * 0.3, shooter.y + (victim.y - shooter.y) * t * 0.3, 3, 0, Math.PI * 2); c.fill();
       } else if (f.kind === "crit") {
         // A critical hit lands on the side named (the victim).
-        const at = f.side === "player" ? us : other;
+        const at = f.side === "player" ? ours : other;
         c.strokeStyle = `rgba(255,160,60,${1 - t})`;
         c.lineWidth = 3;
         c.beginPath(); c.arc(at.x, at.y, 10 + t * 30, 0, Math.PI * 2); c.stroke();
       } else if (f.kind === "sand" || f.kind === "pd") {
-        const at = f.side === "player" ? us : other;
+        const at = f.side === "player" ? ours : other;
         for (let k = 0; k < 14; k++) {
           const a = k * 2.4, d = 8 + t * 26 * ((k % 3) + 1) / 3;
           c.fillStyle = f.kind === "sand" ? `rgba(200,190,170,${0.8 * (1 - t)})` : `rgba(255,255,180,${1 - t})`;
@@ -295,6 +298,20 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
       ${gone.map((f) => `<dt><s>${esc(f.ship.name)}</s></dt><dd><span class="m">${esc(f.ship.type)} · ${how[f.outcome] ?? f.outcome}</span></dd>`).join("")}</dl></div>`;
   };
 
+  /** The ship in our charge (escort.ts): how she does, and who is after her. */
+  const wardPanel = (s: CombatState) => {
+    const w = s.ward;
+    if (!w) return "";
+    const foes = enemiesOf(s), focus = s.focus ?? "e0", crits = (Object.entries(w.ship.crits) as [Location, number][]).filter(([, v]) => v > 0);
+    const after = foes.filter((p) => p.quarry === "ward").map((p) => `${esc(p.ship.name)}, ${esc(BAND_NAME[w.meets[p.key]?.range ?? p.range])}${w.meets[p.key]?.docked ? `, <span class="loss">docked with her</span>` : ""}`);
+    const fate = { destroyed: "Destroyed", taken: "Taken by them", clear: "Clear of them all", left: "Left behind with them" };
+    return `<div class="cship ward"><p class="world"><b>${esc(w.ship.name)}</b> <span class="m">in our charge · ${esc(w.ship.type)}, ${w.ship.tons} t</span></p><dl>
+      ${w.fate ? `<dt>Now</dt><dd class="${w.fate === "clear" ? "gain" : "loss"}">${fate[w.fate]}</dd>` : `<dt>Hull</dt><dd>${w.ship.hull} of ${w.ship.hullMax}</dd><dt>Thrust</dt><dd>${wardThrust(s)}</dd>
+        <dt>Range</dt><dd>${esc(BAND_NAME[w.meets[focus]?.range ?? s.range])}</dd>
+        <dt>After her</dt><dd>${after.length ? after.join("<br>") : "nobody"}</dd>
+        ${crits.length ? `<dt>Damage</dt><dd>${crits.map(([k, v]) => `<span class="loss">${LOCATION_NAME[k]} ${v}</span>`).join(", ")}</dd>` : ""}`}</dl></div>`;
+  };
+
   const update = (s: CombatState, acts: Action[]) => {
     state = s;
     for (const p of enemiesOf(s)) names.set(p.key, p.ship.name);
@@ -306,7 +323,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
     if (fresh.length) {
       log.insertAdjacentHTML("beforeend", fresh.map(logLine).join(""));
       follow = true;
-      for (const l of fresh) if (l.fx && l.fx !== "move") queue.push({ kind: l.fx, side: l.side, ms: l.fx === "end" ? 900 : l.fx === "crit" ? 700 : 450, start: 0, ...(l.foe ? { foe: l.foe } : {}) });
+      for (const l of fresh) if (l.fx && l.fx !== "move") queue.push({ kind: l.fx, side: l.side, ms: l.fx === "end" ? 900 : l.fx === "crit" ? 700 : 450, start: 0, ...(l.foe ? { foe: l.foe } : {}), ...(l.ward ? { ward: true as const } : {}) });
     }
     log.scrollTop = follow ? log.scrollHeight : top;
     const incoming = s.pending?.salvo
@@ -328,7 +345,7 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
         ${groups.target.length ? `<div class="always">${groups.target.map(button).join("")}</div>` : ""}
         ${groups.always.length ? `<div class="always">${groups.always.map(button).join("")}</div>` : ""}
       </div>
-      ${shipPanel(s, "player")}${fleetPanel(s)}${shipPanel(s, "pirate")}`;
+      ${shipPanel(s, "player")}${wardPanel(s)}${fleetPanel(s)}${shipPanel(s, "pirate")}`;
   };
 
   return {

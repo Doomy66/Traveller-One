@@ -2,6 +2,7 @@
  * Hiring: the applicants at a port, asking round for someone, and those let go here.
  */
 import { cr, signed, esc, errText, possessive } from "../shared/text";
+import { peoplesAt } from "../shared/peoples";
 import type { GameState } from "../shared/game";
 import { levelFor, postStat, rolesText, HAND_SKILLS, takeRole, forPost, writePool, fromSaved, updatedFrom, rollLeaning, leanFor, hireDM, poolKey, weekOf, beltersAt, readPool, rollApplicants, applicantCount, BELTER, type CrewMember, changedText } from "../shared/crew";
 import { S } from "./session";
@@ -54,9 +55,9 @@ async function applicantsFor(g: GameState, post: string) {
   const w = hereOf(S.universe!, g);
   const beltKey = `${key}|belters`, beltN = beltersAt(w.trade.some((t) => t.code === "As"), w.pbg.belts);
   // Each rolled for a skill level by the port (hireDM, hireLevel).
-  const hdm = hireDM(w.profile.population, w.profile.starport);
-  const list = readPool(key) ?? await rollApplicants(post, seed, applicantCount(w.profile.population, w.profile.starport), hdm);
-  const belters = beltN ? readPool(beltKey) ?? await rollLeaning(post, BELTER, seed ^ 0x5bd1e995, beltN, hdm) : [];
+  const hdm = hireDM(w.profile.population, w.profile.starport), peoples = peoplesAt(S.universe!, w);
+  const list = readPool(key) ?? await rollApplicants(post, seed, peoples, applicantCount(w.profile.population, w.profile.starport), hdm);
+  const belters = beltN ? readPool(beltKey) ?? await rollLeaning(post, BELTER, seed ^ 0x5bd1e995, peoples, beltN, hdm) : [];
   return { key, list, beltKey, belters };
 }
 
@@ -201,7 +202,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
         const [, name, spec] = /^(.+?)(?: \((.+)\))?$/.exec(skill)!;
         const salt = [...who].reduce((h, c) => h * 31 + c.charCodeAt(0), 0) % 9973;
         const seed = sineSeed(g.ship.crewSeed + dayOf(g.date) * 17 + g.hour + skill.length * 131 + salt);
-        asks.push({ who, skill, pool: await rollLeaning(post, leanFor(name!, spec), seed, 2, hireDM(here.profile.population, here.profile.starport)) });
+        asks.push({ who, skill, pool: await rollLeaning(post, leanFor(name!, spec), seed, peoplesAt(S.universe!, here), 2, hireDM(here.profile.population, here.profile.starport)) });
       }
       if (written(lookForHand(S.game!, here, S.crew, asks))) return;
     } catch (err) { showMessage(errText(err)); }

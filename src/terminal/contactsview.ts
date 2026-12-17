@@ -18,7 +18,7 @@ import { askRound } from "../shared/askround";
 import { chance as chance2D } from "../shared/skills";
 import { moraleDM } from "../shared/payroll";
 import { salvageWork } from "./contacts";
-import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, takeHerCrew, takeHerCargo, crewHer } from "../shared/missionplay";
+import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportOutlook, reportMission, callOn, escortLost, takeHerCrew, takeHerCargo, crewHer } from "../shared/missionplay";
 import { baseMark, missionViews } from "./missionview";
 import { herKm, interceptHer, stopBeside } from "../shared/pursuit";
 import { show, showMessage, switchTo, written } from "./shell";
@@ -132,6 +132,7 @@ export function wireContacts(root: HTMLElement, d: Dealings): void {
     if (el.id === "ask-round") written(askRound(g0, S.crew, u, here, astroTarget));
     else if (set.takejob) redo(takeJob(g0, set.takejob));
     else if (set.declinejob && confirm("Turn this job down? The offer goes, and it won't be made again.")) redo(declineJob(g0, set.declinejob));
+    else if (set.giveup) { if (confirm("Give her up? The job has failed, and is unpaid.")) redo(escortLost(g0, set.giveup, "given up")); }
     else if (el.id === "mq-apply") { if (confirm(`Pay Cr${MARQUE_FEE.toLocaleString()} to ask for the letter? It is kept whether the letter is granted or not.`)) written(applyForMarque(g0, here, S.crew, u)); }
     // A rumour not wanted: struck off the list (heard again later, it comes back).
     else if (set.forget) redo({ ...g0, ship: { ...g0.ship, rumours: (g0.ship.rumours ?? []).filter((r) => r.id !== set.forget) } });

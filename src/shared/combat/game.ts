@@ -19,7 +19,8 @@ import { handFor, type CrewMember } from "../crew";
 import { hullLost, type Fault, type FaultKind } from "../upkeep";
 import { GOODS } from "../trade/tables";
 import { act, actions, run, startCombat, outcomeText, boardFightText, playerOpens, cantMove, firepower, theirShips, thrustNow, type CombatState, type ShipKind } from "./engine";
-import { foeOf, HEAVY_TEMPER, type FoeId } from "./foes";
+import { wardShip } from "../escort";
+import { foeOf, HEAVY_TEMPER, inDanger, companyOf, type FoeId, type PirateDanger } from "./foes";
 import { contactShip, mindOf } from "./targets";
 import { callForHelp } from "./distress";
 import { wingOf, foeShipName, pirateShip, strengthOf, craftShip, crewedShip, type CombatShip } from "./ships";
@@ -71,10 +72,35 @@ export interface PirateStart {
   hail?: string;
   /** Test combat: a group whatever the dice and the budget say (ships.ts wingOf), or none at all. */
   group?: "force" | "none";
+  /** How dangerous the pirates are here (corsair.ts pirateDanger), or 2 for a base's own in strength. */
+  danger?: PirateDanger;
+  /** Met by chance: they size us up first, and may leave us alone (sizedUp). */
+  wary?: boolean;
+  /** Sent after the ship in our charge: it's her they go for. */
+  orders?: boolean;
 }
 
+/** What a group comes to, for sizing it against us. */
+const strengthOfAll = (ships: readonly CombatShip[]) => ships.reduce((t, x) => t + strengthOf(x), 0);
 
-/** Pirates attack: the fight begins with their hail. The game's clock is held while it lasts. */
+/** One time in this many, pirates too weak for a ship they met come for her in strength. */
+const IN_STRENGTH = 4;
+
+/**
+ * Pirates met by chance size us up (the user's, 17 December 2026: most won't attack a strong ship, and those that do are a
+ * pack or a heavy ship). A ship more than twice the strength of all of them is left alone; but one time in
+ * IN_STRENGTH they come for her in a pack, or with a heavy ship and consorts, a match for her but not more than three times
+ * her strength. `come` rolls a group at a danger. Null: they shadow us and leave.
+ */
+function sizedUp<G extends { pirate: CombatShip; wing: CombatShip[] }>(ours: number, first: G, r: () => number, come: (danger: PirateDanger, force: boolean) => G): G | null {
+  const total = (x: G) => strengthOfAll([x.pirate, ...x.wing]);
+  if (2 * total(first) >= ours) return first;
+  if (r() >= 1 / IN_STRENGTH) return null;
+  for (let i = 0; i < 24; i++) { const x = come(i < 4 ? 1 : 2, true), t = total(x); if (2 * t >= ours && t <= 3 * ours) return x; }
+  return null;
+}
+
+/** Pirates attack: the fight begins with their hail. The game's clock is held while it lasts. Met by chance (`wary`), they may think better of it: no fight, and a line in the log. */
 export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 0, how: PirateStart = {}): GameState {
   if (g.ship.combat) return g;
   const seed = seedOf(g, extra);
@@ -89,17 +115,25 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const taken = new Set((g.ship.raiders ?? []).map((x) => x.name));
   const back = isPirates ? returning(g.ship.raiders, g.at, dayOf(logDate(g)), pr) : null;
   const backDesign = back ? DESIGNS.find((d) => d.name === back.type) : undefined;
-  const rolled = pirateShip(rnd, foe);
-  const pirate = back && backDesign ? crewedShip(backDesign.text, back.name, foe, pr, true)
-    : isPirates ? { ...rolled, name: freshName(rolled.name, taken, pr, space) } : rolled;
-  taken.add(pirate.name);
-  // Those with her (foes.ts group): held to a share of our own strength.
-  const wing = (how.group === "none" ? [] : wingOf(rnd, foe, pirate, strengthOf(player), how.group === "force")).map((w) => {
-    if (!isPirates || w.tons < 100) return w;
-    const name = freshName(w.name, taken, pr, space);
+  // The ship in our charge (escort.ts): in the fight with us, and they size up the pair of us.
+  const ward = isPirates || foe.id === "raiders" ? wardShip(g) : undefined;
+  const ours = strengthOfAll(ward ? [player, ward] : [player]);
+  // One of them and those with her (foes.ts group), who are held to a share of our own strength.
+  const come = (danger: PirateDanger, force: boolean) => {
+    const rolled = pirateShip(rnd, inDanger(foe, danger));
+    return { pirate: rolled, wing: how.group === "none" ? [] : wingOf(rnd, companyOf(foe, danger), rolled, ours, force) };
+  };
+  const first = come(how.danger ?? 0, how.group === "force");
+  if (back && backDesign) first.pirate = crewedShip(backDesign.text, back.name, foe, pr, true);
+  const met = how.wary ? sizedUp(ours, first, pr, come) : first;
+  if (!met) return { ...g, ship: { ...g.ship, log: logged(g, "A ship running without a transponder shadowed us for a while, saw what she was up against, and broke off.") } };
+  const named = (x: CombatShip): CombatShip => {
+    if (!isPirates || x.tons < 100 || x.name === back?.name) return x;
+    const name = freshName(x.name, taken, pr, space);
     taken.add(name);
-    return { ...w, name };
-  });
+    return { ...x, name };
+  };
+  const pirate = named(met.pirate), wing = met.wing.map(named);
   const range: Band = how.range ?? (rnd() < 0.4 ? "long" : "medium");
   // Jumping out needs a plot ready and the ship clear of the jump shadows.
   const clear = !g.ship.trip && (g.ship.loc.mode === "clear" || g.ship.loc.mode === "space");
@@ -107,12 +141,12 @@ export function startPirates(g: GameState, crew: readonly CrewMember[], extra = 
   const heldClock = g.ship.pausedAt === undefined;
   // Always named, pirates when none is given (foeOf): an anti-piracy job counts only fights marked as pirates (the
   // user's, 15 December 2026, adventure run 2 Q10: hails, distress-call traps and ambushes went uncounted).
-  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), foe: foe.id, ...(how.hail ? { hail: how.hail } : {}), ...(wing.length ? { wing } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
+  const combat: CombatState = { ...startCombat({ player, pirate, seed, range, canJump, ...(how.surprise ? { surprise: "pirate" as const } : {}), foe: foe.id, ...(how.hail ? { hail: how.hail } : {}), ...(wing.length ? { wing } : {}), ...(ward ? { ward, ...(how.orders ? { orders: true } : {}) } : {}) }), ...(how.illegal?.length ? { illegal: how.illegal } : {}), heldClock, ...(how.cause ? { cause: how.cause } : {}),
     ...(how.jumpFuel !== undefined ? { jumpFuel: { need: how.jumpFuel, aboard: g.ship.fuel } } : {}), ...(how.law ? { law: how.law } : {}),
     ...(how.temper ? { temper: how.temper } : {}) };
   const held = setPaused(stopFastForward(g), true);
   const others = wing.length ? `, with ${wing.length === 1 ? `the ${wing[0]!.type} ${wing[0]!.name}` : `${wing.length} more (${wing.map((w) => w.type).join(", ")})`}` : "";
-  return { ...held, ship: { ...held.ship, combat, log: logged(g, `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${pirate.type} ${pirate.name}${others} hailed us at ${BAND_NAME[range]} range. Red alert.${back ? ` ${metBefore(back, g.at)}` : ""}`) } };
+  return { ...held, ship: { ...held.ship, combat, log: logged(g, `${(how.cause ?? foe.label).replace(/^./, (x) => x.toUpperCase())}: the ${pirate.type} ${pirate.name}${others} hailed us at ${BAND_NAME[range]} range. Red alert.${back && pirate.name === back.name ? ` ${metBefore(back, g.at)}` : ""}`) } };
 }
 
 /** Combat training (Sensors): who they are, how it starts, at what range, their ships and their crews. */
@@ -147,7 +181,7 @@ export function startTraining(g: GameState, crew: readonly CrewMember[], t: Trai
   let foe = foeOf(t.foe);
   if (!foe.ships.length) foe = { ...foe, ships: MERCHANT_SHIPS };
   if (t.tier) foe = { ...foe, ships: LAW_TIERS[t.tier - 1] ?? foe.ships, temper: HEAVY_TEMPER };
-  if (t.skill !== undefined) foe = { ...foe, skill: t.skill, better: 0 };
+  if (t.skill !== undefined) foe = { ...foe, skill: t.skill, better: 0, veterans: 0 };
   const names = new Set<string>(), nameFor = (want?: string) => {
     let n = want || foeShipName(foe, rnd) || shipName(rnd);
     for (let k = 2; names.has(n); k++) n = `${n.replace(/ \d+$/, "")} ${k}`;
@@ -210,7 +244,7 @@ export interface AttackStart {
  * We pick a fight (combat/targets.ts): a ship out of the traffic, at the range she is, called on to heave to or
  * fired on without warning. The ship behind the contact is rolled from the contact, so it is the same ship each time.
  */
-export function startAttack(g: GameState, crew: readonly CrewMember[], contact: { id: string; name: string; kind: ContactKind }, range: Band, how: "demand" | "fire", opts: AttackStart = {}): GameState {
+export function startAttack(g: GameState, crew: readonly CrewMember[], contact: { id: string; name: string; kind: ContactKind; danger?: PirateDanger }, range: Band, how: "demand" | "fire", opts: AttackStart = {}): GameState {
   if (g.ship.combat) return g;
   const h = hashByChar(contact.id);
   const seed = seedOf(g, h);
@@ -232,7 +266,7 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
   // Each with her own kind (engine.ts ShipKind): an escort is the law (a Police Cutter, the Navy's Patrol Corvette), the
   // pirate's group pirates as she is.
   const escorts = (opts.escort ?? []).map((k, i) => contactShip({ name: `${possessive(contact.name)} escort${(opts.escort?.length ?? 0) > 1 ? ` ${i + 1}` : ""}`, kind: k }, wr));
-  const group = opts.group ? wingOf(wr, { ...foeOf(target.foe), space: opts.law?.auth?.id }, target.ship, strengthOf(player), true) : [];
+  const group = opts.group ? wingOf(wr, companyOf({ ...foeOf(target.foe), space: opts.law?.auth?.id }, contact.danger), target.ship, strengthOf(player), true) : [];
   const wing: CombatShip[] = [...escorts.map((e) => ({ ...e.ship })), ...group];
   const kinds: ShipKind[] = [...escorts.map((e) => ({ foe: e.foe, lawful: e.lawful })), ...group.map(() => ({ foe: target.foe, lawful: target.lawful }))];
   const theirs = !!opts.theyOpen;
@@ -255,7 +289,7 @@ export function startAttack(g: GameState, crew: readonly CrewMember[], contact: 
  * user's, 12 December 2026, as the fight's own test, pirates.ts): 1 we outgun her, −1 she outguns us, 0 neither.
  * Her ship as the fight would build it (the same seed from her id).
  */
-export function outgunning(g: GameState, crew: readonly CrewMember[], contact: { id: string; name: string; kind: ContactKind }, range: Band): -1 | 0 | 1 {
+export function outgunning(g: GameState, crew: readonly CrewMember[], contact: { id: string; name: string; kind: ContactKind; danger?: PirateDanger }, range: Band): -1 | 0 | 1 {
   const her = contactShip(contact, mulberry32(hashByChar(contact.id))).ship;
   const us = ourShip(g, crew);
   const a = firepower(us, range), b = firepower(her, range);

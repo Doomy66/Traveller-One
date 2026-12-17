@@ -1,4 +1,6 @@
 import { readCrew, writeCrew } from "../shared/crewstore";
+import { peoplesAt } from "../shared/peoples";
+import { hereOf } from "../shared/whereabouts";
 import { GAME_KEY, GALAXY_REV_KEY, UNIVERSE_REV_KEY, SHIP_KEY, CREW_KEY, SETTINGS_KEY, WELCOME_KEY, MOVED_NOTE_KEY } from "../shared/keys";
 import { STATIONS, SISTER_APPS, type SisterApp, type StationId } from "../shared/stations";
 import { fetchGameSectors, joinKeptSectors, loadUniverse } from "../shared/universe";
@@ -169,7 +171,7 @@ loadUniverse((t) => { V.universeNote = t; if (!S.universe) { content.className =
   if (!stored) {
     content.className = "standby";
     content.textContent = "Hiring the crew…";
-    S.crew = (await rollCrew(S.game.ship.crewSeed)).map((m) => ({ ...m, joined: S.game!.date }));
+    S.crew = (await rollCrew(S.game.ship.crewSeed, peoplesAt(u, hereOf(u, S.game)))).map((m) => ({ ...m, joined: S.game!.date }));
     writeCrew(S.game.ship.crewSeed, S.crew);
   }
   // Another ship design leaves posts vacant or crew without one: Admin deals with that, one person at a time. Nobody is

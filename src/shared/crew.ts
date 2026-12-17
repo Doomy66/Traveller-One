@@ -13,7 +13,7 @@ import { signed } from "./text";
 import { type SeatId, rolesOf } from "./looks";
 import { rollCrewMember, crewLevel } from "@chargen/engine/crew";
 import { DEFAULT_SETTINGS } from "@chargen/engine/context";
-import { npcSpecies } from "@chargen/engine/npc";
+import { speciesFrom, type Peoples } from "./peoples";
 import { seededRandom } from "@chargen/engine/dice";
 import { upp, skillList, dm, type Traveller } from "@chargen/engine/character";
 import { toText } from "@chargen/engine/export";
@@ -146,9 +146,9 @@ const CREW_LEVEL = 2;
 
 /**
  * A new ship's crew: everyone her design calls for, rolled by Char-Gen from the game's seed. Takes a moment: every post
- * is a lifepath or several. The caller saves them.
+ * is a lifepath or several. `peoples`: who lives where the game begins (peoples.ts). The caller saves them.
  */
-export async function rollCrew(seed: number): Promise<CrewMember[]> {
+export async function rollCrew(seed: number, peoples: Peoples | null): Promise<CrewMember[]> {
   const random = seededRandom(seed);
   const nextSeed = seedsFrom(random);
   const crew: CrewMember[] = [];
@@ -158,7 +158,7 @@ export async function rollCrew(seed: number): Promise<CrewMember[]> {
     // (a merged role in the design) is rolled for all of them, holds the first as their main post and the rest besides,
     // and is paid the best of those posts' salaries, as Ship-Design pays them.
     const post = findPosition(id);
-    const m = await rollCrewMember(rollingPost(posts), CREW_LEVEL, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
+    const m = await rollCrewMember(rollingPost(posts), CREW_LEVEL, DEFAULT_SETTINGS, speciesFrom(peoples, random), nextSeed);
     const level = posts.length > 1 ? Math.max(0, crewLevel(m.t, post)) : m.level;
     const one = summarise(m.t, post.id, post.name, level);
     crew.push(posts.length > 1
@@ -477,14 +477,14 @@ export function aboardText(joined: string, today: string): string {
  * for it, seeded by the port and the day, so the same port on the same day
  * has the same applicants.
  */
-export async function rollApplicants(post: string, seed: number, count = 4, dm = 0): Promise<CrewMember[]> {
+export async function rollApplicants(post: string, seed: number, peoples: Peoples | null, count = 4, dm = 0): Promise<CrewMember[]> {
   const random = seededRandom(seed);
   const nextSeed = seedsFrom(random);
   const p = findPosition(post);
   const out: CrewMember[] = [];
   for (let i = 0; i < count; i++) {
     const min = hireLevel(random, dm);
-    const m = await rollCrewMember(p, min, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
+    const m = await rollCrewMember(p, min, DEFAULT_SETTINGS, speciesFrom(peoples, random), nextSeed);
     out.push(summarise(m.t, p.id, p.name, m.level));
   }
   return out;
@@ -552,7 +552,7 @@ export function leanFor(skill: string, spec?: string): CrewPosition {
  * People rolled with Char-Gen leaning to `lean` (belters, or someone with a skill), each taken on for `post`: their
  * pay and post skill as that post has them. Seeded, as the applicants are.
  */
-export async function rollLeaning(post: string, lean: CrewPosition, seed: number, count: number, dm = 0): Promise<CrewMember[]> {
+export async function rollLeaning(post: string, lean: CrewPosition, seed: number, peoples: Peoples | null, count: number, dm = 0): Promise<CrewMember[]> {
   const random = seededRandom(seed);
   const nextSeed = seedsFrom(random);
   const p = findPosition(post);
@@ -560,7 +560,7 @@ export async function rollLeaning(post: string, lean: CrewPosition, seed: number
   for (let i = 0; i < count; i++) {
     // The hiring level roll (hireLevel), as the applicants have it (the user's pick 4a).
     const min = hireLevel(random, dm);
-    const m = await rollCrewMember(lean, min, DEFAULT_SETTINGS, npcSpecies("core", random), nextSeed);
+    const m = await rollCrewMember(lean, min, DEFAULT_SETTINGS, speciesFrom(peoples, random), nextSeed);
     out.push(summarise(m.t, p.id, p.name, Math.max(0, crewLevel(m.t, p))));
   }
   return out;

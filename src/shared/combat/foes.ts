@@ -17,7 +17,8 @@
  * Groups (house rule): some come with more than one ship (ships.ts wingOf): another of the band, the armed small
  * craft their ship carries launched as fighters, or a flight of fighters with a patrol. None of it swamps a weak
  * ship: the group's strength (firepower times toughness, ships.ts strengthOf) is held to a share of ours (`budget`).
- * The first ship always comes, as she always has; only those with her are held back.
+ * The first ship always comes, as she always has; only those with her are held back. Pirates and raiders met by chance
+ * size us up as well, and most leave a much stronger ship alone (combat/game.ts sizedUp).
  */
 
 export type FoeId = "pirates" | "vargr" | "raiders" | "zhodani" | "swordWorlds" | "rebels" | "terrorists" | "merchant" | "patrol" | "hunters" | "inspectors";
@@ -61,6 +62,8 @@ export interface Foe {
   /** Crew skill: the lowest, and the chance of one level more. */
   skill: number;
   better: number;
+  /** Pirates only: the share of their crews who are veterans, every hand at skill 2 (pirateShip). */
+  veterans?: number;
   temper: Temper;
   /**
    * What they take if they win. `credits`: above 0, they take the cash aboard, all of it (combat/game.ts cashAboard: Cr10,000 and Cr1,000 a head; the
@@ -79,7 +82,25 @@ export interface Foe {
   group?: { budget: number; more?: number[]; craft?: boolean; flight?: { name: string; chance: number; min: number; max: number; callsign: string } };
 }
 
-const PIRATE_SHIPS = [{ name: "Free Trader", weight: 4 }, { name: "Scout/Courier", weight: 3 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }, { name: "Corsair", weight: 1 }];
+const PIRATE_SHIPS = [{ name: "Free Trader", weight: 4 }, { name: "Scout/Courier", weight: 3 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }, { name: "Corsair", weight: 3 }];
+
+/** The ships of the pirates worth a Navy's trouble (PirateDanger 2): the Naval Intelligence jobs', and those who come in strength for a strong ship. */
+const HEAVY_PIRATES = [{ name: "Gazelle Close Escort", weight: 3 }, { name: "Patrol Corvette", weight: 3 }, { name: "Mercenary Cruiser", weight: 2 }, { name: "Broadsword Mercenary Cruiser", weight: 1 }];
+
+/** Whether a pirate's design is one of those. */
+export const isHeavyPirate = (design: string): boolean => HEAVY_PIRATES.some((s) => s.name === design);
+
+/**
+ * How dangerous the pirates are (the user's, 17 December 2026: they were too easy, with few Corsairs): 0 as they come, 1
+ * near a corsair base or in an Amber or Red zone (corsair.ts pirateDanger), 2 in heavy ships. It settles their ships,
+ * their crews and how many come together. Pirates and raiders only: nobody else is the worse for it.
+ */
+export type PirateDanger = 0 | 1 | 2;
+export const inDanger = (foe: Foe, danger: PirateDanger = 0): Foe => (!danger || !foe.veterans ? foe : { ...foe, veterans: 1 / 3,
+  ships: danger === 2 ? HEAVY_PIRATES : foe.ships.map((s) => (s.name === "Corsair" ? { ...s, weight: 2 * s.weight } : s)),
+  ...(foe.group ? { group: { ...foe.group, more: foe.group.more?.map((p) => 2 * p) } } : {}) });
+/** The company a pirate of this danger keeps: a heavy ship's consorts are ordinary ones. */
+export const companyOf = (foe: Foe, danger: PirateDanger = 0): Foe => inDanger(foe, danger ? 1 : 0);
 
 // Sent to hunt pirates after an attack provoked a response (law.ts): mercenaries or a world's own warships,
 // who want the crew alive for the court (and the bounty).
@@ -124,7 +145,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     refuse: "No answer: she comes about, guns run out.",
     comply: "They take as much cargo as they can carry and the cash aboard; no shots fired",
     ships: PIRATE_SHIPS, names: ["Black Margin", "Lucky Strike", "Fair Wind", "Quiet Profit", "Red Ledger", "Last Chance", "Rimward Wolf", "Silent Partner", "Cutthroat Bargain", "Night Errand"],
-    skill: 1, better: 0.4, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 2 / 3 }, take: { cargo: true, credits: 0.18 },
+    skill: 1, better: 0.4, veterans: 0.2, temper: { holdAt: 0.7, stopAt: 0.4, breakOff: 2 / 3 }, take: { cargo: true, credits: 0.18 },
     group: { budget: 1.5, more: [0.25, 0.1], craft: true },
   },
   vargr: {
@@ -133,7 +154,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     comply: "They take as much cargo as they can carry and the cash aboard; no shots fired",
     ships: [{ name: "Corsair", weight: 3 }, { name: "Free Trader", weight: 2 }, { name: "Far Trader", weight: 1 }],
     names: [], space: "V",
-    skill: 1, better: 0.5, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.24 },
+    skill: 1, better: 0.5, veterans: 0.2, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.24 },
     // A pack: Vargr corsairs seldom hunt alone.
     group: { budget: 2, more: [0.5, 0.3], craft: true },
   },
@@ -143,7 +164,7 @@ export const FOES: Readonly<Record<FoeId, Foe>> = {
     comply: "They take as much cargo as they can carry and the cash aboard; no shots fired",
     ships: [{ name: "Corsair", weight: 2 }, { name: "Free Trader", weight: 2 }, { name: "Far Trader", weight: 2 }, { name: "Safari Ship", weight: 1 }],
     names: ["Iron Debt", "Grey Hound", "Harrow", "Starless", "Takeback", "Wolf's Share", "Unpaid Bill"],
-    skill: 1, better: 0.5, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.24 },
+    skill: 1, better: 0.5, veterans: 0.2, temper: { holdAt: 0.6, stopAt: 0.3, breakOff: 0.5, volley: 2 }, take: { cargo: true, credits: 0.24 },
     group: { budget: 1.5, more: [0.3, 0.1], craft: true },
   },
   zhodani: {

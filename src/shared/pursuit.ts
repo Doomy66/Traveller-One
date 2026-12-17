@@ -213,7 +213,7 @@ function setsOut(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Tar
 /** Target a ship: her course fixed from now on (chase.ts trackOf). */
 function targetShip(g: GameState, c: Contact, system: StarSystem, bodies: Body[], hr: number): GameState {
   const track = trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h));
-  const tg: Target = { id: c.id, at: g.at, name: c.name, kind: c.kind, tons: c.tons, transponder: c.transponder, mission: c.mission, track, ...(c.fleet ? { fleet: c.fleet } : {}),
+  const tg: Target = { id: c.id, at: g.at, name: c.name, kind: c.kind, tons: c.tons, transponder: c.transponder, mission: c.mission, track, ...(c.fleet ? { fleet: c.fleet } : {}), ...(c.danger !== undefined ? { danger: c.danger } : {}),
     ...(!("from" in c.place) && c.place.mode === "docked" && !c.track ? { docked: true } : {}) };
   return { ...g, ship: { ...g.ship, target: tg } };
 }

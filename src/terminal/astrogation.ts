@@ -4,6 +4,7 @@
 import { signed, esc, cr, possessive } from "../shared/text";
 import { systemOfWorld, subsectorOfWorld, unpublishedOf, parsecs, type Universe, type World, worldNamed } from "../shared/universe";
 import { jobWorlds } from "../shared/patrons";
+import { escortHeld, escortJob } from "../shared/escort";
 import { S } from "./session";
 import { planetDetail } from "@planethex/gen/detail";
 import { worldSettings } from "@planethex/gen/system";
@@ -18,7 +19,7 @@ import { SHIP } from "../shared/ship";
 import { type GameState } from "../shared/game";
 import { hereOf, shipClear, shipShadow } from "../shared/whereabouts";
 import { content, switchTo, freshShow } from "./shell";
-import { plotCourse, fuelPlanFor, jumpFuel, portFuelOf } from "../shared/route";
+import { plotCourse, fuelPlanFor, jumpFuel, jumpRange, portFuelOf } from "../shared/route";
 import { ROUTE_TARGET_KEY } from "../shared/keys";
 import { hoursToStop, travelLabel } from "@planethex/gen/travel";
 import { AU_KM } from "@planethex/gen/jump";
@@ -123,6 +124,7 @@ export function astrogation(): () => void {
   worldList.innerHTML = [...u.worlds].sort((a, b) => a.name.localeCompare(b.name)).map((w) => `<option value="${esc(w.name)}">${w.at}</option>`).join("");
   view.append(worldList);
 
+  const range = jumpRange(S.game!);
   const render = (target: World | null, course: World[] | null) => {
     astroTarget = target?.at ?? null;
     // Shared with the bridge, for the rumours on the route (route.ts routeStopsOf).
@@ -134,10 +136,10 @@ export function astrogation(): () => void {
       const d = parsecs(here, target);
       if (!course) {
         // Why not: a gap too wide to jump, or nowhere to refuel on the way.
-        const anyCourse = plotCourse(u, here, target, SHIP.jump);
+        const anyCourse = plotCourse(u, here, target, range);
         plot = `<dl><dt>Distance</dt><dd>${d} pc</dd></dl><p class="note">No course: ${anyCourse
           ? `the jumps are short enough, but the ship can't refuel on the way (${anyCourse.length - 1} jumps, through systems with no starport fuel${SHIP.fuelScoops ? " or gas giant" : ""}${SHIP.fuelScoops ? "" : "; this ship has no fuel scoops to skim gas giants"}).`
-          : `there is a gap wider than Jump-${SHIP.jump} on the way.`}</p>`;
+          : `there is a gap wider than Jump-${range} on the way.`}</p>${range < SHIP.jump ? `<p class="note">No longer than the ${esc(escortJob(g0)!.mission.escort.name)}'s jumps while she is in our charge: Jump-${range}.</p>` : ""}`;
       } else {
         const legs = course.slice(1).map((s, i) => ({ to: s, pc: parsecs(course[i]!, s) }));
         const next = legs[0]!;
@@ -212,6 +214,8 @@ export function astrogation(): () => void {
                 : jumpPowerShort(S.game!)
                   ? `<button type="button" class="act" data-icon="✨" disabled>Not enough power</button>
                      <p class="note">${esc(jumpPowerShort(S.game!)!)}. Repair the power plant at Engineering.</p>`
+                : escortHeld(S.game!, true)
+                  ? `<button type="button" class="act" data-icon="✨" disabled>She can't jump with us</button><p class="note">${esc(escortHeld(S.game!, true)!)}.</p>`
                   // Docked or landed: no jump from a berth or the ground (the books are silent; a house rule). Inside a
                   // jump shadow in space: a last resort (Companion p149, DM-4 within 100 diameters, DM-8 within 10), kept
                   // out of the way behind a closed line, the way out being to travel clear first.
@@ -291,7 +295,7 @@ The Engineer (j-drive) check is at DM-${depth === 2 ? 8 : 4}: ${Math.round(jumpC
     });
   };
   // Courses go only where the fuel allows, refuelling at ports that sell it or gas giants the ship can skim.
-  const map = mountStarMap(view, u, here, { jump: SHIP.jump, onSelect: render, fuel: fuelPlanFor(S.game!), marks: () => missionWorlds(S.game!, u), corsairs: () => S.game!.ship.corsairs ?? [], wanted: () => wantedMarks(S.game!, u) });
+  const map = mountStarMap(view, u, here, { jump: range, onSelect: render, fuel: fuelPlanFor(S.game!), marks: () => missionWorlds(S.game!, u), corsairs: () => S.game!.ship.corsairs ?? [], wanted: () => wantedMarks(S.game!, u) });
   // Opened afresh with a plot made or under way, the system it was plotted for; redrawn in place,
   // the destination chosen before the redraw (if the ship has not moved off since).
   const plotNow = plottingNow(S.game!)?.plot ?? S.game!.ship.plot;

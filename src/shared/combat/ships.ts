@@ -640,7 +640,9 @@ export function pirateShip(r: () => number, foe: Foe = FOES.pirates): CombatShip
   let x = r() * total, pick = ships[0]!;
   for (const p of ships) { if ((x -= p.weight) < 0) { pick = p; break; } }
   const entry = DESIGNS.find((d) => d.name.toLowerCase().includes(pick.name.toLowerCase())) ?? DESIGNS.find((d) => /free trader/i.test(d.name))!;
-  return crewedShip(entry.text, foeShipName(foe, r), foe, r, true);
+  // One pirate crew in five are veterans (foes.ts), one in three where it is dangerous.
+  const crew = foe.veterans && r() < foe.veterans ? { ...foe, skill: 2, better: 0 } : foe;
+  return crewedShip(entry.text, foeShipName(foe, r), crew, r, true);
 }
 
 /**
@@ -729,7 +731,7 @@ function craftDesign(label: string): { name: string; text: string } | undefined 
 /**
  * The rest of a group (foes.ts `group`), after the first ship: more ships of the band, then the armed small craft
  * the first carries (up to four, launched as fighters), then a flight of fighters. Each only while the group's
- * strength stays within its budget of ours (`force`, for Test combat: every chance taken, no budget).
+ * strength stays within its budget of ours (`force`: one more at least and every small craft, no budget).
  */
 export function wingOf(r: () => number, foe: Foe, lead: CombatShip, ours: number, force = false): CombatShip[] {
   const g = foe.group;

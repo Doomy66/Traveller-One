@@ -25,6 +25,8 @@ import { newCourse, setOff } from "./arrive";
 import { baseAccess } from "./marque";
 import { trafficControl } from "./traffic";
 import { nobodyAboard } from "./missionplay";
+import { baseHostile } from "./basedefence";
+import { escortHeld } from "./escort";
 
 /** A passenger's complaint holds the ship in port until the captain answers it at Comms (the user's, 14 December 2026). */
 const COMPLAINT_HOLDS = "A passenger's complaint waits at Comms: refund or refuse it before leaving port";
@@ -57,11 +59,14 @@ export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Locat
   if (still) return `${still}: ${unpowered(g) === "fuel" ? "she needs fuel first" : "repair it at Engineering first"}`;
   // Berthed, the port's power runs her; away from it there would be nothing for the plant.
   if (tanksDry(g)) return "The tanks are dry: take on fuel first (Engineering)";
+  const hers = escortHeld(g, false);
+  if (hers) return hers;
   if (complaintHolds(g)) return COMPLAINT_HOLDS;
   const fly = cantFly(g, crew);
   if (fly) return fly;
   // A base's station (bases.ts): restricted, open to those who served or hold the power's letter of marque.
   if (atBaseStation(to)) { const a = baseAccess(g, here, to.body, crew); if (!a.ok) return a.why; }
+  if (to.spot?.base && baseHostile(g, here.at)) return "The corsair base won't have us: its ships are out after us";
   const toPort = isPort(to, bodies);
   if (toPort && exiledFrom(g, here)) return `Exiled from ${here.name}: its traffic control turns the ship away`;
   if (toPort && g.ship.dark) return "Running dark: traffic control won't clear a ship with its transponder off (switch it on at Sensors)";

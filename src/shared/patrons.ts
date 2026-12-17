@@ -46,6 +46,7 @@ import { bestHand, type Hand } from "./skills";
 import type { CrewMember } from "./crew";
 import type { Regular } from "./missionplay";
 import { newMission, navalMission, corsairMission, officialOf, targetAt, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
+import { escortHeld, escortJob, escortMission, type Escort } from "./escort";
 import type { Lot } from "./trade/cargo";
 import { loggedInOrder } from "./shiplog";
 import { laidUp } from "./laidup";
@@ -78,7 +79,9 @@ export interface Rumour {
 
 export type MissionKind = "goods" | "quick" | "secret" | "dangerous" | "person" | "data" | "survey" | "courier" | "hunt"
   /** The fuller missions (missions.ts): search and rescue, a target ship (piracy, assassination), anti-piracy. */
-  | "rescue" | "target" | "anti";
+  | "rescue" | "target" | "anti"
+  /** A ship in our charge, seen safely to a world (escort.ts). */
+  | "escort";
 
 export interface Mission {
   kind: MissionKind;
@@ -105,6 +108,7 @@ export interface Mission {
   rescue?: Rescue;
   target?: TargetShip;
   anti?: AntiPiracy;
+  escort?: Escort;
   /** An official patron's (an authority id): a pardon offered for the mission's crimes, and safe conduct while it runs. */
   official?: string;
   pardon?: boolean;
@@ -345,6 +349,8 @@ export function patronAt(u: Universe, g: GameState, here: World, seed: string, s
   // a Naval Officer offered work at Zamine the day we were convicted of piracy there).
   const off0 = officialOf(roll, here, scoutBase ? "scout" : undefined);
   if (off0 && underWarning(g, off0)) return null;
+  const met = { id: `${seed}|p`, at: here.at, where: here.name, who, title, met: g.date, until: addDays(g.date, CONTACT_DAYS), roll,
+    ...(scoutBase ? { station: "scout" as const, polity: authorityOf(here).id } : {}), ...(regular ? { regular: true } : {}) };
   let trap = false, m: { kind: MissionKind; text: string } | undefined;
   // The Scout Service at a scout base (the user's, 4 December 2026): 1D, 1-3 a survey, 4-6 search and rescue (a lost
   // scout ship, her crew rescued).
@@ -367,13 +373,14 @@ export function patronAt(u: Universe, g: GameState, here: World, seed: string, s
       const off: Offerer = { roll, title, official: officialOf(roll, here), trap };
       const nm = newMission(u, g, here, d, r, off);
       if (nm) return patronFor(nm, { seed, here, g, who, title, roll, regular: !!regular });
+      // 63, protect a target: a ship to see safely there (escort.ts), where it isn't anti-piracy.
+      const mission = r === 63 && !trap ? escortMission(u, g, here, d) : null;
+      if (mission) return { ...met, mission };
     }
   }
   m ??= MISSIONS[31]!;
   const mission = transportMission(u, g, here, d, m, route, trap);
-  if (!mission) return null;
-  return { id: `${seed}|p`, at: here.at, where: here.name, who, title, met: g.date, until: addDays(g.date, CONTACT_DAYS), mission, roll,
-    ...(scoutBase ? { station: "scout" as const, polity: authorityOf(here).id } : {}), ...(regular ? { regular: true } : {}) };
+  return mission ? { ...met, mission } : null;
 }
 
 /** A transport job or a survey from the book's table (CRB p93): where to, the pay and the days. Null if nowhere fits. */
@@ -466,13 +473,13 @@ function serviceOf(crew: readonly CrewMember[]): { who: string; service: string;
 
 /**
  * Naval Intelligence's table (the user's, 16 December 2026): 2D plus our standing (navalStanding), the jobs in order of
- * what they pay, the hostile ones repeated at the top for a ship it trusts most. A row that can't be played from here,
+ * what they pay, the hostile ones and the escorts repeated at the top for a ship it trusts most. A row that can't be played from here,
  * or whose objective is one the power has already offered or given us (the same pirate base), gives the row below.
  */
-const NAVAL_ROWS: readonly ("courier" | "dangerous" | "person" | "secret" | "survey" | NavalJob)[] = [
+const NAVAL_ROWS: readonly ("courier" | "dangerous" | "person" | "secret" | "survey" | "escort" | NavalJob)[] = [
   /* 3 or less */ "courier", /* 4 */ "dangerous", /* 5 */ "person", /* 6 */ "secret", /* 7 */ "survey", /* 8 */ "data",
   /* 9 */ "crew", /* 10 */ "agent", /* 11 */ "destroy", /* 12 */ "ship", /* 13 */ "cargo", /* 14 */ "anti", /* 15 */ "pirate",
-  /* 16 */ "vessel", /* 17 */ "ship", /* 18 */ "anti", /* 19 */ "pirate", /* 20 */ "ship", /* 21 */ "anti", /* 22 */ "pirate",
+  /* 16 */ "vessel", /* 17 */ "ship", /* 18 */ "escort", /* 19 */ "pirate", /* 20 */ "ship", /* 21 */ "escort", /* 22 */ "pirate",
   /* 23 */ "ship", /* 24 or more */ "pirate",
 ];
 
@@ -527,6 +534,7 @@ export function navalPatronAt(u: Universe, g: GameState, here: World, seed: stri
       const m = transportMission(u, g, here, d, row === "dangerous" ? { kind: "dangerous", text: "Carry munitions" } : { kind: "person", text: "Carry an agent or a defector" }, route, false);
       return m ? ours({ ...m, pay: Math.round(m.pay * 1.5 / 100) * 100 }) : null;
     }
+    if (row === "escort") { const m = escortMission(u, g, here, d, true); return m ? ours(m) : null; }
     const nm = navalMission(u, g, here, d, row, { roll: 0, title, official: navy, station: "naval", trap: false });
     if (!nm || (nm.anti && hunted.has(nm.anti.base))) return null;
     return patronFor(nm, { seed, here, g, who, title, roll: 0, station: "naval", regular: !!regular });
@@ -586,7 +594,7 @@ export function navyLetDown(g: GameState, p: Patron): { g: GameState; line: stri
 }
 
 /** A job let down: Naval Intelligence's remembered (navyLetDown); anyone else's just over. */
-function letDown(g: GameState, p: Patron): { g: GameState; line: string } {
+export function letDown(g: GameState, p: Patron): { g: GameState; line: string } {
   return p.navy ? navyLetDown(g, p) : { g, line: "" };
 }
 
@@ -616,6 +624,7 @@ export function missionText(p: Patron): string {
   const what = m.kind === "survey" ? `a Detailed Scan of ${surveyName(m)}, reported back ${back}`
     : m.kind === "courier" ? `to the naval base at ${m.toName}, unopened`
     : m.kind === "hunt" ? `the one Naval Intelligence suspects in the ${m.toName} system: find it (a Detailed Scan finds a hidden base) and report it ${back}`
+    : m.escort ? `the ${m.escort.kind} ${m.escort.name} (${m.escort.tons} t, Jump-${m.escort.jump}) seen safely to ${m.toName}`
     : m.kind === "person" ? `a passenger to ${m.toName} (a stateroom)` : m.kind === "data" ? `a data package to ${m.toName}`
     : `${m.tons} t to ${m.toName}${m.kind === "secret" ? " (don't ask what: it would not pass a search)" : m.kind === "dangerous" ? " (hazardous: it may damage the ship)" : ""}`;
   return `${m.text}: ${what}, within ${m.days} days, for Cr${m.pay.toLocaleString()}`;
@@ -678,6 +687,8 @@ export function cannotTake(g: GameState, p: Patron, freeRooms: number): string |
   if (p.station && stationHere(g) !== p.station) return p.station === "corsair" ? "Only landed at the corsair base" : `Only docked at the ${p.station} base`;
   const m = p.mission;
   if (m.tons && cargoTons(g) + m.tons > SHIP.cargoCapacity) return `It needs ${m.tons} t of the hold`;
+  const other = m.escort && escortJob(g)?.mission.escort;
+  if (other) return `We have a ship in our charge already, the ${other.name}`;
   if (m.kind === "person" && freeRooms < 1) return "It needs a free stateroom";
   return null;
 }
@@ -718,7 +729,7 @@ export function declineJob(g: GameState, id: string): GameState {
 }
 
 /** Jobs that put nothing in the hold or a stateroom: a dispatch, data, a report. They can be handed over during an inspection. */
-export const NOTHING_ABOARD: ReadonlySet<MissionKind> = new Set<MissionKind>(["survey", "data", "courier", "hunt", "rescue", "target", "anti"]);
+export const NOTHING_ABOARD: ReadonlySet<MissionKind> = new Set<MissionKind>(["survey", "data", "courier", "hunt", "rescue", "target", "anti", "escort"]);
 /**
  * The power whose bases take a base job's report (the user's pick 1a, 15 December 2026): a naval base's job at any naval
  * base of it, a scout base's at any scout base of it, not only where it was given. Null for a job from the starport or a
@@ -778,6 +789,7 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
     // Found before or since the job was taken: no scan again for a base we know (the user's, 6 December 2026).
     if (m.kind === "hunt") return back(p) && (g.ship.corsairs ?? []).some((c) => c.at === m.to);
     if (m.kind === "courier") return m.to === here.at && where === "naval";
+    if (m.escort && escortHeld(g, false)) return false;
     return m.to === here.at && where === "port" && !m.trap && (NOTHING_ABOARD.has(m.kind) || aboard.has(p.id));
   };
   const due = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && done(p));

@@ -21,7 +21,9 @@ import { fuelButtons, portPricesNote, wireFuel } from "./fuelview";
 import { worldTL, softwareOffers, softwareAboard, bandwidthUsed, SOFTWARE_DOES, runSoftwareAt, setSoftwareOn, buySoftware, type ForSale, stoppedBy } from "../shared/software";
 import { chance as chance2D, handOf, UNTRAINED } from "../shared/skills";
 import { hoursText } from "../shared/rules";
-import { running, repairHerBlock, HER_FAULT, fitToMove, repairHer, herKind, herChance } from "../shared/missionplay";
+import { running, repairHerBlock, HER_FAULT, fitToMove, repairHer, yardMendsHer, herKind, herChance } from "../shared/missionplay";
+import { escortHeld, escortJob, herFaults } from "../shared/escort";
+import type { Patron } from "../shared/patrons";
 import { herKm, stopBeside } from "../shared/pursuit";
 import { dronesHtml } from "./prospectview";
 import { readSettings } from "../shared/settings";
@@ -140,6 +142,15 @@ export function engineering(): () => void {
 
   const etab = (id: EngTab, label: string) => `<button type="button" data-etab="${id}" class="${engTab === id ? "on" : ""}">${label}</button>`;
   const eshown = (id: EngTab) => (engTab === id ? "" : " hidden");
+  /** Another ship's faults, for our crew and spares to mend: a lost ship's (a search and rescue), or that of one in our charge. */
+  const herDamage = (p: Patron, name: string, note: string, more = "") => {
+    const why = repairHerBlock(g, p, herKm(g, u, p));
+    return `<fieldset class="group"><legend>The ${possessive(esc(name))} damage <span class="m">${possessive(esc(p.who))} mission</span></legend><table class="faults">
+        ${herFaults(p.mission).map((f) => `<tr><td class="loss">${esc(HER_FAULT[f.kind])}<span class="m">${f.destroyed ? "destroyed" : `Severity ${f.severity}`}</span></td>
+          <td>${f.destroyed ? "Only a shipyard can replace it." : `${esc(repairerText(g, S.crew, herKind(f)))} vs 8+${oddsText(g, herChance(g, S.crew, f))}`}</td>
+          <td class="num">${f.destroyed ? "" : `<button type="button" class="small" data-herfix="${esc(f.id)}" data-job="${esc(p.id)}" ${why ?? (herChance(g, S.crew, f) === 0 ? NO_SPARES : null) ? `disabled title="${esc(why ?? NO_SPARES)}"` : ""}>Repair</button>`}</td></tr>`).join("")}
+        </table><p class="note">${esc(note)}</p>${more}</fieldset>`;
+  };
   const b = body(`${g.ship.combat ? damageReport(g.ship.combat) : ""}
     <nav class="subtabs">${etab("ship", "Ship")}${etab("refits", "Refits and software")}</nav>
     <div data-etab-panel="ship"${eshown("ship")}>
@@ -176,12 +187,12 @@ export function engineering(): () => void {
       ` : `<p class="note">No faults reported. Repairs would fall to ${esc(repairerText(g, S.crew, "jdrive"))} for the jump drive, and the hull to ${esc(repairerText(g, S.crew, "hull"))}.</p>`}</fieldset>
     ${running(g).filter((p) => p.mission.rescue?.found && p.mission.rescue.faults?.length && p.mission.rescue.at === g.at && !p.mission.rescue.crewed && !p.mission.rescue.salvaged && !p.mission.rescue.stripped).map((p) => {
       // A crippled ship found on a search and rescue (missionplay.ts): her faults, repaired with our crew and spares.
-      const r = p.mission.rescue!, why = repairHerBlock(g, p, herKm(g, u, p));
-      return `<fieldset class="group"><legend>The ${possessive(esc(r.ship.name))} damage <span class="m">${possessive(esc(p.who))} mission</span></legend><table class="faults">
-        ${r.faults!.map((f) => `<tr><td class="loss">${esc(HER_FAULT[f.kind])}<span class="m">${f.destroyed ? "destroyed" : `Severity ${f.severity}`}</span></td>
-          <td>${f.destroyed ? "Only a shipyard can replace it." : `${esc(repairerText(g, S.crew, herKind(f)))} vs 8+${oddsText(g, herChance(g, S.crew, f))}`}</td>
-          <td class="num">${f.destroyed ? "" : `<button type="button" class="small" data-herfix="${esc(f.id)}" ${why ?? (herChance(g, S.crew, f) === 0 ? NO_SPARES : null) ? `disabled title="${esc(why ?? NO_SPARES)}"` : ""}>Repair</button>`}</td></tr>`).join("")}
-        </table><p class="note">${esc(fitToMove(r, p.at) ?? "Fit to move: put a prize crew aboard from Comms, Contacts.")}</p></fieldset>`; }).join("")}
+      const r = p.mission.rescue!;
+      return herDamage(p, r.ship.name, fitToMove(r, p.at) ?? "Fit to move: put a prize crew aboard from Comms, Contacts."); }).join("")}
+    ${(() => {
+      // The ship in our charge (escort.ts): the same repairs, or the yard's here.
+      const p = escortJob(g), e = p?.mission.escort, work = p && e?.faults?.length ? yardMendsHer(g, u, p.id) : "";
+      return p && e?.faults?.length ? herDamage(p, e.name, escortHeld(g, true) ?? "Fit to go on.", `<p><button type="button" class="small" id="yardher" data-job="${esc(p.id)}" ${typeof work === "string" ? `disabled title="${esc(work)}"` : ""}>Have a shipyard mend her</button> <span class="m">at her owners' cost, 1D days</span></p>`) : ""; })()}
     ${dronesHtml(g, atStarport(g.ship.loc) && !g.ship.trip)}
     <fieldset class="group"><legend>Maintenance</legend>
     ${maintHtml}${riskHtml}
@@ -328,10 +339,11 @@ Try anyway?`)) return;
       const r = repair(S.game!, S.crew, el.dataset.repair, ++attempt + Math.floor(S.game!.hour * 60));
       msg(r.text); writeGame(r.g);
     } else if (el.dataset.herfix) {
-      // Her fault's id is the mission's, then the part.
-      const fault = el.dataset.herfix, job = fault.slice(0, fault.lastIndexOf("|"));
+      const fault = el.dataset.herfix, job = el.dataset.job!;
       const r = repairHer(stopBeside(S.game!, u), S.crew, job, fault, ++attempt + Math.floor(S.game!.hour * 60));
       msg(r.text); writeGame(r.g);
+    } else if (el.id === "yardher") {
+      written(yardMendsHer(S.game!, u, el.dataset.job!));
     } else if (el.id === "replace-drones") {
       const next = replaceDrones(S.game!); if (next) writeGame(next);
     } else if (el.id === "repairhull") {

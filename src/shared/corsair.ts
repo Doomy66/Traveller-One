@@ -51,6 +51,23 @@ export function hasHiddenBase(w: World): boolean {
   return d6(`${w.seed}|corsair|1`) + d6(`${w.seed}|corsair|2`) + dm >= target;
 }
 
+/** How near a hidden base its ships are about, parsecs. */
+const BASE_REACH = 2;
+const basesNear = new Map<string, World[]>();
+/** The hidden corsair bases within BASE_REACH parsecs of a world (its own included), worked out once. */
+export function hiddenBasesNear(u: Universe, w: World): World[] {
+  let near = basesNear.get(w.at);
+  if (!near) {
+    near = u.worlds.filter((b) => parsecs(w, b) <= BASE_REACH && hasHiddenBase(b));
+    if (basesNear.size > 200) basesNear.delete(basesNear.keys().next().value!);
+    basesNear.set(w.at, near);
+  }
+  return near;
+}
+
+/** How dangerous the pirates met in a system are (combat/foes.ts PirateDanger; house rule, the user's, 17 December 2026): the worse within two parsecs of a corsair base, found or not, and in an Amber or Red zone. */
+export const pirateDanger = (u: Universe, w: World): 0 | 1 => (w.zone === "A" || w.zone === "R" || hiddenBasesNear(u, w).length ? 1 : 0);
+
 /** A body with ground to build on: a world or moon with a surface (not a belt, a gas giant or a station). */
 export const hasGround = (b: Body): boolean =>
   !!b.seed && !!b.uwp && (b.kind === "world" || b.kind === "moon") && parseInt(b.uwp[1] ?? "0", 16) > 0;

@@ -546,6 +546,27 @@ The user's decisions on what the three runs raised.
 - Berthing the account can't cover is owed, and paid once it can (trade/market.ts berth). It put the account in debt.
 - In Zhodani, Sword Worlds, Darrian, Aslan and Vargr space, merchants, police, hunters and pirates go by names of that people's own (shipnames.ts POWER_NAMES).
 
+## Tougher pirates, Vargr and Aslan crews, and escorts (17 December 2026)
+
+The user's, agreed 16 and 17 December; where a figure is Claude's it says so.
+
+Pirates (combat/foes.ts, corsair.ts pirateDanger, basedefence.ts):
+- One pirate ship in four is a Corsair (weight 3 against the others' 10; it was one in 11), and one crew in five are veterans, every hand at skill 2.
+- One figure says how dangerous a place is, and feeds all of it: within 2 parsecs of a corsair base (found or not, and so in every system a patron says pirates are troubling), and in an Amber or Red zone. There Corsairs and the chance of more ships double, and one crew in three are veterans.
+- Pirates met by chance size us up (combat/game.ts sizedUp). Where we are more than twice their strength they shadow us and break off; one time in four (Claude's) they come in strength instead, half to three times ours.
+- The Navy's high jobs: a renowned pirate flies a heavy ship (Gazelle, Patrol Corvette, Mercenary Cruiser, Broadsword) with consorts, and a base we are sent to stop has a flagship like her.
+- A corsair base's ships come out for us only if we hold a Stop the Pirates job against that base and have found it, or attack anyone in its system (a prize taken without a shot counts). They come 1D hours later, once in a visit, with at least one consort, and the base won't have us at its landing field until we jump out (Claude's). To anyone else it is a port like another.
+
+Crews (peoples.ts): the starting crew, the applicants and the hands found by asking round are Vargr or Aslan by the world's published share ("Varg8" is 80%), else 70% where the allegiance is Vargr or Aslan. Elsewhere they are Char-Gen's mix as before, and so they are where the published share is under a tenth. Nothing for the Zhodani.
+
+Escorts (escort.ts, combat/engine.ts Ward; docs/missions.md, Escorts):
+- A ship in our charge is a second ship on our side of the fight. She has her own place in the Initiative, and her own range, locks and missiles with each of theirs. The engine runs her part, and whatever is done to her, by putting her where our ship is in the state for as long as it takes (inWard, changePlaces), so the rules are written once. With nobody in our charge the dice fall as they always did.
+- Her own crew fight her (combat/targets.ts WARD): she runs, shoots at whoever is after her, dodges, and mends what she can.
+- Whom each of theirs goes for (combat/pirates.ts chooseQuarry): their captain rolls Tactics (naval), 8+, each round. Failed, they go for her. Made, they go for the bigger threat: whoever hurt them more last round, else the one with more guns. Of a pack, the fastest with boarders goes for her and the rest hold us off. Raiders sent after her go for her.
+- Whoever takes her makes off with her. No dogfights while she is in the fight (Claude's).
+- She takes part in fights with pirates and raiders. In any other she stands off (Claude's).
+- She isn't drawn in the bridge's view; the fight's plot and panel at Sensors have her.
+
 ## Skill checks (src/shared/skills.ts)
 
 Characteristics (2026-12-10, the user's picks 1a 2a): the book has the referee choose one for each check (Core p59). A check takes the best DM of its task's own characteristics (as the books give that task) and those the Core Rulebook's example checks use with the skill (Char-Gen's checkStats, CRB pp64-72: the most used, or all tied; skills.ts bookStats and checkStatsFor). A check made on a level alone (no characteristic, such as the Steward level that sets passenger numbers) stays without. The crew record's tooltips, Assess skills and the post columns show the member's best of the book's characteristics for the skill (crew.ts skillStatOf, postStatOf); POST_STAT is only a fallback where the book gives a post's skill none (Profession). This replaced a house-rule table of one characteristic a skill.
@@ -584,7 +605,6 @@ At an asteroid belt, Sensors has a Belt tab (prospectview.ts, prospect.ts), ther
   dev-only hooks.
 - Built (2026-12-15, the user's pick 3b): refits for every fitting a rule reads. Engineering's Refits adds a Prospecting and boarding group (refit.ts, at High Guard's tonnage and cost): the mineral detection suite (1 t, MCr5, TL12), mining drones in sets of five (10 t, MCr1, TL12), the armoury by the ton (MCr0.25 a ton) and a breaching tube (3 t, MCr3); and brigs under Accommodation (4 t, MCr0.25, six prisoners, Cr1,000 life support a period like a stateroom). The densitometer comes with Improved or Advanced sensors, already offered. Captives taken for a mission go to a brig first, then staterooms or low berths, then the hold (house rule, the user's: the books give a brig no rule of its own); held there they take no stateroom, and a refit can't take out a brig they are in. A design's own entries (a suite or tube it carries more than one of) are kept as they are.
 - Overwrite a cached sector with a PlanetHex file (2026-11-22): in the whole galaxy, each sector is kept as fetched from travellermap.com, so notes and worked-up worlds saved in PlanetHex don't reach it. A way to put the player's own .sector file in place of the kept one (matched by its sector) is wanted. Waiting for the user to describe how.
-- Other races suited to where the ship is (2026-11-22): with the whole galaxy the ship can reach Vargr, Aslan and Zhodani space, but the applicants, crews and traffic are still the Spinward Marches' mix. Waiting for the user to describe how it should work.
 - Land anywhere on a world, with landing and lift-off sequences drawn from its terrain (2026-11-23). The first part is built (see the end of this file): a spot marked on the Planet map, the check by its terrain, the ground there. Still ideas, not yet agreed: partial and unstreamlined hulls in air, the law, re-entry without a drive (a crash on a bad landing is now the Companion's Wilderness Landing table). The ideas as first written:
   - Choosing where: a Land here button on the Planet tab's surface map, which already zooms. Clicking a spot shows what PlanetHex's height field says is there: height, slope, land, water or ice, and the climate. Places found by a scan (cities, notes, secret bases) can be picked by name.
   - The check, from the book (CRB p152): landing gear lets a ship touch down in the wild with an Average (8+), Difficult (10+) or Very Difficult (12+) Pilot check depending on the local terrain, and a ship can also land on water. A failure means it landed badly or even crashed. So the terrain at the spot sets the difficulty: flat dry ground or calm water 8+, rough or broken ground 10+, steep or mountainous ground 12+. The book gives no cost for a failure, so keep Wild Refuel's 1D hull points and an hour as the house rule, with a crash (more damage, maybe stranded until repaired) on a badly failed check.

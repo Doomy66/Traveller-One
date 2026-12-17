@@ -71,8 +71,8 @@ export interface Task {
   layer?: 2 | 3 | 4;
   /** A sweep of a search area (missionplay.ts startSweep): the search as it stands after it, and any find to work. */
   sweep?: { job: string; rescue: import("./missions").Rescue; event?: ShipState["event"] };
-  /** A crippled ship's fault mended (missionplay.ts repairHer). */
-  herFix?: { job: string; fault: string };
+  /** A crippled ship's fault mended (missionplay.ts repairHer), or all of them (yardMendsHer). */
+  herFix?: { job: string; fault?: string };
   /** Asking round for work and rumours (patrons.ts): what came of it, kept when done; its rumour goes up on the HUD. */
   heard?: { rumour?: import("./patrons").Rumour; patron?: import("./patrons").Patron; hud?: string };
   /** The sensors' search for a landing site round the mark at x, y (landing.ts): how far off the site found, or none. */

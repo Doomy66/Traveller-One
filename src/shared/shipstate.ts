@@ -215,6 +215,8 @@ export interface LawRecord {
   law?: import("./law").Law;
   /** The system where the ship last arrived at a starport: the law checks once a visit (cleared on emerging from a jump). */
   lawSeen?: string;
+  /** The corsair base in this system has its ships out after us (basedefence.ts): the game hour they reach us, and whether they have. Until we jump out. */
+  baseRoused?: { due: number; met?: true };
   /** Arrived at a starport (true) or a naval base's station (its name), the law there not yet rolled (contraband.ts lawArrives). */
   lawDue?: true | string;
   /** Caught with contraband: the court's sentence, waiting to be heard. */

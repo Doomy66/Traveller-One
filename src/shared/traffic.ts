@@ -32,7 +32,7 @@ import { pirateName, shipName, uniqueName } from "./shipnames";
 import { bodiesFor, hasNavalBase, hasScoutBase, portSecurityOf } from "./bases";
 import { AU_KM } from "@planethex/gen/jump";
 import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR } from "@planethex/traveller";
-import { type Universe, type World, systemOfWorld, parsecs } from "./universe";
+import { type Universe, type World, systemOfWorld } from "./universe";
 import { type Body, portOf, bodyByKey } from "./bodies";
 import { starportOf } from "./starport";
 import { clearOf, along, LOCAL_KM, ORBIT_KM, type Location } from "./travel";
@@ -42,7 +42,7 @@ import { canAct, handOf } from "./skills";
 import type { GameState } from "./game";
 import { trackEnd, trackState, type Track } from "./track";
 import { targetContact } from "./chase";
-import { hasHiddenBase, hiddenBaseBody } from "./corsair";
+import { hiddenBaseBody, hiddenBasesNear, pirateDanger } from "./corsair";
 import { contactShip } from "./combat/targets";
 import { KIND, type ContactKind } from "./kinds";
 import { targetAt, stillAbout, areaRel, onSensors, herWreck } from "./missions";
@@ -129,6 +129,8 @@ export interface Contact {
   track?: import("./track").Track;
   /** A mission's own contact (missionplay.ts): its patron's id. Coloured as a mission target everywhere. */
   job?: string;
+  /** A ship running dark: how dangerous a pirate she is (combat/foes.ts), her mission's word or her system's. */
+  danger?: import("./combat/foes").PirateDanger;
   /** A find to salvage (encounters.ts Derelict): its id. Nobody aboard. */
   derelict?: string;
   /** Where: around a body (with an offset, km, and a bearing), or between two places, part-way. */
@@ -378,9 +380,9 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     // A find no longer on the sensors (salvaged, taken, left) isn't shown at all.
     const derelict = was?.derelict, lostFind = tg.id.startsWith("d|") && !derelict;
     if (!lostFind && !isGone(g, tg.id) && trackState(tg.track, hours)) mine.push({ ...targetContact(tg, hours), ...(job ? { job } : {}), ...(derelict ? { derelict, mission: was?.mission ?? "adrift" } : {}) });
-    return trueSize(mine);
+    return trueSize(mine, pirateDanger(u, w));
   }
-  return trueSize(out);
+  return trueSize(out, pirateDanger(u, w));
 }
 
 /** The mark in ship.gone of a contact that jumped out on game day `day`: gone for a week, as a mission's ship keeps her id and may come back. */
@@ -416,20 +418,7 @@ function shipBehind(c: Contact): { tons: number; design: string } {
 /** How far apart two bodies are, km. */
 const apartKm = (a: Body, b: Body): number => Math.hypot(a.x - b.x, a.y - b.y) * AU_KM;
 
-const trueSize = (cs: Contact[]): Contact[] => cs.map((c) => (c.kind === "Unknown" && !c.derelict ? { ...c, ...shipBehind(c) } : c));
-
-/** The hidden corsair bases within BASE_REACH parsecs of each world (the base's own included), worked out once. */
-const BASE_REACH = 2;
-const basesNear = new Map<string, World[]>();
-function hiddenBasesNear(u: Universe, w: World): World[] {
-  let near = basesNear.get(w.at);
-  if (!near) {
-    near = u.worlds.filter((b) => parsecs(w, b) <= BASE_REACH && hasHiddenBase(b));
-    if (basesNear.size > 200) basesNear.delete(basesNear.keys().next().value!);
-    basesNear.set(w.at, near);
-  }
-  return near;
-}
+const trueSize = (cs: Contact[], here: 0 | 1): Contact[] => cs.map((c) => { if (c.kind !== "Unknown" || c.derelict) return c; const x = { ...c, danger: c.danger ?? here }; return { ...x, ...shipBehind(x) }; });
 
 /**
  * A corsair base's own comings and goings, with no mission (house rule, the user's, 6 December 2026): while the base
@@ -513,7 +502,7 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
           const run = hoursIn < inEnd ? runIn : runOut, from = hoursIn < inEnd ? s.arrive + (inEnd - runIn) : s.arrive + outStart;
           place.phase = -from / run; place.t0 = from;
         }
-        out.push({ id: `m|${p.id}|t`, name: t.name, kind: t.kind, tons: t.tons, mission, thrust, transponder: t.kind !== "Unknown", place: lifted(place), tl: w.profile.tech, job: p.id });
+        out.push({ id: `m|${p.id}|t`, name: t.name, kind: t.kind, tons: t.tons, mission, thrust, transponder: t.kind !== "Unknown", ...(t.kind === "Unknown" ? { danger: t.heavy ? 2 as const : 0 as const } : {}), place: lifted(place), tl: w.profile.tech, job: p.id });
       }
     }
     // Anti-piracy's pirates.
@@ -546,7 +535,7 @@ function missionShips(u: Universe, g: GameState, w: World, bodies: readonly Body
           const run = runHours(limitKm(start), 1, true);
           place.t0 = start + life - run; place.phase = -place.t0 / run;
         }
-        out.push({ id: `m|${p.id}|p${k}|${stay}`, name, kind: "Unknown", tons: 100, mission, thrust, transponder: false, place: lifted(place), tl: w.profile.tech, job: p.id });
+        out.push({ id: `m|${p.id}|p${k}|${stay}`, name, kind: "Unknown", tons: 100, mission, thrust, transponder: false, ...(home && k === 0 && a.flagship ? { danger: 2 as const } : {}), place: lifted(place), tl: w.profile.tech, job: p.id });
       }
     }
     // Search and rescue: the lost ship found, and a rival searching.

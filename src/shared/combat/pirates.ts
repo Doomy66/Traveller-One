@@ -31,7 +31,8 @@ import { foeOf } from "./foes";
 import { LOCATIONS, type Location, type CombatShip, type Mount } from "./ships";
 import {
   firepower, breakOff, dock, heavyReaction, pointDefence, thrustNow, canFire, inRange, bandIndex, sensorReach, cantFire, check, say, lockOn, breakOurs, fixIt, jamIt, board, warheadIn,
-  type CombatState, type Pending, type PirateMind, type Reaction,
+  elsewhere, enemyKeys, ourFire, theirShips, WARD_KEY,
+  type CombatState, type Pending, type PirateMind, type Reaction, type Side,
 } from "./engine";
 
 /**
@@ -88,25 +89,85 @@ function demand(s: CombatState): void {
 /** Whether she has a gun that can fire. */
 export const gunsUp = (sh: CombatShip): boolean => sh.mounts.some((m) => canFire(sh, m) && m.groups.some((g) => !g.sand));
 
-/** Her mounts with a gunner that have yet to fire this round. */
-export function readyToFire(s: CombatState): Mount[] {
-  const sh = s.ships.pirate, { used, sanded } = s.turns.pirate;
+/** Her mounts with a gunner that have yet to fire this round (for the ship we escort, our side's: targets.ts WARD). */
+export function readyToFire(s: CombatState, side: Side = "pirate"): Mount[] {
+  const sh = s.ships[side], { used, sanded } = s.turns[side];
   return sh.mounts.filter((m, i) => !used.includes(m.id) && !sanded.includes(m.id) && canFire(sh, m) && !!sh.crew.gunners[i] && !(m.fixed && s.dogfight?.on && !s.dogfight.winner));
 }
 
 /** Her sensor operator jams missiles they've seen coming; false if there are none. */
-export function jamIncoming(s: CombatState): boolean {
-  const incoming = s.salvos.find((v) => v.from === "player" && v.seen && !v.jammed && (v.foe ?? s.focus) === s.focus);
-  if (incoming) jamIt(s, incoming.id);
+export function jamIncoming(s: CombatState, side: Side = "pirate"): boolean {
+  const incoming = s.salvos.find((v) => v.from !== side && v.seen && !v.jammed && (v.foe ?? s.focus) === s.focus);
+  if (incoming) jamIt(s, incoming.id, side);
   return !!incoming;
 }
 
 /** Her engineer works on the worst of what's broken. */
-export function fixWorst(s: CombatState): void {
-  const sh = s.ships.pirate;
+export function fixWorst(s: CombatState, side: Side = "pirate"): void {
+  const sh = s.ships[side];
   const worst = (LOCATIONS.filter((l) => l !== "hull" && l !== "cargo" && l !== "fuel" && l !== "crew" && l !== "weapon" && !(l === "jdrive" && (sh.crits[l] ?? 0) >= 3) && (sh.crits[l] ?? 0) > 0) as Location[])
     .sort((a, b) => (sh.crits[b] ?? 0) - (sh.crits[a] ?? 0))[0];
-  if (worst) fixIt(s, worst);
+  if (worst) fixIt(s, worst, side);
+}
+
+/** How she meets an attack: screens or a repulsor, point defence against missiles, sand against lasers, and else she dodges. */
+export function reactAs(s: CombatState, p: Pending, side: Side): Reaction {
+  const me = s.ships[side], turn = s.turns[side];
+  const heavy = heavyReaction(s, p, side);
+  if (heavy && (heavy.how !== "repulse" || !me.mounts.some((m, i) => canFire(me, m) && me.crew.gunners[i] && !turn.used.includes(m.id) && pointDefence(m)))) return heavy;
+  const manned = me.mounts.filter((m, i) => canFire(me, m) && me.crew.gunners[i]);
+  if (p.salvo) {
+    const pd = manned.find((m) => !turn.used.includes(m.id) && !turn.sanded.includes(m.id) && pointDefence(m));
+    if (pd) return { how: "pd", mount: pd.id };
+    return turn.evade > 0 ? { how: "evade" } : { how: "none" };
+  }
+  const g = s.ships[p.from].mounts.find((m) => m.id === p.mount)?.groups[p.group ?? 0];
+  if (g?.laser) {
+    const sand = manned.find((m) => !turn.used.includes(m.id) && m.groups.some((x) => x.sand) && m.sand > 0);
+    if (sand) {
+      // Sand from a turret still to fire this round costs its shot.
+      const key = side === "pirate" ? s.focus ?? "e0" : WARD_KEY, mine = s.order.indexOf(key);
+      const shotToCome = s.step === "attack" && (s.acting < mine || s.order[s.acting] === key) && !turn.sanded.includes(sand.id)
+        && sand.groups.some((x) => !x.sand) && !(side === "pirate" && holdFire(s));
+      if (!shotToCome || me.hull <= me.hullMax * 0.8 || p.called || (side === "pirate" && s.fleeing)) return { how: "sand", mount: sand.id };
+    }
+  }
+  return turn.evade > 0 ? { how: "evade" } : { how: "none" };
+}
+
+// ---- Whom she goes for ------------------------------------------------------------------
+
+/**
+ * Where we have a ship in our charge, which of us each of theirs goes for, round by round (the user's, 16 December 2026).
+ * Their captain rolls Tactics (naval), 8+: on a failure they go for the obvious target, her. On a success, for whoever is
+ * the bigger threat: who hurt them most last round, else who has the more guns. But a pack sends one after her, the
+ * fastest with boarders, while the rest hold us off; and those sent after her (`orders`) go for her.
+ */
+export function chooseQuarry(s: CombatState): void {
+  const hers = elsewhere(s), was = s.quarry;
+  if (!hers || s.docked || s.boarding) { delete s.quarry; return; }
+  if (hers.docked) { s.quarry = "ward"; return; }
+  if (s.fleeing) return;
+  if (s.plan?.round !== s.round) {
+    const c = s.ships.pirate.crew.tactics, roll = check(s, c.name, "Tactics (naval): who to go for", [{ label: "Tactics + INT", dm: c.dm }], 8);
+    s.plan = { round: s.round, smart: roll.effect! >= 0, roll };
+  }
+  const forHer = s.away || (!hers.away && (!s.plan.smart || !!s.orders || sentAfterHer(s) === (s.focus ?? "e0") || !threatIsUs(s)));
+  if (forHer) s.quarry = "ward"; else delete s.quarry;
+  if (s.quarry === was && s.round > 1) return;
+  say(s, "pirate", forHer ? `The ${s.ships.pirate.name} goes for the ${s.ward!.ship.name}.` : `The ${s.ships.pirate.name} ${s.round > 1 ? "turns on" : "comes for"} us.`, s.plan.roll, "move");
+}
+
+/** Whether we, not the ship in our charge, are the bigger threat to the ship of theirs in focus. */
+function threatIsUs(s: CombatState): boolean {
+  const h = s.hurtBy?.round === s.round - 1 ? s.hurtBy : { us: 0, ward: 0 }, us = firepower(s.ships.player);
+  return h.us !== h.ward ? h.us > h.ward : us > 0 && us >= firepower(s.ward!.ship);
+}
+
+/** The one of a pack sent after the ship in our charge: the fastest with boarders aboard. None of a ship alone. */
+function sentAfterHer(s: CombatState): string | undefined {
+  const pack = theirShips(s).filter((x) => !x.outcome && x.ship.crew.fighters > 0 && x.ship.thrust > 0);
+  return enemyKeys(s).length < 2 ? undefined : pack.sort((a, b) => b.ship.thrust - a.ship.thrust || a.key.localeCompare(b.key))[0]?.key;
 }
 
 /**
@@ -210,29 +271,7 @@ export const PIRATES: PirateMind = {
     fixWorst(s);
   },
 
-  react(s, p: Pending): Reaction {
-    const me = s.ships.pirate, turn = s.turns.pirate;
-    const heavy = heavyReaction(s, p);
-    if (heavy && (heavy.how !== "repulse" || !me.mounts.some((m, i) => canFire(me, m) && me.crew.gunners[i] && !turn.used.includes(m.id) && pointDefence(m)))) return heavy;
-    const manned = me.mounts.filter((m, i) => canFire(me, m) && me.crew.gunners[i]);
-    if (p.salvo) {
-      const pd = manned.find((m) => !turn.used.includes(m.id) && !turn.sanded.includes(m.id) && pointDefence(m));
-      if (pd) return { how: "pd", mount: pd.id };
-      return turn.evade > 0 ? { how: "evade" } : { how: "none" };
-    }
-    const g = s.ships[p.from].mounts.find((m) => m.id === p.mount)?.groups[p.group ?? 0];
-    if (g?.laser) {
-      const sand = manned.find((m) => !turn.used.includes(m.id) && m.groups.some((x) => x.sand) && m.sand > 0);
-      if (sand) {
-        // Sand from a turret still to fire this round costs its shot.
-        const mine = s.order.indexOf(s.focus ?? "e0");
-        const shotToCome = s.step === "attack" && (s.acting < mine || s.order[s.acting] === (s.focus ?? "e0")) && !turn.sanded.includes(sand.id)
-          && sand.groups.some((x) => !x.sand) && !holdFire(s);
-        if (!shotToCome || me.hull <= me.hullMax * 0.8 || p.called || s.fleeing) return { how: "sand", mount: sand.id };
-      }
-    }
-    return turn.evade > 0 ? { how: "evade" } : { how: "none" };
-  },
+  react: (s, p) => reactAs(s, p, "pirate"),
 
   review(s) {
     if (s.outcome) return;
@@ -245,7 +284,7 @@ export const PIRATES: PirateMind = {
     sh.ionDrain = 0;
     const armed = gunsUp(sh), driveBack = thrustNow(s, "pirate") > 0, theirs = firepower(sh);
     sh.ionDrain = drain;
-    const outgunned = firepower(s.ships.player) > 2 * theirs;
+    const outgunned = ourFire(s) > 2 * theirs;
     if (drain && yieldToIon(s, armed || driveBack, gunsUp(sh), outgunned)) return;
     if (s.fleeing) return;
     // A group that has lost half its strength to us, by tonnage, has had enough (playtest, 16 December 2026: by number, a

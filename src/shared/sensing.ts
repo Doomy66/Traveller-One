@@ -74,7 +74,7 @@ const detailOf = (kind: SensorKind, band: RangeBand): Detail => TARGET[band][kin
 const ourKinds = (g: GameState) => sensorKinds(SHIP.sensors, !!g.ship.dark);
 
 /** A ship as the sensors meet her: a contact, or a target (chase.ts). */
-export type Seen = Pick<Contact, "id" | "name" | "kind" | "tons" | "transponder" | "mission" | "derelict" | "tl"> & { thrust?: number };
+export type Seen = Pick<Contact, "id" | "name" | "kind" | "tons" | "transponder" | "mission" | "derelict" | "tl" | "danger"> & { thrust?: number };
 
 const sizeOf = (tons: number) => (tons < 100 ? "small craft" : tons < 400 ? "a small ship" : tons < 2_000 ? "a middling ship" : "a big ship");
 

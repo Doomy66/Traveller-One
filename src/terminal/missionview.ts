@@ -21,6 +21,7 @@ import { SALVAGE_SHARE, goalsPay, goalsEarned, hourText, contractWith, cargoWort
 import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere } from "../shared/missionplay";
 import { letterCoversStop, powerName, prizeCrewFrom } from "../shared/marque";
 import type { CrewMember } from "../shared/crew";
+import { escortHeld } from "../shared/escort";
 import { actButton, type Act } from "./html";
 import { basesAt, BASE_MARK, type Station } from "../shared/bases";
 import type { World } from "../shared/universe";
@@ -201,7 +202,8 @@ export function missionViews(c: MissionContext) {
     const m = p.mission, r = m.rescue, t = m.target, a = m.anti;
     const text = r ? `The ${r.ship.kind} ${r.ship.name}, lost ${r.where} in the ${r.atName} system.`
       : t && !t.destroyed && !t.taken && t.route.length ? nextStop(t)
-      : a ? `The area: ${andList(a.areaNames)}.` : "";
+      : a ? `The area: ${andList(a.areaNames)}.`
+      : m.escort ? `The ${m.escort.kind} ${m.escort.name}, ${m.escort.tons} t, Jump-${m.escort.jump}.` : "";
     return text ? `<p class="m">${linked(p, text)}</p>` : "";
   };
 
@@ -288,6 +290,16 @@ export function missionViews(c: MissionContext) {
       <p>${(g.ship.corsairs ?? []).some((x) => x.at === a.base) ? `<span class="gain">The base found: ${place(a.base, a.baseName)}.</span>` : "Their base is hidden near the area: follow a pirate home (target her on Piloting and her destination shows), or make a captive talk."}</p>
       ${p.taken ? `<p class="m">${aboardFor(p) || "No captives aboard."}</p>` : ""}`;
   };
+  /** The ship in our charge (escort.ts): how she is, and giving her up. */
+  const escortSection = (p: Patron): string => {
+    const e = p.mission.escort;
+    if (!e) return "";
+    const held = p.taken && !p.done ? escortHeld(g, true) : null;
+    return `<h3>The ${esc(e.name)}</h3><p>${esc(e.kind)}, ${e.tons} t, crew ${e.crew}, worth ${cr(e.value)}.</p>
+      <p class="m">She keeps us company, and jumps with us: no more than Jump-${e.jump} at a time. Attackers may be waiting for her at any system on the way. Lost, destroyed or taken, the job has failed; damaged, the pay is the same.</p>
+      ${p.taken && !p.done ? `${e.faults?.length ? `<p class="loss">Damaged: ${e.faults.map((x) => `${HER_FAULT[x.kind]} ${x.destroyed ? "destroyed" : `Severity ${x.severity}`}`).join(", ")}. Mended at Engineering.</p>` : ""}${held ? `<p class="loss">${esc(held)}.</p>` : ""}
+        <p>${actButton({ label: "Give her up", data: `data-giveup="${esc(p.id)}"`, why: g.ship.jump ? "Not in Jump Space" : g.ship.combat ? "Not in a fight" : null }, false)}</p>` : ""}`;
+  };
   /** The mission or offer picked, in full. */
   const side = (p: Patron) => {
     const m = p.mission;
@@ -296,7 +308,7 @@ export function missionViews(c: MissionContext) {
       `<h3>Goals and pay</h3>${goalTable(p)}<p class="m">${payNote(p)}</p>`,
       m.pardon ? `<p>${p.pardoned ? `<span class="gain">Pardoned by ${esc(powerName(m.official!))}.</span>` : `A pardon from ${esc(powerName(m.official!))} for any success`}: the Warning, the Advisory and an extradition request, for this mission's attacks only.</p>` : "",
       m.official && p.taken && !p.done ? `<p class="gain">Safe conduct at ${p.station ? `the ${p.station} base at ` : "the starport at "}${esc(p.where)} while the contract runs: no arrest, and no check or search on arriving.</p>` : "",
-      rescueSection(p), targetSection(p), areaSection(p),
+      rescueSection(p), targetSection(p), areaSection(p), escortSection(p),
       p.done ? `<p>${ended(p)}</p>` : p.taken ? `<p>${status(p, true)}</p>` : "",
     ].join("");
   };

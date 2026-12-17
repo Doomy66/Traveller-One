@@ -351,6 +351,26 @@ killed**. The patron and the briefing make it espionage.
 - **The law**: as for the type the mission is built on. A pardon only from an official patron, and only for the
   power that grants it.
 
+## Escorts (the user's, 16 and 17 December 2026; escort.ts)
+
+The book's 63, Protect a target (Core p93); it gives no fee.
+
+- **Offered**: by the Navy on rows 18 and 21 of its table (supply ships and transports), and by a patron at a starport
+  on a 63 that isn't anti-piracy (traders, yachts and liners). One to three jumps, to a world with a starport, the
+  Navy's to a naval base where there is one. One ship in our charge at a time.
+- **Pay**: 4D x Cr10,000 a jump, half as much again from the Navy, when she comes in with us. Damage to her doesn't
+  touch it. Late, nothing.
+- **Run**: she keeps company as a prize does, and our jumps are no longer than hers (route.ts jumpRange).
+- **Attacks**: at each system on the way, the last too, attackers are waiting on 2D 8+, and come within two hours:
+  pirates, or on a Navy job, 1D 1-2, a rival power's raiders, who go for her. They size up the two of us first.
+- **Failed**: she is destroyed or taken, or left behind when we get away. If we jump out of the fight she jumps too, if
+  her drive and plant work and nobody is docked with her. Giving in to them loses her.
+- **Repairs**: a fight leaves her with what stops her (manoeuvre drive at Thrust 0, power plant dead, jump drive out or
+  destroyed) and any hull loss over a tenth; her crew see to the rest. Each is an Average (8+) check at Engineering, as a
+  lost ship's. A hull mended is whole again. A shipyard does all of it in 1D days at her owners' cost, and is the only
+  cure for a destroyed jump drive. While she can't go on, neither can we.
+- **Giving her up** (Comms, Contacts): the job has failed. Her crew come off with us if she is stuck.
+
 ## How missions are offered (agreed 4 December 2026)
 
 - **Asking round** stays as it is (Carouse or Streetwise, Average 8+, 1D hours; Effect 2+ brings a patron), and so
@@ -371,7 +391,7 @@ killed**. The patron and the briefing make it espionage.
   | 52 | Survey a planet | As now |
   | 55 | Salvage a ship | Search and rescue, the vessel |
   | 61 | Hijack a ship | Targeted piracy, the ship |
-  | 63 | Protect a target | Anti-piracy, from an anti-piracy patron (below) with a corsair base within 4 parsecs; else rolled again |
+  | 63 | Protect a target | Anti-piracy, from an anti-piracy patron (below) with a corsair base within 4 parsecs; else an escort (rolled again after a 66) |
   | 64 | Save a target | Search and rescue, the crew |
   | 66 | It is a trap | As now: the job is rolled again, and a trap waits |
 
@@ -434,7 +454,7 @@ total has none.
 | Jobs let down (ShipState.navyFails) | −4 at its own base for 42 days, then −2 for 42; −2 at the power's other bases for 42 | none |
 
 A total of 2 or less: the officer has a job but says we're not up to it (a regular's call is used up all the
-same). The rows run in order of pay, the hostile jobs repeated at the top. A row that can't be played from here
+same). The rows run in order of pay, the hostile jobs and the escorts repeated at the top. A row that can't be played from here
 gives the row below; so does anti-piracy against a pirate base this Navy has already offered or given us, open
 offers and running missions only (the user's pick 1a).
 
@@ -444,10 +464,10 @@ offers and running missions only (the user's pick 1a).
 | 4 | Munitions | 15 | Hunt a renowned pirate |
 | 5 | Agent or defector | 16 | Salvage a lost ship |
 | 6 | Quiet cargo | 17 | Hijack a ship |
-| 7 | Reconnaissance | 18 | Stop the pirates |
+| 7 | Reconnaissance | 18 | Escort a transport |
 | 8 | Data packet | 19 | Hunt a renowned pirate |
 | 9 | Find a lost crew | 20 | Hijack a ship |
-| 10 | Seize a foreign agent | 21 | Stop the pirates |
+| 10 | Seize a foreign agent | 21 | Escort a transport |
 | 11 | Destroy a courier | 22 | Hunt a renowned pirate |
 | 12 | Hijack a ship | 23 | Hijack a ship |
 | 13 | Salvage a lost cargo | 24 up | Hunt a renowned pirate |

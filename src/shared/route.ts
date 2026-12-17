@@ -183,6 +183,10 @@ export function courseJumps(u: Universe, a: World, b: World, jump: number, fuel:
 export const DAYS_A_JUMP = 9;
 export const jobDays = (jumps: number, work: number, back = false) => DAYS_A_JUMP * Math.max(1, jumps) * (back ? 2 : 1) + work;
 
+/** The longest jump we can make (parsecs): no longer than that of a ship in our charge (escort.ts), who comes with us. */
+export const jumpRange = (g: GameState): number =>
+  Math.min(SHIP.jump, ...(g.ship.patrons ?? []).map((p) => (p.taken && !p.done && p.mission.escort ? p.mission.escort.jump : SHIP.jump)));
+
 let stopsMemo: { key: string; stops: World[] } = { key: "", stops: [] };
 /**
  * The systems on the way, after the one the ship is in: to the course plotted (or being plotted) in Astrogation, else
@@ -194,8 +198,8 @@ export function routeStopsOf(u: Universe, g: GameState, picked: string | null): 
   const dest = plot ? plot.dest ?? plot.to : picked;
   const here = u.byHex.get(g.at), to = dest ? u.byHex.get(dest) : undefined;
   if (!here || !to || to === here) return [];
-  const key = `${here.at}|${to.at}|${SHIP.jump}|${SHIP.fuelCapacity}|${u.worlds.length}`;
-  if (stopsMemo.key !== key) stopsMemo = { key, stops: (plotFuelledCourse(u, here, to, SHIP.jump, fuelPlanFor(g)) ?? []).slice(1) };
+  const jump = jumpRange(g), key = `${here.at}|${to.at}|${jump}|${SHIP.fuelCapacity}|${u.worlds.length}`;
+  if (stopsMemo.key !== key) stopsMemo = { key, stops: (plotFuelledCourse(u, here, to, jump, fuelPlanFor(g)) ?? []).slice(1) };
   return stopsMemo.stops;
 }
 

@@ -5,6 +5,7 @@
 import { crewNow } from "../shared/crewstore";
 import { esc, possessive } from "../shared/text";
 import { routeStopsOf } from "../shared/route";
+import { escortHeld, escortJob } from "../shared/escort";
 import { ROUTE_TARGET_KEY } from "../shared/keys";
 import { rumourHud } from "../shared/patrons";
 import { type StationId, type UpdateInfo } from "../shared/stations";
@@ -158,6 +159,9 @@ export function buildHud(u: Universe, systemFor: Outside["systemFor"], latest: (
       const r = p.mission.rescue;
       if (p.taken && !p.done && r?.crewed) body += `<div class="trip">&#x26F5; In company · ${r.ship.name} (${r.ship.kind}), for ${p.station ? `the ${p.station} base at ` : ""}${p.where}</div>`;
     }
+    // A ship in our charge (escort.ts).
+    const ward = escortJob(g)?.mission;
+    if (ward) body += `<div class="trip">&#x26F5; In our charge · ${ward.escort.name} (${ward.escort.kind}), for ${ward.toName}${escortHeld(g, true) ? " · can't go on: see Engineering" : ward.escort.faults?.length ? " · damaged" : ""}</div>`;
     // Traffic in sensor range (shared/traffic.ts).
     if (sensorCount() && !j) body += `<div class="trip">Sensors · ${sensorCount()} contact${sensorCount() === 1 ? "" : "s"} within ${kmText(VERY_LONG_KM)}</div>`;
     // A fight: red alert, who and how far, until it is stood down at Sensors.

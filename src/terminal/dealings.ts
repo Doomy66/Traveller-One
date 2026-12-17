@@ -13,7 +13,7 @@ import { dockedBase, basesAt } from "../shared/bases";
 import { SHIP } from "../shared/ship";
 import { banOf, GOODS, type Good } from "../shared/trade/tables";
 import { astroTarget } from "./astrogation";
-import { plotFuelledCourse, fuelPlanFor } from "../shared/route";
+import { plotFuelledCourse, fuelPlanFor, jumpRange } from "../shared/route";
 import { V } from "./view";
 import { inspectionBlock, plottingNow } from "../shared/tasks";
 
@@ -88,7 +88,7 @@ export function dealings(g: GameState, u: Universe, here: World) {
   const plotNow = plottingNow(g)?.plot ?? g.ship.plot;
   const routeHex = plotNow ? plotNow.dest ?? plotNow.to : astroTarget;
   const routeDest = routeHex ? u.byHex.get(routeHex) ?? null : null;
-  const routePath = routeDest && routeDest !== here ? plotFuelledCourse(u, here, routeDest, SHIP.jump, fuelPlanFor(g)) : null;
+  const routePath = routeDest && routeDest !== here ? plotFuelledCourse(u, here, routeDest, jumpRange(g), fuelPlanFor(g)) : null;
   const routeStops = (routePath ?? []).slice(1);
   /** What a good bought at `paid` should fetch at each starport on the route (`spoiled` of it lost), the profitable ones, best first. */
   const onRoute = (good: (typeof GOODS)[number], paid: number, spoiled: number): Prospect[] => routeStops

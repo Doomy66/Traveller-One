@@ -13,6 +13,8 @@ import { hereOf, stopHere, shipShadow, systemNow } from "./whereabouts";
 import { jumpReady, engageJump } from "./jumping";
 import { jumpFuel } from "./route";
 import { nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, type WarnHow } from "./missionplay";
+import { rouseBase } from "./basedefence";
+import { pirateDanger } from "./corsair";
 import type { CrewMember } from "./crew";
 import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, ofTheLaw, type PirateStart } from "./combat/game";
 import { contrabandAboard } from "./trade/contraband";
@@ -55,7 +57,7 @@ function emptyHulk(g: GameState, id: string): boolean {
 export function startFight(g: GameState, crew: readonly CrewMember[], u: Universe, extra: number, how: PirateStart = {}): GameState {
   // What a patrol's search would find: the goods aboard that are contraband here.
   const illegal = contrabandAboard(g, hereOf(u, g)).map((l) => l.d66);
-  return startPirates(g, crew, extra, { ...fightContext(g, u), illegal, ...how });
+  return startPirates(g, crew, extra, { ...fightContext(g, u), illegal, danger: pirateDanger(u, hereOf(u, g)), ...how });
 }
 
 /** Why we can't pick a fight with a contact now, if we can't. */
@@ -256,6 +258,8 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   if (beaten && sent && (reported === undefined ? !after.ship.dark || !!lawNow(after, sent).warning : reported && named)) after = countBeaten(after, sent, beaten);
   // The missions' goals the fight met (missionplay.ts): a target dealt with, pirates beaten in an area, captives taken.
   if (c && !c.training) after = missionAfterFight(after, c, crew);
+  // An attack of ours in a corsair base's system brings its ships out (basedefence.ts): shots fired, or a ship that struck to us.
+  if (c?.by === "player" && c.outcome !== "destroyed" && (firedOn(c) || c.outcome === "yielded" || c.outcome === "taken")) after = rouseBase(after, hereOf(u, after));
   const plot = g.ship.plot;
   if (after.ship.court && !g.ship.court) after = takenIn(after, u);
   if (c?.outcome !== "jumped" || !plot) return { g: after, crew };

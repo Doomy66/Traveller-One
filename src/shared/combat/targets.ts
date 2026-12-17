@@ -21,13 +21,13 @@ import { parse } from "@shipdesign/io/save";
 import { DESIGNS, shipOf } from "../ship";
 import { GOODS, randomCargo } from "../trade/tables";
 import { KIND, kindAt, type ContactKind, type Role } from "../kinds";
-import { FOES, type FoeId } from "./foes";
+import { FOES, inDanger, type FoeId, type PirateDanger } from "./foes";
 import { crewedShip, foeShipName, pirateShip, shipOfDesign, type CombatShip, handsOf, theirPosts } from "./ships";
 import {
     pointDefence, thrustNow, canFire, firepower, inRange, bandIndex, sensorReach, check, say, lockOn, warheadIn, cantFire,
-    type CombatState, type PirateMind
+    type CombatState, type PirateMind, type Side
 } from "./engine";
-import { PIRATES, gunsUp, readyToFire, jamIncoming, fixWorst } from "./pirates";
+import { PIRATES, chooseQuarry, gunsUp, readyToFire, reactAs, jamIncoming, fixWorst } from "./pirates";
 import { mulberry32, hashByChar } from "../seeded";
 
 export type { Role } from "../kinds";
@@ -93,13 +93,13 @@ function pirateHold(ship: CombatShip, mission: string | undefined, r: () => numb
 const WORKING_GOODS = 20_000;
 
 /** The ship behind a contact, her crew, and what she carries; who she fights as, and whether attacking her is a crime. */
-export function contactShip(c: { name: string; kind: ContactKind; tons?: number; id?: string; mission?: string }, r: () => number): { ship: CombatShip; foe: FoeId; lawful: boolean } {
+export function contactShip(c: { name: string; kind: ContactKind; tons?: number; id?: string; mission?: string; danger?: PirateDanger }, r: () => number): { ship: CombatShip; foe: FoeId; lawful: boolean } {
   const role = roleOf(c.kind);
   if (role === "pirate") {
     // Now and then a ship running dark is the FOO3, a stealth ship (the user's, 12 December 2026). Her own dice, from
     // her id, so every other dark ship proves to be the pirate she always was.
     const foo = c.id && mulberry32(hashByChar(`${c.id}|rare`))() < 0.08 ? DESIGNS.find((d) => d.name === "FOO3") : undefined;
-    const ship = foo ? crewedShip(foo.text, foeShipName(FOES.pirates, r), FOES.pirates, r, false) : pirateShip(r, FOES.pirates);
+    const ship = foo ? crewedShip(foo.text, foeShipName(FOES.pirates, r), FOES.pirates, r, false) : pirateShip(r, inDanger(FOES.pirates, c.danger));
     pirateHold(ship, c.mission, r);
     return { ship, foe: "pirates", lawful: false };
   }
@@ -149,6 +149,36 @@ function run(s: CombatState, text: string): void {
   say(s, "pirate", text, undefined, "move");
 }
 
+/** The next of her guns that can fire at what's in front of her, or null. */
+export function anyShot(s: CombatState, side: Side): ReturnType<PirateMind["attack"]> {
+  for (const m of readyToFire(s, side)) {
+    for (const [k, g] of m.groups.entries()) {
+      if (g.sand) continue;
+      if (g.missile) { if (m.missiles > 0 && !warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true }; continue; }
+      if (inRange(g, s.range) && !cantFire(s, side, m, g) && !g.bombard) return { mount: m.id, group: k, called: null };
+    }
+  }
+  return null;
+}
+
+/**
+ * The ship we escort, played by her own crew as our side (the user's, 16 December 2026): she runs from them, keeping a point of
+ * Thrust to dodge where they're faster or she has it to spare, and shoots at whoever is after her. She doesn't yield
+ * while we are there.
+ */
+const WARD: NonNullable<PirateMind["ward"]> = {
+  manoeuvre(s) {
+    const thrust = thrustNow(s, "player");
+    s.turns.player.intent = { move: s.fleeing ? "hold" : "open", keep: thrust >= 3 || (thrust === 2 && thrustNow(s, "pirate") > thrust) ? 1 : 0, aid: false };
+  },
+  attack: (s) => anyShot(s, "player"),
+  actions(s) {
+    if (!jamIncoming(s, "player") && !s.locks.player && gunsUp(s.ships.player) && bandIndex(s.range) <= sensorReach(s.ships.player)) lockOn(s, "player");
+    fixWorst(s, "player");
+  },
+  react: (s, p) => reactAs(s, p, "player"),
+};
+
 /** How a merchant fights: she runs, shoots back if she can, and yields when hurt, crippled or caught. */
 export const MERCHANT: PirateMind = {
   manoeuvre(s) {
@@ -158,16 +188,7 @@ export const MERCHANT: PirateMind = {
     s.turns.pirate.intent = { move: "open", keep: bandIndex(s.range) <= bandIndex("long") && thrust >= 2 ? 1 : 0, aid: false };
   },
 
-  attack(s) {
-    for (const m of readyToFire(s)) {
-      for (const [k, g] of m.groups.entries()) {
-        if (g.sand) continue;
-        if (g.missile) { if (m.missiles > 0 && !warheadIn(m).antiTorpedo) return { mount: m.id, group: k, called: null, launch: true }; continue; }
-        if (inRange(g, s.range) && !cantFire(s, "pirate", m, g) && !g.bombard) return { mount: m.id, group: k, called: null };
-      }
-    }
-    return null;
-  },
+  attack: (s) => anyShot(s, "pirate"),
 
   actions(s) {
     const sh = s.ships.pirate;
@@ -239,6 +260,8 @@ const ENEMY: PirateMind = {
   actions: (s) => mindNow(s).actions(s),
   react: (s, p) => mindNow(s).react(s, p),
   review: (s) => mindNow(s).review(s),
+  choose: chooseQuarry,
+  ward: WARD,
   answer: (s) => {
     const m = mindNow(s);
     if (m.answer) return m.answer(s);
