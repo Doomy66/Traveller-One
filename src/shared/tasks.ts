@@ -88,6 +88,8 @@ export interface Task {
   alert?: true;
   /** A search or customs inspection on arrival (contraband.ts): what it found, logged and on the HUD when it ends, and any seizure and court case. */
   found?: { log: string[]; court?: Court; seize?: string[] };
+  /** That search: what it will find is worked out again if goods are stowed before it ends (contraband.ts stow). */
+  search?: import("./trade/contraband").SearchBy;
 }
 
 /**
@@ -183,8 +185,15 @@ export function inspectionBlock(g: GameState): string | null {
   return who ? `${who} going through the ship: nothing comes off her until they're done` : null;
 }
 
+/** Why nothing else can be done while a case waits before a court: shared by flying, fighting, fuel and all dealing. Null if none does. */
+export const courtFirst = (g: GameState): string | null => (g.ship.court ? "The court must be heard first (Piloting)" : null);
+
 /** The jump being plotted now, if one is. */
 export const plottingNow = (g: GameState): Task | undefined => (g.ship.busy?.tasks ?? []).find((t) => t.kind === "plot");
+
+/** Why the ship can do nothing for herself: in a rescue ship's hold (sos.ts). Null if she isn't. */
+export const carried = (g: GameState): string | null =>
+  g.ship.sos?.aboard ? `Aboard the ${g.ship.sos.rescuer}, being carried to ${g.ship.sos.port} (due ${g.ship.sos.due})` : null;
 
 /** Whether something the ship is busy with keeps it where it is (plotting a jump doesn't). */
 export function holdsShip(g: GameState): boolean {

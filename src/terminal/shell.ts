@@ -11,6 +11,7 @@ import { jumpProgress } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
 import type { CrewMember } from "../shared/crew";
 import { SETTINGS_INK } from "./inks";
+import { logLine } from "./logicons";
 
 export const params = new URLSearchParams(location.search);
 
@@ -117,7 +118,8 @@ function showStation(id: Tab | null): void {
     content.className = "standby";
     // A court's sentence names the court; a fight, the system it was fought in (playtest: "1626's court" for a ship destroyed).
     content.innerHTML = `<div>${esc(endText(ended, (hex) => S.universe?.byHex.get(hex)?.name))}. The ship's story ends here.<br>
-      <span class="m">Start a new game, or load a saved one, under Settings (0).</span></div>`;
+      <span class="m">Start a new game, or load a saved one, under Settings (0).</span></div>
+      <section class="last-log"><h3>The ship's log</h3><ol class="log full">${(S.game!.ship.log ?? []).map((l) => logLine(l, esc)).join("")}</ol></section>`;
     return;
   }
   const repo = S.game?.ship.repossessed;

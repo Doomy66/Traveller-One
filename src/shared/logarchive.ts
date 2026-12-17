@@ -32,7 +32,8 @@ function db(): Promise<IDBDatabase> {
   return opened;
 }
 
-const range = (game: number) => IDBKeyRange.bound([game, 0], [game, Number.MAX_SAFE_INTEGER]);
+/** The first `count` lines of a game's archive: the save's own (logArchived). Any past it are from play since gone back on (an older save loaded). */
+const range = (game: number, count: number) => IDBKeyRange.bound([game, 0], [game, count - 1]);
 
 /** Keep log lines, oldest first, numbered from `from`. Fire and forget: a failure loses only those lines, as the cap did. */
 export function archiveLog(game: number, from: number, oldestFirst: readonly string[]): void {
@@ -43,17 +44,17 @@ export function archiveLog(game: number, from: number, oldestFirst: readonly str
   }).catch((e) => console.warn("[log] couldn't archive", oldestFirst.length, "lines:", e));
 }
 
-/** Archived lines, newest first: `skip` the newest, then up to `limit`; and how many there are in all. */
-export async function archivedLog(game: number, skip: number, limit: number): Promise<{ lines: string[]; total: number }> {
-  if (typeof indexedDB === "undefined") return { lines: [], total: 0 };
+/** Archived lines of the save's `count`, newest first: `skip` the newest, then up to `limit`; and how many there are in all. */
+export async function archivedLog(game: number, count: number, skip: number, limit: number): Promise<{ lines: string[]; total: number }> {
+  if (typeof indexedDB === "undefined" || count <= 0) return { lines: [], total: 0 };
   const d = await db();
   return new Promise((resolve, reject) => {
     const s = d.transaction(STORE, "readonly").objectStore(STORE);
     const lines: string[] = [];
     let total = 0, skipped = false;
-    const c = s.count(range(game));
+    const c = s.count(range(game, count));
     c.onsuccess = () => { total = c.result; };
-    const r = s.openCursor(range(game), "prev");
+    const r = s.openCursor(range(game, count), "prev");
     r.onsuccess = () => {
       const cur = r.result;
       if (!cur || lines.length >= limit) { resolve({ lines, total }); return; }
@@ -65,13 +66,13 @@ export async function archivedLog(game: number, skip: number, limit: number): Pr
   });
 }
 
-/** Archived lines containing `q` (any case), newest first, up to `limit`. */
-export async function searchArchive(game: number, q: string, limit = 500): Promise<string[]> {
-  if (typeof indexedDB === "undefined" || !q.trim()) return [];
+/** Archived lines of the save's `count` containing `q` (any case), newest first, up to `limit`. */
+export async function searchArchive(game: number, count: number, q: string, limit = 500): Promise<string[]> {
+  if (typeof indexedDB === "undefined" || !q.trim() || count <= 0) return [];
   const d = await db(), needle = q.trim().toLowerCase();
   return new Promise((resolve, reject) => {
     const out: string[] = [];
-    const r = d.transaction(STORE, "readonly").objectStore(STORE).openCursor(range(game), "prev");
+    const r = d.transaction(STORE, "readonly").objectStore(STORE).openCursor(range(game, count), "prev");
     r.onsuccess = () => {
       const cur = r.result;
       if (!cur || out.length >= limit) { resolve(out); return; }

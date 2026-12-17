@@ -27,7 +27,7 @@
  *   taking what it is owed and the rest going to the ship's account.
  * Paying all that is owed clears it. So does refinancing, at a class A or B
  * starport: the arrears and fees and a charge are
- * rolled into the loan (the charge 2% of what is left), and the payments drop by a quarter, so there are more
+ * rolled into the loan (the charge 2% of what is still to pay), and the payments drop by a quarter, so there are more
  * of them and more to pay in all.
  */
 import { signed } from "./text";
@@ -40,13 +40,13 @@ import { type World } from "./universe";
 import { dayOf, addDays, PERIOD_DAYS, periodsDue } from "./calendar";
 import { loanParked, replaceLaidUp } from "./laidup";
 import { now } from "./gameclock";
-import { logged } from "./shiplog";
+import { logged, loggedDue } from "./shiplog";
 import { booked } from "./books";
 
 export const MORTGAGE_DAYS = PERIOD_DAYS;
 /** Payments over the term, and what each is of the amount lent. */
 export const MORTGAGE_PAYMENTS = 480;
-export const PAYMENT_SHARE = 1 / 240;
+const PAYMENT_SHARE = 1 / 240;
 /** What a ship share is worth against the price, Cr (funds.ts). */
 export { SHARE_CR };
 /** A missed payment's late fee, as part of the payment. */
@@ -58,6 +58,9 @@ export const DEMAND_DAYS = 28;
 /** Refinancing: the charge, on what is left, and what the payments become. */
 export const REFI_CHARGE = 0.02;
 export const REFI_PAYMENT = 0.75;
+
+/** A payment on a loan, `factor` of the usual after refinancing. Rounded up: down, a few credits over made one more. */
+export const paymentOn = (lent: number, factor = 1): number => Math.ceil(lent * PAYMENT_SHARE * factor - 1e-6);
 /** What a repossessed ship sells for, of its price. */
 export const REPO_SALE = 0.5;
 
@@ -118,7 +121,7 @@ export function mortgageState(g0: GameState): MortgageState {
   // Paid off early: settled for good, whatever the ship shares aboard do after.
   const repaid = g.ship.mortgageCleared ? total : Math.max(0, g.ship.mortgageRepaid ?? 0);
   const left = Math.max(0, total - repaid);
-  const payment = left > 0 ? Math.min(left, Math.round(lent * PAYMENT_SHARE * refi.factor)) : 0;
+  const payment = left > 0 ? Math.min(left, paymentOn(lent, refi.factor)) : 0;
   const due = g.ship.mortgageDue;
   const days = dayOf(due) - dayOf(g.date);
   const months = left > 0 ? periodsDue(due, g.date) : 0;
@@ -158,7 +161,7 @@ export function payMortgage(g: GameState, onTime = false): GameState | null {
   const { mortgageMissed: _missed, ...ship } = g.ship;
   const paid: GameState = { ...g, ship: { ...ship, credits: g.ship.credits - owed, books: booked(g.ship, "mortgage", -owed), mortgageRepaid: repaid,
     mortgageDue: addDays(g.ship.mortgageDue, m.months * MORTGAGE_DAYS),
-    log: logged(g, `Paid the mortgage${onTime ? " automatically" : ""}: Cr${owed.toLocaleString()}${fees ? `, Cr${fees.toLocaleString()} of it late fees` : ""}.`) } };
+    log: onTime ? loggedDue(g, m.due, `Paid the mortgage automatically: Cr${owed.toLocaleString()}.`) : logged(g, `Paid the mortgage: Cr${owed.toLocaleString()}${fees ? `, Cr${fees.toLocaleString()} of it late fees` : ""}.`) } };
   return repaid >= m.total ? cleared(paid, "The last mortgage payment is made") : paid;
 }
 
@@ -208,7 +211,8 @@ export function autoPayMortgage(g: GameState): GameState | null {
   const missed = autoMissed(g);
   const paid = payMortgage(g, !missed);
   if (paid) return paid;
-  return missed ? null : { ...g, ship: { ...g.ship, mortgageMissed: m.due } };
+  // Said in the log, as upkeep and pay are (playtest, 16 December 2026: it went by without a word).
+  return missed ? null : { ...g, ship: { ...g.ship, mortgageMissed: m.due, log: logged(g, `The mortgage payment fell due and couldn't be paid: Cr${m.owed.toLocaleString()} with its late fee, and the account has Cr${g.ship.credits.toLocaleString()}.`) } };
 }
 
 /**
@@ -246,7 +250,7 @@ export function refinanceTerms(g: GameState): { charge: number; payment: number;
   const m = mortgageState(g);
   const charge = Math.round(REFI_CHARGE * m.left);
   const left = m.left + m.fees + charge;
-  const payment = Math.round(m.payment * REFI_PAYMENT);
+  const payment = Math.min(left, paymentOn(m.lent, (g.ship.mortgageRefi?.factor ?? 1) * REFI_PAYMENT));
   return { charge, payment, paymentsLeft: payment > 0 ? Math.ceil(left / payment) : 0, total: m.total + m.fees + charge };
 }
 

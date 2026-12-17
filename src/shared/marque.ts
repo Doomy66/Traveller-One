@@ -54,7 +54,7 @@ import { addTask } from "./tasks";
 import { now } from "./gameclock";
 import { logged } from "./shiplog";
 import { booked } from "./books";
-import { contractWith } from "./missions";
+import { contractWith, safeConductAt } from "./missions";
 import { atCorsairBase } from "./corsair";
 
 /** Who grants letters against whom (authority ids: law.ts authorityOf). */
@@ -120,7 +120,7 @@ export interface PrizeOffer { name: string; type: string;
   cargo: { d66: number; name: string; tons: number }[]; purse: number; issuer: string; enemy: string; mission?: string;
   /** Looted already (combat/game.ts lootPrize): what's left aboard her is all a prize court gets. */
   looted?: boolean;
-  /** Her manoeuvre drive gone: she can't be sailed anywhere, but what is left aboard can be fetched. */
+  /** Her manoeuvre drive or her power gone: she can't be sailed anywhere, but what is left aboard can be fetched. */
   stranded?: boolean;
   /** A merchant robbed with no letter: she can be taken whole, and sold at a corsair base. */
   outlaw?: boolean;
@@ -217,12 +217,14 @@ export function marqueAnswer(g: GameState): GameState | null {
   if (!a || g.ship.jump) return null;
   const n = now(g);
   if (clockHours(n) < a.dueH) return null;
+  // Due while we were in Jump Space: it reached us as we came out.
+  const day = g.ship.cameIn && dayOf(g.ship.cameIn) > dayOf(a.due) ? g.ship.cameIn : a.due;
   const { marqueAsked: _a, ...ship } = g.ship;
   const next: GameState = a.ok
-    ? { ...g, ship: { ...ship, marque: { issuer: a.issuer, name: a.name, against: a.against, granted: a.due, until: addDays(a.due, MARQUE_DAYS) } } }
-    : { ...g, ship: { ...ship, marqueTried: { ...ship.marqueTried, [a.issuer]: a.due } } };
+    ? { ...g, ship: { ...ship, marque: { issuer: a.issuer, name: a.name, against: a.against, granted: day, until: addDays(day, MARQUE_DAYS) } } }
+    : { ...g, ship: { ...ship, marqueTried: { ...ship.marqueTried, [a.issuer]: day } } };
   const line = a.line;
-  return withHud({ ...next, ship: { ...next.ship, log: logWith(next.ship.log, `${a.due} ${line}`) } }, [line], true);
+  return withHud({ ...next, ship: { ...next.ship, log: logWith(next.ship.log, `${day} ${line}`) } }, [line], true);
 }
 
 /** The game hours until a letter asked for is answered (0 if it is due, held back by Jump Space), or null if none is. */
@@ -288,7 +290,7 @@ export function prizeCrewFrom(crew: readonly CrewMember[]): CrewMember[] | null 
 
 /** Why a prize can't be taken now, or null. */
 export function prizeBar(_g: GameState, crew: readonly CrewMember[], offer?: PrizeOffer): string | null {
-  if (offer?.stranded) return "Her manoeuvre drive is out, so she can't be sailed anywhere";
+  if (offer?.stranded) return "She can't move under her own power, so she can't be sailed anywhere";
   if (offer?.noJump) return `She can't jump (no jump drive, or hers destroyed), so she can't be sailed ${offer.outlaw ? "to a corsair base" : "to a prize court"}`;
   if (!prizeCrewFrom(crew)) return "Too few crew fit and willing to spare a prize crew of two";
   return null;
@@ -401,7 +403,8 @@ export { powerName };
 export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonly CrewMember[]): { ok: true; by: string } | { ok: false; why: string } {
   // A Navy job let down no longer closes a base to us: it counts against us on Naval Intelligence's table instead
   // (patrons.ts navalStanding; the user's, 16 December 2026).
-  const auth = authorityOf(w), contract = contractWith(g, auth.id);
+  // The contract given here first, as its safe conduct goes by (missions.ts safeConductAt).
+  const auth = authorityOf(w), contract = safeConductAt(g, w.at, kind) ?? contractWith(g, auth.id);
   // Clean to start with (house rule, the user's, 4 December 2026): a Warning or an extradition request with this
   // power keeps the ship out of its bases, unless she holds its contract.
   const law = lawNow(g, auth);
@@ -411,5 +414,5 @@ export function baseAccess(g: GameState, w: World, kind: BaseKind, crew: readonl
   if (vet) return { ok: true, by: `${vet.name}, ex-${kind === "naval" ? (served(vet, ["marine"]) && !served(vet, ["navy"]) ? "Marines" : "Navy") : "Scouts"}` };
   const m = marqueNow(g);
   if (m && m.issuer === authorityOf(w).id) return { ok: true, by: `our letter of marque from ${m.name}` };
-  return { ok: false, why: `Restricted: only for those who served in the ${kind === "naval" ? "Navy or the Marines" : "Scouts"}, or a ship holding ${authorityOf(w).name}'s letter of marque` };
+  return { ok: false, why: `Restricted: only for those who served in the ${kind === "naval" ? "Navy or the Marines" : "Scouts"}, or a ship holding ${possessive(authorityOf(w).name)} letter of marque` };
 }

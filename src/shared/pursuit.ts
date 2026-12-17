@@ -21,9 +21,9 @@ import type { Patron } from "./patrons";
 import { travelLabel } from "@planethex/gen/travel";
 import { times31 } from "./seeded";
 import { dayOf } from "./calendar";
-import { holdsShip, busyText } from "./tasks";
+import { holdsShip, busyText, carried, courtFirst } from "./tasks";
 import { now } from "./gameclock";
-import { logged } from "./shiplog";
+import { logDate, logged } from "./shiplog";
 import { setOff, newCourse } from "./arrive";
 
 /** A part of the intercept, as a trip: from `t0` hours into it, `hours` long. */
@@ -54,6 +54,8 @@ export function stopBeside(g: GameState, u: Universe): GameState {
  */
 export function besideFind(g: GameState, id: string, km: number): string | null {
   if (g.ship.jump) return "In Jump Space";
+  const held = carried(g);
+  if (held) return held;
   if (g.ship.combat) return "Not in a fight";
   if (g.ship.trip) {
     if (g.ship.target?.id !== id) return "Under way: stop beside her, or intercept her";
@@ -138,12 +140,12 @@ export function chaseStep(g: GameState, crew: readonly CrewMember[], u: Universe
     const base = g.ship.trip?.escort ? stopHere(g, u) : g;
     const { target: _t, chase: _c, ...ship } = base.ship;
     // Jumped out, she is gone from the traffic too, though her stay there runs on (the second outlaw run: ships robbed after they had jumped).
-    const left = end.kind === "jump" && !isGone(g, tg.id) ? { gone: [jumpedOut(tg.id, dayOf(g.date)), ...(ship.gone ?? [])].slice(0, 40) } : {};
+    const left = end.kind === "jump" && !isGone(g, tg.id) ? { gone: [jumpedOut(tg.id, dayOf(logDate(g))), ...(ship.gone ?? [])].slice(0, 40) } : {};
     return { ...base, ship: { ...ship, ...left, ...(text ? { log: logged(base, text) } : {}) } };
   }
-  // Docked when we targeted her: once she undocks, her new course is hers, and a chase follows her on it (pick 13c).
-  if (tg.docked) {
-    const left = undockedFrom(g, crew, u, tg, hr);
+  // Lying docked or in orbit: once she leaves, her new course is hers, and a chase follows her on it (pick 13c).
+  if (tg.docked || tg.track.end.kind === "stay") {
+    const left = setsOut(g, crew, u, tg, hr);
     if (left) return left;
   }
   const ch = g.ship.chase;
@@ -167,33 +169,38 @@ export function chaseStep(g: GameState, crew: readonly CrewMember[], u: Universe
   return setOff(g, escortTrip(tg, hr, ch.off));
 }
 
-/** The game hour a docked target was last looked for in the traffic: once a game ten minutes is enough. */
-let dockedLook = -1;
+/** When a target lying still was last looked for in the traffic: once a game ten minutes is enough. */
+let lastLook = "";
 
 /**
- * A target docked when we targeted her (pick 13c): the traffic, without her fixed course in it, says whether she has
- * left. If she has, her course is taken up from now, and a chase on her (keeping station off the highport, or on the
- * way there) sets a fresh intercept, so we follow her. Null while she's still docked, or isn't in the traffic.
+ * A target docked when we targeted her (pick 13c), or in orbit (playtest, 16 December 2026: a pirate targeted on her way
+ * in stayed for ever): the traffic, without her fixed course in it, says whether she has left. If she has, her course is
+ * taken up from now, and a chase on her (keeping station, or on the way there) sets a fresh intercept, so we follow her;
+ * gone from the traffic altogether, she is dropped. Null while she's still there.
  */
-function undockedFrom(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Target, hr: number): GameState | null {
-  const slot = Math.floor(hr * 6);
-  if (slot === dockedLook) return null;
-  dockedLook = slot;
+function setsOut(g: GameState, crew: readonly CrewMember[], u: Universe, tg: Target, hr: number): GameState | null {
+  const look = `${tg.id}|${Math.floor(hr * 6)}`;
+  if (look === lastLook) return null;
+  lastLook = look;
   const { system, bodies } = systemNow(g, u);
   const { target: _t, ...free } = g.ship;
   const c = contactsIn(u, hereOf(u, g), bodies, { ...now(g), ship: free }).find((x) => x.id === tg.id);
-  if (!c || (!("from" in c.place) && c.place.mode === "docked")) return null;
+  const known = identified(tg, g, crew), who = known ? `The ${tg.name}` : "The ship we're watching";
+  if (!c) {
+    const base = g.ship.trip?.escort ? stopHere(g, u) : g, { target: _g, chase: _c, ...ship } = base.ship;
+    return { ...base, ship: { ...ship, ...(tg.id.startsWith("d|") ? {} : { log: logged(base, `${who} has gone: she is no longer on the sensors.`) }) } };
+  }
+  if (!("from" in c.place) || (!tg.docked && c.place.to.mode !== "clear")) return null;
+  const leaves = tg.docked ? "undocks from the highport" : "leaves orbit";
   const moved = undockedTarget(g, tg, c, trackOf(c, system, bodies, hr, (x, h) => contactPosition(x, (l) => positionOf(l, system, bodies), h)));
-  const known = identified(tg, g, crew);
-  const who = known ? `The ${tg.name}` : "The ship we're watching";
-  if (!g.ship.chase) return { ...moved, ship: { ...moved.ship, log: logged(moved, `${who} undocks from the highport, ${c.mission}.`) } };
+  if (!g.ship.chase) return { ...moved, ship: { ...moved.ship, log: logged(moved, `${who} ${leaves}, ${c.mission}.`) } };
   const chased = chaseTarget(moved, u);
   if (typeof chased === "string") {
     const { chase: _c, ...ship } = moved.ship;
     const base = g.ship.trip?.escort ? stopHere({ ...moved, ship }, u) : { ...moved, ship };
-    return { ...base, ship: { ...base.ship, log: logged(base, `${who} undocks from the highport, ${c.mission}: we can't follow (${chased.toLowerCase()}).`) } };
+    return { ...base, ship: { ...base.ship, log: logged(base, `${who} ${leaves}, ${c.mission}: we can't follow (${chased.toLowerCase()}).`) } };
   }
-  return { ...chased, ship: { ...chased.ship, log: logged(chased, `${who} undocks from the highport, ${c.mission}: we follow her.`) } };
+  return { ...chased, ship: { ...chased.ship, log: logged(chased, `${who} ${leaves}, ${c.mission}: we follow her.`) } };
 }
 
 /** Target a ship: her course fixed from now on (chase.ts trackOf). */
@@ -278,11 +285,10 @@ export function interceptFind(g: GameState, u: Universe, id: string): GameState 
 export function chaseBlocked(g: GameState): string | null {
   const t = g.ship.trip, loc = g.ship.loc;
   return g.ship.combat ? "In a fight: the ship manoeuvres at Sensors"
-    : g.ship.court && !t ? "The court must be heard first"
-    : !t && holdsShip(g) ? `Busy: ${busyText(g)}`
+    : carried(g) ?? (!t ? courtFirst(g) : null) ?? (!t && holdsShip(g) ? `Busy: ${busyText(g)}`
     : t && t.km < LOCAL_KM && !t.escort && !t.path ? "Docking or landing: wait until it's done"
     : !t && (loc.mode === "docked" || loc.mode === "landed") ? "From a berth: lift off or undock first"
-    : null;
+    : null);
 }
 
 /** Target a ship in the traffic by id, and say so in the log. */

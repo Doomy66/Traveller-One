@@ -48,7 +48,7 @@ const rollText = (l: LogLine) => {
 
 /** One line of a fight's log; `names` (their ships by key) tags a line with which of theirs it is about, in a group. */
 export function fightLine(l: LogLine, names: ReadonlyMap<string, string>): string {
-  const tag = names.size > 1 && l.foe && l.side !== "both" ? `<span class="m">${esc(names.get(l.foe) ?? "")} ·</span> ` : "";
+  const tag = names.size > 1 && l.foe && (l.side !== "both" || l.fx === "move") ? `<span class="m">${esc(names.get(l.foe) ?? "")} ·</span> ` : "";
   return `<div class="cl ${l.side}${l.fx === "crit" ? " crit" : ""}${l.fx === "end" ? " end" : ""}"><span class="t">${l.round ? `R${l.round} ${STEP_TAG[l.step]}` : ""}</span><span class="x">${tag}${esc(l.text)}${rollText(l)}</span></div>`;
 }
 
@@ -261,10 +261,10 @@ export function mountCombat(onAct: (id: string) => void, onClose: () => void, tr
         ${crits.length ? `<dt>Damage</dt><dd>${crits.map(([k, v]) => `<span class="loss">${LOCATION_NAME[k]} ${v}</span>`).join(", ")}</dd>` : ""}
         ${ours && sh.down?.length ? `<dt>Down</dt><dd><span class="loss">${sh.down.map(esc).join(", ")}</span></dd>` : ""}</dl></div>`;
   };
-  // A mission's target that struck, wanted destroyed (missionplay.ts scuttleHer): she can be finished where she lies.
+  // A mission's target that struck or lies crippled, wanted destroyed (missionplay.ts scuttleHer): she can be finished where she lies.
   const scuttleHtml = (s: CombatState) => {
-    const who = s.outcome === "yielded" && !s.scuttled ? wantedDead() : null;
-    return who ? `<p>${esc(who)} wants her destroyed, struck or not.</p>
+    const who = s.outcome ? wantedDead() : null;
+    return who ? `<p>${esc(who)} wants her destroyed, helpless or not.</p>
       <p><button type="button" class="small danger" data-act="scuttle">Destroy her</button>
         <span class="m">For the law it is as if she was destroyed in the fight; she can no longer report it, though a distress call may have got out.</span></p>` : "";
   };

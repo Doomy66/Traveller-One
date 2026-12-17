@@ -35,11 +35,11 @@ import { formatImperialDate, parseImperialDate, DAYS_IN_YEAR } from "@planethex/
 import { type Universe, type World, systemOfWorld, parsecs } from "./universe";
 import { type Body, portOf, bodyByKey } from "./bodies";
 import { starportOf } from "./starport";
-import { clearOf, along, LOCAL_KM, type Location } from "./travel";
+import { clearOf, along, LOCAL_KM, ORBIT_KM, type Location } from "./travel";
 import { lanesOf, otherEnd, shipsForBtn, type Lane } from "./lanes";
 import { SHIP } from "./ship";
-import { bestFor, type CrewMember } from "./crew";
-import { handOf, UNTRAINED } from "./skills";
+import { sensorPost, type CrewMember } from "./crew";
+import { canAct, handOf, UNTRAINED } from "./skills";
 import type { GameState } from "./game";
 import { moraleDM } from "./payroll";
 import { trackEnd, trackState, type Track } from "./track";
@@ -188,7 +188,8 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   const naval = hasNavalBase(w), scout = hasScoutBase(w);
   const space = t.space.dm;
   const out: Contact[] = [];
-  const names = new Set<string>();
+  // The missions' target ships have their names first: nobody else here shares one.
+  const names = new Set((g.ship.patrons ?? []).flatMap((p) => (p.taken && !p.done && p.mission.target ? [p.mission.target.name] : [])));
   // A jump limit, for ships keeping station at one or running to or from it: where it was at the start of the watch
   // the ship's stay began in, kept as an offset from its body for the whole stay. (Where the limit is the star's
   // shadow it swings round with the world's orbit, hundreds of thousands of km an hour; ships waiting there don't.)
@@ -209,8 +210,15 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
   // A ship placed round a body is that far above it, not from its centre: above the surface in orbit or skimming (a
   // gas giant is tens of thousands of km across). Docked, she is at the highport itself, her few km off it as given
   // (positionOf puts "docked" at the station); she used to be spread round its whole orbit, far from the station.
+  // A run in to orbit or out from it ends there too, as our own does (travel.ts shipPlace; playtest, 16 December 2026: it
+  // ended at the world's centre, and beside her we were inside the planet).
+  const over = <L extends { body: string; mode: string }>(l: L): L => {
+    const b = l.mode === "orbit" ? bodyByKey(bodies, l.body) : undefined;
+    return b?.diameterKm ? { ...l, rel: { x: (b.diameterKm / 2 + ORBIT_KM) / AU_KM, y: 0 } } : l;
+  };
   const lifted = (pl: Contact["place"]): Contact["place"] => {
-    if ("from" in pl || pl.mode === "clear" || pl.mode === "docked") return pl;
+    if ("from" in pl) return { ...pl, from: over(pl.from), to: over(pl.to) };
+    if ( pl.mode === "clear" || pl.mode === "docked") return pl;
     const b = bodyByKey(bodies, pl.body) ?? (pl.body === "main" ? main : undefined);
     return b ? { ...pl, km: b.diameterKm / 2 + pl.km } : pl;
   };
@@ -319,10 +327,18 @@ export function contactsIn(u: Universe, w: World, bodies: readonly Body[], g: Ga
     // A run made once in her stay, which always ends where it was going: an arrival comes in as her stay begins (or,
     // a run longer than her stay, already on her way, arriving as it ends); a departure reaches the jump limit as her
     // stay ends, when she jumps. Only ships waiting somewhere go without getting anywhere.
+    let done: number | undefined;
     if ("from" in place && runAt !== undefined) {
       const a = limitOf(main.key, start), km = Math.hypot(a.x, a.y) * AU_KM, run = runHours(km, thrust, place.to.mode === "clear");
       const from = runAt >= 0 && run <= life ? runAt : end - run;
-      place.phase = -from / run; place.t0 = from;
+      place.phase = -from / run; place.t0 = from; done = from + run;
+    }
+    // Her run over, she's where it took her for the rest of her stay (playtest, 16 December 2026: docked, yet still
+    // "inbound", and robbed at her berth).
+    if ("from" in place && place.t0 !== undefined && hours >= (done ?? place.t0 + (place.period ?? Infinity)) && (place.to.mode === "docked" || (place.to.mode === "orbit" && runAt !== undefined))) {
+      const docked = place.to.mode === "docked";
+      place = { ...place.to, km: docked ? 5 + r() * 200 : 500 + r() * 30_000, bearing: bearing() };
+      mission = docked ? "docked at the highport" : "in orbit";
     }
     out.push({ id, name, kind, tons, mission, thrust, transponder, place: lifted(place), tl: w.profile.tech });
   }
@@ -677,10 +693,13 @@ export function contactPosition(c: Contact, positionOf: (l: Location) => { x: nu
 
 /**
  * Who makes the sensor checks: whoever aboard is best at Electronics (sensors), wherever they sit (Help: Sensors; the
- * user's, 11 December 2026: it was the best of the sensor operators, passing over an engineer better at it).
+ * user's, 11 December 2026: it was the best of the sensor operators, passing over an engineer better at it). Of those as
+ * good, whose post it is (crew.ts sensorPost).
  */
 export function sensorOperator(crew: readonly CrewMember[]): CrewMember | undefined {
-  return bestFor(crew, [], "Electronics", "sensors", "EDU");
+  const byPost = [...crew].sort((a, b) => sensorPost(a) - sensorPost(b)), way = { skill: "Electronics", spec: "sensors", stats: ["EDU" as const] };
+  const dm = Math.max(...byPost.filter(canAct).map((m) => handOf(m, way).dm));
+  return byPost.find((m) => canAct(m) && handOf(m, way).dm === dm);
 }
 
 /**

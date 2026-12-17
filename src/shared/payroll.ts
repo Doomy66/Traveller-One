@@ -13,7 +13,7 @@ import { type GameState } from "./game";
 import { addDays, PERIOD_DAYS, dayOf, periodsDue } from "./calendar";
 import { readSettings } from "./settings";
 import { now } from "./gameclock";
-import { logged } from "./shiplog";
+import { logged, loggedDue } from "./shiplog";
 import { booked } from "./books";
 
 /** Days between pay days. */
@@ -135,7 +135,7 @@ export function payCrew(g: GameState, crew: readonly CrewMember[], auto = false)
   const by = putByPay(crew, days);
   const line = `Paid the crew${auto ? " automatically" : ""}: ${cr(p.owed)} in salaries${p.months > 1 ? ` for ${p.months} months` : ""}${by ? `, ${cr(by.kept)} of it put by in their mustering-out cash` : ""}.`;
   return { ...(by ? { crew: by.crew } : {}), g: { ...g, ship: { ...g.ship, credits: g.ship.credits - p.owed, books: booked(g.ship, "wages", -p.owed),
-    payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined, log: logged(g, line) } } };
+    payDue: addDays(g.ship.payDue, p.months * PAY_DAYS), payArrears: undefined, log: auto && !g.ship.payArrears ? loggedDue(g, g.ship.payDue, line) : logged(g, line) } } };
 }
 
 /**

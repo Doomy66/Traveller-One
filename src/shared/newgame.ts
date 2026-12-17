@@ -82,11 +82,11 @@ export const startLoc = (w: World): Location =>
 /**
  * A new game, as the new-game setup chose it (terminal/newgame.ts newGameSetup; the user's, 28 November 2026): where and when,
  * where in the system, and the money in the account. The crew are rolled afresh (a new crew seed), and the ship is
- * whatever ship.ts has been told. Written, and returned.
+ * whatever ship.ts has been told (`fuel`: her tanks, full, when she isn't the one the page was built with). Written, and returned.
  */
-export function beginGame(o: { at: string; date: string; loc: Location; credits: number }): GameState {
+export function beginGame(o: { at: string; date: string; loc: Location; credits: number; fuel?: number }): GameState {
   // The crew are paid four weeks after the game begins, and every four weeks after.
-  const fresh = { ...freshShip(o.loc), credits: o.credits };
+  const fresh = { ...freshShip(o.loc, o.fuel), credits: o.credits };
   // The account's record starts with the game, so Admin's graph covers all of it.
   const state = { at: o.at, date: o.date, hour: 0, ship: { ...fresh, payDue: addDays(o.date, PERIOD_DAYS), mortgageDue: addDays(o.date, PERIOD_DAYS), maintDue: addDays(o.date, PERIOD_DAYS), lastOverhaul: o.date,
     ledger: [{ h: dayOf(o.date) * 24, date: o.date, hour: 0, credits: fresh.credits }] } };

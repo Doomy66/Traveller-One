@@ -10,7 +10,7 @@ import { show, current } from "./shell";
 import { BAND_NAME, type Band, kmText, rangeBand } from "../shared/distance";
 import { ammoText, defencesText } from "../shared/combat/engine";
 import { warheadOf } from "../shared/combat/ordnance";
-import { waitForShip, stopLurking } from "../shared/lurk";
+import { lurkBlock, waitForShip, stopLurking } from "../shared/lurk";
 import { V } from "./view";
 import { jobOfContact, type WarnHow } from "../shared/missionplay";
 import { wireMissionShip, wireDerelict, wireChase, hailContact, warnRival, attackContact, byRange, contactName } from "./contacts";
@@ -21,7 +21,7 @@ import { skillOf } from "../shared/skills";
 import { atStation } from "./atstation";
 import { routeLabel } from "../shared/trade/fartrader";
 import { coverText, coverOf } from "../shared/marque";
-import { holdsShip, busyText, doing } from "../shared/tasks";
+import { busyText, doing } from "../shared/tasks";
 import { logged } from "../shared/shiplog";
 import { writeGame } from "../shared/store";
 import { writeLive } from "./html";
@@ -35,7 +35,7 @@ function lurkHtml(): string {
   if (doing(g, "lurk")) return `<h3>Lie in wait</h3>
     <div class="acts"><button type="button" class="act danger" id="lurk-stop" data-icon="⏹️">Stop waiting</button></div>
     <p class="note">Lying in wait: ${esc(busyText(g))}. Stop, and the clock stays where it has got to.</p>`;
-  const why = g.ship.combat ? "In a fight" : g.ship.jump ? "In Jump Space" : g.ship.trip ? "Under way: stop somewhere first" : g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed" ? "In a berth: lift off or undock first" : holdsShip(g) ? `Busy: ${busyText(g)}` : null;
+  const why = lurkBlock(g);
   const dis = why ? ` disabled title="${esc(why)}"` : "";
   return `<h3>Lie in wait</h3>
     <div class="acts"><button type="button" class="act" data-lurk="0"${dis}>Until a ship comes</button>

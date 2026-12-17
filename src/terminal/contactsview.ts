@@ -21,7 +21,7 @@ import { regularsHere, callBlock, spentThisMonth, regularDM, regularPay, reportO
 import { baseMark, missionViews } from "./missionview";
 import { herKm, interceptHer, stopBeside } from "../shared/pursuit";
 import { show, showMessage, switchTo, written } from "./shell";
-import { applyForMarque, prizeCrewFrom } from "../shared/marque";
+import { applyForMarque, MARQUE_FEE, prizeCrewFrom } from "../shared/marque";
 import { marqueAsk } from "./lawview";
 import { atStation } from "./atstation";
 import { crewBack } from "../shared/tick";
@@ -90,12 +90,12 @@ export function contactsHtml(d: Dealings): string {
     return mv.offer(p, V.missionPick === p.id, act); }).join("");
   // A base rumour disproved (every world and moon scanned closely, no base) drops out of the list; Admin > Law still
   // shows it as "searched: none found" (the user's pick 27.1a, 15 December 2026).
-  const rumours = (g.ship.rumours ?? []).filter((r) => (!r.until || dayOf(r.until) >= today) && !(r.kind === "base" && baseRumourDisproved(g, u, r.about)))
+  const rumours = (g.ship.rumours ?? []).filter((r) => (!r.until || dayOf(r.until) >= today) && !(r.kind === "base" && ((g.ship.corsairs ?? []).some((f) => f.at === r.about) || baseRumourDisproved(g, u, r.about))))
     .sort((a, b) => dayOf(b.heard) - dayOf(a.heard));
   const rumourHtml = rumours.map((r) => `<div class="contact rumour"><button type="button" class="forget" data-forget="${esc(r.id)}" title="Forget this rumour" aria-label="Forget this rumour">×</button><b${routeSet.has(r.about) ? ` class="on-route" title="On your route"` : ""}>${esc(u.byHex.get(r.about)?.name ?? r.about)}${routeSet.has(r.about) ? ` <span class="m">on your route</span>` : ""}</b><span class="m">Heard at ${esc(r.where)}, ${r.heard}</span><p>${esc(r.text)}${r.kind === "market" ? ` <span class="m">DM+${TIP_DM} on the ${r.side === "sell" ? "sale" : "purchase"} roll there until ${r.until}.</span>` : r.kind === "port" ? ` <span class="m">Until ${r.until}.</span>` : ""}</p></div>`).join("");
   return box("Asking round", askHtml(d), askWhere)
     + box("Missions", missionsHtml || `<p class="note">None taken. A finished mission stays here a while with how it ended.</p>`)
-    + box("Offers", offersHtml || `<p class="note">None yet: ask round in port, or at a naval or scout base, for work. A patron stays in touch for ${CONTACT_DAYS} days.</p>`, offersHtml ? "pick one for its details" : "")
+    + box("Offers", offersHtml || `<p class="note">None yet: ask round in port, or at a naval or scout base, for work. An offer stays open until we jump, for up to ${CONTACT_DAYS} days.</p>`, offersHtml ? "pick one for its details" : "")
     + box("Rumours", rumourHtml || `<p class="note">None heard yet: ask round in port, or keep an ear open.</p>`)
     + box("Black market", black.top + black.bottom);
 }
@@ -131,7 +131,7 @@ export function wireContacts(root: HTMLElement, d: Dealings): void {
     if (el.id === "ask-round") written(askRound(g0, S.crew, u, here, astroTarget));
     else if (set.takejob) redo(takeJob(g0, set.takejob));
     else if (set.declinejob && confirm("Turn this job down? The offer goes, and it won't be made again.")) redo(declineJob(g0, set.declinejob));
-    else if (el.id === "mq-apply") written(applyForMarque(g0, here, S.crew, u));
+    else if (el.id === "mq-apply") { if (confirm(`Pay Cr${MARQUE_FEE.toLocaleString()} to ask for the letter? It is kept whether the letter is granted or not.`)) written(applyForMarque(g0, here, S.crew, u)); }
     // A rumour not wanted: struck off the list (heard again later, it comes back).
     else if (set.forget) redo({ ...g0, ship: { ...g0.ship, rumours: (g0.ship.rumours ?? []).filter((r) => r.id !== set.forget) } });
     else if (set.report) {

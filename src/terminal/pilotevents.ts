@@ -36,7 +36,7 @@ export const sosHtml = (g: GameState): string => {
   if (!S.universe) return "";
   const s = g.ship.sos;
   if (s) { const h = sosHud(g)!; return `<h3>SOS</h3><p>${esc(h.line)}.</p>${h.warn ? `<p class="loss">${esc(h.warn)}</p>` : ""}`; }
-  const here = hereOf(S.universe, g), why = strandedWhy(g, here);
+  const here = hereOf(S.universe, g), why = strandedWhy(g, S.universe, here);
   if (!why) return "";
   const t = sosTerms(S.universe, here);
   if (t.why || !t.port) return `<h3>Stranded</h3><p>${esc(why)}.</p><p class="m">${esc(t.why ?? "")}</p>`;
@@ -115,7 +115,7 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
   // Stranded: the SOS sent (sos.ts), charged now.
   side.querySelector<HTMLButtonElement>("#sos-send")?.addEventListener("click", () => {
     const g = S.game!, here = hereOf(u, g);
-    if (!strandedWhy(g, here)) return;
+    if (!strandedWhy(g, u, here)) return;
     if (did(sendSos(g, u, here, d6), (r) => writeGame(withHud(r.g, r.lines)))) show("piloting");
   });
   side.querySelector<HTMLButtonElement>("#ev-loot")?.addEventListener("click", () => settleEvent(lootPrize));
@@ -149,7 +149,7 @@ export function wireEvents(side: HTMLElement, c: Chart): void {
       const c = S.game!.ship.court, s = c?.options[Number(btn.dataset.serve)];
       if (!c || !s) return;
       const final = s.k === "years" || s.k === "life" || s.k === "death";
-      if (!confirm(`${sentenceText(s, c.where)}?${final ? "\n\nThis ends the game: the ship's story is over." : s.k === "exile" ? `\n\nThe ship can never dock or land at ${c.where} again.` : s.k === "prison" ? "\n\nThe months pass at once, the ship impounded; wages, maintenance and life support, the mortgage and berthing keep running." : ""}`)) return;
+      if (!confirm(`${sentenceText(s, c.where)}?${final ? "\n\nThis ends the game: the ship's story is over." : s.k === "exile" ? `\n\nThe ship can never dock or land at ${c.where} again.` : s.k === "prison" ? "\n\nThe months pass at once, the ship impounded; wages, maintenance and life support, the mortgage and any berthing keep running." : ""}`)) return;
       // A power taking back its own ships (trade/contraband.ts reclaim): their prize crews come back aboard.
       const before = S.game!.ship.prizes ?? [], next = serve(S.game!, Number(btn.dataset.serve), S.universe ?? undefined);
       writeGame(next, crewBack(S, before.filter((p) => !(next.ship.prizes ?? []).includes(p)).flatMap((p) => p.crew)));

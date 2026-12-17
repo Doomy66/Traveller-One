@@ -252,10 +252,12 @@ export const PIRATES: PirateMind = {
     const outgunned = firepower(s, "player") > 2 * theirs;
     if (drain && yieldToIon(s, armed || driveBack, gunsUp(sh), outgunned)) return;
     if (s.fleeing) return;
-    // A group that has lost half its number to us has had enough.
-    const lost = (s.fallen ?? []).filter((f) => f.outcome === "pirates destroyed" || f.outcome === "pirates disabled" || f.outcome === "taken").length;
-    const group = (s.fallen ?? []).length + 1 + (s.wing ?? []).length;
-    if (lost && lost * 2 >= group) breakOff(s, `with ${lost === 1 ? "one" : lost} of their ${group} lost`);
+    // A group that has lost half its strength to us, by tonnage, has had enough (playtest, 16 December 2026: by number, a
+    // battle cruiser ran for the loss of her pinnace).
+    const beaten = (s.fallen ?? []).filter((f) => f.outcome === "pirates destroyed" || f.outcome === "pirates disabled" || f.outcome === "taken");
+    const all = [...(s.fallen ?? []), ...(s.wing ?? [])], tons = (xs: readonly { ship: CombatShip }[]) => xs.reduce((t, x) => t + x.ship.tons, 0);
+    const lost = beaten.length, group = all.length + 1;
+    if (lost && tons(beaten) * 2 >= tons(all) + sh.tons) breakOff(s, `with ${lost === 1 ? "one" : lost} of their ${group} lost`);
     else if (sh.hull < sh.hullMax * (s.temper ?? foeOf(s.foe).temper).breakOff) breakOff(s, "with their hull holed");
     else if ((sh.crits.mdrive ?? 0) >= 2) breakOff(s, "with their drive damaged");
     else if (!armed) breakOff(s, "with their guns out");

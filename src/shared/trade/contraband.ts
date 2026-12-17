@@ -59,7 +59,7 @@ import { moraleDM } from "../payroll";
 import { type GameState } from "../game";
 import { parsecs, type Universe, type World } from "../universe";
 import { dayOf, addDays, periodOf } from "../calendar";
-import { atBaseStation, atStarport, baseInspectionDM, portSecurityOf } from "../bases";
+import { atBaseStation, atStarport, baseInspectionDM, hasNavalBase, portSecurityOf } from "../bases";
 import { GOODS, PURCHASE_PCT, SALE_PCT, pctFor, SUPPLIER_BROKER, banOf, type Good } from "./tables";
 import { dmFor, codesOf, canTrade, crewBroker, cargoTons, prospectFrom, resaleBlock, type Dealer, type Offer, type Prospect, cantAfford } from "./market";
 import { SHIP } from "../ship";
@@ -67,11 +67,11 @@ import { spanD, hoursText } from "../rules";
 import { handFor, type CrewMember } from "../crew";
 import { bestHand, better, chance, handOf, type Hand, type Stat } from "../skills";
 import { readSettings } from "../settings";
-import { possessive, stored as storedLaw, isOffence, withoutAttacks, laidUpWithout, type Offence, advisoryDM, authorityOf, extraditionAt, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
+import { possessive, stored as storedLaw, isOffence, wantedLookup, withoutAttacks, laidUpWithout, type Offence, advisoryDM, authorityOf, extraditionAt, honoursLetters, lawNow, piracySeverity, portLawOf, raisedAdvisory, unproven, warningOf, withLaw, attackViolence, type Authority, type Court, type Sentence } from "../law";
 import { atCorsairBase } from "../corsair";
 import type { Prize } from "../marque";
 import { safeConductAt } from "../missions";
-import { portEffects } from "../ports";
+import { portEffects, portFeature, type Lacks } from "../ports";
 import type { Lot } from "./cargo";
 import { doing, addTask, fastForwardTo, inspectionBlock } from "../tasks";
 import { logDate, logged, loggedOn } from "../shiplog";
@@ -101,13 +101,12 @@ export function compartmentsOf(g: GameState): { concealed: number; fuel: number;
 
 /**
  * Stow goods out of sight, or bring them back into the hold: as much of a lot as there is room for (the rest stays
- * where it was, as a lot of its own). Says why instead if none can be moved.
+ * where it was, as a lot of its own). While the ship is being searched too (the user's, 16 December 2026): what the
+ * search finds is worked out again for where things are now. Says why instead if none can be moved.
  */
-export function stow(g: GameState, index: number, to: Stowed): GameState | string {
+export function stow(g: GameState, w: World, index: number, to: Stowed): GameState | string {
   const lot = g.ship.hold[index];
   if (!lot || lot.kind !== "goods") return "Only goods can be stowed.";
-  const held = inspectionBlock(g);
-  if (held) return `${held}, and they would see it moved.`;
   const from = stowedOf(lot);
   if (from === to) return g;
   const c = compartmentsOf(g);
@@ -130,7 +129,7 @@ export function stow(g: GameState, index: number, to: Stowed): GameState | strin
     hold.splice(hold.indexOf(moved), 1);
   }
   const where = to === "hold" ? "out into the hold" : to === "fuel" ? "in a fuel tank compartment" : "in the concealed compartments";
-  return { ...g, ship: { ...g.ship, hold, log: logged(g, `${to === "hold" ? "Brought" : "Stowed"} ${tons} t of ${lot.name} ${where}.`) } };
+  return searchedAgain({ ...g, ship: { ...g.ship, hold, log: logged(g, `${to === "hold" ? "Brought" : "Stowed"} ${tons} t of ${lot.name} ${where}.`) } }, w);
 }
 /** A fixer: DM+2 to the deal, 20% of it. */
 export const FIXER = { dm: 2, cut: 0.2 };
@@ -163,6 +162,9 @@ export function contrabandAboard(g: GameState, w: World): Extract<Lot, { kind: "
 export function exiledFrom(g: GameState, w: World): boolean {
   return (g.ship.exiled ?? []).includes(w.at);
 }
+
+/** What fuel the main world's starport can't sell us: what it's short of (ports.ts), or any, to a ship exiled from it (playtest, 16 December 2026: no port, and no pumping water in the wilds because there was one). */
+export const fuelLacks = (g: GameState, w: World): Lacks | undefined => (exiledFrom(g, w) ? "fuel" : portFeature(w)?.lacks);
 
 /** The crew member best at a check (skills.ts): skill plus the better of the characteristics. */
 const bestAt = (crew: readonly CrewMember[], skill: string, stats: Stat[]): Hand => bestHand(crew, { skill, stats });
@@ -482,9 +484,9 @@ function arrest(g: GameState, c: { court: Court; seize: string[] }, line: string
     log: loggedOn(g, date, line) } };
 }
 
-/** The chance (0 to 1) the police check a ship on its first approach: 2D at or under the port's Law Level, with a security force to do it. */
+/** The chance (0 to 1) the police check a ship on its first approach: 2D at or under the port's Law Level, with a security force to do it. None while they are arranged (arrangePolice). */
 export function checkChance(g: GameState, w: World): number {
-  if (!portSecurityOf(w).force) return 0;
+  if (!portSecurityOf(w).force || arrangedAt(g, w)) return 0;
   const suspicious = ((g.ship.quirks ?? []).includes("blacklisted") ? 1 : 0) + advisoryDM(g, w);
   return 1 - chance(-suspicious, portLawOf(w) + tighter(g, w) + 1);
 }
@@ -530,6 +532,15 @@ export function navyWantedAt(g: GameState, w: World): string | null {
   if (safeConductAt(g, w.at, "naval")) return null;
   const own = warningOf(g, w);
   return own ? `Wanted here: on ${authorityOf(w).name}'s watch list (a Warning, for ${own.why}); the Navy arrests the crew on docking unless they're talked past (Deception or Diplomat, 8+ at DM−6)` : null;
+}
+
+/**
+ * Where the ship is wanted and somebody there would act on it, for the star map (law.ts wantedLookup): its starport's
+ * police, or its naval base (playtest, 16 December 2026: a port with no security force was marked too).
+ */
+export function wantedMarks(g: GameState, u: Universe): (w: World) => string | null {
+  const why = wantedLookup(g, u);
+  return (w) => { const x = why(w); return x && (wantedAt(g, u, w) || (hasNavalBase(w) && navyWantedAt(g, w))) ? x : null; };
 }
 
 /**
@@ -590,16 +601,32 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
   if (!searched) return log.length ? { log } : undefined;
   // 1D+1 hours, as a span (rules.ts spanD), not whole hours.
   const hours = customs ? 0 : spanD(1, d.random) + 1;
-  const who = customs ? (naval ? "The Navy" : "Customs") : "The police";
-  const r = search(g, w, naval ? 0 : sec.searchDM + tighter(g, w), d);
+  const by: SearchBy = { seed: `${g.date}|${g.hour.toFixed(3)}`, customs, ...(naval ? { naval } : {}) };
   // What the search turns up is known when it is over (arrive.ts settled), not as it starts.
-  if (!r.found) {
-    const after = contrabandAboard(g, w).length || !customs ? [`${who} searched the ship and ${r.text}.`] : [];
-    return { log, ...(after.length ? { after } : {}), ...(hours ? { searchHours: hours } : {}) };
-  }
-  const c = courtCase(g, w, naval ? `The Navy searched the ship on docking at ${naval}` : `${who} searched the ship on arrival at ${w.name}`, d, r.lots);
-  const after = [`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`];
-  return { log, after, court: c.court, seize: c.seize, ...(hours ? { searchHours: hours } : {}) };
+  return { log, by, ...searchFinds(g, w, by), ...(hours ? { searchHours: hours } : {}) };
+}
+
+/** A search of the ship under way: its dice, whether customs or the Navy make it (else the police), and the naval base's station. */
+export interface SearchBy { seed: string; customs: boolean; naval?: string }
+
+/** What a search of the ship finds, with things where they are now: its words, and the court and what is seized if it finds contraband. Its dice are its own, the same however often it is worked out. */
+function searchFinds(g: GameState, w: World, by: SearchBy): { after?: string[]; court?: Court; seize?: string[] } {
+  const d = dice(w.at, by.seed, "search"), who = by.customs ? (by.naval ? "The Navy" : "Customs") : "The police";
+  const r = search(g, w, by.naval ? 0 : portSecurityOf(w).searchDM + tighter(g, w), d);
+  if (!r.found) return contrabandAboard(g, w).length || !by.customs ? { after: [`${who} searched the ship and ${r.text}.`] } : {};
+  const c = courtCase(g, w, by.naval ? `The Navy searched the ship on docking at ${by.naval}` : `${who} searched the ship on arrival at ${w.name}`, d, r.lots);
+  return { after: [`${who} searched the ship and found ${c.court.what}: seized, and the case goes before ${w.name}'s court.${missedText(g, w, r.lots)}`], court: c.court, seize: c.seize };
+}
+
+/** A search under way, what it will find worked out again for what is where now. */
+function searchedAgain(g: GameState, w: World): GameState {
+  const b = g.ship.busy;
+  if (!b?.tasks.some((k) => k.search)) return g;
+  return { ...g, ship: { ...g.ship, busy: { ...b, tasks: b.tasks.map((k) => {
+    if (!k.search) return k;
+    const { found: _f, ...rest } = k, { after, ...r } = searchFinds(g, w, k.search);
+    return { ...rest, ...(after ? { found: { log: after, ...r } } : {}) };
+  }) } } };
 }
 
 /**
@@ -610,8 +637,8 @@ export function arrivalLaw(g: GameState, u: Universe, crew: readonly CrewMember[
  */
 export function navalTrafficControl(g: GameState, u: Universe, station: string): { log: string; customs: boolean } {
   const w = u.byHex.get(g.at);
-  if (!w) return { log: `${station} cleared us in to dock.`, customs: false };
-  if (safeConductAt(g, w.at, "naval")) return { log: `${station} cleared us in to dock under safe conduct: no inspection.`, customs: false };
+  // Safe conduct is told as she docks (arrivalLaw), not twice.
+  if (!w || safeConductAt(g, w.at, "naval")) return { log: `${station} cleared us in to dock.`, customs: false };
   const d = dice(g.at, g.date, g.hour.toFixed(3), "naval inspection");
   const roll = d.roll(2) + ((g.ship.quirks ?? []).includes("blacklisted") ? 2 : 0) + baseInspectionDM(w);
   return roll >= 11 ? { log: `${station} cleared us in to dock, for an inspection by the Navy.`, customs: true } : { log: `${station} cleared us in to dock.`, customs: false };

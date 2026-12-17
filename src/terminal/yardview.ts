@@ -2,7 +2,7 @@
  * Comms' shipyard: ships for sale, the one picked, and the ships laid up.
  */
 import { cr, esc, errText } from "../shared/text";
-import { shipyardAt, tradeIn, noTradeIn, secondLoan, holdWontFit, QUIRKS, newListing, designText, paymentFor, cannotBuild, fileListing, buyShip, type Listing } from "../shared/shipyard";
+import { shipyardAt, tradeIn, noTradeIn, secondLoan, cannotTradeFor, ageText, QUIRKS, newListing, designText, paymentFor, cannotBuild, fileListing, buyShip, type Listing } from "../shared/shipyard";
 import type { GameState } from "../shared/game";
 import { dayOf, addDays } from "../shared/calendar";
 import { S } from "./session";
@@ -62,7 +62,7 @@ function yardOf(d: Dealings) {
   const canKeep = yard.cls === "A";
   const keep = canKeep && yardKeep;
   // What is in the hold moves to the new ship: only if it fits. Kept, she keeps her hold, and the new ship's is empty.
-  const buyWhy = (l: Listing): string | null => (keep ? secondShipTerms(g, yard, l).why : blocked ?? holdWontFit(g, l.ship));
+  const buyWhy = (l: Listing): string | null => (keep ? secondShipTerms(g, yard, l).why : cannotTradeFor(g, l));
   // The ship picked (a used one's row, or the new-build list): its details, beside the ship the crew has now.
   const listingOf = (pick: string | null): Listing | null => {
     if (!pick) return null;
@@ -270,7 +270,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
       if (yardKeep && y!.yard.cls === "A") {
         // Keeping the ship flown, laid up here (fleet.ts).
         const t = secondShipTerms(S.game!, y!.yard, l);
-        const sure = confirm(`Buy the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, for Cr${l.price.toLocaleString()}, and keep the ${SHIP.name}?\n\n`
+        const sure = confirm(`Buy the ${l.name}, ${ageText(l)} ${l.ship.type}, for Cr${l.price.toLocaleString()}, and keep the ${SHIP.name}?\n\n`
           + `The ${SHIP.name} is laid up here with her fuel, hold and spares aboard: berthing for ${BERTH_DAYS} days, then stored free. `
           + (t.mortgage ? `The new ship comes with the mortgage.${t.stake ? ` The crew's stake of ${t.stake} ship share${t.stake === 1 ? "" : "s"} in the ${SHIP.name} is bought back for Cr${t.pay.toLocaleString()} and goes into it.` : ""}`
             : `The ${SHIP.name} keeps her mortgage; the new ship is paid for in full, Cr${t.pay.toLocaleString()}.`)
@@ -280,7 +280,7 @@ She stays laid up as she is: her dates and berthing carry over.`)) return;
         return;
       }
       const ti = tradeIn(S.game!);
-      const sure = confirm(`Buy the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, for Cr${l.price.toLocaleString()}?\n\n`
+      const sure = confirm(`Buy the ${l.name}, ${ageText(l)} ${l.ship.type}, for Cr${l.price.toLocaleString()}?\n\n`
         + `The ${SHIP.type} goes to the yard for Cr${ti.value.toLocaleString()}${ti.owed ? `, Cr${ti.owed.toLocaleString()} of it to the bank` : ""}. ${ti.shares ? `The ${ti.shares} pooled ship share${ti.shares === 1 ? "" : "s"} (Cr${ti.sharesCr.toLocaleString()}) move to the new ship and come off its mortgage. ` : ""}`
         + `The new ship's mortgage starts on its price, the first payment in four weeks.${bedsNote(l.ship)}${l.faults.length ? ` It needs repairs: ${l.faults.map((f) => FAULT_LABEL[f]).join(", ")}.` : ""}${lawNote()}`);
       if (!sure) return;

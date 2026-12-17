@@ -23,7 +23,7 @@ import { BARBETTES, BAY_SIZES, BAY_WEAPONS, POINT_DEFENCE, SPINAL_WEAPONS, TURRE
 import { ordnanceKey } from "./ordnance";
 import { DESIGNS } from "../ship";
 import { pirateName } from "../shipnames";
-import { type CrewMember } from "../crew";
+import { DUTY_POSTS, ENGINEERS, PILOTS, sensorPost, type CrewMember } from "../crew";
 import { rolesOf } from "../looks";
 import { handOf as handAt, skillOf } from "../skills";
 import { currentPhys, unconscious, type Phys } from "../injury";
@@ -465,10 +465,11 @@ const posted = (crew: readonly CrewMember[], posts: readonly string[]) => {
   const at = crew.filter((m) => rolesOf(m).some((p) => posts.includes(p)));
   return at.length ? at : crew;
 };
-const PILOTS = ["pilot", "captain-pilot", "pilot-astrogator", "small-craft-pilot"], ENGINEERS = ["engineer", "astrogator-engineer"];
 
-/** Posts with a duty of their own in a fight (Core p164): those holding them stay at it rather than take a gun. */
-const DUTY_POSTS = [...PILOTS, ...ENGINEERS, "captain", "sensor-operator"];
+/** Everyone's hand at the sensors, best first; of two as good, whose post it is (crew.ts sensorPost), then the higher skill. */
+const atSensors = (crew: readonly CrewMember[]): Hand[] =>
+  crew.map((m) => ({ h: handOf(m, "Electronics", "sensors", ["INT", "EDU"]), post: sensorPost(m) }))
+    .sort((a, b) => b.h.dm - a.h.dm || a.post - b.post || b.h.skill - a.h.skill).map((x) => x.h);
 
 /**
  * Those who man the mounts, in order (the user's, 11 December 2026; Core p164, anyone aboard can take a turret): the
@@ -527,7 +528,7 @@ export function playerCrew(crew: readonly CrewMember[], mounts: number): Crew {
   return {
     pilot: bestHand(posted(crew, PILOTS), "Pilot", "spacecraft", ["DEX"]),
     gunners,
-    sensors: bestHand(crew, "Electronics", "sensors", ["INT", "EDU"]),
+    sensors: atSensors(crew)[0] ?? handOf(undefined, "Electronics", "sensors", []),
     engineer: bestHand(posted(crew, ENGINEERS), "Engineer", undefined, ["INT", "EDU"]),
     tactics: handOf(captain, "Tactics", "naval", ["INT"]),
     leadership: handOf(captain, "Leadership", undefined, ["SOC"]),
@@ -550,7 +551,7 @@ function rosterOf(all: readonly CrewMember[], standing: readonly CrewMember[]): 
     duties: {
       pilot: best("Pilot", "spacecraft", ["DEX"]),
       gunners: gunnerOrder(standing).map((m) => handOf(m, "Gunner", "turret", ["DEX"])),
-      sensors: best("Electronics", "sensors", ["INT", "EDU"]),
+      sensors: atSensors(standing),
       engineer: best("Engineer", undefined, ["INT", "EDU"]),
       tactics: command.map((m) => handOf(m, "Tactics", "naval", ["INT"])),
       leadership: command.map((m) => handOf(m, "Leadership", undefined, ["SOC"])),

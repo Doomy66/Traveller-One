@@ -48,6 +48,15 @@ export function inDateOrder(log: readonly string[], lines: readonly string[]): s
   return out.slice(0, LOG_CAP);
 }
 
+/**
+ * The log with a bill's line added, paid by itself on the day it fell due, however much later the clock got to it: dated
+ * then, and below anything logged since (playtest, 16 December 2026: three months in prison, and the bills weeks late).
+ */
+export function loggedDue(g: GameState, due: string, ...lines: string[]): string[] {
+  const all = loggedOn(g, due, ...lines);
+  return inDateOrder(all.slice(lines.length), all.slice(0, lines.length));
+}
+
 /** A log line without its date. */
 export const undated = (line: string): string => line.replace(/^\d{3}-\d{4} /, "");
 

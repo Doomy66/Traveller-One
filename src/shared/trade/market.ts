@@ -930,10 +930,11 @@ export function dumpCost(l: Lot): { owed: number; text: string } {
   if (l.kind === "freight") {
     if (l.mission) return { owed: 0, text: "The job it was for is lost, and its pay with it; the patron's port ships nothing more with you for three months." };
     const owed = l.fee;
+    if (!owed) return { owed, text: "The job it was for is over: nobody is owed anything for it." };
     return { owed, text: `No fee is paid, the shipper is owed the fee in compensation, Cr${owed.toLocaleString()}, and will ship nothing more with you from where it was loaded for three months.` };
   }
   if (l.kind === "mail") return { owed: 0, text: "No fee is paid, and the post office will trust the ship with no mail anywhere for a year." };
-  return { owed: 0, text: `The goods are lost, and the Cr${(l.paid * l.tons).toLocaleString()} paid for them. Only in space, away from a port.` };
+  return { owed: 0, text: `The goods are lost${l.mission ? ", and the job they are for with them" : l.paid ? `, and the Cr${(l.paid * l.tons).toLocaleString()} paid for them` : ""}. Only in space, away from a port.` };
 }
 
 /** Whether the ship is out in space, where cargo can be jettisoned: not docked or landed (under way counts), and not in jump. */
@@ -951,7 +952,7 @@ export function dump(g: GameState, u: Universe, index: number): GameState | stri
   if (l.kind === "goods") {
     if (!inSpace(g)) return "Cargo can only be jettisoned out in space, not at a port.";
     return { ...g, ship: { ...g.ship, hold: g.ship.hold.filter((_, i) => i !== index),
-      log: logged(g, `Jettisoned ${l.tons} t of ${l.name}, bought for Cr${(l.paid * l.tons).toLocaleString()}.`) } };
+      log: logged(g, `Jettisoned ${l.tons} t of ${l.name}${l.paid ? `, bought for Cr${(l.paid * l.tons).toLocaleString()}` : ""}.`) } };
   }
   const c = dumpCost(l);
   if (c.owed > g.ship.credits) return `Dumping it means paying the shipper Cr${c.owed.toLocaleString()}; the ship has Cr${g.ship.credits.toLocaleString()}.`;
@@ -959,7 +960,7 @@ export function dump(g: GameState, u: Universe, index: number): GameState | stri
   const from = u.byHex.get(l.from)?.name ?? l.from, to = u.byHex.get(l.to)?.name ?? l.to;
   const what = l.kind === "mail" ? `the mail for ${to}` : `${l.tons} t of freight from ${from} for ${to}`;
   return { ...g, ship: { ...g.ship, credits: g.ship.credits - c.owed, books: booked(g.ship, l.kind === "mail" ? "mail" : "freight", -c.owed), hold: g.ship.hold.filter((_, i) => i !== index),
-    ...(l.kind === "freight" ? { shunned: [...(g.ship.shunned ?? []).filter((s) => s.at !== l.from), { at: l.from, until }] } : { noMailUntil: until }),
+    ...(l.kind === "freight" ? (!l.mission && !l.fee) ? {} : { shunned: [...(g.ship.shunned ?? []).filter((s) => s.at !== l.from), { at: l.from, until }] } : { noMailUntil: until }),
     log: logged(g, `Dumped ${what}${c.owed ? `, paying the shipper Cr${c.owed.toLocaleString()}` : ""}.`) } };
 }
 

@@ -271,7 +271,9 @@ export function pooledInLine(g: GameState, crew: CrewMember[]): Both {
   // back on buys them in with it.
   const cashedOut = new Map<string, number>();
   const synced = syncPooled(g, crew, cashedOut) ?? g;
-  const after = cashedOut.size ? crew.map((m) => { const took = cashedOut.get(memberKey(m)); return took !== undefined && m.benefits ? { ...m, benefits: { ...m.benefits, cash: took } } : m; }) : crew;
+  const withCash = (m: CrewMember) => { const took = cashedOut.get(memberKey(m)); return took !== undefined && m.benefits ? { ...m, benefits: { ...m.benefits, cash: took } } : m; };
+  const after = cashedOut.size ? crew.map(withCash) : crew, former = synced.ship.formerCrew;
+  const paid: GameState = cashedOut.size && former ? { ...synced, ship: { ...synced.ship, formerCrew: former.map((f) => ({ ...f, m: withCash(f.m) })) } } : synced;
   // New hires' shares can cover what is left of the mortgage: settled then, the stakes recorded (mortgage.ts).
-  return { g: settleIfPaid(synced) ?? synced, crew: after };
+  return { g: settleIfPaid(paid) ?? paid, crew: after };
 }

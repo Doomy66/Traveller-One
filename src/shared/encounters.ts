@@ -41,7 +41,7 @@ import { rng, diceFrom } from "./seeded";
 import type { Lot } from "./trade/cargo";
 import { storyOver } from "./ending";
 import { withHud, hullLoss } from "./hudlines";
-import { type TaskKind, addTask } from "./tasks";
+import { type TaskKind, addTask, doing } from "./tasks";
 import { logged, loggedOn } from "./shiplog";
 import { booked } from "./books";
 
@@ -170,7 +170,8 @@ export function resolveEncounters(stored: GameState, current: GameState, u: Univ
   if (!w || storyOver(stored)) return null;
   const today = dayOf(current.date), nowH = today * 24 + current.hour, thisHour = Math.floor(nowH);
   const last = stored.ship.encounterHour ?? thisHour - 1;
-  const inPort = !stored.ship.trip && (stored.ship.loc.mode === "docked" || stored.ship.loc.mode === "landed");
+  // Impounded while the crew are in prison counts as in port, though she was arrested in space (playtest, 16 December 2026: hunters caught us in the cells).
+  const inPort = (!stored.ship.trip && (stored.ship.loc.mode === "docked" || stored.ship.loc.mode === "landed")) || !!doing(stored, "prison");
   // In port, in jump space or with an encounter waiting: nothing new, and the days in between don't count.
   if (inPort || stored.ship.jump || stored.ship.event || stored.ship.court || stored.ship.combat) {
     return stored.ship.encounterHour === thisHour ? null : { state: { ...stored, ship: { ...stored.ship, encounterHour: thisHour } }, happened: false };
@@ -267,7 +268,7 @@ export function ignoreEvent(g: GameState): GameState {
   if (!e) return g;
   return { ...g, ship: { ...g.ship, event: undefined, ...(e.kind === "distress" ? { sosIgnored: g.date } : {}),
     log: logged(g, e.kind === "distress" ? "Ignored a distress call: a crime, if anyone reports it."
-      : e.prizeOffer ? `Let the ${e.title.replace(/^Prize: (the )?/i, "")} go.` : `Left the ${e.title.replace(/^Salvage: (the )?/i, "")} adrift.`) } };
+      : e.prizeOffer ? `Let the ${e.prizeOffer.type} ${e.prizeOffer.name} go.` : `Left the ${e.title.replace(/^(Salvage|Robbed|Adrift|Prize): (the )?/i, "")} adrift.`) } };
 }
 
 /** Answer a distress call: a few hours; usually survivors and a reward, now and then a trap, sometimes a wreck worth salvaging. */
@@ -283,14 +284,16 @@ export function answerDistress(g: GameState, trap?: (g: GameState) => GameState)
   }
   const reward = (d6(r) + d6(r)) * 1_000;
   const next: GameState = { ...g, ship: { ...g.ship, credits: g.ship.credits + reward, books: booked(g.ship, "salvage", reward),
-    log: logged(g, `Answered the distress call: the survivors are safe aboard, and their insurers paid Cr${reward.toLocaleString()} for the rescue.`) } };
+    log: logged(g, `Answered the distress call: the survivors were taken off safely, and their insurers paid Cr${reward.toLocaleString()} for the rescue.`) } };
   // Now and then the wreck itself can be salvaged afterwards: a find on the sensors, worked at Sensors.
   const cleared: GameState = { ...next, ship: { ...next.ship, event: undefined } };
   // Beside us, as we took the survivors off her: we stop there with her targeted (pursuit.ts placeFinds), as a fight's
   // wreck is (playtest, 14 December 2026: left 746,000 km behind with nothing to act on at Local).
-  const wreck: GameState = roll === 6 ? withFind({ ...cleared, ship: { ...cleared.ship, log: logged(cleared, "With the survivors aboard, the wreck herself is ours to salvage: at Sensors, alongside her.") } },
-    { ...derelictOf(`${e.id}|wreck`, g.date, g.at, { what: "a derelict ship" }), aim: true }) : cleared;
-  return spend(wreck, "distress", "Answering a distress call", hours);
+  if (roll !== 6) return spend(cleared, "distress", "Answering a distress call", hours);
+  const wreck = withFind({ ...cleared, ship: { ...cleared.ship, log: logged(cleared, "With the survivors aboard, the wreck herself is ours to salvage: at Sensors, alongside her.") } },
+    { ...derelictOf(`${e.id}|wreck`, g.date, g.at, { what: "a derelict ship" }), aim: true });
+  // Any trip ends beside her, so the hours are a task's, not added to it (playtest, 16 December 2026: no time went by).
+  return addTask(wreck, { kind: "distress", label: "Answering a distress call", hours });
 }
 
 /** Salvage a ship beaten in a fight, put back as the encounter she was (asEvent). A find met adrift is salvageFind's. */
@@ -360,9 +363,9 @@ export function derelictOf(id: string, date: string, at: string, o: { what: stri
 /** A ship beaten in a fight, left on the sensors `km` off, where the fight ended: her wreck or prize to deal with. */
 export function beatenFind(g: GameState, ev: PendingEvent, w: { name: string; type: string; design?: string; tons: number }, km: number): Derelict {
   // A beaten ship of a kind the sensors don't know (a corsair) shows as Unknown (kinds.ts KNOWN_KINDS).
-  const kind: ContactKind = KNOWN_KINDS.has(w.type) ? (w.type as ContactKind) : "Unknown";
+  const known = KNOWN_KINDS.has(w.type), kind: ContactKind = known ? (w.type as ContactKind) : "Unknown";
   const prize = !!ev.prizeOffer;
-  return { id: ev.id, at: g.at, found: g.date, name: `${w.type} ${w.name}`, kind, tons: w.tons, design: w.design ?? w.type, what: prize ? "struck to us" : "a wreck",
+  return { id: ev.id, at: g.at, found: g.date, name: known ? w.name : `${w.type} ${w.name}`, kind, tons: w.tons, design: w.design ?? w.type, what: prize ? "struck to us" : "a wreck",
     dm: 0, hurt: "", fuel: 0, hold: 0, value: 0, near: Math.max(0.1, km), beaten: ev };
 }
 
@@ -373,7 +376,10 @@ export function beatenFind(g: GameState, ev: PendingEvent, w: { name: string; ty
 export function asEvent(g: GameState, id: string): GameState | null {
   const d = (g.ship.derelicts ?? []).find((x) => x.id === id);
   if (!d?.beaten) return null;
-  return { ...g, ship: { ...g.ship, event: d.beaten, derelicts: (g.ship.derelicts ?? []).filter((x) => x.id !== id) } };
+  // Our target no longer: a ship taken as a prize and in company was "given up on" at the next course (playtest, 16
+  // December 2026). Still there after the work, she is targeted again (placeFinds).
+  const { target, chase, ...ship } = g.ship, others = target?.id === `d|${id}` ? {} : { ...(target ? { target } : {}), ...(chase ? { chase } : {}) };
+  return { ...g, ship: { ...ship, ...others, event: d.beaten, derelicts: (g.ship.derelicts ?? []).filter((x) => x.id !== id) } };
 }
 
 /** A find added to the ship's list: only this system's, and none four weeks old. */

@@ -302,11 +302,12 @@ export function withArrivalLaw(g: GameState, law: NonNullable<Trip["law"]>): Gam
   let out: GameState = { ...g, ship: { ...g.ship, hold: seized(g.ship.hold, now?.seize), ...(now?.court ? { court: now.court } : {}),
     log: loggedInOrder(g, ...lines) } };
   if (lines.length) out = withHud(out, lines);
-  if (!found || !searching) return out;
-  if (law.searchHours) return addTask(out, { kind: "police", label: POLICE_SEARCH, hours: law.searchHours, found });
+  if (!searching || (!found && !law.by)) return out;
+  const told = { ...(found ? { found } : {}), ...(law.by ? { search: law.by } : {}) };
+  if (law.searchHours) return addTask(out, { kind: "police", label: POLICE_SEARCH, hours: law.searchHours, ...told });
   // Customs already aboard: what they find is known when they are done.
   const b = out.ship.busy!;
-  return { ...out, ship: { ...out.ship, busy: { ...b, tasks: b.tasks.map((k) => (k === customs ? { ...k, found } : k)) } } };
+  return { ...out, ship: { ...out.ship, busy: { ...b, tasks: b.tasks.map((k) => (k === customs ? { ...k, ...told } : k)) } } };
 }
 
 /** A dangerous cargo in jump (patrons.ts): 1D hull points on 2D of 2, else 0; seeded by the jump's own seed. */
@@ -362,11 +363,13 @@ function markAfter(mark: LandingMark | undefined, done: readonly Task[]): Partia
 
 /**
  * While a trip is under way: call `tick` a few times a second, and settle the
- * trip when it ends. Both windows run this; whichever gets there first writes
- * the settled state, and it is the same either way.
+ * trip when it ends. Both windows run this. The terminal's tick finds what happens on the way (tick.ts outThere), so it
+ * is called once more before the trip is settled: in Fast mode a trip is over between two ticks, and everything on the
+ * way was passed by (playtest, 16 December 2026: a mission's target came and went in one wait). The bridge, whose tick
+ * finds nothing, leaves the settling to the terminal for `grace` ms.
  */
-export function watchTrips(get: () => GameState | null, tick: (g: GameState) => void): void {
-  let lastIdleTick = 0;
+export function watchTrips(get: () => GameState | null, tick: (g: GameState) => void, grace = 0): void {
+  let lastIdleTick = 0, over: GameState | null = null, overAt = 0;
   setInterval(() => {
     const g = get();
     if (!g || g.ship.pausedAt !== undefined) return;
@@ -384,8 +387,13 @@ export function watchTrips(get: () => GameState | null, tick: (g: GameState) => 
     // fast-forwarded again, so nothing is ever waited for.
     const fast = fastAgain(g);
     if (fast) { writeGame(fast); return; }
+    if (!settled(g)) { tick(g); return; }
+    if (over !== g) { over = g; overAt = performance.now(); }
+    tick(g);
+    // Stopped short by something on the way: not over after all.
+    const still = get();
+    if (still !== g || performance.now() - overAt < grace) return;
     const done = settled(g);
     if (done) writeGame(done);
-    else tick(g);
   }, 200);
 }

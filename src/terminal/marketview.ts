@@ -10,7 +10,7 @@ import { SHIP } from "../shared/ship";
 import { GOODS, CODE_NAMES, type Good } from "../shared/trade/tables";
 import { tonsSlider, buyLabel, perTonFor, updateBuyLabel } from "./html";
 import { nexusBulkDM, NEXUS_BULK_TONS } from "../shared/ports";
-import { patronOf } from "../shared/patrons";
+import { cargoFor, patronOf } from "../shared/patrons";
 import { LUGGAGE_TONS } from "../shared/trade/passengers";
 import { written } from "./shell";
 import type { Dealings } from "./dealings";
@@ -73,7 +73,6 @@ export function marketHtml(d: Dealings): string {
 export function holdHtml(d: Dealings): string {
   const { comp, hint, infoBtn, inspected, money, onRoute, ours, port, routeMode, sellerFor, trading, used, g, u, here } = d;
   const stowButtons = (l: Extract<typeof g.ship.hold[number], { kind: "goods" }>, i: number) => {
-    if (inspected) return "";
     const out: string[] = [];
     const fuelShut = comp.fuelOpen ? "" : ` disabled title="Only with the tanks a quarter full or less"`;
     if (l.hidden) out.push(`<button type="button" class="small" data-stow="${i}:hold"${l.hidden === "fuel" ? fuelShut : ""}>Bring out</button>`);
@@ -81,6 +80,7 @@ export function holdHtml(d: Dealings): string {
     if (l.hidden !== "fuel" && comp.fuel) out.push(`<button type="button" class="small" data-stow="${i}:fuel" ${!comp.fuelOpen ? fuelShut : comp.inFuel >= comp.fuel ? `disabled title="The fuel tank compartments are full"` : `title="Stow it in a fuel tank compartment: DM−6 to a search"`}>In the tanks</button>`);
     return out.join("");
   };
+  const jobAt = (id: string) => { const p = patronOf(g, id); return p ? cargoFor(p) : ""; };
   const holdRows = g.ship.hold.map((l, i) => {
     if (l.kind === "goods") {
       const good = GOODS.find((x) => x.d66 === l.d66)!;
@@ -100,17 +100,19 @@ export function holdHtml(d: Dealings): string {
         // Illegal goods: the black markets, and the open market at a world of Law Level 0 (tables.ts banOf).
         : good.illegal ? [...blackProspects(u, here, good, l.paid, ours), ...prospects(u, here, good, l.paid, sellerFor(good.d66), spoil)].sort((a, b) => b.profit - a.profit || a.jumps - b.jumps).slice(0, 4)
         : prospects(u, here, good, l.paid, sellerFor(good.d66), spoil);
-      return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search ${l.hidden ? "might" : "would"} find it">contraband here</span>` : ""}${l.hidden ? ` <span class="gain">${l.hidden === "fuel" ? "in a fuel tank compartment" : "concealed"}</span>` : ""}<span class="m">${l.mission ? `a patron's cargo for ${esc(u.byHex.get(patronOf(g, l.mission)?.mission.to ?? "")?.name ?? "delivery")}, not ours to sell` : `from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}`}</span></td><td class="num">${l.tons}</td>
+      return `<tr><td>${esc(l.name)} ${infoBtn(good)}${banned ? ` <span class="loss" title="Banned at ${esc(here.name)}: a search ${l.hidden ? "might" : "would"} find it">contraband here</span>` : ""}${l.hidden ? ` <span class="gain">${l.hidden === "fuel" ? "in a fuel tank compartment" : "concealed"}</span>` : ""}<span class="m">${l.mission ? `a patron's cargo for ${esc(u.byHex.get(jobAt(l.mission))?.name ?? "delivery")}, not ours to sell` : `from ${esc(u.byHex.get(l.from)?.name ?? l.from)}, ${l.bought}`}</span></td><td class="num">${l.tons}</td>
         <td class="num">${cr(l.paid)}</td>
         <td>${l.mission ? `<span class="m">Delivered for the job (Contacts).</span>` : ""}${banned && trading && !l.mission ? `<span class="m">Black market only here.</span>` : ""}${again && trading && !banned ? `<span class="m">${esc(again)}</span>` : ""}${v ? `Offered <b>${cr(v.perTon)}</b>/t here (${v.pct}%${v.spoiled ? `, ${v.spoiled}% spoiled` : ""}${v.glut ? `, glutted by our sales: DM−${v.glut}` : ""}): profit <span class="${gain >= 0 ? "gain" : "loss"}">${money(Math.round(gain / v.tons))}/t</span> <span class="mi">(${cr(v.total)} for ${all ? `the ${v.tons} t this buyer wants` : `the ${l.tons} t`}, ${gain >= 0 ? "+" : "−"}${cr(Math.abs(gain))} in all)</span>${all ? `<span class="m">All ${l.tons} t: ${cr(all.total)} from ${all.buyers} buyers, each DM−1 on the last, the last at ${all.lastPct}%.</span>` : ""}` : ""}${l.mission ? "" : hint(best, good)}</td>
         <td class="num">${v ? `<button type="button" class="small" data-sell="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ` title="Sell ${all ? `the ${v.tons} t this buyer wants` : `the ${l.tons} t`} for ${cr(v.total)}"`}>Sell${all ? ` (${v.tons} t)` : ""}</button>` : ""}${all ? `<button type="button" class="small" data-sellall="${i}"${inspected ? ` disabled title="${esc(inspected)}"` : ` title="Sell all ${l.tons} t, buyer after buyer: ${cr(all.total)} in all"`}>Sell all</button>` : ""}${inSpace(g) || l.mission ? `<button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button>` : ""}${stowButtons(l, i)}</td></tr>`;
     }
     const to = u.byHex.get(l.to)?.name ?? l.to;
     const job = l.kind === "freight" && l.mission ? patronOf(g, l.mission) : undefined;
-    const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : job ? `${job.who}'s cargo${l.kind === "freight" && l.dangerous ? " (dangerous)" : ""}` : "Freight";
+    // A job's that is over (missionplay.ts overdueJobs): nobody's now, worth nothing, and free to dump.
+    const lapsed = l.kind === "freight" && !job && !l.fee;
+    const what = l.kind === "mail" ? `Mail, ${l.containers} container${l.containers === 1 ? "" : "s"}` : job ? `${job.who}'s cargo${l.kind === "freight" && l.dangerous ? " (dangerous)" : ""}` : lapsed ? "Cargo of a job that is over" : "Freight";
     const late = l.kind === "freight" && dayOf(g.date) > dayOf(l.due);
     return `<tr><td>${esc(what)}<span class="m">for ${esc(to)}</span></td><td class="num">${l.tons}</td><td class="num">${cr(job ? job.mission.pay : l.fee)}<span class="m">${job ? "the job's pay" : "on delivery"}</span></td>
-      <td>${l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? (job ? ": late, the patron pays less (1D+4 tenths off)" : ": late, pays less") : ""}</span>` : "Flat fee, no deadline"}</td>
+      <td>${lapsed ? "Nobody is waiting for it: dump it" : l.kind === "freight" ? `<span class="${late ? "loss" : ""}">Due ${l.due}${late ? (job ? ": late, the patron pays less (1D+4 tenths off)" : ": late, pays less") : ""}</span>` : "Flat fee, no deadline"}</td>
       <td class="num"><button type="button" class="small" data-dump="${i}" title="Jettison it: ${esc(dumpCost(l).text)}">Dump</button></td></tr>`;
   }).join("");
   const pax = g.ship.passengers ?? [];
@@ -121,7 +123,7 @@ export function holdHtml(d: Dealings): string {
       const cb = contrabandAboard(g, here), open = cb.filter((l) => !l.hidden).reduce((s, l) => s + l.tons, 0), hid = cb.filter((l) => l.hidden).reduce((s, l) => s + l.tons, 0);
       return `${open ? ` <span class="loss">· ${open} t contraband here</span>` : ""}${hid ? ` <span class="gain">· ${hid} t of it stowed out of sight</span>` : ""}`;
     })()}</h3>
-    ${inspected ? `<p class="loss">${esc(inspected)}: no goods sold, no freight, mail or passengers off, nothing stowed or brought out. The bridge HUD can fast-forward it.</p>` : ""}
+    ${inspected ? `<p class="loss">${esc(inspected)}: no goods sold, no freight, mail or passengers off. Goods can still be stowed out of sight before they finish. The bridge HUD can fast-forward it.</p>` : ""}
     ${g.ship.hold.length ? `<table class="trade"><tr><th>Lot</th><th class="num">Tons</th><th class="num">Paid / t</th><th></th><th></th></tr>${holdRows}</table>` : `<p class="note">Empty.</p>`}
     ${comp.concealed || comp.fuel ? `<p class="m">Hidden compartments: ${[comp.concealed ? `concealed ${comp.inConcealed} of ${comp.concealed} t (DM−4 to a search)` : "", comp.fuel ? `fuel tank ${comp.inFuel} of ${comp.fuel} t (DM−6; reached only with the tanks a quarter full or less${comp.fuelOpen ? "" : ", shut now"})` : ""].filter(Boolean).join(" · ")}. What is stowed there takes no room in the hold.</p>` : ""}
     ${highLuggage || basicHeld ? `<p class="note">With ${[highLuggage ? `${highLuggage} t of passengers' luggage` : "", basicHeld ? `${basicHeld} basic passenger${basicHeld === 1 ? "" : "s"} bedded down in ${basicHeld * 2} t` : ""].filter(Boolean).join(" and ")}.</p>` : ""}`;
@@ -189,7 +191,7 @@ export function wireMarket(b: HTMLElement, d: Dealings): void {
     else if (set.sellall) written(sellAll(S.game!, u, here, S.crew, Number(set.sellall)));
     else if (set.stow) {
       const [i, to] = set.stow.split(":");
-      written(stow(S.game!, Number(i), to as "hold" | "compartment" | "fuel"));
+      written(stow(S.game!, here, Number(i), to as "hold" | "compartment" | "fuel"));
     }
   });
 }

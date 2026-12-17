@@ -6,7 +6,7 @@ import type { Jump, GameState } from "./game";
 import { gameNow, syncPause } from "./clock";
 import type { ShipState } from "./shipstate";
 import { SHIP } from "./ship";
-import { addDays } from "./calendar";
+import { addDays, clockHours } from "./calendar";
 import { progress } from "./travel";
 import { busyHours, tasksEnd } from "./tasks";
 
@@ -127,12 +127,17 @@ export function refiningHours(g: GameState): number {
   return raw > 0.05 && refineRate() > 0 ? raw / refineRate() : 0;
 }
 
-/** The state as it is now: part-way through a trip, the clock has moved on part-way. */
+/**
+ * The state as it is now: part-way through a trip, the clock has moved on part-way. Waiting until a time, it goes no
+ * further than that until the wait is seen to be over (waituntil.ts waitTick): in Fast mode the trip played on past it
+ * between two looks (16 December 2026: a wait beside a ship ended ten hours late, and she had gone).
+ */
 export function now(g: GameState): GameState {
-  const t = g.ship.trip, j = g.ship.jump, b = g.ship.busy;
-  if (t) return later(g, t.hours * progress(t));
-  if (j) return later(g, j.hours * jumpProgress(j));
-  if (b) return later(g, Math.min(busyHours(b), tasksEnd(b)));
+  const t = g.ship.trip, j = g.ship.jump, b = g.ship.busy, w = g.ship.wait;
+  const on = (hours: number) => later(g, w?.on ? Math.min(hours, Math.max(0, w.until - clockHours(g))) : hours);
+  if (t) return on(t.hours * progress(t));
+  if (j) return on(j.hours * jumpProgress(j));
+  if (b) return on(Math.min(busyHours(b), tasksEnd(b)));
   // Nothing under way: the clock still runs, in real time.
   if (g.ship.idleSince !== undefined) return later(g, Math.max(0, gameNow() - g.ship.idleSince) / 3_600_000);
   return g;
@@ -140,6 +145,8 @@ export function now(g: GameState): GameState {
 
 /** "001-1105 14:30" */
 export function whenOf(g0: GameState): string {
+  // The story over: the day it ended, the clock stopped (playtest, 16 December 2026: it ran on).
+  if (g0.ship.ended) return g0.ship.ended.date;
   const g = now(g0);
   const h = Math.floor(g.hour), m = Math.floor((g.hour - h) * 60);
   return `${g.date} ${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;

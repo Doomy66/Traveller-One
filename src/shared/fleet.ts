@@ -38,7 +38,7 @@ import { SHIP, readShipChoice, shipOf } from "./ship";
 import { atMarket, berthRate } from "./trade/market";
 import { mortgageState, surchargeAt, MORTGAGE_DAYS, REPO_SALE } from "./mortgage";
 import { spendShares, addStakes, SHARE_CR, crewPooledShares } from "./funds";
-import { noTradeIn, type Listing, type Shipyard, damageOff } from "./shipyard";
+import { noTradeIn, ageText, type Listing, type Shipyard, damageOff } from "./shipyard";
 import { FAULT_TEXT, LIFE_SUPPORT, OVERHAUL_HOURS, maintenanceOf, type Fault } from "./upkeep";
 import { plotFuelledCourse, jumpFuel, portFuelOf } from "./route";
 import { starportOf } from "./starport";
@@ -182,7 +182,7 @@ export function buySecondShip(g: GameState, w: World, yard: Shipyard, l: Listing
     credits: g.ship.credits - t.pay, books: booked(g.ship, "ships", -t.pay),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
   };
-  const lines = [`Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for ${cr(l.price)}${t.mortgage ? ", on a mortgage" : ", paid in full"}; the ${SHIP.name} is laid up there${parked.loan ? ", with the mortgage still on her" : ""}.`];
+  const lines = [`Bought the ${l.name}, ${ageText(l)} ${l.ship.type}, at ${w.name} for ${cr(l.price)}${t.mortgage ? ", on a mortgage" : ", paid in full"}; the ${SHIP.name} is laid up there${parked.loan ? ", with the mortgage still on her" : ""}.`];
   if (t.mortgage) {
     // The new ship's mortgage, the only one: the old ship is paid off.
     const { mortgageRefi: _r, mortgageCleared: _c, repossessed: _p, ...rest } = ship;

@@ -2,6 +2,7 @@
  * Comms: the market, freight and passengers, contacts and missions, and the shipyard's ships.
  */
 import { cr, signed, esc } from "../shared/text";
+import { courtFirst } from "../shared/tasks";
 import { periodOf } from "../shared/calendar";
 import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
@@ -72,6 +73,14 @@ export function comms(): () => void {
   side.querySelector<HTMLInputElement>("#hire-broker")?.addEventListener("change", (e) => {
     writeGame(setLocalBroker(S.game!, here, (e.target as HTMLInputElement).checked, port));
   });
+  // A case waiting before a court: no dealing, hiring or asking round until it is heard (playtest, 16 December 2026).
+  const court = courtFirst(g);
+  if (court) {
+    for (const el of [b, side].flatMap((root) => [...root.querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>("button, input, select")])) {
+      if (!el.closest("nav.subtabs")) { el.disabled = true; el.title = court; }
+    }
+    b.querySelector("nav.subtabs")?.insertAdjacentHTML("afterend", `<p class="loss">${esc(court)}: no dealing until then.</p>`);
+  }
   content.append(b, side);
   return () => {};
 }

@@ -61,7 +61,7 @@ export function mortgageHtml(g: GameState): string {
     : mg.months ? `<p class="loss">A payment is late: a late fee of 10% is added. Two behind, the bank flags the ship.</p>` : "";
   const refi = `<p>${atBank
     ? `<button type="button" class="small" id="refinance" ${refiWhy ? `disabled title="${esc(refiWhy)}"` : ""}>Refinance here</button> <span class="m">rolls ${mg.fees ? `the late fees (${cr(mg.fees)}) and ` : ""}a charge of ${cr(t.charge)} into the loan; payments become ${cr(t.payment)}, ${t.paymentsLeft} of them${mg.months ? ", and the arrears are spread over them" : ""}.</span>`
-    : `<span class="m">The mortgage can be refinanced at a class A or B starport: a charge of 2% of what is left, for payments a quarter lower, once a year.</span>`}</p>`;
+    : `<span class="m">The mortgage can be refinanced at a class A or B starport: a charge of 2% of what is still to pay, added to the loan, for payments a quarter lower, once a year.</span>`}</p>`;
   return `${warn}
     ${mg.months
       ? `<p class="pay due">Mortgage due${mg.days < 0 ? ` since ${mg.due} (${-mg.days} day${mg.days === -1 ? "" : "s"} overdue)` : " today"}: <b>${cr(mg.owed)}</b>${mg.months > 1 ? ` (${mg.months} payments)` : ""}

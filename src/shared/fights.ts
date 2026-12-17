@@ -12,7 +12,7 @@ import { authorityOf, lawShips, lawNow, reportAttack, countBeaten, type Authorit
 import { hereOf, stopHere, shipShadow, systemNow } from "./whereabouts";
 import { jumpReady, engageJump } from "./jumping";
 import { jumpFuel } from "./route";
-import { nobodyAboard, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, type WarnHow } from "./missionplay";
+import { nobodyAboard, rescuePlea, jobOfContact, warnOffRival, rivalOf, rivalWords, missionOfAttack, missionAfterFight, type WarnHow } from "./missionplay";
 import type { CrewMember } from "./crew";
 import { startPirates, startAttack, outgunning, closeCombat, firedOn, victimOf, fightCircumstance, lawLost, type PirateStart } from "./combat/game";
 import { contrabandAboard } from "./trade/contraband";
@@ -21,6 +21,7 @@ import { rangeBand, VERY_LONG_KM, bandAt, kmText } from "./distance";
 import { beatenOf, dropTarget } from "./pursuit";
 import { coverOf } from "./marque";
 import { hullLost } from "./upkeep";
+import { carried, courtFirst } from "./tasks";
 import { roleOf } from "./combat/targets";
 import { outcomeText, enemiesOf, theirShips, canFire, inRange } from "./combat/engine";
 import { estateOfTheDead } from "./funds";
@@ -57,8 +58,11 @@ export function startFight(g: GameState, crew: readonly CrewMember[], u: Univers
 /** Why we can't pick a fight with a contact now, if we can't. */
 export function attackBlocked(g: GameState, c: Contact, km: number): string | null {
   if (g.ship.jump) return "In Jump Space";
+  const held = carried(g);
+  if (held) return held;
   if (g.ship.combat) return "Already in a fight";
-  if (g.ship.court) return "The court must be heard first";
+  const court = courtFirst(g);
+  if (court) return court;
   if (g.ship.event) return "Deal with the encounter first";
   if (!g.ship.trip && (g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed")) return "Not from a berth: lift off or undock first";
   if ((!("from" in c.place) && c.place.mode === "docked") || (g.ship.target?.id === c.id && g.ship.target.docked)) return "She's docked at the highport, under the starport's guns";
@@ -133,6 +137,7 @@ export function hailShip(g: GameState, crew: readonly CrewMember[], c: Contact, 
   // A rival searcher answers as who she is (missionplay.ts rivalWords), a pirate with a threat.
   const rival = rivalOf(g, c.id);
   const answer = rival ? rivalWords(rival.r, c.name, c.kind) : role === "pirate" || silent ? null
+    : rescuePlea(g, c.id) ? rescuePlea(g, c.id)
     : role === "patrol" ? `"This is the ${c.kind} ${c.name}, ${c.kind === "Fleet Tanker" ? c.mission : "on patrol"}. State your business."`
     : `"This is the ${c.kind} ${c.name}, ${c.mission}. Go ahead."`;
   const who = identified(c, g, crew) ? `the ${c.name}` : "an unidentified contact";
@@ -143,10 +148,12 @@ export function hailShip(g: GameState, crew: readonly CrewMember[], c: Contact, 
 }
 
 /** The heavier ships the law sends once its usual ones have been beaten (law.ts lawShips), for a fight's start. */
-export function lawFleet(g: GameState, u: Universe): { ships?: readonly { name: string; weight: number }[]; temper?: { holdAt: number; stopAt: number; breakOff: number } } {
+export function lawFleet(g: GameState, u: Universe): { ships?: readonly { name: string; weight: number }[]; temper?: { holdAt: number; stopAt: number; breakOff: number }; hail?: string } {
   // Warships sent after a ship that has beaten the law's own: they fire everything, and stop only when she surrenders.
+  // Their hail says so (playtest, 16 December 2026: "We'd rather take you alive", then 24 missiles a salvo to the end).
   const ships = lawShips(g, hereOf(u, g));
-  return ships ? { ships, temper: { holdAt: 0, stopAt: 0, breakOff: 0.2 } } : {};
+  return ships ? { ships, temper: { holdAt: 0, stopAt: 0, breakOff: 0.2 },
+    hail: "Your ship is wanted, and we've come in strength. Heave to and surrender now: this is the only offer, and once we open fire we won't stop." } : {};
 }
 
 /** Those dead in `after` who weren't in `before` (crew.ts dead). */
@@ -171,7 +178,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   let crew = crew0;
   const c = g0.ship.combat;
   // Its log kept, to read over afterwards (Sensors' Last fight tab).
-  const g: GameState = c ? { ...g0, ship: { ...g0.ship, lastFight: { date: g0.date, title: c.outcome ? outcomeText(c) : "Called off",
+  const g: GameState = c ? { ...g0, ship: { ...g0.ship, lastFight: { date: logDate(g0), title: c.outcome ? outcomeText(c) : "Called off",
     ...(c.training ? { training: true } : {}), log: c.log,
     names: Object.fromEntries([...enemiesOf(c).map((p) => [p.key, p.ship.name] as const), ...(c.fallen ?? []).map((f) => [f.key, f.ship.name] as const)]) } } } : g0;
   // Training touches nothing: put away, and that's all (the log kept).
@@ -183,7 +190,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   if (lost.length) {
     crew = crew.filter((m) => !lostNames.has(m.name));
     after = estateOfTheDead(after, lost, mortgageState(after).paidOff);
-    const deaths = lost.map((m) => deathOf(m, "in the boarding fight", after.date, "lost")), lines = deaths.map(deathLine);
+    const deaths = lost.map((m) => deathOf(m, "in the boarding fight", logDate(after), "lost")), lines = deaths.map(deathLine);
     after = withDeaths(after, deaths);
     after = { ...after, ship: { ...after.ship, log: loggedInOrder(after, ...lines) } };
   }
@@ -191,12 +198,12 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
   const hits = (c?.ships.player.injuries ?? []).filter((h) => !lostNames.has(h.name));
   // Not on a ship destroyed: nobody is left to tend or to bury.
   if (hits.length && c?.outcome !== "destroyed") {
-    const w = applyWounds(crew, hits, after.date);
+    const w = applyWounds(crew, hits, logDate(after));
     // The dead's ship shares go to the ship's additional shares (once it is paid off, they just go), and their pooled
     // credits stay as the ship's (funds.ts). They stay aboard, dead, until replaced (crew.ts dead).
     after = estateOfTheDead(after, newlyDead(crew, w.crew), mortgageState(after).paidOff);
     // First aid as the fight ends (injury.ts): within the minute, worst hurt first, best Medic first.
-    const fa = firstAid(w.crew, hits, after.date, (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 6) + 1).reduce((a, b) => a + b, 0), moraleDM(after));
+    const fa = firstAid(w.crew, hits, logDate(after), (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 6) + 1).reduce((a, b) => a + b, 0), moraleDM(after));
     crew = fa.crew;
     after = withDeaths(after, w.deaths);
     after = { ...after, ship: { ...after.ship, log: loggedInOrder(after, ...[...w.lines, ...fa.lines]) } };
@@ -214,7 +221,7 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     // One of them left to report it: not destroyed, nor (the last of them) scuttled, paid off or threatened into
     // silence (combat/game.ts hushCrew).
     const final = c.focus ?? "e0";
-    const survived = lawfulHit.some((x) => x.outcome !== "pirates destroyed" && !(x.key === final && (c.scuttled || c.hush?.ok)));
+    const left = lawfulHit.filter((x) => x.outcome !== "pirates destroyed" && !(x.key === final && (c.scuttled || c.hush?.ok)));
     // A ship destroyed may still have got a distress call off: her Comms (2D+1, 8+) against our sensor operator's jamming.
     // So may one we silenced afterwards, if she ran first (a merchant calls for help as she runs).
     let distress = false;
@@ -230,8 +237,8 @@ export function standDown(g0: GameState, crew0: CrewMember[], u: Universe): { g:
     const mission = missionOfAttack(g0, c.contact);
     // Firing back at the patrol of a power our letter of marque is against: the letter covers it, as it would an attack.
     const cover = shotLaw ? coverOf(after, u, here, {}) : null;
-    const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: victimOf(c),
-      survived, distress, witnesses, named: !after.ship.dark, circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => x.kind.foe === "patrol") ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
+    const r = reportAttack(after, { auth, at: here.at, where: here.name, port: starportOf(here.uwp, here.seed).cls, victim: victimOf(c), fight: c.seed,
+      survived: left.length > 0, reporters: victimOf(c, left.map((x) => x.key)), distress, witnesses, named: !after.ship.dark, circumstance: fightCircumstance(c), ...(lawfulHit.some((x) => x.kind.foe === "patrol") ? { onLaw: true } : {}), ...(c.marque ? { marque: true, marqueBy: c.marque.issuer } : shotLaw && cover ? { marque: true, marqueBy: cover.issuer } : {}), ...(lastAt ? { parsecs: parsecs(here, lastAt) } : {}),
       lawLevel: here.profile.law, ...(mission ? { mission } : {}) });
     after = { ...r.g, ship: { ...r.g.ship, log: loggedOn(r.g, logDate(after), ...[...r.lines].reverse()) } };
     reported = r.known;

@@ -39,12 +39,12 @@ function fillLog(b: HTMLElement, g: GameState): void {
   const wire = () => arch.querySelector("#logolder")?.addEventListener("click", () => { logOlder += LOG_KEEP; fillLog(b, g); });
   if (q) {
     arch.innerHTML = `<p class="note">Searching the archive…</p>`;
-    void searchArchive(seed, q).then((hits) => {
+    void searchArchive(seed, archived, q).then((hits) => {
       if (mine !== logFill) return;
       arch.innerHTML = `<h4>Archived</h4>${hits.length ? list(hits) : `<p class="note">Nothing archived matches.</p>`}`;
     });
   } else if (logOlder) {
-    void archivedLog(seed, 0, logOlder).then((r) => {
+    void archivedLog(seed, archived, 0, logOlder).then((r) => {
       if (mine !== logFill) return;
       arch.innerHTML = `<h4>Archived</h4>${list(r.lines)}${more(r.lines.length)}`;
       wire();

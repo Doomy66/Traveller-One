@@ -20,7 +20,7 @@ import type { CrewMember } from "./crew";
 import { hereOf, systemNow } from "./whereabouts";
 import { travelLabel } from "@planethex/gen/travel";
 import { VERY_LONG_KM, kmText } from "./distance";
-import { holdsShip, addTask, fastForwardTo } from "./tasks";
+import { holdsShip, busyText, carried, addTask, fastForwardTo } from "./tasks";
 import { now, later } from "./gameclock";
 import { endTaskNow } from "./fastforward";
 
@@ -58,13 +58,20 @@ export function lurk(g: GameState, u: Universe, w: World, maxHours: number,
 /** The longest "until one comes" wait: a fortnight. */
 const LURK_MAX = 14 * 24;
 
+/** Why the ship can't lie in wait here now, or null. */
+export function lurkBlock(g: GameState): string | null {
+  const at = g.ship.loc.mode;
+  return g.ship.combat ? "In a fight" : g.ship.jump ? "In Jump Space" : carried(g) ?? (g.ship.trip ? "Under way: stop somewhere first"
+    : at === "docked" || at === "landed" ? "In a berth: lift off or undock first" : holdsShip(g) ? `Busy: ${busyText(g)}` : null);
+}
+
 /**
  * Lie in wait for a ship: worked out now, then passed as a task the bridge fast-forwards. `met`: the ship that comes.
  * `max0`: the longest to wait, hours; 0, until one comes. Null if the ship can't hold here now.
  */
 export function waitForShip(g0: GameState, crew: readonly CrewMember[], u: Universe, max0: number): { g: GameState; met?: string } | null {
   let g = g0;
-  if (g.ship.combat || g.ship.jump || g.ship.trip || holdsShip(g) || g.ship.loc.mode === "docked" || g.ship.loc.mode === "landed") return null;
+  if (lurkBlock(g)) return null;
   const here = hereOf(u, g), max = max0 || LURK_MAX;
   // Held by the nearest body whose jump shadow we're in, so the arrivals still pass; fixed if in none (travel.ts).
   const loc = heldInShadow(g.ship.loc, systemNow(g, u).bodies);

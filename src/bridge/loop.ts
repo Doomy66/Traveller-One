@@ -233,7 +233,7 @@ export function playOn(u: Universe, { scene, camera, layout, space, shell, conso
   showLeds(latest);
   onGame((g) => { if (g.ship.crewSeed !== crewSeed) { crewSeed = g.ship.crewSeed; void seatAll(crewNow(crewSeed) ?? []); showLeds(g); } });
   window.addEventListener("storage", (e) => { if (e.key === CREW_KEY) { void seatAll(crewNow(latest.ship.crewSeed) ?? []); showLeds(latest); } });
-  watchTrips(() => latest, showWhere);
+  watchTrips(() => latest, showWhere, 2000);
   checkForUpdate();
   // Test hook: change the game state as if a terminal had (capture script).
   if (import.meta.env.DEV) (window as unknown as { __setGame: (g: GameState) => void }).__setGame = writeGame;

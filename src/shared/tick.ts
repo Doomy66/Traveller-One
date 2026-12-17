@@ -240,9 +240,9 @@ export function outThere(P: Play, on: Screens): void {
   // A mission's target ship come into the system (missionplay.ts targetsArrived): any fast-forward stops there, and
   // the bridge pings (the user's, 12 December 2026).
   const tin = targetsArrived(P.game, now(P.game));
-  if (tin) { keep(P, stopFastForward(tin)); }
+  if (tin) { keep(P, tin); }
   // The annual overhaul four weeks off (upkeep.ts overhaulNotice): once a year, the clock stopped and the bridge pinging.
-  const ohn = overhaulNotice(P.game, now(P.game));
+  const ohn = overhaulNotice(P.game);
   if (ohn) { keep(P, stopFastForward(ohn)); }
   // A patron's betrayal (patrons.ts, roll 66): arrived in the system the job was for, out in space, the ambush is sprung.
   if (!P.game.ship.combat && P.game.ship.loc.mode !== "docked" && P.game.ship.loc.mode !== "landed") {

@@ -362,7 +362,7 @@ export interface Trip {
    * The law on arrival, from a save made on a trip set off before it was rolled on arrival (lawDue): `log` at once; `after`, `court` and `seize` (what a search found) when the
    * search or customs inspection that follows is over (arrive.ts settled), not before.
    */
-  law?: { log: string[]; after?: string[]; searchHours?: number; court?: import("./law").Court; seize?: string[] };
+  law?: { log: string[]; after?: string[]; searchHours?: number; court?: import("./law").Court; seize?: string[]; by?: import("./trade/contraband").SearchBy };
   /**
    * Bound for a starport (true) or a naval base's station (its name): the law there is rolled once she is in
    * (contraband.ts lawArrives), not as she sets off, so a change of course or cargo jettisoned on the way counts (the

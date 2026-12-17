@@ -94,7 +94,7 @@ export function fastForwarding(g: GameState): { trip: boolean; jump: boolean; bu
  * Stopped for them (a fight, an encounter), those play on as they were.
  * `atH`: the game hour (day x 24 + hour) of the encounter that stopped it. A fast-forward runs about twenty game hours a
  * second, so by the time the terminal notices one the ship has flown on hours past it (or, with the windows out of
- * step, further): the trip goes back to that moment, so she stops where it happened and those hours aren't flown twice.
+ * step, further): the trip, or the work, goes back to that moment, so she stops where it happened and those hours aren't flown twice.
  */
 export function stopFastForward(g: GameState, local = false, atH?: number): GameState {
   let ship = g.ship;
@@ -119,7 +119,7 @@ export function stopFastForward(g: GameState, local = false, atH?: number): Game
   const b = ship.busy;
   if (b && (b.rate !== 1 || b.ffUntil !== undefined)) {
     const { ffUntil: _ff, ...rest } = b;
-    const h = busyHours(b);
+    const h = atH === undefined ? busyHours(b) : Math.min(busyHours(b), Math.max(0, atH - clockHours(g)));
     // Waiting for the fuel to refine is only waiting (the processor refines as time passes, waiting or not): stopped,
     // it ends here, the clock moved on by what it ran, rather than go on in real time holding the ship where she is.
     const tasks = rest.tasks.map((k) => ((k.kind === "refine" || k.kind === "wait" || k.kind === "background") && k.startH + k.hours > h ? { ...k, hours: Math.max(0, h - k.startH) } : k));

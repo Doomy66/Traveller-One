@@ -41,7 +41,7 @@ export const showWhere = () => {
   pauseBtn.innerHTML = fighting || waiting ? "Clock held" : paused ? "&#x25B6; Paused" : "&#x23F8; Pause";
   pauseBtn.title = fighting ? "In a fight the clock moves six minutes a round; it runs again once the fight is stood down"
     : waiting ? `${S.game!.ship.event!.title}: the clock waits for the captain's answer, at Piloting` : `${paused ? "Resume" : "Pause"} the game (P)`;
-  pauseBtn.disabled = fighting || waiting;
+  pauseBtn.disabled = fighting || waiting || !!S.game!.ship.ended;
   pauseBtn.classList.toggle("on", paused);
   waitBtn.disabled = fighting || waiting || !!S.game!.ship.ended;
   waitBtn.title = fighting ? "In a fight the clock is held" : waiting ? "The clock is held until the encounter is dealt with" : "Wait until: fast-forward to a date and time, then back to real time";
@@ -54,7 +54,8 @@ export const showPay = () => {
   const p = payState(S.game!, S.crew);
   const m = maintState(S.game!);
   const mg = mortgageState(S.game!);
-  payBadge.hidden = !p.months && !m.months && !mg.months;
+  // Nothing is owed on a ship the bank has taken (playtest, 16 December 2026: it went on asking).
+  payBadge.hidden = !!S.game!.ship.repossessed || (!p.months && !m.months && !mg.months);
   if (payBadge.hidden) return;
   const key = `${p.owed}${p.canPay}${m.owed}${m.canPay}${mg.owed}${mg.canPay}`;
   if (payBadge.dataset.text === key) return;

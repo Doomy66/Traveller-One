@@ -10,7 +10,7 @@ import { portOf, bodyByKey, type Body } from "../shared/bodies";
 import { bodyAt, shipPlace, tripPosition, progress, samePlace, changeCourse, tripHours, positionOf, clearFrom, clearSpot, clearOf, roundRing, type Location, isPort } from "../shared/travel";
 import { hullAir } from "../shared/ship";
 import { courseBlock, cannotLandOn } from "../shared/course";
-import { navyWantedAt, wantedAt } from "../shared/trade/contraband";
+import { fuelLacks, navyWantedAt, wantedAt } from "../shared/trade/contraband";
 import { travelLabel } from "@planethex/gen/travel";
 import { TARGET_NAME, onWater, type LandingTarget } from "../shared/landing";
 import { wildWater, ftu, fuelOptions } from "../shared/refuel";
@@ -103,7 +103,7 @@ export function coursesFrom(c: Chart) {
   };
   /** Wild Refuel (refuel.ts): land in the wilds on a world with water and pump it aboard, or melt its ice. */
   const wildHtml = (b: Body): string => {
-    const w = wildWater(b, system, !(b.main && portFeature(here)?.lacks === "fuel"));
+    const w = wildWater(b, system, !(b.main && fuelLacks(g, here) === "fuel"));
     if (!w) return "";
     if ("why" in w) return `<button type="button" class="act" disabled title="${esc(w.why)}">Wild refuelling: land on ${esc(b.name)}</button><p class="note">${esc(w.why)}.</p>`;
     const ice = w.kind === "ice", n = ftu();
@@ -111,11 +111,11 @@ export function coursesFrom(c: Chart) {
       <p class="note">${ice ? `Land out on ${esc(b.name)}'s frozen sea and melt the ice: about ${Math.round(3.5 * n)} t an hour (1D an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`
         : `Land on dry ground at the shoreline and pump water aboard: about ${6 * n} t an hour (3D3 an hour${n > 1 ? ` for each of ${n} transfer units` : ""})`}, unrefined. Setting down on unprepared ground is an Average (8+) Pilot check, its Effect on the Wilderness Landing table (Companion p92): a bad one tilts the ship, hurts the crew, or crashes her.</p>`;
   };
-  const wildOk = (b: Body) => { const w = wildWater(b, system, !(b.main && portFeature(here)?.lacks === "fuel")); return !!w && "kind" in w; };
+  const wildOk = (b: Body) => { const w = wildWater(b, system, !(b.main && fuelLacks(g, here) === "fuel")); return !!w && "kind" in w; };
   /** The Wild Refuel button for the quick actions, without its note; nothing once landed there. */
   const wildHere = (b: Body | null | undefined) => {
     if (!b || (loc.mode === "landed" && loc.site && loc.body === b.key)) return "";
-    const ice = (wildWater(b, system, !(b.main && portFeature(here)?.lacks === "fuel")) as { kind: string }).kind === "ice";
+    const ice = (wildWater(b, system, !(b.main && fuelLacks(g, here) === "fuel")) as { kind: string }).kind === "ice";
     return go({ mode: "landed", body: b.key, site: ice ? "ice" : "shore" }, `Wild refuelling: land on ${esc(b.name)}${ice ? "'s ice" : ""}`);
   };
   const canLand = (b: Body) => {

@@ -4,16 +4,16 @@
  * places, greyed when they can't be used, with the reasons written once beneath; what only some ships offer (a prize,
  * salvage, a lost ship, a rival, a hail to answer) is in groups of its own after them.
  */
-import { noGunReaches } from "../shared/../shared/fights";
 import type { GameState } from "../shared/game";
 import type { CrewMember } from "../shared/crew";
 import type { Contact } from "../shared/traffic";
-import { attackBlocked, outgunAt } from "../shared/fights";
+import { attackBlocked, noGunReaches, outgunAt } from "../shared/fights";
 import { missionText } from "../shared/patrons";
-import { rivalOf, RIVAL_FIRES, TOO_FAR } from "../shared/missionplay";
-import { chaseNow, findOf, hailNow, missionShip, type ActGroup } from "./contacts";
+import { nobodyAboard, rivalOf, RIVAL_FIRES, TOO_FAR } from "../shared/missionplay";
+import { chaseNow, findOf, hailNow, hailStands, missionShip, type ActGroup } from "./contacts";
 import { actButton, type Act } from "./html";
 import { esc } from "../shared/text";
+import { besideFind } from "../shared/pursuit";
 import { V } from "./view";
 
 /** The ship picked at Sensors: how far off, and whether we know who she is. */
@@ -24,7 +24,8 @@ function usual(g: GameState, crew: readonly CrewMember[], pick: Picked | undefin
   const none = "No ship picked", c = pick?.c;
   const ch = c ? chaseNow(g, c) : null, attack = c ? attackBlocked(g, c, pick!.km) : none;
   const fire = attack ?? noGunReaches(g, crew, pick!.km);
-  const chasing = !!ch?.stage, closing = ch?.next?.data.includes("closein");
+  // Adrift beside us already: nothing to intercept (playtest, 16 December 2026).
+  const beside = !!c?.derelict && !besideFind(g, c.id, pick!.km), chasing = !!ch?.stage || beside, closing = ch?.next?.data.includes("closein");
   // A lost ship too far off to work on: targeted and intercepted in one (pursuit.ts interceptHer).
   const ms = c ? missionShip(g, c) : null, far = !!ms?.views?.herParts(ms.j).off?.startsWith(TOO_FAR);
   const step: Act = !ch ? { label: "Intercept", data: "", why: none }
@@ -34,8 +35,8 @@ function usual(g: GameState, crew: readonly CrewMember[], pick: Picked | undefin
   const acts: Act[] = [
     ch?.target ? { ...ch.target, title: "Her course from now on is fixed, and she stays in our list" } : { label: "Target her", data: "", why: ch ? "She's our target already" : none },
     step,
-    closing ? { ...ch!.next!, title: c?.derelict ? "To a kilometre off" : "To a kilometre off. She may not like it, and hail us" } : { label: "Close in", data: "", why: !ch ? none
-      : ch.stage === "closing" ? "Closing in now" : ch.stage === "close" ? "We're a kilometre off her already" : ch.stage === "hailed" ? "Answer her hail first" : "Once we keep station on her" },
+    closing ? { ...ch!.next!, title: !c || c.derelict || nobodyAboard(g, c.id) ? "To a kilometre off" : "To a kilometre off. She may not like it, and hail us" } : { label: "Close in", data: "", why: !ch ? none
+      : ch.stage === "closing" ? "Closing in now" : ch.stage === "close" ? "We're a kilometre off her already" : ch.stage === "hailed" ? "Answer her hail first" : beside ? "We're beside her" : "Once we keep station on her" },
     ch?.off ? { ...ch.off, title: "Setting any other course gives her up too" } : { label: "Break off the chase", data: "", why: ch ? "We aren't chasing her" : none },
     { label: "Hail", data: c ? `data-hail="${esc(c.id)}"` : "", why: c ? null : none },
     { label: "Order her to heave to", data: `data-attack="demand"`, why: attack, title: "A merchant may heave to, or run" },
@@ -81,7 +82,7 @@ export function shipActsHtml(g: GameState, crew: readonly CrewMember[], pick: Pi
   return `<div class="ship-acts"><h3 class="top">Actions${pick ? `: ${pick.known ? esc(pick.c.name) : "unidentified ship"}` : ""}</h3>
     ${grid(acts)}
     ${notes.length ? `<p class="m">${notes.map(esc).join(" ")}</p>` : ""}
-    ${pick && V.sensorsHail?.id === pick.c.id ? `<p class="hail-answer">${esc(V.sensorsHail.text)}</p>` : ""}
+    ${pick && V.sensorsHail?.id === pick.c.id && V.sensorsHail.when === hailStands(pick.c) ? `<p class="hail-answer">${esc(V.sensorsHail.text)}</p>` : ""}
     ${groups.map((x) => `<div class="special"><h3>${esc(x.title)}</h3>${x.words ? `<p>${esc(x.words)}</p>` : ""}${x.acts.length ? grid(x.acts) : ""}${x.note ? `<p class="m">${esc(x.note)}${/[.!?]$/.test(x.note) ? "" : "."}</p>` : ""}</div>`).join("")}</div>`;
 }
 

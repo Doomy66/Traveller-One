@@ -39,7 +39,7 @@ import { type Lacks } from "./ports";
 import { worldSettings, type StarSystem } from "@planethex/gen/system";
 import type { CrewMember } from "./crew";
 import { pilotCheck } from "./piloting";
-import { addTask } from "./tasks";
+import { addTask, courtFirst } from "./tasks";
 import { logDate } from "./shiplog";
 import { booked } from "./books";
 
@@ -116,7 +116,7 @@ function pending(g: GameState): number {
   return (g.ship.busy?.tasks ?? []).reduce((s, t) => s + (t.fuel ?? 0), 0);
 }
 
-/** What can be done about fuel here and now. */
+/** What can be done about fuel here and now: nothing while a court waits to hear us. */
 export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | undefined, surcharge = 1): FuelOption[] {
   const room = Math.max(0, Math.round((SHIP.fuelCapacity - g.ship.fuel - pending(g)) * 10) / 10);
   const out: FuelOption[] = [];
@@ -158,7 +158,8 @@ export function fuelOptions(g: GameState, loc: Location, at: Body, main: Body | 
       }
     }
   }
-  return out;
+  const court = courtFirst(g);
+  return court ? out.map((o) => ({ ...o, blocked: court })) : out;
 }
 
 /** Where the ship can refuel in a system, in a few words (for Astrogation's route). */

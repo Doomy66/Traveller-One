@@ -18,7 +18,7 @@ import { type GameState } from "../shared/game";
 import { dayOf, clockHours } from "../shared/calendar";
 import { missionText, crimeOf, lateDelivery, reportsAt, type Patron } from "../shared/patrons";
 import { goalsPay, goalsEarned, hourText, contractWith, cargoWorth, whenOf as missionWhen, type Goal } from "../shared/missions";
-import { goalsOf, handInOf, missionComplete, reportHere, reportLate, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
+import { goalsOf, handInOf, heldFor, missionComplete, reportHere, reportLate, reportPay, captivesOf, rescuedOf, uncovered, fitToMove, besideBlock, wreckOf, neverMoved, TOO_FAR, HER_FAULT, targetWhere, SALVAGE_SHARE } from "../shared/missionplay";
 import { letterCoversStop, powerName, prizeCrewFrom } from "../shared/marque";
 import type { CrewMember } from "../shared/crew";
 import { actButton, type Act } from "./html";
@@ -56,11 +56,14 @@ export const goalMet = (x: Goal) => !!x.done || (!!x.need && (x.have ?? 0) >= x.
 export function missionViews(c: MissionContext) {
   const { g, esc, place } = c, today = dayOf(g.date);
 
+  /** A running job past its due date: only what was done by then is paid (missionplay.ts inTime). */
+  const pastDue = (p: Patron) => !!p.taken && !p.done && !!p.due && dayOf(p.due) < today;
+
   // ---- Goals ----
   const mark = (x: Goal) => (x.aboard ? "◐" : goalMet(x) ? "✓" : "○");
   const state = (x: Goal) => (x.aboard || (!goalMet(x) && (x.have ?? 0) > 0) ? "part" : goalMet(x) ? "met" : "");
   /** Where a goal stands, in words: its count, "aboard", or the day it was done. */
-  const where = (x: Goal) => [x.need ? `${Math.min(x.need, x.have ?? 0)} of ${x.need}` : "", x.aboard ? (x.id === "found" ? "found, not yet reported" : "aboard, not yet handed in") : goalMet(x) ? x.done ?? "" : ""].filter(Boolean).join(", ");
+  const where = (x: Goal, late = false) => [x.need ? `${Math.min(x.need, x.have ?? 0)} of ${x.need}` : "", x.tons && x.got !== undefined && x.got < x.tons ? `${x.got} of ${x.tons} t, paid by the ton` : "", x.aboard ? (x.id === "found" ? "found, not yet reported" : late ? "aboard, but too late to be paid for" : "aboard, not yet handed in") : goalMet(x) ? x.done ?? "" : ""].filter(Boolean).join(", ");
   /** The systems a mission names, each with its hex: where it's for, where it's handed in, the target's stops, the search, the area (its hidden base only once found). */
   const systemsNamed = (p: Patron): [string, string][] => {
     const m = p.mission, out: [string, string][] = [[m.toName, m.to], [p.where, p.at]];
@@ -87,14 +90,14 @@ export function missionViews(c: MissionContext) {
   /** A goal's text, its systems linked. A how-to in brackets ("(Sensors)", "(a Detailed Scan finds it)") is dropped once it's done. */
   const goalText = (p: Patron, x: Goal) => linked(p, goalMet(x) && !x.aboard ? x.text.replace(/ \([^)]*\)$/, "") : x.text);
   const goalList = (p: Patron, pay: boolean) => `<ul class="goals">${goalsOf(g, p).map((x) => {
-    const w = where(x);
+    const w = where(x, pastDue(p));
     return `<li class="${state(x)}">${mark(x)} ${goalText(p, x)}${w ? ` <span class="m">${w}</span>` : ""}${pay ? ` <span class="m">${cr(x.pay)}${x.need ? " each" : ""}</span>` : ""}</li>`; }).join("")}</ul>`;
   const goalTable = (p: Patron) => `<table class="trade goals"><tr><th>Goal</th><th class="num">Pay</th><th></th></tr>${goalsOf(g, p).map((x) =>
     `<tr class="${state(x)}"><td>${goalText(p, x)}${x.part ? ` <span class="m">(if nothing better)</span>` : ""}</td>
-      <td class="num">${cr(x.pay)}${x.need ? ` <span class="m">each, ${x.need}</span>` : ""}</td><td>${p.taken && !p.done ? `${mark(x)} ${where(x)}` : ""}</td></tr>`).join("")}</table>`;
+      <td class="num">${cr(x.pay)}${x.need ? ` <span class="m">each, ${x.need}</span>` : ""}</td><td>${p.taken && !p.done ? `${mark(x)} ${where(x, pastDue(p))}` : ""}</td></tr>`).join("")}</table>`;
   const payNote = (p: Patron) => {
     const m = p.mission;
-    if (!m.goals) return `Paid in full ${handInOf(p).who ? "on reporting back" : "on delivery"}, if on time. Late pays nothing.`;
+    if (!m.goals) return `Paid in full ${handInOf(p).who ? "on reporting back" : "on delivery"}, if on time. ${lateRule(p)}`;
     const gs = goalsOf(g, p);
     return `${m.rescue ? "Each level pays on its own: the best one met is paid. " : m.anti ? "Every goal met: the whole pays half as much again. " : "Each goal met pays its own line. "}Up to ${cr(goalsPay(m))}${p.taken && !p.done ? `; met so far, ${cr(goalsEarned({ ...m, goals: gs }))}` : ""}. Late pays nothing.`;
   };
@@ -126,12 +129,12 @@ export function missionViews(c: MissionContext) {
   /** The days left (the user's, 9 December 2026): a mission's to its due date, an offer's to take it. */
   const remaining = (p: Patron) => {
     const days = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
-    if (p.taken && !p.done && p.due) { const left = dayOf(p.due) - today; return left > 0 ? ` (${days(left)} remaining)` : left === 0 ? " (due today)" : reportLate(g, p) ? " (past its due date)" : " (done by its due date)"; }
-    if (!p.taken) { const left = dayOf(p.until) - today; return left > 0 ? ` (${days(left)} remaining to take it)` : " (the last day to take it)"; }
+    if (p.taken && !p.done && p.due) { const left = dayOf(p.due) - today; return left > 0 ? ` (${days(left)} remaining)` : left === 0 ? " (due today)" : " (past its due date)"; }
+    if (!p.taken) { const left = dayOf(p.until) - today; return left > 0 ? ` (open until we jump, ${days(left)} at most)` : " (the last day to take it)"; }
     return "";
   };
   const title = (p: Patron) => { const m = p.mission;
-    return `${crimeMark(p)}${esc(m.text)}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.days} days${remaining(p)}, ${m.goals ? `up to ${cr(goalsPay(m))}` : `for ${cr(m.pay)}`}${m.pardon ? ", and a pardon" : ""}`; };
+    return `${crimeMark(p)}${esc(m.text)}${m.spy ? ` (${m.spy === "counter" ? "counter-espionage" : "espionage"})` : ""}: ${m.days} days${remaining(p)}, ${m.goals ? (pastDue(p) ? `${cr(reportPay(g, p))} for what was done in time` : `up to ${cr(goalsPay(m))}`) : `for ${cr(m.pay)}`}${m.pardon ? ", and a pardon" : ""}`; };
   /** Every goal met (a lesser one aside, and nothing only aboard): all that's left is to hand it in. */
   const complete = (p: Patron) => missionComplete(g, p);
   /** What being late costs, as the job pays it (missionplay.ts inTime, patrons.ts jobsHere): the rules differ by kind. */
@@ -149,7 +152,7 @@ export function missionViews(c: MissionContext) {
   const salvageNote = (p: Patron) => {
     const r = p.mission.rescue;
     if (!r || p.done || r.find === "bait" || r.stripped || r.salvaged || (r.found && r.find === "wreck")) return "";
-    const pc = `${Math.round(SALVAGE_SHARE * 100)}%`, worth = cargoWorth(r.ship.cargo);
+    const pc = `${Math.round(SALVAGE_SHARE * 100)}%`, worth = cargoWorth([...r.ship.cargo, ...heldFor(g, p.id)]);
     const parts = [r.want !== "vessel" ? `${pc} of her value if she's brought in (${cr(r.ship.value * SALVAGE_SHARE)})` : "",
       r.want !== "cargo" && worth && !r.stripped ? `${pc} of her cargo's worth if it comes back (${cr(worth * SALVAGE_SHARE)})` : ""].filter(Boolean);
     return parts.length ? `her owners pay a salvage award: ${parts.join(", and ")}` : "";
@@ -271,7 +274,7 @@ export function missionViews(c: MissionContext) {
     if (!t) return "";
     // Our letter's column, for a lawful target (not a pirate), while we hold one.
     const lettered = t.goal !== "pirate" && t.route.some((s) => covers(s) !== null);
-    return `<h3>The ${esc(t.name)}</h3><p>${esc(t.kind)}, ${t.tons} t${t.claimed ? `, with ${t.claimed} escort${t.claimed === 1 ? "" : "s"}, the patron says` : ""}.${t.person ? ` Aboard her: ${esc(t.person)}.` : ""}${t.cargo ? ` Her cargo: ${esc(t.cargo.name)}${t.cargo.tons ? `, ${t.cargo.tons} t` : ""}.` : ""}</p>
+    return `<h3>The ${esc(t.name)}</h3><p>${t.kind === "Unknown" ? "A pirate, running dark" : `${esc(t.kind)}, ${t.tons} t`}${t.claimed ? `, with ${t.claimed} escort${t.claimed === 1 ? "" : "s"}, the patron says` : ""}.${t.person ? ` Aboard her: ${esc(t.person)}.` : ""}${t.cargo ? ` Her cargo: ${esc(t.cargo.name)}${t.cargo.tons ? `, ${t.cargo.tons} t` : ""}.` : ""}</p>
       ${p.taken ? `<p>${esc(targetWhere(g, p))}</p>` : ""}
       <table class="trade"><tr><th>Her route</th><th>Arrives</th><th>Leaves</th>${lettered ? "<th>Our letter</th>" : ""}</tr>${t.route.map((s) => `<tr><td>${place(s.at, s.name)}</td><td>${t.exact ? hourText(g, s.arrive) : missionWhen(g, s.arrive).date}</td><td>${t.exact ? hourText(g, s.leave) : "?"}</td>${lettered ? `<td>${covers(s) === "covers" ? `<span class="gain">covers her</span>` : covers(s) === "lapsed" ? `<span class="m">lapsed by then</span>` : `<span class="m">not here</span>`}</td>` : ""}</tr>`).join("")}</table>
       <p class="m">${t.exact ? "The patron gave her times to the hour." : "The patron knows only the days she arrives."} She shows in the mission colour on Piloting and Sensors once she is in the system.</p>

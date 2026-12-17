@@ -16,7 +16,7 @@ import { wildLanding, onWater } from "./landing";
 import { d6 } from "./rules";
 import { parseUwp } from "@planethex/planet";
 import { travelLabel } from "@planethex/gen/travel";
-import { holdsShip, busyText } from "./tasks";
+import { holdsShip, busyText, carried, courtFirst } from "./tasks";
 import { logged } from "./shiplog";
 import { driveOut, unpowered } from "./upkeep";
 import { tanksDry } from "./gameclock";
@@ -24,6 +24,7 @@ import { fastForwarding } from "./fastforward";
 import { newCourse, setOff } from "./arrive";
 import { baseAccess } from "./marque";
 import { trafficControl } from "./traffic";
+import { nobodyAboard } from "./missionplay";
 
 /** A passenger's complaint holds the ship in port until the captain answers it at Comms (the user's, 14 December 2026). */
 const COMPLAINT_HOLDS = "A passenger's complaint waits at Comms: refund or refuse it before leaving port";
@@ -32,8 +33,7 @@ export const complaintHolds = (g: GameState): boolean => !!g.ship.paxComplaint &
 
 /** Why she can't fly at all: carried aboard a rescue ship, or nobody aboard alive (sos.ts; crew.ts dead). */
 export const cantFly = (g: GameState, crew: readonly CrewMember[]): string | null =>
-  g.ship.sos?.aboard ? `Aboard the ${g.ship.sos.rescuer}, being carried to ${g.ship.sos.port} (due ${g.ship.sos.due})`
-  : crew.length && !crew.some((m) => !m.dead && !m.away) ? "Nobody aboard is alive to fly her: hire a crew at a starport (Admin)" : null;
+  carried(g) ?? (crew.length && !crew.some((m) => !m.dead && !m.away) ? "Nobody aboard is alive to fly her: hire a crew at a starport (Admin)" : null);
 
 /**
  * Why the ship can't set a course to `to` now, or null if she can: the one list of the rules, for Piloting's and
@@ -49,7 +49,8 @@ export function courseBlock(g: GameState, crew: readonly CrewMember[], to: Locat
     // Mid-docking or landing (a short hop to a berth), not keeping station on a ship or closing on her.
     if (trip.km < LOCAL_KM && !trip.escort && !trip.path) return "Docking or landing: wait until it's done";
   } else {
-    if (g.ship.court) return "The court must be heard first";
+    const court = courtFirst(g);
+    if (court) return court;
     if (holdsShip(g)) return `Busy: ${busyText(g)}`;
   }
   const still = driveOut(g);
@@ -147,7 +148,9 @@ export function courseTo(g0: GameState, crew: readonly CrewMember[], u: Universe
   const next = tNow ? newCourse(gNow, trip) : setOff(gNow, trip);
   // Another course gives up on any ship we had targeted: the chase and the target both end.
   const { chase: _ended, target: dropped, ...ship } = next.ship;
-  return { aim: positionOf(to, system, bodies), g: { ...next, ship: { ...ship, ...(dropped && !(ship.prizes ?? []).some((p) => p.name === dropped.name) ? { log: logged(next, `Gave up on the ${dropped.name}.`) } : {}) } } };
+  // Nothing to give up on, where she was a wreck, or there's nobody aboard her (playtest, 16 December 2026: stripped, and "Gave up on" her).
+  const over = !!dropped && (dropped.id.startsWith("d|") || !!nobodyAboard(gNow, dropped.id));
+  return { aim: positionOf(to, system, bodies), g: { ...next, ship: { ...ship, ...(dropped && !over && !(ship.prizes ?? []).some((p) => dropped.name.endsWith(p.name)) ? { log: logged(next, `Gave up on the ${dropped.name}.`) } : {}) } } };
 }
 
 /**

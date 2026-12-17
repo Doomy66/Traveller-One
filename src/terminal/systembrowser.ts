@@ -6,6 +6,7 @@ import { S } from "./session";
 import { V } from "./view";
 import { show, content } from "./shell";
 import { systemOfWorld, subsectorOfWorld, parsecs, type World, worldNamed } from "../shared/universe";
+import { jobWorlds } from "../shared/patrons";
 import { hereOf } from "../shared/whereabouts";
 import { starportOf } from "../shared/starport";
 import { bodiesFor } from "../shared/bases";
@@ -25,7 +26,7 @@ export function wireSystemFinder(root: HTMLElement): void {
   if (!find) return;
   const go = () => {
     if (!find.value.trim()) return;
-    const w = worldNamed(S.universe!, find.value);
+    const w = worldNamed(S.universe!, find.value, jobWorlds(S.game!));
     if (!w) { find.setCustomValidity("No system by that name"); find.reportValidity(); return; }
     V.pilotView = w.at === S.game!.at ? null : w.at;
     show("piloting");

@@ -703,9 +703,13 @@ export async function forgetFetchedSectors(): Promise<number> {
   return fetched.filter((k) => String(k).startsWith("sector:")).length;
 }
 
-/** A world by what the player typed: its name or hex, else a name starting with that, else one with it anywhere. */
-export function worldNamed(u: Universe, text: string): World | undefined {
+/**
+ * A world by what the player typed: its name or hex, else a name starting with that, else one with it anywhere. Of two
+ * with one name (the Marches have two Heronis), one we have business at (`wanted`, hexes) first.
+ */
+export function worldNamed(u: Universe, text: string, wanted: readonly string[] = []): World | undefined {
   const q = text.trim().toLowerCase();
-  return u.worlds.find((x) => x.name.toLowerCase() === q || x.at === q)
+  const same = u.worlds.filter((x) => x.name.toLowerCase() === q || x.at === q);
+  return same.find((x) => wanted.includes(x.at)) ?? same[0]
     ?? u.worlds.find((x) => x.name.toLowerCase().startsWith(q)) ?? u.worlds.find((x) => x.name.toLowerCase().includes(q));
 }

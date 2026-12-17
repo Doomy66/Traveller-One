@@ -48,6 +48,7 @@ import type { Regular } from "./missionplay";
 import { newMission, navalMission, corsairMission, officialOf, targetAt, type NavalJob, type Goal, type Rescue, type TargetShip, type AntiPiracy, type Offerer, type NewMission } from "./missions";
 import type { Lot } from "./trade/cargo";
 import { loggedInOrder } from "./shiplog";
+import { laidUp } from "./laidup";
 import { booked } from "./books";
 export { TIP_DM, tipDM };
 
@@ -181,6 +182,12 @@ const FIRST = ["Ana", "Bren", "Cass", "Dov", "Elin", "Fenn", "Gael", "Hana", "Iv
 const LAST = ["Ashdown", "Brannoc", "Corvane", "Dellacroix", "Esterhal", "Falke", "Grimsdale", "Harrow", "Iskander", "Juvell", "Kessler",
   "Lindqvist", "Marrok", "Novak", "Orsini", "Pryce", "Quillon", "Reinholt", "Strand", "Tolliver", "Ulbrecht", "Varga", "Wexley", "Zorin"];
 
+/** The worlds our jobs are for: where each is, and where it's handed in (hexes). */
+export const jobWorlds = (g: GameState): string[] => (g.ship.patrons ?? []).filter((p) => p.taken && !p.done).flatMap((p) => [p.mission.to, p.at]);
+
+/** Where a job's cargo is to be handed over (hex): where the patron said, with the patron for one to be brought back, else where the job is for. */
+export const cargoFor = (p: Patron): string => p.mission.target?.deliver?.at ?? (p.mission.goals ? p.at : p.mission.to);
+
 /** The patron a lot in the hold is carried for, if any. */
 export const lotMission = (l: Lot): string | undefined => (l.kind === "mail" ? undefined : l.mission);
 const d66 = (d: Dice) => d.d6() * 10 + d.d6();
@@ -269,7 +276,8 @@ export function rumourAt(u: Universe, g: GameState, here: World, seed: string): 
       const untrue = d.roll(2) < 3, stop = untrue ? t.route[Math.floor(d.random() * t.route.length)]! : t.route[at.stop]!;
       const s = t.route.indexOf(stop), next = t.route[s + 1];
       const text = `The ${t.name} ${at.inJump && !untrue ? `is in Jump Space, bound for ${stop.name}` : `is at ${stop.name}`}${next ? `, and goes on to ${next.name}` : ", the last stop on her route"}.`;
-      return { id: `${here.at}|${g.date}|t${p.id}|${Math.floor(h)}`, heard: g.date, where: here.name, kind: "target", about: stop.at, ...(untrue ? { untrue: true } : {}), text, until: addDays(g.date, 14) };
+      // Heard already: something else, rather than the same again (playtest, 16 December 2026: three times in a day).
+      if (!(g.ship.rumours ?? []).some((x) => x.text === text)) return { id: `${here.at}|${g.date}|t${p.id}|${Math.floor(h)}`, heard: g.date, where: here.name, kind: "target", about: stop.at, ...(untrue ? { untrue: true } : {}), text, until: addDays(g.date, 14) };
     }
   }
   const found = new Set((g.ship.corsairs ?? []).map((c) => c.at));
@@ -317,8 +325,8 @@ const jobFor = (days: number, jumps: number, work: number, back = false) => Math
 /** Whether this government holds a Warning on us now (law.ts lawNow keeps only live ones): its officials offer us no work. */
 export const underWarning = (g: GameState, auth: string): boolean => !!lawNow(g, auth).warning;
 
-/** A job whose goods ride in our hold to be handed over (a transport, a smuggling run): paid, though less, when late. */
-export const lateDelivery = (p: Patron) => !!p.mission.tons && !p.mission.goals;
+/** A job whose goods ride in our hold to be handed over (a transport, a smuggling run): paid, though less, when late. Not the Navy's, over the day after it falls due (missionplay.ts overdueJobs). */
+export const lateDelivery = (p: Patron) => !!p.mission.tons && !p.mission.goals && !p.navy;
 
 /** A late delivery's pay: the fee less 1D+4 tenths, as late freight's (market.ts lateTenths). */
 export function lateCut(p: Patron): { pay: number; tenths: number } {
@@ -643,12 +651,17 @@ export function patronOf(g: GameState, id: string): Patron | undefined {
   return (g.ship.patrons ?? []).find((p) => p.id === id);
 }
 
+/** The jobs whose cargo or passenger is aboard. */
+const jobsAboard = (g: GameState): Set<string | undefined> => new Set([...g.ship.hold.map(lotMission), ...(g.ship.passengers ?? []).map((x) => x.mission)]);
+
 /**
- * Jobs that can't be finished now: the cargo seized, dumped or sold off, the passenger gone. The patron hears of it
+ * Jobs that can't be finished now: the cargo seized, dumped or sold off, the passenger gone. Cargo in a ship of ours
+ * laid up (fleet.ts) is still ours to deliver (playtest, 16 December 2026: a job lost the moment its ship was laid up). The patron hears of it
  * and the job ends unpaid. Null if none.
  */
 export function lostJobs(g: GameState): GameState | null {
-  const aboard = new Set([...g.ship.hold.map(lotMission), ...(g.ship.passengers ?? []).map((x) => x.mission)].filter(Boolean) as string[]);
+  const aboard = jobsAboard(g);
+  for (const p of laidUp(g.ship)) for (const l of p.vessel.hold) aboard.add(lotMission(l));
   const lost = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && !NOTHING_ABOARD.has(p.mission.kind) && !aboard.has(p.id));
   if (!lost.length) return null;
   const ids = new Set(lost.map((p) => p.id));
@@ -756,7 +769,7 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
   const today = dayOf(g.date);
   const scanned = (seed: string, since: string) => (g.ship.scans ?? []).some((s) => s.seed === seed && s.ok && dayOf(s.date) >= dayOf(since));
   // Reported back where the patron was met: the starport, or the base (bases.ts), or any base of its kind and power.
-  const back = (p: Patron) => reportsAt(p, here, where, worldOf);
+  const back = (p: Patron) => reportsAt(p, here, where, worldOf), aboard = jobsAboard(g);
   const done = (p: Patron) => {
     const m = p.mission;
     if (NEW_KINDS.has(m.kind)) return false;
@@ -765,7 +778,7 @@ export function jobsHere(g: GameState, here: World, where: Where = "port", inspe
     // Found before or since the job was taken: no scan again for a base we know (the user's, 6 December 2026).
     if (m.kind === "hunt") return back(p) && (g.ship.corsairs ?? []).some((c) => c.at === m.to);
     if (m.kind === "courier") return m.to === here.at && where === "naval";
-    return m.to === here.at && where === "port" && !m.trap;
+    return m.to === here.at && where === "port" && !m.trap && (NOTHING_ABOARD.has(m.kind) || aboard.has(p.id));
   };
   const due = (g.ship.patrons ?? []).filter((p) => p.taken && !p.done && done(p));
   if (!due.length) return null;

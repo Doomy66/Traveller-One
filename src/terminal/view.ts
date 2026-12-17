@@ -26,7 +26,7 @@ export const V: {
   missionPick: string | null;
   /** The contact picked on the Sensors plot; and her answer if we hailed her. */
   sensorsTarget: string | null;
-  sensorsHail: { id: string; text: string } | null;
+  sensorsHail: { id: string; text: string; when: string } | null;
   /** Sensors' main view: the range plot, the list of the system's traffic... */
   sensorsSheet: "plot" | "traffic" | "training" | "planet" | "belt" | "port" | "lastfight";
   /** Admin's tab. */

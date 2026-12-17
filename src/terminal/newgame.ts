@@ -3,7 +3,7 @@
  */
 import { readMoney } from "./html";
 import { subsectorChoices, subsectorKey, systemOfWorld, type Universe } from "../shared/universe";
-import { DESIGNS, writeShipChoice } from "../shared/ship";
+import { DESIGNS, shipOf, writeShipChoice } from "../shared/ship";
 import { esc } from "../shared/text";
 import { shipName } from "../shared/shipnames";
 import { bodyAt } from "../shared/travel";
@@ -65,11 +65,12 @@ export function newGameSetup(u: Universe): void {
     const at = pick.place();
     if (!name) return fail("The ship needs a name.");
     if (!design) return fail("Pick a design.");
+    if (credits < 0) return fail("The ship's account can't start below nothing.");
     const d = /^(\d{1,3})-(\d{4})$/.exec(date);
     if (!d || Number(d[1]) < 1 || Number(d[1]) > 365) return fail("The date is day-year: 001-1105 to 365-1105, say.");
     if (!sys.value || !at) return fail("Pick where she starts.");
     writeShipChoice({ name, design: design.text });
-    beginGame({ at: sys.value, date: `${d[1]!.padStart(3, "0")}-${d[2]}`, loc: at.loc, credits });
+    beginGame({ at: sys.value, date: `${d[1]!.padStart(3, "0")}-${d[2]}`, loc: at.loc, credits, fuel: shipOf(design.text, name).fuelCapacity });
     try { sessionStorage.setItem(WELCOME_KEY, "1"); } catch { /* no storage */ }
     location.reload();
   });

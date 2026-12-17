@@ -709,3 +709,6 @@ table.books tr.fold:hover td { background: rgba(125, 255, 176, 0.05); }
 table.books .caret::before { content: "\25B8"; display: inline-block; width: 1.1em; color: var(--dim); }
 table.books tr.fold.open .caret::before, table.books tr.sect .caret::before { content: "\25BE"; }
 table.books tbody.shut tr.sect .caret::before { content: "\25B8"; }
+
+/* The log under "The ship's story ends here": read as anywhere else, not in the standby's spaced capitals. */
+.last-log { width: min(900px, 90%); max-height: 60vh; overflow-y: auto; letter-spacing: normal; text-transform: none; text-align: left; }

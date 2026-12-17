@@ -288,9 +288,10 @@ OK starts the new game now. This cannot be undone.`)) return;
     let read: string;
     try { read = shipOf(design, SHIP.name).type; } catch (err) { showMessage(errText(err)); return; }
     ask.hidden = false;
-    ask.innerHTML = `<p>Is <b>${esc(label || read)}</b> a modification of the ${esc(SHIP.type)}, or a new ship?</p>
-      <p><button type="button" class="small" data-kind="mod">A modification</button> <button type="button" class="small" data-kind="new">A new ship</button> <button type="button" class="small" data-kind="cancel">Cancel</button></p>
-      <p class="note">A modification keeps the ship's price, mortgage, ship shares, quirks and what refits have added to her worth: only the design changes. A new ship is priced at its design's cost, with no quirks and none of the old ship's additional shares; the mortgage is worked out again on that price.</p>`;
+    // The bank has the last one: nothing to modify.
+    ask.innerHTML = `<p>${S.game!.ship.repossessed ? `Go on with <b>${esc(label || read)}</b>, a new ship?` : `Is <b>${esc(label || read)}</b> a modification of the ${esc(SHIP.type)}, or a new ship?`}</p>
+      <p>${S.game!.ship.repossessed ? "" : `<button type="button" class="small" data-kind="mod">A modification</button> `}<button type="button" class="small" data-kind="new">A new ship</button> <button type="button" class="small" data-kind="cancel">Cancel</button></p>
+      <p class="note">${S.game!.ship.repossessed ? "" : "A modification keeps the ship's price, mortgage, ship shares, quirks and what refits have added to her worth: only the design changes. "}A new ship is priced at its design's cost, with no quirks and none of the old ship's additional shares; the mortgage is worked out again on that price.</p>`;
     ask.onclick = (ev) => {
       const kind = (ev.target as HTMLElement).closest<HTMLButtonElement>("button[data-kind]")?.dataset.kind;
       if (!kind) return;

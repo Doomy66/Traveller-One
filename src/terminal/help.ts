@@ -76,7 +76,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         (quickest, Pilot DM-2), the Shallows (twice as long, DM-1) or the Extreme Shallows (ten times as long, no DM).
         Each layer crossed is a Pilot check, and a ship bounced back can be damaged. On a world or moon with water or
         ice and no good port, "Wild refuelling: land on" sets down in the wilds to pump water aboard; once landed, the
-        pumping is started at Piloting or Engineering. Both give unrefined fuel.</li>
+        pumping is started at Piloting or Engineering. Both give unrefined fuel. A ship exiled from a world's port can do
+        this there too.</li>
         <li><b>Naval and scout bases</b> are stations of their own, further out than the highport: red on the map for
         the navy, amber for the scouts. Docking needs someone aboard who served in the Navy or the Marines (naval) or
         the Scouts (scout), or a letter of marque from the power. A base has refined fuel at the starport's price, and
@@ -181,7 +182,8 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         weeks; mail is taken all or none. Loading takes 10D minutes. Deliver late or dump it, and the shippers
         remember.</li>
         <li><b>Passengers:</b> high and middle passage need a stateroom each and enough stewards; basic passengers
-        double up or bed down in the hold; low passengers go in low berths. Boarding takes 1D hours. Good service
+        double up or bed down in the hold; low passengers go in low berths. The crew need staterooms too: nobody is hired
+        without a berth to sleep in. Boarding takes 1D hours. Good service
         builds the ship's name with passengers; lateness or poor service costs it.</li>
         <li><b>The starport:</b> some ports have a feature of their own (a trade nexus, a freeport, one short of a
         service...), listed with the port's details. Some have something going on for four weeks (a boom, a clampdown,
@@ -313,14 +315,15 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
         from Engineering, and a prize crew of two put aboard to bring her in once she can move: her cargo comes in with
         her, so with a small hold that's the way to bring it all. A destroyed drive or power plant, or a destroyed jump
         drive with home a jump away, means she can never be moved: once all her crew are off she's abandoned, a
-        derelict, and can be salvaged like a wreck, at DM−1 on the Salvage table for each destroyed system. Found a
+        derelict, and can be salvaged like a wreck, at DM−1 on the Salvage table for each destroyed system. A patron who
+        wanted the ship herself pays a tenth for her logs and position. Found a
         wreck, she can be salvaged once (see Salvage):
         what the patron said she carried is taken with Take her cargo and isn't lost to a Hazard. Her crew live 2D+7
         days from when she was lost.</li>
         <li><b>A target ship</b> runs a route of her own, given in the briefing: be in the system when she is, find her
         on Piloting or Sensors, and attack, board or destroy her as the job asks. Her escort may be bigger than the
         patron said. A cargo, data or a person taken from her is handed over where the patron said, on docking there.
-        If she strikes to us but is wanted destroyed, Destroy her on the fight's outcome finishes her where she lies; for
+        If she strikes to us, or is crippled or stormed, but is wanted destroyed, Destroy her on the fight's outcome finishes her where she lies; for
         the law that is the same as destroying her in the fight. Left struck and not destroyed, she sails on and can be
         found again.</li>
         <li><b>Anti-piracy:</b> the patron names an area of systems; pirates come and go there, and their base is hidden
@@ -552,7 +555,7 @@ export const HELP: readonly { id: string; title: string; html: string }[] = [
       and of her cargo's; the cash in her safe is ours when she is taken. A merchant robbed with no letter can be taken whole
       too, as long as she can still fly: only a corsair base buys her, for 2% of her value, and if
       a court has the crew first she goes back to her owners.</p>
-      <p><b>The courts.</b> An Advocate aboard helps. Sentences are kept to fines and exile; turn off Lenient courts in
+      <p><b>The courts.</b> With a case waiting there's no trading or fuelling until it is heard. An Advocate aboard helps. Sentences are kept to fines and exile; turn off Lenient courts in
       Settings for the book's own, prison and death among them.</p>
       <p><b>Admin's Law tab</b> shows all of this: our name, each power's record, cases and arrangements at ports,
       letters of marque and prizes, and the corsair bases known, nearest first. Piloting's starport details show the

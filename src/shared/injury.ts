@@ -16,6 +16,7 @@ import type { CrewMember } from "./crew";
 import { bestHand, ehexDigit, handDMs, handOf, skillCheck, checkText } from "./skills";
 import { dayOf } from "./calendar";
 import type { GameState } from "./game";
+import { partyText } from "./text";
 
 export type Phys = "STR" | "DEX" | "END";
 const PHYS: readonly Phys[] = ["STR", "DEX", "END"];
@@ -125,6 +126,13 @@ export function applyWounds(crew: readonly CrewMember[], hits: readonly { name: 
     }
     out[i] = r.m;
     lines.push(`${h.name} took ${h.dmg} damage${unconscious(r.m) ? " and is unconscious" : ""}.`);
+  }
+  // A whole ship's company hurt at once: the dead and the worst hurt by name, the rest by the count (playtest, 16 December
+  // 2026: 206 lines for a rough landing).
+  const took = lines.filter((l) => /took \d+ damage\.$/.test(l));
+  if (took.length > 12) {
+    const all = hits.filter((h) => took.some((l) => l.startsWith(`${h.name} took`))).map((h) => h.dmg);
+    return { crew: out, lines: [...lines.filter((l) => !took.includes(l)), `${took.length} aboard were hurt, taking ${Math.min(...all)} to ${Math.max(...all)} damage each.`], deaths };
   }
   return { crew: out, lines, deaths };
 }
@@ -267,12 +275,13 @@ export function healCrew(crew: readonly CrewMember[], date: string, care: number
       } else for (const k of ["STR", "DEX", "END"] as Phys[]) { const t = Math.min(left[k], pts); left[k] -= t; pts -= t; }
     }
   }
-  const out = [...crew];
+  const out = [...crew], well: string[] = [];
   for (const h of healing) {
     const next = withWounds(h.m, h.left, date);
-    if (!next.wounds) lines.push(`${h.m.name} has recovered from their wounds.`);
+    if (!next.wounds) well.push(h.m.name);
     out[h.i] = next;
   }
+  if (well.length) lines.push(`${partyText(well)} ${well.length === 1 ? "has" : "have"} recovered from their wounds.`);
   return { crew: out, lines };
 }
 

@@ -227,9 +227,10 @@ export function crewPart(g: GameState): number {
  * Bring the pooled funds into line with the crew and the settings: those who
  * have left (or whose pooling was turned off) cash out, those who have joined
  * (or whose pooling was turned on) buy in. Returns the new state, or null if
- * nothing changed. What each member still aboard cashed out, with any cash of their own besides what they paid in, is
- * set in `cashedOut` (by memberKey): the caller makes it their own cash (CrewMember benefits.cash), so pooling again
- * buys them in with what they took, not what they mustered out with.
+ * nothing changed. What each member cashed out, with any cash of their own besides what they paid in, is set in
+ * `cashedOut` (by memberKey): the caller makes it their own cash (CrewMember benefits.cash), so pooling again buys them
+ * in with what they took, not what they mustered out with. So too someone let go who may be hired back
+ * (ShipState.formerCrew; playtest, 16 December 2026: sacked and taken back, they paid in money they had lost).
  */
 export function syncPooled(g: GameState, everyone: readonly CrewMember[], cashedOut?: Map<string, number>): GameState | null {
   // The dead (crew.ts dead) are out of it: their part was seen to when they died (estateOfTheDead).
@@ -249,6 +250,7 @@ export function syncPooled(g: GameState, everyone: readonly CrewMember[], cashed
   const cashLines: string[] = [];
   const next: Record<string, Holding> = {};
   const aboard = new Map(crew.map((m) => [memberKey(m), m]));
+  const former = new Map((g.ship.formerCrew ?? []).map((f) => [memberKey(f.m), f.m]));
 
   for (const [key, h] of Object.entries(old)) {
     const m = aboard.get(key);
@@ -259,7 +261,8 @@ export function syncPooled(g: GameState, everyone: readonly CrewMember[], cashed
       credits -= took;
       changed = true;
       // Their own cash besides what they paid in (put by from their pay since, payroll.ts) stays theirs.
-      if (m) cashedOut?.set(key, took + Math.max(0, (m.benefits?.cash ?? 0) - h.paidIn));
+      const who = m ?? former.get(key);
+      if (who) cashedOut?.set(key, took + Math.max(0, (who.benefits?.cash ?? 0) - h.paidIn));
       cashLines.push(`${logDate(g)} ${key.split("|")[0]} took Cr${took.toLocaleString()}, their part of the ship's account${m ? " (pooled credits turned off)" : ", on leaving"}.`);
     }
     if (!keepShares && h.shares > 0) changed = true;
@@ -292,7 +295,8 @@ export function syncPooled(g: GameState, everyone: readonly CrewMember[], cashed
       changed = true;
       const due = n * SHARE_CR, paid = Math.min(due, Math.max(0, credits));
       credits -= paid;
-      const name = key.split("|")[0];
+      const name = key.split("|")[0], gone = former.get(key);
+      if (gone) cashedOut?.set(key, (cashedOut.get(key) ?? gone.benefits?.cash ?? 0) + paid);
       lines.push(`${logDate(g)} ${name} took Cr${paid.toLocaleString()} from the account for ${n} ship share${n === 1 ? "" : "s"} in ${which}${paid < due ? ` (Cr${due.toLocaleString()} due; the account held no more)` : ""}.`);
     }
   }

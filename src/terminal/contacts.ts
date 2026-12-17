@@ -6,7 +6,7 @@ import { cameOf } from "../shared/shiplog";
 import { type GameState } from "../shared/game";
 import { contactsIn, kmBetween, contactPosition, identified, type Contact } from "../shared/traffic";
 import { rangeBand, kmText } from "../shared/distance";
-import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeHerCargo, salvageHer, crewHer, lostShipJob, repairHerBlock, type WarnHow } from "../shared/missionplay";
+import { jobOfContact, rivalOf, RIVAL_COLOUR, MISSION_COLOUR, takeHerCrew, takeHerCargo, salvageHer, crewHer, lostShipJob, nobodyAboard, repairHerBlock, type WarnHow } from "../shared/missionplay";
 import { type Universe, type World } from "../shared/universe";
 import { clockHours } from "../shared/calendar";
 import { nearestBase } from "../shared/corsair";
@@ -22,7 +22,7 @@ import { herKm, besideFind, stopByFind, interceptHer, stopBeside, chaseBlocked, 
 import type { CrewMember } from "../shared/crew";
 import { claimWorth, salvageHours, salvageDM, asEvent, salvage, ignoreEvent, salvageDerelict, leaveFind, claimFind } from "../shared/encounters";
 import { hoursText } from "../shared/rules";
-import { lootPrize } from "../shared/combat/game";
+import { boardAndLoot, lootPrize } from "../shared/combat/game";
 import type { StationId } from "../shared/stations";
 import { systemNow, ourState, systemAtStart } from "../shared/whereabouts";
 import { intercept, CHASE_RANGE_KM, closeHours } from "../shared/chase";
@@ -87,11 +87,14 @@ export function attackContact(c: Contact, km: number, how: "demand" | "fire", be
   switchTo("sensors");
 }
 
+/** What a hail's answer is good for: this system, and her still under way or still where she was. After a jump, or once she has docked or set off, it's old news (playtest, 16 December 2026). */
+export const hailStands = (c: Contact): string => `${S.game!.at}|${"from" in c.place ? "under way" : `${c.place.mode} ${c.place.body}`}`;
+
 /** Warning a rival searcher off, from Sensors: what she says shown there, and any fight fought there. */
 export function warnRival(c: Contact, km: number, how: WarnHow, bearing: number): void {
   const r = S.game && S.universe ? warnShip(S.game, S.crew, S.universe, c, km, how, bearing) : null;
   if (!r) return;
-  V.sensorsHail = { id: c.id, text: r.text };
+  V.sensorsHail = { id: c.id, text: r.text, when: hailStands(c) };
   writeGame(r.g);
   if (r.fight) switchTo("sensors");
 }
@@ -99,7 +102,7 @@ export function warnRival(c: Contact, km: number, how: WarnHow, bearing: number)
 /** Hailing a contact from Sensors: her answer shown there. */
 export function hailContact(c: Contact, km: number): void {
   const r = hailShip(S.game!, S.crew, c, km);
-  V.sensorsHail = { id: c.id, text: r.text };
+  V.sensorsHail = { id: c.id, text: r.text, when: hailStands(c) };
   writeGame(r.g);
 }
 
@@ -152,7 +155,7 @@ function eventWork(before: GameState, after: GameState): { g: GameState; text: s
 /** What a prize on offer carries (the user's, 15 December 2026): her hold, lot by lot, and her safe. */
 export function holdNote(o: PrizeOffer): string {
   const lots = o.cargo.map((x) => `${x.tons} t of ${x.name}`), all = andList(lots);
-  return `<p class="m">Her hold: ${esc(all ?? (o.looted ? "emptied" : "empty"))}. Her safe: ${o.purse ? `Cr${o.purse.toLocaleString()}` : o.looted ? "emptied" : "empty"}.</p>`;
+  return `<p class="m">Her hold: ${esc(all || (o.looted ? "emptied" : "empty"))}. Her safe: ${o.purse ? `Cr${o.purse.toLocaleString()}` : o.looted ? "emptied" : "empty"}.</p>`;
 }
 
 /** A prize on offer, for its panel: the prize crew who would sail her, and what she and her cargo are worth. */
@@ -178,7 +181,7 @@ export function findOf(g: GameState, c: Contact, km: number): { group: ActGroup;
       const pw = why ?? prizeBar(g, S.crew, o);
       return { html: `${head}${holdNote(o)}${pw ? "" : prizeNote(o, prizeCrewFrom(S.crew)!)}`, group: { title: "Prize", note: pw ?? undefined, acts: [
         { label: "Take her as a prize", data: `data-beatprize="${id}"`, why: pw },
-        { label: "Loot her", data: `data-beatloot="${id}"`, why: why ?? (o.looted ? "Looted already" : null) },
+        { label: "Loot her", data: `data-beatloot="${id}"`, why: why ?? (o.looted ? "Looted already" : boardAndLoot(g, o).nothing ? (o.cargo.length ? "Our hold is full" : "She has nothing to take") : null) },
         { label: "Let her go", data: `data-beatleave="${id}"` }] } };
     }
     return { html: head, group: { title: "Salvage", note: why ?? undefined, acts: [
@@ -276,7 +279,7 @@ export function chaseNow(g: GameState, c: Contact) {
   else if (stage === "alongside") {
     before = `<p>Keeping station on her, ${kmText(Math.hypot(...ch.off))} off.</p>`;
     next = { label: `Close in · ${travelLabel(closeHours(Math.hypot(...ch.off)))}`, data: `data-closein="1"` };
-    after = `<p class="m">To a kilometre off.${c.derelict ? "" : " She may not like it, and hail us."}</p>`;
+    after = `<p class="m">To a kilometre off.${c.derelict || nobodyAboard(g, c.id) ? "" : " She may not like it, and hail us."}</p>`;
   } else if (stage === "closing") before = `<p>Closing in on her.</p>`;
   else if (stage === "close") before = `<p>A kilometre off her, keeping station.</p>`;
   else if (stage === "hailed") before = `<p>She has hailed us, and waits for our answer.</p>`;

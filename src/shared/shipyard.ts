@@ -33,7 +33,7 @@ import { parse, serialise } from "@shipdesign/io/save";
 import { COMPUTERS } from "@shipdesign/rules/index";
 import { addDays, periodOf, PERIOD_DAYS } from "./calendar";
 import type { World } from "./universe";
-import { mortgageState, MORTGAGE_DAYS, PAYMENT_SHARE, SHARE_CR } from "./mortgage";
+import { mortgageState, MORTGAGE_DAYS, paymentOn, SHARE_CR } from "./mortgage";
 import { crewPooledShares } from "./funds";
 import { FAULT_TEXT, overhauling, replacePrice, yardRepairQuote, type Fault, type FaultKind } from "./upkeep";
 import { cargoTons } from "./trade/market";
@@ -190,7 +190,7 @@ export function fileListing(text: string): Listing {
  */
 export function paymentFor(g: GameState, price: number): { payment: number; shares: number; sharesCr: number } {
   const shares = crewPooledShares(g), sharesCr = Math.min(price, shares * SHARE_CR);
-  return { payment: Math.round((price - sharesCr) * PAYMENT_SHARE), shares, sharesCr };
+  return { payment: paymentOn(price - sharesCr), shares, sharesCr };
 }
 
 /**
@@ -223,13 +223,16 @@ export function secondLoan(g: GameState): string | null {
 export function holdWontFit(g: GameState, ship: Ship): string | null {
   // What was stowed in hidden compartments comes out into the new ship's hold.
   const tons = cargoTons(g) + g.ship.hold.reduce((s, l) => s + (l.kind === "goods" && l.hidden ? l.tons : 0), 0);
-  return tons > ship.cargoCapacity ? `The hold has ${tons} t aboard and the ${ship.type}'s hold takes ${ship.cargoCapacity} t: sell, deliver or dump ${tons - ship.cargoCapacity} t first.` : null;
+  return tons > ship.cargoCapacity ? `The hold has ${Math.round(tons * 10) / 10} t aboard and the ${ship.type}'s hold takes ${ship.cargoCapacity} t: sell, deliver or dump ${Math.round((tons - ship.cargoCapacity) * 10) / 10} t first.` : null;
 }
 
 /** Whether a yard can build a ship new: class A anything, class B only ships without a jump drive. Null if it can, else why not. */
 export function cannotBuild(yard: Shipyard, ship: Ship): string | null {
   return yard.cls === "B" && ship.jump > 0 ? "A class B yard builds no starships, only small craft and ships without jump drives." : null;
 }
+
+/** "a new", "a 12-year-old" or "an 80-year-old": a listing's age, before her type. */
+export const ageText = (l: Listing): string => (l.isNew ? "a new" : `${/^(8|11$|18$)/.test(String(l.age)) ? "an" : "a"} ${l.age}-year-old`);
 
 /** The text of the design a listing is built to, to make it the ship's. */
 export function designText(l: Listing): string {
@@ -270,17 +273,23 @@ export function tradeIn(g: GameState): { value: number; owed: number; net: numbe
   return { value, owed, net: value - owed, shares: carried ? crew : 0, sharesCr: carried, repairs };
 }
 
+/** Why a ship can't be bought with the one flown traded in, or null if she can: what stops the trade, the hold, or an account that can't cover what the old one still owes. */
+export function cannotTradeFor(g: GameState, l: Listing): string | null {
+  const why = noTradeIn(g) ?? secondLoan(g) ?? holdWontFit(g, l.ship);
+  if (why) return why;
+  const t = tradeIn(g), credits = g.ship.credits + t.net;
+  return credits < 0 ? `The old ship still owes Cr${t.owed.toLocaleString()} and fetches Cr${t.value.toLocaleString()}: the account is Cr${(-credits).toLocaleString()} short.` : null;
+}
+
 /**
  * Buy a ship: the old one traded in, the new one's mortgage begun, its hull,
  * faults and quirks as listed. Says why instead if the account can't
  * cover a shortfall. The caller writes it, then the ship choice (writeShipChoice), and reloads the pages to build the new ship.
  */
 export function buyShip(g: GameState, w: World, l: Listing): GameState | string {
-  const why = noTradeIn(g) ?? secondLoan(g) ?? holdWontFit(g, l.ship);
+  const why = cannotTradeFor(g, l);
   if (why) return why;
-  const t = tradeIn(g);
-  const credits = g.ship.credits + t.net;
-  if (credits < 0) return `The old ship still owes Cr${t.owed.toLocaleString()} and fetches Cr${t.value.toLocaleString()}: the account is Cr${(-credits).toLocaleString()} short.`;
+  const t = tradeIn(g), credits = g.ship.credits + t.net;
   const faults: Fault[] = l.faults.map((kind, i) => ({ id: `${g.date}-yard-${i}`, kind, text: FAULT_TEXT[kind], since: g.date }));
   // The ship shares pooled into the old ship go on to the new one (tradeIn took them back out of the old).
   // Stakes in a paid-off ship (funds.ts paidShares) carry over: what it fetched went into the account, which pays them out.
@@ -294,6 +303,6 @@ export function buyShip(g: GameState, w: World, l: Listing): GameState | string 
     condition: l.condition, faults, quirks: l.quirks, lastOverhaul: g.date, maintDue: addDays(g.date, PERIOD_DAYS), maintRolled: 0,
     hold: ship.hold.map((x) => (x.kind === "goods" && x.hidden ? (({ hidden: _h, ...rest }) => rest)(x) : x)),
     market: { ...(g.ship.market ?? {}), ...(l.isNew ? {} : { [`sold|${l.id}`]: 1 }) },
-    log: logged(g, `Bought the ${l.name}, ${l.isNew ? "a new" : `a ${l.age}-year-old`} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`) } };
+    log: logged(g, `Bought the ${l.name}, ${ageText(l)} ${l.ship.type}, at ${w.name} for Cr${l.price.toLocaleString()}; the old ship went for Cr${t.value.toLocaleString()}${t.owed ? `, Cr${t.owed.toLocaleString()} of it to the bank` : ""}${t.shares ? `; the ${t.shares} ship share${t.shares === 1 ? "" : "s"} pooled into it go to the new ship` : ""}.`) } };
   return next;
 }

@@ -117,7 +117,7 @@ function actionsHere(c: Chart, q: Courses): string {
     wildHere(loc.mode === "landed" && !loc.site ? null : [round, main].find((b) => b && !isStation(b) && wildOk(b)) ?? null),
     markHere(),
     // A prize that can be handed in here (the user's, 15 December 2026: missed at the foot of the Law tab).
-    ...(g.ship.prizes ?? []).filter((p) => !prizeCourtHere(g, here, p)).map((p) => `<button type="button" class="act" data-icon="⚖️" data-prizecourt="${esc(p.id)}">${prizeVerb(p)} the ${esc(p.type)} ${esc(p.name)} · Cr${prizeAward(p, prizeCargoValue(g, u, here)).total.toLocaleString()}</button>`),
+    ...(g.ship.prizes ?? []).filter((p) => !prizeCourtHere(g, here, p)).map((p) => `<button type="button" class="act" data-icon="⚖️" data-prizecourt="${esc(p.id)}">${prizeVerb(p)} the ${esc(p.type)} ${esc(p.name)} · 1D days · Cr${prizeAward(p, prizeCargoValue(g, u, here)).total.toLocaleString()}</button>`),
     g.ship.held ? `<p class="loss">Held by the port authority: the ship is on its black list.</p>
       <button type="button" class="act" id="payfine" ${g.ship.credits >= g.ship.held.fine ? "" : "disabled title=\"Not enough credits\""}>Pay the fine · Cr${g.ship.held.fine.toLocaleString()}</button>` : "",
     g.ship.busy ? `<p class="note">Busy: ${esc(busyText(g))}. ${holdsShip(g) ? "The ship cannot leave until it is done; the bridge HUD can fast-forward." : "The plot is finished on the way if the ship sets off."}</p>` : "",
@@ -129,11 +129,12 @@ function actionsHere(c: Chart, q: Courses): string {
 const contactById = (c: Chart, id: string) => contactsIn(c.u, c.here, c.bodies, now(S.game!)).find((x) => x.id === id);
 
 /** A ship picked on the map: what is known of her; target her, chase her, close in, or let her go. */
-function contactInfo(chart: Chart, id: string): string {
+function contactInfo(chart: Chart, id: string): string | null {
   const { shipNow, system, bodies } = chart;
   const gNow = S.game!, tg = gNow.ship.target, isTarget = tg?.id === id && tg.at === gNow.at;
   const c = contactById(chart, id);
-  if (!c) return `<p class="note">That ship is no longer in the traffic: pick another on the map.</p>`;
+  // Gone from the traffic: nothing selected any more.
+  if (!c) { V.pilotContact = null; return null; }
   const hr = clockHours(now(gNow));
   const known = identified(c, gNow, S.crew);
   const km = kmBetween(shipNow(), contactPosition(c, (l) => positionOf(l, system, bodies), hr));
@@ -183,7 +184,7 @@ export function piloting(): () => void {
       <h3>Ship</h3>
       ${trip ? "" : `<p class="world"><b>${esc(describe(loc, bodies))}</b></p>`}
       <dl>
-        <dt>Shadows</dt><dd>${clearHere(loc, system, bodies) ? "clear of them all: Astrogation can jump" : `inside ${shadowNames}; clear ${kmText(clear.km)} out, any way`}</dd>
+        <dt>Shadows</dt><dd>${clearHere(loc, system, bodies) ? "clear of them all" : `inside ${shadowNames}; clear ${kmText(clear.km)} out, any way`}</dd>
         <dt>Thrust</dt><dd>${SHIP.thrust} G <span class="m">${esc(SHIP.type)} manoeuvre drive</span></dd>
         <dt>Fuel</dt><dd>${Math.round(g.ship.fuel)} of ${SHIP.fuelCapacity} t${fuelSplit(g)}</dd>
         <dt>Credits</dt><dd>${cr(g.ship.credits)}</dd>

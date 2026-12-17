@@ -17,5 +17,8 @@ export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 /** A list in words: "a", "a and b", "a, b and c". */
 export const andList = (xs: readonly string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 
+/** A party of people in words: by name, or the first and how many more once there are too many to read (over four). */
+export const partyText = (names: readonly string[]): string => (names.length > 4 ? `${names[0]} and ${names.length - 1} others` : andList(names));
+
 /** What went wrong, for the player or the console. */
 export const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));

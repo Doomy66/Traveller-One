@@ -6,7 +6,7 @@ import { dayOf } from "../shared/calendar";
 import { S } from "./session";
 import { canTrade, cargoTons, FREIGHT_DAYS, boardingBlock, board, loadFreight, type Route } from "../shared/trade/market";
 import { SHIP } from "../shared/ship";
-import { berthsOf, stewardsOf, PASSAGES, PASSAGE_NAME, reviveChance, type Passage } from "../shared/trade/passengers";
+import { berthsOf, stewardsOf, PASSAGES, PASSAGE_NAME, LUGGAGE_TONS, reviveChance, type Passage } from "../shared/trade/passengers";
 import { moraleDM } from "../shared/payroll";
 import { skillOf } from "../shared/skills";
 import { contractsRefused } from "../shared/mortgage";
@@ -52,10 +52,12 @@ export function passengersHtml(d: Dealings): string {
   const n = { high: 0, middle: 0, basic: 0, low: 0 } as Record<Passage, number>;
   for (const p of pax) n[p.passage] += p.count;
   const holdBeds = Math.max(0, Math.floor(free / 2));
+  // Each high passenger's luggage takes a ton, a middle's a tenth of one (playtest, 16 December 2026: the hold full, the sliders went back to 0 with no reason).
+  const noLuggage = free < LUGGAGE_TONS.middle ? "no room in the hold for their luggage" : free < LUGGAGE_TONS.high ? "no room in the hold for a high passenger's luggage, 1 t" : "";
   const top = `<h3 class="top">Berths and stewards</h3>
     <dl class="berths">
       <dt>Staterooms</dt><dd><b>${berths.freeRooms}</b> free of ${berths.staterooms} <span class="m">the crew use ${berths.crewRooms}${SHIP.doubleOccupancy ? " (double occupancy)" : ""}, passengers ${berths.passengerRooms}</span></dd>
-      <dt>Takes</dt><dd>${!berths.freeRooms && !holdBeds ? `nobody more <span class="m">no stateroom free, and no room in the hold</span>` : `${berths.freeRooms} high or middle passenger${berths.freeRooms === 1 ? "" : "s"}, or ${berths.freeRooms * 2} basic <span class="m">${holdBeds ? `and ${holdBeds} more basic bedded down in the hold, 2 t each` : "no room for more in the hold"}</span>`}</dd>
+      <dt>Takes</dt><dd>${!berths.freeRooms && !holdBeds ? `nobody more <span class="m">no stateroom free, and no room in the hold</span>` : `${berths.freeRooms} high or middle passenger${berths.freeRooms === 1 ? "" : "s"}${noLuggage ? ` <span class="loss">but ${noLuggage}</span>` : ""}, or ${berths.freeRooms * 2} basic <span class="m">${holdBeds ? `and ${holdBeds} more basic bedded down in the hold, 2 t each` : "no room for more in the hold"}</span>`}</dd>
       <dt>Low berths</dt><dd><b>${berths.freeLow}</b> free of ${berths.lowBerths}</dd>
       <dt>Stewards</dt><dd>${stewards.length ? stewards.map((m) => `${esc(m.name)} <span class="m">Steward ${Math.max(0, skillOf(m, "Steward"))}</span>`).join(", ") : `<span class="loss">nobody holds the steward post</span>`}</dd>
       <dt>They can take</dt><dd>${berths.stewards ? `<b>${berths.room.high}</b> more high <span class="m">or</span> <b>${berths.room.middle}</b> more middle <span class="m">a level of Steward looks after 10 high or 100 middle passengers; Steward 0, 10 middle</span>` : `<span class="loss">no high or middle passengers: they need a steward</span>`}</dd>

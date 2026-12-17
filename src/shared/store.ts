@@ -18,14 +18,14 @@ import { withBooks, withLedger } from "./books";
 import { writtenWith } from "./crewstore";
 import { LOG_KEEP, archiveLog } from "./logarchive";
 
-export function freshShip(loc: Location = { mode: "orbit", body: "main" }): ShipState {
+export function freshShip(loc: Location = { mode: "orbit", body: "main" }, fuel = SHIP.fuelCapacity): ShipState {
   return {
     loc,
     credits: 100_000,
     payDue: "",
     mortgageDue: "",
     crewSeed: Math.floor(Math.random() * 2 ** 31),
-    fuel: SHIP.fuelCapacity,
+    fuel,
     hold: [],
     condition: 1,
     maintDue: "",

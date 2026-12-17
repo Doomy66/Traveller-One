@@ -1,11 +1,11 @@
 /**
  * Engineering: the ship herself, her power and fuel, maintenance, faults and repairs, software and refits.
  */
-import { cr, signed, esc, andList } from "../shared/text";
+import { cr, signed, esc, andList, partyText } from "../shared/text";
 import { repairable, critEffect, thrustNow, type CombatState } from "../shared/combat/engine";
 import { LOCATIONS, LOCATION_NAME } from "../shared/combat/ships";
 import { body, buyLabel, updateBuyLabel, sidePanel } from "./html";
-import { chance, maintState, hullLost, upkeepCost, maintenanceCost, lifeSupportCost, jumpDriveWorks, powerNow, jumpPowerNeed, jumpPowerShort, unpowered, replacePrice, replaceDays, repairerText, repairChance, repairerFor, hullTeam, hullHours, repairDM, sparesFree, yardRepairQuote, SPARES_PRICE, SPARES_RESALE, payMaintenance, overhaul, sellSpares, buySpares, yardRepair, replaceAtYard, repair, repairHull } from "../shared/upkeep";
+import { chance, maintState, hullLost, upkeepCost, maintenanceCost, overhaulCost, lifeSupportCost, jumpDriveWorks, powerNow, jumpPowerNeed, jumpPowerShort, unpowered, replacePrice, replaceDays, repairerText, repairChance, repairerFor, hullTeam, hullHours, repairDM, sparesFree, yardRepairQuote, SPARES_PRICE, SPARES_RESALE, payMaintenance, overhaul, sellSpares, buySpares, yardRepair, replaceAtYard, repair, repairHull } from "../shared/upkeep";
 import { S } from "./session";
 import { hereOf } from "../shared/whereabouts";
 import { servicesHere } from "../shared/services";
@@ -21,7 +21,7 @@ import { fuelButtons, portPricesNote, wireFuel } from "./fuelview";
 import { worldTL, softwareOffers, softwareAboard, bandwidthUsed, SOFTWARE_DOES, runSoftwareAt, setSoftwareOn, buySoftware, type ForSale, stoppedBy } from "../shared/software";
 import { chance as chance2D, handOf, UNTRAINED } from "../shared/skills";
 import { hoursText } from "../shared/rules";
-import { running, repairHerBlock, HER_FAULT, fitToMove, repairHer } from "../shared/missionplay";
+import { running, repairHerBlock, HER_FAULT, fitToMove, repairHer, herKind, herChance } from "../shared/missionplay";
 import { herKm, stopBeside } from "../shared/pursuit";
 import { dronesHtml } from "./prospectview";
 import { readSettings } from "../shared/settings";
@@ -32,8 +32,9 @@ import { jumpEngineer, jumpConditions } from "../shared/jumping";
 import { moraleDM, payrollOf } from "../shared/payroll";
 import { atStation } from "./atstation";
 import { hullNodes } from "./shipview";
-import { content } from "./shell";
+import { content, written } from "./shell";
 import { tasksLeft, doing } from "../shared/tasks";
+import type { GameState } from "../shared/game";
 import { refineRate } from "../shared/gameclock";
 import { writeGame } from "../shared/store";
 
@@ -79,6 +80,14 @@ function damageReport(c: CombatState): string {
     <p class="note">Repairs in the fight are ordered from Sensors, in the Actions step: the engineer's check is at DM−Severity, each failed try adding +1 to the next. A patch holds for 1D hours; the damage stays until it is properly repaired.</p>`;
 }
 
+const NO_SPARES = "Not without more spare parts";
+/** Tons as shown: a tenth at most, rounded down (spares come in fifths of a ton, and the sums leave float dust like 9.0999…). */
+const t1 = (x: number) => Math.floor(x * 10 + 1e-6) / 10;
+
+/** A repair's odds, after its check: the chance a try, and what few spares (or none) do to it. */
+const oddsText = (g: GameState, chance: number): string => `, ${Math.round(chance * 100)}% a try${g.ship.spares < 1 && chance > 0
+  ? `<span class="m loss">${g.ship.spares > 0 ? `only ${t1(g.ship.spares)} t of spares aboard` : "no spare parts aboard"}: only the better rolls need ${g.ship.spares > 0 ? "so few" : "none"}</span>` : ""}`;
+
 /** Engineering: the ship's status and maintenance desk. */
 export function engineering(): () => void {
   const g = S.game!, u = S.universe!, here = hereOf(u, g);
@@ -88,8 +97,6 @@ export function engineering(): () => void {
   const faults = g.ship.faults ?? [];
   const lost = hullLost(g);
   const used = cargoTons(g), free = SHIP.cargoCapacity - used;
-  // Tons as shown: a tenth at most, rounded down (spares come in fifths of a ton, and the sums leave float dust like 9.0999…).
-  const t1 = (x: number) => Math.floor(x * 10 + 1e-6) / 10;
   const pay = payrollOf(S.crew);
   const moving = !!(g.ship.trip || g.ship.jump);
   /** Whether a fault (or the hull) is being worked on now. */
@@ -155,9 +162,9 @@ export function engineering(): () => void {
         <td>A shipyard (class A or B): ${f.replaceCost ? cr(replacePrice(f)) : "price on asking"}, ${replaceDays(f, worldTL(here.uwp ?? ""))} day${replaceDays(f, worldTL(here.uwp ?? "")) === 1 ? "" : "s"}<span class="m">after the yard's other work</span>${!yard && f.kind === "jdrive" ? `<span class="m">No shipyard here: out in space, the SOS at Piloting brings a tow to one.</span>` : ""}</td>
         <td class="num"><button type="button" class="small" data-replace="${f.id}" ${!yard ? `disabled title="Only at a shipyard"` : working(f.id) ? `disabled title="Ordered: under way or waiting its turn"` : g.ship.credits < replacePrice(f) ? `disabled title="Not enough credits"` : ""}>Replace</button></td></tr>`
         : `<tr><td class="loss">${esc(f.text)}<span class="m">since ${f.since}${(f.severity ?? 1) > 1 ? ` · Severity ${f.severity}` : ""}</span></td>
-        <td>${esc(repairerText(g, S.crew, f.kind))} vs 8+, ${Math.round(repairChance(g, S.crew, f) * 100)}% a try${g.ship.spares < 1 ? `<span class="m loss">${g.ship.spares > 0 ? `only ${t1(g.ship.spares)} t of spares aboard` : "no spare parts aboard"}: only the better rolls need ${g.ship.spares > 0 ? "so few" : "none"}</span>` : ""}</td>
-        <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, S.crew, f) === 0 ? `disabled title="Not without more spare parts"` : ""}>Repair</button></td></tr>`; }).join("")}
-      ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(S.crew, "hull"), team = hullTeam(S.crew), hrs = hullHours(lost, team.length); return `${esc(repairerText(g, S.crew, "hull"))} vs 6+ (Routine), ${Math.round(chance2D(repairDM(g, h, true), 6) * 100)}% a try; up to 1 t of spares and an hour a point${team.length > 1 ? `, ${team.length} with Mechanic working side by side (${esc(team.map((r) => r.who?.name ?? "").join(", "))})` : ""}: about ${hrs} hour${hrs === 1 ? "" : "s"}`; })()}</td>
+        <td>${esc(repairerText(g, S.crew, f.kind))} vs 8+${oddsText(g, repairChance(g, S.crew, f))}</td>
+        <td class="num"><button type="button" class="small" data-repair="${f.id}" ${moving ? `disabled title="Not while under way"` : working(f.id) ? `disabled title="Being worked on"` : repairChance(g, S.crew, f) === 0 ? `disabled title="${NO_SPARES}"` : ""}>Repair</button></td></tr>`; }).join("")}
+      ${lost ? `<tr><td class="loss">${lost} hull point${lost === 1 ? "" : "s"} lost</td><td>${(() => { const h = repairerFor(S.crew, "hull"), team = hullTeam(S.crew), hrs = hullHours(lost, team.length); return `${esc(repairerText(g, S.crew, "hull"))} vs 6+ (Routine), ${Math.round(chance2D(repairDM(g, h, true), 6) * 100)}% a try; up to 1 t of spares and an hour for each point${team.length > 1 ? `, ${team.length} with Mechanic working side by side (${esc(partyText(team.map((r) => r.who?.name ?? "")))})` : ""}: about ${hrs} hour${hrs === 1 ? "" : "s"}`; })()}</td>
         <td class="num"><button type="button" class="small" id="repairhull" ${moving ? `disabled title="Not while under way: once the ship has stopped"` : sparesFree(g) < 1 ? `disabled title="${g.ship.spares < 1 ? (g.ship.spares > 0 ? `Only ${t1(g.ship.spares)} t of spare parts aboard: it takes a ton` : "No spare parts aboard") : "The spare parts aboard are for the repairs under way"}"` : working("hull") ? `disabled title="Already being patched"` : ""}>Patch the hull</button></td></tr>` : ""}
       </table>
       <p class="note">A repair is an Average (8+) check taking up to 6 hours (1D); it needs up to a ton of spare parts (fewer the better the check). Whoever aboard does it best does it: Engineer in the part's speciality (another speciality counts as 0) or Mechanic, with the better of their characteristics; the hull is patched with Mechanic. The log keeps every roll.</p>
@@ -172,8 +179,8 @@ export function engineering(): () => void {
       const r = p.mission.rescue!, why = repairHerBlock(g, p, herKm(g, u, p));
       return `<fieldset class="group"><legend>The ${esc(r.ship.name)}'s damage <span class="m">${esc(p.who)}'s mission</span></legend><table class="faults">
         ${r.faults!.map((f) => `<tr><td class="loss">${esc(HER_FAULT[f.kind])}<span class="m">${f.destroyed ? "destroyed" : `Severity ${f.severity}`}</span></td>
-          <td>${f.destroyed ? "Only a shipyard can replace it." : `${esc(repairerText(g, S.crew, f.kind === "hull" ? "hull" : f.kind === "sensors" ? "power" : f.kind))} vs 8+`}</td>
-          <td class="num">${f.destroyed ? "" : `<button type="button" class="small" data-herfix="${esc(f.id)}" ${why ? `disabled title="${esc(why)}"` : ""}>Repair</button>`}</td></tr>`).join("")}
+          <td>${f.destroyed ? "Only a shipyard can replace it." : `${esc(repairerText(g, S.crew, herKind(f)))} vs 8+${oddsText(g, herChance(g, S.crew, f))}`}</td>
+          <td class="num">${f.destroyed ? "" : `<button type="button" class="small" data-herfix="${esc(f.id)}" ${why ?? (herChance(g, S.crew, f) === 0 ? NO_SPARES : null) ? `disabled title="${esc(why ?? NO_SPARES)}"` : ""}>Repair</button>`}</td></tr>`).join("")}
         </table><p class="note">${esc(fitToMove(r, p.at) ?? "Fit to move: put a prize crew aboard from Comms, Contacts.")}</p></fieldset>`; }).join("")}
     ${dronesHtml(g, atStarport(g.ship.loc) && !g.ship.trip)}
     <fieldset class="group"><legend>Maintenance</legend>
@@ -181,7 +188,7 @@ export function engineering(): () => void {
     <p>Annual overhaul at a shipyard (a class A or B starport): last ${g.ship.lastOverhaul}, due by ${ms.overhaulDue}${ms.overhaulLate
         ? ` <span class="loss">(${ms.overhaulLate} four-week period${ms.overhaulLate === 1 ? "" : "s"} overdue)</span>`
         : ` <span class="${ms.overhaulDays <= 28 ? "soon" : ""}">(${ms.overhaulDays === 0 ? "today" : `in ${ms.overhaulDays} day${ms.overhaulDays === 1 ? "" : "s"}`})</span>`}.
-      ${yard ? `<button type="button" class="small" id="overhaul" ${doing(g, "overhaul") ? "disabled title=\"Under way now\"" : ""}>Overhaul here · ${cr((ms.owed || upkeepCost(g)) * surYard)} · two weeks</button>` : ""}</p>
+      ${yard ? `<button type="button" class="small" id="overhaul" ${(() => { const o = doing(g, "overhaul") ? "Under way now" : overhaul(g, u, surYard); return typeof o === "string" ? `disabled title="${esc(o)}"` : ""; })()}>Overhaul here · ${cr(overhaulCost(g, surYard))} · two weeks</button>` : ""}</p>
     <details class="why how"><summary>How this works</summary><p class="note">The overhaul keeps the ship in the yard for two weeks (Classic Traveller's figure; the 2022 books give none). Berthing is charged weekly meanwhile; the bridge HUD can fast-forward it.</p></details>
     ${sur > 1 ? `<p class="loss">The bank has flagged the ship for missed mortgage payments: services at this starport cost 10% more.</p>` : ""}
     ${fx ? portPricesNote(fx) : ""}
@@ -280,11 +287,11 @@ export function engineering(): () => void {
     } else if (el.id === "paymaint") {
       const next = payMaintenance(S.game!); if (next) writeGame(next);
     } else if (el.id === "overhaul") {
-      const cost = Math.round((maintState(S.game!).owed || upkeepCost(S.game!)) * surYard);
+      const cost = overhaulCost(S.game!, surYard);
       if (!confirm(`Overhaul the ship here?
 
 Cr${cost.toLocaleString()}, and the ship stays in the yard for two weeks (berthing is charged weekly meanwhile).`)) return;
-      const next = overhaul(S.game!, u, surYard); if (next) writeGame(next);
+      written(overhaul(S.game!, u, surYard));
     } else if (el.id === "sellspares") {
       const t = Math.round(Number(b.querySelector<HTMLInputElement>("#selltons")!.value) * 10) / 10;
       const next = sellSpares(S.game!, t); if (next) writeGame(next);

@@ -18,7 +18,7 @@
  */
 import type { StarSystem } from "@planethex/gen/system";
 import { AU_KM } from "@planethex/gen/jump";
-import type { Body } from "./bodies";
+import { bodyByKey, type Body } from "./bodies";
 import { SHIP } from "./ship";
 import { LOCAL_KM, pathState, positionOf, type Location, type Path } from "./travel";
 import { trackEnd, trackState, type Leg, type Track, type Vec } from "./track";
@@ -76,6 +76,12 @@ function framePos(key: string, system: StarSystem, bodies: readonly Body[]): { x
   return positionOf({ mode: "orbit", body: key } as Location, system, bodies);
 }
 
+/** The km between a ship `r` km from a body's centre and its surface (Track room): nothing to say of a belt, or well out. */
+const roomOver = (key: string, r: number, bodies: readonly Body[]): { room?: number } => {
+  const b = bodyByKey(bodies, key), room = r - (b?.diameterKm ?? 0) / 2;
+  return b?.diameterKm && room < STANDOFF_KM ? { room: Math.max(1, room) } : {};
+};
+
 /**
  * Her course from now on, fixed from what the traffic has her doing at game hour `hour` (traffic.ts contactsIn
  * and contactPosition): a run (in from the jump limit, out to it, a shuttle's hop) as she flies it, from rest at
@@ -107,13 +113,13 @@ export function trackOf(c: Contact, system: StarSystem, bodies: readonly Body[],
     if (p.to.mode === "landed") return { frame: toKey, legs, end: { kind: "land", at: endAt } };
     // In to orbit (a shuttle at the downport's world, a ship where there is no highport): there she stays.
     legs.push({ t0: endAt, t1: Infinity, p0: b, v0: [0, 0], a: [0, 0] });
-    return { frame: toKey, legs, end: { kind: "stay", at: Infinity } };
+    return { frame: toKey, legs, end: { kind: "stay", at: Infinity }, ...roomOver(toKey, len(b), bodies) };
   }
   const pl = c.place;
   // In orbit or skimming: round the body she's at, as the traffic turns her (traffic.ts contactPosition).
   if (pl.mode === "orbit" || pl.mode === "skim") {
     const period = Math.max(1.5, pl.km / 4000), w = (Math.PI * 2) / period, th0 = pl.bearing + (hour / period) * Math.PI * 2;
-    return { frame: pl.body, legs: [{ t0: hour, t1: Infinity, circle: { r: pl.km, th0, w } }], end: { kind: "stay", at: Infinity } };
+    return { frame: pl.body, legs: [{ t0: hour, t1: Infinity, circle: { r: pl.km, th0, w } }], end: { kind: "stay", at: Infinity }, ...roomOver(pl.body, pl.km, bodies) };
   }
   // Docked, or keeping station at a jump limit: still, where she is.
   const frame = pl.mode === "docked" ? "main" : pl.body, F = framePos(frame, system, bodies), here = where(c, hour);
@@ -178,7 +184,8 @@ export function intercept(track: Track, now: number, p0: Vec, v0: Vec, thrust = 
   if (acc <= 0) return { why: "Our drive is out" };
   // The standoff: on our side of her, as we come up.
   const away = sub(p0, her0.p), dist = len(away);
-  const off: Vec = dist > 1 ? [(away[0] / dist) * Math.min(STANDOFF_KM, dist), (away[1] / dist) * Math.min(STANDOFF_KM, dist)] : [STANDOFF_KM, 0];
+  const most = Math.min(STANDOFF_KM, track.room ?? STANDOFF_KM), far = Math.min(most, dist);
+  const off: Vec = dist > 1 ? [(away[0] / dist) * far, (away[1] / dist) * far] : [most, 0];
   const last = Math.min(trackEnd(track) - now, 400);
   const tryT = (T: number) => {
     const her = trackState(track, now + T);

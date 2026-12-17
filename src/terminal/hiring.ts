@@ -17,6 +17,7 @@ import { handSearchers, handsHere, askingRound, withoutFound, lookForHand, type 
 import { sineSeed } from "../shared/seeded";
 import { logged } from "../shared/shiplog";
 import { writeGame } from "../shared/store";
+import { berthsOf } from "../shared/trade/passengers";
 import { benefitText, fullRecord, skillsHtml, showMember } from "./crewside";
 
 /** Who goes asking round for someone to hire (Admin), each with the skill they ask for: empty, the crew's best. */
@@ -118,6 +119,11 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     const keeps = m && !m.dead && rolesOf(m).length > 1;
     // A stakeholder in the paid-off ship goes only if the account can pay out their shares (funds.ts canLeave).
     if (m && !m.dead && !keeps && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
+    // One more aboard needs a bed, as a passenger does (playtest, 16 December 2026: 44 staterooms' worth in 40).
+    if (i === null || keeps) {
+      const b = berthsOf(S.game!, [...S.crew, who]);
+      if (b.crewRooms + b.passengerRooms > b.staterooms) { showMessage(`No berth for ${who.name}: the crew and passengers have all ${b.staterooms} staterooms.`); return; }
+    }
     // Someone found asking round: taken on for this post, and off the list of those found.
     const fh = found.find((f) => f.m === who);
     if (fh) {
@@ -136,7 +142,7 @@ export async function showApplicants(side: HTMLElement, g: GameState, post: stri
     let next = S.game!;
     if (back) next = withoutFormer(next, back);
     if (m && !keeps && !m.dead) next = withFormer(next, m);
-    next = { ...next, ship: { ...next.ship, log: logged(next, `${who.name} ${back ? "came back aboard" : "joined the crew"} as ${postName.toLowerCase()}, at ${cr(who.salary)} a month.`) } };
+    next = { ...next, ship: { ...next.ship, log: logged(next, `${who.name} ${back ? "came back aboard" : "joined the crew"} as ${postName.toLowerCase()}, at ${cr(who.salary)} every four weeks.`) } };
     writeGame(next, S.crew);
     poolFunds(S);
     show("admin");

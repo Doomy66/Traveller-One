@@ -22,6 +22,8 @@ export interface Track {
   legs: Leg[];
   /** How it ends: docking or landing (where she goes out of reach), jumping out at the limit, or staying put. */
   end: { kind: "dock" | "land" | "jump" | "stay"; at: number; where?: string };
+  /** In orbit: km from her down to the surface. Alongside, we keep no further off than this, or we would be in the ground. */
+  room?: number;
 }
 
 /** The game hour her course ends (Infinity if she stays). */

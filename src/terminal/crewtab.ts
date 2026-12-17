@@ -240,6 +240,8 @@ export function wireCrew(b: HTMLElement, side: HTMLElement, g: GameState): () =>
       // Let go at the port: they take their pooled funds and look for a berth here.
       const i = Number(btn.dataset.letgo), m = S.crew[i]!;
       if (!m.dead && !canLeave(g, m)) { showMessage(cantGo(g, m)); return; }
+      // Never an empty ship: she went on trading, flying and fighting with nobody aboard (playtest, 16 December 2026).
+      if (!m.dead && !S.crew.some((x) => x !== m && !x.dead)) { showMessage(`${m.name} is the last of the crew: hire somebody else first.`); return; }
       // They stay at the port looking for a berth, and can be hired back here for a while (formerHere); the dead are
       // given into the port's care.
       S.crew = S.crew.filter((_, j) => j !== i);

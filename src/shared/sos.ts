@@ -21,7 +21,10 @@ import { SHIP } from "./ship";
 import { starportOf } from "./starport";
 import { DAYS_A_JUMP } from "./fleet";
 import { LIFE_SUPPORT, sparesFree, hullLost, driveOut } from "./upkeep";
-import { fuelPlanFor, jumpFuel } from "./route";
+import { jumpFuel } from "./route";
+import { fuelAt } from "./refuel";
+import { fuelLacks } from "./trade/contraband";
+import { systemNow } from "./whereabouts";
 import type { Location } from "./travel";
 import { hashByChar } from "./seeded";
 import { berthed } from "./gameclock";
@@ -67,7 +70,7 @@ export const PAX_LIFE = 21;
 const NAMES = ["Long Haul", "Steady Hand", "Second Chance", "Patient Mercy", "Heavy Lifter", "Sure Return", "Tow Line", "Good Shepherd", "Broad Shoulders", "Homeward"];
 
 /** Why she is stranded, or null: never at a starport (its yard and fuel are there), in jump, or already rescued. */
-export function strandedWhy(g: GameState, here: World): string | null {
+export function strandedWhy(g: GameState, u: Universe, here: World): string | null {
   if (g.ship.jump || g.ship.sos || g.ship.court || (g.ship.combat && !g.ship.combat.outcome)) return null;
   const l = g.ship.loc;
   if (l.mode === "docked" || (l.mode === "landed" && !l.site)) return null;
@@ -82,7 +85,11 @@ export function strandedWhy(g: GameState, here: World): string | null {
   if (jd.length && sparesFree(g) <= 0 && repairsAt(port) !== "full")
     return "The jump drive is damaged, with no spare parts aboard and no starport in this system able to repair it";
   if (hullLost(g) >= SHIP.hullPoints && sparesFree(g) <= 0 && !repairsAt(port)) return "No hull points left to jump with, no spare parts aboard, and no starport in this system to repair her";
-  if (g.ship.fuel < jumpFuel(1) && !fuelPlanFor(g).canRefuel(here)) return "Too little fuel to jump, and nowhere in this system to get more";
+  // Anywhere in the system, not only its main world (playtest, 16 December 2026: "stranded" beside a moon's sea).
+  if (g.ship.fuel < jumpFuel(1)) {
+    const { system, bodies } = systemNow(g, u), lacks = fuelLacks(g, here);
+    if (!bodies.some((b) => fuelAt(b, system, lacks).length)) return "Too little fuel to jump, and nowhere in this system to get more";
+  }
   return null;
 }
 

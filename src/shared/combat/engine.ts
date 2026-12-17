@@ -257,7 +257,7 @@ export interface CombatState {
   focus?: string;
   wing?: Pair[];
   target?: string;
-  fallen?: { key: string; ship: CombatShip; outcome: Outcome; kind?: ShipKind; boardFight?: CombatState["boardFight"] }[];
+  fallen?: { key: string; ship: CombatShip; outcome: Outcome; kind?: ShipKind; boardFight?: CombatState["boardFight"]; /** How far off she was then, and whether docked to us. */ range?: Band; docked?: boolean }[];
   /**
    * The contact fought (`contact`) is a hijack mission's target (missionplay.ts): boarded there, not here, so what's
    * left aboard goes with her. (Saves from before kept her name: a string, true all the same.)
@@ -487,7 +487,7 @@ export function focusOn(s: CombatState, key: string): void {
 function dropFocused(s: CombatState): boolean {
   if (!s.wing?.length || !s.outcome) return false;
   const gone = s.focus ?? "e0";
-  (s.fallen ??= []).push({ key: gone, ship: s.ships.pirate, outcome: s.outcome, kind: kindNow(s), ...(s.boardFight ? { boardFight: s.boardFight } : {}) });
+  (s.fallen ??= []).push({ key: gone, ship: s.ships.pirate, outcome: s.outcome, kind: kindNow(s), range: s.range, docked: s.docked, ...(s.boardFight ? { boardFight: s.boardFight } : {}) });
   // Missiles to and from her are lost with her (house rule: nobody is guiding them).
   s.salvos = s.salvos.filter((v) => (v.foe ?? gone) !== gone);
   const next = s.wing.shift()!;
@@ -524,6 +524,9 @@ const anyFleeing = (s: CombatState) => s.fleeing || (s.wing ?? []).some((p) => p
 
 /** No power for the drive, the guns, the sensors or a jump: the plant wrecked (Severity 4 or more, Core p170), or nothing in the tanks to run it. */
 const powerDead = (sh: CombatShip): boolean => !!sh.dry || (sh.crits.power ?? 0) >= 4;
+
+/** Whether a beaten ship can't move under her own power: no drive, hers badly hit, or no power to run it (the third outlaw run: one adrift without power was sailed off as a prize). */
+export const cantMove = (sh: CombatShip): boolean => sh.thrust === 0 || (sh.crits.mdrive ?? 0) >= 3 || powerDead(sh);
 
 /**
  * Power left for the drive and the weapons while an ion drain holds (High Guard p30): the plant's output (less for
@@ -842,7 +845,7 @@ export function actions(s: CombatState): Action[] {
     if (!turn.sensors && !(both && turn.engineer) && !powerDead(me)) {
       if (!s.locks.player) out.push({ id: "lock", label: "Sensor lock", detail: `${c.sensors.name}: Electronics (sensors) 8+; DM+2 to our attacks while it holds`, group: "step", ...((me.globe?.flicker ?? 0) >= 6 ? { disabled: "Blind inside the black globe" } : bandIndex(s.range) > sensorReach(me) ? { disabled: "The sensors can't see that far" } : {}) });
       if (s.locks.pirate) out.push({ id: "breaklock", label: "Break their lock", detail: `${c.sensors.name}: opposed Electronics (sensors)`, group: "step" });
-      for (const v of s.salvos.filter((x) => x.from === "pirate" && x.seen && !x.jammed)) out.push({ id: `ew:${v.id}`, label: `Jam the incoming missiles (${v.missiles})`, detail: `${c.sensors.name}: Electronics (sensors) 10+; Effect missiles lost`, group: "step" });
+      for (const v of s.salvos.filter((x) => x.from === "pirate" && x.seen && !x.jammed)) out.push({ id: `ew:${v.id}`, label: `Jam the ${salvoFrom(s, v)}'s missiles (${v.missiles}, ${v.roundsLeft <= 1 ? "here next round" : `${v.roundsLeft} rounds off`})`, detail: `${c.sensors.name}: Electronics (sensors) 10+; Effect missiles lost`, group: "step" });
     }
     if (!turn.engineer && !(both && turn.sensors)) {
       for (const loc of LOCATIONS) {
@@ -1820,8 +1823,13 @@ const STANDING: Readonly<Record<Location, readonly string[]>> = {
 };
 export const critEffect = (loc: Location, severity: number): string => STANDING[loc][Math.max(1, Math.min(6, severity)) - 1]!;
 
-/** A critical hit (Core pp168-170): where (2D, or the called shot's choice), and its effects at that Severity. */
+/**
+ * A critical hit (Core pp168-170): where (2D, or the called shot's choice), and its effects at that Severity. Its line
+ * goes in the log ahead of what it sets off (its own damage, and any more critical hits that brings), though its words
+ * are only known once that is worked out (playtest, 16 December 2026: the ship a wreck, then the hit that wrecked her).
+ */
 function critical(s: CombatState, side: Side, severity: number, called: Location | null): void {
+  const line = s.log.length;
   const sh = s.ships[side];
   if (sh.hull <= 0) return;
   let loc: Location = called ?? LOCATIONS[sum(roll(s, 2)) - 2]!;
@@ -1888,6 +1896,7 @@ function critical(s: CombatState, side: Side, severity: number, called: Location
   // Seen on the hull where a hit this bad goes on to it.
   const hullToo = (loc === "mdrive" && sev === 6) || (loc === "jdrive" && sev >= 4) || (loc === "bridge" && sev === 6);
   say(s, side, `Critical hit! ${who} ${LOCATION_NAME[loc].toLowerCase()}, Severity ${sev}: ${text}.`, undefined, "crit", { what: "crit", at: hullToo ? "hull" : loc });
+  s.log.splice(line, 0, s.log.pop()!);
   if (loc === "crew" || loc === "bridge") knockOut(s, side);
   // Once: a critical hit's own hull damage can set off more critical hits, each ending here (the year-long legal run,
   // 15 December 2026: "breaks up" logged twice for one ship).
@@ -1961,6 +1970,9 @@ function breakLock(s: CombatState, side: Side): void {
   say(s, side, broke ? `${me.name} breaks their lock (${a.total} against ${b.total}).` : `${me.name} can't shake their lock (${a.total} against ${b.total}).`, vs(a, b));
 }
 
+/** The name of the ship of theirs a salvo is from. */
+const salvoFrom = (s: CombatState, v: Salvo): string => (theirShips(s).find((x) => x.key === v.foe)?.ship ?? s.ships.pirate).name;
+
 function jam(s: CombatState, side: Side, salvoId: string): void {
   s.turns[side].sensors = true;
   const v = s.salvos.find((x) => x.id === salvoId);
@@ -1971,7 +1983,10 @@ function jam(s: CombatState, side: Side, salvoId: string): void {
   const r = check(s, c.name, "Electronics (sensors): jam missiles", [{ label: "Electronics + INT", dm: c.dm }, { label: "sensor suite", dm: s.ships[side].sensorDM }, sensorsHit(s.ships[side]), globeSensorDM(s.ships[side]), radDM(s.ships[side]), ewDM(s.ships[side])], 10);
   const lost = Math.max(0, Math.min(v.missiles, r.effect!));
   v.missiles -= lost;
-  say(s, side, lost ? `${c.name} jams ${lost} of the missiles.` : `${c.name} can't jam the missiles.`, r);
+  const whose = side === "player" ? `the ${salvoFrom(s, v)}'s` : "the";
+  say(s, side, lost ? `${c.name} jams ${lost} of ${whose} missiles.` : `${c.name} can't jam ${whose} missiles.`, r);
+  // Under the ship that launched them, not the one in focus.
+  if (v.foe) s.log.at(-1)!.foe = v.foe;
   if (v.missiles <= 0) s.salvos = s.salvos.filter((x) => x !== v);
 }
 
@@ -2666,6 +2681,8 @@ function checkEnd(s: CombatState): void {
   const p = s.ships.pirate;
   // Dead in space for a round from an ion hit isn't disabled: it passes (a merchant gives up meanwhile: targets.ts).
   if (p.ionDrain) return;
+  // Our boarders are across: the fight aboard settles who has her (playtest, 16 December 2026: it ended the same round, with them aboard).
+  if (s.boarding?.by === "player") return;
   const armed = p.mounts.some((m) => canFire(p, m) && m.groups.some((g) => !g.sand));
   if (thrustNow(s, "pirate") === 0 && !armed) { say(s, "pirate", `The ${p.name} drifts, drive and guns dead.`, undefined, "end"); s.outcome = "pirates disabled"; }
 }

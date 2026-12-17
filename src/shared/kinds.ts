@@ -50,7 +50,8 @@ export const KIND: Readonly<Record<ContactKind, KindFacts>> = {
   // A yacht under 100 tons is a Roam Pod.
   Yacht: { tons: 200, thrust: 1, dark: 0, role: "merchant", design: "Yacht", models: ["Yacht"], sizes: [{ when: (t) => t > 0 && t < 100, design: "Roam Pod", model: "RoamPod" }] },
   "Police Cutter": { tons: 50, thrust: 4, dark: 0, role: "patrol", design: "Modular Cutter", models: ["PoliceCutter"] },
-  "System Defence Boat": { tons: 200, thrust: 6, dark: 0.3, role: "patrol", design: "System Defence Boat", models: ["SystemDefenceBoat"] },
+  // As her design is (High Guard's, 400 tons), so the traffic and a fight agree.
+  "System Defence Boat": { tons: 400, thrust: 6, dark: 0.3, role: "patrol", design: "System Defence Boat", models: ["SystemDefenceBoat"] },
   "Patrol Corvette": { tons: 400, thrust: 4, dark: 0, role: "patrol", design: "Patrol Corvette", models: ["PatrolCorvette"] },
   // Her design is the Pinnace, at 40 tons: the fight is with that.
   Shuttle: { tons: 40, thrust: 3, dark: 0, role: "merchant", design: "Pinnace", models: ["Shuttle", "Pinnace"], working: true },

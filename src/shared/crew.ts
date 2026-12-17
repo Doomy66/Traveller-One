@@ -662,6 +662,21 @@ export function bestFor(crew: readonly CrewMember[], posts: readonly string[], s
   return handAt(crew, posts, skill, spec, stat).m;
 }
 
+export const PILOTS = ["pilot", "captain-pilot", "pilot-astrogator", "small-craft-pilot"], ENGINEERS = ["engineer", "astrogator-engineer"];
+
+/** Posts with a duty of their own in a fight (Core p164): those holding them stay at it rather than take a gun. */
+export const DUTY_POSTS = [...PILOTS, ...ENGINEERS, "captain", "sensor-operator"];
+
+/**
+ * Of those equally good at the sensors, whose job it is (lowest first): a sensor operator, then someone with no duty of
+ * their own in a fight, then the rest (playtest, 16 December 2026: an engineer as good as the sensor operator was put on
+ * the sensors, and couldn't mend the drive).
+ */
+export const sensorPost = (m: CrewMember): number => {
+  const at = rolesOf(m);
+  return at.includes("sensor-operator") ? 0 : at.some((p) => DUTY_POSTS.includes(p)) ? 2 : 1;
+};
+
 /** The same, as the hand they bring to the check (skills.ts): nobody (DM-3) with nobody aboard. */
 export function handAt(crew: readonly CrewMember[], posts: readonly string[], skill: string, spec: string | undefined, stat: Stat): Hand {
   const way = { skill, stats: [stat], ...(spec !== undefined ? { spec } : {}) };

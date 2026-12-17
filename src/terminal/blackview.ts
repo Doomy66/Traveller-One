@@ -8,7 +8,7 @@ import { fixerBriber, briber, isContraband, blackProspects, blackSaleValue, hasB
 import { S } from "./session";
 import { canTrade, resaleBlock } from "../shared/trade/market";
 import { portSecurityOf } from "../shared/bases";
-import { tonsSlider, buyLabel } from "./html";
+import { updateBuyLabel, tonsSlider, buyLabel } from "./html";
 import { chance as chance2D, untrainedText } from "../shared/skills";
 import { portLawOf, authorityOf, possessive } from "../shared/law";
 import { show, current, written } from "./shell";
@@ -76,7 +76,7 @@ export function blackHtml(d: Dealings): { top: string; bottom: string } {
   const blackHead = `<h3 class="top">Black market${atBase ? " at the corsair base" : trading ? ` at ${esc(here.name)}` : ""}</h3>`;
   const head = `<h3 class="top">A black market contact${trading && !atBase ? ` at ${esc(here.name)}` : ""}</h3>`;
   if (station) return { top: `<p class="note">No black market at a ${esc(stationName.toLowerCase())}.</p>`,
-    bottom: `${blackHead}<p class="note">Nothing illegal is dealt in here.</p>${contrabandHtml(d, false)}${howBlack}` };
+    bottom: `${contrabandHtml(d, false)}${howBlack}` };
   if (!trading) return { top: `<h3 class="top">Looking for contacts</h3><p class="note">${canTrade(here) ? "Dock at the highport or land at the starport to look for contacts." : `${esc(here.name)} has no starport.`}</p>`,
     bottom: `${blackHead}<p class="note">Only in port.</p>${contrabandHtml(d, false)}${howBlack}` };
   const law = here.profile.law;
@@ -85,7 +85,7 @@ export function blackHtml(d: Dealings): { top: string; bottom: string } {
   const c = contactAt(g, here), sw = streetwise(S.crew), fixer = fixerAt(here, period);
   const sec = portSecurityOf(here);
   const pct = (where: "hold" | "compartment" | "fuel") => `${Math.round(searchChance(g, here, sec.searchDM, where) * 100)}%`;
-  const risk = `<p>Law Level <b>${law}</b>. Banned here: the illegal goods (throughout the Imperium)${law >= 3 ? ", and Advanced Weapons (military weapons, banned from Law Level 3)" : ""}.
+  const risk = `<p>Law Level <b>${law}</b>. Banned here: the illegal goods (banned everywhere)${law >= 3 ? ", and Advanced Weapons (military weapons, banned from Law Level 3)" : ""}.
     The starport keeps its own law, Law Level ${portLawOf(here)}, with ${esc(sec.name)}${sec.force ? `: its police check ${Math.round(checkChance(g, here) * 100)}% of ships on their first approach; a search finds contraband in the hold ${pct("hold")} of the time${comp.concealed ? `, in the concealed compartments ${pct("compartment")}` : ""}${comp.fuel ? `, in the fuel tank compartments ${pct("fuel")}` : ""}` : ": nobody checks or searches ships there"}.</p>`;
   let contact: string;
   if (atBase) contact = `<p>The corsair base deals openly in what is illegal everywhere: no supplier to find, no fixer, no police, no search. ${esc(ours.name)} deals for us.</p>`;
@@ -100,7 +100,7 @@ export function blackHtml(d: Dealings): { top: string; bottom: string } {
       const rows = all.map(({ m, h }) => { const p = party.find((x) => x.m === m);
         return `<label class="row"><input type="checkbox" data-bmwho="${esc(m.name)}" ${p ? "checked" : ""}> ${esc(m.name)} <span class="m">Streetwise ${h.untrained ? untrainedText(h) : h.level},${h.stat} ${signed(h.statDM)}${p ? ` · ${Math.round(p.chance * 100)}%` : ""}</span></label>`; }).join("");
       const any = 1 - party.reduce((q, p) => q * (1 - p.chance), 1);
-      return `<details${bmPicked.size ? " open" : ""}><summary>Who goes: ${esc(party.map((p) => p.m.name).join(", ") || "nobody")} · ${Math.round(any * 100)}% that one of them finds one</summary>
+      return `<details${bmPicked.size ? " open" : ""}><summary>Who goes: ${esc(party.map((p) => p.m.name).join(", ") || "nobody")} · ${Math.round(any * 100)}% ${party.length > 1 ? "that one of them finds" : "to find"} one</summary>
         ${rows}<p class="note">Each searches on their own, all at once: DM−1 for every search made at ${esc(here.name)} earlier this month (each of them counts for any search after). The first to find a supplier ends the search.</p></details>`;
     })()}
     <p><button type="button" class="act" id="bm-look">Look for a supplier · 1D days</button>
@@ -130,6 +130,8 @@ export function blackHtml(d: Dealings): { top: string; bottom: string } {
 /** The black market's buttons, and who goes looking. */
 export function wireBlack(b: HTMLElement, d: Dealings): void {
   const { port, here } = d;
+  // A goods slider: its Buy button says how much and what it costs, as the Market's.
+  b.addEventListener("input", (e) => { const el = e.target as HTMLInputElement; if (el.dataset.price) updateBuyLabel(el); });
   for (const r of b.querySelectorAll<HTMLInputElement>('input[name="bribe-via"]')) {
     r.addEventListener("change", () => { bribeVia = r.value as "crew" | "fixer"; show("comms"); });
   }

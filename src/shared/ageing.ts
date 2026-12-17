@@ -80,7 +80,7 @@ export function termsDue(m: CrewMember, today: string): number {
 
 /** The day their next term aboard ends. */
 export function termEnds(m: CrewMember): string | undefined {
-  return m.joined ? addDays(m.joined, ((m.termsAboard ?? 0) + 1) * TERM_DAYS) : undefined;
+  return m.joined && !m.dead ? addDays(m.joined, ((m.termsAboard ?? 0) + 1) * TERM_DAYS) : undefined;
 }
 
 /** Their age today (pick 2a): the age on the record, at the end of the last term seen to, plus the years since. */

@@ -21,6 +21,7 @@ import { hasHiddenBase } from "./corsair";
 import { authorityOf } from "./law";
 import { bodiesFor } from "./bases";
 import { clearOf } from "./travel";
+import { AU_KM } from "@planethex/gen/jump";
 import { SHIP } from "./ship";
 import { courseJumps, fuelPlanFor, jobDays, jumpsFrom } from "./route";
 import type { ContactKind } from "./traffic";
@@ -38,6 +39,9 @@ export interface Goal {
   /** Goals counted towards a number (anti-piracy's pirate ships, captives handed in). */
   need?: number;
   have?: number;
+  /** A cargo wanted: its tons, and the tons handed over, paid by the ton (playtest, 16 December 2026: any part of it paid for all). Jobs taken before this have neither. */
+  tons?: number;
+  got?: number;
   done?: string;
   /** Screens only (missionplay.ts goalsNow): met by what is aboard, not yet handed over or reported. */
   aboard?: boolean;
@@ -62,22 +66,26 @@ export function betweenRel(u: Universe, w: World, r: Pick<Rescue, "lost" | "body
   return rel;
 }
 const betweenHeld = new Map<string, { x: number; y: number }>();
+/** How far off a body's surface the middle of a search area beside it is, km. */
+const NEAR_KM = 30_000;
 
 /**
  * Where a search area is, as AU off its body (the main world, at its 100-diameter limit): the limit as it stood the
  * day she was lost, kept there beside the world. Where the limit is the star's shadow it swings round with the
  * world's orbit, millions of km a day, and worked out afresh she was found tens of millions of km from the area,
- * and moved on again the next day (the user's, 13 December 2026). Between two bodies: betweenRel. By a body: on it.
+ * and moved on again the next day (the user's, 13 December 2026). Between two bodies: betweenRel. By a body: beside it,
+ * NEAR_KM clear of its surface (playtest, 16 December 2026: the area was centred on it, and "Go to the search area"
+ * parked us in the middle of a gas giant).
  */
 export function areaRel(u: Universe, w: World, r: Pick<Rescue, "lost" | "body" | "to" | "mode">): { x: number; y: number } {
   if (r.mode === "between") return betweenRel(u, w, r);
-  if (r.mode !== "clear") return { x: 0, y: 0 };
-  const key = `${w.at}|${r.lost}|clear`, held = betweenHeld.get(key);
+  const key = `${w.at}|${r.lost}|${r.mode === "clear" ? "clear" : r.body}`, held = betweenHeld.get(key);
   if (held) return held;
   const { system, names } = systemOfWorld(u, w, r.lost, 0);
   const bodies = bodiesFor(system, names, w), main = bodies.find((b) => b.main) ?? bodies[0];
-  const c = main ? clearOf(system, bodies, main) : undefined;
-  const rel = main && c ? { x: c.x - main.x, y: c.y - main.y } : { x: 0, y: 0 };
+  const c = r.mode === "clear" && main ? clearOf(system, bodies, main) : undefined;
+  const near = () => ({ x: ((bodies.find((b) => b.key === r.body) ?? main)?.diameterKm ?? 0) / 2 / AU_KM + NEAR_KM / AU_KM, y: 0 });
+  const rel = r.mode !== "clear" ? near() : main && c ? { x: c.x - main.x, y: c.y - main.y } : { x: 0, y: 0 };
   betweenHeld.set(key, rel);
   return rel;
 }
@@ -185,6 +193,9 @@ export function goalsPay(m: { goals?: Goal[]; rescue?: Rescue; anti?: AntiPiracy
   return m.anti ? Math.round(sum * 1.5) : sum;
 }
 
+/** What a goal met pays: its cargo by the ton, where only part of it was brought. */
+const goalPay = (x: Goal): number => (x.tons && x.got !== undefined && x.got < x.tons ? Math.round((x.pay * x.got) / x.tons / 100) * 100 : x.pay);
+
 /** What the goals met so far would pay. */
 export function goalsEarned(m: { goals?: Goal[]; rescue?: Rescue; anti?: AntiPiracy }): number {
   const gs = m.goals ?? [];
@@ -192,15 +203,19 @@ export function goalsEarned(m: { goals?: Goal[]; rescue?: Rescue; anti?: AntiPir
   if (!met.length) return 0;
   if (m.rescue) {
     const full = met.filter((x) => !x.part);
-    return full.length ? full.reduce((t, x) => t + x.pay, 0) : Math.max(...met.map((x) => x.pay));
+    // Never less than the lesser success pays, for a ton or two of her cargo.
+    return Math.max(full.reduce((t, x) => t + goalPay(x), 0), ...met.filter((x) => x.part).map(goalPay));
   }
-  const sum = met.reduce((t, x) => t + x.pay * (x.need ? Math.min(x.need, x.have ?? 0) : 1), 0);
+  const sum = met.reduce((t, x) => t + goalPay(x) * (x.need ? Math.min(x.need, x.have ?? 0) : 1), 0);
   const all = gs.every((x) => (x.need ? (x.have ?? 0) >= x.need : !!x.done));
   return m.anti && all ? Math.round(sum * 1.5) : sum;
 }
 
 /** Whether a goal is met: done, or its count made up. */
 export const goalMet = (x: Goal | undefined): boolean => !!x && (!!x.done || (x.need ? (x.have ?? 0) >= x.need : false));
+
+/** The tons in a cargo. */
+export const tonsOf = (cargo: readonly { tons: number }[]): number => cargo.reduce((t, x) => t + x.tons, 0);
 
 /** How far a mission has got: everything met, something met, or nothing. */
 export function successOf(m: { goals?: Goal[]; rescue?: Rescue }): "full" | "partial" | "none" {
@@ -391,13 +406,13 @@ function rescueMission(u: Universe, g: GameState, here: World, d: Dice, want: Wa
     ship: { name, kind, tons, value, crew, cargo }, life: d.roll(2) + 7, ...(rival ? { rival } : {}) };
   const goals: Goal[] = [{ id: "found", text: `her position found and reported at ${backText(here, who)}`, pay: round100(d.roll(2) * 5_000), part: true }];
   if (want === "crew") goals.push({ id: "crew", text: `her crew brought back to ${backText(here, who)}`, pay: round100(d.roll(3) * 10_000) });
-  if (want === "cargo") goals.push({ id: "cargo", text: `her cargo (${cargo.reduce((t, x) => t + x.tons, 0)} t) brought back to ${backText(here, who)}`, pay: round100(worth / 4) });
+  if (want === "cargo") goals.push({ id: "cargo", text: `her cargo (${tonsOf(cargo)} t) brought back to ${backText(here, who)}`, pay: round100(worth / 4), tons: tonsOf(cargo) });
   if (want === "vessel") goals.push({ id: "vessel", text: `the ${name} brought in to ${backText(here, who)}`, pay: round100(value / 10) });
   // There and back by the fuelled course, and two weeks to search.
   const jumps = jumpsFrom(u, here, Math.max(1, SHIP.jump), 2, fuelPlanFor(g)).get(w) ?? 2;
   const days = Math.max(21, jobDays(jumps, 14, true));
   const whose = want === "crew" ? "Her crew are what matter" : want === "cargo" ? "Her cargo is what matters" : "The ship herself is what matters";
-  const brief = `The ${kind} ${name} went missing ${lostDays} days ago in the ${w.name} system, last heard ${where}. ${whose}. ${rival ? "Others may be looking for her too. " : ""}Search the area (Piloting) once there.`;
+  const brief = `The ${kind} ${name} went missing on ${lost} in the ${w.name} system, last heard ${where}. ${whose}. ${rival ? "Others may be looking for her too. " : ""}Search the area (Piloting) once there.`;
   const text = want === "crew" ? "Find a lost crew" : want === "cargo" ? "Find a lost cargo" : "Salvage a lost ship";
   return { kind: "rescue", text, to: w.at, toName: w.name, days, pay: 0, goals, brief, rescue };
 }
@@ -460,7 +475,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
   const back = backText(here, who), dest = deliver ? deliver.name : back;
   const goals: Goal[] = [];
   // A flat fee, as a hijack's, whatever the goods (the user's pick 1b, 14 December 2026: their value paid Cr32M for 16 t of Radioactives).
-  if (cargo) goals.push({ id: "cargo", text: `the ${cargo.tons} t of ${cargo.name} taken off her and delivered to ${dest}`, pay: round100(d.roll(2) * 100_000) });
+  if (cargo) goals.push({ id: "cargo", text: `the ${cargo.tons} t of ${cargo.name} taken off her and delivered to ${dest}`, pay: round100(d.roll(2) * 100_000), tons: cargo.tons });
   if (goal === "cargo+destroy") goals.push({ id: "destroy", text: `the ${name} destroyed`, pay: round100(d.roll(2) * 10_000) });
   if (goal === "ship") goals.push({ id: "ship", text: `the ${name} taken with a prize crew and handed in at ${dest}`, pay: round100(d.roll(2) * 100_000) });
   if (goal === "destroy") goals.push({ id: "destroy", text: `the ${name} destroyed${hit ? `, and ${person} with her` : ""}`, pay: round100(d.roll(4) * 25_000) });
@@ -479,7 +494,7 @@ function targetMission(u: Universe, g: GameState, here: World, d: Dice, goal: Ta
     : goal === "ship" ? `The ${kind} ${name} is wanted whole: take her, put a prize crew aboard and bring her to ${dest}.`
     : `The ${kind} ${name} carries ${cargo!.tons} t of ${cargo!.name} that is wanted at ${dest}.`;
   // The escort named (the user's pick 2c, 14 December 2026: a Navy job's Patrol Corvette came as a surprise).
-  const guard = claimed && guardKind ? ` She has an escort: a ${guardKind}${guardKind === "Patrol Corvette" ? (goal === "data" || spyWord === "counter" ? ", her own power's" : " of the Navy") : ""}.` : "";
+  const guard = claimed && guardKind ? ` She has an escort: a ${guardKind}${guardKind === "Patrol Corvette" ? (goal === "data" || spyWord === "counter" || who.station === "naval" || who.official ? ", her own power's" : " of the Navy") : ""}.` : "";
   const brief = `${why} She is ${whenText}.${guard} Miss her there and she is hard to find again: ask round for word of her.`;
   const text = goal === "pirate" ? "Hunt a renowned pirate" : hit ? "Assassinate someone" : goal === "destroy" ? "Destroy a ship" : goal === "ship" ? "Hijack a ship" : goal === "data" ? "Take a data packet" : goal === "person" ? "Take someone off a ship" : "Steal a cargo";
   // Until she leaves her last stop, then the fuelled course from there to where it is delivered, and a little.
@@ -516,7 +531,7 @@ function antiMission(u: Universe, g: GameState, here: World, d: Dice, _who: Offe
     { id: "ships", text: `${ships} pirate ship${ships === 1 ? "" : "s"} destroyed or taken`, pay: round100(d.roll(2) * 10_000), need: ships, have: 0 },
     ...(captives ? [{ id: "captives", text: `${captives} pirates brought back captive`, pay: 5_000, need: captives, have: 0 }] : []),
   ];
-  const brief = `Pirates are troubling the ${andList(area.map((w) => w.name))} ${area.length > 1 ? "systems" : "system"}. Recent attacks: ${attacks.map((a) => `${a.name} (${a.date})`).join(", ")}. Find their base, which is somewhere near, and deal with their ships. Paid on top of any bounty; all of it met, half as much again.`;
+  const brief = `Pirates are troubling the ${andList(area.map((w) => w.name))} ${area.length > 1 ? "systems" : "system"}. Recent attacks: ${[...new Set(attacks.map((a) => `${a.name} (${a.date}`))].map((t) => { const n = attacks.filter((a) => `${a.name} (${a.date}` === t).length; return `${t}${n > 1 ? `, ${n} of them` : ""})`; }).join(", ")}. Find their base, which is somewhere near, and deal with their ships. Paid on top of any bounty; all of it met, half as much again.`;
   return { kind: "anti", text: "Stop the pirates", to: here.at, toName: here.name, days: 56, pay: 0, goals, brief, anti };
 }
 

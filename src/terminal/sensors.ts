@@ -123,7 +123,7 @@ export function sensors(): () => void {
     if (V.sensorsSheet === "planet" || V.sensorsSheet === "belt") { planetSide(desk); return; }
     if (V.sensorsSheet === "lastfight") {
       const f = S.game!.ship.lastFight;
-      writeLive(side, `<h2>Sensors</h2>${atStation("sensors")}<h3>Last fight</h3>${f ? `<p>${esc(f.title)}${f.training ? " (training)" : ""}, ${esc(f.date)}.</p>
+      writeLive(side, `<h2>Sensors</h2>${atStation("sensors")}<h3>Last fight</h3>${f ? `<p>${esc(f.title.replace(/\.$/, ""))}${f.training ? " (training)" : ""}, ${esc(f.date)}.</p>
         <p class="note">Click a line's roll to see the dice and every DM. Kept until the next fight ends.</p>` : `<p class="note">No fight yet.</p>`}`);
       writeLive(status, weaponsStatusHtml(S.game!));
       return;
